@@ -31,8 +31,10 @@ Two implementations:
 - `quic::Quic`: QUIC (quinn on smol) with TLS 1.3 bound to node keys both
   ways: each side presents its key as a raw public key (RFC 7250) and
   checks the other's against its configuration. Each node dials the peers
-  it sends to and sends only on its own connection; the dialed side may
-  open no stream on it. A dropped connection is redialed on the next frame
+  it sends to and sends only on its own connection, so a send never waits
+  for the other side to dial; the dialed side may open no stream on it.
+  A peer dialing in as a new run closes this node's connection to its
+  last one. A dropped connection is redialed on the next frame
   sent, with backoff when it was refused or closed soon after it was made;
   frames sent meanwhile wait in a bounded queue per peer and class, and
   those already handed to the dropped connection are lost with it. The

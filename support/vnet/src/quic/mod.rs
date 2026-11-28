@@ -1,31 +1,17 @@
-//! The network over QUIC (quinn on smol), with TLS 1.3 bound to node keys
-//! both ways.
+//! The network over QUIC (quinn on smol), with TLS 1.3 bound to node
+//! keys both ways; the crate's README states the model and its bounds.
+//! What the wire carries:
 //!
-//! - **Connections.** Each node dials every peer it sends to and sends
-//!   only on its own connection, so a send never waits for the other side
-//!   to dial; the accepting side only reads, and the dialed side may open
-//!   no stream. That is two connections per pair, and one inbound
-//!   connection per key: a newer one replaces the older. A dropped
-//!   connection is redialed, with backoff when it was refused or lived
-//!   briefly, on the next frame sent; frames sent meanwhile wait in a
-//!   bounded queue per peer and class, and those already handed to the
-//!   dropped connection are lost with it.
-//! - **Handshakes.** A sender proves its address (a retry) before the
-//!   node spends a handshake on it, and handshakes are bounded per address
-//!   and in all (`Handshakes`).
-//! - **Restarts.** The name a node dials with carries its incarnation: a
-//!   peer dialing in as a new incarnation also closes this node's
-//!   connection to the old one, which redials.
+//! - **Restarts.** The name a node dials with (the TLS server name) carries
+//!   its incarnation: a peer dialing in as a new incarnation also closes
+//!   this node's connection to the old one, which redials.
 //! - **Streams** are unidirectional, sent by class priority. One opens
-//!   with its class and id, then carries frames, each a length (u32,
-//!   big-endian) and its bytes.
-//! - **Flow control.** The connection's receive window is unlimited, so a
-//!   few unread streams cannot stall the rest: what quinn buffers for a
-//!   peer's streams not being read is bounded by [`Config::streams`] times
-//!   a stream's window (`STREAM_WINDOW`). A frame takes its bytes from its
-//!   peer's budget for its class ([`Config::assembling`]) before it is
-//!   read: past it, a stream waits unread, which flow control pushes back
-//!   to the sender.
+//!   with its class and id (a byte, then a u64, big-endian), then carries
+//!   frames, each a length (u32, big-endian) and its bytes.
+//! - **Flow control.** The connection's receive window is unlimited and a
+//!   stream's is `STREAM_WINDOW`; a frame takes its bytes from its peer's
+//!   budget for its class before it is read, so past it a stream waits
+//!   unread and flow control pushes back to the sender.
 //! - No keepalives: a connection is kept up by what is sent on it. An
 //!   idle connection closes after [`IDLE`], and the next send redials.
 
