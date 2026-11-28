@@ -29,23 +29,24 @@
 //! - No keepalives: a connection is kept up by what is sent on it. An
 //!   idle connection closes after [`IDLE`], and the next send redials.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::{Future, IntoFuture};
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use quinn::VarInt;
 use ring::rand::SecureRandom;
 use smol::future::FutureExt;
 
-use crate::tls::{Identity, Table};
+use crate::tls::{self, Expect, Identity};
 use crate::{Arrivals, Class, Classes, Deliver, Network, NodeKey, Peer, Refused, arrivals};
 
 mod admit;
 mod executor;
+mod ids;
 mod receive;
 mod send;
 
@@ -259,11 +260,17 @@ impl Quic {
         let accepting = Arc::new(transport(config.streams, config.idle));
         let dialing = Arc::new(transport(0, config.idle));
         let table = Table::default();
-        let server = identity.server(Arc::clone(&table), &config.protocol.alpn, accepting);
+        let listed = Arc::clone(&table);
+        let configured: Expect =
+            Arc::new(move |key| listed.read().expect("the peer table").contains(key));
+        let mut server = server(&identity, configured, &config.protocol.alpn, accepting);
+        // Peers have configured addresses, so a connection never moves to
+        // another.
+        server.migration(false);
         let socket = std::net::UdpSocket::bind(config.listen)?;
         let runner = Runner::start()?;
         let endpoint = quinn::Endpoint::new(
-            identity.endpoint(&config.protocol),
+            ids::endpoint(&config.secret, &config.protocol),
             Some(server),
             socket,
             Arc::new(Runtime(runner.spawner())),
@@ -352,7 +359,7 @@ impl Inner {
             .map(|peer| (peer.key, peer))
             .collect();
         let mut links = self.links.lock().expect("the links");
-        let table: std::collections::HashSet<NodeKey> = peers.keys().copied().collect();
+        let table: HashSet<NodeKey> = peers.keys().copied().collect();
         let listed: Vec<Peer> = peers.values().cloned().collect();
         self.admission.set_peers(&listed);
         *self.table.write().expect("the peer table") = table.clone();
@@ -513,7 +520,7 @@ pub fn server_config(
     allowed: impl Fn(&NodeKey) -> bool + Send + Sync + 'static,
     transport: Arc<quinn::TransportConfig>,
 ) -> quinn::ServerConfig {
-    Identity::new(secret).server_with(Arc::new(allowed), alpn, transport)
+    server(&Identity::new(secret), Arc::new(allowed), alpn, transport)
 }
 
 /// The dialing side of protocol `alpn` for the node whose secret seed is
@@ -525,7 +532,7 @@ pub fn client_config(
     server: NodeKey,
     transport: Arc<quinn::TransportConfig>,
 ) -> quinn::ClientConfig {
-    Identity::new(secret).client_with(alpn, server, transport)
+    client(&Identity::new(secret), alpn, server, transport)
 }
 
 /// The endpoint's configuration of `protocol` for the node whose secret
@@ -533,7 +540,57 @@ pub fn client_config(
 /// stateless resets and connection ids keyed by the secret and the
 /// protocol, apart from the secret's endpoints of other protocols.
 pub fn endpoint_config(secret: &[u8; 32], protocol: &Protocol) -> quinn::EndpointConfig {
-    Identity::new(secret).endpoint(protocol)
+    ids::endpoint(secret, protocol)
+}
+
+/// The configured peers' keys: what the accepting side takes.
+type Table = Arc<RwLock<HashSet<NodeKey>>>;
+
+/// The accepting side of protocol `alpn` over `identity`, taking the keys
+/// `expect` takes.
+fn server(
+    identity: &Identity,
+    expect: Expect,
+    alpn: &[u8],
+    transport: Arc<quinn::TransportConfig>,
+) -> quinn::ServerConfig {
+    let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(identity.server(expect, alpn))
+        .expect("a TLS 1.3 configuration for QUIC");
+    let mut config = quinn::ServerConfig::with_crypto(Arc::new(crypto));
+    config.transport_config(transport);
+    config
+}
+
+/// The dialing side of protocol `alpn` over `identity`, pinned to `peer`.
+fn client(
+    identity: &Identity,
+    alpn: &[u8],
+    peer: NodeKey,
+    transport: Arc<quinn::TransportConfig>,
+) -> quinn::ClientConfig {
+    let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(identity.client(alpn, peer))
+        .expect("a TLS 1.3 configuration for QUIC");
+    let mut config = quinn::ClientConfig::new(Arc::new(crypto));
+    config.transport_config(transport);
+    config
+}
+
+/// The peer key a connection was authenticated with.
+fn peer_key(connection: &quinn::Connection) -> Option<NodeKey> {
+    let identity = connection.peer_identity()?;
+    let keys = identity
+        .downcast::<Vec<rustls::pki_types::CertificateDer<'static>>>()
+        .ok()?;
+    tls::peer_key(&keys)
+}
+
+/// The name a dialing side gave, which carries its incarnation.
+fn server_name(connection: &quinn::Connection) -> Option<String> {
+    connection
+        .handshake_data()?
+        .downcast::<quinn::crypto::rustls::HandshakeData>()
+        .ok()?
+        .server_name
 }
 
 #[cfg(test)]

@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use super::admit::Place;
 use super::executor::Tasks;
-use super::{HEADER, Inner, STREAM_WINDOW, code, within};
-use crate::{Budgets, Class, Incoming, NodeKey, Streams, short, tls};
+use super::{HEADER, Inner, STREAM_WINDOW, code, peer_key, server_name, within};
+use crate::{Budgets, Class, Incoming, NodeKey, Streams, short};
 
 /// Streams of one connection that may break the protocol before it is
 /// closed: limits may differ between nodes while a configuration changes,
@@ -43,7 +43,7 @@ async fn serve(inner: Arc<Inner>, incoming: quinn::Incoming, place: Place) {
         return;
     };
     drop(place);
-    inner.dialed_in(&key, tls::server_name(&connection));
+    inner.dialed_in(&key, server_name(&connection));
     let peer = Arc::new(Reading {
         assembling: Budgets::new(&inner.classes, inner.assembling),
         inner,
@@ -74,7 +74,7 @@ async fn admitted(
             return None;
         }
     };
-    let key = tls::peer_key(&connection)?;
+    let key = peer_key(&connection)?;
     if !inner.dialed(key, &connection) {
         connection.close(code::UNCONFIGURED, b"");
         return None;
