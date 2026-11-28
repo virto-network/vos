@@ -36,7 +36,7 @@ mod ids;
 mod receive;
 mod send;
 
-use admit::Admission;
+use admit::{Admission, Handshakes};
 pub use executor::{Runner, Runtime, Spawner};
 use receive::accept;
 use send::{Link, Outgoing};
@@ -71,9 +71,6 @@ const STREAMS: u32 = 1 << 13;
 /// How long a long-lived stream stays quiet before it is finished, unless
 /// configured otherwise.
 const QUIET: Duration = Duration::from_secs(10);
-/// Frames of one class a peer may have this node assemble at once, in
-/// that class's largest frames, unless configured otherwise.
-const ASSEMBLING: usize = 4;
 /// How long a network dropped waits for its peers to hear the close.
 const CLOSING: Duration = Duration::from_millis(100);
 /// QUIC's CRYPTO_ERROR codes: 0x100 plus a TLS alert's code.
@@ -120,38 +117,6 @@ pub struct Config {
     pub quiet: Duration,
     /// A connection quiet for this long closes: [`IDLE`] by default.
     pub idle: Duration,
-    /// The bytes of one class's frames a peer may have this node assemble
-    /// at once, in that class's largest frames (and `BUDGET_FLOOR` at
-    /// least): `ASSEMBLING` by default.
-    pub assembling: usize,
-}
-
-/// How the endpoint takes handshakes, each from an address its sender
-/// proved first. An address is an IPv4 address or an IPv6 address's /64.
-#[derive(Clone, Copy, Debug)]
-struct Handshakes {
-    /// Handshakes under way at once from addresses no configured peer
-    /// has, in all.
-    total: usize,
-    /// Handshakes under way at once from one address, for each
-    /// configured peer at that address (one at least).
-    per_address: usize,
-    /// How long a handshake may take.
-    deadline: Duration,
-    /// How long a handshake that failed keeps its place: so an address's
-    /// places bound its handshakes a second, not only those under way.
-    failed: Duration,
-}
-
-impl Default for Handshakes {
-    fn default() -> Self {
-        Self {
-            total: 64,
-            per_address: 8,
-            deadline: Duration::from_secs(10),
-            failed: Duration::from_secs(1),
-        }
-    }
 }
 
 impl Config {
@@ -165,7 +130,6 @@ impl Config {
             streams: STREAMS,
             quiet: QUIET,
             idle: IDLE,
-            assembling: ASSEMBLING,
         }
     }
 
@@ -175,8 +139,8 @@ impl Config {
         if self.alpn.is_empty() || self.alpn.len() > 255 {
             return refuse("an ALPN name of 1 to 255 bytes");
         }
-        if self.streams == 0 || self.assembling == 0 {
-            return refuse("no stream, or no frame, a peer may send");
+        if self.streams == 0 {
+            return refuse("no stream a peer may send on");
         }
         if quinn::IdleTimeout::try_from(self.idle).is_err() {
             return refuse("an idle timeout QUIC cannot carry");
@@ -211,7 +175,6 @@ struct Inner {
     classes: Classes,
     alpn: Vec<u8>,
     quiet: Duration,
-    assembling: usize,
     spawner: Spawner,
 }
 
@@ -256,7 +219,6 @@ impl Quic {
             classes: config.classes,
             alpn: config.alpn,
             quiet: config.quiet,
-            assembling: config.assembling,
             spawner: runner.spawner(),
         });
         inner.set_peers(config.peers);
@@ -584,10 +546,6 @@ mod tests {
         };
         assert!(refused(Config {
             streams: 0,
-            ..config()
-        }));
-        assert!(refused(Config {
-            assembling: 0,
             ..config()
         }));
         assert!(refused(Config {

@@ -6,8 +6,35 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use super::Handshakes;
 use crate::Peer;
+
+/// How the endpoint takes handshakes, each from an address its sender
+/// proved first. An address is an IPv4 address or an IPv6 address's /64.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Handshakes {
+    /// Handshakes under way at once from addresses no configured peer
+    /// has, in all.
+    total: usize,
+    /// Handshakes under way at once from one address, for each
+    /// configured peer at that address (one at least).
+    per_address: usize,
+    /// How long a handshake may take.
+    deadline: Duration,
+    /// How long a handshake that failed keeps its place: so an address's
+    /// places bound its handshakes a second, not only those under way.
+    failed: Duration,
+}
+
+impl Default for Handshakes {
+    fn default() -> Self {
+        Self {
+            total: 64,
+            per_address: 8,
+            deadline: Duration::from_secs(10),
+            failed: Duration::from_secs(1),
+        }
+    }
+}
 
 /// The places handshakes take.
 pub(super) struct Admission {

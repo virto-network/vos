@@ -225,11 +225,6 @@ impl Arrivals {
     pub fn queue(&self, class: Class) -> &smol::channel::Receiver<Incoming> {
         &self.queues[usize::from(class)]
     }
-
-    /// Every class's queue, by class.
-    pub fn queues(&self) -> &[smol::channel::Receiver<Incoming>] {
-        &self.queues
-    }
 }
 
 /// Why a frame was not queued.
