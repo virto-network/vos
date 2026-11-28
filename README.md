@@ -63,10 +63,9 @@ origin rather than who the member is.
   - `host` (storage, the leader loops, the API), `exec` (the agent
     program's runs, which the node and the light node share), `light` (the
     light node: local actors over its own store, and the device library,
-    a member's proven calls), `api` (the binary API),
-    `net` (node-to-node channels), `prover` (the leader's prover worker),
-    `venue` (anchoring and submitting statements), `cli` (the `vos`
-    command).
+    a member's proven calls), `api` (the binary API), `prover` (the
+    leader's prover worker), `venue` (anchoring and submitting
+    statements), `cli` (the `vos` command).
   - `light/android`: the `vos.credential` facility, the light node in
     s4's Android app (outside the workspace).
   - `http` and `gateway`: the HTTP front and the gateway, which hold no
@@ -75,9 +74,20 @@ origin rather than who the member is.
   - `checker`: the exactly-once checker and the shared test harness;
     `kernel-tests`: the agent's kernels proved against its reference
     model; `fuzz`: the node API's and ingress's fuzz targets.
-- `support/`: `vraft` (a `no_std` Raft core with a deterministic
-  simulator), `merkle-crdt` and `mls` (VOS's one MLS layer, over
-  mls-rs).
+- `support/`: standalone libraries the node side builds on.
+  - [`vraft`](support/vraft/README.md): Raft consensus as a protocol core
+    without I/O (`no_std`), and a deterministic simulator that checks it
+    under faults; each agent's log is replicated on it.
+  - [`vnet`](support/vnet/README.md): the network between nodes, QUIC
+    with TLS 1.3 bound to node keys, classes of traffic and streams by id
+    or by frame; the node's messages to other nodes travel on it.
+  - [`merkle-crdt`](support/merkle-crdt/README.md): a `no_std` replica
+    for operation-based Merkle-CRDTs, after Sanjuán et al., over a store
+    the caller implements; the light node's sync.
+  - [`vmls`](support/vmls/README.md): an MLS layer over mls-rs, its
+    storage in the caller's store, candidates processed on a copy and
+    swapped in on confirmation, and a proposal policy; the light node's
+    device group.
 - `tools/`: tooling no node links: `jam` (an agent as a JAM service, from
   its builder's side), `jam-dev` (a PolkaJam testnet's driver), `kreivo`
   (a client of Kreivo's spaces pallet, its mock and the conformance

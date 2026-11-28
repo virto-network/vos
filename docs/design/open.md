@@ -568,6 +568,19 @@ are under "Identity and privacy" above.
   (`light-node.md` §3.4, §3.6); pipelined `since` reads past each scope's
   first page (the first are asked ahead, `light-node.md` §3.6), and
   re-reading an envelope passed over once a later archive opens it.
+- **A scope's held nodes, shared by its authors** [known limit, dated
+  2026-11-28]: merkle-crdt holds a node that arrives before its parents
+  within bounds per scope (4,096 nodes, 32 MiB) and per author (256
+  nodes), and drops one past them, which applies only when delivered
+  again. Every device of the user's is an author of each scope, so one
+  device, a faulty one or one the device set removed whose nodes still
+  arrive, can take most of a scope's held room with nodes whose parents
+  never come; the other devices' nodes that arrive early are then
+  dropped until they are delivered again, and the held nodes never
+  expire, since `vos-light` calls no `Replica::drop_held`. The fix is a
+  policy of the light node's: drop an author's held nodes when the
+  device set removes it, and share the room fairly between authors when
+  a bound is met.
 - **An encrypted export file** under the kit's key [E16].
 - **Pluggable transports** (obfs4 through lyrebird, Snowflake, WebTunnel)
   beside the plain bridges [E22]; **SSH over QUIC**, or a roaming
