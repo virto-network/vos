@@ -3,13 +3,17 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
-/// The longest row key a replica writes: fjall's limit.
+/// The longest row key a replica writes. A [`Store`] commits only row keys
+/// of 1 to this many bytes, so a store whose keys are bounded by a 16-bit
+/// length takes every row it is given; a read may ask for any key.
 pub const MAX_ROW_KEY: usize = 65_535;
 
-/// The longest row value a replica writes: fjall's limit.
+/// The longest row value a replica writes. A [`Store`] commits only values
+/// of at most this many bytes, so a store whose values are bounded by a
+/// 32-bit length takes every row it is given.
 pub const MAX_ROW_VALUE: usize = u32::MAX as usize;
 
-/// Whether a store takes a row with this key and value.
+/// Whether a row with this key and value is within the row bounds.
 pub(crate) fn row_fits(key: &[u8], value: Option<&[u8]>) -> bool {
     !key.is_empty()
         && key.len() <= MAX_ROW_KEY
@@ -33,8 +37,10 @@ pub trait Rows {
 }
 
 /// A node being applied: its identity, its author's position, and its
-/// operations. An operation's stable id is the node's (author, seq) and
-/// the operation's index in `ops`.
+/// operations. An operation's id is the node's CID and the operation's
+/// index in `ops`, unique always; the node's (author, seq) and the index
+/// are not unique if the author equivocates, since two nodes then share
+/// (author, seq).
 pub struct Event<'a, H: Hasher, O> {
     /// The node's CID.
     pub cid: &'a Cid<H>,
@@ -56,18 +62,25 @@ pub struct Event<'a, H: Hasher, O> {
 /// through [`Rows`].
 ///
 /// Each node is applied exactly once, after all its parents, local nodes
-/// included. Concurrent nodes arrive in any order, so the result must not
-/// depend on it: that, and keeping nothing outside the rows, is the
-/// implementation's contract. Equivocating nodes are applied too; they
-/// are filtered when read, by the replica's
-/// [`equivocations`](crate::Replica::equivocations), which the second of
-/// two nodes at one number also tells its apply
-/// ([`Event::equivocation`]), so the filter's rows commit with it.
+/// included. The implementation's contract:
 ///
-/// An error aborts the whole batch: nothing it applied is committed, and a
-/// feed's page that fails stays unread. An operation the implementation
-/// cannot apply yet (a kind it does not know) is therefore kept in its own
-/// rows and applied later, never returned as an error.
+/// - **No dependence on the order of concurrent nodes**, which arrive in
+///   any order.
+/// - **No dependence on which of two equivocating nodes is told.**
+///   Equivocating nodes are applied too, and filtered when read, by the
+///   replica's [`equivocations`](crate::Replica::equivocations). The second
+///   of two nodes at one number to arrive is told so
+///   ([`Event::equivocation`]), so the filter's rows commit with it; which
+///   one that is differs between replicas, and the first one's operations
+///   were applied unmarked. A CRDT that overwrites (a last-writer
+///   register) therefore keeps enough to filter them when read.
+/// - **Never failing on a peer's content.** An error aborts the whole
+///   batch: nothing it applied is committed, and a feed's page that fails
+///   stays unread, so a node that always fails stops every batch that
+///   brings it. An operation the implementation cannot apply yet (a kind
+///   it does not know) is kept in its own rows and applied later, never
+///   returned as an error.
+/// - **Nothing kept outside the rows.**
 pub trait Apply<H: Hasher, O> {
     /// Why applying failed.
     type Error;
@@ -84,12 +97,12 @@ impl<H: Hasher, O, F: FnMut(Event<'_, H, O>, &mut dyn Rows)> Apply<H, O> for F {
 }
 
 /// Rows over a store under a batch's writes. A read the store fails is
-/// kept, and fails the batch; so does a write no store takes.
+/// kept, and fails the batch; so does a write past the row bounds.
 pub(crate) struct Overlay<'a, H: Hasher, S: Store<H>> {
     store: &'a S,
     written: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
     error: Option<S::Error>,
-    /// Whether a write was past a store's limits.
+    /// Whether a write was past the row bounds.
     unfit: bool,
     hasher: PhantomData<H>,
 }
@@ -106,8 +119,8 @@ impl<'a, H: Hasher, S: Store<H>> Overlay<'a, H, S> {
     }
 
     /// Apply `node` to `crdt` through these rows. The store's error comes
-    /// first, which the CRDT may have seen as a missing row, then a row no
-    /// store takes (whose write the CRDT may have read back as missing),
+    /// first, which the CRDT may have seen as a missing row, then a row past
+    /// the bounds (whose write the CRDT may have read back as missing),
     /// then the CRDT's.
     pub(crate) fn apply<O, A: Apply<H, O>>(
         &mut self,

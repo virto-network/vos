@@ -25,7 +25,7 @@ default:
 # `phone`) or a release (`release`, `vendor-verifier`).
 
 # The fast suites' crates, which `check` and `gate` run.
-core_crates := "-p vos-pvm -p vos-pvm-compiler -p vos-pvm-program -p vos-pvm-codec -p vos-pvm-codec-derive -p vos-pvm-proof-derive -p vos-raft -p merkle-crdt -p vos-mls -p vos-pvm-precompiles -p vos-pvm-poseidon2 -p vos-pvm-proof-verifier -p vos-abi -p vos-wire -p vos-tree -p vos-jam -p vos-pvm-recair-air -p vos-pvm-final-verifier -p vos-anchor -p vos-statement -p vos-statement-service --features vos-anchor/vectors,vos-statement/fixtures"
+core_crates := "-p vos-pvm -p vos-pvm-compiler -p vos-pvm-program -p vos-pvm-codec -p vos-pvm-codec-derive -p vos-pvm-proof-derive -p merkle-crdt -p vmls -p vnet -p vraft -p vos-raft -p vos-mls -p vos-pvm-precompiles -p vos-pvm-poseidon2 -p vos-pvm-proof-verifier -p vos-abi -p vos-wire -p vos-tree -p vos-jam -p vos-pvm-recair-air -p vos-pvm-final-verifier -p vos-anchor -p vos-statement -p vos-statement-service --features vos-anchor/vectors,vos-statement/fixtures"
 
 # The agent's suites' crates, which `check` and `gate` run.
 agent_crates := "-p vos-exec -p vos-light -p vos-sdk -p vos-sdk-macros -p vos-testkit -p vos-checker -p vos-api -p vos-http -p vos-gateway -p vos-node -p vos-node-prover -p vos-venue -p vos-kreivo -p vos-net -p vos-cli -p vos-jam-dev -p vos-scale -p vos-keeper"
@@ -293,14 +293,16 @@ fmt-check:
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
 
 # The docs' links: none broken, and none from a public doc to a private
-# item; and the proof docs' tripwire (`tools/gates/docs.py`): no doc names
-# deleted code as built, every path the audit map names exists, and
-# SECURITY.md names every fuzz target.
+# item (vraft's with its simulator too, the `sim` feature); and the proof
+# docs' tripwire (`tools/gates/docs.py`): no doc names deleted code as
+# built, every path the audit map names exists, and SECURITY.md names
+# every fuzz target.
 doc-check:
     python3 -I tools/gates/docs.py
     with-env { RUSTDOCFLAGS: "-D rustdoc::broken_intra_doc_links -D rustdoc::private_intra_doc_links" } { cargo doc --workspace --no-deps --quiet }
     with-env { RUSTDOCFLAGS: "-D rustdoc::broken_intra_doc_links -D rustdoc::private_intra_doc_links" } { \
         cargo doc -p vos-venue -p vos-kreivo --features vos-venue/model,vos-kreivo/kreivo-mock --no-deps --quiet }
+    with-env { RUSTDOCFLAGS: "-D rustdoc::broken_intra_doc_links -D rustdoc::private_intra_doc_links" } { cargo doc -p vraft --features sim --no-deps --quiet }
 
 # Every feature set's lints, with `gate`'s (`ci` runs both).
 clippy:
@@ -888,11 +890,13 @@ check-no-debug-internals: (_forbidden "debug-internals") _debug-names-absent
 check-no-store-dump: (_forbidden "store-dump")
     print "no store dump in a production build"
 
-# The builds without std. vos-raft and merkle-crdt (without its fjall store)
-# for an embedded target, on core and alloc alone, built from the
-# toolchain's source. The proof verifier, which reads
-# every admitted format, with the proof crate's verifier path under it: both are `no_std`
-# crates, so a `std` path in either fails the build. The verifier builds for
+# The builds without std, for an embedded target on core and alloc
+# alone, built from the toolchain's source. merkle-crdt, without its
+# `std` feature. vraft, the Raft core, with and without its simulator
+# (the `sim` feature). The proof verifier, which reads every admitted
+# format, with the proof crate's verifier path under it: both are
+# `no_std` crates, so a `std` path in either fails the build. The
+# verifier builds for
 # the same embedded target, where no dependency has std either, and for
 # wasm32, the target of an on-chain verifier; the workspace's toolchain file
 # installs wasm32.
@@ -913,6 +917,8 @@ check-no-store-dump: (_forbidden "store-dump")
 check-no-std:
     cargo build -p vos-raft --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     cargo build -p merkle-crdt --no-default-features --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
+    cargo build -p vraft --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
+    cargo build -p vraft --features sim --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     cargo build -p vos-pvm-proof-verifier --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     cargo build -p vos-pvm-proof-verifier --target wasm32-unknown-unknown
     cargo build -p vos-pvm-final-verifier --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
@@ -1119,6 +1125,8 @@ gate: check doc-check deny check-locks check-venue-rules check-no-std check-no-l
     cargo clippy -p vos-venue --all-targets --quiet -- -D warnings
     cargo clippy -p vos-http --all-targets --quiet -- -D warnings
     cargo clippy -p vos-pvm-recair --no-default-features --lib --quiet -- -D warnings
+    cargo clippy -p merkle-crdt --no-default-features --lib --quiet -- -D warnings
+    cargo clippy -p vraft --lib --quiet -- -D warnings
     cargo clippy -p vos-light --lib --quiet -- -D warnings
     just clippy-prover
     cargo test {{core_crates}} ...(python3 -I tools/gates/tiers.py heavy {{core_crates}} | split row ' ')

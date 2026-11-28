@@ -42,7 +42,7 @@ testing = ["tor", "release", "dep:vos-testkit", "dep:hmac"]
 # The local agent's store.
 fjall = { workspace = true }
 # Each local instance's scope: its DAG of signed nodes, over the store.
-merkle-crdt = { workspace = true, features = ["fjall"] }
+merkle-crdt = { workspace = true }
 # The agent program's runs over it, and the interpreter they run on.
 vos-exec = { workspace = true }
 vos-pvm = { workspace = true }

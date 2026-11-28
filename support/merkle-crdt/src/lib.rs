@@ -1,29 +1,45 @@
-//! # Merkle-CRDTs
+//! # merkle-crdt
 //!
-//! A `no_std` implementation of [Merkle-CRDTs](https://arxiv.org/abs/2004.00107):
+//! A `no_std` replica for operation-based Merkle-CRDTs, after Sanjuán et
+//! al., [*Merkle-CRDTs: Merkle-DAGs meet CRDTs*](https://arxiv.org/abs/2004.00107):
 //! one scope's operations as a Merkle-DAG, each node a batch of operations
 //! signed by its author, applied to a storage-backed CRDT in causal order.
+//!
+//! The DAG and the apply (each node once, after its parents) are the
+//! paper's. The authors' signed, numbered chains, the equivocations and
+//! the bounds are not in it. Its DAG-Syncer and Broadcaster, which fetch
+//! and announce nodes, are the caller's. The paper's children are the
+//! parents here, and its roots the heads.
 //!
 //! - **Nodes** ([`Node`]) are content-addressed: a node's [`Cid`] is the
 //!   hash of its bytes, and it names its parents by theirs. It carries its
 //!   author's key, the author's sequence number and an ed25519 signature
-//!   over the operations and the parents.
+//!   over the scope, the author, the number, the operations and the
+//!   parents.
 //! - **A replica** ([`Replica`]) applies only the nodes it has not applied,
 //!   in causal order, onto the rows it already has; a node whose parents
 //!   are missing is held until they arrive. A local operation is applied
 //!   in place. Each batch is one atomic [`Store`] commit.
+//! - **Storage** is the caller's: it implements [`Store`] over its own
+//!   database, and may carry its own writes in the same commit.
+//!   [`MemStore`] keeps a scope in memory, for tests.
 //! - **Authors' chains**: an author numbers its nodes from 0, each naming
 //!   the previous among its parents. Two nodes at one number are an
 //!   [`Equivocation`]: both kept, reported, and filtered by the CRDT's reads.
 //! - **Fetching** is the caller's, sans I/O: it delivers nodes' bytes to
-//!   [`Replica::ingest`] in any order and batching, and asks
-//!   [`Replica::wanted`], [`Replica::have`] or [`Replica::cursor`] what to
-//!   fetch next.
+//!   [`Replica::ingest`] in any batching. A node that arrives before its
+//!   parents is held, up to the held bounds ([`MAX_HELD`]); past them it is
+//!   dropped and must be delivered again. [`Replica::wanted`] names the
+//!   parents missing, [`Replica::have`] and [`Replica::cursor`] where to
+//!   go on from: a gap longer than the bounds is fetched oldest first, or
+//!   delivered in one batch, which orders any number of nodes itself.
 //! - **The CRDT** ([`Apply`]) writes only through [`Rows`], so its state
 //!   commits with the nodes it came from.
 //!
-//! The DAG gives causal delivery, not convergence: [`Apply`] must give the
-//! same rows for every causal order of the same nodes.
+//! Replicas that applied the same nodes have the same DAG and the same
+//! heads. Their rows are the same only if [`Apply`] gives the same rows
+//! for every causal order of the same nodes, whichever of two
+//! equivocating nodes came second.
 //!
 //! Every ed25519 key is an author: the library admits any node whose
 //! signature checks. A caller whose scope has a set of writers checks a
@@ -69,6 +85,11 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
+// The README's example, compiled and run as a doc test.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
 mod apply;
 mod cid;
 mod encode;
@@ -77,9 +98,6 @@ mod node;
 mod replica;
 mod signed;
 mod store;
-
-#[cfg(feature = "fjall")]
-mod store_fjall;
 
 pub use apply::{Apply, Event, MAX_ROW_KEY, MAX_ROW_VALUE, Rows};
 pub use cid::Cid;
@@ -91,6 +109,3 @@ pub use replica::{
 };
 pub use signed::{Author, Refusal, Scope, Validated, validate};
 pub use store::{Applied, Changes, Loaded, MemStore, Store};
-
-#[cfg(feature = "fjall")]
-pub use store_fjall::{FjallError, FjallStore};

@@ -54,6 +54,11 @@ target = "simulated"
 seconds = 49
 
 [[heavy]]
+package = "vraft"
+target = "simulated"
+seconds = 49
+
+[[heavy]]
 package = "vos-node"
 target = "ingress"
 seconds = 43

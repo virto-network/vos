@@ -18,8 +18,9 @@ members = [
     "node/prover",
     "node/kernel-tests",
     "support/vos-raft",
-    "support/merkle-crdt",
     "support/mls",
+    "support/vraft",
+    "support/vnet",
     "pvm/runtime",
     "pvm/compiler",
     "pvm/program",
@@ -40,6 +41,8 @@ members = [
     "pvm/proof/derive",
     "pvm/proof/verifier",
     "pvm/bench",
+    "support/merkle-crdt",
+    "support/vmls",
     "tools/jam",
     "tools/jam-dev",
     "tools/kreivo",
@@ -67,8 +70,9 @@ default-members = [
     "node/venue",
     "node/prover",
     "support/vos-raft",
-    "support/merkle-crdt",
     "support/mls",
+    "support/vraft",
+    "support/vnet",
     "pvm/runtime",
     "pvm/compiler",
     "pvm/program",
@@ -89,6 +93,8 @@ default-members = [
     "pvm/proof/derive",
     "pvm/proof/verifier",
     "pvm/bench",
+    "support/merkle-crdt",
+    "support/vmls",
     "tools/keeper",
 ]
 exclude = [
@@ -199,8 +205,9 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.ppv-lite86]
 opt-level = 3
-# Ed25519 signing and strict verification: merkle-crdt's suites sign and
-# check every node of thousands of generated DAGs.
+# Ed25519 signing and strict verification: the anchors' signatures in the
+# venue rules' suites, and merkle-crdt's suites, which sign and check every
+# node of thousands of generated DAGs.
 [profile.dev.package.curve25519-dalek]
 opt-level = 3
 [profile.dev.package.ed25519-dalek]
@@ -228,7 +235,6 @@ vos-pvm-recair = { path = "pvm/proof/recair", default-features = false }
 vos-pvm-device = { path = "pvm/proof/device" }
 vos-pvm-final-verifier = { path = "pvm/proof/final-verifier" }
 vos-light = { path = "node/light" }
-merkle-crdt = { path = "support/merkle-crdt" }
 vos-mls = { path = "support/mls" }
 vos-statement = { path = "pvm/proof/statement" }
 vos-anchor = { path = "pvm/proof/anchor" }
@@ -239,6 +245,7 @@ vos-pvm-program = { path = "pvm/program" }
 vos-wire = { path = "agent/wire" }
 vos-abi = { path = "pvm/abi" }
 vos-tree = { path = "pvm/tree" }
+merkle-crdt = { path = "support/merkle-crdt" }
 vos-exec = { path = "node/exec" }
 vos-net = { path = "node/net" }
 vos-api = { path = "node/api" }

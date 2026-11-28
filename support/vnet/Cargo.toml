@@ -1,0 +1,18 @@
+[package]
+name = "vnet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A network of nodes known by their ed25519 keys: QUIC channels authenticated by those keys, classes of traffic the caller defines, and streams by id or by frame."
+
+[dependencies]
+event-listener = "5"
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-smol", "rustls-ring"] }
+quinn-proto = { version = "0.11.19", default-features = false }
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+smol = "2"
+tracing = "0.1"
+
+[dev-dependencies]
+ed25519-dalek = "2"
