@@ -5,14 +5,12 @@
 
 use std::sync::Arc;
 
-use super::Protocol;
-
-/// What an endpoint's stateless-reset key is derived under, after the
-/// caller's domain and before the endpoint's protocol.
-const RESET_LABEL: &[u8] = b"stateless-reset/v2/";
+/// What an endpoint's stateless-reset key is derived under, before the
+/// endpoint's ALPN name.
+const RESET_LABEL: &[u8] = b"vnet/stateless-reset/";
 /// What the key that marks an endpoint's connection ids is derived under,
-/// after the caller's domain and before the endpoint's protocol.
-const CONNECTION_IDS_LABEL: &[u8] = b"connection-ids/v2/";
+/// before the endpoint's ALPN name.
+const CONNECTION_IDS_LABEL: &[u8] = b"vnet/connection-ids/";
 /// A connection id's random bytes, then its mark's.
 const ID_RANDOM: usize = 8;
 const ID_MARK: usize = 8;
@@ -22,12 +20,14 @@ struct EndpointKeys {
     connection_ids: ring::hmac::Key,
 }
 
-/// The keys of the endpoint of `protocol` for the node whose secret seed
-/// is `secret`.
-fn keys(secret: &[u8; 32], protocol: &Protocol) -> EndpointKeys {
+/// The keys of the endpoint of protocol `alpn` for the node whose secret
+/// seed is `secret`: each an HMAC-SHA256 under the secret of its label,
+/// the ALPN name's length (a u64, big-endian) and the name.
+fn keys(secret: &[u8; 32], alpn: &[u8]) -> EndpointKeys {
     let derive = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret);
+    let length = (alpn.len() as u64).to_be_bytes();
     let key = |label: &[u8]| {
-        let label = [&protocol.domain[..], label, &protocol.alpn[..]].concat();
+        let label = [label, &length[..], alpn].concat();
         ring::hmac::Key::new(
             ring::hmac::HMAC_SHA256,
             ring::hmac::sign(&derive, &label).as_ref(),
@@ -39,14 +39,14 @@ fn keys(secret: &[u8; 32], protocol: &Protocol) -> EndpointKeys {
     }
 }
 
-/// The configuration of the endpoint of `protocol`, QUIC version 1 only. A
-/// restarted node resets at once the connections its last run held: its
-/// stateless resets are keyed by the node's secret and the protocol, and
-/// so is the mark on its connection ids, which it checks before resetting
-/// (a packet for an id it never made, or an endpoint of another protocol
-/// made, is dropped).
-pub(super) fn endpoint(secret: &[u8; 32], protocol: &Protocol) -> quinn::EndpointConfig {
-    let keys = keys(secret, protocol);
+/// The configuration of the endpoint of protocol `alpn`, QUIC version 1
+/// only. A restarted node resets at once the connections its last run
+/// held: its stateless resets are keyed by the node's secret and the
+/// protocol, and so is the mark on its connection ids, which it checks
+/// before resetting (a packet for an id it never made, or an endpoint of
+/// another protocol made, is dropped).
+pub(super) fn endpoint(secret: &[u8; 32], alpn: &[u8]) -> quinn::EndpointConfig {
+    let keys = keys(secret, alpn);
     let mut config = quinn::EndpointConfig::new(Arc::new(keys.reset));
     let key = keys.connection_ids;
     config.cid_generator(move || {
@@ -116,19 +116,11 @@ fn equal(a: &[u8], b: &[u8]) -> bool {
 mod tests {
     use super::*;
 
-    /// Two protocols one node's secret may serve.
-    fn protocol(alpn: &[u8]) -> Protocol {
-        Protocol {
-            alpn: alpn.to_vec(),
-            domain: b"test/".to_vec(),
-        }
-    }
-
-    /// The connection ids the endpoint of `protocol` makes, for the node
-    /// whose secret seed is `secret`.
-    fn ids(secret: [u8; 32], protocol: &Protocol) -> MarkedIds {
+    /// The connection ids the endpoint of protocol `alpn` makes, for the
+    /// node whose secret seed is `secret`.
+    fn ids(secret: [u8; 32], alpn: &[u8]) -> MarkedIds {
         MarkedIds {
-            key: keys(&secret, protocol).connection_ids,
+            key: keys(&secret, alpn).connection_ids,
             random: ring::rand::SystemRandom::new(),
         }
     }
@@ -136,24 +128,17 @@ mod tests {
     #[test]
     fn connection_ids_are_new_and_marked() {
         use quinn_proto::ConnectionIdGenerator;
-        let (one, other) = (protocol(b"one"), protocol(b"other"));
-        let mut ours = ids([5; 32], &one);
+        let mut ours = ids([5; 32], b"one");
         let first = ours.generate_cid();
         let second = ours.generate_cid();
         assert_ne!(first, second);
         assert_eq!(first.len(), 16);
         assert!(ours.validate(&first).is_ok());
         // A restarted run knows them; another node's, or a forged one, not.
-        assert!(ids([5; 32], &one).validate(&first).is_ok());
-        assert!(ids([6; 32], &one).validate(&first).is_err());
-        // Nor does the node's endpoint of another protocol, or of another
-        // domain.
-        assert!(ids([5; 32], &other).validate(&first).is_err());
-        let elsewhere = Protocol {
-            domain: b"elsewhere/".to_vec(),
-            ..one.clone()
-        };
-        assert!(ids([5; 32], &elsewhere).validate(&first).is_err());
+        assert!(ids([5; 32], b"one").validate(&first).is_ok());
+        assert!(ids([6; 32], b"one").validate(&first).is_err());
+        // Nor does the node's endpoint of another protocol.
+        assert!(ids([5; 32], b"other").validate(&first).is_err());
         let mut forged = first.to_vec();
         forged[15] ^= 1;
         assert!(ours.validate(&quinn::ConnectionId::new(&forged)).is_err());
@@ -163,30 +148,31 @@ mod tests {
         );
     }
 
-    /// An endpoint's keys are derived under the domain, the key's label and
-    /// the protocol, in that order.
+    /// The reset token of an id and the mark of an id's random bytes, for
+    /// the secret seed `[4; 32]` and the ALPN name `p/1`: computed apart
+    /// from the crate, as HMAC-SHA256 under the secret of
+    /// `vnet/stateless-reset/` (or `vnet/connection-ids/`), the name's
+    /// length as eight bytes and the name, then HMAC-SHA256 under that key
+    /// of the id (sixteen bytes `0x11`, the token its first 16 bytes) or of
+    /// the random bytes (eight bytes `0x22`, the mark its first 8).
     #[test]
-    fn the_endpoint_keys_are_derived_under_domain_label_and_protocol() {
-        let secret = [4; 32];
-        let keys = keys(
-            &secret,
-            &Protocol {
-                alpn: b"p/1".to_vec(),
-                domain: b"d/".to_vec(),
-            },
-        );
-        let tag = |key: &ring::hmac::Key| ring::hmac::sign(key, b"x").as_ref().to_vec();
-        let derived = |label: &[u8]| {
-            let derive = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &secret);
-            ring::hmac::Key::new(
-                ring::hmac::HMAC_SHA256,
-                ring::hmac::sign(&derive, label).as_ref(),
-            )
-        };
-        assert_eq!(tag(&keys.reset), tag(&derived(b"d/stateless-reset/v2/p/1")));
+    fn the_endpoint_keys_are_derived_as_stated() {
+        let keys = keys(&[4; 32], b"p/1");
+        let token = ring::hmac::sign(&keys.reset, &[0x11; 16]);
         assert_eq!(
-            tag(&keys.connection_ids),
-            tag(&derived(b"d/connection-ids/v2/p/1"))
+            token.as_ref()[..16],
+            [
+                0xc4, 0x5e, 0x15, 0x76, 0x73, 0x12, 0x13, 0x4c, 0xfa, 0x08, 0x1c, 0x75, 0xa6, 0x54,
+                0x16, 0x89
+            ]
+        );
+        let ids = MarkedIds {
+            key: keys.connection_ids,
+            random: ring::rand::SystemRandom::new(),
+        };
+        assert_eq!(
+            ids.mark(&[0x22; 8]),
+            [0x19, 0xfc, 0x6b, 0x61, 0xf5, 0x8a, 0x3b, 0x4b]
         );
     }
 
@@ -195,13 +181,12 @@ mod tests {
         let secret = [9; 32];
         let tag = |key: &ring::hmac::Key| ring::hmac::sign(key, b"x").as_ref().to_vec();
         let raw = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &secret);
-        let one = protocol(b"one");
-        let reset = keys(&secret, &one).reset;
+        let reset = keys(&secret, b"one").reset;
         assert_ne!(tag(&reset), tag(&raw));
         // It is the same across runs, so resets survive a restart; and
         // each protocol's endpoint has its own.
-        assert_eq!(tag(&reset), tag(&keys(&secret, &one).reset));
-        assert_ne!(tag(&reset), tag(&keys(&secret, &protocol(b"other")).reset));
+        assert_eq!(tag(&reset), tag(&keys(&secret, b"one").reset));
+        assert_ne!(tag(&reset), tag(&keys(&secret, b"other").reset));
     }
 
     /// An endpoint, sent a packet bearing a connection id the same node's
@@ -214,13 +199,12 @@ mod tests {
         use quinn_proto::ConnectionIdGenerator;
 
         let secret = [5; 32];
-        let (peers, other) = (protocol(b"peers"), protocol(b"other"));
-        let id = ids(secret, &peers).generate_cid();
+        let id = ids(secret, b"peers").generate_cid();
         let runner = Runner::start().unwrap();
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let address = socket.local_addr().unwrap();
         let _endpoint = quinn::Endpoint::new(
-            endpoint_config(&secret, &other),
+            endpoint_config(&secret, b"other"),
             None,
             socket,
             Arc::new(Runtime(runner.spawner())),
@@ -241,11 +225,11 @@ mod tests {
             "the endpoint answered another protocol's connection id"
         );
         // An id of its own it does answer, with that id's reset token.
-        let own = ids(secret, &other).generate_cid();
+        let own = ids(secret, b"other").generate_cid();
         packet[1..1 + own.len()].copy_from_slice(&own);
         anyone.send_to(&packet, address).unwrap();
         let (length, _) = anyone.recv_from(&mut answer).expect("a stateless reset");
-        let reset = keys(&secret, &other).reset;
+        let reset = keys(&secret, b"other").reset;
         let token = ring::hmac::sign(&reset, &own);
         assert_eq!(&answer[length - 16..length], &token.as_ref()[..16]);
     }

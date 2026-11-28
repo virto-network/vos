@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use smol::future::FutureExt;
-use vnet::quic::{Config, Protocol, Quic};
+use vnet::quic::{Config, Quic};
 use vnet::{
     Arrivals, Class, ClassSpec, Classes, Incoming, Network, NodeKey, Peer, Refused, Streams,
     public_key,
@@ -61,13 +61,6 @@ pub fn with_frames(max_frame: [usize; 4]) -> Classes {
 /// The peers' protocol.
 pub const ALPN: &[u8] = b"test/1";
 
-pub fn protocol() -> Protocol {
-    Protocol {
-        alpn: ALPN.to_vec(),
-        domain: b"test/".to_vec(),
-    }
-}
-
 /// Node `number`'s secret seed.
 pub fn secret(number: u8) -> [u8; 32] {
     [number; 32]
@@ -92,7 +85,7 @@ pub fn vacant_address() -> SocketAddr {
 
 /// Node `number`'s configuration, on any port.
 pub fn config(number: u8) -> Config {
-    Config::new(secret(number), any_port(), protocol(), classes())
+    Config::new(secret(number), any_port(), ALPN.to_vec(), classes())
 }
 
 pub fn bind(number: u8) -> (Quic, Arrivals) {
@@ -103,7 +96,12 @@ pub fn bind(number: u8) -> (Quic, Arrivals) {
 pub async fn rebind(number: u8, address: SocketAddr) -> (Quic, Arrivals) {
     let started = Instant::now();
     loop {
-        match Quic::bind(Config::new(secret(number), address, protocol(), classes())) {
+        match Quic::bind(Config::new(
+            secret(number),
+            address,
+            ALPN.to_vec(),
+            classes(),
+        )) {
             Ok(bound) => return bound,
             Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
                 // A bound on the wait, not what is tested: a loaded host

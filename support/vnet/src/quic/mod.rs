@@ -97,42 +97,17 @@ mod code {
     pub const REPLACED: VarInt = VarInt::from_u32(5);
 }
 
-/// The protocol an endpoint speaks, the caller's: its name, and the
-/// domain its keys are derived under.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Protocol {
-    /// The ALPN protocol name, 1 to 255 bytes: an endpoint takes only a
-    /// connection that names it.
-    pub alpn: Vec<u8>,
-    /// What the endpoint's stateless-reset key and the mark on its
-    /// connection ids are derived under, from the node's secret, before a
-    /// label of each key's and the ALPN name: so the keys of one secret's
-    /// endpoints differ by protocol, and an application's differ from
-    /// every other use of the secret it makes. The three are joined
-    /// without framing, so a domain should end in a separator (`/`) and
-    /// one application's domains not be prefixes of each other.
-    pub domain: Vec<u8>,
-}
-
-impl Protocol {
-    fn check(&self) -> io::Result<()> {
-        if self.alpn.is_empty() || self.alpn.len() > 255 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "an ALPN name of 1 to 255 bytes",
-            ));
-        }
-        Ok(())
-    }
-}
-
 /// A node's endpoint.
 pub struct Config {
     /// The node's secret seed: its key, and what its stateless-reset and
     /// connection-id keys are derived from.
     pub secret: [u8; 32],
     pub listen: SocketAddr,
-    pub protocol: Protocol,
+    /// The ALPN protocol name, 1 to 255 bytes: the endpoint takes only a
+    /// connection that names it, and its stateless-reset and connection-id
+    /// keys are derived under it, so one secret's endpoints of different
+    /// protocols have different keys.
+    pub alpn: Vec<u8>,
     pub classes: Classes,
     pub peers: Vec<Peer>,
     /// Streams a peer may hold open at once on its connection to this
@@ -180,11 +155,11 @@ impl Default for Handshakes {
 }
 
 impl Config {
-    pub fn new(secret: [u8; 32], listen: SocketAddr, protocol: Protocol, classes: Classes) -> Self {
+    pub fn new(secret: [u8; 32], listen: SocketAddr, alpn: Vec<u8>, classes: Classes) -> Self {
         Self {
             secret,
             listen,
-            protocol,
+            alpn,
             classes,
             peers: Vec::new(),
             streams: STREAMS,
@@ -197,7 +172,9 @@ impl Config {
     /// Refuse what would panic, stall or never take a frame.
     fn check(&self) -> io::Result<()> {
         let refuse = |what: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, what.to_owned()));
-        self.protocol.check()?;
+        if self.alpn.is_empty() || self.alpn.len() > 255 {
+            return refuse("an ALPN name of 1 to 255 bytes");
+        }
         if self.streams == 0 || self.assembling == 0 {
             return refuse("no stream, or no frame, a peer may send");
         }
@@ -249,14 +226,14 @@ impl Quic {
         let listed = Arc::clone(&table);
         let configured: Expect =
             Arc::new(move |key| listed.read().expect("the peer table").contains(key));
-        let mut server = server(&identity, configured, &config.protocol.alpn, accepting);
+        let mut server = server(&identity, configured, &config.alpn, accepting);
         // Peers have configured addresses, so a connection never moves to
         // another.
         server.migration(false);
         let socket = std::net::UdpSocket::bind(config.listen)?;
         let runner = Runner::start()?;
         let endpoint = quinn::Endpoint::new(
-            ids::endpoint(&config.secret, &config.protocol),
+            ids::endpoint(&config.secret, &config.alpn),
             Some(server),
             socket,
             Arc::new(Runtime(runner.spawner())),
@@ -277,7 +254,7 @@ impl Quic {
             admission: Arc::new(Admission::new(Handshakes::default())),
             deliver,
             classes: config.classes,
-            alpn: config.protocol.alpn,
+            alpn: config.alpn,
             quiet: config.quiet,
             assembling: config.assembling,
             spawner: runner.spawner(),
@@ -521,12 +498,12 @@ pub fn client_config(
     client(&Identity::new(secret), alpn, server, transport)
 }
 
-/// The endpoint's configuration of `protocol` for the node whose secret
-/// seed is `secret`, as a [`Quic`] endpoint's: QUIC version 1, its
-/// stateless resets and connection ids keyed by the secret and the
-/// protocol, apart from the secret's endpoints of other protocols.
-pub fn endpoint_config(secret: &[u8; 32], protocol: &Protocol) -> quinn::EndpointConfig {
-    ids::endpoint(secret, protocol)
+/// The endpoint's configuration of protocol `alpn` for the node whose
+/// secret seed is `secret`, as a [`Quic`] endpoint's: QUIC version 1, its
+/// stateless resets and connection ids keyed by the secret and the ALPN
+/// name, apart from the secret's endpoints of other protocols.
+pub fn endpoint_config(secret: &[u8; 32], alpn: &[u8]) -> quinn::EndpointConfig {
+    ids::endpoint(secret, alpn)
 }
 
 /// The configured peers' keys: what the accepting side takes.
@@ -594,15 +571,11 @@ mod tests {
             max_age: None,
         }])
         .unwrap();
-        let protocol = Protocol {
-            alpn: b"test/1".to_vec(),
-            domain: b"test/".to_vec(),
-        };
         let config = || {
             Config::new(
                 [1; 32],
                 "127.0.0.1:0".parse().unwrap(),
-                protocol.clone(),
+                b"test/1".to_vec(),
                 classes.clone(),
             )
         };
@@ -622,13 +595,7 @@ mod tests {
             ..config()
         }));
         for alpn in [Vec::new(), vec![b'a'; 256]] {
-            assert!(refused(Config {
-                protocol: Protocol {
-                    alpn,
-                    ..protocol.clone()
-                },
-                ..config()
-            }));
+            assert!(refused(Config { alpn, ..config() }));
         }
         assert!(Quic::bind(config()).is_ok());
     }
