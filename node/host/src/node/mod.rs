@@ -410,7 +410,7 @@ impl Inner {
         for run in runs {
             let state = run.shared.state();
             stats.groups.replicas += 1;
-            stats.groups.leading += u64::from(state.role == vos_raft::Role::Leader);
+            stats.groups.leading += u64::from(state.role == vraft::Role::Leader);
             stats.groups.terms += state.term;
             stats.groups.quiet += u64::from(lock(&run.shared.quiet).is_some());
             stats.memory.log_cache += run.shared.log_cache.load(Ordering::Relaxed);

@@ -41,7 +41,7 @@ impl Driver {
     /// it proposed, and each one that waited [`BLOB_RETRY`] of the next
     /// member.
     ///
-    /// The host never gives up on a blob (vos-raft's `discard_unreported`
+    /// The host never gives up on a blob (vraft's `discard_unreported`
     /// is never called). A restart's recovery cuts an entry missing its
     /// blob only above the commit it recovers
     /// ([`crate::raft::recovery_cut`]); one at or below it is committed and

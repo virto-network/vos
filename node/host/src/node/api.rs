@@ -11,10 +11,10 @@ use vos_abi::Decode;
 use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_abi::records::unstored;
 use vos_abi::result::Outcome;
-use vos_raft::Role;
 use vos_wire::batch::{Admin, Message, Request};
 use vos_wire::ingress::{Grant, NodeId};
 use vos_wire::peer::{NodeNumber, Placement};
+use vraft::Role;
 
 use super::{CallError, Error, Inner, Node, Pending, ReplaceError, Reply};
 use crate::lock;

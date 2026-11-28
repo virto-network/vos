@@ -49,11 +49,6 @@ target = "cut_crash"
 seconds = 59
 
 [[heavy]]
-package = "vos-raft"
-target = "simulated"
-seconds = 49
-
-[[heavy]]
 package = "vraft"
 target = "simulated"
 seconds = 49

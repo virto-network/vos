@@ -1131,11 +1131,11 @@ outbox sequence numbers, which receivers deduplicate.
 
 - The catalog chooses each agent's replica set. An agent with Linear state,
   workflows or an outbox, and more than one replica, has its own Raft group
-  (vos-raft, `no_std`).
+  (vraft, `no_std`).
 - The log carries work results, not inputs; followers only accumulate.
 - Raft snapshots of agent state bound log size. Installing one costs
   O(state), never O(history).
-- **The vos-raft driver** [decided; built]. vos-raft's protocol core is
+- **The vraft driver** [decided; built]. vraft's protocol core is
   `no_std`; its driver:
   - queued proposals are appended in one batch (group commit);
   - new entries go to followers at once, with one append in flight per
@@ -1197,7 +1197,7 @@ outbox sequence numbers, which receivers deduplicate.
 - **Many active agents per node:** the scale runs hold 10^5 replicas a
   node with no election; what still misses is client latency under load
   (section 14.1, `open.md`).
-- Rebalancing uses membership changes (joint consensus exists in vos-raft).
+- Rebalancing uses membership changes (joint consensus exists in vraft).
 
 ## 11. `#[attestable]` [decided intent and direction; sizes proposed]
 
@@ -1513,7 +1513,7 @@ Around the proof:
 ## 13. Portability [decided direction]
 
 - **`no_std + alloc` core crates:** wire types, the agent and actor SDK, the
-  PVM interpreter and inner machines, vos-raft, merkle-crdt, storage traits
+  PVM interpreter and inner machines, vraft, merkle-crdt, storage traits
   and the proof verifier.
 - **`std` adapters at the edges:** the LSM engine, the networking, the
   JIT and the node's API; the gateway (tokio) never links into the node.
@@ -1540,7 +1540,7 @@ Around the proof:
   warns once.
 - A future bare-metal light client runs Merge replicas and proof
   verification on the interpreter.
-- The shared-executor Raft driver keeps vos-raft's core free of threads.
+- The shared-executor Raft driver keeps vraft's core free of threads.
 
 ## 14. Performance budgets [decided]
 

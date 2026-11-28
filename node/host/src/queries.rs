@@ -12,10 +12,10 @@ use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_abi::keys;
 use vos_abi::records::{Installed, unstored};
 use vos_abi::result::Outcome;
-use vos_raft::core::ReadIndexError;
 use vos_wire::batch::{Query, Work};
 use vos_wire::ingress::{Consistency, Rejection, Response};
 use vos_wire::peer::{NodeNumber, PeerMessage};
+use vraft::core::ReadIndexError;
 
 use crate::asking::{PAUSE, REASK, pause};
 use crate::fault::Fault;

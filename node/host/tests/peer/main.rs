@@ -16,13 +16,13 @@ use vos_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash, Session};
 use vos_abi::result::Outcome;
 use vos_net::Class;
 use vos_node::peer::{self, Drops, Refusal, decode, from_wire, to_wire};
-use vos_raft::core::{Action, Core, Recovered, Write};
-use vos_raft::{AppendResult, Config, LogEntry, Message, Role};
 use vos_wire::ingress::{Call, Response};
 use vos_wire::peer::{
     Configuration, CreationRecord, Leading, Manifest, NodeNumber, PeerMessage, Placement, Raft,
     SnapshotAck, SnapshotChunk,
 };
+use vraft::core::{Action, Core, Recovered, Write};
+use vraft::{AppendResult, Config, LogEntry, Message, Role};
 
 const AGENT: AgentId = AgentId(7);
 

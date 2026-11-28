@@ -2,9 +2,9 @@
 //! other node of its space that it is alive, and which of the groups that
 //! node replicates it leads, at what term: what changed since the last
 //! round that node took whole, so an idle node's rounds name no group
-//! ([`vos_raft::pair`]). What a node hears goes into its peer table, which
+//! ([`vraft::pair`]). What a node hears goes into its peer table, which
 //! its groups' drivers read to vouch for their leaders and members before
-//! their own timers lapse ([`vos_raft::core::Core::vouch`]): an idle group
+//! their own timers lapse ([`vraft::core::Core::vouch`]): an idle group
 //! then sends nothing. A group whose core needs no tick but those this
 //! stands in for waits on no timer at all ([`crate::group::Quiet`]): a
 //! change to its leader's listing wakes it as it arrives, and a round
@@ -22,9 +22,9 @@ use smol::future::FutureExt;
 use vos_abi::Encode;
 use vos_abi::ids::AgentId;
 use vos_net::{Class, Incoming};
-use vos_raft::Role;
-use vos_raft::pair::{Frame, PeerTable, Round, Telling};
 use vos_wire::peer::{Leading, NodeNumber, PeerMessage};
+use vraft::Role;
+use vraft::pair::{Frame, PeerTable, Round, Telling};
 
 use crate::group::{Local, Quiet};
 use crate::node::{Inner, Known, Run};
@@ -424,7 +424,7 @@ impl Inner {
     /// vouches for, or will not by the next round: a follower whose leader
     /// has not listed the group at its term within the election timeout's
     /// lower end, a leader with a member whose node has not been heard
-    /// within its upper end, as [`vos_raft::core::Core::vouch`] judges
+    /// within its upper end, as [`vraft::core::Core::vouch`] judges
     /// them.
     fn wake_quiet(&self) {
         let (low, high) = self.settings.election_timeout_ms;

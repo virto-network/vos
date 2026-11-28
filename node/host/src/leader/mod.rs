@@ -26,8 +26,8 @@ use smol::future::FutureExt;
 use vos_abi::ids::AgentId;
 use vos_abi::keys;
 use vos_abi::result::{InputRef, Run, Step, WorkResult};
-use vos_raft::Role;
 use vos_wire::defaults;
+use vraft::Role;
 
 use crate::fault::{Fault, read};
 use crate::group::{Local, Shared, State};

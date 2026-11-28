@@ -8609,10 +8609,10 @@ dependencies = [
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-pvm-device",
- "vos-raft",
  "vos-tree",
  "vos-venue",
  "vos-wire",
+ "vraft",
 ]
 
 [[package]]
@@ -8777,10 +8777,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-raft"
-version = "0.1.0"
-
-[[package]]
 name = "vos-sdk-macros"
 version = "0.1.0"
 dependencies = [
@@ -8849,6 +8845,10 @@ dependencies = [
  "vos-sdk-macros",
  "vos-tree",
 ]
+
+[[package]]
+name = "vraft"
+version = "0.1.0"
 
 [[package]]
 name = "vsimd"

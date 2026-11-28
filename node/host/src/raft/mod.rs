@@ -1,9 +1,9 @@
-//! vos-raft's core over the node's store: what one agent's replica writes,
+//! vraft's core over the node's store: what one agent's replica writes,
 //! reads back for a peer, compacts and recovers.
 //!
 //! A data entry's Raft payload is the store's entry payload (its kind, its
 //! blobs and its body), or empty for a new leader's no-op. A configuration
-//! entry is vos-raft's own. The snapshot pointer in the core's meta is not
+//! entry is vraft's own. The snapshot pointer in the core's meta is not
 //! the host's: the log start moves only by compaction and a snapshot
 //! switch, in their own row.
 //!
@@ -18,8 +18,8 @@
 //! the log is compacted past it rather than left ending below it.
 
 use vos_abi::ids::AgentId;
-use vos_raft::core::{Load, Recovered, SnapshotSwitch, Write};
-use vos_raft::{ActiveConfigRecord, EntryKind as RaftKind, LogEntry as RaftEntry, Meta};
+use vraft::core::{Load, Recovered, SnapshotSwitch, Write};
+use vraft::{ActiveConfigRecord, EntryKind as RaftKind, LogEntry as RaftEntry, Meta};
 
 use crate::blobs::Blobs;
 use crate::storage::Change;
@@ -69,7 +69,7 @@ pub(crate) fn to_raft(index: u64, entry: &LogEntry) -> RaftEntry<NodeNumber> {
     }
 }
 
-/// What a Raft payload weighs in its log's byte counts (vos-raft's
+/// What a Raft payload weighs in its log's byte counts (vraft's
 /// `payload_weight`): its bytes, and a large result's blob, which goes once
 /// the log is compacted past the entry. A program an install names stays
 /// pinned while the agent runs it, so it weighs nothing here.
@@ -174,7 +174,7 @@ fn record(membership: Membership) -> ActiveConfigRecord<NodeNumber> {
 }
 
 /// The writer's switch to a snapshot staged under `epoch`, at `index` and
-/// `term`, with the rows vos-raft's core computed for it: one synced batch.
+/// `term`, with the rows vraft's core computed for it: one synced batch.
 pub(crate) fn switch_change(
     agent: AgentId,
     epoch: u8,

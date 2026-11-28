@@ -52,7 +52,7 @@ vos-pvm = { workspace = true }
 vos-exec = { workspace = true }
 # An install's package is an ELF: the node derives its programs.
 vos-pvm-compiler = { workspace = true }
-vos-raft = { workspace = true }
+vraft = { workspace = true }
 vos-tree = { workspace = true }
 # Where the space's representative anchors its roots.
 vos-venue = { workspace = true }

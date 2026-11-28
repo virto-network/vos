@@ -75,7 +75,7 @@ origin rather than who the member is.
   - `checker`: the exactly-once checker and the shared test harness;
     `kernel-tests`: the agent's kernels proved against its reference
     model; `fuzz`: the node API's and ingress's fuzz targets.
-- `support/`: `vos-raft` (a `no_std` Raft core with a deterministic
+- `support/`: `vraft` (a `no_std` Raft core with a deterministic
   simulator), `merkle-crdt` and `mls` (VOS's one MLS layer, over
   mls-rs).
 - `tools/`: tooling no node links: `jam` (an agent as a JAM service, from

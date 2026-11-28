@@ -1,9 +1,9 @@
 //! A group's membership as its placement: when a replica is established
 //! in it, and the placement its leader announces.
 
-use vos_raft::Role;
-use vos_raft::core::Core;
 use vos_wire::peer::{NodeNumber, Placement};
+use vraft::Role;
+use vraft::core::Core;
 
 use super::Driver;
 

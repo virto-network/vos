@@ -21,9 +21,9 @@ use vos_abi::result::{Attest, Step, WorkResult, Write};
 use vos_abi::vos_anchor::MAX_ROOT_AGE_MS;
 use vos_abi::{Decode, Encode, SpaceId, WindowClock, keys};
 use vos_node_prover::{Backlog, Host, Job, Jobs, Options, Prover, Record, Worker};
-use vos_raft::Role;
 use vos_venue::vos_statement::StatementId;
 use vos_wire::peer::{NodeNumber, PeerMessage};
+use vraft::Role;
 
 use crate::blobs::{Keep, blob_ref};
 use crate::fault::{Fault, read};

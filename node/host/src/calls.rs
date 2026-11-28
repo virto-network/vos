@@ -799,7 +799,7 @@ impl Inner {
             return;
         };
         let state = run.shared.state();
-        if state.term != term || state.role != vos_raft::Role::Leader {
+        if state.term != term || state.role != vraft::Role::Leader {
             let leader = state.leader.and_then(|leader| self.contact(leader));
             self.answer_forward(
                 from,

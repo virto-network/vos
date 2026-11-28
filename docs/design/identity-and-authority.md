@@ -479,10 +479,10 @@ origin is the sending service or space, and the authority is a proof
     unreachable.
 - **The replica's contract:**
   - **Its shape.** Not every node is a voter: quorum and commit latency
-    would grow with the space, and vos-raft has only voters today. A
+    would grow with the space, and vraft has only voters today. A
     node outside the quorum holds a read-only follower: a snapshot,
     then the log's tail. That is either a non-voting role added to
-    vos-raft, or the identity agent's applied state shipped to
+    vraft, or the identity agent's applied state shipped to
     non-members; it is chosen when the replica is built (`open.md`).
   - **Bootstrap.** A node serves ingress only once its replica has
     applied a snapshot no older than the leader's commit at its join.

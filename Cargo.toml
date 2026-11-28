@@ -17,7 +17,6 @@ members = [
     "node/venue",
     "node/prover",
     "node/kernel-tests",
-    "support/vos-raft",
     "support/mls",
     "support/vraft",
     "support/vnet",
@@ -69,7 +68,6 @@ default-members = [
     "node/cli",
     "node/venue",
     "node/prover",
-    "support/vos-raft",
     "support/mls",
     "support/vraft",
     "support/vnet",
@@ -254,7 +252,7 @@ vos-jam = { path = "tools/jam" }
 vos-kreivo = { path = "tools/kreivo" }
 vos-venue = { path = "node/venue" }
 vos-node-prover = { path = "node/prover" }
-vos-raft = { path = "support/vos-raft" }
+vraft = { path = "support/vraft" }
 vos-sdk = { path = "agent/sdk" }
 vos-sdk-macros = { path = "agent/sdk-macros" }
 # The settlement window, which the window test actor's kernel states.

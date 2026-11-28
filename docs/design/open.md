@@ -286,7 +286,7 @@ The scale results are in `core-model.md` §14, "The scale test".
 
 - **The identity agent replicated on every node** (`identity-and-authority.md`
   §6), and with it the per-call identity read; the replica's shape (a
-  non-voting vos-raft role, or the applied state shipped to non-members as
+  non-voting vraft role, or the applied state shipped to non-members as
   a read-only follower) is decided when it is built.
 - **The non-repudiation side store:** a space that wants evidence keeps the
   proofs an ingress verified. Not built; ingress logs the proven origin

@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 
 use vos_abi::abi::cap::Target;
 use vos_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
-use vos_raft::Role;
 use vos_wire::batch::Admin;
 use vos_wire::ingress::Unplaced;
 use vos_wire::peer::{CreationRecord, NodeNumber, Placement};
+use vraft::Role;
 
 use super::{Answered, CallError, Inner, Pending, ReplaceError};
 use crate::blobs::Keep;
@@ -85,10 +85,10 @@ impl Inner {
         }
         let joint = match answered.recv().await {
             Ok(Ok(index)) => index,
-            Ok(Err(vos_raft::core::ChangeMembershipError::NotLeader)) => {
+            Ok(Err(vraft::core::ChangeMembershipError::NotLeader)) => {
                 return Err(ReplaceError::Call(self.not_leader(&run.shared)));
             }
-            Ok(Err(vos_raft::core::ChangeMembershipError::InProgress)) => {
+            Ok(Err(vraft::core::ChangeMembershipError::InProgress)) => {
                 return unplaced(Unplaced::InProgress);
             }
             _ => return Err(ReplaceError::Call(CallError::Stopped)),

@@ -32,7 +32,7 @@ holds is `node/light/SECURITY.md`'s, and what a verified proof proves is
   of a group, not a node of the space that lies, which can announce a
   placement of its own. Inside the group Raft tolerates crashes, not lies:
   a replica of it that lies can break the group's safety
-  (`support/vos-raft/README.md`, "Limits").
+  (`support/vraft/README.md`, "Limits").
 - **A gateway holds no authority.** It translates
   `POST /agents/{agent}/credentialed` and `GET /time` onto the node API
   and runs none of the checks: every check is the node's, whoever relays

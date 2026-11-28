@@ -7,7 +7,7 @@ use super::NodeNumber;
 /// ones behind their writes.
 pub const LARGE_RESULT: usize = 64 << 10;
 
-// An append carries entries up to vos-raft's 1 MiB cap, or one larger entry
+// An append carries entries up to vraft's 1 MiB cap, or one larger entry
 // alone, and a work result is inline only under `LARGE_RESULT`.
 const _: () = assert!(
     vos_net::Limits::DEFAULT.consensus >= (1 << 20) + LARGE_RESULT + (64 << 10),

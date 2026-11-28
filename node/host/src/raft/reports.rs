@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use vos_raft::core::Write;
+use vraft::core::Write;
 
 use crate::store::NodeNumber;
 

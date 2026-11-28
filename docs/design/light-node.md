@@ -226,7 +226,7 @@ are not built (each in `open.md`):
   or the transpiler, and installs no package another transpiler derived
   (`release::TRANSPILER`).
 
-**Not embedded:** Raft (`vos-raft`) and every group loop; ingress serving
+**Not embedded:** Raft (`vraft`) and every group loop; ingress serving
 of any kind (the light node listens on no socket; sync and calls are
 outbound); the peer network (`vos-net`); the recursion prover (folds,
 leaves, the wrap), venues, anchors, JAM and Kreivo clients; the

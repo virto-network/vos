@@ -35,8 +35,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use vos_abi::ids::AgentId;
 use vos_abi::{Decode, SpaceId};
 use vos_net::Class;
-use vos_raft::{AppendResult, EntryKind, LogEntry, Message};
 use vos_wire::peer::{self, NodeNumber, PeerMessage, Placement, Raft, SnapshotChunk};
+use vraft::{AppendResult, EntryKind, LogEntry, Message};
 
 /// The wire's message for the core's.
 pub fn to_wire(message: &Message<NodeNumber>) -> Raft {

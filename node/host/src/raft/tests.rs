@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use vos_abi::result::Write as StateWrite;
-use vos_raft::core::{Action, Answer, Core};
-use vos_raft::{Config, Message, Role};
+use vraft::core::{Action, Answer, Core};
+use vraft::{Config, Message, Role};
 
 use super::*;
 use crate::NoHooks;

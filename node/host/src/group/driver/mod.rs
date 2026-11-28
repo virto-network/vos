@@ -7,11 +7,11 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use smol::future::FutureExt;
-use vos_raft::core::{
+use vos_wire::peer::{NodeNumber, Order, PeerMessage};
+use vraft::core::{
     Action, Answer, ChangeMembershipError, Core, ProposeError, ReadIndexError, Write,
 };
-use vos_raft::{Config as RaftConfig, Role};
-use vos_wire::peer::{NodeNumber, Order, PeerMessage};
+use vraft::{Config as RaftConfig, Role};
 
 mod actions;
 mod fetch;
@@ -511,7 +511,7 @@ impl Driver {
             Input::Raft { from, message } => {
                 // A pre-vote meets stickiness as fresh as the pair
                 // heartbeat makes it.
-                if matches!(message, vos_raft::Message::PreVote { .. }) {
+                if matches!(message, vraft::Message::PreVote { .. }) {
                     let now = self.now();
                     self.vouch(now);
                 }

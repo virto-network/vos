@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use vos_abi::ids::AgentId;
-use vos_raft::core::{ChangeMembershipError, ProposeError, ReadIndexError};
-use vos_raft::{Message, Role};
 use vos_wire::peer::{CreationRecord, NodeNumber, SnapshotAck, SnapshotChunk};
+use vraft::core::{ChangeMembershipError, ProposeError, ReadIndexError};
+use vraft::{Message, Role};
 
 use crate::blobs::Held;
 use crate::lock;
@@ -110,13 +110,13 @@ pub(crate) enum Local {
         answer: MembershipChanged,
     },
     /// `node` came back, by the pair heartbeat: a leader sends it a
-    /// heartbeat at once ([`vos_raft::core::Core::probe`]).
+    /// heartbeat at once ([`vraft::core::Core::probe`]).
     Probe(NodeNumber),
     /// Something changed that the group's next round should see, such as
     /// the writer's health.
     Wake,
     /// Hand this replica's leadership to the member `to`, which campaigns
-    /// once it has caught up ([`vos_raft::core::Core::transfer_leadership`]).
+    /// once it has caught up ([`vraft::core::Core::transfer_leadership`]).
     Transfer(NodeNumber),
     /// The snapshot stream to `to`, named by `term` and `index`, ended:
     /// `done` once its follower staged every chunk.

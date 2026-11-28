@@ -8899,12 +8899,12 @@ dependencies = [
  "vos-pvm-device",
  "vos-pvm-program",
  "vos-pvm-recair",
- "vos-raft",
  "vos-statement-service",
  "vos-testkit",
  "vos-tree",
  "vos-venue",
  "vos-wire",
+ "vraft",
 ]
 
 [[package]]
@@ -9143,13 +9143,6 @@ dependencies = [
  "stwo",
  "stwo-constraint-framework",
  "vos-pvm-poseidon2",
-]
-
-[[package]]
-name = "vos-raft"
-version = "0.1.0"
-dependencies = [
- "proptest",
 ]
 
 [[package]]

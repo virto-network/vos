@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 use smol::future::FutureExt;
 use vos_abi::Encode;
 use vos_net::Class;
-use vos_raft::{ActiveConfigRecord, Role};
 use vos_wire::peer::{
     Configuration, Manifest, NodeNumber, PeerMessage, SnapshotAck, SnapshotChunk,
 };
+use vraft::{ActiveConfigRecord, Role};
 
 use super::Driver;
 use crate::blobs::Keep;
