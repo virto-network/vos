@@ -54,7 +54,7 @@ devices decrypt each other's messages".
 | E9 | Actors the user installs in the personal agent: later; sync and the inbox first. |
 | E10 | Anonymous calls (sign-in, spends) go from the device to their target over Tor, never through the personal agent, which would link them. The personal agent holds only ciphertext and what its operators may see. |
 | E11 | The edge scenarios that could bite later worked through before code (§8); the remaining design questions taken at their recommendations. |
-| E12 | Keep MLS, built as one shared `vos-mls` layer: the personal space its first user, member messaging and virtual clients later; one stack, fewer pieces. |
+| E12 | Keep MLS, built as one shared `vmls` layer: the personal space its first user, member messaging and virtual clients later; one stack, fewer pieces. |
 | E13 | P2 (the shielded pool, the wallet, PG4) comes after the personal space and Tor, built on them; P1 first (P2's design: `open.md`). |
 | E14 | A home-only space by default: a space the user holds no other membership in, hosting personal agents. A user may home in a space they belong to, the app stating that its operators can link the agent to them. |
 | E15 | A yearly membership re-proof (`Auth("home")`, one prompt a year) keeps the agent; an expelled member's agent lapses into a grace period, its data recoverable by the kit. `Homes`' `renew`, the lease and the grace are built; the device's re-proof flow is not (`open.md`); a move makes no call to the old home, so the grace serves the kit's restore. |
@@ -115,7 +115,7 @@ are not built (each in `open.md`):
 1. **A light node, not a proving library.** `vos-light` is a light node
    of VOS: the PVM runtime running local actors, a local store, the
    device prover, a node-API client, merkle-crdt sync and MLS
-   (`vos-mls`). It runs on the phone, inside s4's Android client.
+   (`vmls`). It runs on the phone, inside s4's Android client.
 2. **The user's private space across devices.** Local actors hold the
    user's private data (notes, credentials, contacts, the wallet later);
    the user's devices keep them in agreement with merkle-crdt, through a
@@ -129,7 +129,7 @@ are not built (each in `open.md`):
    (§5). P1, pseudonymous, is built; P2, private, is designed in
    `open.md` (E13).
 5. **Fewer pieces.** One light node crate (`vos-light`) and one proving
-   path. arti's and mls-rs's dependency trees, `vos-mls`, two system
+   path. arti's and mls-rs's dependency trees, `vmls`, two system
    actors (`Homes`, `Personal`) and the CRDT fields come with it; the
    claim is about what VOS maintains as proving and transport code, not a
    smaller dependency graph.
@@ -154,7 +154,7 @@ are not built (each in `open.md`):
 | **device prover** | the device profile (format 47, the per-program CPU and the word ledger, §4.4), masked, `Threads::Auto` | `vos-pvm-proof` and `vos-pvm-device`'s masked device segment, its recursion prover featured out (§7.1) |
 | **node-API client** | the multiplexed `vos-api` client over SSH's `vos-api` subsystem, over an arti onion stream (§6) [E23] | `vos-api` [built] |
 | **sync** | merkle-crdt DAGs of the local actors' Merge fields, one a local instance, its `Store` over fjall, sealed before they leave the device (§3.6) | `support/merkle-crdt` [built: incremental apply, author chains, bounded parents and held nodes; fetching is the caller's], its `Store` over fjall the light node's (`vos-light`'s `sync::ScopeStore`), `vos-light`'s `sync` and `personal` [built: nodes recorded and applied through the merge entry, sealed at push and read by the cursor over `Personal`, §3.6] |
-| **MLS** | the user's device group, through `vos-mls` over mls-rs, on the host side, native, never in a guest | `vos-mls` [built]; the storage providers and copy-and-swap adapted from the `messaging` branch (§3.4) |
+| **MLS** | the user's device group, through `vmls` over mls-rs, on the host side, native, never in a guest | `vmls` [built]; the storage providers and copy-and-swap adapted from the `messaging` branch (§3.4) |
 | **secrets** | per device, as today: the member secret from the keystore's HMAC; the admin key in the hardware keystore; the sync key and MLS state wrapped after first unlock; a security-key kit through the `hmac-secret` path (§3.5) | `vos-light`'s `secret` [built, extended] |
 | **Tor** | arti's client, one `TorClient` per process | arti (§6) |
 
@@ -311,7 +311,7 @@ actors, and calls a space through its gateway.
 | state | budget | basis |
 |---|---|---|
 | idle, foreground (store open, arti bootstrapped, no proof) | ≤ 96 MiB resident, of which arti ≤ 48 MiB | [est]: interpreter and pool a few MiB, fjall's caches 8–16 MiB, arti's directory and circuits (§6.4), MLS state under 1 MiB for a few devices |
-| the facility's `.so` | growth from arti ≤ 10 MB [provisional]; from `vos-mls` and mls-rs ≤ 2 MB | arti: +13.85 MB stripped on arm64, missing the limit by 39% (within twice it); +8.84 MB under fat LTO [measured, §6.4, 2026-11-02]; mls-rs +0.86 MB stripped [measured, arm64-v8a, 2026-11-02, §3.4] |
+| the facility's `.so` | growth from arti ≤ 10 MB [provisional]; from `vmls` and mls-rs ≤ 2 MB | arti: +13.85 MB stripped on arm64, missing the limit by 39% (within twice it); +8.84 MB under fat LTO [measured, §6.4, 2026-11-02]; mls-rs +0.86 MB stripped [measured, arm64-v8a, 2026-11-02, §3.4] |
 | local actor call | ≤ 1 ms on the interpreter | 85 µs an invocation on the node's interpreter [measured, `core-model.md` §14], with the fsync of a local commit dominating |
 | proving a sign-in | ≤ 1 GiB peak (target 768 MiB) | 513 MiB [measured, `proving.md` §8] |
 | background sync job | ≤ 30 s wall, ≤ 1 MB down a run with nothing new | [est]: arti from a warm directory, one onion connection, one cursor query a scope and one for the device-set log |
@@ -360,14 +360,14 @@ P2's (`open.md`).
 | **PG1′ owner** | the stock `owner` kernel | ≤ 0.5 s, ≤ 512 MiB |
 | **PG2′ sign-in** | the stock `auth` kernel | at format 47 **the gate 0.65 s, the target 0.55 s** (a miss makes the 4-way CPU split, `open.md`, the next lever); ≤ 1 GiB; the proof ≤ 1.5 MiB |
 | **PG3′ flows** | enroll, sign-in and pay (P1); claim at a home-only test space with a phrase kit and with a security-key kit; pair a second device (enrolled in every other space at once); sync both ways; retire a phone; a removal let through, one contested and resolved by the kit, and the kit alone removing a phone that holds only a sync key; a restore cancelled by liveness, then one completed on a fresh install; a regroup keeping its regrouper alone, another device pairing again; move home (two homes: leave, claim, pair again); every secret behind its prompt; on test homes with delays in minutes, a lease that outlasts the session and a low claim difficulty; recorded, as onion runs (the client refuses the clearnet for these by construction; the host suites cover the clearnet paths) | each completes; over Tor at the median: a sign-in ≤ 4 s, a P1 payment ≤ 5 s, pairing ≤ 60 s from the scan to the second device's first read, arti and its SSH connections warm |
-| **PG5 footprint** | the light node with arti, `vos-mls` and mls-rs | `.so` growth from `vos-mls` and mls-rs ≤ 2 MB; from arti ≤ 10 MB, provisional; idle ≤ 96 MiB; warm bootstrap ≤ 3 s p50; a day of background jobs ≤ 2% of the battery; ≤ 30 rendezvous an hour in the foreground |
+| **PG5 footprint** | the light node with arti, `vmls` and mls-rs | `.so` growth from `vmls` and mls-rs ≤ 2 MB; from arti ≤ 10 MB, provisional; idle ≤ 96 MiB; warm bootstrap ≤ 3 s p50; a day of background jobs ≤ 2% of the battery; ≤ 30 rendezvous an hour in the foreground |
 | **PG6 sync** | the background job; a 1 MiB catch-up; a commit | on a locked phone after first unlock: the job ≤ 30 s and ≤ 1 MB down with nothing new, p50; the 1 MiB catch-up over Tor ≤ 20 s p50; a candidate processed on its copy ≤ 200 ms. **Recorded, as inputs to the device-change windows:** the job in the "rare" bucket, after 3 days offline, after a force-stop, and the latency from a pending operation to its local notification |
 
 PG1′ and PG2′ passed at format 46 (against 46's sign-in limit of ≤ 1.0 s)
 [measured, Fairphone 6, 2026-11-08]:
 `owner` 351.8 ms and ≤ 337 MiB, `auth` 615.6 ms, ≤ 505 MiB and
 ≤ 0.88 MB, each phone-made sign-in run at the node's ingress
-(`proving.md` §8). PG5's arti and `vos-mls` figures and PG6's candidate
+(`proving.md` §8). PG5's arti and `vmls` figures and PG6's candidate
 are §3.4's and §6.4's. The rest are `open.md`'s.
 
 ## 3. The personal space and the personal agent
@@ -1104,7 +1104,7 @@ devices' votes.
 
 ### 3.4 Keys: MLS among the user's devices, with confirmed epochs
 
-**One MLS layer for VOS** [decided, E12]: `vos-mls`, a crate over mls-rs
+**One MLS layer for VOS** [decided, E12]: `vmls`, a crate over mls-rs
 that every MLS user in VOS shares: the user's device group first, member
 messaging and MLS virtual clients later. It holds the storage providers
 (over fjall), the copy-and-swap of group state (below), the confirmation
@@ -1278,7 +1278,7 @@ arm64-v8a build; the phones' timings below of 2026-11-06]:
   1,374 B (8); add(2) 1,374 B with a 1,387 B Welcome carrying the tree;
   remove 606 B; the persisted group state 1.1–2.7 KB; a held own commit
   (`CommitSecrets`) 2.8 KB.
-- **What the API gives, and what `vos-mls` must add:**
+- **What the API gives, and what `vmls` must add:**
   - `Group` is `Clone`, and processing writes nothing to storage, so the
     copy is a clone; a copy is never written through the current
     namespace's storage (it shares the handle).
@@ -1290,7 +1290,7 @@ arm64-v8a build; the phones' timings below of 2026-11-06]:
     posts it: a device cannot process its own commit, so a lost one means
     re-pairing. The held commit carries the next epoch's secrets and the
     leaf's signing key, under the same after-first-unlock wrap.
-    `apply_detached_commit` checks nothing: `vos-mls` checks that the
+    `apply_detached_commit` checks nothing: `vmls` checks that the
     confirmed candidate's hash is the held commit's and that the current
     epoch is the one before, and deletes the held commit on a void.
   - A received commit is processed with the log's batch time
@@ -1307,7 +1307,7 @@ arm64-v8a build; the phones' timings below of 2026-11-06]:
     path required, and a device's `update` is its own commit with a path
     and no proposals.
   - Handshakes are encrypted, so only devices can check that a commit's
-    proposals are the logged effect's: `vos-mls` gives its rules the
+    proposals are the logged effect's: `vmls` gives its rules the
     logged effect before processing, and its identity provider checks
     each Add's credential (sync and admin key) against the matured
     operation. A leaf credential change (an admin key replaced) is the
@@ -1315,8 +1315,9 @@ arm64-v8a build; the phones' timings below of 2026-11-06]:
     alone (`Mls::renew`, `Expected::renewed`).
   - The Safe Exporter is not in 0.57.
 
-**As built** (`support/mls`, `node/light/src/group`):
-- **`vos-mls`:** mls-rs's storage over a fjall keyspace under a prefix,
+**As built** (`support/vmls`, `node/light/src/group`):
+- **vmls:** mls-rs's storage in a store the caller implements, under a
+  prefix (the light node's `GroupStore`, over its fjall group keyspace),
   every write staged and committed with the caller's rows in one synced
   batch; a copy reads the current rows and writes to memory alone, and a
   swap moves its writes into the current batch. `Mls::commit` builds
@@ -4221,9 +4222,9 @@ version is pinned a release, with an upgrade step budgeted regularly.
 
 | crate | what it holds of this design |
 |---|---|
-| `vos-light` (`node/light`) | the light node: merge and query dispatch over its store (no log), the release artifacts it embeds (local actors' programs, the stock kernels' device programs), the prover's device path, the node-API client, sync of sealed scopes, the device group through `vos-mls`, the personal space's flows (`space`), arti's client behind a feature; its device library (secrets, wire, the tree keeper) |
+| `vos-light` (`node/light`) | the light node: merge and query dispatch over its store (no log), the release artifacts it embeds (local actors' programs, the stock kernels' device programs), the prover's device path, the node-API client, sync of sealed scopes, the device group through `vmls`, the personal space's flows (`space`), arti's client behind a feature; its device library (secrets, wire, the tree keeper) |
 | `vos-facility` (`node/light/android`, outside the workspace) | the `vos.credential` facility's cdylib and the `:vos` service: the Binder interfaces, Tor, the jobs, the personal space's screens (§2.2, §7.3) |
-| `vos-mls` (`support/mls`) | one MLS layer for VOS over mls-rs [decided, E12]: storage providers over fjall, copy-and-swap of group state for candidates, the confirmation hash, a proposal policy per user; the device group its first user (`vos_light::group`) |
+| `vmls` (`support/vmls`) | one MLS layer for VOS over mls-rs [decided, E12]: storage providers over a store the caller implements (the light node's over fjall, `vos_light::store::GroupStore`), copy-and-swap of group state for candidates, held commits, a proposal policy; the device group its first user (`vos_light::group`, which holds the confirmation hash) |
 | `vos-exec` (`node/exec`) | the executor's host-call layer, which `vos-node` and `vos-light` link; ingress's device programs stay in the node (the light node takes them as release artifacts) |
 | `vos-node` (`node/host`) | admission at ingress for an agent that asks: known keys looked up before the signature, and the gateway's transport mark for onion-only agents (§3.3); the device-format window at ingress (§4.4) |
 | `vos-pvm-recair` | the leaves, folds and wrap behind a `recursion` feature, on by default (the masking needs `context`, `circuit` and `trace`, which stay), so a device links less of the recursion prover |
@@ -4563,7 +4564,7 @@ return that it cannot process the commit, raises an alarm naming the
 committer, and re-pairs or regroups (§3.5).
 
 **A17. A commit carries a proposal the design does not use** (ReInit, an
-external commit, a PSK, a group-context change). *Mitigation:* `vos-mls`'s
+external commit, a PSK, a group-context change). *Mitigation:* `vmls`'s
 policy for the device group nacks anything outside Add, Remove and Update,
 and any Add or Remove not matching a matured signed operation.
 
@@ -4901,7 +4902,7 @@ suites in one group. Later work.
 **F3. RFC 9420's exporter is not forward-secure.** *Mitigation:* moot for
 history; the Safe Exporter when mls-rs has it.
 
-**F4. An mls-rs defect, or its version churn.** *Mitigation:* `vos-mls`
+**F4. An mls-rs defect, or its version churn.** *Mitigation:* `vmls`
 holds the one pinned version for VOS, upgraded at regular steps; a state the
 new version cannot read means re-pairing that device.
 

@@ -1,5 +1,5 @@
 //! The device group (`light-node.md` §3.4–§3.5): the user's devices as one
-//! MLS group over `vos-mls`, its commits ordered by the personal agent.
+//! MLS group over vmls, its commits ordered by the personal agent.
 //!
 //! - **Commits are admin calls** ([`DeviceGroup::commit`]): a device's commit
 //!   names its effect (the device it adds, every matured removal) and is
@@ -60,9 +60,11 @@ mod state;
 
 use std::collections::BTreeMap;
 
+use blake2::digest::consts::U32;
+use blake2::{Blake2b, Digest};
+use vmls::{Mls, Namespace};
 use vos_abi::ids::{InstanceId, MethodId};
 use vos_abi::{Decode, Encode};
-use vos_mls::{Mls, Namespace};
 use vos_wire::ingress::CallMessage;
 use vos_wire::personal::{
     Attached, DeviceId, DeviceView, Effect, NewDevice, Op, Place, Policy, Scope, Signer, Status,
@@ -83,7 +85,23 @@ pub(crate) use state::{
 /// The confirmation hash's domain.
 pub const CONFIRM: &[u8] = b"vos/personal/confirm";
 
-/// The group's rows in the store's group keyspace, beside `vos-mls`'s
+/// The confirmation hash of an epoch: `BLAKE2b-256(domain ‖ group ‖
+/// epoch ‖ epoch_authenticator)`, `group` the group's 32-byte id as the
+/// caller names it, the epoch little-endian. A member that processed the
+/// epoch's candidate posts it, signed; the hashes of the set of members
+/// the caller requires confirm it. Neither `domain` nor the authenticator
+/// is framed: the input is unambiguous only for one fixed domain, and
+/// suite 1's authenticator is always 32 bytes.
+pub fn confirmation(domain: &[u8], group: &[u8; 32], epoch: u64, authenticator: &[u8]) -> [u8; 32] {
+    let mut hasher = Blake2b::<U32>::new();
+    hasher.update(domain);
+    hasher.update(group);
+    hasher.update(epoch.to_le_bytes());
+    hasher.update(authenticator);
+    hasher.finalize().into()
+}
+
+/// The group's rows in the store's group keyspace, beside vmls's
 /// namespace.
 const STATE: &[u8] = b"g/state";
 
@@ -119,7 +137,7 @@ pub struct Agent {
 /// Why the device group cannot do something.
 #[derive(Debug)]
 pub enum GroupError {
-    Mls(vos_mls::Error),
+    Mls(vmls::Error),
     Store(StoreError),
     /// A group row that does not read.
     Corrupt,
@@ -154,8 +172,8 @@ pub enum GroupError {
     Kit,
 }
 
-impl From<vos_mls::Error> for GroupError {
-    fn from(error: vos_mls::Error) -> Self {
+impl From<vmls::Error> for GroupError {
+    fn from(error: vmls::Error) -> Self {
         GroupError::Mls(error)
     }
 }
@@ -444,7 +462,7 @@ pub(crate) enum Processed {
     /// Its copy, and its confirmation hash: none when it removes this
     /// device.
     Copy {
-        candidate: Box<vos_mls::Candidate>,
+        candidate: Box<vmls::Candidate>,
         h: Option<[u8; 32]>,
     },
     /// Refused: its evidence, its effect or its handshake.
@@ -1333,12 +1351,12 @@ impl DeviceGroup {
         r2: Option<[u8; 32]>,
         make: impl FnOnce(
             &mut Mls,
-            &mut dyn FnMut(&vos_mls::Commit) -> vos_mls::Writes,
-        ) -> Result<vos_mls::Commit, vos_mls::Error>,
+            &mut dyn FnMut(&vmls::Commit) -> vmls::Writes,
+        ) -> Result<vmls::Commit, vmls::Error>,
     ) -> Result<Prepared, GroupError> {
         let mut state = self.state.clone();
         let epoch = state.confirmed + 1;
-        let mut rows_of = |commit: &vos_mls::Commit| {
+        let mut rows_of = |commit: &vmls::Commit| {
             state.own = Some(Own {
                 epoch,
                 welcome: commit.welcome.clone(),
@@ -1528,7 +1546,7 @@ impl DeviceGroup {
     /// The group's rows, as [`rows`] gives them, with the log's chains read
     /// since the last write and the alarms raised since, kept until they
     /// are acknowledged.
-    pub(crate) fn writes(&mut self, archive: bool) -> Result<vos_mls::Writes, GroupError> {
+    pub(crate) fn writes(&mut self, archive: bool) -> Result<vmls::Writes, GroupError> {
         let mut writes = rows(&self.state, archive.then_some(&self.archive));
         for (next, chain) in self.chains.drain(..) {
             writes.insert(chain_key(next), Some(chain.to_vec()));
@@ -1626,7 +1644,7 @@ pub(crate) fn raised_row(store: &Store, raised: &[Alarm]) -> Result<Option<Write
 }
 
 /// The group's rows: its state and, when it changed, the archive.
-pub(crate) fn rows(state: &State, archive: Option<&Archive>) -> vos_mls::Writes {
+pub(crate) fn rows(state: &State, archive: Option<&Archive>) -> vmls::Writes {
     let mut rows = BTreeMap::new();
     rows.insert(STATE.to_vec(), Some(state.encode()));
     if let Some(archive) = archive {

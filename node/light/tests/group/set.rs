@@ -574,7 +574,7 @@ fn a_device_that_cannot_follow_regroups() {
     let handshake = output.commit_message.to_bytes().unwrap();
     attacker.apply_pending_commit().unwrap();
     let index = commit_as(&mut home, &phones[0], 2, Effect::default(), handshake, None);
-    let h = vos_mls::confirmation(
+    let h = vos_light::group::confirmation(
         vos_light::group::CONFIRM,
         &crate::home::IDENTITY,
         2,

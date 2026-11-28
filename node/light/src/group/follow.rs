@@ -4,8 +4,8 @@
 //! counts it.
 
 use ed25519_dalek::{Signature, VerifyingKey};
+use vmls::{Expected, Kind};
 use vos_abi::Decode;
-use vos_mls::{Expected, Kind};
 use vos_wire::ingress::CallMessage;
 use vos_wire::personal::{
     AdminCall, Attached, Body, DeviceId, Effect, Entry, Op, OpState, Place, Policy, Signer,
@@ -705,8 +705,8 @@ impl DeviceGroup {
             }
             match self.mls.own(&pending.handshake) {
                 Ok(candidate) => candidate,
-                Err(vos_mls::Error::Refused(_)) => return Ok(Processed::Refused),
-                Err(vos_mls::Error::NotHeld) => return Ok(Processed::Unable),
+                Err(vmls::Error::Refused(_)) => return Ok(Processed::Refused),
+                Err(vmls::Error::NotHeld) => return Ok(Processed::Unable),
                 Err(error) => return Err(error.into()),
             }
         } else if joining {
@@ -718,7 +718,7 @@ impl DeviceGroup {
             };
             match self.mls.join(welcome, time) {
                 Ok(candidate) => candidate,
-                Err(vos_mls::Error::Refused(_)) => return Ok(Processed::Refused),
+                Err(vmls::Error::Refused(_)) => return Ok(Processed::Refused),
                 Err(error) => return Err(error.into()),
             }
         } else if pending.epoch != self.state.confirmed + 1 {
@@ -726,7 +726,7 @@ impl DeviceGroup {
         } else if self.state.id == Some(pending.by) {
             match self.mls.own(&pending.handshake) {
                 Ok(candidate) => candidate,
-                Err(vos_mls::Error::NotHeld) => return Ok(Processed::Unable),
+                Err(vmls::Error::NotHeld) => return Ok(Processed::Unable),
                 Err(error) => return Err(error.into()),
             }
         } else {
@@ -735,7 +735,7 @@ impl DeviceGroup {
             };
             match self.mls.process(&pending.handshake, time, expected) {
                 Ok(candidate) => candidate,
-                Err(vos_mls::Error::Refused(_)) => return Ok(Processed::Refused),
+                Err(vmls::Error::Refused(_)) => return Ok(Processed::Refused),
                 Err(error) => return Err(error.into()),
             }
         };
@@ -752,7 +752,7 @@ impl DeviceGroup {
             return Ok(Processed::Refused);
         }
         let authenticator = candidate.authenticator()?.ok_or(GroupError::Corrupt)?;
-        let h = vos_mls::confirmation(
+        let h = super::confirmation(
             CONFIRM,
             &self.state.agent.identity,
             pending.epoch,
@@ -769,12 +769,7 @@ impl DeviceGroup {
     /// each leaf the device's credential, the committer's renewed if its
     /// admin key was replaced and the commit `renews` (a restart keeps the
     /// leaf). A leaf whose keys changed otherwise is refused.
-    fn roster_holds(
-        &self,
-        pending: &Pending,
-        candidate: &vos_mls::Candidate,
-        renews: bool,
-    ) -> bool {
+    fn roster_holds(&self, pending: &Pending, candidate: &vmls::Candidate, renews: bool) -> bool {
         let mut want: Vec<Vec<u8>> = self
             .state
             .devices

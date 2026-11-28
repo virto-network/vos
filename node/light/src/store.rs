@@ -100,6 +100,42 @@ impl std::fmt::Display for StoreError {
     }
 }
 
+/// The device group's keyspace, as vmls stores in it: each commit one
+/// synced batch. vmls bounds every key and value before it reaches the
+/// store, within what fjall takes; a failed commit returns before fjall
+/// inserts anything, so reads still return the rows as they were.
+#[derive(Clone)]
+pub struct GroupStore {
+    db: Database,
+    keyspace: Keyspace,
+}
+
+impl vmls::Store for GroupStore {
+    type Error = fjall::Error;
+
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, fjall::Error> {
+        Ok(self.keyspace.get(key)?.map(|value| value.to_vec()))
+    }
+
+    fn keys(&self, prefix: &[u8]) -> Result<Vec<Vec<u8>>, fjall::Error> {
+        self.keyspace
+            .prefix(prefix)
+            .map(|row| Ok(row.into_inner()?.0.to_vec()))
+            .collect()
+    }
+
+    fn commit(&self, writes: vmls::Writes) -> Result<(), fjall::Error> {
+        let mut batch = self.db.batch();
+        for (key, value) in &writes {
+            match value {
+                Some(value) => batch.insert(&self.keyspace, key, value),
+                None => batch.remove(&self.keyspace, key),
+            }
+        }
+        batch.durability(Some(PersistMode::SyncAll)).commit()
+    }
+}
+
 /// The light node's store: a handle, its clones sharing one database.
 #[derive(Clone)]
 pub struct Store(Arc<Keyspaces>);
@@ -182,9 +218,12 @@ impl Store {
         &self.0.db
     }
 
-    /// The device group's keyspace, as `vos-mls` stores in it.
-    pub fn group_store(&self) -> vos_mls::Store {
-        vos_mls::Store::new(self.0.db.clone(), self.0.group.clone())
+    /// The device group's keyspace, as vmls stores in it.
+    pub fn group_store(&self) -> GroupStore {
+        GroupStore {
+            db: self.0.db.clone(),
+            keyspace: self.0.group.clone(),
+        }
     }
 
     /// The device group's row `key`.

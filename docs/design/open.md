@@ -279,7 +279,7 @@ The scale results are in `core-model.md` §14, "The scale test".
 - **The external audit's scope:** the device shape, the stock kernels, the
   Poseidon2 chip and their masking, with the recursion AIR, the final
   verifier, `derive` and the security tool's counts; the personal agent's
-  protocol and `vos-mls`'s use of MLS (`light-node.md` §3). Engage before any
+  protocol and `vmls`'s use of MLS (`light-node.md` §3). Engage before any
   value rides on VOS.
 
 ## Identity and privacy
@@ -545,7 +545,7 @@ are under "Identity and privacy" above.
   past an hour's skew). Closing it needs a second route's or the other
   devices' word on the log before a device takes its own removal (views
   in envelopes reach it only while it still reads its scopes).
-- **Messaging between members** on `vos-mls` [E12], in a space or across
+- **Messaging between members** on `vmls` [E12], in a space or across
   spaces, the personal agent's inbox its door (`light-node.md` §3.7,
   §3.10). MLS virtual clients share a virtual leaf's signature and HPKE
   keys across the user's devices, a secret that syncs, against E2's

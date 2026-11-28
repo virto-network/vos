@@ -310,7 +310,7 @@ fn garbage_to_an_awake_device_is_nacked_and_seals_nothing() {
     attacker.apply_pending_commit().unwrap();
     let index = commit_as(&mut home, &phones[0], 3, Effect::default(), handshake, None);
     let authenticator = attacker.epoch_authenticator().unwrap().to_vec();
-    let h = vos_mls::confirmation(
+    let h = vos_light::group::confirmation(
         vos_light::group::CONFIRM,
         &home::IDENTITY,
         3,
@@ -380,7 +380,7 @@ fn garbage_to_a_sleeping_device_alarms_on_its_return_and_it_re_pairs() {
     let handshake = output.commit_message.to_bytes().unwrap();
     attacker.apply_pending_commit().unwrap();
     let index = commit_as(&mut home, &phones[0], 3, Effect::default(), handshake, None);
-    let h = vos_mls::confirmation(
+    let h = vos_light::group::confirmation(
         vos_light::group::CONFIRM,
         &home::IDENTITY,
         3,
@@ -447,7 +447,7 @@ fn garbage_to_a_sleeping_device_alarms_on_its_return_and_it_re_pairs() {
     let handshake = output.commit_message.to_bytes().unwrap();
     attacker.apply_pending_commit().unwrap();
     let index = commit_as(&mut home, &phones[0], 2, Effect::default(), handshake, None);
-    let h = vos_mls::confirmation(
+    let h = vos_light::group::confirmation(
         vos_light::group::CONFIRM,
         &home::IDENTITY,
         2,
@@ -794,7 +794,7 @@ fn every_disallowed_proposal_is_nacked() {
     let package = DeviceGroup::key_package(&stranger.store, &stranger.keys, home.now()).unwrap();
     let other = Phone::new(31);
     let other_package = DeviceGroup::key_package(&other.store, &other.keys, home.now()).unwrap();
-    let suite = vos_mls::SUITE;
+    let suite = vmls::SUITE;
     let encrypted = Anything {
         path: true,
         encrypt: true,
@@ -886,7 +886,7 @@ fn every_disallowed_proposal_is_nacked() {
             use mls_rs::CryptoProvider;
             let mut group = hostile(&phones[0].store, None, encrypted);
             let crypto = mls_rs_crypto_rustcrypto::RustCryptoProvider::default();
-            let suite = crypto.cipher_suite_provider(vos_mls::SUITE).unwrap();
+            let suite = crypto.cipher_suite_provider(vmls::SUITE).unwrap();
             let (secret, public) = suite.signature_key_generate().unwrap();
             let mut keys = phones[0].keys.clone();
             keys.admin = [0xad; 32];
@@ -954,19 +954,19 @@ fn external_commit(stranger: &mut Phone, info: mls_rs::MlsMessage) -> Vec<u8> {
     use mls_rs::CipherSuiteProvider;
     use mls_rs::CryptoProvider;
     let crypto = mls_rs_crypto_rustcrypto::RustCryptoProvider::default();
-    let suite = crypto.cipher_suite_provider(vos_mls::SUITE).unwrap();
+    let suite = crypto.cipher_suite_provider(vmls::SUITE).unwrap();
     let (secret, public) = suite.signature_key_generate().unwrap();
     let credential =
         mls_rs::identity::basic::BasicCredential::new(vos_light::group::credential(&stranger.keys));
     let identity = mls_rs::identity::SigningIdentity::new(credential.into_credential(), public);
     let client = mls_rs::Client::builder()
-        .identity_provider(vos_mls::Identity::default())
+        .identity_provider(vmls::Identity::default())
         .crypto_provider(crypto)
         .mls_rules(Anything {
             path: true,
             encrypt: true,
         })
-        .signing_identity(identity, secret, vos_mls::SUITE)
+        .signing_identity(identity, secret, vmls::SUITE)
         .build();
     let (_, message) = client
         .external_commit_builder()
@@ -1106,4 +1106,17 @@ fn a_maturity_no_signed_removal_supports_is_ignored() {
         events.contains(&Event::Alarm(Alarm::Log { index: index + 1 })),
         "{events:?}"
     );
+}
+
+/// The confirmation hash is over its domain, the group, the epoch and the
+/// authenticator, each of which moves it.
+#[test]
+fn the_confirmation_hash_binds_its_parts() {
+    use vos_light::group::confirmation;
+    let h = confirmation(b"test/confirm", &[1; 32], 7, &[9; 32]);
+    assert_eq!(h, confirmation(b"test/confirm", &[1; 32], 7, &[9; 32]));
+    assert_ne!(h, confirmation(b"test/other", &[1; 32], 7, &[9; 32]));
+    assert_ne!(h, confirmation(b"test/confirm", &[2; 32], 7, &[9; 32]));
+    assert_ne!(h, confirmation(b"test/confirm", &[1; 32], 8, &[9; 32]));
+    assert_ne!(h, confirmation(b"test/confirm", &[1; 32], 7, &[8; 32]));
 }

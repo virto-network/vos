@@ -7807,6 +7807,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmls"
+version = "0.1.0"
+dependencies = [
+ "blake2 0.10.6",
+ "mls-rs",
+ "mls-rs-core",
+ "mls-rs-crypto-rustcrypto",
+ "zeroize",
+]
+
+[[package]]
 name = "void"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7912,10 +7923,10 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tor-rtcompat",
+ "vmls",
  "vos-abi",
  "vos-api",
  "vos-exec",
- "vos-mls",
  "vos-pvm",
  "vos-pvm-codec",
  "vos-pvm-compiler",
@@ -7924,18 +7935,6 @@ dependencies = [
  "vos-testkit",
  "vos-wire",
  "x25519-dalek",
- "zeroize",
-]
-
-[[package]]
-name = "vos-mls"
-version = "0.1.0"
-dependencies = [
- "blake2 0.10.6",
- "fjall",
- "mls-rs",
- "mls-rs-core",
- "mls-rs-crypto-rustcrypto",
  "zeroize",
 ]
 

@@ -14,8 +14,8 @@ use mls_rs_core::crypto::{
     HpkeSecretKey, SignaturePublicKey, SignatureSecretKey,
 };
 use mls_rs_crypto_rustcrypto::RustCryptoProvider;
+use vmls::Identity;
 use vos_light::Store;
-use vos_mls::Identity;
 use zeroize::Zeroizing;
 
 type Suite = <RustCryptoProvider as CryptoProvider>::CipherSuiteProvider;
