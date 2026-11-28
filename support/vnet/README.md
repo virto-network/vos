@@ -132,4 +132,5 @@ streams, the handshake places of an endpoint of the caller's own);
 `tests/restart.rs` (a peer killed and started again in a child
 process); `tests/head_of_line.rs` (small frames' latency beside large
 frames to the same peer); `tests/hostile.rs` (the bounds above, against
-peers and strangers running code of their own).
+peers and strangers running code of their own, and the name a node dials
+each peer with).

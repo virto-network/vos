@@ -2,9 +2,12 @@
 //! keys both ways; the crate's README states the model and its bounds.
 //! What the wire carries:
 //!
-//! - **Restarts.** The name a node dials with (the TLS server name) carries
-//!   its incarnation: a peer dialing in as a new incarnation also closes
-//!   this node's connection to the old one, which redials.
+//! - **Restarts.** The name a node dials a peer with (the TLS server
+//!   name, in the clear) is derived from its run's incarnation and the
+//!   peer's key: a peer dialing in with a name other than its last also
+//!   closes this node's connection to its old run, which redials. The
+//!   name is the same for every dial of one run to one peer, and no two
+//!   peers are given the same.
 //! - **Streams** are unidirectional, sent by class priority. One opens
 //!   with its class and id (a byte, then a u64, big-endian), then carries
 //!   frames, each a length (u32, big-endian) and its bytes.
@@ -161,8 +164,9 @@ pub struct Quic {
 
 struct Inner {
     identity: Identity,
-    /// The name this run dials with: its incarnation.
-    name: String,
+    /// This run's incarnation: a random key, which the name it dials each
+    /// peer with is derived from.
+    incarnation: ring::hmac::Key,
     endpoint: quinn::Endpoint,
     /// What this node dials with: the dialed side may open no stream.
     dialing: Arc<quinn::TransportConfig>,
@@ -201,14 +205,14 @@ impl Quic {
             socket,
             Arc::new(Runtime(runner.spawner())),
         )?;
-        let mut incarnation = [0u8; 8];
+        let mut incarnation = [0u8; 32];
         ring::rand::SystemRandom::new()
             .fill(&mut incarnation)
             .map_err(|_| io::Error::other("no randomness"))?;
         let (deliver, arrivals) = arrivals(&config.classes);
         let inner = Arc::new(Inner {
             identity,
-            name: format!("vnet-{:016x}", u64::from_be_bytes(incarnation)),
+            incarnation: ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &incarnation),
             endpoint,
             dialing,
             table,
@@ -268,6 +272,20 @@ impl Drop for Quic {
 }
 
 impl Inner {
+    /// The name this run dials `peer` with: `vnet-` and, in hex, the first
+    /// 8 bytes of an HMAC-SHA256 of the peer's key under the run's
+    /// incarnation. It is the same for every dial of one run, so a new one
+    /// tells the peer of a restart, and differs from peer to peer, so no
+    /// value in the clear is common to two peers' paths.
+    fn name(&self, peer: &NodeKey) -> String {
+        let tag = ring::hmac::sign(&self.incarnation, peer);
+        let name: String = tag.as_ref()[..8]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        format!("vnet-{name}")
+    }
+
     /// Close every connection.
     fn close(&self) {
         let links = std::mem::take(&mut *self.links.lock().expect("the links"));

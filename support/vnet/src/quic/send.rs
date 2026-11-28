@@ -54,7 +54,7 @@ impl Link {
             endpoint: inner.endpoint.clone(),
             client,
             address: peer.address,
-            name: inner.name.clone(),
+            name: inner.name(&peer.key),
             classes: inner.classes.clone(),
             quiet: inner.quiet,
             spawner: inner.spawner.clone(),
