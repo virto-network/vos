@@ -53,8 +53,10 @@ For a QUIC endpoint of the caller's own (a client-server protocol over the
 same keys), `quic::server_config`, `quic::client_config` and
 `quic::endpoint_config` build its TLS and endpoint configurations (an
 allowlist of keys on the accepting side, one pinned key on the dialing
-side), and `quic::Runner` gives it an executor of its own; address
-validation and bounds on its handshakes and connections are its caller's.
+side), `quic::Admission` bounds its handshakes as a `quic::Quic`
+endpoint's are (see below), and `quic::Runner` gives it an executor of
+its own; address validation, migration and bounds on its connections
+are its caller's.
 
 ## Guarantees
 
@@ -126,7 +128,8 @@ losses, delays, restarts, the peer list); `tests/quic.rs` (three nodes on
 localhost: every class, order within a stream, keys not configured
 refused on either side, a frame past its class's age, oversized frames,
 removed and unreachable peers, each class's send queue budget, quiet
-streams); `tests/restart.rs` (a peer killed and started again in a child
+streams, the handshake places of an endpoint of the caller's own);
+`tests/restart.rs` (a peer killed and started again in a child
 process); `tests/head_of_line.rs` (small frames' latency beside large
 frames to the same peer); `tests/hostile.rs` (the bounds above, against
 peers and strangers running code of their own).

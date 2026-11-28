@@ -36,7 +36,7 @@ mod ids;
 mod receive;
 mod send;
 
-use admit::{Admission, Handshakes};
+pub use admit::{Admission, Handshakes, Place};
 pub use executor::{Runner, Runtime, Spawner};
 use receive::accept;
 use send::{Link, Outgoing};
@@ -437,8 +437,9 @@ impl Network for Quic {
 /// is `secret`, taking a dialing side whose key `allowed` takes, with TLS
 /// 1.3 bound to node keys as between peers. No session resumes: every
 /// handshake checks the key. `alpn` is 1 to 255 bytes, which TLS carries.
-/// Address validation, bounds on handshakes and connections, and
-/// migration are the caller's.
+/// Address validation, migration and bounds on connections are the
+/// caller's; [`Admission`] bounds its handshakes as a [`Quic`] endpoint's
+/// are.
 pub fn server_config(
     secret: &[u8; 32],
     alpn: &[u8],
