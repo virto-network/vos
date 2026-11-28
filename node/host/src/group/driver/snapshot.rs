@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 
 use smol::future::FutureExt;
 use vos_abi::Encode;
-use vos_net::Class;
 use vos_wire::peer::{
     Configuration, Manifest, NodeNumber, PeerMessage, SnapshotAck, SnapshotChunk,
 };
@@ -20,6 +19,7 @@ use super::Driver;
 use crate::blobs::Keep;
 use crate::group::epochs::{drop_rows, empty_epoch};
 use crate::group::{Local, Shared, pin_changes, pinned, programs};
+use crate::net::BULK;
 use crate::node::Inner;
 use crate::raft;
 use crate::storage::Change;
@@ -548,12 +548,12 @@ async fn stream(
         let Some(network) = &inner.network else {
             return;
         };
-        if timeout(CHUNK_RESEND, network.ready(to, Class::Bulk))
+        if timeout(CHUNK_RESEND, network.ready(to, BULK))
             .await
             .is_some()
         {
             // Refused, it is sent again when no acknowledgement moves.
-            let _ = network.send(to, Class::Bulk, u64::from(agent.0), frame);
+            let _ = network.send(to, BULK, u64::from(agent.0), frame);
         }
     };
     loop {

@@ -35,7 +35,7 @@ pub fn server_config(
 ) -> Result<Arc<rustls::ServerConfig>, String> {
     let (chain, key) = match tls {
         IngressTls::NodeKey { names } => {
-            let pkcs8 = PrivatePkcs8KeyDer::from(vos_net::pkcs8(secret));
+            let pkcs8 = PrivatePkcs8KeyDer::from(vnet::pkcs8(secret));
             let pair = rcgen::KeyPair::from_pkcs8_der_and_sign_algo(&pkcs8, &rcgen::PKCS_ED25519)
                 .map_err(|error| format!("the key: {error}"))?;
             let names = if names.is_empty() {

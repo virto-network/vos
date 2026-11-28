@@ -228,7 +228,7 @@ are not built (each in `open.md`):
 
 **Not embedded:** Raft (`vraft`) and every group loop; ingress serving
 of any kind (the light node listens on no socket; sync and calls are
-outbound); the peer network (`vos-net`); the recursion prover (folds,
+outbound); the peer network (vnet); the recursion prover (folds,
 leaves, the wrap), venues, anchors, JAM and Kreivo clients; the
 recompiler.
 

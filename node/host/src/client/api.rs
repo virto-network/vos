@@ -197,8 +197,12 @@ impl Api {
             Arc::new(quinn::SmolRuntime),
         )
         .map_err(|error| failed(error.to_string()))?;
-        let config =
-            vos_net::api::client_config(client, node, Arc::new(quinn::TransportConfig::default()));
+        let config = vnet::quic::client_config(
+            client,
+            vos_api::ALPN,
+            node,
+            Arc::new(quinn::TransportConfig::default()),
+        );
         let connecting = endpoint
             .connect_with(config, address, "node.vos")
             .map_err(|error| failed(error.to_string()))?;

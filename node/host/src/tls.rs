@@ -86,7 +86,7 @@ impl ServerCertVerifier for PinnedKey {
         let certificate = webpki::EndEntityCert::try_from(end).map_err(|_| {
             rustls::Error::InvalidCertificate(rustls::CertificateError::BadEncoding)
         })?;
-        if certificate.subject_public_key_info().as_ref() == vos_net::spki(&self.key) {
+        if certificate.subject_public_key_info().as_ref() == vnet::spki(&self.key) {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(rustls::Error::InvalidCertificate(

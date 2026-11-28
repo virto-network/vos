@@ -9,9 +9,9 @@ use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::SigningKey;
+use vnet::{Arrivals, Network};
 use vos_abi::ids::AgentId;
 use vos_abi::ids::ProgramHash;
-use vos_net::{Arrivals, Network};
 use vos_pvm::PvmBackend;
 use vos_pvm::pool::{CodeHash, MachinePool, OuterMachines, PoolError};
 use vos_wire::defaults;
@@ -21,6 +21,7 @@ use vos_wire::peer::{CreationRecord, NodeNumber, Placement};
 use super::{Config, Counters, Directory, Error, Inner, Node, Peers, Run, Settings, Tasks};
 use crate::blobs::Blobs;
 use crate::executor::Executors;
+use crate::net::{self, Numbered};
 use crate::pvm::Machines;
 use crate::storage::StorageThread;
 use crate::store::{Fjall, PersistMode};
@@ -352,7 +353,7 @@ fn load_pool(blobs: &Blobs) -> Result<Arc<MachinePool>, Error> {
 }
 
 /// The network to the other nodes of the space, and what arrives on it.
-type Connection = (Arc<dyn Network>, Arrivals);
+type Connection = (Numbered, Arrivals);
 
 /// The node's connection to the other nodes of its space, as node
 /// `number`: none in a space of one.
@@ -361,37 +362,43 @@ fn connect(
     number: NodeNumber,
     secret: [u8; 32],
 ) -> Result<Option<Connection>, Error> {
-    let (network, arrivals): (Arc<dyn Network>, _) = match (&config.space, &config.peers) {
-        (Some(space), Peers::Quic) if space.nodes().len() > 1 => {
+    let Some(space) = &config.space else {
+        return Ok(None);
+    };
+    let (network, arrivals): (Arc<dyn Network>, _) = match &config.peers {
+        Peers::Quic if space.nodes().len() > 1 => {
             let listen = config
                 .peer_bind
                 .unwrap_or_else(|| space.node(number).expect("this node is in its space").peer);
-            let (quic, arrivals) = vos_net::quic::Quic::bind(vos_net::quic::Config {
+            let (quic, arrivals) = vnet::quic::Quic::bind(vnet::quic::Config {
                 peers: space.peers(),
                 idle: config.quic_idle,
                 streams: config.peer_lanes.max(1).saturating_mul(4),
-                ..vos_net::quic::Config::new(number, secret, listen)
+                ..vnet::quic::Config::new(secret, listen, net::peer_protocol(), net::classes())
             })
             .map_err(|error| Error::Data(format!("{listen}: {error}")))?;
             (Arc::new(quic), arrivals)
         }
-        (Some(space), Peers::Hub(hub)) => {
-            let (endpoint, arrivals) = hub.join(number);
+        Peers::Hub(hub) => {
+            let key = space.node(number).expect("this node is in its space").key;
+            let (endpoint, arrivals) = hub.join(key);
             endpoint.set_peers(space.peers());
             (Arc::new(endpoint), arrivals)
         }
-        _ => return Ok(None),
+        Peers::Quic => return Ok(None),
     };
+    let nodes = space.nodes().iter().map(|node| (node.number, node.key));
     // Frames of a class a test loses go before they reach the network.
     #[cfg(feature = "faults")]
     let network = match &config.faults {
-        Some(faults) => Arc::new(crate::faults::Lossy {
+        Some(faults) => Arc::new(crate::faults::Lossy::new(
             network,
-            faults: Arc::clone(faults),
-        }) as Arc<dyn Network>,
+            Arc::clone(faults),
+            nodes.clone(),
+        )) as Arc<dyn Network>,
         None => network,
     };
-    Ok(Some((network, arrivals)))
+    Ok(Some((Numbered::new(network, nodes), arrivals)))
 }
 
 /// The pair heartbeat's thread, and what stops it; and the dispatch of
@@ -401,7 +408,7 @@ fn start_liveness(
     arrivals: Arrivals,
 ) -> (smol::channel::Sender<()>, JoinHandle<()>) {
     let (stop, stopped) = smol::channel::bounded::<()>(1);
-    let heard = arrivals.liveness.clone();
+    let heard = arrivals.queue(net::LIVENESS).clone();
     let thread = {
         let inner = Arc::clone(inner);
         std::thread::Builder::new()

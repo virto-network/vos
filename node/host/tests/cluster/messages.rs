@@ -17,7 +17,7 @@ use vos_abi::message::{Answer, Await, Body};
 use vos_abi::result::{InputRef, Outcome, Run, Step, WorkResult};
 use vos_abi::{Decode, Encode};
 use vos_checker::hooks::{Holds, carries};
-use vos_net::Class;
+use vos_node::net;
 use vos_node::peer::Refusal;
 use vos_node::store::EntryKind;
 use vos_node::{CallError, Hooks, Reply};
@@ -341,7 +341,7 @@ fn a_gap_is_filled_within_a_round_trip() {
     let target = cluster.counter_agent(&[2]);
     cluster.forward_once(sender, 1, target, 1);
     cluster.delivered((sender, &[1]), (target, &[2]), 1);
-    cluster.hub.cut_class(1, 2, Class::Requests);
+    cluster.hub.cut_class(1, 2, net::REQUESTS);
     cluster.forward_once(sender, 2, target, 10);
     // Sent, and lost.
     std::thread::sleep(Duration::from_millis(200));
@@ -502,8 +502,8 @@ fn a_stale_behind_changes_nothing() {
     let replica = cluster.impersonate(4);
     // The target applies the next two, but its acknowledgements are lost:
     // the sender's window holds them.
-    cluster.hub.cut_class(2, 1, Class::Requests);
-    cluster.hub.cut_class(3, 1, Class::Requests);
+    cluster.hub.cut_class(2, 1, net::REQUESTS);
+    cluster.hub.cut_class(3, 1, net::REQUESTS);
     for (sequence, by) in [(3, 4), (4, 8)] {
         cluster.forward_once(sender, sequence, target, by);
     }

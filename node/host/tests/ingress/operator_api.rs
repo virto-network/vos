@@ -37,7 +37,7 @@ impl Transport {
 fn both() -> (Served, [Transport; 2]) {
     let (served, address) = quic_served(|_| {});
     let socket = Transport::Socket(connect(&served.socket));
-    let quic = Transport::Quic(dial(&served, address, GATEWAY, vos_net::api::ALPN).unwrap());
+    let quic = Transport::Quic(dial(&served, address, GATEWAY, vos_api::ALPN).unwrap());
     (served, [socket, quic])
 }
 

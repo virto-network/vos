@@ -44,7 +44,7 @@ use vos_abi::{Encode, keys};
 use vos_checker::calls::installed;
 use vos_checker::programs::{Programs, method};
 use vos_checker::spaces::{open_node, space};
-use vos_net::Class;
+use vos_node::net;
 use vos_node::peer::Refusal;
 use vos_node::{CallError, Config, Node, Peers, Reply};
 use vos_wire::batch::Request;
@@ -173,7 +173,7 @@ fn counts(nodes: &Nodes, pairs: &[Pair]) -> Counts {
     Counts {
         requests: nodes
             .iter()
-            .map(|node| node.probes().frames_arrived(Class::Requests))
+            .map(|node| node.probes().frames_arrived(net::REQUESTS))
             .sum(),
         deliveries: nodes
             .iter()

@@ -7,16 +7,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use smol::future::FutureExt;
+use vnet::memory::Endpoint;
+use vnet::{Arrivals, Class, Network};
 use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_abi::result::Outcome;
 use vos_abi::{Decode, Encode, WindowClock};
 use vos_checker::calls::{done, install_at_leader};
+use vos_checker::hub::Numbered;
 use vos_checker::programs::Programs;
 pub use vos_checker::spaces::wait_in_process as wait_until;
 use vos_checker::spaces::{HeldPort, IN_PROCESS_WAIT, open_node, space};
 use vos_checker::watch::{self, Watched, waiting};
-use vos_net::memory::{Endpoint, Hub};
-use vos_net::{Arrivals, Class, Network};
 use vos_node::{CallError, Config, Hooks, Node, Peers, ReplaceError, Reply, Space};
 use vos_wire::batch::Request;
 use vos_wire::ingress::Unplaced;
@@ -52,7 +53,7 @@ type Tuning = Box<dyn Fn(NodeNumber, &mut Config) + Send + Sync>;
 
 /// Nodes 1..=count of one space, on a hub or over QUIC on localhost.
 pub struct Cluster {
-    pub hub: Hub,
+    pub hub: Numbered,
     quic: bool,
     pub space: Space,
     pub programs: Arc<Programs>,
@@ -190,7 +191,7 @@ impl Cluster {
             space = space.with_genesis(genesis).unwrap();
         }
         let mut cluster = Self {
-            hub: Hub::new(7),
+            hub: Numbered::new(7, &space),
             quic,
             space,
             programs,
@@ -215,7 +216,7 @@ impl Cluster {
         config.peers = if self.quic {
             Peers::Quic
         } else {
-            Peers::Hub(self.hub.clone())
+            Peers::Hub(self.hub.hub().clone())
         };
         config.election_timeout_ms = (1_000, 2_000);
         config.heartbeat_ms = 10;
@@ -662,7 +663,11 @@ impl Cluster {
         self.stop(number);
         let (endpoint, arrivals) = self.hub.join(number);
         endpoint.set_peers(self.space.peers());
-        Impersonation { endpoint, arrivals }
+        Impersonation {
+            endpoint,
+            arrivals,
+            hub: self.hub.clone(),
+        }
     }
 }
 
@@ -690,6 +695,7 @@ fn called<T>(at: NodeNumber, call: impl Future<Output = T>) -> T {
 pub struct Impersonation {
     endpoint: Endpoint,
     arrivals: Arrivals,
+    hub: Numbered,
 }
 
 impl Impersonation {
@@ -697,7 +703,7 @@ impl Impersonation {
     pub fn send(&self, to: NodeNumber, message: &PeerMessage) {
         self.endpoint
             .send(
-                to,
+                self.hub.key(to),
                 vos_node::peer::class(message),
                 vos_node::peer::stream(message, vos_node::peer::LANES),
                 message.encode(),
@@ -712,12 +718,18 @@ impl Impersonation {
         loop {
             let left = until.saturating_duration_since(Instant::now());
             let incoming = smol::block_on(async {
-                async { self.arrivals.requests.recv().await.ok() }
-                    .or(async {
-                        smol::Timer::after(left).await;
-                        None
-                    })
-                    .await
+                async {
+                    self.arrivals
+                        .queue(vos_node::net::REQUESTS)
+                        .recv()
+                        .await
+                        .ok()
+                }
+                .or(async {
+                    smol::Timer::after(left).await;
+                    None
+                })
+                .await
             })
             .expect("an answer within 10 s");
             if let Some(taken) = vos_node::peer::decode(&incoming.frame)
@@ -806,7 +818,7 @@ pub fn retired(node: &Node, agent: AgentId) {
 }
 
 /// The hub loses `class`'s frames between nodes `a` and `b`, both ways.
-pub fn cut_both(hub: &Hub, a: NodeNumber, b: NodeNumber, class: Class) {
+pub fn cut_both(hub: &Numbered, a: NodeNumber, b: NodeNumber, class: Class) {
     hub.cut_class(a, b, class);
     hub.cut_class(b, a, class);
 }

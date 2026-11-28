@@ -32,8 +32,8 @@ use vos_checker::Nodes;
 use vos_checker::programs::{actor, actor_elf, method, program_elf};
 use vos_light::release::Release;
 use vos_light::{Call, DEVICE_FORMAT, DeviceProgram, Prover, ProverConfig, Threads};
-use vos_net::Class;
 use vos_node::client::{self, Client};
+use vos_node::net;
 use vos_wire::credentials::{
     AuthClaim, Bound, CredentialError, ENROLL_MANY, Path, RING, RootEntry, binding, scope,
 };
@@ -648,9 +648,9 @@ fn a_forwarded_call_whose_answer_is_lost_is_answered_its_run() {
     let lost = Arc::new(AtomicBool::new(false));
     let seen = Arc::clone(&lost);
     hub.tap(Arc::new(move |from, to, class, frame| {
-        if from == leader
+        if from == Some(leader)
             && to == follower
-            && class == Class::Requests
+            && class == net::REQUESTS
             && matches!(
                 PeerMessage::decode_exact(frame),
                 Some(PeerMessage::Forwarded { .. })
@@ -659,7 +659,7 @@ fn a_forwarded_call_whose_answer_is_lost_is_answered_its_run() {
             seen.store(true, Ordering::SeqCst);
         }
     }));
-    hub.cut_class(leader, follower, Class::Requests);
+    hub.cut_class(leader, follower, net::REQUESTS);
     let founded = &founded;
     let answer = std::thread::scope(|scope| {
         let answer = scope.spawn(|| founded.send(follower, &call));
@@ -694,9 +694,9 @@ fn a_forwarded_call_run_before_its_expiry_is_answered_its_run_after_it() {
     let lost = Arc::new(AtomicBool::new(false));
     let seen = Arc::clone(&lost);
     hub.tap(Arc::new(move |from, to, class, frame| {
-        if from == leader
+        if from == Some(leader)
             && to == follower
-            && class == Class::Requests
+            && class == net::REQUESTS
             && matches!(
                 PeerMessage::decode_exact(frame),
                 Some(PeerMessage::Forwarded { .. })
@@ -705,7 +705,7 @@ fn a_forwarded_call_run_before_its_expiry_is_answered_its_run_after_it() {
             seen.store(true, Ordering::SeqCst);
         }
     }));
-    hub.cut_class(leader, follower, Class::Requests);
+    hub.cut_class(leader, follower, net::REQUESTS);
     let founded = &founded;
     let answer = std::thread::scope(|scope| {
         let answer = scope.spawn(|| founded.send(follower, &call));
@@ -752,7 +752,7 @@ fn a_leader_deposed_after_proposing_answers_the_run_its_successor_committed() {
             gate.reached() > reached
         });
         for other in &others {
-            hub.cut_class(*other, leader, Class::Consensus);
+            hub.cut_class(*other, leader, net::CONSENSUS);
         }
         drop(closed);
         let mut proposed = 0;

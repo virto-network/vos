@@ -261,7 +261,7 @@ impl Process {
         [
             sum("vos-node"),
             sum("vos-storage"),
-            sum("vos-net"),
+            sum("vnet"),
             sum("fjall"),
         ]
     }

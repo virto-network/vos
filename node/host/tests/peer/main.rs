@@ -14,7 +14,7 @@ use proptest::prelude::*;
 use vos_abi::Encode;
 use vos_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash, Session};
 use vos_abi::result::Outcome;
-use vos_net::Class;
+use vos_node::net;
 use vos_node::peer::{self, Drops, Refusal, decode, from_wire, to_wire};
 use vos_wire::ingress::{Call, Response};
 use vos_wire::peer::{

@@ -30,7 +30,7 @@ toml = "1"
 vos-node = { path = "../../node/host" }
 # The drivers over the node API: its frames and its QUIC.
 vos-api = { workspace = true, features = ["quic"] }
-vos-net = { workspace = true }
+vnet = { workspace = true }
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-smol", "rustls-ring"] }
 # The gateway's cost, measured in front of a node from the coordinator.
 vos-gateway = { path = "../../node/gateway" }

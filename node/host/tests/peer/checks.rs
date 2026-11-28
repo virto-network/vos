@@ -6,13 +6,13 @@ use super::*;
 #[test]
 fn a_forwarded_call_comes_from_a_replica_on_its_agent_s_requests_stream() {
     let forward = forward();
-    assert_eq!(peer::class(&forward), Class::Requests);
+    assert_eq!(peer::class(&forward), net::REQUESTS);
     assert_eq!(peer::stream(&forward, peer::LANES), u64::from(AGENT.0));
     let read_index = PeerMessage::ReadIndex {
         agent: AGENT,
         token: 1,
     };
-    assert_eq!(peer::class(&read_index), Class::Requests);
+    assert_eq!(peer::class(&read_index), net::REQUESTS);
     assert_eq!(peer::stream(&read_index, peer::LANES), u64::from(AGENT.0));
     // An acknowledgement travels on its sender's stream: the agent it is
     // for.
@@ -22,14 +22,14 @@ fn a_forwarded_call_comes_from_a_replica_on_its_agent_s_requests_stream() {
         sequence: 1,
         relayed: false,
     };
-    assert_eq!(peer::class(&acknowledge), Class::Requests);
+    assert_eq!(peer::class(&acknowledge), net::REQUESTS);
     assert_eq!(peer::stream(&acknowledge, peer::LANES), u64::from(AGENT.0));
     assert_eq!(
         peer::check(
             &SPACE,
             &OURS,
             2,
-            (Class::Consensus, u64::from(AGENT.0)),
+            (net::CONSENSUS, u64::from(AGENT.0)),
             peer::LANES,
             &forward,
             unfollowed
@@ -67,7 +67,7 @@ fn each_message_comes_on_its_class_and_a_raft_message_on_its_agent_s_stream() {
         round: 1,
         entries: Vec::new(),
     });
-    assert_eq!(peer::class(&append), Class::Consensus);
+    assert_eq!(peer::class(&append), net::CONSENSUS);
     assert_eq!(peer::stream(&append, peer::LANES), u64::from(AGENT.0));
     // On bulk, a Raft frame would escape its class's bound.
     assert_eq!(
@@ -75,7 +75,7 @@ fn each_message_comes_on_its_class_and_a_raft_message_on_its_agent_s_stream() {
             &SPACE,
             &OURS,
             2,
-            (Class::Bulk, u64::from(AGENT.0)),
+            (net::BULK, u64::from(AGENT.0)),
             peer::LANES,
             &append,
             unfollowed
@@ -87,7 +87,7 @@ fn each_message_comes_on_its_class_and_a_raft_message_on_its_agent_s_stream() {
             &SPACE,
             &OURS,
             2,
-            (Class::Consensus, 8),
+            (net::CONSENSUS, 8),
             peer::LANES,
             &append,
             unfollowed
@@ -104,7 +104,7 @@ fn each_message_comes_on_its_class_and_a_raft_message_on_its_agent_s_stream() {
             &SPACE,
             &OURS,
             2,
-            (Class::Consensus, 0),
+            (net::CONSENSUS, 0),
             peer::LANES,
             &blob,
             unfollowed
@@ -116,7 +116,7 @@ fn each_message_comes_on_its_class_and_a_raft_message_on_its_agent_s_stream() {
             &SPACE,
             &OURS,
             2,
-            (Class::Bulk, 3),
+            (net::BULK, 3),
             peer::LANES,
             &blob,
             unfollowed
@@ -280,7 +280,7 @@ fn groups_share_a_bounded_set_of_lanes() {
             &SPACE,
             &OURS,
             2,
-            (Class::Consensus, u64::from(AGENT.0)),
+            (net::CONSENSUS, u64::from(AGENT.0)),
             peer::LANES,
             &append,
             unfollowed
@@ -292,7 +292,7 @@ fn groups_share_a_bounded_set_of_lanes() {
             &SPACE,
             &OURS,
             2,
-            (Class::Consensus, u64::from(far.0)),
+            (net::CONSENSUS, u64::from(far.0)),
             peer::LANES,
             &append,
             unfollowed

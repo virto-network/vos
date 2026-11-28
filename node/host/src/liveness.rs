@@ -19,14 +19,15 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGua
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use smol::future::FutureExt;
+use vnet::Incoming;
 use vos_abi::Encode;
 use vos_abi::ids::AgentId;
-use vos_net::{Class, Incoming};
 use vos_wire::peer::{Leading, NodeNumber, PeerMessage};
 use vraft::Role;
 use vraft::pair::{Frame, PeerTable, Round, Telling};
 
 use crate::group::{Local, Quiet};
+use crate::net::LIVENESS;
 use crate::node::{Inner, Known, Run};
 use crate::peer;
 use crate::{lock, timeout};
@@ -247,10 +248,14 @@ async fn beat(inner: Arc<Inner>) -> Ended {
             .beaten
             .store(inner.liveness.elapsed(), Ordering::Relaxed);
         let round = inner.liveness.next_round();
-        let size = inner
-            .network
-            .as_ref()
-            .map_or(LISTED, |network| per_frame(network.limits().liveness));
+        let size = inner.network.as_ref().map_or(LISTED, |network| {
+            per_frame(
+                network
+                    .classes()
+                    .get(LIVENESS)
+                    .map_or(0, |spec| spec.max_frame),
+            )
+        });
         // None listed while the writer is stalled, so their followers elect
         // leaders that can write, and none that is not live.
         let led = if inner.storage.stalled() {
@@ -414,10 +419,8 @@ impl Inner {
             return false;
         };
         let wait = room.saturating_duration_since(Instant::now());
-        timeout(wait, network.ready(to, Class::Liveness)).await;
-        network
-            .send(to, Class::Liveness, 0, message.encode())
-            .is_ok()
+        timeout(wait, network.ready(to, LIVENESS)).await;
+        network.send(to, LIVENESS, 0, message.encode()).is_ok()
     }
 
     /// Wake each quiet group whose quiet the pair heartbeat no longer
@@ -524,6 +527,13 @@ impl Inner {
             frame,
             ..
         } = incoming;
+        let Some(from) = self
+            .network
+            .as_ref()
+            .and_then(|network| network.number(&from))
+        else {
+            return;
+        };
         let message = match peer::decode(&frame) {
             Ok(message) => message,
             Err(refusal) => {
@@ -535,7 +545,7 @@ impl Inner {
             &self.numbers,
             &self.space_and_clock().0,
             from,
-            (Class::Liveness, stream),
+            (LIVENESS, stream),
             self.settings.lanes,
             &message,
             |_| None,
@@ -642,7 +652,7 @@ mod tests {
 
     #[test]
     fn a_frame_of_as_many_groups_as_its_limit_allows_fits_it() {
-        for limit in [128, 1 << 10, vos_net::Limits::DEFAULT.liveness] {
+        for limit in [128, 1 << 10, crate::net::LIVENESS_FRAME] {
             let size = per_frame(limit);
             let leading: Vec<(AgentId, u64)> = (0..size as u32)
                 .map(|agent| (AgentId(u32::MAX - agent), u64::MAX))
@@ -662,7 +672,7 @@ mod tests {
             assert_eq!(frames.len(), 1);
             assert!(frames[0].encode().len() <= limit, "{limit}");
         }
-        assert_eq!(per_frame(vos_net::Limits::DEFAULT.liveness), LISTED);
+        assert_eq!(per_frame(crate::net::LIVENESS_FRAME), LISTED);
     }
 
     #[test]

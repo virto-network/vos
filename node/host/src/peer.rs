@@ -32,11 +32,13 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use vnet::Class;
 use vos_abi::ids::AgentId;
 use vos_abi::{Decode, SpaceId};
-use vos_net::Class;
 use vos_wire::peer::{self, NodeNumber, PeerMessage, Placement, Raft, SnapshotChunk};
 use vraft::{AppendResult, EntryKind, LogEntry, Message};
+
+use crate::net::{BULK, CONSENSUS, LIVENESS, REQUESTS};
 
 /// The wire's message for the core's.
 pub fn to_wire(message: &Message<NodeNumber>) -> Raft {
@@ -313,8 +315,8 @@ pub fn check_replica(placement: Option<&Placement>, from: NodeNumber) -> Result<
 /// The class a message travels on.
 pub fn class(message: &PeerMessage) -> Class {
     match message {
-        PeerMessage::Raft { .. } | PeerMessage::SnapshotAck(_) => Class::Consensus,
-        PeerMessage::SnapshotChunk(_) | PeerMessage::Blob { .. } => Class::Bulk,
+        PeerMessage::Raft { .. } | PeerMessage::SnapshotAck(_) => CONSENSUS,
+        PeerMessage::SnapshotChunk(_) | PeerMessage::Blob { .. } => BULK,
         PeerMessage::BlobRequest { .. }
         | PeerMessage::Directory { .. }
         | PeerMessage::DirectoryAck { .. }
@@ -329,8 +331,8 @@ pub fn class(message: &PeerMessage) -> Class {
         | PeerMessage::Behind { .. }
         | PeerMessage::AnchorRow { .. }
         | PeerMessage::AnchorRowAnswer { .. }
-        | PeerMessage::Proved { .. } => Class::Requests,
-        PeerMessage::Liveness { .. } => Class::Liveness,
+        | PeerMessage::Proved { .. } => REQUESTS,
+        PeerMessage::Liveness { .. } => LIVENESS,
     }
 }
 

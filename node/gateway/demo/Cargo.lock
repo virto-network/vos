@@ -8316,6 +8316,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vnet"
+version = "0.1.0"
+dependencies = [
+ "event-listener",
+ "quinn",
+ "quinn-proto",
+ "ring",
+ "rustls",
+ "smol",
+ "tracing",
+]
+
+[[package]]
 name = "void"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8369,11 +8382,11 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "vnet",
  "vos-abi",
  "vos-api",
  "vos-gateway",
  "vos-kreivo",
- "vos-net",
  "vos-node",
  "vos-node-prover",
  "vos-statement-service",
@@ -8446,10 +8459,10 @@ dependencies = [
  "tor-rtcompat",
  "tracing",
  "tracing-subscriber",
+ "vnet",
  "vos-abi",
  "vos-api",
  "vos-http",
- "vos-net",
  "vos-wire",
 ]
 
@@ -8499,9 +8512,9 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tracing",
+ "vnet",
  "vos-abi",
  "vos-api",
- "vos-net",
  "vos-wire",
 ]
 
@@ -8571,19 +8584,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-net"
-version = "0.1.0"
-dependencies = [
- "event-listener",
- "quinn",
- "quinn-proto",
- "ring",
- "rustls",
- "smol",
- "tracing",
-]
-
-[[package]]
 name = "vos-node"
 version = "0.1.0"
 dependencies = [
@@ -8599,11 +8599,11 @@ dependencies = [
  "rustls-webpki",
  "smol",
  "tracing",
+ "vnet",
  "vos-abi",
  "vos-api",
  "vos-exec",
  "vos-http",
- "vos-net",
  "vos-node-prover",
  "vos-pvm",
  "vos-pvm-compiler",

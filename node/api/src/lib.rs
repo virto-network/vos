@@ -21,6 +21,9 @@ pub use operated::{CREDENTIALS, OPERATOR_DOMAIN, Operated, operator_message};
 use scale::{Decode, Encode};
 use vos_abi::abi::cap;
 
+/// The node API's protocol over QUIC: its ALPN name.
+pub const ALPN: &[u8] = b"vos-api/1";
+
 /// The most a request's body holds beyond its call's cap: its envelope.
 pub const ENVELOPE: usize = 4096;
 /// An agent's id ahead of a body that names one.

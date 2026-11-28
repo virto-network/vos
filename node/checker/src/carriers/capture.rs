@@ -14,7 +14,6 @@ use vos_abi::ids::AgentId;
 use vos_abi::result::WorkResult;
 use vos_abi::vos_anchor::Anchor;
 use vos_abi::{Decode, Encode};
-use vos_net::memory::Hub;
 use vos_node::store::EntryKind;
 use vos_node::{Hooks, Node};
 use vos_statement_service::item::Item;
@@ -23,6 +22,7 @@ use vos_venue::{AnchorOutcome, SubmitOutcome, VenueClient};
 use vos_wire::peer::NodeNumber;
 
 use super::{Audit, Reach, lock};
+use crate::hub::Numbered;
 
 /// A venue's client, every anchor and submission it is sent kept: the
 /// carriers a node sends its venue.
@@ -330,14 +330,14 @@ pub type Frames = Arc<Mutex<BTreeMap<(NodeNumber, String), Vec<u8>>>>;
 
 /// Every frame sent through `hub` from now on, kept by its destination and
 /// class.
-pub fn tap_frames(hub: &Hub) -> Frames {
+pub fn tap_frames(hub: &Numbered) -> Frames {
     let frames = Frames::default();
     let framed = Arc::clone(&frames);
     hub.tap(Arc::new(move |_, to, class, frame| {
         framed
             .lock()
             .unwrap()
-            .entry((to, format!("{class:?}")))
+            .entry((to, vos_node::net::name(class).to_owned()))
             .or_default()
             .extend_from_slice(frame);
     }));

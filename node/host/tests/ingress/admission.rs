@@ -487,13 +487,8 @@ fn a_space_asks_the_onion_of_its_proven_calls_or_of_every_request() {
 fn the_mark_is_read_over_quic() {
     let (served, address) = super::quic::quic_served(|_| {});
     let gates = Gates::on(served);
-    let connection = super::quic::dial(
-        &gates.served,
-        address,
-        super::quic::GATEWAY,
-        vos_net::api::ALPN,
-    )
-    .unwrap();
+    let connection =
+        super::quic::dial(&gates.served, address, super::quic::GATEWAY, vos_api::ALPN).unwrap();
     let query = gates.query(&SigningKey::from_bytes(&[70; 32]));
     let ask = |mark| {
         let (kind, body) = smol::block_on(vos_api::quic::request(

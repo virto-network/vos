@@ -7,13 +7,14 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use smol::future::FutureExt;
+use vnet::{Arrivals, Class, Incoming};
 use vos_abi::Encode;
 use vos_abi::ids::AgentId;
-use vos_net::{Arrivals, Class, Incoming};
 use vos_wire::peer::{NodeNumber, PeerMessage};
 
 use crate::calls::Forwardable;
 use crate::group::Input;
+use crate::net::{BULK, CONSENSUS, REQUESTS};
 use crate::node::Inner;
 use crate::peer;
 use crate::store::BlobRef;
@@ -34,21 +35,19 @@ pub(crate) async fn dispatch(inner: Arc<Inner>, arrivals: Arrivals) {
 /// The next arrival: consensus before anything else. Liveness frames go
 /// to the pair heartbeat's own thread.
 async fn take(arrivals: &Arrivals) -> Option<(Class, Incoming)> {
-    if let Ok(incoming) = arrivals.consensus.try_recv() {
-        return Some((Class::Consensus, incoming));
+    if let Ok(incoming) = arrivals.queue(CONSENSUS).try_recv() {
+        return Some((CONSENSUS, incoming));
     }
-    next(Class::Consensus, &arrivals.consensus)
-        .or(next(Class::Requests, &arrivals.requests))
-        .or(next(Class::Bulk, &arrivals.bulk))
+    next(CONSENSUS, arrivals)
+        .or(next(REQUESTS, arrivals))
+        .or(next(BULK, arrivals))
         .await
 }
 
-/// The next arrival on `queue`, of `class`.
-async fn next(
-    class: Class,
-    queue: &smol::channel::Receiver<Incoming>,
-) -> Option<(Class, Incoming)> {
-    queue.recv().await.ok().map(|incoming| (class, incoming))
+/// The next arrival of `class`.
+async fn next(class: Class, arrivals: &Arrivals) -> Option<(Class, Incoming)> {
+    let incoming = arrivals.queue(class).recv().await.ok()?;
+    Some((class, incoming))
 }
 
 impl Inner {
@@ -99,13 +98,21 @@ impl Inner {
     /// own, and a placement to store waits for the directory's recording,
     /// so no group's consensus waits behind them.
     async fn arrive(self: &Arc<Self>, class: Class, incoming: Incoming) {
-        self.counters.arrived[class as usize].fetch_add(1, Ordering::Relaxed);
+        self.counters.arrived[usize::from(class)].fetch_add(1, Ordering::Relaxed);
         let Incoming {
             from,
             stream,
             frame,
             ..
         } = incoming;
+        // The network takes frames only from the space's keys, each a node's.
+        let Some(from) = self
+            .network
+            .as_ref()
+            .and_then(|network| network.number(&from))
+        else {
+            return;
+        };
         // A peer on other lanes is refused whole, its warning logged once
         // by the pair heartbeat, which keeps hearing it.
         if self.liveness.refuses(from) {
@@ -290,7 +297,7 @@ impl Inner {
             // a blob is read only to be sent.
             for hash in hashes {
                 if let Some(network) = &inner.network
-                    && timeout(BLOB_ROOM, network.ready(from, Class::Bulk))
+                    && timeout(BLOB_ROOM, network.ready(from, BULK))
                         .await
                         .is_none()
                 {

@@ -16,7 +16,7 @@ pub enum Peers {
     /// QUIC, listening on this node's peer address in the space.
     Quic,
     /// A hub in this process, for tests.
-    Hub(vos_net::memory::Hub),
+    Hub(vnet::memory::Hub),
 }
 
 /// How a node runs.
@@ -212,7 +212,7 @@ impl Config {
             prover: None,
             prover_options: vos_node_prover::Options::default(),
             peer_bind: None,
-            quic_idle: vos_net::quic::IDLE,
+            quic_idle: vnet::quic::IDLE,
             peer_lanes: crate::peer::LANES,
             peers: Peers::Quic,
             election_timeout_ms: (1500, 3000),

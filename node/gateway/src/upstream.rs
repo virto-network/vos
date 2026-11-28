@@ -314,8 +314,9 @@ impl Upstream {
             "[::]:0".parse().expect("an address")
         };
         let endpoint = quinn::Endpoint::client(bind).map_err(|error| failed(error.to_string()))?;
-        let config = vos_net::api::client_config(
+        let config = vnet::quic::client_config(
             &self.secret,
+            vos_api::ALPN,
             self.key,
             Arc::new(quinn::TransportConfig::default()),
         );

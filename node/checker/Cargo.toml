@@ -37,7 +37,7 @@ tempfile = "3"
 # The store's every row, which the carrier audit searches.
 vos-node = { path = "../host", features = ["dump"] }
 # The carrier audit's tap on the frames between the nodes.
-vos-net = { workspace = true }
+vnet = { workspace = true }
 vos-testkit = { path = "../../agent/testkit" }
 vos-abi = { workspace = true }
 vos-wire = { workspace = true }

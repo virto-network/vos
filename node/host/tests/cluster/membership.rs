@@ -10,7 +10,7 @@ use vos_node::store::{Fjall, PersistMode};
 use vos_wire::ingress::Unplaced;
 use vos_wire::peer::{NodeNumber, PeerMessage};
 
-use vos_net::Class;
+use vos_node::net;
 
 use crate::common::{Cluster, compacting, cut_both, log_start, replaced, retired, wait_until};
 
@@ -426,8 +426,8 @@ fn a_stale_leader_left_out_of_the_configuration_retires() {
             let stale = cluster.leader(agent);
             let followers: Vec<NodeNumber> = (1..=3).filter(|number| *number != stale).collect();
             for &follower in &followers {
-                cut_both(&cluster.hub, stale, follower, Class::Consensus);
-                cluster.hub.cut_class(stale, follower, Class::Liveness);
+                cut_both(&cluster.hub, stale, follower, net::CONSENSUS);
+                cluster.hub.cut_class(stale, follower, net::LIVENESS);
             }
             let mut next = None;
             wait_until("a follower leads", || {
@@ -480,7 +480,7 @@ fn a_replica_retired_twice_keeps_its_first_floor() {
 
     // Added again with no entry reaching it: its directory still learns.
     for number in (1..=4).filter(|number| *number != gone) {
-        cut_both(&cluster.hub, gone, number, Class::Consensus);
+        cut_both(&cluster.hub, gone, number, net::CONSENSUS);
     }
     let leader = cluster.leader(agent);
     let again = cluster.replace(leader, agent, &first, 4, gone);

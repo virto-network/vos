@@ -28,6 +28,7 @@ pub mod carriers;
 mod client;
 pub mod crash;
 pub mod hooks;
+pub mod hub;
 mod model;
 pub mod processes;
 pub mod rounds;

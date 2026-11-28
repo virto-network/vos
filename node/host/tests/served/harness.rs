@@ -17,11 +17,11 @@ use vos_abi::result::Outcome;
 use vos_abi::{Decode, WindowClock};
 use vos_checker::calls::installed;
 use vos_checker::hooks::Gate;
+use vos_checker::hub::Numbered;
 use vos_checker::programs::agent;
 use vos_checker::spaces::space;
 use vos_checker::{Log, Nodes};
 use vos_light::AuthWitness;
-use vos_net::memory::Hub;
 use vos_node::client::{Client, Target};
 use vos_node::{CallError, Config, Hooks, Node, Peers, Space};
 use vos_wire::credentials::Path;
@@ -89,7 +89,7 @@ pub type DeviceFormats = Vec<(u32, Option<u64>)>;
 
 /// [`NODES`] nodes on a hub whose losses follow its seed.
 pub struct Cluster {
-    pub hub: Hub,
+    pub hub: Numbered,
     pub space: Space,
     agent: Vec<u8>,
     slots: Vec<Slot>,
@@ -160,7 +160,7 @@ impl Cluster {
             venue.seed(genesis, 0);
         }
         let cluster = Self {
-            hub: Hub::new(seed),
+            hub: Numbered::new(seed, &space),
             space,
             agent,
             slots,
@@ -200,7 +200,7 @@ impl Cluster {
         config.hooks = slot.trip.clone();
         config.space = Some(self.space.clone());
         config.venue = Some(self.venue.clone());
-        config.peers = Peers::Hub(self.hub.clone());
+        config.peers = Peers::Hub(self.hub.hub().clone());
         config.operators.push(
             ed25519_dalek::SigningKey::from_bytes(&OPERATOR_SEED)
                 .verifying_key()

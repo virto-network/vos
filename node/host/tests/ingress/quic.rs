@@ -43,7 +43,7 @@ pub(super) fn dial(
     secret: [u8; 32],
     alpn: &[u8],
 ) -> Result<quinn::Connection, String> {
-    let config = vos_net::api::client_config_for(
+    let config = vnet::quic::client_config(
         &secret,
         alpn,
         served.node.id().0,
@@ -82,9 +82,9 @@ pub(super) fn ask(connection: &quinn::Connection, kind: u16, body: &[u8]) -> (u1
 #[test]
 fn an_unlisted_key_or_another_protocol_is_refused_at_the_handshake() {
     let (served, address) = quic_served(|_| {});
-    assert!(dial(&served, address, [22; 32], vos_net::api::ALPN).is_err());
+    assert!(dial(&served, address, [22; 32], vos_api::ALPN).is_err());
     assert!(dial(&served, address, GATEWAY, b"vos/1").is_err());
-    let connection = dial(&served, address, GATEWAY, vos_net::api::ALPN).unwrap();
+    let connection = dial(&served, address, GATEWAY, vos_api::ALPN).unwrap();
     assert_eq!(
         ask(&connection, Kind::NodeKey as u16, &[]),
         (Kind::NodeKey as u16, served.node.id().encode())
@@ -101,7 +101,7 @@ fn an_unlisted_key_or_another_protocol_is_refused_at_the_handshake() {
 #[test]
 fn signed_operator_requests_run_over_quic() {
     let (served, address) = quic_served(|_| {});
-    let connection = dial(&served, address, GATEWAY, vos_net::api::ALPN).unwrap();
+    let connection = dial(&served, address, GATEWAY, vos_api::ALPN).unwrap();
     let (_, body) = ask(
         &connection,
         Kind::CreateAgent as u16,
@@ -121,7 +121,7 @@ fn signed_operator_requests_run_over_quic() {
 #[test]
 fn frames_over_quic_are_sized_from_their_headers() {
     let (served, address) = quic_served(|_| {});
-    let connection = dial(&served, address, GATEWAY, vos_net::api::ALPN).unwrap();
+    let connection = dial(&served, address, GATEWAY, vos_api::ALPN).unwrap();
     for kind in Kind::ALL {
         let limit = kind.limit();
         let answer = smol::block_on(async {
@@ -163,9 +163,9 @@ fn quic_connections_and_frames_are_bounded() {
         config.api_connections = 1;
         config.api_frame_deadline = Duration::from_millis(300);
     });
-    let first = dial(&served, address, GATEWAY, vos_net::api::ALPN).unwrap();
+    let first = dial(&served, address, GATEWAY, vos_api::ALPN).unwrap();
     assert!(
-        dial(&served, address, GATEWAY, vos_net::api::ALPN).is_err(),
+        dial(&served, address, GATEWAY, vos_api::ALPN).is_err(),
         "one connection at once"
     );
     // A frame part sent, never finished: past its deadline the node resets
@@ -178,7 +178,7 @@ fn quic_connections_and_frames_are_bounded() {
     assert!(read.is_err(), "{read:?}");
     first.close(quinn::VarInt::from_u32(0), b"");
     wait_until("the place is given back", || {
-        dial(&served, address, GATEWAY, vos_net::api::ALPN).is_ok()
+        dial(&served, address, GATEWAY, vos_api::ALPN).is_ok()
     });
 }
 
@@ -188,7 +188,7 @@ fn quic_connections_and_frames_are_bounded() {
 #[test]
 fn install_size_bodies_over_quic_are_bounded() {
     let (served, address) = quic_served(|_| {});
-    let connection = dial(&served, address, GATEWAY, vos_net::api::ALPN).unwrap();
+    let connection = dial(&served, address, GATEWAY, vos_api::ALPN).unwrap();
     let large = vos_api::LARGE as usize + 1;
     let header = Header::of(Framing::Quic, Kind::Install as u16, 0, large).encode(Framing::Quic);
     let held: Vec<(quinn::SendStream, quinn::RecvStream)> = smol::block_on(async {

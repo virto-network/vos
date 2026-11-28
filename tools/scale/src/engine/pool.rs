@@ -86,8 +86,9 @@ impl Pool {
             Arc::new(quinn::SmolRuntime),
         )
         .map_err(|error| error.to_string())?;
-        let config = vos_net::api::client_config(
+        let config = vnet::quic::client_config(
             &self.client,
+            vos_api::ALPN,
             self.node,
             Arc::new(quinn::TransportConfig::default()),
         );

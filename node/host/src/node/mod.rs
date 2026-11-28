@@ -25,8 +25,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use crate::net::Numbered;
 use vos_abi::ids::{AgentId, ProgramHash};
-use vos_net::Network;
 use vos_pvm::pool::CodeHash;
 use vos_wire::batch::Request;
 use vos_wire::ingress::{Contact, NodeId};
@@ -120,7 +120,7 @@ pub(crate) struct Inner {
     pub(crate) space: Option<Space>,
     /// The numbers of its space's nodes: none in a space of one.
     pub(crate) numbers: Arc<[NodeNumber]>,
-    pub(crate) network: Option<Arc<dyn Network>>,
+    pub(crate) network: Option<Numbered>,
     /// Where each agent runs, and the placements this node sends.
     pub(crate) directory: Directory,
     /// The agents' epochs a drop may still remove rows from, with how many
@@ -193,7 +193,7 @@ pub(crate) struct Counters {
     pub(crate) installed: AtomicU64,
     pub(crate) relayed: AtomicU64,
     /// By class; none of liveness, which the pair heartbeat takes.
-    pub(crate) arrived: [AtomicU64; vos_net::Class::ALL.len()],
+    pub(crate) arrived: [AtomicU64; crate::net::ALL.len()],
 }
 
 impl Inner {

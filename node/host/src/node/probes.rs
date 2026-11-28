@@ -57,8 +57,8 @@ impl<'a> Probes<'a> {
 
     /// Frames of `class` that arrived here from other nodes; none of
     /// liveness, which are not counted.
-    pub fn frames_arrived(&self, class: vos_net::Class) -> u64 {
-        self.0.inner.counters.arrived[class as usize].load(Ordering::Relaxed)
+    pub fn frames_arrived(&self, class: vnet::Class) -> u64 {
+        self.0.inner.counters.arrived[usize::from(class)].load(Ordering::Relaxed)
     }
 
     /// Arrivals this node dropped for `refusal`.

@@ -25,7 +25,7 @@ run. Everything here is built.
   `decode_exact` refuses trailing bytes. It is not parity-scale-codec's
   encoding of any type holding a vector. This doc's "SCALE" is this
   codec.
-- **The peer network** (`node/net`) is QUIC (quinn, `runtime-smol`) with
+- **The peer network** (`support/vnet`) is QUIC (quinn, `runtime-smol`) with
   TLS 1.3 and raw ed25519 public keys (RFC 7250) on both sides, ALPN
   `vos/1`, the accepting side checking the dialer against the configured
   peers, no session resumption; unidirectional streams only, framed by a
@@ -48,7 +48,7 @@ run. Everything here is built.
   | body | `length − 3` (QUIC) or `length − 11` (stream) | the kind's request or answer, in SCALE |
 
   The header is 7 bytes over QUIC and 15 over a byte stream. Little-endian
-  throughout, as the codec, where `vos-net`'s peer frames carry a
+  throughout, as the codec, where vnet's peer frames carry a
   big-endian length: the two never meet (separate ports and ALPNs, §5). A
   `u32` length bounds a frame at 4 GiB, past every limit (the largest, an
   install, is 64 MiB plus 4 KiB plus 160).
@@ -404,11 +404,11 @@ could replay, and a relay keeps nothing it can reuse.
   `vos-api/1`; the client's key checked at the handshake against
   `gateways = ["<hex>", …]` in the node's config, an unlisted key or
   another ALPN refused there; no resumption, no tickets, as the peers'.
-  `vos-net` exposes its TLS builders (the ALPN and the allowlist as
+  vnet exposes its TLS builders (the ALPN and the allowlist as
   parameters) and its executor, the runner quinn's runtime needs
-  (`vos_net::api`); the endpoint itself lives in the node
-  (`node/host/src/api/`). The gateway enables quinn's `runtime-tokio`
-  beside `vos-net`'s `runtime-smol`: each endpoint names its runtime
+  (`vnet::quic`); the ALPN is `vos_api::ALPN`, and the endpoint itself
+  lives in the node (`node/host/src/api/`). The gateway enables quinn's
+  `runtime-tokio` beside vnet's `runtime-smol`: each endpoint names its runtime
   explicitly, so the unified features change nothing in the node. A
   `gateways` key is a transport admission, no authority: a driver of
   `vos-scale` or a remote `vos` is listed the same way.
@@ -467,7 +467,7 @@ could replay, and a relay keeps nothing it can reuse.
     `routes::path` gives it.
   - `vos-gateway` (`node/gateway`), a library and the binary
     `vos-gateway`, depending on `vos-api`, `vos-http`, `vos-wire`,
-    `vos-net`'s TLS builders and `s4-server`, never on the node.
+    vnet's TLS builders and `s4-server`, never on the node.
 - **Runtime:** tokio. s4-server is tokio and russh and installs no
   runtime; the binary builds a multi-threaded tokio runtime, serves HTTP
   on it, and dials nodes with quinn's tokio runtime. One runtime, no bridge; the codec is

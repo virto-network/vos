@@ -3,7 +3,7 @@
 //! relay's address for it instead. Datagrams pass through, and the test
 //! cuts, thins or delays them.
 //!
-//! vos-net runs one QUIC connection per direction of dialing, so two kinds
+//! vnet runs one QUIC connection per direction of dialing, so two kinds
 //! of fault:
 //! - a *connection* cut loses every datagram of the connection one node
 //!   dialed to another, both ways: one-way message loss, as the other

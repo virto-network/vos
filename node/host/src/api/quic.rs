@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use quinn::VarInt;
+use vnet::quic::{Runner, Runtime, Spawner};
 use vos_api::{Event, FrameError, Framing, Kind, Reader, Requests, error_frame, frame};
-use vos_net::api::{Runner, Runtime, Spawner};
 
 use super::{Api, LargePlace};
 use crate::timeout;
@@ -81,15 +81,16 @@ pub(crate) fn serve(
         ))
         .keep_alive_interval(None)
         .datagram_receive_buffer_size(None);
-    let server = vos_net::api::server_config(
+    let server = vnet::quic::server_config(
         secret,
+        vos_api::ALPN,
         move |key| gateways.contains(key),
         Arc::new(transport),
     );
     let socket = std::net::UdpSocket::bind(listen)?;
     let runner = Runner::start()?;
     let endpoint = quinn::Endpoint::new(
-        vos_net::api::endpoint_config(secret),
+        vnet::quic::endpoint_config(secret, &crate::net::api_protocol()),
         Some(server),
         socket,
         Arc::new(Runtime(runner.spawner())),

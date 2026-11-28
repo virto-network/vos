@@ -22,14 +22,16 @@
 //! Built only with the `faults` feature: a production build carries none
 //! of it.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use vos_net::{Class, Network, Refused};
+use vnet::{Class, Classes, Network, NodeKey, Refused};
 use vos_wire::peer::NodeNumber;
 
+use crate::net::{BULK, CONSENSUS, LIVENESS, REQUESTS};
 use crate::{Config, Hooks, lock};
 
 /// How often the control file is read.
@@ -74,10 +76,10 @@ struct Read {
 
 fn class(name: &str) -> Option<Class> {
     Some(match name {
-        "liveness" => Class::Liveness,
-        "consensus" => Class::Consensus,
-        "requests" => Class::Requests,
-        "bulk" => Class::Bulk,
+        "liveness" => LIVENESS,
+        "consensus" => CONSENSUS,
+        "requests" => REQUESTS,
+        "bulk" => BULK,
         _ => return None,
     })
 }
@@ -258,21 +260,41 @@ fn acknowledge(path: &Path, generation: Option<u64>) {
     }
 }
 
-/// A network losing the frames of the classes the faults name.
+/// A network losing the frames of the classes the faults name, to the
+/// nodes it knows by key.
 pub(crate) struct Lossy {
-    pub(crate) network: Arc<dyn Network>,
-    pub(crate) faults: Arc<Faults>,
+    network: Arc<dyn Network>,
+    faults: Arc<Faults>,
+    numbers: HashMap<NodeKey, NodeNumber>,
+}
+
+impl Lossy {
+    /// `network` losing what `faults` name, to the `nodes`, each a number
+    /// and its key.
+    pub(crate) fn new(
+        network: Arc<dyn Network>,
+        faults: Arc<Faults>,
+        nodes: impl IntoIterator<Item = (NodeNumber, NodeKey)>,
+    ) -> Self {
+        let numbers = nodes
+            .into_iter()
+            .map(|(number, key)| (key, number))
+            .collect();
+        Self {
+            network,
+            faults,
+            numbers,
+        }
+    }
 }
 
 impl Network for Lossy {
-    fn send(
-        &self,
-        to: NodeNumber,
-        class: Class,
-        stream: u64,
-        frame: Vec<u8>,
-    ) -> Result<(), Refused> {
-        if self.faults.lost(to, class) {
+    fn send(&self, to: NodeKey, class: Class, stream: u64, frame: Vec<u8>) -> Result<(), Refused> {
+        let lost = self
+            .numbers
+            .get(&to)
+            .is_some_and(|number| self.faults.lost(*number, class));
+        if lost {
             return Ok(());
         }
         self.network.send(to, class, stream, frame)
@@ -280,14 +302,14 @@ impl Network for Lossy {
 
     fn ready(
         &self,
-        to: NodeNumber,
+        to: NodeKey,
         class: Class,
     ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         self.network.ready(to, class)
     }
 
-    fn limits(&self) -> vos_net::Limits {
-        self.network.limits()
+    fn classes(&self) -> Classes {
+        self.network.classes()
     }
 }
 
@@ -334,12 +356,12 @@ mod tests {
                 clock: -15_000,
                 drops: vec![
                     Loss {
-                        class: Class::Consensus,
+                        class: CONSENSUS,
                         per_million: 500_000,
                         to: Some(2),
                     },
                     Loss {
-                        class: Class::Liveness,
+                        class: LIVENESS,
                         per_million: 1_000_000,
                         to: None,
                     },

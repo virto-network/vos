@@ -22,6 +22,7 @@ mod group;
 mod leader;
 mod liveness;
 mod messages;
+pub mod net;
 mod node;
 pub mod peer;
 mod prover;

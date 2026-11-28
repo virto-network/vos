@@ -13,8 +13,8 @@ use vos_abi::result::Outcome;
 use vos_abi::{Decode, Encode};
 use vos_checker::calls::done;
 use vos_checker::hooks::Holds;
-use vos_net::Class;
 use vos_node::blobs::Blobs;
+use vos_node::net;
 use vos_node::store::{BlobRef, EntryKind, Fjall, LARGE_RESULT};
 use vos_node::{CallError, Hooks, Node, Reply};
 use vos_wire::batch::Request;
@@ -325,7 +325,7 @@ fn a_blob_is_asked_for_again_only_by_a_retry() {
     let (cluster, hooks) = serving_cluster();
     let agent = cluster.counter_agent(&[1, 2, 3]);
     let (leader, follower) = cluster.leader_and_follower(agent);
-    cluster.hub.cut_class(leader, follower, Class::Bulk);
+    cluster.hub.cut_class(leader, follower, net::BULK);
     let before = cluster.node(leader).applied(agent).unwrap();
     for sequence in 1..=5 {
         filled(smol::block_on(

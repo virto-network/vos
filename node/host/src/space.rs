@@ -263,11 +263,10 @@ impl Space {
     }
 
     /// The network's view of the nodes.
-    pub fn peers(&self) -> Vec<vos_net::Peer> {
+    pub fn peers(&self) -> Vec<vnet::Peer> {
         self.nodes
             .iter()
-            .map(|node| vos_net::Peer {
-                number: node.number,
+            .map(|node| vnet::Peer {
                 key: node.key,
                 address: node.peer,
             })

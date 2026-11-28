@@ -6,10 +6,11 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use vnet::{ClassSpec, Classes};
 use vos_abi::ids::AgentId;
 use vos_checker::calls::{Ran, done};
 use vos_checker::hooks::{FailNextSync, Gate};
-use vos_node::CallError;
+use vos_node::{CallError, net};
 use vos_wire::peer::NodeNumber;
 
 use crate::common::{COUNTER, Cluster, wait_until};
@@ -72,8 +73,8 @@ fn idle_groups_send_nothing_but_the_pair_heartbeat() {
     cluster.install(agents[0]);
     let at = |cluster: &Cluster| {
         (
-            cluster.hub.sent(vos_net::Class::Consensus),
-            cluster.hub.sent(vos_net::Class::Liveness),
+            cluster.hub.sent(net::CONSENSUS),
+            cluster.hub.sent(net::LIVENESS),
         )
     };
     // Settled once a stretch of several election timeouts passes quietly.
@@ -147,9 +148,9 @@ fn quiet_groups_elect_again_when_their_leaders_node_stops() {
     let mut quiet = false;
     for _ in 0..20 {
         let before = terms(&cluster, &agents);
-        let sent = cluster.hub.sent(vos_net::Class::Consensus);
+        let sent = cluster.hub.sent(net::CONSENSUS);
         std::thread::sleep(Duration::from_millis(500));
-        if cluster.hub.sent(vos_net::Class::Consensus) == sent {
+        if cluster.hub.sent(net::CONSENSUS) == sent {
             assert_eq!(terms(&cluster, &agents), before);
             quiet = true;
             break;
@@ -179,10 +180,18 @@ fn a_listing_larger_than_a_peers_queue_keeps_every_idle_group_quiet() {
     wait_until("every replica is quiet", || all_quiet(&cluster));
     // Eight groups a frame, and a queue of five frames: some fifty groups
     // a node leads take seven.
-    cluster.hub.set_limits(vos_net::Limits {
-        liveness: 160,
-        ..vos_net::Limits::DEFAULT
-    });
+    let classes: Vec<ClassSpec> = net::classes()
+        .iter()
+        .map(|(class, spec)| ClassSpec {
+            max_frame: if class == net::LIVENESS {
+                160
+            } else {
+                spec.max_frame
+            },
+            ..*spec
+        })
+        .collect();
+    cluster.hub.set_classes(Classes::new(classes).unwrap());
     cluster.hub.set_delay(Duration::from_millis(5));
     let before = terms(&cluster, &agents);
     let until = Instant::now() + Duration::from_secs(6);
