@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::SigningKey;
-use merkle_crdt::{Author, FjallError, FjallStore, Ingested, Outgoing, Replica, Rows};
+use merkle_crdt::{Author, Ingested, Outgoing, Replica, Rows};
 use vos_abi::abi::Failure;
 use vos_abi::abi::cap::Target;
 use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal};
@@ -48,6 +48,7 @@ use crate::release::Package;
 use crate::store::{Applying, CACHE_BYTES, Operation, Snapshot, Store, StoreError};
 use crate::sync::{
     self, Blake2b256, Call, CorruptRow, Held, Kept, Op, Ops, Quarantined, ScopeStore,
+    ScopeStoreError,
 };
 
 use merge::{Installing, Merging};
@@ -151,7 +152,7 @@ type Scope = Replica<Blake2b256, Ops, ScopeStore>;
 
 /// A scope's failure: its store's, or a stored node that is missing or
 /// does not validate.
-pub type ScopeError = merkle_crdt::Error<FjallError>;
+pub type ScopeError = merkle_crdt::Error<ScopeStoreError>;
 
 /// Why an operation produced nothing.
 #[derive(Debug)]
@@ -199,8 +200,8 @@ impl From<Fault> for Error {
     }
 }
 
-impl From<FjallError> for Error {
-    fn from(error: FjallError) -> Self {
+impl From<ScopeStoreError> for Error {
+    fn from(error: ScopeStoreError) -> Self {
         Error::Scope(merkle_crdt::Error::Store(error))
     }
 }
@@ -245,7 +246,7 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// A scope's failure as the light node's, the CRDT's error its own.
-fn scope_error(error: merkle_crdt::Error<FjallError, Halt>) -> Halt {
+fn scope_error(error: merkle_crdt::Error<ScopeStoreError, Halt>) -> Halt {
     match error {
         merkle_crdt::Error::Apply(halt) => halt,
         merkle_crdt::Error::Store(error) => {
@@ -826,13 +827,13 @@ impl Light {
                     return Err(Error::NotInstalled);
                 }
                 let name = format!("scope-{:08x}", instance.0);
-                let store = FjallStore::with_rows(
+                let store = ScopeStore::open(
                     self.store.database(),
                     &name,
                     self.store.rows_keyspace().clone(),
                 )?;
                 let id = self.scope_id(instance)?;
-                let replica = Replica::open(ScopeStore::new(store), id).map_err(Error::Scope)?;
+                let replica = Replica::open(store, id).map_err(Error::Scope)?;
                 Ok(vacant.insert(replica))
             }
         }

@@ -12,7 +12,7 @@
 //!   keeps of the control log, and the key archive, whose naming secret is
 //!   drawn with the store and names every scope;
 //!
-//! and each scope's keyspaces, its DAG's (`merkle_crdt::FjallStore`),
+//! and each scope's keyspaces, its DAG's (`crate::sync::ScopeStore`),
 //! named after it.
 //!
 //! An operation's every change, its rows, its programs, its time, and a

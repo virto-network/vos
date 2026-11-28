@@ -153,7 +153,7 @@ are not built (each in `open.md`):
 | **local store** | fjall, as the node's, with small caches (8–16 MiB block cache [est]) | `vos-node`'s `store` [built] |
 | **device prover** | the device profile (format 47, the per-program CPU and the word ledger, §4.4), masked, `Threads::Auto` | `vos-pvm-proof` and `vos-pvm-device`'s masked device segment, its recursion prover featured out (§7.1) |
 | **node-API client** | the multiplexed `vos-api` client over SSH's `vos-api` subsystem, over an arti onion stream (§6) [E23] | `vos-api` [built] |
-| **sync** | merkle-crdt DAGs of the local actors' Merge fields, one a local instance, its `Store` over fjall, sealed before they leave the device (§3.6) | `support/merkle-crdt` [built: incremental apply, author chains, bounded parents and held nodes, `FjallStore`; fetching is the caller's], `vos-light`'s `sync` and `personal` [built: nodes recorded and applied through the merge entry, sealed at push and read by the cursor over `Personal`, §3.6] |
+| **sync** | merkle-crdt DAGs of the local actors' Merge fields, one a local instance, its `Store` over fjall, sealed before they leave the device (§3.6) | `support/merkle-crdt` [built: incremental apply, author chains, bounded parents and held nodes; fetching is the caller's], its `Store` over fjall the light node's (`vos-light`'s `sync::ScopeStore`), `vos-light`'s `sync` and `personal` [built: nodes recorded and applied through the merge entry, sealed at push and read by the cursor over `Personal`, §3.6] |
 | **MLS** | the user's device group, through `vos-mls` over mls-rs, on the host side, native, never in a guest | `vos-mls` [built]; the storage providers and copy-and-swap adapted from the `messaging` branch (§3.4) |
 | **secrets** | per device, as today: the member secret from the keystore's HMAC; the admin key in the hardware keystore; the sync key and MLS state wrapped after first unlock; a security-key kit through the `hmac-secret` path (§3.5) | `vos-light`'s `secret` [built, extended] |
 | **Tor** | arti's client, one `TorClient` per process | arti (§6) |
@@ -174,14 +174,14 @@ are not built (each in `open.md`):
   scope, a merkle-crdt DAG whose nodes the store's author key signs (drawn
   when the store is made, so an install or a restore is a new author). A
   call is recorded as a node, its rows and the node in one synced batch
-  with the light node's own row of the call's time and seed
-  (`FjallStore::commit_with`); a peer's nodes are ingested in one batch,
-  each operation run through the same merge entry, and each node's
-  Lamport clock and its author's cutoff where it equivocates written with
-  them. Reads filter the equivocating authors and those the device set
-  removed (`Light::cut_off`, one past a removed device's node at its
-  frontier, which the sealed read sets, §3.5). Sealing and the cursor over
-  `Personal` are §3.6's (`vos_light::personal`).
+  with the light node's own row of the call's time and seed, which the
+  scope's store stages (`sync::ScopeStore`); a peer's nodes are ingested
+  in one batch, each operation run through the same merge entry, and each
+  node's Lamport clock and its author's cutoff where it equivocates
+  written with them. Reads filter the equivocating authors and those the
+  device set removed (`Light::cut_off`, one past a removed device's node
+  at its frontier, which the sealed read sets, §3.5). Sealing and the
+  cursor over `Personal` are §3.6's (`vos_light::personal`).
 - **Held and quarantined operations** [built, `vos-light`'s `sync`]: a
   peer's operation the device cannot run yet is held in its scope's rows,
   `Hold::Kind` (a kind the build does not know), `Hold::Release` (a later
@@ -4229,7 +4229,7 @@ version is pinned a release, with an upgrade step budgeted regularly.
 | `vos-pvm-recair` | the leaves, folds and wrap behind a `recursion` feature, on by default (the masking needs `context`, `circuit` and `trace`, which stay), so a device links less of the recursion prover |
 | `vos-sdk`, `vos-sdk-macros` | `#[attestable(device, reference = …, headroom = …)]`; `#[msg(proven = kernel)]`; in-place kernel arguments; `vos_sdk::p2` (digests, tags, paths); `crdt::{GSet, Set, Map}` and `#[msg(merge)]` on the light node |
 | `vos-wire`, `vos-api` | `Credentialed.claim`, the kernel's public arguments; `CredentialedInput` carries the claim; `Principal::Kernel { program }` (index 7); the frame's transport mark (`node-api.md` §2; a missing mark is clearnet, §3.3) |
-| `merkle-crdt` (`support/merkle-crdt`) | the incremental apply (`core-model.md` §9.4); the author, its sequence and signature in the payload; a `Store` over fjall (`FjallStore`, the `fjall` feature; the core stays `no_std`); fetching by batch, sans I/O so an asynchronous client drives the round trips (`Replica::want` and `serve` for a DAG walk, `Replica::cursor` and `ingest` for `since`) |
+| `merkle-crdt` (`support/merkle-crdt`) | the incremental apply (`core-model.md` §9.4); the author, its sequence and signature in the payload; a `Store` the caller implements (the light node's over fjall is `vos-light`'s `sync::ScopeStore`; the crate is `no_std`, with a `std` feature); fetching is the caller's, sans I/O so an asynchronous client drives the round trips (`Replica::wanted`, `have` and `cursor` say what to fetch, `ingest` takes it) |
 | `vos-credentials` | the stock `auth` and `owner` kernels, with their references; each stock guard's compatibility window of program ids (§4.4), the kernels' ingress checks staying in the node (§4.3); the registrar's open claim priced by work (§3.3), its person records, `enroll_device` and `revoke_device` (§3.8) |
 | `vos-gateway` | the onion service behind a `tor` feature, serving the same SSH as the clearnet and nothing else (§6.1); the SSH `vos-api` subsystem's relay set with `Call` and `Credentialed`, capped per connection, circuit, agent and onion; the transport mark on every relayed request; every node of its space an upstream when given its space file (§3.3) |
 | system actors | `Homes` (`agent/homes`: the pool, claims, the indexes by nullifier and by kit key, the yearly re-proof and the lease) and `Personal` (`agent/personal`: the device set and its contests, liveness, the commit log and confirmations, sealed scopes, checkpoint acknowledgements, the inbox, quotas, gated queries, an append-only layout), each one package; `Payments` (`agent/payments`) |
