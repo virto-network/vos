@@ -253,7 +253,8 @@ async fn beat(inner: Arc<Inner>) -> Ended {
                 network
                     .classes()
                     .get(LIVENESS)
-                    .map_or(0, |spec| spec.max_frame),
+                    .expect("the liveness class")
+                    .max_frame,
             )
         });
         // None listed while the writer is stalled, so their followers elect

@@ -367,6 +367,7 @@ fn connect(
     };
     let (network, arrivals): (Arc<dyn Network>, _) = match &config.peers {
         Peers::Quic if space.nodes().len() > 1 => {
+            let heartbeat = std::time::Duration::from_millis(config.heartbeat_ms);
             let listen = config
                 .peer_bind
                 .unwrap_or_else(|| space.node(number).expect("this node is in its space").peer);
@@ -374,7 +375,12 @@ fn connect(
                 peers: space.peers(),
                 idle: config.quic_idle,
                 streams: config.peer_lanes.max(1).saturating_mul(4),
-                ..vnet::quic::Config::new(secret, listen, net::peer_protocol(), net::classes())
+                ..vnet::quic::Config::new(
+                    secret,
+                    listen,
+                    net::peer_protocol(),
+                    net::classes(heartbeat),
+                )
             })
             .map_err(|error| Error::Data(format!("{listen}: {error}")))?;
             (Arc::new(quic), arrivals)

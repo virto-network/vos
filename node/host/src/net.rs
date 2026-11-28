@@ -63,13 +63,15 @@ pub const REQUESTS_FRAME: usize = 1 << 20;
 /// The most bytes a bulk frame holds: a 64 MiB program, with its header.
 pub const BULK_FRAME: usize = (64 << 20) + (64 << 10);
 
-/// How long a heartbeat may wait for a connection before it is dropped:
-/// the default heartbeat interval, after which the next round says more.
-pub const LIVENESS_AGE: Duration = Duration::from_millis(500);
+/// The default heartbeat interval, the age of a heartbeat a hub's nodes
+/// drop (a hub connects at once, so none waits for a connection).
+pub const HEARTBEAT: Duration = Duration::from_millis(500);
 
 /// The table of the node's classes: priority by class (Liveness first,
-/// Bulk last), each with its frame bound.
-pub fn classes() -> Classes {
+/// Bulk last), each with its frame bound. A heartbeat that waited longer
+/// than `heartbeat`, the node's interval, for a connection is dropped: the
+/// next round says more.
+pub fn classes(heartbeat: Duration) -> Classes {
     let spec = |priority, max_frame, arrivals, streams, max_age| ClassSpec {
         priority,
         max_frame,
@@ -78,7 +80,7 @@ pub fn classes() -> Classes {
         max_age,
     };
     Classes::new([
-        spec(3, LIVENESS_FRAME, 1024, Streams::PerId, Some(LIVENESS_AGE)),
+        spec(3, LIVENESS_FRAME, 1024, Streams::PerId, Some(heartbeat)),
         spec(2, CONSENSUS_FRAME, 1024, Streams::PerId, None),
         spec(1, REQUESTS_FRAME, 1024, Streams::PerId, None),
         spec(0, BULK_FRAME, 16, Streams::PerFrame, None),
@@ -86,7 +88,7 @@ pub fn classes() -> Classes {
     .expect("the node's classes")
 }
 
-/// A class's name, as the fault file and the captures write it.
+/// A class's name, as the captures key it.
 pub fn name(class: Class) -> &'static str {
     match class {
         LIVENESS => "Liveness",
@@ -224,7 +226,7 @@ mod tests {
     /// key. A frame to a number the space does not hold is refused.
     #[test]
     fn a_peer_is_the_node_its_key_names() {
-        let hub = vnet::memory::Hub::new(1, classes());
+        let hub = vnet::memory::Hub::new(1, classes(HEARTBEAT));
         let (endpoint, _arrivals) = hub.join([1; 32]);
         let peers = Numbered::new(Arc::new(endpoint), [(1, [1; 32]), (2, [2; 32])]);
         assert_eq!(peers.number(&[2; 32]), Some(2));
@@ -237,19 +239,27 @@ mod tests {
     }
 
     #[test]
-    fn the_classes_are_the_wire_s() {
-        let classes = classes();
+    fn the_classes_are_the_wires() {
+        let classes = classes(HEARTBEAT);
         assert_eq!(classes.len(), ALL.len());
         for (at, class) in ALL.into_iter().enumerate() {
             assert_eq!(usize::from(class), at);
         }
-        let spec = |class| *classes.get(class).unwrap();
-        assert_eq!(
-            [LIVENESS, CONSENSUS, REQUESTS, BULK].map(|class| spec(class).priority),
-            [3, 2, 1, 0]
-        );
-        assert_eq!(spec(LIVENESS).max_frame, 64 << 10);
-        assert_eq!(spec(BULK).streams, Streams::PerFrame);
-        assert_eq!(spec(BULK).arrivals, 16);
+        let spec = |priority, max_frame, arrivals, streams, max_age| ClassSpec {
+            priority,
+            max_frame,
+            arrivals,
+            streams,
+            max_age,
+        };
+        let expected = [
+            spec(3, 64 << 10, 1024, Streams::PerId, Some(HEARTBEAT)),
+            spec(2, 5 << 20, 1024, Streams::PerId, None),
+            spec(1, 1 << 20, 1024, Streams::PerId, None),
+            spec(0, (64 << 20) + (64 << 10), 16, Streams::PerFrame, None),
+        ];
+        for (class, expected) in ALL.into_iter().zip(expected) {
+            assert_eq!(classes.get(class), Some(&expected));
+        }
     }
 }

@@ -180,7 +180,7 @@ fn a_listing_larger_than_a_peers_queue_keeps_every_idle_group_quiet() {
     wait_until("every replica is quiet", || all_quiet(&cluster));
     // Eight groups a frame, and a queue of five frames: some fifty groups
     // a node leads take seven.
-    let classes: Vec<ClassSpec> = net::classes()
+    let classes: Vec<ClassSpec> = net::classes(net::HEARTBEAT)
         .iter()
         .map(|(class, spec)| ClassSpec {
             max_frame: if class == net::LIVENESS {

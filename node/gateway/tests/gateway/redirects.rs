@@ -15,7 +15,7 @@ impl Cluster {
         let dirs: Vec<tempfile::TempDir> =
             (0..count).map(|_| tempfile::tempdir().unwrap()).collect();
         let space = vos_checker::spaces::space(&programs.agent, &dirs, ingress);
-        let hub = vnet::memory::Hub::new(7, vos_node::net::classes());
+        let hub = vnet::memory::Hub::new(7, vos_node::net::classes(vos_node::net::HEARTBEAT));
         let clock = Arc::new(AtomicU64::new(vos_node::wall_clock()));
         let nodes: Vec<Node> = dirs
             .iter()

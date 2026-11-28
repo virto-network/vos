@@ -26,7 +26,7 @@ impl Numbered {
     /// following `seed`.
     pub fn new(seed: u64, space: &Space) -> Self {
         Self {
-            hub: Hub::new(seed, vos_node::net::classes()),
+            hub: Hub::new(seed, vos_node::net::classes(vos_node::net::HEARTBEAT)),
             keys: space
                 .nodes()
                 .iter()
