@@ -1,7 +1,8 @@
 # Bench guests
 
-PVM guests for the benches and tests in `pvm/bench`, built with the toolchain
-in `pvm/guest`: `just build-bench-guests`.
+PVM guests for the benches and tests in `pvm/bench`, built with the
+workspace's nightly for `pvm/guest`'s target and linker script: `just
+build-bench-guests`.
 
 - `workflows`: three workflows with suspension points (the snapshot bench).
 - `actor`: a ledger handler hosted as an inner machine (the nesting bench).

@@ -25,6 +25,7 @@
 //! The segment format the bound is for is 41's (`vos_pvm_proof::format`):
 //! blowup 4, [`QUERIES`] queries, FRI at fold step 1.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use vos_abi::records::{SEGMENT_CHIPS, Shape};
@@ -645,7 +646,7 @@ fn once_rows(by_point: &BTreeMap<u64, Vec<usize>>, items: &mut Items) -> usize {
         powers.insert(lowest);
         conjugates.insert(lowest);
         let point_items = items.get_mut(point).expect("a point's items");
-        point_items.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+        point_items.sort_unstable_by_key(|item| Reverse(item.1));
         for pair in point_items.windows(2) {
             powers.insert(pair[0].0 - pair[1].0);
         }
