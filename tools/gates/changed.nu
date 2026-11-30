@@ -28,10 +28,10 @@ def main [base: string] {
     let loads = ($files | any {|file| $file == programs.toml or ($guests | any {|dir| $file | str starts-with $"($dir)/" }) })
     let loader = ($members | where name == vos-testkit | get id)
     let touched = if $everything { $members.id } else {
-        ($files | where {|file| not ($apart | any {|dir| $file | str starts-with $"($dir)/" }) }
-        | each {|file| $members | where {|m| $file | str starts-with $"($m.dir)/" }
-            | sort-by {|m| $m.dir | str length } | last | get -o id } | compact)
-        ++ (if $loads { $loader } else { [] }) | uniq
+        let owned = ($files | where {|file| not ($apart | any {|dir| $file | str starts-with $"($dir)/" }) }
+            | each {|file| $members | where {|m| $file | str starts-with $"($m.dir)/" }
+                | sort-by {|m| $m.dir | str length } | last | get -o id } | compact)
+        $owned | append (if $loads { $loader } else { [] }) | uniq
     }
     # Whoever depends on a touched package, on any edge.
     let dependents = ($metadata.resolve.nodes | where id in $members.id
