@@ -9,7 +9,7 @@ use chacha20poly1305::aead::AeadInPlace as _;
 use chacha20poly1305::{ChaCha20Poly1305, KeyInit as _};
 use snow::params::{CipherChoice, DHChoice, HashChoice};
 use snow::types::{Cipher, Dh, Hash, Random};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 /// The tag a ChaCha20-Poly1305 ciphertext ends with.
 const TAG: usize = 16;
@@ -53,8 +53,7 @@ impl Random for OsRandom {
 }
 
 /// An X25519 key pair (RFC 7748).
-#[derive(Default, Zeroize)]
-#[zeroize(drop)]
+#[derive(Default, Zeroize, ZeroizeOnDrop)]
 struct X25519 {
     private: [u8; 32],
     public: [u8; 32],
@@ -115,8 +114,7 @@ impl Dh for X25519 {
 
 /// ChaCha20-Poly1305 (RFC 8439) under Noise's nonce: four zero bytes, then
 /// the counter, little-endian.
-#[derive(Default, Zeroize)]
-#[zeroize(drop)]
+#[derive(Default, Zeroize, ZeroizeOnDrop)]
 struct ChaChaPoly {
     key: [u8; 32],
 }
@@ -221,9 +219,10 @@ mod tests {
             .fixed_ephemeral_key_for_testing_only(ephemeral)
     }
 
-    /// The pattern's three messages, the handshake's hash and a transport
-    /// message, under fixed keys, byte for byte those of snow 0.9.6's own
-    /// resolver (on curve25519-dalek 4), which pairing ran on before.
+    /// The pattern's three messages, the handshake's hash and three
+    /// transport messages each way (their nonces 0, 1 and 2), under fixed
+    /// keys, byte for byte those of snow 0.9.6's own resolver (on
+    /// curve25519-dalek 4), which pairing ran on before.
     #[test]
     fn the_handshake_is_snows_own_byte_for_byte() {
         let psk = [5; 32];
@@ -244,10 +243,16 @@ mod tests {
         sent.push(hex(initiator.get_handshake_hash()));
         let mut initiator = initiator.into_transport_mode().unwrap();
         let mut responder = responder.into_transport_mode().unwrap();
-        let n = initiator.write_message(b"hello", &mut buf).unwrap();
-        sent.push(hex(&buf[..n]));
-        let read = responder.read_message(&buf[..n], &mut out).unwrap();
-        assert_eq!(&out[..read], b"hello");
+        for text in [&b"hello"[..], b"again", b"third"] {
+            let n = initiator.write_message(text, &mut buf).unwrap();
+            sent.push(hex(&buf[..n]));
+            let read = responder.read_message(&buf[..n], &mut out).unwrap();
+            assert_eq!(&out[..read], text);
+            let n = responder.write_message(text, &mut buf).unwrap();
+            sent.push(hex(&buf[..n]));
+            let read = initiator.read_message(&buf[..n], &mut out).unwrap();
+            assert_eq!(&out[..read], text);
+        }
         assert_eq!(
             sent,
             [
@@ -256,6 +261,11 @@ mod tests {
                 "eae022edf97cbe80818cb2cbe1d3b7e44a3c275535066ee631e34c42c0922d95273e4167cc6cb74b4dc50119ee45a602fee43cf5ef93727b08bd182d614b9e1744ba8d852e",
                 "7c7b6455879f5e39e7e7a889c359a7eaf1ef15910d8ffdd4684043b8a7b27e4798b3d8a9148887063f3878a2a8ad6b2ca311f1c48a6625afad7c745201db9a2f",
                 "f4d258fc6d37e58a903b622dc191625241e9ad05b4",
+                "58f925bd278c614fc4cab726c0dbcd47831a66b3c5",
+                "4e681da6b01efb4b833abf6f43c114e174e44285b3",
+                "e00757064af74a6da4917eb0220bf3c885a1de0bbf",
+                "adb5db1bfe4cf39ed449452285b01ecd8b6ba2b8dc",
+                "28d572afcb250419e2633085018ec022c7513182b2",
             ]
         );
     }

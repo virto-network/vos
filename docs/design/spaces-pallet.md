@@ -907,7 +907,7 @@ tag's, byte for byte.
   dependency, outside the vendored tree.
 - **The files** (`conformance/` in the kit; in VOS `tools/kreivo/conformance`,
   written by the node side's `just conformance`, refused stale by the node
-  side's `just check`, the vectors' own test; and held to the fixtures the
+  side's `just gate`, the vectors' own test; and held to the fixtures the
   kit carries wherever the kit is vendored: `vos_kit.py` refuses vectors
   whose proof is not the kit's by length and hash, or whose patches or
   byte ranges lie past their fixture):

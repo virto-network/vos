@@ -422,8 +422,10 @@ could replay, and a relay keeps nothing it can reuse.
   own; the gateway still keeps a few socket connections a node. The
   verification budget (`Busy`) is per node. Over QUIC a client proves its
   address first (a Retry), at most 64 handshakes are under way, 8 from one
-  address (an IPv6 /64), each within 10 s, and `api_connections` counts
-  connections that shook hands. A host that passed Retry needs no key to
+  address (an IPv6 /64), each within 10 s, a failed or timed-out
+  handshake holding its place 1 s more (so an address is bounded in
+  handshakes a second, not only under way: vnet's `quic::Admission`), and
+  `api_connections` counts connections that shook hands. A host that passed Retry needs no key to
   hold a handshake's place until the TLS verdict, so the API's port is
   for gateways and drivers: a deployment firewalls `api_listen` to them.
   At most four large bodies (an install's, past `vos_api::LARGE`) are held
