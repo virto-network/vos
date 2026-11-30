@@ -469,7 +469,7 @@ attribution). Its full design is `recursion-air.md`.
   `just repin`'s runs of the fixtures' tests, test profile]: `wrap.proof`
   is 103,748 bytes; on the JAM-only host the `valid` fixture's verify
   61.2M gas (61,182,113), a statement judged 62.8M (62,765,041) and the
-  JAM statements service's refine of one 62.8M (62,791,395), the pins of
+  JAM statements service's refine of one 62.8M (62,792,328), the pins of
   `pvm/proof/counts.txt`; over 12 seeds of the one-segment run's wrap
   (`just repin-proof`, sigma, 2026-11-18) the verify at most 62.1M gas
   and in Wasm under the PVF's semantics 35.2M instructions, at the fitted

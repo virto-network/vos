@@ -18,6 +18,9 @@ std = []
 [dependencies]
 # Each node's author signature.
 ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
+# Held past 5.0, whose AVX-512 backend miscomputes a scalar multiplication
+# on an attacker-chosen point (RUSTSEC-2026-0620); ed25519-dalek 3 takes 5.0.
+curve25519-dalek = { version = "5.1", default-features = false }
 
 [dev-dependencies]
 blake2 = "0.10"

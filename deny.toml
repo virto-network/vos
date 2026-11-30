@@ -58,9 +58,9 @@ skip = [
     { crate = "windows-sys@0.52.0", reason = "ring 0.17's; async-io, async-signal, errno, polling, quinn-udp, rustix, socket2 and tempfile take 0.61." },
     { crate = "syn@1.0.109", reason = "vos-pvm-proof-derive is written against syn 1; every other macro crate takes syn 2." },
     { crate = "syn@2.0.118", reason = "every macro crate but async-trait and vos-pvm-proof-derive takes 2.0.118; async-trait 0.1 (under mls-rs) takes 3.0.6." },
-    { crate = "getrandom@0.2.17", reason = "vos-pvm-recair takes 0.2.17 directly, and ring 0.17 (rustls and quinn, vnet's QUIC) takes it; mls-rs 0.57, quinn-proto 0.11, rand 0.10 and tempfile 3.25 take 0.4.3." },
+    { crate = "getrandom@0.2.17", reason = "vos-pvm-recair takes 0.2.17 directly, and ring 0.17 (rustls and quinn, vnet's QUIC) takes it; crypto-common 0.2, mls-rs 0.57, mls-rs-crypto-rustcrypto 0.24, quinn-proto 0.11 and rand 0.10 take 0.4.3." },
     { crate = "itertools@0.12.1", reason = "the Stwo fork's, pinned at its revision; mls-rs 0.57, mls-rs-codec 0.7 take 0.14.0." },
-    { crate = "rand_core@0.6.4", reason = "rand 0.8 and rand_chacha 0.3 take 0.6.4; mls-rs 0.57, rand 0.10, curve25519-dalek 5 and the dalek signature crates take 0.10.1." },
+    { crate = "rand_core@0.6.4", reason = "rand 0.8 and rand_chacha 0.3 take 0.6.4; mls-rs 0.57, rand 0.10, curve25519-dalek 5, ed25519-dalek 3, x25519-dalek 3 and signature 3 take 0.10.1." },
     { crate = "spin@0.9.9", reason = "heapless 0.7 takes 0.9.9; mls-rs 0.57 takes 0.10.1." },
 ]
 
