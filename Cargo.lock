@@ -8890,7 +8890,6 @@ dependencies = [
 name = "vos-node"
 version = "0.1.0"
 dependencies = [
- "bytes",
  "cipher-clerk",
  "ed25519-dalek 2.2.0",
  "event-listener",
@@ -8903,7 +8902,6 @@ dependencies = [
  "proptest",
  "quick_cache",
  "quinn",
- "quinn-proto",
  "rayon",
  "rustls",
  "rustls-webpki",

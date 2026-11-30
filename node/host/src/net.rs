@@ -1,7 +1,6 @@
 //! The network between nodes as the node configures vnet: its classes of
-//! traffic, the domain its endpoints' keys are derived under, the peers'
-//! protocol (the node API's name is [`vos_api::ALPN`]), and its peers by
-//! node number.
+//! traffic, the peers' protocol (the node API's is [`vos_api::ALPN`]),
+//! and its peers by node number.
 //!
 //! A class is its index in [`classes`]' table, the byte that opens each
 //! stream. vnet names a peer by its key, and the space maps each node's
@@ -12,31 +11,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use vnet::quic::Protocol;
 use vnet::{Class, ClassSpec, Classes, Network, NodeKey, Refused, Streams};
 use vos_wire::peer::NodeNumber;
 
-/// The peers' protocol.
+/// The peers' protocol, its ALPN name.
 pub const PEER_ALPN: &[u8] = b"vos/1";
-/// What both endpoints' stateless-reset keys and connection-id marks are
-/// derived under, before each key's label and the protocol's name.
-pub const DOMAIN: &[u8] = b"vos/net/";
-
-/// The peers' endpoint's protocol.
-pub fn peer_protocol() -> Protocol {
-    Protocol {
-        alpn: PEER_ALPN.to_vec(),
-        domain: DOMAIN.to_vec(),
-    }
-}
-
-/// The node API's endpoint's protocol.
-pub fn api_protocol() -> Protocol {
-    Protocol {
-        alpn: vos_api::ALPN.to_vec(),
-        domain: DOMAIN.to_vec(),
-    }
-}
 
 /// Pair heartbeats, sent ahead of every other class.
 pub const LIVENESS: Class = Class(0);
@@ -158,68 +137,6 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-
-    /// The stateless reset a sans-I/O endpoint of `config` sends for a
-    /// short-header packet to the connection id `id`, which it holds no
-    /// connection of: its token, the reset's last 16 bytes; none when the
-    /// id does not carry the endpoint's mark.
-    fn reset(config: quinn_proto::EndpointConfig, id: &[u8]) -> Option<Vec<u8>> {
-        let mut endpoint = quinn_proto::Endpoint::new(Arc::new(config), None, false, Some([0; 32]));
-        let mut packet = vec![0x40];
-        packet.extend_from_slice(id);
-        packet.resize(64, 0xaa);
-        let mut buf = Vec::new();
-        let event = endpoint.handle(
-            std::time::Instant::now(),
-            "127.0.0.1:9".parse().unwrap(),
-            None,
-            None,
-            bytes::BytesMut::from(&packet[..]),
-            &mut buf,
-        );
-        match event {
-            Some(quinn_proto::DatagramEvent::Response(transmit)) => {
-                Some(buf[transmit.size - 16..transmit.size].to_vec())
-            }
-            _ => None,
-        }
-    }
-
-    fn hex(text: &str) -> Vec<u8> {
-        (0..text.len())
-            .step_by(2)
-            .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
-            .collect()
-    }
-
-    /// Both endpoints' keys, pinned: a connection id marked under
-    /// `vos/net/connection-ids/v2/` and the protocol's name is the
-    /// endpoint's, and its reset token is keyed under
-    /// `vos/net/stateless-reset/v2/` and the name, so a restarted node
-    /// resets its last run's connections whichever build ran it. Known
-    /// answers for the secret `[7; 32]` and an id's random half `01..08`.
-    #[test]
-    fn the_endpoints_keys_are_pinned() {
-        let secret = [7; 32];
-        for (protocol, id, token) in [
-            (
-                peer_protocol(),
-                "0102030405060708278adf024d28f723",
-                "8c3d42ae1bc50d49e55691289c6a4f2c",
-            ),
-            (
-                api_protocol(),
-                "01020304050607082a6653c68ce77a61",
-                "9b574677749e706ff88349e1fb0d36f7",
-            ),
-        ] {
-            let config = || vnet::quic::endpoint_config(&secret, &protocol);
-            assert_eq!(reset(config(), &hex(id)), Some(hex(token)));
-            let mut unmarked = hex(id);
-            unmarked[15] ^= 1;
-            assert_eq!(reset(config(), &unmarked), None);
-        }
-    }
 
     /// A frame's sender is the node whose key it came from, and none for a
     /// key the space does not hold: no node speaks as another without its

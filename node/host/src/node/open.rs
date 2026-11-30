@@ -378,7 +378,7 @@ fn connect(
                 ..vnet::quic::Config::new(
                     secret,
                     listen,
-                    net::peer_protocol(),
+                    net::PEER_ALPN.to_vec(),
                     net::classes(heartbeat),
                 )
             })

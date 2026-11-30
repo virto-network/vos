@@ -2,14 +2,14 @@
 //! client's key checked at the handshake against the node's `gateways`,
 //! one request a bidirectional stream.
 
-use std::collections::{HashMap, HashSet};
-use std::net::{IpAddr, SocketAddr};
+use std::collections::HashSet;
+use std::net::SocketAddr;
+use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use quinn::VarInt;
-use vnet::quic::{Runner, Runtime, Spawner};
+use vnet::quic::{Admission, Handshakes, Runner, Runtime, Spawner};
 use vos_api::{Event, FrameError, Framing, Kind, Reader, Requests, error_frame, frame};
 
 use super::{Api, LargePlace};
@@ -24,13 +24,6 @@ const STREAM_WINDOW: u32 = 1 << 20;
 const STOPPED: VarInt = VarInt::from_u32(0);
 /// The code a connection past the node's bound is closed with.
 const FULL: VarInt = VarInt::from_u32(1);
-/// Handshakes under way at once: past them, a client is refused.
-const HANDSHAKES: usize = 64;
-/// Handshakes under way at once from one address (an IPv6 address's /64):
-/// one host cannot take every handshake's place.
-const HANDSHAKES_PER_ADDRESS: usize = 8;
-/// How long a handshake may take.
-const HANDSHAKE: Duration = Duration::from_secs(10);
 
 /// The API's QUIC endpoint, served until dropped.
 pub(crate) struct Served {
@@ -90,7 +83,7 @@ pub(crate) fn serve(
     let socket = std::net::UdpSocket::bind(listen)?;
     let runner = Runner::start()?;
     let endpoint = quinn::Endpoint::new(
-        vnet::quic::endpoint_config(secret, &crate::net::api_protocol()),
+        vnet::quic::endpoint_config(secret, vos_api::ALPN),
         Some(server),
         socket,
         Arc::new(Runtime(runner.spawner())),
@@ -106,52 +99,13 @@ pub(crate) fn serve(
     })
 }
 
-/// A handshake's place among its address's, given back when it ends.
-struct Shaking {
-    by: Arc<Mutex<HashMap<IpAddr, usize>>>,
-    address: IpAddr,
-}
-
-impl Shaking {
-    /// A place for a handshake from `address`, if it has fewer than its
-    /// share under way.
-    fn take(by: &Arc<Mutex<HashMap<IpAddr, usize>>>, address: IpAddr) -> Option<Self> {
-        let address = match address {
-            IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-                Some(v4) => IpAddr::V4(v4),
-                None => IpAddr::V6((u128::from(v6) & !((1u128 << 64) - 1)).into()),
-            },
-            v4 => v4,
-        };
-        let mut counts = by.lock().expect("the handshakes");
-        let count = counts.entry(address).or_insert(0);
-        if *count >= HANDSHAKES_PER_ADDRESS {
-            return None;
-        }
-        *count += 1;
-        Some(Self {
-            by: Arc::clone(by),
-            address,
-        })
-    }
-}
-
-impl Drop for Shaking {
-    fn drop(&mut self) {
-        let mut counts = self.by.lock().expect("the handshakes");
-        if let Some(count) = counts.get_mut(&self.address) {
-            *count -= 1;
-            if *count == 0 {
-                counts.remove(&self.address);
-            }
-        }
-    }
-}
-
+/// Serve the clients that connect to `endpoint`. Its handshakes are
+/// bounded as a vnet endpoint's ([`Admission`]'s defaults): the gateways
+/// are keys, not addresses, so every address shares the total.
 async fn accept(api: Arc<Api>, endpoint: quinn::Endpoint, spawner: Spawner, limits: Limits) {
     let limits = Arc::new(limits);
-    let (open, handshaking) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-    let by_address = Arc::new(Mutex::new(HashMap::new()));
+    let open = Arc::new(AtomicUsize::new(0));
+    let admission = Arc::new(Admission::new(Handshakes::default()));
     while let Some(incoming) = endpoint.accept().await {
         // A client proves its address first, so a flood from addresses
         // that are not its sender's holds no handshake.
@@ -159,26 +113,25 @@ async fn accept(api: Arc<Api>, endpoint: quinn::Endpoint, spawner: Spawner, limi
             let _ = incoming.retry();
             continue;
         }
-        let Some(own) = Shaking::take(&by_address, incoming.remote_address().ip()) else {
-            incoming.refuse();
-            continue;
-        };
-        let Some(shaking) = crate::Held::take(Arc::clone(&handshaking), HANDSHAKES) else {
+        let Some(place) = admission.take(incoming.remote_address().ip()) else {
             incoming.refuse();
             continue;
         };
         let (api, limits, streams) = (Arc::clone(&api), Arc::clone(&limits), spawner.clone());
-        let open = Arc::clone(&open);
+        let (open, deadline) = (Arc::clone(&open), admission.deadline());
         let Some(task) = spawner.spawn(async move {
-            let connection = match timeout(HANDSHAKE, async { incoming.await }).await {
+            let connection = match timeout(deadline, async { incoming.await }).await {
                 Some(Ok(connection)) => connection,
-                Some(Err(error)) => {
-                    tracing::debug!(%error, "an API client's handshake failed");
+                failed => {
+                    if let Some(Err(error)) = failed {
+                        tracing::debug!(%error, "an API client's handshake failed");
+                    }
+                    // A failed handshake holds its place a while.
+                    place.keep().await;
                     return;
                 }
-                None => return,
             };
-            drop((shaking, own));
+            drop(place);
             // Past the connections allowed, one is closed once it shook
             // hands: a listed client's, as the handshake checked its key.
             let Some(_place) = crate::Held::take(Arc::clone(&open), limits.connections) else {

@@ -30,7 +30,7 @@ chain = ["disclosing"]
 
 [dependencies]
 fjall = { workspace = true }
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 quick_cache = { version = "0.6.24", default-features = false }
 event-listener = "5"
 getrandom = "0.2"
@@ -98,10 +98,6 @@ parity-scale-codec = "3.7.5"
 rayon = "1"
 # The node's binary runs on mimalloc: its tests run on it too.
 mimalloc = "0.1.52"
-# The stateless resets and connection ids of both endpoints, read off a
-# sans-I/O endpoint.
-quinn-proto = { version = "0.11.19", default-features = false }
-bytes = "1"
 # The window actor's accounts, which the end to end on chain writes.
 cipher-clerk = { workspace = true, features = ["settlement"] }
 # The JAM statements service the end to end on chain deploys, and the
