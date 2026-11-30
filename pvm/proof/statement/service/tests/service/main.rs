@@ -8,6 +8,11 @@
 //! accumulate; and the rows aging out past `MaxRootAge`. The venue rules'
 //! suite runs over the service's own refine and accumulate (`rules`).
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the tests compute the venue rules' answers to check the service against them"
+)]
+
 #[path = "../../../tests/support/jam.rs"]
 mod jam;
 mod rig;
