@@ -17,8 +17,16 @@ pub mod transport;
 mod venue;
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the vectors and the tests compute the venue rules' answers to check the mock against them"
+)]
 mod conformance;
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the tests compute the venue rules' answers to check the mock against them"
+)]
 mod tests;
 
 pub use transport::{Sender, Transport};

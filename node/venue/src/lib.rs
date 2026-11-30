@@ -134,6 +134,10 @@ pub const UNJUDGED_FROM: u32 = 0x1000;
 
 /// Whether `signature` is `key`'s over `digest`, strictly
 /// (`verify_strict`: `vos_anchor::venue::VenueState::verify`'s contract).
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the strict signature check the venue hands the core"
+)]
 pub fn verify(key: &[u8; 32], digest: &[u8; 32], signature: &[u8; 64]) -> bool {
     VerifyingKey::from_bytes(key).is_ok_and(|key| {
         key.verify_strict(digest, &Signature::from_bytes(signature))

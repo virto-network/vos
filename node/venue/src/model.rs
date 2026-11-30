@@ -373,4 +373,8 @@ pub(crate) fn outcome(answer: Result<Anchoring, AnchorRefusal>) -> AnchorOutcome
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the tests compute the venue rules' answers to check the model against them"
+)]
 mod tests;

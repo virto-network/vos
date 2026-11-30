@@ -686,6 +686,10 @@ pub fn register_code(code: u32) -> &'static str {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the tests compute the venue rules' answers to check the venue against them"
+)]
 mod tests {
     use super::*;
 
