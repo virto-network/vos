@@ -12,12 +12,12 @@ authors.workspace = true
 
 [features]
 default = ["std"]
-# `std::error::Error` for `Error`, and ed25519-dalek's std.
-std = ["ed25519-dalek/std"]
+# `std::error::Error` for `Error`.
+std = []
 
 [dependencies]
 # Each node's author signature.
-ed25519-dalek = { version = "2", default-features = false, features = ["fast", "zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
 
 [dev-dependencies]
 blake2 = "0.10"
