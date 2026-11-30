@@ -499,3 +499,52 @@ fn a_peer_that_closes_at_once_is_dialed_with_backoff() {
         );
     });
 }
+
+/// The name a node dials with is in the clear, so it is its own for each
+/// peer: two peers are given different names by one run, one peer the
+/// same name on every dial of a run, and a new one after a restart.
+#[test]
+fn the_name_a_node_dials_with_is_one_peer_s_and_one_run_s() {
+    let name = |connection: &quinn::Connection| {
+        connection
+            .handshake_data()
+            .unwrap()
+            .downcast::<quinn::crypto::rustls::HandshakeData>()
+            .unwrap()
+            .server_name
+            .unwrap()
+    };
+    smol::block_on(async {
+        let (two, three) = (other_server(secret(2)), other_server(secret(3)));
+        let peers = vec![
+            peer_at(2, two.local_addr().unwrap()),
+            peer_at(3, three.local_addr().unwrap()),
+        ];
+        let (a, _a_arrivals) = bind(1);
+        a.set_peers(peers.clone());
+        send(&a, key(2), CONSENSUS, 1, b"hello".to_vec()).await;
+        send(&a, key(3), CONSENSUS, 1, b"hello".to_vec()).await;
+        let to_two = two.accept().await.unwrap().await.unwrap();
+        let to_three = three.accept().await.unwrap().await.unwrap();
+        let first = name(&to_two);
+        assert!(first.starts_with("vnet-"));
+        assert_ne!(first, name(&to_three), "two peers were given one name");
+        // Dialed again by the same run, after the connection closed.
+        to_two.close(quinn::VarInt::from_u32(0), b"");
+        smol::Timer::after(Duration::from_millis(100)).await;
+        send(&a, key(2), CONSENSUS, 1, b"again".to_vec()).await;
+        let redialed = two.accept().await.unwrap().await.unwrap();
+        assert_eq!(
+            name(&redialed),
+            first,
+            "one run dialed one peer by two names"
+        );
+        // A new run of the same node.
+        drop(a);
+        let (a, _a_arrivals) = bind(1);
+        a.set_peers(peers);
+        send(&a, key(2), CONSENSUS, 1, b"hello".to_vec()).await;
+        let restarted = two.accept().await.unwrap().await.unwrap();
+        assert_ne!(name(&restarted), first, "a new run dialed by its last name");
+    });
+}

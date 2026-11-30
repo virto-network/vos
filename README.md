@@ -99,23 +99,26 @@ origin rather than who the member is.
 The recipes are in the [`justfile`](justfile) (it runs under `nu`);
 `just` lists them.
 
-The gates are five tiers, each holding the one before it (`check` ⊆
-`gate` ⊆ `ci` ⊆ `ci-full` ⊆ `slice-gate`), named for when they run. There
-is no hosted CI: `ci` is the pre-push hook's recipe (`just
-install-hooks`).
+The gates are three tiers, each named for when it runs. There is no hosted
+CI: the hooks (`just install-hooks`) run `fmt-check` before a commit and
+`check` before a push.
 
-| tier | adds | holds | when |
-|---|---|---|---|
-| `just check` | formatting, the gates' tripwire, the replay archives' reader's refusals, the workspace's lints, every fast test (the heavy binaries are listed in `tools/gates/heavy.toml`); it builds only the guests its tests run (the agent's programs, the test actors, the venues' refine programs) | the final verifier's layout constants (format 39's), the conformance vectors | after every edit; minutes, warm |
-| `just gate` | the heavy tests and the fast suites' doc tests, the docs' tripwire, deny, the side workspaces' lock files held to the root's, the venue rules' tripwire, the `no_std` builds, every guest rebuilt to `blobs.lock`, the leak checks, the verifier kit, the fuzz corpora replayed and their reach, the lints of the feature sets a change touches, the suites outside the workspace (the gateway's onion and SSH ports with the demo, the light node's Tor client, the `vos.credential` facility), and the reads at a cut | `blobs.lock`, the wrap's preprocessed root, the leaf tables, the kit's lock, the facility's release artifacts | before each commit |
-| `just ci` | every feature set's lints, the JAR check, the PVM vectors, the bench's cross-host checks, the slow fault runs, the statement's heap peak, the prover's library tests | the formats' bit counts | before a push or a merge |
-| `just ci-full` | the release binary's scan, the prover suites (`just test-proof`: the forgery and soundness gates, leakage at medium sizes), the bench's proving tests, the fuzz targets a minute each | `H_FOLD`, the known programs' ids, the golden fixtures | by hand, at a milestone or before a release candidate, under a 12 GiB memory limit |
-| `just slice-gate` | the leakage tests at their full sizes, the fuzz targets five minutes each | | by hand, before a release |
+| tier | runs | when |
+|---|---|---|
+| `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/vos-core`) and of every package depending on them, a change of a guest the testkit loads counting as the testkit's; it builds only the guests its tests run (the agent's programs, the test actors, the venues' refine programs) | after every edit, before a push; minutes, warm |
+| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks and faults, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile; the node's crash harnesses with `cargo test`), the doc tests, the suites outside the workspace (the gateway's onion and SSH ports with the demo, the light node's Tor client, the `vos.credential` facility), the reads at a cut and the slow fault runs | before a step's commit lands |
+| `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the agent's kernels proved, the leakage tests, the carrier audit), the bench's proving tests, the release binary's scan, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | at a milestone, `full` before a release; under a 12 GiB memory cap |
+
+The tests that pin a store (`blobs.lock`, the wrap's preprocessed root,
+the formats' bit counts, the final verifier's layout constants, the
+conformance vectors, the leaf tables, the kit's lock, the facility's
+release artifacts) run in `gate`, the layout constants in `check` too
+when their package changes; the golden fixtures, `H_FOLD`, the known
+programs' ids and the proving gates' counts in `slow`. A milestone runs
+`gate`, then `slow`: `slow` holds the proving suites alone.
 
 Beside the tiers:
 
-- `just test-changed [base]`: the tests of the crates a change touches
-  and of those that depend on them (`--heavy` adds the heavy binaries).
 - `just test-proof`: the prover suites alone (run under a 12 GiB memory
   limit).
 - `just check-blobs`: the pinned blobs (the JAM statements service's
@@ -125,6 +128,26 @@ Beside the tiers:
   guest or a circuit (`blobs.lock`, the facility's release artifacts, the
   device programs' and the known programs' ids, the fixtures, the
   conformance vectors, the kit's lock file); at a merge, run it instead
-  of resolving pins by hand.
+  of resolving pins by hand. The pin writers are in no tier.
 - `just e2e-chain`: an agent's statements proved and judged at a JAM
   statements service on a PolkaJam testnet.
+
+**What a machine needs:**
+
+| needed by | tool |
+|---|---|
+| every recipe | `just`; `nu` (the recipes' shell); `git`; the workspace's nightly with `rust-src` and `wasm32-unknown-unknown` (`rust-toolchain.toml`, which rustup installs); the guests' nightly with `rust-src` (`pvm/guest/rust-toolchain.toml`, 2026-03-20) |
+| `check`, `gate` | `cargo-nextest` |
+| `gate` | `cargo-deny` and its advisory database (fetched); `cargo-fuzz`; `flock`; `python3` 3.11 or later (the verifier kit's scripts, `check-kit`); `rustup` and a network for the stable 1.94.1 toolchain and its `wasm32v1-none` target, which `check-kit` installs when absent; an unset `CARGO_TARGET_DIR` |
+| `slow` | `cargo-fuzz`; a 12 GiB memory cap (e.g. `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just slow`); an x86-64 host with AVX2 for the docs' times (`.cargo/config.toml` builds with `target-cpu=native`) |
+
+`gate` writes outside the checkout: `/tmp/vos-checkout` (a symbolic link
+to the checkout, from which the Wasm blob, the agent's programs and the
+test actors are built so their bytes are the same from any checkout) and
+`/tmp/vos-checkout.lock`. Another user's entry there blocks the build,
+and the recipe names that user.
+
+Licence: AGPL-3.0-or-later (`LICENSE`), but the five crates the verifier
+kit vendors into a chain's runtime and the kit's own files, under the
+GPL-3.0-or-later; the code `pvm/` imported keeps its upstream notices
+(`pvm/README.md`).

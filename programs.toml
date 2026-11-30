@@ -3,7 +3,7 @@
 # `just build-program <name>` for one). The one list of them: the justfile's
 # recipes build, hash and format what it names, the testkit finds a
 # program's ELF by its name here (`vos_testkit::programs`), and the gates'
-# tripwire (`just check-tiers`) holds the guest workspace's members to it.
+# check (`just check-programs`) holds the guest workspace's members to it.
 #
 # A program's ELF is `agent/programs/target/riscv64em-vos/release/<name>.elf`.
 

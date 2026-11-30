@@ -49,19 +49,19 @@ recursion = []
 # seeded randomness (`MaskRng::Seeded`), a proof forced past its own
 # check of the constraints (`prove_masked_unchecked`) and the rank over M31
 # R1 takes (`masked::rank_m31`). No production build
-# enables it (`just check-no-seeded-masks`).
+# enables it (`just check-no-leaks`).
 seeded-masks = ["vos-pvm-proof/seeded-masks"]
 # The masking's heavy gates, for `just test-proof`: the statistical leakage
 # tests at a medium N (500 proofs a witness on the small circuit, 16 on the
 # real wrap; `LEAKAGE_N` and `LEAKAGE_WRAP_N` set others, and `just
-# slice-gate` the full 2,000 and 32), the masked acceptance above 2^16
+# slow full` the full 2,000 and 32), the masked acceptance above 2^16
 # rows, and the final verifier's gas and Wasm gates over seeds (the device
 # format's leakage gate is `vos-pvm-device`'s). No code of the crate's.
 heavy-gates = []
 # A run's tree shown proof by proof as it is built (`tree::prove_final_watched`,
 # `tree::Built`'s roots and encoding): the carrier audit's seam, for its
 # tests (a dev edge or a test's feature). No production build enables it
-# (`just check-no-debug-internals`).
+# (`just check-no-leaks`).
 watch = ["recursion", "dep:postcard"]
 
 [dev-dependencies]

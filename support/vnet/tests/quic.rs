@@ -372,3 +372,39 @@ fn a_quiet_stream_s_successor_keeps_its_order() {
         }
     });
 }
+
+/// An endpoint of the caller's own bounds its handshakes as a node's
+/// does: places per address and in all, and a failed handshake's place
+/// held a while.
+#[test]
+fn a_caller_s_endpoint_takes_handshakes_by_the_admission() {
+    use std::net::IpAddr;
+    use std::sync::Arc;
+    use vnet::quic::{Admission, Handshakes};
+
+    let failed = Duration::from_millis(200);
+    let mut handshakes = Handshakes::default();
+    handshakes.total = 2;
+    handshakes.per_address = 1;
+    handshakes.deadline = Duration::from_secs(1);
+    handshakes.failed = failed;
+    let admission = Arc::new(Admission::new(handshakes));
+    assert_eq!(admission.deadline(), Duration::from_secs(1));
+    let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+    let a = admission.take(ip("10.0.0.1")).unwrap();
+    assert!(admission.take(ip("10.0.0.1")).is_none());
+    let b = admission.take(ip("10.0.0.2")).unwrap();
+    assert!(admission.take(ip("10.0.0.3")).is_none());
+    drop(b);
+    let _c = admission.take(ip("10.0.0.3")).unwrap();
+    // A failed handshake's place is held for `failed`, then given back.
+    smol::block_on(async {
+        let started = Instant::now();
+        let kept = smol::spawn(a.keep());
+        smol::Timer::after(failed / 4).await;
+        assert!(admission.take(ip("10.0.0.1")).is_none());
+        kept.await;
+        assert!(started.elapsed() >= failed);
+        assert!(admission.take(ip("10.0.0.1")).is_some());
+    });
+}

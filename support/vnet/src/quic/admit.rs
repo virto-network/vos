@@ -1,4 +1,4 @@
-//! Which handshakes the endpoint takes: places per address, more for an
+//! Which handshakes an endpoint takes: places per address, more for an
 //! address configured peers have, and a total for every other address.
 
 use std::collections::HashMap;
@@ -6,11 +6,50 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use super::Handshakes;
 use crate::Peer;
 
-/// The places handshakes take.
-pub(super) struct Admission {
+/// The bounds on an endpoint's handshakes, each from an address its
+/// sender proved first. An address is an IPv4 address or an IPv6
+/// address's /64. The default is a [`Quic`](super::Quic) endpoint's: 64
+/// in all, 8 an address, 10 s a handshake, 1 s held after one failed;
+/// other bounds are set on a copy of it.
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub struct Handshakes {
+    /// Handshakes under way at once from addresses no configured peer
+    /// has, in all.
+    pub total: usize,
+    /// Handshakes under way at once from one address, for each
+    /// configured peer at that address (one at least).
+    pub per_address: usize,
+    /// How long a handshake may take.
+    pub deadline: Duration,
+    /// How long a handshake that failed keeps its place: so an address's
+    /// places bound its handshakes a second, not only those under way.
+    pub failed: Duration,
+}
+
+impl Default for Handshakes {
+    fn default() -> Self {
+        Self {
+            total: 64,
+            per_address: 8,
+            deadline: Duration::from_secs(10),
+            failed: Duration::from_secs(1),
+        }
+    }
+}
+
+/// The places an endpoint's handshakes take, as a [`Quic`](super::Quic)
+/// endpoint takes them; for an endpoint of the caller's own, the same:
+///
+/// - a `quinn::Incoming` whose address is not validated is sent a retry;
+/// - one that is takes a place for its address ([`Admission::take`]), or
+///   is refused;
+/// - its handshake has [`Admission::deadline`]; the place is dropped once
+///   it succeeds, and kept a while when it fails or times out
+///   ([`Place::keep`]).
+pub struct Admission {
     handshakes: Handshakes,
     /// The configured peers at each address.
     listed: RwLock<HashMap<IpAddr, usize>>,
@@ -25,7 +64,8 @@ struct Places {
 }
 
 impl Admission {
-    pub(super) fn new(handshakes: Handshakes) -> Self {
+    /// Places under `handshakes`, with no configured peer.
+    pub fn new(handshakes: Handshakes) -> Self {
         Self {
             handshakes,
             listed: RwLock::default(),
@@ -34,11 +74,12 @@ impl Admission {
     }
 
     /// How long a handshake may take.
-    pub(super) fn deadline(&self) -> Duration {
+    pub fn deadline(&self) -> Duration {
         self.handshakes.deadline
     }
 
-    pub(super) fn set_peers(&self, peers: &[Peer]) {
+    /// The configured peers, whose addresses have places of their own.
+    pub fn set_peers(&self, peers: &[Peer]) {
         let mut listed = HashMap::new();
         for peer in peers {
             *listed.entry(address(peer.address.ip())).or_insert(0) += 1;
@@ -47,7 +88,7 @@ impl Admission {
     }
 
     /// A place for a handshake from `from`, if its address has one left.
-    pub(super) fn take(self: &Arc<Self>, from: IpAddr) -> Option<Place> {
+    pub fn take(self: &Arc<Self>, from: IpAddr) -> Option<Place> {
         let address = address(from);
         let peers = self
             .listed
@@ -77,16 +118,32 @@ impl Admission {
 }
 
 /// A handshake's place, given back when dropped.
-pub(super) struct Place {
+pub struct Place {
     admission: Arc<Admission>,
     address: IpAddr,
     listed: bool,
 }
 
+impl std::fmt::Debug for Admission {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Admission")
+            .field("handshakes", &self.handshakes)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Place")
+            .field("address", &self.address)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Place {
     /// Keep the place of a handshake that failed for a while, then give it
     /// back.
-    pub(super) async fn keep(self) {
+    pub async fn keep(self) {
         smol::Timer::after(self.admission.handshakes.failed).await;
     }
 }

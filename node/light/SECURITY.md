@@ -311,7 +311,7 @@ searched for the secret by its `tests/leaks.rs`.
   operating system's, and no configuration chooses otherwise. The one
   seam is the library's `seeded-masks` feature (`Prover::seeded`), which
   the phone bench's seeded build turns on so its proofs' bytes can be
-  compared with x86's; `just check-no-seeded-masks` refuses it in the
+  compared with x86's; `just check-no-leaks` refuses it in the
   library's default build and in every production build.
 - **`AuthWitness`'s `Debug` shows nothing** of its root, slot or
   siblings, which place the member's leaf.

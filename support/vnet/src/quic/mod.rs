@@ -1,55 +1,45 @@
-//! The network over QUIC (quinn on smol), with TLS 1.3 bound to node keys
-//! both ways.
+//! The network over QUIC (quinn on smol), with TLS 1.3 bound to node
+//! keys both ways; the crate's README states the model and its bounds.
+//! What the wire carries:
 //!
-//! - **Connections.** Each node dials every peer it sends to and sends
-//!   only on its own connection, so a send never waits for the other side
-//!   to dial; the accepting side only reads, and the dialed side may open
-//!   no stream. That is two connections per pair, and one inbound
-//!   connection per key: a newer one replaces the older. A dropped
-//!   connection is redialed, with backoff when it was refused or lived
-//!   briefly, on the next frame sent; frames sent meanwhile wait in a
-//!   bounded queue per peer and class, and those already handed to the
-//!   dropped connection are lost with it.
-//! - **Handshakes.** A sender proves its address (a retry) before the
-//!   node spends a handshake on it, and handshakes are bounded per address
-//!   and in all (`Handshakes`).
-//! - **Restarts.** The name a node dials with carries its incarnation: a
-//!   peer dialing in as a new incarnation also closes this node's
-//!   connection to the old one, which redials.
+//! - **Restarts.** The name a node dials a peer with (the TLS server
+//!   name, in the clear) is derived from its run's incarnation and the
+//!   peer's key: a peer dialing in with a name other than its last also
+//!   closes this node's connection to its old run, which redials. The
+//!   name is the same for every dial of one run to one peer, and no two
+//!   peers are given the same.
 //! - **Streams** are unidirectional, sent by class priority. One opens
-//!   with its class and id, then carries frames, each a length (u32,
-//!   big-endian) and its bytes.
-//! - **Flow control.** The connection's receive window is unlimited, so a
-//!   few unread streams cannot stall the rest: what quinn buffers for a
-//!   peer's streams not being read is bounded by [`Config::streams`] times
-//!   a stream's window (`STREAM_WINDOW`). A frame takes its bytes from its
-//!   peer's budget for its class ([`Config::assembling`]) before it is
-//!   read: past it, a stream waits unread, which flow control pushes back
-//!   to the sender.
+//!   with its class and id (a byte, then a u64, big-endian), then carries
+//!   frames, each a length (u32, big-endian) and its bytes.
+//! - **Flow control.** The connection's receive window is unlimited and a
+//!   stream's is `STREAM_WINDOW`; a frame takes its bytes from its peer's
+//!   budget for its class before it is read, so past it a stream waits
+//!   unread and flow control pushes back to the sender.
 //! - No keepalives: a connection is kept up by what is sent on it. An
 //!   idle connection closes after [`IDLE`], and the next send redials.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::{Future, IntoFuture};
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use quinn::VarInt;
 use ring::rand::SecureRandom;
 use smol::future::FutureExt;
 
-use crate::tls::{Identity, Table};
+use crate::tls::{self, Expect, Identity};
 use crate::{Arrivals, Class, Classes, Deliver, Network, NodeKey, Peer, Refused, arrivals};
 
 mod admit;
 mod executor;
+mod ids;
 mod receive;
 mod send;
 
-use admit::Admission;
+pub use admit::{Admission, Handshakes, Place};
 pub use executor::{Runner, Runtime, Spawner};
 use receive::accept;
 use send::{Link, Outgoing};
@@ -84,9 +74,6 @@ const STREAMS: u32 = 1 << 13;
 /// How long a long-lived stream stays quiet before it is finished, unless
 /// configured otherwise.
 const QUIET: Duration = Duration::from_secs(10);
-/// Frames of one class a peer may have this node assemble at once, in
-/// that class's largest frames, unless configured otherwise.
-const ASSEMBLING: usize = 4;
 /// How long a network dropped waits for its peers to hear the close.
 const CLOSING: Duration = Duration::from_millis(100);
 /// QUIC's CRYPTO_ERROR codes: 0x100 plus a TLS alert's code.
@@ -110,42 +97,17 @@ mod code {
     pub const REPLACED: VarInt = VarInt::from_u32(5);
 }
 
-/// The protocol an endpoint speaks, the caller's: its name, and the
-/// domain its keys are derived under.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Protocol {
-    /// The ALPN protocol name, 1 to 255 bytes: an endpoint takes only a
-    /// connection that names it.
-    pub alpn: Vec<u8>,
-    /// What the endpoint's stateless-reset key and the mark on its
-    /// connection ids are derived under, from the node's secret, before a
-    /// label of each key's and the ALPN name: so the keys of one secret's
-    /// endpoints differ by protocol, and an application's differ from
-    /// every other use of the secret it makes. The three are joined
-    /// without framing, so a domain should end in a separator (`/`) and
-    /// one application's domains not be prefixes of each other.
-    pub domain: Vec<u8>,
-}
-
-impl Protocol {
-    fn check(&self) -> io::Result<()> {
-        if self.alpn.is_empty() || self.alpn.len() > 255 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "an ALPN name of 1 to 255 bytes",
-            ));
-        }
-        Ok(())
-    }
-}
-
 /// A node's endpoint.
 pub struct Config {
     /// The node's secret seed: its key, and what its stateless-reset and
     /// connection-id keys are derived from.
     pub secret: [u8; 32],
     pub listen: SocketAddr,
-    pub protocol: Protocol,
+    /// The ALPN protocol name, 1 to 255 bytes: the endpoint takes only a
+    /// connection that names it, and its stateless-reset and connection-id
+    /// keys are derived under it, so one secret's endpoints of different
+    /// protocols have different keys.
+    pub alpn: Vec<u8>,
     pub classes: Classes,
     pub peers: Vec<Peer>,
     /// Streams a peer may hold open at once on its connection to this
@@ -158,61 +120,30 @@ pub struct Config {
     pub quiet: Duration,
     /// A connection quiet for this long closes: [`IDLE`] by default.
     pub idle: Duration,
-    /// The bytes of one class's frames a peer may have this node assemble
-    /// at once, in that class's largest frames (and `BUDGET_FLOOR` at
-    /// least): `ASSEMBLING` by default.
-    pub assembling: usize,
-}
-
-/// How the endpoint takes handshakes, each from an address its sender
-/// proved first. An address is an IPv4 address or an IPv6 address's /64.
-#[derive(Clone, Copy, Debug)]
-struct Handshakes {
-    /// Handshakes under way at once from addresses no configured peer
-    /// has, in all.
-    total: usize,
-    /// Handshakes under way at once from one address, for each
-    /// configured peer at that address (one at least).
-    per_address: usize,
-    /// How long a handshake may take.
-    deadline: Duration,
-    /// How long a handshake that failed keeps its place: so an address's
-    /// places bound its handshakes a second, not only those under way.
-    failed: Duration,
-}
-
-impl Default for Handshakes {
-    fn default() -> Self {
-        Self {
-            total: 64,
-            per_address: 8,
-            deadline: Duration::from_secs(10),
-            failed: Duration::from_secs(1),
-        }
-    }
 }
 
 impl Config {
-    pub fn new(secret: [u8; 32], listen: SocketAddr, protocol: Protocol, classes: Classes) -> Self {
+    pub fn new(secret: [u8; 32], listen: SocketAddr, alpn: Vec<u8>, classes: Classes) -> Self {
         Self {
             secret,
             listen,
-            protocol,
+            alpn,
             classes,
             peers: Vec::new(),
             streams: STREAMS,
             quiet: QUIET,
             idle: IDLE,
-            assembling: ASSEMBLING,
         }
     }
 
     /// Refuse what would panic, stall or never take a frame.
     fn check(&self) -> io::Result<()> {
         let refuse = |what: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, what.to_owned()));
-        self.protocol.check()?;
-        if self.streams == 0 || self.assembling == 0 {
-            return refuse("no stream, or no frame, a peer may send");
+        if self.alpn.is_empty() || self.alpn.len() > 255 {
+            return refuse("an ALPN name of 1 to 255 bytes");
+        }
+        if self.streams == 0 {
+            return refuse("no stream a peer may send on");
         }
         if quinn::IdleTimeout::try_from(self.idle).is_err() {
             return refuse("an idle timeout QUIC cannot carry");
@@ -233,8 +164,9 @@ pub struct Quic {
 
 struct Inner {
     identity: Identity,
-    /// The name this run dials with: its incarnation.
-    name: String,
+    /// This run's incarnation: a random key, which the name it dials each
+    /// peer with is derived from.
+    incarnation: ring::hmac::Key,
     endpoint: quinn::Endpoint,
     /// What this node dials with: the dialed side may open no stream.
     dialing: Arc<quinn::TransportConfig>,
@@ -247,7 +179,6 @@ struct Inner {
     classes: Classes,
     alpn: Vec<u8>,
     quiet: Duration,
-    assembling: usize,
     spawner: Spawner,
 }
 
@@ -259,23 +190,29 @@ impl Quic {
         let accepting = Arc::new(transport(config.streams, config.idle));
         let dialing = Arc::new(transport(0, config.idle));
         let table = Table::default();
-        let server = identity.server(Arc::clone(&table), &config.protocol.alpn, accepting);
+        let listed = Arc::clone(&table);
+        let configured: Expect =
+            Arc::new(move |key| listed.read().expect("the peer table").contains(key));
+        let mut server = server(&identity, configured, &config.alpn, accepting);
+        // Peers have configured addresses, so a connection never moves to
+        // another.
+        server.migration(false);
         let socket = std::net::UdpSocket::bind(config.listen)?;
         let runner = Runner::start()?;
         let endpoint = quinn::Endpoint::new(
-            identity.endpoint(&config.protocol),
+            ids::endpoint(&config.secret, &config.alpn),
             Some(server),
             socket,
             Arc::new(Runtime(runner.spawner())),
         )?;
-        let mut incarnation = [0u8; 8];
+        let mut incarnation = [0u8; 32];
         ring::rand::SystemRandom::new()
             .fill(&mut incarnation)
             .map_err(|_| io::Error::other("no randomness"))?;
         let (deliver, arrivals) = arrivals(&config.classes);
         let inner = Arc::new(Inner {
             identity,
-            name: format!("vnet-{:016x}", u64::from_be_bytes(incarnation)),
+            incarnation: ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &incarnation),
             endpoint,
             dialing,
             table,
@@ -284,9 +221,8 @@ impl Quic {
             admission: Arc::new(Admission::new(Handshakes::default())),
             deliver,
             classes: config.classes,
-            alpn: config.protocol.alpn,
+            alpn: config.alpn,
             quiet: config.quiet,
-            assembling: config.assembling,
             spawner: runner.spawner(),
         });
         inner.set_peers(config.peers);
@@ -336,6 +272,20 @@ impl Drop for Quic {
 }
 
 impl Inner {
+    /// The name this run dials `peer` with: `vnet-` and, in hex, the first
+    /// 8 bytes of an HMAC-SHA256 of the peer's key under the run's
+    /// incarnation. It is the same for every dial of one run, so a new one
+    /// tells the peer of a restart, and differs from peer to peer, so no
+    /// value in the clear is common to two peers' paths.
+    fn name(&self, peer: &NodeKey) -> String {
+        let tag = ring::hmac::sign(&self.incarnation, peer);
+        let name: String = tag.as_ref()[..8]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        format!("vnet-{name}")
+    }
+
     /// Close every connection.
     fn close(&self) {
         let links = std::mem::take(&mut *self.links.lock().expect("the links"));
@@ -352,7 +302,7 @@ impl Inner {
             .map(|peer| (peer.key, peer))
             .collect();
         let mut links = self.links.lock().expect("the links");
-        let table: std::collections::HashSet<NodeKey> = peers.keys().copied().collect();
+        let table: HashSet<NodeKey> = peers.keys().copied().collect();
         let listed: Vec<Peer> = peers.values().cloned().collect();
         self.admission.set_peers(&listed);
         *self.table.write().expect("the peer table") = table.clone();
@@ -505,15 +455,16 @@ impl Network for Quic {
 /// is `secret`, taking a dialing side whose key `allowed` takes, with TLS
 /// 1.3 bound to node keys as between peers. No session resumes: every
 /// handshake checks the key. `alpn` is 1 to 255 bytes, which TLS carries.
-/// Address validation, bounds on handshakes and connections, and
-/// migration are the caller's.
+/// Address validation, migration and bounds on connections are the
+/// caller's; [`Admission`] bounds its handshakes as a [`Quic`] endpoint's
+/// are.
 pub fn server_config(
     secret: &[u8; 32],
     alpn: &[u8],
     allowed: impl Fn(&NodeKey) -> bool + Send + Sync + 'static,
     transport: Arc<quinn::TransportConfig>,
 ) -> quinn::ServerConfig {
-    Identity::new(secret).server_with(Arc::new(allowed), alpn, transport)
+    server(&Identity::new(secret), Arc::new(allowed), alpn, transport)
 }
 
 /// The dialing side of protocol `alpn` for the node whose secret seed is
@@ -525,15 +476,65 @@ pub fn client_config(
     server: NodeKey,
     transport: Arc<quinn::TransportConfig>,
 ) -> quinn::ClientConfig {
-    Identity::new(secret).client_with(alpn, server, transport)
+    client(&Identity::new(secret), alpn, server, transport)
 }
 
-/// The endpoint's configuration of `protocol` for the node whose secret
-/// seed is `secret`, as a [`Quic`] endpoint's: QUIC version 1, its
-/// stateless resets and connection ids keyed by the secret and the
-/// protocol, apart from the secret's endpoints of other protocols.
-pub fn endpoint_config(secret: &[u8; 32], protocol: &Protocol) -> quinn::EndpointConfig {
-    Identity::new(secret).endpoint(protocol)
+/// The endpoint's configuration of protocol `alpn` for the node whose
+/// secret seed is `secret`, as a [`Quic`] endpoint's: QUIC version 1, its
+/// stateless resets and connection ids keyed by the secret and the ALPN
+/// name, apart from the secret's endpoints of other protocols.
+pub fn endpoint_config(secret: &[u8; 32], alpn: &[u8]) -> quinn::EndpointConfig {
+    ids::endpoint(secret, alpn)
+}
+
+/// The configured peers' keys: what the accepting side takes.
+type Table = Arc<RwLock<HashSet<NodeKey>>>;
+
+/// The accepting side of protocol `alpn` over `identity`, taking the keys
+/// `expect` takes.
+fn server(
+    identity: &Identity,
+    expect: Expect,
+    alpn: &[u8],
+    transport: Arc<quinn::TransportConfig>,
+) -> quinn::ServerConfig {
+    let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(identity.server(expect, alpn))
+        .expect("a TLS 1.3 configuration for QUIC");
+    let mut config = quinn::ServerConfig::with_crypto(Arc::new(crypto));
+    config.transport_config(transport);
+    config
+}
+
+/// The dialing side of protocol `alpn` over `identity`, pinned to `peer`.
+fn client(
+    identity: &Identity,
+    alpn: &[u8],
+    peer: NodeKey,
+    transport: Arc<quinn::TransportConfig>,
+) -> quinn::ClientConfig {
+    let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(identity.client(alpn, peer))
+        .expect("a TLS 1.3 configuration for QUIC");
+    let mut config = quinn::ClientConfig::new(Arc::new(crypto));
+    config.transport_config(transport);
+    config
+}
+
+/// The peer key a connection was authenticated with.
+fn peer_key(connection: &quinn::Connection) -> Option<NodeKey> {
+    let identity = connection.peer_identity()?;
+    let keys = identity
+        .downcast::<Vec<rustls::pki_types::CertificateDer<'static>>>()
+        .ok()?;
+    tls::peer_key(&keys)
+}
+
+/// The name a dialing side gave, which carries its incarnation.
+fn server_name(connection: &quinn::Connection) -> Option<String> {
+    connection
+        .handshake_data()?
+        .downcast::<quinn::crypto::rustls::HandshakeData>()
+        .ok()?
+        .server_name
 }
 
 #[cfg(test)]
@@ -551,15 +552,11 @@ mod tests {
             max_age: None,
         }])
         .unwrap();
-        let protocol = Protocol {
-            alpn: b"test/1".to_vec(),
-            domain: b"test/".to_vec(),
-        };
         let config = || {
             Config::new(
                 [1; 32],
                 "127.0.0.1:0".parse().unwrap(),
-                protocol.clone(),
+                b"test/1".to_vec(),
                 classes.clone(),
             )
         };
@@ -571,21 +568,11 @@ mod tests {
             ..config()
         }));
         assert!(refused(Config {
-            assembling: 0,
-            ..config()
-        }));
-        assert!(refused(Config {
             idle: Duration::from_secs(u64::MAX / 2),
             ..config()
         }));
         for alpn in [Vec::new(), vec![b'a'; 256]] {
-            assert!(refused(Config {
-                protocol: Protocol {
-                    alpn,
-                    ..protocol.clone()
-                },
-                ..config()
-            }));
+            assert!(refused(Config { alpn, ..config() }));
         }
         assert!(Quic::bind(config()).is_ok());
     }

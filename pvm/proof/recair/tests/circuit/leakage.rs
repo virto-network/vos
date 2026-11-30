@@ -1,7 +1,7 @@
 //! The masking's statistical leakage gates on a small circuit
 //! (`docs/design/proving.md` §5), at N proofs a witness: 64 in
 //! `just check`; under `heavy-gates`, 500 in `just test-proof` and 2,000 in
-//! `just slice-gate` (`LEAKAGE_N`).
+//! `just slow full` (`LEAKAGE_N`).
 //!
 //! - **Witness indistinguishability:** the honest prover's published values
 //!   do not depend on the witness. N proofs of one witness against N of
@@ -60,7 +60,7 @@ pub(crate) fn n() -> usize {
     }
 }
 
-/// The proofs a witness `just test-proof` takes; `just slice-gate` sets
+/// The proofs a witness `just test-proof` takes; `just slow full` sets
 /// `LEAKAGE_N` to 2,000.
 #[cfg(feature = "heavy-gates")]
 const MEDIUM: usize = 500;

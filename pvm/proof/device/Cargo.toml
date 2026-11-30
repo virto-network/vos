@@ -49,7 +49,7 @@ prover = [
 # The masked prover's test seams (`vos-pvm-recair`'s): the seeded masks and
 # the forced proof of the forgery gates (`masked::prove_device_forced`), for
 # the tests' dev edge. No production build enables it (`just
-# check-no-seeded-masks`).
+# check-no-leaks`).
 seeded-masks = ["prover", "vos-pvm-recair/seeded-masks"]
 # The device format's leakage gate at a medium N, for `just test-proof`. No
 # code of the crate's.

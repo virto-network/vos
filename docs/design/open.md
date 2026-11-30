@@ -238,7 +238,7 @@ The scale results are in `core-model.md` §14, "The scale test".
   workspace whose graph holds a newer `hashbrown` re-resolves Stwo onto
   it: the fuzz targets run Stwo on `hashbrown 0.17.1` (`foldhash 0.2`)
   where the root, the kit and the Wasm blob run it on `0.15.5`
-  (`tools/gates/locks.py`'s `DRIFT` names the edge). Bounding the
+  (`tools/gates/locks.nu`'s `DRIFT` names the edge). Bounding the
   requirement in the fork closes it, at its next pin.
 - **The interpreter's two loops** share skip and the division, remainder
   and upper-multiply results (`interpreter/alu.rs`); the other register

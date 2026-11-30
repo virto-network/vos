@@ -1,0 +1,11 @@
+[package]
+name = "vos-pvm-fuzz-corpus"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+description = "The prover's fuzz targets' replay corpora: one canonical ustar archive a target, packed and strictly unpacked."
+
+[[bin]]
+name = "corpus"
+path = "src/main.rs"

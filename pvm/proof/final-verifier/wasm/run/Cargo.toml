@@ -15,6 +15,10 @@ publish = false
 
 [dependencies]
 wasmtime = { version = "=35.0.0", default-features = false, features = ["cranelift", "gc", "gc-null", "parallel-compilation", "pooling-allocator", "threads", "runtime", "std"] }
+# sp-io's host allocator. Through sp-core (schnorrkel, ed25519-zebra) it
+# holds curve25519-dalek 4, whose AVX-512 backend miscomputes a scalar
+# multiplication on an attacker-chosen point (RUSTSEC-2026-0620): the
+# harness calls the allocator alone, so no curve code runs.
 sc-allocator = "39"
 wasm-instrument = { version = "0.4", default-features = false }
 anyhow = "1"

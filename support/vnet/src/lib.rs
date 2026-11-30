@@ -1,26 +1,4 @@
-//! A network of nodes that know each other by their ed25519 keys. It
-//! carries frames of bytes; what they mean belongs to the layer above.
-//!
-//! - **Authenticated channels between node keys.** A peer is its ed25519
-//!   key and its address; every arrival carries the authenticated key it
-//!   came from, and a node takes frames only from the keys it lists.
-//! - **Classes of traffic** the caller defines ([`Classes`]): each with
-//!   its priority, its bound on a frame's size, its own bounded arrival
-//!   queue, its streams, and an age past which a queued frame is dropped.
-//!   A class is its index in the table.
-//! - **Streams by id or by frame.** A class of [`Streams::PerId`] sends
-//!   on a long-lived stream per id (the caller's), so one id's large frame
-//!   never delays another's; one of [`Streams::PerFrame`] opens a stream
-//!   per frame. Order holds within one id on one connection, and only
-//!   there: a redial can reorder across the old and new connections. A
-//!   frame is delivered at most once, and may be delivered long after it
-//!   was sent: only a class with an age drops a frame for waiting.
-//! - **What a peer can make a node hold is bounded in bytes:** the frames
-//!   it has the node assemble, per class; the frames waiting for the
-//!   consumer, per class for every peer; one inbound connection per key.
-//!
-//! [`quic::Quic`] runs it over QUIC with TLS 1.3 bound to node keys;
-//! [`memory::Hub`] connects endpoints in one process, for tests.
+#![doc = include_str!("../README.md")]
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -246,11 +224,6 @@ impl Arrivals {
     /// If the table has no class `class`.
     pub fn queue(&self, class: Class) -> &smol::channel::Receiver<Incoming> {
         &self.queues[usize::from(class)]
-    }
-
-    /// Every class's queue, by class.
-    pub fn queues(&self) -> &[smol::channel::Receiver<Incoming>] {
-        &self.queues
     }
 }
 

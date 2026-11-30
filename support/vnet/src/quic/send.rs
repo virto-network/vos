@@ -44,14 +44,17 @@ impl Link {
     pub(super) fn spawn(inner: &Inner, peer: Peer) -> Self {
         let connection = Arc::default();
         let (frames, queued) = smol::channel::unbounded();
-        let client = inner
-            .identity
-            .client_with(&inner.alpn, peer.key, Arc::clone(&inner.dialing));
+        let client = super::client(
+            &inner.identity,
+            &inner.alpn,
+            peer.key,
+            Arc::clone(&inner.dialing),
+        );
         let dialing = Dialing {
             endpoint: inner.endpoint.clone(),
             client,
             address: peer.address,
-            name: inner.name.clone(),
+            name: inner.name(&peer.key),
             classes: inner.classes.clone(),
             quiet: inner.quiet,
             spawner: inner.spawner.clone(),

@@ -16,7 +16,7 @@
 //!
 //! ```text
 //! cd pvm/proof/fuzz
-//! python3 -I corpus.py unpack replay target/replay
+//! cargo run --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay
 //! cargo run --release --example paths [-- --expect reach.txt]
 //! ```
 
@@ -235,7 +235,7 @@ fn main() {
     let mut reached: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let replay = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/replay");
     let mut targets: Vec<_> = std::fs::read_dir(&replay)
-        .expect("the replay corpus, unpacked: `python3 -I corpus.py unpack replay target/replay`")
+        .expect("the replay corpus, unpacked: `cargo run --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay`")
         .map(|entry| entry.expect("an entry").path())
         .collect();
     targets.sort();

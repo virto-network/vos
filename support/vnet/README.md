@@ -31,16 +31,20 @@ Two implementations:
 - `quic::Quic`: QUIC (quinn on smol) with TLS 1.3 bound to node keys both
   ways: each side presents its key as a raw public key (RFC 7250) and
   checks the other's against its configuration. Each node dials the peers
-  it sends to and sends only on its own connection; the dialed side may
-  open no stream on it. A dropped connection is redialed on the next frame
+  it sends to and sends only on its own connection, so a send never waits
+  for the other side to dial; the dialed side may open no stream on it.
+  A peer dialing in as a new run closes this node's connection to its
+  last one. A dropped connection is redialed on the next frame
   sent, with backoff when it was refused or closed soon after it was made;
   frames sent meanwhile wait in a bounded queue per peer and class, and
   those already handed to the dropped connection are lost with it. The
-  caller names the protocol (`quic::Protocol`): its ALPN name, and the
-  domain the endpoint's keys are derived under. Stateless resets are
-  keyed by the node's secret, the domain and the ALPN name, so a restarted
-  node resets at once the connections its last run held, and an endpoint
-  of one protocol gives out no reset token of another's connections.
+  caller names the protocol by its ALPN name. Stateless resets, and the
+  mark on the connection ids a node makes, are keyed by the node's secret
+  and the ALPN name (an HMAC-SHA256 under the secret of a label,
+  `vnet/stateless-reset/` or `vnet/connection-ids/`, the name's length in
+  eight bytes, big-endian, and the name), so a restarted node resets at once the
+  connections its last run held, and an endpoint of one protocol gives
+  out no reset token of another's connections.
 - `memory::Hub`: endpoints in one process, for tests, with links that can
   be cut, lose frames at a rate and delay them. It drops no frame for its
   age.
@@ -49,8 +53,10 @@ For a QUIC endpoint of the caller's own (a client-server protocol over the
 same keys), `quic::server_config`, `quic::client_config` and
 `quic::endpoint_config` build its TLS and endpoint configurations (an
 allowlist of keys on the accepting side, one pinned key on the dialing
-side), and `quic::Runner` gives it an executor of its own; address
-validation and bounds on its handshakes and connections are its caller's.
+side), `quic::Admission` bounds its handshakes as a `quic::Quic`
+endpoint's are (see below), and `quic::Runner` gives it an executor of
+its own; address validation, migration and bounds on its connections
+are its caller's.
 
 ## Guarantees
 
@@ -122,7 +128,9 @@ losses, delays, restarts, the peer list); `tests/quic.rs` (three nodes on
 localhost: every class, order within a stream, keys not configured
 refused on either side, a frame past its class's age, oversized frames,
 removed and unreachable peers, each class's send queue budget, quiet
-streams); `tests/restart.rs` (a peer killed and started again in a child
+streams, the handshake places of an endpoint of the caller's own);
+`tests/restart.rs` (a peer killed and started again in a child
 process); `tests/head_of_line.rs` (small frames' latency beside large
 frames to the same peer); `tests/hostile.rs` (the bounds above, against
-peers and strangers running code of their own).
+peers and strangers running code of their own, and the name a node dials
+each peer with).

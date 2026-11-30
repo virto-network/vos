@@ -392,6 +392,45 @@ fn the_small_order_keys_are_the_torsion_points() {
     }
 }
 
+/// RFC 8032's first Ed25519 test vector, byte for byte: its secret key's
+/// public key, its signature of the empty message, accepted by
+/// `verify_strict` and refused with a bit flipped.
+#[test]
+fn ed25519_signs_rfc_8032_test_1() {
+    use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+
+    fn bytes<const N: usize>(hex: &str) -> [u8; N] {
+        let mut out = [0; N];
+        for (byte, pair) in out.iter_mut().zip(hex.as_bytes().chunks(2)) {
+            *byte = u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap();
+        }
+        out
+    }
+
+    let secret = bytes::<32>("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+    let public = bytes::<32>("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+    let signature = bytes::<64>(
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+    );
+
+    let key = SigningKey::from_bytes(&secret);
+    assert_eq!(key.verifying_key().to_bytes(), public);
+    assert_eq!(key.sign(b"").to_bytes(), signature);
+    let public = VerifyingKey::from_bytes(&public).expect("a key");
+    assert!(
+        public
+            .verify_strict(b"", &Signature::from_bytes(&signature))
+            .is_ok()
+    );
+    let mut flipped = signature;
+    flipped[0] ^= 1;
+    assert!(
+        public
+            .verify_strict(b"", &Signature::from_bytes(&flipped))
+            .is_err()
+    );
+}
+
 /// Freshness at its edges: a root fresh through `B_w + MaxRootAge`, aged a
 /// millisecond after; a window whose expiry overflows neither; a `Seen`
 /// entry's expiry its newest root's, never for none.

@@ -18,6 +18,11 @@ pub(crate) struct Deliver {
 /// of its largest frames.
 const WAITING: usize = 4;
 
+/// The bytes of each class's frames one peer may have a node assemble at
+/// once, before they are read: this many of its largest frames (1 MiB
+/// at least).
+pub(crate) const ASSEMBLING: usize = 4;
+
 /// Arrival queues of each class's bound in frames, and bounded in bytes by
 /// [`WAITING`] of its largest frames.
 pub(crate) fn arrivals(classes: &Classes) -> (Deliver, Arrivals) {

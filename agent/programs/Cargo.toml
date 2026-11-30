@@ -1,6 +1,6 @@
 # The agent's guest programs, built for the PVM with the guest toolchain,
 # each alone (`just build-programs`): the programs `programs.toml` names,
-# which `just check-tiers` holds these members to. One lockfile, toolchain,
+# which `just check-programs` holds these members to. One lockfile, toolchain,
 # target configuration and release profile for them all; no
 # `.cargo/config.toml` above it, whose `build-std` would reach the host
 # crates under `agent/`.

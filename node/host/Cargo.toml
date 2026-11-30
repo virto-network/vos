@@ -22,7 +22,7 @@ disclosing = ["prover", "vos-node-prover/disclosing"]
 # The tests' look inside a node: every row of the store
 # (`store::Fjall::dump`), for the carrier audit (`vos-checker`, a dev edge),
 # and the node's counters, storage and blobs (`Node::probes`). No production
-# build enables it (`just check-no-store-dump`).
+# build enables it (`just check-no-leaks`).
 dump = []
 # The end to end on chain (`just e2e-chain`): its test alone, against the
 # PolkaJam testnet the recipe starts. No production build enables it.
