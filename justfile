@@ -753,20 +753,20 @@ test-changed base="master" *flags="":
 # Then the side workspaces' graphs, on their lock files: no advisory and no
 # other source there either (the root's ignores that match nothing there
 # allowed): the Wasm blob's and the fuzz targets' (`just locks`) and the
-# bench guests'. The Wasm runner's is held to its sources alone: it pins
-# wasmtime at the version a Polkadot client runs the blob under, which its
-# measurements must match, whose advisories are that client's and reach no
-# shipped code. The verifier
-# kit's (`pvm/proof/kit/Cargo.lock`) is no workspace's here: it is the
-# root's pruned to what the kit links (`kit-lock`), which the root's check
-# holds.
+# bench guests'. The Wasm runner's is held to its licences and sources
+# alone: it pins wasmtime at the version a Polkadot client runs the blob
+# under, which its measurements must match, and sc-allocator, whose
+# advisories, like wasmtime's, are that client's and reach no shipped code.
+# The verifier kit's (`pvm/proof/kit/Cargo.lock`) is no workspace's here:
+# it is the root's pruned to what the kit links (`kit-lock`), which the
+# root's check holds.
 deny:
     cargo deny check --hide-inclusion-graph
     for manifest in ([pvm/proof/final-verifier/wasm/blob/Cargo.toml pvm/proof/fuzz/Cargo.toml] \
         ++ (glob pvm/bench/guests/*/Cargo.toml --exclude ['**/target/**'] | path relative-to $env.PWD)) { \
         cargo deny --locked --manifest-path $manifest check --hide-inclusion-graph -A advisory-not-detected advisories \
         sources }
-    cargo deny --locked --manifest-path pvm/proof/final-verifier/wasm/run/Cargo.toml check --hide-inclusion-graph sources
+    cargo deny --locked --manifest-path pvm/proof/final-verifier/wasm/run/Cargo.toml check --hide-inclusion-graph licenses sources
 
 # The device verifier built alone, ingress's build (`vos-pvm-device`
 # without its `prover` feature): it builds and lints clean, and its normal
