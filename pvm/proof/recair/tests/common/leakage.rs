@@ -27,7 +27,7 @@ pub const ALPHA: f64 = 1e-3;
 pub const TESTS: f64 = 4.0;
 
 /// The proofs a witness under `heavy-gates`: the environment's `var` if it
-/// is set (`just slice-gate` sets the full N), else `medium`
+/// is set (`just slow full` sets the full N), else `medium`
 /// (`just test-proof`).
 #[cfg(feature = "heavy-gates")]
 pub fn heavy_n(var: &str, medium: usize) -> usize {

@@ -2,7 +2,7 @@
 //! (`docs/design/proving.md` §5),
 //! at N proofs a witness: 16 in `just check`; under `heavy-gates`,
 //! `LEAKAGE_SEGMENT_N`, [`MEDIUM`] unless it is set (`just test-proof`;
-//! `just slice-gate` sets the full N).
+//! `just slow full` sets the full N).
 //!
 //! The device shape states the io-hash alone, so two witnesses of the
 //! kernel, which differ in the 64 bytes it reads and hashes and agree on

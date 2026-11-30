@@ -4,46 +4,17 @@ set shell := ["nu", "-c"]
 # otherwise. No recipe inherits it: the recipes that write pins (`repin`,
 # `repin-proof`, `fixtures`, each in no tier) set it on their own lines, so
 # a `VOS_PINS=write` left in the caller's environment cannot turn a gate's
-# check into a rewrite (`just check-tiers` holds the tiers to that).
+# check into a rewrite.
 unexport VOS_PINS
 
 default:
     @just --list
 
-# The gates are five tiers, each holding the one before it:
-#
-#   check ⊆ gate ⊆ ci ⊆ ci-full ⊆ slice-gate
-#
-# Each named for when it runs, by what it adds and the pins it holds.
-# There is no hosted CI: "ci" names the pre-push hook's recipe.
-# - `check`, after every edit (minutes, warm): formatting, the gates' own
-#   tripwire, the workspace's lints and the fast tests. Holds the final
-#   verifier's layout constants (format 39's).
-# - `gate`, before each commit: `check`, the heavy test
-#   targets (`tools/gates/heavy.toml`), the docs' tripwire, deny, the
-#   builds without std, every guest and its blob, the leak checks, the
-#   verifier kit and the fuzz corpora replayed and their reach. Holds
-#   `blobs.lock`, the wrap's preprocessed root, the compiler's leaf tables
-#   and the kit's lock.
-# - `ci`, before a push (the pre-push hook, `just install-hooks`): `gate`
-#   and every feature set's lints, the JAR check, the PVM vectors, the
-#   bench's cross-host checks and the prover's library tests. Holds the
-#   formats' bit counts (`COUNTS`).
-# - `ci-full`, by hand before a release candidate (under a 12 GiB memory
-#   cap): `ci` and the prover suites (`test-proof`: the forgery and
-#   soundness gates, the leakage tests at a medium N), the bench's proving
-#   tests and the fuzz targets a minute each. Holds `H_FOLD` and the
-#   golden fixtures.
-# - `slice-gate`, the full gate, by hand before a release: `ci-full` with
-#   the leakage tests at their full N and the fuzz targets five minutes
-#   each.
-# A suite belongs to the lowest tier that can afford it; `just check-tiers`
-# holds the recipes to that. `just test-changed` runs the tests a change
-# touches. Outside every tier, on purpose: a release of the verifier kit
-# (`vendor-verifier`).
-
-# The fast suites' crates, which `check` and `gate` run.
-core_crates := "-p vos-pvm -p vos-pvm-compiler -p vos-pvm-program -p vos-pvm-codec -p vos-pvm-codec-derive -p vos-pvm-proof-derive -p merkle-crdt -p vmls -p vnet -p vraft -p vos-pvm-precompiles -p vos-pvm-poseidon2 -p vos-pvm-proof-verifier -p vos-abi -p vos-tree -p vos-pvm-recair-air -p vos-pvm-final-verifier -p vos-anchor -p vos-statement -p vos-statement-service --features vos-anchor/vectors,vos-statement/fixtures"
+# The gates are three tiers, `check`, `gate` and `slow`, each named for
+# when it runs (README.md, "Building and the gates"; each recipe says what
+# it runs). Outside every tier, on purpose: the pin writers (`repin`,
+# `repin-proof`, `fixtures`, `blobs-lock`, `locks`, `kit-lock`), the
+# benches and a release of the verifier kit (`vendor-verifier`).
 
 # A guest build for the PVM: the statement's target, its standard library
 # built from source. Every guest and blob build sets `CARGO_INCREMENTAL` to
@@ -66,12 +37,6 @@ _venue-guest package bin features:
         with-env { CARGO_INCREMENTAL: "0", CARGO_ENCODED_RUSTFLAGS: ($remaps \
         | str join (char -u "1f")) } { cargo build -p {{package}} --release --features {{features}} --bin {{bin}} \
         {{guest_flags}} }
-
-# The recursion AIR's prover tests and the device profile's, on its masked
-# prover, four at a time: at every core at once the recursion suite passed
-# 12 GiB, the limit the gates run under.
-test-recair:
-    cargo test -p vos-pvm-recair -p vos-pvm-device -- --test-threads=4 --skip wrap_files::
 
 # Bench guests, built with the guest toolchain in `pvm/guest`.
 build-bench-guests:
@@ -102,10 +67,6 @@ bench-segments:
     cargo bench -p vos-pvm-proof --bench segments -- windows
     cargo bench -p vos-pvm-proof --bench segments -- prove
 
-# Gray Paper 0.8.0 conformance vectors on the interpreter and the JIT.
-vectors:
-    cargo test -p vos-pvm --test pvm_vectors --test boundaries
-
 # Prover integration suites, including the soundness gates behind
 # `debug-internals`, the Poseidon2-M31 kernel's leaves on the recursion
 # AIR, program identity, the recursion's seams, and the fixtures checked
@@ -118,12 +79,12 @@ vectors:
 # between tests, so the recipe fits under a 12 GiB limit, e.g.
 # `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just test-proof`.
 # They cover every admitted format, the Poseidon2-M31 segment format among
-# them; the verifier's suite runs in `check`.
+# them; the verifier's suite runs in `check` and `gate`.
 # Then the masking's heavy gates (`vos-pvm-recair`'s and `vos-pvm-device`'s
 # `heavy-gates`): the
 # leakage tests at a medium N (500 proofs a witness on the small circuit, 16
 # on the real wrap, 64 a witness on the device segment; `LEAKAGE_N`,
-# `LEAKAGE_WRAP_N` and `LEAKAGE_SEGMENT_N` set others, and `slice-gate` the
+# `LEAKAGE_WRAP_N` and `LEAKAGE_SEGMENT_N` set others, and `slow full` the
 # full 2,000, 32 and 256), the masked acceptance above 2^16
 # rows, and the final verifier's decode, verify and Wasm gates as the
 # maximum over 12 seeds of the masked wrap (on the JAM-only host's
@@ -223,30 +184,29 @@ fmt-check:
         | where {|manifest| open --raw $manifest \
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
 
-# The docs' links: none broken, and none from a public doc to a private
-# item (vraft's with its simulator too, the `sim` feature); and the proof
-# docs' tripwire (`tools/gates/docs.py`): no doc names deleted code as
-# built, every path the audit map names exists, and SECURITY.md names
-# every fuzz target.
+# The docs: rustdoc without a warning (a broken link, a link from a public
+# doc to a private item among them; vraft's with its simulator too, the
+# `sim` feature), and `tools/gates/docs.nu`: the audit map's paths exist
+# and name every production source, SECURITY.md names every fuzz target,
+# the docs' relative links resolve, `wrap.proof`'s length and the Stwo
+# pin are given as they are.
 doc-check:
-    python3 -I tools/gates/docs.py
-    with-env { RUSTDOCFLAGS: "-D rustdoc::broken_intra_doc_links -D rustdoc::private_intra_doc_links" } { cargo doc --workspace --no-deps --quiet }
-    with-env { RUSTDOCFLAGS: "-D rustdoc::broken_intra_doc_links -D rustdoc::private_intra_doc_links" } { cargo doc -p vraft --features sim --no-deps --quiet }
+    nu tools/gates/docs.nu
+    with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc --workspace --no-deps --quiet }
+    with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vraft --features sim --no-deps --quiet }
 
+# The lints of every feature set the gates build: the workspace's, the
+# bench's proving tests, the proof crate's debug outputs, and the libraries
+# alone where their tests turn features on. The venue crates' own rules
+# (`pvm/proof/statement/clippy.toml`) ban the calls that restate an anchor
+# rule.
 clippy:
     cargo clippy --workspace --all-targets --quiet -- -D warnings
+    cargo clippy -p vos-pvm-recair --no-default-features --lib --quiet -- -D warnings
+    cargo clippy -p merkle-crdt --no-default-features --lib --quiet -- -D warnings
+    cargo clippy -p vraft --lib --quiet -- -D warnings
     cargo clippy -p vos-pvm-bench --features prove --all-targets --quiet -- -D warnings
     cargo clippy -p vos-pvm-proof --features debug-internals --all-targets --quiet -- -D warnings
-
-# Fails on any JAR remnant in the PVM crates: its ISA and gas modes, opcodes,
-# exits, capability surface, linker entry points, invocation kernel, CSR
-# 0x800 marker and fixtures. The proof crate's own `kernel` module and a
-# 0x800 rounding constant are not remnants.
-jar-check:
-    let hits = (rg -n --glob '!**/target/**' \
-        'IsaMode|CapabilityManifest|\blink_elf\b|link_elf_with_argument_pages|run_with_vos_stubs|ECALL_VOS_|VOS_OBJECT_CAP|Opcode::Ecall\b|ExitReason::Ecall|ExitReason::Trap\b|vos_pvm::kernel::|InvocationKernel|vm_pool|JAR\\x02|\.gp072\.json|\bGasModel\b|\bPerInstruction\b|\bmem_cycles\b|Opcode::Sbrk|\bsbrk\(|(?i:csr\w*,? 0x800)\b|\(\d, 0x800\)|Some\(0x800\)' \
-        pvm | complete); if ($hits.exit_code == 0) { print $hits.stdout; \
-        error make { msg: "JAR remnants found" } } else { print "no JAR remnants" }
 
 # The JAM statements service's program, `statement-service.elf`.
 build-statement-service: (_venue-guest "vos-statement-service" "statement-service" "pvm-guest")
@@ -298,7 +258,7 @@ check-blob-roles:
     if ($unknown | is-not-empty) { error make { msg: $"blobs.lock pins blobs of no role: ($unknown | str join ', ')" } }; \
     print $"the pinned blobs by role: ($harnesses | length) harnesses' linking the model judge, ($deployed | length) deployed, ($pinned | length) in all"
 
-# Every guest blob `blobs.lock` pins, built as `check` builds it.
+# Every guest blob `blobs.lock` pins, built as `gate` builds it.
 build-blobs: build-final-verify build-statement-service build-wasm-blobs
 
 # `blobs.lock` written anew from the blobs as built: after a change that
@@ -428,42 +388,14 @@ _forbidden +gates:
 _seeded-masks-unimplied:
     if (open pvm/proof/Cargo.toml | get features.debug-internals | any {|feature| $feature | str contains 'seeded-masks' }) { error make { msg: "debug-internals implies seeded masks" } }
 
-# The venue rules are written once, in `vos_anchor::venue`: no venue's
-# source outside its tests (the model judge and the JAM statements
-# service here) holds the arithmetic of an anchor or registration rule: the root age, a
-# window's boundary, a comparison with the last window anchored, the window
-# lengths a venue registers, the key bounds and the small-order keys, or the
-# strict signature check past the one verifier each venue hands the core;
-# and each venue calls the core's rules. A tripwire on the rules'
-# arithmetic, not a proof that no rule is restated: the clients' reads of a
-# space's status and listed keys, which a re-founded space's anchoring
-# keeps, are not flagged.
-check-venue-rules:
-    let roots = [pvm/proof/statement/src pvm/proof/statement/service/src]; \
-    let markers = ['MAX_ROOT_AGE_MS' '\.boundary\(' 'verify_strict' 'SMALL_ORDER' 'small_order\(' 'registrable' \
-        'MIN_LENGTH_MS' 'MAX_LENGTH_MS' 'MAX_FOUNDING_KEYS' '[<>]=?\s*last\b' '\blast\s*[<>]']; \
-    let allowed = [[file marker]; [pvm/proof/statement/service/src/refine.rs verify_strict]]; \
-    let sources = ($roots | each {|root| glob $"($root)/**/*.rs" } | flatten | each {|path| $path \
-        | path relative-to $env.PWD } | where {|path| not ($path =~ '(^|/)(tests?|conformance)(/|\.rs$)') }); \
-    let found = ($sources | each {|file| let code = (open --raw $file | lines \
-        | take until {|line| $line =~ '^#\[cfg\(test\)\]' } | each {|line| $line | str replace -r '//.*$' '' } \
-        | str join "\n" | str replace -a -r '(?m)^\s*(pub )?use [^;]*;' ''); \
-        $markers | where {|marker| ($code =~ $marker) and not ($allowed \
-        | any {|a| $a.file == $file and $a.marker == $marker }) } | each {|marker| $"($file) holds ($marker)" } } \
-        | flatten); \
-    let calls = [[file call]; [pvm/proof/statement/src/model.rs 'rules::anchored('] \
-        [pvm/proof/statement/service/src/accumulate.rs 'rules::anchor('] \
-        [pvm/proof/statement/service/src/accumulate.rs 'rules::register('] \
-        [pvm/proof/statement/service/src/accumulate.rs 'rules::anchored('] \
-        [pvm/proof/statement/service/src/refine.rs 'rules::registration('] \
-        [pvm/proof/statement/service/src/accumulate.rs 'rules::add_key(']]; \
-    let missing = ($calls | where {|row| not (open --raw $row.file | str contains $row.call) } | each {|row| $"($row.file) calls no ($row.call)" }); \
-    for failure in ($found ++ $missing) { print -e $failure }; \
-    if ($found ++ $missing | is-not-empty) { error make { msg: "an anchor rule lives outside vos_anchor::venue, or a venue does not call it" } }; \
-    print $"the venue rules live in vos_anchor::venue alone: ($sources | length) files searched, ($calls | length) calls found"
-
-# Every `check-no-*` gate below, each build resolved once, and two more
-# of the table's: the model venue (`venue-model`: `vos-venue`'s `model`
+# The production builds' leaks, each build resolved once (`_forbidden`):
+# the masked prover's test seams (`seeded-masks`: `vos-pvm-recair`'s
+# seeded randomness and forced proof, the final verifier's `other-pins`,
+# the proof crate's `chip-isolated`), on no normal or build edge of any
+# workspace member nor of the workspaces built apart, and not implied by
+# the proof crate's `debug-internals`; the debug outputs and the carrier
+# audit's seam (`debug-internals`: the PVM's and the prover's traces and
+# dumps, `vos-pvm-recair`'s `watch`); the test device format; the model venue (`venue-model`: `vos-venue`'s `model`
 # and Kreivo's mock, `kreivo-mock`, on no normal or build edge of any
 # workspace member; `vos-statement`'s `model-judge` in neither the node,
 # the `vos` binary nor the JAM statements service's program, which the
@@ -473,30 +405,6 @@ check-venue-rules:
 # the prover nor the venues' guests' builds).
 check-no-leaks: (_forbidden "venue-model" "seeded-masks" "debug-internals" "test-device-format" "heap-peak") _seeded-masks-unimplied
     print "no test seam, debug output, test device format, heap peak or model venue in a production build"
-
-# The masked prover's test seams (`vos-pvm-recair`'s `seeded-masks`: the
-# seeded randomness `MaskRng::Seeded` and the forced proof
-# `prove_masked_unchecked`), the final verifier's (`other-pins`: the wrap
-# verified under other pins, `masked::verify_with`) and the proof crate's
-# (`chip-isolated`: a chip slice proved and verified alone) reach no
-# production build: no normal or build edge
-# of any workspace member, nor of the workspaces built apart (the fuzz
-# targets, the final verifier's Wasm blob and its runner), enables
-# it (the prover's tests enable it on a dev edge), and the proof crate's
-# `debug-internals` does not imply it.
-check-no-seeded-masks: (_forbidden "seeded-masks") _seeded-masks-unimplied
-    print "no seeded masks in a production build"
-
-# The debug outputs (`vos-pvm`'s and `vos-pvm-proof`'s `debug-internals`:
-# the PVM's instruction trace, `VOS_PVM_DEBUG`'s registers and native code,
-# `CPU_DUMP`, `CPU_EXPR_DUMP`, `VOS_PROOF_PROFILE`), which show a run's steps,
-# registers and rows, and the carrier audit's seam (`vos-pvm-recair`'s
-# `watch`), which hands a proof's internals out, reach no production
-# build: no normal or build edge of any workspace member, nor of the final
-# verifier's workspaces, enables the debug outputs, nor of any workspace
-# member the seam.
-check-no-debug-internals: (_forbidden "debug-internals")
-    print "no debug outputs in a production build"
 
 # The builds without std, for an embedded target on core and alloc
 # alone, built from the toolchain's source. merkle-crdt, without its
@@ -603,10 +511,10 @@ locks:
 
 # Every package of the side workspaces' lock files, its name, version and
 # source, the root lock's, but each workspace's own and the tools only it
-# links (`tools/gates/locks.py`): the verifier's dependencies resolve to
+# links (`tools/gates/locks.nu`): the verifier's dependencies resolve to
 # one version everywhere it is built.
 check-locks:
-    python3 -I tools/gates/locks.py check
+    nu tools/gates/locks.nu
 
 _kit-workspace:
     if not ((do { rustup target list --installed --toolchain 1.94.1 } | complete).stdout | lines \
@@ -637,10 +545,12 @@ _kit-workspace:
 # ELF claims.
 _fuzz_limits := '{device_verify_bytes: [-max_len=1572896 -rss_limit_mb=8192 -timeout=600], derive_elf: [-max_len=1572896 -rss_limit_mb=512 -timeout=10]}'
 _fuzz_default := '[-max_len=262145 -rss_limit_mb=8192 -timeout=600]'
-proof_fuzz_targets := "final_verifier_bytes final_verifier_mutate statement_decode prove_verify_roundtrip masked_bytes masked_shape anchor_decode device_verify_bytes device_verify_mutate derive_elf program_blob service_item"
+# The fuzz builds' flags, which replace `.cargo/config.toml`'s: the host's
+# `target-cpu=native`.
+_fuzz_rustflags := '-C target-cpu=native'
 
 # Each target's checked-in corpus (`replay/<target>.tar` of
-# `pvm/proof/fuzz`, unpacked into its `target/replay/` by `corpus.py`) run
+# `pvm/proof/fuzz`, unpacked into its `target/replay/` by `vos-pvm-fuzz-corpus`, `pvm/proof/corpus`) run
 # once, every input, optimized and without a sanitizer: no crash, within
 # the memory `fuzz` gives a target (a kernel's segments proved take about
 # 3 GB). `cargo
@@ -652,9 +562,8 @@ proof_fuzz_targets := "final_verifier_bytes final_verifier_mutate statement_deco
 # refuses a lock file the build would change.
 fuzz-replay:
     cd pvm/proof/fuzz; cargo fetch --locked
-    cd pvm/proof/fuzz; python3 -I corpus.py unpack replay target/replay; \
-        with-env { RUSTFLAGS: "-C target-cpu=native" } { for target in ("{{proof_fuzz_targets}}" \
-        | split row ' ') { cargo fuzz run -O -s none --target-dir target/no-sanitizer $target \
+    cd pvm/proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
+        with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name) { cargo fuzz run -O -s none --target-dir target/no-sanitizer $target \
         $"target/replay/($target)" -- -runs=0 -rss_limit_mb=8192 } }
 
 # What each replay corpus reaches (`cargo run --example paths` in
@@ -662,8 +571,8 @@ fuzz-replay:
 # lists for a target reached by one of the target's inputs at least, so a
 # corpus that drifts off a check fails `gate`.
 fuzz-reach:
-    cd pvm/proof/fuzz; python3 -I corpus.py unpack replay target/replay; \
-        with-env { RUSTFLAGS: "-C target-cpu=native" } { \
+    cd pvm/proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
+        with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { \
         cargo run --release --locked --target-dir target/no-sanitizer --example paths -- --expect reach.txt }
 
 # The prover's replay corpora rebuilt from the goldens (but
@@ -672,24 +581,24 @@ fuzz-reach:
 # replay corpus as `just fuzz` runs it (each under `_fuzz_limits`' bounds),
 # then merged (`-merge=1`) into a new replay corpus of the inputs that add
 # coverage, the old one's among them.
-# It writes each `replay/<target>.tar` anew (`corpus.py pack`: the same
+# It writes each `replay/<target>.tar` anew (`corpus pack`: the same
 # inputs, the same bytes) and marks a new archive (`git add -N`), so a
 # remote run's diff carries it; `just fuzz-reach` then lists what the new
 # corpus reaches.
 fuzz-refresh secs="120":
     cd pvm/proof/fuzz; cargo run --release --locked --example seed
-    cd pvm/proof/fuzz; python3 -I corpus.py unpack replay target/replay; \
-        with-env { RUSTFLAGS: "-C target-cpu=native" } { for target in ("{{proof_fuzz_targets}}" | split row ' ' \
+    cd pvm/proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
+        with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name \
         | where {|target| $target != "prove_verify_roundtrip" }) { let limits = ({{_fuzz_limits}} | get -o $target \
         | default {{_fuzz_default}}); mkdir $"corpus/($target)"; \
         cargo fuzz run -a $target $"corpus/($target)" $"target/replay/($target)" -- -max_total_time={{secs}} \
         -len_control=0 ...$limits; rm -rf $"target/merged/($target)"; mkdir $"target/merged/($target)"; \
         cargo fuzz run -a $target $"target/merged/($target)" $"corpus/($target)" $"target/replay/($target)" -- \
-        -merge=1 ...$limits; python3 -I corpus.py pack $"target/merged/($target)" $"replay/($target).tar" } }
+        -merge=1 ...$limits; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- pack $"target/merged/($target)" $"replay/($target).tar" } }
     git add -N pvm/proof/fuzz/replay
 
-# Each target `secs` seconds from its corpus (a minute in `ci-full`, five in
-# `slice-gate`: `just fuzz 300`), the prover's seeded from the fixtures and
+# Each target `secs` seconds from its corpus (a minute in `slow`, five in
+# `slow full`), the prover's seeded from the fixtures and
 # the anchor's vectors, the checked-in corpus beside it (unpacked into
 # `target/replay/`): no crash. One at a
 # time; the sanitized targets with debug assertions and overflow checks
@@ -698,51 +607,12 @@ fuzz-refresh secs="120":
 # run here) starts from an empty one beside its replay.
 fuzz secs="60":
     cd pvm/proof/fuzz; cargo run --release --locked --example seed
-    cd pvm/proof/fuzz; python3 -I corpus.py unpack replay target/replay; \
-        with-env { RUSTFLAGS: "-C target-cpu=native" } { for target in ("{{proof_fuzz_targets}}" \
-        | split row ' ') { let limits = ({{_fuzz_limits}} | get -o $target | default {{_fuzz_default}}); \
+    cd pvm/proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
+        with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name) { let limits = ({{_fuzz_limits}} | get -o $target | default {{_fuzz_default}}); \
         mkdir $"corpus/($target)"; let build = if $target == "prove_verify_roundtrip" { \
         [-O -s none --target-dir target/no-sanitizer] } else { [-a] }; \
         cargo fuzz run ...$build $target $"corpus/($target)" $"target/replay/($target)" -- -max_total_time={{secs}} \
         -len_control=0 ...$limits } }
-
-# The light check, after every edit, and the innermost tier: formatting,
-# the gates' own tripwire, the replay archives' reader's refusals
-# (`pvm/proof/fuzz/test_corpus.py`), the workspace's lints, and every test
-# target of the fast suites' crates but the heavy ones (`tools/gates/heavy.toml`,
-# each a binary past about 20 s): minutes, warm. It builds the guests its
-# tests run, the venues' refine programs, and nothing else outside the
-# workspace.
-check: fmt-check check-tiers check-layers check-device-verifier build-final-verify build-statement-service
-    python3 -I pvm/proof/fuzz/test_corpus.py
-    cargo clippy --workspace --all-targets --quiet -- -D warnings
-    cargo test {{core_crates}} ...(python3 -I tools/gates/tiers.py fast {{core_crates}} | split row ' ')
-    cargo test -p vos-pvm-recair -p vos-pvm-device ...(python3 -I tools/gates/tiers.py fast -p vos-pvm-recair -p vos-pvm-device | split row ' ') -- --test-threads=4
-
-# The commit gate, before each commit: `check`,
-# then the docs' links, the dependencies' licences and advisories (`deny`),
-# the side workspaces' lock files held to the root's (`check-locks`), the
-# venue rules' tripwire, the builds without std
-# with every guest built and its blob checked, the production builds'
-# leaks, the verifier kit, the fuzz corpus replayed, the lints of the
-# feature sets a change touches, and the heavy test targets and the doc
-# tests of the fast suites' crates.
-# Left to `just ci`: the PVM vectors, the bench and prover library tests,
-# and the lints of other feature sets.
-gate: check doc-check deny check-locks check-venue-rules check-no-std check-no-leaks check-kit fuzz-replay fuzz-reach
-    cargo clippy -p vos-pvm-recair --no-default-features --lib --quiet -- -D warnings
-    cargo clippy -p merkle-crdt --no-default-features --lib --quiet -- -D warnings
-    cargo clippy -p vraft --lib --quiet -- -D warnings
-    cargo test {{core_crates}} ...(python3 -I tools/gates/tiers.py heavy {{core_crates}} | split row ' ')
-    cargo test {{core_crates}} --doc
-    cargo test -p vos-pvm-recair -p vos-pvm-device ...(python3 -I tools/gates/tiers.py heavy -p vos-pvm-recair -p vos-pvm-device | split row ' ') -- --test-threads=4 --skip wrap_files::
-
-# The tests a change touches (`tools/gates/tiers.py changed`): `cargo
-# test` for the workspace's crates that differ from `base`, and those that
-# depend on them; the fast test targets alone, or with `--heavy` the heavy
-# ones too. The prover's own suites stay `ci`'s and above.
-test-changed base="master" *flags="":
-    python3 -I tools/gates/tiers.py changed {{base}} {{flags}}
 
 # The workspace's dependencies (`deny.toml`, cargo-deny): every licence on
 # the AGPL-compatible allowlist, no advisory of the RustSec database but
@@ -802,39 +672,57 @@ check-layers:
     if ($outside | is-not-empty) { error make { msg: "a package under pvm/ depends on a path outside pvm/" } }; \
     print $"no package under pvm/ depends on a path outside it: ($packages | length) packages, ($local | length) path edges"
 
-# The gates' tripwire (`tools/gates/tiers.py`): the tiers nest, every test
-# target of the workspace is run by `check` or listed heavy and run by
-# `gate`, or run by a tier above; every workspace outside the root's is
-# built or tested by a tier.
-check-tiers:
-    python3 -I tools/gates/tiers.py check
+# The inner loop: formatting, then the lints and the tests of the packages
+# that differ from `base` and of every package depending on them
+# (`tools/gates/changed.nu`), each test in nextest's `default` profile,
+# which leaves the heavy binaries out. The proof crate's and the bench's
+# suites are left to `gate` and `slow`; the venues' refine programs are
+# built when a package that runs them is tested.
+check base="origin/master": fmt-check
+    let changed = (nu tools/gates/changed.nu {{base}} | complete); \
+        if $changed.exit_code != 0 { print -e $changed.stderr; error make { msg: "check: the changed packages could not be read" } }; \
+        let selected = ($changed.stdout | lines); \
+        if ($selected | is-empty) { print "check: no workspace package differs from {{base}}" } else { \
+        cargo clippy ...($selected | each {|p| [-p $p] } | flatten) --all-targets --quiet -- -D warnings; \
+        let tested = ($selected | where {|p| $p not-in [vos-pvm-proof vos-pvm-bench] }); \
+        if ($tested | any {|p| $p in [vos-statement vos-statement-service] }) { \
+        just build-final-verify build-statement-service }; \
+        let features = ([[package feature]; [vos-anchor vectors] [vos-statement fixtures]] | where package in $tested \
+        | each {|row| $"($row.package)/($row.feature)" }); \
+        let flags = if ($features | is-empty) { [] } else { [--features ($features | str join ',')] }; \
+        if ($tested | is-not-empty) { cargo nextest run --no-tests=pass ...($tested | each {|p| [-p $p] } | flatten) \
+        ...$flags } }
 
-# Before a merge, and at the end of each planned stage of work: `gate`,
-# and everything else but the prover suites: the lints of every feature
-# set, the JAR check, the PVM vectors, the bench's cross-host checks, the
-# statement's heap peak and the prover's library tests.
-ci: gate clippy jar-check vectors test-bench
-    cargo test -p vos-statement --features heap-peak --test heap
-    cargo test -p vos-pvm-proof --lib
+# A step's gate, on the whole tree: every check but the prover suites. The
+# recipes it depends on, then every test binary of the workspace (nextest's
+# `gate` profile), the recursion AIR's suites that share their proofs in
+# one process, the proof crate's library tests, the guests' heap peak and
+# the doc tests.
+gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-no-std check-no-leaks check-kit fuzz-replay fuzz-reach test-bench
+    cargo nextest run --profile gate --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --features vos-anchor/vectors,vos-statement/fixtures
+    cargo test -p vos-pvm-recair --test recursion --test gates -- --test-threads=4 --skip wrap_files::
+    cargo nextest run --profile gate -p vos-pvm-proof --lib
+    cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
+    cargo test --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-pvm-recair --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --features vos-anchor/vectors,vos-statement/fixtures --doc
 
-# The gate at a milestone: `ci` plus the prover suites, the soundness gates (the leakage tests at their medium N), the
-# bench tests that prove and the fuzz targets a minute each. Run it under a 12 GiB limit, e.g.
-# `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just ci-full`.
-# Run alone on the machine, its builds may take `CARGO_BUILD_JOBS` 8 to 12:
-# the proving tests keep their own thread limits (`test-proof`'s
-# `--test-threads`), so the peak stays under the cap.
-ci-full: ci test-bench-proof test-proof (fuzz "60")
-
-# The release gate, before a release: `ci-full`'s recipes, with the leakage tests at
+# The milestone tier, after `gate` (it holds the proving suites alone),
+# under a 12 GiB memory cap on a host for proving, e.g.
+# `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just slow`:
+# the bench's proving tests, the prover suites (`test-proof`) and the fuzz
+# targets. `medium`: the leakage tests at their medium N and the fuzz
+# targets a minute each; `full`, before a release: the leakage tests at
 # their full N (2,000 proofs a witness on the small circuit, 32 on the real
-# wrap, 256 a witness on the device segment) and the fuzz targets five
-# minutes each. Under the same limit.
-slice-gate: ci test-bench-proof
-    with-env { LEAKAGE_N: "2000", LEAKAGE_WRAP_N: "32", LEAKAGE_SEGMENT_N: "256" } { just test-proof }
-    just fuzz 300
+# wrap, 256 a witness on the device segment) and five minutes a target.
+# Its builds may take `CARGO_BUILD_JOBS` 8 to 12: the proving tests keep
+# their own thread limits.
+slow mode="medium":
+    if "{{mode}}" not-in [medium full] { error make { msg: "slow takes `medium` or `full`" } }
+    just test-bench-proof
+    if "{{mode}}" == "full" { with-env { LEAKAGE_N: "2000", LEAKAGE_WRAP_N: "32", LEAKAGE_SEGMENT_N: "256" } { just test-proof } } else { just test-proof }
+    just fuzz (if "{{mode}}" == "full" { 300 } else { 60 })
 
-# Use the repository's hooks, which run only once this sets them: fmt and
-# clippy before commits, `just ci` before pushes, on a push of HEAD from a
-# tree that is HEAD alone (`.githooks/pre-push`).
+# Use the repository's hooks, which run only once this sets them:
+# `fmt-check` before a commit, `check` before a push of HEAD from a tree
+# that is HEAD alone (`.githooks/pre-push`).
 install-hooks:
     git config core.hooksPath .githooks

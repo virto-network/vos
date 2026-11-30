@@ -1,6 +1,5 @@
 #!/bin/sh
-# Fast checks before each commit. Skip in emergencies with `git commit --no-verify`.
+# Formatting before each commit. Skip in emergencies with `git commit --no-verify`.
 # Install with `just install-hooks`.
 set -e
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --quiet -- -D warnings
+just fmt-check

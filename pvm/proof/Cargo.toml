@@ -48,7 +48,7 @@ abi = ["dep:vos-abi"]
 # chip's proof alone, which the recursion prover's tests measure a leaf on.
 # Also the environment's debug outputs, which show a trace's rows and sizes
 # (`CPU_DUMP`, `CPU_EXPR_DUMP`, `VOS_PROOF_PROFILE`): no production build
-# enables it (`just check-no-debug-internals`).
+# enables it (`just check-no-leaks`).
 debug-internals = ["prover", "chip-isolated"]
 # The chip-isolated test seams: a proof of a chosen chip slice and its
 # verify (`prove_with_explicit_components`,
