@@ -36,7 +36,7 @@ stwo = { workspace = true }
 rayon = { workspace = true }
 sha2 = "0.10"
 # The device group bench's keys.
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 mimalloc = { version = "0.1.52", optional = true }
 
 # The release build of the light node's artifacts and the stock kernels'

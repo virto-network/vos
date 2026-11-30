@@ -9,7 +9,7 @@ description = "An agent on JAM, from its builder's side: its whole keyspace unde
 test-package = ["tools"]
 
 [dependencies]
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 fjall = { workspace = true }
 lz4_flex = "0.13"
 thiserror = "2"

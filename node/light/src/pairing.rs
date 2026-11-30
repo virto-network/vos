@@ -64,6 +64,8 @@ use vos_wire::credentials::Onion;
 use vos_wire::personal::{Author, InboxItem, NewDevice, Recipient, Scope};
 use zeroize::{Zeroize, Zeroizing};
 
+mod noise;
+
 use crate::group::Pairing;
 use crate::home::Home;
 
@@ -319,15 +321,15 @@ fn handshake(
     initiator: bool,
 ) -> Result<snow::HandshakeState, PairError> {
     let params: snow::params::NoiseParams = PATTERN.parse().expect("the pattern parses");
-    let builder = snow::Builder::new(params);
+    let builder = snow::Builder::with_resolver(params, Box::new(noise::Resolver));
     let mut keypair = builder.generate_keypair()?;
     let private = Zeroizing::new(core::mem::take(&mut keypair.private));
     let psk = psk(code, slot, identity);
     let prologue = prologue(slot, identity);
     let builder = builder
-        .local_private_key(&private)
-        .psk(3, &psk[..])
-        .prologue(&prologue);
+        .local_private_key(&private)?
+        .psk(3, &psk)?
+        .prologue(&prologue)?;
     Ok(if initiator {
         builder.build_initiator()?
     } else {

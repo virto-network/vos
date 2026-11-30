@@ -14,7 +14,7 @@ test-features = { model = ["venue-model", "venue-mock"] }
 model = []
 
 [dependencies]
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 tracing = "0.1"
 vos-anchor = { workspace = true }
 vos-statement = { workspace = true }

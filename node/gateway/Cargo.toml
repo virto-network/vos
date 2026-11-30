@@ -37,7 +37,7 @@ tor-pow = ["tor", "arti-client/hs-pow-full", "tor-hsservice/hs-pow-full"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 getrandom = "0.2"
 hex = "0.4"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

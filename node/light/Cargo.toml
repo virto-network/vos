@@ -63,16 +63,17 @@ sha2 = "0.10"
 zeroize = { version = "1", features = ["derive"] }
 # A query's key, drawn for that query alone; and the device group's
 # signatures checked: admin calls' evidence and votes.
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 # The device group's MLS layer.
 vmls = { workspace = true }
 # The key archive's seal, and a kit's `R1`'s.
 chacha20poly1305 = "0.10"
 # A kit's sealing key, which its `R1` is sealed to.
-x25519-dalek = { version = "2", features = ["static_secrets"] }
+x25519-dalek = { version = "3", features = ["static_secrets"] }
 # Pairing's channel: `Noise_XXpsk3_25519_ChaChaPoly_BLAKE2b` through the
-# slot's inbox.
-snow = { version = "0.9.6", default-features = false, features = ["default-resolver"] }
+# slot's inbox, on primitives of its own (`pairing::noise`): snow's
+# resolver links curve25519-dalek 4.
+snow = { version = "0.10", default-features = false }
 # A phrase kit's 24 words.
 bip39 = { version = "2.2", default-features = false, features = ["zeroize"] }
 # A query's key, and an operation's seed.
@@ -113,7 +114,7 @@ proptest = "1"
 # device's MLS state.
 mls-rs = { version = "=0.57.0", default-features = false, features = ["private_message"] }
 mls-rs-core = { version = "=0.27.0", default-features = false }
-mls-rs-crypto-rustcrypto = { version = "=0.22.1", default-features = false }
+mls-rs-crypto-rustcrypto = { version = "=0.24.0", default-features = false }
 
 [[test]]
 name = "crash"

@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 hex = "0.4"
 libc = "0.2"
 # The allocator `vos` uses: a driver's clients free across threads.

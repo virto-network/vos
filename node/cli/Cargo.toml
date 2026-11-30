@@ -28,7 +28,7 @@ prover = ["vos-node/prover", "dep:vos-node-prover", "vos-node-prover/prove"]
 [dependencies]
 mimalloc = { version = "0.1.52", optional = true }
 clap = { version = "4", features = ["derive", "env"] }
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 getrandom = "0.2"
 hex = "0.4"
 serde = { workspace = true }
