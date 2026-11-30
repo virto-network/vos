@@ -22,6 +22,7 @@ members = [
     "pvm/proof/anchor",
     "pvm/proof/derive",
     "pvm/proof/verifier",
+    "pvm/proof/corpus",
     "pvm/bench",
     "support/merkle-crdt",
     "support/vmls",
