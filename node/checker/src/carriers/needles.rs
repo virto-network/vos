@@ -11,11 +11,43 @@
 //!   an M31 word (one of a digest's) its postcard varint too;
 //! - a register file: its values' little-endian bytes, their `Debug` list
 //!   and hex;
-//! - a debug output's text, in the carriers that leave.
+//! - a debug output's text, in the carriers that leave;
+//! - in each carrier, only the forms chance alone does not put there
+//!   ([`searched`]).
 //!
 //! "The carriers that leave" are `Reach::Leaves`'s: a venue's own record
 //! (`Reach::Recorded`) is searched in the other forms alone, the full ones
 //! (a needle's `forms`, not its `leaving`).
+//!
+//! A form of `k` bytes is in a carrier of `n` uniform bytes by chance with
+//! a chance of about `n·2^-8k` ([`chance`]); it is searched there only
+//! while that is at most [`BOUND`], 2^-21: a 4-byte form up to 2 KiB, a
+//! 5-byte one up to 512 KiB, a 6-byte one up to 128 MiB, and one of 8
+//! bytes or more in any carrier. A proof is megabytes of M31 words, each
+//! as four little-endian bytes or as a postcard varint, which is how a
+//! secret M31 word or a 32-bit number is laid out too: its 4-byte forms
+//! are in a 4 MB proof with a chance of about 2^-10 each, and its 5-byte
+//! varint, which can only match at a word's start, with about
+//! `(n/5)·2^-31`, 2^6.7 times the uniform chance. Such a hit tells
+//! nothing either way, and its absence nothing more: a carrier that held
+//! the value would hold it in its longer forms too. So the bound is 2^-21
+//! and not 2^-20: no 5-byte form is searched in a proof file of 750 KB or
+//! more. A value stays covered in every carrier by its long forms: a
+//! digest's 32 bytes, their hex, its limbs' lists and varints, a number's
+//! 8-byte forms, its digits and its hex (seven characters or more for any
+//! value a needle holds from 2^20 up).
+//!
+//! The chance of any finding by chance in an audit is the sum over each
+//! needle, each form and each carrier it is searched in ([`Audit::chance`]
+//! logs it in its summary, and [`Audit::assert_clean`] fails above
+//! [`RATE`], 2^-10). The carriers tests' needle sets and carriers give 2^-13.2
+//! for a prover run (its step counts, registers and rows, in a few KiB of
+//! small carriers that leave), 2^-18.2 and 2^-20.4 for a member's secret
+//! (its words in a few hundred bytes and three 14 KB log entries); searching
+//! every form in every carrier, 2^-5.6, 2^-3.1 and 2^-4.1.
+//!
+//! [`Audit::chance`]: super::Audit::chance
+//! [`Audit::assert_clean`]: super::Audit::assert_clean
 
 use std::fmt;
 
@@ -79,6 +111,26 @@ const DOMAINS: [&[u8]; 11] = [
 /// M31's modulus: 32 bytes whose eight little-endian words are all below it
 /// may be a Poseidon2-M31 hash.
 const M31: u32 = (1 << 31) - 1;
+
+/// The most chance a form may have of being in a carrier by chance alone
+/// and still be searched there: 2^-21.
+pub const BOUND: f64 = 1.0 / (1u64 << 21) as f64;
+
+/// The most chance an audit may have of any finding by chance alone:
+/// 2^-10.
+pub const RATE: f64 = 1.0 / (1u64 << 10) as f64;
+
+/// The chance that a form of `form` bytes is in a carrier of `carrier`
+/// uniform bytes: `carrier·2^-8·form`.
+pub fn chance(form: usize, carrier: usize) -> f64 {
+    carrier as f64 * (-8.0 * form as f64).exp2()
+}
+
+/// Whether a form of `form` bytes is searched in a carrier of `carrier`
+/// bytes: while its [`chance`] there is at most [`BOUND`].
+pub fn searched(form: usize, carrier: usize) -> bool {
+    chance(form, carrier) <= BOUND
+}
 
 /// A value a carrier must not hold, in each form it may take.
 #[derive(Clone, Debug)]

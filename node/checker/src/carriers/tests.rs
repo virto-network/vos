@@ -404,3 +404,148 @@ fn a_members_secret_and_place_are_needles() {
     audit.carrier("a log entry", Reach::Leaves, digest(&words).to_vec());
     assert_eq!(audit.findings().len(), 1);
 }
+
+/// The index of `form` among `needle`'s forms in a carrier that leaves.
+fn form_of(needle: &Needle, form: &[u8]) -> usize {
+    needle
+        .forms(Reach::Leaves)
+        .position(|held| held == form)
+        .expect("the needle's form")
+}
+
+/// `form` amid `size` bytes that hold no other form of a word's.
+fn amid(form: &[u8], size: usize) -> Vec<u8> {
+    let mut bytes = vec![1u8; size];
+    bytes[size / 2..size / 2 + form.len()].copy_from_slice(form);
+    bytes
+}
+
+/// A word's 4-byte form is searched in a short carrier and not in a long
+/// one, where chance alone puts it; its 8-byte form is searched in both.
+#[test]
+fn a_short_form_is_searched_in_a_short_carrier_alone() {
+    let word = 0x2345_6789u32;
+    let needle = Needle::word(Kind::DeviceSecret, "word", word).unwrap();
+    let four = word.to_le_bytes();
+    let eight = u64::from(word).to_le_bytes();
+    assert!(searched(4, 2 << 10) && !searched(4, (2 << 10) + 1));
+    assert!(searched(5, 512 << 10) && !searched(5, (512 << 10) + 1));
+
+    let short = audit(Reach::Leaves, &amid(&four, 1 << 10), needle.clone());
+    assert_eq!(short.len(), 1);
+    assert_eq!(short[0].form, form_of(&needle, &four));
+
+    let long = audit(Reach::Leaves, &amid(&four, 4 << 20), needle.clone());
+    assert!(long.is_empty(), "{long:?}");
+
+    let long = audit(Reach::Leaves, &amid(&eight, 4 << 20), needle.clone());
+    assert_eq!(long.len(), 1);
+    assert_eq!(long[0].form, form_of(&needle, &eight));
+}
+
+/// A carrier of each size, its bytes no matter.
+fn sized(audit: &mut Audit, reach: Reach, sizes: &[usize]) {
+    for (at, &size) in sizes.iter().enumerate() {
+        audit.carrier(format!("{reach:?} {at}"), reach, vec![0; size]);
+    }
+}
+
+/// The node's and the demo's audits, as their runs log their carriers'
+/// sizes, each with the needles of its kinds: a prover run's step counts,
+/// registers and rows, every number among them below 2^32 (the most short
+/// forms); a member's secret and place. Each audit's chance of a finding
+/// by chance alone is at most [`RATE`], where searching every form in
+/// every carrier would be over it.
+#[test]
+fn an_audits_chance_of_a_finding_by_chance_is_under_its_rate() {
+    let mut prover = Needles::default();
+    for at in 0..8 {
+        prover.0.push(Needle::number(
+            Kind::StepCount,
+            format!("steps {at}"),
+            600_001 + 7_919 * at,
+        ));
+    }
+    for at in 0..32u64 {
+        prover.0.push(Needle::number(
+            Kind::Register,
+            format!("number {at}"),
+            0x1234_5678 + 0x0101_0101 * at,
+        ));
+    }
+    prover
+        .0
+        .push(Needle::registers("file", &[1 << 40, 7, 9, 0x1234_5678]));
+    let mut member = Needles::default();
+    member.device_secret("member", &[0x6f; 32], &[0x48; 32]);
+
+    let mut node = Audit {
+        needles: prover,
+        ..Audit::default()
+    };
+    sized(
+        &mut node,
+        Reach::Leaves,
+        &[
+            169, 171, 170, 293, 102_724, 103_057, 294, 102_724, 305, 20, 362, 306, 20, 13, 770_430,
+            488, 416, 64, 64, 64, 1_032, 25, 4_297, 2_194, 382, 25, 308, 25, 308, 25, 308, 25, 308,
+            4, 2_066, 4_803, 38,
+        ],
+    );
+    sized(
+        &mut node,
+        Reach::Role,
+        &[395_075, 770_283, 395_118, 121_392],
+    );
+
+    let mut credentials = Audit {
+        needles: member.clone(),
+        ..Audit::default()
+    };
+    sized(
+        &mut credentials,
+        Reach::Leaves,
+        &[
+            11_784_425, 511, 40, 16, 15, 20, 4_301_347, 33, 4_301_351, 226, 14_288_879, 14_008,
+            14_008, 14_008, 636_807, 42,
+        ],
+    );
+
+    let mut demo = Audit {
+        needles: member,
+        ..Audit::default()
+    };
+    sized(
+        &mut demo,
+        Reach::Leaves,
+        &[
+            2_754, 2_578, 2_854, 3_242, 785_902, 2_618, 789_006, 2_570, 752_698, 2_586, 793_898,
+            2_618, 785_926, 2_570, 2, 8, 3_889_525, 114, 10_650_536, 3_296, 37,
+        ],
+    );
+    sized(&mut demo, Reach::Role, &[34_791, 288_262, 85_587]);
+
+    for (name, audit) in [("node", node), ("credentials", credentials), ("demo", demo)] {
+        let every: f64 = audit
+            .carriers
+            .iter()
+            .flat_map(|carrier| {
+                audit
+                    .needles
+                    .0
+                    .iter()
+                    .filter(|needle| needle.reaches(carrier.reach))
+                    .flat_map(|needle| needle.forms(carrier.reach))
+                    .map(|form| chance(form.len(), carrier.bytes.len()))
+            })
+            .sum();
+        let chance = audit.chance();
+        eprintln!(
+            "{name}: 2^{:.1}, every form searched 2^{:.1}",
+            chance.log2(),
+            every.log2()
+        );
+        assert!(chance <= RATE, "{name}: 2^{}", chance.log2());
+        assert!(every > RATE, "{name}: 2^{}", every.log2());
+    }
+}

@@ -1,9 +1,10 @@
 //! The carriers of a run and the search: every needle of a kind a carrier's
-//! reach admits, in one Aho–Corasick pass over each carrier.
+//! reach admits, in one Aho–Corasick pass over each carrier, each in the
+//! forms [`searched`] there.
 
 use std::fmt;
 
-use super::{Kind, Needles, Reach};
+use super::{Kind, Needles, RATE, Reach, chance, searched};
 
 /// A carrier's bytes.
 #[derive(Clone, Debug)]
@@ -102,6 +103,7 @@ impl Audit {
                     let (index, form) = of[hit.pattern().as_usize()];
                     let needle = &self.needles.0[index];
                     if found[index]
+                        || !searched(hit.len(), carrier.bytes.len())
                         || !whole(&carrier.bytes, hit.start(), hit.len())
                         || needle
                             .value
@@ -124,8 +126,28 @@ impl Audit {
         findings
     }
 
-    /// What was searched: each carrier's reach and size, and the needles
-    /// by kind.
+    /// The chance of any finding by chance alone: each form's [`chance`]
+    /// in each carrier it is searched in, summed.
+    pub fn chance(&self) -> f64 {
+        let mut sum = 0.0;
+        for carrier in &self.carriers {
+            let size = carrier.bytes.len();
+            for needle in &self.needles.0 {
+                if !needle.reaches(carrier.reach) {
+                    continue;
+                }
+                sum += needle
+                    .forms(carrier.reach)
+                    .filter(|form| searched(form.len(), size))
+                    .map(|form| chance(form.len(), size))
+                    .sum::<f64>();
+            }
+        }
+        sum
+    }
+
+    /// What was searched: each carrier's reach and size, the needles by
+    /// kind, and the chance of a finding by chance alone.
     pub fn summary(&self) -> String {
         let mut out = String::new();
         for carrier in &self.carriers {
@@ -148,6 +170,10 @@ impl Audit {
                 .count();
             out += &format!("{kind:?}: {count} needles\n");
         }
+        out += &format!(
+            "the chance of a finding by chance: 2^{:.1}\n",
+            self.chance().log2()
+        );
         out
     }
 
@@ -198,8 +224,16 @@ impl Audit {
         );
     }
 
-    /// Fails, naming each finding, unless no carrier holds a needle.
+    /// Fails, naming each finding, unless no carrier holds a needle; and
+    /// unless the chance of a finding by chance alone is at most [`RATE`].
     pub fn assert_clean(&self) {
+        let chance = self.chance();
+        assert!(
+            chance <= RATE,
+            "a finding by chance has a chance of 2^{:.1}, over 2^{}",
+            chance.log2(),
+            RATE.log2()
+        );
         let findings = self.findings();
         assert!(
             findings.is_empty(),

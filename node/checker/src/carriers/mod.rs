@@ -16,7 +16,8 @@
 //! carrier that leaves; every needle in its full forms alone in a venue's
 //! record (see [`Reach::Recorded`]); the proofs, memory roots, register
 //! files, the masks' randomness and a device secret, which no carrier may
-//! hold, in their full forms in those that stay too.
+//! hold, in their full forms in those that stay too; in each carrier only
+//! the forms too long for chance alone to put there ([`needles::searched`]).
 //!
 //! - [`needles`]: the needles and the forms each is searched in;
 //! - [`credential`]: a member's device secret and place as needles;
@@ -35,7 +36,10 @@ pub use capture::{
     Canary, DEBUG_ENVIRONMENT, Frames, Logs, Stderr, Tapped, anchor_carriers, debug_environment_on,
     directory, finish_logs, node_carriers, store, submission_carriers, tap_frames,
 };
-pub use needles::{DEBUG_OUTPUTS, DISTINCT, Needle, Needles, ROW_FLOOR, SHORTEST, SMALL_FLOOR};
+pub use needles::{
+    BOUND, DEBUG_OUTPUTS, DISTINCT, Needle, Needles, RATE, ROW_FLOOR, SHORTEST, SMALL_FLOOR,
+    chance, searched,
+};
 
 /// What a needle is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
