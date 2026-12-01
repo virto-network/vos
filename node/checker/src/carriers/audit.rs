@@ -1,10 +1,13 @@
 //! The carriers of a run and the search: every needle of a kind a carrier's
 //! reach admits, in one Aho–Corasick pass over each carrier, each in the
-//! forms [`searched`] there.
+//! forms [`searched`] there; a secret's words ([`Needle::words`]) where
+//! [`TOGETHER`] of them are.
 
 use std::fmt;
 
-use super::{Kind, Needles, RATE, Reach, chance, searched};
+use super::{Kind, Needles, RATE, Reach, TOGETHER, searched};
+#[cfg(doc)]
+use super::{Needle, chance, together};
 
 /// A carrier's bytes.
 #[derive(Clone, Debug)]
@@ -99,11 +102,28 @@ impl Audit {
                 .filter(|carrier| carrier.reach == reach)
             {
                 let mut found = vec![false; self.needles.0.len()];
+                // Each joint needle's words found so far, each by its place.
+                let mut held: Vec<Vec<(usize, usize, usize)>> =
+                    vec![Vec::new(); self.needles.0.len()];
                 for hit in automaton.find_overlapping_iter(&carrier.bytes) {
                     let (index, form) = of[hit.pattern().as_usize()];
                     let needle = &self.needles.0[index];
-                    if found[index]
-                        || !searched(hit.len(), carrier.bytes.len())
+                    if found[index] {
+                        continue;
+                    }
+                    if let Some(words) = &needle.joint {
+                        let word = words[form];
+                        let held = &mut held[index];
+                        if held.iter().any(|&(other, start, end)| {
+                            other == word || (hit.start() < end && start < hit.end())
+                        }) {
+                            continue;
+                        }
+                        held.push((word, hit.start(), hit.end()));
+                        if held.len() < TOGETHER {
+                            continue;
+                        }
+                    } else if !searched(hit.len(), carrier.bytes.len())
                         || !whole(&carrier.bytes, hit.start(), hit.len())
                         || needle
                             .value
@@ -126,24 +146,19 @@ impl Audit {
         findings
     }
 
-    /// The chance of any finding by chance alone: each form's [`chance`]
-    /// in each carrier it is searched in, summed.
+    /// The chance of any finding by chance alone: each needle's in each
+    /// carrier it reaches ([`chance`], [`together`]), summed.
     pub fn chance(&self) -> f64 {
-        let mut sum = 0.0;
-        for carrier in &self.carriers {
-            let size = carrier.bytes.len();
-            for needle in &self.needles.0 {
-                if !needle.reaches(carrier.reach) {
-                    continue;
-                }
-                sum += needle
-                    .forms(carrier.reach)
-                    .filter(|form| searched(form.len(), size))
-                    .map(|form| chance(form.len(), size))
-                    .sum::<f64>();
-            }
-        }
-        sum
+        self.carriers
+            .iter()
+            .flat_map(|carrier| {
+                self.needles
+                    .0
+                    .iter()
+                    .filter(|needle| needle.reaches(carrier.reach))
+                    .map(|needle| needle.chance(carrier.reach, carrier.bytes.len()))
+            })
+            .sum()
     }
 
     /// What was searched: each carrier's reach and size, the needles by
@@ -192,8 +207,20 @@ impl Audit {
         for needle in &self.needles.0 {
             let mut forms = 0;
             for (index, form) in needle.forms(Reach::Leaves).enumerate() {
+                let mut bytes = [b" ", &form[..], b" "].concat();
+                // A joint needle's form beside the first forms of as many
+                // other words as it is found with.
+                if let Some(words) = &needle.joint {
+                    let mut with = vec![words[index]];
+                    for (other, &word) in needle.forms(Reach::Leaves).zip(words) {
+                        if with.len() < TOGETHER && !with.contains(&word) {
+                            with.push(word);
+                            bytes.extend([&other[..], b" "].concat());
+                        }
+                    }
+                }
                 let mut planted = Audit::default();
-                planted.carrier("planted", Reach::Leaves, [b" ", &form[..], b" "].concat());
+                planted.carrier("planted", Reach::Leaves, bytes);
                 planted.needles.0.push(needle.clone());
                 assert_eq!(
                     planted.findings().len(),
@@ -207,9 +234,9 @@ impl Audit {
             assert!(
                 self.carriers.iter().any(|carrier| {
                     needle.reaches(carrier.reach)
-                        && needle
-                            .forms(carrier.reach)
-                            .any(|form| searched(form.len(), carrier.bytes.len()))
+                        && needle.forms(carrier.reach).any(|form| {
+                            needle.joint.is_some() || searched(form.len(), carrier.bytes.len())
+                        })
                 }),
                 "{} is searched in no carrier of the run",
                 needle.name

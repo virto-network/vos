@@ -36,7 +36,8 @@ pub fn derive(source_output: &[u8; 32], handle: &[u8; 32]) -> ([u8; 64], Words) 
 impl Needles {
     /// `member`'s device secret, from its source's output `source_output`
     /// for the space's `handle`: `o`, `w`, `s` and each of its words, the
-    /// nullifier's key `C(T(nf), s)`, and the BLAKE2b-256 and BLAKE3 of `o`
+    /// nullifier's key `C(T(nf), s)`, `s`'s words and the key's found
+    /// together ([`Needle::words`]), and the BLAKE2b-256 and BLAKE3 of `o`
     /// and of `s`'s bytes. Returns `s`'s words.
     pub fn device_secret(
         &mut self,
@@ -60,6 +61,15 @@ impl Needles {
             name("the nullifier's key"),
             &nf_key,
         ));
+        self.0
+            .push(Needle::words(Kind::DeviceSecret, name("s's words"), &words));
+        if let Some(nf_words) = credentials::words(&nf_key) {
+            self.0.push(Needle::words(
+                Kind::DeviceSecret,
+                name("the nullifier key's words"),
+                &nf_words,
+            ));
+        }
         for (at, &word) in words.iter().enumerate() {
             self.push(Needle::word(
                 Kind::DeviceSecret,

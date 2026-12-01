@@ -38,7 +38,7 @@ pub use capture::{
 };
 pub use needles::{
     BOUND, DEBUG_OUTPUTS, DISTINCT, Needle, Needles, RATE, ROW_FLOOR, SHORTEST, SMALL_FLOOR,
-    chance, searched,
+    TOGETHER, chance, searched, together, word_chance,
 };
 
 /// What a needle is.

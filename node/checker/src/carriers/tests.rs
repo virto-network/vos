@@ -620,3 +620,64 @@ fn an_audits_chance_of_a_finding_by_chance_is_under_its_rate() {
         assert!(every > RATE, "{name}: 2^{}", every.log2());
     }
 }
+
+/// `size` bytes of M31 words as four little-endian bytes each, drawn from
+/// `seed`, as a proof lays out its trace's values.
+fn m31_words(size: usize, mut seed: u64) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(size);
+    while bytes.len() < size {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        bytes.extend((seed as u32 % ((1 << 31) - 1)).to_le_bytes());
+    }
+    bytes.truncate(size);
+    bytes
+}
+
+/// A secret's words are found where a long carrier of M31 words holds
+/// [`TOGETHER`] of them, 100 KB apart, as their four bytes or varints;
+/// fewer of them, or one word again and again, are not found there.
+#[test]
+fn a_secrets_words_are_found_together_in_a_long_carrier() {
+    let words: [u32; 8] = [
+        0x2345_6789,
+        0x1357_9bdf,
+        0x7654_3210,
+        0x0aaa_5555,
+        0x3141_5926,
+        0x2718_2818,
+        0x1618_0339,
+        0x6a09_e667,
+    ];
+    let needle = || Needle::words(Kind::DeviceSecret, "s's words", &words);
+    let carrier = m31_words(4 << 20, 0x9e37_79b9_7f4a_7c15);
+    let planted = |at: &[(usize, Vec<u8>)]| {
+        let mut bytes = carrier.clone();
+        for (place, form) in at {
+            bytes[*place..*place + form.len()].copy_from_slice(form);
+        }
+        audit(Reach::Leaves, &bytes, needle())
+    };
+    let varint = postcard::to_allocvec(&words[2]).unwrap();
+    let three = [
+        (1 << 20, words[0].to_le_bytes().to_vec()),
+        ((1 << 20) + 100_000, words[1].to_be_bytes().to_vec()),
+        ((1 << 20) + 200_000, varint),
+    ];
+    assert!(planted(&[]).is_empty());
+    assert!(planted(&three[..1]).is_empty());
+    assert!(planted(&three[..2]).is_empty());
+    let again: Vec<(usize, Vec<u8>)> = (0..TOGETHER)
+        .map(|at| (at * 100_000, words[0].to_le_bytes().to_vec()))
+        .collect();
+    assert!(planted(&again).is_empty(), "one word is no finding");
+    let found = planted(&three);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].at, (1 << 20) + 200_000);
+    let mut long = Audit::default();
+    long.carrier("a proof", Reach::Leaves, carrier);
+    long.needles.0.push(needle());
+    assert!(long.chance() < RATE / 64.0, "2^{}", long.chance().log2());
+    long.assert_searchable(&[Kind::DeviceSecret]);
+}
