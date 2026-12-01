@@ -80,14 +80,14 @@ last:
 | Pin | Holds | Written by | Checked by | Tier |
 |---|---|---|---|---|
 | `blobs.lock` | every guest blob's SHA-256, stripped: the JAM statements service's program (`statement-service.elf`, deployed), the harnesses' programs (`final-verify.elf` and the final verifier's Wasm blob, deployed nowhere) and, on the node side, the agent programs and the test actors | `just blobs-lock` | `just check-blobs` | `gate` |
-| `pvm/proof/src/constants.rs` | the known programs' ids and the circuits' constants (`H_FOLD`, the leaf circuits) | `VOS_PINS=write` on the `kernel` tests' `constants::`: `vos-pvm-proof`'s for the circuits', and on the node side `vos-kernel-tests`' for the programs' ids, from the test actors | the same tests | `ci-full` (`test-proof`), the programs' ids on the node side; a moved fold circuit moves the wrap's root, which `gate` checks |
-| `pvm/proof/fixtures` | the golden fixtures: segment proofs and their patches, the wrap's proofs, the statements' cases | `just fixtures` | `the_fixtures_are_the_generators`: every file the generator's bytes, and no file it does not make | `ci-full` (`test-proof`) |
-| `pvm/proof/counts.txt` | the proving gates' counts: JAM gas of a statement judged and refined and of the masked wrap's verify (one segment, the maximum over seeds and the fitted worst shape), the Wasm verifier's instructions; each exact, or within 2% where fitted (1% for the Wasm instructions over seeds, which move by an instruction or so between runs) | `VOS_PINS=write` on the test that measures it: `just repin` for the statement's and the one-segment wrap's, `just repin-proof` for the heavy gates' (`vos-pvm-recair`'s `heavy-gates`) | the same tests | `check` (the statement's), `gate` (the one-segment wrap's), `ci-full` (`test-proof`, the heavy gates') |
+| `pvm/proof/src/constants.rs` | the known programs' ids and the circuits' constants (`H_FOLD`, the leaf circuits) | `VOS_PINS=write` on the `kernel` tests' `constants::`: `vos-pvm-proof`'s for the circuits', and on the node side `vos-kernel-tests`' for the programs' ids, from the test actors | the same tests | `slow` (`test-proof`), the programs' ids on the node side; a moved fold circuit moves the wrap's root, which `gate` checks |
+| `pvm/proof/fixtures` | the golden fixtures: segment proofs and their patches, the wrap's proofs, the statements' cases | `just fixtures` | `the_fixtures_are_the_generators`: every file the generator's bytes, and no file it does not make | `slow` (`test-proof`) |
+| `pvm/proof/counts.txt` | the proving gates' counts: JAM gas of a statement judged and refined and of the masked wrap's verify (one segment, the maximum over seeds and the fitted worst shape), the Wasm verifier's instructions; each exact, or within 2% where fitted (1% for the Wasm instructions over seeds, which move by an instruction or so between runs) | `VOS_PINS=write` on the test that measures it: `just repin` for the statement's and the one-segment wrap's, `just repin-proof` for the heavy gates' (`vos-pvm-recair`'s `heavy-gates`) | the same tests | `check` (the statement's), `gate` (the one-segment wrap's), `slow` (`test-proof`, the heavy gates') |
 | `pvm/proof/kit/Cargo.lock` | the lock VOS's `check-kit` builds the vendored kit on, VOS's pruned to what the kit links (the kit does not ship it: a runtime resolves the kit's dependencies on its own lock) | `just kit-lock` | `just check-locks`: every package at the root lock's versions | `gate` |
 | `pvm/proof/final-verifier/wasm/blob/Cargo.lock` | the Wasm blob's lock, VOS's pruned to what the blob links: the blob `blobs.lock` pins is built `--locked` on it | `just locks` | `just check-locks`: every package the root lock's | `gate` |
-| `pvm/proof/fuzz/Cargo.lock` | the prover's fuzz targets' lock, VOS's pruned to what they link, and the fuzzing tools (`libfuzzer-sys`, `arbitrary`); one edge resolves otherwise, named in `tools/gates/locks.py`'s `DRIFT`: Stwo's open `hashbrown >=0.15.2` onto the `hashbrown 0.17.1` the targets' graph holds, where the root, the kit and the Wasm blob take `0.15.5` | `just locks` | `just check-locks` | `gate` |
-| `pvm/proof/final-verifier/src/constants.rs` | the wrap's preprocessed root (`PREPROCESSED_ROOT_39`), a venue's verifying key | by hand, at a change of the wrap's circuit | `vos-pvm-recair`'s `recursion` test (`masked::`) and `vos-pvm-proof`'s `constants::` test compute it | `gate`; `ci-full` |
-| `pvm/proof/fuzz/replay` | each of the prover's fuzz targets' replay corpus, one archive a target (`<target>.tar`, `fuzz/corpus.py`: the same inputs, the same bytes): inputs kept because they reached a path | `just fuzz-refresh` (seeded from the goldens, fuzzed, merged, packed) | `just fuzz-replay` (unpacked into `fuzz/target/replay/`) | `gate` |
+| `pvm/proof/fuzz/Cargo.lock` | the prover's fuzz targets' lock, VOS's pruned to what they link, and the fuzzing tools (`libfuzzer-sys`, `arbitrary`); one edge resolves otherwise, named in `tools/gates/locks.nu`'s `DRIFT`: Stwo's open `hashbrown >=0.15.2` onto the `hashbrown 0.17.1` the targets' graph holds, where the root, the kit and the Wasm blob take `0.15.5` | `just locks` | `just check-locks` | `gate` |
+| `pvm/proof/final-verifier/src/constants.rs` | the wrap's preprocessed root (`PREPROCESSED_ROOT_39`), a venue's verifying key | by hand, at a change of the wrap's circuit | `vos-pvm-recair`'s `recursion` test (`masked::`) and `vos-pvm-proof`'s `constants::` test compute it | `gate`; `slow` |
+| `pvm/proof/fuzz/replay` | each of the prover's fuzz targets' replay corpus, one archive a target (`<target>.tar`, `corpus/`, `vos-pvm-fuzz-corpus`: the same inputs, the same bytes): inputs kept because they reached a path | `just fuzz-refresh` (seeded from the goldens, fuzzed, merged, packed) | `just fuzz-replay` (unpacked into `fuzz/target/replay/`) | `gate` |
 | `pvm/proof/fuzz/device-golden.proof` | the golden device proof `device_verify_mutate` mutates (its io-hash, then the proof), kept so its corpus replays against one proof | the fuzz seed (`cargo run --example seed`, in `just fuzz-refresh`), anew only when the device program no longer accepts it | the device targets, which refuse to start on a golden the program does not accept (`just fuzz-replay`) | `gate` |
 | `pvm/proof/fuzz/reach.txt` | the verdicts each of the prover's replay corpora reaches, its accepted goldens among them | from `just fuzz-reach`'s output after `just fuzz-refresh` | `just fuzz-reach` | `gate` |
 
@@ -123,7 +123,7 @@ format 39's layout and shape (`LOG_SIZES`, `TREE_WIDTHS`, `DEEP_VALUES`,
 `final-verifier/src/{constants,masked}.rs`), held by the final verifier's
 own tests (`check`) and `vos-pvm-recair`'s `recursion` test against the
 built wrap (`gate`); the formats' bit counts (`COUNTS`, `src/format.rs`),
-held by the format tests (`vos-pvm-proof --lib`, `ci`); and the compiler's
+held by the format tests (`vos-pvm-proof --lib`, `gate`); and the compiler's
 leaf tables (`pvm/compiler/src/leaf.rs`), held to the built leaves by
 `vos-pvm-recair`'s `recursion` test (`leaf_rows`, `gate`).
 
@@ -131,7 +131,7 @@ The verifier's dependencies resolve once, in the root `Cargo.lock`: the
 Wasm blob's and the fuzz targets' workspaces, built apart, keep locks
 written from it (`just locks`, which `just repin` runs first, so a moved
 lock moves the blob's line of `blobs.lock` in the same run) and build
-`--locked` on them; `just check-locks` (`tools/gates/locks.py`) holds every
+`--locked` on them; `just check-locks` (`tools/gates/locks.nu`) holds every
 package of theirs to the root's, and `just deny` checks their graphs'
 advisories and sources too. The blob's runner
 (`final-verifier/wasm/run`) keeps a lock of its own: it links wasmtime, a

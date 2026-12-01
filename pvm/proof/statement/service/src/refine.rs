@@ -76,6 +76,10 @@ pub fn venue(config: &Config, service: u32) -> VenueId {
 }
 
 /// Whether `signature` is `key`'s over `digest`.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the strict signature check the venue hands the core"
+)]
 fn signed(key: &[u8; 32], digest: &[u8; 32], signature: &[u8; 64]) -> bool {
     VerifyingKey::from_bytes(key).is_ok_and(|key| {
         key.verify_strict(digest, &Signature::from_bytes(signature))

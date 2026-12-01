@@ -1,0 +1,11 @@
+# The venue rules are written once, in `vos_anchor::venue`: a venue (the
+# model judge here, the JAM statements service under `service/`) calls
+# them and restates none. Clippy reads this file for both crates; their
+# tests and the one strict signature check each venue hands the core
+# (`service/src/refine.rs`) allow it where they must.
+disallowed-methods = [
+    { path = "vos_anchor::WindowClock::boundary", reason = "a window's boundary is the venue rules' (`vos_anchor::venue`)" },
+    { path = "vos_anchor::WindowClock::registrable", reason = "the window lengths a venue registers are the venue rules' (`vos_anchor::venue`)" },
+    { path = "vos_anchor::venue::small_order", reason = "the key bounds are the venue rules' (`vos_anchor::venue`)" },
+    { path = "ed25519_dalek::VerifyingKey::verify_strict", reason = "a venue verifies with the one strict check it hands the core" },
+]

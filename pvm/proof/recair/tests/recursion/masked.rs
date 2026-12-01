@@ -17,7 +17,7 @@
 //! - **No hidden state** of the run is in any carrier of the proof.
 //! - **Under `heavy-gates`** (`just test-proof`): witness
 //!   indistinguishability, uniformity and fresh randomness on the real wrap
-//!   at 16 proofs a witness (32 in `just slice-gate`, `LEAKAGE_WRAP_N`),
+//!   at 16 proofs a witness (32 in `just slow full`, `LEAKAGE_WRAP_N`),
 //!   and the verify gates (decode, verify and the PVF's Wasm instructions)
 //!   as the maximum over 12 seeds.
 //!

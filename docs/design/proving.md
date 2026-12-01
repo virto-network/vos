@@ -993,7 +993,7 @@ last for decades.**
     on the fork's verify path at the pin is listed with its guard
     (`SECURITY.md`, § Panic-freedom); the fuzz targets (`pvm/proof/fuzz`)
     are replayed from their corpora in `just gate` and fuzzed a minute a
-    target in `just ci-full`.
+    target in `just slow`.
   - **Every re-pin is a governance event at every venue:** a segment
     format bump (any base-AIR hardening) changes every program id, and a
     change to `recair`'s compiler or gate set changes every leaf-circuit
@@ -1397,7 +1397,7 @@ impl TreeKeeper {
   read links to no client key; a proof uses the path `TreeKeeper`
   computes, and no read precedes it.
 - **No logging of witnesses,** and no `seeded-masks` feature in a
-  production build (`just check-no-seeded-masks`). The client's bridge
+  production build (`just check-no-leaks`). The client's bridge
   zero-fills its `byte[]` of `o` once the library has copied it; the
   library zeroizes its own copies of `o` and `s`, and its copy of a
   kernel's arguments once its run is proved. The masked prover wipes, by
@@ -2171,7 +2171,7 @@ its hex, its `Debug` list and, for a number, its digits and byte orders:
 - **the guards:** each capture path shown to capture by a canary; each
   needle found when planted in each of its forms; the audit's seams and
   the debug outputs reach no production build (`just
-  check-no-debug-internals`, `check-no-seeded-masks`); a panic while a
+  check-no-leaks`); a panic while a
   proof is made prints its place and not its message; a failed proof's
   error names what failed, no value.
 

@@ -43,9 +43,9 @@ the virtual machine and its prover, and standalone libraries under
 - [`support/vnet/`](support/vnet/README.md): the network between nodes, QUIC
   with TLS 1.3 bound to node keys, classes of traffic and streams by id
   or by frame; the node side's messages between nodes travel on it.
-- `tools/gates/`: the gates' tripwires (`just check-tiers`, `just
-  doc-check`); `tools/kreivo/conformance/`: Kreivo's conformance vectors,
-  data the verifier kit carries.
+- `tools/gates/`: the gates' nu scripts (the docs' and the side locks'
+  checks, the packages a change touches); `tools/kreivo/conformance/`:
+  Kreivo's conformance vectors, data the verifier kit carries.
 
 ## What arrives with the node side
 
@@ -81,32 +81,35 @@ side.
 
 ## Building and the gates
 
-`just` lists the recipes; they run under `nu`. The gates nest, `check ⊆
-gate ⊆ ci ⊆ ci-full ⊆ slice-gate`, each named for when it runs. There is
-no hosted CI: `ci` is the pre-push hook's recipe (`just install-hooks`),
-and a run on another tree (vos-core) is evidence for `pvm/`'s sources,
-not for this tree's root files.
+`just` lists the recipes; they run under `nu`. The gates are three tiers,
+each named for when it runs. There is no hosted CI: the hooks (`just
+install-hooks`) run `fmt-check` before a commit and `check` before a push,
+and a run on another tree (vos-core) is evidence for `pvm/`'s sources, not
+for this tree's root files.
 
-| tier | adds | holds | when |
-|---|---|---|---|
-| `just check` | formatting, the gates' tripwire, the workspace's lints, the fast suites | the final verifier's layout constants (format 39's) | after every edit; minutes, warm |
-| `just gate` | the heavy suites, the docs' tripwire, deny, the builds without std, every guest blob against `blobs.lock` and its role, the leak checks, the verifier kit, the fuzz corpora replayed and their reach | `blobs.lock`, the wrap's preprocessed root, the compiler's leaf tables, the kit's lock | before each commit |
-| `just ci` | every feature set's lints, the JAR check, the PVM vectors, the bench's cross-host checks, the prover's library tests | the formats' bit counts (`COUNTS`) | before a push |
-| `just ci-full` | the prover suites (`just test-proof`: the forgery and soundness gates, the leakage tests at a medium N), the bench's proving tests, the fuzz targets a minute each | `H_FOLD`, the golden fixtures | by hand, before a release candidate, under a 12 GiB memory cap |
-| `just slice-gate` | the leakage tests at their full N, the fuzz targets five minutes each | | by hand, before a release |
+| tier | runs | when |
+|---|---|---|
+| `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them | after every edit, before a push; minutes, warm |
+| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile), the doc tests | before a step's commit lands |
+| `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the leakage tests), the bench's proving tests, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | at a milestone, `full` before a release; under a 12 GiB memory cap |
 
-The forgery and soundness gates run in `just test-proof` alone, which
-`ci-full` reaches: not in `check`, `gate` or `ci`.
+The tests that pin a store (`blobs.lock`, the wrap's preprocessed root,
+the formats' bit counts, the final verifier's layout constants) run in
+`gate`, the layout constants in `check` too when their package changes;
+the golden fixtures, `H_FOLD` and the proving gates' counts in `slow`. A
+milestone runs `gate`, then `slow`: `slow` holds the proving suites
+alone. The pin writers (`just
+repin`, `repin-proof`, `fixtures`, `blobs-lock`, `locks`, `kit-lock`) are
+in no tier.
 
 **What a machine needs:**
 
 | needed by | tool |
 |---|---|
-| every recipe | `just`; `nu` (the recipes' shell); `git` |
-| `check` | `python3` 3.11 or later (`tomllib`); the workspace's nightly with `rust-src` and `wasm32-unknown-unknown` (`rust-toolchain.toml`, which rustup installs) |
-| `gate` | `cargo-deny` and its advisory database (fetched); `cargo-fuzz`; `flock`; `rustup` and a network for the stable 1.94.1 toolchain and its `wasm32v1-none` target, which `check-kit` installs when absent; an unset `CARGO_TARGET_DIR` |
-| `ci` | `rg`; the guests' nightly with `rust-src` (`pvm/guest/rust-toolchain.toml`, 2026-03-20) |
-| `ci-full` | a 12 GiB memory cap (e.g. `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just ci-full`); an x86-64 host with AVX2 for the docs' times (`.cargo/config.toml` builds with `target-cpu=native`) |
+| every recipe | `just`; `nu` (the recipes' shell); `git`; the workspace's nightly with `rust-src` and `wasm32-unknown-unknown` (`rust-toolchain.toml`, which rustup installs) |
+| `check`, `gate` | `cargo-nextest` |
+| `gate` | `cargo-deny` and its advisory database (fetched); `cargo-fuzz`; `flock`; `python3` 3.11 or later (the verifier kit's scripts, `check-kit`); `rustup` and a network for the stable 1.94.1 toolchain and its `wasm32v1-none` target, which `check-kit` installs when absent; the guests' nightly with `rust-src` (`pvm/guest/rust-toolchain.toml`, 2026-03-20); an unset `CARGO_TARGET_DIR` |
+| `slow` | `cargo-fuzz`; the guests' nightly (`build-bench-guests`); a 12 GiB memory cap (e.g. `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just slow`); an x86-64 host with AVX2 for the docs' times (`.cargo/config.toml` builds with `target-cpu=native`) |
 
 `gate` writes outside the checkout: `/tmp/vos-checkout` (a symbolic link
 to the checkout, from which the Wasm blob is built so its bytes are the

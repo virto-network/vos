@@ -1,0 +1,28 @@
+# The test runner's profiles, which run each test in a process of its own.
+# `default`, `just check`'s: every test binary but those past about 20 s
+# warm. `gate`, `just gate`'s: every test binary but the recursion AIR's
+# `recursion` and `gates`, whose tests share proofs made once a process
+# (`OnceLock` fixtures): `just gate` runs those with `cargo test`, about
+# 60% faster than a process a test.
+
+[profile.default]
+default-filter = """
+not (package(vos-pvm-recair) & (binary(recursion) | binary(gates)))
+& not (package(vraft) & binary(simulated))
+"""
+
+[profile.gate]
+default-filter = "not (package(vos-pvm-recair) & (binary(recursion) | binary(gates)))"
+
+# The masked prover's suites, four tests at a time: at every core at once
+# the recursion suite passed 12 GiB, the limit the gates run under.
+[test-groups]
+masked = { max-threads = 4 }
+
+[[profile.default.overrides]]
+filter = "package(vos-pvm-recair) | package(vos-pvm-device)"
+test-group = "masked"
+
+[[profile.gate.overrides]]
+filter = "package(vos-pvm-recair) | package(vos-pvm-device)"
+test-group = "masked"

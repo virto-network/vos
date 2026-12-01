@@ -163,8 +163,8 @@ verification (39) run Stwo's own quotient, which refuses the point.
   not. Each was fixed only after a forgery gate, a consistent forged
   trace, was written and accepted by the unfixed AIR; the gates stay as
   tests (`tests/gates/*_gate.rs`), run by `just test-proof` (behind
-  `debug-internals`), which `just ci-full` runs: not `check`, `gate` or
-  `ci`.
+  `debug-internals`), which `just slow` runs: not `check` or
+  `gate`.
 - **Not yet under a forgery gate of that kind:** PROGRAM_MEMORY's decode
   binding, JUMP_TABLE (one padding fix), MEMORY_MERKLE, the
   boundary-binding argument (the boundary states recomputed into the
@@ -515,8 +515,8 @@ panic-free on every input by construction:
   heights), an audit item ([AUDIT.md](AUDIT.md)); an independent read
   of those rows at 47's parameters found no reachable panic, which the
   audit is to confirm.
-- **Fuzzing:** twelve targets (`fuzz/`, the justfile's
-  `proof_fuzz_targets`): the final verifier on arbitrary bytes
+- **Fuzzing:** twelve targets (`fuzz/`, its
+  manifest's `[[bin]]`s): the final verifier on arbitrary bytes
   (`final_verifier_bytes`), on the golden wraps mutated
   (`final_verifier_mutate`), on format 39's layout past its header
   (`masked_bytes`) and on its queried parts reshaped (`masked_shape`); the
@@ -531,7 +531,7 @@ panic-free on every input by construction:
   statements service's refine on work items, its verdict read back
   (`service_item`). A checked-in corpus is replayed by `just
   gate` (`just fuzz-replay`), and `just fuzz` runs a minute a target in
-  `ci-full` and five in the full gate (`just slice-gate`).
+  `just slow` and five in `just slow full`.
 
 ### Stwo's verify path, audited
 
@@ -619,7 +619,7 @@ it; each fix on the fork's side is listed in `docs/design/open.md`:
 ### The corpus
 
 `fuzz/replay/<target>.tar` holds each target's corpus, one archive
-(`fuzz/corpus.py`: sorted names, no times or owners, so the same inputs
+(`corpus/`, `vos-pvm-fuzz-corpus`: sorted names, no times or owners, so the same inputs
 are the same bytes), rebuilt by `just fuzz-refresh` (seeded from the
 goldens, fuzzed, merged to the inputs that add coverage) and pruned to
 what a verdict needs, a whole proof kept only where no smaller input
@@ -872,7 +872,7 @@ as the prover does, and the real and simulated batches differ by an
 one distribution; no check runs for it. The masking's
 gates (`vos-pvm-recair`'s `masked_gates`, `leakage` and the masked wrap's
 tests; at a medium N under `heavy-gates` in `just test-proof`, at full N
-in `just slice-gate`) are a regression
+in `just slow full`) are a regression
 guard, not evidence of it: the soundness gates (acceptance at every size
 on both channels, a broken constraint on the first, last and wrap rows
 refused forced, the lifted preprocessed columns, the blinding unable to
@@ -943,7 +943,7 @@ and over small values (`node/host/tests/carriers/audit.rs`).
 | a panic while a proof is made; a failed proof's error | the panic's place (file and line), not its message; `StatementError::Failed`, which names what failed and no value | leaves (standard error, the logs) | the redacting hook (`node/prover/src/redact.rs`) while a proof is in flight; the audit over the logs |
 | logs, at every level | ids, windows, codes, the prover's backlog counts, each proof's time in seconds, and Stwo's `info!` of a proof's size estimate; at debug level, an agent's guest log lines (`refine_host`'s `log`), text the agent's own code writes, which carries whatever that code puts in it | leaves | the audit, for the node's own lines; an agent's are its author's, audited with its code; the time and the size estimate are side channels as below |
 | standard error | the node's log: `vos` writes its tracing there, at `VOS_LOG`'s level (info by default); no debug output in a production build | leaves | the audit (the run captures both) |
-| the debug outputs: the PVM's instruction trace, `VOS_PVM_DEBUG`'s registers and native code, `CPU_DUMP`, `CPU_EXPR_DUMP`, `VOS_PROOF_PROFILE` | a run's steps, pcs, registers and trace rows | only a `debug-internals` build (`vos-pvm`'s, this crate's) | `just check-no-debug-internals`: no production edge enables it, and the node's binary names none of them |
+| the debug outputs: the PVM's instruction trace, `VOS_PVM_DEBUG`'s registers and native code, `CPU_DUMP`, `CPU_EXPR_DUMP`, `VOS_PROOF_PROFILE` | a run's steps, pcs, registers and trace rows | only a `debug-internals` build (`vos-pvm`'s, this crate's) | `just check-no-leaks`: no production edge enables it, and the node's binary names none of them |
 | the operator's `/stats` | stage histograms, `refine_gas` and `step_gas` among them: a kernel's gas, so its steps, within a quarter and in sums | the node's operator | not audited: the operator runs the replica |
 | the tests' `target/tmp/wrap/` | final wraps (39), their formats, words and judgements' inputs | the test machine | `vos-pvm-recair`'s `recursion` `wrap_files`: each verifies as a final wrap, and nothing else is there |
 | the agent's log, snapshots and peer frames | `Resume` with the served rows; work results with each `Attest` (witness, output, public arguments, roots); `Proven` with the proof's hash | the agent's replicas | the audit: no node proof, memory root or register file |
