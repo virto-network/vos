@@ -92,6 +92,8 @@ vos-abi = { workspace = true, optional = true }
 rayon = { workspace = true, optional = true }
 
 [dev-dependencies]
+# The proving stack's test helpers.
+vos-pvm-proof-testkit = { workspace = true }
 # The chip gates prove and verify chip slices alone.
 vos-pvm-proof = { path = ".", features = ["chip-isolated"] }
 vos-pvm-compiler = { workspace = true }

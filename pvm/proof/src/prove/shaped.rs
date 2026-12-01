@@ -94,7 +94,7 @@ pub fn program_commitment_for_shape(
     }
     super::check_transfers(side_note).ok()?;
     let config = Target::of(format).ok()?.format.pcs_config();
-    let layout = crate::sample_layout(shape.components, &shape.log_sizes, &config);
+    let layout = crate::verify::sample_layout(shape.components, &shape.log_sizes, &config);
     crate::proof::check_format_security(format, &config, &layout.security_shape).ok()?;
     install_thread_pool();
     let components = selected(shape.components);

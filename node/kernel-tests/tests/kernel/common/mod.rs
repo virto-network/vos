@@ -1,11 +1,9 @@
 //! The node side's helpers: the run's tallies by kind of proof, the
 //! machine's load and resident peak, and a root's masked wrap verified
 //! natively and on the JAM-only host, over the prover's own test helpers
-//! (`pvm/proof/tests/common`), which this module re-exports.
+//! (`vos-pvm-proof-testkit`), which this module re-exports.
 
-#[path = "../../../../../pvm/proof/tests/common/mod.rs"]
-mod pvm;
-pub use pvm::*;
+pub use vos_pvm_proof_testkit::*;
 
 /// The wraps' files, read by `vos-pvm-recair`'s `wrap_files` check.
 #[path = "../../../../../pvm/proof/recair/tests/common/wrap_files.rs"]

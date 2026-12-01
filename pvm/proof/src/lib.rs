@@ -137,7 +137,6 @@ pub mod trace;
 // Poseidon2-M31 primitives and the security counts. All are `no_std`-clean
 // (the verifier path uses them); their prover-only pieces are child modules
 // behind the `prover` feature.
-pub mod constants;
 pub mod format;
 pub mod pcs;
 pub mod poseidon2;
@@ -410,18 +409,24 @@ pub use stwo::core::pcs::PcsConfig;
 // with no prover dependency.
 #[cfg(feature = "prover")]
 pub use verify::{DEFAULT_MAX_LOG_SIZE, verify};
-// Advanced verify surface (explicit components)
-// and the recursion seams the in-AIR verifier is checked against.
+// Advanced verify surface (explicit components).
 #[cfg(feature = "chip-isolated")]
 pub use verify::record_canonical_transcript;
 #[cfg(feature = "chip-isolated")]
 pub use verify::verify_with_explicit_components;
+/// The seams the recursion's in-AIR verifier (`vos-pvm-recair`) reads a
+/// segment proof through, and is checked against: the values its
+/// transcript draws, the sample layout of its DEEP quotients and the OODS
+/// values reconstructed.
 #[doc(hidden)]
 #[cfg(feature = "prover")]
-pub use verify::{
-    OodsReconstruction, RecursionData, RecursionTranscript, SampleLayout, extract_recursion_data,
-    reconstruct_oods_for_recursion, replay_stark, sample_layout, sample_layout_of,
-};
+pub mod recursion {
+    pub use crate::verify::{
+        OodsReconstruction, RecursionData, RecursionTranscript, SampleLayout,
+        extract_recursion_data, reconstruct_oods_for_recursion, replay_stark, sample_layout,
+        sample_layout_of,
+    };
+}
 
 /// Chip-isolated harness surface — re-exports the trait
 /// objects callers need to assemble an explicit component slice for

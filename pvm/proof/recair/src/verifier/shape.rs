@@ -32,7 +32,8 @@ use vos_pvm_proof::framework_access::{AllLookupElements, draw_all_lookup_element
 use vos_pvm_proof::pcs::Commitment;
 use vos_pvm_proof::poseidon2::{P2Hash, PermKind, Poseidon2M31Channel};
 use vos_pvm_proof::proof::{MIN_PROOF_LOG_SIZE, check_format_security};
-use vos_pvm_proof::{DEFAULT_MAX_LOG_SIZE, Proof, chip_idx, sample_layout};
+use vos_pvm_proof::recursion::sample_layout;
+use vos_pvm_proof::{DEFAULT_MAX_LOG_SIZE, Proof, chip_idx};
 
 use crate::compile::{self, Recording};
 

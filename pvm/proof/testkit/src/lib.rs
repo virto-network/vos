@@ -1,15 +1,14 @@
-//! Test helpers shared across the test binaries that include this module:
-//! `gates`, `isa` and `kernel`, and on the node side `vos-kernel-tests`'
-//! `witness_input` and, through its own `common`, `kernel`. Each binary uses
-//! a part of them, and each helper has a user among the five.
-
-#![allow(dead_code)]
+//! The proving stack's test helpers, a dev-dependency of its suites:
+//! `vos-pvm-proof`'s `gates`, `isa`, `kernel` and `verifier`, the
+//! recursion's, the device's, and on the node side `vos-kernel-tests`'.
+//! Each suite uses a part of them.
 
 /// The venue's JAM refine program on the JAM-only host.
 #[path = "../../statement/tests/support/jam.rs"]
 pub mod jam;
 
 pub mod every_chip;
+pub mod leakage;
 
 use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
@@ -336,7 +335,7 @@ pub fn prove_leaf(
     let mut transcript = vos_pvm_recair::Context::<SecureField>::new();
     let verified =
         vos_pvm_recair::verifier::verify_segment(&mut transcript, &leaf.shape, &values.segment);
-    let records = vos_pvm_proof::extract_recursion_data(proof)
+    let records = vos_pvm_proof::recursion::extract_recursion_data(proof)
         .transcript
         .records;
     let permutations = verified.channel.transcript().permutations();
@@ -508,7 +507,7 @@ pub fn by_words(code: u32) -> bool {
         .any(|error| code == Refusal::Proof(error).code())
 }
 
-/// Write `constants` into the proof crate's `src/constants.rs` at `path`,
+/// Write `constants` into the pinned constants' source at `path`,
 /// each its array's values, as rustfmt lays an array out: `just repin`'s
 /// write (`VOS_PINS=write`), for its `constants::` tests.
 pub fn write_constants(

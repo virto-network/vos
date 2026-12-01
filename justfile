@@ -83,8 +83,9 @@ bench-segments:
 # statements judged at the model venue against the space's anchors, the
 # fixtures checked against their generator and judged in Wasm, and the
 # bench's guests proved end to end and refused when tampered with.
-# The repository's constants (`pvm/proof/src/constants.rs`) are recomputed
-# with and without `debug-internals`, and the prover worker's throughput at
+# The repository's constants (`H_fold`, `vos-pvm-recair`'s, and the known
+# programs' ids, `vos-kernel-tests`') are recomputed with and without
+# `debug-internals`, and the prover worker's throughput at
 # the default window length is measured (`vos-kernel-tests`' `throughput`).
 # Memory-heavy: the library, `gates` and `isa` run two tests at a time, and
 # `kernel`, whose proving runs each take several GiB, one at a time: each
@@ -121,7 +122,6 @@ test-proof: build-test-actors build-programs build-final-verify judge-wasm build
         | str replace ': test' '' }) { cargo test -p vos-kernel-tests --features debug-internals --test kernel $test \
         -- --exact --test-threads=1 }
     cargo test -p vos-kernel-tests --features debug-internals --test kernel reads:: -- --test-threads=1
-    cargo test -p vos-pvm-proof --test kernel constants:: -- --test-threads=1
     cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1
     cargo test -p vos-pvm-recair --features heavy-gates --test circuit --test recursion -- leakage heavy --test-threads=1
     cargo test -p vos-pvm-device --features heavy-gates --test device -- leakage heavy --test-threads=1
@@ -228,16 +228,17 @@ fixtures:
 # with the masked prover and run under qemu-user, recomputes each known
 # kernel's program id from its test actor's ELF and the circuits'
 # constants (`H_fold`, the wrap's root), each the repository's
-# (`pvm/proof/src/constants.rs`; the root the final verifier's,
-# `pvm/proof/final-verifier/src/constants.rs`). It needs `qemu-aarch64`, an aarch64 GNU
-# toolchain (`aarch64-linux-gnu-gcc`, its sysroot at
-# `/usr/aarch64-linux-gnu`) and the toolchain's `aarch64-unknown-linux-gnu`
-# target; on an ARM host, run `vos program-id` natively.
+# (`node/kernel-tests/src/constants.rs`, `pvm/proof/recair/src/constants.rs`;
+# the root the final verifier's, `pvm/proof/final-verifier/src/constants.rs`).
+# It needs `qemu-aarch64`, an aarch64 GNU toolchain (`aarch64-linux-gnu-gcc`,
+# its sysroot at `/usr/aarch64-linux-gnu`) and the toolchain's
+# `aarch64-unknown-linux-gnu` target; on an ARM host, run `vos program-id` natively.
 repro-aarch64: build-test-actors
     with-env { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: "aarch64-linux-gnu-gcc", \
         CC_aarch64_unknown_linux_gnu: "aarch64-linux-gnu-gcc", AR_aarch64_unknown_linux_gnu: "aarch64-linux-gnu-ar" } \
         { cargo build -p vos-cli --no-default-features --features prover --target aarch64-unknown-linux-gnu }
-    let source = ([pvm/proof/src/constants.rs pvm/proof/final-verifier/src/constants.rs] \
+    let source = ([node/kernel-tests/src/constants.rs pvm/proof/recair/src/constants.rs \
+        pvm/proof/final-verifier/src/constants.rs] \
         | each {|file| open --raw $file } | str join "\n"); \
         let pinned = {|name| $source | parse --regex ("pub const " + $name + \
         ": \\[u\\d+; \\d+\\] = \\[(?<values>[^\\]]*)\\]") | get values.0 | split row "," | each {|value| $value \
@@ -428,8 +429,9 @@ blobs-lock: build-blobs
 # 2. the facility's release artifacts (`facility-release`);
 # 3. the stock kernels' device programs, `node/light/tests/device.pins`;
 # 4. the known programs' ids and the circuits' constants,
-#    `pvm/proof/src/constants.rs` (the recursion's circuits are built:
-#    minutes, and several GiB);
+#    `node/kernel-tests/src/constants.rs` and
+#    `pvm/proof/recair/src/constants.rs` (the recursion's circuits are
+#    built: minutes, and several GiB);
 # 5. the golden fixtures, `pvm/proof/fixtures` (`fixtures`: it proves,
 #    under the 12 GiB limit `test-proof` names), and the proving gates'
 #    counts over them, `pvm/proof/counts.txt`: a statement judged
@@ -453,10 +455,10 @@ blobs-lock: build-blobs
 repin: locks blobs-lock facility-release
     with-env { VOS_PINS: "write" } { cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned }
     cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned
-    with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-proof --test kernel constants:: -- --test-threads=1 }
+    with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recair --test recursion constants:: -- --test-threads=1 }
     with-env { VOS_PINS: "write" } { cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1 }
-    rustfmt --edition 2024 pvm/proof/src/constants.rs
-    cargo test -p vos-pvm-proof --test kernel constants:: -- --test-threads=1
+    rustfmt --edition 2024 pvm/proof/recair/src/constants.rs node/kernel-tests/src/constants.rs
+    cargo test -p vos-pvm-recair --test recursion constants:: -- --test-threads=1
     cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1
     just fixtures
     with-env { VOS_PINS: "write" } { cargo test -p vos-statement --features fixtures --test fixtures every_fixture_is_judged_on_the_jam_only_host_as_recorded -- --exact }
@@ -465,7 +467,8 @@ repin: locks blobs-lock facility-release
     just conformance
     just kit-lock
     let moved = (git status --porcelain -- blobs.lock node/light/android/release node/light/tests/device.pins \
-        pvm/proof/src/constants.rs pvm/proof/fixtures pvm/proof/counts.txt tools/kreivo/conformance \
+        pvm/proof/recair/src/constants.rs node/kernel-tests/src/constants.rs pvm/proof/fixtures \
+        pvm/proof/counts.txt tools/kreivo/conformance \
         pvm/proof/kit/Cargo.lock pvm/proof/final-verifier/wasm/blob/Cargo.lock pvm/proof/fuzz/Cargo.lock \
         node/kernel-tests/tests/counts.txt | lines); \
         if ($moved | is-empty) { print "repin: every pin store is this tree's already" } else { print "repin: moved"; \

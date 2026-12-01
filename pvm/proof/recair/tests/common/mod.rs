@@ -3,10 +3,7 @@
 
 #![allow(dead_code)]
 
-#[path = "../../../tests/common/every_chip.rs"]
-pub mod every_chip;
 pub mod kernel;
-pub mod leakage;
 pub mod wrap_files;
 
 use std::path::{Path, PathBuf};
@@ -289,7 +286,7 @@ pub fn sources(dir: &Path) -> Vec<PathBuf> {
 /// one, permutation for permutation.
 pub fn assert_transcript_is(
     circuit: &TranscriptGadget<SecureField>,
-    transcript: &vos_pvm_proof::RecursionTranscript,
+    transcript: &vos_pvm_proof::recursion::RecursionTranscript,
 ) {
     let permutations = circuit.permutations();
     assert_eq!(permutations.len(), transcript.records.len());
@@ -369,7 +366,7 @@ pub fn full_shape_proof() -> &'static vos_pvm_proof::Proof {
         tracing.run();
         let steps = tracing.into_trace();
         let started = std::time::Instant::now();
-        let proof = every_chip::prove_every_chip(
+        let proof = vos_pvm_proof_testkit::every_chip::prove_every_chip(
             || {
                 vos_pvm_proof::SideNote::new(steps.clone(), code.clone(), bitmask.clone())
                     .with_memory(memory.clone())

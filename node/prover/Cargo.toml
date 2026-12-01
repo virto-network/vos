@@ -40,3 +40,5 @@ vos-pvm-program = { workspace = true, optional = true }
 vos-node-prover = { path = ".", features = ["prove"] }
 # The test actors' kernels, run live as an agent runs them.
 vos-testkit = { path = "../../agent/testkit" }
+# The known programs' ids.
+vos-kernel-tests = { path = "../kernel-tests" }

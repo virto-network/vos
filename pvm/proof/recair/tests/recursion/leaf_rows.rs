@@ -12,10 +12,11 @@ use stwo::core::channel::Channel as _;
 use stwo::core::circle::CirclePoint;
 use stwo::core::fields::qm31::SecureField;
 use vos_pvm_compiler::leaf::{self, CHIPS, FINALIZE, Mask, RELATIONS};
+use vos_pvm_proof::chip_idx;
 use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::framework_access::{AllLookupElements, draw_all_lookup_elements};
 use vos_pvm_proof::poseidon2::{P2Hash, PermKind, Poseidon2M31Channel};
-use vos_pvm_proof::{chip_idx, sample_layout};
+use vos_pvm_proof::recursion::sample_layout;
 use vos_pvm_recair::compile::{self, Recording};
 use vos_pvm_recair::leaf::{LeafCircuit, LeafValues, State};
 use vos_pvm_recair::verifier::SegmentShape;
@@ -44,7 +45,7 @@ fn drawn(mask: u32) -> (Vec<String>, AllLookupElements) {
 
 /// A tree's columns' masks as runs.
 fn runs(
-    layout: &vos_pvm_proof::SampleLayout,
+    layout: &vos_pvm_proof::recursion::SampleLayout,
     tree: usize,
     columns: core::ops::Range<usize>,
 ) -> Vec<(Mask, u16)> {

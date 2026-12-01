@@ -9,8 +9,7 @@
 //! run live on the agent's reference model, which the agent's own tests
 //! hold the agent to.
 
-#[path = "../../../pvm/proof/tests/common/mod.rs"]
-mod common;
+use vos_pvm_proof_testkit as common;
 
 use std::sync::OnceLock;
 

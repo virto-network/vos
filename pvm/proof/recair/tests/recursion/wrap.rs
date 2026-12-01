@@ -39,8 +39,8 @@ use vos_pvm_recair::verifier::SegmentShape;
 use vos_pvm_recair::wrap::{self, WrapCircuit, WrapValues};
 use vos_pvm_recair::{Context, NoValue};
 
-use common::every_chip::prove_every_chip;
 use common::kernel::{blob, entry};
+use vos_pvm_proof_testkit::every_chip::prove_every_chip;
 
 /// The four segments' cuts, as the fold's test cuts them.
 const CUTS: [(usize, usize); 4] = [(0, 1), (1, 3), (3, 5), (5, 6)];

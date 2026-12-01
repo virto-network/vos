@@ -24,12 +24,13 @@ use std::sync::OnceLock;
 use num_traits::One;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
+use vos_pvm_proof::Proof;
 use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::kernel::{KernelTrace, trace_kernel};
 use vos_pvm_proof::poseidon2::P2Hash;
 use vos_pvm_proof::program_id::HALT_PC;
+use vos_pvm_proof::recursion::{RecursionData, extract_recursion_data};
 use vos_pvm_proof::segment::SegmentCursor;
-use vos_pvm_proof::{Proof, RecursionData, extract_recursion_data};
 use vos_pvm_recair::leaf::{LeafCircuit, LeafValues, NodeOutput, PADDED_ROWS, State};
 use vos_pvm_recair::verifier::SegmentShape;
 use vos_pvm_recair::{Context, NoValue};
@@ -37,8 +38,8 @@ use vos_pvm_recair::{Context, NoValue};
 use crate::common;
 
 use crate::common::{assert_transcript_is, print_rows};
-use common::every_chip::prove_every_chip;
 use common::kernel::{IO, blob, entry};
+use vos_pvm_proof_testkit::every_chip::prove_every_chip;
 
 /// A segment's proof, its leaf circuit and the native verifier's record.
 struct Segment {

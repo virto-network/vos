@@ -4,10 +4,8 @@
 //! page boundary, verified against its program; the Poseidon2 chip;
 //! and their forgery, masking and leakage gates.
 
-/// The leakage gates' statistics, the recursion prover's tests' own.
-#[path = "../../../recair/tests/common/leakage.rs"]
-#[allow(dead_code, reason = "the recursion's leakage gates read the rest")]
-mod statistics;
+/// The leakage gates' statistics, the recursion prover's tests' too.
+use vos_pvm_proof_testkit::leakage as statistics;
 
 mod cpu;
 mod format;

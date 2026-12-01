@@ -3,8 +3,7 @@
 //! The instruction set proved and verified: each family's honest runs, the
 //! chips in isolation and the precompiles.
 
-#[path = "../common/mod.rs"]
-mod common;
+use vos_pvm_proof_testkit as common;
 
 mod add64_e2e;
 mod alu;

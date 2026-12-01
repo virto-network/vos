@@ -33,12 +33,13 @@ use stwo_constraint_framework::preprocessed_columns::PreProcessedColumnId;
 use stwo_constraint_framework::{
     EvalAtRow, FrameworkEval, InfoEvaluator, ORIGINAL_TRACE_IDX, PointEvaluator, RelationEntry,
 };
+use vos_pvm_proof::Proof;
 use vos_pvm_proof::chip_idx;
 use vos_pvm_proof::framework_access::{
     AllLookupElements, RelationChallenges, draw_all_lookup_elements, drive_chip_oods,
 };
 use vos_pvm_proof::poseidon2::Poseidon2M31Channel;
-use vos_pvm_proof::{Proof, reconstruct_oods_for_recursion};
+use vos_pvm_proof::recursion::reconstruct_oods_for_recursion;
 use vos_pvm_recair::compile::{
     self, Compiled, OodsValues, Operand, Recording, Row, compose, compose_values,
 };

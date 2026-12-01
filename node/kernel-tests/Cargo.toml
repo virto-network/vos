@@ -9,14 +9,17 @@ publish = false
 [package.metadata.vos]
 test-features = { debug-internals = ["debug-internals"] }
 
-# Tests alone: the library is empty, and every dependency is a dev edge, so
-# the test seams below reach no production build.
+# Tests, and the known programs' ids: the library holds those alone, and
+# every dependency is a dev edge, so the test seams below reach no
+# production build.
 [features]
 # The prover's debug outputs and soundness seams, as `vos-pvm-proof`'s
 # own suites run under them (`just test-proof`).
 debug-internals = ["vos-pvm-proof/debug-internals"]
 
 [dev-dependencies]
+# The proving stack's test helpers.
+vos-pvm-proof-testkit = { workspace = true }
 vos-pvm = { workspace = true }
 vos-pvm-proof = { workspace = true, features = ["chip-isolated"] }
 vos-pvm-program = { workspace = true }

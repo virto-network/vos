@@ -15,7 +15,7 @@ proofs a phone makes. The recursion AIR's own design is
   [measured] number with no hardware or date ran on the x86 dev machine,
   on or before 2026-11-01.
 - **How a number was built and where it is measured:** the proving
-  times and memory the prover's tests print (`pvm/proof/tests/common`'s
+  times and memory the prover's tests print (`vos-pvm-proof-testkit`'s
   `measured` and `Totals::report`: the segments', leaves', folds' and
   wraps') are a `cargo test` binary's: the test profile (`opt-level = 3`
   for the proof crates alone, the root `Cargo.toml`; debug assertions and
@@ -2247,7 +2247,7 @@ changed. Every verdict is the same natively, in Wasm (PVF and client;
 **A.7 Budgets per node** [projected: the design's budgets], each beside
 what is measured. The tests hold tighter bounds of their own: the masked
 wrap's refuses past a 4,608 MiB heap peak or 8 GiB resident
-(`pvm/proof/tests/common/mod.rs`), its verify on the JAM-only host past
+(`vos-pvm-proof-testkit`), its verify on the JAM-only host past
 125M gas (`vos-pvm-recair`'s `recursion` test) and a fixture's judgement
 there past 150M (`vos-statement`'s `fixtures` test); and `just
 test-proof` runs every prover suite under one 12 GiB `MemoryMax`, which a

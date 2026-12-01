@@ -59,6 +59,8 @@ heavy-gates = []
 test-device-format = []
 
 [dev-dependencies]
+# The proving stack's test helpers.
+vos-pvm-proof-testkit = { workspace = true }
 # The device tests reproduce a proof byte for byte from a seed, and force
 # proofs past the prover's own checks.
 vos-pvm-device = { path = ".", features = ["seeded-masks", "test-device-format"] }

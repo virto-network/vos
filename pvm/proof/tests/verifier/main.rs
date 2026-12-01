@@ -2,8 +2,7 @@
 //! outside the crate: the format registry at the verifier (`formats`) and
 //! hostile proofs refused without a panic (`standalone`).
 
-#[path = "../common/every_chip.rs"]
-mod every_chip;
+use vos_pvm_proof_testkit::every_chip;
 
 mod formats;
 mod standalone;

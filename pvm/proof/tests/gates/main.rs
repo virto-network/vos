@@ -4,8 +4,7 @@
 //! Each module forges what one part of the AIR binds; the forgeries a chip's
 //! constraints refuse run in a child process ([`in_child!`]).
 
-#[path = "../common/mod.rs"]
-mod common;
+use vos_pvm_proof_testkit as common;
 
 #[macro_use]
 mod forge;

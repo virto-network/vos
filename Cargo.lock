@@ -8673,6 +8673,7 @@ dependencies = [
  "vos-pvm-precompiles",
  "vos-pvm-program",
  "vos-pvm-proof",
+ "vos-pvm-proof-testkit",
  "vos-pvm-recair",
  "vos-statement",
  "vos-testkit",
@@ -8798,6 +8799,7 @@ version = "0.1.0"
 dependencies = [
  "tracing",
  "vos-abi",
+ "vos-kernel-tests",
  "vos-node-prover",
  "vos-pvm-compiler",
  "vos-pvm-program",
@@ -8907,6 +8909,7 @@ dependencies = [
  "vos-pvm-precompiles",
  "vos-pvm-program",
  "vos-pvm-proof",
+ "vos-pvm-proof-testkit",
  "vos-pvm-recair",
  "vos-pvm-recair-air",
 ]
@@ -8967,6 +8970,7 @@ dependencies = [
  "vos-pvm-program",
  "vos-pvm-proof",
  "vos-pvm-proof-derive",
+ "vos-pvm-proof-testkit",
  "vos-pvm-recair",
  "vos-pvm-recair-air",
  "vos-statement",
@@ -8981,6 +8985,23 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 1.0.109",
+]
+
+[[package]]
+name = "vos-pvm-proof-testkit"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "stwo",
+ "vos-abi",
+ "vos-pvm",
+ "vos-pvm-compiler",
+ "vos-pvm-final-verifier",
+ "vos-pvm-poseidon2",
+ "vos-pvm-program",
+ "vos-pvm-proof",
+ "vos-pvm-recair",
+ "vos-statement",
 ]
 
 [[package]]
@@ -9006,6 +9027,7 @@ dependencies = [
  "vos-pvm-precompiles",
  "vos-pvm-program",
  "vos-pvm-proof",
+ "vos-pvm-proof-testkit",
  "vos-pvm-recair",
  "vos-pvm-recair-air",
  "vos-statement",

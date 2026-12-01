@@ -22,9 +22,9 @@ use stwo::core::fields::qm31::SecureField;
 use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::pcs::Commitment;
 use vos_pvm_proof::poseidon2::P2Hash;
+use vos_pvm_proof::recursion::{RecursionData, extract_recursion_data};
 use vos_pvm_proof::{
-    Proof, RecursionData, SideNote, chip_idx, extract_recursion_data, prove_chip_isolated_format,
-    verify_with_explicit_components,
+    Proof, SideNote, chip_idx, prove_chip_isolated_format, verify_with_explicit_components,
 };
 use vos_pvm_recair::verifier::{SegmentShape, SegmentValues, verify_segment};
 use vos_pvm_recair::{Context, NoValue};

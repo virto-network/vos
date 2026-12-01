@@ -3,9 +3,9 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod constants;
 /// The venue's JAM refine program on the JAM-only host.
-#[path = "../../../statement/tests/support/jam.rs"]
-mod jam;
+use vos_pvm_proof_testkit::jam;
 
 mod fold;
 mod leaf;

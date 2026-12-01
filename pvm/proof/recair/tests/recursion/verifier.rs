@@ -41,7 +41,8 @@ use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
 use vos_pvm_proof::format::{Format, LEAF_FOLD, SEGMENT, SecurityFloor};
 use vos_pvm_proof::pcs::{FsChannel, StarkProofAny};
 use vos_pvm_proof::poseidon2::{P2Hash, P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
-use vos_pvm_proof::{Proof, RecursionData, chip_idx, extract_recursion_data};
+use vos_pvm_proof::recursion::{RecursionData, extract_recursion_data};
+use vos_pvm_proof::{Proof, chip_idx};
 use vos_pvm_recair::gadgets::TranscriptGadget;
 use vos_pvm_recair::verifier::bits::{
     assert_trailing_zeros, assert_u16_limbs, check_word_bits, guess_bits,

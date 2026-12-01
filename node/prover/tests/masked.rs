@@ -8,10 +8,10 @@ use vos_abi::Encode;
 use vos_abi::abi::cap::Target;
 use vos_abi::ids::{AgentId, InstanceId, Principal, ProgramHash};
 use vos_abi::result::Attest;
+use vos_kernel_tests::constants;
 use vos_node_prover::masked::{MaskedProver, kernel_record};
 use vos_node_prover::program::program_id;
 use vos_node_prover::{Prover, StatementError};
-use vos_pvm_proof::constants;
 use vos_testkit::model::Model;
 use vos_testkit::programs::{actor_elf, derived, method};
 

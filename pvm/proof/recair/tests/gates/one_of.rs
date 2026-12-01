@@ -36,9 +36,9 @@ use vos_pvm_recair::wrap::{LAYOUT, WrapCircuit};
 use vos_pvm_recair::{Context, Finalized};
 
 use crate::common::Rng;
-use crate::common::every_chip::prove_every_chip;
 use crate::common::kernel::{blob, entry, whole_run};
 use crate::forge::{DEEP_ALI, Forgery, LOGUP, assert_accepted, assert_refused, hash_of};
+use vos_pvm_proof_testkit::every_chip::prove_every_chip;
 
 /// The candidates: three hashes and an empty slot, as a short program's
 /// unused leaf-circuit slots are.

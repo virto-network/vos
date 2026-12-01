@@ -227,7 +227,8 @@ impl KernelShape {
         let config = format.pcs_config();
         for index in 0..self.classes.len() {
             let segment = self.segment(index).ok_or(ShapeError::NoClass)?;
-            let layout = crate::sample_layout(segment.components, &segment.log_sizes, &config);
+            let layout =
+                crate::verify::sample_layout(segment.components, &segment.log_sizes, &config);
             crate::proof::check_format_security(format, &config, &layout.security_shape)
                 .map_err(|_| ShapeError::Security)?;
         }

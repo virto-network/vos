@@ -1,11 +1,12 @@
-//! The reproducibility gate's program ids (`vos_pvm_proof::constants`),
+//! The reproducibility gate's program ids (`vos_kernel_tests::constants`),
 //! recomputed from their sources: each known kernel's program id from its
-//! test actor's ELF, derived as an install derives it. The circuits'
-//! constants are `vos-pvm-proof`'s own `constants::`. `test-proof` runs it
-//! under both of the prover's feature sets; under `VOS_PINS=write` (`just
-//! repin`) it writes the ids that moved.
+//! test actor's ELF, derived as an install derives it; and the circuits'
+//! constants (`vos_pvm_recair::constants`), which the recursion's own
+//! `constants::` writes. `test-proof` runs it under both of the prover's
+//! feature sets; under `VOS_PINS=write` (`just repin`) it writes the ids
+//! that moved.
 
-use vos_pvm_proof::constants;
+use vos_kernel_tests::constants;
 use vos_pvm_proof::format::SEGMENT;
 use vos_testkit::programs::{derived, method};
 
@@ -56,13 +57,7 @@ fn the_programs_ids_are_the_repositorys() {
     ];
     let moved = computed.iter().any(|(_, words, pinned)| words != pinned);
     if moved && std::env::var("VOS_PINS").as_deref() == Ok("write") {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../pvm/proof/src/constants.rs");
-        assert!(
-            path.is_file(),
-            "{}: the proof crate's constants",
-            path.display()
-        );
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/constants.rs");
         crate::common::write_constants(
             &path,
             computed
@@ -74,4 +69,25 @@ fn the_programs_ids_are_the_repositorys() {
             assert_eq!(words, pinned, "{name} moved: `just repin`");
         }
     }
+}
+
+/// Each circuit's constant is what its circuit computes, under this
+/// build's features: `H_fold` the fold circuit's word, the wrap's root the
+/// final verifier's.
+#[test]
+fn the_circuits_constants_are_the_repositorys() {
+    assert_eq!(
+        vos_pvm_recair::fold::FoldCircuit::word()
+            .0
+            .map(|word| word.0),
+        vos_pvm_recair::constants::H_FOLD,
+        "H_FOLD moved: `just repin`"
+    );
+    assert_eq!(
+        vos_pvm_recair::wrap::WrapCircuit::get()
+            .masked_preprocessed_root()
+            .0,
+        vos_pvm_final_verifier::PREPROCESSED_ROOT_39,
+        "the wrap circuit's root moved"
+    );
 }

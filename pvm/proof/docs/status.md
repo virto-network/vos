@@ -260,7 +260,7 @@ belongs here.
 - **Result forgery** — every `*_negative.rs` suite has
   forge-the-result tests for its op family (alu, control_flow,
   memory, register ledger), BitManip and the rotates among them.
-  Their helpers (`tests/common/mod.rs`) mutate `step.regs_after[rd]`;
+  Their helpers (`vos-pvm-proof-testkit`) mutate `step.regs_after[rd]`;
   a forgery on an auxiliary witness column is a gate's.
 
 ## How to read the source

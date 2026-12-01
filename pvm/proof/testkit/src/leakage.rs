@@ -29,7 +29,6 @@ pub const TESTS: f64 = 4.0;
 /// The proofs a witness under `heavy-gates`: the environment's `var` if it
 /// is set (`just slow full` sets the full N), else `medium`
 /// (`just test-proof`).
-#[cfg(feature = "heavy-gates")]
 pub fn heavy_n(var: &str, medium: usize) -> usize {
     match std::env::var(var) {
         Ok(n) => n
@@ -166,7 +165,7 @@ fn buckets(values: &[u32], n: usize) -> Vec<f64> {
     counts
 }
 
-/// The two-sample χ² test of two samples' buckets ([`n_buckets`] of the
+/// The two-sample χ² test of two samples' buckets (`n_buckets` of the
 /// smaller): the p-value that they come from one distribution, at one
 /// degree of freedom fewer than the buckets either sample fills. At 4
 /// buckets and 32 or 64 values a side its true rate is below the stated one

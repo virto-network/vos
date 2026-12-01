@@ -30,7 +30,7 @@ use stwo::core::fields::FieldExpOps;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::poly::circle::CanonicCoset;
-use vos_pvm_proof::SampleLayout;
+use vos_pvm_proof::recursion::SampleLayout;
 
 use crate::circuit::Qm31Op;
 use crate::context::{Context, Var};

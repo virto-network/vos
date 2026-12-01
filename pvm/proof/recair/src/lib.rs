@@ -38,6 +38,7 @@
 
 pub mod circuit;
 pub mod compile;
+pub mod constants;
 pub mod context;
 #[cfg(feature = "recursion")]
 pub mod fold;

@@ -34,7 +34,7 @@ use vos_pvm_poseidon2::{M31, N_STATE, PermKind, permute, pow_passes};
 use vos_pvm_proof::boundary_binding::BOUNDARY_STATE_BYTES;
 use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_proof::{RecursionData, extract_recursion_data};
+use vos_pvm_proof::recursion::{RecursionData, extract_recursion_data};
 use vos_pvm_recair::leaf::{LeafCircuit, LeafValues, PADDED_ROWS};
 use vos_pvm_recair::verifier::channel::u64_wire;
 use vos_pvm_recair::verifier::logup::{self, BoundaryRelations, Challenges};

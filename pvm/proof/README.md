@@ -64,7 +64,7 @@ vos_pvm_proof::standalone::verify_kernel_chain(proofs, &program, &entry).expect(
 `program` the kernel's `KernelProgram` (its program hash, shape, format,
 image root and each class's preprocessed root) and `entry`
 `KernelEntry::of(&program, &blob)`. `tests/kernel/fixtures.rs` (`record`,
-`program`, `generate`) and `tests/common/mod.rs` (`kernel_program`) build
+`program`, `generate`) and `vos-pvm-proof-testkit` (`kernel_program`) build
 each, runnable.
 
 The node's prover (`node/prover`, on the node side) proves a kernel's
@@ -79,7 +79,8 @@ last:
 | Pin | Holds | Written by | Checked by | Tier |
 |---|---|---|---|---|
 | `blobs.lock` | every guest blob's SHA-256, stripped: the JAM statements service's program (`statement-service.elf`, deployed), the harnesses' programs (`final-verify.elf` and the final verifier's Wasm blob, deployed nowhere) and, on the node side, the agent programs and the test actors | `just blobs-lock` | `just check-blobs` | `gate` |
-| `pvm/proof/src/constants.rs` | the known programs' ids and the circuits' constants (`H_FOLD`, the leaf circuits) | `VOS_PINS=write` on the `kernel` tests' `constants::`: `vos-pvm-proof`'s for the circuits', and on the node side `vos-kernel-tests`' for the programs' ids, from the test actors | the same tests | `slow` (`test-proof`), the programs' ids on the node side; a moved fold circuit moves the wrap's root, which `gate` checks |
+| `pvm/proof/recair/src/constants.rs` | the fold circuit's hash, `H_FOLD` | `VOS_PINS=write` on `vos-pvm-recair`'s `recursion` test's `constants::` | the same test, and `vos-kernel-tests`' `constants::` under both of the prover's feature sets | `gate`; `slow` (`test-proof`) |
+| `node/kernel-tests/src/constants.rs` | the known programs' ids, of the test actors' kernels | `VOS_PINS=write` on `vos-kernel-tests`' `constants::`, from the test actors | the same test | `slow` (`test-proof`), on the node side |
 | `pvm/proof/fixtures` | the golden fixtures: segment proofs and their patches, the wrap's proofs, the statements' cases | `just fixtures` | `the_fixtures_are_the_generators`: every file the generator's bytes, and no file it does not make | `slow` (`test-proof`) |
 | `pvm/proof/counts.txt` | the proving gates' counts: JAM gas of a statement judged and refined and of the masked wrap's verify (one segment, the maximum over seeds and the fitted worst shape), the Wasm verifier's instructions; each exact, or within 2% where fitted (1% for the Wasm instructions over seeds, which move by an instruction or so between runs) | `VOS_PINS=write` on the test that measures it: `just repin` for the statement's and the one-segment wrap's, `just repin-proof` for the heavy gates' (`vos-pvm-recair`'s `heavy-gates`) | the same tests | `check` (the statement's), `gate` (the one-segment wrap's), `slow` (`test-proof`, the heavy gates') |
 | `pvm/proof/kit/Cargo.lock` | the lock VOS's `check-kit` builds the vendored kit on, VOS's pruned to what the kit links (the kit does not ship it: a runtime resolves the kit's dependencies on its own lock) | `just kit-lock` | `just check-locks`: every package at the root lock's versions | `gate` |

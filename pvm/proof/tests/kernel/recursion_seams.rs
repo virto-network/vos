@@ -9,10 +9,8 @@ use vos_pvm_proof::core::tracing::TracingPvm;
 use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::framework_access::boundary_relation_challenges;
 use vos_pvm_proof::poseidon2::PermKind;
-use vos_pvm_proof::{
-    SideNote, extract_recursion_data, prove_format, reconstruct_oods_for_recursion,
-    record_canonical_transcript,
-};
+use vos_pvm_proof::recursion::{extract_recursion_data, reconstruct_oods_for_recursion};
+use vos_pvm_proof::{SideNote, prove_format, record_canonical_transcript};
 
 /// Six chained Add64s and a trap.
 fn side_note() -> SideNote {

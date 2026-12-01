@@ -46,8 +46,8 @@ use vos_pvm_recair::verifier::witness::digest_wires;
 use vos_pvm_recair::{Context, NoValue};
 
 use crate::common::{assert_transcript_is, print_rows};
-use common::every_chip::prove_every_chip;
 use common::kernel::{blob, entry};
+use vos_pvm_proof_testkit::every_chip::prove_every_chip;
 
 /// The run's segments, their leaves, the program and the fold circuit.
 struct Run {
