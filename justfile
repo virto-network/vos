@@ -21,7 +21,7 @@ default:
 # 0: an incremental build, which the environment's `CARGO_INCREMENTAL=1`
 # forces over the release profile, links other code, which the program ids
 # and blob hashes pin and the transpiler may refuse.
-guest_flags := "--target pvm/proof/statement/riscv64em-vos.json -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compiler-builtins-mem"
+guest_flags := "--target pvm/proof/statement/riscv64em-vos.json -Zjson-target-spec -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compiler-builtins-mem"
 
 # A venue guest of the workspace (`final-verify`,
 # `statement-service`), built from `package` with `features`: its panic
@@ -38,7 +38,7 @@ _venue-guest package bin features:
         | str join (char -u "1f")) } { cargo build -p {{package}} --release --features {{features}} --bin {{bin}} \
         {{guest_flags}} }
 
-# Bench guests, built with the guest toolchain in `pvm/guest`.
+# Bench guests, built with the workspace's nightly for `pvm/guest`'s target.
 build-bench-guests:
     with-env { CARGO_INCREMENTAL: "0" } { for guest in \
         [pvm/bench/guests/workflows pvm/bench/guests/actor pvm/bench/guests/agent pvm/bench/guests/hash-software \

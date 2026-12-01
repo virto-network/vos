@@ -353,14 +353,12 @@ fn chaos(seed: u64, run: Chaos) -> Exercised {
         let roll = cluster.random.next_u64() % 1_000;
         let node = nodes[(cluster.random.next_u64() % nodes.len() as u64) as usize];
         match roll {
-            0..=29 => {
-                // Crash a node mid-flight; it restarts 5–59 ms later, or
-                // 5–404 ms with pair heartbeats.
-                if !down.iter().any(|(at, _)| *at == node) {
-                    cluster.crash(node);
-                    let back = cluster.now + 5 + cluster.random.next_u64() % downtime;
-                    down.push((node, back));
-                }
+            // Crash a node mid-flight; it restarts 5–59 ms later, or 5–404
+            // ms with pair heartbeats.
+            0..=29 if !down.iter().any(|(at, _)| *at == node) => {
+                cluster.crash(node);
+                let back = cluster.now + 5 + cluster.random.next_u64() % downtime;
+                down.push((node, back));
             }
             30..=34 => {
                 cluster.network.isolate(&[node], nodes);

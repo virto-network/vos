@@ -2822,7 +2822,7 @@ impl Compiler {
         self.asm
             .mov_store32_imm(CTX, CTX_EXIT_REASON, EXIT_PAGE_FAULT as i32);
         self.asm
-            .mov_ri64(SCRATCH, u64::from(u32::MAX & !(crate::PVM_PAGE_SIZE - 1)));
+            .mov_ri64(SCRATCH, u64::from(!(crate::PVM_PAGE_SIZE - 1)));
         self.asm.mov_store64(CTX, CTX_EXIT_ARG, SCRATCH);
         self.asm.jmp_label(self.exit_label);
 
