@@ -36,7 +36,7 @@ use ring::rand::SecureRandom;
 use smol::future::FutureExt;
 
 use crate::tls::{self, Expect, Identity};
-use crate::{Arrivals, Class, Classes, Network, NodeKey, Peer, Refused, arrivals};
+use crate::{Class, Classes, Deliver, Network, NodeKey, Peer, Refused};
 
 mod admit;
 mod ids;
@@ -160,7 +160,7 @@ impl Config {
     }
 
     /// Refuse what would panic, stall or never take a frame.
-    fn check(&self) -> io::Result<()> {
+    fn check(&self, deliver: &Deliver) -> io::Result<()> {
         let refuse = |what: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, what.to_owned()));
         if self.alpn.is_empty() || self.alpn.len() > 255 {
             return refuse("an ALPN name of 1 to 255 bytes");
@@ -170,6 +170,9 @@ impl Config {
         }
         if quinn::IdleTimeout::try_from(self.idle).is_err() {
             return refuse("an idle timeout QUIC cannot carry");
+        }
+        if *deliver.classes() != self.classes {
+            return refuse("arrival queues of another table of classes");
         }
         Ok(())
     }
@@ -210,9 +213,10 @@ struct Inner {
 
 impl Quic {
     /// Bind `config.listen` and start accepting the configured peers; or,
-    /// without it, bind any port and dial them.
-    pub fn bind(config: Config) -> io::Result<(Self, Arrivals)> {
-        config.check()?;
+    /// without it, bind any port and dial them. What they send goes to
+    /// `deliver`, arrival queues made for `config.classes` ([`arrivals`](crate::arrivals)).
+    pub fn bind(config: Config, deliver: Deliver) -> io::Result<Self> {
+        config.check(&deliver)?;
         let identity = Identity::new(&config.secret);
         let listens = config.listen.is_some();
         let dialing = if listens {
@@ -247,7 +251,6 @@ impl Quic {
         ring::rand::SystemRandom::new()
             .fill(&mut incarnation)
             .map_err(|_| io::Error::other("no randomness"))?;
-        let (deliver, arrivals) = arrivals(&config.classes);
         let inner = Arc::new(Inner {
             identity,
             incarnation: ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &incarnation),
@@ -276,14 +279,11 @@ impl Quic {
                 .spawn(accept(Arc::clone(&inner)))
                 .expect("the network's executor runs while it is open")
         });
-        Ok((
-            Self {
-                inner,
-                _accept: accept,
-                _runner: runner,
-            },
-            arrivals,
-        ))
+        Ok(Self {
+            inner,
+            _accept: accept,
+            _runner: runner,
+        })
     }
 
     /// The address this node's endpoint is bound to.
@@ -665,7 +665,12 @@ fn server_name(connection: &quinn::Connection) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ClassSpec, Streams};
+    use crate::{Arrivals, ClassSpec, Streams};
+
+    fn bound(config: Config) -> io::Result<(Quic, Arrivals)> {
+        let (deliver, arrivals) = crate::arrivals(&config.classes);
+        Ok((Quic::bind(config, deliver)?, arrivals))
+    }
 
     #[test]
     fn configuration_that_takes_no_frame_is_refused() {
@@ -686,7 +691,7 @@ mod tests {
             )
         };
         let refused = |config: Config| {
-            Quic::bind(config).err().map(|error| error.kind()) == Some(io::ErrorKind::InvalidInput)
+            bound(config).err().map(|error| error.kind()) == Some(io::ErrorKind::InvalidInput)
         };
         assert!(refused(Config {
             streams: 0,
@@ -699,7 +704,17 @@ mod tests {
         for alpn in [Vec::new(), vec![b'a'; 256]] {
             assert!(refused(Config { alpn, ..config() }));
         }
-        assert!(Quic::bind(config()).is_ok());
+        let other = Classes::new([ClassSpec {
+            max_frame: 2,
+            ..*classes.get(Class(0)).unwrap()
+        }])
+        .unwrap();
+        let (elsewhere, _arrivals) = crate::arrivals(&other);
+        let mismatched = Quic::bind(config(), elsewhere)
+            .err()
+            .map(|error| error.kind());
+        assert_eq!(mismatched, Some(io::ErrorKind::InvalidInput));
+        assert!(bound(config()).is_ok());
     }
 
     /// The address a peer without an address connected from has places of
@@ -717,14 +732,13 @@ mod tests {
         .unwrap();
         let config =
             |secret, listen| Config::new(secret, listen, b"test/1".to_vec(), classes.clone());
-        let (a, arrivals) =
-            Quic::bind(config([1; 32], Some("127.0.0.1:0".parse().unwrap()))).unwrap();
+        let (a, arrivals) = bound(config([1; 32], Some("127.0.0.1:0".parse().unwrap()))).unwrap();
         a.set_peers(vec![Peer {
             key: crate::public_key(&[2; 32]),
             address: None,
         }]);
         let run = || {
-            let (b, _arrivals) = Quic::bind(config([2; 32], None)).unwrap();
+            let (b, _arrivals) = bound(config([2; 32], None)).unwrap();
             b.set_peers(vec![Peer {
                 key: a.key(),
                 address: Some(a.local_addr()),

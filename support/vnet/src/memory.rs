@@ -13,9 +13,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::{
-    Arrivals, Class, Classes, Deliver, Incoming, Network, NodeKey, Peer, Refused, arrivals,
-};
+use crate::{Class, Classes, Deliver, Incoming, Network, NodeKey, Peer, Refused};
 
 /// How often a frame waiting for room looks again.
 const POLL: Duration = Duration::from_millis(1);
@@ -92,11 +90,22 @@ impl Hub {
     }
 
     /// Join as the node whose key is `key`, replacing an endpoint joined
-    /// before under it, as a restarted node does.
-    pub fn join(&self, key: NodeKey) -> (Endpoint, Arrivals) {
+    /// before under it, as a restarted node does. What it is sent goes to
+    /// `deliver`, arrival queues made for the hub's classes
+    /// ([`arrivals`](crate::arrivals)).
+    ///
+    /// # Panics
+    ///
+    /// If `deliver` was made for a table of another count of classes than
+    /// the hub's.
+    pub fn join(&self, key: NodeKey, deliver: Deliver) -> Endpoint {
         let peers = Arc::new(Mutex::new(Vec::new()));
         let mut state = self.state();
-        let (deliver, arrivals) = arrivals(&state.classes);
+        assert_eq!(
+            deliver.classes().len(),
+            state.classes.len(),
+            "arrival queues of the hub's count of classes"
+        );
         state.generation += 1;
         let generation = state.generation;
         state.endpoints.insert(
@@ -107,15 +116,14 @@ impl Hub {
                 peers: Arc::clone(&peers),
             },
         );
-        let endpoint = Endpoint {
+        Endpoint {
             key,
             generation,
             hub: self.clone(),
             peers,
             delayed: Mutex::new(HashMap::new()),
             held: Held::default(),
-        };
-        (endpoint, arrivals)
+        }
     }
 
     /// Lose every frame between `a` and `b`, both ways.

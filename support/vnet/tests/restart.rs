@@ -25,7 +25,7 @@ fn peer(spec: &str) {
     smol::block_on(async {
         let (node, arrivals) = match fields[..] {
             ["dialer", other] => {
-                let (b, arrivals) = Quic::bind(dialer(2)).unwrap();
+                let (b, arrivals) = quic(dialer(2)).unwrap();
                 b.set_peers(vec![peer_at(1, other.parse().unwrap())]);
                 (b, arrivals)
             }
@@ -245,7 +245,7 @@ fn a_silent_peer_redials_a_restarted_node_at_its_next_keepalive() {
     // Keepalives every 10 s.
     let idle = vnet::quic::IDLE;
     let address = vacant_address();
-    let (b, arrivals) = Quic::bind(dialer(2)).unwrap();
+    let (b, arrivals) = quic(dialer(2)).unwrap();
     b.set_peers(vec![peer_at(1, address)]);
     let spec = format!("listener,{address}");
     smol::block_on(async {

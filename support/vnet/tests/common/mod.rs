@@ -88,15 +88,21 @@ pub fn config(number: u8) -> Config {
     Config::new(secret(number), Some(any_port()), ALPN.to_vec(), classes())
 }
 
+/// A node of `config`, with arrival queues of its own.
+pub fn quic(config: Config) -> std::io::Result<(Quic, Arrivals)> {
+    let (deliver, arrivals) = vnet::arrivals(&config.classes);
+    Ok((Quic::bind(config, deliver)?, arrivals))
+}
+
 pub fn bind(number: u8) -> (Quic, Arrivals) {
-    Quic::bind(config(number)).unwrap()
+    quic(config(number)).unwrap()
 }
 
 /// Bind `address` again once the last run has let it go.
 pub async fn rebind(number: u8, address: SocketAddr) -> (Quic, Arrivals) {
     let started = Instant::now();
     loop {
-        match Quic::bind(Config::new(
+        match quic(Config::new(
             secret(number),
             Some(address),
             ALPN.to_vec(),
@@ -148,7 +154,7 @@ pub fn pair(a: Config, b: Config) -> ((Quic, Arrivals), (Quic, Arrivals)) {
 fn join(configs: Vec<Config>) -> Vec<(Quic, Arrivals)> {
     let nodes: Vec<_> = configs
         .into_iter()
-        .map(|config| Quic::bind(config).unwrap())
+        .map(|config| quic(config).unwrap())
         .collect();
     let peers: Vec<Peer> = nodes.iter().map(|(quic, _)| peer_of(quic)).collect();
     for (quic, _) in &nodes {

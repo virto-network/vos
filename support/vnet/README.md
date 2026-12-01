@@ -24,7 +24,11 @@ meaning belongs to the layer above.
 - **The interface** is the `Network` trait: `send` refuses with a reason
   (`Refused`: a full queue, an unknown peer or class, an oversized frame, a
   link down for good), and arrivals come in a bounded queue per class
-  (`Arrivals`), which the consumer drains in an order of its own.
+  (`Arrivals`), which the consumer drains in an order of its own. The
+  caller makes the queues (`arrivals`) and hands their sending half
+  (`Deliver`) to each network that fills them, so a node whose peers are
+  on several networks has one consumer and one budget of arrivals; a
+  `Router` sends to each peer through the network routed to it.
 
 Two implementations:
 
@@ -131,9 +135,9 @@ What a sender can make a node spend, over QUIC:
   at least; a budget under its bound takes one frame more) before they
   are read; past it a stream waits unread.
 - **Frames waiting for the consumer:** each class's queue holds, from
-  every peer, the bytes of 4 of its largest frames, counted the same
-  way (and the class's own bound in frames); a frame counts until the
-  consumer drops it.
+  every peer of every network that fills it, the bytes of 4 of its
+  largest frames, counted the same way (and the class's own bound in
+  frames); a frame counts until the consumer drops it.
 - These budgets are per class, so what a peer can make a node hold
   grows with the number of classes in the table (at least 1 MiB each),
   and per peer, so what all peers can grows with their number: a node
@@ -187,4 +191,6 @@ or the node a peer without an address dials while that peer is silent);
 the same peer); `tests/hostile.rs` (the bounds above, against peers and
 strangers running code of their own, a peer's redial beside strangers
 holding the places for addresses no peer has, the name a node dials
-each peer with, and what a node without an address grants and sends).
+each peer with, and what a node without an address grants and sends);
+`tests/route.rs` (a node with peers on two networks behind a router:
+one consumer, and one budget of arrivals for both).

@@ -5,7 +5,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
-use vnet::quic::{Config, Quic};
+use vnet::quic::Config;
 use vnet::{Network, Peer, Refused};
 
 #[test]
@@ -171,7 +171,7 @@ fn a_frame_younger_than_its_class_s_age_waits_for_the_connection() {
     smol::block_on(async {
         let mut specs = specs(MAX_FRAME);
         specs[usize::from(LIVENESS)].max_age = Some(Duration::from_secs(30));
-        let (a, _) = Quic::bind(Config {
+        let (a, _) = quic(Config {
             classes: vnet::Classes::new(specs).unwrap(),
             ..config(1)
         })
@@ -295,7 +295,7 @@ fn a_queue_to_an_unreachable_peer_fills() {
 /// and 64 more.
 #[test]
 fn each_class_s_queue_to_a_peer_holds_its_budget() {
-    let (a, _) = Quic::bind(Config {
+    let (a, _) = quic(Config {
         classes: with_frames([1000, 2000, 3000, 4000]),
         ..config(1)
     })
