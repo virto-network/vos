@@ -17,7 +17,7 @@ verifier, and the gates its build passed.
   - **[model]**: computed from measured counts with the verifier's
     structure; the segment verifier's terms and totals are in "Appendix:
     the verifier cost model", pinned term by term by
-    `recair/tests/recursion/leaves.rs`. The counts marked pre-hardening
+    `recursion/tests/recursion/leaves.rs`. The counts marked pre-hardening
     are an older count over the pre-hardening shape, not recounted;
   - **[projected]**: time and memory from other provers' measured rates.
 - **How a measured time or memory was built, and by what:** the times
@@ -316,7 +316,7 @@ unfused), 218 distinct constants. By chip: BLAKE2B 12,307, BLAKE2B_BOUNDARY
 the other eighteen under 400 each. The window kernel's 23-chip shape: 8,024
 columns, 5,175 constraints, 29,420 rows.
 
-**Built** (`pvm/proof/recair/src/compile`): the pipeline above,
+**Built** (`proof/recursion/src/compile`): the pipeline above,
 emitting into the gate VM's `Context`. Its rows match the count chip by chip.
 Two things the count did not see:
 - **Stwo's `InfoEvaluator` cannot invert** (its counter's `inverse` is
@@ -470,7 +470,7 @@ harmless.
   constrains `c = conj(z.y) − z.y` invertible at every point of the plan, the
   out-of-domain point, each mask offset and each periodicity point (one QM31
   inverse row a point, once), so such a point has no witness
-  (`recair/tests/gates/degenerate_point.rs`).
+  (`recursion/tests/gates/degenerate_point.rs`).
 
 ### 4.7 Cost per verified column and per query
 
@@ -517,7 +517,7 @@ refuses it with. What the build found against the model:
   8,644 / 10,352 / 280, its circuit proved in 0.21–0.24 s. A chip-isolated
   shape holds no boundary chip and its logup check is the claimed sums'
   total, as `verify_with_explicit_components` checks it. The class-1 topology's rows
-  are pinned term by term beside the model (`recair/tests/recursion/leaves.rs`).
+  are pinned term by term beside the model (`recursion/tests/recursion/leaves.rs`).
 - **The kernel leaves** (`vos-pvm-recursion`'s `leaf`): the window
   kernel's real segments verified in their classes' leaves, which prove and
   verify. The leaf's own work is 45 `p2` rows (the two state digests, 19
@@ -740,7 +740,7 @@ for x86 and wasm32, and the JAM build runs on the pinned nightly with
 build-std. It holds:
 - **`vos-pvm-recair-air`** (`pvm/proof/recair-air`), the three components'
   constraint bodies, no_std, with no prover dependency, shared with the
-  prover `vos-pvm-recursion` (`pvm/proof/recair`);
+  prover `vos-pvm-recursion` (`proof/recursion`);
 - the wrap's constants: its preprocessed root, component log sizes, column
   ids, the parameters of §7, the format number;
 - Stwo's core verifier at the pin, FRI fold step 3 and a 2^6 last layer
@@ -830,7 +830,7 @@ its gate [measured].
 
 | # | part | tests | gate | result |
 |---|---|---|---|---|
-| 1 | **The gate VM:** `vos-pvm-recursion` (`pvm/proof/recair`) with `Context` and its static checks (§1.1), the three components and their trace generation, padding rows filled, the `Gate` relation with signed multiplicities, constants, padding, preprocessing, the circuit hash; the bodies of §1 in `vos-pvm-recair-air` | random circuits proved and verified natively on the Poseidon2 channel; yields exactly once; tamper per component and mode; the permutation against `poseidon2::permute` | a 10k-gate circuit proves and verifies; degree ≤ 3 audited; a three-component multi-fraction logup at three log sizes proves (§11, R5); `vos-pvm-final-verifier`'s skeleton builds no_std (stable for x86 and wasm32, the pinned nightly for JAM) | passed |
+| 1 | **The gate VM:** `vos-pvm-recursion` (`proof/recursion`) with `Context` and its static checks (§1.1), the three components and their trace generation, padding rows filled, the `Gate` relation with signed multiplicities, constants, padding, preprocessing, the circuit hash; the bodies of §1 in `vos-pvm-recair-air` | random circuits proved and verified natively on the Poseidon2 channel; yields exactly once; tamper per component and mode; the permutation against `poseidon2::permute` | a 10k-gate circuit proves and verifies; degree ≤ 3 audited; a three-component multi-fraction logup at three log sizes proves (§11, R5); `vos-pvm-final-verifier`'s skeleton builds no_std (stable for x86 and wasm32, the pinned nightly for JAM) | passed |
 | 2 | **The gate compiler** | §3's four tests on all 25 chips | 25/25 equivalent; counts within 1% of the count re-baselined on the hardened AIR | passed: the count exactly (§3) |
 | 3 | **The in-AIR verifier's pieces:** channel, lifted Merkle with `expand_decommitment`, FRI (fold step 1), DEEP with `h8`, OODS, logup sums | each against the native code on recorded data; transcript equality with `Poseidon2M31Channel`'s recorder | every piece accepts real data and refuses each tamper | passed (§4.8) |
 | 4 | **COMPARE's leaf**, and **the window kernel leaf's topology** (`Context<NoValue>`, no proof) | a COMPARE proof verified in circuit, the circuit proved and verified natively; tampered OODS sample, queried value, sibling, FRI value and nonce refused; the topology's rows pinned per term of the model (the Appendix), not only in total | accepted; rows within 15% of 8,644 / 10,352 / 280 (40 queries); ≤ 1 s; the topology within 2^16 / 2^17 / 2^16 | 7,732 / 10,279 / 240, 0.21–0.24 s; the topology 57,655 / 101,638 / 46,000 (55,455 / 99,485 / 44,040 on the current segment format) |
@@ -858,7 +858,7 @@ needs the SIMD Poseidon2 hasher for speed, not for correctness.
 | R9 | **Fold step 3 or the Blake2b channel is unsound** | the fork's review and tamper tests before the format admits them (§10's step 7) |
 | R10 | **The wrap's gas**: the fit is on a one-component proxy | §10's step 7 verifies the real wrap on the JAM-only host |
 | R11 | **The final verifier needs nightly** (the pin's `portable_simd` is prover-only; riscv64em-vos needs build-std) | §10's step 1 builds the skeleton with no nightly feature in the source: on stable for x86 and wasm32, on the pinned nightly with build-std for JAM |
-| R12 | **Signed multiplicities**: a yield by a first consumer is new soundness surface | §1.1's argument; the `Context`'s static checks; the audit of that argument; the forgery gates (`recair/tests/gates`): a malicious prover that skips the static check and Stwo's own, its proof refused by the verifier, by name, for a use carrying another value, a public use added or dropped, a yield consumed once more, a second yield (a negative multiplicity: refused as another circuit, since the relation alone balances it and only checked wirings are committed, which a test pins); likewise `p2`'s modes and chaining and `assert_one_of`; unread lanes, and reads of no wire, by the static check in `check_wiring` on every circuit; the leaf's boundary bytes by the leaf's logup and OODS checks, two of them also proved and refused by the verifier |
+| R12 | **Signed multiplicities**: a yield by a first consumer is new soundness surface | §1.1's argument; the `Context`'s static checks; the audit of that argument; the forgery gates (`recursion/tests/gates`): a malicious prover that skips the static check and Stwo's own, its proof refused by the verifier, by name, for a use carrying another value, a public use added or dropped, a yield consumed once more, a second yield (a negative multiplicity: refused as another circuit, since the relation alone balances it and only checked wirings are committed, which a test pins); likewise `p2`'s modes and chaining and `assert_one_of`; unread lanes, and reads of no wire, by the static check in `check_wiring` on every circuit; the leaf's boundary bytes by the leaf's logup and OODS checks, two of them also proved and refused by the verifier |
 | R13 | **Masking the wrap** costs more than (c)'s ×1.6 | a masked toy wrap measured memory ×1.41 and gas ×1.21–1.24, time ×2.6–2.9 (Blake2b Merkle hashing at a lifting one level higher); the masked wrap as built (format 39): a 3.6 GiB heap and 79.3M gas [measured], within the design's budget (≤ 24 GiB, ≤ 200M gas, `proving.md` §10) and the tests' tighter bounds (`proving.md` A.7) |
 
 ## Appendix: the verifier cost model
@@ -966,7 +966,7 @@ to the verification. Every leaf pads to 2^16 / 2^17 / 2^16 (tallest 2^17,
 ## Appendix: reproduce
 
 The appendix's numbers are pinned by
-`pvm/proof/recair/tests/recursion/leaves.rs`
+`proof/recursion/tests/recursion/leaves.rs`
 (`the_window_kernels_leaf_rows_per_term`): it builds the window kernel's
 leaf topology, checks each term's rows against the model's, and asserts
 the class-1 totals 59,242 / 102,049 / 46,080 (the built rows 55,455 /

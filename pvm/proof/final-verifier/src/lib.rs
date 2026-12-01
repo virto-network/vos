@@ -36,7 +36,7 @@
 //! `unwrap`, an `expect`, a `panic!` or an arithmetic that can overflow is a
 //! lint error, each one left allowed in place with the reason it cannot
 //! fail. Stwo's own sites on the verify path, and the shape checks that
-//! guard them, are listed in `pvm/proof/SECURITY.md`.
+//! guard them, are listed in `proof/SECURITY.md`.
 
 #![no_std]
 #![forbid(unsafe_code)]

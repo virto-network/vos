@@ -9,7 +9,7 @@ denial of service. It is descriptive, not a formal argument. The design is
 the apply rule; §6 the credential actor; §7 the threat model) and
 `docs/design/proving.md` §8 (the statements). What the device library
 holds is `node/light/SECURITY.md`'s, and what a verified proof proves is
-`pvm/proof/SECURITY.md`'s.
+`proof/SECURITY.md`'s.
 
 ## Who is trusted
 
@@ -583,6 +583,6 @@ admitted. What its operators are trusted with, and the limits that stay
   drives `50·k`, and the gate's rate for device proofs is open
   (`docs/design/open.md`).
 - The request's decode and the device verifier's bytes are fuzzed
-  (`node/fuzz`'s `credentialed_decode`, `pvm/proof/fuzz`'s
+  (`node/fuzz`'s `credentialed_decode`, `proof/fuzz`'s
   `device_verify_bytes`).
 - The gateway adds its own limits per address before any of this.

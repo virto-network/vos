@@ -1,0 +1,336 @@
+# In-circuit Merkle binding of the RAM boundary (`initial_root`/`final_root`)
+
+Each segment states Merkle roots of its RAM that are **bound in-circuit**,
+so chain verification is sound for memory. The recursion rests on this
+per-segment binding: a fold checks state continuity between adjacent
+segments (`docs/design/recursion-air.md` §6), and for memory that is the
+roots' equality. The choices: Merkle memory, a tree keyed by **page
+address** (not hashed keys), **4096-byte pages**, **blake2b** (the existing
+compression AIR), no PCS change. §6 lists the negative tests each binding
+rule demands.
+
+The roots are `SegmentState.memory_root`: `initial_state.memory_root` and
+`final_state.memory_root`, written `initial_root` and `final_root` below.
+
+## 0. The page Merkle tree (host-side spec)
+
+- Address space: the full `u32` range → page index = `addr >> 12`, **20 bits**
+  → a complete binary tree of **depth 20**, leaves = pages.
+  **Soundness premise (explicit): tree depth D < log2(p) = 31.** The §1
+  no-range-check argument for internal indices depends on it; a compile-time
+  assert guards the page-size constant.
+- Hash = standard **blake2b-256** (param block `digest_length = 32`, i.e.
+  `h[0] ^= 0x0101_0020`; no length padding beyond the zero-filled final block;
+  output = first 32 bytes of the little-endian final state) over tag-prefixed
+  messages, with **domain tags as full 128-byte first blocks** so page bytes
+  stay block-aligned:
+  - `H_leaf(page[4096]) = Blake2b256(TAG_LEAF_BLOCK ‖ page)` — 33 blocks, but
+    block 0 is page-independent, so `H_AFTER_LEAF_TAG = compress(IV_param,
+    TAG_LEAF_BLOCK, t=128, f=false)` is a **precomputed constant** and only
+    the **32 page blocks** are proven (block k: `t = 128·(k+2)`; final block:
+    `t = 4224`, `f = true`).
+  - `H_node(l, r) = Blake2b256(TAG_NODE_BLOCK ‖ l ‖ r)` — **one proven
+    compression per node**: `compress(H_AFTER_NODE_TAG, l ‖ r ‖ 0^64, t=192,
+    f=true)`, with `H_AFTER_NODE_TAG` precomputed. The 64 pad bytes enter the
+    lookup tuple as **literal field constants**, never witness columns.
+  - Tags: distinct 128-byte constants (ASCII label, zero-padded). A host↔AIR
+    equivalence test pins one known page leaf + one known node against a
+    standard blake2b-256 library.
+- Default (absent / never-touched / past-image-end) page = **all-zero bytes**;
+  `DEFAULT[20] = H_leaf(0^4096)`, `DEFAULT[ℓ] = H_node(DEFAULT[ℓ+1],
+  DEFAULT[ℓ+1])` — used only host-side (in-AIR, untouched subtrees are
+  covered by witness siblings pinned by root equality, the cipher-clerk
+  `BatchProof` argument).
+- Host module `page_merkle`: full-image root; **the single shared
+  touched-page enumeration** (`touched_pages`: the byte-granular union over
+  steps, witness-input writes and the BLAKE2b and Poseidon2 mem-ops — one
+  source of truth used by BOTH the ledger entry builder and the page-image /
+  frontier builder); entering/exit page images via `segment::replay_writes`;
+  the multiproof witness (frontier sibling hashes per witness slot of the
+  radix trie of listed page indices).
+- **The listed page set is never empty**: the prover always lists
+  `max(touched_pages, {page 0})`. A segment with no RAM access lists page 0
+  read-only (before == after). This makes every chip below unconditionally
+  active and removes any verifier-side empty/non-empty branch — there is no
+  prover-controlled signal selecting a degenerate path (an empty-path
+  branch would be attackable however it was signalled).
+
+## 1. The boundary multiproof, in-AIR (cipher-clerk `BatchProof` design)
+
+Per segment, prove ONE shared schedule over the radix trie of the listed page
+set, evaluated twice: once over entering ("before") leaves → `initial_root`,
+once over exit ("after") leaves → `final_root`. Soundness of witness reuse:
+chain continuity pins `initial_root_i == final_root_{i-1}` (and segment 0
+against the verifier-supplied expected root, §4), which pins every consulted
+witness, so the after-pass recomputation with the same witnesses yields the
+true `final_root` (cipher-clerk `merkle.rs` verify/update argument).
+
+The trie is enforced by **logup balance** on an internal relation
+(`MerkleNode`): tuples `(level[1], index[1], hash_before[32], hash_after[32])`
+= 66 limbs. **`index` is a single M31 limb** (2^20 − 1 < p), NOT byte limbs —
+logup tuples match per-limb, and a byte-limbed index breaks the degree-1
+child arithmetic on doubling carries (honest proofs would reject). The leaf producer emits `index` as the degree-1 recomposition of its
+range-pinned byte decomposition (§3.2), so all produced leaf indices are
+< 2^20.
+
+- Leaf rows (MemoryPageChip) **produce** `(20, page_idx, leaf_b, leaf_a)`, +1
+  each.
+- Merge rows (MemoryMerkleChip) **consume** their two children and **produce**
+  the parent: for each child slot, either consume `(ℓ+1, 2n+b, h_b, h_a)`
+  with −1 (computed child) or take a **witness** sibling occupying **one
+  physical column set referenced by both passes' H_node lookups** — the
+  witness-reuse rule is structural, not a separate equality (two
+  independent sibling columns would allow a clean untouched-subtree forgery;
+  this is the single most load-bearing wiring rule in the chip, gate-tested).
+  Produce `(ℓ, n, H_node(...before...), H_node(...after...))` with +1, both
+  parent hashes pinned by `Blake2bCompression` lookups (§3.1).
+- MemoryRootBoundaryChip (§3.4) consumes exactly one `(0, 0, root_b, root_a)`.
+
+Why balance enforces the schedule:
+- every production must be consumed exactly once; the only external sink is
+  the single root consumption at `(0,0)`;
+- merge-row `level` is **range-constrained to [0,19]** (5-bit decomposition +
+  two forbidden-range products), so `level+1` never wraps and levels strictly
+  decrease upward — no cycles, and no merge row can consume the level-0 root
+  tuple (defense-in-depth; even unconstrained, a wrap chain cannot close in a
+  bounded trace);
+- internal indices are deliberately **NOT range-checked**: children `2n`,
+  `2n+1` are degree-1 from the row's `n`; a wrapped/huge `n` produces a node
+  unreachable from `(0,0)` by the doubling paths (all root-reachable indices
+  at level ℓ are integers < 2^ℓ, exact because D < log2 p), hence unconsumed
+  → imbalance. Only the **leaf** index range-check (< 2^20, §3.2) is
+  load-bearing for canonicalizing the tree's bottom;
+- duplicate leaf production (a page listed twice) → two identical productions
+  but only one consumable path to the single root → imbalance; omitting a
+  merge or inventing extras → unconsumed tuples → imbalance.
+
+## 2. Binding page images to the RAM ledger
+
+The multiproof alone does not force its page set to cover every page the
+segment touched: a prover could write page P, omit it from the multiproof,
+and carry forged values across the boundary while both roots verify. So
+the ledger itself forces every accessed address into the page set.
+
+Per **listed** page, for **every** one of its 4096 bytes, the ledger
+(MemoryChip) gets two injected entries (unconditionally — no gating flag) and
+MemoryPageChip produces the matching tuples:
+
+- a **ts=0 boundary write** `(addr, before_byte, 0, is_write=1,
+  is_closing=0)` — value = the entering page image byte (also a leaf-hash
+  input byte, same column);
+- a **closing read** `(addr, after_byte, closing_ts, is_write=0,
+  is_closing=1)` with `closing_ts = last_step_ts + 1 = final_state.timestamp`
+  (shared `closing_ts_for`) — value = the exit page image byte (also a
+  leaf-hash input byte, same column).
+
+Read-consistency + `(addr, ts)` sortedness (`ledger-read-consistency.md`)
+then force:
+- the closing read chains to the byte's last written value → `after_byte` =
+  true exit value;
+- for never-written bytes the closing read chains to the ts=0 write →
+  `after_byte == before_byte` (unwritten bytes can't change);
+- the first real read of a byte chains to the ts=0 write → execution reads
+  `before_byte`.
+
+New MemoryChip structural constraints (forward-only, next-row masks; the
+trace generator's ≥1 padding row makes the cyclic wrap a padding transition,
+which lets the group-start rule cover natural row 0 via the wraparound; the
+AIR fixes no place for padding, so the real rows may be several sorted runs,
+and a byte is one group because its page's boundary is produced once):
+- **group start** — gate `g := is_real_next · (1 − is_same_addr)` (on
+  padding→real wrap, `is_same_addr` is constraint-forced 0, so `g = 1` and
+  row 0 is covered): `g · ts_next[i] = 0` for all 8 limbs, and
+  `g · (1 − is_write_next) = 0`;
+- **group end** — `is_real · (1 − is_same_addr) · (1 − IsClosing) = 0`
+  (the last real row of every address group is a closing row). One direction
+  suffices: a mid-group `is_closing=1` row would consume a second closing
+  production that doesn't exist (the page chip emits exactly one per byte) →
+  imbalance.
+
+`IsClosing` is a boolean MemoryChip column **carried in the memory logup
+tuple**, as `is_write` is in the register tuple. A limb (not a chip-local
+column alone) is needed because MemoryChip cannot otherwise recognize
+"closing row" — `closing_ts` is per-proof data, and MemoryChip's claimed
+sum is not closed-form.
+
+The limb is `is_closing + 2·permission`. Only MemoryPageChip emits a
+non-zero one: `is_closing = 1` on its closing-read tuples, and on its ts=0
+writes its page's permission (0 unmapped, 1 readable, 2 writable), proven
+against the program's layout, its preprocessed regions. Every other
+producer (CpuChip, Blake2bChip, the Poseidon2 and witness-input chips)
+emits 0. MemoryChip holds the permission along the address group and
+refuses a write to a page not writable and any access to a page not
+readable.
+
+**ts-exclusivity:** the scheme requires that ts=0 and ts=closing_ts memory
+tuples are producible ONLY by MemoryPageChip. It rests on:
+
+1. **CpuChip step timestamps chained in-AIR.** `NextTimestamp = Timestamp +
+   1` limb-canonically on real rows (8-limb carry chain with boolean
+   carries). The program-execution relation alone is a multiset
+   permutation that admits disjoint ts cycles, so without the chain a
+   phantom step at ts=0 could emit an arbitrary store tuple. With the
+   boundary binding anchoring `initial_ts`/`final_ts`, every step ts is in
+   `[initial_ts, final_ts)`.
+2. **Every precompile memory tuple at its call's step timestamp,** bound
+   by the call's relation (blake2b's `CallTs` via
+   `Blake2bCallLookupElements`; the Poseidon2 and witness-input calls'
+   tuples). A free precompile timestamp would let a prover set an output
+   write to ts=0 (entry forgery) or closing_ts (exit forgery, sorting just
+   before the closing read).
+3. **`initial_state.timestamp >= 1` checked per-segment in
+   `verify_standalone`** (not only in the chain wrapper: a consumer may
+   verify single proofs through `verify_standalone`). The chain check
+   follows from per-segment checks + continuity.
+
+There is no separate memory-boundary chip: ts=0 values for
+read-before-write addresses come from the per-page ts=0 injection, and the
+touched-set enumeration lives in `page_merkle`. Explicit-components test
+harnesses carry the memory chip cluster wherever real memory traffic flows
+through a chip-isolated proof.
+
+## 3. New chips
+
+All four are **unconditionally active** (the page set is never empty, §0).
+
+1. **Blake2bBoundaryChip** — the blake2b compression core (96
+   rows/compression, same G-function/round schedule) **without** the
+   memory-ledger and CPU-call bindings, fed from
+   `side_note.merkle_blake2b_calls`. Produces one value tuple per compression
+   on a new `Blake2bCompression` relation: `(h_in[64], m[128], t[8], f[1],
+   h_out[64])` (265 limbs; stwo relations are const-generic with linear
+   combine), gated at row 95 where H/M/T/F replication and Output coexist.
+   **Beyond the compression core:**
+   - **IsReal anchor:** in the main chip, "IsReal is honest" is
+     anchored by the CPU call-lookup balance, which this chip drops. Without
+     a replacement, a prover lights up only row 95 and emits a fully forged
+     tuple. So this chip adds: `is_real · (is_real − 1) = 0`, IsReal marked
+     `#[mask_next_row]`, and a **preprocessed-gated** (not IsReal-multiplied)
+     continuity `(1 − IsLastOfCompression) · (IsReal_next − IsReal) = 0`,
+     making IsReal constant across each 96-row compression — so a row-95
+     production implies the full V-chain from row 0.
+   - **`is_real · T[i] = 0` for i ∈ 8..16 is a compression-CORE domain
+     constraint** (it pins `V[13]`'s init) and is retained here even though
+     it lives in the main chip's call-binding section (the tuple carries only
+     t[0..8]).
+   - Distinct `preprocessed_prefix` (e.g. `"blake2bnd"`) — same schedule
+     content, distinct preprocessed-tree IDs.
+   - The macro share covers the **arithmetic core only** (G-function, rounds,
+     V-chain, output derivation, and the same for trace fill); all gating
+     columns and ALL `RelationEntry` emissions stay chip-local, so neither
+     chip can emit the other's relations.
+   - `IS_PRODUCER = true` (the shared fill bumps `add_bitwise_and` /
+     `add_range256` on `&mut SideNote`, exactly why Blake2bChip is a
+     producer; a consumer-pass placement would under-count table
+     multiplicities and reject honest proofs).
+2. **MemoryPageChip** — one row per (listed page, 128-byte block), in
+   page-major block order; preprocessed block-index schedule (block = row %
+   32, gates derived from it are wrap-safe at exact-pow2 row counts — a
+   single listed page is 32 rows with zero padding). Columns: `before[128]`,
+   `after[128]`, `h_out_before[64]`, `h_out_after[64]`, page-index
+   decomposition (nibble + 2 bytes, range-checked → index < 2^20; ledger
+   addresses are then degree-1: `addr = idx·4096 + block·128 + cell`, with
+   block/cell row-position constants). Per row: 128 ts=0 writes + 128 closing
+   reads (memory relation, §2). Compression consumption per pass via **two
+   gated emission families** (the h-chain): gated `is_block0 · is_real`,
+   consume `(H_AFTER_LEAF_TAG, m_cur, t=256, f=0, h_out_cur)`; gated
+   `(1 − is_last_block) · is_real`, consume `(h_out_cur, m_next, t_next,
+   f_next, h_out_next)` with t/f from the preprocessed schedule (helper gate
+   columns flatten the products to keep logup multiplicities degree-1). On
+   each page's last block row, produce the leaf tuple `(20, idx,
+   trunc32(h_out_before), trunc32(h_out_after))`. `IS_PRODUCER = true` (its
+   range checks bump Range256 counts).
+3. **MemoryMerkleChip** — the merge rows of §1; consumes two
+   `Blake2bCompression` tuples per row (before/after node hashes, message =
+   `l ‖ r ‖ 0^64` with constant pad limbs), the shared witness column set for
+   witness slots, level range [0,19] as in §1.
+4. **MemoryRootBoundaryChip** — mirror of `register_memory_boundary.rs`: a
+   single real row consuming `(0, 0, initial_root, final_root)` on the
+   MerkleNode relation; its claimed sum is closed-form in the public roots →
+   bound via `boundary_binding::expected_memory_root_sum` +
+   `BoundaryChipPositions.memory_root_boundary`, checked **unconditionally**.
+
+## 4. Plumbing
+
+- `SegmentState` carries `memory_root: [u8; 32]`; derived `PartialEq`
+  extends both chain-continuity struct-eqs to it.
+- FS mix: the roots enter the channel immediately after the `final_ts` mix,
+  identically at the prover (`prove.rs`) and the one verifier
+  (`proof::replay_prefix`, which `segment/src/standalone.rs` runs, the prover-side
+  `verify.rs` through it) — before lookup-element draw, so the claimed-sum
+  recomputation is sound. The mix and the root binding equality are
+  **strictly unconditional** (no gating on any prover-derived signal).
+- `boundary_positions_in_mask` **requires** the new chips' mask bits
+  (returns None → reject if `MEMORY_ROOT_BOUNDARY`, `MEMORY_PAGE`,
+  `MEMORY_MERKLE`, or `BLAKE2B_BOUNDARY` is missing).
+  `check_boundary_claimed_sums` checks the memory root equality
+  (`expected_memory_root_sum` vs the root chip's claimed sum) beside the
+  other boundary chips'.
+- `chip_idx` / both `BASE_COMPONENTS` arrays hold `BLAKE2B_BOUNDARY`,
+  `MEMORY_PAGE`, `MEMORY_MERKLE` and `MEMORY_ROOT_BOUNDARY`, all
+  unconditionally active.
+- Side note: `ingest_memory_pages(&mut SideNote)` builds the **idempotent**
+  per-segment payload (listed page set via the shared enumeration, entering/
+  exit page images, frontier, the merge schedule, and
+  `merkle_blake2b_calls` — **one call per UNIQUE compression, with its
+  consumption count in the parallel `merkle_blake2b_mults`**: identical
+  compressions are common, e.g. two all-zero pages, or a read-only page
+  whose before/after passes coincide. The boundary chip produces each
+  unique compression once with the count as its logup multiplicity
+  (`EmitMult`), which balances the consumers' −1-per-consumption exactly
+  — a bare dedup without the multiplicity would under-produce and reject
+  honest proofs).
+  Called on the **prove path only** (prove_impl +
+  segment driver), rebuild-from-scratch each time. The verify paths never
+  need the payload: the FS mix reads proof fields, preprocessed regeneration
+  is row-index-pure, and the component set is constant (all new chips
+  always-on).
+- `prove.rs` assembles `initial_root`/`final_root` from the same side-note
+  data the chips trace (by-construction equality, like `initial_regs`).
+- **Chain/segment anchoring** (without it the chain's memory claim would
+  be only relative):
+  - `verify_standalone` rejects `initial_state.timestamp < 1` (§2);
+  - `verify_kernel_chain(proofs, program, entry)` checks the first
+    segment's `initial_state.memory_root` against the kernel's image root
+    (`program.image_root`, the memory analogue of the program commitment),
+    computed host-side via `page_merkle` from the kernel's blob; a leaf
+    binds the same in-circuit.
+- Cost [est, for a segment touching 23 pages]: Blake2bBoundary ≈ **1504
+  cells/row** (2544 minus the 1040 pointer/address cells) × 2 passes ×
+  (23×32 leaf + ~460 node) = **2392 compressions max** → ~230K rows (2^18),
+  the binding's dominant cost. MemoryPageChip ≈ 736 rows (~530 cells/row).
+  Ledger growth: 2×4096×23 ≈ 188K rows (may bump MemoryChip's log_size by 1
+  near pow2 boundaries).
+
+## 5. What the verifier ends up guaranteeing
+
+For a chain accepted by `verify_kernel_chain(proofs, program, entry)`:
+- every segment executed the committed program (preprocessed commitment),
+  with register/pc/ts continuity and `initial_ts ≥ 1`;
+- within each segment, every RAM read/write is ledger-consistent, every
+  accessed address lies in the listed page set (§2 group constraints), the
+  entering bytes of listed pages hash to `initial_root` and the exit bytes to
+  `final_root` (§1–§3), and untouched subtrees are carried unchanged (§1
+  witness reuse);
+- across segments, `final_root_i == initial_root_{i+1}` (struct-eq over
+  bound fields), and `initial_root_0` is the kernel's image root;
+- hence the last segment's final root commits the true RAM image produced
+  by running the committed program from the kernel's image. The
+  remaining trust scope: the caller must know the kernel's image root
+  (program + input image), exactly as it must know the program commitment.
+
+## 6. Gate tests (negative; mirror `ledger_readconsistency_gate`)
+
+- forged `before_byte` on a ts=0 row (entry forgery) → REJECTED;
+- forged `after_byte` / closing-read value (exit forgery) → REJECTED;
+- omitted touched page (write to P, list set without P) → REJECTED
+  (group-start/closing imbalance);
+- witness-sibling mismatch between passes (untouched-subtree forgery) →
+  structurally impossible (single column set) — assert via construction
+  review + a tamper test on the merge row's witness columns;
+- Blake2bBoundary IsReal=1 only at row 95 (forged compression) → REJECTED;
+- single proof with `initial_ts = 0` → REJECTED by `verify_standalone`;
+- chain not starting at the kernel's image root → REJECTED;
+- mask missing any of the four new chips → REJECTED;
+- boundary-override harness (`prove_with_boundary_override`) extended to
+  ship forged roots over honest columns → REJECTED.

@@ -8,7 +8,7 @@
 //!   that proof's bytes if any, its [`Input`] and its verdict's code
 //!   (`crate::code`), in this module's encoding ([`encode`]).
 //!
-//! The generator (`pvm/proof/tests/kernel/fixtures.rs`) writes them, and
+//! The generator (`proof/segment/tests/kernel/fixtures.rs`) writes them, and
 //! refuses fixtures it does not make.
 
 #![allow(

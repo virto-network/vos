@@ -35,7 +35,7 @@ A guest whose bytes are pinned (`blobs.lock`, a program id) builds the
 same in every checkout: the agent programs trim their source paths
 (`trim-paths`), the venue guests remap theirs, and a workspace whose path
 dependencies lie outside its root builds from a fixed path, the
-justfile's `_at-fixed-path` (`pvm/proof/README.md`, "Pins, and
+justfile's `_at-fixed-path` (`proof/README.md`, "Pins, and
 re-pinning").
 
 Host calls use `li t0, <id>; csrw 0x801, zero; ecall`, which the compiler

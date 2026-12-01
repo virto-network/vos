@@ -15,7 +15,7 @@
 const sides = {
     "pvm/proof/kit": []
     "pvm/proof/final-verifier/wasm/blob": []
-    "pvm/proof/fuzz": [libfuzzer-sys arbitrary derive_arbitrary]
+    "proof/fuzz": [libfuzzer-sys arbitrary derive_arbitrary]
 }
 
 # The edges a side lock resolves otherwise than the root's, `[package
@@ -24,7 +24,7 @@ const sides = {
 # it there (and onto its `foldhash 0.2`), where the root, the kit and the
 # Wasm blob take `0.15.5`. Bounding the requirement is the fork's.
 const drift = {
-    "pvm/proof/fuzz": [[stwo hashbrown] [stwo-constraint-framework hashbrown] [hashbrown foldhash]]
+    "proof/fuzz": [[stwo hashbrown] [stwo-constraint-framework hashbrown] [hashbrown foldhash]]
 }
 
 # Each package of `lock`, keyed `name version source`, with its

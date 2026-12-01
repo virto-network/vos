@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! cd node/fuzz
-//! cargo run -q --locked --manifest-path ../../pvm/proof/corpus/Cargo.toml -- unpack replay target/replay
+//! cargo run -q --locked --manifest-path ../../proof/corpus/Cargo.toml -- unpack replay target/replay
 //! cargo run --release --example paths
 //! ```
 
@@ -57,7 +57,7 @@ fn paths(target: &str, bytes: &[u8]) -> Vec<String> {
 fn main() {
     let replay = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/replay");
     let mut targets: Vec<_> = std::fs::read_dir(&replay)
-        .expect("the replay corpus, unpacked: `cargo run -q --locked --manifest-path ../../pvm/proof/corpus/Cargo.toml -- unpack replay target/replay`")
+        .expect("the replay corpus, unpacked: `cargo run -q --locked --manifest-path ../../proof/corpus/Cargo.toml -- unpack replay target/replay`")
         .map(|entry| entry.expect("an entry").path())
         .collect();
     targets.sort();

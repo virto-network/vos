@@ -43,15 +43,15 @@ static FIRST: [OnceLock<String>; 8] = [const { OnceLock::new() }; 8];
 static PROVER: [AtomicUsize; 8] = [const { AtomicUsize::new(0) }; 8];
 
 /// Whether a free's backtrace is the device prover's (`vos-pvm-device`,
-/// on `vos-pvm-recursion`'s masked prover): a frame of either crate, or, since
-/// an inlined frame names its function alone, a frame in their source
-/// files.
+/// on `vos-pvm-recursion`'s masked prover): a frame of either crate, or,
+/// since an inlined frame names its function alone, a frame in their
+/// source files.
 fn by_the_prover(trace: &str) -> bool {
     [
         "vos_pvm_device::",
-        "pvm/proof/device/src/",
+        "proof/device/src/",
         "vos_pvm_recursion::",
-        "pvm/proof/recair/src/",
+        "proof/recursion/src/",
     ]
     .iter()
     .any(|frame| trace.contains(frame))

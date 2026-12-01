@@ -220,7 +220,7 @@ attribution). Its full design is `recursion-air.md`.
   regions of pages: two readable (the read-only data, the argument
   window) and two writable (the read-write data with its heap, the
   stack). Their bounds are MEMORY_PAGE's preprocessed columns
-  (`pvm/proof/src/chips/memory_page.rs`), so the preprocessed root, and
+  (`proof/segment/src/chips/memory_page.rs`), so the preprocessed root, and
   through it the program id, pins them: they are part of the program's
   identity. A write to a readable page, or a touch of an unmapped one,
   cannot be proved.
@@ -269,7 +269,7 @@ attribution). Its full design is `recursion-air.md`.
   bitmask and jump table and takes its precompile records as a slice of
   each stream, so a class retried costs no copy of the program and no
   scan of the run's calls. The segment bench
-  (`pvm/proof/benches/segments.rs`, the release bench profile) traces a
+  (`proof/segment/benches/segments.rs`, the release bench profile) traces a
   loop of a witness read, a load, a store, a Poseidon2 call and a BLAKE2b
   compression; two runs each side, the window and proof digests equal on
   both [measured, sigma (i5-1340P, 16 threads, 31 GB), 2026-11-18;
@@ -322,7 +322,7 @@ attribution). Its full design is `recursion-air.md`.
   refuses a segment starting at ts 0 (memory-boundary anchoring): one of
   the ts's two wires has an inverse. The native verifier also bounds both
   boundary timestamps under 2^28, the ledgers' range; the leaf does not,
-  and rests on the fold chain from ts 1 (`pvm/proof/SECURITY.md`, "The
+  and rests on the fold chain from ts 1 (`proof/SECURITY.md`, "The
   leaf's binding").
 - **The halt flag holds** when `pc_out` equals a leaf-circuit constant,
   `PVM_HALT_ADDR` (2^32 − 2^16, `pvm/runtime/src/lib.rs:88`): the return
@@ -470,7 +470,7 @@ attribution). Its full design is `recursion-air.md`.
   is 103,748 bytes; on the JAM-only host the `valid` fixture's verify
   61.2M gas (61,182,113), a statement judged 62.8M (62,765,041) and the
   JAM statements service's refine of one 62.8M (62,792,328), the pins of
-  `pvm/proof/counts.txt`; over 12 seeds of the one-segment run's wrap
+  `proof/counts.txt`; over 12 seeds of the one-segment run's wrap
   (`just repin-proof`, sigma, 2026-11-18) the verify at most 62.1M gas
   and in Wasm under the PVF's semantics 35.2M instructions, at the fitted
   worst shape 63.9M gas and 36.2M instructions of the 50M budget;
@@ -613,8 +613,9 @@ pub struct Statement {
   transition: a proof's format number selects its channel and parameters
   from the registry (A.4). The statement id leaves the format out, so the
   transition is not a replay (above).
-- **The crates,** under `pvm/proof/`:
-  - `recair` (`vos-pvm-recursion`): the recursion prover and its `Context`;
+- **The crates,** under `proof/` (the prover's) and `pvm/proof/` (the
+  verifier's):
+  - `recursion` (`vos-pvm-recursion`): the recursion prover and its `Context`;
   - `recair-air` (`vos-pvm-recair-air`): the components' constraint bodies,
     no_std, with no prover dependency;
   - `final-verifier` (`vos-pvm-final-verifier`): no_std, for x86, wasm32
@@ -663,7 +664,7 @@ last for decades.**
   - **"Proven" bits** are the Johnson-bound count, including the DEEP,
     ALI and logup error terms, taken as the least term (soundcalc's
     rule). Every proven figure in this document is that rule's, for one
-    proof at its format's reference shape; `pvm/proof/SECURITY.md`'s
+    proof at its format's reference shape; `proof/SECURITY.md`'s
     format table gives the summed terms beside it, and no figure is a
     statement's. One tool computes both counts for a
     shape; the format tests pin its output, and the verifier checks
@@ -680,7 +681,7 @@ last for decades.**
 | device proofs (47; verified at ingress, never folded) | ≥ 100 / ≥ 60, with 2 bits of margin, counted on the masked shape | blowup 4, 47 queries, PoW 16, interaction PoW 8; variant (c), `h = 256` (§8, "The device parameters") | 110 / 62 (62.81, each) |
 | the final wrap, masked (39) | ≥ 104 / ≥ 63, the weakest inner format's | blowup 32 (log 5), 16 queries, PoW 26, plus interaction PoW 8; fold step 3, last layer 2^6; affine DEEP batching (§3.5); variant (c) | 106 / 65 (65.79) |
 
-- **The counts** are the security tool's (`pvm/proof/src/security.rs`) at
+- **The counts** are the security tool's (`proof/segment/src/security.rs`) at
   each format's reference shape [model], pinned by the format tests.
 - **The numbers:** 41 and 47 name the segment AIR's current form, the
   chip set the node's segments and the device shape share (§3.2), 47 with
@@ -778,7 +779,7 @@ last for decades.**
     workspace's nightly; on the verify path, one redundant `into_iter`
     dropped from the DEEP quotients' sampling, the same iteration.
 
-  `pvm/proof/SECURITY.md` keeps the open items' detail (011–013).
+  `proof/SECURITY.md` keeps the open items' detail (011–013).
 
 ## 5. Masking [built: formats 39 and 47]
 
@@ -995,12 +996,12 @@ last for decades.**
     `vos-statement` and `vos-anchor` deny `unwrap`, `expect`, indexing,
     `panic` and unchecked arithmetic outside their tests; every such site
     on the fork's verify path at the pin is listed with its guard
-    (`SECURITY.md`, § Panic-freedom); the fuzz targets (`pvm/proof/fuzz`)
+    (`SECURITY.md`, § Panic-freedom); the fuzz targets (`proof/fuzz`)
     are replayed from their corpora in `just gate` and fuzzed a minute a
     target in `just slow`.
   - **Every re-pin is a governance event at every venue:** a segment
     format bump (any base-AIR hardening) changes every program id, and a
-    change to `recair`'s compiler or gate set changes every leaf-circuit
+    change to the recursion's compiler or gate set changes every leaf-circuit
     hash, `H_fold` and the pinned wrap root. That is the price of the next
     soundness fix.
   - **The anchor table is keyed by root kind too:** `Venue::anchored`
@@ -1183,7 +1184,7 @@ feed-forward. The `0x402` host call computes exactly `C`, so the
 actor's tree, the node and the phone agree word for word. `C` is a
 pseudo-compression (a preimage is one inverse permutation when both
 halves are free): safe in these fixed-depth trees and tagged chains, not
-a general two-input commitment for a kernel (`pvm/proof/SECURITY.md`).
+a general two-input commitment for a kernel (`proof/SECURITY.md`).
 - **A digest** is 8 M31 words. Its bytes are the words as little-endian
   `u32`s, 32 bytes; a decode refuses a word ≥ p.
 - **A tag** `T(name)` is the 8-word block `[t, 0, 0, 0, 0, 0, 0, 0]`, where
@@ -1999,7 +2000,7 @@ Each is stated, with its reason, in the section it governs:
 The specs the recursion, the venues and their tests are built to.
 
 **A.1 The transcript.** The in-AIR verifier replays the native
-verifier's (`verify_on` in `pvm/proof/src/standalone.rs`,
+verifier's (`verify_on` in `proof/segment/src/standalone.rs`,
 through `vos_pvm_proof::proof::replay_prefix`, then Stwo's `verify`), in
 this order:
 1. the domain, format and PCS configuration, then each chip's log size.
@@ -2019,7 +2020,7 @@ this order:
 The boundary states are mixed as bytes, every other value in 16-bit
 limbs (A.3). The boundary chips' claimed sums
 are recomputed from the boundary states
-(`check_boundary_claimed_sums` in `pvm/proof/src/boundary_binding.rs`) as
+(`check_boundary_claimed_sums` in `proof/segment/src/boundary_binding.rs`) as
 public logup terms. A
 transcript-equality test checks that the native and in-AIR channels draw
 alike.
@@ -2080,7 +2081,7 @@ alike.
   (16 limbs), 24 words at the wrap's reserved addresses 0–23, one word
   a wire. Its zero, one and `u` follow them.
 
-**A.4 The format registry,** `pvm/proof/src/format.rs`. Parameters
+**A.4 The format registry,** `proof/segment/src/format.rs`. Parameters
 as log blowup, queries, PoW, fold step, log last layer, interaction PoW;
 counts as conjectured / proven (the least term) at the reference shape
 [model]:
@@ -2192,7 +2193,7 @@ its hex, its `Debug` list and, for a number, its digits and byte orders:
 - the same run under another accepted final format.
 
 Every venue judges them alike. A generator
-(`pvm/proof/tests/kernel/fixtures.rs`) makes them, regenerated at each
+(`proof/segment/tests/kernel/fixtures.rs`) makes them, regenerated at each
 format bump, and stores them under `pvm/proof/fixtures`. It proves a small
 kernel stating a fixed statement `S` (two roots of its space, a nonce, an
 output; its `public_args` a venue's id and a nonce, which the io-hash

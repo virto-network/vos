@@ -49,9 +49,9 @@ s4-credential-contract = { git = "https://codeberg.org/Virto/s4", rev = "4735ed5
 # waits.
 vos-checker = { path = "../../checker" }
 # The carrier audit's watch of a sign-in's masks.
-vos-pvm-recursion = { path = "../../../pvm/proof/recair", default-features = false, features = ["watch"] }
+vos-pvm-recursion = { path = "../../../proof/recursion", default-features = false, features = ["watch"] }
 # A sign-in's device proof made and encoded outside the facility.
-vos-pvm-device = { path = "../../../pvm/proof/device" }
+vos-pvm-device = { path = "../../../proof/device" }
 tracing = "0.1"
 # The stock kernels' release artifacts, from this tree's credential actor.
 vos-light = { path = "../../light", features = ["release"] }

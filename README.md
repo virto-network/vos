@@ -33,7 +33,7 @@ origin rather than who the member is.
 - [`docs/operations.md`](docs/operations.md): operating a space's nodes,
   its anchors and its onion service.
 - The security notes: [`node/SECURITY.md`](node/SECURITY.md) (the
-  credential surface), [`pvm/proof/SECURITY.md`](pvm/proof/SECURITY.md)
+  credential surface), [`proof/SECURITY.md`](proof/SECURITY.md)
   (what a verified proof proves) and
   [`node/light/SECURITY.md`](node/light/SECURITY.md) (the light node and its device library).
 
@@ -46,11 +46,17 @@ origin rather than who the member is.
     schema, an install's records, a step's result, the messages between
     agents and the credential tree) and `tree` (the committed maps'
     Merkle tree).
-  - `proof/`: the STARK prover and verifiers: the zkVM, the recursion AIR
-    (`recair`, `recair-air`), Poseidon2, the final verifier, the statement
-    a venue judges, `anchor` (a space's identity, windows and roots), the
-    JAM statements service and the precompile shims.
+  - `proof/`: the proving stack's verifier side, for now: the recursion
+    AIR's bodies (`recair-air`), Poseidon2, the final verifier, the
+    statement a venue judges, `anchor` (a space's identity, windows and
+    roots), the JAM statements service, the precompile shims, the golden
+    fixtures and the verifier kit.
   - `guest/`: the guest toolchain; `bench`: benches and cross-host checks.
+- `proof/`: the proving stack ([`proof/README.md`](proof/README.md)):
+  `segment` (the segment AIR, its prover and its native verifier),
+  `recursion` (leaves, folds, the wrap, the masked prover), `device` (a
+  member's device proofs), the fuzz targets and their corpora, and the
+  stack's test helpers (`testkit`).
 - `agent/`: the agent side.
   - `wire` (the node's formats and the stock actors' messages), `sdk`
     and `sdk-macros` (`#[actor]`, `#[messages]`), `testkit` (the tests'

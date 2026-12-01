@@ -6,7 +6,7 @@
 pub use vos_pvm_proof_testkit::*;
 
 /// The wraps' files, read by `vos-pvm-recursion`'s `wrap_files` check.
-#[path = "../../../../../pvm/proof/recair/tests/common/wrap_files.rs"]
+#[path = "../../../../../proof/recursion/tests/common/wrap_files.rs"]
 mod wrap_files;
 
 /// Proofs of one kind in a run: how many, their proving time summed and

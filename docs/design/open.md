@@ -126,7 +126,7 @@ The scale results are in `core-model.md` §14, "The scale test".
 - **Segment AIR parts not yet under a forgery gate:** the program memory's
   decode binding, the jump table, the Merkle chip, the boundary-binding
   argument, and the segment cut and closing-flag rule
-  (`pvm/proof/SECURITY.md`).
+  (`proof/SECURITY.md`).
 - **Completeness limits:** an invalid dynamic jump cannot be proved; a
   run past 2^27 − 1 steps is refused before proving (`MAX_RUN_STEPS`):
   every segment's ledgers order from its `ts = 0` writes to its closing
@@ -135,7 +135,7 @@ The scale results are in `core-model.md` §14, "The scale test".
   The 2^27 bound is also a soundness bound: the ledgers compare timestamps
   mod p, and the per-segment `ts = 0` anchor bounds every access within
   2^27, so no provable segment reaches the alias 2^30 steps away
-  (`pvm/proof/SECURITY.md`, "The leaf's binding"). Lifting it takes a
+  (`proof/SECURITY.md`, "The leaf's binding"). Lifting it takes a
   wider ordering delta or a per-segment timestamp rebase, a new format.
 - **A window's page multiproof is computed from the whole memory image:**
   planning a kernel's run hashes each window's pages and the tree above
@@ -152,7 +152,7 @@ The scale results are in `core-model.md` §14, "The scale test".
   alone (a count at most its capacity, its writes), so a proved run may
   be given a short or empty read and more bytes later; a constraint
   across calls (a zero read final) needs a new segment format. Until
-  then a kernel frames its input by content (`pvm/proof/SECURITY.md`,
+  then a kernel frames its input by content (`proof/SECURITY.md`,
   "Three boundaries"). Every derived kernel reads its input through
   `derive`'s prologue, which reads on through short reads, ends at a zero
   read and traps past its room, then calls the entry on the bytes read;
@@ -174,7 +174,7 @@ The scale results are in `core-model.md` §14, "The scale test".
 - **The Blake2b host hook** (`0x400`, Kreivo's `blake2_256`) for the final
   verifier, deferred until a venue's compute weight binds.
 - **The segment format's `component_mask`:** format 41's header mixes no
-  mask (`pvm/proof/SECURITY.md`'s segment trust boundary); a kernel's
+  mask (`proof/SECURITY.md`'s segment trust boundary); a kernel's
   verifier pins the class, and a chip dropped or added only restricts.
   Mix the mask into the transcript at the next segment format.
 - **The statements service's balance:** a registration costs its sender
@@ -225,7 +225,7 @@ The scale results are in `core-model.md` §14, "The scale test".
 - **The Blake2s-M31 channel's draws, in the fork:** made uniform (by
   rejection, as the Blake2b channel draws; 0 and 1 are 1.5 times as
   likely per coordinate today) and its doc corrected; a change of 47's
-  transcript, so a new device format (`pvm/proof/SECURITY.md`, "Stwo's
+  transcript, so a new device format (`proof/SECURITY.md`, "Stwo's
   verify path, audited").
 - **The lifted Merkle verifier's height-0 tree, in the fork:** its `Ok`
   moved after the shape check; unreachable here, every tree's height
@@ -268,7 +268,7 @@ The scale results are in `core-model.md` §14, "The scale test".
 - **The masking's two missing gates:** a small chip's column committed off
   its period, which the lifted protocol's size binding (the periodicity
   value) must refuse, needs a seam in the masked prover's commit
-  (`pvm/proof/recair/src/masked/commit.rs`) that commits a column at another
+  (`proof/recursion/src/masked/commit.rs`) that commits a column at another
   size than its component's; and a known-witness leakage gate with a
   positive control (a prover whose revealed rows exceed `h`, so a
   witness-fixed linear combination of a column's revealed values cancels

@@ -65,7 +65,7 @@ bench: build-bench-guests
     cargo run --release -p vos-pvm-bench --bin snapshots
     cargo run --release -p vos-pvm-bench --bin nesting
 
-# The segment bench (`pvm/proof/benches/segments.rs`): a kernel's run with
+# The segment bench (`proof/segment/benches/segments.rs`): a kernel's run with
 # precompiles cut into windows, then proved, each case in its own process
 # for its peak memory. A proving run: on a host with the memory for it.
 bench-segments:
@@ -131,7 +131,7 @@ test-proof: build-test-actors build-programs build-final-verify judge-wasm build
 # The proving gates' counts only a proving run measures, written anew
 # (`VOS_PINS=write`) after a change that moves format 39: the masked
 # wrap's verify gas and Wasm instructions over seeds and at the fitted
-# worst shape (`pvm/proof/counts.txt`), and the node's predicate wrap
+# worst shape (`proof/counts.txt`), and the node's predicate wrap
 # (`node/kernel-tests/tests/counts.txt`). Under the 12 GiB limit
 # `test-proof` names; in no tier, as `repin` is in none.
 repin-proof: build-test-actors build-programs build-final-verify judge-wasm
@@ -139,7 +139,7 @@ repin-proof: build-test-actors build-programs build-final-verify judge-wasm
     with-env { VOS_PINS: "write" } { cargo test -p vos-kernel-tests --features debug-internals --test kernel kernel_shape::the_predicate_wraps -- --exact --test-threads=1 }
     cargo test -p vos-pvm-recursion --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1
     cargo test -p vos-kernel-tests --features debug-internals --test kernel kernel_shape::the_predicate_wraps -- --exact --test-threads=1
-    git status --porcelain -- pvm/proof/counts.txt node/kernel-tests/tests/counts.txt
+    git status --porcelain -- proof/counts.txt node/kernel-tests/tests/counts.txt
 
 # The carrier audit (`proving.md` §5's R7, `vos_checker::carriers`):
 # three nodes proving a read's statement with the masked prover, every
@@ -217,7 +217,7 @@ _at-fixed-path dir +args:
     CARGO_INCREMENTAL=0 cargo build --manifest-path "$fixed/{{dir}}/Cargo.toml" {{args}}
 
 # The proof fixtures under `pvm/proof/fixtures` (`proving.md` A.6), written
-# anew by their generator, `pvm/proof/tests/kernel/fixtures.rs`: at a format bump,
+# anew by their generator, `proof/segment/tests/kernel/fixtures.rs`: at a format bump,
 # or a change of the AIR or a kernel's shape; a file the generator no longer
 # makes is removed. `test-proof` refuses fixtures the generator does not
 # make, byte for byte, and a directory holding any file but its.
@@ -228,7 +228,7 @@ fixtures:
 # with the masked prover and run under qemu-user, recomputes each known
 # kernel's program id from its test actor's ELF and the circuits'
 # constants (`H_fold`, the wrap's root), each the repository's
-# (`node/kernel-tests/src/constants.rs`, `pvm/proof/recair/src/constants.rs`;
+# (`node/kernel-tests/src/constants.rs`, `proof/recursion/src/constants.rs`;
 # the root the final verifier's, `pvm/proof/final-verifier/src/constants.rs`).
 # It needs `qemu-aarch64`, an aarch64 GNU toolchain (`aarch64-linux-gnu-gcc`,
 # its sysroot at `/usr/aarch64-linux-gnu`) and the toolchain's
@@ -237,7 +237,7 @@ repro-aarch64: build-test-actors
     with-env { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: "aarch64-linux-gnu-gcc", \
         CC_aarch64_unknown_linux_gnu: "aarch64-linux-gnu-gcc", AR_aarch64_unknown_linux_gnu: "aarch64-linux-gnu-ar" } \
         { cargo build -p vos-cli --no-default-features --features prover --target aarch64-unknown-linux-gnu }
-    let source = ([node/kernel-tests/src/constants.rs pvm/proof/recair/src/constants.rs \
+    let source = ([node/kernel-tests/src/constants.rs proof/recursion/src/constants.rs \
         pvm/proof/final-verifier/src/constants.rs] \
         | each {|file| open --raw $file } | str join "\n"); \
         let pinned = {|name| $source | parse --regex ("pub const " + $name + \
@@ -273,7 +273,7 @@ export MIMALLOC_ALLOW_THP := "0"
 fmt-check:
     cargo fmt --all -- --check
     for manifest in (((open programs.toml | get program.crate) ++ \
-        [agent/test-actors pvm/bench/guests pvm/proof/fuzz node/fuzz pvm/proof/final-verifier/wasm node/gateway/demo \
+        [agent/test-actors pvm/bench/guests proof/fuzz node/fuzz pvm/proof/final-verifier/wasm node/gateway/demo \
         node/light/android]) | each {|dir| glob $'($dir)/**/Cargo.toml' --exclude ['**/target/**'] } | flatten \
         | where {|manifest| open --raw $manifest \
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
@@ -430,11 +430,11 @@ blobs-lock: build-blobs
 # 3. the stock kernels' device programs, `node/light/tests/device.pins`;
 # 4. the known programs' ids and the circuits' constants,
 #    `node/kernel-tests/src/constants.rs` and
-#    `pvm/proof/recair/src/constants.rs` (the recursion's circuits are
+#    `proof/recursion/src/constants.rs` (the recursion's circuits are
 #    built: minutes, and several GiB);
 # 5. the golden fixtures, `pvm/proof/fixtures` (`fixtures`: it proves,
 #    under the 12 GiB limit `test-proof` names), and the proving gates'
-#    counts over them, `pvm/proof/counts.txt`: a statement judged
+#    counts over them, `proof/counts.txt`: a statement judged
 #    and refined on the JAM-only host, the one-segment masked wrap's verify
 #    (the heavy gates' counts and the node's,
 #    `node/kernel-tests/tests/counts.txt`, are a proving run's: `just
@@ -450,14 +450,14 @@ blobs-lock: build-blobs
 # written, on purpose: the final verifier's own constants
 # (`pvm/proof/final-verifier/src/constants.rs`), a venue's verifying key,
 # which a circuit change moves by hand; and the fuzz targets' replay
-# corpora (`pvm/proof/fuzz/replay/*.tar`, `node/fuzz/replay/*.tar`),
+# corpora (`proof/fuzz/replay/*.tar`, `node/fuzz/replay/*.tar`),
 # which are kept, not generated. Last, the stores that moved are listed.
 repin: locks blobs-lock facility-release
     with-env { VOS_PINS: "write" } { cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned }
     cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion constants:: -- --test-threads=1 }
     with-env { VOS_PINS: "write" } { cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1 }
-    rustfmt --edition 2024 pvm/proof/recair/src/constants.rs node/kernel-tests/src/constants.rs
+    rustfmt --edition 2024 proof/recursion/src/constants.rs node/kernel-tests/src/constants.rs
     cargo test -p vos-pvm-recursion --test recursion constants:: -- --test-threads=1
     cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1
     just fixtures
@@ -467,9 +467,9 @@ repin: locks blobs-lock facility-release
     just conformance
     just kit-lock
     let moved = (git status --porcelain -- blobs.lock node/light/android/release node/light/tests/device.pins \
-        pvm/proof/recair/src/constants.rs node/kernel-tests/src/constants.rs pvm/proof/fixtures \
-        pvm/proof/counts.txt tools/kreivo/conformance \
-        pvm/proof/kit/Cargo.lock pvm/proof/final-verifier/wasm/blob/Cargo.lock pvm/proof/fuzz/Cargo.lock \
+        proof/recursion/src/constants.rs node/kernel-tests/src/constants.rs pvm/proof/fixtures \
+        proof/counts.txt tools/kreivo/conformance \
+        pvm/proof/kit/Cargo.lock pvm/proof/final-verifier/wasm/blob/Cargo.lock proof/fuzz/Cargo.lock \
         node/kernel-tests/tests/counts.txt | lines); \
         if ($moved | is-empty) { print "repin: every pin store is this tree's already" } else { print "repin: moved"; \
         $moved | each {|line| print $line }; null }
@@ -707,7 +707,7 @@ _forbidden +gates:
         [seeded-masks "-p vos-cli --features prover"] \
         [seeded-masks "-p vos-light"] \
         [seeded-masks "--manifest-path agent/programs/Cargo.toml --workspace"] \
-        [seeded-masks "--manifest-path pvm/proof/fuzz/Cargo.toml --locked"] \
+        [seeded-masks "--manifest-path proof/fuzz/Cargo.toml --locked"] \
         [seeded-masks "--manifest-path pvm/proof/final-verifier/wasm/run/Cargo.toml"] \
         [seeded-masks "--manifest-path pvm/proof/final-verifier/wasm/blob/Cargo.toml --locked"] \
         [debug-internals "--workspace"] \
@@ -760,7 +760,7 @@ _forbidden +gates:
 
 # The proof crate's `debug-internals` does not imply `seeded-masks`.
 _seeded-masks-unimplied:
-    if (open pvm/proof/Cargo.toml | get features.debug-internals | any {|feature| $feature | str contains 'seeded-masks' }) { error make { msg: "debug-internals implies seeded masks" } }
+    if (open proof/segment/Cargo.toml | get features.debug-internals | any {|feature| $feature | str contains 'seeded-masks' }) { error make { msg: "debug-internals implies seeded masks" } }
 
 # The node's binary, built with the prover, names none of the debug
 # outputs' environment variables nor the instruction trace's message.
@@ -895,7 +895,7 @@ kit-lock: _kit-workspace
 # pins) and the prover's fuzz targets'; the blob's runner keeps its own,
 # for wasmtime, a tool that is no part of the blob.
 locks:
-    for dir in [pvm/proof/final-verifier/wasm/blob pvm/proof/fuzz] { cp Cargo.lock $"($dir)/Cargo.lock"; cargo metadata --manifest-path $"($dir)/Cargo.toml" --format-version 1 | ignore }
+    for dir in [pvm/proof/final-verifier/wasm/blob proof/fuzz] { cp Cargo.lock $"($dir)/Cargo.lock"; cargo metadata --manifest-path $"($dir)/Cargo.toml" --format-version 1 | ignore }
     just check-locks
 
 # Every package of the side workspaces' lock files, its name, version and
@@ -917,7 +917,7 @@ _kit-workspace:
     cp pvm/proof/kit/Cargo.lock target/kit/build/Cargo.lock
 
 # The fuzz targets, each workspace built apart with `cargo fuzz`. The
-# prover's (`pvm/proof/fuzz`): the final verifier on arbitrary bytes, on
+# prover's (`proof/fuzz`): the final verifier on arbitrary bytes, on
 # the golden wraps mutated, on format 39's layout past its header and on
 # its queried parts reshaped within the layout's bounds; the statement's
 # and the space's decoders and the venue's check; prove-then-verify on
@@ -943,30 +943,30 @@ _fuzz_rustflags := '-C target-cpu=native'
 
 # Each target's checked-in corpus (`replay/<target>.tar` of its workspace,
 # unpacked into its `target/replay/` by `vos-pvm-fuzz-corpus`,
-# `pvm/proof/corpus`) run once, every input, optimized and without a
+# `proof/corpus`) run once, every input, optimized and without a
 # sanitizer: no crash, within the memory `fuzz` gives a target (a kernel's
 # segments proved take about 3 GB). `cargo run --example paths` in
-# `pvm/proof/fuzz` lists what each input reaches. `cargo fuzz` sets
+# `proof/fuzz` lists what each input reaches. `cargo fuzz` sets
 # RUSTFLAGS, which replaces the host's `target-cpu=native`
 # (`.cargo/config.toml`), so the recipes pass it again: without it the
 # prover's SIMD falls back to its generic code, and one proof takes many
 # minutes. `cargo fuzz` takes no `--locked`: `cargo fetch --locked` first
 # refuses a lock file the build would change.
 fuzz-replay:
-    cd pvm/proof/fuzz; cargo fetch --locked
-    cd pvm/proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
-        with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name) { cargo fuzz run -O -s none --target-dir target/no-sanitizer $target \
+    cd proof/fuzz; cargo fetch --locked
+    cd proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
+        with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name) { cargo fuzz run --fuzz-dir . -O -s none --target-dir target/no-sanitizer $target \
         $"target/replay/($target)" -- -runs=0 -rss_limit_mb=8192 } }
-    cd node/fuzz; cargo run -q --locked --manifest-path ../../pvm/proof/corpus/Cargo.toml -- unpack replay target/replay; \
+    cd node/fuzz; cargo run -q --locked --manifest-path ../../proof/corpus/Cargo.toml -- unpack replay target/replay; \
         with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name) { cargo fuzz run --fuzz-dir . -O -s none --target-dir target/no-sanitizer $target \
         $"target/replay/($target)" -- -runs=0 -rss_limit_mb=8192 } }
 
 # What each replay corpus reaches (`cargo run --example paths` in
-# `pvm/proof/fuzz`), held to `pvm/proof/fuzz/reach.txt`: every verdict it
+# `proof/fuzz`), held to `proof/fuzz/reach.txt`: every verdict it
 # lists for a target reached by one of the target's inputs at least, so a
 # corpus that drifts off a check fails `gate`.
 fuzz-reach:
-    cd pvm/proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
+    cd proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
         with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { \
         cargo run --release --locked --target-dir target/no-sanitizer --example paths -- --expect reach.txt }
 
@@ -981,16 +981,16 @@ fuzz-reach:
 # remote run's diff carries it; `just fuzz-reach` then lists what the new
 # corpus reaches.
 fuzz-refresh secs="120":
-    cd pvm/proof/fuzz; cargo run --release --locked --example seed
-    cd pvm/proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
+    cd proof/fuzz; cargo run --release --locked --example seed
+    cd proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
         with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name \
         | where {|target| $target != "prove_verify_roundtrip" }) { let limits = ({{_fuzz_limits}} | get -o $target \
         | default {{_fuzz_default}}); mkdir $"corpus/($target)"; \
-        cargo fuzz run -a $target $"corpus/($target)" $"target/replay/($target)" -- -max_total_time={{secs}} \
+        cargo fuzz run --fuzz-dir . -a $target $"corpus/($target)" $"target/replay/($target)" -- -max_total_time={{secs}} \
         -len_control=0 ...$limits; rm -rf $"target/merged/($target)"; mkdir $"target/merged/($target)"; \
-        cargo fuzz run -a $target $"target/merged/($target)" $"corpus/($target)" $"target/replay/($target)" -- \
+        cargo fuzz run --fuzz-dir . -a $target $"target/merged/($target)" $"corpus/($target)" $"target/replay/($target)" -- \
         -merge=1 ...$limits; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- pack $"target/merged/($target)" $"replay/($target).tar" } }
-    git add -N pvm/proof/fuzz/replay
+    git add -N proof/fuzz/replay
 
 # Each target `secs` seconds from its corpus (a minute in `slow`, five in
 # `slow full`), the prover's seeded from the fixtures and the anchor's
@@ -1001,14 +1001,14 @@ fuzz-refresh secs="120":
 # too slow under either. A target with no corpus yet (none seeded, never
 # run here) starts from an empty one beside its replay.
 fuzz secs="60":
-    cd pvm/proof/fuzz; cargo run --release --locked --example seed
-    cd pvm/proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
+    cd proof/fuzz; cargo run --release --locked --example seed
+    cd proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
         with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name) { let limits = ({{_fuzz_limits}} | get -o $target | default {{_fuzz_default}}); \
         mkdir $"corpus/($target)"; let build = if $target == "prove_verify_roundtrip" { \
         [-O -s none --target-dir target/no-sanitizer] } else { [-a] }; \
-        cargo fuzz run ...$build $target $"corpus/($target)" $"target/replay/($target)" -- -max_total_time={{secs}} \
+        cargo fuzz run --fuzz-dir . ...$build $target $"corpus/($target)" $"target/replay/($target)" -- -max_total_time={{secs}} \
         -len_control=0 ...$limits } }
-    cd node/fuzz; cargo run -q --locked --manifest-path ../../pvm/proof/corpus/Cargo.toml -- unpack replay target/replay; \
+    cd node/fuzz; cargo run -q --locked --manifest-path ../../proof/corpus/Cargo.toml -- unpack replay target/replay; \
         with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name) { let limits = {{_fuzz_default}}; \
         mkdir $"corpus/($target)"; cargo fuzz run --fuzz-dir . -a $target $"corpus/($target)" $"target/replay/($target)" -- \
         -max_total_time={{secs}} -len_control=0 ...$limits } }
@@ -1031,7 +1031,7 @@ fuzz secs="60":
 # root's check holds.
 deny:
     cargo deny check --hide-inclusion-graph
-    for manifest in ([pvm/proof/final-verifier/wasm/blob/Cargo.toml pvm/proof/fuzz/Cargo.toml] \
+    for manifest in ([pvm/proof/final-verifier/wasm/blob/Cargo.toml proof/fuzz/Cargo.toml] \
         ++ (glob pvm/bench/guests/*/Cargo.toml --exclude ['**/target/**'] | path relative-to $env.PWD)) { \
         cargo deny --locked --manifest-path $manifest check --hide-inclusion-graph -A advisory-not-detected advisories \
         sources }
@@ -1050,26 +1050,29 @@ check-device-verifier:
     print "the device verifier links neither the prover, nor the runtime, nor rayon"
 
 # The layers: a package under `pvm/` has no path dependency outside
-# `pvm/`, on a normal, a build or a dev edge, so the PVM, its compiler,
-# its prover and the actor ABI read, build and test alone. Git and registry
-# dependencies (the Stwo fork) are allowed, and listed. Every package
-# under `pvm/` is read, the
-# workspaces built apart included (`cargo metadata` of each manifest).
+# `pvm/`, so the PVM, its compiler and the actor ABI read, build and test
+# alone; a package under `proof/` none outside `pvm/` and `proof/`, so the
+# proving stack builds on the machine alone. On a normal, a build or a dev
+# edge. Git and registry dependencies (the Stwo fork) are allowed, and
+# listed. Every package under both is read, the workspaces built apart
+# included (`cargo metadata` of each manifest).
 check-layers:
-    let manifests = (glob pvm/**/Cargo.toml --exclude ['**/target/**'] | where {|manifest| open --raw $manifest | str contains '[package]' }); \
-    if ($manifests | is-empty) { error make { msg: "no package under pvm/" } }; \
-    let packages = ($manifests | each {|manifest| cargo metadata --no-deps --offline --format-version 1 \
-        --manifest-path $manifest | from json | get packages | where manifest_path == $manifest | first }); \
-    let edges = ($packages | each {|package| $package.dependencies \
-        | each {|dependency| { package: $package.name, dependency: $dependency.name, kind: ($dependency.kind \
+    let layers = [[layer allowed]; [pvm [pvm/]] [proof [pvm/ proof/]]]; \
+    let edges = ($layers | each {|layer| let manifests = (glob $"($layer.layer)/**/Cargo.toml" \
+        --exclude ['**/target/**'] | where {|manifest| open --raw $manifest | str contains '[package]' }); \
+        if ($manifests | is-empty) { error make { msg: $"no package under ($layer.layer)/" } }; \
+        $manifests | each {|manifest| cargo metadata --no-deps --offline --format-version 1 \
+        --manifest-path $manifest | from json | get packages | where manifest_path == $manifest | first } \
+        | each {|package| $package.dependencies | each {|dependency| { layer: $layer.layer, \
+        allowed: $layer.allowed, package: $package.name, dependency: $dependency.name, kind: ($dependency.kind \
         | default normal), path: ($dependency.path? | default "" | if ($in | is-empty) { "" } else { $in \
-        | path relative-to $env.PWD }), source: ($dependency.source? | default "") } } } | flatten); \
+        | path relative-to $env.PWD }), source: ($dependency.source? | default "") } } } | flatten } | flatten); \
     let local = ($edges | where path != ""); \
-    let outside = ($local | where {|edge| not ($edge.path | str starts-with "pvm/") }); \
+    let outside = ($local | where {|edge| not ($edge.allowed | any {|prefix| $edge.path | str starts-with $prefix }) }); \
     print $"git crates allowed: ($edges | where {|edge| $edge.source | str starts-with 'git+' } | get dependency | uniq | str join ', ')"; \
-    for edge in $outside { print -e $"($edge.package) -> ($edge.dependency) \(($edge.kind)\): ($edge.path) is outside pvm/" }; \
-    if ($outside | is-not-empty) { error make { msg: "a package under pvm/ depends on a path outside pvm/" } }; \
-    print $"no package under pvm/ depends on a path outside it: ($packages | length) packages, ($local | length) path edges"
+    for edge in $outside { print -e $"($edge.package) -> ($edge.dependency) \(($edge.kind)\): ($edge.path) is outside ($edge.allowed | str join ' and ')" }; \
+    if ($outside | is-not-empty) { error make { msg: "a package depends on a path outside its layer" } }; \
+    print $"no package under pvm/ depends on a path outside it, nor one under proof/ outside pvm/ and proof/: ($edges | get package | uniq | length) packages, ($local | length) path edges"
 
 # The live runs of reads at a cut on the agent's model, with no proving:
 # the window's, the balance's and a small map's reads, re-traced, and the

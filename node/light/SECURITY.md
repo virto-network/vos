@@ -6,7 +6,7 @@ client that links it. It is descriptive, not a
 formal argument. The design is `docs/design/proving.md` §8 (the
 derivation, the statements, the library) and
 `docs/design/identity-and-authority.md` §7 (the in-space credential's
-threat model); what a verified proof proves is `pvm/proof/SECURITY.md`'s,
+threat model); what a verified proof proves is `proof/SECURITY.md`'s,
 and what a node does with one is `node/SECURITY.md`'s.
 
 The client that links it here is the `vos.credential` facility
