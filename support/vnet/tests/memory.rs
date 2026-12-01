@@ -2,7 +2,6 @@
 
 mod common;
 
-use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use common::{ALL, CONSENSUS, LIVENESS, MAX_FRAME, classes, with_frames, within};
@@ -19,12 +18,11 @@ fn hub(seed: u64) -> Hub {
 }
 
 fn peers(numbers: &[u8]) -> Vec<Peer> {
-    let unused: SocketAddr = "0.0.0.0:0".parse().unwrap();
     numbers
         .iter()
         .map(|number| Peer {
             key: k(*number),
-            address: unused,
+            address: None,
         })
         .collect()
 }

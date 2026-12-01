@@ -81,8 +81,8 @@ impl Admission {
     /// The configured peers, whose addresses have places of their own.
     pub fn set_peers(&self, peers: &[Peer]) {
         let mut listed = HashMap::new();
-        for peer in peers {
-            *listed.entry(address(peer.address.ip())).or_insert(0) += 1;
+        for peer in peers.iter().filter_map(|peer| peer.address) {
+            *listed.entry(address(peer.ip())).or_insert(0) += 1;
         }
         *self.listed.write().expect("the listed addresses") = listed;
     }
@@ -186,7 +186,7 @@ mod tests {
     fn peer_at(address: &str) -> Peer {
         Peer {
             key: [0; 32],
-            address: address.parse().unwrap(),
+            address: Some(address.parse().unwrap()),
         }
     }
 

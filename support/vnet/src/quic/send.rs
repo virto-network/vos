@@ -1,20 +1,23 @@
-//! The sending side: a link per peer, which dials it and writes its
-//! queued frames, each class and id on a stream of its own.
+//! The sending side: a link per peer, which dials it, or takes the
+//! connection a peer without an address makes, and writes its queued
+//! frames, each class and id on a stream of its own.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use event_listener::Event;
 use smol::future::FutureExt;
 use smol::stream::StreamExt;
 
 use super::executor::{Spawner, Tasks};
+use super::receive::Receiving;
 use super::{
-    CRYPTO_ERRORS, DIAL, FRAME_STREAMS, HEADER, Inner, MAX_BACKOFF, MIN_BACKOFF, SETTLED, code,
-    within,
+    CRYPTO_ERRORS, DIAL, FRAME_STREAMS, HEADER, Inbound, Inner, MAX_BACKOFF, MIN_BACKOFF, SETTLED,
+    code, within,
 };
-use crate::{Budgets, Class, Classes, Hold, Peer, Streams};
+use crate::{Budgets, Class, Classes, Hold, NodeKey, Peer, Streams};
 
 /// A frame on its way, holding its bytes in its peer's queue until it is
 /// written or lost.
@@ -26,8 +29,8 @@ pub(super) struct Outgoing {
     pub(super) queued: Instant,
 }
 
-/// The sending side to one peer: its queue, and the task that dials it and
-/// writes.
+/// The sending side to one peer: its queue, and the task that reaches it
+/// and writes.
 pub(super) struct Link {
     pub(super) peer: Peer,
     pub(super) frames: smol::channel::Sender<Outgoing>,
@@ -37,32 +40,49 @@ pub(super) struct Link {
     pub(super) connection: Arc<Mutex<Option<quinn::Connection>>>,
     /// The name the peer last dialed in with.
     pub(super) incarnation: Option<String>,
-    pub(super) task: smol::Task<()>,
+    /// For a peer without an address: what wakes the link once the peer's
+    /// connection into this node arrives.
+    pub(super) arrived: Option<Arc<Event>>,
+    /// None for a peer neither side can reach: its queue takes nothing.
+    task: Option<smol::Task<()>>,
 }
 
 impl Link {
     pub(super) fn spawn(inner: &Inner, peer: Peer) -> Self {
         let connection = Arc::default();
         let (frames, queued) = smol::channel::unbounded();
-        let client = super::client(
-            &inner.identity,
-            &inner.alpn,
-            peer.key,
-            Arc::clone(&inner.dialing),
-        );
-        let dialing = Dialing {
-            endpoint: inner.endpoint.clone(),
-            client,
-            address: peer.address,
-            name: inner.name(&peer.key),
-            classes: inner.classes.clone(),
-            quiet: inner.quiet,
-            spawner: inner.spawner.clone(),
+        let arrived = (peer.address.is_none() && inner.listens).then(|| Arc::new(Event::new()));
+        let path = match (peer.address, &arrived) {
+            (Some(address), _) => Some(Path::Dial(address)),
+            (None, Some(arrived)) => Some(Path::Answer {
+                inbound: Arc::clone(&inner.inbound),
+                arrived: Arc::clone(arrived),
+            }),
+            (None, None) => None,
         };
-        let task = inner
-            .spawner
-            .spawn(dialing.run(queued, Arc::clone(&connection)))
-            .expect("the network's executor runs while it is open");
+        let task = path.map(|path| {
+            let linking = Linking {
+                endpoint: inner.endpoint.clone(),
+                client: super::client(
+                    &inner.identity,
+                    &inner.alpn,
+                    peer.key,
+                    Arc::clone(&inner.dialing),
+                    inner.listens,
+                ),
+                key: peer.key,
+                path,
+                name: inner.name(&peer.key),
+                reads: (!inner.listens).then(|| inner.receiving.clone()),
+                classes: inner.classes.clone(),
+                quiet: inner.quiet,
+                spawner: inner.spawner.clone(),
+            };
+            inner
+                .spawner
+                .spawn(linking.run(queued, Arc::clone(&connection)))
+                .expect("the network's executor runs while it is open")
+        });
         Self {
             peer,
             frames,
@@ -75,59 +95,99 @@ impl Link {
             ),
             connection,
             incarnation: None,
+            arrived,
             task,
         }
     }
+
+    /// Whether the link still reaches for its peer, or never could.
+    pub(super) fn running(&self) -> bool {
+        self.task.as_ref().is_none_or(|task| !task.is_finished())
+    }
 }
 
-/// What a link dials with.
-struct Dialing {
+/// How a link reaches its peer.
+enum Path {
+    /// The peer's address: this node dials it.
+    Dial(SocketAddr),
+    /// No address: this node writes on the connection the peer makes to
+    /// it, woken by `arrived` when one comes.
+    Answer {
+        inbound: Arc<Mutex<Inbound>>,
+        arrived: Arc<Event>,
+    },
+}
+
+/// How a dial ended.
+enum Dialed {
+    Connected(quinn::Connection),
+    /// Refused, unanswered or lost: tried again after a backoff.
+    Failed,
+    /// The address cannot be dialed: the link is down for good.
+    Never,
+}
+
+/// What a link reaches its peer and writes with.
+struct Linking {
     endpoint: quinn::Endpoint,
     client: quinn::ClientConfig,
-    address: SocketAddr,
+    key: NodeKey,
+    path: Path,
     name: String,
+    /// On a node that takes no connection: what reads the peer's streams
+    /// on this node's dials, which it makes and keeps up with nothing to
+    /// send, as its peer can reach it on no other.
+    reads: Option<Receiving>,
     classes: Classes,
     quiet: Duration,
     spawner: Spawner,
 }
 
-impl Dialing {
-    /// Dial the peer whenever there is something to send, and write to it
-    /// until the connection closes.
+impl Linking {
+    /// Reach the peer whenever there is something to send, or always on a
+    /// node that takes no connection, and write to it until the
+    /// connection closes.
     async fn run(
         self,
         queued: smol::channel::Receiver<Outgoing>,
         held: Arc<Mutex<Option<quinn::Connection>>>,
     ) {
-        let address = self.address;
         let mut next = None;
         let mut backoff = MIN_BACKOFF;
+        let mut reading = Tasks::default();
         loop {
-            if next.is_none() {
+            if next.is_none() && self.reads.is_none() {
                 let Ok(frame) = queued.recv().await else {
                     return;
                 };
                 next = Some(frame);
             }
-            let dialed = self
-                .endpoint
-                .connect_with(self.client.clone(), address, &self.name);
-            let connecting = match dialed {
-                Ok(connecting) => connecting,
-                Err(error) => {
-                    tracing::warn!(%address, %error, "cannot dial a peer");
-                    return;
-                }
-            };
-            let timed_out = Err(quinn::ConnectionError::TimedOut);
-            let connection = match within(DIAL, connecting).await.unwrap_or(timed_out) {
-                Ok(connection) => connection,
-                Err(error) => {
-                    tracing::debug!(%address, %error, "dial failed");
-                    back_off(&mut backoff).await;
+            let address = match &self.path {
+                Path::Dial(address) => *address,
+                Path::Answer { inbound, arrived } => {
+                    let connection = answered(inbound, arrived, &self.key).await;
+                    // Frames handed to it are lost with it; the next
+                    // connection the peer makes takes the rest.
+                    self.write(&connection, &mut next, &queued).await;
                     continue;
                 }
             };
+            let connection = match self.dial(address).await {
+                Dialed::Connected(connection) => connection,
+                Dialed::Failed => {
+                    back_off(&mut backoff).await;
+                    continue;
+                }
+                Dialed::Never => return,
+            };
+            if let Some(receiving) = &self.reads {
+                let (receiving, connection, key) =
+                    (receiving.clone(), connection.clone(), self.key);
+                let read = async move { receiving.read(connection, key).await };
+                if !reading.spawn(&self.spawner, read) {
+                    return;
+                }
+            }
             *held.lock().expect("the connection") = Some(connection.clone());
             let connected = Instant::now();
             self.write(&connection, &mut next, &queued).await;
@@ -146,7 +206,28 @@ impl Dialing {
         }
     }
 
-    /// Write queued frames on `connection`, just made, until it closes. A
+    async fn dial(&self, address: SocketAddr) -> Dialed {
+        let dialed = self
+            .endpoint
+            .connect_with(self.client.clone(), address, &self.name);
+        let connecting = match dialed {
+            Ok(connecting) => connecting,
+            Err(error) => {
+                tracing::warn!(%address, %error, "cannot dial a peer");
+                return Dialed::Never;
+            }
+        };
+        let timed_out = Err(quinn::ConnectionError::TimedOut);
+        match within(DIAL, connecting).await.unwrap_or(timed_out) {
+            Ok(connection) => Dialed::Connected(connection),
+            Err(error) => {
+                tracing::debug!(%address, %error, "dial failed");
+                Dialed::Failed
+            }
+        }
+    }
+
+    /// Write queued frames on `connection` until it closes. A
     /// frame taken but not yet handed to a stream stays in `next`, for the
     /// next connection. A frame of a class with an age, taken once it has
     /// waited longer, is dropped. One handed to a connection that outlives
@@ -257,6 +338,20 @@ impl Dialing {
             let _ = writer.frames.try_send(frame);
             streams.insert(key, writer);
         }
+    }
+}
+
+/// The open connection peer `key` made into this node, once there is one.
+async fn answered(inbound: &Mutex<Inbound>, arrived: &Event, key: &NodeKey) -> quinn::Connection {
+    loop {
+        // Listening before the look, so a connection that arrives after
+        // it still wakes this.
+        let listener = arrived.listen();
+        let open = inbound.lock().expect("the inbound connections").open(key);
+        if let Some(connection) = open {
+            return connection;
+        }
+        listener.await;
     }
 }
 

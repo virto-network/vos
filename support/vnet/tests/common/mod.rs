@@ -85,7 +85,7 @@ pub fn vacant_address() -> SocketAddr {
 
 /// Node `number`'s configuration, on any port.
 pub fn config(number: u8) -> Config {
-    Config::new(secret(number), any_port(), ALPN.to_vec(), classes())
+    Config::new(secret(number), Some(any_port()), ALPN.to_vec(), classes())
 }
 
 pub fn bind(number: u8) -> (Quic, Arrivals) {
@@ -98,7 +98,7 @@ pub async fn rebind(number: u8, address: SocketAddr) -> (Quic, Arrivals) {
     loop {
         match Quic::bind(Config::new(
             secret(number),
-            address,
+            Some(address),
             ALPN.to_vec(),
             classes(),
         )) {
@@ -121,14 +121,14 @@ pub async fn rebind(number: u8, address: SocketAddr) -> (Quic, Arrivals) {
 pub fn peer_at(number: u8, address: SocketAddr) -> Peer {
     Peer {
         key: key(number),
-        address,
+        address: Some(address),
     }
 }
 
 pub fn peer_of(quic: &Quic) -> Peer {
     Peer {
         key: quic.key(),
-        address: quic.local_addr(),
+        address: Some(quic.local_addr()),
     }
 }
 
@@ -211,4 +211,20 @@ pub async fn silent(arrivals: &Arrivals, limit: Duration) -> bool {
             .await
     };
     within(limit, any).await.is_none()
+}
+
+/// Node `number`'s configuration as a node that takes no connection.
+pub fn dialer(number: u8) -> Config {
+    Config {
+        listen: None,
+        ..config(number)
+    }
+}
+
+/// Node `number`, by the key its secret gives, without an address.
+pub fn unaddressed(number: u8) -> Peer {
+    Peer {
+        key: key(number),
+        address: None,
+    }
 }

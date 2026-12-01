@@ -548,3 +548,35 @@ fn the_name_a_node_dials_with_is_one_peer_s_and_one_run_s() {
         assert_ne!(name(&restarted), first, "a new run dialed by its last name");
     });
 }
+
+/// A node that takes no connection dials a peer as soon as it lists it,
+/// with no name in the clear, grants the peer streams on that connection
+/// and reads them; and lets the connection go once the peer is removed.
+#[test]
+fn a_node_that_takes_no_connection_is_written_to_on_its_dial() {
+    smol::block_on(async {
+        let other = other_server(secret(1));
+        let (b, b_arrivals) = Quic::bind(dialer(2)).unwrap();
+        b.set_peers(vec![peer_at(1, other.local_addr().unwrap())]);
+        let connection = other.accept().await.unwrap().await.unwrap();
+        let name = connection
+            .handshake_data()
+            .unwrap()
+            .downcast::<quinn::crypto::rustls::HandshakeData>()
+            .unwrap()
+            .server_name;
+        assert_eq!(name, None, "a name was sent");
+        let mut stream = connection.open_uni().await.unwrap();
+        stream.write_all(&header(CONSENSUS, 1)).await.unwrap();
+        stream.write_all(&2u32.to_be_bytes()).await.unwrap();
+        stream.write_all(b"hi").await.unwrap();
+        let incoming = next(b_arrivals.queue(CONSENSUS)).await;
+        assert_eq!((incoming.from, &incoming.frame[..]), (key(1), &b"hi"[..]));
+        b.set_peers(Vec::new());
+        let closed = within(Duration::from_secs(5), connection.closed()).await;
+        assert!(
+            closed.is_some(),
+            "the connection to a removed peer stays open"
+        );
+    });
+}
