@@ -119,21 +119,24 @@ pub struct Config {
     pub alpn: Vec<u8>,
     pub classes: Classes,
     pub peers: Vec<Peer>,
-    /// Streams a peer may hold open at once on its connection to this
-    /// node: a long-lived stream per busy id and class, and the streams of
-    /// single frames. More wait for one to finish. Times a stream's window, it
-    /// bounds what a peer's streams not being read hold.
+    /// Streams a peer may hold open at once on the connection it writes on
+    /// to this node (its own dial, or on a node without `listen` this
+    /// node's): a long-lived stream per busy id and class, and the streams
+    /// of single frames. More wait for one to finish. Times a stream's
+    /// window, it bounds what a peer's streams not being read hold.
     pub streams: u32,
     /// A long-lived stream quiet for this long is finished, so streams
     /// held open are those of ids busy lately.
     pub quiet: Duration,
     /// A connection quiet for this long closes: [`IDLE`] by default. A
     /// node without `listen` keeps its connections up with keepalives at
-    /// a third of it.
+    /// a third of it; QUIC closes a connection at the shorter of both
+    /// sides' idle times, so its peers set theirs no shorter.
     pub idle: Duration,
     /// Whether a peer's connection into this node follows the peer to a
     /// new address (a NAT's new mapping), once QUIC has validated the new
     /// path. Off by default: such a connection then ends, by idling out.
+    /// A node without `listen` takes no connection, so it has none to move.
     pub migration: bool,
 }
 
@@ -300,7 +303,8 @@ impl Quic {
     /// Replace the peer table, without a restart: a peer gone loses its
     /// connections, both ways, and one at a new address the connection
     /// this node dialed. A peer without an address is written to on the
-    /// connection it makes to this node. Frames it sent that are already
+    /// connection it makes to this node, if this node listens; to a node
+    /// without `listen`, it is closed. Frames it sent that are already
     /// in the arrival queues stay there. Of peers listed twice under one
     /// key, the last counts; this node's own key is left out.
     pub fn set_peers(&self, peers: Vec<Peer>) {
@@ -677,5 +681,56 @@ mod tests {
             assert!(refused(Config { alpn, ..config() }));
         }
         assert!(Quic::bind(config()).is_ok());
+    }
+
+    /// The address a peer without an address connected from has places of
+    /// the peer's: with every place for other addresses taken, the peer's
+    /// next run from it still takes one, and is read.
+    #[test]
+    fn a_peer_s_last_address_has_its_places() {
+        let classes = Classes::new([ClassSpec {
+            priority: 0,
+            max_frame: 16,
+            arrivals: 16,
+            streams: Streams::PerId,
+            max_age: None,
+        }])
+        .unwrap();
+        let config =
+            |secret, listen| Config::new(secret, listen, b"test/1".to_vec(), classes.clone());
+        let (a, arrivals) =
+            Quic::bind(config([1; 32], Some("127.0.0.1:0".parse().unwrap()))).unwrap();
+        a.set_peers(vec![Peer {
+            key: crate::public_key(&[2; 32]),
+            address: None,
+        }]);
+        let run = || {
+            let (b, _arrivals) = Quic::bind(config([2; 32], None)).unwrap();
+            b.set_peers(vec![Peer {
+                key: a.key(),
+                address: Some(a.local_addr()),
+            }]);
+            b.send(a.key(), Class(0), 1, b"hello".to_vec()).unwrap();
+            b
+        };
+        let arrived = || {
+            smol::block_on(within(
+                Duration::from_secs(30),
+                arrivals.queue(Class(0)).recv(),
+            ))
+            .is_some_and(|incoming| incoming.is_ok())
+        };
+        let first = run();
+        assert!(arrived(), "the first run was not read");
+        let admission = &a.inner.admission;
+        let strangers: Vec<_> = (0..8u8)
+            .flat_map(|host| (0..8).map(move |_| std::net::Ipv4Addr::new(10, 0, host, 1)))
+            .map(|from| admission.take(from.into()))
+            .collect();
+        assert!(strangers.iter().all(Option::is_some));
+        assert!(admission.take("10.0.9.1".parse().unwrap()).is_none());
+        drop(first);
+        let _second = run();
+        assert!(arrived(), "the peer's next run was held off");
     }
 }

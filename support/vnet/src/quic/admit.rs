@@ -68,24 +68,42 @@ pub struct Admission {
 /// The configured keys' addresses.
 #[derive(Default)]
 struct Listed {
-    /// Each configured key's address, if it has one, and the address it
-    /// last connected from, if it has.
-    keys: HashMap<NodeKey, [Option<IpAddr>; 2]>,
-    /// The configured keys at each address, by either.
+    keys: HashMap<NodeKey, Addresses>,
+    /// The configured keys at each address, by either of a key's.
     at: HashMap<IpAddr, usize>,
 }
 
+/// A configured key's addresses.
+#[derive(Clone, Copy, Default)]
+struct Addresses {
+    /// The address it is listed with, if any.
+    listed: Option<IpAddr>,
+    /// The address it last connected from, if it has.
+    seen: Option<IpAddr>,
+}
+
+impl Addresses {
+    /// Each address once.
+    fn each(self) -> impl Iterator<Item = IpAddr> {
+        let seen = self.seen.filter(|seen| Some(*seen) != self.listed);
+        self.listed.into_iter().chain(seen)
+    }
+}
+
 impl Listed {
-    /// Count a key at `addresses`, once at each (`by` 1), or no longer
-    /// (`by` -1).
-    fn count(&mut self, [configured, seen]: [Option<IpAddr>; 2], by: isize) {
-        let seen = seen.filter(|seen| Some(*seen) != configured);
-        for address in [configured, seen].into_iter().flatten() {
-            let count = self.at.entry(address).or_insert(0);
-            *count = count.saturating_add_signed(by);
-            if *count == 0 {
-                self.at.remove(&address);
+    /// Key `key` at `addresses`, in place of where it was.
+    fn put(&mut self, key: NodeKey, addresses: Addresses) {
+        if let Some(earlier) = self.keys.insert(key, addresses) {
+            for address in earlier.each() {
+                let count = self.at.get_mut(&address).expect("a key's address counted");
+                *count -= 1;
+                if *count == 0 {
+                    self.at.remove(&address);
+                }
             }
+        }
+        for address in addresses.each() {
+            *self.at.entry(address).or_insert(0) += 1;
         }
     }
 }
@@ -113,17 +131,16 @@ impl Admission {
     pub fn set_peers(&self, peers: &[Peer]) {
         let mut listed = self.listed.write().expect("the listed addresses");
         let mut next = Listed::default();
+        // Of a key listed twice, the last counts.
         for peer in peers {
-            let seen = listed.keys.get(&peer.key).and_then(|[_, seen]| *seen);
-            let addresses = [
-                peer.address.map(|address| self::address(address.ip())),
-                seen,
-            ];
-            next.count(addresses, 1);
-            // Of a key listed twice, the last counts.
-            if let Some(earlier) = next.keys.insert(peer.key, addresses) {
-                next.count(earlier, -1);
-            }
+            let addresses = Addresses {
+                listed: peer.address.map(|address| self::address(address.ip())),
+                seen: listed
+                    .keys
+                    .get(&peer.key)
+                    .and_then(|addresses| addresses.seen),
+            };
+            next.put(peer.key, addresses);
         }
         *listed = next;
     }
@@ -136,15 +153,10 @@ impl Admission {
         let Some(&addresses) = listed.keys.get(key) else {
             return;
         };
-        let [configured, seen] = addresses;
-        let from = address(from);
-        if seen == Some(from) {
-            return;
+        let seen = Some(address(from));
+        if addresses.seen != seen {
+            listed.put(*key, Addresses { seen, ..addresses });
         }
-        listed.count(addresses, -1);
-        let addresses = [configured, Some(from)];
-        listed.count(addresses, 1);
-        listed.keys.insert(*key, addresses);
     }
 
     /// A place for a handshake from `from`, if its address has one left.

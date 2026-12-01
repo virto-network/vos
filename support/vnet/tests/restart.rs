@@ -10,7 +10,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use common::*;
-use vnet::quic::{Config, Quic};
+use vnet::quic::Quic;
 
 const PEER: &str = "VNET_RESTARTED_PEER";
 
@@ -242,16 +242,16 @@ fn a_silent_peer_redials_a_restarted_node_at_its_next_keepalive() {
         peer(&spec);
         return;
     }
-    // Keepalives every 3 s.
-    let idle = Duration::from_secs(9);
+    // Keepalives every 10 s.
+    let idle = vnet::quic::IDLE;
     let address = vacant_address();
-    let (b, arrivals) = Quic::bind(Config { idle, ..dialer(2) }).unwrap();
+    let (b, arrivals) = Quic::bind(dialer(2)).unwrap();
     b.set_peers(vec![peer_at(1, address)]);
     let spec = format!("listener,{address}");
     smol::block_on(async {
         let first = Run::start(TEST, spec.clone());
         assert_eq!(next(arrivals.queue(CONSENSUS)).await.frame, b"hello");
-        // A keepalive answered, so the old connection is fresh.
+        // Quiet, so that only a keepalive is left to reach the new run.
         smol::Timer::after(Duration::from_secs(1)).await;
         drop(first);
         let killed = Instant::now();
@@ -260,7 +260,7 @@ fn a_silent_peer_redials_a_restarted_node_at_its_next_keepalive() {
         let reached = killed.elapsed();
         println!("reached the new run {reached:?} after the old was killed");
         assert!(
-            reached < idle - Duration::from_secs(1),
+            reached < idle * 2 / 3,
             "the old connection idled out ({reached:?}) instead of being reset"
         );
     });

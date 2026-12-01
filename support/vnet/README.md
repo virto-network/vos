@@ -58,10 +58,14 @@ none, and lists each peer with its address or without one.
   default).
 - **A node without an address** (behind a NAT, say) takes no connection.
   It dials each peer that has an address as soon as the peer is listed,
-  keeps the connection up with keepalives at a third of its idle time,
-  and redials it whenever it drops, with the same backoff. It grants the
-  peer streams on that connection and reads them, and it sends no server
-  name. The peer, which lists it without an address, writes to it on the
+  keeps the connection up with keepalives at a third of its idle time
+  (QUIC closes a connection at the shorter of both sides' idle times, so
+  its peers set theirs no shorter), and redials it whenever it drops,
+  with the same backoff (past a few refusals, as rarely as once in the
+  default idle time). It grants the peer streams on that connection and
+  reads them, and it sends no server name. It binds a dual-stack socket
+  on any port; where the system has no IPv6, an IPv4 one, from which a
+  peer at an IPv6 address cannot be dialed. The peer, which lists it without an address, writes to it on the
   latest connection it made, and only there: one connection serves both
   ways, so the pair needs neither a second connection nor a run's name.
   A restarted node without an address simply dials again, and its new
@@ -109,8 +113,9 @@ What a sender can make a node spend, over QUIC:
   address (8, times the configured peers at that address; an IPv6
   address counts by its /64) and, for addresses no configured peer has,
   64 in all. A peer's address is the one it is listed with, if any, and
-  the one its key last connected from, until it connects from another.
-  A handshake has 10 s from a peer's address and 2 s from any other (as
+  the one its key last connected from (at its last handshake: a
+  connection that migrates does not move it), until it connects from
+  another. A handshake has 10 s from a peer's address and 2 s from any other (as
   long as a node of this crate waits for a dial); one that fails keeps
   its place for 1 s, so a stranger's address costs the node at most 8
   handshakes a second, and every stranger together 64, on the thread

@@ -611,7 +611,7 @@ fn strangers_do_not_hold_off_a_peer_s_redial() {
         let (b, _b_arrivals) = Quic::bind(dialer(2)).unwrap();
         b.set_peers(vec![peer_of(&a)]);
         send(&b, key(1), CONSENSUS, 1, b"again".to_vec()).await;
-        let again = within(Duration::from_secs(5), a_arrivals.queue(CONSENSUS).recv()).await;
+        let again = within(Duration::from_secs(10), a_arrivals.queue(CONSENSUS).recv()).await;
         let refused = strangers.refused() - refused;
         drop(strangers);
         assert!(refused > 0, "the strangers left places free");
