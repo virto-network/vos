@@ -149,6 +149,14 @@ debug = false
 [profile.release]
 lto = "fat"
 codegen-units = 1
+# sec1 0.7 and arti's ssh-key fork, which inlines its point decoding (the
+# gateway's and the light node's `tor` feature), at opt-level 2 or 3 panic
+# nightly-2026-03-20's MIR const evaluation (`discriminant.rs:128`);
+# neither is a hot path.
+[profile.release.package.sec1]
+opt-level = 1
+[profile.release.package.ssh-key-fork-arti]
+opt-level = 1
 
 # fjall's journal decoder debug-asserts on a torn item header, which its
 # release build recovers from as an incomplete tail: test recovery as the
