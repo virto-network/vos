@@ -129,7 +129,7 @@ fn raw(code: &[u8], bitmask: &[u8], regs: &[u64]) -> Vec<String> {
             verify_standalone(proof, root).expect("an honest raw proof verifies");
             verdicts.push("raw: proved".into());
         }
-        Err(error) => verdicts.push(format!("raw: {}", refused(&error))),
+        Err(error) => verdicts.push(format!("raw: {}", refused("raw", &error))),
     }
     verdicts
 }
@@ -155,7 +155,7 @@ fn kernel(code: &[u8], bitmask: &[u8]) -> Vec<String> {
     let segments = match prove_kernel(&trace.side_note, &shape, 1, &SEGMENT) {
         Ok(segments) => segments,
         Err(error) => {
-            verdicts.push(format!("kernel: {}", refused(&error)));
+            verdicts.push(format!("kernel: {}", refused("kernel", &error)));
             return verdicts;
         }
     };
@@ -193,19 +193,20 @@ fn traced(error: &KernelTraceError) -> String {
         .to_owned()
 }
 
-/// A proof's refusal, by its kind, and only the kinds an honest trace of
-/// this target may meet: a static jump to the halt address, a run stopped
-/// where no proof ends one (a fault, a panic at a transfer, out of gas but
-/// at a trap or a host call), a window no class holds or more segments
-/// than the gas buys. Any other, an honest trace's constraints unsatisfied
-/// among them, is a bug of the prover, and panics.
-fn refused(error: &SegmentError) -> String {
+/// A proof's refusal of `run` (raw or kernel), by its kind, and only the
+/// kinds an honest trace of this target may meet: a static jump to the halt
+/// address, a run stopped where no proof ends one (a fault, a panic at a
+/// transfer, out of gas but at a trap or a host call), a window no class
+/// holds or more segments than the gas buys. Any other, an honest trace's
+/// constraints unsatisfied among them, is a bug of the prover, and panics,
+/// naming its run.
+fn refused(run: &str, error: &SegmentError) -> String {
     match error {
         SegmentError::Transfer => "transfer".into(),
         SegmentError::Stop => "stop".into(),
         SegmentError::Shape { overflow: true, .. } => "shape".into(),
         SegmentError::Segments => "segments".into(),
-        other => panic!("an honest trace refused: {other:?}"),
+        other => panic!("an honest {run} trace refused: {other:?}"),
     }
 }
 
