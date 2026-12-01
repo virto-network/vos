@@ -13,8 +13,8 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 
 use vos_pvm_proof::core::tracing::TracingPvm;
+use vos_pvm_proof::standalone::verify_standalone;
 use vos_pvm_proof::{Commitment, SideNote, prove};
-use vos_pvm_proof_verifier::verify_standalone;
 
 fn trace_reverse_bytes_program() -> (Vec<u8>, Vec<u8>, Vec<vos_pvm_proof::core::step::PvmStep>) {
     let mut regs = [0u64; PVM_REGISTER_COUNT];

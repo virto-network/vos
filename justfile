@@ -53,14 +53,12 @@ build-bench-guests:
         pvm/bench/guests/hash-precompile pvm/bench/guests/poseidon2 pvm/bench/guests/diverse] { do { cd $guest; \
         cargo build --release --target ../../../guest/riscv64em-vos.json } } }
 
-# Cross-host checks that need the bench guests. The bench tests that prove
-# run in `test-bench-proof`.
+# Cross-host checks that need the bench guests, and the precompile's
+# agreement traced (`vos-pvm-proof`'s `bench` suite). The bench guests'
+# proofs run in `test-proof`.
 test-bench: build-bench-guests
     cargo test -p vos-pvm-bench
-
-# Bench tests that prove end to end, one at a time. Memory-heavy.
-test-bench-proof: build-bench-guests
-    cargo test -p vos-pvm-bench --features prove --test diverse_proof --test precompile_tamper -- --test-threads=1
+    cargo test -p vos-pvm-proof --test bench precompile_agreement::
 
 # Machine benches: snapshots of suspended workflows, and nested invocation.
 bench: build-bench-guests
@@ -82,8 +80,9 @@ bench-segments:
 # cut and proved over its shape, the kernels' leaves and the window
 # kernel's folds proved on the recursion AIR, the window's and the
 # balance's whole runs folded and wrapped under format 39, their
-# statements judged at the model venue against the space's anchors, and
-# the fixtures checked against their generator and judged in Wasm.
+# statements judged at the model venue against the space's anchors, the
+# fixtures checked against their generator and judged in Wasm, and the
+# bench's guests proved end to end and refused when tampered with.
 # The repository's constants (`pvm/proof/src/constants.rs`) are recomputed
 # with and without `debug-internals`, and the prover worker's throughput at
 # the default window length is measured (`vos-kernel-tests`' `throughput`).
@@ -109,8 +108,9 @@ bench-segments:
 # one test at a time, the device format's leakage gate (47's)
 # among them. Last, the wrap files the suites wrote
 # checked to be final wraps alone, and the carrier audit (`test-carriers`).
-test-proof: build-test-actors build-programs build-final-verify judge-wasm
+test-proof: build-test-actors build-programs build-final-verify judge-wasm build-bench-guests
     cargo test -p vos-pvm-proof --features debug-internals --lib --bins --test gates --test isa --test pool -- --test-threads=2
+    cargo test -p vos-pvm-proof --test bench -- diverse_proof:: precompile_tamper:: --test-threads=1
     cargo test -p vos-kernel-tests --features debug-internals --lib --test witness_input -- --test-threads=2
     for test in (cargo test -p vos-pvm-proof --features debug-internals --test kernel -- --list --format terse \
         | lines | where {|line| $line ends-with ': test' } | each {|line| $line \
@@ -291,7 +291,7 @@ doc-check:
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vraft --features sim --no-deps --quiet }
 
 # The lints of every feature set the gates build: the workspace's, the
-# bench's proving tests, the fault build, `vos` without its defaults, the
+# fault build, `vos` without its defaults, the
 # proof crate's debug outputs, the model venue and Kreivo's mock, and the
 # libraries alone where their tests turn features on. The venue crates'
 # own rules (`clippy.toml` in `pvm/proof/statement`, `node/venue`,
@@ -305,7 +305,6 @@ clippy:
     cargo clippy -p vos-venue --all-targets --quiet -- -D warnings
     cargo clippy -p vos-http --all-targets --quiet -- -D warnings
     cargo clippy -p vos-light --lib --quiet -- -D warnings
-    cargo clippy -p vos-pvm-bench --features prove --all-targets --quiet -- -D warnings
     cargo clippy -p vos-cli --features faults --all-targets --quiet -- -D warnings
     cargo clippy -p vos-cli --no-default-features --all-targets --quiet -- -D warnings
     cargo clippy -p vos-pvm-proof --features debug-internals --all-targets --quiet -- -D warnings
@@ -797,10 +796,9 @@ check-no-leaks: (_forbidden "tools" "venue-model" "venue-mock" "seeded-masks" "d
 # The builds without std, for an embedded target on core and alloc
 # alone, built from the toolchain's source. merkle-crdt, without its
 # `std` feature. vraft, the Raft core, with and without its simulator
-# (the `sim` feature). The proof verifier, which reads every admitted
-# format, with the proof crate's verifier path under it: both are
-# `no_std` crates, so a `std` path in either fails the build. The
-# verifier builds for
+# (the `sim` feature). The segment's native verifier, which reads every
+# admitted format: the proof crate without its `prover` feature, a
+# `no_std` crate, so a `std` path fails the build. It builds for
 # the same embedded target, where no dependency has std either, and for
 # wasm32, the target of an on-chain verifier; the workspace's toolchain file
 # installs wasm32.
@@ -822,8 +820,8 @@ check-no-std:
     cargo build -p merkle-crdt --no-default-features --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     cargo build -p vraft --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     cargo build -p vraft --features sim --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
-    cargo build -p vos-pvm-proof-verifier --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
-    cargo build -p vos-pvm-proof-verifier --target wasm32-unknown-unknown
+    cargo build -p vos-pvm-proof --no-default-features --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
+    cargo build -p vos-pvm-proof --no-default-features --target wasm32-unknown-unknown
     cargo build -p vos-pvm-final-verifier --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     with-env { RUSTFLAGS: "-Zallow-features=" } { cargo build -p vos-pvm-final-verifier --target wasm32-unknown-unknown --target-dir target/no-nightly-features }
     cargo build -p vos-anchor --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
@@ -1102,11 +1100,11 @@ check-programs:
 # that differ from `base` and of every package depending on them
 # (`tools/gates/changed.nu`), each test in nextest's `default` profile,
 # which leaves the heavy binaries out. The suites that prove (the proof
-# crate's, the bench's, the agent's kernels' and the phone bench's) are left
-# to `gate` and `slow`. The guests are built when a package that runs them
-# is tested: the venues' refine programs for the statement's crates, the
-# test actors and the agent's programs for the testkit and every package
-# depending on it.
+# crate's but its native verifier's, the bench's, the agent's kernels' and
+# the phone bench's) are left to `gate` and `slow`. The guests are built
+# when a package that runs them is tested: the venues' refine programs for
+# the statement's crates, the test actors and the agent's programs for the
+# testkit and every package depending on it.
 check base="origin/vos-core": fmt-check
     let changed = (nu tools/gates/changed.nu {{base}} | complete); \
         if $changed.exit_code != 0 { print -e $changed.stderr; error make { msg: "check: the changed packages could not be read" } }; \
@@ -1123,23 +1121,24 @@ check base="origin/vos-core": fmt-check
         | each {|row| $"($row.package)/($row.feature)" }); \
         let flags = if ($features | is-empty) { [] } else { [--features ($features | str join ',')] }; \
         if ($tested | is-not-empty) { cargo nextest run --no-tests=pass ...($tested | each {|p| [-p $p] } | flatten) \
-        ...$flags } }
+        ...$flags }; \
+        if "vos-pvm-proof" in $selected { cargo nextest run -p vos-pvm-proof --test verifier } }
 
 # A step's gate, on the whole tree: every check but the prover suites. The
 # recipes it depends on, then every test binary of the workspace (nextest's
 # `gate` profile) but the suites that prove; the node's crash harnesses,
 # each its own harness, which nextest cannot list; the recursion AIR's
 # suites that share their proofs in one process; the proof crate's library
-# tests; the guests' heap peak; the doc tests; then the suites outside the
-# workspace's default build (the gateway's onion and SSH ports with the
-# demo, the light node's Tor client, the `vos.credential` facility), the
-# reads at a cut and the slow fault runs.
+# tests and its native verifier's; the guests' heap peak; the doc tests;
+# then the suites outside the workspace's default build (the gateway's
+# onion and SSH ports with the demo, the light node's Tor client, the
+# `vos.credential` facility), the reads at a cut and the slow fault runs.
 gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-actors build-programs
     cargo nextest run --profile gate --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash
     cargo test -p vos-pvm-recair --test recursion --test gates -- --test-threads=4 --skip wrap_files::
-    cargo nextest run --profile gate -p vos-pvm-proof --lib
+    cargo nextest run --profile gate -p vos-pvm-proof --lib --test verifier
     cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
     cargo test --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-pvm-recair --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures --doc
     just test-gateway-onion
@@ -1152,8 +1151,8 @@ gate: fmt-check clippy doc-check deny check-locks check-layers check-device-veri
 # The milestone tier, after `gate` (it holds the proving suites alone),
 # under a 12 GiB memory cap on a host for proving, e.g.
 # `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just slow`:
-# the bench's proving tests, the prover suites and the carrier audit
-# (`test-proof`), the release binary's scan and the fuzz targets.
+# the prover suites and the carrier audit (`test-proof`), the release
+# binary's scan and the fuzz targets.
 # `medium`: the leakage tests at their medium N and the fuzz targets a
 # minute each; `full`, before a release: the leakage tests at their full N
 # (2,000 proofs a witness on the small circuit, 32 on the real wrap, 256 a
@@ -1162,7 +1161,6 @@ gate: fmt-check clippy doc-check deny check-locks check-layers check-device-veri
 # their own thread limits.
 slow mode="medium":
     if "{{mode}}" not-in [medium full] { error make { msg: "slow takes `medium` or `full`" } }
-    just test-bench-proof
     if "{{mode}}" == "full" { with-env { LEAKAGE_N: "2000", LEAKAGE_WRAP_N: "32", LEAKAGE_SEGMENT_N: "256" } { just test-proof } } else { just test-proof }
     just check-release-names
     just fuzz (if "{{mode}}" == "full" { 300 } else { 60 })

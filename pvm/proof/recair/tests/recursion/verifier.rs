@@ -475,7 +475,7 @@ fn a_shape_the_native_verifier_refuses_builds_no_circuit() {
                 &real.shape.config(),
                 &real.shape.stark.layout.security_shape
             ),
-            Ok(vos_pvm_proof_verifier::proof_security_bits(&real.proof).unwrap())
+            Ok(vos_pvm_proof::standalone::proof_security_bits(&real.proof).unwrap())
         );
     }
     let refusal = |format: &'static Format, log_sizes: &[u32]| {

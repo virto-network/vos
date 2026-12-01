@@ -19,7 +19,6 @@ libfuzzer-sys = "0.4"
 arbitrary = { version = "1", features = ["derive"] }
 vos-pvm = { path = "../../runtime" }
 vos-pvm-proof = { path = ".." }
-vos-pvm-proof-verifier = { path = "../verifier" }
 # The final verifier on the bytes a venue receives: arbitrary bytes, and the
 # golden wrap's bytes and structure mutated.
 vos-pvm-final-verifier = { path = "../final-verifier" }

@@ -17,7 +17,7 @@
 # verifier kit's five crates, the JAM statements service, the device
 # verifier, the segment's native verifier and the column derives.
 const audited = [anchor/src statement/src final-verifier/src recair-air/src poseidon2/src statement/service/src
-    device/src verifier/src derive/src]
+    device/src derive/src]
 # Of those, the tests', the vectors' and the harnesses' files.
 const unaudited = [anchor/src/suite.rs anchor/src/tests.rs anchor/src/vectors.rs statement/src/fixtures.rs]
 

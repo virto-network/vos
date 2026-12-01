@@ -20,7 +20,7 @@
 //! masked proof (47) over the device chips ([`device`], [`masked`]), which
 //! `vos-pvm-device` proves and a space's ingress verifies. The
 //! segment's native verifier, the one a leaf is held to, is
-//! `vos-pvm-proof-verifier`'s `verify_standalone`.
+//! [`standalone::verify_standalone`].
 //!
 //! ```no_run
 //! use vos_pvm_proof::{format::SEGMENT, kernel::trace_kernel, prove_kernel};
@@ -81,8 +81,8 @@
 //!   kernel's program id pins). [`prove`] / [`prove_format`] prove a segment
 //!   over the chips its steps select, the tests' and the gates'.
 //! - **Verify** — [`verify`] (prover-side, with the SideNote); the
-//!   side-note-free verifier is `verify_standalone` in the
-//!   `vos-pvm-proof-verifier` crate.
+//!   side-note-free verifier is [`standalone::verify_standalone`], built
+//!   without `prover` too.
 //!
 //! Core types: [`Proof`], [`SegmentState`], [`SideNote`], [`PcsConfig`],
 //! [`FriConfig`].
@@ -129,7 +129,7 @@ pub mod proof;
 pub mod segment;
 pub mod sparse_memory;
 // The native segment verifier from a proof and its preprocessed root, the
-// one copy of its checks (`vos-pvm-proof-verifier`'s `verify_standalone`).
+// one copy of its checks.
 pub mod standalone;
 pub mod trace;
 
@@ -406,8 +406,8 @@ pub use side_note::SideNote;
 pub use stwo::core::fri::FriConfig;
 pub use stwo::core::pcs::PcsConfig;
 // ── Verify (prover-side, with the SideNote): the stable surface ───────
-// The side-note-FREE deployer verifier lives in the `vos-pvm-proof-verifier` crate
-// (`verify_standalone`) — no_std, no prover deps.
+// The side-note-free verifier is `standalone::verify_standalone`, no_std,
+// with no prover dependency.
 #[cfg(feature = "prover")]
 pub use verify::{DEFAULT_MAX_LOG_SIZE, verify};
 // Advanced verify surface (explicit components)

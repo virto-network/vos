@@ -6,8 +6,7 @@
 
 use std::sync::OnceLock;
 
-#[path = "../../tests/common/every_chip.rs"]
-mod every_chip;
+use crate::every_chip;
 
 use stwo::core::fields::m31::BaseField;
 use stwo::core::proof::StarkProof;
@@ -19,8 +18,8 @@ use vos_pvm_proof::format::{self, Format};
 use vos_pvm_proof::pcs::PcsStack;
 use vos_pvm_proof::poseidon2::{P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use vos_pvm_proof::security::SecurityBits;
+use vos_pvm_proof::standalone::{proof_security_bits, verify_standalone};
 use vos_pvm_proof::{Proof, SideNote};
-use vos_pvm_proof_verifier::{proof_security_bits, verify_standalone};
 
 /// Six chained Add64s and a trap: seven steps over 4 MiB of memory.
 fn side_note() -> SideNote {

@@ -5,9 +5,10 @@ use vos_pvm::interpreter::Interpreter;
 use vos_pvm_proof::pcs::PcsStack;
 use vos_pvm_proof::poseidon2::{P2MerkleChannel, P2MerkleHasher};
 
+use vos_pvm_proof::Commitment;
 use vos_pvm_proof::core::tracing::TracingPvm;
+use vos_pvm_proof::standalone::verify_standalone;
 use vos_pvm_proof::{Proof, SideNote, prove};
-use vos_pvm_proof_verifier::{CommitmentHash, verify_standalone};
 
 /// The Poseidon2-M31 Stark proof of a `format::SEGMENT` proof.
 fn stark(proof: &mut Proof) -> &mut StarkProof<P2MerkleHasher> {
@@ -22,7 +23,7 @@ fn stark_ref(proof: &Proof) -> &StarkProof<P2MerkleHasher> {
 fn assert_hostile_proof_rejected_without_panic(
     label: &str,
     proof: Proof,
-    preprocessed_commitment: CommitmentHash,
+    preprocessed_commitment: Commitment,
     side_note: &SideNote,
 ) {
     let standalone = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -342,7 +343,7 @@ fn standalone_verify_rejects_wrong_commitment() {
     let proof = prove(&mut side_note).expect("proving failed");
 
     // Use a wrong commitment
-    let wrong_commitment = vos_pvm_proof_verifier::CommitmentHash::Poseidon2M31(Default::default());
+    let wrong_commitment = vos_pvm_proof::Commitment::Poseidon2M31(Default::default());
 
     let result = verify_standalone(proof, wrong_commitment);
     assert!(
@@ -421,7 +422,7 @@ fn standalone_verify_rejects_weak_pcs_config() {
     let preprocessed_commitment = proof.preprocessed_commitment().unwrap();
     let weak = mutate_pcs_config(proof, |config| config.pow_bits = 0);
 
-    let err = vos_pvm_proof_verifier::verify_standalone(weak, preprocessed_commitment)
+    let err = vos_pvm_proof::standalone::verify_standalone(weak, preprocessed_commitment)
         .expect_err("verify_standalone must refuse a weakened config");
     let msg = format!("{err:?}");
     assert!(
@@ -453,7 +454,7 @@ fn standalone_verify_rejects_oversized_log_size() {
     let mut side_note = SideNote::new(steps, code, bitmask);
     let mut proof = prove(&mut side_note).expect("proving failed");
     let preprocessed_commitment = proof.preprocessed_commitment().unwrap();
-    proof.log_sizes[0] = vos_pvm_proof_verifier::DEFAULT_MAX_LOG_SIZE + 1;
+    proof.log_sizes[0] = vos_pvm_proof::proof::MAX_PROOF_LOG_SIZE + 1;
 
     let err = verify_standalone(proof, preprocessed_commitment)
         .expect_err("a log size past the cap is refused");
@@ -511,11 +512,11 @@ fn standalone_verify_refuses_a_boundary_timestamp_past_its_bound() {
         &std::fs::read(format!("{fixtures}/segment-41.proof")).expect("the format-41 fixture"),
     )
     .expect("a proof");
-    let root: CommitmentHash = postcard::from_bytes(
+    let root: Commitment = postcard::from_bytes(
         &std::fs::read(format!("{fixtures}/segment-41.root")).expect("its root"),
     )
     .expect("a root");
-    assert!(proof.final_state.timestamp < vos_pvm_proof_verifier::TIMESTAMP_BOUND);
+    assert!(proof.final_state.timestamp < vos_pvm_proof::standalone::TIMESTAMP_BOUND);
     for initial in [true, false] {
         let mut forged = proof.clone();
         let state = if initial {

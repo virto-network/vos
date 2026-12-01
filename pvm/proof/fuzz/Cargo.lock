@@ -1445,17 +1445,8 @@ dependencies = [
  "vos-pvm-final-verifier",
  "vos-pvm-program",
  "vos-pvm-proof",
- "vos-pvm-proof-verifier",
  "vos-statement",
  "vos-statement-service",
-]
-
-[[package]]
-name = "vos-pvm-proof-verifier"
-version = "0.1.0"
-dependencies = [
- "stwo",
- "vos-pvm-proof",
 ]
 
 [[package]]

@@ -36,7 +36,6 @@ members = [
     "pvm/proof/statement/service",
     "pvm/proof/anchor",
     "pvm/proof/derive",
-    "pvm/proof/verifier",
     "pvm/proof/corpus",
     "pvm/bench",
     "support/merkle-crdt",
@@ -86,7 +85,6 @@ default-members = [
     "pvm/proof/statement/service",
     "pvm/proof/anchor",
     "pvm/proof/derive",
-    "pvm/proof/verifier",
     "pvm/proof/corpus",
     "pvm/bench",
     "support/merkle-crdt",
@@ -181,8 +179,6 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.vos-pvm-proof]
 opt-level = 3
-[profile.dev.package.vos-pvm-proof-verifier]
-opt-level = 3
 # The window kernel's test builds a tree of a million rows, hashing in
 # software.
 [profile.dev.package.vos-tree]
@@ -229,7 +225,7 @@ s4-server = { git = "https://codeberg.org/Virto/s4", rev = "4735ed5edb37fe2ab2b4
 fjall = "=3.1.13"
 vos-pvm-proof = { path = "pvm/proof" }
 vos-pvm-proof-derive = { path = "pvm/proof/derive" }
-vos-pvm-proof-verifier = { path = "pvm/proof/verifier" }
+vos-pvm-bench = { path = "pvm/bench" }
 vos-pvm-precompiles = { path = "pvm/proof/precompiles" }
 vos-pvm-poseidon2 = { path = "pvm/proof/poseidon2" }
 vos-pvm-recair-air = { path = "pvm/proof/recair-air" }

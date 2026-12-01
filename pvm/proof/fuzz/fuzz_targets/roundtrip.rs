@@ -17,8 +17,8 @@ use vos_pvm_proof::core::tracing::TracingPvm;
 use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::kernel::{kernel_side_note, trace_kernel, KernelTraceError};
 use vos_pvm_proof::shape::KernelShape;
+use vos_pvm_proof::standalone::verify_standalone;
 use vos_pvm_proof::{program_commitment_for_shape, prove, prove_kernel, SegmentError};
-use vos_pvm_proof_verifier::verify_standalone;
 
 /// Bounds for fuzz input — keep proving fast (single-digit seconds per
 /// case) so the fuzzer covers ground.

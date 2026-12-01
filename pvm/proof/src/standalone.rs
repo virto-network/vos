@@ -1,9 +1,16 @@
 //! The native verifier of a segment proof, from the proof and its
 //! program's preprocessed root alone, no trace: the one copy of its checks.
-//! `vos-pvm-proof-verifier` re-exports it as its `verify_standalone`, the
-//! reference a leaf circuit is held to; [`crate::verify`] (the prover's,
-//! with the side note) is this verifier against the root it commits again
-//! from the side note.
+//! [`verify_standalone`] is the reference a leaf circuit is held to: the
+//! recursion's in-AIR verifier (`vos-pvm-recair`'s leaf) replays the checks
+//! it makes (`docs/design/proving.md` A.1), and the recursion's tests hold
+//! the leaf to it, but for the boundary timestamps' bound
+//! ([`TIMESTAMP_BOUND`]), which the leaf takes from the fold chain instead.
+//! [`crate::verify`] (the prover's, with the side note) is this verifier
+//! against the root it commits again from the side note.
+//! [`verify_kernel_segment`] and [`verify_kernel_chain`] add a kernel's
+//! shape and entry, its program id's preimage. No production path calls
+//! them: a node verifies a kernel's segments inside its leaves, and a venue
+//! the wrap alone.
 //!
 //! The order: the proof's structure and its component mask; its shape and
 //! dimensions against the AIR the mask selects; the format's floors and
@@ -27,6 +34,7 @@ use crate::framework_access::{
     AllLookupElements, create_verifier_components, draw_all_lookup_elements,
 };
 use crate::pcs::{Commitment, PcsStack, ProofHash};
+use crate::program_id::{ENTRY_TIMESTAMP, HALT_PC, KernelEntry, KernelProgram};
 use crate::proof::{MAX_PROOF_LOG_SIZE, Proof};
 
 /// The bound on a segment's boundary timestamps: both of a verified
@@ -341,4 +349,91 @@ fn verify_on<MC: PcsStack>(
         commitment_scheme,
         stark_proof,
     )
+}
+
+/// The class of a segment of a kernel's run, from its structure alone: its
+/// format the kernel's, its chips exactly the shape's, more or fewer
+/// refused, its log sizes exactly one class's.
+fn kernel_segment_class(
+    proof: &Proof,
+    program: &KernelProgram,
+) -> Result<usize, VerificationError> {
+    if proof.format_version != program.format {
+        return Err(VerificationError::InvalidStructure(format!(
+            "the proof's format {} is not its kernel's, {}",
+            proof.format_version, program.format
+        )));
+    }
+    program
+        .shape
+        .class_of(proof.component_mask, &proof.log_sizes)
+        .map_err(VerificationError::from)
+}
+
+/// Verify a segment of a kernel's run against its program, the preimage of
+/// its program id ([`crate::program_id`]): its format, its chips
+/// exactly the shape's, more or fewer refused, its log sizes exactly one
+/// class's, then [`verify_standalone`] against that class's preprocessed
+/// root. The shape is checked before any cryptographic work, so a proof of
+/// another shape costs its structure alone. Returns the segment's class.
+pub fn verify_kernel_segment(
+    proof: Proof,
+    program: &KernelProgram,
+) -> Result<usize, VerificationError> {
+    program.check()?;
+    let class = kernel_segment_class(&proof, program)?;
+    verify_standalone(proof, program.preprocessed_roots[class])?;
+    Ok(class)
+}
+
+/// Verify a whole run of a kernel, a chain of its segments, against its
+/// program and its entry ([`KernelEntry::of`] the kernel's blob): the first
+/// segment starts where the loader starts the kernel, at its entry pc, at
+/// timestamp 1, with the loader's registers and the kernel's image root;
+/// each continues the one before; the last ends at the halt; and each is a
+/// segment of the kernel ([`verify_kernel_segment`]). Every structural
+/// check runs before any cryptographic one, and verifying a proof consumes
+/// it, so the chain is taken whole. Returns the run's final
+/// registers: its output's address and length in φ7 and φ8, its io-hash
+/// in φ9 to φ12.
+pub fn verify_kernel_chain(
+    proofs: Vec<Proof>,
+    program: &KernelProgram,
+    entry: &KernelEntry,
+) -> Result<[u64; 13], VerificationError> {
+    let refuse = |reason: &str| {
+        Err(VerificationError::InvalidStructure(format!(
+            "verify_kernel_chain: {reason}"
+        )))
+    };
+    let (Some(first), Some(last)) = (proofs.first(), proofs.last()) else {
+        return refuse("empty proof chain");
+    };
+    program.check()?;
+    let start = &first.initial_state;
+    if start.timestamp != ENTRY_TIMESTAMP {
+        return refuse("the first segment does not start at the run's first timestamp");
+    }
+    if start.pc != entry.pc {
+        return refuse("the first segment does not start at the kernel's entry");
+    }
+    if start.registers != entry.registers {
+        return refuse("the first segment does not start with the loader's registers");
+    }
+    if start.memory_root != program.image_root {
+        return refuse("the first segment does not start at the kernel's image root");
+    }
+    if last.final_state.pc != HALT_PC {
+        return refuse("the last segment does not end at the halt");
+    }
+    crate::proof::check_continuity(&proofs)?;
+    let classes = proofs
+        .iter()
+        .map(|proof| kernel_segment_class(proof, program))
+        .collect::<Result<Vec<_>, _>>()?;
+    let registers = last.final_state.registers;
+    for (proof, class) in proofs.into_iter().zip(classes) {
+        verify_standalone(proof, program.preprocessed_roots[class])?;
+    }
+    Ok(registers)
 }

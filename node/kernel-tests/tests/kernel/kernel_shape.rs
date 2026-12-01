@@ -22,14 +22,13 @@ use vos_pvm_compiler::shape as derived_shape;
 use vos_pvm_proof::chip_idx;
 use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::kernel::{KernelTrace, kernel_side_note, trace_kernel};
+use vos_pvm_proof::program_id::{ENTRY_TIMESTAMP, HALT_PC};
 use vos_pvm_proof::program_id::{KernelEntry, KernelProgram, LeafCircuits};
 use vos_pvm_proof::segment::SegmentCursor;
 use vos_pvm_proof::shape::{KernelShape, ProofShape};
+use vos_pvm_proof::standalone::{verify_kernel_chain, verify_kernel_segment, verify_standalone};
 use vos_pvm_proof::{
     Proof, SegmentError, program_commitment_for_shape, prove_kernel, prove_shaped,
-};
-use vos_pvm_proof_verifier::{
-    ENTRY_TIMESTAMP, HALT_PC, verify_kernel_chain, verify_kernel_segment, verify_standalone,
 };
 use vos_testkit::model::Model;
 use vos_testkit::programs::{derived, method};

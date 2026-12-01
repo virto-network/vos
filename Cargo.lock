@@ -8673,7 +8673,6 @@ dependencies = [
  "vos-pvm-precompiles",
  "vos-pvm-program",
  "vos-pvm-proof",
- "vos-pvm-proof-verifier",
  "vos-pvm-recair",
  "vos-statement",
  "vos-testkit",
@@ -8853,9 +8852,7 @@ dependencies = [
  "lz4_flex 0.11.6",
  "vos-pvm",
  "vos-pvm-compiler",
- "vos-pvm-poseidon2",
  "vos-pvm-program",
- "vos-pvm-proof",
 ]
 
 [[package]]
@@ -8962,6 +8959,7 @@ dependencies = [
  "stwo-constraint-framework",
  "vos-abi",
  "vos-pvm",
+ "vos-pvm-bench",
  "vos-pvm-compiler",
  "vos-pvm-final-verifier",
  "vos-pvm-poseidon2",
@@ -8969,7 +8967,6 @@ dependencies = [
  "vos-pvm-program",
  "vos-pvm-proof",
  "vos-pvm-proof-derive",
- "vos-pvm-proof-verifier",
  "vos-pvm-recair",
  "vos-pvm-recair-air",
  "vos-statement",
@@ -8984,16 +8981,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 1.0.109",
-]
-
-[[package]]
-name = "vos-pvm-proof-verifier"
-version = "0.1.0"
-dependencies = [
- "postcard",
- "stwo",
- "vos-pvm",
- "vos-pvm-proof",
 ]
 
 [[package]]
@@ -9019,7 +9006,6 @@ dependencies = [
  "vos-pvm-precompiles",
  "vos-pvm-program",
  "vos-pvm-proof",
- "vos-pvm-proof-verifier",
  "vos-pvm-recair",
  "vos-pvm-recair-air",
  "vos-statement",

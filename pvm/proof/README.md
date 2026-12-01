@@ -30,7 +30,7 @@ classes and proved to one final proof:
 
 | Format | Proof | Proved by | Verified by |
 |---|---|---|---|
-| 41 | a segment, over its kernel's shape | `vos-pvm-proof` (`prove_kernel`, `prove_shaped`) | its leaf; natively `vos-pvm-proof-verifier`, the reference a leaf is held to |
+| 41 | a segment, over its kernel's shape | `vos-pvm-proof` (`prove_kernel`, `prove_shaped`) | its leaf; natively `vos-pvm-proof`'s `standalone`, the reference a leaf is held to |
 | 32 | a leaf (a segment verified) and a fold (two children verified) | `vos-pvm-recair` (`tree::prove_run`) | the fold above it, the wrap; natively `vos-pvm-recair` |
 | 39 | the wrap, masked: the run's program id and io-hash | `vos-pvm-recair` (`tree::prove_final`) | `vos-pvm-final-verifier`, which a venue runs through `vos-statement`: natively, in a chain's runtime through the verifier kit (`kit/`), or as the JAM statements service (`statement-service.elf`) |
 
@@ -42,8 +42,7 @@ classes and proved to one final proof:
 
 | Package | Purpose |
 |---|---|
-| `vos-pvm-proof` | the segment AIR: trace, prove, the format registry, the device chips |
-| `vos-pvm-proof-verifier` | the segment's native verifier, `no_std` |
+| `vos-pvm-proof` | the segment AIR: trace, prove, the format registry, the device chips; without `prover`, the segment's native verifier, `no_std` |
 | `vos-pvm-recair-air` | the recursion AIR's columns and constraints, and the format registry's plain data, `no_std` |
 | `vos-pvm-recair` | the recursion: leaves, folds, the wrap, the masked prover |
 | `vos-pvm-device` | a device program: made from its kernel or its release artifact, proved, verified |
@@ -58,7 +57,7 @@ use vos_pvm_proof::{format::SEGMENT, kernel::trace_kernel, prove_kernel};
 let trace = trace_kernel(&blob, &arguments, gas).expect("a halting run");
 let segments = prove_kernel(&trace.side_note, &shape, 0, &SEGMENT).expect("proofs");
 let proofs: Vec<_> = segments.into_iter().map(|segment| segment.proof).collect();
-vos_pvm_proof_verifier::verify_kernel_chain(proofs, &program, &entry).expect("valid");
+vos_pvm_proof::standalone::verify_kernel_chain(proofs, &program, &entry).expect("valid");
 ```
 
 `shape` is the install record's (`KernelShape::try_from(&record.shape)`),

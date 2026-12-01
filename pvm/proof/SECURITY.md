@@ -16,7 +16,7 @@ Two paths verify in production, and one is a reference:
 - **A device proof** (47), a device kernel's run, verified natively at a
   node's ingress by `vos-pvm-device` (`Verifier::verify`) against the
   program the node computed from the kernel.
-- **A segment proof** (41), verified natively by `vos-pvm-proof-verifier`
+- **A segment proof** (41), verified natively by `vos-pvm-proof`'s `standalone`
   (`verify_standalone`, `verify_kernel_segment`, the chain verifiers): the
   reference the leaf circuit is held to (the recursion's tests), linked by
   no production build; a node verifies segments inside its leaves.

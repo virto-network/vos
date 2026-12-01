@@ -19,7 +19,6 @@ debug-internals = ["vos-pvm-proof/debug-internals"]
 [dev-dependencies]
 vos-pvm = { workspace = true }
 vos-pvm-proof = { workspace = true, features = ["chip-isolated"] }
-vos-pvm-proof-verifier = { workspace = true }
 vos-pvm-program = { workspace = true }
 vos-pvm-compiler = { workspace = true }
 vos-pvm-precompiles = { workspace = true }

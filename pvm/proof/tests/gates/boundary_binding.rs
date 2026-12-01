@@ -30,8 +30,8 @@ use common::*;
 use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
 use vos_pvm_proof::core::step::PvmStep;
+use vos_pvm_proof::standalone::verify_standalone;
 use vos_pvm_proof::{SegmentState, SideNote, prove};
-use vos_pvm_proof_verifier::verify_standalone;
 
 /// Trace a tiny Add64 program whose destination is φ[9] — the first
 /// register of the io-hash window φ[9..13].

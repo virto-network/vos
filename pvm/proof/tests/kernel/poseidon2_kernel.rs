@@ -20,8 +20,8 @@ use vos_pvm_proof::core::step::CompactStep;
 use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::kernel::trace_kernel;
 use vos_pvm_proof::program_id::KernelEntry;
+use vos_pvm_proof::standalone::{verify_kernel_chain, verify_kernel_segment};
 use vos_pvm_proof::{Proof, prove_kernel};
-use vos_pvm_proof_verifier::{verify_kernel_chain, verify_kernel_segment};
 
 /// The Poseidon2 calls the kernel chains.
 const CALLS: i32 = 1_500;

@@ -207,7 +207,7 @@ mod imp {
         .expect("the kernel's program");
         for segment in segments {
             assert_eq!(
-                vos_pvm_proof_verifier::verify_kernel_segment(segment.proof, &program)
+                vos_pvm_proof::standalone::verify_kernel_segment(segment.proof, &program)
                     .expect("verifies"),
                 segment.class
             );

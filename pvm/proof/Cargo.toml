@@ -99,7 +99,6 @@ vos-pvm-compiler = { workspace = true }
 libc = "0.2"
 # The segment fixtures' encoding.
 postcard = { version = "1", features = ["alloc"] }
-vos-pvm-proof-verifier = { workspace = true }
 # The kernels' leaves: a segment verified in its leaf circuit, proved and
 # verified on the recursion AIR, folded and wrapped; the fixtures' masked
 # wraps, from the seeded seam (`seeded-masks`, a dev edge: no production
@@ -108,6 +107,8 @@ vos-pvm-recair = { workspace = true, features = ["recursion", "seeded-masks"] }
 # The golden statements: their types, the venue's check, the fixtures'
 # encoding, and the venue's JAM refine program on the JAM-only host.
 vos-statement = { workspace = true, features = ["fixtures"] }
+# The bench's guests, traced and proved (`tests/bench`).
+vos-pvm-bench = { workspace = true }
 
 # Proving benchmarks (measurement, not correctness — see benches/prove.rs).
 # `harness = false` + a custom `main` keeps them out of `cargo test` and runs

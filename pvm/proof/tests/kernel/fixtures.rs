@@ -37,8 +37,8 @@ use vos_pvm_proof::format::{Format, MASKED_WRAP, SEGMENT};
 use vos_pvm_proof::kernel::trace_kernel;
 use vos_pvm_proof::pcs::{Commitment, StarkProofAny};
 use vos_pvm_proof::program_id::KernelProgram;
+use vos_pvm_proof::standalone::{verify_kernel_segment, verify_standalone};
 use vos_pvm_proof::{Proof, prove_kernel};
-use vos_pvm_proof_verifier::{verify_kernel_segment, verify_standalone};
 
 /// The admitted segment formats, each with the one its wrong-format
 /// fixture is relabelled to: the wrap's, admitted but no segment format.

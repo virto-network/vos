@@ -1,7 +1,7 @@
-//! Public access to framework types for the standalone verifier.
-//!
-//! This module re-exports the types and functions needed by `vos-pvm-proof-verifier`
-//! without requiring the full `SideNote` / trace generation infrastructure.
+//! Public access to framework types for the segment's native verifier
+//! ([`crate::standalone`]) and the recursion's in-AIR verifier
+//! (`vos-pvm-recair`'s fold child), without the `SideNote` or the trace
+//! generation.
 
 use crate::prelude::*;
 use stwo::core::{

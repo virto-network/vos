@@ -16,8 +16,8 @@ use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::kernel::trace_kernel;
 use vos_pvm_proof::program_id::{KernelEntry, KernelProgram};
 use vos_pvm_proof::segment::SegmentCursor;
+use vos_pvm_proof::standalone::verify_kernel_chain;
 use vos_pvm_proof::{Proof, SegmentError, SideNote, prove_shaped};
-use vos_pvm_proof_verifier::verify_kernel_chain;
 
 const ITERATIONS: i32 = 2;
 
