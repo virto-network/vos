@@ -1,9 +1,13 @@
 //! The carriers of a run and the search: every needle of a kind a carrier's
-//! reach admits, in one Aho–Corasick pass over each carrier.
+//! reach admits, in one Aho–Corasick pass over each carrier, each in the
+//! forms [`searched`] there; a secret's words ([`Needle::words`]) where
+//! [`TOGETHER`] of them are.
 
 use std::fmt;
 
-use super::{Kind, Needles, Reach};
+use super::{Kind, Needles, RATE, Reach, TOGETHER, searched};
+#[cfg(doc)]
+use super::{Needle, chance, together};
 
 /// A carrier's bytes.
 #[derive(Clone, Debug)]
@@ -98,10 +102,28 @@ impl Audit {
                 .filter(|carrier| carrier.reach == reach)
             {
                 let mut found = vec![false; self.needles.0.len()];
+                // Each joint needle's words found so far, each by its place.
+                let mut held: Vec<Vec<(usize, usize, usize)>> =
+                    vec![Vec::new(); self.needles.0.len()];
                 for hit in automaton.find_overlapping_iter(&carrier.bytes) {
                     let (index, form) = of[hit.pattern().as_usize()];
                     let needle = &self.needles.0[index];
-                    if found[index]
+                    if found[index] {
+                        continue;
+                    }
+                    if let Some(words) = &needle.joint {
+                        let word = words[form];
+                        let held = &mut held[index];
+                        if held.iter().any(|&(other, start, end)| {
+                            other == word || (hit.start() < end && start < hit.end())
+                        }) {
+                            continue;
+                        }
+                        held.push((word, hit.start(), hit.end()));
+                        if held.len() < TOGETHER {
+                            continue;
+                        }
+                    } else if !searched(hit.len(), carrier.bytes.len())
                         || !whole(&carrier.bytes, hit.start(), hit.len())
                         || needle
                             .value
@@ -124,8 +146,23 @@ impl Audit {
         findings
     }
 
-    /// What was searched: each carrier's reach and size, and the needles
-    /// by kind.
+    /// The chance of any finding by chance alone: each needle's in each
+    /// carrier it reaches ([`chance`], [`together`]), summed.
+    pub fn chance(&self) -> f64 {
+        self.carriers
+            .iter()
+            .flat_map(|carrier| {
+                self.needles
+                    .0
+                    .iter()
+                    .filter(|needle| needle.reaches(carrier.reach))
+                    .map(|needle| needle.chance(carrier.reach, carrier.bytes.len()))
+            })
+            .sum()
+    }
+
+    /// What was searched: each carrier's reach and size, the needles by
+    /// kind, and the chance of a finding by chance alone.
     pub fn summary(&self) -> String {
         let mut out = String::new();
         for carrier in &self.carriers {
@@ -148,13 +185,18 @@ impl Audit {
                 .count();
             out += &format!("{kind:?}: {count} needles\n");
         }
+        out += &format!(
+            "the chance of a finding by chance, for uniform bytes: 2^{:.1}\n",
+            self.chance().log2()
+        );
         out
     }
 
     /// Fails unless the run made needles of each of `kinds`, and each
     /// needle, put in a carrier that leaves in each of its forms, is found
-    /// there in each: a run whose needles could not be found would pass
-    /// the audit for nothing.
+    /// there in each, and is searched in some carrier of the run in some
+    /// form: a run whose needles could not be found would pass the audit
+    /// for nothing.
     pub fn assert_searchable(&self, kinds: &[Kind]) {
         for kind in kinds {
             assert!(
@@ -165,8 +207,20 @@ impl Audit {
         for needle in &self.needles.0 {
             let mut forms = 0;
             for (index, form) in needle.forms(Reach::Leaves).enumerate() {
+                let mut bytes = [b" ", &form[..], b" "].concat();
+                // A joint needle's form beside the first forms of as many
+                // other words as it is found with.
+                if let Some(words) = &needle.joint {
+                    let mut with = vec![words[index]];
+                    for (other, &word) in needle.forms(Reach::Leaves).zip(words) {
+                        if with.len() < TOGETHER && !with.contains(&word) {
+                            with.push(word);
+                            bytes.extend([&other[..], b" "].concat());
+                        }
+                    }
+                }
                 let mut planted = Audit::default();
-                planted.carrier("planted", Reach::Leaves, [b" ", &form[..], b" "].concat());
+                planted.carrier("planted", Reach::Leaves, bytes);
                 planted.needles.0.push(needle.clone());
                 assert_eq!(
                     planted.findings().len(),
@@ -177,6 +231,16 @@ impl Audit {
                 forms += 1;
             }
             assert!(forms > 0, "{} has no form", needle.name);
+            assert!(
+                self.carriers.iter().any(|carrier| {
+                    needle.reaches(carrier.reach)
+                        && needle.forms(carrier.reach).any(|form| {
+                            needle.joint.is_some() || searched(form.len(), carrier.bytes.len())
+                        })
+                }),
+                "{} is searched in no carrier of the run",
+                needle.name
+            );
         }
     }
 
@@ -198,8 +262,16 @@ impl Audit {
         );
     }
 
-    /// Fails, naming each finding, unless no carrier holds a needle.
+    /// Fails, naming each finding, unless no carrier holds a needle; and
+    /// unless the chance of a finding by chance alone is at most [`RATE`].
     pub fn assert_clean(&self) {
+        let chance = self.chance();
+        assert!(
+            chance <= RATE,
+            "a finding by chance has a chance of 2^{:.1}, over 2^{}",
+            chance.log2(),
+            RATE.log2()
+        );
         let findings = self.findings();
         assert!(
             findings.is_empty(),

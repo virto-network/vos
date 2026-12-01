@@ -39,7 +39,7 @@ mod shape;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use arbitrary::{Arbitrary, Unstructured};
 use vos_anchor::vectors::Vector;
@@ -199,6 +199,34 @@ fn paths(target: &str, bytes: &[u8]) -> Vec<String> {
     }
 }
 
+/// The input under way: its target, its file and its bytes, which the panic
+/// hook prints, so a failing run (`just fuzz-reach` in a gate) names the
+/// input to replay even when the corpus it read is gone.
+static CURRENT: Mutex<Option<(String, String, Vec<u8>)>> = Mutex::new(None);
+
+/// The most bytes of an input the panic hook prints.
+const PRINTED: usize = 64 * 1024;
+
+/// The panic hook: the input under way, its bytes in hex (up to
+/// [`PRINTED`]), then the panic as the default hook prints it.
+fn name_the_input_on_panic() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some((target, file, bytes)) =
+            CURRENT.try_lock().ok().as_deref().and_then(Option::as_ref)
+        {
+            let hex: String = bytes
+                .iter()
+                .take(PRINTED)
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            let length = bytes.len();
+            eprintln!("a panic at {target}'s input {file}, {length} bytes, in hex: {hex}");
+        }
+        default(info);
+    }));
+}
+
 /// The verdicts `file` lists, by target: each line `<target>\t<verdict>`,
 /// blank lines and `#` comments skipped.
 fn expected(file: &Path) -> BTreeMap<String, BTreeSet<String>> {
@@ -228,6 +256,7 @@ fn main() {
         [flag, file] if flag == "--expect" => (Some(expected(Path::new(file))), false),
         _ => panic!("usage: paths [--each | --expect <file>]"),
     };
+    name_the_input_on_panic();
     let mut reached: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let replay = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/replay");
     let mut targets: Vec<_> = std::fs::read_dir(&replay)
@@ -247,6 +276,8 @@ fn main() {
             let file = entry.expect("an entry").path();
             let bytes = std::fs::read(&file).expect("an input");
             inputs += 1;
+            *CURRENT.lock().expect("the input under way") =
+                Some((target.clone(), file.display().to_string(), bytes.clone()));
             for path in paths(&target, &bytes) {
                 if each {
                     let name = file.file_name().and_then(|name| name.to_str());
@@ -254,6 +285,7 @@ fn main() {
                 }
                 *counts.entry(path).or_default() += 1;
             }
+            *CURRENT.lock().expect("the input under way") = None;
         }
         println!("{target}: {inputs} inputs");
         for (path, count) in &counts {

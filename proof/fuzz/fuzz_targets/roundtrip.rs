@@ -90,23 +90,7 @@ pub fn run(input: &FuzzInput) -> Vec<String> {
 
 /// The raw run: proved over its natural shape, verified against its root.
 fn raw(code: &[u8], bitmask: &[u8], regs: &[u64]) -> Vec<String> {
-    let mut registers = [0u64; PVM_REGISTER_COUNT];
-    for (slot, &value) in registers.iter_mut().zip(regs) {
-        *slot = value;
-    }
-    let pvm = Interpreter::new(
-        code.to_vec(),
-        bitmask.to_vec(),
-        vec![],
-        registers,
-        vec![0u8; MEMORY_BYTES],
-        GAS,
-    );
-    let mut tracing = TracingPvm::new(pvm);
-    tracing.run_with_precompiles();
-    let mut side_note = tracing
-        .into_side_note()
-        .with_memory(vec![0u8; MEMORY_BYTES]);
+    let mut side_note = raw_trace(code, bitmask, regs);
     if side_note.steps.is_empty() {
         return vec!["raw: no step".into()];
     }
@@ -129,9 +113,34 @@ fn raw(code: &[u8], bitmask: &[u8], regs: &[u64]) -> Vec<String> {
             verify_standalone(proof, root).expect("an honest raw proof verifies");
             verdicts.push("raw: proved".into());
         }
-        Err(error) => verdicts.push(format!("raw: {}", refused(&error))),
+        Err(error) => verdicts.push(format!(
+            "raw: {}",
+            refused("raw", &error, || prove(&mut raw_trace(code, bitmask, regs))
+                .is_err())
+        )),
     }
     verdicts
+}
+
+/// The raw run's trace, on a machine of the zone and one page past it.
+fn raw_trace(code: &[u8], bitmask: &[u8], regs: &[u64]) -> vos_pvm_proof::SideNote {
+    let mut registers = [0u64; PVM_REGISTER_COUNT];
+    for (slot, &value) in registers.iter_mut().zip(regs) {
+        *slot = value;
+    }
+    let pvm = Interpreter::new(
+        code.to_vec(),
+        bitmask.to_vec(),
+        vec![],
+        registers,
+        vec![0u8; MEMORY_BYTES],
+        GAS,
+    );
+    let mut tracing = TracingPvm::new(pvm);
+    tracing.run_with_precompiles();
+    tracing
+        .into_side_note()
+        .with_memory(vec![0u8; MEMORY_BYTES])
 }
 
 /// The code laid out as a kernel and run to its halt: proved in its shape's
@@ -155,7 +164,12 @@ fn kernel(code: &[u8], bitmask: &[u8]) -> Vec<String> {
     let segments = match prove_kernel(&trace.side_note, &shape, 1, &SEGMENT) {
         Ok(segments) => segments,
         Err(error) => {
-            verdicts.push(format!("kernel: {}", refused(&error)));
+            verdicts.push(format!(
+                "kernel: {}",
+                refused("kernel", &error, || {
+                    prove_kernel(&trace.side_note, &shape, 1, &SEGMENT).is_err()
+                })
+            ));
             return verdicts;
         }
     };
@@ -193,19 +207,25 @@ fn traced(error: &KernelTraceError) -> String {
         .to_owned()
 }
 
-/// A proof's refusal, by its kind, and only the kinds an honest trace of
-/// this target may meet: a static jump to the halt address, a run stopped
-/// where no proof ends one (a fault, a panic at a transfer, out of gas but
-/// at a trap or a host call), a window no class holds or more segments
-/// than the gas buys. Any other, an honest trace's constraints unsatisfied
-/// among them, is a bug of the prover, and panics.
-fn refused(error: &SegmentError) -> String {
+/// A proof's refusal of `run` (raw or kernel), by its kind, and only the
+/// kinds an honest trace of this target may meet: a static jump to the halt
+/// address, a run stopped where no proof ends one (a fault, a panic at a
+/// transfer, out of gas but at a trap or a host call, a fall off the code's
+/// end), a window no class holds or more segments than the gas buys. Any
+/// other, an honest trace's constraints unsatisfied among them, is a bug of
+/// the prover, and panics, naming its run and whether `again`, the same run
+/// proved once more, fails too: a refusal the second proof does not repeat
+/// is not the input's.
+fn refused(run: &str, error: &SegmentError, again: impl FnOnce() -> bool) -> String {
     match error {
         SegmentError::Transfer => "transfer".into(),
         SegmentError::Stop => "stop".into(),
         SegmentError::Shape { overflow: true, .. } => "shape".into(),
         SegmentError::Segments => "segments".into(),
-        other => panic!("an honest trace refused: {other:?}"),
+        other => {
+            let second = if again() { "refused again" } else { "proved" };
+            panic!("an honest {run} trace refused: {other:?}; proved once more, it is {second}")
+        }
     }
 }
 
@@ -214,8 +234,8 @@ fn refused(error: &SegmentError) -> String {
 /// kernel that compresses in its heap and halts, a static jump to the
 /// halt address, which no proof takes, and raw runs that stop where no
 /// proof ends one: a load in the protected zone, a branch to no block
-/// start, a dynamic jump to no table entry and a loop out of gas at an
-/// addition. Each its name and its encoding.
+/// start, a dynamic jump to no table entry, a loop out of gas at an
+/// addition and a fall off the code's end. Each its name and its encoding.
 pub fn seeds() -> Vec<(&'static str, Vec<u8>)> {
     use vos_pvm_compiler::assembler::{Assembler, Reg};
     let parts = |asm: &mut Assembler| {
@@ -305,6 +325,13 @@ pub fn seeds() -> Vec<(&'static str, Vec<u8>)> {
         vec![],
         vec![1, 0, 0, 1, 0, 0, 0, 0],
     );
+    // φ0 += 1, its last operand byte a trap's and the code's last: the run
+    // falls off the code's end.
+    let end_of_code = stop(
+        vec![Opcode::AddImm64 as u8, 0, 1, Opcode::Trap as u8],
+        vec![],
+        vec![1, 0, 0, 0],
+    );
     vec![
         ("memory-and-blake2b", encode(&raw)),
         ("kernel-blake2b", encode(&kernel)),
@@ -313,5 +340,6 @@ pub fn seeds() -> Vec<(&'static str, Vec<u8>)> {
         ("stop-branch", branch),
         ("stop-dynamic-jump", dynamic_jump),
         ("stop-out-of-gas", out_of_gas),
+        ("stop-end-of-code", end_of_code),
     ]
 }

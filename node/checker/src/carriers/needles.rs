@@ -11,11 +11,68 @@
 //!   an M31 word (one of a digest's) its postcard varint too;
 //! - a register file: its values' little-endian bytes, their `Debug` list
 //!   and hex;
-//! - a debug output's text, in the carriers that leave.
+//! - a debug output's text, in the carriers that leave;
+//! - in each carrier, only the forms chance alone does not put there
+//!   ([`searched`]), and a secret's words where [`TOGETHER`] of them are.
 //!
 //! "The carriers that leave" are `Reach::Leaves`'s: a venue's own record
 //! (`Reach::Recorded`) is searched in the other forms alone, the full ones
 //! (a needle's `forms`, not its `leaving`).
+//!
+//! A form of `k` bytes is in a carrier of `n` uniform bytes by chance with
+//! a chance of about `n·2^-8k` ([`chance`]); it is searched there only
+//! while that is at most [`BOUND`], 2^-25: a 4-byte form up to 128 bytes,
+//! a 5-byte one up to 32 KiB, a 6-byte one up to 8 MiB, a 7-byte one up
+//! to 2 GiB, and one of 8 bytes or more in any carrier; one of 3 bytes or
+//! fewer in none.
+//!
+//! A proof is megabytes of M31 words, each as four little-endian bytes or
+//! as a postcard varint, which is how a secret M31 word or a 32-bit number
+//! is laid out too: its 4-byte forms are in a 4 MB proof by chance with a
+//! chance of about 2^-10 each, and its 5-byte varint, which only matches
+//! at a word's start, with about `(n/5)·2^-31`, 2^6.7 times the uniform
+//! chance. A hit there tells nothing either way: a proof that held the
+//! word would hold it as such a hit, and so does a proof that does not.
+//! Such a value is covered where a carrier holds it with more than its
+//! own four or five bytes: a digest's 32 bytes, their hex, its limbs'
+//! lists and varints, a number's 8-byte forms, its digits and its hex
+//! (seven characters or more for any value a needle holds from 2^20 up, a
+//! step count's from four).
+//!
+//! A proof that fails to mask its trace shows a member's secret as its
+//! words, each a lone 4-byte cell or varint at the positions it opens: so
+//! a secret's words are a joint needle too ([`Needle::words`]), found in
+//! any carrier that leaves, however long, where [`TOGETHER`] distinct
+//! words of it are, apart. Each word is in a carrier of `n` bytes by
+//! chance with at most [`word_chance`] per form, `n·2^-32` for its four
+//! bytes and `(n/5)·2^-31` for its varint, and [`together`] of them with
+//! the sum over each set of three of their chances' product. A run of
+//! credentialed calls sends a 14 MB, a 12 MB and two 4 MB carriers: with
+//! three words its whole audit comes to 2^-13.6; with two it would be
+//! 2^-7.4, over [`RATE`], so it takes three. What stays
+//! uncovered is one or two words alone, and a 32-bit field holding a
+//! number, in a binary carrier past the bound: in megabytes of M31 words
+//! a word is there by chance about once in 2^8 runs, so a hit tells
+//! nothing; and a masking failure opens the trace at every query, each
+//! row that holds the secret with its words, so it shows many of them,
+//! not one. A digit form's chance in a text carrier is higher than in
+//! uniform bytes, and is kept down by matching digits whole.
+//!
+//! The chance of any finding by chance in an audit is the sum over each
+//! needle, each form and each carrier it is searched in ([`Audit::chance`]
+//! logs it in its summary, and [`Audit::assert_clean`] fails above
+//! [`RATE`], 2^-10). The bound is set by the audit with the most short
+//! forms in the most small carriers: the testnet's, whose 38 step counts
+//! and 87 registers, if all below 2^32, meet 201 carriers that leave, 158 of
+//! them of 2 KiB or less: at 2^-21 that would be 2^-8.8. The carriers
+//! tests' needle sets and carriers, as their runs log them, give 2^-17.1
+//! for the node's prover run, 2^-14.8 for the testnet's, 2^-13.6 and
+//! 2^-15.5 for a member's secret through the node and through the demo's
+//! onion; searching every single form in every carrier, 2^-5.7, 2^-1.5,
+//! 2^-1.5 and 2^-2.4 ([`Audit::chance`] logs a run's own).
+//!
+//! [`Audit::chance`]: super::Audit::chance
+//! [`Audit::assert_clean`]: super::Audit::assert_clean
 
 use std::fmt;
 
@@ -80,6 +137,53 @@ const DOMAINS: [&[u8]; 11] = [
 /// may be a Poseidon2-M31 hash.
 const M31: u32 = (1 << 31) - 1;
 
+/// The most chance a form may have of being in a carrier by chance alone
+/// and still be searched there: 2^-25.
+pub const BOUND: f64 = 1.0 / (1u64 << 25) as f64;
+
+/// The most chance an audit may have of any finding by chance alone:
+/// 2^-10.
+pub const RATE: f64 = 1.0 / (1u64 << 10) as f64;
+
+/// The chance that a form of `form` bytes is in a carrier of `carrier`
+/// uniform bytes: `carrier·2^-8·form`.
+pub fn chance(form: usize, carrier: usize) -> f64 {
+    carrier as f64 * (-8.0 * form as f64).exp2()
+}
+
+/// Whether a form of `form` bytes is searched in a carrier of `carrier`
+/// bytes: while its [`chance`] there is at most [`BOUND`].
+pub fn searched(form: usize, carrier: usize) -> bool {
+    chance(form, carrier) <= BOUND
+}
+
+/// The fewest distinct words of one secret a carrier must hold together,
+/// each in a short form, for [`Needle::words`] to be found there.
+pub const TOGETHER: usize = 3;
+
+/// The chance that a word's form of `form` bytes is in a carrier of
+/// `carrier` bytes: its [`chance`] in uniform bytes, or in a stream of M31
+/// words (as four bytes or as varints, `form` bytes to a word) the chance
+/// of a word's start equalling it, `(carrier/form)·2^-31`, whichever is
+/// more.
+pub fn word_chance(form: usize, carrier: usize) -> f64 {
+    chance(form, carrier).max(carrier as f64 / form as f64 * (-31f64).exp2())
+}
+
+/// The chance that at least `together` of independent events, each of
+/// chance `each`, come about together: the sum over each set of `together`
+/// of them of their chances' product.
+pub fn together(each: &[f64], together: usize) -> f64 {
+    let mut sums = vec![0.0; together + 1];
+    sums[0] = 1.0;
+    for &chance in each {
+        for held in (1..=together).rev() {
+            sums[held] += sums[held - 1] * chance;
+        }
+    }
+    sums[together]
+}
+
 /// A value a carrier must not hold, in each form it may take.
 #[derive(Clone, Debug)]
 pub struct Needle {
@@ -92,6 +196,9 @@ pub struct Needle {
     leaving: Vec<Vec<u8>>,
     /// The number it is, for a number's needle.
     pub(super) value: Option<u64>,
+    /// For words found together ([`Needle::words`]): the word each of its
+    /// forms is of.
+    pub(super) joint: Option<Vec<usize>>,
 }
 
 /// How many distinct values `bytes` holds.
@@ -145,6 +252,7 @@ impl Needle {
             ],
             leaving,
             value: None,
+            joint: None,
         })
     }
 
@@ -197,6 +305,7 @@ impl Needle {
             forms: Vec::new(),
             leaving,
             value: Some(value),
+            joint: None,
         }
     }
 
@@ -213,6 +322,7 @@ impl Needle {
                 format!("{value:#X}").into_bytes(),
             ],
             value: Some(value),
+            joint: None,
         }
     }
 
@@ -242,6 +352,58 @@ impl Needle {
         Some(needle)
     }
 
+    /// A secret's M31 words, found together: each word's little- and
+    /// big-endian four bytes and its postcard varint, of at least
+    /// [`DISTINCT`] distinct bytes, in the carriers that leave, however
+    /// long; found where a carrier holds [`TOGETHER`] distinct words, their
+    /// forms apart.
+    pub fn words(kind: Kind, name: impl Into<String>, words: &[u32]) -> Self {
+        let mut leaving = Vec::new();
+        let mut of = Vec::new();
+        for (at, &word) in words.iter().enumerate() {
+            let mut varint_form = Vec::new();
+            varint(word, &mut varint_form);
+            for form in [
+                word.to_le_bytes().to_vec(),
+                word.to_be_bytes().to_vec(),
+                varint_form,
+            ] {
+                if distinct(&form) >= DISTINCT {
+                    leaving.push(form);
+                    of.push(at);
+                }
+            }
+        }
+        Self {
+            kind,
+            name: name.into(),
+            forms: Vec::new(),
+            leaving,
+            value: None,
+            joint: Some(of),
+        }
+    }
+
+    /// The chance its forms are in a carrier of `carrier` bytes by chance
+    /// alone, where it is searched in all of them: a joint needle's, that
+    /// [`TOGETHER`] of its words are ([`word_chance`], [`together`]).
+    pub(super) fn chance(&self, reach: Reach, carrier: usize) -> f64 {
+        let forms = self.forms(reach);
+        match &self.joint {
+            None => forms
+                .filter(|form| searched(form.len(), carrier))
+                .map(|form| chance(form.len(), carrier))
+                .sum(),
+            Some(of) => {
+                let mut each = vec![0.0; of.iter().max().map_or(0, |&last| last + 1)];
+                for (form, &word) in forms.zip(of) {
+                    each[word] += word_chance(form.len(), carrier);
+                }
+                together(&each, TOGETHER)
+            }
+        }
+    }
+
     /// A register file's values, in order: their little-endian bytes and
     /// their `Debug` list, and their hex in the carriers that leave.
     pub fn registers(name: impl Into<String>, values: &[u64]) -> Self {
@@ -255,6 +417,7 @@ impl Needle {
             forms: vec![bytes.clone(), listed(values)],
             leaving: vec![hex::encode(&bytes).into_bytes()],
             value: None,
+            joint: None,
         }
     }
 
@@ -266,6 +429,7 @@ impl Needle {
             forms: Vec::new(),
             leaving: vec![text.as_bytes().to_vec()],
             value: None,
+            joint: None,
         }
     }
 
@@ -301,10 +465,12 @@ impl Needles {
 
     /// What a statement's proof was built from ([`Internals`]): its node
     /// proofs, step counts and the gas its re-run had left, memory roots,
-    /// registers and the wrap's randomness. A step count of a power of two is a class's budget,
-    /// the kernel's public shape, and is not searched; nor a register below
-    /// 2^24, whose digits a log line holds by chance, nor one the run's
-    /// entry state holds.
+    /// registers and the wrap's randomness. A step count of a power of two
+    /// is a class's budget, the kernel's public shape, and is not searched;
+    /// nor one below 2^12, whose three or four digits no carrier past 128
+    /// bytes is searched for ([`searched`]); nor a register below 2^24,
+    /// whose digits a log line holds by chance, nor one the run's entry
+    /// state holds.
     pub fn internals(&mut self, statement: &str, internals: &Internals) {
         for proof in &internals.proofs {
             let name = |what: &str| format!("{statement}: {}'s {what}", proof.name);
@@ -335,7 +501,7 @@ impl Needles {
             }
         }
         for &steps in internals.steps.iter().chain([&internals.run_steps]) {
-            if !steps.is_power_of_two() && steps > 0xff {
+            if !steps.is_power_of_two() && steps > 0xfff {
                 self.0.push(Needle::number(
                     Kind::StepCount,
                     format!("{statement}: {steps} steps"),

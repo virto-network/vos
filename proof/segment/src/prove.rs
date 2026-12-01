@@ -71,9 +71,11 @@ pub enum SegmentError {
     RunLength,
     /// The run stops at an instruction it does not complete, where no proof
     /// ends a run: a fault, a panic at a static or dynamic transfer, or out
-    /// of gas at any instruction but a trap or a host call. The segment AIR
-    /// ends a run only at a trap, a host call or a dynamic jump to the halt
-    /// address; the stopped instruction's row would claim it executed.
+    /// of gas at any instruction but a trap or a host call, or a stop at no
+    /// instruction of the code (past its end). The segment AIR ends a run
+    /// only at a trap, a host call or a dynamic jump to the halt address, at
+    /// an instruction of the code; the stopped instruction's row would claim
+    /// it executed.
     /// Refused before any trace.
     Stop,
     /// The run takes more segments than its gas buys
@@ -150,14 +152,21 @@ pub(crate) fn check_transfers(side_note: &SideNote) -> Result<(), SegmentError> 
 /// completing it (a fault, a panic at a transfer, out of gas at any other
 /// instruction) leaves its state as it was, which the instruction's row
 /// would contradict, or, for a dynamic jump, would look its target up in a
-/// jump table that does not hold it. The recorded opcode is trusted: a run
-/// reaches only instruction starts, but at its first step, whose pc the
-/// caller sets.
+/// jump table that does not hold it. The stop is also refused at a pc that
+/// is no instruction of the code (past its end, where the machine's end of
+/// code traps, or on an operand byte, a first step's pc being the
+/// caller's): the row's opcode is looked up in the program's table, which
+/// holds an instruction only where the bitmask starts one. At an
+/// instruction start the recorded opcode is the table's.
 pub(crate) fn check_stop(side_note: &SideNote) -> Result<(), SegmentError> {
     use crate::core::opcode::Opcode;
     let Some(step) = side_note.steps.last().filter(|step| step.exit) else {
         return Ok(());
     };
+    let pc = step.pc as usize;
+    if pc >= side_note.code.len() || side_note.bitmask.get(pc) != Some(&1) {
+        return Err(SegmentError::Stop);
+    }
     let ends_run = match step.opcode {
         Opcode::Trap | Opcode::Invalid | Opcode::Ecalli => true,
         Opcode::JumpInd | Opcode::LoadImmJumpInd => {
