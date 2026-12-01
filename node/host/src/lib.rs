@@ -241,6 +241,14 @@ pub trait Hooks: Send + Sync {
         true
     }
 
+    /// Before a replica applies `agent`'s committed entry at `index`:
+    /// false holds its applies, as an applier slow to run would, until the
+    /// hook says otherwise. The entries still commit meanwhile.
+    fn apply(&self, agent: AgentId, index: u64) -> bool {
+        let _ = (agent, index);
+        true
+    }
+
     /// Before the representative's leader, its cut of `window` built,
     /// proposes the window's close: false stops the leader there, as a
     /// crash would.

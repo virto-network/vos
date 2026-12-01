@@ -3,7 +3,7 @@
 //! partitioned follower catching up, restarts, and the programs each
 //! replica holds.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use vos_abi::abi::Refusal;
@@ -616,45 +616,99 @@ fn a_program_leaves_the_pool_with_its_last_pin() {
     );
 }
 
-/// Calls from many sessions at once keep several batches in flight, each
-/// refined over those before it: every call runs once, in each session's
-/// order, and every replica applies the same.
+/// Holds the applies of the agent it names, on every replica.
+#[derive(Default)]
+struct HeldApplies(Mutex<Option<AgentId>>);
+
+impl HeldApplies {
+    fn hold(&self, agent: Option<AgentId>) {
+        *self.0.lock().unwrap() = agent;
+    }
+}
+
+impl Hooks for HeldApplies {
+    fn apply(&self, agent: AgentId, _: u64) -> bool {
+        *self.0.lock().unwrap() != Some(agent)
+    }
+}
+
+/// `node`'s count of batches proposed with each number in flight, at its
+/// index.
+fn flights(node: &Node) -> Vec<u64> {
+    node.stats()
+        .stages
+        .into_iter()
+        .find(|stage| stage.name == "in_flight")
+        .expect("the in-flight stage")
+        .counts
+}
+
+/// A batch flies over those before it, refined over their writes, once the
+/// last of them committed: with the applies held, a call from a session of
+/// its own after each flies up to the bound. Then calls from many sessions
+/// at once each run once, in each session's order, every replica applies
+/// the same, and no more than the bound ever fly.
 #[test]
 fn batches_fly_over_those_before_them() {
-    let cluster = Cluster::tuned(3, |_, config| config.in_flight = 4);
-    let agent = cluster.counter_agent(&[1, 2, 3]);
-    let leader = cluster.leader(agent);
+    const FLYING: u8 = 4;
     const SESSIONS: u8 = 16;
     const CALLS: u64 = 20;
+    let held = Arc::new(HeldApplies::default());
+    let hooks = Arc::clone(&held);
+    let cluster = Cluster::tuned(3, move |_, config| {
+        config.in_flight = usize::from(FLYING);
+        config.hooks = hooks.clone();
+    });
+    let agent = cluster.counter_agent(&[1, 2, 3]);
+    let leader = cluster.leader(agent);
+    let request = |name: u8, sequence: u64| {
+        let mut session = cluster.session(agent);
+        session.name = [name; 16];
+        vos_wire::batch::Request {
+            session,
+            ..cluster.request(agent, sequence, 1)
+        }
+    };
+
+    held.hold(Some(agent));
+    let node = cluster.node(leader);
+    let calls: Vec<_> = (1..=FLYING)
+        .map(|flying| {
+            let before = flights(node)[usize::from(flying)];
+            let call = node.call(agent, request(SESSIONS + flying, 1));
+            wait_until("the batch flies over those before it", || {
+                flights(node)[usize::from(flying)] > before
+            });
+            call
+        })
+        .collect();
+    held.hold(None);
+    for call in calls {
+        let reply = smol::block_on(call);
+        assert!(matches!(reply, Ok(Reply::Ran(_))), "{reply:?}");
+    }
+
     std::thread::scope(|scope| {
         for name in 1..=SESSIONS {
-            let cluster = &cluster;
+            let (cluster, request) = (&cluster, &request);
             scope.spawn(move || {
-                let mut session = cluster.session(agent);
-                session.name = [name; 16];
                 for sequence in 1..=CALLS {
-                    let request = vos_wire::batch::Request {
-                        session,
-                        ..cluster.request(agent, sequence, 1)
-                    };
-                    let reply = cluster.call_at_leader(agent, request);
+                    let reply = cluster.call_at_leader(agent, request(name, sequence));
                     assert!(matches!(reply, Ok(Reply::Ran(_))), "{reply:?}");
                 }
             });
         }
     });
-    assert_eq!(cluster.value(leader, agent), u64::from(SESSIONS) * CALLS);
+    assert_eq!(
+        cluster.value(leader, agent),
+        u64::from(FLYING) + u64::from(SESSIONS) * CALLS
+    );
     cluster.converged(agent);
-    let stats = cluster.node(leader).stats();
-    let flying = stats
-        .stages
-        .iter()
-        .find(|stage| stage.name == "in_flight")
-        .expect("the in-flight stage");
-    let most = flying
-        .counts
-        .iter()
-        .rposition(|count| *count > 0)
-        .expect("batches flew");
-    assert!(most >= 2, "at most {most} in flight");
+    let counts = flights(cluster.node(leader));
+    assert!(
+        counts[usize::from(FLYING) + 1..]
+            .iter()
+            .all(|count| *count == 0),
+        "more than {FLYING} in flight: {counts:?}"
+    );
 }

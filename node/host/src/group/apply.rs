@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use vos_abi::ids::AgentId;
 use vos_abi::records::{Installed, unstored};
@@ -86,6 +86,9 @@ impl Inner {
     }
 }
 
+/// How long an apply a test's hook holds waits before asking again.
+const HELD: Duration = Duration::from_millis(10);
+
 /// Apply `shared`'s committed log in order until the group stops.
 pub(crate) async fn apply(inner: Arc<Inner>, shared: Arc<Shared>) {
     let mut backoff = Backoff::default();
@@ -103,6 +106,11 @@ pub(crate) async fn apply(inner: Arc<Inner>, shared: Arc<Shared>) {
             continue;
         }
         let index = state.applied + 1;
+        if !inner.hooks.apply(shared.agent, index) {
+            drop(applying);
+            timeout(HELD, shared.wait(|state| state.stopped)).await;
+            continue;
+        }
         let applied = apply_one(&inner, &shared, index).await;
         if applied.is_ok() {
             shared.update(|state| {
