@@ -131,6 +131,10 @@ pub struct Config {
     /// node without `listen` keeps its connections up with keepalives at
     /// a third of it.
     pub idle: Duration,
+    /// Whether a peer's connection into this node follows the peer to a
+    /// new address (a NAT's new mapping), once QUIC has validated the new
+    /// path. Off by default: such a connection then ends, by idling out.
+    pub migration: bool,
 }
 
 impl Config {
@@ -149,6 +153,7 @@ impl Config {
             streams: STREAMS,
             quiet: QUIET,
             idle: IDLE,
+            migration: false,
         }
     }
 
@@ -222,8 +227,7 @@ impl Quic {
         let accepting = Arc::new(transport(config.streams, config.idle));
         let server = config.listen.map(|_| {
             let mut server = server(&identity, configured, &config.alpn, accepting);
-            // A connection does not move to another address.
-            server.migration(false);
+            server.migration(config.migration);
             server
         });
         let socket = match config.listen {

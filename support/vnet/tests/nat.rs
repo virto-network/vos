@@ -3,10 +3,13 @@
 
 mod common;
 
+use std::net::{SocketAddr, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
-use vnet::quic::Quic;
+use vnet::quic::{Config, Quic};
 use vnet::{Network, Refused};
 
 /// A node that takes no connection, and one that does and lists it
@@ -55,4 +58,139 @@ fn a_peer_neither_side_can_reach_is_closed() {
             Err(Refused::Closed)
         );
     });
+}
+
+/// A NAT between a node and the node it dials: it forwards what the
+/// dialer sends to its front port on to `to`, from a back port, and what
+/// comes back to the back port on to the dialer. [`Nat::rebind`] moves to
+/// a new back port, as a NAT that gives the dialer a new mapping.
+struct Nat {
+    front: SocketAddr,
+    back: Arc<Mutex<UdpSocket>>,
+    stop: Arc<AtomicBool>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl Nat {
+    fn new(to: SocketAddr) -> Self {
+        let tick = Some(Duration::from_millis(10));
+        let front = UdpSocket::bind(any_port()).unwrap();
+        front.set_read_timeout(tick).unwrap();
+        let back = Arc::new(Mutex::new(Self::port(tick)));
+        let stop = Arc::new(AtomicBool::new(false));
+        let dialer = Arc::new(Mutex::new(None::<SocketAddr>));
+        let outward = {
+            let (front, back, stop, dialer) = (
+                front.try_clone().unwrap(),
+                Arc::clone(&back),
+                Arc::clone(&stop),
+                Arc::clone(&dialer),
+            );
+            std::thread::spawn(move || {
+                let mut buffer = [0u8; 2048];
+                while !stop.load(Ordering::Relaxed) {
+                    if let Ok((length, from)) = front.recv_from(&mut buffer) {
+                        *dialer.lock().unwrap() = Some(from);
+                        let back = back.lock().unwrap().try_clone().unwrap();
+                        let _ = back.send_to(&buffer[..length], to);
+                    }
+                }
+            })
+        };
+        let inward = {
+            let (front, back, stop) = (
+                front.try_clone().unwrap(),
+                Arc::clone(&back),
+                Arc::clone(&stop),
+            );
+            std::thread::spawn(move || {
+                let mut buffer = [0u8; 2048];
+                while !stop.load(Ordering::Relaxed) {
+                    let back = back.lock().unwrap().try_clone().unwrap();
+                    if let Ok(length) = back.recv(&mut buffer)
+                        && let Some(dialer) = *dialer.lock().unwrap()
+                    {
+                        let _ = front.send_to(&buffer[..length], dialer);
+                    }
+                }
+            })
+        };
+        Self {
+            front: front.local_addr().unwrap(),
+            back,
+            stop,
+            threads: vec![outward, inward],
+        }
+    }
+
+    fn port(tick: Option<Duration>) -> UdpSocket {
+        let port = UdpSocket::bind(any_port()).unwrap();
+        port.set_read_timeout(tick).unwrap();
+        port
+    }
+
+    /// A new mapping: what the old back port is sent is lost.
+    fn rebind(&self) {
+        *self.back.lock().unwrap() = Self::port(Some(Duration::from_millis(10)));
+    }
+}
+
+impl Drop for Nat {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        for thread in self.threads.drain(..) {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Node 2 behind a NAT dials node 1, whose connections may migrate or
+/// not; frames go both ways, then the NAT gives node 2 a new mapping.
+/// Whether node 2's next frame reaches node 1 within `wait`, and node 1's
+/// node 2.
+async fn after_a_rebinding(migration: bool, wait: Duration) -> (bool, bool) {
+    let (a, a_arrivals) = Quic::bind(Config {
+        migration,
+        ..config(1)
+    })
+    .unwrap();
+    a.set_peers(vec![unaddressed(2)]);
+    let nat = Nat::new(a.local_addr());
+    let (b, b_arrivals) = Quic::bind(dialer(2)).unwrap();
+    b.set_peers(vec![peer_at(1, nat.front)]);
+    send(&b, key(1), CONSENSUS, 1, b"before".to_vec()).await;
+    assert_eq!(next(a_arrivals.queue(CONSENSUS)).await.frame, b"before");
+    send(&a, key(2), CONSENSUS, 1, b"before".to_vec()).await;
+    assert_eq!(next(b_arrivals.queue(CONSENSUS)).await.frame, b"before");
+    nat.rebind();
+    send(&b, key(1), CONSENSUS, 1, b"after".to_vec()).await;
+    let to_1 = within(wait, a_arrivals.queue(CONSENSUS).recv()).await;
+    send(&a, key(2), CONSENSUS, 1, b"after".to_vec()).await;
+    let to_2 = within(wait, b_arrivals.queue(CONSENSUS).recv()).await;
+    let arrived = |incoming: Option<Result<vnet::Incoming, _>>| {
+        incoming.is_some_and(|incoming| incoming.is_ok_and(|incoming| incoming.frame == b"after"))
+    };
+    (arrived(to_1), arrived(to_2))
+}
+
+/// A NAT's new mapping costs a node that migrates a path validation, not
+/// the connection: frames go on both ways at once, far within the idle
+/// time a redial would wait for. The dialer cannot tell its mapping
+/// changed, so it redials only once its connection closes.
+#[test]
+fn a_rebinding_peer_s_connection_migrates() {
+    let (to_1, to_2) = smol::block_on(after_a_rebinding(true, Duration::from_secs(3)));
+    assert!(to_1, "node 2's frame was lost to its new mapping");
+    assert!(to_2, "node 1's frame was lost to node 2's new mapping");
+}
+
+/// Without migration, the same rebinding cuts the peer off until its
+/// connection idles out.
+#[test]
+fn without_migration_a_rebinding_peer_is_cut_off() {
+    let (to_1, _) = smol::block_on(after_a_rebinding(false, Duration::from_secs(2)));
+    assert!(
+        !to_1,
+        "a connection moved to a new address without migration"
+    );
 }

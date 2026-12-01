@@ -72,7 +72,10 @@ none, and lists each peer with its address or without one.
 
 Frames sent while a peer is not reached wait in a bounded queue per peer
 and class; those already handed to a connection that drops are lost
-with it.
+with it. With `quic::Config::migration`, a peer's connection into a node
+follows the peer to a new address (a NAT's new mapping) once QUIC has
+validated the new path; without it, such a connection ends when it idles
+out.
 
 For a QUIC endpoint of the caller's own (a client-server protocol over the
 same keys), `quic::server_config`, `quic::client_config` and
@@ -151,8 +154,10 @@ Limits that stay:
 - A node without an address is written to only while it is connected:
   a peer's `ready` toward it may wait as long as it is away. Its
   keepalives show it present to anyone on its path.
-- Peers' connections do not migrate: a peer whose NAT binding changes
-  loses its inbound connection until it idles out, and redials.
+- Without `migration`, a peer whose NAT mapping changes loses its
+  connection into the node until it idles out, and redials. With it, an
+  observer of both paths links them by the connection's ids, which the
+  peer, not knowing its mapping changed, does not change.
 
 ## Tests
 
@@ -165,11 +170,11 @@ refused on either side, a frame past its class's age, oversized frames,
 removed and unreachable peers, each class's send queue budget, quiet
 streams, the handshake places of an endpoint of the caller's own);
 `tests/nat.rs` (a node without an address and its peer: frames both
-ways on the one connection, a pair neither side reaches);
-`tests/restart.rs` (a peer killed and started again in a child
-process, with an address, or without one, or the node a peer without
-an address dials while that peer is silent); `tests/head_of_line.rs`
-(small frames' latency beside large frames to the same peer);
-`tests/hostile.rs` (the bounds above, against peers and strangers
-running code of their own, the name a node dials each peer with, and
-what a node without an address grants and sends).
+ways on the one connection, a pair neither side reaches, a NAT's new
+mapping with migration and without); `tests/restart.rs` (a peer killed
+and started again in a child process, with an address, or without one,
+or the node a peer without an address dials while that peer is silent);
+`tests/head_of_line.rs` (small frames' latency beside large frames to
+the same peer); `tests/hostile.rs` (the bounds above, against peers and
+strangers running code of their own, the name a node dials each peer
+with, and what a node without an address grants and sends).
