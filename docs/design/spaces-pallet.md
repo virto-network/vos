@@ -185,7 +185,9 @@ VOS writes the kit; Kreivo vendors it whole and edits none of it.
     tests and benchmarks only) reads beside the crates, each case with the
     verdict every venue reaches;
   - `conformance/`: §10's vectors;
-  - `vos_kit.py`, the vendoring and sync script;
+  - `vos-kit/`, the vendoring and sync tool's source (its manifest, its
+    lock and `src/`, a workspace of its own: Kreivo's workspace does not
+    take it as a member);
   - `.gitattributes` (`* -text`), so a checkout converting line endings
     keeps the kit's bytes;
   - `VENDOR`: the repository (for information), the commit, its tag, the
@@ -202,15 +204,17 @@ VOS writes the kit; Kreivo vendors it whole and edits none of it.
   too, so Kreivo's runtime build is the gate there.
 - **Vendored** in a VOS checkout from a tag:
   `just vendor-verifier <dir> <tag>`
-  (`python3 -I pvm/proof/kit/vos_kit.py vendor <dir> --rev <tag>`).
+  (`vos-kit vendor <dir> --rev <tag>`, the tool `pvm/proof/kit/tool` run
+  from its source).
   Without a revision it vendors the working tree, and `VENDOR` says so if
   that differs from its commit; no sync accepts such a kit, nor one that
   names no tag.
-- **The sync check never trusts the kit's own script,** which a change to
+- **The sync check never trusts the kit's own tool,** which a change to
   the kit could replace. Kreivo copies `pvm/proof/kit/vos-sync.sh` from
   the VOS tag into its own tree, outside `vendor/` (e.g.
   `scripts/vos-sync.sh`, under CODEOWNERS), and runs it in CI and a
-  `just vos-sync` recipe, with bash, git and Python 3.11, beside the tag
+  `just vos-sync` recipe, with bash, git, tar and a Rust toolchain
+  (cargo, 1.88 or later), beside the tag
   it expects, kept in a file under the same review (e.g.
   `scripts/vos-verifier.tag`):
 
@@ -224,7 +228,8 @@ VOS writes the kit; Kreivo vendors it whole and edits none of it.
   `VENDOR` names is the expected one (a kit vendored at another tag, an
   older one before a fix among them, is refused, and a re-pin is a
   reviewed one-line change outside `vendor/`) and that VOS holds it, and
-  runs `vos_kit.py` as that tag holds it:
+  builds the `vos-kit` tool from that tag's source, `--locked` on the
+  tag's own lock, and runs it:
   - **the tree's hash** against `VENDOR`'s;
   - **`VENDOR`'s names:** a tag is required (a name of `A–Z a–z 0–9 . _ /
     -`, not starting with `-`), the commit 40 hex digits, and the tag
@@ -232,11 +237,11 @@ VOS writes the kit; Kreivo vendors it whole and edits none of it.
     to exactly that commit: a fork's commit, a pull request's or an
     unreviewed branch's is refused even where the server would hand it
     out by hash;
-  - **the kit vendored anew** from the tag by the tag's script, the
+  - **the kit vendored anew** from the tag by the tag's tool, the
     fixtures and the vectors with it, and every file compared, `VENDOR`
     included.
 
-  `VENDOR`'s repository is never used: `vos_kit.py sync` itself clones
+  `VENDOR`'s repository is never used: `vos-kit sync` itself clones
   the canonical URL unless `--vos` names a local clone or another
   `https://` URL. In VOS, `just vos-sync <dir>` runs the check against
   the checkout itself, a kit vendored at a commit accepted there alone.
@@ -908,7 +913,7 @@ tag's, byte for byte.
 - **The files** (`conformance/` in the kit; in VOS `tools/kreivo/conformance`,
   written by the node side's `just conformance`, refused stale by the node
   side's `just gate`, the vectors' own test; and held to the fixtures the
-  kit carries wherever the kit is vendored: `vos_kit.py` refuses vectors
+  kit carries wherever the kit is vendored: `vos-kit` refuses vectors
   whose proof is not the kit's by length and hash, or whose patches or
   byte ranges lie past their fixture):
   - `spaces.json`: the constants (§4's suggested values, `UNITS =

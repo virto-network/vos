@@ -40,7 +40,7 @@
 # first time, which builds everything.
 #
 # Needs: Linux 6.7 or later (the JIT's write tracking), `rustup` (the
-# toolchains are pinned in the checkout), `taskset`, `python3`, `lscpu`.
+# toolchains are pinned in the checkout), `taskset`, `nu`, `lscpu`.
 set -euo pipefail
 
 # Results go where it is run; it builds and runs in the checkout.
@@ -74,7 +74,7 @@ mkdir -p "$out"
 note() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$out/progress.txt"; }
 
 # --- The requirements -------------------------------------------------------
-for tool in cargo rustup taskset python3 lscpu; do
+for tool in cargo rustup taskset nu lscpu; do
   command -v "$tool" > /dev/null || { echo "$tool is missing" >&2; exit 1; }
 done
 read -r major minor < <(uname -r | sed 's/^\([0-9]*\)\.\([0-9]*\).*/\1 \2/')
@@ -144,82 +144,10 @@ scoped() {
 } > "$out/machine.txt" 2>&1
 
 # --- The pinning --------------------------------------------------------------
-# Whole physical cores among the allowed CPUs, by NUMA node, socket and
-# core; on a hybrid CPU, only its performance cores for the nodes. Each
-# node takes K cores, one thread of each, within one NUMA node where it
-# fits; with too few cores for three a node, both threads of two or more.
-# The driver takes further cores, both threads.
-pinning="$(python3 - "$allowed" 2> "$out/pinning.txt" << 'EOF'
-import os, subprocess, sys
-
-def expand(spec):
-    cpus = set()
-    for part in spec.split(','):
-        part = part.strip()
-        if '-' in part:
-            low, high = part.split('-')
-            cpus.update(range(int(low), int(high) + 1))
-        elif part:
-            cpus.add(int(part))
-    return cpus
-
-allowed = expand(sys.argv[1])
-efficient = set()
-if os.path.exists('/sys/devices/cpu_atom/cpus'):
-    efficient = expand(open('/sys/devices/cpu_atom/cpus').read().strip())
-threads = {}
-listing = subprocess.check_output(['lscpu', '-p=CPU,CORE,SOCKET,NODE'], text=True)
-for line in listing.splitlines():
-    if line.startswith('#'):
-        continue
-    cpu, core, socket, node = (int(field or 0) for field in line.split(','))
-    threads.setdefault((node, socket, core), []).append(cpu)
-whole = {key: sorted(cpus) for key, cpus in threads.items() if set(cpus) <= allowed}
-partial = [key for key, cpus in threads.items() if set(cpus) & allowed and not set(cpus) <= allowed]
-fast = sorted(key for key in whole if not set(whole[key]) & efficient)
-slow = sorted(key for key in whole if set(whole[key]) & efficient)
-notes = []
-if partial:
-    notes.append(f'{len(partial)} cores only partly allowed, not used')
-if slow:
-    notes.append(f'{len(slow)} efficiency cores, the driver\'s only')
-
-driver_cores = min(8, max(4, len(whole) // 6))
-spare = len(fast) - max(0, driver_cores - len(slow))
-each, both = min(8, spare // 3), False
-if each < 3:
-    # Too few cores for three a node on one thread each: both threads.
-    each, both = min(4, spare // 3), True
-    notes.append('cores scarce: each node on both threads of its cores')
-if each < 2:
-    sys.exit(f'{len(fast)} whole performance cores allowed: the three nodes need at least two each, and the driver four more')
-
-def take(pool, count):
-    # Within one NUMA node where it fits.
-    by_numa = {}
-    for key in pool:
-        by_numa.setdefault(key[0], []).append(key)
-    for numa in sorted(by_numa):
-        if len(by_numa[numa]) >= count:
-            chosen = by_numa[numa][:count]
-            break
-    else:
-        chosen = pool[:count]
-        notes.append('a node straddles NUMA nodes')
-    for key in chosen:
-        pool.remove(key)
-    return chosen
-
-pool = list(fast)
-nodes = []
-for _ in range(3):
-    cores = take(pool, each)
-    nodes.append([cpu for key in cores for cpu in (whole[key] if both else whole[key][:1])])
-driver = [cpu for key in (slow + pool)[:driver_cores] for cpu in whole[key]]
-print('/'.join(','.join(map(str, group)) for group in nodes + [driver]))
-print('; '.join(notes) or 'whole cores, one thread a node core', file=sys.stderr)
-EOF
-)" || { cat "$out/pinning.txt" >&2; exit 1; }
+# Whole physical cores among the allowed CPUs, the nodes' on performance
+# cores, one thread of each where there are cores enough
+# (`node/cli/benches/pinning.nu`).
+pinning="$(nu node/cli/benches/pinning.nu "$allowed" 2> "$out/pinning.txt")" || { cat "$out/pinning.txt" >&2; exit 1; }
 node1="${pinning%%/*}"
 {
   echo "== pinning (node 1 / node 2 / node 3 / driver)"

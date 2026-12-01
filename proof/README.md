@@ -158,7 +158,7 @@ with them the release artifacts, the device program ids, the known
 programs' ids and the conformance vectors),
 runs each pinning test again without its write mode, and lists the stores
 that moved. The kit refuses conformance vectors that do not describe the
-fixtures it carries (`vos_kit.py`: the proof's length and hash, every
+fixtures it carries (`vos-kit`: the proof's length and hash, every
 patch and byte range within its fixture), so a fixture written anew
 without them fails at `just check-kit` and at every vendoring. On a tree whose pins are current it changes nothing. At a
 merge, run it instead of resolving pins by hand, and check that the

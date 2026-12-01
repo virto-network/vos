@@ -273,7 +273,7 @@ export MIMALLOC_ALLOW_THP := "0"
 fmt-check:
     cargo fmt --all -- --check
     for manifest in (((open programs.toml | get program.crate) ++ \
-        [agent/test-actors pvm/bench/guests proof/fuzz node/fuzz pvm/proof/final-verifier/wasm node/gateway/demo \
+        [agent/test-actors pvm/bench/guests proof/fuzz node/fuzz pvm/proof/final-verifier/wasm pvm/proof/kit node/gateway/demo \
         node/light/android]) | each {|dir| glob $'($dir)/**/Cargo.toml' --exclude ['**/target/**'] } | flatten \
         | where {|manifest| open --raw $manifest \
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
@@ -838,39 +838,46 @@ check-no-std:
     cd pvm/proof/final-verifier/wasm/blob; cargo clippy --release --locked --quiet -- -D warnings
     just check-blobs
 
-# The verifier kit (`pvm/proof/kit/vos_kit.py`), which a chain's runtime
-# vendors (Kreivo's `vendor/vos-verifier/`, `spaces-pallet.md` §3), written
-# into `dir`: `vos-anchor`, `vos-statement`, `vos-pvm-final-verifier`,
+# The verifier kit's tool (`pvm/proof/kit/tool`, `vos-kit`, a workspace of
+# its own), run from its source `--locked` on its own lock.
+_kit := "cargo run --quiet --locked --manifest-path pvm/proof/kit/tool/Cargo.toml --target-dir target/kit/tool --"
+
+# The verifier kit, which a chain's runtime vendors (Kreivo's
+# `vendor/vos-verifier/`, `spaces-pallet.md` §3), written into `dir` by
+# `vos-kit vendor`: `vos-anchor`, `vos-statement`, `vos-pvm-final-verifier`,
 # `vos-pvm-recair-air` and `vos-pvm-poseidon2` with concrete manifests (Stwo
 # a git dependency at the pin, without default features; `pvm-guest` left
-# in VOS), the golden fixtures, the conformance
-# vectors and a `VENDOR` file naming the commit (and the tag) and the
+# in VOS), the golden fixtures, the conformance vectors, the tool's own
+# source and a `VENDOR` file naming the commit (and the tag) and the
 # tree's hash. From the working tree, or from `rev`, a tag or a commit: a
 # release vendors from a tag.
 vendor-verifier dir rev="":
-    if "{{rev}}" == "" { python3 -I pvm/proof/kit/vos_kit.py vendor {{dir}} } else { python3 -I pvm/proof/kit/vos_kit.py vendor {{dir}} --rev {{rev}} }
+    if "{{rev}}" == "" { {{_kit}} vendor {{dir}} } else { {{_kit}} vendor {{dir}} --rev {{rev}} }
 
 # A vendored kit checked against the commit its `VENDOR` names: the tree's
-# hash, then the kit vendored anew from that commit by its own script, the
-# fixtures and the conformance vectors with it, every file compared; here
-# against this checkout, a kit vendored at a commit accepted. A consumer
-# runs `pvm/proof/kit/vos-sync.sh`, copied outside its kit, which pins VOS's
-# repository, refuses a kit of another tag than the one it expects and
-# runs the tag's script, never the kit's own: `scripts/vos-sync.sh
-# vendor/vos-verifier <tag>` (`spaces-pallet.md` §3.1).
+# hash, then the kit vendored anew from that commit by that commit's own
+# tool, the fixtures and the conformance vectors with it, every file
+# compared; here against this checkout, a kit vendored at a commit
+# accepted. A consumer runs `pvm/proof/kit/vos-sync.sh`, copied outside its
+# kit, which pins VOS's repository, refuses a kit of another tag than the
+# one it expects and builds and runs the tag's tool, never the kit's own:
+# `scripts/vos-sync.sh vendor/vos-verifier <tag>` (`spaces-pallet.md`
+# §3.1).
 vos-sync dir:
-    python3 -I pvm/proof/kit/vos_kit.py sync {{dir}} --vos . --allow-untagged --scratch target/kit/scratch
+    {{_kit}} sync {{dir}} --vos . --allow-untagged --scratch target/kit/scratch
 
 # The kit as Kreivo builds it: vendored from the working tree into a
-# workspace of its own, built alone and `--locked` (on the kit's lockfile,
+# workspace of its own (the kit's crates; the tool, its own workspace, is
+# no member), built alone and `--locked` (on the kit's lockfile,
 # `pvm/proof/kit/Cargo.lock`) for `wasm32v1-none` on Kreivo's stable
 # toolchain (1.94.1, the target installed as Kreivo's CI installs it), no
 # `std` feature, model venue (`vos-statement`'s `model-judge`) or test seam
 # (the final verifier's `other-pins`) enabled in any crate it links;
-# `vos-statement`'s `fixtures`
-# reader built for the host; and the sync check's own test
-# (`pvm/proof/kit/check.py`): a one-byte change in a vendored file refused,
-# the kit's own script never trusted, `VENDOR`'s tag required and checked.
+# `vos-statement`'s `fixtures` reader built for the host. Then the tool on
+# the same toolchain: its lints, and the sync check's own test
+# (`pvm/proof/kit/tool/tests/check.rs`): a one-byte change in a vendored
+# file refused, the kit's own tool never trusted, `VENDOR`'s tag required
+# and checked.
 check-kit: _kit-workspace
     cd target/kit/build; cargo +1.94.1 build --workspace --target wasm32v1-none --locked --quiet
     cd target/kit/build; let std = (cargo +1.94.1 tree --workspace -e normal --target wasm32v1-none -f '{p}|{f}' \
@@ -880,7 +887,8 @@ check-kit: _kit-workspace
         $"std, the model venue or a test seam reaches the kit: ($std | str join ', ')" } } else { \
         print "no std feature, model venue or test seam in the kit's wasm32v1-none build" }
     cd target/kit/build; cargo +1.94.1 build -p vos-statement --features fixtures --locked --quiet
-    python3 -I pvm/proof/kit/check.py --scratch target/kit/sync
+    cargo +1.94.1 clippy --manifest-path pvm/proof/kit/tool/Cargo.toml --target-dir target/kit/tool --locked --all-targets --quiet -- -D warnings
+    cargo +1.94.1 test --manifest-path pvm/proof/kit/tool/Cargo.toml --target-dir target/kit/tool --locked
 
 # The kit's lockfile, after its crates' dependencies change: VOS's own
 # lockfile, pruned to what the kit links.
@@ -892,10 +900,10 @@ kit-lock: _kit-workspace
 # The side workspaces' lock files, after a dependency changes: the root's
 # copied in, pruned by cargo to what each workspace links, kept, then held
 # to the root's (`check-locks`). The Wasm blob's (whose bytes `blobs.lock`
-# pins) and the prover's fuzz targets'; the blob's runner keeps its own,
-# for wasmtime, a tool that is no part of the blob.
+# pins), the prover's fuzz targets' and the kit's tool's; the blob's runner
+# keeps its own, for wasmtime, a tool that is no part of the blob.
 locks:
-    for dir in [pvm/proof/final-verifier/wasm/blob proof/fuzz] { cp Cargo.lock $"($dir)/Cargo.lock"; cargo metadata --manifest-path $"($dir)/Cargo.toml" --format-version 1 | ignore }
+    for dir in [pvm/proof/final-verifier/wasm/blob proof/fuzz pvm/proof/kit/tool] { cp Cargo.lock $"($dir)/Cargo.lock"; cargo metadata --manifest-path $"($dir)/Cargo.toml" --format-version 1 | ignore }
     just check-locks
 
 # Every package of the side workspaces' lock files, its name, version and
@@ -910,8 +918,9 @@ _kit-workspace:
         | any {|target| $target == 'wasm32v1-none' }) { \
         rustup toolchain install 1.94.1 --profile minimal --target wasm32v1-none --no-self-update }
     rm -rf target/kit/build
-    python3 -I pvm/proof/kit/vos_kit.py vendor target/kit/build/vendor/vos-verifier
+    {{_kit}} vendor target/kit/build/vendor/vos-verifier
     {workspace: {resolver: "3", members: (glob target/kit/build/vendor/vos-verifier/*/Cargo.toml \
+        | where {|manifest| ($manifest | path dirname | path basename) != vos-kit } \
         | each {|manifest| $manifest | path dirname | path relative-to ($env.PWD | path join target/kit/build) } \
         | sort)}, profile: {dev: {debug: false}}} | to toml | save -f target/kit/build/Cargo.toml
     cp pvm/proof/kit/Cargo.lock target/kit/build/Cargo.lock
@@ -1021,8 +1030,8 @@ fuzz secs="60":
 # The advisory database is fetched; without a network it is the cached one.
 # Then the side workspaces' graphs, on their lock files: no advisory and no
 # other source there either (the root's ignores that match nothing there
-# allowed): the Wasm blob's and the fuzz targets' (`just locks`) and the
-# bench guests'. The Wasm runner's is held to its licences and sources
+# allowed): the Wasm blob's, the fuzz targets' and the kit's tool's (`just
+# locks`) and the bench guests'. The Wasm runner's is held to its licences and sources
 # alone: it pins wasmtime at the version a Polkadot client runs the blob
 # under, which its measurements must match, and sc-allocator, whose
 # advisories, like wasmtime's, are that client's and reach no shipped code.
@@ -1031,7 +1040,7 @@ fuzz secs="60":
 # root's check holds.
 deny:
     cargo deny check --hide-inclusion-graph
-    for manifest in ([pvm/proof/final-verifier/wasm/blob/Cargo.toml proof/fuzz/Cargo.toml] \
+    for manifest in ([pvm/proof/final-verifier/wasm/blob/Cargo.toml proof/fuzz/Cargo.toml pvm/proof/kit/tool/Cargo.toml] \
         ++ (glob pvm/bench/guests/*/Cargo.toml --exclude ['**/target/**'] | path relative-to $env.PWD)) { \
         cargo deny --locked --manifest-path $manifest check --hide-inclusion-graph -A advisory-not-detected advisories \
         sources }

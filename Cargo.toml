@@ -104,6 +104,8 @@ exclude = [
     # The final verifier's Wasm blob and its measuring runner: each its own
     # workspace, the blob verify-only for wasm32, the runner on wasmtime.
     "pvm/proof/final-verifier/wasm",
+    # The verifier kit's tool, which a consumer builds from a tag alone.
+    "pvm/proof/kit/tool",
     # The s4 demo and its end-to-end test, on s4's crates (`just
     # test-gateway-ssh`).
     "node/gateway/demo",
