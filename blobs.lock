@@ -1,8 +1,8 @@
 # Every pinned guest blob's SHA-256, its symbols and relocations stripped,
 # as `just build-blobs` builds it: `just blobs-lock` writes it, `just
 # check-blobs` checks it (the justfile's `_blob-hashes` says which blobs).
-6be7c804a769e831bcc33a742dba60530301a9a75af6a0bf1feb53d88ddf47c8  target/riscv64em-vos/release/final-verify.elf
-fcce9d13a9605dd3489f57cd8bd3e15c44d21a5ec846956b53f0211585afde35  target/riscv64em-vos/release/statement-service.elf
+2122f5eb8f0bba02d0ad8df4800d99380127aa33ff912167b257148e2f9fb194  target/riscv64em-vos/release/final-verify.elf
+ea655e3a38ae9caec3664e572cd2c85d8cdab9bbd65f28c5b619d4fb6e7b51f8  target/riscv64em-vos/release/statement-service.elf
 f0f8c1112a4289cc5b61d5cbed8c95ca2b01501eb83842ed6375630d394da71d  agent/programs/target/riscv64em-vos/release/vos-agent.elf
 7b88fe03e7dc51c7bea81bf26a16318199457e64e2b01210122655b53cca46a3  agent/programs/target/riscv64em-vos/release/vos-representative.elf
 ce85389deb6cd305845aa9cf31c8e4b5ebf4ce3a20e412308d8d2202b7022fff  agent/programs/target/riscv64em-vos/release/vos-credentials.elf
