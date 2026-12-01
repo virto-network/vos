@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use smol::future::FutureExt;
 use vnet::quic::{Config, Quic};
-use vnet::stream::{self, Dial, Dialed, Duplex, Stream};
+use vnet::stream::{self, Dial, Dialing, Duplex, Stream};
 use vnet::{
     Arrivals, Class, ClassSpec, Classes, Deliver, Incoming, Network, NodeKey, Peer, Refused,
     Streams, public_key,
@@ -256,7 +256,7 @@ impl Tcp {
 }
 
 impl Dial for Tcp {
-    fn dial(&self, peer: NodeKey, _: Class) -> Dialed {
+    fn dial(&self, peer: NodeKey, _: Class) -> Dialing {
         self.dials.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let address = self.addresses.lock().unwrap().get(&peer).copied();
         Box::pin(async move {

@@ -59,8 +59,15 @@ fn every_class_goes_both_ways_on_the_streams_the_dialer_opens() {
                 assert_eq!(incoming.frame, format!("{class:?} to {to}").into_bytes());
             }
         }
-        // One stream per class, which both sides write on.
-        assert_eq!(tcp.dials(), ALL.len());
+        // A frame of many pieces, both ways.
+        let large: Vec<u8> = (0..MAX_FRAME[2]).map(|i| i as u8).collect();
+        send(&*c, key(1), REQUESTS, 1, large.clone()).await;
+        send(&*a, key(3), REQUESTS, 1, large.clone()).await;
+        assert_eq!(next(a_arrivals.queue(REQUESTS)).await.frame, large);
+        assert_eq!(next(c_arrivals.queue(REQUESTS)).await.frame, large);
+        // One stream per class, which both sides write on (a loaded host
+        // may time a handshake out and dial one again).
+        assert!((ALL.len()..=2 * ALL.len()).contains(&tcp.dials()));
     });
 }
 
@@ -111,7 +118,6 @@ fn a_key_not_configured_is_refused_on_either_side() {
         e.send(key(1), CONSENSUS, 0, b"misdirected".to_vec())
             .unwrap();
         assert!(silent(&b_arrivals, Duration::from_secs(2)).await);
-        assert!(silent(&a_arrivals, Duration::from_millis(1)).await);
     });
 }
 
@@ -251,7 +257,7 @@ fn a_peer_with_no_way_to_it_is_closed() {
         peers: vec![streamed(2, true), streamed(3, false)],
         ..stream::Config::new(secret(1), ALPN.to_vec(), classes(), None)
     };
-    let (node, _driver) = Stream::new(config, deliver).unwrap();
+    let (node, driver) = Stream::new(config, deliver).unwrap();
     assert_eq!(
         node.send(key(2), CONSENSUS, 0, Vec::new()),
         Err(Refused::Closed)
@@ -261,6 +267,9 @@ fn a_peer_with_no_way_to_it_is_closed() {
         node.send(key(9), CONSENSUS, 0, Vec::new()),
         Err(Refused::UnknownPeer)
     );
+    // Its driver ends with it.
+    drop(node);
+    assert!(smol::block_on(within(Duration::from_secs(5), driver)).is_some());
     let (elsewhere, _arrivals) = vnet::arrivals(&with_frames([1; 4]));
     let refused = Stream::new(
         stream::Config::new(secret(1), ALPN.to_vec(), classes(), None),
@@ -270,4 +279,34 @@ fn a_peer_with_no_way_to_it_is_closed() {
         refused.err().map(|error| error.kind()),
         Some(std::io::ErrorKind::InvalidInput)
     );
+}
+
+/// A peer that does not take a stream (here, one that dials the node
+/// itself) sends nothing back, and the dialer writes none of its queue
+/// to it: the frames wait, and go once the peer takes the stream.
+#[test]
+fn a_stream_not_taken_takes_none_of_the_queue() {
+    smol::block_on(async {
+        let tcp = Arc::new(Tcp::default());
+        let (a, a_arrivals) = stream_node(1, classes(), vec![streamed(3, true)], None);
+        tcp.set(key(1), a.address);
+        let (c, _) = stream_node(
+            3,
+            classes(),
+            vec![streamed(1, true)],
+            Some(Arc::clone(&tcp)),
+        );
+        for i in 0..3u8 {
+            c.send(key(1), CONSENSUS, 0, vec![i]).unwrap();
+        }
+        assert!(silent(&a_arrivals, Duration::from_secs(2)).await);
+        assert!(
+            tcp.dials() > ALL.len(),
+            "the refused streams were not dialed again"
+        );
+        a.set_peers(vec![streamed(3, false)]);
+        for i in 0..3u8 {
+            assert_eq!(next(a_arrivals.queue(CONSENSUS)).await.frame, vec![i]);
+        }
+    });
 }

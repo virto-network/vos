@@ -50,7 +50,9 @@ impl From<Class> for usize {
 /// The most classes a table holds.
 pub const MAX_CLASSES: usize = 16;
 
-/// How a class's frames take streams.
+/// How a class's frames take streams over QUIC. Over byte streams a
+/// class is one stream per peer whichever it is, and only the send queue
+/// it gives differs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Streams {
     /// A long-lived stream per id, so a stream's frames keep their order.
@@ -65,7 +67,8 @@ pub enum Streams {
 /// A class of traffic as the caller defines it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClassSpec {
-    /// A stream of a higher priority is sent first.
+    /// Over QUIC, a stream of a higher priority is sent first. Over byte
+    /// streams, how classes share what carries them is the carrier's.
     pub priority: i32,
     /// The most bytes a frame may hold, checked on send, and on receipt
     /// before anything is allocated. A frame's length travels as a `u32`,
@@ -80,7 +83,9 @@ pub struct ClassSpec {
     /// something only while they are fresh. A live connection takes each
     /// frame at once, so the age counts only a wait for a connection (a
     /// dial, a backoff, a redial); a frame the connection holds is not
-    /// aged. `None` keeps every frame, however late; a zero age drops
+    /// aged. Over byte streams a class's frames are taken one at a time,
+    /// so the age also counts the wait behind the class's earlier frames.
+    /// `None` keeps every frame, however late; a zero age drops
     /// every frame that waited at all.
     pub max_age: Option<Duration>,
 }
@@ -267,6 +272,9 @@ pub trait Network: Send + Sync + 'static {
     /// The classes it sends.
     fn classes(&self) -> Classes;
 }
+
+/// The configured peers' keys: what an accepting side takes.
+pub(crate) type Table = Arc<std::sync::RwLock<std::collections::HashSet<NodeKey>>>;
 
 /// A frame on its way, holding its bytes in its peer's queue until it is
 /// written or lost.

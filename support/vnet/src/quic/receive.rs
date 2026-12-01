@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::admit::Place;
-use super::{HEADER, Inner, STREAM_WINDOW, Table, code, peer_key, server_name};
+use super::{HEADER, Inner, STREAM_WINDOW, code, peer_key, server_name};
+use crate::Table;
 use crate::deliver::ASSEMBLING;
 use crate::executor::{Spawner, Tasks};
 use crate::within;

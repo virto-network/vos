@@ -89,6 +89,11 @@ impl Hub {
         self.state.lock().expect("the hub")
     }
 
+    /// The hub's classes: what an endpoint's arrival queues are made for.
+    pub fn classes(&self) -> Classes {
+        self.state().classes.clone()
+    }
+
     /// Join as the node whose key is `key`, replacing an endpoint joined
     /// before under it, as a restarted node does. What it is sent goes to
     /// `deliver`, arrival queues made for the hub's classes

@@ -118,13 +118,15 @@ as over QUIC) and the other takes the streams its caller hands in.
   (which is told the class, so it may give each class a path of its
   own), and dials it again whenever it ends: at once after a stream that
   lasted, and after a backoff (from 50 ms, doubling up to 30 s) when the
-  dial failed, the handshake failed or the stream ended within a second
-  of it, as a peer that does not take the node's key ends it. A dial has
-  60 s, and a handshake 10 s.
+  dial failed, the handshake failed, the peer did not take the stream,
+  or the stream ended within a second of it. A dial has 60 s, and a
+  handshake 10 s.
 - **The accepting side** runs the handshake of each stream handed in,
   reads the class it names, and takes it as that peer's stream of the
-  class if the peer is listed as dialing this node; a newer stream of a
-  key and class replaces the older, which is dropped.
+  class if the peer is listed as dialing this node, which it tells the
+  dialing side by sending the class back; a dialing side writes no frame
+  before that, so a stream refused takes none of its queue. A newer
+  stream of a key and class replaces the older, which is dropped.
 - **Both sides write on the stream**: the class's frames, each an id, a
   length and its bytes, one after the other. A reader waiting for room
   in an arrival queue stops reading, and the stream's own flow control
@@ -206,11 +208,12 @@ Over byte streams:
   peer removed from the table loses its streams at once.
 - **Frames being assembled:** a stream is read one frame at a time, so
   a peer has at most one frame of each class being read, and its bytes
-  are allocated as they arrive (64 KiB at a time), not by the length it
-  announces.
+  are allocated as they arrive (from 64 KiB, at most doubling, never past
+  the frame), not by the length it announces.
 - **Protocol violations:** a frame over its class's bound, or a class
   the table does not have, ends the stream: a byte stream cannot skip
-  to the next frame. The dialing side dials it again after its backoff.
+  to the next frame. The dialing side dials it again: after its backoff
+  if the stream had lasted less than a second.
 
 On every network:
 
@@ -291,9 +294,10 @@ strangers running code of their own, a peer's redial beside strangers
 holding the places for addresses no peer has, the name a node dials
 each peer with, and what a node without an address grants and sends);
 `tests/stream.rs` (two nodes over TCP on localhost, one dialing: every
-class both ways on one stream each, order within a class, keys not
-configured refused on either side and the refused dialer backing off,
+class both ways on one stream each and a frame of many pieces, order
+within a class, keys not configured refused on either side and the
+refused dialer backing off, a stream not taken holding back the queue,
 either side restarted, an oversized frame, a removed peer, a peer with
-no way to it); `tests/route.rs` (a node with one peer over QUIC and one
+no way to it, the driver ending with its network); `tests/route.rs` (a node with one peer over QUIC and one
 over byte streams behind a router: one consumer, and one budget of
 arrivals for both).

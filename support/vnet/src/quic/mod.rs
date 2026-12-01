@@ -27,7 +27,7 @@ use std::future::Future;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use event_listener::Event;
@@ -35,7 +35,7 @@ use quinn::VarInt;
 use ring::rand::SecureRandom;
 
 use crate::tls::{self, Expect, Identity};
-use crate::{Class, Classes, Deliver, Network, NodeKey, Outgoing, Peer, Refused, within};
+use crate::{Class, Classes, Deliver, Network, NodeKey, Outgoing, Peer, Refused, Table, within};
 
 mod admit;
 mod ids;
@@ -596,9 +596,6 @@ impl quinn::Runtime for Runtime {
         quinn::Runtime::wrap_udp_socket(&quinn::SmolRuntime, socket)
     }
 }
-
-/// The configured peers' keys: what the accepting side takes.
-type Table = Arc<RwLock<HashSet<NodeKey>>>;
 
 /// The accepting side of protocol `alpn` over `identity`, taking the keys
 /// `expect` takes.

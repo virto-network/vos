@@ -5,18 +5,21 @@
 //! its [`Driver`]. What the wire carries:
 //!
 //! - **A stream per class per peer**, opened by the side that dials it:
-//!   after the handshake, the class (a byte); then frames both ways, each
-//!   its id (u64, big-endian), its length (u32, big-endian) and its bytes.
+//!   after the handshake, the class (a byte), which the accepting side
+//!   sends back once it has taken the stream as the peer's; then frames
+//!   both ways, each its id (u64, big-endian), its length (u32,
+//!   big-endian) and its bytes. A dialing side writes no frame before the
+//!   class comes back, so a stream refused takes none of its queue.
 //! - **Flow control** is the stream's own: a reader waiting for room in
 //!   an arrival queue stops reading, and the stream carries that back to
 //!   the sender.
 //! - **No server name**: the ALPN names the protocol, as over QUIC.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use futures_rustls::{TlsAcceptor, TlsConnector, TlsStream};
@@ -27,7 +30,8 @@ use smol::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use crate::executor::{Driver, Spawner, driven};
 use crate::tls::{self, Expect, Identity};
 use crate::{
-    Budgets, Class, Classes, Deliver, Incoming, Network, NodeKey, Outgoing, Refused, short, within,
+    Budgets, Class, Classes, Deliver, Incoming, Network, NodeKey, Outgoing, Refused, Table, short,
+    within,
 };
 
 /// How long a dial may take, the caller's part included: a stream
@@ -58,13 +62,13 @@ pub trait Duplex: AsyncRead + AsyncWrite + Send + Unpin + 'static {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin + 'static> Duplex for T {}
 
 /// A dial's outcome: a byte stream to the peer, or why there is none.
-pub type Dialed = Pin<Box<dyn Future<Output = io::Result<Box<dyn Duplex>>> + Send>>;
+pub type Dialing = Pin<Box<dyn Future<Output = io::Result<Box<dyn Duplex>>> + Send>>;
 
 /// How a node reaches the peers it dials.
 pub trait Dial: Send + Sync + 'static {
     /// A byte stream to `peer`, which will carry frames of `class` only,
     /// so a caller may give a class a path of its own (over Tor, a circuit).
-    fn dial(&self, peer: NodeKey, class: Class) -> Dialed;
+    fn dial(&self, peer: NodeKey, class: Class) -> Dialing;
 }
 
 /// A peer over byte streams: its key, and which side dials.
@@ -125,9 +129,6 @@ struct Inner {
     places: Arc<smol::lock::Semaphore>,
     spawner: Spawner,
 }
-
-/// The configured peers' keys: what the accepting side takes.
-type Table = Arc<RwLock<HashSet<NodeKey>>>;
 
 impl Stream {
     /// A network of `config`'s peers, delivering what they send to
@@ -235,12 +236,25 @@ impl Inner {
     fn carry(&self, key: NodeKey, class: Class, tls: TlsStream<Box<dyn Duplex>>) {
         let mut links = self.links.lock().expect("the links");
         let Some(link) = links.get_mut(&key).filter(|link| !link.peer.dial) else {
-            tracing::debug!(from = short(&key), "a stream from a peer this node dials");
+            tracing::warn!(
+                from = short(&key),
+                "a stream from a peer this node dials, or does not list"
+            );
             return;
         };
         let queue = link.queues[usize::from(class)].clone();
         let carrying = self.carrying.clone();
-        let carried = async move { carrying.carry(tls, key, class, &queue).await };
+        let carried = async move {
+            // Taken: the class goes back, and the dialing side may write.
+            let mut tls = tls;
+            let taken = async {
+                tls.write_all(&[class.0]).await?;
+                tls.flush().await
+            };
+            if taken.await.is_ok() {
+                carrying.carry(tls, key, class, &queue).await;
+            }
+        };
         // The task before is dropped, and its stream with it.
         link.tasks[usize::from(class)] = self.spawner.spawn(carried);
     }
@@ -379,6 +393,8 @@ impl Carrying {
             let mut frame = Vec::new();
             while frame.len() < length {
                 let start = frame.len();
+                // Doubling, up to the length, and never past it.
+                frame.reserve_exact(start.max(PIECE).min(length - start));
                 frame.resize(start + (length - start).min(PIECE), 0);
                 if reader.read_exact(&mut frame[start..]).await.is_err() {
                     return;
@@ -415,9 +431,19 @@ async fn write(
         header[..8].copy_from_slice(&frame.stream.to_be_bytes());
         header[8..].copy_from_slice(&length.to_be_bytes());
         let written = async {
-            writer.write_all(&header).await?;
-            writer.write_all(&frame.frame).await?;
-            writer.flush().await
+            if frame.frame.len() <= PIECE {
+                // One record for a small frame and its header.
+                writer
+                    .write_all(&[&header[..], &frame.frame].concat())
+                    .await?;
+            } else {
+                writer.write_all(&header).await?;
+                writer.write_all(&frame.frame).await?;
+            }
+            if queue.is_empty() {
+                writer.flush().await?;
+            }
+            Ok::<_, io::Error>(())
         };
         if written.await.is_err() {
             return;
@@ -453,7 +479,7 @@ impl Outbound {
         }
     }
 
-    /// A new stream, its handshake done and its class sent.
+    /// A new stream, its handshake done, its class sent and sent back.
     async fn dialed(&self) -> Option<TlsStream<Box<dyn Duplex>>> {
         let stream = match within(DIAL, self.dialer.dial(self.key, self.class)).await? {
             Ok(stream) => stream,
@@ -471,7 +497,9 @@ impl Outbound {
             }
             tls.write_all(&[self.class.0]).await.ok()?;
             tls.flush().await.ok()?;
-            Some(TlsStream::from(tls))
+            let mut taken = [0u8];
+            tls.read_exact(&mut taken).await.ok()?;
+            (taken[0] == self.class.0).then(|| TlsStream::from(tls))
         };
         within(HANDSHAKE, handshake).await.flatten()
     }

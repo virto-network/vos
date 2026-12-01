@@ -10,7 +10,9 @@ use std::task::{Context, Poll};
 /// A network's tasks, run while this future is polled, on whatever
 /// executor or thread polls it. It ends once its network is dropped,
 /// and the tasks it still holds go with it. Until it is polled, the
-/// network sends and reads nothing.
+/// network sends and reads nothing; once it is dropped, the network is
+/// dead: it starts no task, a peer it would dial is `Closed`, and what is
+/// queued for any other waits until `Full`.
 pub struct Driver(Pin<Box<dyn Future<Output = ()> + Send>>);
 
 impl Future for Driver {

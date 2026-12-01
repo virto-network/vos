@@ -19,7 +19,7 @@ fn hub(seed: u64) -> Hub {
 
 /// Join `hub` as node `number`, with arrival queues of its own.
 fn enter(hub: &Hub, number: u8) -> (Endpoint, Arrivals) {
-    let (deliver, arrivals) = vnet::arrivals(&classes());
+    let (deliver, arrivals) = vnet::arrivals(&hub.classes());
     (hub.join(k(number), deliver), arrivals)
 }
 
