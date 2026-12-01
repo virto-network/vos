@@ -30,7 +30,7 @@ use vos_pvm_device::masked::{DeviceProof, DeviceProver, device_shape, install, v
 use vos_pvm_device::{MaskRng, MaskedProof};
 use vos_pvm_proof::format::{ChannelKind, DEVICE_PROOF, Format, FormatParams, Masking};
 use vos_pvm_proof::masked::DeviceComponents;
-use vos_pvm_recair_air::masking::MaskedComponents;
+use vos_pvm_recursion_air::masking::MaskedComponents;
 
 use crate::{hex, ms, peak_rss_mib, quantile};
 

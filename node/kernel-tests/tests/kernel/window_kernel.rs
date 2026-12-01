@@ -38,7 +38,7 @@ use vos_pvm_proof::program_id::KernelEntry;
 use vos_pvm_proof::segment::{SegmentCursor, segment_bounds_budgeted};
 use vos_pvm_proof::standalone::{verify_kernel_chain, verify_kernel_segment};
 use vos_pvm_proof::{Proof, prove_kernel};
-use vos_statement::vos_pvm_final_verifier::Error as FinalError;
+use vos_statement::vos_pvm_wrap_verifier::Error as FinalError;
 use vos_statement::{Refusal, Statement};
 use vos_tree::{Blake2b, Hasher};
 use vos_venue::{SubmitOutcome, VenueClient};

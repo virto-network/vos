@@ -40,8 +40,8 @@ use vos_pvm_proof::masked::{
     DeviceComponents, DeviceSizes, device_io_position, device_public_values, masked_device_trace,
 };
 use vos_pvm_proof::poseidon2::P2MerkleChannel;
-use vos_pvm_recair_air::masking::MaskedComponents;
 use vos_pvm_recursion::masked::MaskRng;
+use vos_pvm_recursion_air::masking::MaskedComponents;
 
 use crate::statistics::{
     Fields, Key, Kind, Verdicts, indistinguishable, leaked, published, uniform,

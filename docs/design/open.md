@@ -171,7 +171,7 @@ The scale results are in `core-model.md` §14, "The scale test".
   of formats 39 and 47 needs a cryptographer's review; format 39's floor
   holds without it (65.33 proven bits, the least term, batched by
   powers).
-- **The Blake2b host hook** (`0x400`, Kreivo's `blake2_256`) for the final
+- **The Blake2b host hook** (`0x400`, Kreivo's `blake2_256`) for the wrap
   verifier, deferred until a venue's compute weight binds.
 - **The segment format's `component_mask`:** format 41's header mixes no
   mask (`proof/SECURITY.md`'s segment trust boundary); a kernel's
@@ -211,9 +211,9 @@ The scale results are in `core-model.md` §14, "The scale test".
 - **The runtime's inline tests** (`recompiler/mod.rs`, `refine.rs`,
   `interpreter/mod.rs`, `interpreter/memory.rs`, `gas_cost.rs`) move to
   sibling `tests.rs` files, as the crate's other modules have them.
-- **Renames that move blobs:** `final-verifier/src/masked.rs` (format
+- **Renames that move blobs:** `wrap-verifier/src/masked.rs` (format
   39's decode and parameters) beside `masking.rs` (the masked verifier),
-  at the next change of the final verifier's circuit.
+  at the next change of the wrap verifier's circuit.
 - **An AUIPC fused with its JALR** (the `call` and `tail` idioms)
   leaves the AUIPC's register unwritten where RISC-V writes it: the
   idiom's scratch (`ra`, `t1`), which compiled code does not read after
@@ -254,7 +254,7 @@ The scale results are in `core-model.md` §14, "The scale test".
   Poseidon2-M31 kernel, a device prove and verify), so the timings the
   docs quote from the test profile have a reproducible twin.
 - **Kreivo's `MaxProofLen`** (`spaces-pallet.md`, the reference mock and
-  its vectors) suggests 262,144 bytes where the final verifier refuses
+  its vectors) suggests 262,144 bytes where the wrap verifier refuses
   past `MAX_PROOF_BYTES`, 143,360: a weight charged by the pallet's bound
   pays for bytes no decode accepts. Lower it with the mock and its vectors.
 - **The prover's entry points under `pvm/`:** `Program::from_kernel` has
@@ -273,11 +273,11 @@ The scale results are in `core-model.md` §14, "The scale test".
   positive control (a prover whose revealed rows exceed `h`, so a
   witness-fixed linear combination of a column's revealed values cancels
   its mask, which the gate must detect where the per-value tests cannot).
-- **The NEON Poseidon2 permutation** (`pvm/proof/poseidon2/src/packed/neon.rs`)
+- **The NEON Poseidon2 permutation** (`pvm/poseidon2/src/packed/neon.rs`)
   is held to the scalar reference only by an aarch64 build's tests, and no
   aarch64 host runs the suites: a test leg on one.
 - **The external audit's scope:** the device shape, the stock kernels, the
-  Poseidon2 chip and their masking, with the recursion AIR, the final
+  Poseidon2 chip and their masking, with the recursion AIR, the wrap
   verifier, `derive` and the security tool's counts; the personal agent's
   protocol and `vmls`'s use of MLS (`light-node.md` §3). Engage before any
   value rides on VOS.
@@ -1008,7 +1008,7 @@ Over Tor (`light-node.md` §6), not the address it came from.
 - **Kreivo's retired indices:** the spaces pallet's calls, events, errors
   and statuses keep their holes (`spaces-pallet.md`) until the pallet's
   port compacts them and regenerates the conformance vectors.
-- **A guard below the venue guests' stack** (`final-verify`,
+- **A guard below the venue guests' stack** (`model-judge`,
   `statement-service`): their 1 MiB stack is a `.bss` array, above the
   guest's statics, so an overflow writes them rather than trapping. A
   standard program's read-write region has no holes, so the guard is a

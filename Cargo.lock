@@ -8668,13 +8668,13 @@ dependencies = [
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-pvm-device",
- "vos-pvm-final-verifier",
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
  "vos-pvm-program",
  "vos-pvm-proof",
  "vos-pvm-proof-testkit",
  "vos-pvm-recursion",
+ "vos-pvm-wrap-verifier",
  "vos-statement",
  "vos-testkit",
  "vos-tree",
@@ -8694,7 +8694,7 @@ dependencies = [
  "tracing",
  "twox-hash",
  "vos-anchor",
- "vos-pvm-final-verifier",
+ "vos-pvm-wrap-verifier",
  "vos-statement",
  "vos-venue",
 ]
@@ -8828,7 +8828,7 @@ dependencies = [
  "vos-pvm-compiler",
  "vos-pvm-device",
  "vos-pvm-proof",
- "vos-pvm-recair-air",
+ "vos-pvm-recursion-air",
  "vos-testkit",
  "vos-wire",
 ]
@@ -8904,24 +8904,14 @@ dependencies = [
  "vos-pvm-codec",
  "vos-pvm-compiler",
  "vos-pvm-device",
- "vos-pvm-final-verifier",
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
  "vos-pvm-program",
  "vos-pvm-proof",
  "vos-pvm-proof-testkit",
- "vos-pvm-recair-air",
  "vos-pvm-recursion",
-]
-
-[[package]]
-name = "vos-pvm-final-verifier"
-version = "0.1.0"
-dependencies = [
- "num-traits",
- "serde",
- "stwo",
- "vos-pvm-recair-air",
+ "vos-pvm-recursion-air",
+ "vos-pvm-wrap-verifier",
 ]
 
 [[package]]
@@ -8964,15 +8954,15 @@ dependencies = [
  "vos-pvm",
  "vos-pvm-bench",
  "vos-pvm-compiler",
- "vos-pvm-final-verifier",
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
  "vos-pvm-program",
  "vos-pvm-proof",
  "vos-pvm-proof-derive",
  "vos-pvm-proof-testkit",
- "vos-pvm-recair-air",
  "vos-pvm-recursion",
+ "vos-pvm-recursion-air",
+ "vos-pvm-wrap-verifier",
  "vos-statement",
 ]
 
@@ -8996,22 +8986,12 @@ dependencies = [
  "vos-abi",
  "vos-pvm",
  "vos-pvm-compiler",
- "vos-pvm-final-verifier",
  "vos-pvm-poseidon2",
  "vos-pvm-program",
  "vos-pvm-proof",
  "vos-pvm-recursion",
+ "vos-pvm-wrap-verifier",
  "vos-statement",
-]
-
-[[package]]
-name = "vos-pvm-recair-air"
-version = "0.1.0"
-dependencies = [
- "num-traits",
- "stwo",
- "stwo-constraint-framework",
- "vos-pvm-poseidon2",
 ]
 
 [[package]]
@@ -9032,15 +9012,35 @@ dependencies = [
  "vos-abi",
  "vos-pvm",
  "vos-pvm-compiler",
- "vos-pvm-final-verifier",
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
  "vos-pvm-program",
  "vos-pvm-proof",
  "vos-pvm-proof-testkit",
- "vos-pvm-recair-air",
  "vos-pvm-recursion",
+ "vos-pvm-recursion-air",
+ "vos-pvm-wrap-verifier",
  "vos-statement",
+]
+
+[[package]]
+name = "vos-pvm-recursion-air"
+version = "0.1.0"
+dependencies = [
+ "num-traits",
+ "stwo",
+ "stwo-constraint-framework",
+ "vos-pvm-poseidon2",
+]
+
+[[package]]
+name = "vos-pvm-wrap-verifier"
+version = "0.1.0"
+dependencies = [
+ "num-traits",
+ "serde",
+ "stwo",
+ "vos-pvm-recursion-air",
 ]
 
 [[package]]
@@ -9097,8 +9097,9 @@ dependencies = [
  "vos-anchor",
  "vos-pvm",
  "vos-pvm-compiler",
- "vos-pvm-final-verifier",
  "vos-pvm-precompiles",
+ "vos-pvm-proof-testkit",
+ "vos-pvm-wrap-verifier",
 ]
 
 [[package]]
@@ -9111,6 +9112,7 @@ dependencies = [
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-pvm-program",
+ "vos-pvm-proof-testkit",
  "vos-statement",
 ]
 

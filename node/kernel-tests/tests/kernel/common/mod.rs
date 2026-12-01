@@ -64,7 +64,7 @@ impl Totals {
 
 /// `root`, the root of a whole run of `program`, wrapped within 2^17 rows,
 /// proved masked under `format::MASKED_WRAP` ([`masked_wrap`]) and verified
-/// by `vos-pvm-final-verifier`, its statement the program's id and the
+/// by `vos-pvm-wrap-verifier`, its statement the program's id and the
 /// root's io-hash: its public words and the proof's bytes, the fixed
 /// layout; its proving time and peak heap added to `wrap`.
 pub fn wrap_root(
@@ -72,7 +72,7 @@ pub fn wrap_root(
     program: &vos_pvm_proof::program_id::KernelProgram,
     root: &NodeRun,
     wrap: &mut Tally,
-) -> ([u32; vos_pvm_final_verifier::PUBLIC_WORDS], Vec<u8>) {
+) -> ([u32; vos_pvm_wrap_verifier::PUBLIC_WORDS], Vec<u8>) {
     use vos_pvm_recursion::wrap::{self, WrapCircuit};
 
     let circuit = WrapCircuit::get();
@@ -84,7 +84,7 @@ pub fn wrap_root(
         .finalize()
         .expect("the wrap's wiring checks");
     let log_sizes = finalized.circuit.log_sizes();
-    assert_eq!(log_sizes, vos_pvm_final_verifier::LOG_SIZES);
+    assert_eq!(log_sizes, vos_pvm_wrap_verifier::LOG_SIZES);
     assert!(log_sizes.iter().all(|&log| log <= 17));
     let words = wrap::public_words(&finalized);
     assert_eq!(words, statement.words());
@@ -123,7 +123,7 @@ pub fn resident_peak_mib(reset: bool) -> u64 {
 /// A finalized wrap circuit's witness proved masked under
 /// `format::MASKED_WRAP` (`vos_pvm_recursion::wrap::prove`), within 4.5 GiB of
 /// heap and 8 GiB of resident memory, its revealed functionals within the
-/// format's count, its bytes the fixed layout, and verified by the final
+/// format's count, its bytes the fixed layout, and verified by the wrap
 /// verifier's masked verifier at the preprocessed root the format pins: its
 /// proving time and R1's printed with the load average, and its bytes
 /// written for the Wasm harness as `wrap/<name>-39.{proof,format,words}`:
@@ -131,11 +131,11 @@ pub fn resident_peak_mib(reset: bool) -> u64 {
 fn masked_wrap(
     name: &str,
     finalized: &vos_pvm_recursion::Finalized<stwo::core::fields::qm31::SecureField>,
-    words: &[u32; vos_pvm_final_verifier::PUBLIC_WORDS],
+    words: &[u32; vos_pvm_wrap_verifier::PUBLIC_WORDS],
 ) -> (Vec<u8>, std::time::Duration, u64) {
     use stwo::core::vcs::blake2b_hash::Blake2bHash;
-    use vos_pvm_final_verifier::masked;
     use vos_pvm_recursion::masked::MaskRng;
+    use vos_pvm_wrap_verifier::masked;
 
     let load = load();
     resident_peak_mib(true);
@@ -164,7 +164,7 @@ fn masked_wrap(
     assert_eq!(proof.format_version, masked::FORMAT);
     assert_eq!(
         proof.stark_proof.commitments[0],
-        Blake2bHash(vos_pvm_final_verifier::PREPROCESSED_ROOT_39)
+        Blake2bHash(vos_pvm_wrap_verifier::PREPROCESSED_ROOT_39)
     );
     let verified = masked::verify_bytes(&bytes, words).expect("the masked wrap verifies");
     assert_eq!(verified.words(), *words);
@@ -174,15 +174,11 @@ fn masked_wrap(
 
 /// A `format::MASKED_WRAP` wrap's `proof`, verified against its public
 /// `words` natively and on the JAM-only host by the venue's refine program
-/// (`final-verify.elf`), and written under the target's tmp directory as
+/// (`model-judge.elf`), and written under the target's tmp directory as
 /// `wrap/<name>.{proof,format,words}` for the Wasm harness.
-pub fn verified_wrap(
-    name: &str,
-    proof: &[u8],
-    words: &[u32; vos_pvm_final_verifier::PUBLIC_WORDS],
-) {
-    let format = vos_pvm_final_verifier::masked::FORMAT;
-    vos_pvm_final_verifier::verify(format, &[format], proof, words)
+pub fn verified_wrap(name: &str, proof: &[u8], words: &[u32; vos_pvm_wrap_verifier::PUBLIC_WORDS]) {
+    let format = vos_pvm_wrap_verifier::masked::FORMAT;
+    vos_pvm_wrap_verifier::verify(format, &[format], proof, words)
         .expect("the wrap verifies natively");
     let (program, _) = jam::program();
     let (gas, report) = jam::run(&program, &jam::words_request(format, words), proof);

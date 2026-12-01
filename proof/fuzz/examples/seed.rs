@@ -1,5 +1,5 @@
 //! Seeds the corpora of the targets that start from the golden fixtures
-//! (`pvm/proof/fixtures`) and vectors: `final_verifier_bytes` with every
+//! (`proof/fixtures`) and vectors: `final_verifier_bytes` with every
 //! wrap there, `masked_bytes` with `format::MASKED_WRAP`'s past their header,
 //! `statement_decode` with every fixture's judgement (its input, then its
 //! proof) and its statement alone, `anchor_decode` with `vos-anchor`'s

@@ -84,16 +84,16 @@ vos-pvm-precompiles = { workspace = true }
 vos-pvm-poseidon2 = { workspace = true }
 # The masking's AIR side (variant (c)), which the masked segment
 # (`masked`) lays the chips out by.
-vos-pvm-recair-air = { workspace = true }
-# The final wrap's preprocessed root, which `constants` re-exports: one copy,
-# the venue's.
-vos-pvm-final-verifier = { workspace = true }
+vos-pvm-recursion-air = { workspace = true }
+# A kernel's program id, the wrap verifier's `ProgramId`, which
+# `program_id` re-exports: one copy, the venue's.
+vos-pvm-wrap-verifier = { workspace = true }
 vos-abi = { workspace = true, optional = true }
 rayon = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The proving stack's test helpers.
-vos-pvm-proof-testkit = { workspace = true }
+vos-pvm-proof-testkit = { workspace = true, features = ["prover"] }
 # The chip gates prove and verify chip slices alone.
 vos-pvm-proof = { path = ".", features = ["chip-isolated"] }
 vos-pvm-compiler = { workspace = true }

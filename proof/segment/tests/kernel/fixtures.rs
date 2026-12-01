@@ -1,6 +1,6 @@
 #![cfg(feature = "prover")]
 
-//! The fixtures under `pvm/proof/fixtures` (`proving.md` A.6), and their
+//! The fixtures under `proof/fixtures` (`proving.md` A.6), and their
 //! generator: the segment fixtures, and the golden statements every venue
 //! judges ([`statements`]).
 //!
@@ -86,7 +86,7 @@ impl Patch {
 }
 
 fn directory() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pvm/proof/fixtures")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures")
 }
 
 /// `load_imm`: a register set to a small constant.
@@ -230,7 +230,7 @@ fn the_fixtures_are_the_generators() {
     }
     assert!(
         stale.is_empty() && extra.is_empty(),
-        "stale fixtures under pvm/proof/fixtures: {stale:?}, and files the generator \
+        "stale fixtures under proof/fixtures: {stale:?}, and files the generator \
          does not make: {extra:?}. The generator (proof/segment/tests/kernel/fixtures.rs) \
          makes other bytes or other files: the AIR, a format, the shape or the kernel \
          changed. Run `just fixtures` to write them anew, check the diff is the change \
@@ -322,7 +322,6 @@ fn the_fixtures_are_judged() {
 mod statements {
     use stwo::core::fields::qm31::SecureField;
     use vos_pvm::instruction::Opcode;
-    use vos_pvm_final_verifier::masked;
     use vos_pvm_proof::format::SEGMENT;
     use vos_pvm_proof::kernel::trace_kernel;
     use vos_pvm_proof::program_id::{KernelEntry, KernelProgram};
@@ -332,6 +331,7 @@ mod statements {
     use vos_pvm_recursion::fold::FoldCircuit;
     use vos_pvm_recursion::masked::MaskRng;
     use vos_pvm_recursion::wrap::{self, WrapCircuit};
+    use vos_pvm_wrap_verifier::masked;
     use vos_statement::fixtures::{CASES, Case, Patch};
     use vos_statement::model::{Input, Policy, Space};
     use vos_statement::{

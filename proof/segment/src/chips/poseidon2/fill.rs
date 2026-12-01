@@ -25,7 +25,7 @@ impl BuiltInProverComponent for Poseidon2Chip {
         let ops = &side_note.poseidon2_ops;
         let log_size = crate::trace::utils::ceil_log2_at_least_lanes(ops.len()).max(min_log_size);
         let mut trace = TraceBuilder::<Column>::new(log_size);
-        let mut columns = [vos_pvm_poseidon2::M31::ZERO; vos_pvm_recair_air::p2::main::M];
+        let mut columns = [vos_pvm_poseidon2::M31::ZERO; vos_pvm_recursion_air::p2::main::M];
         let to_base = |value: vos_pvm_poseidon2::M31| BaseField::from_u32_unchecked(value.value());
         let not_p = |bytes: &[u8]| {
             // A word that is p has none: its row's constraint fails.
@@ -40,7 +40,7 @@ impl BuiltInProverComponent for Poseidon2Chip {
         for row in 0..trace.num_rows() {
             let Some(op) = ops.get(row) else {
                 // A padding row holds the permutation of zero.
-                vos_pvm_recair_air::p2::permutation_columns(
+                vos_pvm_recursion_air::p2::permutation_columns(
                     [vos_pvm_poseidon2::M31::ZERO; N_STATE],
                     &mut columns,
                 );
@@ -59,7 +59,7 @@ impl BuiltInProverComponent for Poseidon2Chip {
                         % vos_pvm_poseidon2::P,
                 )
             });
-            vos_pvm_recair_air::p2::permutation_columns(input, &mut columns);
+            vos_pvm_recursion_air::p2::permutation_columns(input, &mut columns);
             let sboxes: Vec<BaseField> = columns[N_STATE..].iter().map(|&v| to_base(v)).collect();
             trace.fill_columns(row, op.ts, Column::Ts);
             trace.fill_columns(row, op.in_ptr.to_le_bytes(), Column::InPtr);

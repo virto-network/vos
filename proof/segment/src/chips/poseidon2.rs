@@ -15,7 +15,7 @@
 //!   p itself included, has no row.
 //! - **The permutation:** `vos_pvm_poseidon2`'s, its S-box `y⁵` as two
 //!   columns (`a = y²`, `out = a²·y`), every constraint of degree at most 3,
-//!   as the recursion AIR's `p2` (`vos_pvm_recair_air::p2`), unchained.
+//!   as the recursion AIR's `p2` (`vos_pvm_recursion_air::p2`), unchained.
 //! - **The output:** its first eight words, each written as four bytes at
 //!   `φ8 + j` (32 PRODUCED writes at the call's timestamp), each byte
 //!   range-checked, the top byte below 128 and the word not p, so the bytes
@@ -64,7 +64,7 @@ const INPUT_BYTES: usize = 64;
 /// The output's bytes: eight words of four.
 const OUTPUT_BYTES: usize = 32;
 /// The S-boxes a permutation applies, two columns each.
-const SBOXES: usize = vos_pvm_recair_air::p2::N_SBOXES;
+const SBOXES: usize = vos_pvm_recursion_air::p2::N_SBOXES;
 /// The range checks a row makes: two for each input word's top byte, each
 /// output byte and each output word's top byte plus 128 ([`range_checks`]).
 const RANGE_CHECKS: usize = 2 * INPUT_BYTES / 4 + OUTPUT_BYTES + OUTPUT_BYTES / 4;

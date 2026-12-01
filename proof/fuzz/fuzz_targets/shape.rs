@@ -7,8 +7,8 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::fri::FriLayerProof;
 use stwo::core::vcs::blake2b_hash::Blake2bHash;
 use stwo::core::vcs_lifted::blake2b_merkle::Blake2bMerkleHasher;
-use vos_pvm_final_verifier::masked::{CONFIG, LOG_DEGREE_BOUND};
-use vos_pvm_final_verifier::WrapProof;
+use vos_pvm_wrap_verifier::masked::{CONFIG, LOG_DEGREE_BOUND};
+use vos_pvm_wrap_verifier::WrapProof;
 
 /// The most values a queried column holds: one a query.
 const QUERIES: usize = CONFIG.fri_config.n_queries;

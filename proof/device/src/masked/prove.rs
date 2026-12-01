@@ -6,7 +6,6 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
 use stwo::prover::backend::BackendForChannel;
 use stwo::prover::backend::simd::SimdBackend;
-use vos_pvm_final_verifier::masking::MaskedProof;
 use vos_pvm_proof::SegmentError;
 use vos_pvm_proof::chips::CpuColumns;
 use vos_pvm_proof::device::{DEVICE_MAX_LOG_SIZE, DeviceLayout, DeviceShape, device_chips_of_code};
@@ -16,10 +15,11 @@ use vos_pvm_proof::masked::{
     DeviceComponents, DeviceSizes, MaskedDeviceTrace, device_preprocessed, masked_device_trace,
 };
 use vos_pvm_proof::side_note::SideNote;
-use vos_pvm_recair_air::masking::MaskedComponents;
 use vos_pvm_recursion::CircuitError;
 use vos_pvm_recursion::masked::{Checks, Committed, MaskRng, MaskStats, MaskedTrace};
 use vos_pvm_recursion::trace::FirstRowFraction;
+use vos_pvm_recursion_air::masking::MaskedComponents;
+use vos_pvm_wrap_verifier::masking::MaskedProof;
 
 use super::verify::{device_floors, device_format};
 use super::{DeviceProgram, DeviceProof};

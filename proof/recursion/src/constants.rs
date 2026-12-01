@@ -5,7 +5,7 @@
 //! feature sets (with and without `debug-internals`, `vos-kernel-tests`'
 //! `constants::`), and `just repro-aarch64` by `vos program-id --circuits`
 //! on aarch64. The wrap's preprocessed root, the circuit's other constant,
-//! is the final verifier's (`PREPROCESSED_ROOT_39`, a venue's verifying
+//! is the wrap verifier's (`PREPROCESSED_ROOT_39`, a venue's verifying
 //! key), written there by hand at a circuit change.
 
 /// `H_fold`: the fold circuit's hash over the padded shape, the fold word

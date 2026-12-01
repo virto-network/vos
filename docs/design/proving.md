@@ -476,10 +476,10 @@ attribution). Its full design is `recursion-air.md`.
   worst shape 63.9M gas and 36.2M instructions of the 50M budget;
 - **Built, format 39 at 24 queries** [measured, x86 dev machine,
   2026-10-19 and 2026-10-24], its proof decoded from a fixed layout
-  (`vos_pvm_final_verifier::masked`), never postcard:
+  (`vos_pvm_wrap_verifier::masked`), never postcard:
   - **the window kernel's wrap:** 148,868 bytes, proved in 7.44 s under
     load at a 3,627 MiB heap peak;
-  - **on the JAM-only host** (`final-verify.elf`, Blake2b-256 in
+  - **on the JAM-only host** (`model-judge.elf`, Blake2b-256 in
     software, the guests' allocator a bump over its arena): the `valid`
     fixture's proof, 146,564 bytes in the fixtures of that measurement
     (A.6 gives the committed one's length), in 79.3M gas, the decode
@@ -572,7 +572,7 @@ pub struct Statement {
   program id is the venue's argument, never the caller's:** a venue that
   verified against the statement's or the proof's id would accept any
   kernel's proof. Each refusal has a class every venue reports alike
-  (`Refusal::code`, the final verifier's `Error::code` under it).
+  (`Refusal::code`, the wrap verifier's `Error::code` under it).
 - **`Seen` and time** (`vos_statement::seen_expiry`): a statement's entry
   may be dropped once its newest root is past `MaxRootAge`
   (`B_w + MaxRootAge`), since a replay then fails `0x5`.
@@ -613,12 +613,15 @@ pub struct Statement {
   transition: a proof's format number selects its channel and parameters
   from the registry (A.4). The statement id leaves the format out, so the
   transition is not a replay (above).
-- **The crates,** under `proof/` (the prover's) and `pvm/proof/` (the
-  verifier's):
-  - `recursion` (`vos-pvm-recursion`): the recursion prover and its `Context`;
-  - `recair-air` (`vos-pvm-recair-air`): the components' constraint bodies,
-    no_std, with no prover dependency;
-  - `final-verifier` (`vos-pvm-final-verifier`): no_std, for x86, wasm32
+- **The crates,** under `proof/`, but `anchor`, which the actor ABI
+  re-exports, under `pvm/`:
+  - `segment` (`vos-pvm-proof`): the segment AIR, its prover and its
+    native verifier;
+  - `recursion` (`vos-pvm-recursion`): the recursion prover and its
+    `Context`;
+  - `recursion-air` (`vos-pvm-recursion-air`): the components'
+    constraint bodies, no_std, with no prover dependency;
+  - `wrap-verifier` (`vos-pvm-wrap-verifier`): no_std, for x86, wasm32
     and riscv64em-vos (the PVM target);
   - `anchor` (`vos-anchor`): `SpaceId` and the genesis it hashes, the
     window clock, root kinds, anchors, and the digests a venue checks
@@ -626,11 +629,11 @@ pub struct Statement {
     venue's id), no_std, with BLAKE2b its one dependency, and the golden
     vectors every venue computes alike;
   - `statement` (`vos-statement`): the types, the encoding, the io-hash
-    and the id, and the venue's check over `vos-pvm-final-verifier`, with no
+    and the id, and the venue's check over `vos-pvm-wrap-verifier`, with no
     other vos dependency than `vos-anchor`, which it re-exports, so Kreivo
     can depend on it; its `model` is a venue as plain data, which the
     fixtures are judged against, and its JAM refine program
-    (`final-verify.elf`) the harness's on the JAM-only host, which judges
+    (`model-judge.elf`) the harness's on the JAM-only host, which judges
     the fixtures and accepts nothing without a proof. It is not deployed
     as a venue; the JAM venue is the statements service;
   - `statement/service` (`vos-statement-service`): the JAM statements
@@ -646,7 +649,7 @@ pub struct Statement {
     s4's Android client loads) links;
   - the golden fixtures, under `fixtures` (A.6).
 
-  Every venue uses `final-verifier`, `anchor` and `statement`. The source
+  Every venue uses `wrap-verifier`, `anchor` and `statement`. The source
   uses no nightly feature: it builds on stable for x86 and wasm32, and the
   JAM build runs on the pinned nightly with build-std.
 
@@ -742,7 +745,7 @@ last for decades.**
   - the fork's divergences (below);
   - the security tool's counts (`security.rs`), and the composition
     argument from one proof's figures to a statement's;
-  - the leaf's binding, the wrap, `vos-pvm-final-verifier` and
+  - the leaf's binding, the wrap, `vos-pvm-wrap-verifier` and
     `vos-statement`, and `derive` with the program id's derivation;
   - the mobile proofs: the masked chips
     (the blinding joined to each chip's last batch, the public sums); the
@@ -934,7 +937,7 @@ last for decades.**
   - proving time (mitigated by publishing at the window cadence);
   - the public fields the kernel declares.
 
-## 6. Verifiers [built: the final verifier, the statement, the JAM statements service and the venue rules; Kreivo's pallet proposed]
+## 6. Verifiers [built: the wrap verifier, the statement, the JAM statements service and the venue rules; Kreivo's pallet proposed]
 
 - **Peers:** native, on the same crate.
 - **Kreivo, a general-purpose pallet** [decided], `pallet-spaces`
@@ -988,11 +991,11 @@ last for decades.**
     The statement's words are an input to the verifier, never an output.
   - **Panic-free by construction:** a FRAME runtime cannot catch a panic
     (no unwinding on wasm32 without std; a panic aborts the block's
-    import), so no guard can wrap the decode and the verifier. The final
+    import), so no guard can wrap the decode and the verifier. The wrap
     verifier and the statement code must not panic on any input: the
     shape and sample checks (`check_shape`, `samples_fit`) refuse
     before Stwo reaches its indexing and `unwrap`s, and the statement's
-    decode bounds every count by the bytes left. The final verifier,
+    decode bounds every count by the bytes left. The wrap verifier,
     `vos-statement` and `vos-anchor` deny `unwrap`, `expect`, indexing,
     `panic` and unchecked arithmetic outside their tests; every such site
     on the fork's verify path at the pin is listed with its guard
@@ -1017,7 +1020,7 @@ last for decades.**
   - **Its home:** `pallet-spaces`, in Kreivo, built by the Kreivo teammate
     from `spaces-pallet.md`, to replace pallet-communities later; the
     verifier stack vendored into Kreivo with a sync check against a VOS
-    tag (VOS's kit, `pvm/proof/kit`); frame-contrib and crates.io later.
+    tag (VOS's kit, `proof/kit`); frame-contrib and crates.io later.
 - **The JAM statements service** (`vos-statement-service`): a dedicated
   service; refine verifies anchors' signatures and statements (62.8M gas
   a statement on the JAM-only host [measured]; a report's accumulate has
@@ -2114,7 +2117,7 @@ counts as conjectured / proven (the least term) at the reference shape
   natively, and the registry
   refuses it, as no verifier outside the recursion reads a leaf or a fold.
   39 is admitted: `vos-pvm-recursion` proves the wrap masked and
-  `vos-pvm-final-verifier` verifies it by its fixed layout; a segment
+  `vos-pvm-wrap-verifier` verifies it by its fixed layout; a segment
   verifier takes only a segment format.
 
 **A.5 What may leave the prover role:**
@@ -2194,7 +2197,7 @@ its hex, its `Debug` list and, for a number, its digits and byte orders:
 
 Every venue judges them alike. A generator
 (`proof/segment/tests/kernel/fixtures.rs`) makes them, regenerated at each
-format bump, and stores them under `pvm/proof/fixtures`. It proves a small
+format bump, and stores them under `proof/fixtures`. It proves a small
 kernel stating a fixed statement `S` (two roots of its space, a nonce, an
 output; its `public_args` a venue's id and a nonce, which the io-hash
 binds and no venue reads apart) in three segments, folds them and wraps
@@ -2212,7 +2215,7 @@ at window 42's boundary. 20 cases (`statements.cases`), each a venue's
 state, a statement, a proof or a patch of one, and its verdict; each but
 the accepted one a replay of an accepted statement with one thing
 changed. Every verdict is the same natively, in Wasm (PVF and client;
-`just judge-wasm`) and on the JAM-only host (`final-verify.elf`):
+`just judge-wasm`) and on the JAM-only host (`model-judge.elf`):
 
 | case | verdict | JAM-only host [measured, 2026-11-18] |
 |---|---|---|
@@ -2241,7 +2244,7 @@ changed. Every verdict is the same natively, in Wasm (PVF and client;
   lookup on the JAM-only host, and a proof longer than 140 KiB is refused
   before its lookup.
 - **The guests' size:** the JAM statements service's program is 391,784
-  bytes (the harnesses' `final-verify.elf`, 454,662) [measured,
+  bytes (the harnesses' `model-judge.elf`, 454,662) [measured,
   2026-10-24], within JAM's 4,000,000-byte bound on a
   service's code, its only size bound.
 

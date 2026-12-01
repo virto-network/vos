@@ -327,7 +327,7 @@ pub fn is_refused(finalized: &Finalized<SecureField>) -> bool {
 pub fn segment_fixture() -> vos_pvm_proof::Proof {
     let bytes = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../pvm/proof/fixtures/segment-41.proof"
+        "/../fixtures/segment-41.proof"
     ))
     .expect("the format-41 fixture");
     postcard::from_bytes(&bytes).expect("a proof")

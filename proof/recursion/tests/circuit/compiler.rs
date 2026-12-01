@@ -478,7 +478,7 @@ fn every_sample_a_chip_reads_moves_its_combination() {
 /// combination the verifier's; and test 3, every input moving it.
 #[test]
 fn the_recursion_airs_components_compile_to_their_recordings() {
-    use vos_pvm_recair_air::{GateRelation, h8, p2, qm31};
+    use vos_pvm_recursion_air::{GateRelation, h8, p2, qm31};
     let mut channel = Poseidon2M31Channel::default();
     channel.mix_u64(13);
     let gate = GateRelation::draw(&mut channel);

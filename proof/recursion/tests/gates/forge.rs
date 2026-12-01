@@ -29,12 +29,12 @@ use stwo::prover::{CommitmentSchemeProver, ComponentProver, ComponentProvers};
 use vos_pvm_poseidon2::{Digest, M31, N_STATE, apply_external_round_matrix};
 use vos_pvm_proof::format::mix_statement_header;
 use vos_pvm_proof::poseidon2::{P2MerkleChannel, P2MerkleHasher};
-use vos_pvm_recair_air::gate::GateRelation;
-use vos_pvm_recair_air::{Components, LOG_CONSTRAINT_EXPANSION, h8, p2};
 use vos_pvm_recursion::circuit::{Circuit, Entry};
 use vos_pvm_recursion::prove::FORMAT;
 use vos_pvm_recursion::trace::{self, MainTrace};
 use vos_pvm_recursion::{Finalized, RecursionProof, circuit_commitment, circuit_hash_of, verify};
+use vos_pvm_recursion_air::gate::GateRelation;
+use vos_pvm_recursion_air::{Components, LOG_CONSTRAINT_EXPANSION, h8, p2};
 
 /// The refusal of a `Gate` relation that does not balance.
 pub const LOGUP: &str = "the claimed sums and the public terms do not add to zero";

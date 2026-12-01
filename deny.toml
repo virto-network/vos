@@ -45,12 +45,14 @@ allow = [
     "MPL-2.0",
 ]
 # The five crates the verifier kit vendors into a chain's runtime, under the
-# GPL-3.0-or-later (`pvm/README.md`); no other crate takes it.
+# GPL-3.0-or-later (`proof/README.md`, "Licences and provenance"); no other
+# crate of the workspace takes it (the kit's tool, `vos-kit`, is a workspace
+# of its own).
 exceptions = [
     { name = "vos-anchor", allow = ["GPL-3.0-or-later"] },
     { name = "vos-statement", allow = ["GPL-3.0-or-later"] },
-    { name = "vos-pvm-final-verifier", allow = ["GPL-3.0-or-later"] },
-    { name = "vos-pvm-recair-air", allow = ["GPL-3.0-or-later"] },
+    { name = "vos-pvm-wrap-verifier", allow = ["GPL-3.0-or-later"] },
+    { name = "vos-pvm-recursion-air", allow = ["GPL-3.0-or-later"] },
     { name = "vos-pvm-poseidon2", allow = ["GPL-3.0-or-later"] },
 ]
 

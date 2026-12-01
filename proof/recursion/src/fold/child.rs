@@ -19,7 +19,7 @@
 //! protocol, as a segment's (`verify_rest`).
 //!
 //! **The circuit hash** ([`circuit_hash`]) is
-//! [`vos_pvm_recair_air::circuit_hash`] in rows: one transcript absorption,
+//! [`vos_pvm_recursion_air::circuit_hash`] in rows: one transcript absorption,
 //! from the zero digest, of the format's constant words and the
 //! preprocessed root's wires.
 
@@ -38,9 +38,9 @@ use vos_pvm_proof::framework_access::{AllLookupElements, air_layout};
 use vos_pvm_proof::poseidon2::{P2MerkleChannel, Poseidon2M31Channel};
 use vos_pvm_proof::proof::{check_format_security, check_interaction_pow};
 use vos_pvm_proof::recursion::{RecursionData, SampleLayout, sample_layout_of};
-use vos_pvm_recair_air::gate::{FIRST_OUTPUT_ADDRESS, GATE_WIDTH, U_ADDRESS};
-use vos_pvm_recair_air::transcript::replay_prefix;
-use vos_pvm_recair_air::{Components, GateRelation, LogSizes, h8, p2, qm31};
+use vos_pvm_recursion_air::gate::{FIRST_OUTPUT_ADDRESS, GATE_WIDTH, U_ADDRESS};
+use vos_pvm_recursion_air::transcript::replay_prefix;
+use vos_pvm_recursion_air::{Components, GateRelation, LogSizes, h8, p2, qm31};
 
 use crate::circuit::Qm31Op;
 use crate::compile::{self, Recording};
@@ -80,7 +80,7 @@ fn components(log_sizes: &LogSizes) -> Components {
 fn sample_layout(log_sizes: &LogSizes, config: &PcsConfig) -> SampleLayout {
     let components = components(log_sizes);
     let dyns = components.as_dyn();
-    let committed = TreeVec(vos_pvm_recair_air::committed_log_sizes(log_sizes).to_vec());
+    let committed = TreeVec(vos_pvm_recursion_air::committed_log_sizes(log_sizes).to_vec());
     let mut security_shape = air_layout(config, &dyns, &committed)
         .expect("the recursion AIR's layout")
         .security_shape(&dyns);
@@ -200,7 +200,7 @@ pub fn recursion_data(
     let channel = &mut Poseidon2M31Channel::recording(recorder.clone());
     mix_statement_header(channel, FORMAT.number, &config, &proof.log_sizes);
     let scheme = &mut CommitmentSchemeVerifier::<P2MerkleChannel>::new(config);
-    let trace_log_sizes = vos_pvm_recair_air::committed_log_sizes(&proof.log_sizes);
+    let trace_log_sizes = vos_pvm_recursion_air::committed_log_sizes(&proof.log_sizes);
     let relation = replay_prefix(
         channel,
         scheme,
@@ -362,7 +362,7 @@ pub fn verify_child<V: Value>(
 
 /// The circuit hash of a `format::LEAF_FOLD` circuit at `log_sizes` whose
 /// preprocessed root is the wires `root`:
-/// [`vos_pvm_recair_air::circuit_hash`]'s one absorption, its constant
+/// [`vos_pvm_recursion_air::circuit_hash`]'s one absorption, its constant
 /// words then the root's.
 pub fn circuit_hash<V: Value>(
     context: &mut Context<V>,
@@ -370,7 +370,7 @@ pub fn circuit_hash<V: Value>(
     root: [Var; 2],
 ) -> [Var; 2] {
     let prefix: Vec<BaseField> =
-        vos_pvm_recair_air::circuit_hash_prefix(FORMAT.number, hashed_params(FORMAT), log_sizes)
+        vos_pvm_recursion_air::circuit_hash_prefix(FORMAT.number, hashed_params(FORMAT), log_sizes)
             .iter()
             .map(|word| BaseField::from(word.value()))
             .collect();

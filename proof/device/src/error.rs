@@ -149,8 +149,8 @@ pub enum Refusal {
 
 impl Refusal {
     /// The device refusal of the masked verifier's `error`.
-    pub(crate) fn of(error: vos_pvm_final_verifier::Error) -> Self {
-        use vos_pvm_final_verifier::Error;
+    pub(crate) fn of(error: vos_pvm_wrap_verifier::Error) -> Self {
+        use vos_pvm_wrap_verifier::Error;
         match error {
             Error::Length => Self::Length,
             Error::Decode => Self::Decode,

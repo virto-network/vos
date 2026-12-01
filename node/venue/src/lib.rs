@@ -151,7 +151,7 @@ pub fn signed(anchor: &Anchor, venue: &VenueId) -> bool {
 }
 
 /// Whether `code` is a refused proof's ([`Refusal::Proof`]'s class: `0x100`
-/// and the final verifier's code).
+/// and the wrap verifier's code).
 pub fn proof_refused(code: u32) -> bool {
     code >> 8 == 1
 }

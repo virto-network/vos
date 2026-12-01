@@ -9,24 +9,25 @@
 #   harness's (`unaudited`);
 # - a fuzz target of `proof/fuzz` goes unnamed in `proof/SECURITY.md`;
 # - a relative link of a tracked Markdown doc names no path;
-# - a doc gives `pvm/proof/fixtures/wrap.proof` another length than the
+# - a doc gives `proof/fixtures/wrap.proof` another length than the
 #   file's, or no doc says "`wrap.proof` is N bytes";
 # - an `olanod/stwo` revision a tracked file names is not the root
 #   manifest's pin, or `proof/SECURITY.md` records no audit at it.
 
-# The proving stack's directories, which `proof/AUDIT.md`'s paths are
-# relative to.
-const stack = [proof pvm/proof]
+# The proving stack's directory, which `proof/AUDIT.md`'s paths are
+# relative to, and the machine's, which holds the kit's anchor and
+# Poseidon2.
+const stack = [proof pvm]
 
 # The Rust sources on a production check path, from the root: the
 # verifier kit's five crates, the JAM statements service, the device
 # verifier, the segment's native verifier and the column derives.
-const audited = [pvm/proof/anchor/src pvm/proof/statement/src pvm/proof/final-verifier/src
-    pvm/proof/recair-air/src pvm/proof/poseidon2/src pvm/proof/statement/service/src proof/device/src
+const audited = [pvm/anchor/src proof/statement/src proof/wrap-verifier/src
+    proof/recursion-air/src pvm/poseidon2/src proof/statement/service/src proof/device/src
     proof/segment/src/standalone.rs proof/segment/derive/src]
 # Of those, the tests', the vectors' and the harnesses' files.
-const unaudited = [pvm/proof/anchor/src/suite.rs pvm/proof/anchor/src/tests.rs pvm/proof/anchor/src/vectors.rs
-    pvm/proof/statement/src/fixtures.rs]
+const unaudited = [pvm/anchor/src/suite.rs pvm/anchor/src/tests.rs pvm/anchor/src/vectors.rs
+    proof/statement/src/fixtures.rs]
 
 # `a/{b,c}.rs` as `a/b.rs` and `a/c.rs`.
 def expand [token: string]: nothing -> list<string> {
@@ -97,7 +98,7 @@ def links [docs: list<string>] {
 }
 
 def wrap_length [docs: list<string>] {
-    let length = (ls pvm/proof/fixtures/wrap.proof | get size.0 | into int)
+    let length = (ls proof/fixtures/wrap.proof | get size.0 | into int)
     let said = ($docs | each {|doc| open --raw $doc
         | parse -r '`wrap\.proof`\s+is\s+(?P<n>\d{1,3}(?:,\d{3})*)\s+bytes' | get n
         | each {|n| { doc: $doc, n: ($n | str replace -a ',' '' | into int) } } } | flatten)

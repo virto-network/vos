@@ -12,4 +12,4 @@ build-bench-guests`.
 - `hash-precompile`: BLAKE2b through the VOS precompile, falling back to
   software when the host answers `WHAT`.
 - `diverse`: a small mixed workload proven end to end by
-  `tests/diverse_proof.rs`.
+  `proof/segment/tests/bench/diverse_proof.rs`.

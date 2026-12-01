@@ -46,17 +46,18 @@ origin rather than who the member is.
     schema, an install's records, a step's result, the messages between
     agents and the credential tree) and `tree` (the committed maps'
     Merkle tree).
-  - `proof/`: the proving stack's verifier side, for now: the recursion
-    AIR's bodies (`recair-air`), Poseidon2, the final verifier, the
-    statement a venue judges, `anchor` (a space's identity, windows and
-    roots), the JAM statements service, the precompile shims, the golden
-    fixtures and the verifier kit.
+  - `precompiles` (the guests' precompile shims), `poseidon2` (the
+    Poseidon2-M31 permutation) and `anchor` (a space's identity, windows
+    and roots, as a venue knows them).
   - `guest/`: the guest toolchain; `bench`: benches and cross-host checks.
 - `proof/`: the proving stack ([`proof/README.md`](proof/README.md)):
   `segment` (the segment AIR, its prover and its native verifier),
-  `recursion` (leaves, folds, the wrap, the masked prover), `device` (a
-  member's device proofs), the fuzz targets and their corpora, and the
-  stack's test helpers (`testkit`).
+  `recursion-air` (the recursion AIR's bodies), `recursion` (leaves,
+  folds, the wrap, the masked prover), `wrap-verifier` (the wrap's
+  verifier a venue runs), `statement` (a statement as a venue judges it,
+  and the JAM statements service), `device` (a member's device proofs),
+  the golden fixtures, the verifier kit (`kit`), the fuzz targets and
+  their corpora, and the stack's test helpers (`testkit`).
 - `agent/`: the agent side.
   - `wire` (the node's formats and the stock actors' messages), `sdk`
     and `sdk-macros` (`#[actor]`, `#[messages]`), `testkit` (the tests'
@@ -116,10 +117,10 @@ CI: the hooks (`just install-hooks`) run `fmt-check` before a commit and
 | `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the agent's kernels proved, the leakage tests, the carrier audit), the bench's proving tests, the release binary's scan, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | at a milestone, `full` before a release; under a 12 GiB memory cap |
 
 The tests that pin a store (`blobs.lock`, the wrap's preprocessed root,
-the formats' bit counts, the final verifier's layout constants, the
-conformance vectors, the leaf tables, the kit's lock, the facility's
-release artifacts) run in `gate`, the layout constants in `check` too
-when their package changes; the golden fixtures, `H_FOLD`, the known
+the formats' bit counts, the wrap verifier's layout constants, the
+conformance vectors, the leaf tables, `H_FOLD`, the kit's lock, the
+facility's release artifacts) run in `gate`, the layout constants in
+`check` too when their package changes; the golden fixtures, the known
 programs' ids and the proving gates' counts in `slow`. A milestone runs
 `gate`, then `slow`: `slow` holds the proving suites alone.
 

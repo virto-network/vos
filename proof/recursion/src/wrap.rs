@@ -1,6 +1,6 @@
 //! The final wrap (`proving.md` §3.5, A.3; `recursion-air.md` §7): a 1-to-1
 //! node over a tree's root, proved masked under `format::MASKED_WRAP` on
-//! the Blake2b-256 channel ([`prove`]), which `vos-pvm-final-verifier`
+//! the Blake2b-256 channel ([`prove`]), which `vos-pvm-wrap-verifier`
 //! verifies against 24 public words.
 //!
 //! **What it checks of the root,** a node of the padded shape
@@ -33,11 +33,11 @@ use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs::blake2b_hash::Blake2bHash;
 use stwo::core::vcs_lifted::blake2b_merkle::{Blake2bMerkleChannel, Blake2bMerkleHasher};
-use vos_pvm_final_verifier::{PUBLIC_WORDS, ProgramId, PublicWords, WrapProof};
 use vos_pvm_proof::format::{MASKED_WRAP, ProofBytes, lookup};
 use vos_pvm_proof::poseidon2::P2Hash;
 use vos_pvm_proof::program_id::{ID_WORDS, IdPreimage};
-use vos_pvm_recair_air::gate::Layout;
+use vos_pvm_recursion_air::gate::Layout;
+use vos_pvm_wrap_verifier::{PUBLIC_WORDS, ProgramId, PublicWords, WrapProof};
 
 use crate::context::{Context, Finalized, Var};
 use crate::fold::child::ChildShape;
@@ -54,7 +54,7 @@ use crate::verifier::witness::{digest_wires, pack};
 
 /// The wrap's reserved wires: its 24 public words at 0–23, then zero, one
 /// and `u`.
-pub const LAYOUT: Layout = vos_pvm_final_verifier::LAYOUT;
+pub const LAYOUT: Layout = vos_pvm_wrap_verifier::LAYOUT;
 
 /// The wrap circuit: its constants are the root's shape and `H_fold`.
 pub struct WrapCircuit {
@@ -154,7 +154,7 @@ impl WrapCircuit {
     }
 
     /// Its preprocessed tree's root as `format::MASKED_WRAP` commits it,
-    /// masked: what `vos-pvm-final-verifier` pins as `PREPROCESSED_ROOT_39`.
+    /// masked: what `vos-pvm-wrap-verifier` pins as `PREPROCESSED_ROOT_39`.
     pub fn masked_preprocessed_root(&self) -> Blake2bHash {
         crate::prove::masked_preprocessed_root_on::<Blake2bMerkleChannel>(
             &MASKED_WRAP,
@@ -231,12 +231,12 @@ fn wrap_proof(proof: RecursionProof<Blake2bMerkleHasher>) -> WrapProof {
 
 /// A wrap proof's bytes as its format lays them out
 /// (`vos_pvm_proof::format::Format::bytes`): `format::MASKED_WRAP`'s fixed
-/// layout (`vos_pvm_final_verifier::masked::encode`), the one encoding its
+/// layout (`vos_pvm_wrap_verifier::masked::encode`), the one encoding its
 /// verifier reads; `None` for a format the registry does not hold or that
 /// names no wrap's bytes, or a proof its layout cannot hold.
 pub fn proof_bytes(proof: &WrapProof) -> Option<Vec<u8>> {
     match lookup(proof.format_version)?.bytes {
-        ProofBytes::FixedLayout => vos_pvm_final_verifier::masked::encode(proof),
+        ProofBytes::FixedLayout => vos_pvm_wrap_verifier::masked::encode(proof),
         ProofBytes::Postcard => None,
     }
 }

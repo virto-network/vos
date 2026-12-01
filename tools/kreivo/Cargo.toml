@@ -37,5 +37,5 @@ vos-anchor = { workspace = true, features = ["suite"] }
 # The golden fixtures the vectors submit, and their format-39 proofs'
 # fields, which the mutation lists tamper.
 vos-statement = { workspace = true, features = ["fixtures"] }
-vos-pvm-final-verifier = { workspace = true }
+vos-pvm-wrap-verifier = { workspace = true }
 stwo = { workspace = true }

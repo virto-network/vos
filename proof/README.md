@@ -1,12 +1,11 @@
 # VOS PVM proofs
 
 The proving stack: the crates that trace PVM programs, prove their runs
-and verify the proofs. The prover's crates are here; the verifier's (the
-statement a venue judges, the wrap's verifier, the recursion AIR's bodies,
-Poseidon2, a space's anchor and the precompile shims), the golden
-fixtures and the verifier kit are under `pvm/proof/` for now. A proof's
-format ([`segment/src/format.rs`](segment/src/format.rs)) names its AIR,
-channel and parameters; two paths use them.
+and verify the proofs, with the golden fixtures and the verifier kit. It
+builds on the machine (`pvm/`), which holds what a guest links of it: the
+precompile shims, Poseidon2 and a space's anchor. A proof's format
+([`segment/src/format.rs`](segment/src/format.rs)) names its AIR, channel and
+parameters; two paths use them.
 
 The terms below are defined in full in the node side's
 `docs/design/core-model.md` (§11.1) and in the code they name:
@@ -36,7 +35,7 @@ classes and proved to one final proof:
 |---|---|---|---|
 | 41 | a segment, over its kernel's shape | `vos-pvm-proof` (`prove_kernel`, `prove_shaped`) | its leaf; natively `vos-pvm-proof`'s `standalone`, the reference a leaf is held to |
 | 32 | a leaf (a segment verified) and a fold (two children verified) | `vos-pvm-recursion` (`tree::prove_run`) | the fold above it, the wrap; natively `vos-pvm-recursion` |
-| 39 | the wrap, masked: the run's program id and io-hash | `vos-pvm-recursion` (`tree::prove_final`) | `vos-pvm-final-verifier`, which a venue runs through `vos-statement`: natively, in a chain's runtime through the verifier kit (`kit/`), or as the JAM statements service (`statement-service.elf`) |
+| 39 | the wrap, masked: the run's program id and io-hash | `vos-pvm-recursion` (`tree::prove_final`) | `vos-pvm-wrap-verifier`, which a venue runs through `vos-statement`: natively, in a chain's runtime through the verifier kit (`kit/`), or as the JAM statements service (`statement-service.elf`) |
 
 **A member's device.** A device kernel's whole run is one proof:
 
@@ -44,14 +43,19 @@ classes and proved to one final proof:
 |---|---|---|---|
 | 47 | a device proof, masked, under its program | `vos-pvm-device` (`Program::prove`), on a phone through `vos-light` | `vos-pvm-device`'s `Verifier`, run by `vos-node`'s ingress |
 
-| Package | Purpose |
-|---|---|
-| `vos-pvm-proof` | the segment AIR: trace, prove, the format registry, the device chips; without `prover`, the segment's native verifier, `no_std` |
-| `vos-pvm-recair-air` | the recursion AIR's columns and constraints, and the format registry's plain data, `no_std` |
-| `vos-pvm-recursion` | the recursion: leaves, folds, the wrap, the masked prover |
-| `vos-pvm-device` | a device program: made from its kernel or its release artifact, proved, verified |
-| `vos-pvm-final-verifier` | the wrap's verifier, `no_std`, for x86, wasm32 and the PVM |
-| `vos-statement` | a statement as a venue judges it |
+| Package | Directory | Purpose |
+|---|---|---|
+| `vos-pvm-proof` | `segment/` | the segment AIR: trace, prove, the format registry, the device chips; without `prover`, the segment's native verifier, `no_std` |
+| `vos-pvm-proof-derive` | `segment/derive/` | the AIR columns' derives |
+| `vos-pvm-recursion-air` | `recursion-air/` | the recursion AIR's columns and constraints (the masking's among them), and the format registry's plain data, `no_std` |
+| `vos-pvm-recursion` | `recursion/` | the recursion: leaves, folds, the wrap, the masked prover |
+| `vos-pvm-device` | `device/` | a device program: made from its kernel or its release artifact, proved, verified |
+| `vos-pvm-wrap-verifier` | `wrap-verifier/` | the wrap's verifier (format 39), `no_std`, for x86, wasm32 and the PVM; its Wasm blob and runner under `wasm/` |
+| `vos-statement` | `statement/` | a statement as a venue judges it; the model venue as a JAM refine program, `model-judge.elf`, the harnesses' |
+| `vos-statement-service` | `statement/service/` | the JAM statements service |
+| `vos-kit` | `kit/tool/` | the verifier kit's tool: vendor, sync, hash (its own workspace) |
+| `vos-pvm-proof-testkit` | `testkit/` | the stack's test helpers |
+| `vos-pvm-fuzz-corpus` | `corpus/` | the fuzz targets' replay corpora, packed and unpacked (the targets, `fuzz/`, are a workspace of their own) |
 
 ## Prove and verify a kernel's segments
 
@@ -82,21 +86,22 @@ last:
 
 | Pin | Holds | Written by | Checked by | Tier |
 |---|---|---|---|---|
-| `blobs.lock` | every guest blob's SHA-256, stripped: the JAM statements service's program (`statement-service.elf`, deployed), the harnesses' programs (`final-verify.elf` and the final verifier's Wasm blob, deployed nowhere) and, on the node side, the agent programs and the test actors | `just blobs-lock` | `just check-blobs` | `gate` |
+| `blobs.lock` | every guest blob's SHA-256, stripped: the JAM statements service's program (`statement-service.elf`, deployed), the harnesses' programs (`model-judge.elf` and the wrap verifier's Wasm blob, deployed nowhere) and, on the node side, the agent programs and the test actors | `just blobs-lock` | `just check-blobs` | `gate` |
 | `proof/recursion/src/constants.rs` | the fold circuit's hash, `H_FOLD` | `VOS_PINS=write` on `vos-pvm-recursion`'s `recursion` test's `constants::` | the same test, and `vos-kernel-tests`' `constants::` under both of the prover's feature sets | `gate`; `slow` (`test-proof`) |
 | `node/kernel-tests/src/constants.rs` | the known programs' ids, of the test actors' kernels | `VOS_PINS=write` on `vos-kernel-tests`' `constants::`, from the test actors | the same test | `slow` (`test-proof`), on the node side |
-| `pvm/proof/fixtures` | the golden fixtures: segment proofs and their patches, the wrap's proofs, the statements' cases | `just fixtures` | `the_fixtures_are_the_generators`: every file the generator's bytes, and no file it does not make | `slow` (`test-proof`) |
+| `proof/fixtures` | the golden fixtures: segment proofs and their patches, the wrap's proofs, the statements' cases | `just fixtures` | `the_fixtures_are_the_generators`: every file the generator's bytes, and no file it does not make | `slow` (`test-proof`) |
 | `proof/counts.txt` | the proving gates' counts: JAM gas of a statement judged and refined and of the masked wrap's verify (one segment, the maximum over seeds and the fitted worst shape), the Wasm verifier's instructions; each exact, or within 2% where fitted (1% for the Wasm instructions over seeds, which move by an instruction or so between runs) | `VOS_PINS=write` on the test that measures it: `just repin` for the statement's and the one-segment wrap's, `just repin-proof` for the heavy gates' (`vos-pvm-recursion`'s `heavy-gates`) | the same tests | `check` (the statement's), `gate` (the one-segment wrap's), `slow` (`test-proof`, the heavy gates') |
-| `pvm/proof/kit/Cargo.lock` | the lock VOS's `check-kit` builds the vendored kit on, VOS's pruned to what the kit links (the kit does not ship it: a runtime resolves the kit's dependencies on its own lock) | `just kit-lock` | `just check-locks`: every package at the root lock's versions | `gate` |
-| `pvm/proof/final-verifier/wasm/blob/Cargo.lock` | the Wasm blob's lock, VOS's pruned to what the blob links: the blob `blobs.lock` pins is built `--locked` on it | `just locks` | `just check-locks`: every package the root lock's | `gate` |
+| `proof/kit/Cargo.lock` | the lock VOS's `check-kit` builds the vendored kit on, VOS's pruned to what the kit links (the kit does not ship it: a runtime resolves the kit's dependencies on its own lock) | `just kit-lock` | `just check-locks`: every package at the root lock's versions | `gate` |
+| `proof/wrap-verifier/wasm/blob/Cargo.lock` | the Wasm blob's lock, VOS's pruned to what the blob links: the blob `blobs.lock` pins is built `--locked` on it | `just locks` | `just check-locks`: every package the root lock's | `gate` |
 | `proof/fuzz/Cargo.lock` | the prover's fuzz targets' lock, VOS's pruned to what they link, and the fuzzing tools (`libfuzzer-sys`, `arbitrary`); one edge resolves otherwise, named in `tools/gates/locks.nu`'s `DRIFT`: Stwo's open `hashbrown >=0.15.2` onto the `hashbrown 0.17.1` the targets' graph holds, where the root, the kit and the Wasm blob take `0.15.5` | `just locks` | `just check-locks` | `gate` |
-| `pvm/proof/final-verifier/src/constants.rs` | the wrap's preprocessed root (`PREPROCESSED_ROOT_39`), a venue's verifying key | by hand, at a change of the wrap's circuit | `vos-pvm-recursion`'s `recursion` test (`masked::`) and `vos-pvm-proof`'s `constants::` test compute it | `gate`; `slow` |
+| `proof/kit/tool/Cargo.lock` | the kit's tool's lock, VOS's pruned to what `vos-kit` links: `vos-sync.sh` builds the tag's tool `--locked` on it | `just locks` | `just check-locks`: every package at the root lock's versions | `gate` |
+| `proof/wrap-verifier/src/constants.rs` | the wrap's preprocessed root (`PREPROCESSED_ROOT_39`), a venue's verifying key | by hand, at a change of the wrap's circuit | `vos-pvm-recursion`'s `recursion` test (`masked::`) and `vos-kernel-tests`' `constants::` compute it | `gate`; `slow` |
 | `proof/fuzz/replay` | each of the prover's fuzz targets' replay corpus, one archive a target (`<target>.tar`, `corpus/`, `vos-pvm-fuzz-corpus`: the same inputs, the same bytes): inputs kept because they reached a path | `just fuzz-refresh` (seeded from the goldens, fuzzed, merged, packed) | `just fuzz-replay` (unpacked into `fuzz/target/replay/`) | `gate` |
 | `proof/fuzz/device-golden.proof` | the golden device proof `device_verify_mutate` mutates (its io-hash, then the proof), kept so its corpus replays against one proof | the fuzz seed (`cargo run --example seed`, in `just fuzz-refresh`), anew only when the device program no longer accepts it | the device targets, which refuse to start on a golden the program does not accept (`just fuzz-replay`) | `gate` |
 | `proof/fuzz/reach.txt` | the verdicts each of the prover's replay corpora reaches, its accepted goldens among them | from `just fuzz-reach`'s output after `just fuzz-refresh` | `just fuzz-reach` | `gate` |
 
 Of `blobs.lock`'s blobs, only `statement-service.elf` is deployed, as the
-JAM statements service. `final-verify.elf` and the Wasm blob are the
+JAM statements service. `model-judge.elf` and the Wasm blob are the
 harnesses' programs: they link the model judge (`vos-statement`'s
 `model-judge`), whose pinned program and venue state come in its input,
 to judge the fixtures on the JAM-only host and in Wasm. A chain's runtime
@@ -124,7 +129,7 @@ carries.
 **Constants typed by hand and held by a test,** besides the wrap's root:
 format 39's layout and shape (`LOG_SIZES`, `TREE_WIDTHS`, `DEEP_VALUES`,
 `samples`, `FRI_ROUNDS`, `LOG_DEGREE_BOUND`, in
-`final-verifier/src/{constants,masked}.rs`), held by the final verifier's
+`wrap-verifier/src/{constants,masked}.rs`), held by the wrap verifier's
 own tests (`check`) and `vos-pvm-recursion`'s `recursion` test against the
 built wrap (`gate`); the formats' bit counts (`COUNTS`, `segment/src/format.rs`),
 held by the format tests (`vos-pvm-proof --lib`, `gate`); and the compiler's
@@ -138,7 +143,7 @@ lock moves the blob's line of `blobs.lock` in the same run) and build
 `--locked` on them; `just check-locks` (`tools/gates/locks.nu`) holds every
 package of theirs to the root's, and `just deny` checks their graphs'
 advisories and sources too. The blob's runner
-(`final-verifier/wasm/run`) keeps a lock of its own: it links wasmtime, a
+(`wrap-verifier/wasm/run`) keeps a lock of its own: it links wasmtime, a
 tool that measures the blob and is no part of it. On the node side, `just
 repro-aarch64`, which checks the program ids and the circuits' constants
 on aarch64 under QEMU, is in no tier: it needs a cross toolchain, and is
@@ -187,7 +192,7 @@ Two things a pin depends on that are not in the source:
 check-layers`), but these read the trees around it, so the stack is
 reviewed alone and built, pinned and merged with them:
 
-- **The verifier kit** (`pvm/proof/kit/`) carries Kreivo's conformance
+- **The verifier kit** (`kit/`) carries Kreivo's conformance
   vectors from `tools/kreivo/conformance/` (data the reference mock
   writes, on the node side), so vendoring it and `just check-kit` read
   that directory.
@@ -198,7 +203,7 @@ reviewed alone and built, pinned and merged with them:
 - **The shared files:** the root `Cargo.toml` and `Cargo.lock`,
   `blobs.lock` and the `justfile`. The PVM guests `blobs.lock` pins
   (`statement-service.elf`, the JAM statements service's program, the one
-  deployed; `final-verify.elf`, the harnesses' JAM-only program) resolve on
+  deployed; `model-judge.elf`, the harnesses' JAM-only program) resolve on
   the root lock, so a dependency change outside the stack can move their
   bytes.
 
@@ -218,18 +223,18 @@ reviewed alone and built, pinned and merged with them:
 
 The stack's crates are under the AGPL-3.0-or-later, as the rest of the
 repository (`LICENSE` at its root), but for the five the verifier kit
-vendors into a chain's runtime: `vos-anchor`, `vos-statement`,
-`vos-pvm-final-verifier`, `vos-pvm-recair-air` and `vos-pvm-poseidon2`,
-under the GPL-3.0-or-later (`pvm/proof/LICENSE-GPL-3.0`), which the kit
-ships with them. The kit's own files are under the GPL-3.0-or-later too:
-its tool and bootstrap (`pvm/proof/kit/`, each with its SPDX header) and
-the data it vendors, the golden fixtures it ships
-(`pvm/proof/fixtures/statements.cases` and the wraps) and Kreivo's
+vendors into a chain's runtime: `vos-statement`, `vos-pvm-wrap-verifier`
+and `vos-pvm-recursion-air` here, `vos-anchor` and `vos-pvm-poseidon2` in
+`pvm/`, under the GPL-3.0-or-later (`LICENSE-GPL-3.0` at the root), which
+the kit ships with them. The kit's own files are under the
+GPL-3.0-or-later too: its tool and bootstrap (`kit/`, each with its SPDX
+header) and the data it vendors, the golden fixtures it ships
+(`fixtures/statements.cases` and the wraps) and Kreivo's
 conformance vectors (`tools/kreivo/conformance/`), whose bytes carry no
 header; the kit's `VENDOR` file states it. Files adapted from third-party
 code keep their notices: `segment/NOTICE` (the Nexus zkVM, Stwo),
 `recursion/NOTICE` (StarkWare's proving circuits, Stwo) and
-`pvm/proof/poseidon2/src/packed/` (Plonky3), under the Apache-2.0 text in
+`pvm/poseidon2/src/packed/` (Plonky3), under the Apache-2.0 text in
 `pvm/LICENSE-APACHE-2.0` and Plonky3's MIT licence.
 
 ## Reading on

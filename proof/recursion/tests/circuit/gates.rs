@@ -9,11 +9,11 @@ use std::time::Instant;
 use stwo::core::fields::qm31::SecureField;
 use stwo_constraint_framework::expr::{BaseExpr, ExprEvaluator, ExtExpr};
 use stwo_constraint_framework::{FrameworkEval, InfoEvaluator};
-use vos_pvm_recair_air::gate::GateRelation;
-use vos_pvm_recair_air::h8::H8Eval;
-use vos_pvm_recair_air::p2::P2Eval;
-use vos_pvm_recair_air::qm31::Qm31Eval;
 use vos_pvm_recursion::{circuit_commitment, prove, verify};
+use vos_pvm_recursion_air::gate::GateRelation;
+use vos_pvm_recursion_air::h8::H8Eval;
+use vos_pvm_recursion_air::p2::P2Eval;
+use vos_pvm_recursion_air::qm31::Qm31Eval;
 
 use common::random_circuit;
 
@@ -137,8 +137,8 @@ fn the_degree_audit_passes() {
                 relation: relation.clone(),
             }
             .evaluate(ExprEvaluator::new()),
-            &vos_pvm_recair_air::p2::PREPROCESSED[..],
-            vos_pvm_recair_air::p2::N_CONSTRAINTS,
+            &vos_pvm_recursion_air::p2::PREPROCESSED[..],
+            vos_pvm_recursion_air::p2::N_CONSTRAINTS,
         ),
         (
             "qm31",
@@ -147,8 +147,8 @@ fn the_degree_audit_passes() {
                 relation: relation.clone(),
             }
             .evaluate(ExprEvaluator::new()),
-            &vos_pvm_recair_air::qm31::PREPROCESSED[..],
-            vos_pvm_recair_air::qm31::N_CONSTRAINTS,
+            &vos_pvm_recursion_air::qm31::PREPROCESSED[..],
+            vos_pvm_recursion_air::qm31::N_CONSTRAINTS,
         ),
         (
             "h8",
@@ -157,8 +157,8 @@ fn the_degree_audit_passes() {
                 relation,
             }
             .evaluate(ExprEvaluator::new()),
-            &vos_pvm_recair_air::h8::PREPROCESSED[..],
-            vos_pvm_recair_air::h8::N_CONSTRAINTS,
+            &vos_pvm_recursion_air::h8::PREPROCESSED[..],
+            vos_pvm_recursion_air::h8::N_CONSTRAINTS,
         ),
     ];
     for (name, recorded, preprocessed, n_constraints) in &recorded {

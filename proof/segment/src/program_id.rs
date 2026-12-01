@@ -48,7 +48,7 @@ use alloc::vec::Vec;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
 
-pub use vos_pvm_final_verifier::ProgramId;
+pub use vos_pvm_wrap_verifier::ProgramId;
 
 use crate::format::ChannelKind;
 use crate::pcs::Commitment;

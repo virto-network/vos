@@ -1,5 +1,5 @@
 //! The `Gate` relation's signed multiplicities (`recursion-air.md` §1.1,
-//! §11's R12; `vos_pvm_recair_air::gate`): every use carries its address's
+//! §11's R12; `vos_pvm_recursion_air::gate`): every use carries its address's
 //! one yielded value, and a circuit's outputs are the values its proof
 //! states.
 //!
@@ -24,9 +24,9 @@
 use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_recair_air::gate::{Layout, public_logup_sum};
 use vos_pvm_recursion::circuit::{Circuit, Entry, WiringError};
 use vos_pvm_recursion::{CircuitError, Context, Finalized, Var, circuit_commitment, prove};
+use vos_pvm_recursion_air::gate::{Layout, public_logup_sum};
 
 use crate::common::Rng;
 use crate::forge::{
@@ -73,7 +73,7 @@ fn addition(finalized: &Finalized<SecureField>, x: Var) -> usize {
 /// The sum the verifier checks: the claimed sums and the public terms
 /// at `layout`'s addresses.
 fn total(
-    relation: &vos_pvm_recair_air::GateRelation,
+    relation: &vos_pvm_recursion_air::GateRelation,
     layout: Layout,
     outputs: &[SecureField],
     sums: &[SecureField; 3],

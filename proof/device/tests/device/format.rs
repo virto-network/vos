@@ -14,7 +14,7 @@ use vos_pvm_proof::format::{DEVICE_PROOF, DEVICE_REFERENCE, FormatParams, lookup
 use vos_pvm_proof::framework_access::MAX_RELATION_WIDTH;
 use vos_pvm_proof::masked::{DeviceComponents, drive_masked_device_chip};
 use vos_pvm_proof::security::{SecurityShape, proven_count, security_bits};
-use vos_pvm_recair_air::masking::{
+use vos_pvm_recursion_air::masking::{
     BlindRelation, MaskedComponent, MaskedComponents, air_log_size, committed_log_sizes,
     composition_log_degree_bound, sample_points,
 };

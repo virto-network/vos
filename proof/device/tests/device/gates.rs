@@ -22,8 +22,6 @@ use vos_pvm_device::masked::{
     DeviceProgram, DeviceProver, device_format, device_shape, install, prove_device,
     prove_device_forced, verify_device,
 };
-use vos_pvm_final_verifier::Error;
-use vos_pvm_final_verifier::masking::{Claim, verify_masked};
 use vos_pvm_proof::AirColumn;
 use vos_pvm_proof::chips::poseidon2;
 use vos_pvm_proof::core::ecall::ECALL_WITNESS_INPUT;
@@ -35,8 +33,10 @@ use vos_pvm_proof::masked::{DeviceComponents, device_bound_sums, device_public_v
 use vos_pvm_proof::poseidon2::P2MerkleChannel;
 use vos_pvm_proof::segment::SegmentCursor;
 use vos_pvm_proof::side_note::SideNote;
-use vos_pvm_recair_air::masking::MaskedComponents;
 use vos_pvm_recursion::masked::{Checks, MaskRng};
+use vos_pvm_recursion_air::masking::MaskedComponents;
+use vos_pvm_wrap_verifier::Error;
+use vos_pvm_wrap_verifier::masking::{Claim, verify_masked};
 
 use crate::support::{
     HEAP, IO, Proof, RO_BASE, STACK_TOP, blob, format, io_and_halt, io_bytes, program, prove, run,

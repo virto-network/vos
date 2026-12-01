@@ -4,9 +4,9 @@ use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest as _};
 use stwo::core::vcs::blake2_hash::Blake2sHash;
 use stwo::core::vcs_lifted::blake2_merkle::Blake2sM31MerkleChannel;
-use vos_pvm_final_verifier::masking::MaskedFormat;
-use vos_pvm_final_verifier::masking::MaskedProof;
 use vos_pvm_proof::format::{DeepBatching, Format};
+use vos_pvm_wrap_verifier::masking::MaskedFormat;
+use vos_pvm_wrap_verifier::masking::MaskedProof;
 
 use super::{DeviceProgramId, Hasher, MAX_PROOF_BYTES, Refusal};
 
@@ -187,7 +187,7 @@ fn precheck(
         return Err(Refusal::Format);
     }
     let public = vos_pvm_proof::masked::device_public_values(io);
-    let holds = vos_pvm_final_verifier::masking::interaction_pow_holds::<Blake2sM31MerkleChannel>(
+    let holds = vos_pvm_wrap_verifier::masking::interaction_pow_holds::<Blake2sM31MerkleChannel>(
         masked,
         &public,
         &head.commitments,

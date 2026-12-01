@@ -6,7 +6,7 @@ use vos_abi::schema::Schema;
 use vos_pvm_proof::format::SEGMENT;
 
 /// The circuits' constants every statement's proof rests on, as the
-/// repository pins them (`vos_pvm_recursion::constants::H_FOLD` and the final
+/// repository pins them (`vos_pvm_recursion::constants::H_FOLD` and the wrap
 /// verifier's `PREPROCESSED_ROOT_39`), computed here: by name, `H_FOLD` as
 /// its eight M31 words and `PREPROCESSED_ROOT_39` as its 32 bytes.
 pub fn circuits() -> Vec<(&'static str, Vec<u32>)> {

@@ -45,7 +45,7 @@ use arbitrary::{Arbitrary, Unstructured};
 use vos_anchor::vectors::Vector;
 use vos_anchor::{Anchor, SpaceGenesis};
 use vos_pvm::PvmBackend;
-use vos_pvm_final_verifier::{masked, Error, LINKED};
+use vos_pvm_wrap_verifier::{masked, Error, LINKED};
 use vos_statement::model::judge_bytes;
 use vos_statement_service::verdict::Verdict;
 
@@ -84,7 +84,7 @@ fn paths(target: &str, bytes: &[u8]) -> Vec<String> {
             .iter()
             .map(|golden| {
                 let result =
-                    vos_pvm_final_verifier::verify(golden.format, LINKED, bytes, &golden.words);
+                    vos_pvm_wrap_verifier::verify(golden.format, LINKED, bytes, &golden.words);
                 format!("{}: {}", golden.format, verdict(result))
             })
             .collect(),
@@ -95,12 +95,8 @@ fn paths(target: &str, bytes: &[u8]) -> Vec<String> {
             [("after the header", &prefixed[..]), ("whole", bytes)]
                 .into_iter()
                 .map(|(how, bytes)| {
-                    let result = vos_pvm_final_verifier::verify(
-                        masked::FORMAT,
-                        LINKED,
-                        bytes,
-                        &golden.words,
-                    );
+                    let result =
+                        vos_pvm_wrap_verifier::verify(masked::FORMAT, LINKED, bytes, &golden.words);
                     format!("{how}: {}", verdict(result))
                 })
                 .collect()

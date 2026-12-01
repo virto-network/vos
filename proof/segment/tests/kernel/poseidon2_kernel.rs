@@ -192,7 +192,7 @@ fn a_node_kernels_poseidon2_calls_prove_through_segments() {
 /// The production entry point, end to end: the kernel's run proved to its
 /// final proof by `tree::prove_final` (the class cut, a leaf a segment at
 /// its position, adjacent pairs folded, an odd node carried up, the root
-/// wrapped masked), and its bytes accepted by the final verifier against
+/// wrapped masked), and its bytes accepted by the wrap verifier against
 /// the statement the run makes, the program's id and its io-hash. 15,000
 /// calls, five steps each: past two of the widest class's 2^15 steps, so
 /// the run takes at least three segments.
@@ -222,17 +222,17 @@ fn a_node_kernels_run_proves_to_its_final_proof() {
     assert!(stats.segments >= 3, "{} segments", stats.segments);
     assert_eq!(stats.leaves, stats.segments);
     assert_eq!(stats.folds, stats.leaves - 1);
-    let statement = vos_pvm_final_verifier::PublicWords {
+    let statement = vos_pvm_wrap_verifier::PublicWords {
         program: program.id(),
         io_hash: trace.io_hash,
     };
-    let format = vos_pvm_final_verifier::masked::FORMAT;
-    let verified = vos_pvm_final_verifier::verify(format, &[format], &bytes, &statement.words())
+    let format = vos_pvm_wrap_verifier::masked::FORMAT;
+    let verified = vos_pvm_wrap_verifier::verify(format, &[format], &bytes, &statement.words())
         .expect("the final proof verifies");
     assert_eq!(verified, statement);
     let mut other = statement;
     other.io_hash[0] ^= 1;
-    assert!(vos_pvm_final_verifier::verify(format, &[format], &bytes, &other.words()).is_err());
+    assert!(vos_pvm_wrap_verifier::verify(format, &[format], &bytes, &other.words()).is_err());
 }
 
 /// A forged run proved over the full chip set is refused, by the prover or

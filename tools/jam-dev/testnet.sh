@@ -150,7 +150,7 @@ if { [ "$mode" = statements ] || [ "$mode" = both ]; } && [ "$status" = 0 ]; the
         --polkajam "$POLKAJAM" \
         --rpc "$rpc" \
         --service "$service" \
-        --fixtures "$root/pvm/proof/fixtures" \
+        --fixtures "$root/proof/fixtures" \
         --data "$run/statements" | tee "$run/statements.log" || status=$?
 fi
 

@@ -1,5 +1,5 @@
 //! The proof format registry: the entries' plain data, defined once in
-//! `vos_pvm_recair_air::format` (which the final verifier reads too) and
+//! `vos_pvm_recursion_air::format` (which the wrap verifier reads too) and
 //! re-exported here, and each entry's security count at its reference shape
 //! ([`COUNTS`]).
 //!
@@ -21,7 +21,7 @@
 //!   Poseidon2 call, the Poseidon2 chip, the logical right shifts through
 //!   the multiplication, no column a constraint pins to zero), and 32's
 //!   leaves verify it. 32 and 39 prove the recursion AIR
-//!   (`vos-pvm-recair-air`). A number not in [`REGISTRY`] is refused as
+//!   (`vos-pvm-recursion-air`). A number not in [`REGISTRY`] is refused as
 //!   unregistered, and 28, 44 and 46 as retired ([`RETIRED`]), never
 //!   reused; 48 is the tests' second
 //!   device format (`vos-pvm-device`'s `TEST_FORMAT`), never
@@ -39,7 +39,7 @@
 //!   and verifies its proofs natively, pinning each circuit by its hash, and no verifier
 //!   outside the recursion reads a leaf or a fold. 39 is admitted: the
 //!   masked wrap, `vos-pvm-recursion`'s masked prover on the fork's Blake2b-256
-//!   channel and `vos-pvm-final-verifier`'s masked verifier, fold step 3
+//!   channel and `vos-pvm-wrap-verifier`'s masked verifier, fold step 3
 //!   reviewed in the fork, its bytes a fixed layout
 //!   ([`ProofBytes::FixedLayout`]); it is the one final format. A segment
 //!   verifier takes only a segment format ([`admitted_segment`]).
@@ -99,7 +99,7 @@
 //!   the count is monotone in the shape, so the reference's count bounds
 //!   every proof's.
 
-pub use vos_pvm_recair_air::format::*;
+pub use vos_pvm_recursion_air::format::*;
 
 use crate::security::{SecurityBits, SecurityShape};
 

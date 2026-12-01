@@ -18,9 +18,9 @@ use stwo::prover::backend::simd::qm31::PackedSecureField;
 use stwo::prover::poly::BitReversedOrder;
 use stwo::prover::poly::circle::CircleEvaluation;
 use stwo_constraint_framework::LogupTraceGenerator;
-use vos_pvm_recair_air::gate::GateRelation;
-use vos_pvm_recair_air::p2;
-use vos_pvm_recair_air::{h8, qm31};
+use vos_pvm_recursion_air::gate::GateRelation;
+use vos_pvm_recursion_air::p2;
+use vos_pvm_recursion_air::{h8, qm31};
 
 use crate::circuit::{Circuit, Entry, signed};
 use crate::context::Witness;
@@ -368,7 +368,7 @@ fn component_interaction(
 
 /// A fraction on every row of a component, its numerator `numerator` at the
 /// coset's first row and zero on every other: `b / combine_B(1)`, the
-/// masked wrap's blinding of a claimed sum (`vos_pvm_recair_air::masking`).
+/// masked wrap's blinding of a claimed sum (`vos_pvm_recursion_air::masking`).
 #[derive(Clone, Copy, Debug)]
 pub struct FirstRowFraction {
     pub numerator: SecureField,

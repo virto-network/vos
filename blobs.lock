@@ -1,7 +1,7 @@
 # Every pinned guest blob's SHA-256, its symbols and relocations stripped,
 # as `just build-blobs` builds it: `just blobs-lock` writes it, `just
 # check-blobs` checks it (the justfile's `_blob-hashes` says which blobs).
-2122f5eb8f0bba02d0ad8df4800d99380127aa33ff912167b257148e2f9fb194  target/riscv64em-vos/release/final-verify.elf
+2122f5eb8f0bba02d0ad8df4800d99380127aa33ff912167b257148e2f9fb194  target/riscv64em-vos/release/model-judge.elf
 ea655e3a38ae9caec3664e572cd2c85d8cdab9bbd65f28c5b619d4fb6e7b51f8  target/riscv64em-vos/release/statement-service.elf
 f0f8c1112a4289cc5b61d5cbed8c95ca2b01501eb83842ed6375630d394da71d  agent/programs/target/riscv64em-vos/release/vos-agent.elf
 7b88fe03e7dc51c7bea81bf26a16318199457e64e2b01210122655b53cca46a3  agent/programs/target/riscv64em-vos/release/vos-representative.elf
@@ -11,7 +11,7 @@ ce85389deb6cd305845aa9cf31c8e4b5ebf4ce3a20e412308d8d2202b7022fff  agent/programs
 55e6b14de09c001b87d032f36a7d44b2c3e138bf0e25b0b93689648026cadfa1  agent/programs/target/riscv64em-vos/release/vos-homes.elf
 6b52f19b437273a58c0cb425b8f9d91a95c7f3e6583428041ee456ff0374c0e1  agent/programs/target/riscv64em-vos/release/vos-credential-book.elf
 e88eb723620c8ee3d0363b853c55391e09204e54628d325eec6c19ccf03a6a91  agent/programs/target/riscv64em-vos/release/vos-device-book.elf
-720b0e0207a3e57cde315bfc297f240407169f7c657852ad55f114c4f7b40096  pvm/proof/final-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_final_verifier_wasm.wasm
+720b0e0207a3e57cde315bfc297f240407169f7c657852ad55f114c4f7b40096  proof/wrap-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm
 c6c983460680fb909acc277561589751aca307d18285d40a796f4744b38fed44  agent/test-actors/target/riscv64em-vos/release/accounts.elf
 ab61a2bfa43cf70c9beaf0b572b300709e65c8eda1974985bba53c2a831b33fd  agent/test-actors/target/riscv64em-vos/release/ample.elf
 2f8a279ecb76c743aa3cbc3bbca2d41c94f67d0f6cae64c50f7b5bb8f9c54027  agent/test-actors/target/riscv64em-vos/release/balance.elf

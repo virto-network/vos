@@ -3,9 +3,9 @@
 //! segment, whose leaf is the root, and cut in four segments, whose leaves
 //! fold to the root. Each root is wrapped, proved masked under
 //! `format::MASKED_WRAP` from a seed on the Blake2b-256 channel and verified
-//! by `vos-pvm-final-verifier`.
+//! by `vos-pvm-wrap-verifier`.
 //!
-//! - **The circuit is pinned:** its log sizes are the final verifier's
+//! - **The circuit is pinned:** its log sizes are the wrap verifier's
 //!   constants, its rows by piece, within 2^17.
 //! - **Refusals, each by its intended check:** a root without the entry flag
 //!   or the halt flag, or with `first` other than 0 (`wrap: run`); a root
@@ -13,7 +13,7 @@
 //!   (`wrap: circuit`); a root carrying another program's id (`wrap:
 //!   program`); a tampered root proof, by the check the native verifier
 //!   refuses it with. A refused wrap, proved, does not verify.
-//! - **The final verifier refuses** a tampered wrap proof, on FRI at fold
+//! - **The wrap verifier refuses** a tampered wrap proof, on FRI at fold
 //!   step 3 and on the Blake2b-256 trees and channel, with an error.
 
 use crate::common;
@@ -24,7 +24,6 @@ use std::time::Instant;
 use stwo::core::fields::m31::{BaseField, P};
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs::blake2b_hash::Blake2bHash;
-use vos_pvm_final_verifier::{Error, PUBLIC_WORDS, ProgramId, PublicWords, WrapProof, masked};
 use vos_pvm_proof::Proof;
 use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::kernel::trace_kernel;
@@ -38,6 +37,7 @@ use vos_pvm_recursion::tree::{self, Node};
 use vos_pvm_recursion::verifier::SegmentShape;
 use vos_pvm_recursion::wrap::{self, WrapCircuit, WrapValues};
 use vos_pvm_recursion::{Context, NoValue};
+use vos_pvm_wrap_verifier::{Error, PUBLIC_WORDS, ProgramId, PublicWords, WrapProof, masked};
 
 use common::kernel::{blob, entry};
 use vos_pvm_proof_testkit::every_chip::prove_every_chip;
@@ -219,7 +219,7 @@ pub(crate) fn values_of(root: &Node, program: &IdPreimage) -> WrapValues<SecureF
         .0
 }
 
-/// The circuit: its log sizes the final verifier's, its rows by piece, the
+/// The circuit: its log sizes the wrap verifier's, its rows by piece, the
 /// tallest component 2^15, within 2^17.
 #[test]
 fn the_wrap_circuit_is_pinned() {
@@ -255,14 +255,14 @@ fn the_wrap_circuit_is_pinned() {
     let topology = wrap.topology();
     assert_eq!(
         topology.circuit.log_sizes(),
-        vos_pvm_final_verifier::LOG_SIZES
+        vos_pvm_wrap_verifier::LOG_SIZES
     );
     assert!(topology.circuit.log_sizes().iter().all(|&log| log <= 17));
     assert_eq!(wrap.fold_word, FoldCircuit::new().hash());
 }
 
 /// A run of one segment wraps through its leaf: the wrap states its
-/// program id and io-hash, and the final verifier refuses other words.
+/// program id and io-hash, and the wrap verifier refuses other words.
 #[test]
 fn a_one_segment_run_wraps_through_its_leaf() {
     let one = one_segment();
@@ -422,14 +422,14 @@ fn a_tampered_root_proof_is_refused() {
     }
 }
 
-/// Tampers on the wrap proof, end to end: each refused by the final
+/// Tampers on the wrap proof, end to end: each refused by the wrap
 /// verifier with an error. FRI at fold step 3 (the first layer's and an
 /// inner layer's witness value, an inner layer's root and Merkle witness,
 /// the last layer) and the Blake2b-256 trees and channel (a trace root, a
 /// Merkle witness, a queried value, the PoW and interaction nonces, a
 /// sampled value).
 #[test]
-fn the_final_verifier_refuses_a_tampered_wrap() {
+fn the_wrap_verifier_refuses_a_tampered_wrap() {
     let one = one_segment();
     let words = one.wrapped.words;
     let flip = |hash: &mut Blake2bHash| hash.0[5] ^= 1;

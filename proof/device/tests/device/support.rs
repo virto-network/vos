@@ -11,13 +11,13 @@ use vos_pvm_compiler::assembler::{Assembler, Reg};
 use vos_pvm_device::masked::{
     DeviceProgram, DeviceProof, device_shape, install, prove_device, verify_device,
 };
-use vos_pvm_final_verifier::Error;
 use vos_pvm_proof::core::ecall::{ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
 use vos_pvm_proof::format::{ChannelKind, Format, FormatParams, Masking, SEGMENT};
 use vos_pvm_proof::poseidon2::P2MerkleChannel;
 use vos_pvm_proof::side_note::SideNote;
 use vos_pvm_recursion::masked::MaskRng;
 use vos_pvm_recursion::masked::MaskStats;
+use vos_pvm_wrap_verifier::Error;
 
 /// The kernel's io-hash words, φ9..12: its one public output, the same for
 /// every witness.

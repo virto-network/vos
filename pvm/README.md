@@ -10,10 +10,14 @@ with the rest of the repository.
 
 The proving stack that proves the machine's runs is `proof/`, at the
 repository's root ([`proof/README.md`](../proof/README.md)); it builds on
-this directory and nothing here builds on it. Its verifier's crates (the
-statement a venue judges, the wrap's verifier, the recursion AIR's bodies,
-Poseidon2, a space's anchor and the precompile shims) and the golden
-fixtures sit under `proof/` here for now, and the verifier kit with them.
+this directory and nothing here builds on it. What a guest links of it is
+here, the machine's: the precompile shims and their ECALL ids
+(`precompiles`), the Poseidon2 permutation the runtime answers the
+precompile with (`poseidon2`) and a space's anchor as a venue knows it
+(`anchor`), whose types the actor ABI's attests and served roots carry and
+the codec encodes. `poseidon2` and `anchor` are two of the verifier kit's
+crates, under the GPL-3.0-or-later (`proof/README.md`, "Licences and
+provenance").
 
 ## The proof's face, held here
 
@@ -55,8 +59,10 @@ Only the execution-related crates were imported. Consensus, networking,
 storage, RPC, and node code from the upstream repository are not included.
 
 These crates are licensed under the AGPL-3.0-or-later, as the rest of the
-repository (`LICENSE` at its root); the verifier kit's crates are under
-the GPL-3.0-or-later (`proof/README.md`, "Licences").
+repository (`LICENSE` at its root), but `anchor` and `poseidon2`, the
+verifier kit's, under the GPL-3.0-or-later (`LICENSE-GPL-3.0` at the root);
+`poseidon2/src/packed/` keeps Plonky3's MIT notice, under the Apache-2.0
+text in `LICENSE-APACHE-2.0`.
 
 VOS-specific evolution starts from the imported commit. This directory is the
 only place in the repository where upstream JAM/JAR terminology and

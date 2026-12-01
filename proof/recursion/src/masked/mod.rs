@@ -1,7 +1,7 @@
 //! The masked prover: masking variant (c) (`docs/design/proving.md` §5,
 //! R1–R8), over any component set ([`MaskedComponents`]) and any Merkle
 //! channel, in the masked transcript's order
-//! (`vos_pvm_final_verifier::masking`):
+//! (`vos_pvm_wrap_verifier::masking`):
 //!
 //! 1. the header, at the format's number and configuration, and the log
 //!    sizes;
@@ -71,15 +71,15 @@ use stwo::prover::{
     DomainEvaluationAccumulator, ProvingError, Trace,
 };
 use stwo_constraint_framework::Relation;
-use vos_pvm_final_verifier::masking::{MaskedProof, mask_rows};
 use vos_pvm_proof::format::mix_statement_header;
 use vos_pvm_proof::format::{Format, Masking};
 use vos_pvm_proof::masked::DeviceComponents;
-use vos_pvm_recair_air::masking::{
+use vos_pvm_recursion_air::masking::{
     self as air, BLIND_COLUMNS, BlindRelation, MASKED_COLUMN_EXPANSION,
     MASKED_LOG_CONSTRAINT_EXPANSION, MaskedComponent, MaskedComponents,
 };
-use vos_pvm_recair_air::wrap::WrapComponents;
+use vos_pvm_recursion_air::wrap::WrapComponents;
+use vos_pvm_wrap_verifier::masking::{MaskedProof, mask_rows};
 
 pub use drawn::{Drawn, drawn_in};
 use layout::MaskLayout;

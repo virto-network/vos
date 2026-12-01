@@ -34,7 +34,7 @@ use vos_statement::fixtures::{self, Fixture};
 use vos_statement::vos_anchor::{
     Anchor, RootKind, SpaceGenesis, SpaceId, VenueId, WindowClock, space_id,
 };
-use vos_statement::vos_pvm_final_verifier::MAX_PROOF_BYTES;
+use vos_statement::vos_pvm_wrap_verifier::MAX_PROOF_BYTES;
 use vos_statement::{Refusal, Statement, blake2b_256};
 use vos_statement_service::config::Config;
 use vos_statement_service::item::{Item, Op};
@@ -57,7 +57,7 @@ pub struct StatementsArgs {
     /// (`statement-service.elf`).
     #[arg(long)]
     pub service: PathBuf,
-    /// The golden fixtures (`pvm/proof/fixtures`).
+    /// The golden fixtures (`proof/fixtures`).
     #[arg(long)]
     pub fixtures: PathBuf,
     /// The run's directory: the service's blob, the files `jamt` reads and

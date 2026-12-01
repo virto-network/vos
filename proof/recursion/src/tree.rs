@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_final_verifier::{PUBLIC_WORDS, PublicWords, WrapProof};
 use vos_pvm_proof::core::step::TraceStep;
 use vos_pvm_proof::format::SEGMENT;
 #[cfg(feature = "watch")]
@@ -15,6 +14,7 @@ use vos_pvm_proof::poseidon2::P2Hash;
 use vos_pvm_proof::program_id::{IdPreimage, KernelEntry, KernelProgram};
 use vos_pvm_proof::shape::KernelShape;
 use vos_pvm_proof::{KernelSegment, Proof, SegmentError, SideNote};
+use vos_pvm_wrap_verifier::{PUBLIC_WORDS, PublicWords, WrapProof};
 
 use crate::context::Finalized;
 use crate::fold::{FoldCircuit, Proved};

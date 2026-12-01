@@ -31,7 +31,7 @@ pub struct Output {
     len: u64,
 }
 
-/// Keep in sync with `diverse` in `pvm/bench/tests/diverse_proof.rs`.
+/// Keep in sync with `diverse` in `proof/segment/tests/bench/diverse_proof.rs`.
 #[inline(never)]
 fn compute(input: &[i64; 16]) -> i64 {
     let mut acc: i64 = 0;

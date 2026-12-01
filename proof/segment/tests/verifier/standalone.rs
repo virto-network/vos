@@ -507,7 +507,7 @@ fn standalone_verify_rejects_zero_format_version() {
 /// timestamp at 2^30, against its own root.
 #[test]
 fn standalone_verify_refuses_a_boundary_timestamp_past_its_bound() {
-    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../pvm/proof/fixtures");
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures");
     let proof: Proof = postcard::from_bytes(
         &std::fs::read(format!("{fixtures}/segment-41.proof")).expect("the format-41 fixture"),
     )

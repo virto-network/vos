@@ -16,5 +16,5 @@ test = false
 bench = false
 
 [dependencies]
-vos-pvm-precompiles = { path = "../../../pvm/proof/precompiles" }
+vos-pvm-precompiles = { path = "../../../pvm/precompiles" }
 vos-sdk = { workspace = true }

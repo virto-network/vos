@@ -5,10 +5,10 @@
 //! wrap is proved masked (`crate::masked`).
 //!
 //! **The transcript** is the recursion AIR's
-//! ([`vos_pvm_recair_air::transcript`]), its public values the outputs'.
+//! ([`vos_pvm_recursion_air::transcript`]), its public values the outputs'.
 //!
 //! The verifier pins the circuit by its hash
-//! ([`vos_pvm_recair_air::circuit_hash`]), which binds the preprocessed
+//! ([`vos_pvm_recursion_air::circuit_hash`]), which binds the preprocessed
 //! root, the log sizes and the format's parameters.
 
 use num_traits::Zero;
@@ -32,10 +32,10 @@ use vos_pvm_proof::proof::{
     MAX_FRI_QUERIES, MAX_MERKLE_WITNESS_HASHES, MAX_PROOF_LOG_SIZE, MIN_PROOF_LOG_SIZE,
     PROOF_COMMITMENT_TREE_COUNT, check_format_security, check_interaction_pow,
 };
-use vos_pvm_recair_air::gate::{GATE_WIDTH, Layout, public_logup_sum};
-use vos_pvm_recair_air::transcript::{Prefix, replay_prefix};
-use vos_pvm_recair_air::wrap::WrapComponents;
-use vos_pvm_recair_air::{Components, GateRelation, LOG_CONSTRAINT_EXPANSION, LogSizes};
+use vos_pvm_recursion_air::gate::{GATE_WIDTH, Layout, public_logup_sum};
+use vos_pvm_recursion_air::transcript::{Prefix, replay_prefix};
+use vos_pvm_recursion_air::wrap::WrapComponents;
+use vos_pvm_recursion_air::{Components, GateRelation, LOG_CONSTRAINT_EXPANSION, LogSizes};
 
 use crate::circuit::{Circuit, WiringError};
 use crate::context::Witness;
@@ -176,7 +176,7 @@ pub(crate) fn hashed_params(format: &Format) -> [u32; 6] {
 
 /// The hash of a circuit whose preprocessed tree has `root`, at `log_sizes`.
 pub fn circuit_hash_of(log_sizes: &LogSizes, root: &P2Hash) -> Digest {
-    vos_pvm_recair_air::circuit_hash(
+    vos_pvm_recursion_air::circuit_hash(
         FORMAT.number,
         hashed_params(FORMAT),
         log_sizes,
@@ -525,7 +525,7 @@ pub fn verify(proof: RecursionProof, circuit_hash: &Digest) -> Result<(), Verify
     // The layout and the security count do not depend on the challenges.
     let config = format.pcs_config();
     let layout = Components::new(&GateRelation::dummy(), &log_sizes, &proof.claimed_sums);
-    let trace_log_sizes = vos_pvm_recair_air::committed_log_sizes(&log_sizes);
+    let trace_log_sizes = vos_pvm_recursion_air::committed_log_sizes(&log_sizes);
     let (protocol, mut shape) = vos_pvm_proof::framework_access::preflight_component_dimensions(
         &config,
         stark,

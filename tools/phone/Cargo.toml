@@ -29,7 +29,7 @@ vos-wire = { workspace = true }
 # The device profile's masked prover and verifier, and its format.
 vos-pvm-proof = { workspace = true }
 vos-pvm-device = { workspace = true }
-vos-pvm-recair-air = { workspace = true }
+vos-pvm-recursion-air = { workspace = true }
 serde = { workspace = true }
 postcard = { version = "1", features = ["alloc"] }
 stwo = { workspace = true }

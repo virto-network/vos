@@ -15,14 +15,14 @@
 
 # Each side workspace and the tools only it links, by name.
 const sides = {
-    "pvm/proof/kit": []
-    "pvm/proof/final-verifier/wasm/blob": []
+    "proof/kit": []
+    "proof/wrap-verifier/wasm/blob": []
     "proof/fuzz": [libfuzzer-sys arbitrary derive_arbitrary]
-    "pvm/proof/kit/tool": []
+    "proof/kit/tool": []
 }
 
 # The sides that link no verifier, whose graphs hold no Stwo.
-const verifierless = ["pvm/proof/kit/tool"]
+const verifierless = ["proof/kit/tool"]
 
 # The edges a side lock resolves otherwise than the root's, `[package
 # dependency]` by name: Stwo asks for `hashbrown >=0.15.2`, and the fuzz

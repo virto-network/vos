@@ -3,16 +3,14 @@
 //! the proof reveals, the FRI mask's DEEP coefficients span QM31, an invalid
 //! witness is refused, a one-component set is refused by the prover and the
 //! verifier, every masked root and claimed sum is fresh, and the seeded seam
-//! reproduces a proof byte for byte. Each proof is verified by the final
-//! verifier's masked verifier (`vos_pvm_final_verifier::masked`), over the
+//! reproduces a proof byte for byte. Each proof is verified by the wrap
+//! verifier's masked verifier (`vos_pvm_wrap_verifier::masked`), over the
 //! set and channel it was proved on, under the format as the verifier pins
-//! it (`vos_pvm_final_verifier::masking::verifier_format`).
+//! it (`vos_pvm_wrap_verifier::masking::verifier_format`).
 
 use crate::common::random_circuit;
-use vos_pvm_final_verifier::Error;
-use vos_pvm_final_verifier::masking::{
-    Claim, MaskedFormat, replay, verifier_format, verify_masked,
-};
+use vos_pvm_wrap_verifier::Error;
+use vos_pvm_wrap_verifier::masking::{Claim, MaskedFormat, replay, verifier_format, verify_masked};
 
 use num_traits::{One, Zero};
 use stwo::core::air::Component;
@@ -29,18 +27,18 @@ use stwo::prover::{ComponentProver, ProvingError};
 use stwo_constraint_framework::preprocessed_columns::PreProcessedColumnId;
 use stwo_constraint_framework::{FrameworkComponent, TraceLocationAllocator};
 use vos_pvm_proof::format::{DeepBatching, Format, FormatParams, MASKED_WRAP, Masking};
-use vos_pvm_recair_air::gate::{GateRelation, Layout, public_logup_sum};
-use vos_pvm_recair_air::masking::{
-    BlindRelation, MaskedComponents, MaskedEval, Rebound, blinded_components, blinds_its_sums,
-};
-use vos_pvm_recair_air::p2::{self, P2Eval};
-use vos_pvm_recair_air::wrap::WrapComponents;
 use vos_pvm_recursion::masked::{
     MaskRng, MaskStats, MaskedProvers, MaskedTrace, prove_masked, rank_m31,
 };
 use vos_pvm_recursion::prove::{prove_masked_on, prove_masked_tampered};
 use vos_pvm_recursion::trace::{self, FirstRowFraction};
 use vos_pvm_recursion::{CircuitError, Finalized, RecursionProof};
+use vos_pvm_recursion_air::gate::{GateRelation, Layout, public_logup_sum};
+use vos_pvm_recursion_air::masking::{
+    BlindRelation, MaskedComponents, MaskedEval, Rebound, blinded_components, blinds_its_sums,
+};
+use vos_pvm_recursion_air::p2::{self, P2Eval};
+use vos_pvm_recursion_air::wrap::WrapComponents;
 
 /// Each component's rows in the small circuits.
 pub(crate) const LOG_SIZE: u32 = 9;

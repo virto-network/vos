@@ -1,7 +1,7 @@
 //! Fuzz target: the golden wrap, format 39, mutated by its bytes and by its
 //! structure, then verified against its public words
-//! (`vos_pvm_final_verifier::masked::verify`, and the bytes through
-//! `vos_pvm_final_verifier::verify`).
+//! (`vos_pvm_wrap_verifier::masked::verify`, and the bytes through
+//! `vos_pvm_wrap_verifier::verify`).
 //!
 //! The input is a list of mutations ([`Mutation`], `arbitrary`): byte flips,
 //! insertions, removals and truncations of the encoding; and, on the
@@ -28,7 +28,7 @@ mod mutation;
 
 use libfuzzer_sys::fuzz_target;
 use mutation::{apply, apply_bytes, Mutation};
-use vos_pvm_final_verifier::WrapProof;
+use vos_pvm_wrap_verifier::WrapProof;
 
 fuzz_target!(|mutations: Vec<Mutation>| {
     for golden in golden::goldens() {

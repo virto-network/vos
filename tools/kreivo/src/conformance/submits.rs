@@ -67,7 +67,7 @@ pub(super) fn g7(fx: &Fixtures) -> Vector {
     w.refused(s.encode(), fx.tampered.clone(), fx.tampered_code);
     // The activation windows: the fixture's own format and program stored,
     // but not active now.
-    let format = vos_statement::vos_pvm_final_verifier::masked::FORMAT;
+    let format = vos_statement::vos_pvm_wrap_verifier::masked::FORMAT;
     let set_format = |from_ms, until_ms| Call::SetFormat {
         format,
         active: Active { from_ms, until_ms },

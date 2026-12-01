@@ -19,7 +19,7 @@
 //!   depends on its witness. A kernel whose step count does not depend on
 //!   its witness (branch-free) proves every witness under one program.
 //! - **Its verifier** ([`verify_device`]) returns the masked verifier's own
-//!   refusals (`vos_pvm_final_verifier::Error`), which the forgery gates
+//!   refusals (`vos_pvm_wrap_verifier::Error`), which the forgery gates
 //!   tell apart; a program's verifier ([`crate::Verifier`]) refuses with a
 //!   [`crate::Refusal`].
 //! - **This is the gates' layer:** its functions take a `Format` itself
@@ -32,9 +32,9 @@
 //!   its own.
 
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
-use vos_pvm_final_verifier::masking::MaskedProof;
 use vos_pvm_proof::chips::CpuColumns;
 use vos_pvm_proof::device::{DeviceLayout, DeviceShape};
+use vos_pvm_wrap_verifier::masking::MaskedProof;
 
 #[cfg(feature = "prover")]
 mod prove;

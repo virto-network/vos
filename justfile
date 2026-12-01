@@ -24,9 +24,9 @@ default:
 # 0: an incremental build, which the environment's `CARGO_INCREMENTAL=1`
 # forces over the release profile, links other code, which the program ids
 # and blob hashes pin and the transpiler may refuse.
-guest_flags := "--target pvm/proof/statement/riscv64em-vos.json -Zjson-target-spec -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compiler-builtins-mem"
+guest_flags := "--target proof/statement/riscv64em-vos.json -Zjson-target-spec -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compiler-builtins-mem"
 
-# A venue guest of the workspace (`final-verify`,
+# A venue guest of the workspace (`model-judge`,
 # `statement-service`), built from `package` with `features`: its panic
 # locations name the repository's sources from its root, and the
 # registry's, the git checkouts' and the toolchain's under `/cargo` and
@@ -103,13 +103,13 @@ bench-segments:
 # on the real wrap, 64 a witness on the device segment; `LEAKAGE_N`,
 # `LEAKAGE_WRAP_N` and `LEAKAGE_SEGMENT_N` set others, and `slow full` the
 # full 2,000, 32 and 256), the masked acceptance above 2^16
-# rows, and the final verifier's decode, verify and Wasm gates as the
+# rows, and the wrap verifier's decode, verify and Wasm gates as the
 # maximum over 12 seeds of the masked wrap (on the JAM-only host's
-# `final-verify.elf`, built by `build-final-verify`, and `judge-wasm`'s blob),
+# `model-judge.elf`, built by `build-model-judge`, and `judge-wasm`'s blob),
 # one test at a time, the device format's leakage gate (47's)
 # among them. Last, the wrap files the suites wrote
 # checked to be final wraps alone, and the carrier audit (`test-carriers`).
-test-proof: build-test-actors build-programs build-final-verify judge-wasm build-bench-guests
+test-proof: build-test-actors build-programs build-model-judge judge-wasm build-bench-guests
     cargo test -p vos-pvm-proof --features debug-internals --lib --bins --test gates --test isa --test pool -- --test-threads=2
     cargo test -p vos-pvm-proof --test bench -- diverse_proof:: precompile_tamper:: --test-threads=1
     cargo test -p vos-kernel-tests --features debug-internals --lib --test witness_input -- --test-threads=2
@@ -134,7 +134,7 @@ test-proof: build-test-actors build-programs build-final-verify judge-wasm build
 # worst shape (`proof/counts.txt`), and the node's predicate wrap
 # (`node/kernel-tests/tests/counts.txt`). Under the 12 GiB limit
 # `test-proof` names; in no tier, as `repin` is in none.
-repin-proof: build-test-actors build-programs build-final-verify judge-wasm
+repin-proof: build-test-actors build-programs build-model-judge judge-wasm
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1 }
     with-env { VOS_PINS: "write" } { cargo test -p vos-kernel-tests --features debug-internals --test kernel kernel_shape::the_predicate_wraps -- --exact --test-threads=1 }
     cargo test -p vos-pvm-recursion --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1
@@ -160,22 +160,22 @@ test-carriers: build-test-actors build-programs
     cargo test -p vos-phone --bins --test outputs -- --nocapture
     cargo test --manifest-path node/gateway/demo/Cargo.toml --test carriers -- --nocapture
 
-# The golden fixtures (`pvm/proof/fixtures`) judged in Wasm, by the final
+# The golden fixtures (`proof/fixtures`) judged in Wasm, by the final
 # verifier's blob built as a runtime builds it, under the PVF's semantics
 # and the client's, every verdict the recorded one, as natively and on the
 # JAM-only host (`vos-statement`'s fixtures test); and `vos-anchor`'s
 # golden vectors computed by the blob, every digest the pinned bytes.
 judge-wasm: build-wasm-blobs
-    cd pvm/proof/final-verifier/wasm/run; cargo build --release --locked
-    let run = "pvm/proof/final-verifier/wasm/run/target/release/vos-pvm-final-verifier-wasm-run"; \
-        for task in [["judge" "pvm/proof/fixtures"] ["anchors"]] { for semantics in [pvf client] { \
-        ^$run "pvm/proof/final-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_final_verifier_wasm.wasm" \
+    cd proof/wrap-verifier/wasm/run; cargo build --release --locked
+    let run = "proof/wrap-verifier/wasm/run/target/release/vos-pvm-wrap-verifier-wasm-run"; \
+        for task in [["judge" "proof/fixtures"] ["anchors"]] { for semantics in [pvf client] { \
+        ^$run "proof/wrap-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm" \
         $semantics ...$task } }
 
-# The final verifier's Wasm blob, built as a runtime builds it, from the
+# The wrap verifier's Wasm blob, built as a runtime builds it, from the
 # fixed path (`_at-fixed-path`), `--locked` on its lock file (`just locks`).
 build-wasm-blobs:
-    just _at-fixed-path pvm/proof/final-verifier/wasm/blob --release --locked
+    just _at-fixed-path proof/wrap-verifier/wasm/blob --release --locked
 
 # `cargo build` of the workspace at `dir` (from the repository's root) as
 # if the checkout were at `/tmp/vos-checkout`, a symbolic link to it held
@@ -216,7 +216,7 @@ _at-fixed-path dir +args:
     cd "{{dir}}"
     CARGO_INCREMENTAL=0 cargo build --manifest-path "$fixed/{{dir}}/Cargo.toml" {{args}}
 
-# The proof fixtures under `pvm/proof/fixtures` (`proving.md` A.6), written
+# The proof fixtures under `proof/fixtures` (`proving.md` A.6), written
 # anew by their generator, `proof/segment/tests/kernel/fixtures.rs`: at a format bump,
 # or a change of the AIR or a kernel's shape; a file the generator no longer
 # makes is removed. `test-proof` refuses fixtures the generator does not
@@ -229,7 +229,7 @@ fixtures:
 # kernel's program id from its test actor's ELF and the circuits'
 # constants (`H_fold`, the wrap's root), each the repository's
 # (`node/kernel-tests/src/constants.rs`, `proof/recursion/src/constants.rs`;
-# the root the final verifier's, `pvm/proof/final-verifier/src/constants.rs`).
+# the root the wrap verifier's, `proof/wrap-verifier/src/constants.rs`).
 # It needs `qemu-aarch64`, an aarch64 GNU toolchain (`aarch64-linux-gnu-gcc`,
 # its sysroot at `/usr/aarch64-linux-gnu`) and the toolchain's
 # `aarch64-unknown-linux-gnu` target; on an ARM host, run `vos program-id` natively.
@@ -238,7 +238,7 @@ repro-aarch64: build-test-actors
         CC_aarch64_unknown_linux_gnu: "aarch64-linux-gnu-gcc", AR_aarch64_unknown_linux_gnu: "aarch64-linux-gnu-ar" } \
         { cargo build -p vos-cli --no-default-features --features prover --target aarch64-unknown-linux-gnu }
     let source = ([node/kernel-tests/src/constants.rs proof/recursion/src/constants.rs \
-        pvm/proof/final-verifier/src/constants.rs] \
+        proof/wrap-verifier/src/constants.rs] \
         | each {|file| open --raw $file } | str join "\n"); \
         let pinned = {|name| $source | parse --regex ("pub const " + $name + \
         ": \\[u\\d+; \\d+\\] = \\[(?<values>[^\\]]*)\\]") | get values.0 | split row "," | each {|value| $value \
@@ -273,7 +273,7 @@ export MIMALLOC_ALLOW_THP := "0"
 fmt-check:
     cargo fmt --all -- --check
     for manifest in (((open programs.toml | get program.crate) ++ \
-        [agent/test-actors pvm/bench/guests proof/fuzz node/fuzz pvm/proof/final-verifier/wasm pvm/proof/kit node/gateway/demo \
+        [agent/test-actors pvm/bench/guests proof/fuzz node/fuzz proof/wrap-verifier/wasm proof/kit node/gateway/demo \
         node/light/android]) | each {|dir| glob $'($dir)/**/Cargo.toml' --exclude ['**/target/**'] } | flatten \
         | where {|manifest| open --raw $manifest \
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
@@ -295,7 +295,7 @@ doc-check:
 # fault build, `vos` without its defaults, the
 # proof crate's debug outputs, the model venue and Kreivo's mock, and the
 # libraries alone where their tests turn features on. The venue crates'
-# own rules (`clippy.toml` in `pvm/proof/statement`, `node/venue`,
+# own rules (`clippy.toml` in `proof/statement`, `node/venue`,
 # `tools/kreivo` and `tools/jam-dev`) ban the calls that restate an anchor
 # rule.
 clippy:
@@ -358,14 +358,14 @@ programs:
 # The JAM statements service's program, `statement-service.elf`.
 build-statement-service: (_venue-guest "vos-statement-service" "statement-service" "pvm-guest")
 
-# The model venue's JAM refine program, the harnesses' (`final-verify.elf`):
+# The model venue's JAM refine program, the harnesses' (`model-judge.elf`):
 # it links the model judge, whose pinned program and state its input
 # carries, and is deployed nowhere.
-build-final-verify: (_venue-guest "vos-statement" "final-verify" "pvm-guest")
+build-model-judge: (_venue-guest "vos-statement" "model-judge" "pvm-guest")
 
 # Every guest blob `blobs.lock` pins, its hash then its path from the
 # repository's root: the venue's programs, the agent's guest programs
-# (`programs.toml`), the final verifier's Wasm blobs and the test actors (the bins of
+# (`programs.toml`), the wrap verifier's Wasm blobs and the test actors (the bins of
 # their workspace, so an ELF another branch left in its target is none). Each is hashed with its symbols and
 # relocations stripped (the toolchain's `rust-objcopy`): an out-of-tree
 # workspace's symbol names hash its path dependencies' absolute paths
@@ -376,9 +376,9 @@ build-final-verify: (_venue-guest "vos-statement" "final-verify" "pvm-guest")
 _blob-hashes:
     if ($env.CARGO_TARGET_DIR? | is-not-empty) { error make { \
         msg: "the blobs are hashed where the recipes build them: unset CARGO_TARGET_DIR" } }; \
-        let fixed = ["target/riscv64em-vos/release/final-verify.elf" \
+        let fixed = ["target/riscv64em-vos/release/model-judge.elf" \
         "target/riscv64em-vos/release/statement-service.elf"] ++ (open programs.toml \
-        | get program.name | each {|name| $"{{program_elf}}($name).elf" }) ++ ["pvm/proof/final-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_final_verifier_wasm.wasm"]; \
+        | get program.name | each {|name| $"{{program_elf}}($name).elf" }) ++ ["proof/wrap-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm"]; \
         let actors = (cargo metadata --manifest-path agent/test-actors/Cargo.toml --no-deps --format-version 1 \
         | from json | get packages.targets | flatten | where {|target| "bin" in $target.kind } | get name | sort \
         | each {|name| $"agent/test-actors/target/riscv64em-vos/release/($name).elf" }); \
@@ -389,7 +389,7 @@ _blob-hashes:
         | path join lib) } { ^$objcopy --strip-all $path $stripped }; \
         print $"(open --raw $stripped | hash sha256)  ($path)" }; rm $stripped
 
-# The pinned blobs by role: `final-verify.elf` and the Wasm blob, the
+# The pinned blobs by role: `model-judge.elf` and the Wasm blob, the
 # harnesses' programs, deployed nowhere, link the model judge
 # (`vos-statement`'s `model-judge`, whose pinned program and state its
 # input carries); `statement-service.elf`, the one deployed, links none
@@ -400,9 +400,9 @@ check-blob-roles:
     let judges = {|args| cargo tree ...($args | split row ' ') -e no-dev --target all -f '{p}|{f}' --prefix none | lines | any {|line| \
         let parts = ($line | str replace ' (*)' '' | split row '|'); \
         ($parts.0 | str starts-with 'vos-statement v') and ('model-judge' in ($parts.1? | default '' | split row ',')) } }; \
-    for harness in ["-p vos-statement --features pvm-guest" "--manifest-path pvm/proof/final-verifier/wasm/blob/Cargo.toml"] { \
+    for harness in ["-p vos-statement --features pvm-guest" "--manifest-path proof/wrap-verifier/wasm/blob/Cargo.toml"] { \
         if not (do $judges $harness) { error make { msg: $"cargo tree ($harness) links no model judge: a harness's blob no longer, its role changed" } } }; \
-    let harnesses = [target/riscv64em-vos/release/final-verify.elf pvm/proof/final-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_final_verifier_wasm.wasm]; \
+    let harnesses = [target/riscv64em-vos/release/model-judge.elf proof/wrap-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm]; \
     let deployed = [target/riscv64em-vos/release/statement-service.elf]; \
     let programs = (if ('programs.toml' | path exists) { open programs.toml | get program.name | each {|name| $"{{program_elf}}($name).elf" } } else { [] }); \
     let pinned = (open --raw blobs.lock | lines | where {|line| not ($line | str starts-with '#') and $line != '' } | each {|line| $line | split row '  ' | last }); \
@@ -411,7 +411,7 @@ check-blob-roles:
     print $"the pinned blobs by role: ($harnesses | length) harnesses' linking the model judge, ($deployed | length) deployed, ($pinned | length) in all"
 
 # Every guest blob `blobs.lock` pins, built as `gate` builds it.
-build-blobs: build-final-verify build-statement-service build-programs build-wasm-blobs build-test-actors
+build-blobs: build-model-judge build-statement-service build-programs build-wasm-blobs build-test-actors
 
 # `blobs.lock` written anew from the blobs as built: after a change that
 # moves one, which the lock's diff then shows.
@@ -432,7 +432,7 @@ blobs-lock: build-blobs
 #    `node/kernel-tests/src/constants.rs` and
 #    `proof/recursion/src/constants.rs` (the recursion's circuits are
 #    built: minutes, and several GiB);
-# 5. the golden fixtures, `pvm/proof/fixtures` (`fixtures`: it proves,
+# 5. the golden fixtures, `proof/fixtures` (`fixtures`: it proves,
 #    under the 12 GiB limit `test-proof` names), and the proving gates'
 #    counts over them, `proof/counts.txt`: a statement judged
 #    and refined on the JAM-only host, the one-segment masked wrap's verify
@@ -441,14 +441,14 @@ blobs-lock: build-blobs
 #    repin-proof`);
 # 6. the conformance vectors over them, `tools/kreivo/conformance`
 #    (`conformance`);
-# 7. the lock `check-kit` builds the kit on, `pvm/proof/kit/Cargo.lock`
+# 7. the lock `check-kit` builds the kit on, `proof/kit/Cargo.lock`
 #    (`kit-lock`).
 # Before them, the side workspaces' lock files (`locks`), which the Wasm
 # blob is built on.
 # The pinning tests write under `VOS_PINS=write` what moved, and are run
 # again without it, so a store a write did not settle fails here. Not
-# written, on purpose: the final verifier's own constants
-# (`pvm/proof/final-verifier/src/constants.rs`), a venue's verifying key,
+# written, on purpose: the wrap verifier's own constants
+# (`proof/wrap-verifier/src/constants.rs`), a venue's verifying key,
 # which a circuit change moves by hand; and the fuzz targets' replay
 # corpora (`proof/fuzz/replay/*.tar`, `node/fuzz/replay/*.tar`),
 # which are kept, not generated. Last, the stores that moved are listed.
@@ -467,9 +467,9 @@ repin: locks blobs-lock facility-release
     just conformance
     just kit-lock
     let moved = (git status --porcelain -- blobs.lock node/light/android/release node/light/tests/device.pins \
-        proof/recursion/src/constants.rs node/kernel-tests/src/constants.rs pvm/proof/fixtures \
+        proof/recursion/src/constants.rs node/kernel-tests/src/constants.rs proof/fixtures \
         proof/counts.txt tools/kreivo/conformance \
-        pvm/proof/kit/Cargo.lock pvm/proof/final-verifier/wasm/blob/Cargo.lock proof/fuzz/Cargo.lock \
+        proof/kit/Cargo.lock proof/wrap-verifier/wasm/blob/Cargo.lock proof/fuzz/Cargo.lock proof/kit/tool/Cargo.lock \
         node/kernel-tests/tests/counts.txt | lines); \
         if ($moved | is-empty) { print "repin: every pin store is this tree's already" } else { print "repin: moved"; \
         $moved | each {|line| print $line }; null }
@@ -708,14 +708,14 @@ _forbidden +gates:
         [seeded-masks "-p vos-light"] \
         [seeded-masks "--manifest-path agent/programs/Cargo.toml --workspace"] \
         [seeded-masks "--manifest-path proof/fuzz/Cargo.toml --locked"] \
-        [seeded-masks "--manifest-path pvm/proof/final-verifier/wasm/run/Cargo.toml"] \
-        [seeded-masks "--manifest-path pvm/proof/final-verifier/wasm/blob/Cargo.toml --locked"] \
+        [seeded-masks "--manifest-path proof/wrap-verifier/wasm/run/Cargo.toml"] \
+        [seeded-masks "--manifest-path proof/wrap-verifier/wasm/blob/Cargo.toml --locked"] \
         [debug-internals "--workspace"] \
         [debug-internals "-p vos-cli --features prover"] \
         [debug-internals "-p vos-statement-service --features pvm-guest"] \
         [debug-internals "--manifest-path agent/programs/Cargo.toml --workspace"] \
-        [debug-internals "--manifest-path pvm/proof/final-verifier/wasm/run/Cargo.toml"] \
-        [debug-internals "--manifest-path pvm/proof/final-verifier/wasm/blob/Cargo.toml --locked"] \
+        [debug-internals "--manifest-path proof/wrap-verifier/wasm/run/Cargo.toml"] \
+        [debug-internals "--manifest-path proof/wrap-verifier/wasm/blob/Cargo.toml --locked"] \
         [test-device-format "--workspace"] \
         [test-device-format "-p vos-cli --features prover"] \
         [test-device-format "--manifest-path node/light/android/Cargo.toml --features android"] \
@@ -805,13 +805,13 @@ check-no-leaks: (_forbidden "tools" "venue-model" "venue-mock" "seeded-masks" "d
 # the same embedded target, where no dependency has std either, and for
 # wasm32, the target of an on-chain verifier; the workspace's toolchain file
 # installs wasm32.
-# The final verifier, on the recursion AIR's bodies, the space's anchor
+# The wrap verifier, on the recursion AIR's bodies, the space's anchor
 # types, and the statement's venue check over both, for the embedded
 # target, for wasm32 with every nightly feature refused (their source
 # builds on stable), and for the PVM
 # with the standard library built from source, with the venue's JAM refine
 # program, which `vos-pvm-recursion`'s wrap tests and the fixtures' and the
-# end-to-end tests run on the JAM-only host: `final-verify.elf`, the
+# end-to-end tests run on the JAM-only host: `model-judge.elf`, the
 # harness's refine program, linking format 39 and accepting nothing
 # without a proof; and the JAM statements service's program,
 # `statement-service.elf`, which its tests run on the JAM-only host,
@@ -825,27 +825,27 @@ check-no-std:
     cargo build -p vraft --features sim --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     cargo build -p vos-pvm-proof --no-default-features --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     cargo build -p vos-pvm-proof --no-default-features --target wasm32-unknown-unknown
-    cargo build -p vos-pvm-final-verifier --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
-    with-env { RUSTFLAGS: "-Zallow-features=" } { cargo build -p vos-pvm-final-verifier --target wasm32-unknown-unknown --target-dir target/no-nightly-features }
+    cargo build -p vos-pvm-wrap-verifier --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
+    with-env { RUSTFLAGS: "-Zallow-features=" } { cargo build -p vos-pvm-wrap-verifier --target wasm32-unknown-unknown --target-dir target/no-nightly-features }
     cargo build -p vos-anchor --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     with-env { RUSTFLAGS: "-Zallow-features=" } { cargo build -p vos-anchor --target wasm32-unknown-unknown --target-dir target/no-nightly-features }
     cargo build -p vos-statement --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     with-env { RUSTFLAGS: "-Zallow-features=" } { cargo build -p vos-statement --target wasm32-unknown-unknown --target-dir target/no-nightly-features }
-    just build-final-verify
-    cargo clippy -p vos-statement --release --features pvm-guest --bin final-verify {{guest_flags}} --quiet -- -D warnings
+    just build-model-judge
+    cargo clippy -p vos-statement --release --features pvm-guest --bin model-judge {{guest_flags}} --quiet -- -D warnings
     just build-statement-service
     cargo clippy -p vos-statement-service --release --features pvm-guest --bin statement-service {{guest_flags}} --quiet -- -D warnings
-    cd pvm/proof/final-verifier/wasm/blob; cargo clippy --release --locked --quiet -- -D warnings
+    cd proof/wrap-verifier/wasm/blob; cargo clippy --release --locked --quiet -- -D warnings
     just check-blobs
 
-# The verifier kit's tool (`pvm/proof/kit/tool`, `vos-kit`, a workspace of
+# The verifier kit's tool (`proof/kit/tool`, `vos-kit`, a workspace of
 # its own), run from its source `--locked` on its own lock.
-_kit := "cargo run --quiet --locked --manifest-path pvm/proof/kit/tool/Cargo.toml --target-dir target/kit/tool --"
+_kit := "cargo run --quiet --locked --manifest-path proof/kit/tool/Cargo.toml --target-dir target/kit/tool --"
 
 # The verifier kit, which a chain's runtime vendors (Kreivo's
 # `vendor/vos-verifier/`, `spaces-pallet.md` §3), written into `dir` by
-# `vos-kit vendor`: `vos-anchor`, `vos-statement`, `vos-pvm-final-verifier`,
-# `vos-pvm-recair-air` and `vos-pvm-poseidon2` with concrete manifests (Stwo
+# `vos-kit vendor`: `vos-anchor`, `vos-statement`, `vos-pvm-wrap-verifier`,
+# `vos-pvm-recursion-air` and `vos-pvm-poseidon2` with concrete manifests (Stwo
 # a git dependency at the pin, without default features; `pvm-guest` left
 # in VOS), the golden fixtures, the conformance vectors, the tool's own
 # source and a `VENDOR` file naming the commit (and the tag) and the
@@ -858,7 +858,7 @@ vendor-verifier dir rev="":
 # hash, then the kit vendored anew from that commit by that commit's own
 # tool, the fixtures and the conformance vectors with it, every file
 # compared; here against this checkout, a kit vendored at a commit
-# accepted. A consumer runs `pvm/proof/kit/vos-sync.sh`, copied outside its
+# accepted. A consumer runs `proof/kit/vos-sync.sh`, copied outside its
 # kit, which pins VOS's repository, refuses a kit of another tag than the
 # one it expects and builds and runs the tag's tool, never the kit's own:
 # `scripts/vos-sync.sh vendor/vos-verifier <tag>` (`spaces-pallet.md`
@@ -869,13 +869,13 @@ vos-sync dir:
 # The kit as Kreivo builds it: vendored from the working tree into a
 # workspace of its own (the kit's crates; the tool, its own workspace, is
 # no member), built alone and `--locked` (on the kit's lockfile,
-# `pvm/proof/kit/Cargo.lock`) for `wasm32v1-none` on Kreivo's stable
+# `proof/kit/Cargo.lock`) for `wasm32v1-none` on Kreivo's stable
 # toolchain (1.94.1, the target installed as Kreivo's CI installs it), no
 # `std` feature, model venue (`vos-statement`'s `model-judge`) or test seam
-# (the final verifier's `other-pins`) enabled in any crate it links;
+# (the wrap verifier's `other-pins`) enabled in any crate it links;
 # `vos-statement`'s `fixtures` reader built for the host. Then the tool on
 # the same toolchain: its lints, and the sync check's own test
-# (`pvm/proof/kit/tool/tests/check.rs`): a one-byte change in a vendored
+# (`proof/kit/tool/tests/check.rs`): a one-byte change in a vendored
 # file refused, the kit's own tool never trusted, `VENDOR`'s tag required
 # and checked.
 check-kit: _kit-workspace
@@ -887,15 +887,15 @@ check-kit: _kit-workspace
         $"std, the model venue or a test seam reaches the kit: ($std | str join ', ')" } } else { \
         print "no std feature, model venue or test seam in the kit's wasm32v1-none build" }
     cd target/kit/build; cargo +1.94.1 build -p vos-statement --features fixtures --locked --quiet
-    cargo +1.94.1 clippy --manifest-path pvm/proof/kit/tool/Cargo.toml --target-dir target/kit/tool --locked --all-targets --quiet -- -D warnings
-    cargo +1.94.1 test --manifest-path pvm/proof/kit/tool/Cargo.toml --target-dir target/kit/tool --locked
+    cargo +1.94.1 clippy --manifest-path proof/kit/tool/Cargo.toml --target-dir target/kit/tool --locked --all-targets --quiet -- -D warnings
+    cargo +1.94.1 test --manifest-path proof/kit/tool/Cargo.toml --target-dir target/kit/tool --locked
 
 # The kit's lockfile, after its crates' dependencies change: VOS's own
 # lockfile, pruned to what the kit links.
 kit-lock: _kit-workspace
     cp Cargo.lock target/kit/build/Cargo.lock
     cd target/kit/build; cargo +1.94.1 build --workspace --target wasm32v1-none --quiet
-    cp target/kit/build/Cargo.lock pvm/proof/kit/Cargo.lock
+    cp target/kit/build/Cargo.lock proof/kit/Cargo.lock
 
 # The side workspaces' lock files, after a dependency changes: the root's
 # copied in, pruned by cargo to what each workspace links, kept, then held
@@ -903,7 +903,7 @@ kit-lock: _kit-workspace
 # pins), the prover's fuzz targets' and the kit's tool's; the blob's runner
 # keeps its own, for wasmtime, a tool that is no part of the blob.
 locks:
-    for dir in [pvm/proof/final-verifier/wasm/blob proof/fuzz pvm/proof/kit/tool] { cp Cargo.lock $"($dir)/Cargo.lock"; cargo metadata --manifest-path $"($dir)/Cargo.toml" --format-version 1 | ignore }
+    for dir in [proof/wrap-verifier/wasm/blob proof/fuzz proof/kit/tool] { cp Cargo.lock $"($dir)/Cargo.lock"; cargo metadata --manifest-path $"($dir)/Cargo.toml" --format-version 1 | ignore }
     just check-locks
 
 # Every package of the side workspaces' lock files, its name, version and
@@ -923,10 +923,10 @@ _kit-workspace:
         | where {|manifest| ($manifest | path dirname | path basename) != vos-kit } \
         | each {|manifest| $manifest | path dirname | path relative-to ($env.PWD | path join target/kit/build) } \
         | sort)}, profile: {dev: {debug: false}}} | to toml | save -f target/kit/build/Cargo.toml
-    cp pvm/proof/kit/Cargo.lock target/kit/build/Cargo.lock
+    cp proof/kit/Cargo.lock target/kit/build/Cargo.lock
 
 # The fuzz targets, each workspace built apart with `cargo fuzz`. The
-# prover's (`proof/fuzz`): the final verifier on arbitrary bytes, on
+# prover's (`proof/fuzz`): the wrap verifier on arbitrary bytes, on
 # the golden wraps mutated, on format 39's layout past its header and on
 # its queried parts reshaped within the layout's bounds; the statement's
 # and the space's decoders and the venue's check; prove-then-verify on
@@ -1035,16 +1035,16 @@ fuzz secs="60":
 # alone: it pins wasmtime at the version a Polkadot client runs the blob
 # under, which its measurements must match, and sc-allocator, whose
 # advisories, like wasmtime's, are that client's and reach no shipped code.
-# The verifier kit's (`pvm/proof/kit/Cargo.lock`) is no workspace's here:
+# The verifier kit's (`proof/kit/Cargo.lock`) is no workspace's here:
 # it is the root's pruned to what the kit links (`kit-lock`), which the
 # root's check holds.
 deny:
     cargo deny check --hide-inclusion-graph
-    for manifest in ([pvm/proof/final-verifier/wasm/blob/Cargo.toml proof/fuzz/Cargo.toml pvm/proof/kit/tool/Cargo.toml] \
+    for manifest in ([proof/wrap-verifier/wasm/blob/Cargo.toml proof/fuzz/Cargo.toml proof/kit/tool/Cargo.toml] \
         ++ (glob pvm/bench/guests/*/Cargo.toml --exclude ['**/target/**'] | path relative-to $env.PWD)) { \
         cargo deny --locked --manifest-path $manifest check --hide-inclusion-graph -A advisory-not-detected advisories \
         sources }
-    cargo deny --locked --manifest-path pvm/proof/final-verifier/wasm/run/Cargo.toml check --hide-inclusion-graph licenses sources
+    cargo deny --locked --manifest-path proof/wrap-verifier/wasm/run/Cargo.toml check --hide-inclusion-graph licenses sources
 
 # The device verifier built alone, ingress's build (`vos-pvm-device`
 # without its `prover` feature): it builds and lints clean, and its normal
@@ -1128,7 +1128,7 @@ check base="origin/vos-core": fmt-check
         cargo clippy ...($selected | each {|p| [-p $p] } | flatten) --all-targets --quiet -- -D warnings; \
         let tested = ($selected | where {|p| $p not-in [vos-pvm-proof vos-pvm-bench vos-kernel-tests vos-phone] }); \
         if ($tested | any {|p| $p in [vos-statement vos-statement-service] }) { \
-        just build-final-verify build-statement-service }; \
+        just build-model-judge build-statement-service }; \
         let loaders = (cargo tree --workspace -i vos-testkit -e normal,build,dev --prefix none | lines \
         | each {|line| $line | split row ' ' | first } | uniq); \
         if ($tested | any {|p| $p in $loaders }) { just build-test-actors build-programs }; \
@@ -1144,16 +1144,18 @@ check base="origin/vos-core": fmt-check
 # `gate` profile) but the suites that prove; the node's crash harnesses,
 # each its own harness, which nextest cannot list; the recursion AIR's
 # suites that share their proofs in one process; the proof crate's library
-# tests and its native verifier's; the guests' heap peak; the doc tests;
-# then the suites outside the workspace's default build (the gateway's
-# onion and SSH ports with the demo, the light node's Tor client, the
-# `vos.credential` facility), the reads at a cut and the slow fault runs.
+# tests, its native verifier's and its doc tests; the guests' heap peak;
+# the doc tests; then the suites outside the workspace's default build
+# (the gateway's onion and SSH ports with the demo, the light node's Tor
+# client, the `vos.credential` facility), the reads at a cut and the slow
+# fault runs.
 gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-actors build-programs
     cargo nextest run --profile gate --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash
     cargo test -p vos-pvm-recursion --test recursion --test gates -- --test-threads=4 --skip wrap_files::
     cargo nextest run --profile gate -p vos-pvm-proof --lib --test verifier
+    cargo test -p vos-pvm-proof --doc
     cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
     cargo test --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures --doc
     just test-gateway-onion

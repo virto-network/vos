@@ -18,7 +18,7 @@ things:
 
 **VOS-side contract, the sources this design follows:**
 - the anchoring protocol: `docs/design/proving.md` §7, and `vos-anchor`
-  (`pvm/proof/anchor`), whose types and rules §3 lists;
+  (`pvm/anchor`), whose types and rules §3 lists;
 - the background on why anchors and statements exist:
   `docs/design/identity-and-authority.md` §5, §11 and §12, and
   `docs/design/proving.md` §11.
@@ -159,7 +159,7 @@ them and never re-implements their encodings.
   | 4 | space |
   | 5 | unanchored |
   | 6 | repeated |
-  | `0x100 \| e` | proof, where e is the final verifier's code |
+  | `0x100 \| e` | proof, where e is the wrap verifier's code |
 
   - Code 7 is retired, never reused. The pallet compiles against the tag
     the `VENDOR` file names.
@@ -168,8 +168,8 @@ them and never re-implements their encodings.
 
 VOS writes the kit; Kreivo vendors it whole and edits none of it.
 - **What it holds** (`vendor/vos-verifier/`):
-  - `vos-anchor`, `vos-statement`, `vos-pvm-final-verifier`,
-    `vos-pvm-recair-air` and `vos-pvm-poseidon2`: their sources, and
+  - `vos-anchor`, `vos-statement`, `vos-pvm-wrap-verifier`,
+    `vos-pvm-recursion-air` and `vos-pvm-poseidon2`: their sources, and
     concrete manifests: no workspace inheritance, each other by path,
     Stwo a git dependency at VOS's pin
     (`https://github.com/olanod/stwo`, `rev = 554a84c9…`, the fork's
@@ -204,13 +204,13 @@ VOS writes the kit; Kreivo vendors it whole and edits none of it.
   too, so Kreivo's runtime build is the gate there.
 - **Vendored** in a VOS checkout from a tag:
   `just vendor-verifier <dir> <tag>`
-  (`vos-kit vendor <dir> --rev <tag>`, the tool `pvm/proof/kit/tool` run
+  (`vos-kit vendor <dir> --rev <tag>`, the tool `proof/kit/tool` run
   from its source).
   Without a revision it vendors the working tree, and `VENDOR` says so if
   that differs from its commit; no sync accepts such a kit, nor one that
   names no tag.
 - **The sync check never trusts the kit's own tool,** which a change to
-  the kit could replace. Kreivo copies `pvm/proof/kit/vos-sync.sh` from
+  the kit could replace. Kreivo copies `proof/kit/vos-sync.sh` from
   the VOS tag into its own tree, outside `vendor/` (e.g.
   `scripts/vos-sync.sh`, under CODEOWNERS), and runs it in CI and a
   `just vos-sync` recipe, with bash, git, tar and a Rust toolchain
@@ -253,7 +253,7 @@ VOS writes the kit; Kreivo vendors it whole and edits none of it.
 - **The kit ships no lock file.** Kreivo's runtime resolves the kit's
   dependencies on Kreivo's own `Cargo.lock`, so the versions it links,
   like its feature unification, are outside VOS's check;
-  `pvm/proof/kit/Cargo.lock` is the lock VOS's `just check-kit` builds
+  `proof/kit/Cargo.lock` is the lock VOS's `just check-kit` builds
   the kit on.
 
 ## 4. Configuration

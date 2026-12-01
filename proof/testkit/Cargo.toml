@@ -12,16 +12,31 @@ description = "The proving stack's test helpers, shared by its suites and the no
 [package.metadata.vos]
 test-package = ["tools"]
 
+[features]
+default = ["prover"]
+# The segment AIR's, the recursion's and the leakage gates' helpers; without
+# it, the venue's JAM programs alone.
+prover = [
+    "dep:vos-pvm-program",
+    "dep:vos-pvm-poseidon2",
+    "dep:vos-pvm-proof",
+    "dep:vos-pvm-recursion",
+    "dep:vos-pvm-wrap-verifier",
+    "dep:vos-abi",
+    "dep:stwo",
+    "dep:libc",
+]
+
 [dependencies]
 vos-pvm = { workspace = true }
 vos-pvm-compiler = { workspace = true }
-vos-pvm-program = { workspace = true }
-vos-pvm-poseidon2 = { workspace = true }
-vos-pvm-proof = { workspace = true }
-vos-pvm-recursion = { workspace = true, features = ["recursion"] }
-vos-pvm-final-verifier = { workspace = true }
 vos-statement = { workspace = true, features = ["model-judge"] }
-vos-abi = { workspace = true }
-stwo = { workspace = true }
+vos-pvm-program = { workspace = true, optional = true }
+vos-pvm-poseidon2 = { workspace = true, optional = true }
+vos-pvm-proof = { workspace = true, optional = true }
+vos-pvm-recursion = { workspace = true, features = ["recursion"], optional = true }
+vos-pvm-wrap-verifier = { workspace = true, optional = true }
+vos-abi = { workspace = true, optional = true }
+stwo = { workspace = true, optional = true }
 # The heap handed back between proofs (`malloc_trim`).
-libc = "0.2"
+libc = { version = "0.2", optional = true }

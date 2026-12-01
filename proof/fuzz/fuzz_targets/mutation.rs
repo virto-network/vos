@@ -13,8 +13,8 @@ use stwo::core::vcs::blake2_hash::Blake2sHash;
 use stwo::core::vcs::blake2b_hash::Blake2bHash;
 use stwo::core::vcs_lifted::blake2_merkle::Blake2sM31MerkleHasher;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
-use vos_pvm_final_verifier::masking::MaskedProof;
-use vos_pvm_final_verifier::WrapProof;
+use vos_pvm_wrap_verifier::masking::MaskedProof;
+use vos_pvm_wrap_verifier::WrapProof;
 
 /// Where in the proof a structural mutation lands.
 #[derive(Arbitrary, Debug, Clone, Copy)]

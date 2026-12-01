@@ -12,12 +12,12 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::TreeVec;
 use stwo::prover::backend::Column;
 use stwo_constraint_framework::relation_tracker::{RelationTrackerEntry, add_to_relation_entries};
-use vos_pvm_recair_air::Components;
-use vos_pvm_recair_air::gate::GateRelation;
 use vos_pvm_recursion::circuit::{Circuit, signed};
 use vos_pvm_recursion::gadgets::{TranscriptGadget, leaf_hash, node, tagged};
 use vos_pvm_recursion::trace::{self, preprocessed_columns};
 use vos_pvm_recursion::{Context, Finalized, Message, P2Mode};
+use vos_pvm_recursion_air::Components;
+use vos_pvm_recursion_air::gate::GateRelation;
 
 use crate::common::Rng;
 

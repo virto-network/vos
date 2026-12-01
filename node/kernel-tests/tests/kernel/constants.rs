@@ -73,7 +73,7 @@ fn the_programs_ids_are_the_repositorys() {
 
 /// Each circuit's constant is what its circuit computes, under this
 /// build's features: `H_fold` the fold circuit's word, the wrap's root the
-/// final verifier's.
+/// wrap verifier's.
 #[test]
 fn the_circuits_constants_are_the_repositorys() {
     assert_eq!(
@@ -87,7 +87,7 @@ fn the_circuits_constants_are_the_repositorys() {
         vos_pvm_recursion::wrap::WrapCircuit::get()
             .masked_preprocessed_root()
             .0,
-        vos_pvm_final_verifier::PREPROCESSED_ROOT_39,
+        vos_pvm_wrap_verifier::PREPROCESSED_ROOT_39,
         "the wrap circuit's root moved"
     );
 }

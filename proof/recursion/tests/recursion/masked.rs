@@ -1,6 +1,6 @@
 //! The masked wrap (`format::MASKED_WRAP`) over the one-segment run's root,
 //! proved by `vos-pvm-recursion`'s masked prover from a seed, its bytes the
-//! fixed layout, and verified by `vos-pvm-final-verifier`'s masked
+//! fixed layout, and verified by `vos-pvm-wrap-verifier`'s masked
 //! verifier.
 //!
 //! - **The verifier's constants are the registry's** entry for 39: its
@@ -46,15 +46,15 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::fri::{CirclePolyDegreeBound, FriVerificationError, FriVerifier};
 use stwo::core::vcs::blake2b_hash::Blake2bHash;
 use stwo::core::vcs_lifted::blake2b_merkle::Blake2bMerkleChannel;
-use vos_pvm_final_verifier::masked::{self, FRI_ROUNDS, MASKED_WRAP, verify_with};
-use vos_pvm_final_verifier::masking::{MaskedFormat, fri_rounds, shape_of, verifier_format};
-use vos_pvm_final_verifier::{
+use vos_pvm_proof::format::{self, ProofBytes, Status};
+use vos_pvm_recursion::wrap::{self, WrapCircuit};
+use vos_pvm_recursion_air::format::Masking;
+use vos_pvm_recursion_air::wrap::WrapComponents;
+use vos_pvm_wrap_verifier::masked::{self, FRI_ROUNDS, MASKED_WRAP, verify_with};
+use vos_pvm_wrap_verifier::masking::{MaskedFormat, fri_rounds, shape_of, verifier_format};
+use vos_pvm_wrap_verifier::{
     Error, MAX_PROOF_BYTES, PREPROCESSED_ROOT_39, PUBLIC_WORDS, PublicWords, WrapProof,
 };
-use vos_pvm_proof::format::{self, ProofBytes, Status};
-use vos_pvm_recair_air::format::Masking;
-use vos_pvm_recair_air::wrap::WrapComponents;
-use vos_pvm_recursion::wrap::{self, WrapCircuit};
 
 /// The one-segment run's root wrapped under `format::MASKED_WRAP`
 /// (`crate::wrap::SEED`'s masks): the proof, its bytes and its public
@@ -84,7 +84,7 @@ fn masked_wrap() -> &'static Masked {
 
 /// The wrap's set under any relations: its trees' layout.
 fn layout() -> WrapComponents {
-    WrapComponents::layout(&vos_pvm_final_verifier::LOG_SIZES)
+    WrapComponents::layout(&vos_pvm_wrap_verifier::LOG_SIZES)
 }
 
 /// `verify` run, a panic caught and reported as one.
@@ -106,7 +106,7 @@ fn a_masking_without_salts_pins_no_format() {
     masking.salt_columns = 0;
     entry.masking = Some(masking);
     assert_eq!(
-        verifier_format(&entry, &vos_pvm_final_verifier::LOG_SIZES, &layout()),
+        verifier_format(&entry, &vos_pvm_wrap_verifier::LOG_SIZES, &layout()),
         None
     );
 }
@@ -122,7 +122,7 @@ fn the_masked_wrap_verifies_under_the_registrys_entry() {
     let entry = &format::MASKED_WRAP;
     let layout = layout();
     assert_eq!(
-        verifier_format(entry, &vos_pvm_final_verifier::LOG_SIZES, &layout),
+        verifier_format(entry, &vos_pvm_wrap_verifier::LOG_SIZES, &layout),
         Some(MASKED_WRAP)
     );
     assert_eq!(entry.status, Status::Admitted);
@@ -161,11 +161,11 @@ fn the_masked_wrap_verifies_under_the_registrys_entry() {
         statement
     );
     assert_eq!(
-        vos_pvm_final_verifier::verify(39, &[39], &masked.bytes, &masked.words).expect("verifies"),
+        vos_pvm_wrap_verifier::verify(39, &[39], &masked.bytes, &masked.words).expect("verifies"),
         statement
     );
     assert!(matches!(
-        vos_pvm_final_verifier::verify(39, &[40], &masked.bytes, &masked.words),
+        vos_pvm_wrap_verifier::verify(39, &[40], &masked.bytes, &masked.words),
         Err(Error::Format)
     ));
 

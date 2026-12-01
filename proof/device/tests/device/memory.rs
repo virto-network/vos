@@ -12,7 +12,6 @@ use vos_pvm_compiler::assembler::{Assembler, Reg};
 use vos_pvm_device::masked::{
     DeviceProgram, device_shape, install, prove_device, prove_device_forced, verify_device,
 };
-use vos_pvm_final_verifier::Error;
 use vos_pvm_proof::AirColumn;
 use vos_pvm_proof::chips::word_memory::{self, boundary};
 use vos_pvm_proof::device::{WORD_BYTES, device_chip, device_chips_of_mask};
@@ -21,6 +20,7 @@ use vos_pvm_proof::masked::MaskedDeviceTrace;
 use vos_pvm_proof::poseidon2::P2MerkleChannel;
 use vos_pvm_proof::side_note::SideNote;
 use vos_pvm_recursion::masked::{Checks, MaskRng};
+use vos_pvm_wrap_verifier::Error;
 
 use crate::support::{HEAP, RO_BASE, RO_DATA, RW_BASE, RW_DATA, io_and_halt};
 

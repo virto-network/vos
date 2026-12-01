@@ -1,6 +1,6 @@
 //! Only checked wirings are pinned: a circuit's preprocessed columns
 //! (`trace::preprocessed_columns`) and its hash
-//! (`vos_pvm_recair_air::circuit_hash`, however it is named at the call)
+//! (`vos_pvm_recursion_air::circuit_hash`, however it is named at the call)
 //! are computed nowhere in the workspace's sources but the recursion's
 //! `prove.rs` (the fold's in-AIR child hash aside), whose
 //! `preprocessed_root_on` runs `Circuit::check_wiring` first, and the
@@ -31,7 +31,7 @@ fn only_checked_wirings_are_committed() {
     let allowed = [
         "proof/recursion/src/prove.rs",
         "proof/recursion/src/trace.rs",
-        "pvm/proof/recair-air/src/lib.rs",
+        "proof/recursion-air/src/lib.rs",
         // The in-AIR child hash: a fold's gates over a child's root wires.
         "proof/recursion/src/fold/child.rs",
         "proof/recursion/src/fold/mod.rs",

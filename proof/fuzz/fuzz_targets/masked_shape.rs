@@ -29,7 +29,7 @@ mod shape;
 
 use arbitrary::Unstructured;
 use libfuzzer_sys::fuzz_target;
-use vos_pvm_final_verifier::masked;
+use vos_pvm_wrap_verifier::masked;
 
 fuzz_target!(|data: &[u8]| {
     let mut u = Unstructured::new(data);

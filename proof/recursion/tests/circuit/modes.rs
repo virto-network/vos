@@ -8,10 +8,10 @@ use stwo::core::fields::qm31::SecureField;
 use vos_pvm_poseidon2::{
     LeafSponge, M31, N_STATE, Observer, PermKind, Transcript, compress, u64_limbs,
 };
-use vos_pvm_recair_air::{p2, qm31};
 use vos_pvm_recursion::gadgets::{TranscriptGadget, leaf_hash, node};
 use vos_pvm_recursion::trace::MainTrace;
 use vos_pvm_recursion::{Context, Finalized, Message, P2Mode, circuit_commitment, verify};
+use vos_pvm_recursion_air::{p2, qm31};
 
 use common::{Rng, digest_wires, words};
 use vos_pvm_recursion::verifier::witness::pack;
@@ -326,7 +326,7 @@ fn an_h8_tamper_is_refused() {
     context.add(sink, sink);
     let finalized = context.finalize().unwrap();
     assert!(!refused(&finalized, |_| {}), "the honest trace proves");
-    use vos_pvm_recair_air::h8::main;
+    use vos_pvm_recursion_air::h8::main;
     // Row 1: its accumulator is row 0's output, a wire; moving it and the
     // output by `μ` times as much keeps the row's constraints.
     let row = 1;

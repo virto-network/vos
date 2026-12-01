@@ -18,17 +18,17 @@ use vos_pvm_proof::framework_access::{
     AllLookupElements, draw_all_lookup_elements, drive_chip_oods,
 };
 use vos_pvm_proof::security::{SecurityShape, proven_count};
-use vos_pvm_recair_air::format::MASKED_WRAP_MASKING;
-use vos_pvm_recair_air::gate::{GATE_WIDTH, GateRelation};
-use vos_pvm_recair_air::h8::H8Eval;
-use vos_pvm_recair_air::masking::{
+use vos_pvm_recursion_air::format::MASKED_WRAP_MASKING;
+use vos_pvm_recursion_air::gate::{GATE_WIDTH, GateRelation};
+use vos_pvm_recursion_air::h8::H8Eval;
+use vos_pvm_recursion_air::masking::{
     BlindRelation, MaskedComponent, MaskedComponents, MaskedEval, air_log_size,
     committed_log_sizes, composition_log_degree_bound, composition_point, sample_points,
 };
-use vos_pvm_recair_air::p2::P2Eval;
-use vos_pvm_recair_air::qm31::Qm31Eval;
-use vos_pvm_recair_air::wrap::WrapComponents;
-use vos_pvm_recair_air::{LogSizes, h8, p2, qm31};
+use vos_pvm_recursion_air::p2::P2Eval;
+use vos_pvm_recursion_air::qm31::Qm31Eval;
+use vos_pvm_recursion_air::wrap::WrapComponents;
+use vos_pvm_recursion_air::{LogSizes, h8, p2, qm31};
 
 use crate::common::sources;
 use crate::gates::{degrees, preprocessed_of};
@@ -64,7 +64,7 @@ fn histogram(degrees: &[usize]) -> [usize; 4] {
 /// second fraction.
 #[test]
 fn the_masked_degree_audit_passes() {
-    fn record<B: vos_pvm_recair_air::Body>(
+    fn record<B: vos_pvm_recursion_air::Body>(
         inner: B,
         blind: &BlindRelation,
         listed: &[&str],
@@ -330,7 +330,7 @@ fn leaves_and_folds_never_reference_the_masking() {
 /// (`wrap.rs`) names it.
 #[test]
 fn only_the_masking_names_the_blinding_relation() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pvm/proof/recair-air/src");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../recursion-air/src");
     let masking = root.join("masking");
     let wrap = root.join("wrap.rs");
     let found = sources(&root);

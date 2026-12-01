@@ -1,13 +1,13 @@
 //! A circuit: the components' wiring, which the preprocessed columns hold,
-//! and its static check (`vos_pvm_recair_air::gate`).
+//! and its static check (`vos_pvm_recursion_air::gate`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use num_traits::Zero;
 use stwo::core::fields::m31::{BaseField, P};
-use vos_pvm_recair_air::gate::Layout;
-use vos_pvm_recair_air::p2::P2Mode;
+use vos_pvm_recursion_air::gate::Layout;
+use vos_pvm_recursion_air::p2::P2Mode;
 
 use crate::value::{Value, embed};
 
@@ -289,7 +289,7 @@ impl Circuit {
         p2.chain(qm31).chain(h8).chain(public)
     }
 
-    /// The static check of `vos_pvm_recair_air::gate`: every component a power of
+    /// The static check of `vos_pvm_recursion_air::gate`: every component a power of
     /// two of at least [`MIN_ROWS`] rows, no chained first row, every address
     /// below `p`, every used address yielded exactly once with the
     /// multiplicity of its uses, and the absolute multiplicities' sum below
@@ -303,7 +303,7 @@ impl Circuit {
     }
 
     /// The per-mode invariants the `p2` constraints rest on and the relation
-    /// cannot see (`vos_pvm_recair_air::p2`'s notes): a tagged row absorbs
+    /// cannot see (`vos_pvm_recursion_air::p2`'s notes): a tagged row absorbs
     /// nothing (`act` zero), sets no `c_8` or `c_9`, and its bit is the zero
     /// wire, so its input is `[c[0, 8), m]` whatever the row before it holds;
     /// a node row's bit is a wire some `qm31` row holds to `b·b = b`, so its

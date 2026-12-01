@@ -19,13 +19,13 @@ libfuzzer-sys = "0.4"
 arbitrary = { version = "1", features = ["derive"] }
 vos-pvm = { path = "../../pvm/runtime" }
 vos-pvm-proof = { path = "../segment" }
-# The final verifier on the bytes a venue receives: arbitrary bytes, and the
+# The wrap verifier on the bytes a venue receives: arbitrary bytes, and the
 # golden wrap's bytes and structure mutated.
-vos-pvm-final-verifier = { path = "../../pvm/proof/final-verifier" }
-vos-statement = { path = "../../pvm/proof/statement", features = ["fixtures"] }
+vos-pvm-wrap-verifier = { path = "../wrap-verifier" }
+vos-statement = { path = "../statement", features = ["fixtures"] }
 # A space's genesis, anchors, migrations and golden vectors, as a venue
 # decodes them.
-vos-anchor = { path = "../../pvm/proof/anchor", features = ["vectors"] }
+vos-anchor = { path = "../../pvm/anchor", features = ["vectors"] }
 # The device verifier on the bytes ingress receives, under a small kernel's
 # program the assembler builds.
 vos-pvm-device = { path = "../device" }
@@ -35,7 +35,7 @@ vos-pvm-program = { path = "../../pvm/program" }
 # The device proof's encoding, its interaction PoW nonce written again.
 postcard = { version = "1", features = ["alloc"] }
 # The JAM statements service's refine, on the work items a JAM node gives.
-vos-statement-service = { path = "../../pvm/proof/statement/service" }
+vos-statement-service = { path = "../statement/service" }
 stwo = { git = "https://github.com/olanod/stwo", rev = "554a84c9a57976e8081deae77ee3db1d1d2449bf", default-features = false }
 
 # Skip the test profile's default panic strategy override;

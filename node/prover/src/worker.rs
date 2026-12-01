@@ -26,7 +26,7 @@ mod submit;
 const RETRY_MAX: Duration = Duration::from_millis(vos_abi::vos_anchor::MAX_LENGTH_MS);
 
 /// The final proofs' format: the masked wrap's.
-pub const FORMAT: u32 = vos_venue::vos_statement::vos_pvm_final_verifier::masked::FORMAT;
+pub const FORMAT: u32 = vos_venue::vos_statement::vos_pvm_wrap_verifier::masked::FORMAT;
 
 /// What the worker reads of and does to the node it runs on.
 pub trait Host {

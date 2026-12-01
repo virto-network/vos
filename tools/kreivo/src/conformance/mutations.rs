@@ -10,7 +10,7 @@
 use serde::Serialize;
 use stwo::core::fields::m31::{BaseField, P};
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_final_verifier::{WrapProof, masked};
+use vos_pvm_wrap_verifier::{WrapProof, masked};
 use vos_statement::fixtures::Patch;
 use vos_statement::model::Input;
 use vos_statement::{Statement, code};
@@ -325,5 +325,5 @@ pub fn lists(fx: &Fixtures) -> Lists {
 const ABOUT: &[&str] = &[
     "VOS's mutation lists for Kreivo's spaces pallet (docs/design/spaces-pallet.md §10, the in-Wasm sweep), generated in VOS (`just conformance`); the pallet's `#[benchmark(extra)]` runs them through submit inside the runtime, every one refused, none trapping.",
     "Each mutant patches the `valid` case of the kit's fixtures/statements.cases: proof_mutants and masked_field_mutants its proof (fixtures/wrap.proof), statement_mutants its statement (`statement`, hex), against the valid proof. A patch replaces `removed` bytes at `offset` with `inserted` (hex).",
-    "code is the verdict at that case's venue state (its accepted formats, pinned program, registered space and anchored roots: in the pallet, Formats, Programs, Spaces and Anchors as G7's pre-state holds them), checked in VOS both by judge on that case and by the mock's submit at G7's pre-state: 1 a statement that does not decode, 2–6 the venue's checks, 0x100 | e the final verifier's error e.",
+    "code is the verdict at that case's venue state (its accepted formats, pinned program, registered space and anchored roots: in the pallet, Formats, Programs, Spaces and Anchors as G7's pre-state holds them), checked in VOS both by judge on that case and by the mock's submit at G7's pre-state: 1 a statement that does not decode, 2–6 the venue's checks, 0x100 | e the wrap verifier's error e.",
 ];

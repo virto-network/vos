@@ -209,7 +209,7 @@ fn at_worst(hashes: &[f64], costs: &[f64], most: f64) -> f64 {
 /// The verify gates as the maximum over 12 seeds of the one-segment run's
 /// masked wrap ([`gate_proofs`]): on the JAM-only host the decode at most
 /// 4M gas and the verify its pin (`proof/counts.txt`); in Wasm (the
-/// final verifier's blob, `just judge-wasm`) its pin and at most 50M
+/// wrap verifier's blob, `just judge-wasm`) its pin and at most 50M
 /// instructions under the PVF's semantics. Each seed's witness hashes are
 /// held to the most the format's distinct queries can take, and each gate also to its
 /// cost there, extrapolated along the seeds' fit (within 2% of its pin).
@@ -305,10 +305,10 @@ fn heavy_the_verify_gates_hold_over_seeds() {
         2,
     );
 
-    let wasm = workspace().join("pvm/proof/final-verifier/wasm");
-    let runner = wasm.join("run/target/release/vos-pvm-final-verifier-wasm-run");
+    let wasm = workspace().join("proof/wrap-verifier/wasm");
+    let runner = wasm.join("run/target/release/vos-pvm-wrap-verifier-wasm-run");
     let blob =
-        wasm.join("blob/target/wasm32-unknown-unknown/release/vos_pvm_final_verifier_wasm.wasm");
+        wasm.join("blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm");
     let output = std::process::Command::new(&runner)
         .arg(&blob)
         .args(["pvf", "1"])

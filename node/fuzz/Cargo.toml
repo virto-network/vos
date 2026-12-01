@@ -23,7 +23,7 @@ vos-abi = { path = "../../pvm/abi" }
 # them.
 vos-wire = { path = "../../agent/wire" }
 # A proven call's claim's io-hash, as ingress computes it.
-vos-pvm-precompiles = { path = "../../pvm/proof/precompiles" }
+vos-pvm-precompiles = { path = "../../pvm/precompiles" }
 
 # libfuzzer-sys requires panic=abort on its own targets.
 [profile.release]

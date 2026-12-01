@@ -1,4 +1,4 @@
-//! The golden wraps, the fixtures' (`pvm/proof/fixtures`):
+//! The golden wraps, the fixtures' (`proof/fixtures`):
 //! `format::MASKED_WRAP`'s accepted statement's: its proof's bytes, the 24
 //! public words it verifies against, and the oracle for a proof a target
 //! finds accepted. Each target uses what it reads of it.
@@ -7,7 +7,7 @@
 
 use std::sync::OnceLock;
 
-use vos_pvm_final_verifier::PUBLIC_WORDS;
+use vos_pvm_wrap_verifier::PUBLIC_WORDS;
 
 /// `format::MASKED_WRAP`'s header in its fixed layout: the format and ten
 /// words.
@@ -30,7 +30,7 @@ impl Golden {
     /// that holds of any acceptance. A second proof of the golden words
     /// would be a part of the proof the transcript does not bind, which no
     /// mutation should find.
-    pub fn assert_is_golden(&self, proof: &vos_pvm_final_verifier::WrapProof) {
+    pub fn assert_is_golden(&self, proof: &vos_pvm_wrap_verifier::WrapProof) {
         assert!(
             self.encode(proof).as_ref() == Some(&self.proof),
             "an accepted proof that is not the golden one"
@@ -39,33 +39,33 @@ impl Golden {
 
     /// `proof` in the golden's format's encoding; `None` for a proof its
     /// layout cannot hold.
-    pub fn encode(&self, proof: &vos_pvm_final_verifier::WrapProof) -> Option<Vec<u8>> {
-        vos_pvm_final_verifier::masked::encode(proof)
+    pub fn encode(&self, proof: &vos_pvm_wrap_verifier::WrapProof) -> Option<Vec<u8>> {
+        vos_pvm_wrap_verifier::masked::encode(proof)
     }
 
     /// The proof in `bytes` under the golden's format.
     pub fn decode(
         &self,
         bytes: &[u8],
-    ) -> Result<vos_pvm_final_verifier::WrapProof, vos_pvm_final_verifier::Error> {
-        vos_pvm_final_verifier::decode(self.format, vos_pvm_final_verifier::LINKED, bytes)
-            .map(vos_pvm_final_verifier::Decoded::into_proof)
+    ) -> Result<vos_pvm_wrap_verifier::WrapProof, vos_pvm_wrap_verifier::Error> {
+        vos_pvm_wrap_verifier::decode(self.format, vos_pvm_wrap_verifier::LINKED, bytes)
+            .map(vos_pvm_wrap_verifier::Decoded::into_proof)
     }
 
     /// Verifies `proof` under the golden's format against its words.
     pub fn verify(
         &self,
-        proof: vos_pvm_final_verifier::WrapProof,
-    ) -> Result<vos_pvm_final_verifier::PublicWords, vos_pvm_final_verifier::Error> {
-        vos_pvm_final_verifier::masked::verify(proof, &self.words)
+        proof: vos_pvm_wrap_verifier::WrapProof,
+    ) -> Result<vos_pvm_wrap_verifier::PublicWords, vos_pvm_wrap_verifier::Error> {
+        vos_pvm_wrap_verifier::masked::verify(proof, &self.words)
     }
 
     /// Verifies `bytes` under the golden's format against its words, the
     /// format the statement's, as a venue dispatches.
     pub fn verify_bytes(&self, bytes: &[u8]) -> bool {
-        vos_pvm_final_verifier::verify(
+        vos_pvm_wrap_verifier::verify(
             self.format,
-            vos_pvm_final_verifier::LINKED,
+            vos_pvm_wrap_verifier::LINKED,
             bytes,
             &self.words,
         )
@@ -73,7 +73,7 @@ impl Golden {
     }
 }
 
-/// The golden of the fixture `name` (`pvm/proof/fixtures`): its proof, the
+/// The golden of the fixture `name` (`proof/fixtures`): its proof, the
 /// words its statement makes under its pin, checked to verify and to be its
 /// format's own encoding.
 fn of_fixture(name: &str) -> Golden {
@@ -83,7 +83,7 @@ fn of_fixture(name: &str) -> Golden {
         .find(|fixture| fixture.name == name)
         .unwrap_or_else(|| panic!("the fixture {name:?}"));
     let format = fixture.input.statement.format;
-    let words = vos_pvm_final_verifier::PublicWords {
+    let words = vos_pvm_wrap_verifier::PublicWords {
         program: fixture.input.program,
         io_hash: fixture.input.statement.io_hash(),
     }

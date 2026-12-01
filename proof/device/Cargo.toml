@@ -10,8 +10,8 @@ description = "The device profile: a device kernel's program under the device fo
 vos-pvm-recursion = { workspace = true, optional = true }
 # The masked verifier, over any masked component set, and the masking's
 # component sets.
-vos-pvm-final-verifier = { workspace = true }
-vos-pvm-recair-air = { workspace = true }
+vos-pvm-wrap-verifier = { workspace = true }
+vos-pvm-recursion-air = { workspace = true }
 # The device chip set, its masked layout and trace, the format registry and
 # the kernel's tracer (the last two the prover's). Not workspace-inherited:
 # the workspace's entry has the prover's features, which a verify-only build
@@ -60,7 +60,7 @@ test-device-format = []
 
 [dev-dependencies]
 # The proving stack's test helpers.
-vos-pvm-proof-testkit = { workspace = true }
+vos-pvm-proof-testkit = { workspace = true, features = ["prover"] }
 # The device tests reproduce a proof byte for byte from a seed, and force
 # proofs past the prover's own checks.
 vos-pvm-device = { path = ".", features = ["seeded-masks", "test-device-format"] }

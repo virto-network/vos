@@ -10,7 +10,7 @@
 //! A node proves a kernel's run segment by segment over its kernel's shape
 //! ([`shape`], [`prove_kernel`], [`prove_shaped`]) under the segment format,
 //! 41; `vos-pvm-recursion` verifies each segment in a leaf (32), folds the
-//! leaves (32) and wraps the root (39), which `vos-pvm-final-verifier`
+//! leaves (32) and wraps the root (39), which `vos-pvm-wrap-verifier`
 //! verifies at a venue. A device proves a device kernel's whole run as one
 //! masked proof (47) over the device chips ([`device`], [`masked`]), which
 //! `vos-pvm-device` proves and a space's ingress verifies. The segment's

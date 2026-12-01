@@ -43,5 +43,5 @@ bench = false
 caller = { path = "../caller" }
 counter = { path = "../counter" }
 ledger = { path = "../ledger" }
-vos-pvm-precompiles = { path = "../../../pvm/proof/precompiles" }
+vos-pvm-precompiles = { path = "../../../pvm/precompiles" }
 vos-sdk = { workspace = true }

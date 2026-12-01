@@ -732,13 +732,13 @@ and fold layout of §1.1 is unchanged.
   the wrap to about 280 columns and about 67M gas [model], at the price of a
   second component set.
 
-## 8. `vos-pvm-final-verifier`
+## 8. `vos-pvm-wrap-verifier`
 
-At `pvm/proof/final-verifier`, no_std, for x86, wasm32 and riscv64em-vos
+At `proof/wrap-verifier`, no_std, for x86, wasm32 and riscv64em-vos
 (`proving.md` §3.6). The source uses no nightly feature: it builds on stable
 for x86 and wasm32, and the JAM build runs on the pinned nightly with
 build-std. It holds:
-- **`vos-pvm-recair-air`** (`pvm/proof/recair-air`), the three components'
+- **`vos-pvm-recursion-air`** (`proof/recursion-air`), the three components'
   constraint bodies, no_std, with no prover dependency, shared with the
   prover `vos-pvm-recursion` (`proof/recursion`);
 - the wrap's constants: its preprocessed root, component log sizes, column
@@ -773,12 +773,12 @@ PVM program [measured, 2026-10-24]); the
 statement judged 62.8M (`proving.md` §3.5).
 
 **The statement over it:** `vos-statement`
-(`pvm/proof/statement`) depends on it, not it on the statement: the
+(`proof/statement`) depends on it, not it on the statement: the
 statement's types, canonical decode, io-hash and id, and the venue's check
 (`judge`), which verifies against the pinned program id and the recomputed
 io-hash. `decode` reads at most 140 KiB, one postcard encoding and nothing
 after it. On the JAM-only host the venue runs as `vos-statement`'s refine
-program (`final-verify.elf`, the harnesses', 454,662 bytes as a PVM
+program (`model-judge.elf`, the harnesses', 454,662 bytes as a PVM
 program [measured, 2026-10-24]), verifying words or
 judging a statement; the Wasm blob (305 KB) exports both.
 
@@ -816,7 +816,7 @@ example code, Apache-2.0, and keep that attribution):
 - Not reused: the wide interleaved rows, the latches, the per-child verifier.
 
 **Licence plan.** The recursion prover (`vos-pvm-recursion`) is
-AGPL-3.0-or-later, as the repository; the recursion AIR (`vos-pvm-recair-air`),
+AGPL-3.0-or-later, as the repository; the recursion AIR (`vos-pvm-recursion-air`),
 which the verifier kit vendors into a chain's runtime, is GPL-3.0-or-later.
 Each adapted file carries "Adapted from
 starkware-libs/proving, crates/<path>, at 916aefb5 (Apache-2.0), modified", a
@@ -830,13 +830,13 @@ its gate [measured].
 
 | # | part | tests | gate | result |
 |---|---|---|---|---|
-| 1 | **The gate VM:** `vos-pvm-recursion` (`proof/recursion`) with `Context` and its static checks (§1.1), the three components and their trace generation, padding rows filled, the `Gate` relation with signed multiplicities, constants, padding, preprocessing, the circuit hash; the bodies of §1 in `vos-pvm-recair-air` | random circuits proved and verified natively on the Poseidon2 channel; yields exactly once; tamper per component and mode; the permutation against `poseidon2::permute` | a 10k-gate circuit proves and verifies; degree ≤ 3 audited; a three-component multi-fraction logup at three log sizes proves (§11, R5); `vos-pvm-final-verifier`'s skeleton builds no_std (stable for x86 and wasm32, the pinned nightly for JAM) | passed |
+| 1 | **The gate VM:** `vos-pvm-recursion` (`proof/recursion`) with `Context` and its static checks (§1.1), the three components and their trace generation, padding rows filled, the `Gate` relation with signed multiplicities, constants, padding, preprocessing, the circuit hash; the bodies of §1 in `vos-pvm-recursion-air` | random circuits proved and verified natively on the Poseidon2 channel; yields exactly once; tamper per component and mode; the permutation against `poseidon2::permute` | a 10k-gate circuit proves and verifies; degree ≤ 3 audited; a three-component multi-fraction logup at three log sizes proves (§11, R5); `vos-pvm-wrap-verifier`'s skeleton builds no_std (stable for x86 and wasm32, the pinned nightly for JAM) | passed |
 | 2 | **The gate compiler** | §3's four tests on all 25 chips | 25/25 equivalent; counts within 1% of the count re-baselined on the hardened AIR | passed: the count exactly (§3) |
 | 3 | **The in-AIR verifier's pieces:** channel, lifted Merkle with `expand_decommitment`, FRI (fold step 1), DEEP with `h8`, OODS, logup sums | each against the native code on recorded data; transcript equality with `Poseidon2M31Channel`'s recorder | every piece accepts real data and refuses each tamper | passed (§4.8) |
 | 4 | **COMPARE's leaf**, and **the window kernel leaf's topology** (`Context<NoValue>`, no proof) | a COMPARE proof verified in circuit, the circuit proved and verified natively; tampered OODS sample, queried value, sibling, FRI value and nonce refused; the topology's rows pinned per term of the model (the Appendix), not only in total | accepted; rows within 15% of 8,644 / 10,352 / 280 (40 queries); ≤ 1 s; the topology within 2^16 / 2^17 / 2^16 | 7,732 / 10,279 / 240, 0.21–0.24 s; the topology 57,655 / 101,638 / 46,000 (55,455 / 99,485 / 44,040 on the current segment format) |
 | 5 | **The window kernel's leaf**, and the solvency predicate's: boundary states mixed as bytes, entry and exit digests, the flags, the A.3 output | a real segment on the Poseidon2 channel; in-circuit and native transcripts equal; a tampered boundary byte refused | rows within the padded shape; ≤ 4 GiB; ≤ 1× the segment's proving (target 0.13–0.5×) | 57,700 / 102,227 / 46,000, 1.5 s at 942 MiB, 0.22× its segment (§4.8) |
 | 6 | **The fold and the fixed point** | a fold of two leaves, a fold of two folds within the constant shape; a tree over four segments; refusals: wrong program, gap, broken continuity, prefix, mid-start, wrong child circuit, a child carrying a foreign word, a leaf carrying a wrong program id | the fold verifies two folds in the shape; memory and time of a leaf | 32,167 / 42,902 / 4,048, 1.5 s, 942 MiB |
-| 7 | **The final wrap:** Blake2b-256 Merkle and channel in our Stwo fork, fold step 3 admitted, the wrap circuit, `vos-pvm-final-verifier` | the fork's review; tamper tests on fold step 3 and Blake2b; Wasm and JAM-only host verification | ≤ 150M gas unmasked on the JAM-only host; ≤ 2^17 rows; ≤ 8 GiB unmasked | 96.4M gas, 2^15 tallest, 2.5 GiB heap, 5.45 s |
+| 7 | **The final wrap:** Blake2b-256 Merkle and channel in our Stwo fork, fold step 3 admitted, the wrap circuit, `vos-pvm-wrap-verifier` | the fork's review; tamper tests on fold step 3 and Blake2b; Wasm and JAM-only host verification | ≤ 150M gas unmasked on the JAM-only host; ≤ 2^17 rows; ≤ 8 GiB unmasked | 96.4M gas, 2^15 tallest, 2.5 GiB heap, 5.45 s |
 | 8 | **End to end:** `vos-statement`, the window statement and the solvency predicate, golden fixtures (A.6) | every venue judges the fixtures alike | both statements verified natively, in Wasm and on JAM | eleven fixtures judged alike natively, in Wasm (PVF and client) and on the JAM-only host; both statements accepted at all three |
 
 The recursion AIR's preprocessed tree (2^17) sits below its lifting
@@ -857,7 +857,7 @@ needs the SIMD Poseidon2 hasher for speed, not for correctness.
 | R8 | **Time and memory** come from other provers' rates | §10's steps 4–6 measure |
 | R9 | **Fold step 3 or the Blake2b channel is unsound** | the fork's review and tamper tests before the format admits them (§10's step 7) |
 | R10 | **The wrap's gas**: the fit is on a one-component proxy | §10's step 7 verifies the real wrap on the JAM-only host |
-| R11 | **The final verifier needs nightly** (the pin's `portable_simd` is prover-only; riscv64em-vos needs build-std) | §10's step 1 builds the skeleton with no nightly feature in the source: on stable for x86 and wasm32, on the pinned nightly with build-std for JAM |
+| R11 | **The wrap verifier needs nightly** (the pin's `portable_simd` is prover-only; riscv64em-vos needs build-std) | §10's step 1 builds the skeleton with no nightly feature in the source: on stable for x86 and wasm32, on the pinned nightly with build-std for JAM |
 | R12 | **Signed multiplicities**: a yield by a first consumer is new soundness surface | §1.1's argument; the `Context`'s static checks; the audit of that argument; the forgery gates (`recursion/tests/gates`): a malicious prover that skips the static check and Stwo's own, its proof refused by the verifier, by name, for a use carrying another value, a public use added or dropped, a yield consumed once more, a second yield (a negative multiplicity: refused as another circuit, since the relation alone balances it and only checked wirings are committed, which a test pins); likewise `p2`'s modes and chaining and `assert_one_of`; unread lanes, and reads of no wire, by the static check in `check_wiring` on every circuit; the leaf's boundary bytes by the leaf's logup and OODS checks, two of them also proved and refused by the verifier |
 | R13 | **Masking the wrap** costs more than (c)'s ×1.6 | a masked toy wrap measured memory ×1.41 and gas ×1.21–1.24, time ×2.6–2.9 (Blake2b Merkle hashing at a lifting one level higher); the masked wrap as built (format 39): a 3.6 GiB heap and 79.3M gas [measured], within the design's budget (≤ 24 GiB, ≤ 200M gas, `proving.md` §10) and the tests' tighter bounds (`proving.md` A.7) |
 

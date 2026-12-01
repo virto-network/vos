@@ -208,7 +208,7 @@ impl<'f> World<'f> {
         world.call(
             Origin::Root,
             Call::SetFormat {
-                format: vos_statement::vos_pvm_final_verifier::masked::FORMAT,
+                format: vos_statement::vos_pvm_wrap_verifier::masked::FORMAT,
                 active: always,
             },
             Expect::Ok,

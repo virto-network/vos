@@ -1,5 +1,5 @@
 //! The masking's soundness and leakage gates (`docs/design/proving.md` §5)
-//! on small circuits of the recursion AIR, each proof verified by the final
+//! on small circuits of the recursion AIR, each proof verified by the wrap
 //! verifier's masked verifier over the set and channel it was proved on.
 //! The gates other files hold are theirs: the degree audit (`masked.rs`),
 //! the mask invariant and R1's refusal (`masked_prover.rs`), each masked
@@ -55,23 +55,23 @@ use stwo::prover::backend::simd::SimdBackend;
 use stwo::prover::fri::FriProver;
 use stwo::prover::poly::circle::{PolyOps, SecureEvaluation};
 use stwo::prover::secure_column::SecureColumnByCoords;
-use vos_pvm_final_verifier::Error;
-use vos_pvm_final_verifier::masking::{Claim, replay, verifier_format, verify_masked};
 use vos_pvm_poseidon2::{M31, N_STATE};
 use vos_pvm_proof::format::Format;
 use vos_pvm_proof::format::mix_statement_header;
 use vos_pvm_proof::poseidon2::P2MerkleChannel;
-use vos_pvm_recair_air::gate::GateRelation;
-use vos_pvm_recair_air::masking::{
-    BlindRelation, MaskedComponent, MaskedComponents, composition_log_degree_bound, sample_points,
-};
-use vos_pvm_recair_air::wrap::WrapComponents;
-use vos_pvm_recair_air::{h8, p2, qm31};
 use vos_pvm_recursion::circuit::Qm31Wiring;
 use vos_pvm_recursion::masked::{MaskRng, MaskedTrace, prove_masked, prove_masked_unchecked};
 use vos_pvm_recursion::prove::prove_on;
 use vos_pvm_recursion::trace::{self, FirstRowFraction, MainTrace};
 use vos_pvm_recursion::{Circuit, CircuitError, Finalized, RecursionProof, Witness};
+use vos_pvm_recursion_air::gate::GateRelation;
+use vos_pvm_recursion_air::masking::{
+    BlindRelation, MaskedComponent, MaskedComponents, composition_log_degree_bound, sample_points,
+};
+use vos_pvm_recursion_air::wrap::WrapComponents;
+use vos_pvm_recursion_air::{h8, p2, qm31};
+use vos_pvm_wrap_verifier::Error;
+use vos_pvm_wrap_verifier::masking::{Claim, replay, verifier_format, verify_masked};
 
 /// A random circuit of every gate, each component at `2^log_sizes` rows.
 fn sized(seed: u64, log_sizes: [u32; 3]) -> Finalized<SecureField> {

@@ -1,5 +1,5 @@
 # The venue rules are written once, in `vos_anchor::venue`: this crate
-# calls them and restates none (as `pvm/proof/statement/clippy.toml` holds
+# calls them and restates none (as `proof/statement/clippy.toml` holds
 # the statement's venues). Its tests, and the one strict signature check a
 # venue hands the core, allow it where they must.
 disallowed-methods = [
