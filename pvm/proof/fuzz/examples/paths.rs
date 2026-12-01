@@ -208,14 +208,24 @@ fn paths(target: &str, bytes: &[u8]) -> Vec<String> {
 /// input to replay even when the corpus it read is gone.
 static CURRENT: Mutex<Option<(String, String, Vec<u8>)>> = Mutex::new(None);
 
-/// The panic hook: the input under way, its bytes in hex, then the panic as
-/// the default hook prints it.
+/// The most bytes of an input the panic hook prints.
+const PRINTED: usize = 64 * 1024;
+
+/// The panic hook: the input under way, its bytes in hex (up to
+/// [`PRINTED`]), then the panic as the default hook prints it.
 fn name_the_input_on_panic() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if let Some((target, file, bytes)) = CURRENT.try_lock().ok().as_deref().and_then(Option::as_ref) {
-            let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-            eprintln!("a panic at {target}'s input {file}, bytes (hex): {hex}");
+        if let Some((target, file, bytes)) =
+            CURRENT.try_lock().ok().as_deref().and_then(Option::as_ref)
+        {
+            let hex: String = bytes
+                .iter()
+                .take(PRINTED)
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            let length = bytes.len();
+            eprintln!("a panic at {target}'s input {file}, {length} bytes, in hex: {hex}");
         }
         default(info);
     }));
@@ -279,6 +289,7 @@ fn main() {
                 }
                 *counts.entry(path).or_default() += 1;
             }
+            *CURRENT.lock().expect("the input under way") = None;
         }
         println!("{target}: {inputs} inputs");
         for (path, count) in &counts {
@@ -286,7 +297,6 @@ fn main() {
         }
         reached.insert(target, counts.into_keys().collect());
     }
-    *CURRENT.lock().expect("the input under way") = None;
     let Some(expect) = expect else {
         return;
     };
