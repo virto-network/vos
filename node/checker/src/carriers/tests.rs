@@ -428,10 +428,11 @@ fn a_short_form_is_searched_in_a_short_carrier_alone() {
     let needle = Needle::word(Kind::DeviceSecret, "word", word).unwrap();
     let four = word.to_le_bytes();
     let eight = u64::from(word).to_le_bytes();
-    assert!(searched(4, 2 << 10) && !searched(4, (2 << 10) + 1));
-    assert!(searched(5, 512 << 10) && !searched(5, (512 << 10) + 1));
+    assert!(searched(4, 128) && !searched(4, 129));
+    assert!(searched(5, 32 << 10) && !searched(5, (32 << 10) + 1));
+    assert!(!searched(3, 1));
 
-    let short = audit(Reach::Leaves, &amid(&four, 1 << 10), needle.clone());
+    let short = audit(Reach::Leaves, &amid(&four, 100), needle.clone());
     assert_eq!(short.len(), 1);
     assert_eq!(short[0].form, form_of(&needle, &four));
 
@@ -450,32 +451,39 @@ fn sized(audit: &mut Audit, reach: Reach, sizes: &[usize]) {
     }
 }
 
-/// The node's and the demo's audits, as their runs log their carriers'
-/// sizes, each with the needles of its kinds: a prover run's step counts,
-/// registers and rows, every number among them below 2^32 (the most short
-/// forms); a member's secret and place. Each audit's chance of a finding
-/// by chance alone is at most [`RATE`], where searching every form in
-/// every carrier would be over it.
-#[test]
-fn an_audits_chance_of_a_finding_by_chance_is_under_its_rate() {
-    let mut prover = Needles::default();
-    for at in 0..8 {
-        prover.0.push(Needle::number(
+/// A prover run's needles: `steps` step counts and `registers` registers,
+/// every one a number below 2^32 (the most short forms), and a register
+/// file.
+fn prover_needles(steps: u64, registers: u64) -> Needles {
+    let mut needles = Needles::default();
+    for at in 0..steps {
+        needles.0.push(Needle::number(
             Kind::StepCount,
             format!("steps {at}"),
             600_001 + 7_919 * at,
         ));
     }
-    for at in 0..32u64 {
-        prover.0.push(Needle::number(
+    for at in 0..registers {
+        needles.0.push(Needle::number(
             Kind::Register,
             format!("number {at}"),
-            0x1234_5678 + 0x0101_0101 * at,
+            0x1234_5678 + 0x0001_0301 * at,
         ));
     }
-    prover
+    needles
         .0
         .push(Needle::registers("file", &[1 << 40, 7, 9, 0x1234_5678]));
+    needles
+}
+
+/// The node's, the testnet's and the demo's audits, as their runs log
+/// their carriers' sizes, each with the needles of its kinds: a prover
+/// run's step counts, registers and rows; a member's secret and place.
+/// Each audit's chance of a finding by chance alone is at most [`RATE`],
+/// where searching every form in every carrier would be over it.
+#[test]
+fn an_audits_chance_of_a_finding_by_chance_is_under_its_rate() {
+    let prover = prover_needles(8, 32);
     let mut member = Needles::default();
     member.device_secret("member", &[0x6f; 32], &[0x48; 32]);
 
@@ -497,6 +505,64 @@ fn an_audits_chance_of_a_finding_by_chance_is_under_its_rate() {
         Reach::Role,
         &[395_075, 770_283, 395_118, 121_392],
     );
+
+    let mut testnet = Audit {
+        needles: prover_needles(38, 87),
+        ..Audit::default()
+    };
+    let counted: [(usize, usize); 46] = [
+        (1, 42),
+        (1, 51),
+        (1, 80),
+        (1, 81),
+        (3, 109),
+        (1, 167),
+        (34, 169),
+        (34, 170),
+        (34, 171),
+        (1, 181),
+        (6, 193),
+        (6, 194),
+        (3, 277),
+        (3, 278),
+        (1, 283),
+        (1, 363),
+        (1, 382),
+        (3, 436),
+        (5, 496),
+        (1, 507),
+        (3, 510),
+        (1, 536),
+        (8, 550),
+        (3, 580),
+        (1, 583),
+        (1, 1_748),
+        (1, 2_841),
+        (1, 16_349),
+        (9, 143_748),
+        (3, 143_981),
+        (1, 143_993),
+        (3, 144_516),
+        (1, 144_749),
+        (2, 145_028),
+        (1, 145_261),
+        (1, 145_273),
+        (3, 146_052),
+        (1, 146_369),
+        (3, 147_076),
+        (3, 147_332),
+        (1, 147_393),
+        (1, 147_649),
+        (3, 147_844),
+        (1, 147_964),
+        (3, 148_612),
+        (1, 148_845),
+    ];
+    let sizes: Vec<usize> = counted
+        .iter()
+        .flat_map(|&(count, size)| std::iter::repeat_n(size, count))
+        .collect();
+    sized(&mut testnet, Reach::Leaves, &sizes);
 
     let mut credentials = Audit {
         needles: member.clone(),
@@ -525,7 +591,12 @@ fn an_audits_chance_of_a_finding_by_chance_is_under_its_rate() {
     );
     sized(&mut demo, Reach::Role, &[34_791, 288_262, 85_587]);
 
-    for (name, audit) in [("node", node), ("credentials", credentials), ("demo", demo)] {
+    for (name, audit) in [
+        ("node", node),
+        ("testnet", testnet),
+        ("credentials", credentials),
+        ("demo", demo),
+    ] {
         let every: f64 = audit
             .carriers
             .iter()

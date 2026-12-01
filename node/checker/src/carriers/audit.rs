@@ -171,7 +171,7 @@ impl Audit {
             out += &format!("{kind:?}: {count} needles\n");
         }
         out += &format!(
-            "the chance of a finding by chance: 2^{:.1}\n",
+            "the chance of a finding by chance, for uniform bytes: 2^{:.1}\n",
             self.chance().log2()
         );
         out
@@ -179,8 +179,9 @@ impl Audit {
 
     /// Fails unless the run made needles of each of `kinds`, and each
     /// needle, put in a carrier that leaves in each of its forms, is found
-    /// there in each: a run whose needles could not be found would pass
-    /// the audit for nothing.
+    /// there in each, and is searched in some carrier of the run in some
+    /// form: a run whose needles could not be found would pass the audit
+    /// for nothing.
     pub fn assert_searchable(&self, kinds: &[Kind]) {
         for kind in kinds {
             assert!(
@@ -203,6 +204,16 @@ impl Audit {
                 forms += 1;
             }
             assert!(forms > 0, "{} has no form", needle.name);
+            assert!(
+                self.carriers.iter().any(|carrier| {
+                    needle.reaches(carrier.reach)
+                        && needle
+                            .forms(carrier.reach)
+                            .any(|form| searched(form.len(), carrier.bytes.len()))
+                }),
+                "{} is searched in no carrier of the run",
+                needle.name
+            );
         }
     }
 

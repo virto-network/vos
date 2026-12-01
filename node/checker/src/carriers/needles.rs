@@ -21,30 +21,40 @@
 //!
 //! A form of `k` bytes is in a carrier of `n` uniform bytes by chance with
 //! a chance of about `n·2^-8k` ([`chance`]); it is searched there only
-//! while that is at most [`BOUND`], 2^-21: a 4-byte form up to 2 KiB, a
-//! 5-byte one up to 512 KiB, a 6-byte one up to 128 MiB, and one of 8
-//! bytes or more in any carrier. A proof is megabytes of M31 words, each
-//! as four little-endian bytes or as a postcard varint, which is how a
-//! secret M31 word or a 32-bit number is laid out too: its 4-byte forms
-//! are in a 4 MB proof with a chance of about 2^-10 each, and its 5-byte
-//! varint, which can only match at a word's start, with about
-//! `(n/5)·2^-31`, 2^6.7 times the uniform chance. Such a hit tells
-//! nothing either way, and its absence nothing more: a carrier that held
-//! the value would hold it in its longer forms too. So the bound is 2^-21
-//! and not 2^-20: no 5-byte form is searched in a proof file of 750 KB or
-//! more. A value stays covered in every carrier by its long forms: a
-//! digest's 32 bytes, their hex, its limbs' lists and varints, a number's
-//! 8-byte forms, its digits and its hex (seven characters or more for any
-//! value a needle holds from 2^20 up).
+//! while that is at most [`BOUND`], 2^-25: a 4-byte form up to 128 bytes,
+//! a 5-byte one up to 32 KiB, a 6-byte one up to 8 MiB, a 7-byte one up
+//! to 2 GiB, and one of 8 bytes or more in any carrier; one of 3 bytes or
+//! fewer in none.
+//!
+//! A proof is megabytes of M31 words, each as four little-endian bytes or
+//! as a postcard varint, which is how a secret M31 word or a 32-bit number
+//! is laid out too: its 4-byte forms are in a 4 MB proof by chance with a
+//! chance of about 2^-10 each, and its 5-byte varint, which only matches
+//! at a word's start, with about `(n/5)·2^-31`, 2^6.7 times the uniform
+//! chance. A hit there tells nothing either way: a proof that held the
+//! word would hold it as such a hit, and so does a proof that does not.
+//! Such a value is covered where a carrier holds it with more than its
+//! own four or five bytes: a digest's 32 bytes, their hex, its limbs'
+//! lists and varints, a number's 8-byte forms, its digits and its hex
+//! (seven characters or more for any value a needle holds from 2^20 up, a
+//! step count's from four). What is not covered is a lone 32-bit value in
+//! a binary carrier past the bound (a word of a member's secret, or a
+//! 32-bit field holding a number), which no search tells from chance
+//! there; a digit form's chance in a text carrier is higher than in
+//! uniform bytes, and is kept down by matching digits whole.
 //!
 //! The chance of any finding by chance in an audit is the sum over each
 //! needle, each form and each carrier it is searched in ([`Audit::chance`]
 //! logs it in its summary, and [`Audit::assert_clean`] fails above
-//! [`RATE`], 2^-10). The carriers tests' needle sets and carriers give 2^-13.2
-//! for a prover run (its step counts, registers and rows, in a few KiB of
-//! small carriers that leave), 2^-18.2 and 2^-20.4 for a member's secret
-//! (its words in a few hundred bytes and three 14 KB log entries); searching
-//! every form in every carrier, 2^-5.6, 2^-3.1 and 2^-4.1.
+//! [`RATE`], 2^-10). The bound is set by the audit with the most short
+//! forms in the most small carriers: the testnet's, whose 38 step counts
+//! and 87 registers, if all below 2^32, meet 201 carriers that leave, 158 of
+//! them of 2 KiB or less: at 2^-21 that would be 2^-8.8. The carriers
+//! tests' needle sets and carriers, as their runs log them, give 2^-17.1
+//! for the node's prover run, 2^-14.8 for the testnet's, 2^-20.2 and
+//! 2^-20.4 for a member's secret through the node and through the demo's
+//! onion; searching every form in every carrier, 2^-5.7, 2^-1.5, 2^-3.1
+//! and 2^-4.1 ([`Audit::chance`] logs a run's own).
 //!
 //! [`Audit::chance`]: super::Audit::chance
 //! [`Audit::assert_clean`]: super::Audit::assert_clean
@@ -113,8 +123,8 @@ const DOMAINS: [&[u8]; 11] = [
 const M31: u32 = (1 << 31) - 1;
 
 /// The most chance a form may have of being in a carrier by chance alone
-/// and still be searched there: 2^-21.
-pub const BOUND: f64 = 1.0 / (1u64 << 21) as f64;
+/// and still be searched there: 2^-25.
+pub const BOUND: f64 = 1.0 / (1u64 << 25) as f64;
 
 /// The most chance an audit may have of any finding by chance alone:
 /// 2^-10.
@@ -353,10 +363,12 @@ impl Needles {
 
     /// What a statement's proof was built from ([`Internals`]): its node
     /// proofs, step counts and the gas its re-run had left, memory roots,
-    /// registers and the wrap's randomness. A step count of a power of two is a class's budget,
-    /// the kernel's public shape, and is not searched; nor a register below
-    /// 2^24, whose digits a log line holds by chance, nor one the run's
-    /// entry state holds.
+    /// registers and the wrap's randomness. A step count of a power of two
+    /// is a class's budget, the kernel's public shape, and is not searched;
+    /// nor one below 2^12, whose three or four digits no carrier past 128
+    /// bytes is searched for ([`searched`]); nor a register below 2^24,
+    /// whose digits a log line holds by chance, nor one the run's entry
+    /// state holds.
     pub fn internals(&mut self, statement: &str, internals: &Internals) {
         for proof in &internals.proofs {
             let name = |what: &str| format!("{statement}: {}'s {what}", proof.name);
@@ -387,7 +399,7 @@ impl Needles {
             }
         }
         for &steps in internals.steps.iter().chain([&internals.run_steps]) {
-            if !steps.is_power_of_two() && steps > 0xff {
+            if !steps.is_power_of_two() && steps > 0xfff {
                 self.0.push(Needle::number(
                     Kind::StepCount,
                     format!("{statement}: {steps} steps"),
