@@ -1,10 +1,12 @@
 #![doc = include_str!("../README.md")]
 
-use std::future::Future;
+use std::future::{Future, IntoFuture};
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use smol::future::FutureExt;
 
 mod budget;
 mod deliver;
@@ -12,6 +14,7 @@ mod executor;
 pub mod memory;
 pub mod quic;
 mod route;
+pub mod stream;
 mod tls;
 
 use budget::{Budgets, FRAME_COST, Hold};
@@ -245,9 +248,10 @@ pub enum Refused {
     UnknownClass,
     /// The frame is larger than its class allows.
     TooLarge,
-    /// The link to the peer is down for good: its address cannot be
-    /// dialed, or neither this node nor the peer has an address the other
-    /// can reach.
+    /// The link to the peer is down for good: over QUIC, its address cannot
+    /// be dialed, or neither this node nor the peer has an address the
+    /// other can reach; over byte streams, this node dials the peer and has
+    /// nothing to dial with.
     Closed,
 }
 
@@ -262,6 +266,26 @@ pub trait Network: Send + Sync + 'static {
 
     /// The classes it sends.
     fn classes(&self) -> Classes;
+}
+
+/// A frame on its way, holding its bytes in its peer's queue until it is
+/// written or lost.
+pub(crate) struct Outgoing {
+    pub(crate) class: Class,
+    pub(crate) stream: u64,
+    pub(crate) frame: Vec<u8>,
+    pub(crate) _held: Hold,
+    pub(crate) queued: Instant,
+}
+
+/// `future`'s output, unless `limit` passes first.
+pub(crate) async fn within<T>(limit: Duration, future: impl IntoFuture<Output = T>) -> Option<T> {
+    async { Some(future.await) }
+        .or(async {
+            smol::Timer::after(limit).await;
+            None
+        })
+        .await
 }
 
 /// `key`'s first bytes, in hex, to name a peer in a log.

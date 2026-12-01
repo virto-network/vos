@@ -23,7 +23,7 @@
 //!   connections it dials, and sends no server name.
 
 use std::collections::{HashMap, HashSet};
-use std::future::{Future, IntoFuture};
+use std::future::Future;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::pin::Pin;
@@ -33,10 +33,9 @@ use std::time::{Duration, Instant};
 use event_listener::Event;
 use quinn::VarInt;
 use ring::rand::SecureRandom;
-use smol::future::FutureExt;
 
 use crate::tls::{self, Expect, Identity};
-use crate::{Class, Classes, Deliver, Network, NodeKey, Peer, Refused};
+use crate::{Class, Classes, Deliver, Network, NodeKey, Outgoing, Peer, Refused, within};
 
 mod admit;
 mod ids;
@@ -46,7 +45,7 @@ mod send;
 use crate::executor::{Runner, Spawner};
 pub use admit::{Admission, Handshakes, Place};
 use receive::{Receiving, accept};
-use send::{Link, Outgoing};
+use send::Link;
 
 /// An idle connection closes after this long.
 pub const IDLE: Duration = Duration::from_secs(30);
@@ -479,16 +478,6 @@ fn any_port() -> io::Result<UdpSocket> {
         Ok(socket.into())
     };
     both().or_else(|_| UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)))
-}
-
-/// `future`'s output, unless `limit` passes first.
-async fn within<T>(limit: Duration, future: impl IntoFuture<Output = T>) -> Option<T> {
-    async { Some(future.await) }
-        .or(async {
-            smol::Timer::after(limit).await;
-            None
-        })
-        .await
 }
 
 fn transport(streams: u32, idle: Duration) -> quinn::TransportConfig {

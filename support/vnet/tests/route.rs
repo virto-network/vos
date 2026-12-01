@@ -1,5 +1,6 @@
-//! A node whose peers are on several networks, sending through a router
-//! and taking every arrival from one set of queues.
+//! A node whose peers are on two networks, one over QUIC and one over byte
+//! streams, sending through a router and taking every arrival from one set
+//! of queues.
 
 mod common;
 
@@ -7,47 +8,48 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
-use vnet::memory::Hub;
 use vnet::quic::Quic;
-use vnet::{Network, NodeKey, Refused, Router};
+use vnet::stream::Stream;
+use vnet::{Arrivals, Network, NodeKey, Refused, Router};
 
-/// Node 1 reaches node 2 over QUIC and node 3 through a hub, both
-/// delivering into one set of arrival queues, and sends through a router.
+/// Node 1 reaches node 2 over QUIC and takes the streams node 3 dials,
+/// both delivering into one set of arrival queues, and sends through a
+/// router.
 struct Mixed {
     router: Router,
-    arrivals: vnet::Arrivals,
-    _quic: Arc<Quic>,
-    b: (Quic, vnet::Arrivals),
-    c: (vnet::memory::Endpoint, vnet::Arrivals),
+    arrivals: Arrivals,
+    b: (Quic, Arrivals),
+    c: (StreamNode, Arrivals),
+    _streams: StreamNode,
 }
 
 fn mixed() -> Mixed {
     let (deliver, arrivals) = vnet::arrivals(&classes());
-    let quic = Arc::new(Quic::bind(config(1), deliver.clone()).unwrap());
-    let b = quic_of(2);
-    quic.set_peers(vec![peer_of(&b.0)]);
-    b.0.set_peers(vec![peer_of(&quic)]);
-    let hub = Hub::new(1, classes());
-    let hubbed = Arc::new(hub.join(key(1), deliver));
-    let (c_deliver, c_arrivals) = vnet::arrivals(&classes());
-    let c = hub.join(key(3), c_deliver);
-    hubbed.set_peers(vec![unaddressed(3)]);
-    c.set_peers(vec![unaddressed(1)]);
+    let over_quic = Arc::new(Quic::bind(config(1), deliver.clone()).unwrap());
+    let b = quic(config(2)).unwrap();
+    over_quic.set_peers(vec![peer_of(&b.0)]);
+    b.0.set_peers(vec![peer_of(&over_quic)]);
+    let streams = StreamNode::start(
+        vnet::stream::Config {
+            peers: vec![streamed(3, false)],
+            ..vnet::stream::Config::new(secret(1), ALPN.to_vec(), classes(), None)
+        },
+        deliver,
+    );
+    let tcp = Arc::new(Tcp::default());
+    tcp.set(key(1), streams.address);
+    let c = stream_node(3, classes(), vec![streamed(1, true)], Some(tcp));
     let router = Router::new(classes());
-    let routes: [(NodeKey, Arc<dyn Network>); 2] =
-        [(key(2), quic.clone()), (key(3), hubbed.clone())];
+    let to_streams: Arc<Stream> = Arc::clone(&streams.node);
+    let routes: [(NodeKey, Arc<dyn Network>); 2] = [(key(2), over_quic), (key(3), to_streams)];
     router.set_routes(routes);
     Mixed {
         router,
         arrivals,
-        _quic: quic,
         b,
-        c: (c, c_arrivals),
+        c,
+        _streams: streams,
     }
-}
-
-fn quic_of(number: u8) -> (Quic, vnet::Arrivals) {
-    quic(config(number)).unwrap()
 }
 
 #[test]
@@ -60,7 +62,7 @@ fn a_router_sends_through_each_peer_s_network_and_one_consumer_takes_both() {
         assert_eq!(next(node.b.1.queue(CONSENSUS)).await.frame, b"to 2");
         assert_eq!(next(node.c.1.queue(CONSENSUS)).await.frame, b"to 3");
         send(&node.b.0, key(1), CONSENSUS, 6, b"from 2".to_vec()).await;
-        send(&node.c.0, key(1), CONSENSUS, 6, b"from 3".to_vec()).await;
+        send(&*node.c.0, key(1), CONSENSUS, 6, b"from 3".to_vec()).await;
         let mut arrived: Vec<_> = Vec::new();
         for _ in 0..2 {
             let incoming = next(node.arrivals.queue(CONSENSUS)).await;
@@ -84,12 +86,16 @@ fn a_router_sends_through_each_peer_s_network_and_one_consumer_takes_both() {
 }
 
 /// The bytes waiting for the consumer are one budget for both networks:
-/// frames over QUIC that fill it hold off a frame through the hub.
+/// frames over QUIC that fill it hold off a frame over a byte stream,
+/// which arrives in the same queue once the consumer takes one.
 #[test]
 fn the_networks_share_one_budget_of_arrivals() {
     smol::block_on(async {
         let node = mixed();
         let queue = node.arrivals.queue(REQUESTS);
+        // The class's stream is up before the budget fills.
+        send(&*node.c.0, key(1), REQUESTS, 0, b"up".to_vec()).await;
+        assert_eq!(next(queue).await.from, key(3));
         // Four of the class's largest frames fill its budget.
         let large = vec![7u8; MAX_FRAME[2]];
         for _ in 0..4 {
@@ -102,14 +108,17 @@ fn the_networks_share_one_budget_of_arrivals() {
         })
         .await
         .expect("four frames over QUIC within 30 s");
-        assert_eq!(
-            node.c.0.send(key(1), REQUESTS, 2, b"small".to_vec()),
-            Err(Refused::Full)
-        );
-        drop(next(queue).await);
         node.c
             .0
             .send(key(1), REQUESTS, 2, b"small".to_vec())
-            .expect("room once the consumer took a frame");
+            .unwrap();
+        smol::Timer::after(Duration::from_secs(1)).await;
+        assert_eq!(queue.len(), 4, "a frame past the budget was queued");
+        drop(next(queue).await);
+        let mut arrived = next(queue).await;
+        while arrived.from != key(3) {
+            arrived = next(queue).await;
+        }
+        assert_eq!(arrived.frame, b"small");
     });
 }

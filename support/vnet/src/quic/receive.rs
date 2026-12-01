@@ -7,9 +7,10 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::admit::Place;
-use super::{HEADER, Inner, STREAM_WINDOW, Table, code, peer_key, server_name, within};
+use super::{HEADER, Inner, STREAM_WINDOW, Table, code, peer_key, server_name};
 use crate::deliver::ASSEMBLING;
 use crate::executor::{Spawner, Tasks};
+use crate::within;
 use crate::{Budgets, Class, Classes, Deliver, Incoming, NodeKey, Streams, short};
 
 /// Streams of one connection that may break the protocol before it is
