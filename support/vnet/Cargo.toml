@@ -15,4 +15,4 @@ smol = "2"
 tracing = "0.1"
 
 [dev-dependencies]
-ed25519-dalek = "2"
+ed25519-dalek = "3"
