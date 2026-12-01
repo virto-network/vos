@@ -10,4 +10,4 @@ warning: unused imports: `Digest`, `Secret`, `TagHash`, and `Tag`
 1 | use vos_sdk::p2::{Digest, Secret, Tag, TagHash};
   |                   ^^^^^^  ^^^^^^  ^^^  ^^^^^^^
   |
-  = note: `#[warn(unused_imports)]` on by default
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

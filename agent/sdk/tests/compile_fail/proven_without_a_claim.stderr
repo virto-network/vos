@@ -3,25 +3,3 @@ error: a `proven = proof` handler takes the kernel's claim as its first argument
    |
 11 |     #[msg(proven = proof)]
    |           ^^^^^^
-
-error[E0433]: failed to resolve: use of unresolved module or unlinked crate `poll`
-  --> tests/compile_fail/proven_without_a_claim.rs:22:19
-   |
-22 | fn reference() -> poll::Proof {
-   |                   ^^^^
-   |                   |
-   |                   use of unresolved module or unlinked crate `poll`
-   |                   help: a struct with a similar name exists: `Poll`
-   |
-   = help: if you wanted to use a crate named `poll`, use `cargo add poll` to add it to your `Cargo.toml`
-
-error[E0433]: failed to resolve: use of unresolved module or unlinked crate `poll`
-  --> tests/compile_fail/proven_without_a_claim.rs:23:5
-   |
-23 |     poll::Proof { root: [0; 32] }
-   |     ^^^^
-   |     |
-   |     use of unresolved module or unlinked crate `poll`
-   |     help: a struct with a similar name exists: `Poll`
-   |
-   = help: if you wanted to use a crate named `poll`, use `cargo add poll` to add it to your `Cargo.toml`

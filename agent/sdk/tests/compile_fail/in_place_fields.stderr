@@ -20,7 +20,6 @@ error[E0277]: the trait bound `bool: InPlace` is not satisfied
             u64
             u8
             vos_sdk::p2::Path
-  = help: see issue #48214
   = note: this error originates in the derive macro `InPlace` (in Nightly builds, run with -Z macro-backtrace for more info)
 help: add `#![feature(trivial_bounds)]` to the crate attributes to enable
   |
@@ -50,13 +49,14 @@ error[E0277]: the trait bound `bool: InPlace` is not satisfied
             u8
             vos_sdk::p2::Path
 note: required for `Flagged` to implement `InPlace`
- --> tests/compile_fail/in_place_fields.rs:4:23
+ --> tests/compile_fail/in_place_fields.rs:6:12
   |
 4 | #[derive(Clone, Copy, InPlace)]
-  |                       ^^^^^^^ unsatisfied trait bound introduced in this `derive` macro
+  |                       ------- type parameter would need to implement `InPlace`
 5 | #[repr(C)]
 6 | pub struct Flagged {
   |            ^^^^^^^
+  = help: consider manually implementing `InPlace` to avoid undesired bounds
 note: required by a bound in `encode_in_place`
  --> src/p2.rs
   |
@@ -81,13 +81,14 @@ error[E0277]: the trait bound `bool: InPlace` is not satisfied
             u8
             vos_sdk::p2::Path
 note: required for `Flagged` to implement `InPlace`
- --> tests/compile_fail/in_place_fields.rs:4:23
+ --> tests/compile_fail/in_place_fields.rs:6:12
   |
 4 | #[derive(Clone, Copy, InPlace)]
-  |                       ^^^^^^^ unsatisfied trait bound introduced in this `derive` macro
+  |                       ------- type parameter would need to implement `InPlace`
 5 | #[repr(C)]
 6 | pub struct Flagged {
   |            ^^^^^^^
+  = help: consider manually implementing `InPlace` to avoid undesired bounds
 note: required by a bound in `decode_in_place`
  --> src/p2.rs
   |

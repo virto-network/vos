@@ -4,13 +4,7 @@ error: `known_keys` reads `admitted` as a `Table<[u8; 32], V>` of the default tr
 5 |     admitted: Table<[u8; 32], (), Ordered>,
   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[E0412]: cannot find type `Gated` in this scope
- --> tests/compile_fail/known_keys_admitted_ordered.rs:9:6
-  |
-9 | impl Gated {
-  |      ^^^^^ not found in this scope
-
-error[E0412]: cannot find type `Gated` in module `super`
+error[E0425]: cannot find type `Gated` in module `super`
  --> tests/compile_fail/known_keys_admitted_ordered.rs:9:6
   |
 9 | impl Gated {
