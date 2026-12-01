@@ -60,7 +60,7 @@ devices decrypt each other's messages".
 | E15 | A yearly membership re-proof (`Auth("home")`, one prompt a year) keeps the agent; an expelled member's agent lapses into a grace period, its data recoverable by the kit. `Homes`' `renew`, the lease and the grace are built; the device's re-proof flow is not (`open.md`); a move makes no call to the old home, so the grace serves the kit's restore. |
 | E16 | Recovery: the phrase or printed kit, and a FIDO2 security key as a kit (the `hmac-secret` path). An encrypted export file is later. |
 | E17 | Tor-only is a rule for the personal agent: it refuses anything that did not come through the onion service. Bridges and pluggable transports: §6.5. |
-| E18 | cipher-clerk v0.4 (the shielded redesign, R1–R11, `open.md`) comes with P2; P1 runs on v0.3.0 unchanged. |
+| E18 | cipher-clerk's shielded redesign (R1–R11, `open.md`), its next breaking release after v0.4.0, comes with P2; P1 runs on v0.4.0 (v0.3.0's kernel on curve25519-dalek 5.1, its outputs byte-identical). |
 | E19 | No bridges. Reversed for plain bridges by E22. |
 | E20 | Virto runs a public home-only space, listed in the app as the default; others may run their own, and users may pick them. |
 | E21 | The light node runs in its own `:vos` Android process behind Binder, for crash isolation and background sync without the UI process. |
@@ -3128,11 +3128,11 @@ and from the 645 ms gate run it is about 478 ms, so 0.5 s would leave a
 ## 5. Payments as the showcase
 
 Payments show how far plain attestable Rust carries a system feature: a
-short actor on cipher-clerk (VOS pins its tag `v0.3.0`), whose
+short actor on cipher-clerk (VOS pins its tag `v0.4.0`), whose
 authorization is the stock `owner` kernel proved on the phone. P1, the
-pseudonymous ledger, is built on cipher-clerk v0.3.0's L0 kernel, which it
-needs as it is; P2, the shielded pool and the wallet, and cipher-clerk
-v0.4, which only P2 needs, are designed in `open.md`, "Private payments
+pseudonymous ledger, is built on cipher-clerk v0.4.0's L0 kernel, which it
+needs as it is; P2, the shielded pool and the wallet, and cipher-clerk's
+shielded release (after v0.4.0), which only P2 needs, are designed in `open.md`, "Private payments
 (P2)" [decided, E13, E18].
 
 ### 5.1 The shape

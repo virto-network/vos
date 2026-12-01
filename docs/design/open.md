@@ -670,20 +670,19 @@ Its spending key reaches only kernels the light node ships
 
 ### cipher-clerk, redesigned
 
-cipher-clerk (codeberg's `Virto/CipherClerk`; VOS pins tag `v0.3.0`, the
-merge commit `b841640`, in its root `Cargo.toml`, and uses its codec, `Account`, `Layer`,
+cipher-clerk (codeberg's `Virto/CipherClerk`; VOS pins tag `v0.4.0`,
+commit `420617c`, on curve25519-dalek 5.1, in its root `Cargo.toml`, and uses its codec, `Account`, `Layer`,
 `Value` and `settlement::window` in the `accounts` and `window` test
 actors) has a sound transparent kernel (its tests are most of the 315 the
 workspace runs with every feature; about 114 are the privacy modules') and a notes
 prototype that is not for value (its status file says so): Pedersen commitments on
 Ristretto, a BLAKE2b nullifier, a pool that rebuilds its tree on every
-insert (F21), no spend proof, and a `pvm-precompile` feature that routes
-scalar multiplication to a Ristretto chip VOS removed as unsound
-(`core-model.md` §11.2), pinned by a git dependency on VOS at
-`9f5337fb`. Its own Phase 3 entry criteria (its viability plan)
+insert (F21) and no spend proof (v0.4.0 dropped the `pvm-precompile` feature,
+which routed scalar multiplication to a Ristretto chip VOS removed as
+unsound, `core-model.md` §11.2). Its own Phase 3 entry criteria (its viability plan)
 name what a private tier must settle; this design answers them.
 
-**What changes, released as v0.4.0 (breaking) with P2, from cipher-clerk's own
+**What changes, released as v0.5.0 (breaking) with P2, from cipher-clerk's own
 repository** [decided, E18]**:**
 
 | # | change | why | Phase 3 item |
@@ -697,7 +696,7 @@ repository** [decided, E18]**:**
 | R7 | **An incremental note tree**: append-only, depth 32, its frontier (33 digests) and a ring of the last 64 anchors in point rows behind a `NoteState` trait (as `LedgerState`), O(32) calls an append | F21; the actor stores it in its tables; the anchor ring mirrors the credential actor's | 7 |
 | R8 | **The pool a pseudo-account of the L0 kernel**: a transaction's `value_balance` is one kernel transfer between the payer's or payee's transparent account and the `ShieldedPool` pseudo-account, under the depositor's `Authority` or the proof's | `seal` and `open` kept as the kernel's two legs, not a second ledger | 9 |
 | R9 | **Encrypted notes**: a memo per output, X25519 to the recipient's address key and ChaCha20-Poly1305 (the `viewing-keys` envelope's AEAD), a one-byte view tag; outgoing ciphertext under the sender's `ovk`; host side only, never in a kernel; the transaction binds `memos_hash` | note delivery through the pool's feed (below); the recipient checks a note's `owner` against its own on receipt (F8) | 2, 6 |
-| R10 | **Deleted**: `notes` (replaced by `shielded`), `pvm-precompile` and its VOS git dependency, `fmd-experimental`, `stealth-experimental` (F8: unspendable), the Ristretto `AuthKey` and Schnorr outside the `signatures` helper the CLI uses | fewer pieces; nothing in VOS uses them; the view tag and scanning replace FMD at this scale | — |
+| R10 | **Deleted**: `notes` (replaced by `shielded`), `fmd-experimental`, `stealth-experimental` (F8: unspendable), the Ristretto `AuthKey` and Schnorr outside the `signatures` helper the CLI uses | fewer pieces (`pvm-precompile` and its VOS git dependency went in v0.4.0); nothing in VOS uses them; the view tag and scanning replace FMD at this scale | — |
 | R11 | **Recovery and refusals** written as tests against `check` and the pool: Faerie Gold, a spend back by the sender, a double spend (at the actor), an anchor out of the ring, a fee or memo-hash mismatch, an overflow, a wrong pool, a mismatched owner on receipt (the wallet's check, R9) | Phase 3's refusal list | 10, 11 |
 
 **Kept as they are:** the L0 kernel (`apply_batch`, `Authority`,

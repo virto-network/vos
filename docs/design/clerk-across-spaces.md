@@ -1,6 +1,6 @@
 # The Clerk across spaces
 
-A plan of record [proposed]: the Clerk (cipher-clerk v0.3.0) inside a VOS
+A plan of record [proposed]: the Clerk (cipher-clerk v0.4.0) inside a VOS
 space, payments between two spaces, and windows that settle at the
 spaces' venue by statement. Not built; the `window` test actor
 (`agent/test-actors/window`) models its statement.

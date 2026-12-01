@@ -320,10 +320,11 @@ clippy-prover:
     cargo clippy -p vos-node --features chain --tests --quiet -- -D warnings
 
 
-# The SDK's test actors, built with the guest toolchain in `pvm/guest`,
-# from the fixed path: some depend on crates outside their workspace. The
-# stamp it leaves (`.built`, as `build-programs`') is what the testkit
-# holds the sources to: a test refuses guests older than their sources.
+# The SDK's test actors, built with the workspace's nightly for
+# `pvm/guest`'s target, from the fixed path: some depend on crates
+# outside their workspace. The stamp it leaves (`.built`, as
+# `build-programs`') is what the testkit holds the sources to: a test
+# refuses guests older than their sources.
 # The testkit reads the workspace's sources with `cargo metadata
 # --offline`, which needs every platform's dependencies in the cache, not
 # only the guest target's that the build downloads: both recipes fetch
@@ -337,8 +338,8 @@ build-test-actors:
 program_elf := "agent/programs/target/riscv64em-vos/release/"
 
 # The agent's guest programs (`programs.toml`), each built alone in the
-# agent's guest workspace (`agent/programs`) with the guest toolchain in
-# `pvm/guest`.
+# agent's guest workspace (`agent/programs`) with the workspace's nightly
+# for `pvm/guest`'s target.
 build-programs:
     for program in (open programs.toml | get program) { just build-program $program.name }
     cd agent/programs; cargo fetch --locked

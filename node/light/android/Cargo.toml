@@ -21,14 +21,14 @@ opt-level = 3
 # crate's line tables.
 debug = "line-tables-only"
 
-# sec1 0.7 and arti's ssh-key fork, which inlines its point decoding, at
-# opt-level 2 or 3 panic nightly-2026-03-20's MIR const evaluation
-# (`discriminant.rs:128`), in every profile; neither is a hot path.
-[profile.dev.package.sec1]
+# arti's ssh-key fork and sec1 0.7 as it uses them, at opt-level 2 or 3,
+# panic nightly-2026-03-20's MIR const evaluation in the fork's point
+# decoding (`discriminant.rs:128`); neither is a hot path.
+[profile.dev.package."sec1@0.7.3"]
 opt-level = 1
 [profile.dev.package.ssh-key-fork-arti]
 opt-level = 1
-[profile.release.package.sec1]
+[profile.release.package."sec1@0.7.3"]
 opt-level = 1
 [profile.release.package.ssh-key-fork-arti]
 opt-level = 1

@@ -57,7 +57,7 @@ exceptions = [
 [bans]
 # A crate held twice fails, but those below, each with what pulls each
 # version: no upgrade the crates that pull them accept removes them.
-# Reviewed 2026-11-30.
+# Reviewed 2026-12-01.
 multiple-versions = "deny"
 skip = [
     { crate = "digest@0.10.7", reason = "blake2 0.10, sha2 0.10 and sha3 0.10 take digest 0.10; curve25519-dalek 5, sha2 0.11 and sha3 0.11 take 0.11." },
