@@ -11,12 +11,12 @@ use event_listener::Event;
 use smol::future::FutureExt;
 use smol::stream::StreamExt;
 
-use super::executor::{Spawner, Tasks};
 use super::receive::Receiving;
 use super::{
     CRYPTO_ERRORS, DIAL, FRAME_STREAMS, HEADER, IDLE, Inbound, Inner, MAX_BACKOFF, MIN_BACKOFF,
     SETTLED, code, within,
 };
+use crate::executor::{Spawner, Tasks};
 use crate::{Budgets, Class, Classes, Hold, NodeKey, Peer, Streams};
 
 /// A frame on its way, holding its bytes in its peer's queue until it is

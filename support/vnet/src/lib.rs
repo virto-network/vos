@@ -8,12 +8,14 @@ use std::time::Duration;
 
 mod budget;
 mod deliver;
+mod executor;
 pub mod memory;
 pub mod quic;
 mod tls;
 
 use budget::{Budgets, FRAME_COST, Hold};
 use deliver::{Deliver, arrivals};
+pub use executor::{Driver, Runner, Spawner};
 pub use tls::{pkcs8, public_key, spki};
 
 /// A node's ed25519 public key.

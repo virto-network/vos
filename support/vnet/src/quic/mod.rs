@@ -39,13 +39,12 @@ use crate::tls::{self, Expect, Identity};
 use crate::{Arrivals, Class, Classes, Network, NodeKey, Peer, Refused, arrivals};
 
 mod admit;
-mod executor;
 mod ids;
 mod receive;
 mod send;
 
+use crate::executor::{Runner, Spawner};
 pub use admit::{Admission, Handshakes, Place};
-pub use executor::{Runner, Runtime, Spawner};
 use receive::{Receiving, accept};
 use send::{Link, Outgoing};
 
@@ -587,6 +586,26 @@ pub fn client_config(
 /// name, apart from the secret's endpoints of other protocols.
 pub fn endpoint_config(secret: &[u8; 32], alpn: &[u8]) -> quinn::EndpointConfig {
     ids::endpoint(secret, alpn)
+}
+
+/// quinn's smol runtime, spawning on a network's executor.
+#[derive(Debug)]
+pub struct Runtime(pub Spawner);
+
+impl quinn::Runtime for Runtime {
+    fn new_timer(&self, at: Instant) -> Pin<Box<dyn quinn::AsyncTimer>> {
+        quinn::Runtime::new_timer(&quinn::SmolRuntime, at)
+    }
+
+    fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) {
+        if let Some(task) = self.0.spawn(future) {
+            task.detach();
+        }
+    }
+
+    fn wrap_udp_socket(&self, socket: UdpSocket) -> io::Result<Arc<dyn quinn::AsyncUdpSocket>> {
+        quinn::Runtime::wrap_udp_socket(&quinn::SmolRuntime, socket)
+    }
 }
 
 /// The configured peers' keys: what the accepting side takes.

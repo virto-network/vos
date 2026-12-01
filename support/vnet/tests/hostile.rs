@@ -13,7 +13,8 @@ use rustls::pki_types::{
     CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, SubjectPublicKeyInfoDer, UnixTime,
 };
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
-use vnet::quic::{Quic, Runner, Runtime};
+use vnet::Runner;
+use vnet::quic::{Quic, Runtime};
 use vnet::{Arrivals, Class, NodeKey, public_key};
 
 fn endpoint(server: Option<quinn::ServerConfig>) -> quinn::Endpoint {

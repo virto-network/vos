@@ -86,7 +86,7 @@ same keys), `quic::server_config`, `quic::client_config` and
 `quic::endpoint_config` build its TLS and endpoint configurations (an
 allowlist of keys on the accepting side, one pinned key on the dialing
 side), `quic::Admission` bounds its handshakes as a `quic::Quic`
-endpoint's are (see below), and `quic::Runner` gives it an executor of
+endpoint's are (see below), and `Runner` gives it an executor of
 its own; address validation, migration and bounds on its connections
 are its caller's.
 
