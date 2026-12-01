@@ -436,7 +436,7 @@ pub fn prove_whole(
     trace: &KernelTrace,
     cut: usize,
 ) -> (KernelProgram, NodeRun, usize, Totals) {
-    let (program, entry) = vos_pvm_recair::leaf::kernel_program(
+    let (program, entry) = vos_pvm_recursion::leaf::kernel_program(
         blob,
         record,
         vos_pvm_compiler::TRANSPILER_VERSION,
@@ -449,8 +449,8 @@ pub fn prove_whole(
         1 << class.log_steps,
         usize::from(class.pages),
     );
-    let fold = vos_pvm_recair::fold::FoldCircuit::new();
-    let word = vos_pvm_recair::fold::FoldCircuit::word();
+    let fold = vos_pvm_recursion::fold::FoldCircuit::new();
+    let word = vos_pvm_recursion::fold::FoldCircuit::word();
     let mut totals = Totals::default();
     let mut cursor = SegmentCursor::new(&trace.side_note);
     let mut nodes = Vec::with_capacity(bounds.len());

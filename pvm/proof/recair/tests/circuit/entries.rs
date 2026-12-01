@@ -12,12 +12,12 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::TreeVec;
 use stwo::prover::backend::Column;
 use stwo_constraint_framework::relation_tracker::{RelationTrackerEntry, add_to_relation_entries};
-use vos_pvm_recair::circuit::{Circuit, signed};
-use vos_pvm_recair::gadgets::{TranscriptGadget, leaf_hash, node, tagged};
-use vos_pvm_recair::trace::{self, preprocessed_columns};
-use vos_pvm_recair::{Context, Finalized, Message, P2Mode};
 use vos_pvm_recair_air::Components;
 use vos_pvm_recair_air::gate::GateRelation;
+use vos_pvm_recursion::circuit::{Circuit, signed};
+use vos_pvm_recursion::gadgets::{TranscriptGadget, leaf_hash, node, tagged};
+use vos_pvm_recursion::trace::{self, preprocessed_columns};
+use vos_pvm_recursion::{Context, Finalized, Message, P2Mode};
 
 use crate::common::Rng;
 
@@ -26,7 +26,7 @@ type Fractions = Vec<(u32, u32)>;
 /// Each address's summed multiplicity, as its field word.
 type Tally = BTreeMap<u32, u32>;
 /// A tagged row's tamper, named.
-type Tamper = (&'static str, fn(&mut vos_pvm_recair::circuit::P2Wiring));
+type Tamper = (&'static str, fn(&mut vos_pvm_recursion::circuit::P2Wiring));
 
 /// Each address's summed multiplicity over `entries`, zero sums dropped.
 fn tally(entries: impl Iterator<Item = (BaseField, BaseField)>) -> Tally {
@@ -96,7 +96,7 @@ fn counted(circuit: &Circuit) -> (Fractions, Tally, Tally) {
     let n_public = 1 + layout.n_outputs as usize;
     let all: Vec<_> = circuit.entries().collect();
     let operands = &all[..all.len() - n_public];
-    let as_field = |entries: &[vos_pvm_recair::circuit::Entry]| {
+    let as_field = |entries: &[vos_pvm_recursion::circuit::Entry]| {
         entries
             .iter()
             .filter(|entry| entry.multiplicity != 0)
@@ -176,7 +176,7 @@ fn the_static_check_counts_what_the_bodies_emit() {
 /// the relation alone would not see it.
 #[test]
 fn a_tagged_row_keeps_its_mode() {
-    use vos_pvm_recair::circuit::WiringError;
+    use vos_pvm_recursion::circuit::WiringError;
     let finalized = every_row_kind();
     let row = finalized
         .circuit
@@ -210,7 +210,7 @@ fn a_tagged_row_keeps_its_mode() {
 /// `b·b·2 = b`, which balances the relation as before, is refused.
 #[test]
 fn a_node_s_bit_is_an_asserted_bit() {
-    use vos_pvm_recair::circuit::WiringError;
+    use vos_pvm_recursion::circuit::WiringError;
     let finalized = every_row_kind();
     let node = finalized
         .circuit

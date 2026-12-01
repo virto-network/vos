@@ -43,7 +43,7 @@ vos-tree = { workspace = true }
 # verified on the recursion AIR; and the window's wrap, verified by the
 # final verifier, masked from the seeded seam (`seeded-masks`, a dev edge:
 # no production build has it).
-vos-pvm-recair = { workspace = true, features = ["recursion", "seeded-masks"] }
+vos-pvm-recursion = { workspace = true, features = ["recursion", "seeded-masks"] }
 # The device kernels' programs, proved and verified under the device
 # format.
 vos-pvm-device = { workspace = true }

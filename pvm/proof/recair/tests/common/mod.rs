@@ -12,9 +12,9 @@ use std::sync::OnceLock;
 use num_traits::One;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_recair::gadgets::{TranscriptGadget, leaf_hash, node};
-use vos_pvm_recair::verifier::witness::pack;
-use vos_pvm_recair::{
+use vos_pvm_recursion::gadgets::{TranscriptGadget, leaf_hash, node};
+use vos_pvm_recursion::verifier::witness::pack;
+use vos_pvm_recursion::{
     Bit, Context, Finalized, Message, P2Handle, Qm31Op, Value, Var, circuit_commitment, prove,
     verify,
 };
@@ -294,7 +294,7 @@ pub fn assert_transcript_is(
         let words = record.output.map(|w| vos_pvm_poseidon2::M31::new(w.0));
         assert_eq!(
             *permutation,
-            vos_pvm_recair::value::wires_of(words),
+            vos_pvm_recursion::value::wires_of(words),
             "permutation {i}"
         );
     }
@@ -304,7 +304,7 @@ pub fn assert_transcript_is(
 /// the hash and the proof.
 pub fn prove_and_verify(
     finalized: &Finalized<SecureField>,
-) -> (vos_pvm_poseidon2::Digest, vos_pvm_recair::RecairProof) {
+) -> (vos_pvm_poseidon2::Digest, vos_pvm_recursion::RecursionProof) {
     let (_, hash) = circuit_commitment(&finalized.circuit).expect("the wiring checks");
     let proof = prove(&finalized.circuit, &finalized.witness).expect("proves");
     verify(proof.clone(), &hash).expect("verifies");

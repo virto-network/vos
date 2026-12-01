@@ -195,7 +195,7 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.vos-statement]
 opt-level = 3
-[profile.dev.package.vos-pvm-recair]
+[profile.dev.package.vos-pvm-recursion]
 opt-level = 3
 [profile.dev.package.vos-pvm-device]
 opt-level = 3
@@ -231,7 +231,7 @@ vos-pvm-bench = { path = "pvm/bench" }
 vos-pvm-precompiles = { path = "pvm/proof/precompiles" }
 vos-pvm-poseidon2 = { path = "pvm/proof/poseidon2" }
 vos-pvm-recair-air = { path = "pvm/proof/recair-air" }
-vos-pvm-recair = { path = "pvm/proof/recair", default-features = false }
+vos-pvm-recursion = { path = "pvm/proof/recair", default-features = false }
 vos-pvm-device = { path = "pvm/proof/device" }
 vos-pvm-final-verifier = { path = "pvm/proof/final-verifier" }
 vos-light = { path = "node/light" }

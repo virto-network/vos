@@ -16,14 +16,14 @@
 use num_traits::Zero;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_recair::circuit::{Circuit, WiringError};
-use vos_pvm_recair::fold::FoldCircuit;
-use vos_pvm_recair::gadgets::leaf_hash;
-use vos_pvm_recair::leaf::{LeafCircuit, State};
-use vos_pvm_recair::verifier::SegmentShape;
-use vos_pvm_recair::verifier::witness::pack;
-use vos_pvm_recair::wrap::WrapCircuit;
-use vos_pvm_recair::{Context, Finalized, P2Mode};
+use vos_pvm_recursion::circuit::{Circuit, WiringError};
+use vos_pvm_recursion::fold::FoldCircuit;
+use vos_pvm_recursion::gadgets::leaf_hash;
+use vos_pvm_recursion::leaf::{LeafCircuit, State};
+use vos_pvm_recursion::verifier::SegmentShape;
+use vos_pvm_recursion::verifier::witness::pack;
+use vos_pvm_recursion::wrap::WrapCircuit;
+use vos_pvm_recursion::{Context, Finalized, P2Mode};
 
 use crate::common::kernel::{blob, entry, whole_run};
 use crate::common::{Rng, segment_fixture};

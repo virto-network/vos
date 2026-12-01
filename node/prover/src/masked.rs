@@ -21,7 +21,7 @@ use vos_pvm_proof::kernel::{KernelTrace, KernelTraceError, trace_kernel};
 use vos_pvm_proof::program_id::{KernelEntry, KernelProgram};
 use vos_pvm_proof::shape::KernelShape;
 use vos_pvm_proof::{KernelPlan, SegmentError, SideNote};
-use vos_pvm_recair::tree::{Stats, TreeError};
+use vos_pvm_recursion::tree::{Stats, TreeError};
 use vos_venue::vos_statement::ProgramId;
 
 use crate::RERUN_GAS;
@@ -65,7 +65,7 @@ impl MaskedProver {
             return Ok(Arc::clone(program));
         }
         let record = kernel_record(kernel).map_err(StatementError::Kernel)?;
-        let program = vos_pvm_recair::leaf::kernel_program(
+        let program = vos_pvm_recursion::leaf::kernel_program(
             kernel,
             &record,
             vos_pvm_compiler::TRANSPILER_VERSION,
@@ -133,7 +133,7 @@ impl MaskedProver {
         kernel: &[u8],
         attest: &Attest,
     ) -> Result<(Vec<u8>, Internals), StatementError> {
-        use vos_pvm_recair::tree::Built;
+        use vos_pvm_recursion::tree::Built;
         let public_root = kernel_record(kernel)
             .map_err(StatementError::Kernel)?
             .image_root;
@@ -186,7 +186,7 @@ impl MaskedProver {
             });
         };
         let (proof, _) = self.proved(kernel, attest, |program, entry, run| {
-            vos_pvm_recair::tree::prove_final_watched(program, entry, run, &mut watch)
+            vos_pvm_recursion::tree::prove_final_watched(program, entry, run, &mut watch)
         })?;
         internals.run_steps = lengths.iter().sum();
         internals.steps.extend(lengths);
@@ -238,7 +238,7 @@ pub fn plan(kernel: &[u8], run: &SideNote<CompactStep>) -> Result<KernelPlan, St
     let record = kernel_record(kernel).map_err(StatementError::Kernel)?;
     let shape = KernelShape::try_from(&record.shape)
         .map_err(|error| StatementError::Kernel(error.reason()))?;
-    vos_pvm_proof::plan_kernel(run, &shape, vos_pvm_recair::tree::cut_class(&shape))
+    vos_pvm_proof::plan_kernel(run, &shape, vos_pvm_recursion::tree::cut_class(&shape))
         .map_err(|error| not_proved(&error))
 }
 
@@ -310,7 +310,7 @@ impl Prover for MaskedProver {
     }
 
     fn prove(&self, kernel: &[u8], attest: &Attest) -> Result<Vec<u8>, StatementError> {
-        self.proved(kernel, attest, vos_pvm_recair::tree::prove_final)
+        self.proved(kernel, attest, vos_pvm_recursion::tree::prove_final)
             .map(|(bytes, _)| bytes)
     }
 }

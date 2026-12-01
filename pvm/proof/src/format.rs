@@ -35,10 +35,10 @@
 //!   word (`chips::WordMemoryChip`). 46 is retired and never reused: its
 //!   ledger of a row a byte does not keep a byte one group, so its memory
 //!   argument is unsound. 32 is internal
-//!   ([`Status::Internal`]), registered and refused: `vos-pvm-recair` proves
+//!   ([`Status::Internal`]), registered and refused: `vos-pvm-recursion` proves
 //!   and verifies its proofs natively, pinning each circuit by its hash, and no verifier
 //!   outside the recursion reads a leaf or a fold. 39 is admitted: the
-//!   masked wrap, `vos-pvm-recair`'s masked prover on the fork's Blake2b-256
+//!   masked wrap, `vos-pvm-recursion`'s masked prover on the fork's Blake2b-256
 //!   channel and `vos-pvm-final-verifier`'s masked verifier, fold step 3
 //!   reviewed in the fork, its bytes a fixed layout
 //!   ([`ProofBytes::FixedLayout`]); it is the one final format. A segment

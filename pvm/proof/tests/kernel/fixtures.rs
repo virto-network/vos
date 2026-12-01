@@ -328,10 +328,10 @@ mod statements {
     use vos_pvm_proof::program_id::{KernelEntry, KernelProgram};
     use vos_pvm_proof::prove_shaped;
     use vos_pvm_proof::segment::SegmentCursor;
-    use vos_pvm_recair::Context;
-    use vos_pvm_recair::fold::FoldCircuit;
-    use vos_pvm_recair::masked::MaskRng;
-    use vos_pvm_recair::wrap::{self, WrapCircuit};
+    use vos_pvm_recursion::Context;
+    use vos_pvm_recursion::fold::FoldCircuit;
+    use vos_pvm_recursion::masked::MaskRng;
+    use vos_pvm_recursion::wrap::{self, WrapCircuit};
     use vos_statement::fixtures::{CASES, Case, Patch};
     use vos_statement::model::{Input, Policy, Space};
     use vos_statement::{
@@ -402,7 +402,7 @@ mod statements {
         cuts: &[(usize, usize)],
     ) -> (KernelProgram, KernelEntry, Vec<vos_pvm_proof::Proof>) {
         let blob = kernel(&statement.io_hash());
-        let (program, entry) = vos_pvm_recair::leaf::kernel_program(
+        let (program, entry) = vos_pvm_recursion::leaf::kernel_program(
             &blob,
             &record(&blob),
             vos_pvm_compiler::TRANSPILER_VERSION,
@@ -429,7 +429,7 @@ mod statements {
         root: &NodeRun,
         program: &KernelProgram,
         lenient: bool,
-    ) -> vos_pvm_recair::Finalized<SecureField> {
+    ) -> vos_pvm_recursion::Finalized<SecureField> {
         let circuit = WrapCircuit::get();
         let (values, _) = circuit
             .values(root.node.proved(), &program.id_preimage())

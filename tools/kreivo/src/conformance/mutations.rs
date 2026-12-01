@@ -1,7 +1,7 @@
 //! The mutation lists (`spaces-pallet.md` §10), as data for Kreivo's
 //! benchmark helper: the in-Wasm sweep's proof and statement mutants, and
 //! `format::MASKED_WRAP`'s masked fields tampered (the cases of
-//! `vos-pvm-recair`'s `every_masked_field_tampered_is_refused`), each
+//! `vos-pvm-recursion`'s `every_masked_field_tampered_is_refused`), each
 //! a patch of the `valid` fixture's proof or statement and the code its
 //! judgement reaches at the fixture's venue state: `judge`'s on the
 //! fixture's model input, and the mock's `submit` at G7's pre-state, the

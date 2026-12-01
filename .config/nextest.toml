@@ -10,7 +10,7 @@
 
 [profile.default]
 default-filter = """
-not (package(vos-pvm-recair) & (binary(recursion) | binary(gates)))
+not (package(vos-pvm-recursion) & (binary(recursion) | binary(gates)))
 & not (package(vraft) & binary(simulated))
 & not (package(vos-node) & (binary(served) | binary(cluster) | binary(ingress)))
 & not (package(vos-light) & binary(sealed))
@@ -23,7 +23,7 @@ not (package(vos-pvm-recair) & (binary(recursion) | binary(gates)))
 
 [profile.gate]
 default-filter = """
-not (package(vos-pvm-recair) & (binary(recursion) | binary(gates)))
+not (package(vos-pvm-recursion) & (binary(recursion) | binary(gates)))
 & not (package(vos-node) & (binary(crash) | binary(raft_crash) | binary(blob_crash) | binary(snapshot_crash) | binary(tree_crash) | binary(cut_crash)))
 & not (package(vos-light) & binary(crash))
 & not (package(vos-node) & binary(chain))
@@ -35,9 +35,9 @@ not (package(vos-pvm-recair) & (binary(recursion) | binary(gates)))
 masked = { max-threads = 4 }
 
 [[profile.default.overrides]]
-filter = "package(vos-pvm-recair) | package(vos-pvm-device)"
+filter = "package(vos-pvm-recursion) | package(vos-pvm-device)"
 test-group = "masked"
 
 [[profile.gate.overrides]]
-filter = "package(vos-pvm-recair) | package(vos-pvm-device)"
+filter = "package(vos-pvm-recursion) | package(vos-pvm-device)"
 test-group = "masked"

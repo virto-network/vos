@@ -47,7 +47,7 @@ use crate::fold::{
 use crate::gadgets::leaf_hash;
 use crate::leaf::preimage;
 use crate::masked::{MaskRng, MaskStats};
-use crate::prove::{CircuitError, RecairProof, prove_masked_on};
+use crate::prove::{CircuitError, RecursionProof, prove_masked_on};
 use crate::value::{NoValue, Value};
 use crate::verifier::WitnessError;
 use crate::verifier::witness::{digest_wires, pack};
@@ -219,7 +219,7 @@ pub fn prove_masked(
     Ok((wrap_proof(proof), stats))
 }
 
-fn wrap_proof(proof: RecairProof<Blake2bMerkleHasher>) -> WrapProof {
+fn wrap_proof(proof: RecursionProof<Blake2bMerkleHasher>) -> WrapProof {
     WrapProof {
         format_version: proof.format_version,
         log_sizes: proof.log_sizes,

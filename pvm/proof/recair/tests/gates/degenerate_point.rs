@@ -41,12 +41,12 @@ use stwo::core::utils::bit_reverse_index;
 use stwo::core::verifier::VerificationError;
 use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_recair::fold::child::ChildShape;
-use vos_pvm_recair::verifier::circle::Point;
-use vos_pvm_recair::verifier::deep::{self, DeepPlan, Item};
-use vos_pvm_recair::verifier::witness::pack;
-use vos_pvm_recair::verifier::{SegmentShape, StarkShape};
-use vos_pvm_recair::{Context, Finalized};
+use vos_pvm_recursion::fold::child::ChildShape;
+use vos_pvm_recursion::verifier::circle::Point;
+use vos_pvm_recursion::verifier::deep::{self, DeepPlan, Item};
+use vos_pvm_recursion::verifier::witness::pack;
+use vos_pvm_recursion::verifier::{SegmentShape, StarkShape};
+use vos_pvm_recursion::{Context, Finalized};
 
 use crate::common::{Rng, WINDOW_LOG_SIZES, WINDOW_MASK};
 use crate::forge::{DEEP_ALI, Forgery, LOGUP, assert_accepted, assert_refused, hash_of};

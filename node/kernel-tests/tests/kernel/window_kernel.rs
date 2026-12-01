@@ -521,7 +521,7 @@ fn the_windows_leaves_and_folds_prove_and_verify() {
     let (blob, record) = cut::kernel_of("window", attest);
     let trace = traced(attest, &blob);
     let ((program, entry), elapsed, peak) = common::measured(|| {
-        vos_pvm_recair::leaf::kernel_program(
+        vos_pvm_recursion::leaf::kernel_program(
             &blob,
             &record,
             vos_pvm_compiler::TRANSPILER_VERSION,
@@ -542,7 +542,7 @@ fn the_windows_leaves_and_folds_prove_and_verify() {
         usize::from(class.pages),
     );
     assert!(bounds.len() >= 2, "{bounds:?}");
-    let fold = vos_pvm_recair::fold::FoldCircuit::new();
+    let fold = vos_pvm_recursion::fold::FoldCircuit::new();
     let (word, elapsed, _) = common::measured(|| fold.hash());
     eprintln!("the fold circuit's hash in {:.1}s", elapsed.as_secs_f64());
     let mut cursor = SegmentCursor::new(&trace.side_note);

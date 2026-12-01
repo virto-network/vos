@@ -3,7 +3,7 @@
 //! recursion AIR's padded shape, 2^16 `p2`, 2^17 `qm31` and 2^16 `h8` rows.
 //!
 //! **A bound, without building the circuit.** The leaf is the in-AIR
-//! verifier of a segment of the class (`vos_pvm_recair::verifier`) plus its own
+//! verifier of a segment of the class (`vos_pvm_recursion::verifier`) plus its own
 //! work, and its rows follow from the shape by the verifier's structure:
 //! - **the chips' AIR** ([`CHIPS`], [`RELATIONS`]): each chip's preprocessed
 //!   columns, its main and interaction columns as runs of masks, the
@@ -630,7 +630,7 @@ fn clean_blocks(
 }
 
 /// DEEP's once rows: the powers of `α` the chains and the constants read,
-/// as `vos_pvm_recair::verifier::deep::prepare` takes them, and each
+/// as `vos_pvm_recursion::verifier::deep::prepare` takes them, and each
 /// point's own.
 fn once_rows(by_point: &BTreeMap<u64, Vec<usize>>, items: &mut Items) -> usize {
     let (mut powers, mut conjugates) = (BTreeSet::new(), BTreeSet::new());
@@ -669,7 +669,7 @@ fn once_rows(by_point: &BTreeMap<u64, Vec<usize>>, items: &mut Items) -> usize {
     squarings + products + conjugates.len() + point_rows
 }
 
-/// A leaf's rows by the verifier's pieces, as `vos_pvm_recair`'s context counts
+/// A leaf's rows by the verifier's pieces, as `vos_pvm_recursion`'s context counts
 /// them (`Context::piece`): `[p2, qm31, h8]` each.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Terms {
@@ -889,7 +889,7 @@ mod tests {
         }
     }
 
-    /// The window kernel's class-1 leaf, as `vos_pvm_recair` builds it: its rows
+    /// The window kernel's class-1 leaf, as `vos_pvm_recursion` builds it: its rows
     /// by piece, its DEEP plan's 16 points, and the finalizing's allowance.
     #[test]
     fn the_window_kernels_leaf_is_counted() {

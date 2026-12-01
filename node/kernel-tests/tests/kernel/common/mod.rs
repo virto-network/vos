@@ -5,7 +5,7 @@
 
 pub use vos_pvm_proof_testkit::*;
 
-/// The wraps' files, read by `vos-pvm-recair`'s `wrap_files` check.
+/// The wraps' files, read by `vos-pvm-recursion`'s `wrap_files` check.
 #[path = "../../../../../pvm/proof/recair/tests/common/wrap_files.rs"]
 mod wrap_files;
 
@@ -73,7 +73,7 @@ pub fn wrap_root(
     root: &NodeRun,
     wrap: &mut Tally,
 ) -> ([u32; vos_pvm_final_verifier::PUBLIC_WORDS], Vec<u8>) {
-    use vos_pvm_recair::wrap::{self, WrapCircuit};
+    use vos_pvm_recursion::wrap::{self, WrapCircuit};
 
     let circuit = WrapCircuit::get();
     let (values, statement) = circuit
@@ -121,7 +121,7 @@ pub fn resident_peak_mib(reset: bool) -> u64 {
 }
 
 /// A finalized wrap circuit's witness proved masked under
-/// `format::MASKED_WRAP` (`vos_pvm_recair::wrap::prove`), within 4.5 GiB of
+/// `format::MASKED_WRAP` (`vos_pvm_recursion::wrap::prove`), within 4.5 GiB of
 /// heap and 8 GiB of resident memory, its revealed functionals within the
 /// format's count, its bytes the fixed layout, and verified by the final
 /// verifier's masked verifier at the preprocessed root the format pins: its
@@ -130,21 +130,21 @@ pub fn resident_peak_mib(reset: bool) -> u64 {
 /// the bytes, the proving time and the peak heap.
 fn masked_wrap(
     name: &str,
-    finalized: &vos_pvm_recair::Finalized<stwo::core::fields::qm31::SecureField>,
+    finalized: &vos_pvm_recursion::Finalized<stwo::core::fields::qm31::SecureField>,
     words: &[u32; vos_pvm_final_verifier::PUBLIC_WORDS],
 ) -> (Vec<u8>, std::time::Duration, u64) {
     use stwo::core::vcs::blake2b_hash::Blake2bHash;
     use vos_pvm_final_verifier::masked;
-    use vos_pvm_recair::masked::MaskRng;
+    use vos_pvm_recursion::masked::MaskRng;
 
     let load = load();
     resident_peak_mib(true);
     let ((proof, stats), proving, peak_mib) = measured(|| {
-        vos_pvm_recair::wrap::prove_masked(finalized, MaskRng::default())
+        vos_pvm_recursion::wrap::prove_masked(finalized, MaskRng::default())
             .expect("the masked wrap proves")
     });
     let resident_mib = resident_peak_mib(false);
-    let bytes = vos_pvm_recair::wrap::proof_bytes(&proof).expect("format 39's bytes");
+    let bytes = vos_pvm_recursion::wrap::proof_bytes(&proof).expect("format 39's bytes");
     eprintln!(
         "{name}'s masked wrap (format 39): proved in {:.2}s, its peak heap {peak_mib} MiB, the \
          process's peak resident {resident_mib} MiB, {} bytes (fixed layout); R1 {:.1} ms, {} \

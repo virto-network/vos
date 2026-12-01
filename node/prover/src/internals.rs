@@ -33,7 +33,7 @@ pub struct Internals {
     /// Each boundary's registers, φ0..φ12 (φ9..φ12, the io-hash, public).
     pub registers: Vec<[u64; 13]>,
     /// The masked wrap's randomness, each value named by what it is
-    /// (`vos_pvm_recair::masked::Drawn`): its attempts' entropy and seeds,
+    /// (`vos_pvm_recursion::masked::Drawn`): its attempts' entropy and seeds,
     /// its witness digest, its blinding values and the seeds of its mask,
     /// salt and `R` columns.
     pub wrap_randomness: Vec<(String, Vec<u8>)>,

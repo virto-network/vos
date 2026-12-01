@@ -51,7 +51,7 @@ fn a_device_kernels_shape_holds_no_blake2b() {
 #[test]
 fn every_path_shape_proves_under_one_device_program() {
     use vos_pvm_device::{FORMAT, MAX_PROOF_BYTES, Program, auth_reference, claim_io, encode};
-    use vos_pvm_recair::masked::MaskRng;
+    use vos_pvm_recursion::masked::MaskRng;
     let blob = kernel("device", "auth");
     let program = Program::sized_for(
         FORMAT.number,
@@ -174,7 +174,7 @@ fn sdk_form_kernels_run_within_the_lean_kernels_steps() {
 #[test]
 fn sdk_form_kernels_prove_under_their_programs() {
     use vos_pvm_device::{FORMAT, Program, encode};
-    use vos_pvm_recair::masked::MaskRng;
+    use vos_pvm_recursion::masked::MaskRng;
     let full: Vec<usize> = (0..32).collect();
     let cases = [
         (
@@ -306,7 +306,7 @@ fn a_reference_program_returns_its_kernels_reference_arguments() {
 #[test]
 fn a_headroom_raises_every_log_size() {
     use vos_pvm_device::{FORMAT, Program, encode};
-    use vos_pvm_recair::masked::MaskRng;
+    use vos_pvm_recursion::masked::MaskRng;
     let (kernel, reference, _) = release(&credentials(), "owner");
     let program = Program::from_kernel(
         FORMAT.number,

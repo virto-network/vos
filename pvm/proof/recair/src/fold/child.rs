@@ -46,7 +46,7 @@ use crate::circuit::Qm31Op;
 use crate::compile::{self, Recording};
 use crate::context::{Context, Var};
 use crate::gadgets::TranscriptGadget;
-use crate::prove::{FORMAT, RecairProof, circuit_hash_of, hashed_params, prefix};
+use crate::prove::{FORMAT, RecursionProof, circuit_hash_of, hashed_params, prefix};
 use crate::value::Value;
 use crate::verifier::bits::linear;
 use crate::verifier::channel::Channel;
@@ -140,7 +140,7 @@ impl ChildShape {
     }
 
     /// Refuses a proof of another format, configuration or log sizes.
-    pub fn check(&self, proof: &RecairProof) -> Result<(), ShapeMismatch> {
+    pub fn check(&self, proof: &RecursionProof) -> Result<(), ShapeMismatch> {
         if proof.format_version != FORMAT.number {
             return Err(ShapeMismatch::Format {
                 circuit: FORMAT.number,
@@ -188,7 +188,7 @@ impl<V: Value> ChildValues<V> {
 /// shape mismatch first.
 pub fn recursion_data(
     shape: &ChildShape,
-    proof: &RecairProof,
+    proof: &RecursionProof,
 ) -> Result<RecursionData, WitnessError> {
     shape.check(proof)?;
     let stark = &proof.stark_proof;
@@ -226,7 +226,7 @@ impl ChildValues<SecureField> {
     ///
     /// # Errors
     /// As [`recursion_data`].
-    pub fn from_proof(shape: &ChildShape, proof: &RecairProof) -> Result<Self, WitnessError> {
+    pub fn from_proof(shape: &ChildShape, proof: &RecursionProof) -> Result<Self, WitnessError> {
         let data = recursion_data(shape, proof)?;
         let stark = &proof.stark_proof;
         let drawn = drawn_positions(&shape.stark, &data);

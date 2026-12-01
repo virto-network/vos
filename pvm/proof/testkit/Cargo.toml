@@ -18,7 +18,7 @@ vos-pvm-compiler = { workspace = true }
 vos-pvm-program = { workspace = true }
 vos-pvm-poseidon2 = { workspace = true }
 vos-pvm-proof = { workspace = true }
-vos-pvm-recair = { workspace = true, features = ["recursion"] }
+vos-pvm-recursion = { workspace = true, features = ["recursion"] }
 vos-pvm-final-verifier = { workspace = true }
 vos-statement = { workspace = true, features = ["model-judge"] }
 vos-abi = { workspace = true }

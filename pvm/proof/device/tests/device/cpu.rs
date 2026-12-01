@@ -12,7 +12,7 @@ use vos_pvm_device::masked::{DeviceProgram, prove_device_forced, verify_device};
 use vos_pvm_proof::chips::CpuColumns;
 use vos_pvm_proof::core::ecall::{ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
 use vos_pvm_proof::format::{ChannelKind, Format};
-use vos_pvm_recair::masked::{Checks, MaskRng};
+use vos_pvm_recursion::masked::{Checks, MaskRng};
 
 use crate::support::{
     HEAP, RO_BASE, RW_BASE, blob, io_and_halt, program, prove, run, small_format, verify, witness,

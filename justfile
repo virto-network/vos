@@ -83,7 +83,7 @@ bench-segments:
 # statements judged at the model venue against the space's anchors, the
 # fixtures checked against their generator and judged in Wasm, and the
 # bench's guests proved end to end and refused when tampered with.
-# The repository's constants (`H_fold`, `vos-pvm-recair`'s, and the known
+# The repository's constants (`H_fold`, `vos-pvm-recursion`'s, and the known
 # programs' ids, `vos-kernel-tests`') are recomputed with and without
 # `debug-internals`, and the prover worker's throughput at
 # the default window length is measured (`vos-kernel-tests`' `throughput`).
@@ -97,7 +97,7 @@ bench-segments:
 # `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just test-proof`.
 # They cover every admitted format, the Poseidon2-M31 segment format among
 # them; the verifier's suite runs in `check` and `gate`.
-# Then the masking's heavy gates (`vos-pvm-recair`'s and `vos-pvm-device`'s
+# Then the masking's heavy gates (`vos-pvm-recursion`'s and `vos-pvm-device`'s
 # `heavy-gates`): the
 # leakage tests at a medium N (500 proofs a witness on the small circuit, 16
 # on the real wrap, 64 a witness on the device segment; `LEAKAGE_N`,
@@ -123,9 +123,9 @@ test-proof: build-test-actors build-programs build-final-verify judge-wasm build
         -- --exact --test-threads=1 }
     cargo test -p vos-kernel-tests --features debug-internals --test kernel reads:: -- --test-threads=1
     cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1
-    cargo test -p vos-pvm-recair --features heavy-gates --test circuit --test recursion -- leakage heavy --test-threads=1
+    cargo test -p vos-pvm-recursion --features heavy-gates --test circuit --test recursion -- leakage heavy --test-threads=1
     cargo test -p vos-pvm-device --features heavy-gates --test device -- leakage heavy --test-threads=1
-    cargo test -p vos-pvm-recair --test recursion wrap_files:: -- --test-threads=1
+    cargo test -p vos-pvm-recursion --test recursion wrap_files:: -- --test-threads=1
     just test-carriers
 
 # The proving gates' counts only a proving run measures, written anew
@@ -135,9 +135,9 @@ test-proof: build-test-actors build-programs build-final-verify judge-wasm build
 # (`node/kernel-tests/tests/counts.txt`). Under the 12 GiB limit
 # `test-proof` names; in no tier, as `repin` is in none.
 repin-proof: build-test-actors build-programs build-final-verify judge-wasm
-    with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recair --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1 }
+    with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1 }
     with-env { VOS_PINS: "write" } { cargo test -p vos-kernel-tests --features debug-internals --test kernel kernel_shape::the_predicate_wraps -- --exact --test-threads=1 }
-    cargo test -p vos-pvm-recair --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1
+    cargo test -p vos-pvm-recursion --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1
     cargo test -p vos-kernel-tests --features debug-internals --test kernel kernel_shape::the_predicate_wraps -- --exact --test-threads=1
     git status --porcelain -- pvm/proof/counts.txt node/kernel-tests/tests/counts.txt
 
@@ -300,7 +300,7 @@ doc-check:
 # rule.
 clippy:
     cargo clippy --workspace --all-targets --quiet -- -D warnings
-    cargo clippy -p vos-pvm-recair --no-default-features --lib --quiet -- -D warnings
+    cargo clippy -p vos-pvm-recursion --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p merkle-crdt --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p vraft --lib --quiet -- -D warnings
     cargo clippy -p vos-venue --all-targets --quiet -- -D warnings
@@ -455,15 +455,15 @@ blobs-lock: build-blobs
 repin: locks blobs-lock facility-release
     with-env { VOS_PINS: "write" } { cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned }
     cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned
-    with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recair --test recursion constants:: -- --test-threads=1 }
+    with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion constants:: -- --test-threads=1 }
     with-env { VOS_PINS: "write" } { cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1 }
     rustfmt --edition 2024 pvm/proof/recair/src/constants.rs node/kernel-tests/src/constants.rs
-    cargo test -p vos-pvm-recair --test recursion constants:: -- --test-threads=1
+    cargo test -p vos-pvm-recursion --test recursion constants:: -- --test-threads=1
     cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1
     just fixtures
     with-env { VOS_PINS: "write" } { cargo test -p vos-statement --features fixtures --test fixtures every_fixture_is_judged_on_the_jam_only_host_as_recorded -- --exact }
     with-env { VOS_PINS: "write" } { cargo test -p vos-statement-service --test service a_140_kib_extrinsic_is_read_as_the_proof -- --exact }
-    with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recair --test recursion masked::the_masked_wrap_verifies_on_the_jam_only_host -- --exact }
+    with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion masked::the_masked_wrap_verifies_on_the_jam_only_host -- --exact }
     just conformance
     just kit-lock
     let moved = (git status --porcelain -- blobs.lock node/light/android/release node/light/tests/device.pins \
@@ -810,7 +810,7 @@ check-no-leaks: (_forbidden "tools" "venue-model" "venue-mock" "seeded-masks" "d
 # target, for wasm32 with every nightly feature refused (their source
 # builds on stable), and for the PVM
 # with the standard library built from source, with the venue's JAM refine
-# program, which `vos-pvm-recair`'s wrap tests and the fixtures' and the
+# program, which `vos-pvm-recursion`'s wrap tests and the fixtures' and the
 # end-to-end tests run on the JAM-only host: `final-verify.elf`, the
 # harness's refine program, linking format 39 and accepting nothing
 # without a proof; and the JAM statements service's program,
@@ -1039,13 +1039,13 @@ deny:
 
 # The device verifier built alone, ingress's build (`vos-pvm-device`
 # without its `prover` feature): it builds and lints clean, and its normal
-# dependencies hold neither the prover (`vos-pvm-recair`), nor the runtime
+# dependencies hold neither the prover (`vos-pvm-recursion`), nor the runtime
 # and its recompiler (`vos-pvm`), nor `rayon`.
 check-device-verifier:
     cargo clippy -p vos-pvm-device --no-default-features --quiet -- -D warnings
     let crates = (cargo tree -p vos-pvm-device --no-default-features -e normal --prefix none \
         | lines | each {|line| $line | split row ' ' | first } | uniq); \
-    let linked = ($crates | where {|name| $name in ["vos-pvm", "vos-pvm-recair", "rayon"] }); \
+    let linked = ($crates | where {|name| $name in ["vos-pvm", "vos-pvm-recursion", "rayon"] }); \
     if not ($linked | is-empty) { error make { msg: $"the device verifier links ($linked | str join ', ')" } }; \
     print "the device verifier links neither the prover, nor the runtime, nor rayon"
 
@@ -1140,10 +1140,10 @@ gate: fmt-check clippy doc-check deny check-locks check-layers check-device-veri
     cargo nextest run --profile gate --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash
-    cargo test -p vos-pvm-recair --test recursion --test gates -- --test-threads=4 --skip wrap_files::
+    cargo test -p vos-pvm-recursion --test recursion --test gates -- --test-threads=4 --skip wrap_files::
     cargo nextest run --profile gate -p vos-pvm-proof --lib --test verifier
     cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
-    cargo test --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-pvm-recair --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures --doc
+    cargo test --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures --doc
     just test-gateway-onion
     just test-light-tor
     just test-gateway-ssh

@@ -9,11 +9,11 @@ use std::time::Instant;
 use stwo::core::fields::qm31::SecureField;
 use stwo_constraint_framework::expr::{BaseExpr, ExprEvaluator, ExtExpr};
 use stwo_constraint_framework::{FrameworkEval, InfoEvaluator};
-use vos_pvm_recair::{circuit_commitment, prove, verify};
 use vos_pvm_recair_air::gate::GateRelation;
 use vos_pvm_recair_air::h8::H8Eval;
 use vos_pvm_recair_air::p2::P2Eval;
 use vos_pvm_recair_air::qm31::Qm31Eval;
+use vos_pvm_recursion::{circuit_commitment, prove, verify};
 
 use common::random_circuit;
 
@@ -215,9 +215,9 @@ fn a_three_component_multi_fraction_logup_proves_at_three_log_sizes() {
 
 /// A circuit of 8 to 32 rows in each component, every row's fractions
 /// live.
-fn small_circuit() -> vos_pvm_recair::Context<SecureField> {
-    use vos_pvm_recair::gadgets::{TranscriptGadget, leaf_hash, node};
-    use vos_pvm_recair::{Context, Message};
+fn small_circuit() -> vos_pvm_recursion::Context<SecureField> {
+    use vos_pvm_recursion::gadgets::{TranscriptGadget, leaf_hash, node};
+    use vos_pvm_recursion::{Context, Message};
 
     let mut rng = common::Rng::new(5);
     let mut context = Context::<SecureField>::with_outputs(1);

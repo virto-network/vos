@@ -105,7 +105,7 @@ postcard = { version = "1", features = ["alloc"] }
 # verified on the recursion AIR, folded and wrapped; the fixtures' masked
 # wraps, from the seeded seam (`seeded-masks`, a dev edge: no production
 # build has it).
-vos-pvm-recair = { workspace = true, features = ["recursion", "seeded-masks"] }
+vos-pvm-recursion = { workspace = true, features = ["recursion", "seeded-masks"] }
 # The golden statements: their types, the venue's check, the fixtures'
 # encoding, and the venue's JAM refine program on the JAM-only host.
 vos-statement = { workspace = true, features = ["fixtures"] }

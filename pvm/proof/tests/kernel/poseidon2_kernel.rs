@@ -148,7 +148,7 @@ fn a_node_kernels_poseidon2_calls_prove_through_segments() {
         );
     }
 
-    let (program, entry) = vos_pvm_recair::leaf::kernel_program(
+    let (program, entry) = vos_pvm_recursion::leaf::kernel_program(
         &blob,
         &record,
         vos_pvm_compiler::TRANSPILER_VERSION,
@@ -200,7 +200,7 @@ fn a_node_kernels_poseidon2_calls_prove_through_segments() {
 fn a_node_kernels_run_proves_to_its_final_proof() {
     let blob = blob_of(15_000, 0);
     let record = record(&blob);
-    let (program, entry) = vos_pvm_recair::leaf::kernel_program(
+    let (program, entry) = vos_pvm_recursion::leaf::kernel_program(
         &blob,
         &record,
         vos_pvm_compiler::TRANSPILER_VERSION,
@@ -209,7 +209,7 @@ fn a_node_kernels_run_proves_to_its_final_proof() {
     .expect("the kernel's program");
     let trace = trace_kernel(&blob, &witness(), 100_000_000).expect("halts");
     let (bytes, stats) =
-        vos_pvm_recair::tree::prove_final(&program, &entry, &trace.side_note).expect("proves");
+        vos_pvm_recursion::tree::prove_final(&program, &entry, &trace.side_note).expect("proves");
     eprintln!(
         "prove_final: {} segments, {} leaves, {} folds in {:.2}s (the wrap {:.2}s), {} bytes",
         stats.segments,
@@ -321,7 +321,7 @@ fn a_call_without_its_row_is_refused_on_a_node_segment() {
 fn a_node_kernels_seventeen_page_class_proves_in_its_leaf() {
     let blob = blob_reading(ARGUMENT);
     let record = record(&blob);
-    let (program, entry) = vos_pvm_recair::leaf::kernel_program(
+    let (program, entry) = vos_pvm_recursion::leaf::kernel_program(
         &blob,
         &record,
         vos_pvm_compiler::TRANSPILER_VERSION,
@@ -371,7 +371,7 @@ fn a_witness_read_past_the_largest_class_is_refused_as_a_shape() {
     let record = record(&blob);
     let largest = record.shape.classes.iter().map(|class| class.pages).max();
     assert_eq!(largest, Some(17));
-    let (program, _) = vos_pvm_recair::leaf::kernel_program(
+    let (program, _) = vos_pvm_recursion::leaf::kernel_program(
         &blob,
         &record,
         vos_pvm_compiler::TRANSPILER_VERSION,

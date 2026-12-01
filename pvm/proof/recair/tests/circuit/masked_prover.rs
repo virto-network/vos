@@ -1,4 +1,4 @@
-//! The masked prover (`vos_pvm_recair::masked`) on small circuits: the mask
+//! The masked prover (`vos_pvm_recursion::masked`) on small circuits: the mask
 //! keeps a column on its domain, R1 refuses a randomizer too small for what
 //! the proof reveals, the FRI mask's DEEP coefficients span QM31, an invalid
 //! witness is refused, a one-component set is refused by the prover and the
@@ -29,18 +29,18 @@ use stwo::prover::{ComponentProver, ProvingError};
 use stwo_constraint_framework::preprocessed_columns::PreProcessedColumnId;
 use stwo_constraint_framework::{FrameworkComponent, TraceLocationAllocator};
 use vos_pvm_proof::format::{DeepBatching, Format, FormatParams, MASKED_WRAP, Masking};
-use vos_pvm_recair::masked::{
-    MaskRng, MaskStats, MaskedProvers, MaskedTrace, prove_masked, rank_m31,
-};
-use vos_pvm_recair::prove::{prove_masked_on, prove_masked_tampered};
-use vos_pvm_recair::trace::{self, FirstRowFraction};
-use vos_pvm_recair::{CircuitError, Finalized, RecairProof};
 use vos_pvm_recair_air::gate::{GateRelation, Layout, public_logup_sum};
 use vos_pvm_recair_air::masking::{
     BlindRelation, MaskedComponents, MaskedEval, Rebound, blinded_components, blinds_its_sums,
 };
 use vos_pvm_recair_air::p2::{self, P2Eval};
 use vos_pvm_recair_air::wrap::WrapComponents;
+use vos_pvm_recursion::masked::{
+    MaskRng, MaskStats, MaskedProvers, MaskedTrace, prove_masked, rank_m31,
+};
+use vos_pvm_recursion::prove::{prove_masked_on, prove_masked_tampered};
+use vos_pvm_recursion::trace::{self, FirstRowFraction};
+use vos_pvm_recursion::{CircuitError, Finalized, RecursionProof};
 
 /// Each component's rows in the small circuits.
 pub(crate) const LOG_SIZE: u32 = 9;
@@ -93,7 +93,7 @@ pub(crate) fn wrap_layout(log_sizes: &[u32; 3]) -> WrapComponents {
 }
 
 /// A small circuit's proof on `MC`.
-pub(crate) type Proof<MC> = RecairProof<<MC as MerkleChannel>::H>;
+pub(crate) type Proof<MC> = RecursionProof<<MC as MerkleChannel>::H>;
 
 /// A small circuit proved masked on `MC`, as the wrap is proved.
 pub(crate) fn prove<MC: MerkleChannel>(
@@ -119,7 +119,7 @@ pub(crate) fn public_sum(outputs: &[SecureField], relation: &GateRelation) -> Se
 /// The circuit a small proof is checked against: the preprocessed root it
 /// commits, read back, so its checks run past the circuit's. The circuit's
 /// pin is the wrap's tests' (`recursion::masked`) and the device's.
-pub(crate) fn own_circuit<H: MerkleHasherLifted>(proof: &RecairProof<H>) -> H::Hash {
+pub(crate) fn own_circuit<H: MerkleHasherLifted>(proof: &RecursionProof<H>) -> H::Hash {
     proof.stark_proof.commitments[0]
 }
 

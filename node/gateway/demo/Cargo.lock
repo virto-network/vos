@@ -8341,7 +8341,7 @@ dependencies = [
  "vos-node",
  "vos-pvm-device",
  "vos-pvm-precompiles",
- "vos-pvm-recair",
+ "vos-pvm-recursion",
  "vos-testkit",
  "vos-wire",
  "zeroize",
@@ -8525,8 +8525,8 @@ dependencies = [
  "vos-pvm-final-verifier",
  "vos-pvm-precompiles",
  "vos-pvm-proof",
- "vos-pvm-recair",
  "vos-pvm-recair-air",
+ "vos-pvm-recursion",
 ]
 
 [[package]]
@@ -8589,7 +8589,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-pvm-recair"
+name = "vos-pvm-recair-air"
+version = "0.1.0"
+dependencies = [
+ "num-traits",
+ "stwo",
+ "stwo-constraint-framework",
+ "vos-pvm-poseidon2",
+]
+
+[[package]]
+name = "vos-pvm-recursion"
 version = "0.1.0"
 dependencies = [
  "blake2 0.10.6",
@@ -8609,16 +8619,6 @@ dependencies = [
  "vos-pvm-precompiles",
  "vos-pvm-proof",
  "vos-pvm-recair-air",
-]
-
-[[package]]
-name = "vos-pvm-recair-air"
-version = "0.1.0"
-dependencies = [
- "num-traits",
- "stwo",
- "stwo-constraint-framework",
- "vos-pvm-poseidon2",
 ]
 
 [[package]]

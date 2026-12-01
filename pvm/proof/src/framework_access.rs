@@ -1,6 +1,6 @@
 //! Public access to framework types for the segment's native verifier
 //! ([`crate::standalone`]) and the recursion's in-AIR verifier
-//! (`vos-pvm-recair`'s fold child), without the `SideNote` or the trace
+//! (`vos-pvm-recursion`'s fold child), without the `SideNote` or the trace
 //! generation.
 
 use crate::prelude::*;

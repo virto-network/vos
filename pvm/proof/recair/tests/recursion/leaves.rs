@@ -26,8 +26,8 @@ use vos_pvm_proof::recursion::{RecursionData, extract_recursion_data};
 use vos_pvm_proof::{
     Proof, SideNote, chip_idx, prove_chip_isolated_format, verify_with_explicit_components,
 };
-use vos_pvm_recair::verifier::{SegmentShape, SegmentValues, verify_segment};
-use vos_pvm_recair::{Context, NoValue};
+use vos_pvm_recursion::verifier::{SegmentShape, SegmentValues, verify_segment};
+use vos_pvm_recursion::{Context, NoValue};
 
 // ── COMPARE's leaf ─────────────────────────────────────────────────────────
 
@@ -122,11 +122,11 @@ fn compares_leaf_verifies_proves_and_verifies() {
 
     let finalized = context.finalize().expect("the wiring checks");
     let started = std::time::Instant::now();
-    let proof = vos_pvm_recair::prove(&finalized.circuit, &finalized.witness).expect("proves");
+    let proof = vos_pvm_recursion::prove(&finalized.circuit, &finalized.witness).expect("proves");
     let proving = started.elapsed();
-    let (_, hash) = vos_pvm_recair::circuit_commitment(&finalized.circuit).unwrap();
+    let (_, hash) = vos_pvm_recursion::circuit_commitment(&finalized.circuit).unwrap();
     let started = std::time::Instant::now();
-    vos_pvm_recair::verify(proof, &hash).expect("verifies");
+    vos_pvm_recursion::verify(proof, &hash).expect("verifies");
     eprintln!(
         "COMPARE's leaf, padded to 2^{:?}: proved in {:.3}s, verified in {:.3}s",
         finalized.circuit.log_sizes(),

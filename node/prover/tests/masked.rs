@@ -59,7 +59,7 @@ fn a_kernel_is_read_from_its_blob_alone() {
             .unwrap();
         record.method = installed.method;
         assert_eq!(&record, installed);
-        let (program, _) = vos_pvm_recair::leaf::kernel_program(
+        let (program, _) = vos_pvm_recursion::leaf::kernel_program(
             blob,
             installed,
             vos_pvm_compiler::TRANSPILER_VERSION,

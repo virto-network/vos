@@ -47,7 +47,7 @@ use vos_light::{
     AuthWitness, Call, DEVICE_FORMAT, DeviceProgram, Proven, Prover, ProverConfig, Threads,
     TreeKeeper,
 };
-use vos_pvm_recair::masked::{MaskRng, drawn_in};
+use vos_pvm_recursion::masked::{MaskRng, drawn_in};
 use vos_wire::credentials::{AuthClaim, Path, Siblings};
 use vos_wire::ingress::CredentialRefusal;
 

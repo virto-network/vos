@@ -40,10 +40,10 @@ use vos_pvm_proof::framework_access::{
 };
 use vos_pvm_proof::poseidon2::Poseidon2M31Channel;
 use vos_pvm_proof::recursion::reconstruct_oods_for_recursion;
-use vos_pvm_recair::compile::{
+use vos_pvm_recursion::compile::{
     self, Compiled, OodsValues, Operand, Recording, Row, compose, compose_values,
 };
-use vos_pvm_recair::{Context, NoValue, Value, Var};
+use vos_pvm_recursion::{Context, NoValue, Value, Var};
 
 use common::Rng;
 
@@ -472,7 +472,7 @@ fn every_sample_a_chip_reads_moves_its_combination() {
 }
 
 /// The recursion AIR's three components, a fold's child's AIR
-/// (`vos_pvm_recair::fold::child`), at the padded shape's log sizes: tests 1
+/// (`vos_pvm_recursion::fold::child`), at the padded shape's log sizes: tests 1
 /// and 2, each compiled constraint its recording's at random points over
 /// M31 and QM31 values, emitted and evaluated, and each component's
 /// combination the verifier's; and test 3, every input moving it.

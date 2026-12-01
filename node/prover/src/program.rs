@@ -6,16 +6,16 @@ use vos_abi::schema::Schema;
 use vos_pvm_proof::format::SEGMENT;
 
 /// The circuits' constants every statement's proof rests on, as the
-/// repository pins them (`vos_pvm_recair::constants::H_FOLD` and the final
+/// repository pins them (`vos_pvm_recursion::constants::H_FOLD` and the final
 /// verifier's `PREPROCESSED_ROOT_39`), computed here: by name, `H_FOLD` as
 /// its eight M31 words and `PREPROCESSED_ROOT_39` as its 32 bytes.
 pub fn circuits() -> Vec<(&'static str, Vec<u32>)> {
-    let wrap = vos_pvm_recair::wrap::WrapCircuit::get();
+    let wrap = vos_pvm_recursion::wrap::WrapCircuit::get();
     let bytes = |root: [u8; 32]| root.iter().map(|&byte| u32::from(byte)).collect();
     vec![
         (
             "H_FOLD",
-            vos_pvm_recair::fold::FoldCircuit::word()
+            vos_pvm_recursion::fold::FoldCircuit::word()
                 .0
                 .iter()
                 .map(|word| word.0)
@@ -49,7 +49,7 @@ pub fn program_id(elf: &[u8], method: &str) -> Result<[u32; 8], ProgramIdError> 
         .find(|(bound, _)| *bound == id.0)
         .ok_or(ProgramIdError::NoKernel)?;
     let (program, _) =
-        vos_pvm_recair::leaf::kernel_program(blob, record, derived.transpiler_version, &SEGMENT)
+        vos_pvm_recursion::leaf::kernel_program(blob, record, derived.transpiler_version, &SEGMENT)
             .map_err(ProgramIdError::Kernel)?;
     Ok(program.id().0)
 }

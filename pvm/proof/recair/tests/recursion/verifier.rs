@@ -43,21 +43,21 @@ use vos_pvm_proof::pcs::{FsChannel, StarkProofAny};
 use vos_pvm_proof::poseidon2::{P2Hash, P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use vos_pvm_proof::recursion::{RecursionData, extract_recursion_data};
 use vos_pvm_proof::{Proof, chip_idx};
-use vos_pvm_recair::gadgets::TranscriptGadget;
-use vos_pvm_recair::verifier::bits::{
+use vos_pvm_recursion::gadgets::TranscriptGadget;
+use vos_pvm_recursion::verifier::bits::{
     assert_trailing_zeros, assert_u16_limbs, check_word_bits, guess_bits,
 };
-use vos_pvm_recair::verifier::channel::{Channel, u64_wire};
-use vos_pvm_recair::verifier::circle::{Point, domain_point};
-use vos_pvm_recair::verifier::fri::{FriCommitment, verify_query};
-use vos_pvm_recair::verifier::logup::{BoundaryRelations, Challenges};
-use vos_pvm_recair::verifier::merkle::{ExpandError, expand_decommitment, verify_opening};
-use vos_pvm_recair::verifier::stark::{CompiledInput, preprocessed_bits};
-use vos_pvm_recair::verifier::witness::digest_wires;
-use vos_pvm_recair::verifier::{
+use vos_pvm_recursion::verifier::channel::{Channel, u64_wire};
+use vos_pvm_recursion::verifier::circle::{Point, domain_point};
+use vos_pvm_recursion::verifier::fri::{FriCommitment, verify_query};
+use vos_pvm_recursion::verifier::logup::{BoundaryRelations, Challenges};
+use vos_pvm_recursion::verifier::merkle::{ExpandError, expand_decommitment, verify_opening};
+use vos_pvm_recursion::verifier::stark::{CompiledInput, preprocessed_bits};
+use vos_pvm_recursion::verifier::witness::digest_wires;
+use vos_pvm_recursion::verifier::{
     SegmentShape, SegmentValues, ShapeMismatch, WitnessError, deep, logup, oods, verify_segment,
 };
-use vos_pvm_recair::{Bit, Context, NoValue, Var};
+use vos_pvm_recursion::{Bit, Context, NoValue, Var};
 
 /// A real proof, its circuit's shape, its values and the native verifier's
 /// record of it.
@@ -83,7 +83,7 @@ impl Real {
 
     /// Each query's position in draw order.
     fn drawn(&self) -> Vec<usize> {
-        vos_pvm_recair::verifier::witness::drawn_positions(&self.shape.stark, &self.data)
+        vos_pvm_recursion::verifier::witness::drawn_positions(&self.shape.stark, &self.data)
     }
 
     /// The native first-layer value at `position`.
@@ -233,14 +233,14 @@ fn the_verifier_circuit_proves_and_verifies() {
     verify_segment(&mut context, &real.shape, &real.values);
     let finalized = context.finalize().expect("the wiring checks");
     let started = std::time::Instant::now();
-    let proof = vos_pvm_recair::prove(&finalized.circuit, &finalized.witness).expect("proves");
+    let proof = vos_pvm_recursion::prove(&finalized.circuit, &finalized.witness).expect("proves");
     eprintln!(
         "the fixture's verifier circuit, {:?} rows, proved in {:.2}s",
         finalized.circuit.log_sizes(),
         started.elapsed().as_secs_f64()
     );
-    let (_, hash) = vos_pvm_recair::circuit_commitment(&finalized.circuit).unwrap();
-    vos_pvm_recair::verify(proof, &hash).expect("verifies");
+    let (_, hash) = vos_pvm_recursion::circuit_commitment(&finalized.circuit).unwrap();
+    vos_pvm_recursion::verify(proof, &hash).expect("verifies");
 }
 
 // ── Tampers, composed ──────────────────────────────────────────────────────
@@ -317,7 +317,7 @@ fn every_tamper_is_refused_by_its_check() {
         &real.proof.final_state,
     );
     bytes[3] ^= 1;
-    values.boundary[0] = vos_pvm_recair::verifier::witness::pack(
+    values.boundary[0] = vos_pvm_recursion::verifier::witness::pack(
         &bytes[..4]
             .iter()
             .map(|&b| BaseField::from(b as u32))
@@ -440,7 +440,7 @@ fn an_unverified_proof_lays_out_no_values() {
         WitnessError::Unverified
     );
 
-    use vos_pvm_recair::fold::child::{ChildShape, ChildValues};
+    use vos_pvm_recursion::fold::child::{ChildShape, ChildValues};
     let mut context = Context::<SecureField>::with_outputs(2);
     let a = context.guess(SecureField::from_u32_unchecked(3, 1, 4, 1));
     let b = context.mul(a, a);
@@ -451,7 +451,7 @@ fn an_unverified_proof_lays_out_no_values() {
     let shape = ChildShape::new(proof.log_sizes);
     assert!(ChildValues::from_proof(&shape, &proof).is_ok());
     for tamper in [
-        (|p: &mut vos_pvm_recair::RecairProof| p.interaction_pow ^= 1) as fn(&mut _),
+        (|p: &mut vos_pvm_recursion::RecursionProof| p.interaction_pow ^= 1) as fn(&mut _),
         |p| p.claimed_sums[0] += SecureField::one(),
     ] {
         let mut forged = proof.clone();

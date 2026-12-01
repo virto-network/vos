@@ -47,7 +47,7 @@ pub const FORMAT: &Format = &LEAF_FOLD;
 
 /// A proof of a circuit's witness, on the Poseidon2-M31 trees unless said.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct RecairProof<H: MerkleHasherLifted = P2MerkleHasher> {
+pub struct RecursionProof<H: MerkleHasherLifted = P2MerkleHasher> {
     pub format_version: u32,
     /// `p2`, `qm31`, `h8`.
     pub log_sizes: LogSizes,
@@ -256,7 +256,7 @@ fn preprocessed_evaluations(circuit: &Circuit) -> Evaluations {
 pub fn prove(
     circuit: &Circuit,
     witness: &Witness<SecureField>,
-) -> Result<RecairProof, CircuitError> {
+) -> Result<RecursionProof, CircuitError> {
     prove_with(circuit, witness, |_| {})
 }
 
@@ -266,7 +266,7 @@ pub fn prove_with(
     circuit: &Circuit,
     witness: &Witness<SecureField>,
     tamper: impl FnOnce(&mut MainTrace),
-) -> Result<RecairProof, CircuitError> {
+) -> Result<RecursionProof, CircuitError> {
     prove_on::<P2MerkleChannel>(FORMAT, circuit, witness, tamper)
 }
 
@@ -278,7 +278,7 @@ pub fn prove_on<MC: MerkleChannel>(
     circuit: &Circuit,
     witness: &Witness<SecureField>,
     tamper: impl FnOnce(&mut MainTrace),
-) -> Result<RecairProof<MC::H>, CircuitError>
+) -> Result<RecursionProof<MC::H>, CircuitError>
 where
     SimdBackend: BackendForChannel<MC>,
 {
@@ -329,7 +329,7 @@ where
         [&components.p2, &components.qm31, &components.h8];
     let stark_proof = stwo::prover::prove::<SimdBackend, MC>(&provers, channel, scheme)
         .map_err(CircuitError::Stwo)?;
-    Ok(RecairProof {
+    Ok(RecursionProof {
         format_version: format.number,
         log_sizes,
         outputs,
@@ -348,7 +348,7 @@ pub fn prove_masked_on<MC: MerkleChannel>(
     circuit: &Circuit,
     witness: &Witness<SecureField>,
     rng: MaskRng,
-) -> Result<(RecairProof<MC::H>, MaskStats), CircuitError>
+) -> Result<(RecursionProof<MC::H>, MaskStats), CircuitError>
 where
     SimdBackend: BackendForChannel<MC>,
 {
@@ -365,7 +365,7 @@ pub fn prove_masked_tampered<MC: MerkleChannel>(
     witness: &Witness<SecureField>,
     rng: MaskRng,
     tamper: impl FnOnce(&mut MainTrace),
-) -> Result<(RecairProof<MC::H>, MaskStats), CircuitError>
+) -> Result<(RecursionProof<MC::H>, MaskStats), CircuitError>
 where
     SimdBackend: BackendForChannel<MC>,
 {
@@ -378,7 +378,7 @@ fn prove_masked_with<MC: MerkleChannel>(
     witness: &Witness<SecureField>,
     rng: MaskRng,
     tamper: impl FnOnce(&mut MainTrace),
-) -> Result<(RecairProof<MC::H>, MaskStats), CircuitError>
+) -> Result<(RecursionProof<MC::H>, MaskStats), CircuitError>
 where
     SimdBackend: BackendForChannel<MC>,
 {
@@ -418,7 +418,7 @@ where
         .try_into()
         .map_err(|_| CircuitError::TraceShape("one claimed sum per component expected"))?;
     Ok((
-        RecairProof {
+        RecursionProof {
             format_version: format.number,
             log_sizes,
             outputs: witness.outputs.clone(),
@@ -433,7 +433,7 @@ where
 /// `proof`'s transcript between its header and Stwo's protocol, its public
 /// values its outputs.
 pub(crate) fn prefix<'a>(
-    proof: &'a RecairProof,
+    proof: &'a RecursionProof,
     log_sizes: &'a [Vec<u32>; 3],
 ) -> Prefix<'a, P2Hash> {
     let commitments = &proof.stark_proof.commitments;
@@ -446,7 +446,7 @@ pub(crate) fn prefix<'a>(
 }
 
 /// The bounds a proof's vectors must meet before any is indexed.
-fn preflight(proof: &RecairProof, format: &Format) -> Result<(), VerifyError> {
+fn preflight(proof: &RecursionProof, format: &Format) -> Result<(), VerifyError> {
     let stark = &proof.stark_proof;
     if proof.format_version != format.number
         || format.kind != ProofKind::LeafFold
@@ -513,7 +513,7 @@ fn preflight(proof: &RecairProof, format: &Format) -> Result<(), VerifyError> {
 }
 
 /// Verifies `proof` against the circuit whose hash is `circuit_hash`.
-pub fn verify(proof: RecairProof, circuit_hash: &Digest) -> Result<(), VerifyError> {
+pub fn verify(proof: RecursionProof, circuit_hash: &Digest) -> Result<(), VerifyError> {
     let format = FORMAT;
     preflight(&proof, format)?;
     let stark = &proof.stark_proof;

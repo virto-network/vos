@@ -41,10 +41,10 @@ use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs_lifted::blake2b_merkle::Blake2bMerkleChannel;
 use vos_pvm_proof::format::Format;
-use vos_pvm_recair::gadgets::{TranscriptGadget, leaf_hash};
-use vos_pvm_recair::masked::MaskRng;
-use vos_pvm_recair::prove::{prove_masked_on, prove_on};
-use vos_pvm_recair::{Context, Finalized, circuit_commitment};
+use vos_pvm_recursion::gadgets::{TranscriptGadget, leaf_hash};
+use vos_pvm_recursion::masked::MaskRng;
+use vos_pvm_recursion::prove::{prove_masked_on, prove_on};
+use vos_pvm_recursion::{Context, Finalized, circuit_commitment};
 
 /// The proofs a witness: 64 in `just check`; under `heavy-gates`,
 /// `LEAKAGE_N` proofs, [`MEDIUM`] unless it is set.

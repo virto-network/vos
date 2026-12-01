@@ -29,11 +29,11 @@ use vos_pvm_proof::format::{ChannelKind, Format};
 use vos_pvm_proof::framework_access::AllLookupElements;
 use vos_pvm_proof::masked::{DeviceComponents, MaskedDeviceTrace};
 use vos_pvm_proof::poseidon2::P2MerkleChannel;
-use vos_pvm_recair::masked::{Checks, MaskRng};
-use vos_pvm_recair::trace::FirstRowFraction;
 use vos_pvm_recair_air::masking::{
     MaskedComponent, MaskedComponents, composition_log_degree_bound, sample_points,
 };
+use vos_pvm_recursion::masked::{Checks, MaskRng};
+use vos_pvm_recursion::trace::FirstRowFraction;
 
 use crate::support::{
     Proof, blob, format, program, prove, run, small_format, the_program, witness,

@@ -8,16 +8,19 @@ use stwo::core::fields::qm31::SecureField;
 use vos_pvm_poseidon2::{
     LeafSponge, M31, N_STATE, Observer, PermKind, Transcript, compress, u64_limbs,
 };
-use vos_pvm_recair::gadgets::{TranscriptGadget, leaf_hash, node};
-use vos_pvm_recair::trace::MainTrace;
-use vos_pvm_recair::{Context, Finalized, Message, P2Mode, circuit_commitment, verify};
 use vos_pvm_recair_air::{p2, qm31};
+use vos_pvm_recursion::gadgets::{TranscriptGadget, leaf_hash, node};
+use vos_pvm_recursion::trace::MainTrace;
+use vos_pvm_recursion::{Context, Finalized, Message, P2Mode, circuit_commitment, verify};
 
 use common::{Rng, digest_wires, words};
-use vos_pvm_recair::verifier::witness::pack;
+use vos_pvm_recursion::verifier::witness::pack;
 
 /// The digest wires' values of a handle.
-fn digest_of(context: &Context<SecureField>, digest: [vos_pvm_recair::Var; 2]) -> [SecureField; 2] {
+fn digest_of(
+    context: &Context<SecureField>,
+    digest: [vos_pvm_recursion::Var; 2],
+) -> [SecureField; 2] {
     digest.map(|var| context.value(var))
 }
 
@@ -158,7 +161,7 @@ fn refusal(
     tamper: impl FnOnce(&mut MainTrace),
 ) -> Option<String> {
     let (_, hash) = circuit_commitment(&finalized.circuit).expect("the wiring checks");
-    match vos_pvm_recair::prove::prove_with(&finalized.circuit, &finalized.witness, tamper) {
+    match vos_pvm_recursion::prove::prove_with(&finalized.circuit, &finalized.witness, tamper) {
         Err(error) => Some(format!("prover: {error:?}")),
         Ok(proof) => verify(proof, &hash).err().map(|error| error.to_string()),
     }
@@ -351,14 +354,14 @@ fn an_h8_tamper_is_refused() {
 }
 
 fn finalized_column(finalized: &Finalized<SecureField>, column: usize, row: usize) -> BaseField {
-    vos_pvm_recair::trace::main_trace(&finalized.circuit, &finalized.witness).columns[2][column]
+    vos_pvm_recursion::trace::main_trace(&finalized.circuit, &finalized.witness).columns[2][column]
         [row]
 }
 
-type Tamper = Box<dyn Fn(&mut vos_pvm_recair::RecairProof)>;
+type Tamper = Box<dyn Fn(&mut vos_pvm_recursion::RecursionProof)>;
 
 /// A small circuit over every component, its hash, and an honest proof.
-fn honest_proof() -> (vos_pvm_poseidon2::Digest, vos_pvm_recair::RecairProof) {
+fn honest_proof() -> (vos_pvm_poseidon2::Digest, vos_pvm_recursion::RecursionProof) {
     let mut context = Context::<SecureField>::with_outputs(1);
     let a = context.guess(SecureField::from_u32_unchecked(5, 6, 7, 8));
     let b = context.mul(a, a);
@@ -381,8 +384,8 @@ const OODS_MISMATCH: &str = "OODS value does not match the trace OODS values";
 /// the same the edit reaches Stwo's own checks.
 fn past_the_query_count(
     hash: &vos_pvm_poseidon2::Digest,
-    proof: &vos_pvm_recair::RecairProof,
-    edit: impl Fn(&mut vos_pvm_recair::RecairProof, SecureField),
+    proof: &vos_pvm_recursion::RecursionProof,
+    edit: impl Fn(&mut vos_pvm_recursion::RecursionProof, SecureField),
 ) -> String {
     for k in 1..=256 {
         let mut tampered = proof.clone();

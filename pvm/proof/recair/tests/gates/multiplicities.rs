@@ -24,9 +24,9 @@
 use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_recair::circuit::{Circuit, Entry, WiringError};
-use vos_pvm_recair::{CircuitError, Context, Finalized, Var, circuit_commitment, prove};
 use vos_pvm_recair_air::gate::{Layout, public_logup_sum};
+use vos_pvm_recursion::circuit::{Circuit, Entry, WiringError};
+use vos_pvm_recursion::{CircuitError, Context, Finalized, Var, circuit_commitment, prove};
 
 use crate::common::Rng;
 use crate::forge::{

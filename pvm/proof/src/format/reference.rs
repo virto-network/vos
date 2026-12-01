@@ -29,7 +29,7 @@ pub const SEGMENT_REFERENCE: SecurityShape = SecurityShape {
 /// 2^18, the composition whole at 2^19, sampled at `π(z)`; 7,470 values in
 /// the DEEP batch, 4,309 constraints, every fraction a masked row evaluates
 /// (the blinding's among them), the widest relation's 265 limbs. A
-/// per-program CPU's cut has fewer of both. A test in `vos-pvm-recair`
+/// per-program CPU's cut has fewer of both. A test in `vos-pvm-recursion`
 /// derives it from the built set.
 pub const DEVICE_REFERENCE: SecurityShape = SecurityShape {
     log_degree_bound: 19,

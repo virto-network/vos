@@ -20,14 +20,14 @@ use crate::context::Finalized;
 use crate::fold::{FoldCircuit, Proved};
 use crate::leaf::{LeafCircuit, NodeOutput};
 use crate::masked::{Drawn, drawn_in};
-use crate::prove::{CircuitError, RecairProof};
+use crate::prove::{CircuitError, RecursionProof};
 use crate::verifier::WitnessError;
 use crate::wrap::{self, WrapCircuit};
 
 /// A node of a tree, proved: its proof and the output it states.
 #[derive(Clone, Debug)]
 pub struct Node {
-    pub proof: RecairProof,
+    pub proof: RecursionProof,
     pub output: NodeOutput,
 }
 

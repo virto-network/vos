@@ -63,7 +63,7 @@ pub use prove::{GAS, Program, REFERENCE_GAS, REFERENCE_STEPS, STEPS};
 pub use verify::{Verifier, claim_io, decode, encode};
 pub use vos_pvm_final_verifier::masking::MaskedProof;
 #[cfg(feature = "prover")]
-pub use vos_pvm_recair::masked::{MaskRng, MaskStats};
+pub use vos_pvm_recursion::masked::{MaskRng, MaskStats};
 
 /// A device program's id, which a binding names ([`Program::id`]): a hash
 /// of the format and the program, distinct from a kernel's segment program

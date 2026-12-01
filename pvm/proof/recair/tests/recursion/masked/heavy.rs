@@ -12,9 +12,9 @@ use vos_pvm_proof::program_id::IdPreimage;
 use vos_pvm_proof_testkit::leakage::{
     Fields, Key, Verdicts, indistinguishable, published, uniform,
 };
-use vos_pvm_recair::masked::MaskRng;
-use vos_pvm_recair::prove::prove_on;
-use vos_pvm_recair::tree::Node;
+use vos_pvm_recursion::masked::MaskRng;
+use vos_pvm_recursion::prove::prove_on;
+use vos_pvm_recursion::tree::Node;
 
 /// Proofs a witness: `LEAKAGE_WRAP_N`, 16 unless it is set; at least
 /// 16, the least at which the unmasked control fails.

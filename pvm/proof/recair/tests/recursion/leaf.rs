@@ -31,9 +31,9 @@ use vos_pvm_proof::poseidon2::P2Hash;
 use vos_pvm_proof::program_id::HALT_PC;
 use vos_pvm_proof::recursion::{RecursionData, extract_recursion_data};
 use vos_pvm_proof::segment::SegmentCursor;
-use vos_pvm_recair::leaf::{LeafCircuit, LeafValues, NodeOutput, PADDED_ROWS, State};
-use vos_pvm_recair::verifier::SegmentShape;
-use vos_pvm_recair::{Context, NoValue};
+use vos_pvm_recursion::leaf::{LeafCircuit, LeafValues, NodeOutput, PADDED_ROWS, State};
+use vos_pvm_recursion::verifier::SegmentShape;
+use vos_pvm_recursion::{Context, NoValue};
 
 use crate::common;
 
@@ -162,7 +162,7 @@ fn a_leaf_states_its_segment() {
     ];
     assert_eq!(
         digest,
-        vos_pvm_recair::verifier::witness::digest_wires(&output.digest())
+        vos_pvm_recursion::verifier::witness::digest_wires(&output.digest())
     );
     assert_eq!(context.value(wires.entry.var()), SecureField::one());
     assert_eq!(context.value(wires.halt.var()), SecureField::one());
@@ -170,7 +170,7 @@ fn a_leaf_states_its_segment() {
 
     // The transcript is the native recorder's, permutation for permutation.
     let mut transcript = Context::<SecureField>::new();
-    let verified = vos_pvm_recair::verifier::verify_segment(
+    let verified = vos_pvm_recursion::verifier::verify_segment(
         &mut transcript,
         &segment.leaf.shape,
         &values.segment,
@@ -215,9 +215,9 @@ fn a_leaf_states_its_segment() {
         "the wiring without values"
     );
     let started = std::time::Instant::now();
-    let proof = vos_pvm_recair::prove(&filled.circuit, &filled.witness).expect("proves");
+    let proof = vos_pvm_recursion::prove(&filled.circuit, &filled.witness).expect("proves");
     let proving = started.elapsed();
-    let (_, hash) = vos_pvm_recair::circuit_commitment(&filled.circuit).unwrap();
+    let (_, hash) = vos_pvm_recursion::circuit_commitment(&filled.circuit).unwrap();
     assert_eq!(
         segment.leaf.hash().0.map(|word| word.0),
         hash.map(|word| word.value()),
@@ -225,9 +225,9 @@ fn a_leaf_states_its_segment() {
     );
     assert_eq!(
         proof.outputs,
-        vos_pvm_recair::verifier::witness::digest_wires(&output.digest()).to_vec()
+        vos_pvm_recursion::verifier::witness::digest_wires(&output.digest()).to_vec()
     );
-    vos_pvm_recair::verify(proof, &hash).expect("verifies");
+    vos_pvm_recursion::verify(proof, &hash).expect("verifies");
     eprintln!(
         "the small kernel's leaf, padded to 2^{:?}: proved in {:.2}s",
         filled.circuit.log_sizes(),
@@ -253,7 +253,7 @@ fn a_cut_runs_leaves_continue_each_other() {
         assert!(refusals(&segment.leaf, values).is_empty());
         assert_eq!(
             digest(&segment.leaf, values),
-            vos_pvm_recair::verifier::witness::digest_wires(&output.digest())
+            vos_pvm_recursion::verifier::witness::digest_wires(&output.digest())
         );
     }
 }

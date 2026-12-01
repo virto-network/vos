@@ -4,7 +4,7 @@
 //!
 //! Each statement is proved as the worker proves it: its kernel re-run on
 //! its record's witness, its program recomputed from the kernel's blob,
-//! the run proved to its final proof (`vos_pvm_recair::tree::prove_final`,
+//! the run proved to its final proof (`vos_pvm_recursion::tree::prove_final`,
 //! which the worker's masked prover calls), and the proof judged accepted
 //! at the model venue holding the space's root anchored. Each statement's
 //! whole proving time, and the process's peak resident memory, are
@@ -33,7 +33,7 @@ const PROVER_MIB: u64 = 16 << 10;
 struct Proved {
     rerun: Duration,
     program: Duration,
-    stats: vos_pvm_recair::tree::Stats,
+    stats: vos_pvm_recursion::tree::Stats,
     whole: Duration,
     heap_mib: u64,
     resident_mib: u64,
@@ -59,7 +59,7 @@ fn prove(name: &str, actor: &str, attest: &Attest) -> Proved {
         let trace = cut::traced(attest, &blob);
         let rerun = started.elapsed();
         let started = Instant::now();
-        let (program, entry) = vos_pvm_recair::leaf::kernel_program(
+        let (program, entry) = vos_pvm_recursion::leaf::kernel_program(
             &blob,
             &record,
             vos_pvm_compiler::TRANSPILER_VERSION,
@@ -67,8 +67,9 @@ fn prove(name: &str, actor: &str, attest: &Attest) -> Proved {
         )
         .expect("the kernel's program");
         let took = started.elapsed();
-        let (proof, stats) = vos_pvm_recair::tree::prove_final(&program, &entry, &trace.side_note)
-            .expect("the statement proves");
+        let (proof, stats) =
+            vos_pvm_recursion::tree::prove_final(&program, &entry, &trace.side_note)
+                .expect("the statement proves");
         let id = program.id();
         (proof, rerun, took, stats, id)
     });

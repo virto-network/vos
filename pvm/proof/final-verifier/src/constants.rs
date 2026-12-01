@@ -1,4 +1,4 @@
-//! The wrap circuit's constants, pinned: `vos-pvm-recair`'s wrap tests
+//! The wrap circuit's constants, pinned: `vos-pvm-recursion`'s wrap tests
 //! compute them from the circuit and the registry, and refuse a change here
 //! that is not theirs.
 

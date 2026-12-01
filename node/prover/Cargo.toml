@@ -15,7 +15,7 @@ test-features = { disclosing = ["debug-internals"] }
 # its ELF (`program::program_id`, `vos program-id`).
 prove = [
     "dep:vos-pvm-proof",
-    "dep:vos-pvm-recair",
+    "dep:vos-pvm-recursion",
     "dep:vos-pvm-compiler",
     "dep:vos-pvm-program",
 ]
@@ -23,7 +23,7 @@ prove = [
 # (`masked::MaskedProver::prove_disclosing`, `masked::Disclosing`): the
 # carrier audit's prover, for its tests. No production build enables it
 # (`just check-no-leaks`).
-disclosing = ["prove", "vos-pvm-recair/watch"]
+disclosing = ["prove", "vos-pvm-recursion/watch"]
 
 [dependencies]
 tracing = "0.1"
@@ -32,7 +32,7 @@ vos-venue = { workspace = true }
 vos-abi = { workspace = true }
 vos-wire = { workspace = true }
 vos-pvm-proof = { workspace = true, optional = true }
-vos-pvm-recair = { workspace = true, optional = true, features = ["recursion"] }
+vos-pvm-recursion = { workspace = true, optional = true, features = ["recursion"] }
 vos-pvm-compiler = { workspace = true, optional = true }
 vos-pvm-program = { workspace = true, optional = true }
 

@@ -27,13 +27,13 @@ use vos_pvm_proof::kernel::trace_kernel;
 use vos_pvm_proof::poseidon2::P2Hash;
 use vos_pvm_proof::program_id::{IdPreimage, LeafCircuits};
 use vos_pvm_proof::segment::SegmentCursor;
-use vos_pvm_recair::fold::{CIRCUITS, FoldCircuit};
-use vos_pvm_recair::gadgets::assert_one_of;
-use vos_pvm_recair::leaf::{LeafCircuit, PADDED_ROWS};
-use vos_pvm_recair::tree;
-use vos_pvm_recair::verifier::SegmentShape;
-use vos_pvm_recair::wrap::{LAYOUT, WrapCircuit};
-use vos_pvm_recair::{Context, Finalized};
+use vos_pvm_recursion::fold::{CIRCUITS, FoldCircuit};
+use vos_pvm_recursion::gadgets::assert_one_of;
+use vos_pvm_recursion::leaf::{LeafCircuit, PADDED_ROWS};
+use vos_pvm_recursion::tree;
+use vos_pvm_recursion::verifier::SegmentShape;
+use vos_pvm_recursion::wrap::{LAYOUT, WrapCircuit};
+use vos_pvm_recursion::{Context, Finalized};
 
 use crate::common::Rng;
 use crate::common::kernel::{blob, entry, whole_run};
@@ -236,7 +236,7 @@ fn a_wrap_root_of_a_circuit_outside_the_program_is_refused() {
         kernel: P2Hash(core::array::from_fn(|i| BaseField::from(3_000 + i as u32))),
         leaf_circuits: LeafCircuits::Hashes(vec![hash]),
     };
-    let pieces = |values: &vos_pvm_recair::wrap::WrapValues<SecureField>| {
+    let pieces = |values: &vos_pvm_recursion::wrap::WrapValues<SecureField>| {
         let mut context = Context::<SecureField>::with_layout(LAYOUT).lenient();
         let lanes = wrap.verify(&mut context, values);
         context.set_output_lanes(&lanes);

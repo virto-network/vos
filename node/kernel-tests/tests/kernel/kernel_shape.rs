@@ -409,7 +409,7 @@ fn a_chain_not_ending_at_the_halt_is_refused() {
 #[test]
 fn a_predicates_leaf_proves_and_verifies() {
     let (kernel, _, shape) = areas();
-    let (program, entry) = vos_pvm_recair::leaf::kernel_program(
+    let (program, entry) = vos_pvm_recursion::leaf::kernel_program(
         &kernel.blob,
         &kernel.record,
         vos_pvm_compiler::TRANSPILER_VERSION,
@@ -445,10 +445,10 @@ fn a_predicates_leaf_proves_and_verifies() {
 /// `wrap/predicate.{proof,words,input}` under the target's tmp directory.
 #[test]
 fn the_predicate_wraps() {
-    use vos_pvm_recair::fold::FoldCircuit;
+    use vos_pvm_recursion::fold::FoldCircuit;
 
     let (kernel, _, shape) = areas();
-    let (program, entry) = vos_pvm_recair::leaf::kernel_program(
+    let (program, entry) = vos_pvm_recursion::leaf::kernel_program(
         &kernel.blob,
         &kernel.record,
         vos_pvm_compiler::TRANSPILER_VERSION,

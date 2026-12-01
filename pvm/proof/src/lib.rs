@@ -9,7 +9,7 @@
 //!
 //! A node proves a kernel's run segment by segment over its kernel's shape
 //! ([`shape`], [`prove_kernel`], [`prove_shaped`]) under the segment format,
-//! 41; `vos-pvm-recair` verifies each segment in a leaf (32), folds the
+//! 41; `vos-pvm-recursion` verifies each segment in a leaf (32), folds the
 //! leaves (32) and wraps the root (39), which `vos-pvm-final-verifier`
 //! verifies at a venue. A device proves a device kernel's whole run as one
 //! masked proof (47) over the device chips ([`device`], [`masked`]), which
@@ -211,7 +211,7 @@ pub use verify::{DEFAULT_MAX_LOG_SIZE, verify};
 pub use verify::record_canonical_transcript;
 #[cfg(feature = "chip-isolated")]
 pub use verify::verify_with_explicit_components;
-/// The seams the recursion's in-AIR verifier (`vos-pvm-recair`) reads a
+/// The seams the recursion's in-AIR verifier (`vos-pvm-recursion`) reads a
 /// segment proof through, and is checked against: the values its
 /// transcript draws, the sample layout of its DEEP quotients and the OODS
 /// values reconstructed.

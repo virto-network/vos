@@ -6,8 +6,10 @@ use crate::common;
 
 use stwo::core::fields::m31::{BaseField, P};
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_recair::circuit::{Entry, WiringError, signed};
-use vos_pvm_recair::{CircuitError, Context, NoValue, P2Mode, circuit_commitment, prove, verify};
+use vos_pvm_recursion::circuit::{Entry, WiringError, signed};
+use vos_pvm_recursion::{
+    CircuitError, Context, NoValue, P2Mode, circuit_commitment, prove, verify,
+};
 
 use common::random_circuit;
 
@@ -51,7 +53,7 @@ fn the_wiring_alone_is_the_filled_wiring() {
     }
 }
 
-fn honest() -> vos_pvm_recair::Circuit {
+fn honest() -> vos_pvm_recursion::Circuit {
     random_circuit::<NoValue>(3, 500)
         .finalize()
         .unwrap()
@@ -60,7 +62,7 @@ fn honest() -> vos_pvm_recair::Circuit {
 
 /// The entry of `circuit`'s `qm31` rows that is a use of an address yielded
 /// with at least `uses` uses: its row, operand and address.
-fn a_use(circuit: &vos_pvm_recair::Circuit, uses: i64) -> (usize, usize, u32) {
+fn a_use(circuit: &vos_pvm_recursion::Circuit, uses: i64) -> (usize, usize, u32) {
     let yielded: std::collections::HashMap<u32, i64> = circuit
         .entries()
         .filter(|entry| entry.multiplicity < 0)

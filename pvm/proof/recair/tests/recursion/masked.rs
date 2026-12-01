@@ -1,5 +1,5 @@
 //! The masked wrap (`format::MASKED_WRAP`) over the one-segment run's root,
-//! proved by `vos-pvm-recair`'s masked prover from a seed, its bytes the
+//! proved by `vos-pvm-recursion`'s masked prover from a seed, its bytes the
 //! fixed layout, and verified by `vos-pvm-final-verifier`'s masked
 //! verifier.
 //!
@@ -52,9 +52,9 @@ use vos_pvm_final_verifier::{
     Error, MAX_PROOF_BYTES, PREPROCESSED_ROOT_39, PUBLIC_WORDS, PublicWords, WrapProof,
 };
 use vos_pvm_proof::format::{self, ProofBytes, Status};
-use vos_pvm_recair::wrap::{self, WrapCircuit};
 use vos_pvm_recair_air::format::Masking;
 use vos_pvm_recair_air::wrap::WrapComponents;
+use vos_pvm_recursion::wrap::{self, WrapCircuit};
 
 /// The one-segment run's root wrapped under `format::MASKED_WRAP`
 /// (`crate::wrap::SEED`'s masks): the proof, its bytes and its public

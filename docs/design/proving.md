@@ -27,7 +27,7 @@ proofs a phone makes. The recursion AIR's own design is
   Gray Paper v0.8.0's refine calls at its tariff, where a VOS node's
   refine host charges the VOS profile's 10 for `gas` and `log` and its
   accumulate host a flat 10 for every call;
-  `vos-pvm-recair`'s `recursion` test, in
+  `vos-pvm-recursion`'s `recursion` test, in
   `gate`; the fixtures' gas, `vos-statement`'s `fixtures` test, in
   `check`; the Wasm counts, `just judge-wasm`), or **[node side]**: the
   node side's tests and tools (`node/kernel-tests`' kernels and
@@ -410,7 +410,7 @@ attribution). Its full design is `recursion-air.md`.
   - A fold uses under half of the shape, so a child could grow by about
     3,200 columns before the fold outgrows it.
   - A kernel that does not fit is refused (§3.3).
-- **Built** [measured, x86 dev machine, 2026-10-18; `vos-pvm-recair`'s
+- **Built** [measured, x86 dev machine, 2026-10-18; `vos-pvm-recursion`'s
   `fold`]:
   - a child's verification is 16,065 / 21,397 / 2,024 rows (its lifting
     height 2^19, 17 FRI layers, 486 sampled values at 3 points), and the
@@ -614,7 +614,7 @@ pub struct Statement {
   from the registry (A.4). The statement id leaves the format out, so the
   transition is not a replay (above).
 - **The crates,** under `pvm/proof/`:
-  - `recair` (`vos-pvm-recair`): the recursion prover and its `Context`;
+  - `recair` (`vos-pvm-recursion`): the recursion prover and its `Context`;
   - `recair-air` (`vos-pvm-recair-air`): the components' constraint bodies,
     no_std, with no prover dependency;
   - `final-verifier` (`vos-pvm-final-verifier`): no_std, for x86, wasm32
@@ -805,7 +805,7 @@ last for decades.**
   space re-checks at its ingress, never settlement.
 - **How:** variant (c) (each column randomized off its domain, below),
   under eight requirements, R1–R8, as the code names them
-  (`vos_pvm_recair::masked`):
+  (`vos_pvm_recursion::masked`):
   1. the rank check; the prover retries on R1's failure, a public event
      that leaks nothing;
   2. claimed sums blinded: one blinding QM31 a component on one row,
@@ -2109,10 +2109,10 @@ counts as conjectured / proven (the least term) at the reference shape
   next-row masks no constraint reads (§3.2), its chip set shared by the
   node's segments and the device shape; 32 and 39 prove the
   recursion AIR, 32's leaves verifying the segment AIR. A reserved entry is refused until its AIR and channel
-  exist. 32's exist: `vos-pvm-recair` proves and verifies its proofs
+  exist. 32's exist: `vos-pvm-recursion` proves and verifies its proofs
   natively, and the registry
   refuses it, as no verifier outside the recursion reads a leaf or a fold.
-  39 is admitted: `vos-pvm-recair` proves the wrap masked and
+  39 is admitted: `vos-pvm-recursion` proves the wrap masked and
   `vos-pvm-final-verifier` verifies it by its fixed layout; a segment
   verifier takes only a segment format.
 
@@ -2146,7 +2146,7 @@ its hex, its `Debug` list and, for a number, its digits and byte orders:
   high-entropy values and a run over small ones); the masked wrap's
   randomness (each attempt's entropy and seed, the witness digest, the
   blinding values, the seeds of the mask, salt and `R` columns), shown by
-  the prover's watch seam (`vos-pvm-recair`'s `watch`, a dev edge only);
+  the prover's watch seam (`vos-pvm-recursion`'s `watch`, a dev edge only);
   each debug output's text;
 - **the carriers, by reach:** what leaves the role (a venue's calls, every
   JAM package, extrinsic and work report as sent, the statements
@@ -2248,7 +2248,7 @@ changed. Every verdict is the same natively, in Wasm (PVF and client;
 what is measured. The tests hold tighter bounds of their own: the masked
 wrap's refuses past a 4,608 MiB heap peak or 8 GiB resident
 (`vos-pvm-proof-testkit`), its verify on the JAM-only host past
-125M gas (`vos-pvm-recair`'s `recursion` test) and a fixture's judgement
+125M gas (`vos-pvm-recursion`'s `recursion` test) and a fixture's judgement
 there past 150M (`vos-statement`'s `fixtures` test); and `just
 test-proof` runs every prover suite under one 12 GiB `MemoryMax`, which a
 segment's measured 4.8 GiB fits (`recursion-air.md` §4.8), not its 24 GiB

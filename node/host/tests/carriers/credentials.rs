@@ -56,7 +56,7 @@ use vos_light::{
 };
 use vos_node::client::{self, Client, Target};
 use vos_node::store::EntryKind;
-use vos_pvm_recair::masked::{MaskRng, drawn_in};
+use vos_pvm_recursion::masked::{MaskRng, drawn_in};
 use vos_wire::credentials::{AuthClaim, Path, Siblings, scope};
 use vos_wire::ingress::{CredentialRefusal, Credentialed, Response};
 use vos_wire::peer::NodeNumber;

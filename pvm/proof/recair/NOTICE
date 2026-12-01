@@ -1,4 +1,4 @@
-vos-pvm-recair
+vos-pvm-recursion
 Licensed under the GNU Affero General Public License, version 3 or later.
 
 This crate adapts code from starkware-libs/proving

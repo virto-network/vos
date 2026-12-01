@@ -61,17 +61,17 @@ use vos_pvm_poseidon2::{M31, N_STATE};
 use vos_pvm_proof::format::Format;
 use vos_pvm_proof::format::mix_statement_header;
 use vos_pvm_proof::poseidon2::P2MerkleChannel;
-use vos_pvm_recair::circuit::Qm31Wiring;
-use vos_pvm_recair::masked::{MaskRng, MaskedTrace, prove_masked, prove_masked_unchecked};
-use vos_pvm_recair::prove::prove_on;
-use vos_pvm_recair::trace::{self, FirstRowFraction, MainTrace};
-use vos_pvm_recair::{Circuit, CircuitError, Finalized, RecairProof, Witness};
 use vos_pvm_recair_air::gate::GateRelation;
 use vos_pvm_recair_air::masking::{
     BlindRelation, MaskedComponent, MaskedComponents, composition_log_degree_bound, sample_points,
 };
 use vos_pvm_recair_air::wrap::WrapComponents;
 use vos_pvm_recair_air::{h8, p2, qm31};
+use vos_pvm_recursion::circuit::Qm31Wiring;
+use vos_pvm_recursion::masked::{MaskRng, MaskedTrace, prove_masked, prove_masked_unchecked};
+use vos_pvm_recursion::prove::prove_on;
+use vos_pvm_recursion::trace::{self, FirstRowFraction, MainTrace};
+use vos_pvm_recursion::{Circuit, CircuitError, Finalized, RecursionProof, Witness};
 
 /// A random circuit of every gate, each component at `2^log_sizes` rows.
 fn sized(seed: u64, log_sizes: [u32; 3]) -> Finalized<SecureField> {
@@ -135,7 +135,7 @@ where
     } else {
         prove_masked_unchecked::<MC, WrapComponents>(format, trace, rng)
     }?;
-    Ok(RecairProof {
+    Ok(RecursionProof {
         format_version: format.number,
         log_sizes,
         outputs: witness.outputs.clone(),

@@ -17,7 +17,7 @@ merged with the trees around it:
   conformance vectors from `tools/kreivo/conformance/` (data the
   reference mock writes, on the node side), so vendoring it and `just
   check-kit` read that directory.
-- **A tripwire over the whole repository:** `vos-pvm-recair`'s
+- **A tripwire over the whole repository:** `vos-pvm-recursion`'s
   `gates::pins` (`proof/recair/tests/gates/pins.rs`) reads every Rust
   source of the checkout, the node side's among them, for a call that
   commits an unchecked wiring.

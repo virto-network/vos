@@ -304,7 +304,7 @@ pub struct NodeRun {
     pub finalized: [usize; 3],
     pub proving: std::time::Duration,
     pub peak_mib: u64,
-    pub node: vos_pvm_recair::tree::Node,
+    pub node: vos_pvm_recursion::tree::Node,
 }
 
 /// `proof`, a segment of `program`'s class `class`, verified in its leaf at
@@ -324,17 +324,17 @@ pub fn prove_leaf(
     use stwo::core::fields::qm31::SecureField;
     use vos_pvm_proof::poseidon2::P2Hash;
     use vos_pvm_proof::program_id::LeafCircuits;
-    use vos_pvm_recair::leaf::{LeafCircuit, PADDED_ROWS};
-    use vos_pvm_recair::verifier::witness::digest_wires;
+    use vos_pvm_recursion::leaf::{LeafCircuit, PADDED_ROWS};
+    use vos_pvm_recursion::verifier::witness::digest_wires;
 
     let leaf = LeafCircuit::of_class(program, entry, class);
     let (values, output) = leaf
         .values(proof, P2Hash(program.id().felts()), fold_word, position)
         .expect("the segment's values");
 
-    let mut transcript = vos_pvm_recair::Context::<SecureField>::new();
+    let mut transcript = vos_pvm_recursion::Context::<SecureField>::new();
     let verified =
-        vos_pvm_recair::verifier::verify_segment(&mut transcript, &leaf.shape, &values.segment);
+        vos_pvm_recursion::verifier::verify_segment(&mut transcript, &leaf.shape, &values.segment);
     let records = vos_pvm_proof::recursion::extract_recursion_data(proof)
         .transcript
         .records;
@@ -344,7 +344,7 @@ pub fn prove_leaf(
         let words = record.output.map(|w| vos_pvm_poseidon2::M31::new(w.0));
         assert_eq!(
             *permutation,
-            vos_pvm_recair::value::wires_of(words),
+            vos_pvm_recursion::value::wires_of(words),
             "permutation {i}"
         );
     }
@@ -379,7 +379,7 @@ pub fn prove_leaf(
     let filled = context
         .finalize_to(Some(PADDED_ROWS))
         .expect("the wiring checks");
-    let (_, hash) = vos_pvm_recair::circuit_commitment(&filled.circuit).expect("checks");
+    let (_, hash) = vos_pvm_recursion::circuit_commitment(&filled.circuit).expect("checks");
     let LeafCircuits::Hashes(hashes) = &program.leaf_circuits else {
         panic!("a program with its leaf circuits")
     };
@@ -390,19 +390,19 @@ pub fn prove_leaf(
     );
 
     let (leaf_proof, proving, peak_mib) =
-        measured(|| vos_pvm_recair::prove(&filled.circuit, &filled.witness).expect("proves"));
+        measured(|| vos_pvm_recursion::prove(&filled.circuit, &filled.witness).expect("proves"));
     assert_eq!(
         leaf_proof.outputs,
         digest_wires(&output.digest()).to_vec(),
         "the leaf states the native output"
     );
-    vos_pvm_recair::verify(leaf_proof.clone(), &hash).expect("the leaf verifies");
+    vos_pvm_recursion::verify(leaf_proof.clone(), &hash).expect("the leaf verifies");
     NodeRun {
         rows,
         finalized,
         proving,
         peak_mib,
-        node: vos_pvm_recair::tree::Node {
+        node: vos_pvm_recursion::tree::Node {
             proof: leaf_proof,
             output,
         },
@@ -416,14 +416,14 @@ pub fn prove_leaf(
 /// finalized, proving time and peak heap (0 unless the binary installs
 /// [`Counting`]), its proof and output.
 pub fn prove_fold(
-    fold: &vos_pvm_recair::fold::FoldCircuit,
+    fold: &vos_pvm_recursion::fold::FoldCircuit,
     program: &vos_pvm_proof::program_id::KernelProgram,
     left: &NodeRun,
     right: &NodeRun,
     fold_word: vos_pvm_proof::poseidon2::P2Hash,
 ) -> NodeRun {
-    use vos_pvm_recair::leaf::PADDED_ROWS;
-    use vos_pvm_recair::verifier::witness::digest_wires;
+    use vos_pvm_recursion::leaf::PADDED_ROWS;
+    use vos_pvm_recursion::verifier::witness::digest_wires;
 
     let (values, output) = fold
         .values(
@@ -440,20 +440,20 @@ pub fn prove_fold(
         .finalize_to(Some(PADDED_ROWS))
         .expect("the wiring checks");
     let (fold_proof, proving, peak_mib) =
-        measured(|| vos_pvm_recair::prove(&filled.circuit, &filled.witness).expect("proves"));
+        measured(|| vos_pvm_recursion::prove(&filled.circuit, &filled.witness).expect("proves"));
     assert_eq!(
         fold_proof.outputs,
         digest_wires(&output.digest()).to_vec(),
         "the fold states the native output"
     );
     let hash = vos_pvm_poseidon2::Digest::from(fold_word);
-    vos_pvm_recair::verify(fold_proof.clone(), &hash).expect("the fold verifies");
+    vos_pvm_recursion::verify(fold_proof.clone(), &hash).expect("the fold verifies");
     NodeRun {
         rows,
         finalized,
         proving,
         peak_mib,
-        node: vos_pvm_recair::tree::Node {
+        node: vos_pvm_recursion::tree::Node {
             proof: fold_proof,
             output,
         },

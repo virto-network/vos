@@ -131,7 +131,7 @@ impl Needles {
     }
 
     /// The randomness `proof`'s masks were drawn from, each value as it
-    /// was drawn (`vos_pvm_recair::masked::drawn_in`).
+    /// was drawn (`vos_pvm_recursion::masked::drawn_in`).
     pub fn drawn<W: fmt::Display>(&mut self, proof: &str, drawn: &[(W, Vec<u8>)]) {
         for (at, (what, bytes)) in drawn.iter().enumerate() {
             self.push(Needle::bytes(

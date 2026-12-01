@@ -475,7 +475,7 @@ mod tests {
 
     /// The blinding's one fraction a row is the masked evaluation's alone:
     /// no component's own evaluation adds to [`BlindRelation`], and each
-    /// masked one adds exactly one fraction a row to it (`vos-pvm-recair`'s
+    /// masked one adds exactly one fraction a row to it (`vos-pvm-recursion`'s
     /// circuit tests check that no other source names it).
     #[test]
     fn only_the_masked_evaluation_uses_the_blinding_relation() {

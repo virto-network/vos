@@ -6,7 +6,7 @@
 use vos_pvm_compiler::assembler::{Assembler, Reg};
 use vos_pvm_device::{DeviceProgramId, FORMAT, MAX_PROOF_BYTES, Program, Refusal, decode, encode};
 use vos_pvm_proof::core::ecall::ECALL_WITNESS_INPUT;
-use vos_pvm_recair::masked::MaskRng;
+use vos_pvm_recursion::masked::MaskRng;
 
 use crate::support::{blob, io_and_halt, io_bytes, witness};
 

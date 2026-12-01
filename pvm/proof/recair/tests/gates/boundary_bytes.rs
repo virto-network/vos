@@ -35,12 +35,12 @@ use vos_pvm_proof::boundary_binding::BOUNDARY_STATE_BYTES;
 use vos_pvm_proof::format::SEGMENT;
 use vos_pvm_proof::poseidon2::P2Hash;
 use vos_pvm_proof::recursion::{RecursionData, extract_recursion_data};
-use vos_pvm_recair::leaf::{LeafCircuit, LeafValues, PADDED_ROWS};
-use vos_pvm_recair::verifier::channel::u64_wire;
-use vos_pvm_recair::verifier::logup::{self, BoundaryRelations, Challenges};
-use vos_pvm_recair::verifier::witness::pack;
-use vos_pvm_recair::verifier::{SegmentShape, verify_segment};
-use vos_pvm_recair::{Context, Mismatch};
+use vos_pvm_recursion::leaf::{LeafCircuit, LeafValues, PADDED_ROWS};
+use vos_pvm_recursion::verifier::channel::u64_wire;
+use vos_pvm_recursion::verifier::logup::{self, BoundaryRelations, Challenges};
+use vos_pvm_recursion::verifier::witness::pack;
+use vos_pvm_recursion::verifier::{SegmentShape, verify_segment};
+use vos_pvm_recursion::{Context, Mismatch};
 
 use crate::common::kernel::{blob, entry, whole_run};
 use crate::forge::{DEEP_ALI, Forgery, LOGUP, assert_refused};
@@ -274,7 +274,7 @@ fn a_boundary_byte_of_256_or_more_is_refused() {
 
 /// The leaf over `values`, built leniently and finalized at the padded
 /// shape.
-fn finalized(values: &LeafValues<SecureField>) -> vos_pvm_recair::Finalized<SecureField> {
+fn finalized(values: &LeafValues<SecureField>) -> vos_pvm_recursion::Finalized<SecureField> {
     let mut context = Context::<SecureField>::with_outputs(2).lenient();
     let wires = whole().leaf.verify(&mut context, values);
     context.set_outputs(&wires.digest);

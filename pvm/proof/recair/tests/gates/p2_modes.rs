@@ -20,9 +20,9 @@ use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use vos_pvm_poseidon2::{M31, N_STATE};
-use vos_pvm_recair::gadgets::{TranscriptGadget, leaf_hash, node, tagged};
-use vos_pvm_recair::verifier::witness::pack;
-use vos_pvm_recair::{Context, Finalized, Message, P2Mode, Var};
+use vos_pvm_recursion::gadgets::{TranscriptGadget, leaf_hash, node, tagged};
+use vos_pvm_recursion::verifier::witness::pack;
+use vos_pvm_recursion::{Context, Finalized, Message, P2Mode, Var};
 
 use crate::common::Rng;
 use crate::forge::{DEEP_ALI, Forgery, assert_accepted, assert_refused, hash_of};

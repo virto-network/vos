@@ -16,8 +16,8 @@ use vos_pvm_proof::core::ecall::{ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
 use vos_pvm_proof::format::{ChannelKind, Format, FormatParams, Masking, SEGMENT};
 use vos_pvm_proof::poseidon2::P2MerkleChannel;
 use vos_pvm_proof::side_note::SideNote;
-use vos_pvm_recair::masked::MaskRng;
-use vos_pvm_recair::masked::MaskStats;
+use vos_pvm_recursion::masked::MaskRng;
+use vos_pvm_recursion::masked::MaskStats;
 
 /// The kernel's io-hash words, φ9..12: its one public output, the same for
 /// every witness.

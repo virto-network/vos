@@ -115,7 +115,7 @@ skip = [
     { crate = "pkcs8@0.10.2", reason = "elliptic-curve 0.13, pkcs1 0.7, rsa 0.9 and 1 more take 0.10.2; ed25519 3.0, elliptic-curve 0.14, ml-kem 0.3 and 1 more take 0.11.0." },
     { crate = "poly1305@0.8.0", reason = "chacha20poly1305 0.10 takes 0.8.0; chacha20poly1305 0.11, ssh-cipher 0.3 take 0.9.1." },
     { crate = "rand@0.8.6", reason = "ark-std 0.4, num-bigint-dig 0.8, phf_generator 0.11 and 4 more take 0.8.6; arti-client 0.48, num-bigint 0.5, pageant 0.2 and 20 more take 0.10.3." },
-    { crate = "rand_chacha@0.3.1", reason = "rand 0.8, vos-pvm-recair 0.1 take 0.3.1; tor-basic-utils 0.48, tor-llcrypto 0.48 take 0.10.0." },
+    { crate = "rand_chacha@0.3.1", reason = "rand 0.8, vos-pvm-recursion 0.1 take 0.3.1; tor-basic-utils 0.48, tor-llcrypto 0.48 take 0.10.0." },
     { crate = "rand_core@0.6.4", reason = "crypto-bigint 0.5, crypto-common 0.1, elliptic-curve 0.13 and 9 more take 0.6.4; chacha20 0.10, crypto-bigint 0.7, crypto-common 0.2 and 28 more take 0.10.1." },
     { crate = "r-efi@5.3.0", reason = "getrandom 0.3 takes 5.3.0; getrandom 0.4 takes 6.0.0." },
     { crate = "rustix@0.38.44", reason = "ratatui-image 11.1 takes 0.38.44; async-io 2.6, async-process 2.5, async-signal 0.2 and 5 more take 1.1.6." },

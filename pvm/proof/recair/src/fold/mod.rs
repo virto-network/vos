@@ -48,7 +48,7 @@ use crate::circuit::Qm31Op;
 use crate::context::{Bit, Context, Finalized, Var};
 use crate::gadgets::leaf_hash;
 use crate::leaf::{NodeOutput, PADDED_ROWS, PREIMAGE_WORDS, preimage};
-use crate::prove::{RecairProof, circuit_hash_of};
+use crate::prove::{RecursionProof, circuit_hash_of};
 use crate::value::Value;
 use crate::verifier::WitnessError;
 use crate::verifier::witness::{digest_wires, pack};
@@ -103,7 +103,7 @@ pub struct FoldValues<V> {
 /// A child, proved: its proof and the output its proof states.
 #[derive(Clone, Copy, Debug)]
 pub struct Proved<'a> {
-    pub proof: &'a RecairProof,
+    pub proof: &'a RecursionProof,
     pub output: &'a NodeOutput,
 }
 

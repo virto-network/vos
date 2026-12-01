@@ -751,7 +751,7 @@ their witness (digests, positions, the io-hash, the fold word) and their
 trace are in the clear, and they must never leave the prover role.
 
 **Format 39,** the masked wrap, is admitted: `vos-pvm-recair-air`'s masked
-AIR, `vos-pvm-recair`'s masked prover and `vos-pvm-final-verifier`'s masked
+AIR, `vos-pvm-recursion`'s masked prover and `vos-pvm-final-verifier`'s masked
 verifier (the masked transcript below, every parameter the format's, the
 shape checked before any Stwo call), its bytes a fixed layout with one
 encoding a proof. Its randomizers: `mask_rows`
@@ -877,7 +877,7 @@ draws, its 8 columns): `R` is witness-independent, so a simulator draws it
 as the prover does, and the real and simulated batches differ by an
 `R`-quotient, so FRI's transcript, its unsalted layer trees included, has
 one distribution; no check runs for it. The masking's
-gates (`vos-pvm-recair`'s `masked_gates`, `leakage` and the masked wrap's
+gates (`vos-pvm-recursion`'s `masked_gates`, `leakage` and the masked wrap's
 tests; at a medium N under `heavy-gates` in `just test-proof`, at full N
 in `just slow full`) are a regression
 guard, not evidence of it: the soundness gates (acceptance at every size
@@ -952,7 +952,7 @@ and over small values (`node/host/tests/carriers/audit.rs`).
 | standard error | the node's log: `vos` writes its tracing there, at `VOS_LOG`'s level (info by default); no debug output in a production build | leaves | the audit (the run captures both) |
 | the debug outputs: the PVM's instruction trace, `VOS_PVM_DEBUG`'s registers and native code, `CPU_DUMP`, `CPU_EXPR_DUMP`, `VOS_PROOF_PROFILE` | a run's steps, pcs, registers and trace rows | only a `debug-internals` build (`vos-pvm`'s, this crate's) | `just check-no-leaks`: no production edge enables it, and the node's binary names none of them |
 | the operator's `/stats` | stage histograms, `refine_gas` and `step_gas` among them: a kernel's gas, so its steps, within a quarter and in sums | the node's operator | not audited: the operator runs the replica |
-| the tests' `target/tmp/wrap/` | final wraps (39), their formats, words and judgements' inputs | the test machine | `vos-pvm-recair`'s `recursion` `wrap_files`: each verifies as a final wrap, and nothing else is there |
+| the tests' `target/tmp/wrap/` | final wraps (39), their formats, words and judgements' inputs | the test machine | `vos-pvm-recursion`'s `recursion` `wrap_files`: each verifies as a final wrap, and nothing else is there |
 | the agent's log, snapshots and peer frames | `Resume` with the served rows; work results with each `Attest` (witness, output, public arguments, roots); `Proven` with the proof's hash | the agent's replicas | the audit: no node proof, memory root or register file |
 | frames to a node of the space that does not replicate the agent, and that node's disk and store | heartbeats, placements, forwarded requests | leaves | the audit, every needle |
 | the node's blobs and disk | final proofs, large work results, the store | the node | the audit: as above |

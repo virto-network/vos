@@ -80,7 +80,7 @@ vos-light = { workspace = true, features = ["release"] }
 vos-pvm-device = { workspace = true, features = ["test-device-format"] }
 # The masked prover's drawn randomness, which the carrier audit searches
 # for.
-vos-pvm-recair = { workspace = true }
+vos-pvm-recursion = { workspace = true }
 # A kernel run alone, as an attest runs it.
 vos-testkit = { path = "../../agent/testkit" }
 proptest = "1"

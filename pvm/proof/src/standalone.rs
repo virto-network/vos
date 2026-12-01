@@ -1,7 +1,7 @@
 //! The native verifier of a segment proof, from the proof and its
 //! program's preprocessed root alone, no trace: the one copy of its checks.
 //! [`verify_standalone`] is the reference a leaf circuit is held to: the
-//! recursion's in-AIR verifier (`vos-pvm-recair`'s leaf) replays the checks
+//! recursion's in-AIR verifier (`vos-pvm-recursion`'s leaf) replays the checks
 //! it makes (`docs/design/proving.md` A.1), and the recursion's tests hold
 //! the leaf to it, but for the boundary timestamps' bound
 //! ([`TIMESTAMP_BOUND`]), which the leaf takes from the fold chain instead.
@@ -55,7 +55,7 @@ use crate::proof::{MAX_PROOF_LOG_SIZE, Proof};
 /// for a single segment verified alone, where nothing else bounds its
 /// initial timestamp. The leaf circuit does not range-check the
 /// timestamp's bytes; it rests on the fold chain's induction instead
-/// (`vos_pvm_recair::leaf`, `docs/design/open.md`).
+/// (`vos_pvm_recursion::leaf`, `docs/design/open.md`).
 pub const TIMESTAMP_BOUND: u64 = 1 << 28;
 
 /// Verify a segment proof against its program's preprocessed root,

@@ -35,8 +35,8 @@ use vos_pvm_proof::masked::{DeviceComponents, device_bound_sums, device_public_v
 use vos_pvm_proof::poseidon2::P2MerkleChannel;
 use vos_pvm_proof::segment::SegmentCursor;
 use vos_pvm_proof::side_note::SideNote;
-use vos_pvm_recair::masked::{Checks, MaskRng};
 use vos_pvm_recair_air::masking::MaskedComponents;
+use vos_pvm_recursion::masked::{Checks, MaskRng};
 
 use crate::support::{
     HEAP, IO, Proof, RO_BASE, STACK_TOP, blob, format, io_and_halt, io_bytes, program, prove, run,
@@ -50,7 +50,7 @@ type P2 = P2MerkleChannel;
 fn forced(
     program: &DeviceProgram<<P2 as MerkleChannel>::H>,
     side_note: &mut SideNote,
-    blind: impl Fn(&AllLookupElements, &mut [vos_pvm_recair::trace::FirstRowFraction]),
+    blind: impl Fn(&AllLookupElements, &mut [vos_pvm_recursion::trace::FirstRowFraction]),
     checks: Checks,
 ) -> Proof<P2> {
     prove_device_forced::<P2>(

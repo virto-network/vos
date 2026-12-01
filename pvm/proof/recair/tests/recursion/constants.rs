@@ -1,14 +1,14 @@
 //! The circuits' constants recomputed from their circuits: `H_fold`
-//! (`vos_pvm_recair::constants`) from the fold circuit and the wrap's
+//! (`vos_pvm_recursion::constants`) from the fold circuit and the wrap's
 //! preprocessed root from the wrap circuit. Under `VOS_PINS=write` (`just
 //! repin`) it writes `H_fold` if it moved, but not the wrap's root, the
 //! final verifier's own (a venue's verifying key), which a circuit change
 //! moves by hand. `vos-kernel-tests`' `constants::` recomputes both under
 //! both of the prover's feature sets.
 
-use vos_pvm_recair::constants::H_FOLD;
-use vos_pvm_recair::fold::FoldCircuit;
-use vos_pvm_recair::wrap::WrapCircuit;
+use vos_pvm_recursion::constants::H_FOLD;
+use vos_pvm_recursion::fold::FoldCircuit;
+use vos_pvm_recursion::wrap::WrapCircuit;
 
 /// Each circuit's constant is what its circuit computes, the wrap's root
 /// the final verifier's.

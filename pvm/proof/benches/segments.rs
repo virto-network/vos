@@ -198,7 +198,7 @@ mod imp {
                 .collect::<Vec<_>>()
         );
         report("prove", took);
-        let (program, _) = vos_pvm_recair::leaf::kernel_program(
+        let (program, _) = vos_pvm_recursion::leaf::kernel_program(
             &blob,
             &record(&blob),
             vos_pvm_compiler::TRANSPILER_VERSION,

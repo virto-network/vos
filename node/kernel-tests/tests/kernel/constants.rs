@@ -1,7 +1,7 @@
 //! The reproducibility gate's program ids (`vos_kernel_tests::constants`),
 //! recomputed from their sources: each known kernel's program id from its
 //! test actor's ELF, derived as an install derives it; and the circuits'
-//! constants (`vos_pvm_recair::constants`), which the recursion's own
+//! constants (`vos_pvm_recursion::constants`), which the recursion's own
 //! `constants::` writes. `test-proof` runs it under both of the prover's
 //! feature sets; under `VOS_PINS=write` (`just repin`) it writes the ids
 //! that moved.
@@ -25,7 +25,7 @@ pub fn program_id(actor: &str, name: &str) -> [u32; 8] {
         .iter()
         .find(|(method, _)| *method == id.0)
         .expect("its blob");
-    let (program, _) = vos_pvm_recair::leaf::kernel_program(
+    let (program, _) = vos_pvm_recursion::leaf::kernel_program(
         blob,
         record,
         vos_pvm_compiler::TRANSPILER_VERSION,
@@ -77,14 +77,14 @@ fn the_programs_ids_are_the_repositorys() {
 #[test]
 fn the_circuits_constants_are_the_repositorys() {
     assert_eq!(
-        vos_pvm_recair::fold::FoldCircuit::word()
+        vos_pvm_recursion::fold::FoldCircuit::word()
             .0
             .map(|word| word.0),
-        vos_pvm_recair::constants::H_FOLD,
+        vos_pvm_recursion::constants::H_FOLD,
         "H_FOLD moved: `just repin`"
     );
     assert_eq!(
-        vos_pvm_recair::wrap::WrapCircuit::get()
+        vos_pvm_recursion::wrap::WrapCircuit::get()
             .masked_preprocessed_root()
             .0,
         vos_pvm_final_verifier::PREPROCESSED_ROOT_39,

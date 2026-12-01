@@ -16,10 +16,10 @@ use vos_pvm_proof::masked::{
     DeviceComponents, DeviceSizes, MaskedDeviceTrace, device_preprocessed, masked_device_trace,
 };
 use vos_pvm_proof::side_note::SideNote;
-use vos_pvm_recair::CircuitError;
-use vos_pvm_recair::masked::{Checks, Committed, MaskRng, MaskStats, MaskedTrace};
-use vos_pvm_recair::trace::FirstRowFraction;
 use vos_pvm_recair_air::masking::MaskedComponents;
+use vos_pvm_recursion::CircuitError;
+use vos_pvm_recursion::masked::{Checks, Committed, MaskRng, MaskStats, MaskedTrace};
+use vos_pvm_recursion::trace::FirstRowFraction;
 
 use super::verify::{device_floors, device_format};
 use super::{DeviceProgram, DeviceProof};
@@ -313,13 +313,13 @@ where
     SimdBackend: BackendForChannel<MC>,
 {
     #[cfg(feature = "seeded-masks")]
-    let proved = vos_pvm_recair::masked::prove_masked_program_forced::<MC, DeviceComponents>(
+    let proved = vos_pvm_recursion::masked::prove_masked_program_forced::<MC, DeviceComponents>(
         format, program, trace, committed, rng, checks,
     );
     #[cfg(not(feature = "seeded-masks"))]
     let proved = {
         let _ = checks;
-        vos_pvm_recair::masked::prove_masked_program::<MC, DeviceComponents>(
+        vos_pvm_recursion::masked::prove_masked_program::<MC, DeviceComponents>(
             format, program, trace, committed, rng,
         )
     };

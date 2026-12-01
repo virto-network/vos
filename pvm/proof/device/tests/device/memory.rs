@@ -20,7 +20,7 @@ use vos_pvm_proof::format::Format;
 use vos_pvm_proof::masked::MaskedDeviceTrace;
 use vos_pvm_proof::poseidon2::P2MerkleChannel;
 use vos_pvm_proof::side_note::SideNote;
-use vos_pvm_recair::masked::{Checks, MaskRng};
+use vos_pvm_recursion::masked::{Checks, MaskRng};
 
 use crate::support::{HEAP, RO_BASE, RO_DATA, RW_BASE, RW_DATA, io_and_halt};
 

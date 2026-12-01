@@ -29,12 +29,12 @@ use stwo::prover::{CommitmentSchemeProver, ComponentProver, ComponentProvers};
 use vos_pvm_poseidon2::{Digest, M31, N_STATE, apply_external_round_matrix};
 use vos_pvm_proof::format::mix_statement_header;
 use vos_pvm_proof::poseidon2::{P2MerkleChannel, P2MerkleHasher};
-use vos_pvm_recair::circuit::{Circuit, Entry};
-use vos_pvm_recair::prove::FORMAT;
-use vos_pvm_recair::trace::{self, MainTrace};
-use vos_pvm_recair::{Finalized, RecairProof, circuit_commitment, circuit_hash_of, verify};
 use vos_pvm_recair_air::gate::GateRelation;
 use vos_pvm_recair_air::{Components, LOG_CONSTRAINT_EXPANSION, h8, p2};
+use vos_pvm_recursion::circuit::{Circuit, Entry};
+use vos_pvm_recursion::prove::FORMAT;
+use vos_pvm_recursion::trace::{self, MainTrace};
+use vos_pvm_recursion::{Finalized, RecursionProof, circuit_commitment, circuit_hash_of, verify};
 
 /// The refusal of a `Gate` relation that does not balance.
 pub const LOGUP: &str = "the claimed sums and the public terms do not add to zero";
@@ -377,7 +377,7 @@ impl Forgery {
     }
 
     /// The forgery proved, its claimed sums the trace's.
-    pub fn prove(&self) -> RecairProof {
+    pub fn prove(&self) -> RecursionProof {
         self.prove_with_sums(|_, _, _| {})
     }
 
@@ -386,7 +386,7 @@ impl Forgery {
     pub fn prove_with_sums(
         &self,
         forge_sums: impl FnOnce(&GateRelation, &[SecureField], &mut [SecureField; 3]),
-    ) -> RecairProof {
+    ) -> RecursionProof {
         let circuit = &self.circuit;
         let log_sizes = circuit.log_sizes();
         let config = FORMAT.pcs_config();
@@ -435,7 +435,7 @@ impl Forgery {
         let provers: [&dyn ComponentProver<SimdBackend>; 3] =
             [&components.p2, &components.qm31, &components.h8];
         let stark_proof = prove_unchecked(&provers, channel, scheme);
-        RecairProof {
+        RecursionProof {
             format_version: FORMAT.number,
             log_sizes,
             outputs: self.outputs.clone(),
@@ -540,13 +540,13 @@ pub fn hash_of(circuit: &Circuit) -> Digest {
 }
 
 /// The hash a proof's own preprocessed tree states, checked or not.
-pub fn own_hash(proof: &RecairProof) -> Digest {
+pub fn own_hash(proof: &RecursionProof) -> Digest {
     circuit_hash_of(&proof.log_sizes, &proof.stark_proof.commitments[0])
 }
 
 /// Asserts that `proof` is refused against `hash` with `reason`.
 #[track_caller]
-pub fn assert_refused(proof: RecairProof, hash: &Digest, reason: &str, forgery: &str) {
+pub fn assert_refused(proof: RecursionProof, hash: &Digest, reason: &str, forgery: &str) {
     match verify(proof, hash) {
         Ok(()) => panic!("SOUNDNESS GAP: the forgery {forgery} was accepted"),
         Err(error) => assert!(
@@ -558,7 +558,7 @@ pub fn assert_refused(proof: RecairProof, hash: &Digest, reason: &str, forgery: 
 
 /// Asserts that `proof` verifies against `hash`.
 #[track_caller]
-pub fn assert_accepted(proof: RecairProof, hash: &Digest, what: &str) {
+pub fn assert_accepted(proof: RecursionProof, hash: &Digest, what: &str) {
     if let Err(error) = verify(proof, hash) {
         panic!("{what}: refused: {error}");
     }

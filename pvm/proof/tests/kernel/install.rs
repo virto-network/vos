@@ -52,7 +52,7 @@ fn changed(blob: &[u8], change: &dyn Fn(&mut SegmentClass)) -> Kernel {
 fn a_hostile_install_record_is_refused() {
     let blob = blob();
     let refusal = |change: &dyn Fn(&mut SegmentClass)| {
-        vos_pvm_recair::leaf::kernel_program(
+        vos_pvm_recursion::leaf::kernel_program(
             &blob,
             &changed(&blob, change),
             vos_pvm_compiler::TRANSPILER_VERSION,
