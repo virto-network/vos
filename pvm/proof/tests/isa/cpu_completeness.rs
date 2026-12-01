@@ -176,8 +176,8 @@ fn stopped(
 /// A run that stops at an instruction it does not complete is refused as
 /// [`SegmentError::Stop`]: a load and a store in the protected zone, a load
 /// of an unmapped page, a branch to no block start, a dynamic jump to no
-/// table entry, and out of gas at an addition, a jump or a dynamic jump to
-/// the halt address.
+/// table entry, out of gas at an addition, a jump or a dynamic jump to the
+/// halt address, and a fall off the code's end.
 #[test]
 fn a_run_stopped_where_no_proof_ends_is_refused() {
     use vos_pvm::ExitReason::{OutOfGas, PageFault, Panic};
@@ -259,6 +259,18 @@ fn a_run_stopped_where_no_proof_ends_is_refused() {
             vec![halt],
             0,
             OutOfGas,
+        ),
+        // The addition's last operand byte is the code's last: the run falls
+        // off the code's end, where the machine traps at no instruction of
+        // the program's table.
+        (
+            "end of code",
+            4,
+            vec![Opcode::AddImm64 as u8, 0, 1, trap],
+            vec![1, 0, 0, 0],
+            vec![],
+            100,
+            Panic,
         ),
     ] {
         let (stop, mut side_note) = stopped(&code, &bitmask, &registers, gas);

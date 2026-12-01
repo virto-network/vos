@@ -215,8 +215,8 @@ fn refused(run: &str, error: &SegmentError) -> String {
 /// kernel that compresses in its heap and halts, a static jump to the
 /// halt address, which no proof takes, and raw runs that stop where no
 /// proof ends one: a load in the protected zone, a branch to no block
-/// start, a dynamic jump to no table entry and a loop out of gas at an
-/// addition. Each its name and its encoding.
+/// start, a dynamic jump to no table entry, a loop out of gas at an
+/// addition and a fall off the code's end. Each its name and its encoding.
 pub fn seeds() -> Vec<(&'static str, Vec<u8>)> {
     use vos_pvm_compiler::assembler::{Assembler, Reg};
     let parts = |asm: &mut Assembler| {
@@ -306,6 +306,13 @@ pub fn seeds() -> Vec<(&'static str, Vec<u8>)> {
         vec![],
         vec![1, 0, 0, 1, 0, 0, 0, 0],
     );
+    // φ0 += 1, its last operand byte a trap's and the code's last: the run
+    // falls off the code's end.
+    let end_of_code = stop(
+        vec![Opcode::AddImm64 as u8, 0, 1, Opcode::Trap as u8],
+        vec![],
+        vec![1, 0, 0, 0],
+    );
     vec![
         ("memory-and-blake2b", encode(&raw)),
         ("kernel-blake2b", encode(&kernel)),
@@ -314,5 +321,6 @@ pub fn seeds() -> Vec<(&'static str, Vec<u8>)> {
         ("stop-branch", branch),
         ("stop-dynamic-jump", dynamic_jump),
         ("stop-out-of-gas", out_of_gas),
+        ("stop-end-of-code", end_of_code),
     ]
 }
