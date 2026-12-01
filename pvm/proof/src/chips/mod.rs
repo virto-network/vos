@@ -24,6 +24,7 @@ pub mod range_multiplicity;
 pub mod register_memory;
 pub mod register_memory_boundary;
 pub mod register_memory_closing;
+pub(crate) mod table;
 pub mod witness_input;
 pub mod word_memory;
 

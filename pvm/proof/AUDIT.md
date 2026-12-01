@@ -14,8 +14,8 @@ verifier's path (a few constants of a chip's layout are the prover's
 alone). The crate's `--no-default-features` build, which also leaves out
 the `abi` feature's checks against the actor ABI's records, compiles
 exactly those items, and `just check-no-std` builds it for
-`thumbv7em-none-eabihf` and `wasm32-unknown-unknown`, so check code that called into prover code
-would fail to compile there.
+`thumbv7em-none-eabihf` and `wasm32-unknown-unknown`, so check code that
+called into prover code would fail to compile there.
 
 Prover code sits in child modules, each declared on one line at the edge
 of its parent, `#[cfg(feature = "prover")] mod fill;`, with a gated
@@ -34,14 +34,14 @@ visibility outside the parent depends on where an item sits:
 | `src/framework/traits/{builtin,erased}.rs`: the verifier's chip traits | `builtin/prover.rs`, `erased/prover.rs`: `BuiltInProverComponent`, `MachineProverComponent` |
 | `src/poseidon2/mod.rs`: the hasher and the channel | `poseidon2/simd_backend.rs`: the prover's backends |
 | `src/masked/mod.rs`: the masked device set | `masked/trace.rs` |
-| `src/lib.rs`: the chip table (`chips!`) | `src/prove/active.rs`: which chips a trace activates |
+| `src/chips/table.rs`: the chip table (`chips!`) | `src/prove/active.rs`: which chips a trace activates |
 
 Whole modules behind `prover`: `side_note`, `kernel`, `prove`, `verify`
 (which takes a `SideNote`; the side-note-free verifier is
 `standalone`), `segment`'s bounds, cursor and windows, the tracer
 (`core/tracing.rs`), the trace builders and the CPU's `classify`,
 `reg_access`, `trace_fill/` and `interaction/`. Two type aliases have a
-twin per configuration, side by side in `src/lib.rs`: `DynChip`, the chip
+twin per configuration, side by side in `src/chips/table.rs`: `DynChip`, the chip
 tables' trait object, and `DynComponent`, Stwo's component the masked set
 holds; each is the verifier's trait without `prover` and the prover's
 subtrait with it, which verification upcasts. The tables themselves are
