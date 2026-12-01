@@ -605,8 +605,8 @@ pub enum Column {
     #[size = 1]
     IsLoadDirect,
     /// 1 iff this opcode is one of the *indirect* memory
-    /// ops (LoadInd[U/I][8/16/32/64] / StoreInd[U][8/16/32/64] /
-    /// StoreImmInd[U][8/16/32/64]).  Drives the byte-wise add-with-
+    /// ops (`LoadInd[U/I][8/16/32/64]` / `StoreInd[U][8/16/32/64]` /
+    /// `StoreImmInd[U][8/16/32/64]`).  Drives the byte-wise add-with-
     /// carry chain pinning `MemAddr = (val_b + ImmBytes) mod 2^32`.
     #[size = 1]
     IsMemIndirect,

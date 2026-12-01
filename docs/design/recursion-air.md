@@ -31,7 +31,7 @@ verifier, and the gates its build passed.
   hold).
 - **Paths:**
   - `P` = vos-core's `pvm/proof` (at `b5d42dc2`);
-  - `ST` = Stwo at the fork's pin `e14925a8` (`olanod/stwo`, `crates/`);
+  - `ST` = Stwo at the fork's pin `554a84c9` (`olanod/stwo`, `crates/`);
   - `UP` = `starkware-libs/proving` at `916aefb5` (`crates/`);
   - `AR` = the tag `voucher-recursion-archive` (`053bd607`);
 
@@ -282,7 +282,7 @@ they are.
   relations) [measured].
 - **Paired and unpaired logup.** `finalize_logup_batched` records its batch
   constraints literally, interaction columns at `[0]` and `[−1, 0]` and
-  `claimed_sum · column_size⁻¹` (`ST/constraint-framework/src/lib.rs:193-259`).
+  `claimed_sum · column_size⁻¹` (`ST/constraint-framework/src/lib.rs:192-258`).
   The column size folds to a constant; the claimed sum is the component's wire.
   One fraction a column or two is the same compile.
 - **Intermediates** are compiled once and shared through the DAG.

@@ -37,7 +37,7 @@ vos-pvm-program = { path = "../../program" }
 postcard = { version = "1", features = ["alloc"] }
 # The JAM statements service's refine, on the work items a JAM node gives.
 vos-statement-service = { path = "../statement/service" }
-stwo = { git = "https://github.com/olanod/stwo", rev = "e14925a81606b4d68c6a5d3047d382a20bd953d3", default-features = false }
+stwo = { git = "https://github.com/olanod/stwo", rev = "554a84c9a57976e8081deae77ee3db1d1d2449bf", default-features = false }
 
 # Skip the test profile's default panic strategy override;
 # libfuzzer-sys requires panic=abort on its own targets.

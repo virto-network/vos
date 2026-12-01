@@ -542,8 +542,11 @@ its pinned width; each column's samples its sample points; FRI's inner
 layers its rounds; the last layer `2^6`; every limb canonical), and its
 fixed layout's pins and bounds. "Ours" is a value the verifier
 computes from the format, never read from the proof. The sites below were
-audited at the fork's revision `e14925a8`, the workspace's pin (`just
-doc-check` fails when the pin moves and this line does not).
+audited at the fork's revision `554a84c9`, the workspace's pin (`just
+doc-check` fails when the pin moves and this line does not), carried
+from `e14925a8` by its diff: in `core/` only site 14's function changed,
+a `zip` argument whose iteration is the same, and the added `SliceExt`
+is no verifier's.
 
 | # | site (`crates/stwo/src/core/…`) | guard |
 |---|---|---|
@@ -680,9 +683,13 @@ two degenerate DEEP lines (the fork's unit tests).
 
 ## The Stwo fork's open divergences
 
-The workspace pins olanod/stwo at `e14925a8`, the fork's annotated tag
-`vos-1`, so the revision stays reachable whatever its branches do
-(`vos/neon-compress16`:
+The workspace pins olanod/stwo at `554a84c9`, the fork's annotated tag
+`vos-2`, so the revision stays reachable whatever its branches do. The
+pin's branch, `vos/toolchain`, is upstream's build on nightlies without
+the slice `array_chunks` (upstream's `02e5ae3`) and the workspace's
+nightly's lints; on the verify path it drops one redundant `into_iter`
+from the DEEP quotients' sampling, the same iteration. It sits on a
+chain of branches (`vos/neon-compress16`'s `e14925a8`:
 Blake2s's 16-lane compression run as four NEON groups of four on
 aarch64, its words unchanged, on `vos/simd-m31-reduce`'s `9e9b4ff6`: the
 SIMD backend's Blake2s-M31 digest words reduced canonically over the whole
@@ -691,7 +698,7 @@ the prover's parallel grind in chunks of 2^14 nonces, its nonce unchanged,
 on `vos/verify-panics`' `c3ec9813`, on `vos/wrap`'s `ab294189`). Its divergence
 log is kept in the fork's tree at the pinned revision, in its tools'
 configuration directory (`.claude/skills/`) rather than its docs
-(<https://github.com/olanod/stwo/blob/e14925a81606b4d68c6a5d3047d382a20bd953d3/.claude/skills/paper-implementation-divergence-log.md>), and holds two
+(<https://github.com/olanod/stwo/blob/554a84c9a57976e8081deae77ee3db1d1d2449bf/.claude/skills/paper-implementation-divergence-log.md>), and holds two
 open items both wraps' counts rest on, and one the verifier's
 panic-freedom does:
 

@@ -1,5 +1,5 @@
-# Guests need a newer nightly than the workspace: JSON target specs require
-# `-Zjson-target-spec`.
+# The workspace's nightly (the root's `rust-toolchain.toml`), for a guest
+# built outside the repository from a copy of this directory.
 [toolchain]
 channel = "nightly-2026-03-20"
 components = ["rust-src"]

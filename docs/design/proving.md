@@ -752,8 +752,8 @@ last for decades.**
 
   Its engagement is open (`open.md`). No value rides on a proof before
   it.
-- **The Stwo fork, as pinned** [built]: olanod/stwo at `e14925a8` (the
-  fork's tag `vos-1`), a chain
+- **The Stwo fork, as pinned** [built]: olanod/stwo at `554a84c9` (the
+  fork's tag `vos-2`), a chain
   of branches, each a divergence from upstream with its own tests:
   - `vos/wrap` (`ab294189`): the Blake2b-256 channel (§3.5), FRI fold
     step above 1 with the first round folding by `2^fold_step`
@@ -772,7 +772,11 @@ last for decades.**
   - `vos/neon-compress16` (`e14925a8`): Blake2s's 16-lane compression
     run as four NEON groups of four on aarch64, its words unchanged:
     ×1.27 a compression on the phone's prime core, ×1.76 on a little
-    core, about 3–4% of a device proof [measured].
+    core, about 3–4% of a device proof [measured];
+  - `vos/toolchain` (`554a84c9`): upstream's build on nightlies without
+    the slice `array_chunks` (its `02e5ae3`) and the lints of the
+    workspace's nightly; on the verify path, one redundant `into_iter`
+    dropped from the DEEP quotients' sampling, the same iteration.
 
   `pvm/proof/SECURITY.md` keeps the open items' detail (011–013).
 

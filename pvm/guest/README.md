@@ -10,7 +10,8 @@ Everything a Rust guest needs to build a Gray Paper 0.8.0 standard program:
   data places `.bss` in the read-only zone and linking fails. Code has its own
   address space.
 - `config.toml`: the cargo configuration (`build-std`, the linker script).
-- `rust-toolchain.toml`: the pinned guest nightly.
+- `rust-toolchain.toml`: the workspace's nightly, for a guest built outside the
+  repository.
 
 The repository's guest workspaces (`agent/programs`, `agent/test-actors`)
 point at these files rather than copying them: their `.cargo/config.toml`

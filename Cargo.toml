@@ -270,8 +270,8 @@ cipher-clerk = { git = "https://codeberg.org/Virto/CipherClerk.git", tag = "v0.3
 # Declared without features: workspace features are additive, and the
 # verifier-only build must stay free of std and rayon. The prover adds
 # `std,prover,parallel` through vos-pvm-proof's `prover` feature.
-stwo = { git = "https://github.com/olanod/stwo", rev = "e14925a81606b4d68c6a5d3047d382a20bd953d3", default-features = false }
-stwo-constraint-framework = { git = "https://github.com/olanod/stwo", rev = "e14925a81606b4d68c6a5d3047d382a20bd953d3", default-features = false }
+stwo = { git = "https://github.com/olanod/stwo", rev = "554a84c9a57976e8081deae77ee3db1d1d2449bf", default-features = false }
+stwo-constraint-framework = { git = "https://github.com/olanod/stwo", rev = "554a84c9a57976e8081deae77ee3db1d1d2449bf", default-features = false }
 
 serde = { version = "1", features = ["derive"] }
 rayon = "1.10"

@@ -1,5 +1,5 @@
 [toolchain]
-channel = "nightly-2025-07-14"
+channel = "nightly-2026-03-20"
 # The venue guests (`final-verify`, the JAM statements service's program)
 # build the standard library for the PVM target.
 components = ["rust-src"]
