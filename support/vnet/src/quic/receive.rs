@@ -39,7 +39,7 @@ pub(super) async fn accept(inner: Arc<Inner>) {
 
 /// Read a peer's connection into this node.
 async fn serve(inner: Arc<Inner>, incoming: quinn::Incoming, place: Place) {
-    let Some((connection, key)) = admitted(&inner, incoming).await else {
+    let Some((connection, key)) = admitted(&inner, incoming, place.deadline()).await else {
         place.keep().await;
         return;
     };
@@ -49,13 +49,14 @@ async fn serve(inner: Arc<Inner>, incoming: quinn::Incoming, place: Place) {
     inner.hung_up(&key, &connection);
 }
 
-/// `incoming`'s connection, its handshake done within its deadline, with
+/// `incoming`'s connection, its handshake done within `deadline`, with
 /// the key it was authenticated with: a key no peer has is closed.
 async fn admitted(
     inner: &Inner,
     incoming: quinn::Incoming,
+    deadline: std::time::Duration,
 ) -> Option<(quinn::Connection, NodeKey)> {
-    let connection = match within(inner.admission.deadline(), incoming).await? {
+    let connection = match within(deadline, incoming).await? {
         Ok(connection) => connection,
         Err(error) => {
             tracing::debug!(%error, "a peer's handshake failed");

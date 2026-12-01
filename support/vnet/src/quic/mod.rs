@@ -404,14 +404,16 @@ impl Inner {
 
     /// `connection`, just authenticated as `key`'s: whether the key is
     /// configured, and then the connection takes the place of the key's
-    /// earlier one into this node, which closes. The table is read under
-    /// the inbound connections' lock, so a removal that comes meanwhile
-    /// finds the connection and closes it.
+    /// earlier one into this node, which closes, and the address it came
+    /// from has the key's handshake places. The table is read under the
+    /// inbound connections' lock, so a removal that comes meanwhile finds
+    /// the connection and closes it.
     fn dialed(&self, key: NodeKey, connection: &quinn::Connection) -> bool {
         let mut inbound = self.inbound.lock().expect("the inbound connections");
         if !self.configured(&key) {
             return false;
         }
+        self.admission.seen(&key, connection.remote_address().ip());
         if let Some(earlier) = inbound.connections.insert(key, connection.clone()) {
             earlier.close(code::REPLACED, b"");
         }

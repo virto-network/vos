@@ -1,18 +1,20 @@
 //! Which handshakes an endpoint takes: places per address, more for an
-//! address configured peers have, and a total for every other address.
+//! address configured peers have or last connected from, and a total for
+//! every other address.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use crate::Peer;
+use crate::{NodeKey, Peer};
 
 /// The bounds on an endpoint's handshakes, each from an address its
 /// sender proved first. An address is an IPv4 address or an IPv6
 /// address's /64. The default is a [`Quic`](super::Quic) endpoint's: 64
-/// in all, 8 an address, 10 s a handshake, 1 s held after one failed;
-/// other bounds are set on a copy of it.
+/// in all, 8 an address, 10 s a handshake from an address a configured
+/// peer has and 2 s one from any other, 1 s held after one failed; other
+/// bounds are set on a copy of it.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct Handshakes {
@@ -22,8 +24,11 @@ pub struct Handshakes {
     /// Handshakes under way at once from one address, for each
     /// configured peer at that address (one at least).
     pub per_address: usize,
-    /// How long a handshake may take.
+    /// How long a handshake from an address a configured peer has may
+    /// take.
     pub deadline: Duration,
+    /// How long a handshake from any other address may take.
+    pub unlisted_deadline: Duration,
     /// How long a handshake that failed keeps its place: so an address's
     /// places bound its handshakes a second, not only those under way.
     pub failed: Duration,
@@ -35,6 +40,8 @@ impl Default for Handshakes {
             total: 64,
             per_address: 8,
             deadline: Duration::from_secs(10),
+            // What a node of this crate waits for a dial.
+            unlisted_deadline: super::DIAL,
             failed: Duration::from_secs(1),
         }
     }
@@ -46,14 +53,41 @@ impl Default for Handshakes {
 /// - a `quinn::Incoming` whose address is not validated is sent a retry;
 /// - one that is takes a place for its address ([`Admission::take`]), or
 ///   is refused;
-/// - its handshake has [`Admission::deadline`]; the place is dropped once
-///   it succeeds, and kept a while when it fails or times out
-///   ([`Place::keep`]).
+/// - its handshake has [`Place::deadline`]; the place is dropped once it
+///   succeeds, and kept a while when it fails or times out
+///   ([`Place::keep`]);
+/// - a handshake that authenticates a configured key is told to
+///   [`Admission::seen`], so the key's next handshake from that address
+///   takes a place of a configured peer's.
 pub struct Admission {
     handshakes: Handshakes,
-    /// The configured peers at each address.
-    listed: RwLock<HashMap<IpAddr, usize>>,
+    listed: RwLock<Listed>,
     places: Mutex<Places>,
+}
+
+/// The configured keys' addresses.
+#[derive(Default)]
+struct Listed {
+    /// Each configured key's address, if it has one, and the address it
+    /// last connected from, if it has.
+    keys: HashMap<NodeKey, [Option<IpAddr>; 2]>,
+    /// The configured keys at each address, by either.
+    at: HashMap<IpAddr, usize>,
+}
+
+impl Listed {
+    /// Count a key at `addresses`, once at each (`by` 1), or no longer
+    /// (`by` -1).
+    fn count(&mut self, [configured, seen]: [Option<IpAddr>; 2], by: isize) {
+        let seen = seen.filter(|seen| Some(*seen) != configured);
+        for address in [configured, seen].into_iter().flatten() {
+            let count = self.at.entry(address).or_insert(0);
+            *count = count.saturating_add_signed(by);
+            if *count == 0 {
+                self.at.remove(&address);
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -73,18 +107,44 @@ impl Admission {
         }
     }
 
-    /// How long a handshake may take.
-    pub fn deadline(&self) -> Duration {
-        self.handshakes.deadline
+    /// The configured peers, whose addresses have places of their own: a
+    /// peer's address, if it has one, and the address its key last
+    /// connected from, kept while the key stays configured.
+    pub fn set_peers(&self, peers: &[Peer]) {
+        let mut listed = self.listed.write().expect("the listed addresses");
+        let mut next = Listed::default();
+        for peer in peers {
+            let seen = listed.keys.get(&peer.key).and_then(|[_, seen]| *seen);
+            let addresses = [
+                peer.address.map(|address| self::address(address.ip())),
+                seen,
+            ];
+            next.count(addresses, 1);
+            // Of a key listed twice, the last counts.
+            if let Some(earlier) = next.keys.insert(peer.key, addresses) {
+                next.count(earlier, -1);
+            }
+        }
+        *listed = next;
     }
 
-    /// The configured peers, whose addresses have places of their own.
-    pub fn set_peers(&self, peers: &[Peer]) {
-        let mut listed = HashMap::new();
-        for peer in peers.iter().filter_map(|peer| peer.address) {
-            *listed.entry(address(peer.ip())).or_insert(0) += 1;
+    /// Configured key `key` connected from `from`: until it connects from
+    /// another, that address has places of the key's. A key not
+    /// configured is ignored.
+    pub fn seen(&self, key: &NodeKey, from: IpAddr) {
+        let mut listed = self.listed.write().expect("the listed addresses");
+        let Some(&addresses) = listed.keys.get(key) else {
+            return;
+        };
+        let [configured, seen] = addresses;
+        let from = address(from);
+        if seen == Some(from) {
+            return;
         }
-        *self.listed.write().expect("the listed addresses") = listed;
+        listed.count(addresses, -1);
+        let addresses = [configured, Some(from)];
+        listed.count(addresses, 1);
+        listed.keys.insert(*key, addresses);
     }
 
     /// A place for a handshake from `from`, if its address has one left.
@@ -94,6 +154,7 @@ impl Admission {
             .listed
             .read()
             .expect("the listed addresses")
+            .at
             .get(&address)
             .copied()
             .unwrap_or(0);
@@ -141,6 +202,17 @@ impl std::fmt::Debug for Place {
 }
 
 impl Place {
+    /// How long its handshake may take: longer from an address a
+    /// configured peer has.
+    pub fn deadline(&self) -> Duration {
+        let handshakes = &self.admission.handshakes;
+        if self.listed {
+            handshakes.deadline
+        } else {
+            handshakes.unlisted_deadline
+        }
+    }
+
     /// Keep the place of a handshake that failed for a while, then give it
     /// back.
     pub async fn keep(self) {
@@ -183,9 +255,9 @@ fn address(ip: IpAddr) -> IpAddr {
 mod tests {
     use super::*;
 
-    fn peer_at(address: &str) -> Peer {
+    fn peer_at(key: u8, address: &str) -> Peer {
         Peer {
-            key: [0; 32],
+            key: [key; 32],
             address: Some(address.parse().unwrap()),
         }
     }
@@ -196,9 +268,10 @@ mod tests {
             total: 5,
             per_address: 2,
             deadline: Duration::from_secs(1),
+            unlisted_deadline: Duration::from_secs(1),
             failed: Duration::from_secs(1),
         }));
-        admission.set_peers(&[peer_at("10.0.0.1:1"), peer_at("10.0.0.1:2")]);
+        admission.set_peers(&[peer_at(1, "10.0.0.1:1"), peer_at(2, "10.0.0.1:2")]);
         let ip = |text: &str| text.parse::<IpAddr>().unwrap();
         // Two places an address, five in all for strangers.
         let a = [
@@ -229,5 +302,51 @@ mod tests {
         drop(listed);
         assert!(admission.places.lock().unwrap().by_address.is_empty());
         assert_eq!(admission.places.lock().unwrap().unlisted, 0);
+    }
+
+    /// The address a configured key last connected from has the key's
+    /// places, once however the key reaches it, and loses them when the
+    /// key connects from another or is no longer configured.
+    #[test]
+    fn a_key_s_last_address_counts_as_its_own() {
+        let admission = Arc::new(Admission::new(Handshakes {
+            total: 1,
+            per_address: 2,
+            ..Handshakes::default()
+        }));
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        let without = Peer {
+            key: [3; 32],
+            address: None,
+        };
+        admission.set_peers(&[peer_at(1, "10.0.0.1:1"), without.clone()]);
+        let stranger = admission.take(ip("10.9.0.1")).unwrap();
+        // Strangers hold every unlisted place: a key never seen is one.
+        assert!(admission.take(ip("10.3.0.1")).is_none());
+        // Seen, and not configured: ignored.
+        admission.seen(&[9; 32], ip("10.9.0.9"));
+        assert!(admission.take(ip("10.9.0.9")).is_none());
+        admission.seen(&without.key, ip("10.3.0.1"));
+        let places: Vec<_> = (0..3).map(|_| admission.take(ip("10.3.0.1"))).collect();
+        assert_eq!(places.iter().filter(|place| place.is_some()).count(), 2);
+        assert_eq!(
+            places[0].as_ref().unwrap().deadline(),
+            Handshakes::default().deadline
+        );
+        drop(places);
+        // A key seen at its own address counts there once.
+        admission.seen(&[1; 32], ip("10.0.0.1"));
+        let places: Vec<_> = (0..3).map(|_| admission.take(ip("10.0.0.1"))).collect();
+        assert_eq!(places.iter().filter(|place| place.is_some()).count(), 2);
+        drop(places);
+        // Kept through a new table; gone when the key moves or leaves.
+        admission.set_peers(&[peer_at(1, "10.0.0.1:1"), without.clone()]);
+        assert!(admission.take(ip("10.3.0.1")).is_some());
+        admission.seen(&without.key, ip("10.4.0.1"));
+        assert!(admission.take(ip("10.3.0.1")).is_none());
+        admission.set_peers(&[peer_at(1, "10.0.0.1:1")]);
+        assert!(admission.take(ip("10.4.0.1")).is_none());
+        assert_eq!(stranger.deadline(), Handshakes::default().unlisted_deadline);
+        assert_eq!(admission.listed.read().unwrap().at.len(), 1);
     }
 }

@@ -387,11 +387,13 @@ fn a_caller_s_endpoint_takes_handshakes_by_the_admission() {
     handshakes.total = 2;
     handshakes.per_address = 1;
     handshakes.deadline = Duration::from_secs(1);
+    handshakes.unlisted_deadline = Duration::from_millis(500);
     handshakes.failed = failed;
     let admission = Arc::new(Admission::new(handshakes));
-    assert_eq!(admission.deadline(), Duration::from_secs(1));
     let ip = |text: &str| text.parse::<IpAddr>().unwrap();
     let a = admission.take(ip("10.0.0.1")).unwrap();
+    // No configured peer: every address is a stranger's.
+    assert_eq!(a.deadline(), Duration::from_millis(500));
     assert!(admission.take(ip("10.0.0.1")).is_none());
     let b = admission.take(ip("10.0.0.2")).unwrap();
     assert!(admission.take(ip("10.0.0.3")).is_none());

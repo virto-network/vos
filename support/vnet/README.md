@@ -108,12 +108,16 @@ What a sender can make a node spend, over QUIC:
   node runs its side of a handshake. Handshakes under way are bounded per
   address (8, times the configured peers at that address; an IPv6
   address counts by its /64) and, for addresses no configured peer has,
-  64 in all. A handshake has 10 s; one that fails keeps its place for 1 s,
-  so a stranger's address costs the node at most 8 handshakes a second,
-  and every stranger together 64, on the thread that carries the peers'
-  frames. Strangers at other addresses never take a peer's own
-  address's places; a peer without an address, or one that dials from an
-  address other than its own, competes with strangers for the 64.
+  64 in all. A peer's address is the one it is listed with, if any, and
+  the one its key last connected from, until it connects from another.
+  A handshake has 10 s from a peer's address and 2 s from any other (as
+  long as a node of this crate waits for a dial); one that fails keeps
+  its place for 1 s, so a stranger's address costs the node at most 8
+  handshakes a second, and every stranger together 64, on the thread
+  that carries the peers' frames. Strangers at other addresses never
+  take a peer's own address's places. A peer dialing from neither (a
+  peer without an address before its first connection, or any peer once
+  it moves) competes with strangers for the 64, and has the 2 s.
 - **One inbound connection per key:** a newer one replaces the older.
   A peer removed from the table loses it at once. A node without an
   address has one connection per peer, its own dial.
@@ -146,8 +150,8 @@ Limits that stay:
 - A frame queued before its peer was removed may still be read after.
 - Every sender's first datagram still costs the node a retry, and one
   past its address's places a refusal, on the network's thread.
-- A stranger sharing a peer's address (behind one NAT, in one IPv6 /64)
-  shares that address's places.
+- A stranger sharing a peer's address, listed or last connected from
+  (behind one NAT, in one IPv6 /64), shares that address's places.
 - A node that listens grants the peers it dials no stream, so a peer
   that lists it without an address cannot write to it: a node listed
   without an address takes no connection itself.
@@ -176,5 +180,6 @@ and started again in a child process, with an address, or without one,
 or the node a peer without an address dials while that peer is silent);
 `tests/head_of_line.rs` (small frames' latency beside large frames to
 the same peer); `tests/hostile.rs` (the bounds above, against peers and
-strangers running code of their own, the name a node dials each peer
-with, and what a node without an address grants and sends).
+strangers running code of their own, a peer's redial beside strangers
+holding the places for addresses no peer has, the name a node dials
+each peer with, and what a node without an address grants and sends).
