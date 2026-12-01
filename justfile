@@ -158,7 +158,7 @@ repin-proof: build-test-actors build-programs build-final-verify judge-wasm
 test-carriers: build-test-actors build-programs
     cargo test -p vos-node --features disclosing --test carriers -- audit:: credentials:: --nocapture --test-threads=1
     cargo test -p vos-phone --bins --test outputs -- --nocapture
-    cargo test --manifest-path node/gateway/demo/Cargo.toml --ignore-rust-version --test carriers -- --nocapture
+    cargo test --manifest-path node/gateway/demo/Cargo.toml --test carriers -- --nocapture
 
 # The golden fixtures (`pvm/proof/fixtures`) judged in Wasm, by the final
 # verifier's blob built as a runtime builds it, under the PVF's semantics
@@ -494,40 +494,38 @@ test-faults: build-test-actors build-programs
     cargo test -p vos-cli --features faults --test fault_suite
 
 # The onion's ports and the SSH relay's caps on the `tor` feature (arti,
-# pinned exactly; `--ignore-rust-version` as s4's): clippy, and the
+# pinned exactly): clippy, and the
 # gateway's tests, the flood of junk proven calls held to the caps among
 # them. No network: the onion's streams are made in process.
 test-gateway-onion: build-test-actors build-programs
-    cargo clippy -p vos-gateway --features tor --ignore-rust-version --all-targets --quiet -- -D warnings
-    cargo test -p vos-gateway --features tor --ignore-rust-version
+    cargo clippy -p vos-gateway --features tor --all-targets --quiet -- -D warnings
+    cargo test -p vos-gateway --features tor
 
 # The light node's client over arti (`vos-light`'s `tor` feature, arti
-# pinned exactly; `--ignore-rust-version` as the gateway's): clippy, the
+# pinned exactly): clippy, the
 # Tor policy, and the client against an in-process gateway, its capture
 # checking each connection's circuit and SSH key. No network.
 test-light-tor:
-    cargo clippy -p vos-light --features tor --ignore-rust-version --all-targets --quiet -- -D warnings
-    cargo test -p vos-light --features tor,testing --ignore-rust-version --test tor --test tor_state
-    cargo clippy -p vos-light --features testing --ignore-rust-version --all-targets --quiet -- -D warnings
-    cargo test -p vos-light --features testing --ignore-rust-version --test space
-    cargo test -p vos-light --features tor --ignore-rust-version --lib -- tor:: route::
+    cargo clippy -p vos-light --features tor --all-targets --quiet -- -D warnings
+    cargo test -p vos-light --features tor,testing --test tor --test tor_state
+    cargo clippy -p vos-light --features testing --all-targets --quiet -- -D warnings
+    cargo test -p vos-light --features testing --test space
+    cargo test -p vos-light --features tor --lib -- tor:: route::
 
 # The gateway's SSH port and its `vos-api` subsystem (`vos-gateway`'s
-# `ssh` feature), on s4-server: a dependency built apart from the default
-# workspace build, its crates asking a newer stable Rust than the
-# workspace's nightly names, which builds them. Then the demo on a local
+# `ssh` feature), on s4-server, a dependency built apart from the default
+# workspace build. Then the demo on a local
 # space (`node/gateway/demo`, outside the workspace): a headless s4 client
 # enrolling, signing in and paying through the SSH port, proving with the
 # device library through s4's `vos.credential` facility.
 test-gateway-ssh: build-test-actors build-programs
-    cargo clippy -p vos-gateway --features ssh --ignore-rust-version --all-targets --quiet -- -D warnings
-    cargo test -p vos-gateway --features ssh --ignore-rust-version
-    cargo clippy --manifest-path node/gateway/demo/Cargo.toml --ignore-rust-version --all-targets --quiet -- -D warnings
-    cargo test --manifest-path node/gateway/demo/Cargo.toml --ignore-rust-version --lib --bins --test e2e --test home
+    cargo clippy -p vos-gateway --features ssh --all-targets --quiet -- -D warnings
+    cargo test -p vos-gateway --features ssh
+    cargo clippy --manifest-path node/gateway/demo/Cargo.toml --all-targets --quiet -- -D warnings
+    cargo test --manifest-path node/gateway/demo/Cargo.toml --lib --bins --test e2e --test home
 
 # The `vos.credential` facility (`node/light/android`, outside the
-# workspace: s4's crates ask a newer Rust than the workspace's nightly,
-# which builds them with `--ignore-rust-version`): its lints and its
+# workspace, on s4's crates): its lints and its
 # suites with the `android` feature, as the app's `:vos` process builds
 # it; among them `tests/release.rs`, which holds the release artifacts it
 # embeds to this tree's guests.
@@ -536,8 +534,8 @@ test-gateway-ssh: build-test-actors build-programs
 # the facility's own interface's round trip on a JVM when the JDK and the
 # SDK are here (`facility-contract`).
 test-facility: build-programs
-    cargo clippy --manifest-path node/light/android/Cargo.toml --features android,testing --ignore-rust-version --all-targets --quiet -- -D warnings
-    cargo test --manifest-path node/light/android/Cargo.toml --features android,testing --ignore-rust-version
+    cargo clippy --manifest-path node/light/android/Cargo.toml --features android,testing --all-targets --quiet -- -D warnings
+    cargo test --manifest-path node/light/android/Cargo.toml --features android,testing
     just facility-contract
 
 # The facility's own interface (`IVosPersonal`, the AAR's `src/main/aidl`)
@@ -551,7 +549,7 @@ facility-contract:
     if not (($"($sdk)/build-tools/36.1.0/aidl" | path exists) and ($"($java)/bin/javac" \
         | path exists)) { print -e $"facility-contract SKIPPED: no aidl under ($sdk) or no javac under ($java)" } else \
         { with-env { ANDROID_HOME: $sdk, JAVA_HOME: $java, ANDROID_BUILD_TOOLS_VERSION: "36.1.0" } { \
-        cargo test --manifest-path node/light/android/Cargo.toml --features jvm --ignore-rust-version --test jvm } }
+        cargo test --manifest-path node/light/android/Cargo.toml --features jvm --test jvm } }
 
 # Pin s4 at `rev` (a full commit id) everywhere VOS names it: the
 # workspace's `s4-server`, the facility's and the demo's crates (outside
@@ -573,7 +571,7 @@ pin-s4 rev:
 # linked, and the light node's local actors' packages. After a change that
 # moves a guest, which `test-facility` then fails on.
 facility-release: build-programs
-    cargo run --manifest-path node/light/android/Cargo.toml --ignore-rust-version --example release
+    cargo run --manifest-path node/light/android/Cargo.toml --example release
 
 # The facility's Android library, for s4's `-Ps4Vos` build: the facility's
 # native library for ARM64 (the NDK s4 builds with, Android 11 and later),
@@ -594,7 +592,7 @@ android-facility out="target/android/maven":
     let s4 = ($contract | path dirname | path dirname)
     let jni = ("target/android/jni" | path expand)
     let out = ("{{out}}" | path expand)
-    cargo ndk -t arm64-v8a -P 30 -o $jni build --manifest-path $manifest --lib --release --features android --ignore-rust-version
+    cargo ndk -t arm64-v8a -P 30 -o $jni build --manifest-path $manifest --lib --release --features android
     let nm = $"($env.ANDROID_NDK_HOME)/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
     let exported = (^$nm -D --defined-only $"($jni)/arm64-v8a/libvos_facility.so" | lines | each {|line| $line | split row " " | last })
     let mangle = {|name| $name | str replace --all "_" "_1" }

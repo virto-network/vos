@@ -3340,14 +3340,12 @@ nodes may ask the onion's mark of its proven calls, or of every request
   - With `rustls`, the application installs rustls's process-wide
     `CryptoProvider` before it creates the client; ring's, the one russh
     and the gateway use already, so no second crypto library comes in.
-  - arti-client 0.47 declares Rust 1.92. The facility's pinned nightly
-    (2025-07-14, a 1.90 nightly) builds it under `--ignore-rust-version`
-    once `typed-index-collections` is held at 3.2.3 (3.4 and 3.5 call
-    `reverse` in a const fn, not stable on that nightly). No newer
-    nightly was found: the one tried (2026-03-20) does not build Stwo at
-    the facility's pinned revision (`array_chunks` is gone). So every
-    arti upgrade may hit the same wall until the prover's nightly moves,
-    and §6.7's upgrade step includes checking this.
+  - arti declares Rust 1.92 (0.47 and 0.48). The workspace's nightly
+    (2026-03-20, a 1.96 nightly, with Stwo at `vos-2`) meets it; on the
+    earlier 1.90 nightly arti 0.47 built only under
+    `--ignore-rust-version`, with `typed-index-collections` held at
+    3.2.3. §6.7's upgrade step checks an arti upgrade's declared Rust
+    against the nightly.
   - **A bootstrap through an unreachable bridge never ends:**
     `create_bootstrapped` with one bridge line whose address refused TCP
     ran for 15 minutes, cold and then warm, without an error, until the
@@ -4285,8 +4283,8 @@ device's crates faster); its size argument is small.
   onion address pinned at enrollment, through the facility's `TorClient`;
   the host key is pinned as today.
 - **The facility's toolchain:** it builds on VOS's pinned nightly because
-  of the prover, in VOS (`node/light/android`), s4's crates built with
-  `--ignore-rust-version`; s4 builds nothing of VOS.
+  of the prover, in VOS (`node/light/android`), s4's crates with it; s4
+  builds nothing of VOS.
 
 **The facility's wiring as built** [built, `node/light/android`]:
 - **Tor**: one arti runtime in `:vos`, its state in `files/tor`, rebuilt

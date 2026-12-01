@@ -15,7 +15,7 @@ path = "src/main.rs"
 ssh = ["dep:s4-server", "dep:russh"]
 # The onion service in process, on arti: the SSH port's own onion. One
 # arti version a release, pinned exactly (its crates break
-# monthly); built with `--ignore-rust-version`, as s4's crates are.
+# monthly).
 tor = [
     "ssh",
     "dep:arti-client",

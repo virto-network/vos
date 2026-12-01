@@ -19,8 +19,7 @@ release = ["dep:vos-pvm-compiler"]
 seeded-masks = ["vos-pvm-device/seeded-masks"]
 # The client over arti (`tor`): one `TorClient`, `vos-api` over SSH over a
 # space's onion, a connection a purpose. One arti version a release,
-# pinned exactly as the gateway's; built with `--ignore-rust-version`, as
-# arti declares a newer Rust than the workspace's nightly.
+# pinned exactly as the gateway's.
 tor = [
     "vos-api/client",
     "dep:arti-client",

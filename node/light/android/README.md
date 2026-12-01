@@ -191,9 +191,8 @@ drawn delay. The node's time is read before an expiry is picked.
 
 ## Building
 
-The crate is outside VOS's workspace: s4's crates ask a newer Rust than the
-workspace's nightly, which builds them with `--ignore-rust-version`. From
-the repository's root:
+The crate is outside VOS's workspace, on s4's crates and a lock of its
+own. From the repository's root:
 
 - `just test-facility`: its lints and its suites with the `android`
   feature, the release artifacts held to this tree's guests among them,

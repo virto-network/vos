@@ -8,9 +8,8 @@ repository = "https://codeberg.org/Virto/VOS"
 readme = "README.md"
 publish = false
 
-# Outside VOS's workspace: s4's crates ask a newer Rust than the
-# workspace's nightly, which builds them with `--ignore-rust-version`
-# (`just test-facility`), so `cargo clippy --workspace` never resolves them.
+# Outside VOS's workspace, on a lock of its own: s4's crates, which
+# `cargo clippy --workspace` never resolves (`just test-facility`).
 [workspace]
 
 # The prover's dependencies optimized even in tests, which prove.

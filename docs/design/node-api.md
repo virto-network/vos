@@ -596,9 +596,7 @@ could replay, and a relay keeps nothing it can reuse.
   invitations, one session per agent, one claim at a time, in order.
 - **s4 as a dependency:** a git dependency on codeberg's `Virto/s4`,
   pinned by rev from its `vos` branch, behind the gateway's `ssh`
-  feature; s4's crates ask a newer stable Rust than the workspace's
-  nightly names, which builds them with `--ignore-rust-version`
-  (`just test-gateway-ssh`).
+  feature (`just test-gateway-ssh`).
 - **The onion service** [decided, `light-node.md` §6.1, §6.6, E23]:
   `[onion]` in the gateway's file. Its streams arrive on rendezvous
   circuits for virtual port 22, anything else refused `DONE`: the onion
