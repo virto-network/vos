@@ -83,8 +83,8 @@ libc = "0.2"
 # directory cache's SQLite built in (the NDK offers apps none), rustls on
 # ring as russh's and the gateway's, SSH under a key drawn a connection,
 # and the onion's address from its key (SHA3-256, base32).
-arti-client = { version = "=0.47.0", default-features = false, features = ["tokio", "rustls", "compression", "onion-service-client", "bridge-client", "static-sqlite"], optional = true }
-tor-rtcompat = { version = "=0.47.0", default-features = false, features = ["tokio", "rustls"], optional = true }
+arti-client = { version = "=0.48.0", default-features = false, features = ["tokio", "rustls", "compression", "onion-service-client", "bridge-client", "static-sqlite"], optional = true }
+tor-rtcompat = { version = "=0.48.0", default-features = false, features = ["tokio", "rustls"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
 russh = { version = "0.65", default-features = false, features = ["ring", "flate2"], optional = true }
 tokio = { version = "1", features = ["rt", "net", "io-util", "time", "sync", "macros"], optional = true }

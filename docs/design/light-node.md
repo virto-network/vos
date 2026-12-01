@@ -3207,7 +3207,7 @@ included in the ingress"]:
   put arti in the node and expose ingress to every client's DoS without a
   layer that can shed it.
 
-**How it is hosted** (arti-client 0.47's API): `TorClient::launch_onion_service_with_hsid(config, key)`
+**How it is hosted** (arti-client 0.48's API): `TorClient::launch_onion_service_with_hsid(config, key)`
 with the service's key from the gateway's key directory; the returned
 stream of `RendRequest`s goes through `tor_hsservice::handle_rend_requests`,
 which yields one `StreamRequest` a client stream (a `BEGIN` to a virtual
@@ -3294,7 +3294,7 @@ could serve a forged set, as it could forge any answer it relays
 (`open.md`, "Node-signed feed heads").
 
 **Built** [built, `node-api.md` §6, `docs/operations.md`]: the
-gateway's `tor` feature hosts the onion in process on arti-client 0.47.0
+gateway's `tor` feature hosts the onion in process on arti-client 0.48.0
 (pinned exactly), full vanguards on, its key from the gateway's own file
 inserted once into arti's keystore and checked against it at each start,
 arti's service-side PoW behind the `tor-pow` feature and the file's
@@ -3378,7 +3378,7 @@ nodes may ask the onion's mark of its proven calls, or of every request
 
 **Built** [built, `node/light`'s `tor` feature, `vos_light::tor` and
 `vos_light::route`]:
-- **One `Tor` a process** on arti-client 0.47.0 (pinned exactly, as the
+- **One `Tor` a process** on arti-client 0.48.0 (pinned exactly, as the
   gateway's) with the features above: its state and cache under one
   directory the app names, made `0700` if missing, arti's permission
   check on and `ARTI_FS_DISABLE_PERMISSION_CHECKS` ignored (arti's

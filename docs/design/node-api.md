@@ -613,7 +613,7 @@ could replay, and a relay keeps nothing it can reuse.
   `max_concurrent_streams_per_circuit`, and the circuits at once), a
   circuit holding no stream for 60 s let go. The
   streams come from **arti in process**, the onion's one host (the `tor` feature: arti-client
-  0.47.0 pinned exactly, one `TorClient` with full vanguards, the
+  0.48.0 pinned exactly, one `TorClient` with full vanguards, the
   onion's key from the gateway's `key` file inserted once into arti's
   keystore and checked against it at each start, introduction rate limits
   if the file names them, and arti's service-side PoW behind the

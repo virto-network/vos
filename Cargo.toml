@@ -252,7 +252,7 @@ vraft = { path = "support/vraft" }
 vos-sdk = { path = "agent/sdk" }
 vos-sdk-macros = { path = "agent/sdk-macros" }
 # The settlement window, which the window test actor's kernel states.
-cipher-clerk = { git = "https://codeberg.org/Virto/CipherClerk.git", tag = "v0.3.0", default-features = false }
+cipher-clerk = { git = "https://codeberg.org/Virto/CipherClerk.git", tag = "v0.4.0", default-features = false }
 
 # Stwo from the fork's `vos/wrap` branch: upstream `e1286720` with dashmap
 # optional, Poseidon252 behind a feature, and upstream's `74951f79`, which
