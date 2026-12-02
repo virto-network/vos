@@ -2,12 +2,11 @@
 
 mod common;
 
-use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use common::{ALL, CONSENSUS, LIVENESS, MAX_FRAME, classes, with_frames, within};
 use vnet::memory::{Endpoint, Hub};
-use vnet::{Arrivals, Class, Incoming, Network, NodeKey, Peer, Refused};
+use vnet::{Arrivals, Class, Incoming, Network, NodeKey, Refused};
 
 /// Node `number`'s key: the hub checks no key.
 fn k(number: u8) -> NodeKey {
@@ -18,22 +17,21 @@ fn hub(seed: u64) -> Hub {
     Hub::new(seed, classes())
 }
 
-fn peers(numbers: &[u8]) -> Vec<Peer> {
-    let unused: SocketAddr = "0.0.0.0:0".parse().unwrap();
-    numbers
-        .iter()
-        .map(|number| Peer {
-            key: k(*number),
-            address: unused,
-        })
-        .collect()
+/// Join `hub` as node `number`, with arrival queues of its own.
+fn enter(hub: &Hub, number: u8) -> (Endpoint, Arrivals) {
+    let (inbox, arrivals) = vnet::arrivals(&hub.classes());
+    (hub.join(k(number), inbox), arrivals)
+}
+
+fn peers(numbers: &[u8]) -> Vec<NodeKey> {
+    numbers.iter().copied().map(k).collect()
 }
 
 fn join(hub: &Hub, numbers: &[u8]) -> Vec<(Endpoint, Arrivals)> {
     numbers
         .iter()
         .map(|number| {
-            let (endpoint, arrivals) = hub.join(k(*number));
+            let (endpoint, arrivals) = enter(hub, *number);
             endpoint.set_peers(peers(numbers));
             (endpoint, arrivals)
         })
@@ -61,7 +59,7 @@ fn frames_arrive_with_their_sender_and_stream() {
     for class in ALL {
         let incoming = nodes[1].1.queue(class).try_recv().unwrap();
         assert_eq!(
-            (incoming.from, incoming.stream, incoming.frame),
+            (incoming.from, incoming.id, incoming.frame),
             (k(1), 5, vec![class.0])
         );
     }
@@ -182,13 +180,13 @@ fn a_restarted_node_takes_its_place() {
     // Down: what is sent to it is lost.
     drop(old);
     send(&nodes[0].0, 2, b"lost");
-    let (restarted, arrivals) = hub.join(k(2));
+    let (restarted, arrivals) = enter(&hub, 2);
     restarted.set_peers(peers(&[1, 2]));
     send(&nodes[0].0, 2, b"back");
     assert_eq!(drain(arrivals.queue(CONSENSUS)), vec![b"back".to_vec()]);
     // An old endpoint dropped after its replacement joined leaves it be.
-    let (stale, _) = hub.join(k(3));
-    let (replacement, replacement_arrivals) = hub.join(k(3));
+    let (stale, _) = enter(&hub, 3);
+    let (replacement, replacement_arrivals) = enter(&hub, 3);
     replacement.set_peers(peers(&[1, 3]));
     drop(stale);
     nodes[0].0.set_peers(peers(&[1, 2, 3]));
@@ -204,7 +202,7 @@ fn a_restarted_node_takes_its_place() {
 fn a_node_takes_frames_only_from_the_peers_it_lists() {
     let hub = hub(1);
     let nodes = join(&hub, &[1, 2]);
-    let (stranger, _) = hub.join(k(9));
+    let (stranger, _) = enter(&hub, 9);
     stranger.set_peers(peers(&[2, 9]));
     send(&stranger, 2, b"unlisted");
     assert!(drain(nodes[1].1.queue(CONSENSUS)).is_empty());
@@ -247,7 +245,7 @@ fn a_delayed_link_is_not_held_up_by_a_full_old_run() {
             smol::Timer::after(Duration::from_millis(1)).await;
         }
     });
-    let (restarted, arrivals) = hub.join(k(2));
+    let (restarted, arrivals) = enter(&hub, 2);
     restarted.set_peers(peers(&[1, 2]));
     send(&nodes[0].0, 2, b"after");
     smol::block_on(async {

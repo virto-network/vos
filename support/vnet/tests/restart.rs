@@ -1,5 +1,5 @@
 //! A peer killed and started again, in a child process: it tells no one,
-//! and node 1 keeps its connection to the dead run.
+//! and the other node keeps its connection to the dead run.
 
 mod common;
 
@@ -14,39 +14,56 @@ use vnet::quic::Quic;
 
 const PEER: &str = "VNET_RESTARTED_PEER";
 
-/// Node 2, in a child process: it binds its address, knows node 1 at the
-/// other, greets node 1 on start if told to, and prints each consensus
-/// frame it gets.
+/// The child's part, by its spec: node 2 binding its address and knowing
+/// node 1 at the other, greeting node 1 on start if told to
+/// (`<own>,<other>,greet|silent`); node 2 taking no connection, knowing
+/// node 1 at `<other>` (`dialer,<other>`); or node 1 binding `<own>` and
+/// knowing node 2 without an address, which it greets
+/// (`listener,<own>`). It prints each consensus frame it gets.
 fn peer(spec: &str) {
     let fields: Vec<&str> = spec.split(',').collect();
-    let [own, other, greet] = fields[..] else {
-        panic!("a peer's spec: {spec}");
-    };
     smol::block_on(async {
-        let (b, arrivals) = rebind(2, own.parse().unwrap()).await;
-        b.set_peers(vec![peer_at(1, other.parse().unwrap())]);
-        if greet == "greet" {
-            send(&b, key(1), CONSENSUS, 1, b"hello".to_vec()).await;
-        }
+        let (node, arrivals) = match fields[..] {
+            ["dialer", other] => {
+                let (b, arrivals) = quic(dialer(2)).unwrap();
+                b.set_peers(vec![peer_at(1, other.parse().unwrap())]);
+                (b, arrivals)
+            }
+            ["listener", own] => {
+                let (a, arrivals) = rebind(1, own.parse().unwrap()).await;
+                a.set_peers(vec![unaddressed(2)]);
+                send(&a, key(2), CONSENSUS, 1, b"hello".to_vec()).await;
+                (a, arrivals)
+            }
+            [own, other, greet] => {
+                let (b, arrivals) = rebind(2, own.parse().unwrap()).await;
+                b.set_peers(vec![peer_at(1, other.parse().unwrap())]);
+                if greet == "greet" {
+                    send(&b, key(1), CONSENSUS, 1, b"hello".to_vec()).await;
+                }
+                (b, arrivals)
+            }
+            _ => panic!("a peer's spec: {spec}"),
+        };
         println!("ready");
         while let Ok(incoming) = arrivals.queue(CONSENSUS).recv().await {
             println!("got {}", String::from_utf8_lossy(&incoming.frame));
         }
+        drop(node);
     });
 }
 
-/// A run of node 2, killed when dropped.
+/// A run of the child, killed when dropped.
 struct Run {
     process: std::process::Child,
     lines: Receiver<String>,
 }
 
 impl Run {
-    fn start(test: &str, address: SocketAddr, a: &Quic, greet: bool) -> Self {
-        let greet = if greet { "greet" } else { "silent" };
+    fn start(test: &str, spec: String) -> Self {
         let mut process = Command::new(std::env::current_exe().unwrap())
             .args([test, "--exact", "--nocapture"])
-            .env(PEER, format!("{address},{},{greet}", a.local_addr()))
+            .env(PEER, spec)
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -66,6 +83,12 @@ impl Run {
         // The test harness prints its own lines first.
         while run.lines.recv().unwrap() != "ready" {}
         run
+    }
+
+    /// Node 2 at `address`, knowing `a`.
+    fn node_2(test: &str, address: SocketAddr, a: &Quic, greet: bool) -> Self {
+        let greet = if greet { "greet" } else { "silent" };
+        Self::start(test, format!("{address},{},{greet}", a.local_addr()))
     }
 
     /// The next frame it got, within `wait`.
@@ -98,14 +121,14 @@ fn a_killed_peer_resets_the_old_connection_on_its_return() {
     }
     let (a, _arrivals, address) = node_1();
     smol::block_on(async {
-        let first = Run::start(TEST, address, &a, false);
+        let first = Run::node_2(TEST, address, &a, false);
         send(&a, key(2), CONSENSUS, 1, b"first run".to_vec()).await;
         assert_eq!(
             first.got(Duration::from_secs(10)).as_deref(),
             Some("first run")
         );
         drop(first);
-        let second = Run::start(TEST, address, &a, false);
+        let second = Run::node_2(TEST, address, &a, false);
         let started = Instant::now();
         let mut sent = 0;
         let arrived = loop {
@@ -139,7 +162,7 @@ fn a_peer_dialing_in_as_a_new_run_ends_the_connection_to_the_old() {
     }
     let (a, arrivals, address) = node_1();
     smol::block_on(async {
-        let first = Run::start(TEST, address, &a, true);
+        let first = Run::node_2(TEST, address, &a, true);
         assert_eq!(next(arrivals.queue(CONSENSUS)).await.frame, b"hello");
         send(&a, key(2), CONSENSUS, 1, b"first run".to_vec()).await;
         assert_eq!(
@@ -147,13 +170,98 @@ fn a_peer_dialing_in_as_a_new_run_ends_the_connection_to_the_old() {
             Some("first run")
         );
         drop(first);
-        let second = Run::start(TEST, address, &a, true);
+        let second = Run::node_2(TEST, address, &a, true);
         assert_eq!(next(arrivals.queue(CONSENSUS)).await.frame, b"hello");
         send(&a, key(2), CONSENSUS, 1, b"welcome".to_vec()).await;
         assert_eq!(
             second.got(Duration::from_secs(1)).as_deref(),
             Some("welcome"),
             "the first frame after the new run dialed in was lost"
+        );
+    });
+}
+
+/// Node 2 takes no connection and node 1 lists it without an address:
+/// node 2's new run dials in, and node 1 writes on that connection, the
+/// old one replaced.
+#[test]
+fn a_peer_without_an_address_is_answered_on_its_new_run_s_connection() {
+    const TEST: &str = "a_peer_without_an_address_is_answered_on_its_new_run_s_connection";
+    if let Ok(spec) = std::env::var(PEER) {
+        peer(&spec);
+        return;
+    }
+    let (a, _arrivals) = bind(1);
+    a.set_peers(vec![unaddressed(2)]);
+    let spec = format!("dialer,{}", a.local_addr());
+    smol::block_on(async {
+        let first = Run::start(TEST, spec.clone());
+        send(&a, key(2), CONSENSUS, 1, b"first run".to_vec()).await;
+        assert_eq!(
+            first.got(Duration::from_secs(10)).as_deref(),
+            Some("first run")
+        );
+        drop(first);
+        let second = Run::start(TEST, spec);
+        let started = Instant::now();
+        let mut sent = 0;
+        let arrived = loop {
+            send(
+                &a,
+                key(2),
+                CONSENSUS,
+                1,
+                format!("frame {sent}").into_bytes(),
+            )
+            .await;
+            sent += 1;
+            if let Some(frame) = second.got(Duration::from_millis(20)) {
+                break frame;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "the new run's connection was not written on"
+            );
+        };
+        println!(
+            "reached after {:?}, {sent} sent, {arrived:?} first",
+            started.elapsed()
+        );
+    });
+}
+
+/// Node 1 lists node 2 without an address, and node 2, which takes no
+/// connection, sends nothing. Node 1 is killed and started again: node
+/// 2's next keepalive meets the new run, which resets the old connection,
+/// and node 2 dials again at once, so the new run's frame reaches it well
+/// before the old connection would idle out.
+#[test]
+fn a_silent_peer_redials_a_restarted_node_at_its_next_keepalive() {
+    const TEST: &str = "a_silent_peer_redials_a_restarted_node_at_its_next_keepalive";
+    if let Ok(spec) = std::env::var(PEER) {
+        peer(&spec);
+        return;
+    }
+    // Keepalives every 10 s.
+    let idle = vnet::quic::IDLE;
+    let address = vacant_address();
+    let (b, arrivals) = quic(dialer(2)).unwrap();
+    b.set_peers(vec![peer_at(1, address)]);
+    let spec = format!("listener,{address}");
+    smol::block_on(async {
+        let first = Run::start(TEST, spec.clone());
+        assert_eq!(next(arrivals.queue(CONSENSUS)).await.frame, b"hello");
+        // Quiet, so that only a keepalive is left to reach the new run.
+        smol::Timer::after(Duration::from_secs(1)).await;
+        drop(first);
+        let killed = Instant::now();
+        let _second = Run::start(TEST, spec);
+        assert_eq!(next(arrivals.queue(CONSENSUS)).await.frame, b"hello");
+        let reached = killed.elapsed();
+        println!("reached the new run {reached:?} after the old was killed");
+        assert!(
+            reached < idle * 2 / 3,
+            "the old connection idled out ({reached:?}) instead of being reset"
         );
     });
 }
