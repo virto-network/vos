@@ -18,7 +18,7 @@ use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::sign::CertifiedKey;
 use rustls::{DigitallySignedStruct, DistinguishedName, SignatureScheme};
 
-use crate::NodeKey;
+use crate::{NodeKey, Table};
 
 /// An ed25519 key's SubjectPublicKeyInfo, before the key.
 const SPKI_PREFIX: [u8; 12] = [
@@ -145,6 +145,24 @@ const SCHEMES: [SignatureScheme; 1] = [SignatureScheme::ED25519];
 
 /// The keys a side takes.
 pub(crate) type Expect = Arc<dyn Fn(&NodeKey) -> bool + Send + Sync>;
+
+/// What takes the keys `table` lists, as it lists them then.
+pub(crate) fn listed(table: &Table) -> Expect {
+    let table = Arc::clone(table);
+    Arc::new(move |key| table.read().expect("the peer table").contains(key))
+}
+
+/// Refuse an ALPN name TLS cannot carry: it is 1 to 255 bytes.
+pub(crate) fn check_alpn(alpn: &[u8]) -> std::io::Result<()> {
+    if alpn.is_empty() || alpn.len() > 255 {
+        let refused = "an ALPN name of 1 to 255 bytes";
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            refused,
+        ));
+    }
+    Ok(())
+}
 
 struct Verifier {
     expect: Expect,

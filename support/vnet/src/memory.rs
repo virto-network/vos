@@ -13,9 +13,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::{
-    Arrivals, Class, Classes, Deliver, Incoming, Network, NodeKey, Peer, Refused, arrivals,
-};
+use crate::{Class, Classes, Inbox, Incoming, Network, NodeKey, Refused};
 
 /// How often a frame waiting for room looks again.
 const POLL: Duration = Duration::from_millis(1);
@@ -53,17 +51,17 @@ pub type Tap = Arc<dyn Fn(NodeKey, NodeKey, Class, &[u8]) + Send + Sync>;
 /// peers it takes frames from.
 struct Joined {
     generation: u64,
-    deliver: Deliver,
+    inbox: Inbox,
     peers: Arc<Mutex<Vec<NodeKey>>>,
 }
 
 impl State {
     /// Where a frame from `from` to `to` goes, if `to` is up and lists
     /// `from`.
-    fn deliver(&self, from: NodeKey, to: NodeKey) -> Option<Deliver> {
+    fn inbox(&self, from: NodeKey, to: NodeKey) -> Option<Inbox> {
         let joined = self.endpoints.get(&to)?;
         let listed = joined.peers.lock().expect("the peers").contains(&from);
-        listed.then(|| joined.deliver.clone())
+        listed.then(|| joined.inbox.clone())
     }
 }
 
@@ -91,31 +89,46 @@ impl Hub {
         self.state.lock().expect("the hub")
     }
 
+    /// The hub's classes: what an endpoint's arrival queues are made for.
+    pub fn classes(&self) -> Classes {
+        self.state().classes.clone()
+    }
+
     /// Join as the node whose key is `key`, replacing an endpoint joined
-    /// before under it, as a restarted node does.
-    pub fn join(&self, key: NodeKey) -> (Endpoint, Arrivals) {
+    /// before under it, as a restarted node does. What it is sent goes to
+    /// `inbox`, arrival queues made for the hub's classes
+    /// ([`arrivals`](crate::arrivals)).
+    ///
+    /// # Panics
+    ///
+    /// If `inbox` was made for a table of another count of classes than
+    /// the hub's.
+    pub fn join(&self, key: NodeKey, inbox: Inbox) -> Endpoint {
         let peers = Arc::new(Mutex::new(Vec::new()));
         let mut state = self.state();
-        let (deliver, arrivals) = arrivals(&state.classes);
+        assert_eq!(
+            inbox.classes().len(),
+            state.classes.len(),
+            "arrival queues of the hub's count of classes"
+        );
         state.generation += 1;
         let generation = state.generation;
         state.endpoints.insert(
             key,
             Joined {
                 generation,
-                deliver,
+                inbox,
                 peers: Arc::clone(&peers),
             },
         );
-        let endpoint = Endpoint {
+        Endpoint {
             key,
             generation,
             hub: self.clone(),
             peers,
             delayed: Mutex::new(HashMap::new()),
             held: Held::default(),
-        };
-        (endpoint, arrivals)
+        }
     }
 
     /// Lose every frame between `a` and `b`, both ways.
@@ -222,12 +235,9 @@ struct Delayed {
 
 impl Endpoint {
     /// Replace the peers this endpoint sends to and takes frames from.
-    pub fn set_peers(&self, peers: Vec<Peer>) {
-        *self.peers.lock().expect("the peers") = peers
-            .into_iter()
-            .map(|peer| peer.key)
-            .filter(|key| *key != self.key)
-            .collect();
+    pub fn set_peers(&self, peers: Vec<NodeKey>) {
+        *self.peers.lock().expect("the peers") =
+            peers.into_iter().filter(|key| *key != self.key).collect();
     }
 
     /// The delivery task to `to`, among `delayed`. Each frame goes, when
@@ -250,11 +260,11 @@ impl Endpoint {
                     // each time, so a run replaced meanwhile holds
                     // nothing up.
                     loop {
-                        let deliver = hub.state().deliver(from, to);
-                        let Some(deliver) = deliver else {
+                        let inbox = hub.state().inbox(from, to);
+                        let Some(inbox) = inbox else {
                             break;
                         };
-                        match deliver.try_deliver(class, incoming) {
+                        match inbox.try_deliver(class, incoming) {
                             Ok(()) => break,
                             Err(back) => {
                                 incoming = back;
@@ -290,7 +300,7 @@ impl Drop for Endpoint {
 }
 
 impl Network for Endpoint {
-    fn send(&self, to: NodeKey, class: Class, stream: u64, frame: Vec<u8>) -> Result<(), Refused> {
+    fn send(&self, to: NodeKey, class: Class, id: u64, frame: Vec<u8>) -> Result<(), Refused> {
         if !self.peers.lock().expect("the peers").contains(&to) {
             return Err(Refused::UnknownPeer);
         }
@@ -301,7 +311,7 @@ impl Network for Endpoint {
         if frame.len() > state.classes.max_frame(class) {
             return Err(Refused::TooLarge);
         }
-        let incoming = Incoming::new(self.key, stream, frame);
+        let incoming = Incoming::new(self.key, id, frame);
         state.sent[usize::from(class)] += 1;
         if let Some(tap) = &state.tap {
             tap(self.key, to, class, &incoming.frame);
@@ -329,16 +339,16 @@ impl Network for Endpoint {
         }
         let delay = state.delay;
         let budget = state.classes.queue(class);
-        let deliver = state.deliver(self.key, to);
+        let inbox = state.inbox(self.key, to);
         drop(state);
         let mut delayed = self.delayed.lock().expect("the delayed links");
         if delay.is_zero() && !delayed.contains_key(&to) {
             drop(delayed);
-            let Some(deliver) = deliver else {
+            let Some(inbox) = inbox else {
                 return Ok(());
             };
             // Delivered, or lost with a consumer that is gone.
-            return deliver
+            return inbox
                 .try_deliver(class, incoming)
                 .map_err(|_| Refused::Full);
         }
@@ -370,7 +380,7 @@ impl Network for Endpoint {
                     let arrivals = state
                         .endpoints
                         .get(&to)
-                        .is_none_or(|joined| joined.deliver.has_room(class));
+                        .is_none_or(|joined| joined.inbox.has_room(class));
                     let budget = match state.classes.get(class) {
                         Some(_) => state.classes.queue(class),
                         None => usize::MAX,
@@ -389,6 +399,10 @@ impl Network for Endpoint {
                 smol::Timer::after(POLL).await;
             }
         })
+    }
+
+    fn lists(&self, peer: &NodeKey) -> bool {
+        self.peers.lock().expect("the peers").contains(peer)
     }
 
     fn classes(&self) -> Classes {

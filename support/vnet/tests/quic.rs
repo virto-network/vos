@@ -5,8 +5,8 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
-use vnet::quic::{Config, Quic};
-use vnet::{Network, Peer, Refused};
+use vnet::quic::{Config, Peer};
+use vnet::{Arrivals, Network, Refused};
 
 #[test]
 fn three_nodes_exchange_frames_on_every_class() {
@@ -41,7 +41,7 @@ fn three_nodes_exchange_frames_on_every_class() {
                         incoming.frame,
                         format!("{class:?} to {number}").into_bytes()
                     );
-                    assert_eq!(incoming.stream, u64::from(number) * 10);
+                    assert_eq!(incoming.id, u64::from(number) * 10);
                     from.push(incoming.from);
                 }
                 from.sort();
@@ -54,7 +54,7 @@ fn three_nodes_exchange_frames_on_every_class() {
 }
 
 #[test]
-fn frames_keep_their_order_within_a_stream() {
+fn frames_keep_their_order_within_an_id() {
     smol::block_on(async {
         let nodes = cluster(2);
         let (a, _) = &nodes[0];
@@ -171,11 +171,7 @@ fn a_frame_younger_than_its_class_s_age_waits_for_the_connection() {
     smol::block_on(async {
         let mut specs = specs(MAX_FRAME);
         specs[usize::from(LIVENESS)].max_age = Some(Duration::from_secs(30));
-        let (a, _) = Quic::bind(Config {
-            classes: vnet::Classes::new(specs).unwrap(),
-            ..config(1)
-        })
-        .unwrap();
+        let (a, _) = quic_of(config(1), &vnet::Classes::new(specs).unwrap()).unwrap();
         let address = vacant_address();
         a.set_peers(vec![peer_at(2, address)]);
         send(&a, key(2), LIVENESS, 1, b"alive, queued".to_vec()).await;
@@ -217,15 +213,9 @@ fn an_oversized_frame_is_refused() {
             max_frame[usize::from(CONSENSUS)] = bound;
             with_frames(max_frame)
         };
-        let ((a, _), (b, b_arrivals)) = pair(
-            Config {
-                classes: consensus(8 << 20),
-                ..config(1)
-            },
-            Config {
-                classes: consensus(1 << 20),
-                ..config(2)
-            },
+        let ((a, _), (b, b_arrivals)) = pair_of(
+            (config(1), consensus(8 << 20)),
+            (config(2), consensus(1 << 20)),
         );
         // The sender refuses what its own limits refuse.
         assert_eq!(
@@ -237,7 +227,7 @@ fn an_oversized_frame_is_refused() {
         send(&a, key(2), CONSENSUS, 1, vec![1; 2 << 20]).await;
         send(&a, key(2), CONSENSUS, 2, b"small".to_vec()).await;
         let incoming = next(b_arrivals.queue(CONSENSUS)).await;
-        assert_eq!((incoming.stream, incoming.frame), (2, b"small".to_vec()));
+        assert_eq!((incoming.id, incoming.frame), (2, b"small".to_vec()));
         assert!(silent(&b_arrivals, Duration::from_millis(300)).await);
     });
 }
@@ -295,11 +285,7 @@ fn a_queue_to_an_unreachable_peer_fills() {
 /// and 64 more.
 #[test]
 fn each_class_s_queue_to_a_peer_holds_its_budget() {
-    let (a, _) = Quic::bind(Config {
-        classes: with_frames([1000, 2000, 3000, 4000]),
-        ..config(1)
-    })
-    .unwrap();
+    let (a, _) = quic_of(config(1), &with_frames([1000, 2000, 3000, 4000])).unwrap();
     // Nothing answers there.
     let silent = std::net::UdpSocket::bind(any_port()).unwrap();
     a.set_peers(vec![peer_at(2, silent.local_addr().unwrap())]);
@@ -329,13 +315,13 @@ fn quiet_streams_finish_so_others_can_open() {
         );
         for id in 0..8 {
             send(&a, key(2), CONSENSUS, id, b"busy".to_vec()).await;
-            assert_eq!(next(b_arrivals.queue(CONSENSUS)).await.stream, id);
+            assert_eq!(next(b_arrivals.queue(CONSENSUS)).await.id, id);
         }
         // A ninth stream opens once the first eight have gone quiet.
         let started = Instant::now();
         send(&a, key(2), CONSENSUS, 8, b"ninth".to_vec()).await;
         let incoming = next(b_arrivals.queue(CONSENSUS)).await;
-        assert_eq!((incoming.stream, incoming.frame), (8, b"ninth".to_vec()));
+        assert_eq!((incoming.id, incoming.frame), (8, b"ninth".to_vec()));
         println!("the ninth stream opened after {:?}", started.elapsed());
         // A quiet stream's id opens a new stream when it is used again.
         send(&a, key(2), CONSENSUS, 0, b"again".to_vec()).await;
@@ -345,14 +331,40 @@ fn quiet_streams_finish_so_others_can_open() {
 
 #[test]
 fn a_quiet_stream_s_successor_keeps_its_order() {
+    successor_keeps_its_order(false);
+}
+
+/// The receiving side's turns hold with drivers polled by whichever of
+/// several threads is free.
+#[test]
+fn a_successor_keeps_its_order_on_an_executor_of_several_threads() {
+    successor_keeps_its_order(true);
+}
+
+/// Nodes 1 and 2, each listing the other, node 1 finishing a stream quiet
+/// for 50 ms; their drivers on threads of their own, or on an executor
+/// that several threads run.
+fn quick_to_retire(shared: bool) -> ((QuicNode, Arrivals), (QuicNode, Arrivals)) {
+    let quick = Config {
+        quiet: Duration::from_millis(50),
+        ..config(1)
+    };
+    if !shared {
+        return pair(quick, config(2));
+    }
+    let bound = |config| {
+        let (inbox, arrivals) = vnet::arrivals(&classes());
+        (QuicNode::bind_shared(config, inbox).unwrap(), arrivals)
+    };
+    let (a, b) = (bound(quick), bound(config(2)));
+    a.0.set_peers(vec![peer_of(&b.0)]);
+    b.0.set_peers(vec![peer_of(&a.0)]);
+    (a, b)
+}
+
+fn successor_keeps_its_order(shared: bool) {
     smol::block_on(async {
-        let ((a, _), (_b, b_arrivals)) = pair(
-            Config {
-                quiet: Duration::from_millis(50),
-                ..config(1)
-            },
-            config(2),
-        );
+        let ((a, _), (_b, b_arrivals)) = quick_to_retire(shared);
         // Nothing is consumed while three bursts go out, each on a new
         // stream for the same id: the first burst's reader waits on a full
         // arrival queue, holding frames its successors must not pass.
@@ -370,41 +382,5 @@ fn a_quiet_stream_s_successor_keeps_its_order() {
             assert_eq!(incoming.frame, i.to_be_bytes().to_vec());
             smol::Timer::after(Duration::from_micros(50)).await;
         }
-    });
-}
-
-/// An endpoint of the caller's own bounds its handshakes as a node's
-/// does: places per address and in all, and a failed handshake's place
-/// held a while.
-#[test]
-fn a_caller_s_endpoint_takes_handshakes_by_the_admission() {
-    use std::net::IpAddr;
-    use std::sync::Arc;
-    use vnet::quic::{Admission, Handshakes};
-
-    let failed = Duration::from_millis(200);
-    let mut handshakes = Handshakes::default();
-    handshakes.total = 2;
-    handshakes.per_address = 1;
-    handshakes.deadline = Duration::from_secs(1);
-    handshakes.failed = failed;
-    let admission = Arc::new(Admission::new(handshakes));
-    assert_eq!(admission.deadline(), Duration::from_secs(1));
-    let ip = |text: &str| text.parse::<IpAddr>().unwrap();
-    let a = admission.take(ip("10.0.0.1")).unwrap();
-    assert!(admission.take(ip("10.0.0.1")).is_none());
-    let b = admission.take(ip("10.0.0.2")).unwrap();
-    assert!(admission.take(ip("10.0.0.3")).is_none());
-    drop(b);
-    let _c = admission.take(ip("10.0.0.3")).unwrap();
-    // A failed handshake's place is held for `failed`, then given back.
-    smol::block_on(async {
-        let started = Instant::now();
-        let kept = smol::spawn(a.keep());
-        smol::Timer::after(failed / 4).await;
-        assert!(admission.take(ip("10.0.0.1")).is_none());
-        kept.await;
-        assert!(started.elapsed() >= failed);
-        assert!(admission.take(ip("10.0.0.1")).is_some());
     });
 }

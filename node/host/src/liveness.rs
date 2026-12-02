@@ -523,10 +523,7 @@ impl Inner {
     /// silence) is probed by every group this node leads with it.
     fn take_liveness(&self, incoming: Incoming) {
         let Incoming {
-            from,
-            stream,
-            frame,
-            ..
+            from, id, frame, ..
         } = incoming;
         let Some(from) = self
             .network
@@ -546,7 +543,7 @@ impl Inner {
             &self.numbers,
             &self.space_and_clock().0,
             from,
-            (LIVENESS, stream),
+            (LIVENESS, id),
             self.settings.lanes,
             &message,
             |_| None,

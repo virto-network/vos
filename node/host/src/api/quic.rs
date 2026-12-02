@@ -9,7 +9,8 @@ use std::sync::atomic::AtomicUsize;
 use std::time::{Duration, Instant};
 
 use quinn::VarInt;
-use vnet::quic::{Admission, Handshakes, Runner, Runtime, Spawner};
+use vnet::quic::{Admission, Handshakes};
+use vnet::{Runner, Spawner};
 use vos_api::{Event, FrameError, Framing, Kind, Reader, Requests, error_frame, frame};
 
 use super::{Api, LargePlace};
@@ -86,7 +87,7 @@ pub(crate) fn serve(
         vnet::quic::endpoint_config(secret, vos_api::ALPN),
         Some(server),
         socket,
-        Arc::new(Runtime(runner.spawner())),
+        Arc::new(runner.spawner()),
     )?;
     let spawner = runner.spawner();
     let accept = spawner
@@ -101,11 +102,14 @@ pub(crate) fn serve(
 
 /// Serve the clients that connect to `endpoint`. Its handshakes are
 /// bounded as a vnet endpoint's ([`Admission`]'s defaults): the gateways
-/// are keys, not addresses, so every address shares the total.
+/// are keys, not addresses, so every address shares the total; each
+/// handshake has the time a listed address has.
 async fn accept(api: Arc<Api>, endpoint: quinn::Endpoint, spawner: Spawner, limits: Limits) {
     let limits = Arc::new(limits);
     let open = Arc::new(AtomicUsize::new(0));
-    let admission = Arc::new(Admission::new(Handshakes::default()));
+    let mut handshakes = Handshakes::default();
+    handshakes.unlisted_deadline = handshakes.deadline;
+    let admission = Arc::new(Admission::new(handshakes));
     while let Some(incoming) = endpoint.accept().await {
         // A client proves its address first, so a flood from addresses
         // that are not its sender's holds no handshake.
@@ -118,7 +122,7 @@ async fn accept(api: Arc<Api>, endpoint: quinn::Endpoint, spawner: Spawner, limi
             continue;
         };
         let (api, limits, streams) = (Arc::clone(&api), Arc::clone(&limits), spawner.clone());
-        let (open, deadline) = (Arc::clone(&open), admission.deadline());
+        let (open, deadline) = (Arc::clone(&open), place.deadline());
         let Some(task) = spawner.spawn(async move {
             let connection = match timeout(deadline, async { incoming.await }).await {
                 Some(Ok(connection)) => connection,

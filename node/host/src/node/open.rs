@@ -21,7 +21,7 @@ use vos_wire::peer::{CreationRecord, NodeNumber, Placement};
 use super::{Config, Counters, Directory, Error, Inner, Node, Peers, Run, Settings, Tasks};
 use crate::blobs::Blobs;
 use crate::executor::Executors;
-use crate::net::{self, Numbered};
+use crate::net::{self, Driving, Numbered};
 use crate::pvm::Machines;
 use crate::storage::StorageThread;
 use crate::store::{Fjall, PersistMode};
@@ -365,31 +365,33 @@ fn connect(
     let Some(space) = &config.space else {
         return Ok(None);
     };
-    let (network, arrivals): (Arc<dyn Network>, _) = match &config.peers {
+    let (network, driving, arrivals): (Arc<dyn Network>, _, _) = match &config.peers {
         Peers::Quic if space.nodes().len() > 1 => {
             let heartbeat = std::time::Duration::from_millis(config.heartbeat_ms);
             let listen = config
                 .peer_bind
                 .unwrap_or_else(|| space.node(number).expect("this node is in its space").peer);
-            let (quic, arrivals) = vnet::quic::Quic::bind(vnet::quic::Config {
-                peers: space.peers(),
+            let (inbox, arrivals) = vnet::arrivals(&net::classes(heartbeat));
+            let quic = vnet::quic::Config {
                 idle: config.quic_idle,
                 streams: config.peer_lanes.max(1).saturating_mul(4),
-                ..vnet::quic::Config::new(
-                    secret,
-                    listen,
-                    net::PEER_ALPN.to_vec(),
-                    net::classes(heartbeat),
-                )
-            })
-            .map_err(|error| Error::Data(format!("{listen}: {error}")))?;
-            (Arc::new(quic), arrivals)
+                ..vnet::quic::Config::new(secret, net::PEER_ALPN.to_vec(), Some(listen))
+            };
+            let (quic, driver) = vnet::quic::Quic::bind(quic, inbox)
+                .map_err(|error| Error::Data(format!("{listen}: {error}")))?;
+            quic.set_peers(space.peers());
+            let driving = std::thread::Builder::new()
+                .name("vnet".into())
+                .spawn(move || smol::block_on(driver))
+                .map_err(|error| Error::Data(format!("the network's thread: {error}")))?;
+            (Arc::new(quic), Driving::new(Some(driving)), arrivals)
         }
         Peers::Hub(hub) => {
             let key = space.node(number).expect("this node is in its space").key;
-            let (endpoint, arrivals) = hub.join(key);
-            endpoint.set_peers(space.peers());
-            (Arc::new(endpoint), arrivals)
+            let (inbox, arrivals) = vnet::arrivals(&hub.classes());
+            let endpoint = hub.join(key, inbox);
+            endpoint.set_peers(space.keys());
+            (Arc::new(endpoint), Driving::new(None), arrivals)
         }
         Peers::Quic => return Ok(None),
     };
@@ -404,7 +406,7 @@ fn connect(
         )) as Arc<dyn Network>,
         None => network,
     };
-    Ok(Some((Numbered::new(network, nodes), arrivals)))
+    Ok(Some((Numbered::new(network, driving, nodes), arrivals)))
 }
 
 /// The pair heartbeat's thread, and what stops it; and the dispatch of
