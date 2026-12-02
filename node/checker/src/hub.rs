@@ -63,7 +63,8 @@ impl Numbered {
 
     /// Join as node `number`, replacing the endpoint it joined with before.
     pub fn join(&self, number: NodeNumber) -> (Endpoint, Arrivals) {
-        self.hub.join(self.key(number))
+        let (inbox, arrivals) = vnet::arrivals(&self.hub.classes());
+        (self.hub.join(self.key(number), inbox), arrivals)
     }
 
     /// Lose every frame between `a` and `b`, both ways.

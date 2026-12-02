@@ -100,10 +100,7 @@ impl Inner {
     async fn arrive(self: &Arc<Self>, class: Class, incoming: Incoming) {
         self.counters.arrived[usize::from(class)].fetch_add(1, Ordering::Relaxed);
         let Incoming {
-            from,
-            stream,
-            frame,
-            ..
+            from, id, frame, ..
         } = incoming;
         // The network takes frames only from the space's keys, each a node's.
         let Some(from) = self
@@ -136,15 +133,10 @@ impl Inner {
             self.spawn(async move {
                 let checked = inner
                     .offload(move || {
-                        let checked = peer::check(
-                            &space,
-                            &ours,
-                            from,
-                            (class, stream),
-                            lanes,
-                            &message,
-                            |_| None,
-                        );
+                        let checked =
+                            peer::check(&space, &ours, from, (class, id), lanes, &message, |_| {
+                                None
+                            });
                         (checked, message)
                     })
                     .await;
@@ -166,7 +158,7 @@ impl Inner {
             &self.numbers,
             &ours,
             from,
-            (class, stream),
+            (class, id),
             self.settings.lanes,
             &message,
             |agent| self.followed(agent),

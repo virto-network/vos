@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use vnet::{Class, ClassSpec, Classes, Network, NodeKey, Refused, Streams};
@@ -83,12 +84,39 @@ pub(crate) struct Numbered {
     network: Arc<dyn Network>,
     keys: HashMap<NodeNumber, NodeKey>,
     numbers: HashMap<NodeKey, NodeNumber>,
+    /// After the network: fields drop in order, so the network is let go
+    /// before its driver is awaited.
+    _driving: Driving,
+}
+
+/// The thread polling a network's driver, joined when dropped: the driver
+/// ends once its network is gone, and over QUIC lets its socket go only
+/// then, so a node restarted on the same port finds it free.
+pub(crate) struct Driving(Option<JoinHandle<()>>);
+
+impl Driving {
+    /// `thread`, polling the driver; or none, for a network that has no
+    /// driver of its own.
+    pub(crate) fn new(thread: Option<JoinHandle<()>>) -> Self {
+        Self(thread)
+    }
+}
+
+impl Drop for Driving {
+    fn drop(&mut self) {
+        if let Some(thread) = self.0.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 impl Numbered {
-    /// `network` to the `nodes`, each a number and its key.
+    /// `network`, its driver run by `driving`, to the `nodes`, each a
+    /// number and its key. Every other handle on `network` must be gone
+    /// by the time this one is dropped: joining its driver waits for it.
     pub(crate) fn new(
         network: Arc<dyn Network>,
+        driving: Driving,
         nodes: impl IntoIterator<Item = (NodeNumber, NodeKey)>,
     ) -> Self {
         let keys: HashMap<NodeNumber, NodeKey> = nodes.into_iter().collect();
@@ -97,6 +125,7 @@ impl Numbered {
             network,
             keys,
             numbers,
+            _driving: driving,
         }
     }
 
@@ -106,11 +135,11 @@ impl Numbered {
         &self,
         to: NodeNumber,
         class: Class,
-        stream: u64,
+        id: u64,
         frame: Vec<u8>,
     ) -> Result<(), Refused> {
         let key = self.keys.get(&to).ok_or(Refused::UnknownPeer)?;
-        self.network.send(*key, class, stream, frame)
+        self.network.send(*key, class, id, frame)
     }
 
     /// Resolves once node `to` can likely take another frame of `class`;
@@ -144,8 +173,13 @@ mod tests {
     #[test]
     fn a_peer_is_the_node_its_key_names() {
         let hub = vnet::memory::Hub::new(1, classes(HEARTBEAT));
-        let (endpoint, _arrivals) = hub.join([1; 32]);
-        let peers = Numbered::new(Arc::new(endpoint), [(1, [1; 32]), (2, [2; 32])]);
+        let (inbox, _arrivals) = vnet::arrivals(&hub.classes());
+        let endpoint = hub.join([1; 32], inbox);
+        let peers = Numbered::new(
+            Arc::new(endpoint),
+            Driving::new(None),
+            [(1, [1; 32]), (2, [2; 32])],
+        );
         assert_eq!(peers.number(&[2; 32]), Some(2));
         assert_eq!(peers.number(&[1; 32]), Some(1));
         assert_eq!(peers.number(&[3; 32]), None);

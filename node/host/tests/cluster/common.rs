@@ -662,7 +662,7 @@ impl Cluster {
     pub fn impersonate(&mut self, number: NodeNumber) -> Impersonation {
         self.stop(number);
         let (endpoint, arrivals) = self.hub.join(number);
-        endpoint.set_peers(self.space.peers());
+        endpoint.set_peers(self.space.keys());
         Impersonation {
             endpoint,
             arrivals,

@@ -289,7 +289,7 @@ impl Lossy {
 }
 
 impl Network for Lossy {
-    fn send(&self, to: NodeKey, class: Class, stream: u64, frame: Vec<u8>) -> Result<(), Refused> {
+    fn send(&self, to: NodeKey, class: Class, id: u64, frame: Vec<u8>) -> Result<(), Refused> {
         let lost = self
             .numbers
             .get(&to)
@@ -297,7 +297,7 @@ impl Network for Lossy {
         if lost {
             return Ok(());
         }
-        self.network.send(to, class, stream, frame)
+        self.network.send(to, class, id, frame)
     }
 
     fn ready(
@@ -306,6 +306,10 @@ impl Network for Lossy {
         class: Class,
     ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         self.network.ready(to, class)
+    }
+
+    fn lists(&self, peer: &NodeKey) -> bool {
+        self.network.lists(peer)
     }
 
     fn classes(&self) -> Classes {
