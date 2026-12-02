@@ -85,13 +85,14 @@ pub(crate) struct Numbered {
     keys: HashMap<NodeNumber, NodeKey>,
     numbers: HashMap<NodeKey, NodeNumber>,
     /// After the network: fields drop in order, so the network is let go
-    /// before its driver is awaited.
+    /// before its driver's thread is joined.
     _driving: Driving,
 }
 
 /// The thread polling a network's driver, joined when dropped: the driver
 /// ends once its network is gone, and over QUIC lets its socket go only
-/// then, so a node restarted on the same port finds it free.
+/// then, so a node restarted on the same port finds it free. The join
+/// holds whichever thread drops it for up to vnet's 100 ms of closing.
 pub(crate) struct Driving(Option<JoinHandle<()>>);
 
 impl Driving {
@@ -104,7 +105,9 @@ impl Driving {
 
 impl Drop for Driving {
     fn drop(&mut self) {
-        if let Some(thread) = self.0.take() {
+        if let Some(thread) = self.0.take()
+            && thread.thread().id() != std::thread::current().id()
+        {
             let _ = thread.join();
         }
     }
