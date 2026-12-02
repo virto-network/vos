@@ -362,4 +362,26 @@ mod tests {
         assert_eq!(stranger.deadline(), Handshakes::default().unlisted_deadline);
         assert_eq!(admission.listed.read().unwrap().at.len(), 1);
     }
+
+    /// A failed handshake's place is held for `failed`, then given back.
+    #[test]
+    fn a_failed_handshake_s_place_is_held_a_while() {
+        let failed = Duration::from_millis(200);
+        let admission = Arc::new(Admission::new(Handshakes {
+            per_address: 1,
+            failed,
+            ..Handshakes::default()
+        }));
+        let from: IpAddr = "10.0.0.1".parse().unwrap();
+        let place = admission.take(from).unwrap();
+        smol::block_on(async {
+            let started = std::time::Instant::now();
+            let kept = smol::spawn(place.keep());
+            smol::Timer::after(failed / 4).await;
+            assert!(admission.take(from).is_none());
+            kept.await;
+            assert!(started.elapsed() >= failed);
+            assert!(admission.take(from).is_some());
+        });
+    }
 }

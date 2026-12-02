@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use super::admit::Place;
 use super::{HEADER, Inner, STREAM_WINDOW, code, peer_key, server_name};
 use crate::Table;
-use crate::deliver::ASSEMBLING;
+use crate::arrivals::ASSEMBLING;
 use crate::executor::{Spawner, Tasks};
 use crate::within;
 use crate::{Budgets, Class, Classes, Inbox, Incoming, NodeKey, Streams, short};

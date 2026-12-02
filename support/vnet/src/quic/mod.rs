@@ -28,22 +28,26 @@ use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use event_listener::Event;
 use quinn::VarInt;
 use ring::rand::SecureRandom;
 
 use crate::executor::{Closing, Driver, Spawner, driven};
-use crate::tls::{self, Expect, Identity};
-use crate::{Class, Classes, Inbox, Network, NodeKey, Outgoing, Refused, Table, within};
+use crate::queue;
+use crate::tls::{self, Identity};
+use crate::{Class, Classes, Inbox, Network, NodeKey, Refused, Table, listed, within};
 
 mod admit;
 mod ids;
+mod own;
 mod receive;
 mod send;
 
 pub use admit::{Admission, Handshakes, Place};
+use own::server;
+pub use own::{client_config, endpoint_config, server_config};
 use receive::{Receiving, accept};
 use send::Link;
 
@@ -160,10 +164,8 @@ impl Config {
 
     /// Refuse what would panic, stall or never take a frame.
     fn check(&self) -> io::Result<()> {
+        tls::check_alpn(&self.alpn)?;
         let refuse = |what: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, what.to_owned()));
-        if self.alpn.is_empty() || self.alpn.len() > 255 {
-            return refuse("an ALPN name of 1 to 255 bytes");
-        }
         if self.streams == 0 {
             return refuse("no stream a peer may send on");
         }
@@ -226,12 +228,9 @@ impl Quic {
             dialing
         };
         let table = Table::default();
-        let listed = Arc::clone(&table);
-        let configured: Expect =
-            Arc::new(move |key| listed.read().expect("the peer table").contains(key));
         let accepting = Arc::new(transport(config.streams, config.idle));
         let server = config.listen.map(|_| {
-            let mut server = server(&identity, configured, &config.alpn, accepting);
+            let mut server = server(&identity, tls::listed(&table), &config.alpn, accepting);
             server.migration(config.migration);
             server
         });
@@ -342,12 +341,7 @@ impl Inner {
     }
 
     fn set_peers(&self, peers: Vec<Peer>) {
-        let own = self.identity.key;
-        let peers: HashMap<NodeKey, Peer> = peers
-            .into_iter()
-            .filter(|peer| peer.key != own)
-            .map(|peer| (peer.key, peer))
-            .collect();
+        let peers = listed(self.identity.key, peers, |peer| peer.key);
         let mut links = self.links.lock().expect("the links");
         let table: HashSet<NodeKey> = peers.keys().copied().collect();
         let listed: Vec<Peer> = peers.values().cloned().collect();
@@ -498,26 +492,10 @@ fn transport(streams: u32, idle: Duration) -> quinn::TransportConfig {
 
 impl Network for Quic {
     fn send(&self, to: NodeKey, class: Class, id: u64, frame: Vec<u8>) -> Result<(), Refused> {
-        if self.inner.classes.get(class).is_none() {
-            return Err(Refused::UnknownClass);
-        }
-        if frame.len() > self.inner.classes.max_frame(class) {
-            return Err(Refused::TooLarge);
-        }
+        self.inner.classes.check(class, frame.len())?;
         let links = self.inner.links.lock().expect("the links");
         let link = links.get(&to).ok_or(Refused::UnknownPeer)?;
-        let held = link
-            .queued
-            .try_hold(class, frame.len())
-            .ok_or(Refused::Full)?;
-        let outgoing = Outgoing {
-            class,
-            id,
-            frame,
-            _held: held,
-            queued: Instant::now(),
-        };
-        link.frames.try_send(outgoing).map_err(|_| Refused::Closed)
+        link.queue.send(class, id, frame)
     }
 
     fn lists(&self, peer: &NodeKey) -> bool {
@@ -529,107 +507,9 @@ impl Network for Quic {
     }
 
     fn ready(&self, to: NodeKey, class: Class) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
-        let queued = self
-            .inner
-            .links
-            .lock()
-            .expect("the links")
-            .get(&to)
-            .filter(|_| self.inner.classes.get(class).is_some())
-            .map(|link| Arc::clone(&link.queued));
-        Box::pin(async move {
-            if let Some(queued) = queued {
-                queued.room(class).await;
-            }
-        })
+        let links = self.inner.links.lock().expect("the links");
+        queue::ready(links.get(&to).map(|link| &link.queue), class)
     }
-}
-
-/// The accepting side of protocol `alpn` for the node whose secret seed
-/// is `secret`, taking a dialing side whose key `allowed` takes, with TLS
-/// 1.3 bound to node keys as between peers. No session resumes: every
-/// handshake checks the key. `alpn` is 1 to 255 bytes, which TLS carries.
-/// Address validation, migration and bounds on connections are the
-/// caller's; [`Admission`] bounds its handshakes as a [`Quic`] endpoint's
-/// are.
-pub fn server_config(
-    secret: &[u8; 32],
-    alpn: &[u8],
-    allowed: impl Fn(&NodeKey) -> bool + Send + Sync + 'static,
-    transport: Arc<quinn::TransportConfig>,
-) -> quinn::ServerConfig {
-    server(&Identity::new(secret), Arc::new(allowed), alpn, transport)
-}
-
-/// The dialing side of protocol `alpn` for the node whose secret seed is
-/// `secret`, pinned to the accepting side whose key is `server`. `alpn` is
-/// 1 to 255 bytes, which TLS carries.
-pub fn client_config(
-    secret: &[u8; 32],
-    alpn: &[u8],
-    server: NodeKey,
-    transport: Arc<quinn::TransportConfig>,
-) -> quinn::ClientConfig {
-    client(&Identity::new(secret), alpn, server, transport, true)
-}
-
-/// The endpoint's configuration of protocol `alpn` for the node whose
-/// secret seed is `secret`, as a [`Quic`] endpoint's: QUIC version 1, its
-/// stateless resets and connection ids keyed by the secret and the ALPN
-/// name, apart from the secret's endpoints of other protocols.
-pub fn endpoint_config(secret: &[u8; 32], alpn: &[u8]) -> quinn::EndpointConfig {
-    ids::endpoint(secret, alpn)
-}
-
-/// quinn's smol runtime, spawning on the executor: an endpoint's tasks
-/// run where its executor's driver is polled.
-impl quinn::Runtime for Spawner {
-    fn new_timer(&self, at: Instant) -> Pin<Box<dyn quinn::AsyncTimer>> {
-        quinn::Runtime::new_timer(&quinn::SmolRuntime, at)
-    }
-
-    fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) {
-        if let Some(task) = Spawner::spawn(self, future) {
-            task.detach();
-        }
-    }
-
-    fn wrap_udp_socket(&self, socket: UdpSocket) -> io::Result<Arc<dyn quinn::AsyncUdpSocket>> {
-        quinn::Runtime::wrap_udp_socket(&quinn::SmolRuntime, socket)
-    }
-}
-
-/// The accepting side of protocol `alpn` over `identity`, taking the keys
-/// `expect` takes.
-fn server(
-    identity: &Identity,
-    expect: Expect,
-    alpn: &[u8],
-    transport: Arc<quinn::TransportConfig>,
-) -> quinn::ServerConfig {
-    let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(identity.server(expect, alpn))
-        .expect("a TLS 1.3 configuration for QUIC");
-    let mut config = quinn::ServerConfig::with_crypto(Arc::new(crypto));
-    config.transport_config(transport);
-    config
-}
-
-/// The dialing side of protocol `alpn` over `identity`, pinned to `peer`,
-/// sending the name it dials with if `named`.
-fn client(
-    identity: &Identity,
-    alpn: &[u8],
-    peer: NodeKey,
-    transport: Arc<quinn::TransportConfig>,
-    named: bool,
-) -> quinn::ClientConfig {
-    let mut tls = identity.client(alpn, peer);
-    tls.enable_sni = named;
-    let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls)
-        .expect("a TLS 1.3 configuration for QUIC");
-    let mut config = quinn::ClientConfig::new(Arc::new(crypto));
-    config.transport_config(transport);
-    config
 }
 
 /// The peer key a connection was authenticated with.

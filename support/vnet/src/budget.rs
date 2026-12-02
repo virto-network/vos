@@ -74,6 +74,11 @@ impl Budgets {
         }
     }
 
+    /// Whether `class` is one of the budgets'.
+    pub(crate) fn holds(&self, class: Class) -> bool {
+        usize::from(class) < self.budgets.len()
+    }
+
     pub(crate) fn has_room(&self, class: Class) -> bool {
         self.held[usize::from(class)].load(Ordering::Acquire) < self.budgets[usize::from(class)]
     }

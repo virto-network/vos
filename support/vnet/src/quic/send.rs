@@ -17,15 +17,14 @@ use super::{
     Peer, SETTLED, code,
 };
 use crate::executor::{Spawner, Tasks};
-use crate::{Budgets, Class, Classes, NodeKey, Outgoing, Streams, within};
+use crate::queue::{Outgoing, Queue};
+use crate::{Class, Classes, NodeKey, Streams, within};
 
 /// The sending side to one peer: its queue, and the task that reaches it
 /// and writes.
 pub(super) struct Link {
     pub(super) peer: Peer,
-    pub(super) frames: smol::channel::Sender<Outgoing>,
-    /// The bytes its queued frames hold, per class.
-    pub(super) queued: Arc<Budgets>,
+    pub(super) queue: Queue,
     /// The connection this node holds to the peer, while it does.
     pub(super) connection: Arc<Mutex<Option<quinn::Connection>>>,
     /// The name the peer last dialed in with.
@@ -41,12 +40,13 @@ pub(super) struct Link {
 impl Link {
     pub(super) fn spawn(inner: &Inner, peer: Peer) -> Self {
         let connection = Arc::default();
-        let (frames, queued) = smol::channel::unbounded();
+        let (queue, mut queued) = Queue::new(&inner.classes, 1);
+        let queued = queued.pop().expect("one channel");
         let arrived = (peer.address.is_none() && inner.listens).then(|| Arc::new(Event::new()));
         let path = match (peer.address, &arrived) {
             (Some(address), _) => Some(Path::Dial {
                 address,
-                client: super::client(
+                client: super::own::client(
                     &inner.identity,
                     &inner.alpn,
                     peer.key,
@@ -88,14 +88,7 @@ impl Link {
         });
         Self {
             peer,
-            frames,
-            queued: Budgets::with(
-                inner
-                    .classes
-                    .iter()
-                    .map(|(class, _)| inner.classes.queue(class))
-                    .collect(),
-            ),
+            queue,
             connection,
             incarnation: None,
             arrived,

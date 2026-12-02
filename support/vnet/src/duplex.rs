@@ -28,10 +28,10 @@ use smol::future::FutureExt;
 use smol::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::executor::{Closing, Driver, Spawner, driven};
-use crate::tls::{self, Expect, Identity};
+use crate::queue::{self, Outgoing, Queue};
+use crate::tls::{self, Identity};
 use crate::{
-    Budgets, Class, Classes, Inbox, Incoming, Network, NodeKey, Outgoing, Refused, Table, short,
-    within,
+    Class, Classes, Inbox, Incoming, Network, NodeKey, Refused, Table, listed, short, within,
 };
 
 /// How long a dial may take, the caller's part included: a stream
@@ -126,16 +126,11 @@ impl Duplex {
     /// it sends ([`arrivals`](crate::arrivals)). It dials and reads only
     /// while the caller polls the [`Driver`].
     pub fn new(config: Config, inbox: Inbox) -> io::Result<(Self, Driver)> {
-        let refuse = |what: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, what.to_owned()));
-        if config.alpn.is_empty() || config.alpn.len() > 255 {
-            return refuse("an ALPN name of 1 to 255 bytes");
-        }
+        tls::check_alpn(&config.alpn)?;
         let identity = Identity::new(&config.secret);
         let table = Table::default();
-        let listed = Arc::clone(&table);
-        let configured: Expect =
-            Arc::new(move |key| listed.read().expect("the peer table").contains(key));
-        let acceptor = TlsAcceptor::from(Arc::new(identity.server(configured, &config.alpn)));
+        let acceptor =
+            TlsAcceptor::from(Arc::new(identity.server(tls::listed(&table), &config.alpn)));
         let (spawner, stop, driver) = driven();
         let inner = Arc::new(Inner {
             identity,
@@ -197,12 +192,7 @@ impl Duplex {
 
 impl Inner {
     fn set_peers(&self, peers: Vec<Peer>) {
-        let own = self.identity.key;
-        let peers: HashMap<NodeKey, Peer> = peers
-            .into_iter()
-            .filter(|peer| peer.key != own)
-            .map(|peer| (peer.key, peer))
-            .collect();
+        let peers = listed(self.identity.key, peers, |peer| peer.key);
         let mut links = self.links.lock().expect("the links");
         *self.carrying.table.write().expect("the peer table") = peers.keys().copied().collect();
         let mut kept = HashMap::new();
@@ -250,12 +240,10 @@ impl Inner {
 /// carry its streams.
 struct Link {
     peer: Peer,
-    frames: Box<[smol::channel::Sender<Outgoing>]>,
+    queue: Queue,
     /// For a peer that dials this node: each class's queue, for the stream
     /// it dials next.
     queues: Box<[smol::channel::Receiver<Outgoing>]>,
-    /// The bytes its queued frames hold, per class.
-    queued: Arc<Budgets>,
     /// Per class: the task that dials its stream, or the one that carries
     /// the stream the peer dialed last.
     tasks: Box<[Option<smol::Task<()>>]>,
@@ -264,8 +252,7 @@ struct Link {
 impl Link {
     fn spawn(inner: &Inner, peer: Peer) -> Self {
         let classes = &inner.carrying.classes;
-        let (frames, queues): (Vec<_>, Vec<_>) =
-            classes.iter().map(|_| smol::channel::unbounded()).unzip();
+        let (queue, queues) = Queue::new(classes, classes.len());
         let mut tasks: Box<[_]> = classes.iter().map(|_| None).collect();
         let queues = match (peer.dial, &inner.dialer) {
             (false, _) => queues.into(),
@@ -290,14 +277,8 @@ impl Link {
         };
         Self {
             peer,
-            frames: frames.into(),
+            queue,
             queues,
-            queued: Budgets::with(
-                classes
-                    .iter()
-                    .map(|(class, _)| classes.queue(class))
-                    .collect(),
-            ),
             tasks,
         }
     }
@@ -313,6 +294,11 @@ struct Carrying {
 }
 
 impl Carrying {
+    /// Whether a listed peer has `key`.
+    fn listed(&self, key: &NodeKey) -> bool {
+        self.table.read().expect("the peer table").contains(key)
+    }
+
     /// The peer's key and class of a stream it dialed, once its handshake
     /// is done.
     async fn accepted(
@@ -386,7 +372,7 @@ impl Carrying {
                     return;
                 }
             }
-            if !self.table.read().expect("the peer table").contains(&key) {
+            if !self.listed(&key) {
                 return;
             }
             if !self
@@ -493,38 +479,14 @@ impl Outbound {
 
 impl Network for Duplex {
     fn send(&self, to: NodeKey, class: Class, id: u64, frame: Vec<u8>) -> Result<(), Refused> {
-        let classes = &self.inner.carrying.classes;
-        if classes.get(class).is_none() {
-            return Err(Refused::UnknownClass);
-        }
-        if frame.len() > classes.max_frame(class) {
-            return Err(Refused::TooLarge);
-        }
+        self.inner.carrying.classes.check(class, frame.len())?;
         let links = self.inner.links.lock().expect("the links");
         let link = links.get(&to).ok_or(Refused::UnknownPeer)?;
-        let held = link
-            .queued
-            .try_hold(class, frame.len())
-            .ok_or(Refused::Full)?;
-        let outgoing = Outgoing {
-            class,
-            id,
-            frame,
-            _held: held,
-            queued: Instant::now(),
-        };
-        link.frames[usize::from(class)]
-            .try_send(outgoing)
-            .map_err(|_| Refused::Closed)
+        link.queue.send(class, id, frame)
     }
 
     fn lists(&self, peer: &NodeKey) -> bool {
-        self.inner
-            .carrying
-            .table
-            .read()
-            .expect("the peer table")
-            .contains(peer)
+        self.inner.carrying.listed(peer)
     }
 
     fn classes(&self) -> Classes {
@@ -532,18 +494,7 @@ impl Network for Duplex {
     }
 
     fn ready(&self, to: NodeKey, class: Class) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
-        let queued = self
-            .inner
-            .links
-            .lock()
-            .expect("the links")
-            .get(&to)
-            .filter(|_| self.inner.carrying.classes.get(class).is_some())
-            .map(|link| Arc::clone(&link.queued));
-        Box::pin(async move {
-            if let Some(queued) = queued {
-                queued.room(class).await;
-            }
-        })
+        let links = self.inner.links.lock().expect("the links");
+        queue::ready(links.get(&to).map(|link| &link.queue), class)
     }
 }

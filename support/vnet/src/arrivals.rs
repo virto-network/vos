@@ -1,12 +1,13 @@
 //! The arrival queues, each bounded in frames and in bytes, made by the
 //! caller and filled, through their sending half, by the networks it is
-//! handed to.
+//! handed to; and the frames they hold.
 
 use std::sync::Arc;
 
 use smol::future::FutureExt;
 
-use crate::{Arrivals, Budgets, Class, Classes, Incoming};
+use crate::budget::{Budgets, Hold};
+use crate::{Class, Classes, NodeKey};
 
 /// The sending half of [`Arrivals`], which a network delivers its
 /// arrivals through, and whose table of classes it sends. Clones share
@@ -105,5 +106,55 @@ impl Inbox {
             return true;
         };
         queue.is_closed() || (!queue.is_full() && self.waiting.has_room(class))
+    }
+}
+
+/// A frame that arrived. It holds its place in its class's arrival
+/// budget until it is dropped.
+pub struct Incoming {
+    /// The authenticated key it came from.
+    pub from: NodeKey,
+    pub id: u64,
+    pub frame: Vec<u8>,
+    held: Option<Hold>,
+}
+
+impl Incoming {
+    pub(crate) fn new(from: NodeKey, id: u64, frame: Vec<u8>) -> Self {
+        Self {
+            from,
+            id,
+            frame,
+            held: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for Incoming {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Incoming")
+            .field("from", &self.from)
+            .field("id", &self.id)
+            .field("frame", &self.frame)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Arrivals, a queue per class, which the consumer drains in an order of
+/// its own (so a backlog of one class need never sit ahead of another).
+/// Each queue is bounded in frames and in bytes; a frame counts against
+/// the bytes until the consumer drops it.
+pub struct Arrivals {
+    queues: Box<[smol::channel::Receiver<Incoming>]>,
+}
+
+impl Arrivals {
+    /// The queue of `class`.
+    ///
+    /// # Panics
+    ///
+    /// If the table has no class `class`.
+    pub fn queue(&self, class: Class) -> &smol::channel::Receiver<Incoming> {
+        &self.queues[usize::from(class)]
     }
 }
