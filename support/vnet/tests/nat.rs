@@ -31,10 +31,10 @@ fn a_peer_without_an_address_is_answered_on_its_own_connection() {
         }
         for class in ALL {
             let to_2 = next(b_arrivals.queue(class)).await;
-            assert_eq!((to_2.from, to_2.stream), (key(1), 7));
+            assert_eq!((to_2.from, to_2.id), (key(1), 7));
             assert_eq!(to_2.frame, format!("{class:?} to 2").into_bytes());
             let to_1 = next(a_arrivals.queue(class)).await;
-            assert_eq!((to_1.from, to_1.stream), (key(2), 7));
+            assert_eq!((to_1.from, to_1.id), (key(2), 7));
             assert_eq!(to_1.frame, format!("{class:?} to 1").into_bytes());
         }
     });

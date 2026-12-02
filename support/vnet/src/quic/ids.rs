@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn an_endpoint_gives_out_no_reset_token_of_another_protocol_s_connection() {
         use crate::Runner;
-        use crate::quic::{Runtime, endpoint_config};
+        use crate::quic::endpoint_config;
         use quinn_proto::ConnectionIdGenerator;
 
         let secret = [5; 32];
@@ -208,7 +208,7 @@ mod tests {
             endpoint_config(&secret, b"other"),
             None,
             socket,
-            Arc::new(Runtime(runner.spawner())),
+            Arc::new(runner.spawner()),
         )
         .unwrap();
         // A short-header packet for that id, from anyone.

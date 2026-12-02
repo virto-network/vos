@@ -7,7 +7,8 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use crate::{NodeKey, Peer};
+use super::Peer;
+use crate::NodeKey;
 
 /// The bounds on an endpoint's handshakes, each from an address its
 /// sender proved first. An address is an IPv4 address or an IPv6

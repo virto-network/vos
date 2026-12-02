@@ -9,10 +9,11 @@ use smol::future::FutureExt;
 use crate::{Arrivals, Budgets, Class, Classes, Incoming};
 
 /// The sending half of [`Arrivals`], which a network delivers its
-/// arrivals through. Clones share the queues and their budgets, so
-/// networks handed clones of one fill the same queues.
+/// arrivals through, and whose table of classes it sends. Clones share
+/// the queues and their budgets, so networks handed clones of one fill
+/// the same queues.
 #[derive(Clone)]
-pub struct Deliver {
+pub struct Inbox {
     classes: Classes,
     queues: Box<[smol::channel::Sender<Incoming>]>,
     waiting: Arc<Budgets>,
@@ -31,16 +32,16 @@ pub(crate) const ASSEMBLING: usize = 4;
 /// bound in frames and, from every peer of every network that fills it,
 /// the bytes of four of its largest frames (1 MiB at least), a frame
 /// counting until the consumer drops it. A network fills them through the
-/// sending half it is handed, made for the same table. They close once
-/// every sending half is dropped: with the networks they were handed to,
+/// [`Inbox`] it is handed, and sends the classes of its table. They close
+/// once every inbox is dropped: with the networks they were handed to,
 /// unless the caller keeps a clone.
-pub fn arrivals(classes: &Classes) -> (Deliver, Arrivals) {
+pub fn arrivals(classes: &Classes) -> (Inbox, Arrivals) {
     let (queues, receivers) = classes
         .iter()
         .map(|(_, spec)| smol::channel::bounded(spec.arrivals))
         .unzip::<_, _, Vec<_>, Vec<_>>();
     (
-        Deliver {
+        Inbox {
             classes: classes.clone(),
             queues: queues.into(),
             waiting: Budgets::new(classes, WAITING),
@@ -51,9 +52,9 @@ pub fn arrivals(classes: &Classes) -> (Deliver, Arrivals) {
     )
 }
 
-impl Deliver {
+impl Inbox {
     /// The table of classes the queues were made for.
-    pub fn classes(&self) -> &Classes {
+    pub(crate) fn classes(&self) -> &Classes {
         &self.classes
     }
 

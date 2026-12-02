@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
-use vnet::quic::Quic;
-use vnet::stream::Stream;
-use vnet::{Arrivals, Network, NodeKey, Refused, Router};
+use vnet::duplex::{self, Duplex};
+use vnet::memory::Hub;
+use vnet::{Arrivals, Network, Refused, Router};
 
 /// Node 1 reaches node 2 over QUIC and takes the streams node 3 dials,
 /// both delivering into one set of arrival queues, and sends through a
@@ -18,31 +18,24 @@ use vnet::{Arrivals, Network, NodeKey, Refused, Router};
 struct Mixed {
     router: Router,
     arrivals: Arrivals,
-    b: (Quic, Arrivals),
-    c: (StreamNode, Arrivals),
-    _streams: StreamNode,
+    b: (QuicNode, Arrivals),
+    c: (DuplexNode, Arrivals),
+    _streams: DuplexNode,
 }
 
 fn mixed() -> Mixed {
-    let (deliver, arrivals) = vnet::arrivals(&classes());
-    let over_quic = Arc::new(Quic::bind(config(1), deliver.clone()).unwrap());
+    let (inbox, arrivals) = vnet::arrivals(&classes());
+    let over_quic = Arc::new(QuicNode::bind(config(1), inbox.clone()).unwrap());
     let b = quic(config(2)).unwrap();
     over_quic.set_peers(vec![peer_of(&b.0)]);
     b.0.set_peers(vec![peer_of(&over_quic)]);
-    let streams = StreamNode::start(
-        vnet::stream::Config {
-            peers: vec![streamed(3, false)],
-            ..vnet::stream::Config::new(secret(1), ALPN.to_vec(), classes(), None)
-        },
-        deliver,
-    );
+    let config = duplex::Config::new(secret(1), ALPN.to_vec(), None);
+    let streams = DuplexNode::start(config, inbox, vec![streamed(3, false)]);
     let tcp = Arc::new(Tcp::default());
     tcp.set(key(1), streams.address);
-    let c = stream_node(3, classes(), vec![streamed(1, true)], Some(tcp));
-    let router = Router::new(classes());
-    let to_streams: Arc<Stream> = Arc::clone(&streams.node);
-    let routes: [(NodeKey, Arc<dyn Network>); 2] = [(key(2), over_quic), (key(3), to_streams)];
-    router.set_routes(routes);
+    let c = duplex_node(3, classes(), vec![streamed(1, true)], Some(tcp));
+    let to_streams: Arc<Duplex> = Arc::clone(&streams.node);
+    let router = Router::new(vec![over_quic, to_streams]);
     Mixed {
         router,
         arrivals,
@@ -121,4 +114,52 @@ fn the_networks_share_one_budget_of_arrivals() {
         }
         assert_eq!(arrived.frame, b"small");
     });
+}
+
+/// Node 1 on two hubs, each hub with node 2 on it too: the router sends
+/// through the first network that lists a key, and through the next once
+/// the first lets it go.
+#[test]
+fn a_key_listed_twice_goes_through_the_first_network() {
+    let (first, second) = (Hub::new(1, classes()), Hub::new(2, classes()));
+    let (inbox, _arrivals) = vnet::arrivals(&classes());
+    let on_first = Arc::new(first.join(key(1), inbox.clone()));
+    let on_second = Arc::new(second.join(key(1), inbox));
+    let (theirs, _their_arrivals) = vnet::arrivals(&classes());
+    let _peers = [&first, &second].map(|hub| {
+        let peer = hub.join(key(2), theirs.clone());
+        peer.set_peers(vec![key(1)]);
+        peer
+    });
+    on_first.set_peers(vec![key(2)]);
+    on_second.set_peers(vec![key(2)]);
+    let router = Router::new(vec![on_first.clone(), on_second.clone()]);
+    router
+        .send(key(2), CONSENSUS, 0, b"first".to_vec())
+        .unwrap();
+    assert_eq!((first.sent(CONSENSUS), second.sent(CONSENSUS)), (1, 0));
+    on_first.set_peers(Vec::new());
+    assert!(router.lists(&key(2)));
+    router
+        .send(key(2), CONSENSUS, 0, b"second".to_vec())
+        .unwrap();
+    assert_eq!((first.sent(CONSENSUS), second.sent(CONSENSUS)), (1, 1));
+    on_second.set_peers(Vec::new());
+    assert!(!router.lists(&key(2)));
+}
+
+#[test]
+#[should_panic(expected = "a network to route to")]
+fn a_router_of_no_network_is_refused() {
+    let _ = Router::new(Vec::new());
+}
+
+#[test]
+#[should_panic(expected = "networks of one table of classes")]
+fn a_router_of_networks_of_different_tables_is_refused() {
+    let networks = [classes(), with_frames([1; 4])].map(|classes| {
+        let (inbox, _arrivals) = vnet::arrivals(&classes);
+        Arc::new(Hub::new(1, classes).join(key(1), inbox)) as Arc<dyn Network>
+    });
+    let _ = Router::new(networks.into());
 }

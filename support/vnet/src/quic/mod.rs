@@ -34,15 +34,15 @@ use event_listener::Event;
 use quinn::VarInt;
 use ring::rand::SecureRandom;
 
+use crate::executor::{Closing, Driver, Spawner, driven};
 use crate::tls::{self, Expect, Identity};
-use crate::{Class, Classes, Deliver, Network, NodeKey, Outgoing, Peer, Refused, Table, within};
+use crate::{Class, Classes, Inbox, Network, NodeKey, Outgoing, Refused, Table, within};
 
 mod admit;
 mod ids;
 mod receive;
 mod send;
 
-use crate::executor::{Runner, Spawner};
 pub use admit::{Admission, Handshakes, Place};
 use receive::{Receiving, accept};
 use send::Link;
@@ -77,7 +77,7 @@ const STREAMS: u32 = 1 << 13;
 /// How long a long-lived stream stays quiet before it is finished, unless
 /// configured otherwise.
 const QUIET: Duration = Duration::from_secs(10);
-/// How long a network dropped waits for its peers to hear the close.
+/// How long the driver of a network dropped lets its peers hear the close.
 const CLOSING: Duration = Duration::from_millis(100);
 /// QUIC's CRYPTO_ERROR codes: 0x100 plus a TLS alert's code.
 const CRYPTO_ERRORS: std::ops::Range<u64> = 0x100..0x200;
@@ -100,23 +100,30 @@ mod code {
     pub const REPLACED: VarInt = VarInt::from_u32(5);
 }
 
+/// A peer over QUIC: its key, and where it is dialed, if it can be.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Peer {
+    pub key: NodeKey,
+    /// Where the peer takes connections. A peer without one is written to
+    /// on the connection it makes to this node.
+    pub address: Option<SocketAddr>,
+}
+
 /// A node's endpoint.
 pub struct Config {
     /// The node's secret seed: its key, and what its stateless-reset and
     /// connection-id keys are derived from.
     pub secret: [u8; 32],
-    /// Where the node takes its peers' connections. A node without one
-    /// takes none: it dials each peer that has an address as soon as the
-    /// peer is listed, keeps the connection up, and reads what the peer
-    /// sends on it; a peer without an address it cannot reach.
-    pub listen: Option<SocketAddr>,
     /// The ALPN protocol name, 1 to 255 bytes: the endpoint takes only a
     /// connection that names it, and its stateless-reset and connection-id
     /// keys are derived under it, so one secret's endpoints of different
     /// protocols have different keys.
     pub alpn: Vec<u8>,
-    pub classes: Classes,
-    pub peers: Vec<Peer>,
+    /// Where the node takes its peers' connections. A node without one
+    /// takes none: it dials each peer that has an address as soon as the
+    /// peer is listed, keeps the connection up, and reads what the peer
+    /// sends on it; a peer without an address it cannot reach.
+    pub listen: Option<SocketAddr>,
     /// Streams a peer may hold open at once on the connection it writes on
     /// to this node (its own dial, or on a node without `listen` this
     /// node's): a long-lived stream per busy id and class, and the streams
@@ -139,18 +146,11 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn new(
-        secret: [u8; 32],
-        listen: Option<SocketAddr>,
-        alpn: Vec<u8>,
-        classes: Classes,
-    ) -> Self {
+    pub fn new(secret: [u8; 32], alpn: Vec<u8>, listen: Option<SocketAddr>) -> Self {
         Self {
             secret,
-            listen,
             alpn,
-            classes,
-            peers: Vec::new(),
+            listen,
             streams: STREAMS,
             quiet: QUIET,
             idle: IDLE,
@@ -159,7 +159,7 @@ impl Config {
     }
 
     /// Refuse what would panic, stall or never take a frame.
-    fn check(&self, deliver: &Deliver) -> io::Result<()> {
+    fn check(&self) -> io::Result<()> {
         let refuse = |what: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, what.to_owned()));
         if self.alpn.is_empty() || self.alpn.len() > 255 {
             return refuse("an ALPN name of 1 to 255 bytes");
@@ -170,22 +170,20 @@ impl Config {
         if quinn::IdleTimeout::try_from(self.idle).is_err() {
             return refuse("an idle timeout QUIC cannot carry");
         }
-        if *deliver.classes() != self.classes {
-            return refuse("arrival queues of another table of classes");
-        }
         Ok(())
     }
 }
 
-/// The network over QUIC. Dropping it closes every connection, waits up
-/// to `CLOSING` for the peers to hear it (blocking the thread that drops
-/// it), and stops every task.
+/// The network over QUIC. Its tasks, quinn's included, run where the
+/// caller polls its [`Driver`]. Dropping it closes every connection, and
+/// its driver then lets the peers hear the close for up to `CLOSING`
+/// before it ends.
 pub struct Quic {
     inner: Arc<Inner>,
     /// Peers' connections accepted, on a node that listens.
     _accept: Option<smol::Task<()>>,
-    /// Dropped last: it stops the network's thread.
-    _runner: Runner,
+    /// Ends the driver, once it has run what it is sent.
+    stop: smol::channel::Sender<Closing>,
 }
 
 struct Inner {
@@ -211,11 +209,13 @@ struct Inner {
 }
 
 impl Quic {
-    /// Bind `config.listen` and start accepting the configured peers; or,
+    /// Bind `config.listen` and start accepting the listed peers; or,
     /// without it, bind any port and dial them. What they send goes to
-    /// `deliver`, arrival queues made for `config.classes` ([`arrivals`](crate::arrivals)).
-    pub fn bind(config: Config, deliver: Deliver) -> io::Result<Self> {
-        config.check(&deliver)?;
+    /// `inbox`, whose classes it sends ([`arrivals`](crate::arrivals)).
+    /// It dials and reads only while the caller polls the [`Driver`].
+    pub fn bind(config: Config, inbox: Inbox) -> io::Result<(Self, Driver)> {
+        config.check()?;
+        let classes = inbox.classes().clone();
         let identity = Identity::new(&config.secret);
         let listens = config.listen.is_some();
         let dialing = if listens {
@@ -239,12 +239,12 @@ impl Quic {
             Some(address) => UdpSocket::bind(address)?,
             None => any_port()?,
         };
-        let runner = Runner::start()?;
+        let (spawner, stop, driver) = driven();
         let endpoint = quinn::Endpoint::new(
             ids::endpoint(&config.secret, &config.alpn),
             server,
             socket,
-            Arc::new(Runtime(runner.spawner())),
+            Arc::new(spawner.clone()),
         )?;
         let mut incarnation = [0u8; 32];
         ring::rand::SystemRandom::new()
@@ -257,32 +257,29 @@ impl Quic {
             dialing: Arc::new(dialing),
             listens,
             receiving: Receiving {
-                classes: config.classes.clone(),
-                deliver,
+                classes: classes.clone(),
+                inbox,
                 table: Arc::clone(&table),
-                spawner: runner.spawner(),
+                spawner: spawner.clone(),
             },
             table,
             links: Mutex::new(HashMap::new()),
             inbound: Arc::default(),
             admission: Arc::new(Admission::new(Handshakes::default())),
-            classes: config.classes,
+            classes,
             alpn: config.alpn,
             quiet: config.quiet,
-            spawner: runner.spawner(),
+            spawner,
         });
-        inner.set_peers(config.peers);
-        let accept = listens.then(|| {
-            runner
-                .spawner()
-                .spawn(accept(Arc::clone(&inner)))
-                .expect("the network's executor runs while it is open")
-        });
-        Ok(Self {
+        let accept = listens
+            .then(|| inner.spawner.spawn(accept(Arc::clone(&inner))))
+            .flatten();
+        let quic = Self {
             inner,
             _accept: accept,
-            _runner: runner,
-        })
+            stop,
+        };
+        Ok((quic, driver))
     }
 
     /// The address this node's endpoint is bound to.
@@ -313,8 +310,11 @@ impl Quic {
 impl Drop for Quic {
     fn drop(&mut self) {
         self.inner.close();
-        // Let the peers hear the close, briefly, before the thread stops.
-        smol::block_on(within(CLOSING, self.inner.endpoint.wait_idle()));
+        // The driver lets the peers hear the close, briefly, then ends.
+        let endpoint = self.inner.endpoint.clone();
+        let _ = self.stop.try_send(Box::pin(async move {
+            within(CLOSING, endpoint.wait_idle()).await;
+        }));
     }
 }
 
@@ -497,7 +497,7 @@ fn transport(streams: u32, idle: Duration) -> quinn::TransportConfig {
 }
 
 impl Network for Quic {
-    fn send(&self, to: NodeKey, class: Class, stream: u64, frame: Vec<u8>) -> Result<(), Refused> {
+    fn send(&self, to: NodeKey, class: Class, id: u64, frame: Vec<u8>) -> Result<(), Refused> {
         if self.inner.classes.get(class).is_none() {
             return Err(Refused::UnknownClass);
         }
@@ -512,12 +512,16 @@ impl Network for Quic {
             .ok_or(Refused::Full)?;
         let outgoing = Outgoing {
             class,
-            stream,
+            id,
             frame,
             _held: held,
             queued: Instant::now(),
         };
         link.frames.try_send(outgoing).map_err(|_| Refused::Closed)
+    }
+
+    fn lists(&self, peer: &NodeKey) -> bool {
+        self.inner.configured(peer)
     }
 
     fn classes(&self) -> Classes {
@@ -577,17 +581,15 @@ pub fn endpoint_config(secret: &[u8; 32], alpn: &[u8]) -> quinn::EndpointConfig 
     ids::endpoint(secret, alpn)
 }
 
-/// quinn's smol runtime, spawning on a network's executor.
-#[derive(Debug)]
-pub struct Runtime(pub Spawner);
-
-impl quinn::Runtime for Runtime {
+/// quinn's smol runtime, spawning on the executor: an endpoint's tasks
+/// run where its executor's driver is polled.
+impl quinn::Runtime for Spawner {
     fn new_timer(&self, at: Instant) -> Pin<Box<dyn quinn::AsyncTimer>> {
         quinn::Runtime::new_timer(&quinn::SmolRuntime, at)
     }
 
     fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) {
-        if let Some(task) = self.0.spawn(future) {
+        if let Some(task) = Spawner::spawn(self, future) {
             task.detach();
         }
     }
@@ -653,27 +655,33 @@ mod tests {
     use super::*;
     use crate::{Arrivals, ClassSpec, Streams};
 
+    fn classes() -> Classes {
+        Classes::new([ClassSpec {
+            priority: 0,
+            max_frame: 16,
+            arrivals: 16,
+            streams: Streams::PerId,
+            max_age: None,
+        }])
+        .unwrap()
+    }
+
+    /// A node of `config` with arrival queues of its own, its driver on a
+    /// thread of its own.
     fn bound(config: Config) -> io::Result<(Quic, Arrivals)> {
-        let (deliver, arrivals) = crate::arrivals(&config.classes);
-        Ok((Quic::bind(config, deliver)?, arrivals))
+        let (inbox, arrivals) = crate::arrivals(&classes());
+        let (quic, driver) = Quic::bind(config, inbox)?;
+        std::thread::spawn(|| smol::block_on(driver));
+        Ok((quic, arrivals))
     }
 
     #[test]
     fn configuration_that_takes_no_frame_is_refused() {
-        let classes = Classes::new([ClassSpec {
-            priority: 0,
-            max_frame: 1,
-            arrivals: 1,
-            streams: Streams::PerId,
-            max_age: None,
-        }])
-        .unwrap();
         let config = || {
             Config::new(
                 [1; 32],
-                Some("127.0.0.1:0".parse().unwrap()),
                 b"test/1".to_vec(),
-                classes.clone(),
+                Some("127.0.0.1:0".parse().unwrap()),
             )
         };
         let refused = |config: Config| {
@@ -690,16 +698,6 @@ mod tests {
         for alpn in [Vec::new(), vec![b'a'; 256]] {
             assert!(refused(Config { alpn, ..config() }));
         }
-        let other = Classes::new([ClassSpec {
-            max_frame: 2,
-            ..*classes.get(Class(0)).unwrap()
-        }])
-        .unwrap();
-        let (elsewhere, _arrivals) = crate::arrivals(&other);
-        let mismatched = Quic::bind(config(), elsewhere)
-            .err()
-            .map(|error| error.kind());
-        assert_eq!(mismatched, Some(io::ErrorKind::InvalidInput));
         assert!(bound(config()).is_ok());
     }
 
@@ -708,16 +706,7 @@ mod tests {
     /// next run from it still takes one, and is read.
     #[test]
     fn a_peer_s_last_address_has_its_places() {
-        let classes = Classes::new([ClassSpec {
-            priority: 0,
-            max_frame: 16,
-            arrivals: 16,
-            streams: Streams::PerId,
-            max_age: None,
-        }])
-        .unwrap();
-        let config =
-            |secret, listen| Config::new(secret, listen, b"test/1".to_vec(), classes.clone());
+        let config = |secret, listen| Config::new(secret, b"test/1".to_vec(), listen);
         let (a, arrivals) = bound(config([1; 32], Some("127.0.0.1:0".parse().unwrap()))).unwrap();
         a.set_peers(vec![Peer {
             key: crate::public_key(&[2; 32]),

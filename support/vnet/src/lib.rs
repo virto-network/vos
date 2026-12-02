@@ -1,7 +1,6 @@
 #![doc = include_str!("../README.md")]
 
 use std::future::{Future, IntoFuture};
-use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,30 +9,21 @@ use smol::future::FutureExt;
 
 mod budget;
 mod deliver;
+pub mod duplex;
 mod executor;
 pub mod memory;
 pub mod quic;
 mod route;
-pub mod stream;
 mod tls;
 
 use budget::{Budgets, FRAME_COST, Hold};
-pub use deliver::{Deliver, arrivals};
+pub use deliver::{Inbox, arrivals};
 pub use executor::{Driver, Runner, Spawner};
 pub use route::Router;
 pub use tls::{pkcs8, public_key, spki};
 
 /// A node's ed25519 public key.
 pub type NodeKey = [u8; 32];
-
-/// A peer: its key, and where it is dialed, if it can be.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Peer {
-    pub key: NodeKey,
-    /// Where the peer takes connections. A peer without one is written to
-    /// on the connection it makes to this node.
-    pub address: Option<SocketAddr>,
-}
 
 /// A class of traffic: its index in the [`Classes`] table. It travels as
 /// the byte that opens each stream.
@@ -54,6 +44,7 @@ pub const MAX_CLASSES: usize = 16;
 /// class is one stream per peer whichever it is, and only the send queue
 /// it gives differs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Streams {
     /// A long-lived stream per id, so a stream's frames keep their order.
     /// A peer's send queue of the class holds four of its largest frames.
@@ -196,16 +187,16 @@ impl Classes {
 pub struct Incoming {
     /// The authenticated key it came from.
     pub from: NodeKey,
-    pub stream: u64,
+    pub id: u64,
     pub frame: Vec<u8>,
     held: Option<Hold>,
 }
 
 impl Incoming {
-    pub(crate) fn new(from: NodeKey, stream: u64, frame: Vec<u8>) -> Self {
+    pub(crate) fn new(from: NodeKey, id: u64, frame: Vec<u8>) -> Self {
         Self {
             from,
-            stream,
+            id,
             frame,
             held: None,
         }
@@ -216,7 +207,7 @@ impl std::fmt::Debug for Incoming {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Incoming")
             .field("from", &self.from)
-            .field("stream", &self.stream)
+            .field("id", &self.id)
             .field("frame", &self.frame)
             .finish_non_exhaustive()
     }
@@ -256,18 +247,38 @@ pub enum Refused {
     /// The link to the peer is down for good: over QUIC, its address cannot
     /// be dialed, or neither this node nor the peer has an address the
     /// other can reach; over byte streams, this node dials the peer and has
-    /// nothing to dial with.
+    /// nothing to dial with; or, to a peer it would dial, the network's
+    /// [`Driver`] is gone.
     Closed,
 }
 
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Full => "the peer's queue of the class is full",
+            Self::UnknownPeer => "no listed peer has the key",
+            Self::UnknownClass => "no such class",
+            Self::TooLarge => "a frame over its class's bound",
+            Self::Closed => "the link to the peer is down for good",
+        })
+    }
+}
+
+impl std::error::Error for Refused {}
+
 /// The network between this node and its peers, as a node sends on it.
 pub trait Network: Send + Sync + 'static {
-    /// Queue `frame` for `to` on stream `stream` of `class`. Never blocks:
-    /// it refuses, and the caller decides whether to drop or retry.
-    fn send(&self, to: NodeKey, class: Class, stream: u64, frame: Vec<u8>) -> Result<(), Refused>;
+    /// Queue `frame` for `to` under `id` in `class`: frames of one id keep
+    /// their order where the network says so. Never blocks: it refuses,
+    /// and the caller decides whether to drop or retry.
+    fn send(&self, to: NodeKey, class: Class, id: u64, frame: Vec<u8>) -> Result<(), Refused>;
 
     /// Resolves once `to` can likely take another frame of `class`.
     fn ready(&self, to: NodeKey, class: Class) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
+
+    /// Whether `peer` is one of its listed peers: what a [`Router`] sends
+    /// by.
+    fn lists(&self, peer: &NodeKey) -> bool;
 
     /// The classes it sends.
     fn classes(&self) -> Classes;
@@ -280,7 +291,7 @@ pub(crate) type Table = Arc<std::sync::RwLock<std::collections::HashSet<NodeKey>
 /// written or lost.
 pub(crate) struct Outgoing {
     pub(crate) class: Class,
-    pub(crate) stream: u64,
+    pub(crate) id: u64,
     pub(crate) frame: Vec<u8>,
     pub(crate) _held: Hold,
     pub(crate) queued: Instant,

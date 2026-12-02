@@ -14,10 +14,10 @@ use smol::stream::StreamExt;
 use super::receive::Receiving;
 use super::{
     CRYPTO_ERRORS, DIAL, FRAME_STREAMS, HEADER, IDLE, Inbound, Inner, MAX_BACKOFF, MIN_BACKOFF,
-    SETTLED, code,
+    Peer, SETTLED, code,
 };
 use crate::executor::{Spawner, Tasks};
-use crate::{Budgets, Class, Classes, NodeKey, Outgoing, Peer, Streams, within};
+use crate::{Budgets, Class, Classes, NodeKey, Outgoing, Streams, within};
 
 /// The sending side to one peer: its queue, and the task that reaches it
 /// and writes.
@@ -33,7 +33,8 @@ pub(super) struct Link {
     /// For a peer without an address: what wakes the link once the peer's
     /// connection into this node arrives.
     pub(super) arrived: Option<Arc<Event>>,
-    /// None for a peer neither side can reach: its queue takes nothing.
+    /// None for a peer neither side can reach, or once the driver is gone:
+    /// its queue takes nothing.
     task: Option<smol::Task<()>>,
 }
 
@@ -60,7 +61,7 @@ impl Link {
             }),
             (None, None) => None,
         };
-        let task = path.map(|path| {
+        let task = path.and_then(|path| {
             let held = Arc::clone(&connection);
             let linking = Linking {
                 endpoint: inner.endpoint.clone(),
@@ -82,10 +83,8 @@ impl Link {
                     }
                 }
             };
-            inner
-                .spawner
-                .spawn(run)
-                .expect("the network's executor runs while it is open")
+            // With the driver gone, the queue goes with `run`.
+            inner.spawner.spawn(run)
         });
         Self {
             peer,
@@ -345,7 +344,7 @@ impl Linking {
                 }
                 continue;
             }
-            let key = (frame.class, frame.stream);
+            let key = (frame.class, frame.id);
             let frame = match streams.get_mut(&key) {
                 Some(writer) => match writer.frames.try_send(frame) {
                     Ok(()) => {
@@ -362,7 +361,7 @@ impl Linking {
                 &self.spawner,
                 connection.clone(),
                 (frame.class, priority),
-                frame.stream,
+                frame.id,
                 previous,
             ) else {
                 return;
@@ -436,7 +435,7 @@ impl Writer {
         spawner: &Spawner,
         connection: quinn::Connection,
         class: (Class, i32),
-        stream: u64,
+        id: u64,
         previous: Option<smol::Task<()>>,
     ) -> Option<Self> {
         let (frames, queued) = smol::channel::unbounded::<Outgoing>();
@@ -445,7 +444,7 @@ impl Writer {
                 previous.await;
             }
             let written = async {
-                let mut send = open(&connection, class, stream).await?;
+                let mut send = open(&connection, class, id).await?;
                 while let Ok(frame) = queued.recv().await {
                     write_frame(&mut send, &frame.frame).await.ok()?;
                 }
@@ -468,18 +467,18 @@ impl Writer {
     }
 }
 
-/// A new stream for frames of `class` with id `stream`: sent by the
+/// A new stream for frames of `class` with id `id`: sent by the
 /// class's priority, its header written.
 async fn open(
     connection: &quinn::Connection,
     (class, priority): (Class, i32),
-    stream: u64,
+    id: u64,
 ) -> Option<quinn::SendStream> {
     let mut send = connection.open_uni().await.ok()?;
     send.set_priority(priority).ok()?;
     let mut header = [0u8; HEADER];
     header[0] = class.0;
-    header[1..].copy_from_slice(&stream.to_be_bytes());
+    header[1..].copy_from_slice(&id.to_be_bytes());
     send.write_all(&header).await.ok()?;
     Some(send)
 }
@@ -497,7 +496,7 @@ async fn write_single(
     frame: Outgoing,
     priority: i32,
 ) -> Option<()> {
-    let mut send = open(connection, (frame.class, priority), frame.stream).await?;
+    let mut send = open(connection, (frame.class, priority), frame.id).await?;
     write_frame(&mut send, &frame.frame).await.ok()?;
     send.finish().ok()?;
     drop(frame);
