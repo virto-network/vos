@@ -1,136 +1,136 @@
 # vnet
 
-A network of nodes that know each other by their ed25519 keys:
-authenticated channels between node keys, classes of traffic the caller
-defines, and streams by id or by frame. Frames are bytes, and their
-meaning belongs to the layer above.
+Authenticated channels between nodes known by their ed25519 keys, carrying
+classes of traffic the caller defines. Frames are bytes; what they mean
+belongs to the layer above. A node reaches its peers over QUIC, over byte
+streams the caller supplies (through Tor, over TCP), or, in tests, through
+a hub in one process.
+
+## Example
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let (secret, their_key, their_address) = ([1; 32], [2; 32], "192.0.2.1:4433".parse()?);
+use vnet::{Class, ClassSpec, Classes, Network, Streams, quic};
+let spec = ClassSpec { priority: 0, max_frame: 1 << 20, arrivals: 64,
+                      streams: Streams::PerId, max_age: None };
+let (inbox, arrivals) = vnet::arrivals(&Classes::new([spec])?);
+let config = quic::Config::new(secret, b"example/1".to_vec(), Some("0.0.0.0:4433".parse()?));
+let (network, driver) = quic::Quic::bind(config, inbox)?;
+std::thread::spawn(|| smol::block_on(driver));
+network.set_peers(vec![quic::Peer { key: their_key, address: Some(their_address) }]);
+network.send(their_key, Class(0), 7, b"hello".to_vec())?;
+let incoming = smol::block_on(arrivals.queue(Class(0)).recv())?;
+assert_eq!(incoming.from, their_key);
+# Ok(()) }
+```
 
 ## The model
 
-- **A peer is its ed25519 key and its address.** Every arrival carries the
-  authenticated key it came from, and a node takes frames only from the
-  keys it lists. Naming peers otherwise (by a number, a role) is the
-  caller's, over the keys.
-- **Classes of traffic** are a table the caller supplies (`Classes`, at
-  most `MAX_CLASSES`); a class is its index in it, and the byte that opens
-  each stream. Each class (`ClassSpec`) has a priority (a stream of a
-  higher one is sent first), a bound on a frame's size, a bound on its
-  arrival queue in frames, its streams (`Streams::PerId` or
-  `Streams::PerFrame`), and an optional age past which a frame waiting to
-  be sent is dropped, for frames that say something only while fresh.
-- **Streams.** A class of streams per id sends on a long-lived stream per
-  id, which the caller chooses, so one id's large frame never delays
-  another's; a class of streams per frame opens a stream per frame.
-- **The interface** is the `Network` trait: `send` refuses with a reason
-  (`Refused`: a full queue, an unknown peer or class, an oversized frame, a
-  link down for good), and arrivals come in a bounded queue per class
-  (`Arrivals`), which the consumer drains in an order of its own.
+- **A peer is its key.** How it is reached is each network's own: over
+  QUIC, its address, if it takes connections; over byte streams, which side
+  dials. Every arrival carries the key the peer authenticated with, and a
+  node takes frames only from the keys it lists (`set_peers`).
+- **Classes** are the caller's table (`Classes` of `ClassSpec`, at most
+  16). A class is its index in the table. Each has a priority, a bound on a
+  frame, a bound on its arrival queue, its streams over QUIC (one per id,
+  or one per frame), and an optional age past which a frame still waiting
+  to be sent is dropped.
+- **`send` never waits.** It queues the frame for the peer under an id the
+  caller chooses, or refuses it (`Refused`): a full queue, an unknown peer
+  or class, a frame too large, or a link down for good. `ready` resolves
+  once a full queue has room.
+- **Arrivals** come in a bounded queue per class (`Arrivals`), which the
+  consumer drains in its own order. The caller makes the queues
+  (`arrivals`) and hands their `Inbox` to each network that fills them. A
+  network sends the classes of its inbox's table (the hub, its own).
+- **`Router`** sends to each peer through the first of its networks that
+  lists it, for a node whose peers are on several networks.
+- **QUIC and byte streams run where their `Driver` is polled**: on a
+  thread (`smol::block_on`), on a `Runner`
+  (`runner.spawner().spawn(driver).map(smol::Task::detach)`), or on the
+  caller's executor, by one thread at a time; the hub needs none. A network
+  whose driver is never polled is silent. Dropping a network (every `Arc`
+  of it, a `Router`'s too) closes its connections; its driver then ends,
+  and only then is its UDP port free to bind again.
 
-Two implementations:
+## Networks
 
-- `quic::Quic`: QUIC (quinn on smol) with TLS 1.3 bound to node keys both
-  ways: each side presents its key as a raw public key (RFC 7250) and
-  checks the other's against its configuration. Each node dials the peers
-  it sends to and sends only on its own connection, so a send never waits
-  for the other side to dial; the dialed side may open no stream on it.
-  A peer dialing in as a new run closes this node's connection to its
-  last one. A dropped connection is redialed on the next frame
-  sent, with backoff when it was refused or closed soon after it was made;
-  frames sent meanwhile wait in a bounded queue per peer and class, and
-  those already handed to the dropped connection are lost with it. The
-  caller names the protocol by its ALPN name. Stateless resets, and the
-  mark on the connection ids a node makes, are keyed by the node's secret
-  and the ALPN name (an HMAC-SHA256 under the secret of a label,
-  `vnet/stateless-reset/` or `vnet/connection-ids/`, the name's length in
-  eight bytes, big-endian, and the name), so a restarted node resets at once the
-  connections its last run held, and an endpoint of one protocol gives
-  out no reset token of another's connections.
-- `memory::Hub`: endpoints in one process, for tests, with links that can
-  be cut, lose frames at a rate and delay them. It drops no frame for its
-  age.
+| | QUIC (`quic::Quic`) | byte streams (`duplex::Duplex`) | hub (`memory::Hub`) |
+|---|---|---|---|
+| made by | `Quic::bind(quic::Config::new(secret, alpn, listen), inbox)` | `Duplex::new(duplex::Config::new(secret, alpn, dialer), inbox)` | `Hub::new(seed, classes).join(key, inbox)` |
+| peers | `quic::Peer { key, address }` | `duplex::Peer { key, dial }` | keys |
+| `from` is | the TLS-authenticated key | the TLS-authenticated key, one handshake a stream | the key it joined as |
+| delivery | at most once | at most once | at most once, with losses on demand |
+| order | within an id, on one connection | within a class, across ids, on one stream | per pair of endpoints |
+| a large frame delays | no other id's frames | its class's later frames | later frames to the peer |
+| class priority | yes | the carrier's | no |
+| `max_age` counts | the wait for a connection | that, and the class's earlier frames | not applied |
+| keepalives | only from a node without `listen` | none | none |
+| admission before TLS | a retry, then places per address | the caller's, in front of `accept` | none |
 
-For a QUIC endpoint of the caller's own (a client-server protocol over the
-same keys), `quic::server_config`, `quic::client_config` and
-`quic::endpoint_config` build its TLS and endpoint configurations (an
-allowlist of keys on the accepting side, one pinned key on the dialing
-side), `quic::Admission` bounds its handshakes as a `quic::Quic`
-endpoint's are (see below), and `quic::Runner` gives it an executor of
-its own; address validation, migration and bounds on its connections
-are its caller's.
+- **QUIC.** A node with an address (`quic::Config::listen`) dials each
+  peer that has one and writes only on its own connection; a peer without
+  an address is written to on the connection it makes. A node without an
+  address dials its peers as soon as they are listed and keeps those
+  connections up. Neither side reachable: `send` refuses `Closed`.
+- **Byte streams.** One side of a pair dials (`duplex::Peer::dial`)
+  through the caller's `duplex::Dial`, a stream per class; the other side's
+  caller hands in the streams it takes (`Duplex::accept`).
+- **Hub.** No addresses: every pair of endpoints reaches each other, and
+  the hub can cut links, lose frames and delay them.
+- Frames queued while a peer is unreached wait for it; those already
+  handed to a connection or stream that ends are lost with it.
 
-## Guarantees
+## Bounds
 
-- A frame is delivered at most once, with the authenticated peer it came
-  from.
-- Order holds within one id on one connection, and only there: a redial
-  can reorder across the old and new connections.
-- A send never waits: a queue past its budget refuses, and `ready` says
-  when it has room again. A full arrival queue holds its stream's reader,
-  and so the sender, as flow control.
-- No age bound but a class's own: a frame of a class without an age,
-  queued through an outage, is sent when the peer is reached again,
-  however late.
+| per | QUIC | byte streams | hub |
+|---|---|---|---|
+| send queue, a peer and class | 4 of the class's largest frames; 1 for a stream per frame | the same | the same, while delayed |
+| frames being read, a peer and class | 4 largest frames' bytes (1 MiB at least) | one frame, allocated as it arrives | — |
+| arrival queue, a class across networks | its bound in frames, and 4 largest frames' bytes (1 MiB at least) | the same | the same |
+| handshakes under way | 8 an address (an IPv6 /64), 64 in all for strangers | 64 | — |
+| a handshake's time | 10 s from a peer's address, 2 s otherwise; 1 s held when it fails | 10 s | — |
+| connections | one inbound a key, the newer replacing the older | one stream a key and class, the same | — |
+| protocol violations | the first logged; the 16th closes the connection | the first ends the stream | — |
 
-## Bounds against peers
+**Limits that stay:**
 
-What a sender can make a node spend, over QUIC:
+- A class's arrival queue is shared by its peers: one that floods takes
+  most of its places. Budgets are per class and per peer, so what peers
+  can make a node hold grows with both.
+- A listed peer's well-formed traffic is not bounded: vnet bounds memory
+  and handshakes, not the work a peer asks for.
+- Over QUIC, what quinn buffers for a peer's unread streams is
+  `quic::Config::streams` times a stream's 1 MiB window; set `streams` to
+  what the traffic needs.
+- A stranger behind a peer's address (one NAT, one IPv6 /64) shares that
+  address's places.
+- A node without an address is written to only while it is connected, and
+  its keepalives show it present to anyone on its path.
+- With `quic::Config::migration`, an observer of both paths links them by
+  the connection's ids. Without it, a peer whose NAT mapping changes loses
+  its connection until it idles out.
+- A byte stream that its carrier drops silently lasts until the carrier
+  reports it; what was written to it meanwhile is lost.
 
-- **Handshakes.** A sender proves its address (a QUIC retry) before the
-  node runs its side of a handshake. Handshakes under way are bounded per
-  address (8, times the configured peers at that address; an IPv6
-  address counts by its /64) and, for addresses no configured peer has,
-  64 in all. A handshake has 10 s; one that fails keeps its place for 1 s,
-  so a stranger's address costs the node at most 8 handshakes a second,
-  and every stranger together 64, on the thread that carries the peers'
-  frames. Strangers at other addresses never take a peer's own
-  address's places; a peer that dials from an address other than its
-  configured one competes with strangers for the 64.
-- **One inbound connection per key:** a newer one replaces the older.
-  A peer removed from the table loses it at once.
-- **Frames being assembled:** each class's frames from one peer take
-  their bytes from a budget of 4 of that class's largest frames (1 MiB
-  at least; a budget under its bound takes one frame more) before they
-  are read; past it a stream waits unread.
-- **Frames waiting for the consumer:** each class's queue holds, from
-  every peer, the bytes of 4 of its largest frames, counted the same
-  way (and the class's own bound in frames); a frame counts until the
-  consumer drops it.
-- These budgets are per class, so what a peer can make a node hold
-  grows with the number of classes in the table (at least 1 MiB each).
-- **Protocol violations:** the first is logged; at the 16th on one
-  connection, it is closed.
+## What vnet does not do
 
-Limits that stay:
+- Discovery or addressing: the caller lists peers and their addresses.
+- NAT traversal beyond "the side without an address dials".
+- Relaying: forwarding between peers belongs above it.
+- Acknowledgements, or retransmission across connections.
+- Fairness between the peers of one class.
+- Hiding the shape of traffic: padding, timing.
+- Carrying byte streams itself: the caller dials and accepts them.
 
-- What quinn buffers for a peer's streams not being read is bounded by
-  `quic::Config::streams` times a stream's window (1 MiB): 8 GiB at the
-  default of 8,192 streams. A finite connection window would bound it
-  lower but would let unread streams of one class stall a peer's other
-  classes; a node sets `streams` to what its traffic needs.
-- A peer's frames of one class share that class's queue with every other
-  peer's, so a peer that floods takes most of its places.
-- A configured peer can still spend the node's thread on what it sends;
-  vnet bounds memory and handshakes, not a peer's well-formed traffic.
-- A frame queued before its peer was removed may still be read after.
-- Every sender's first datagram still costs the node a retry, and one
-  past its address's places a refusal, on the network's thread.
-- A stranger sharing a peer's address (behind one NAT, in one IPv6 /64)
-  shares that address's places.
-- Peers' connections do not migrate: a peer whose NAT binding changes
-  loses its inbound connection until it idles out, and redials.
+## An endpoint of your own
+
+`quic::server_config`, `quic::client_config` and `quic::endpoint_config`
+build a quinn endpoint over the same keys, `quic::Admission` bounds its
+handshakes as a network's are, and `Runner` gives it an executor.
 
 ## Tests
 
-`cargo test -p vnet`, with a table of four classes like a cluster's
-(heartbeats with an age, two classes of streams per id, and large frames
-a stream each): unit tests; `tests/memory.rs` (the hub: partitions,
-losses, delays, restarts, the peer list); `tests/quic.rs` (three nodes on
-localhost: every class, order within a stream, keys not configured
-refused on either side, a frame past its class's age, oversized frames,
-removed and unreachable peers, each class's send queue budget, quiet
-streams, the handshake places of an endpoint of the caller's own);
-`tests/restart.rs` (a peer killed and started again in a child
-process); `tests/head_of_line.rs` (small frames' latency beside large
-frames to the same peer); `tests/hostile.rs` (the bounds above, against
-peers and strangers running code of their own, and the name a node dials
-each peer with).
+`cargo test -p vnet` runs everything over localhost and in-process, with
+nothing beyond them.

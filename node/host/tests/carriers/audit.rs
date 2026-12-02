@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use vnet::{Network, Peer};
+use vnet::Network;
 use vos_abi::Encode;
 use vos_abi::ids::AgentId;
 use vos_abi::result::Outcome;
@@ -209,11 +209,10 @@ fn run(values: Values) {
     });
     pooled.recv().unwrap();
     std::fs::write(cluster.dirs[0].path().join("canary"), CANARY).unwrap();
-    let (outsider, _arrivals) = cluster.hub.hub().join([9; 32]);
-    outsider.set_peers(vec![Peer {
-        key: cluster.hub.key(1),
-        address: "127.0.0.1:9".parse().unwrap(),
-    }]);
+    let hub = cluster.hub.hub();
+    let (inbox, _arrivals) = vnet::arrivals(&hub.classes());
+    let outsider = hub.join([9; 32], inbox);
+    outsider.set_peers(vec![cluster.hub.key(1)]);
     let _ = outsider.send(cluster.hub.key(1), net::BULK, 0, CANARY.as_bytes().to_vec());
     let canary_statement = Statement {
         output: CANARY.as_bytes().to_vec(),

@@ -262,15 +262,21 @@ impl Space {
         self.nodes.iter().map(|node| node.number).collect()
     }
 
-    /// The network's view of the nodes.
-    pub fn peers(&self) -> Vec<vnet::Peer> {
+    /// The QUIC network's view of the nodes: each dialed at its peer
+    /// address.
+    pub fn peers(&self) -> Vec<vnet::quic::Peer> {
         self.nodes
             .iter()
-            .map(|node| vnet::Peer {
+            .map(|node| vnet::quic::Peer {
                 key: node.key,
-                address: node.peer,
+                address: Some(node.peer),
             })
             .collect()
+    }
+
+    /// The nodes' keys: a hub's view of them.
+    pub fn keys(&self) -> Vec<vnet::NodeKey> {
+        self.nodes.iter().map(|node| node.key).collect()
     }
 }
 
@@ -295,7 +301,10 @@ mod tests {
             space.by_key(&[2; 32]).unwrap().contact,
             "https://10.0.0.2:7700"
         );
-        assert_eq!(space.peers()[0].address, "10.0.0.1:7800".parse().unwrap());
+        assert_eq!(
+            space.peers()[0].address,
+            Some("10.0.0.1:7800".parse().unwrap())
+        );
         for bad in [
             format!("1 {} 10.0.0.1:7800", key(1)),
             format!("300 {} 10.0.0.1:7800 x", key(1)),
