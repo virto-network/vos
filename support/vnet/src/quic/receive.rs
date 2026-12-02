@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex};
 use super::admit::Place;
 use super::{HEADER, Inner, STREAM_WINDOW, code, peer_key, server_name};
 use crate::Table;
-use crate::deliver::ASSEMBLING;
+use crate::arrivals::ASSEMBLING;
 use crate::executor::{Spawner, Tasks};
 use crate::within;
-use crate::{Budgets, Class, Classes, Deliver, Incoming, NodeKey, Streams, short};
+use crate::{Budgets, Class, Classes, Inbox, Incoming, NodeKey, Streams, short};
 
 /// Streams of one connection that may break the protocol before it is
 /// closed: limits may differ between nodes while a configuration changes,
@@ -78,7 +78,7 @@ async fn admitted(
 #[derive(Clone)]
 pub(super) struct Receiving {
     pub(super) classes: Classes,
-    pub(super) deliver: Deliver,
+    pub(super) inbox: Inbox,
     /// The configured peers' keys.
     pub(super) table: Table,
     pub(super) spawner: Spawner,
@@ -246,7 +246,7 @@ async fn frames(peer: &Reading, mut stream: quinn::RecvStream, class: Class, id:
             return;
         }
         let incoming = Incoming::new(peer.key, id, frame);
-        if !peer.receiving.deliver.deliver(class, incoming).await {
+        if !peer.receiving.inbox.deliver(class, incoming).await {
             return;
         }
     }

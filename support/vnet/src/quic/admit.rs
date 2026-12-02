@@ -7,7 +7,8 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use crate::{NodeKey, Peer};
+use super::Peer;
+use crate::NodeKey;
 
 /// The bounds on an endpoint's handshakes, each from an address its
 /// sender proved first. An address is an IPv4 address or an IPv6
@@ -360,5 +361,27 @@ mod tests {
         assert!(admission.take(ip("10.4.0.1")).is_none());
         assert_eq!(stranger.deadline(), Handshakes::default().unlisted_deadline);
         assert_eq!(admission.listed.read().unwrap().at.len(), 1);
+    }
+
+    /// A failed handshake's place is held for `failed`, then given back.
+    #[test]
+    fn a_failed_handshake_s_place_is_held_a_while() {
+        let failed = Duration::from_millis(200);
+        let admission = Arc::new(Admission::new(Handshakes {
+            per_address: 1,
+            failed,
+            ..Handshakes::default()
+        }));
+        let from: IpAddr = "10.0.0.1".parse().unwrap();
+        let place = admission.take(from).unwrap();
+        smol::block_on(async {
+            let started = std::time::Instant::now();
+            let kept = smol::spawn(place.keep());
+            smol::Timer::after(failed / 4).await;
+            assert!(admission.take(from).is_none());
+            kept.await;
+            assert!(started.elapsed() >= failed);
+            assert!(admission.take(from).is_some());
+        });
     }
 }

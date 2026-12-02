@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use common::{ALL, CONSENSUS, LIVENESS, MAX_FRAME, classes, with_frames, within};
 use vnet::memory::{Endpoint, Hub};
-use vnet::{Arrivals, Class, Incoming, Network, NodeKey, Peer, Refused};
+use vnet::{Arrivals, Class, Incoming, Network, NodeKey, Refused};
 
 /// Node `number`'s key: the hub checks no key.
 fn k(number: u8) -> NodeKey {
@@ -19,18 +19,12 @@ fn hub(seed: u64) -> Hub {
 
 /// Join `hub` as node `number`, with arrival queues of its own.
 fn enter(hub: &Hub, number: u8) -> (Endpoint, Arrivals) {
-    let (deliver, arrivals) = vnet::arrivals(&hub.classes());
-    (hub.join(k(number), deliver), arrivals)
+    let (inbox, arrivals) = vnet::arrivals(&hub.classes());
+    (hub.join(k(number), inbox), arrivals)
 }
 
-fn peers(numbers: &[u8]) -> Vec<Peer> {
-    numbers
-        .iter()
-        .map(|number| Peer {
-            key: k(*number),
-            address: None,
-        })
-        .collect()
+fn peers(numbers: &[u8]) -> Vec<NodeKey> {
+    numbers.iter().copied().map(k).collect()
 }
 
 fn join(hub: &Hub, numbers: &[u8]) -> Vec<(Endpoint, Arrivals)> {
@@ -65,7 +59,7 @@ fn frames_arrive_with_their_sender_and_stream() {
     for class in ALL {
         let incoming = nodes[1].1.queue(class).try_recv().unwrap();
         assert_eq!(
-            (incoming.from, incoming.stream, incoming.frame),
+            (incoming.from, incoming.id, incoming.frame),
             (k(1), 5, vec![class.0])
         );
     }

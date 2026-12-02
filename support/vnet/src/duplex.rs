@@ -27,11 +27,11 @@ use rustls::pki_types::ServerName;
 use smol::future::FutureExt;
 use smol::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use crate::executor::{Driver, Spawner, driven};
-use crate::tls::{self, Expect, Identity};
+use crate::executor::{Closing, Driver, Spawner, driven};
+use crate::queue::{self, Outgoing, Queue};
+use crate::tls::{self, Identity};
 use crate::{
-    Budgets, Class, Classes, Deliver, Incoming, Network, NodeKey, Outgoing, Refused, Table, short,
-    within,
+    Class, Classes, Inbox, Incoming, Network, NodeKey, Refused, Table, listed, short, within,
 };
 
 /// How long a dial may take, the caller's part included: a stream
@@ -57,12 +57,12 @@ const HEADER: usize = 12;
 const PIECE: usize = 64 << 10;
 
 /// A duplex byte stream, ordered and reliable both ways.
-pub trait Duplex: AsyncRead + AsyncWrite + Send + Unpin + 'static {}
+pub trait Stream: AsyncRead + AsyncWrite + Send + Unpin + 'static {}
 
-impl<T: AsyncRead + AsyncWrite + Send + Unpin + 'static> Duplex for T {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin + 'static> Stream for T {}
 
 /// A dial's outcome: a byte stream to the peer, or why there is none.
-pub type Dialing = Pin<Box<dyn Future<Output = io::Result<Box<dyn Duplex>>> + Send>>;
+pub type Dialing = Pin<Box<dyn Future<Output = io::Result<Box<dyn Stream>>> + Send>>;
 
 /// How a node reaches the peers it dials.
 pub trait Dial: Send + Sync + 'static {
@@ -75,8 +75,10 @@ pub trait Dial: Send + Sync + 'static {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Peer {
     pub key: NodeKey,
-    /// Whether this node dials the peer's streams. Otherwise the peer dials
-    /// them, and this node's caller hands them in ([`Stream::accept`]).
+    /// Whether this node dials the peer's streams, one per class, as soon
+    /// as the peer is listed and again whenever one ends. Otherwise the
+    /// peer dials them, and this node's caller hands them in
+    /// ([`Duplex::accept`]).
     pub dial: bool,
 }
 
@@ -87,25 +89,17 @@ pub struct Config {
     /// The ALPN protocol name, 1 to 255 bytes: a stream that names another
     /// is closed.
     pub alpn: Vec<u8>,
-    pub classes: Classes,
-    pub peers: Vec<Peer>,
     /// What dials the peers this node dials. Without one, a link to such a
     /// peer is down for good.
     pub dialer: Option<Arc<dyn Dial>>,
 }
 
 impl Config {
-    pub fn new(
-        secret: [u8; 32],
-        alpn: Vec<u8>,
-        classes: Classes,
-        dialer: Option<Arc<dyn Dial>>,
-    ) -> Self {
+    /// A configuration of its three fields: nothing else has a default.
+    pub fn new(secret: [u8; 32], alpn: Vec<u8>, dialer: Option<Arc<dyn Dial>>) -> Self {
         Self {
             secret,
             alpn,
-            classes,
-            peers: Vec::new(),
             dialer,
         }
     }
@@ -113,10 +107,10 @@ impl Config {
 
 /// The network over byte streams. Dropping it ends its [`Driver`], and
 /// with it every stream.
-pub struct Stream {
+pub struct Duplex {
     inner: Arc<Inner>,
     /// Dropped with the network: it ends the driver.
-    _stop: smol::channel::Sender<()>,
+    _stop: smol::channel::Sender<Closing>,
 }
 
 struct Inner {
@@ -130,33 +124,24 @@ struct Inner {
     spawner: Spawner,
 }
 
-impl Stream {
-    /// A network of `config`'s peers, delivering what they send to
-    /// `deliver`, arrival queues made for `config.classes`
-    /// ([`arrivals`](crate::arrivals)). It dials and reads only while the
-    /// caller polls the [`Driver`], on any executor or thread.
-    pub fn new(config: Config, deliver: Deliver) -> io::Result<(Self, Driver)> {
-        let refuse = |what: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, what.to_owned()));
-        if config.alpn.is_empty() || config.alpn.len() > 255 {
-            return refuse("an ALPN name of 1 to 255 bytes");
-        }
-        if *deliver.classes() != config.classes {
-            return refuse("arrival queues of another table of classes");
-        }
+impl Duplex {
+    /// A network delivering what its peers send to `inbox`, whose classes
+    /// it sends ([`arrivals`](crate::arrivals)). It dials and reads only
+    /// while the caller polls the [`Driver`].
+    pub fn new(config: Config, inbox: Inbox) -> io::Result<(Self, Driver)> {
+        tls::check_alpn(&config.alpn)?;
         let identity = Identity::new(&config.secret);
         let table = Table::default();
-        let listed = Arc::clone(&table);
-        let configured: Expect =
-            Arc::new(move |key| listed.read().expect("the peer table").contains(key));
-        let acceptor = TlsAcceptor::from(Arc::new(identity.server(configured, &config.alpn)));
+        let acceptor =
+            TlsAcceptor::from(Arc::new(identity.server(tls::listed(&table), &config.alpn)));
         let (spawner, stop, driver) = driven();
         let inner = Arc::new(Inner {
             identity,
             acceptor,
             dialer: config.dialer,
             carrying: Carrying {
-                classes: config.classes,
-                deliver,
+                classes: inbox.classes().clone(),
+                inbox,
                 table,
                 alpn: config.alpn.into(),
             },
@@ -164,7 +149,6 @@ impl Stream {
             places: Arc::new(smol::lock::Semaphore::new(HANDSHAKES)),
             spawner,
         });
-        inner.set_peers(config.peers);
         Ok((Self { inner, _stop: stop }, driver))
     }
 
@@ -186,7 +170,7 @@ impl Stream {
     /// peer's stream of the class it names, in place of the one before.
     /// One handed in while the handshakes under way are at their bound is
     /// dropped.
-    pub fn accept(&self, stream: impl Duplex) {
+    pub fn accept(&self, stream: impl Stream) {
         let Some(place) = self.inner.places.try_acquire_arc() else {
             tracing::debug!("a stream handed in past the handshakes under way");
             return;
@@ -194,7 +178,7 @@ impl Stream {
         let inner = Arc::downgrade(&self.inner);
         let acceptor = self.inner.acceptor.clone();
         let carrying = self.inner.carrying.clone();
-        let stream: Box<dyn Duplex> = Box::new(stream);
+        let stream: Box<dyn Stream> = Box::new(stream);
         let accepted = async move {
             let handshake = carrying.accepted(&acceptor, stream);
             let accepted = within(HANDSHAKE, handshake).await.flatten();
@@ -211,12 +195,7 @@ impl Stream {
 
 impl Inner {
     fn set_peers(&self, peers: Vec<Peer>) {
-        let own = self.identity.key;
-        let peers: HashMap<NodeKey, Peer> = peers
-            .into_iter()
-            .filter(|peer| peer.key != own)
-            .map(|peer| (peer.key, peer))
-            .collect();
+        let peers = listed(self.identity.key, peers, |peer| peer.key);
         let mut links = self.links.lock().expect("the links");
         *self.carrying.table.write().expect("the peer table") = peers.keys().copied().collect();
         let mut kept = HashMap::new();
@@ -233,7 +212,7 @@ impl Inner {
 
     /// Carry `tls`, a stream `key` dialed for `class`, in place of the one
     /// before, if `key` is a configured peer that dials this node.
-    fn carry(&self, key: NodeKey, class: Class, tls: TlsStream<Box<dyn Duplex>>) {
+    fn carry(&self, key: NodeKey, class: Class, tls: TlsStream<Box<dyn Stream>>) {
         let mut links = self.links.lock().expect("the links");
         let Some(link) = links.get_mut(&key).filter(|link| !link.peer.dial) else {
             tracing::warn!(
@@ -264,12 +243,10 @@ impl Inner {
 /// carry its streams.
 struct Link {
     peer: Peer,
-    frames: Box<[smol::channel::Sender<Outgoing>]>,
+    queue: Queue,
     /// For a peer that dials this node: each class's queue, for the stream
     /// it dials next.
     queues: Box<[smol::channel::Receiver<Outgoing>]>,
-    /// The bytes its queued frames hold, per class.
-    queued: Arc<Budgets>,
     /// Per class: the task that dials its stream, or the one that carries
     /// the stream the peer dialed last.
     tasks: Box<[Option<smol::Task<()>>]>,
@@ -278,8 +255,7 @@ struct Link {
 impl Link {
     fn spawn(inner: &Inner, peer: Peer) -> Self {
         let classes = &inner.carrying.classes;
-        let (frames, queues): (Vec<_>, Vec<_>) =
-            classes.iter().map(|_| smol::channel::unbounded()).unzip();
+        let (queue, queues) = Queue::new(classes, classes.len());
         let mut tasks: Box<[_]> = classes.iter().map(|_| None).collect();
         let queues = match (peer.dial, &inner.dialer) {
             (false, _) => queues.into(),
@@ -304,14 +280,8 @@ impl Link {
         };
         Self {
             peer,
-            frames: frames.into(),
+            queue,
             queues,
-            queued: Budgets::with(
-                classes
-                    .iter()
-                    .map(|(class, _)| classes.queue(class))
-                    .collect(),
-            ),
             tasks,
         }
     }
@@ -321,19 +291,24 @@ impl Link {
 #[derive(Clone)]
 struct Carrying {
     classes: Classes,
-    deliver: Deliver,
+    inbox: Inbox,
     table: Table,
     alpn: Arc<[u8]>,
 }
 
 impl Carrying {
+    /// Whether a listed peer has `key`.
+    fn listed(&self, key: &NodeKey) -> bool {
+        self.table.read().expect("the peer table").contains(key)
+    }
+
     /// The peer's key and class of a stream it dialed, once its handshake
     /// is done.
     async fn accepted(
         &self,
         acceptor: &TlsAcceptor,
-        stream: Box<dyn Duplex>,
-    ) -> Option<(TlsStream<Box<dyn Duplex>>, NodeKey, Class)> {
+        stream: Box<dyn Stream>,
+    ) -> Option<(TlsStream<Box<dyn Stream>>, NodeKey, Class)> {
         let mut tls = match acceptor.accept(stream).await {
             Ok(tls) => tls,
             Err(error) => {
@@ -357,7 +332,7 @@ impl Carrying {
     /// either way.
     async fn carry(
         &self,
-        tls: TlsStream<Box<dyn Duplex>>,
+        tls: TlsStream<Box<dyn Stream>>,
         key: NodeKey,
         class: Class,
         queue: &smol::channel::Receiver<Outgoing>,
@@ -400,11 +375,11 @@ impl Carrying {
                     return;
                 }
             }
-            if !self.table.read().expect("the peer table").contains(&key) {
+            if !self.listed(&key) {
                 return;
             }
             if !self
-                .deliver
+                .inbox
                 .deliver(class, Incoming::new(key, id, frame))
                 .await
             {
@@ -428,7 +403,7 @@ async fn write(
         }
         let length = u32::try_from(frame.frame.len()).expect("a frame within its class's bound");
         let mut header = [0u8; HEADER];
-        header[..8].copy_from_slice(&frame.stream.to_be_bytes());
+        header[..8].copy_from_slice(&frame.id.to_be_bytes());
         header[8..].copy_from_slice(&length.to_be_bytes());
         let written = async {
             if frame.frame.len() <= PIECE {
@@ -480,7 +455,7 @@ impl Outbound {
     }
 
     /// A new stream, its handshake done, its class sent and sent back.
-    async fn dialed(&self) -> Option<TlsStream<Box<dyn Duplex>>> {
+    async fn dialed(&self) -> Option<TlsStream<Box<dyn Stream>>> {
         let stream = match within(DIAL, self.dialer.dial(self.key, self.class)).await? {
             Ok(stream) => stream,
             Err(error) => {
@@ -505,31 +480,16 @@ impl Outbound {
     }
 }
 
-impl Network for Stream {
-    fn send(&self, to: NodeKey, class: Class, stream: u64, frame: Vec<u8>) -> Result<(), Refused> {
-        let classes = &self.inner.carrying.classes;
-        if classes.get(class).is_none() {
-            return Err(Refused::UnknownClass);
-        }
-        if frame.len() > classes.max_frame(class) {
-            return Err(Refused::TooLarge);
-        }
+impl Network for Duplex {
+    fn send(&self, to: NodeKey, class: Class, id: u64, frame: Vec<u8>) -> Result<(), Refused> {
+        self.inner.carrying.classes.check(class, frame.len())?;
         let links = self.inner.links.lock().expect("the links");
         let link = links.get(&to).ok_or(Refused::UnknownPeer)?;
-        let held = link
-            .queued
-            .try_hold(class, frame.len())
-            .ok_or(Refused::Full)?;
-        let outgoing = Outgoing {
-            class,
-            stream,
-            frame,
-            _held: held,
-            queued: Instant::now(),
-        };
-        link.frames[usize::from(class)]
-            .try_send(outgoing)
-            .map_err(|_| Refused::Closed)
+        link.queue.send(class, id, frame)
+    }
+
+    fn lists(&self, peer: &NodeKey) -> bool {
+        self.inner.carrying.listed(peer)
     }
 
     fn classes(&self) -> Classes {
@@ -537,18 +497,7 @@ impl Network for Stream {
     }
 
     fn ready(&self, to: NodeKey, class: Class) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
-        let queued = self
-            .inner
-            .links
-            .lock()
-            .expect("the links")
-            .get(&to)
-            .filter(|_| self.inner.carrying.classes.get(class).is_some())
-            .map(|link| Arc::clone(&link.queued));
-        Box::pin(async move {
-            if let Some(queued) = queued {
-                queued.room(class).await;
-            }
-        })
+        let links = self.inner.links.lock().expect("the links");
+        queue::ready(links.get(&to).map(|link| &link.queue), class)
     }
 }

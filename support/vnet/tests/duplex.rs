@@ -7,19 +7,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
-use vnet::stream::{self, Stream};
+use vnet::duplex::{self, Duplex};
 use vnet::{Network, Refused};
 
 /// Node 1 takes the streams node 3 dials to it.
 fn pair() -> (
-    (StreamNode, vnet::Arrivals),
-    (StreamNode, vnet::Arrivals),
+    (DuplexNode, vnet::Arrivals),
+    (DuplexNode, vnet::Arrivals),
     Arc<Tcp>,
 ) {
     let tcp = Arc::new(Tcp::default());
-    let a = stream_node(1, classes(), vec![streamed(3, false)], None);
+    let a = duplex_node(1, classes(), vec![streamed(3, false)], None);
     tcp.set(key(1), a.0.address);
-    let c = stream_node(
+    let c = duplex_node(
         3,
         classes(),
         vec![streamed(1, true)],
@@ -55,7 +55,7 @@ fn every_class_goes_both_ways_on_the_streams_the_dialer_opens() {
             for class in ALL {
                 let incoming = next(arrivals.queue(class)).await;
                 assert_eq!(incoming.from, key(from));
-                assert_eq!(incoming.stream, u64::from(class.0) * 10);
+                assert_eq!(incoming.id, u64::from(class.0) * 10);
                 assert_eq!(incoming.frame, format!("{class:?} to {to}").into_bytes());
             }
         }
@@ -95,9 +95,9 @@ fn a_key_not_configured_is_refused_on_either_side() {
     smol::block_on(async {
         let tcp = Arc::new(Tcp::default());
         // Node 1 lists node 4, not node 3.
-        let (a, a_arrivals) = stream_node(1, classes(), vec![streamed(4, false)], None);
+        let (a, a_arrivals) = duplex_node(1, classes(), vec![streamed(4, false)], None);
         tcp.set(key(1), a.address);
-        let (c, _) = stream_node(
+        let (c, _) = duplex_node(
             3,
             classes(),
             vec![streamed(1, true)],
@@ -111,10 +111,10 @@ fn a_key_not_configured_is_refused_on_either_side() {
 
         // Node 5 dials node 1 and reaches node 2, which lists it: node 5
         // finds a key other than the one it dials.
-        let (b, b_arrivals) = stream_node(2, classes(), vec![streamed(5, false)], None);
+        let (b, b_arrivals) = duplex_node(2, classes(), vec![streamed(5, false)], None);
         let wrong = Arc::new(Tcp::default());
         wrong.set(key(1), b.address);
-        let (e, _) = stream_node(5, classes(), vec![streamed(1, true)], Some(wrong));
+        let (e, _) = duplex_node(5, classes(), vec![streamed(1, true)], Some(wrong));
         e.send(key(1), CONSENSUS, 0, b"misdirected".to_vec())
             .unwrap();
         assert!(silent(&b_arrivals, Duration::from_secs(2)).await);
@@ -136,7 +136,7 @@ fn a_peer_restarted_on_either_side_is_reached_again() {
         // The accepting side restarts elsewhere: the dialer's streams end,
         // and it dials the new run.
         drop((a, a_arrivals));
-        let (a, a_arrivals) = stream_node(1, classes(), vec![streamed(3, false)], None);
+        let (a, a_arrivals) = duplex_node(1, classes(), vec![streamed(3, false)], None);
         tcp.set(key(1), a.address);
         let arrived = resend(
             &*c,
@@ -157,7 +157,7 @@ fn a_peer_restarted_on_either_side_is_reached_again() {
         // The dialing side restarts: its new streams take the old ones'
         // places.
         drop((c, c_arrivals));
-        let (c, c_arrivals) = stream_node(3, classes(), vec![streamed(1, true)], Some(tcp));
+        let (c, c_arrivals) = duplex_node(3, classes(), vec![streamed(1, true)], Some(tcp));
         resend(
             &*a,
             key(3),
@@ -185,9 +185,9 @@ fn an_oversized_frame_ends_its_stream_and_is_not_delivered() {
         let tcp = Arc::new(Tcp::default());
         let mut smaller = MAX_FRAME;
         smaller[1] = 1024;
-        let (a, a_arrivals) = stream_node(1, with_frames(smaller), vec![streamed(3, false)], None);
+        let (a, a_arrivals) = duplex_node(1, with_frames(smaller), vec![streamed(3, false)], None);
         tcp.set(key(1), a.address);
-        let (c, _) = stream_node(
+        let (c, _) = duplex_node(
             3,
             classes(),
             vec![streamed(1, true)],
@@ -252,12 +252,10 @@ fn a_removed_peer_loses_its_streams() {
 /// a peer that dials it waits for its streams.
 #[test]
 fn a_peer_with_no_way_to_it_is_closed() {
-    let (deliver, _arrivals) = vnet::arrivals(&classes());
-    let config = stream::Config {
-        peers: vec![streamed(2, true), streamed(3, false)],
-        ..stream::Config::new(secret(1), ALPN.to_vec(), classes(), None)
-    };
-    let (node, driver) = Stream::new(config, deliver).unwrap();
+    let (inbox, _arrivals) = vnet::arrivals(&classes());
+    let config = duplex::Config::new(secret(1), ALPN.to_vec(), None);
+    let (node, driver) = Duplex::new(config, inbox).unwrap();
+    node.set_peers(vec![streamed(2, true), streamed(3, false)]);
     assert_eq!(
         node.send(key(2), CONSENSUS, 0, Vec::new()),
         Err(Refused::Closed)
@@ -270,15 +268,6 @@ fn a_peer_with_no_way_to_it_is_closed() {
     // Its driver ends with it.
     drop(node);
     assert!(smol::block_on(within(Duration::from_secs(5), driver)).is_some());
-    let (elsewhere, _arrivals) = vnet::arrivals(&with_frames([1; 4]));
-    let refused = Stream::new(
-        stream::Config::new(secret(1), ALPN.to_vec(), classes(), None),
-        elsewhere,
-    );
-    assert_eq!(
-        refused.err().map(|error| error.kind()),
-        Some(std::io::ErrorKind::InvalidInput)
-    );
 }
 
 /// A peer that does not take a stream (here, one that dials the node
@@ -288,9 +277,9 @@ fn a_peer_with_no_way_to_it_is_closed() {
 fn a_stream_not_taken_takes_none_of_the_queue() {
     smol::block_on(async {
         let tcp = Arc::new(Tcp::default());
-        let (a, a_arrivals) = stream_node(1, classes(), vec![streamed(3, true)], None);
+        let (a, a_arrivals) = duplex_node(1, classes(), vec![streamed(3, true)], None);
         tcp.set(key(1), a.address);
-        let (c, _) = stream_node(
+        let (c, _) = duplex_node(
             3,
             classes(),
             vec![streamed(1, true)],

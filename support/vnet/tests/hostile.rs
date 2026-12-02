@@ -14,7 +14,7 @@ use rustls::pki_types::{
 };
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use vnet::Runner;
-use vnet::quic::{Quic, Runtime};
+use vnet::quic::Quic;
 use vnet::{Arrivals, Class, NodeKey, public_key};
 
 fn endpoint(server: Option<quinn::ServerConfig>) -> quinn::Endpoint {
@@ -373,7 +373,7 @@ impl Strangers {
                         quinn::EndpointConfig::default(),
                         None,
                         UdpSocket::bind(from).unwrap(),
-                        Arc::new(Runtime(runner.spawner())),
+                        Arc::new(runner.spawner()),
                     )
                     .unwrap();
                     let config = other_client([stranger; 32], key);
