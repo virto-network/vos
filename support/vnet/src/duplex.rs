@@ -75,8 +75,10 @@ pub trait Dial: Send + Sync + 'static {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Peer {
     pub key: NodeKey,
-    /// Whether this node dials the peer's streams. Otherwise the peer dials
-    /// them, and this node's caller hands them in ([`Duplex::accept`]).
+    /// Whether this node dials the peer's streams, one per class, as soon
+    /// as the peer is listed and again whenever one ends. Otherwise the
+    /// peer dials them, and this node's caller hands them in
+    /// ([`Duplex::accept`]).
     pub dial: bool,
 }
 

@@ -108,8 +108,9 @@ mod code {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
     pub key: NodeKey,
-    /// Where the peer takes connections. A peer without one is written to
-    /// on the connection it makes to this node.
+    /// Where the peer takes connections: this node dials it there, and
+    /// writes to it only on that connection. A peer without one is written
+    /// to on the connection it makes to this node.
     pub address: Option<SocketAddr>,
 }
 
