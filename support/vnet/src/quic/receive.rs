@@ -1,15 +1,16 @@
-//! The receiving side: peers' connections accepted, and their streams
-//! read, each frame delivered with the peer it came from.
+//! The receiving side: peers' connections accepted, and the streams of
+//! every connection a peer writes on read, each frame delivered with the
+//! peer it came from.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::admit::Place;
-use super::executor::Tasks;
-use super::{HEADER, Inner, STREAM_WINDOW, code, peer_key, server_name, within};
+use super::executor::{Spawner, Tasks};
+use super::{HEADER, Inner, STREAM_WINDOW, Table, code, peer_key, server_name, within};
 use crate::deliver::ASSEMBLING;
-use crate::{Budgets, Class, Incoming, NodeKey, Streams, short};
+use crate::{Budgets, Class, Classes, Deliver, Incoming, NodeKey, Streams, short};
 
 /// Streams of one connection that may break the protocol before it is
 /// closed: limits may differ between nodes while a configuration changes,
@@ -36,39 +37,26 @@ pub(super) async fn accept(inner: Arc<Inner>) {
     }
 }
 
-/// Read a peer's connection: every stream it opens, each frame delivered
-/// with the key it was authenticated with.
+/// Read a peer's connection into this node.
 async fn serve(inner: Arc<Inner>, incoming: quinn::Incoming, place: Place) {
-    let Some((connection, key)) = admitted(&inner, incoming).await else {
+    let Some((connection, key)) = admitted(&inner, incoming, place.deadline()).await else {
         place.keep().await;
         return;
     };
     drop(place);
     inner.dialed_in(&key, server_name(&connection));
-    let peer = Arc::new(Reading {
-        assembling: Budgets::new(&inner.classes, ASSEMBLING),
-        inner,
-        connection: connection.clone(),
-        key,
-        turns: Turns::default(),
-        violations: AtomicU32::new(0),
-    });
-    let mut reading = Tasks::default();
-    while let Ok(stream) = connection.accept_uni().await {
-        if !reading.spawn(&peer.inner.spawner, read(Arc::clone(&peer), stream)) {
-            break;
-        }
-    }
-    peer.inner.hung_up(&key, &connection);
+    inner.receiving.read(connection.clone(), key).await;
+    inner.hung_up(&key, &connection);
 }
 
-/// `incoming`'s connection, its handshake done within its deadline, with
+/// `incoming`'s connection, its handshake done within `deadline`, with
 /// the key it was authenticated with: a key no peer has is closed.
 async fn admitted(
     inner: &Inner,
     incoming: quinn::Incoming,
+    deadline: std::time::Duration,
 ) -> Option<(quinn::Connection, NodeKey)> {
-    let connection = match within(inner.admission.deadline(), incoming).await? {
+    let connection = match within(deadline, incoming).await? {
         Ok(connection) => connection,
         Err(error) => {
             tracing::debug!(%error, "a peer's handshake failed");
@@ -83,9 +71,46 @@ async fn admitted(
     Some((connection, key))
 }
 
+/// What the readers of every connection share: a peer's connection into
+/// this node, and a connection this node dialed on which the peer writes.
+#[derive(Clone)]
+pub(super) struct Receiving {
+    pub(super) classes: Classes,
+    pub(super) deliver: Deliver,
+    /// The configured peers' keys.
+    pub(super) table: Table,
+    pub(super) spawner: Spawner,
+}
+
+impl Receiving {
+    /// Read every stream `key` opens on `connection`, each frame delivered
+    /// with the key, until the connection ends.
+    pub(super) async fn read(&self, connection: quinn::Connection, key: NodeKey) {
+        let peer = Arc::new(Reading {
+            assembling: Budgets::new(&self.classes, ASSEMBLING),
+            receiving: self.clone(),
+            connection: connection.clone(),
+            key,
+            turns: Turns::default(),
+            violations: AtomicU32::new(0),
+        });
+        let mut reading = Tasks::default();
+        while let Ok(stream) = connection.accept_uni().await {
+            if !reading.spawn(&self.spawner, read(Arc::clone(&peer), stream)) {
+                break;
+            }
+        }
+    }
+
+    /// Whether a configured peer has `key`.
+    fn configured(&self, key: &NodeKey) -> bool {
+        self.table.read().expect("the peer table").contains(key)
+    }
+}
+
 /// A peer's connection being read.
 struct Reading {
-    inner: Arc<Inner>,
+    receiving: Receiving,
     connection: quinn::Connection,
     key: NodeKey,
     /// The bytes of the frames being read, per class.
@@ -182,7 +207,7 @@ async fn read(peer: Arc<Reading>, mut stream: quinn::RecvStream) {
         return;
     }
     let class = Class(header[0]);
-    let Some(spec) = peer.inner.classes.get(class) else {
+    let Some(spec) = peer.receiving.classes.get(class) else {
         let _ = stream.stop(code::MALFORMED);
         peer.violated(None);
         return;
@@ -197,7 +222,7 @@ async fn read(peer: Arc<Reading>, mut stream: quinn::RecvStream) {
 
 /// Deliver a stream's frames until it ends.
 async fn frames(peer: &Reading, mut stream: quinn::RecvStream, class: Class, id: u64) {
-    let limit = peer.inner.classes.max_frame(class);
+    let limit = peer.receiving.classes.max_frame(class);
     loop {
         let mut length = [0u8; 4];
         if stream.read_exact(&mut length).await.is_err() {
@@ -214,12 +239,12 @@ async fn frames(peer: &Reading, mut stream: quinn::RecvStream, class: Class, id:
         let Some(frame) = read_frame(&mut stream, length).await else {
             return;
         };
-        if !peer.inner.configured(&peer.key) {
+        if !peer.receiving.configured(&peer.key) {
             peer.connection.close(code::UNCONFIGURED, b"");
             return;
         }
         let incoming = Incoming::new(peer.key, id, frame);
-        if !peer.inner.deliver.deliver(class, incoming).await {
+        if !peer.receiving.deliver.deliver(class, incoming).await {
             return;
         }
     }

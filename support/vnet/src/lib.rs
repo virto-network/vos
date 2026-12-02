@@ -19,11 +19,13 @@ pub use tls::{pkcs8, public_key, spki};
 /// A node's ed25519 public key.
 pub type NodeKey = [u8; 32];
 
-/// A peer: its key, and where it is dialed.
+/// A peer: its key, and where it is dialed, if it can be.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
     pub key: NodeKey,
-    pub address: SocketAddr,
+    /// Where the peer takes connections. A peer without one is written to
+    /// on the connection it makes to this node.
+    pub address: Option<SocketAddr>,
 }
 
 /// A class of traffic: its index in the [`Classes`] table. It travels as
@@ -240,7 +242,8 @@ pub enum Refused {
     /// The frame is larger than its class allows.
     TooLarge,
     /// The link to the peer is down for good: its address cannot be
-    /// dialed.
+    /// dialed, or neither this node nor the peer has an address the other
+    /// can reach.
     Closed,
 }
 

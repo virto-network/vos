@@ -2587,6 +2587,7 @@ dependencies = [
  "ring",
  "rustls",
  "smol",
+ "socket2",
  "tracing",
 ]
 

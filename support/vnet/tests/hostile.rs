@@ -344,6 +344,109 @@ async fn latencies(a: &Quic, arrivals: &Arrivals, samples: usize) -> Vec<Duratio
     taken
 }
 
+/// Keys no node configures dialing `node` from each of `from`, `dials` at
+/// once from each, until dropped.
+struct Strangers {
+    stop: Arc<AtomicBool>,
+    /// Dials that reached the node's side of a handshake.
+    shaken: Arc<AtomicUsize>,
+    /// Dials the node refused before one.
+    refused: Arc<AtomicUsize>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl Strangers {
+    fn dial(node: &Quic, from: &[&str], dials: usize) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (shaken, refused) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (address, key) = (node.local_addr(), node.key());
+        let threads = (100u8..)
+            .zip(from)
+            .map(|(stranger, from)| {
+                let (stop, shaken, refused) =
+                    (Arc::clone(&stop), Arc::clone(&shaken), Arc::clone(&refused));
+                let from = format!("{from}:0");
+                std::thread::spawn(move || {
+                    let runner = Runner::start().unwrap();
+                    let endpoint = quinn::Endpoint::new(
+                        quinn::EndpointConfig::default(),
+                        None,
+                        UdpSocket::bind(from).unwrap(),
+                        Arc::new(Runtime(runner.spawner())),
+                    )
+                    .unwrap();
+                    let config = other_client([stranger; 32], key);
+                    let dials: Vec<_> = (0..dials)
+                        .map(|_| {
+                            let (endpoint, config) = (endpoint.clone(), config.clone());
+                            let (stop, shaken, refused) =
+                                (Arc::clone(&stop), Arc::clone(&shaken), Arc::clone(&refused));
+                            runner
+                                .spawner()
+                                .spawn(async move {
+                                    while !stop.load(Ordering::Relaxed) {
+                                        let Ok(connecting) = endpoint.connect_with(
+                                            config.clone(),
+                                            address,
+                                            "stranger",
+                                        ) else {
+                                            return;
+                                        };
+                                        let dialed = within(Duration::from_millis(500), connecting);
+                                        match dialed.await {
+                                            Some(Err(quinn::ConnectionError::ConnectionClosed(
+                                                close,
+                                            ))) if close.error_code
+                                                == quinn::TransportErrorCode::CONNECTION_REFUSED =>
+                                            {
+                                                refused.fetch_add(1, Ordering::Relaxed);
+                                                smol::Timer::after(Duration::from_millis(5)).await;
+                                            }
+                                            // Unanswered in time: not a handshake run.
+                                            None => {}
+                                            _ => {
+                                                shaken.fetch_add(1, Ordering::Relaxed);
+                                            }
+                                        }
+                                    }
+                                })
+                                .unwrap()
+                        })
+                        .collect();
+                    smol::block_on(async {
+                        for dial in dials {
+                            dial.await;
+                        }
+                    });
+                })
+            })
+            .collect();
+        Self {
+            stop,
+            shaken,
+            refused,
+            threads,
+        }
+    }
+
+    fn shaken(&self) -> usize {
+        self.shaken.load(Ordering::Relaxed)
+    }
+
+    fn refused(&self) -> usize {
+        self.refused.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for Strangers {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        for thread in self.threads.drain(..) {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// Keys that are not configured keep dialing a node from an address no
 /// peer has (127.0.0.2, on Linux's loopback): the node runs few of their
 /// handshakes, and its peers' frames flow on.
@@ -352,81 +455,17 @@ fn strangers_take_few_handshakes() {
     let nodes = cluster(2);
     let (a, _) = &nodes[0];
     let (b, b_arrivals) = &nodes[1];
-    let stop = Arc::new(AtomicBool::new(false));
-    // Dials that reached the node's side of a handshake, and dials it
-    // refused before one.
-    let (shaken, refused) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-    let (address, key) = (b.local_addr(), b.key());
-    let strangers: Vec<_> = (0..2u8)
-        .map(|thread| {
-            let (stop, shaken, refused) =
-                (Arc::clone(&stop), Arc::clone(&shaken), Arc::clone(&refused));
-            std::thread::spawn(move || {
-                let runner = Runner::start().unwrap();
-                let endpoint = quinn::Endpoint::new(
-                    quinn::EndpointConfig::default(),
-                    None,
-                    UdpSocket::bind("127.0.0.2:0").unwrap(),
-                    Arc::new(Runtime(runner.spawner())),
-                )
-                .unwrap();
-                let config = other_client([100 + thread; 32], key);
-                let dials: Vec<_> = (0..64)
-                    .map(|_| {
-                        let (endpoint, config) = (endpoint.clone(), config.clone());
-                        let (stop, shaken, refused) =
-                            (Arc::clone(&stop), Arc::clone(&shaken), Arc::clone(&refused));
-                        runner
-                            .spawner()
-                            .spawn(async move {
-                                while !stop.load(Ordering::Relaxed) {
-                                    let Ok(connecting) =
-                                        endpoint.connect_with(config.clone(), address, "stranger")
-                                    else {
-                                        return;
-                                    };
-                                    let dialed = within(Duration::from_millis(500), connecting);
-                                    match dialed.await {
-                                        Some(Err(quinn::ConnectionError::ConnectionClosed(
-                                            close,
-                                        ))) if close.error_code
-                                            == quinn::TransportErrorCode::CONNECTION_REFUSED =>
-                                        {
-                                            refused.fetch_add(1, Ordering::Relaxed);
-                                            smol::Timer::after(Duration::from_millis(5)).await;
-                                        }
-                                        // Unanswered in time: not a handshake run.
-                                        None => {}
-                                        _ => {
-                                            shaken.fetch_add(1, Ordering::Relaxed);
-                                        }
-                                    }
-                                }
-                            })
-                            .unwrap()
-                    })
-                    .collect();
-                smol::block_on(async {
-                    for dial in dials {
-                        dial.await;
-                    }
-                });
-            })
-        })
-        .collect();
+    let strangers = Strangers::dial(b, &["127.0.0.2", "127.0.0.2"], 64);
     std::thread::sleep(Duration::from_millis(500));
-    let before = shaken.load(Ordering::Relaxed);
+    let before = strangers.shaken();
     let started = Instant::now();
     let loud = smol::block_on(latencies(a, b_arrivals, 200));
     let elapsed = started.elapsed();
-    let during = shaken.load(Ordering::Relaxed) - before;
-    stop.store(true, Ordering::Relaxed);
-    for stranger in strangers {
-        stranger.join().unwrap();
-    }
+    let during = strangers.shaken() - before;
+    let refused = strangers.refused();
+    drop(strangers);
     println!(
-        "{during} handshakes in {elapsed:?}, {} refused in all; a peer's frames: p50 {:?}, p99 {:?}",
-        refused.load(Ordering::Relaxed),
+        "{during} handshakes in {elapsed:?}, {refused} refused in all; a peer's frames: p50 {:?}, p99 {:?}",
         percentile(&loud, 50),
         percentile(&loud, 99),
     );
@@ -546,5 +585,74 @@ fn the_name_a_node_dials_with_is_one_peer_s_and_one_run_s() {
         send(&a, key(2), CONSENSUS, 1, b"hello".to_vec()).await;
         let restarted = two.accept().await.unwrap().await.unwrap();
         assert_ne!(name(&restarted), first, "a new run dialed by its last name");
+    });
+}
+
+/// Strangers hold every place for addresses no peer has (ten addresses,
+/// eight places each, past the 64 in all) while a peer without an
+/// address, which reached the node once, dials again from the same
+/// address as a new run: its address counts as the peer's, so the dial
+/// takes a place of its own.
+#[test]
+fn strangers_do_not_hold_off_a_peer_s_redial() {
+    smol::block_on(async {
+        let (a, a_arrivals) = bind(1);
+        a.set_peers(vec![unaddressed(2)]);
+        let (b, _b_arrivals) = Quic::bind(dialer(2)).unwrap();
+        b.set_peers(vec![peer_of(&a)]);
+        send(&b, key(1), CONSENSUS, 1, b"first".to_vec()).await;
+        assert_eq!(next(a_arrivals.queue(CONSENSUS)).await.frame, b"first");
+        let from: Vec<String> = (2..12).map(|host| format!("127.0.0.{host}")).collect();
+        let from: Vec<&str> = from.iter().map(String::as_str).collect();
+        let strangers = Strangers::dial(&a, &from, 16);
+        smol::Timer::after(Duration::from_millis(500)).await;
+        let refused = strangers.refused();
+        drop(b);
+        let (b, _b_arrivals) = Quic::bind(dialer(2)).unwrap();
+        b.set_peers(vec![peer_of(&a)]);
+        send(&b, key(1), CONSENSUS, 1, b"again".to_vec()).await;
+        let again = within(Duration::from_secs(10), a_arrivals.queue(CONSENSUS).recv()).await;
+        let refused = strangers.refused() - refused;
+        drop(strangers);
+        assert!(refused > 0, "the strangers left places free");
+        assert_eq!(
+            again
+                .expect("the peer's redial was held off")
+                .unwrap()
+                .frame,
+            b"again"
+        );
+    });
+}
+
+/// A node that takes no connection dials a peer as soon as it lists it,
+/// with no name in the clear, grants the peer streams on that connection
+/// and reads them; and lets the connection go once the peer is removed.
+#[test]
+fn a_node_that_takes_no_connection_is_written_to_on_its_dial() {
+    smol::block_on(async {
+        let other = other_server(secret(1));
+        let (b, b_arrivals) = Quic::bind(dialer(2)).unwrap();
+        b.set_peers(vec![peer_at(1, other.local_addr().unwrap())]);
+        let connection = other.accept().await.unwrap().await.unwrap();
+        let name = connection
+            .handshake_data()
+            .unwrap()
+            .downcast::<quinn::crypto::rustls::HandshakeData>()
+            .unwrap()
+            .server_name;
+        assert_eq!(name, None, "a name was sent");
+        let mut stream = connection.open_uni().await.unwrap();
+        stream.write_all(&header(CONSENSUS, 1)).await.unwrap();
+        stream.write_all(&2u32.to_be_bytes()).await.unwrap();
+        stream.write_all(b"hi").await.unwrap();
+        let incoming = next(b_arrivals.queue(CONSENSUS)).await;
+        assert_eq!((incoming.from, &incoming.frame[..]), (key(1), &b"hi"[..]));
+        b.set_peers(Vec::new());
+        let closed = within(Duration::from_secs(5), connection.closed()).await;
+        assert!(
+            closed.is_some(),
+            "the connection to a removed peer stays open"
+        );
     });
 }
