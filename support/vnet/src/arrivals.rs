@@ -114,6 +114,7 @@ impl Inbox {
 pub struct Incoming {
     /// The authenticated key it came from.
     pub from: NodeKey,
+    /// The id it was sent under.
     pub id: u64,
     pub frame: Vec<u8>,
     held: Option<Hold>,

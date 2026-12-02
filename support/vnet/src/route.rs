@@ -16,7 +16,6 @@ use crate::{Class, Classes, Network, NodeKey, Refused};
 /// moved from one network to another, by each network's own `set_peers`.
 pub struct Router {
     networks: Vec<Arc<dyn Network>>,
-    classes: Classes,
 }
 
 impl Router {
@@ -31,7 +30,7 @@ impl Router {
             networks.iter().all(|network| network.classes() == classes),
             "networks of one table of classes"
         );
-        Self { networks, classes }
+        Self { networks }
     }
 
     fn route(&self, to: &NodeKey) -> Option<&Arc<dyn Network>> {
@@ -60,7 +59,8 @@ impl Network for Router {
         self.route(peer).is_some()
     }
 
+    /// The first network's, which every one's were at `new`.
     fn classes(&self) -> Classes {
-        self.classes.clone()
+        self.networks[0].classes()
     }
 }

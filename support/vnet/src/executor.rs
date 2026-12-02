@@ -14,14 +14,17 @@ use std::task::{Context, Poll};
 /// network nobody polls is silent, and says so to no one. Once the network
 /// is dropped, the driver closes what it holds (over QUIC, it lets the
 /// peers hear the close, for up to 100 ms) and ends, and the tasks it
-/// still holds go with it. Once the driver is dropped, the network is
-/// dead: it starts no task, a peer it would dial is `Closed`, and what is
-/// queued for any other waits until `Full`.
+/// still holds go with it; over QUIC, the socket is let go only then, so a
+/// caller that binds the address again awaits the driver (or joins its
+/// thread) first. Once the driver is dropped, the network is dead: it
+/// starts no task, and a send is `Closed`, except to a byte-stream peer
+/// that dials this node, whose queue waits until `Full`.
 ///
 /// One thread polls it at a time, whichever: the receiving side's turns
-/// rely on its tasks being polled in the order they were woken, which a
-/// test below shows holds on a [`Runner`], polled as a task of another
-/// executor, and polled by one of several threads.
+/// rely on its tasks being polled in the order they were woken, which the
+/// driver's own executor keeps whatever polls the driver (the crate's
+/// tests show it on a [`Runner`], as a task of another executor, and on
+/// one of several threads).
 #[must_use = "a network sends and reads nothing until its driver is polled"]
 pub struct Driver(Pin<Box<dyn Future<Output = ()> + Send>>);
 
@@ -70,6 +73,7 @@ pub struct Runner {
 }
 
 impl Runner {
+    /// An executor on a thread of its own, named `vnet`.
     pub fn start() -> io::Result<Self> {
         let (spawner, stop, driver) = driven();
         let thread = std::thread::Builder::new()
@@ -82,6 +86,7 @@ impl Runner {
         })
     }
 
+    /// What spawns on it.
     pub fn spawner(&self) -> Spawner {
         self.spawner.clone()
     }
@@ -103,6 +108,7 @@ impl Drop for Runner {
 pub struct Spawner(Weak<smol::Executor<'static>>);
 
 impl Spawner {
+    /// Spawn `future`: `None` once the executor is gone.
     pub fn spawn<T: Send + 'static>(
         &self,
         future: impl Future<Output = T> + Send + 'static,

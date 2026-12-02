@@ -54,7 +54,7 @@ fn three_nodes_exchange_frames_on_every_class() {
 }
 
 #[test]
-fn frames_keep_their_order_within_a_stream() {
+fn frames_keep_their_order_within_an_id() {
     smol::block_on(async {
         let nodes = cluster(2);
         let (a, _) = &nodes[0];

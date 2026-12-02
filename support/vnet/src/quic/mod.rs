@@ -151,6 +151,8 @@ pub struct Config {
 }
 
 impl Config {
+    /// A configuration with every default: [`IDLE`], no migration, 8,192
+    /// streams a peer, and a stream finished after 10 s quiet.
     pub fn new(secret: [u8; 32], alpn: Vec<u8>, listen: Option<SocketAddr>) -> Self {
         Self {
             secret,
@@ -178,9 +180,10 @@ impl Config {
 }
 
 /// The network over QUIC. Its tasks, quinn's included, run where the
-/// caller polls its [`Driver`]. Dropping it closes every connection, and
-/// its driver then lets the peers hear the close for up to `CLOSING`
-/// before it ends.
+/// caller polls its [`Driver`]. Dropping it closes every connection; its
+/// driver lets the peers hear the close for up to 100 ms, then ends and
+/// lets the socket go: await it (or join its thread) before binding the
+/// address again.
 pub struct Quic {
     inner: Arc<Inner>,
     /// Peers' connections accepted, on a node that listens.
@@ -580,6 +583,38 @@ mod tests {
             assert!(refused(Config { alpn, ..config() }));
         }
         assert!(bound(config()).is_ok());
+    }
+
+    /// With its driver gone, a network starts no task and panics nowhere:
+    /// a send to any peer is `Closed`.
+    #[test]
+    fn a_network_whose_driver_is_gone_refuses_closed() {
+        let (inbox, _arrivals) = crate::arrivals(&classes());
+        let listen = Some("127.0.0.1:0".parse().unwrap());
+        let (quic, driver) =
+            Quic::bind(Config::new([1; 32], b"test/1".to_vec(), listen), inbox).unwrap();
+        drop(driver);
+        let (addressed, unaddressed) = ([2; 32], [3; 32]);
+        let peers = || {
+            vec![
+                Peer {
+                    key: addressed,
+                    address: Some("127.0.0.1:9".parse().unwrap()),
+                },
+                Peer {
+                    key: unaddressed,
+                    address: None,
+                },
+            ]
+        };
+        quic.set_peers(peers());
+        for key in [addressed, unaddressed] {
+            assert_eq!(
+                quic.send(key, Class(0), 0, b"x".to_vec()),
+                Err(Refused::Closed)
+            );
+        }
+        quic.set_peers(peers());
     }
 
     /// The address a peer without an address connected from has places of

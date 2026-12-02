@@ -43,18 +43,23 @@ assert_eq!(incoming.from, their_key);
 - **Arrivals** come in a bounded queue per class (`Arrivals`), which the
   consumer drains in its own order. The caller makes the queues
   (`arrivals`) and hands their `Inbox` to each network that fills them. A
-  network sends the classes of its inbox's table.
+  network sends the classes of its inbox's table (the hub, its own).
 - **`Router`** sends to each peer through the first of its networks that
   lists it, for a node whose peers are on several networks.
-- **Each network runs where its `Driver` is polled**: on a thread
-  (`smol::block_on`), on a `Runner`, or on the caller's executor, by one
-  thread at a time. A network whose driver is never polled is silent.
-  Dropping a network closes its connections, and its driver then ends.
+- **QUIC and byte streams run where their `Driver` is polled**: on a
+  thread (`smol::block_on`), on a `Runner`
+  (`runner.spawner().spawn(driver).map(smol::Task::detach)`), or on the
+  caller's executor, by one thread at a time; the hub needs none. A network
+  whose driver is never polled is silent. Dropping a network (every `Arc`
+  of it, a `Router`'s too) closes its connections; its driver then ends,
+  and only then is its UDP port free to bind again.
 
 ## Networks
 
 | | QUIC (`quic::Quic`) | byte streams (`duplex::Duplex`) | hub (`memory::Hub`) |
 |---|---|---|---|
+| made by | `Quic::bind(quic::Config::new(secret, alpn, listen), inbox)` | `Duplex::new(duplex::Config::new(secret, alpn, dialer), inbox)` | `Hub::new(seed, classes).join(key, inbox)` |
+| peers | `quic::Peer { key, address }` | `duplex::Peer { key, dial }` | keys |
 | `from` is | the TLS-authenticated key | the TLS-authenticated key, one handshake a stream | the key it joined as |
 | delivery | at most once | at most once | at most once, with losses on demand |
 | order | within an id, on one connection | within a class, across ids, on one stream | per pair of endpoints |

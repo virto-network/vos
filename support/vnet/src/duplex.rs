@@ -95,6 +95,7 @@ pub struct Config {
 }
 
 impl Config {
+    /// A configuration of its three fields: nothing else has a default.
     pub fn new(secret: [u8; 32], alpn: Vec<u8>, dialer: Option<Arc<dyn Dial>>) -> Self {
         Self {
             secret,

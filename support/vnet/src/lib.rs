@@ -35,7 +35,7 @@ pub type NodeKey = [u8; 32];
 pub enum Refused {
     /// The peer's queue is full: wait for [`Network::ready`], or drop.
     Full,
-    /// No configured peer has that key.
+    /// No listed peer has that key.
     UnknownPeer,
     /// The table has no such class.
     UnknownClass,
@@ -44,8 +44,8 @@ pub enum Refused {
     /// The link to the peer is down for good: over QUIC, its address cannot
     /// be dialed, or neither this node nor the peer has an address the
     /// other can reach; over byte streams, this node dials the peer and has
-    /// nothing to dial with; or, to a peer it would dial, the network's
-    /// [`Driver`] is gone.
+    /// nothing to dial with; or the network's [`Driver`] is gone (to a
+    /// byte-stream peer that dials this node, its queue fills instead).
     Closed,
 }
 

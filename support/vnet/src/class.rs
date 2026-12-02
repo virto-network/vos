@@ -117,10 +117,12 @@ impl Classes {
         Ok(Self(classes.into()))
     }
 
+    /// The definition of `class`, if the table has it.
     pub fn get(&self, class: Class) -> Option<&ClassSpec> {
         self.0.get(usize::from(class))
     }
 
+    /// The count of classes.
     pub fn len(&self) -> usize {
         self.0.len()
     }
