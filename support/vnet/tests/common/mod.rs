@@ -1,16 +1,18 @@
-//! What the QUIC tests share.
+//! What the tests share.
 
 #![allow(dead_code)]
 
 use std::future::Future;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use smol::future::FutureExt;
 use vnet::quic::{Config, Quic};
+use vnet::stream::{self, Dial, Dialing, Duplex, Stream};
 use vnet::{
-    Arrivals, Class, ClassSpec, Classes, Incoming, Network, NodeKey, Peer, Refused, Streams,
-    public_key,
+    Arrivals, Class, ClassSpec, Classes, Deliver, Incoming, Network, NodeKey, Peer, Refused,
+    Streams, public_key,
 };
 
 /// The tests' four classes: pair heartbeats, sent first and dropped once
@@ -88,15 +90,21 @@ pub fn config(number: u8) -> Config {
     Config::new(secret(number), Some(any_port()), ALPN.to_vec(), classes())
 }
 
+/// A node of `config`, with arrival queues of its own.
+pub fn quic(config: Config) -> std::io::Result<(Quic, Arrivals)> {
+    let (deliver, arrivals) = vnet::arrivals(&config.classes);
+    Ok((Quic::bind(config, deliver)?, arrivals))
+}
+
 pub fn bind(number: u8) -> (Quic, Arrivals) {
-    Quic::bind(config(number)).unwrap()
+    quic(config(number)).unwrap()
 }
 
 /// Bind `address` again once the last run has let it go.
 pub async fn rebind(number: u8, address: SocketAddr) -> (Quic, Arrivals) {
     let started = Instant::now();
     loop {
-        match Quic::bind(Config::new(
+        match quic(Config::new(
             secret(number),
             Some(address),
             ALPN.to_vec(),
@@ -148,7 +156,7 @@ pub fn pair(a: Config, b: Config) -> ((Quic, Arrivals), (Quic, Arrivals)) {
 fn join(configs: Vec<Config>) -> Vec<(Quic, Arrivals)> {
     let nodes: Vec<_> = configs
         .into_iter()
-        .map(|config| Quic::bind(config).unwrap())
+        .map(|config| quic(config).unwrap())
         .collect();
     let peers: Vec<Peer> = nodes.iter().map(|(quic, _)| peer_of(quic)).collect();
     for (quic, _) in &nodes {
@@ -227,4 +235,131 @@ pub fn unaddressed(number: u8) -> Peer {
         key: key(number),
         address: None,
     }
+}
+
+/// Dials peers over TCP at the addresses it is told, counting its dials.
+#[derive(Default)]
+pub struct Tcp {
+    addresses: std::sync::Mutex<std::collections::HashMap<NodeKey, SocketAddr>>,
+    pub dials: std::sync::atomic::AtomicUsize,
+}
+
+impl Tcp {
+    /// Dial `key` at `address` from now on.
+    pub fn set(&self, key: NodeKey, address: SocketAddr) {
+        self.addresses.lock().unwrap().insert(key, address);
+    }
+
+    pub fn dials(&self) -> usize {
+        self.dials.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl Dial for Tcp {
+    fn dial(&self, peer: NodeKey, _: Class) -> Dialing {
+        self.dials.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let address = self.addresses.lock().unwrap().get(&peer).copied();
+        Box::pin(async move {
+            let address = address.ok_or(std::io::ErrorKind::NotFound)?;
+            let stream = smol::net::TcpStream::connect(address).await?;
+            Ok(Box::new(stream) as Box<dyn Duplex>)
+        })
+    }
+}
+
+/// A node over byte streams on localhost: its driver polled on a thread of
+/// the test's, and every TCP connection to `address` handed in.
+pub struct StreamNode {
+    pub node: Arc<Stream>,
+    pub address: SocketAddr,
+    _accepting: smol::Task<()>,
+}
+
+impl StreamNode {
+    pub fn start(config: stream::Config, deliver: Deliver) -> Self {
+        let (node, driver) = Stream::new(config, deliver).unwrap();
+        std::thread::spawn(move || smol::block_on(driver));
+        let node = Arc::new(node);
+        let listener = smol::block_on(smol::net::TcpListener::bind(any_port())).unwrap();
+        let address = listener.local_addr().unwrap();
+        let weak = Arc::downgrade(&node);
+        let accepting = smol::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let Some(node) = weak.upgrade() else {
+                    return;
+                };
+                node.accept(tcp);
+            }
+        });
+        Self {
+            node,
+            address,
+            _accepting: accepting,
+        }
+    }
+}
+
+impl std::ops::Deref for StreamNode {
+    type Target = Stream;
+
+    fn deref(&self) -> &Stream {
+        &self.node
+    }
+}
+
+/// Node `number` over byte streams, with `classes`, listing `peers`, and
+/// arrival queues of its own.
+pub fn stream_node(
+    number: u8,
+    classes: Classes,
+    peers: Vec<stream::Peer>,
+    dialer: Option<Arc<Tcp>>,
+) -> (StreamNode, Arrivals) {
+    let (deliver, arrivals) = vnet::arrivals(&classes);
+    let config = stream::Config {
+        peers,
+        ..stream::Config::new(
+            secret(number),
+            ALPN.to_vec(),
+            classes,
+            dialer.map(|dialer| dialer as Arc<dyn Dial>),
+        )
+    };
+    (StreamNode::start(config, deliver), arrivals)
+}
+
+/// Node `number` as a peer over byte streams, that this node dials or not.
+pub fn streamed(number: u8, dial: bool) -> stream::Peer {
+    stream::Peer {
+        key: key(number),
+        dial,
+    }
+}
+
+/// Send `frame` again every 100 ms until it arrives in `queue`, past any
+/// frame of another content: what a stream dropped with a restart loses.
+pub async fn resend(
+    network: &impl Network,
+    to: NodeKey,
+    class: Class,
+    frame: &[u8],
+    queue: &smol::channel::Receiver<Incoming>,
+) -> Incoming {
+    let arrived = async {
+        loop {
+            let incoming = queue.recv().await.unwrap();
+            if incoming.frame == frame {
+                return incoming;
+            }
+        }
+    };
+    let sending = async {
+        loop {
+            let _ = network.send(to, class, 0, frame.to_vec());
+            smol::Timer::after(Duration::from_millis(100)).await;
+        }
+    };
+    within(Duration::from_secs(30), arrived.or(sending))
+        .await
+        .expect("a frame within 30 s")
 }

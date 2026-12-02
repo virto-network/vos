@@ -11,23 +11,13 @@ use event_listener::Event;
 use smol::future::FutureExt;
 use smol::stream::StreamExt;
 
-use super::executor::{Spawner, Tasks};
 use super::receive::Receiving;
 use super::{
     CRYPTO_ERRORS, DIAL, FRAME_STREAMS, HEADER, IDLE, Inbound, Inner, MAX_BACKOFF, MIN_BACKOFF,
-    SETTLED, code, within,
+    SETTLED, code,
 };
-use crate::{Budgets, Class, Classes, Hold, NodeKey, Peer, Streams};
-
-/// A frame on its way, holding its bytes in its peer's queue until it is
-/// written or lost.
-pub(super) struct Outgoing {
-    pub(super) class: Class,
-    pub(super) stream: u64,
-    pub(super) frame: Vec<u8>,
-    pub(super) _held: Hold,
-    pub(super) queued: Instant,
-}
+use crate::executor::{Spawner, Tasks};
+use crate::{Budgets, Class, Classes, NodeKey, Outgoing, Peer, Streams, within};
 
 /// The sending side to one peer: its queue, and the task that reaches it
 /// and writes.

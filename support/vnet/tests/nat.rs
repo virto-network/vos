@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
-use vnet::quic::{Config, Quic};
+use vnet::quic::Config;
 use vnet::{Network, Refused};
 
 /// A node that takes no connection, and one that does and lists it
@@ -22,7 +22,7 @@ fn a_peer_without_an_address_is_answered_on_its_own_connection() {
         a.set_peers(vec![unaddressed(2)]);
         // Queued before node 2 exists: it waits for node 2's connection.
         send(&a, key(2), CONSENSUS, 1, b"early".to_vec()).await;
-        let (b, b_arrivals) = Quic::bind(dialer(2)).unwrap();
+        let (b, b_arrivals) = quic(dialer(2)).unwrap();
         b.set_peers(vec![peer_of(&a)]);
         assert_eq!(next(b_arrivals.queue(CONSENSUS)).await.frame, b"early");
         for class in ALL {
@@ -45,7 +45,7 @@ fn a_peer_without_an_address_is_answered_on_its_own_connection() {
 #[test]
 fn a_peer_neither_side_can_reach_is_closed() {
     smol::block_on(async {
-        let (b, _b_arrivals) = Quic::bind(dialer(2)).unwrap();
+        let (b, _b_arrivals) = quic(dialer(2)).unwrap();
         b.set_peers(vec![unaddressed(1)]);
         assert_eq!(
             b.send(key(1), CONSENSUS, 1, b"hello".to_vec()),
@@ -149,14 +149,14 @@ impl Drop for Nat {
 /// Whether node 2's next frame reaches node 1 within `wait`, and node 1's
 /// node 2.
 async fn after_a_rebinding(migration: bool, wait: Duration) -> (bool, bool) {
-    let (a, a_arrivals) = Quic::bind(Config {
+    let (a, a_arrivals) = quic(Config {
         migration,
         ..config(1)
     })
     .unwrap();
     a.set_peers(vec![unaddressed(2)]);
     let nat = Nat::new(a.local_addr());
-    let (b, b_arrivals) = Quic::bind(dialer(2)).unwrap();
+    let (b, b_arrivals) = quic(dialer(2)).unwrap();
     b.set_peers(vec![peer_at(1, nat.front)]);
     send(&b, key(1), CONSENSUS, 1, b"before".to_vec()).await;
     assert_eq!(next(a_arrivals.queue(CONSENSUS)).await.frame, b"before");

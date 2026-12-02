@@ -195,7 +195,8 @@ mod tests {
     /// connections.
     #[test]
     fn an_endpoint_gives_out_no_reset_token_of_another_protocol_s_connection() {
-        use crate::quic::{Runner, Runtime, endpoint_config};
+        use crate::Runner;
+        use crate::quic::{Runtime, endpoint_config};
         use quinn_proto::ConnectionIdGenerator;
 
         let secret = [5; 32];

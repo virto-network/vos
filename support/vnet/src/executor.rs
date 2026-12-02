@@ -1,9 +1,44 @@
-//! The network's executor and the tasks it runs.
+//! A network's executor and the tasks it runs: on a thread of its own
+//! ([`Runner`]), or wherever the caller polls its [`Driver`].
 
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
+use std::task::{Context, Poll};
+
+/// A network's tasks, run while this future is polled, on whatever
+/// executor or thread polls it. It ends once its network is dropped,
+/// and the tasks it still holds go with it. Until it is polled, the
+/// network sends and reads nothing; once it is dropped, the network is
+/// dead: it starts no task, a peer it would dial is `Closed`, and what is
+/// queued for any other waits until `Full`.
+pub struct Driver(Pin<Box<dyn Future<Output = ()> + Send>>);
+
+impl Future for Driver {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        self.0.as_mut().poll(cx)
+    }
+}
+
+impl std::fmt::Debug for Driver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Driver").finish_non_exhaustive()
+    }
+}
+
+/// An executor run by its [`Driver`] until the returned sender is dropped.
+pub(crate) fn driven() -> (Spawner, smol::channel::Sender<()>, Driver) {
+    let executor = Arc::new(smol::Executor::new());
+    let (stop, stopped) = smol::channel::bounded::<()>(1);
+    let spawner = Spawner(Arc::downgrade(&executor));
+    let driver = Driver(Box::pin(async move {
+        let _ = executor.run(stopped.recv()).await;
+    }));
+    (spawner, stop, driver)
+}
 
 /// The network's executor, driven by one thread of its own. Every task of
 /// the network runs on it, quinn's included, so a connection's readers are
@@ -12,30 +47,26 @@ use std::sync::{Arc, Weak};
 /// holds). A panic in a task ends the thread, and with it the network.
 /// Tasks reach it by a [`Spawner`], which does not keep it alive.
 pub struct Runner {
-    executor: Arc<smol::Executor<'static>>,
-    stop: smol::channel::Sender<()>,
+    spawner: Spawner,
+    stop: Option<smol::channel::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Runner {
     pub fn start() -> io::Result<Self> {
-        let executor = Arc::new(smol::Executor::new());
-        let (stop, stopped) = smol::channel::bounded::<()>(1);
-        let thread = std::thread::Builder::new().name("vnet".into()).spawn({
-            let executor = Arc::clone(&executor);
-            move || {
-                let _ = smol::block_on(executor.run(stopped.recv()));
-            }
-        })?;
+        let (spawner, stop, driver) = driven();
+        let thread = std::thread::Builder::new()
+            .name("vnet".into())
+            .spawn(move || smol::block_on(driver))?;
         Ok(Self {
-            executor,
-            stop,
+            spawner,
+            stop: Some(stop),
             thread: Some(thread),
         })
     }
 
     pub fn spawner(&self) -> Spawner {
-        Spawner(Arc::downgrade(&self.executor))
+        self.spawner.clone()
     }
 }
 
@@ -43,7 +74,7 @@ impl Drop for Runner {
     /// Stop the thread; the executor then goes, with the tasks it still
     /// holds.
     fn drop(&mut self) {
-        let _ = self.stop.try_send(());
+        drop(self.stop.take());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -67,7 +98,7 @@ impl Spawner {
 /// go as new ones come, in sweeps far enough apart that a spawn costs the
 /// same however many tasks are held.
 #[derive(Default)]
-pub(super) struct Tasks {
+pub(crate) struct Tasks {
     tasks: Vec<smol::Task<()>>,
     /// How many were held after the last sweep.
     swept: usize,
@@ -78,7 +109,7 @@ const SWEEP: usize = 16;
 
 impl Tasks {
     /// Spawn `future` and hold its task: `false` once the executor is gone.
-    pub(super) fn spawn(
+    pub(crate) fn spawn(
         &mut self,
         spawner: &Spawner,
         future: impl Future<Output = ()> + Send + 'static,
@@ -92,29 +123,6 @@ impl Tasks {
         };
         self.tasks.push(task);
         true
-    }
-}
-
-/// quinn's smol runtime, spawning on the network's executor.
-#[derive(Debug)]
-pub struct Runtime(pub Spawner);
-
-impl quinn::Runtime for Runtime {
-    fn new_timer(&self, at: std::time::Instant) -> Pin<Box<dyn quinn::AsyncTimer>> {
-        quinn::Runtime::new_timer(&quinn::SmolRuntime, at)
-    }
-
-    fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) {
-        if let Some(task) = self.0.spawn(future) {
-            task.detach();
-        }
-    }
-
-    fn wrap_udp_socket(
-        &self,
-        socket: std::net::UdpSocket,
-    ) -> io::Result<Arc<dyn quinn::AsyncUdpSocket>> {
-        quinn::Runtime::wrap_udp_socket(&quinn::SmolRuntime, socket)
     }
 }
 

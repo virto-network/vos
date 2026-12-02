@@ -13,7 +13,8 @@ use rustls::pki_types::{
     CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, SubjectPublicKeyInfoDer, UnixTime,
 };
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
-use vnet::quic::{Quic, Runner, Runtime};
+use vnet::Runner;
+use vnet::quic::{Quic, Runtime};
 use vnet::{Arrivals, Class, NodeKey, public_key};
 
 fn endpoint(server: Option<quinn::ServerConfig>) -> quinn::Endpoint {
@@ -598,7 +599,7 @@ fn strangers_do_not_hold_off_a_peer_s_redial() {
     smol::block_on(async {
         let (a, a_arrivals) = bind(1);
         a.set_peers(vec![unaddressed(2)]);
-        let (b, _b_arrivals) = Quic::bind(dialer(2)).unwrap();
+        let (b, _b_arrivals) = quic(dialer(2)).unwrap();
         b.set_peers(vec![peer_of(&a)]);
         send(&b, key(1), CONSENSUS, 1, b"first".to_vec()).await;
         assert_eq!(next(a_arrivals.queue(CONSENSUS)).await.frame, b"first");
@@ -608,7 +609,7 @@ fn strangers_do_not_hold_off_a_peer_s_redial() {
         smol::Timer::after(Duration::from_millis(500)).await;
         let refused = strangers.refused();
         drop(b);
-        let (b, _b_arrivals) = Quic::bind(dialer(2)).unwrap();
+        let (b, _b_arrivals) = quic(dialer(2)).unwrap();
         b.set_peers(vec![peer_of(&a)]);
         send(&b, key(1), CONSENSUS, 1, b"again".to_vec()).await;
         let again = within(Duration::from_secs(10), a_arrivals.queue(CONSENSUS).recv()).await;
@@ -632,7 +633,7 @@ fn strangers_do_not_hold_off_a_peer_s_redial() {
 fn a_node_that_takes_no_connection_is_written_to_on_its_dial() {
     smol::block_on(async {
         let other = other_server(secret(1));
-        let (b, b_arrivals) = Quic::bind(dialer(2)).unwrap();
+        let (b, b_arrivals) = quic(dialer(2)).unwrap();
         b.set_peers(vec![peer_at(1, other.local_addr().unwrap())]);
         let connection = other.accept().await.unwrap().await.unwrap();
         let name = connection
