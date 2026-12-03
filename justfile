@@ -205,6 +205,7 @@ clippy:
     cargo clippy -p vos-pvm-recursion --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p merkle-crdt --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p vraft --lib --quiet -- -D warnings
+    cargo clippy -p vos-light --lib --quiet -- -D warnings
     cargo clippy -p vos-pvm-proof --features debug-internals --all-targets --quiet -- -D warnings
 
 # The SDK's test actors, built with the workspace's nightly for
@@ -313,14 +314,15 @@ blobs-lock: build-blobs
 # a merge, where two branches' pins are never merged by hand. On a tree
 # whose pins are current it changes nothing.
 # 1. the guests built, and `blobs.lock` (`blobs-lock`);
-# 2. the circuits' constants, `proof/recursion/src/constants.rs` (the
+# 2. the stock kernels' device programs, `node/light/tests/device.pins`;
+# 3. the circuits' constants, `proof/recursion/src/constants.rs` (the
 #    recursion's circuits are built: minutes, and several GiB);
-# 3. the golden fixtures, `proof/fixtures` (`fixtures`: it proves,
+# 4. the golden fixtures, `proof/fixtures` (`fixtures`: it proves,
 #    under the 12 GiB limit `test-proof` names), and the proving gates'
 #    counts over them, `proof/counts.txt`: a statement judged
 #    and refined on the JAM-only host, the one-segment masked wrap's verify
 #    (the heavy gates' counts are a proving run's: `just repin-proof`);
-# 4. the lock `check-kit` builds the kit on, `proof/kit/Cargo.lock`
+# 5. the lock `check-kit` builds the kit on, `proof/kit/Cargo.lock`
 #    (`kit-lock`).
 # The conformance vectors the kit carries (`tools/kreivo/conformance`)
 # are written on the node side, by the reference mock.
@@ -334,6 +336,8 @@ blobs-lock: build-blobs
 # corpora (`proof/fuzz/replay/*.tar`), which are kept, not generated.
 # Last, the stores that moved are listed.
 repin: locks blobs-lock
+    with-env { VOS_PINS: "write" } { cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned }
+    cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion constants:: -- --test-threads=1 }
     rustfmt --edition 2024 proof/recursion/src/constants.rs
     cargo test -p vos-pvm-recursion --test recursion constants:: -- --test-threads=1
@@ -342,7 +346,7 @@ repin: locks blobs-lock
     with-env { VOS_PINS: "write" } { cargo test -p vos-statement-service --test service a_140_kib_extrinsic_is_read_as_the_proof -- --exact }
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion masked::the_masked_wrap_verifies_on_the_jam_only_host -- --exact }
     just kit-lock
-    let moved = (git status --porcelain -- blobs.lock \
+    let moved = (git status --porcelain -- blobs.lock node/light/tests/device.pins \
         proof/recursion/src/constants.rs proof/fixtures \
         proof/counts.txt \
         proof/kit/Cargo.lock proof/wrap-verifier/wasm/blob/Cargo.lock proof/fuzz/Cargo.lock proof/kit/tool/Cargo.lock \
@@ -366,6 +370,17 @@ check-blobs: build-blobs check-blob-roles
         msg: "the guest blobs are not blobs.lock's: `just repin` after a change that moves them" } }; \
         print $"every pinned guest blob is blobs.lock's: ($built | length) blobs"
 
+# The light node's client over arti (`vos-light`'s `tor` feature, arti
+# pinned exactly): clippy, the
+# Tor policy, and the client against an in-process gateway, its capture
+# checking each connection's circuit and SSH key. No network.
+test-light-tor:
+    cargo clippy -p vos-light --features tor --all-targets --quiet -- -D warnings
+    cargo test -p vos-light --features tor,testing --test tor --test tor_state
+    cargo clippy -p vos-light --features testing --all-targets --quiet -- -D warnings
+    cargo test -p vos-light --features testing --test space
+    cargo test -p vos-light --features tor --lib -- tor:: route::
+
 # The gates' table: by gate, each build `cargo tree <args>` resolves (its
 # normal and build edges, for every target). What a gate refuses in its
 # builds is read from the manifests, beside what it names: a package's
@@ -388,6 +403,7 @@ _forbidden +gates:
         [tools "-p vos-statement-service --features pvm-guest"] \
         [venue-model "-p vos-statement-service --features pvm-guest"] \
         [seeded-masks "--workspace"] \
+        [seeded-masks "-p vos-light"] \
         [seeded-masks "--manifest-path agent/programs/Cargo.toml --workspace"] \
         [seeded-masks "--manifest-path proof/fuzz/Cargo.toml --locked"] \
         [seeded-masks "--manifest-path proof/wrap-verifier/wasm/run/Cargo.toml"] \
@@ -439,11 +455,13 @@ _seeded-masks-unimplied:
 # the table's: the model venue (`venue-model`: `vos-statement`'s
 # `model-judge` in no build of the JAM statements service's program,
 # which the development tools' harnesses link),
+# the light node's app (`light-app`: the light library's own build holds
+# no `vos-testkit`),
 # and the guests' heap peak
 # (`heap-peak`: `vos-statement`'s and the JAM statements service's, a
 # measurement build's, in no workspace member's nor the venues' guests'
 # builds).
-check-no-leaks: (_forbidden "tools" "venue-model" "seeded-masks" "debug-internals" "test-device-format" "heap-peak") _seeded-masks-unimplied
+check-no-leaks: (_forbidden "tools" "venue-model" "seeded-masks" "debug-internals" "test-device-format" "light-app" "heap-peak") _seeded-masks-unimplied
     print "no test seam, debug output, test device format, heap peak, model venue or development tool in a production build"
 
 # The builds without std, for an embedded target on core and alloc
@@ -767,17 +785,21 @@ check base="origin/master": fmt-check
 
 # A step's gate, on the whole tree: every check but the prover suites. The
 # recipes it depends on, then every test binary of the workspace (nextest's
-# `gate` profile) but the suites that prove; the recursion AIR's
+# `gate` profile) but the suites that prove; the light node's crash
+# harness, which nextest cannot list; the recursion AIR's
 # suites that share their proofs in one process; the proof crate's library
 # tests, its native verifier's and its doc tests; the guests' heap peak;
-# the doc tests.
+# the doc tests; then the light node's Tor client, outside the workspace's
+# default build.
 gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-kit fuzz-replay fuzz-reach test-bench build-test-actors build-programs
     cargo nextest run --profile gate --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --features vos-anchor/vectors,vos-statement/fixtures
+    cargo test -p vos-light --test crash
     cargo test -p vos-pvm-recursion --test recursion --test gates -- --test-threads=4 --skip wrap_files::
     cargo nextest run --profile gate -p vos-pvm-proof --lib --test verifier
     cargo test -p vos-pvm-proof --doc
     cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
     cargo test --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --features vos-anchor/vectors,vos-statement/fixtures --doc
+    just test-light-tor
 
 # The milestone tier, after `gate` (it holds the proving suites alone),
 # under a 12 GiB memory cap on a host for proving, e.g.

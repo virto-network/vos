@@ -5,6 +5,9 @@ members = [
     "agent/sdk",
     "agent/sdk-macros",
     "agent/testkit",
+    "node/exec",
+    "node/light",
+    "node/api",
     "support/vraft",
     "support/vnet",
     "pvm/runtime",
@@ -40,6 +43,9 @@ default-members = [
     "agent/sdk",
     "agent/sdk-macros",
     "agent/testkit",
+    "node/exec",
+    "node/light",
+    "node/api",
     "support/vraft",
     "support/vnet",
     "pvm/runtime",
@@ -117,6 +123,14 @@ debug = false
 [profile.release]
 lto = "fat"
 codegen-units = 1
+# arti's ssh-key fork and sec1 0.7 as it uses them (the light node's `tor`
+# feature), at opt-level 2 or 3, panic nightly-2026-03-20's
+# MIR const evaluation in the fork's point decoding (`discriminant.rs:128`);
+# neither is a hot path.
+[profile.release.package."sec1@0.7.3"]
+opt-level = 1
+[profile.release.package.ssh-key-fork-arti]
+opt-level = 1
 
 # fjall's journal decoder debug-asserts on a torn item header, which its
 # release build recovers from as an incomplete tail: test recovery as the
@@ -194,6 +208,7 @@ vos-pvm-recursion-air = { path = "proof/recursion-air" }
 vos-pvm-recursion = { path = "proof/recursion", default-features = false }
 vos-pvm-device = { path = "proof/device" }
 vos-pvm-wrap-verifier = { path = "proof/wrap-verifier" }
+vmls = { path = "support/vmls" }
 vos-statement = { path = "proof/statement" }
 vos-anchor = { path = "pvm/anchor" }
 vos-pvm = { path = "pvm/runtime" }
@@ -203,6 +218,8 @@ vos-wire = { path = "agent/wire" }
 vos-abi = { path = "pvm/abi" }
 vos-tree = { path = "pvm/tree" }
 merkle-crdt = { path = "support/merkle-crdt" }
+vos-exec = { path = "node/exec" }
+vos-api = { path = "node/api" }
 vos-jam = { path = "tools/jam" }
 vos-sdk = { path = "agent/sdk" }
 vos-sdk-macros = { path = "agent/sdk-macros" }

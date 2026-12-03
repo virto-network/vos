@@ -9,12 +9,15 @@
 default-filter = """
 not (package(vos-pvm-recursion) & (binary(recursion) | binary(gates)))
 & not (package(vraft) & binary(simulated))
+& not (package(vos-light) & binary(sealed))
 & not (package(vos-testkit) & binary(agent))
+& not (package(vos-light) & binary(crash))
 """
 
 [profile.gate]
 default-filter = """
 not (package(vos-pvm-recursion) & (binary(recursion) | binary(gates)))
+& not (package(vos-light) & binary(crash))
 """
 
 # The masked prover's suites, four tests at a time: at every core at once
