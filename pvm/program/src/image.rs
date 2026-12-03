@@ -7,7 +7,7 @@
 //! of zeros the empty leaf. So the root covers the initial memory's contents:
 //! the read-only and read-write data where the standard layout places them,
 //! and zeros in the heap, the stack and every other page. The prover's page
-//! tree (`vos_pvm_proof::page_merkle`) is this one: it takes its tags, leaf
+//! tree (`vos_pvm_prover::page_merkle`) is this one: it takes its tags, leaf
 //! and node from here.
 
 use alloc::vec::Vec;

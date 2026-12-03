@@ -175,7 +175,7 @@ pub struct Derived {
     /// segment shape. A device kernel's is recorded alike but never proved,
     /// and not held to the recursion's leaves: a device proves it under its
     /// device profile, whose chips its code gives
-    /// (`vos_pvm_proof::device::device_chips_of_code`).
+    /// (`vos_pvm_prover::device::device_chips_of_code`).
     pub shapes: Vec<vos_abi::records::Shape>,
     /// The device kernels' methods (`#[attestable(device)]`), ascending.
     pub devices: Vec<u32>,

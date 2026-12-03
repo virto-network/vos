@@ -2,9 +2,7 @@
 
 The one forward-looking list. Each item names the gap, what is known about
 it and where its design lives. The design docs describe what is built;
-anything they mark "not built" or "open" is here. This tree holds the
-proving and venue items; the node side's items (performance and scale,
-identity and privacy, the core model's unbuilt parts) arrive with it.
+anything they mark "not built" or "open" is here.
 
 ## Proving
 
@@ -80,7 +78,7 @@ identity and privacy, the core model's unbuilt parts) arrive with it.
 - **Segment AIR parts not yet under a forgery gate:** the program memory's
   decode binding, the jump table, the Merkle chip, the boundary-binding
   argument, and the segment cut and closing-flag rule
-  (`pvm/proof/SECURITY.md`).
+  (`proof/SECURITY.md`).
 - **Completeness limits:** an invalid dynamic jump cannot be proved; a
   run past 2^27 − 1 steps is refused before proving (`MAX_RUN_STEPS`):
   every segment's ledgers order from its `ts = 0` writes to its closing
@@ -89,7 +87,7 @@ identity and privacy, the core model's unbuilt parts) arrive with it.
   The 2^27 bound is also a soundness bound: the ledgers compare timestamps
   mod p, and the per-segment `ts = 0` anchor bounds every access within
   2^27, so no provable segment reaches the alias 2^30 steps away
-  (`pvm/proof/SECURITY.md`, "The leaf's binding"). Lifting it takes a
+  (`proof/SECURITY.md`, "The leaf's binding"). Lifting it takes a
   wider ordering delta or a per-segment timestamp rebase, a new format.
 - **A window's page multiproof is computed from the whole memory image:**
   planning a kernel's run hashes each window's pages and the tree above
@@ -106,9 +104,17 @@ identity and privacy, the core model's unbuilt parts) arrive with it.
   alone (a count at most its capacity, its writes), so a proved run may
   be given a short or empty read and more bytes later; a constraint
   across calls (a zero read final) needs a new segment format. Until
-  then a kernel frames its input by content (`pvm/proof/SECURITY.md`,
-  "Three boundaries"), and the stock kernels' reads are to be audited
-  against that.
+  then a kernel frames its input by content (`proof/SECURITY.md`,
+  "Three boundaries"). Every derived kernel reads its input through
+  `derive`'s prologue, which reads on through short reads, ends at a zero
+  read and traps past its room, then calls the entry on the bytes read;
+  every entry `#[messages]` generates decodes those bytes by content (the
+  message's encoding, an in-place argument's size, `served`'s rows decoded
+  whole) and traps on a frame cut short, so a proved run's result is the
+  live run's on the bytes it read, however they were split [audited,
+  2026-11-18: the window, balance and predicate kernels, the credential
+  actor's `auth` and `owner`, the test actors' device kernels; none reads
+  the witness otherwise].
 - **Live fault text:** `ExitReason`'s `Debug` and executor panic messages
   can carry state into logs; the fix is the variant alone and a static
   panic message with its place, checked by one audited run of a faulting
@@ -117,10 +123,10 @@ identity and privacy, the core model's unbuilt parts) arrive with it.
   of formats 39 and 47 needs a cryptographer's review; format 39's floor
   holds without it (65.33 proven bits, the least term, batched by
   powers).
-- **The Blake2b host hook** (`0x400`, Kreivo's `blake2_256`) for the final
+- **The Blake2b host hook** (`0x400`, Kreivo's `blake2_256`) for the wrap
   verifier, deferred until a venue's compute weight binds.
 - **The segment format's `component_mask`:** format 41's header mixes no
-  mask (`pvm/proof/SECURITY.md`'s segment trust boundary); a kernel's
+  mask (`proof/SECURITY.md`'s segment trust boundary); a kernel's
   verifier pins the class, and a chip dropped or added only restricts.
   Mix the mask into the transcript at the next segment format.
 - **The statements service's balance:** a registration costs its sender
@@ -157,9 +163,9 @@ identity and privacy, the core model's unbuilt parts) arrive with it.
 - **The runtime's inline tests** (`recompiler/mod.rs`, `refine.rs`,
   `interpreter/mod.rs`, `interpreter/memory.rs`, `gas_cost.rs`) move to
   sibling `tests.rs` files, as the crate's other modules have them.
-- **Renames that move blobs:** `final-verifier/src/masked.rs` (format
+- **Renames that move blobs:** `wrap-verifier/src/masked.rs` (format
   39's decode and parameters) beside `masking.rs` (the masked verifier),
-  at the next change of the final verifier's circuit.
+  at the next change of the wrap verifier's circuit.
 - **An AUIPC fused with its JALR** (the `call` and `tail` idioms)
   leaves the AUIPC's register unwritten where RISC-V writes it: the
   idiom's scratch (`ra`, `t1`), which compiled code does not read after
@@ -171,7 +177,7 @@ identity and privacy, the core model's unbuilt parts) arrive with it.
 - **The Blake2s-M31 channel's draws, in the fork:** made uniform (by
   rejection, as the Blake2b channel draws; 0 and 1 are 1.5 times as
   likely per coordinate today) and its doc corrected; a change of 47's
-  transcript, so a new device format (`pvm/proof/SECURITY.md`, "Stwo's
+  transcript, so a new device format (`proof/SECURITY.md`, "Stwo's
   verify path, audited").
 - **The lifted Merkle verifier's height-0 tree, in the fork:** its `Ok`
   moved after the shape check; unreachable here, every tree's height
@@ -200,7 +206,7 @@ identity and privacy, the core model's unbuilt parts) arrive with it.
   Poseidon2-M31 kernel, a device prove and verify), so the timings the
   docs quote from the test profile have a reproducible twin.
 - **Kreivo's `MaxProofLen`** (`spaces-pallet.md`, the reference mock and
-  its vectors) suggests 262,144 bytes where the final verifier refuses
+  its vectors) suggests 262,144 bytes where the wrap verifier refuses
   past `MAX_PROOF_BYTES`, 143,360: a weight charged by the pallet's bound
   pays for bytes no decode accepts. Lower it with the mock and its vectors.
 - **The prover's entry points under `pvm/`:** `Program::from_kernel` has
@@ -214,17 +220,18 @@ identity and privacy, the core model's unbuilt parts) arrive with it.
 - **The masking's two missing gates:** a small chip's column committed off
   its period, which the lifted protocol's size binding (the periodicity
   value) must refuse, needs a seam in the masked prover's commit
-  (`pvm/proof/recair/src/masked/commit.rs`) that commits a column at another
+  (`proof/recursion/src/masked/commit.rs`) that commits a column at another
   size than its component's; and a known-witness leakage gate with a
   positive control (a prover whose revealed rows exceed `h`, so a
   witness-fixed linear combination of a column's revealed values cancels
   its mask, which the gate must detect where the per-value tests cannot).
-- **The NEON Poseidon2 permutation** (`pvm/proof/poseidon2/src/packed/neon.rs`)
+- **The NEON Poseidon2 permutation** (`pvm/poseidon2/src/packed/neon.rs`)
   is held to the scalar reference only by an aarch64 build's tests, and no
   aarch64 host runs the suites: a test leg on one.
 - **The external audit's scope:** the device shape, the stock kernels, the
-  Poseidon2 chip and their masking, with the recursion AIR, the final
-  verifier, `derive` and the security tool's counts. Engage before any
+  Poseidon2 chip and their masking, with the recursion AIR, the wrap
+  verifier, `derive` and the security tool's counts; the personal agent's
+  protocol and `vmls`'s use of MLS (`light-node.md` §3). Engage before any
   value rides on VOS.
 
 ## Execution
@@ -245,10 +252,6 @@ identity and privacy, the core model's unbuilt parts) arrive with it.
   instruction four bytes on. It cannot see the arithmetic: only a
   `jalr`'s own displacement past ±1 is refused, and a source that offsets
   a code pointer otherwise runs differently.
-- **Service admission in the node** (`vos_pvm::spi::service_fits`, `W_C`):
-  `OuterMachines` refuses a service's code past 4,000,000 bytes; the node
-  side's install, and its refine and accumulate answering `BIG`, call it
-  when they land.
 - **The JAM-only host's inner machines** follow the Gray Paper
   (`inner::Profile::GrayPaper`): a halted or panicked machine keeps its
   funded flag, and nothing bounds the programs they prepare or the pages
@@ -315,11 +318,14 @@ identity and privacy, the core model's unbuilt parts) arrive with it.
 - **The Kreivo leg:** the spaces pallet (`spaces-pallet.md`, with the node
   side) is the teammate's port, built against the verifier kit and the
   conformance vectors; its own open questions are in that doc's §13.
-- **Kreivo's retired indices:** the spaces pallet's calls, events, errors
-  and statuses keep their holes until the pallet's port compacts them and
-  regenerates the conformance vectors.
 - **The precompile block** `0x400..=0x4ff` reserved through a JIP.
-- **A guard below the venue guests' stack** (`final-verify`,
+
+## Repository
+
+- **Kreivo's retired indices:** the spaces pallet's calls, events, errors
+  and statuses keep their holes (`spaces-pallet.md`) until the pallet's
+  port compacts them and regenerates the conformance vectors.
+- **A guard below the venue guests' stack** (`model-judge`,
   `statement-service`): their 1 MiB stack is a `.bss` array, above the
   guest's statics, so an overflow writes them rather than trapping. A
   standard program's read-write region has no holes, so the guard is a
