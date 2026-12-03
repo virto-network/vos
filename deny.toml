@@ -22,8 +22,9 @@ ignore = [
 
 [licenses]
 version = 2
-# The permissive licences, and the copyleft one the AGPL may be combined
-# with (MPL-2.0: option-ext, under arti).
+# The permissive licences, and the copyleft ones the AGPL may be combined
+# with (LGPL-3.0, MPL-2.0: hashx, equix, dynasm and option-ext, all
+# under arti).
 allow = [
     "AGPL-3.0-or-later",
     "Apache-2.0",
@@ -40,6 +41,7 @@ allow = [
     "CC0-1.0",
     "Unlicense",
     "Unicode-3.0",
+    "LGPL-3.0-only",
     "MPL-2.0",
 ]
 # The five crates the verifier kit vendors into a chain's runtime, under the
@@ -106,8 +108,11 @@ skip = [
     { crate = "itertools@0.12.1", reason = "stwo 2.2, stwo-constraint-framework 2.2 take 0.12.1; derive-deftly-macros 1.14, tor-basic-utils 0.48, tor-cell 0.48 and 18 more take 0.15.0." },
     { crate = "itertools@0.14.0", reason = "mls-rs 0.57, mls-rs-codec 0.7, ratatui-core 0.1 and 2 more take 0.14.0; derive-deftly-macros 1.14, tor-basic-utils 0.48, tor-cell 0.48 and 18 more take 0.15.0." },
     { crate = "keccak@0.1.6", reason = "sha3 0.10 takes 0.1.6; ed25519-dalek 3.0, k12 0.5, russh 0.65 and 4 more take 0.2.0." },
+    { crate = "linux-raw-sys@0.4.15", reason = "rustix 0.38 takes 0.4.15; rustix 1.1 takes 0.12.1." },
     { crate = "lz4_flex@0.11.6", reason = "vos-pvm-bench 0.1 takes 0.11.6; fjall 3.1, lsm-tree 3.1, vos-jam 0.1 and 1 more take 0.13.1." },
+    { crate = "miniz_oxide@0.8.9", reason = "png 0.18 takes 0.8.9; flate2 1.1 takes 0.9.1." },
     { crate = "num-bigint@0.4.7", reason = "ark-ff 0.4, ark-ff-macros 0.4, ark-serialize 0.4 and 2 more take 0.4.7; russh 0.65 takes 0.5.1." },
+    { crate = "ordered-float@2.10.1", reason = "serde-value 0.7 takes 2.10.1; quantette 0.6 takes 5.5.1." },
     { crate = "pem-rfc7468@0.7.0", reason = "der 0.7, ssh-encoding-fork-arti 0.2 take 0.7.0; der 0.8, elliptic-curve 0.14, ssh-encoding 0.3 take 1.0.0." },
     { crate = "pkcs8@0.10.2", reason = "elliptic-curve 0.13, pkcs1 0.7, rsa 0.9 and 1 more take 0.10.2; ed25519 3.0, elliptic-curve 0.14, ml-kem 0.3 and 1 more take 0.11.0." },
     { crate = "poly1305@0.8.0", reason = "chacha20poly1305 0.10 takes 0.8.0; chacha20poly1305 0.11, ssh-cipher 0.3 take 0.9.1." },
@@ -115,6 +120,7 @@ skip = [
     { crate = "rand_chacha@0.3.1", reason = "rand 0.8, vos-pvm-recursion 0.1 take 0.3.1; tor-basic-utils 0.48, tor-llcrypto 0.48 take 0.10.0." },
     { crate = "rand_core@0.6.4", reason = "crypto-bigint 0.5, crypto-common 0.1, elliptic-curve 0.13 and 9 more take 0.6.4; chacha20 0.10, crypto-bigint 0.7, crypto-common 0.2 and 28 more take 0.10.1." },
     { crate = "r-efi@5.3.0", reason = "getrandom 0.3 takes 5.3.0; getrandom 0.4 takes 6.0.0." },
+    { crate = "rustix@0.38.44", reason = "ratatui-image 11.1 takes 0.38.44; async-io 2.6, async-process 2.5, async-signal 0.2 and 5 more take 1.1.6." },
     { crate = "sec1@0.7.3", reason = "elliptic-curve 0.13, ssh-key-fork-arti 0.6 take 0.7.3; elliptic-curve 0.14, mls-rs-crypto-rustcrypto 0.24, russh 0.65 and 1 more take 0.8.1." },
     { crate = "serde_spanned@0.6.9", reason = "toml 0.8, toml_edit 0.22 take 0.6.9; toml 1.2 takes 1.1.3." },
     { crate = "sha2@0.10.9", reason = "p256 0.13, p384 0.13, p521 0.13 and 10 more take 0.10.9; bcrypt-pbkdf 0.11, ed25519-dalek 3.0, mls-rs-crypto-rustcrypto 0.24 and 9 more take 0.11.2." },
@@ -132,6 +138,12 @@ skip = [
     { crate = "toml_datetime@0.6.11", reason = "toml 0.8, toml_edit 0.22 take 0.6.11; toml 1.2, toml_edit 0.25 take 1.1.3+spec-1.1.0." },
     { crate = "toml_edit@0.22.27", reason = "toml 0.8 takes 0.22.27; proc-macro-crate 3.5 takes 0.25.12+spec-1.1.0." },
     { crate = "universal-hash@0.5.1", reason = "poly1305 0.8 takes 0.5.1; poly1305 0.9, polyval 0.7, russh 0.65 take 0.6.1." },
+    { crate = "windows@0.58.0", reason = "ratatui-image 11.1 takes 0.58.0; pageant 0.2, sysinfo 0.38 take 0.62.2." },
+    { crate = "windows-core@0.58.0", reason = "windows 0.58 takes 0.58.0; iana-time-zone 0.1, windows 0.62, windows-collections 0.3 and 2 more take 0.62.2." },
+    { crate = "windows-implement@0.58.0", reason = "windows-core 0.58 takes 0.58.0; windows-core 0.62 takes 0.60.2." },
+    { crate = "windows-interface@0.58.0", reason = "windows-core 0.58 takes 0.58.0; windows-core 0.62 takes 0.59.3." },
+    { crate = "windows-result@0.2.0", reason = "windows-core 0.58, windows-strings 0.1 take 0.2.0; windows-core 0.62 takes 0.4.1." },
+    { crate = "windows-strings@0.1.0", reason = "windows-core 0.58 takes 0.1.0; pageant 0.2, windows-core 0.62 take 0.5.1." },
     { crate = "windows-sys@0.52.0", reason = "ring 0.17 takes 0.52.0; anstyle-query 1.1, anstyle-wincon 3.0, async-io 2.6 and 17 more take 0.61.2." },
     { crate = "windows-sys@0.59.0", reason = "rand_jitter 0.6, rustix 0.38 take 0.59.0; anstyle-query 1.1, anstyle-wincon 3.0, async-io 2.6 and 17 more take 0.61.2." },
     { crate = "winnow@0.7.15", reason = "toml_edit 0.22 takes 0.7.15; toml 1.2, toml_edit 0.25, toml_parser 1.1 take 1.0.3." },
@@ -141,9 +153,11 @@ skip = [
 unknown-registry = "deny"
 unknown-git = "deny"
 # The forks the workspace patches in or pins (fjall and its lsm-tree, the
-# Stwo prover).
+# Stwo prover), cipher-clerk and s4.
 allow-git = [
     "https://github.com/olanod/lsm-tree",
     "https://github.com/olanod/fjall",
     "https://github.com/olanod/stwo",
+    "https://codeberg.org/Virto/CipherClerk.git",
+    "https://codeberg.org/Virto/s4",
 ]

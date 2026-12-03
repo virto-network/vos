@@ -1,0 +1,135 @@
+//! VOS's HTTP routes, translated onto the node API by `vos-http`'s route
+//! table. An operator route carries the
+//! operator's signed envelope in its `Authorization` header: the gateway
+//! holds no token and no key that could act for anyone.
+
+use std::future::Future;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use vos_abi::Encode;
+use vos_abi::abi::cap;
+use vos_api::{ENVELOPE, Mark, Operated};
+use vos_http::routes::{self, Authorization, Routed};
+use vos_http::{Handler, Head, Limits as HttpLimits, Serve};
+use vos_wire::ingress::{OperatorRefusal, Rejection, Response};
+
+use crate::limits::Limits;
+use crate::routing::Gateway;
+
+/// How the gateway serves HTTP, on the clearnet: what it relays is marked
+/// [`Mark::Clearnet`], and its clients' addresses bound it.
+pub struct Http {
+    pub tls: Option<Arc<rustls::ServerConfig>>,
+    /// The most connections at once, from every address.
+    pub connections: usize,
+}
+
+/// Serve HTTP on `listener` in front of `gateway` until `stop` resolves.
+/// Requests are refused from their heads where they can be (see
+/// [`head`]), and at most [`vos_http::LARGE`] install-size bodies are
+/// held at once: past them, 503 before the body is read.
+pub async fn serve(
+    gateway: Arc<Gateway>,
+    limits: Arc<Limits>,
+    listener: tokio::net::TcpListener,
+    http: Http,
+    stop: impl Future<Output = ()>,
+) {
+    let handler: Handler = {
+        let gateway = Arc::clone(&gateway);
+        Arc::new(move |request| {
+            let gateway = Arc::clone(&gateway);
+            Box::pin(async move { handle(&gateway, request).await })
+        })
+    };
+    let head: Head = {
+        let limits = Arc::clone(&limits);
+        Arc::new(move |request| head(&gateway, &limits, request))
+    };
+    let serve = Serve {
+        tls: http.tls,
+        handler,
+        limits: HttpLimits {
+            body: cap::REQUEST + ENVELOPE,
+            install: cap::MAX_ELF + ENVELOPE,
+            credentialed: vos_api::CREDENTIALED_HTTP,
+            idle: Duration::from_secs(30),
+            connections: http.connections,
+            large: vos_http::LARGE,
+            credentialed_large: vos_http::CREDENTIALED_LARGE,
+        },
+        admit: Some(Arc::new(move |peer: SocketAddr| {
+            limits
+                .connect(peer.ip())
+                .map(|place| Box::new(place) as Box<dyn Send>)
+        })),
+        head: Some(head),
+    };
+    vos_http::serve(listener, serve, stop).await;
+}
+
+/// A request's answer from its head, before its body is read: past its
+/// address's rate, 429; an operator's route with no envelope, 401, or
+/// with one signed for a node behind no upstream, 421. Each is the answer
+/// the whole request would get, as none depends on the body.
+pub fn head(
+    gateway: &Gateway,
+    limits: &Limits,
+    request: &vos_http::Request,
+) -> Option<vos_http::Response> {
+    if let Some(peer) = request.peer
+        && !limits.request(peer.ip())
+    {
+        return Some(vos_http::Response::new(429, Vec::new()));
+    }
+    match routes::route(request) {
+        Routed::Operator {
+            authorization: Authorization::Operated(credentials),
+            inner: Ok(_),
+            ..
+        } => {
+            let node: [u8; 32] = credentials[..32].try_into().expect("32 bytes");
+            (!gateway.serves(&node)).then(|| {
+                routes::respond(&Response::Rejected(Rejection::Operator(
+                    OperatorRefusal::OtherNode,
+                )))
+            })
+        }
+        Routed::Operator {
+            authorization: Authorization::Operated(_),
+            ..
+        } => None,
+        Routed::Operator { .. } => Some(unauthorized()),
+        _ => None,
+    }
+}
+
+/// An operator's route without an envelope: the gateway takes no token.
+fn unauthorized() -> vos_http::Response {
+    routes::respond(&Response::Rejected(Rejection::Unauthorized))
+}
+
+/// A request's answer: its route's, through a node where it needs one,
+/// marked clearnet.
+pub async fn handle(gateway: &Gateway, request: vos_http::Request) -> vos_http::Response {
+    let (kind, body) = match routes::route(&request) {
+        Routed::Answer(answer) => return answer,
+        Routed::Request { kind, body } => (kind, body),
+        Routed::Operator {
+            authorization: Authorization::Operated(credentials),
+            kind,
+            inner,
+        } => match inner {
+            Ok(inner) => (
+                kind,
+                Operated::with_credentials(&credentials, inner).encode(),
+            ),
+            Err(answer) => return answer,
+        },
+        Routed::Operator { .. } => return unauthorized(),
+    };
+    let (answered, bytes) = gateway.relay(kind, Mark::Clearnet, &body).await;
+    routes::answer(answered, &bytes)
+}

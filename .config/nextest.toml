@@ -3,21 +3,30 @@
 # warm. `gate`, `just gate`'s: every test binary but the recursion AIR's
 # `recursion` and `gates`, whose tests share proofs made once a process
 # (`OnceLock` fixtures): `just gate` runs those with `cargo test`, about
-# 60% faster than a process a test.
+# 60% faster than a process a test. Neither runs the node's crash
+# harnesses (`harness = false`: nextest cannot list them), which `just
+# gate` runs with `cargo test`, nor `vos-node`'s `chain`, which needs a
+# PolkaJam testnet (`just e2e-chain`).
 
 [profile.default]
 default-filter = """
 not (package(vos-pvm-recursion) & (binary(recursion) | binary(gates)))
 & not (package(vraft) & binary(simulated))
+& not (package(vos-node) & (binary(served) | binary(cluster) | binary(ingress)))
 & not (package(vos-light) & binary(sealed))
 & not (package(vos-testkit) & binary(agent))
+& not (package(vos-node-prover) & binary(masked))
+& not (package(vos-node) & (binary(crash) | binary(raft_crash) | binary(blob_crash) | binary(snapshot_crash) | binary(tree_crash) | binary(cut_crash)))
 & not (package(vos-light) & binary(crash))
+& not (package(vos-node) & binary(chain))
 """
 
 [profile.gate]
 default-filter = """
 not (package(vos-pvm-recursion) & (binary(recursion) | binary(gates)))
+& not (package(vos-node) & (binary(crash) | binary(raft_crash) | binary(blob_crash) | binary(snapshot_crash) | binary(tree_crash) | binary(cut_crash)))
 & not (package(vos-light) & binary(crash))
+& not (package(vos-node) & binary(chain))
 """
 
 # The masked prover's suites, four tests at a time: at every core at once
