@@ -1,0 +1,57 @@
+[package]
+name = "vos-phone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The phone bench, which no VOS node links: the light node installing and calling a local actor from release artifacts, its device group and its sealed sync; the device library's proven calls by the stock kernels timed on a phone and on x86, verified, their memory measured, the PoW grinds timed, and a seeded build's proofs compared byte for byte with x86's; and device kernels proved under the device profile at candidate parameters."
+publish = false
+
+[package.metadata.vos]
+test-package = ["tools"]
+
+[[bin]]
+name = "vos-phone"
+path = "src/main.rs"
+
+[features]
+# The seeded build: every proof's masks from a fixed seed, so its bytes are
+# x86's (the references compiled in from `VOS_PHONE_REFERENCES`). The
+# prover's test seam: no production build enables it, and the workspace's
+# default features leave it off.
+seeded = ["vos-light/seeded-masks"]
+# mimalloc as the allocator, as the phone's client links it.
+mimalloc = ["dep:mimalloc"]
+
+[dependencies]
+vos-light = { workspace = true }
+vos-abi = { workspace = true }
+vos-wire = { workspace = true }
+# The device profile's masked prover and verifier, and its format.
+vos-pvm-proof = { workspace = true }
+vos-pvm-device = { workspace = true }
+vos-pvm-recursion-air = { workspace = true }
+serde = { workspace = true }
+postcard = { version = "1", features = ["alloc"] }
+stwo = { workspace = true }
+rayon = { workspace = true }
+sha2 = "0.10"
+# The device group bench's keys.
+ed25519-dalek = "3"
+mimalloc = { version = "0.1.52", optional = true }
+
+# The release build of the light node's artifacts and the stock kernels'
+# (`build.rs`): the transpiler and the release build, on the host alone.
+[build-dependencies]
+vos-pvm-compiler = { workspace = true }
+vos-pvm-device = { workspace = true }
+vos-light = { workspace = true, features = ["release"] }
+vos-abi = { workspace = true }
+
+[dev-dependencies]
+# Its outputs searched for the member's secret (`tests/outputs.rs`): dev
+# edges only.
+vos-checker = { path = "../../node/checker" }
+# The release build of a device kernel's artifact, which `kernel` reads.
+vos-light = { workspace = true, features = ["release"] }
+vos-testkit = { path = "../../agent/testkit" }
+tempfile = "3"

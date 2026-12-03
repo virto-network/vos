@@ -44,11 +44,13 @@ members = [
     "tools/jam",
     "tools/jam-dev",
     "tools/kreivo",
+    "tools/phone",
     "tools/keeper",
 ]
 # A plain `cargo build` builds what ships: the development crates (the
-# checker, the kernel tests, the JAM tooling, Kreivo's client) enable test
-# features of the node's crates, which a root build would unify into `vos`.
+# checker, the kernel tests, the JAM tooling, Kreivo's client, the phone
+# bench) enable test features of the node's crates, which a root build
+# would unify into `vos`.
 default-members = [
     "agent/wire",
     "agent/sdk",
@@ -103,6 +105,11 @@ exclude = [
     "proof/wrap-verifier/wasm",
     # The verifier kit's tool, which a consumer builds from a tag alone.
     "proof/kit/tool",
+    # The s4 demo and its end-to-end test, on s4's crates (`just
+    # test-gateway-ssh`).
+    "node/gateway/demo",
+    # The `vos.credential` facility, on s4's crates (`just test-facility`).
+    "node/light/android",
 ]
 
 # fjall's lsm-tree: 3.1.10 and two upstream commits after it (a warning on
@@ -209,7 +216,9 @@ opt-level = 3
 opt-level = 3
 
 [workspace.dependencies]
-# s4, by git revision: the gateway's SSH port.
+# s4, by git revision: the gateway's SSH port. The facility and the demo,
+# outside the workspace, name the same revision (`just pin-s4 <rev>`
+# moves every one; the facility's `tests/pin.rs` holds them equal).
 s4-server = { git = "https://codeberg.org/Virto/s4", rev = "4735ed5edb37fe2ab2b48a6e1b68788bb567d201" }
 # At least 3.1.13: before it, a database's drop could block for good on a
 # full queue of close messages its workers had all stopped taking. The

@@ -3,5 +3,6 @@ channel = "nightly-2026-03-20"
 # The venue guests (`model-judge`, the JAM statements service's program)
 # build the standard library for the PVM target.
 components = ["rust-src"]
-# `just check-no-std` builds the proof verifier for wasm32.
-targets = ["wasm32-unknown-unknown"]
+# `just check-no-std` builds the proof verifier for wasm32; `just
+# android-facility` the facility for ARM64 phones.
+targets = ["wasm32-unknown-unknown", "aarch64-linux-android"]

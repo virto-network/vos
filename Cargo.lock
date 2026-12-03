@@ -8812,6 +8812,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-phone"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "mimalloc",
+ "postcard",
+ "rayon",
+ "serde",
+ "sha2 0.10.9",
+ "stwo",
+ "tempfile",
+ "vos-abi",
+ "vos-checker",
+ "vos-light",
+ "vos-pvm-compiler",
+ "vos-pvm-device",
+ "vos-pvm-proof",
+ "vos-pvm-recursion-air",
+ "vos-testkit",
+ "vos-wire",
+]
+
+[[package]]
 name = "vos-pvm"
 version = "0.1.0"
 dependencies = [

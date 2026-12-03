@@ -14,9 +14,10 @@ default:
 # when it runs (README.md, "Build and test"; each recipe says what it
 # runs). Outside every tier, on purpose: the pin writers (`repin`,
 # `repin-proof`, `fixtures`, `conformance`, `blobs-lock`, `locks`,
-# `kit-lock`), the benches, what needs a PolkaJam testnet (`jam-testnet`,
-# `jam-statements-testnet`, `e2e-chain`), an aarch64 toolchain
-# (`repro-aarch64`) or a release (`vendor-verifier`).
+# `kit-lock`, `facility-release`), the benches, what needs a PolkaJam
+# testnet (`jam-testnet`, `jam-statements-testnet`, `e2e-chain`), an
+# aarch64 toolchain (`repro-aarch64`), the Android SDK (`android-facility`,
+# `phone`) or a release (`vendor-verifier`).
 
 # A guest build for the PVM: the statement's target, its standard library
 # built from source. Every guest and blob build sets `CARGO_INCREMENTAL` to
@@ -39,6 +40,11 @@ _venue-guest package bin features:
         with-env { CARGO_INCREMENTAL: "0", CARGO_ENCODED_RUSTFLAGS: ($remaps \
         | str join (char -u "1f")) } { cargo build -p {{package}} --release --features {{features}} --bin {{bin}} \
         {{guest_flags}} }
+
+# The phone bench's two Android binaries (arm64-v8a, the NDK s4 builds
+# with), the seeded one holding an x86 run's proof hashes: `tools/phone`.
+phone out="target/phone":
+    tools/phone/build.sh {{out}}
 
 # Bench guests, built with the workspace's nightly for `pvm/guest`'s target.
 build-bench-guests:
@@ -144,9 +150,15 @@ repin-proof: build-test-actors build-programs build-model-judge judge-wasm
 # over QUIC, every carrier searched for its device secret,
 # its proofs' masks and its place in the tree. Its tests one at a time in
 # one process, which they capture whole (its logs at every level, its
-# standard error). About ten minutes and 6 GiB.
+# standard error). Then the phone bench's lines and proofs searched for
+# its member's secret. Then the same member's calls made by the light node's
+# Tor client and carried by the gateway's onion in process (the demo's
+# `tests/carriers.rs`, outside the workspace), every carrier searched
+# again. About ten minutes and 6 GiB.
 test-carriers: build-test-actors build-programs
     cargo test -p vos-node --features disclosing --test carriers -- audit:: credentials:: --nocapture --test-threads=1
+    cargo test -p vos-phone --bins --test outputs -- --nocapture
+    cargo test --manifest-path node/gateway/demo/Cargo.toml --test carriers -- --nocapture
 
 # The golden fixtures (`proof/fixtures`) judged in Wasm, by the final
 # verifier's blob built as a runtime builds it, under the PVF's semantics
@@ -261,8 +273,8 @@ export MIMALLOC_ALLOW_THP := "0"
 fmt-check:
     cargo fmt --all -- --check
     for manifest in (((open programs.toml | get program.crate) ++ \
-        [agent/test-actors pvm/bench/guests proof/fuzz node/fuzz proof/wrap-verifier/wasm proof/kit]) \
-        | each {|dir| glob $'($dir)/**/Cargo.toml' --exclude ['**/target/**'] } | flatten \
+        [agent/test-actors pvm/bench/guests proof/fuzz node/fuzz proof/wrap-verifier/wasm proof/kit node/gateway/demo \
+        node/light/android]) | each {|dir| glob $'($dir)/**/Cargo.toml' --exclude ['**/target/**'] } | flatten \
         | where {|manifest| open --raw $manifest \
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
 
@@ -414,21 +426,22 @@ blobs-lock: build-blobs
 # a merge, where two branches' pins are never merged by hand. On a tree
 # whose pins are current it changes nothing.
 # 1. the guests built, and `blobs.lock` (`blobs-lock`);
-# 2. the stock kernels' device programs, `node/light/tests/device.pins`;
-# 3. the known programs' ids and the circuits' constants,
+# 2. the facility's release artifacts (`facility-release`);
+# 3. the stock kernels' device programs, `node/light/tests/device.pins`;
+# 4. the known programs' ids and the circuits' constants,
 #    `node/kernel-tests/src/constants.rs` and
 #    `proof/recursion/src/constants.rs` (the recursion's circuits are
 #    built: minutes, and several GiB);
-# 4. the golden fixtures, `proof/fixtures` (`fixtures`: it proves,
+# 5. the golden fixtures, `proof/fixtures` (`fixtures`: it proves,
 #    under the 12 GiB limit `test-proof` names), and the proving gates'
 #    counts over them, `proof/counts.txt`: a statement judged
 #    and refined on the JAM-only host, the one-segment masked wrap's verify
 #    (the heavy gates' counts and the node's,
 #    `node/kernel-tests/tests/counts.txt`, are a proving run's: `just
 #    repin-proof`);
-# 5. the conformance vectors over them, `tools/kreivo/conformance`
+# 6. the conformance vectors over them, `tools/kreivo/conformance`
 #    (`conformance`);
-# 6. the lock `check-kit` builds the kit on, `proof/kit/Cargo.lock`
+# 7. the lock `check-kit` builds the kit on, `proof/kit/Cargo.lock`
 #    (`kit-lock`).
 # Before them, the side workspaces' lock files (`locks`), which the Wasm
 # blob is built on.
@@ -439,7 +452,7 @@ blobs-lock: build-blobs
 # which a circuit change moves by hand; and the fuzz targets' replay
 # corpora (`proof/fuzz/replay/*.tar`, `node/fuzz/replay/*.tar`),
 # which are kept, not generated. Last, the stores that moved are listed.
-repin: locks blobs-lock
+repin: locks blobs-lock facility-release
     with-env { VOS_PINS: "write" } { cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned }
     cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion constants:: -- --test-threads=1 }
@@ -453,7 +466,7 @@ repin: locks blobs-lock
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion masked::the_masked_wrap_verifies_on_the_jam_only_host -- --exact }
     just conformance
     just kit-lock
-    let moved = (git status --porcelain -- blobs.lock node/light/tests/device.pins \
+    let moved = (git status --porcelain -- blobs.lock node/light/android/release node/light/tests/device.pins \
         proof/recursion/src/constants.rs node/kernel-tests/src/constants.rs proof/fixtures \
         proof/counts.txt tools/kreivo/conformance \
         proof/kit/Cargo.lock proof/wrap-verifier/wasm/blob/Cargo.lock proof/fuzz/Cargo.lock proof/kit/tool/Cargo.lock \
@@ -504,10 +517,120 @@ test-light-tor:
 
 # The gateway's SSH port and its `vos-api` subsystem (`vos-gateway`'s
 # `ssh` feature), on s4-server, a dependency built apart from the default
-# workspace build.
+# workspace build. Then the demo on a local
+# space (`node/gateway/demo`, outside the workspace): a headless s4 client
+# enrolling, signing in and paying through the SSH port, proving with the
+# device library through s4's `vos.credential` facility.
 test-gateway-ssh: build-test-actors build-programs
     cargo clippy -p vos-gateway --features ssh --all-targets --quiet -- -D warnings
     cargo test -p vos-gateway --features ssh
+    cargo clippy --manifest-path node/gateway/demo/Cargo.toml --all-targets --quiet -- -D warnings
+    cargo test --manifest-path node/gateway/demo/Cargo.toml --lib --bins --test e2e --test home
+
+# The `vos.credential` facility (`node/light/android`, outside the
+# workspace, on s4's crates): its lints and its
+# suites with the `android` feature, as the app's `:vos` process builds
+# it; among them `tests/release.rs`, which holds the release artifacts it
+# embeds to this tree's guests.
+# Among them too, `tests/pin.rs` (every s4 revision named is one) and the
+# JNI table's (every Java `native` declaration is one of `natives!`); and
+# the facility's own interface's round trip on a JVM when the JDK and the
+# SDK are here (`facility-contract`).
+test-facility: build-programs
+    cargo clippy --manifest-path node/light/android/Cargo.toml --features android,testing --all-targets --quiet -- -D warnings
+    cargo test --manifest-path node/light/android/Cargo.toml --features android,testing
+    just facility-contract
+
+# The facility's own interface (`IVosPersonal`, the AAR's `src/main/aidl`)
+# on a JVM: its parcelables, generated by the SDK's `aidl` beside s4's
+# contract's, round-tripped through `vos_facility::personal::contract`'s
+# types (`tests/jvm.rs`, on s4's harness). Skipped, and said, without the
+# SDK's `aidl` or a JDK, as s4's `android-contract` needs them too.
+facility-contract:
+    let sdk = ($env.ANDROID_HOME? | default ($env.ANDROID_SDK_ROOT? | default "/opt/android-sdk")); \
+    let java = ($env.S4_ANDROID_JAVA_HOME? | default ($env.JAVA_HOME? | default "/usr/lib/jvm/java-17-openjdk")); \
+    if not (($"($sdk)/build-tools/36.1.0/aidl" | path exists) and ($"($java)/bin/javac" \
+        | path exists)) { print -e $"facility-contract SKIPPED: no aidl under ($sdk) or no javac under ($java)" } else \
+        { with-env { ANDROID_HOME: $sdk, JAVA_HOME: $java, ANDROID_BUILD_TOOLS_VERSION: "36.1.0" } { \
+        cargo test --manifest-path node/light/android/Cargo.toml --features jvm --test jvm } }
+
+# Pin s4 at `rev` (a full commit id) everywhere VOS names it: the
+# workspace's `s4-server`, the facility's and the demo's crates (outside
+# the workspace), each lockfile moved with it. The facility's
+# `tests/pin.rs` fails while any two differ.
+pin-s4 rev:
+    if not ("{{rev}}" =~ '^[0-9a-f]{40}$') { error make { msg: "a full 40-digit commit id" } }; \
+    for manifest in [Cargo.toml node/light/android/Cargo.toml node/gateway/demo/Cargo.toml] { open --raw $manifest \
+        | str replace --all --regex '(git = "https://codeberg.org/Virto/s4", rev = ")[0-9a-f]{40}"' ('${1}' + \
+        "{{rev}}" + '"') | save --force --raw $manifest }; \
+    cargo update -p s4-server; \
+    cargo update --manifest-path node/light/android/Cargo.toml -p s4-protocol -p s4-credential-contract -p s4-server; \
+    cargo update --manifest-path node/gateway/demo/Cargo.toml -p s4-protocol -p s4-credential-contract -p s4-server; \
+    print $"s4 pinned at {{rev}}"
+
+# The facility's release artifacts (`node/light/android/release`) written
+# anew from this tree's guests: the stock kernels' (`auth.device`,
+# `owner.device`, from the credential actor), the default agent's program,
+# linked, and the light node's local actors' packages. After a change that
+# moves a guest, which `test-facility` then fails on.
+facility-release: build-programs
+    cargo run --manifest-path node/light/android/Cargo.toml --example release
+
+# The facility's Android library, for s4's `-Ps4Vos` build: the facility's
+# native library for ARM64 (the NDK s4 builds with, Android 11 and later),
+# its `:vos` process and the personal space's screens, compiled against
+# the credential contract's UI side of the s4 checkout the facility's crate
+# names, and published to the local Maven repository `out`
+# (`team.virto.vos:facility`). Each `native` method of its classes is
+# checked against the library's exports, as s4's `android-jni` checks its
+# own. Then, in s4: `just android-build-vos <out>`.
+android-facility out="target/android/maven":
+    #!/usr/bin/env nu
+    let sdk = ($env.ANDROID_HOME? | default ($env.ANDROID_SDK_ROOT? | default "/opt/android-sdk"))
+    $env.ANDROID_HOME = $sdk
+    $env.ANDROID_NDK_HOME = $"($sdk)/ndk/28.2.13676358"
+    $env.JAVA_HOME = ($env.S4_ANDROID_JAVA_HOME? | default ($env.JAVA_HOME? | default "/usr/lib/jvm/java-17-openjdk"))
+    let manifest = "node/light/android/Cargo.toml"
+    let contract = (cargo metadata --manifest-path $manifest --format-version 1 | from json | get packages | where name == "s4-credential-contract" | get manifest_path.0)
+    let s4 = ($contract | path dirname | path dirname)
+    let jni = ("target/android/jni" | path expand)
+    let out = ("{{out}}" | path expand)
+    cargo ndk -t arm64-v8a -P 30 -o $jni build --manifest-path $manifest --lib --release --features android
+    let nm = $"($env.ANDROID_NDK_HOME)/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+    let exported = (^$nm -D --defined-only $"($jni)/arm64-v8a/libvos_facility.so" | lines | each {|line| $line | split row " " | last })
+    let mangle = {|name| $name | str replace --all "_" "_1" }
+    mut failures = []
+    mut checked = 0
+    for file in (glob node/light/android/aar/src/main/java/**/*.java) {
+        let source = (open --raw $file)
+        let natives = ($source | parse --regex '\bnative\s+[\w<>\[\]]+\s+(?<method>\w+)\s*\(' | get method)
+        if ($natives | is-empty) { continue }
+        let package = ($source | parse --regex 'package\s+(?<name>[\w.]+)\s*;' | get name.0)
+        let class = ($file | path parse | get stem)
+        let constants = ($source | parse --regex 'static final String (?<id>\w+) = "(?<value>[^"]+)"')
+        let loads = ($source | parse --regex 'System\.loadLibrary\((?<arg>[^)]*)\)' | get arg | each {|arg|
+            if ($arg | str starts-with '"') { $arg | str trim --char '"' } else { $constants | where id == $arg | get -o value.0 }
+        } | compact | uniq)
+        if $loads != ["vos_facility"] {
+            $failures = ($failures | append $"($class) declares native methods but loads ($loads | str join ', '), not vos_facility")
+            continue
+        }
+        let prefix = $"Java_($package | split row '.' | each {|part| do $mangle $part } | str join '_')_(do $mangle $class)_"
+        for method in $natives {
+            $checked = $checked + 1
+            if $"($prefix)(do $mangle $method)" not-in $exported {
+                $failures = ($failures | append $"($class).($method) is not exported by libvos_facility.so")
+            }
+        }
+    }
+    if $checked == 0 { error make { msg: "no native methods found: the check reads nothing" } }
+    if not ($failures | is-empty) {
+        $failures | each {|failure| print -e $failure }
+        error make { msg: $"($failures | length) JNI binding failures" }
+    }
+    print $"($checked) native methods bound to libvos_facility.so"
+    ^$"($s4)/client/android/gradlew" -p node/light/android/aar --project-cache-dir target/android/gradle/cache $"-Ps4=($s4)" $"-PjniLibs=($jni)" $"-Prepository=($out)" testDebugUnitTest publish
+    print $"team.virto.vos:facility in ($out); in s4: just android-build-vos ($out)"
 
 # The default agent as a service on a local PolkaJam testnet, which it
 # starts and stops: a workflow suspended in one work package and resumed in
@@ -597,6 +720,9 @@ _forbidden +gates:
         [debug-internals "--manifest-path proof/wrap-verifier/wasm/blob/Cargo.toml --locked"] \
         [test-device-format "--workspace"] \
         [test-device-format "-p vos-cli --features prover"] \
+        [test-device-format "--manifest-path node/light/android/Cargo.toml --features android"] \
+        [test-device-format "--manifest-path node/gateway/demo/Cargo.toml"] \
+        [light-app "--manifest-path node/light/android/Cargo.toml --features android"] \
         [light-app "-p vos-light"] \
         [store-dump "-p vos-cli"] \
         [store-dump "-p vos-cli --features prover"] \
@@ -665,8 +791,8 @@ check-release-names:
 # workspace member; `venue-model`: those and `vos-statement`'s
 # `model-judge` in neither the node, the `vos` binary nor the JAM
 # statements service's program, which the development tools' harnesses
-# link), the light node's app (`light-app`: the light library's own build
-# holds no `vos-testkit`), and the guests' heap peak
+# link), the light node's app (`light-app`: neither the Android build nor
+# the light library's own holds `vos-testkit`), and the guests' heap peak
 # (`heap-peak`: `vos-statement`'s and the JAM statements service's, a
 # measurement build's, in no workspace member's, the `vos` binary's with
 # the prover nor the venues' guests' builds).
@@ -992,8 +1118,8 @@ check-programs:
 # that differ from `base` and of every package depending on them
 # (`tools/gates/changed.nu`), each test in nextest's `default` profile,
 # which leaves the heavy binaries out. The suites that prove (the proof
-# crate's but its native verifier's, the bench's and the agent's kernels')
-# are left to `gate` and `slow`. The guests are built
+# crate's but its native verifier's, the bench's, the agent's kernels' and
+# the phone bench's) are left to `gate` and `slow`. The guests are built
 # when a package that runs them is tested: the venues' refine programs for
 # the statement's crates, the test actors and the agent's programs for the
 # testkit and every package depending on it.
@@ -1003,7 +1129,7 @@ check base="origin/master": fmt-check
         let selected = ($changed.stdout | lines); \
         if ($selected | is-empty) { print "check: no workspace package differs from {{base}}" } else { \
         cargo clippy ...($selected | each {|p| [-p $p] } | flatten) --all-targets --quiet -- -D warnings; \
-        let tested = ($selected | where {|p| $p not-in [vos-pvm-proof vos-pvm-bench vos-kernel-tests] }); \
+        let tested = ($selected | where {|p| $p not-in [vos-pvm-proof vos-pvm-bench vos-kernel-tests vos-phone] }); \
         if ($tested | any {|p| $p in [vos-statement vos-statement-service] }) { \
         just build-model-judge build-statement-service }; \
         let loaders = (cargo tree --workspace -i vos-testkit -e normal,build,dev --prefix none | lines \
@@ -1023,21 +1149,22 @@ check base="origin/master": fmt-check
 # suites that share their proofs in one process; the proof crate's library
 # tests, its native verifier's and its doc tests; the guests' heap peak;
 # the doc tests; then the suites outside the workspace's default build
-# (the gateway's onion and SSH ports, the light node's Tor
-# client), the reads at a cut and the slow
+# (the gateway's onion and SSH ports with the demo, the light node's Tor
+# client, the `vos.credential` facility), the reads at a cut and the slow
 # fault runs.
 gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-actors build-programs
-    cargo nextest run --profile gate --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
+    cargo nextest run --profile gate --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash
     cargo test -p vos-pvm-recursion --test recursion --test gates -- --test-threads=4 --skip wrap_files::
     cargo nextest run --profile gate -p vos-pvm-proof --lib --test verifier
     cargo test -p vos-pvm-proof --doc
     cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
-    cargo test --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures --doc
+    cargo test --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures --doc
     just test-gateway-onion
     just test-light-tor
     just test-gateway-ssh
+    just test-facility
     just test-reads
     just test-faults
 
