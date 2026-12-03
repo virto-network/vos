@@ -3149,17 +3149,31 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-pvm-final-verifier"
+name = "vos-pvm-poseidon2"
+version = "0.1.0"
+
+[[package]]
+name = "vos-pvm-recursion-air"
+version = "0.1.0"
+dependencies = [
+ "num-traits",
+ "stwo",
+ "stwo-constraint-framework",
+ "vos-pvm-poseidon2",
+]
+
+[[package]]
+name = "vos-pvm-wrap-verifier"
 version = "0.1.0"
 dependencies = [
  "num-traits",
  "serde",
  "stwo",
- "vos-pvm-recair-air",
+ "vos-pvm-recursion-air",
 ]
 
 [[package]]
-name = "vos-pvm-final-verifier-wasm-run"
+name = "vos-pvm-wrap-verifier-wasm-run"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3172,25 +3186,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-pvm-poseidon2"
-version = "0.1.0"
-
-[[package]]
-name = "vos-pvm-recair-air"
-version = "0.1.0"
-dependencies = [
- "num-traits",
- "stwo",
- "stwo-constraint-framework",
- "vos-pvm-poseidon2",
-]
-
-[[package]]
 name = "vos-statement"
 version = "0.1.0"
 dependencies = [
  "vos-anchor",
- "vos-pvm-final-verifier",
+ "vos-pvm-wrap-verifier",
 ]
 
 [[package]]

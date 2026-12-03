@@ -4,12 +4,12 @@
 # instructions over seeds, which move by an instruction or so from run to
 # run); `VOS_PINS=write` on the test
 # that measures it writes it (`just repin`). JAM gas on the JAM-only host
-# (`final-verify.elf`, `statement-service.elf`), Wasm instructions under the
+# (`model-judge.elf`, `statement-service.elf`), Wasm instructions under the
 # PVF's semantics (`just judge-wasm`'s blob).
-masked-wrap-verify-gas 60670807
-masked-wrap-verify-gas-max 61576234
-masked-wrap-verify-gas-worst 63410006
+masked-wrap-verify-gas 60670289
+masked-wrap-verify-gas-max 61575716
+masked-wrap-verify-gas-worst 63409488
 masked-wrap-wasm-instructions-max 33421566
 masked-wrap-wasm-instructions-worst 34415554
-statement-judged-gas 62221172
-statement-service-refine-gas 62250602
+statement-judged-gas 62220451
+statement-service-refine-gas 62250084
