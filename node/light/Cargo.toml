@@ -98,10 +98,8 @@ hmac = { version = "0.12", optional = true }
 [dev-dependencies]
 # The release build, as the tests compute the artifacts.
 vos-light = { path = ".", features = ["release"] }
-# The guest programs' ELFs, and their methods by name.
+# The guest programs' ELFs, and their methods by name; the crash rounds.
 vos-testkit = { path = "../../agent/testkit" }
-# The crash rounds.
-vos-checker = { path = "../checker" }
 tempfile = "3"
 # The pinned device programs' ids (`tests/device.pins`).
 hex = "0.4"

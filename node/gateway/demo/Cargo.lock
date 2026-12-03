@@ -8657,6 +8657,7 @@ version = "0.1.0"
 dependencies = [
  "blake2 0.10.6",
  "ed25519-dalek",
+ "tempfile",
  "vos-abi",
  "vos-pvm",
  "vos-pvm-compiler",

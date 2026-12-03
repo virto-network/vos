@@ -8734,7 +8734,6 @@ dependencies = [
  "vmls",
  "vos-abi",
  "vos-api",
- "vos-checker",
  "vos-exec",
  "vos-light",
  "vos-pvm",

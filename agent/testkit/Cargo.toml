@@ -22,11 +22,12 @@ vos-abi = { workspace = true }
 vos-wire = { workspace = true }
 # A personal agent's calls and queries checked as ingress checks them.
 ed25519-dalek = "3"
+# The crash rounds' directory.
+tempfile = "3"
 
 [dev-dependencies]
 lz4_flex = "0.13"
 proptest = "1"
-tempfile = "3"
 vos-jam = { workspace = true }
 vos-pvm-poseidon2 = { workspace = true }
 vos-pvm-precompiles = { workspace = true }

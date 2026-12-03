@@ -26,7 +26,6 @@
 pub mod calls;
 pub mod carriers;
 mod client;
-pub mod crash;
 pub mod hooks;
 pub mod hub;
 mod model;
@@ -35,7 +34,7 @@ pub mod rounds;
 pub mod spaces;
 pub mod watch;
 
-pub use vos_testkit::programs;
+pub use vos_testkit::{Random, crash, programs};
 
 pub use client::tours::{Touring, check_tallies};
 pub use client::{Client, PAUSING, clients};
@@ -48,27 +47,6 @@ use vos_abi::ids::AgentId;
 use vos_abi::records::unstored;
 use vos_abi::{Decode, keys};
 use vos_node::store::{Fjall, Snapshot};
-
-/// A small seeded generator, so a failing run can be run again.
-pub struct Random(pub u64);
-
-impl Random {
-    /// The generator from `seed`, made odd: a state of zero never moves.
-    pub fn new(seed: u64) -> Self {
-        Self(seed | 1)
-    }
-
-    pub fn draw(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    pub fn below(&mut self, bound: u64) -> u64 {
-        self.draw() % bound
-    }
-}
 
 /// Whether `done` holds within `within`, checking every 5 ms, the wait
 /// [watched](watch) by where it was called from.
