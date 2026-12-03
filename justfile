@@ -697,6 +697,8 @@ _forbidden +gates:
         [tools "-p vos-cli --features prover"] \
         [tools "-p vos-node"] \
         [tools "-p vos-node --features prover"] \
+        [tools "-p vos-pvm-device"] \
+        [tools "-p vos-statement-service --features pvm-guest"] \
         [venue-mock "--workspace"] \
         [venue-model "-p vos-cli"] \
         [venue-model "-p vos-cli --features prover"] \
@@ -721,6 +723,7 @@ _forbidden +gates:
         [test-device-format "--manifest-path node/light/android/Cargo.toml --features android"] \
         [test-device-format "--manifest-path node/gateway/demo/Cargo.toml"] \
         [light-app "--manifest-path node/light/android/Cargo.toml --features android"] \
+        [light-app "-p vos-light"] \
         [store-dump "-p vos-cli"] \
         [store-dump "-p vos-cli --features prover"] \
         [store-dump "-p vos-node"] \
@@ -788,11 +791,11 @@ check-release-names:
 # workspace member; `venue-model`: those and `vos-statement`'s
 # `model-judge` in neither the node, the `vos` binary nor the JAM
 # statements service's program, which the development tools' harnesses
-# link), the light node's app (`light-app`: the Android build holds no
-# `vos-testkit`), and the guests' heap peak (`heap-peak`:
-# `vos-statement`'s and the JAM statements service's, a measurement
-# build's, in no workspace member's, the `vos` binary's with the prover
-# nor the venues' guests' builds).
+# link), the light node's app (`light-app`: neither the Android build nor
+# the light library's own holds `vos-testkit`), and the guests' heap peak
+# (`heap-peak`: `vos-statement`'s and the JAM statements service's, a
+# measurement build's, in no workspace member's, the `vos` binary's with
+# the prover nor the venues' guests' builds).
 check-no-leaks: (_forbidden "tools" "venue-model" "venue-mock" "seeded-masks" "debug-internals" "test-device-format" "light-app" "store-dump" "heap-peak") _seeded-masks-unimplied _debug-names-absent
     print "no test seam, debug output, test device format, store dump, heap peak, model venue or development tool in a production build"
 
