@@ -1,0 +1,79 @@
+error[E0277]: the trait bound `notes::Tag: Method` is not satisfied
+  --> tests/compile_fail/command_calls_merge.rs:19:53
+   |
+19 |             .call(Ref::<Notes>::new(InstanceId(1)), notes::Tag { tag })
+   |              ----                                   ^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |              |
+   |              required by a bound introduced by this call
+   |
+help: the trait `Method` is not implemented for `notes::Tag`
+  --> tests/compile_fail/command_calls_merge.rs:8:1
+   |
+ 8 | #[messages]
+   | ^^^^^^^^^^^
+help: the trait `Method` is implemented for `Relay`
+  --> tests/compile_fail/command_calls_merge.rs:8:1
+   |
+ 8 | #[messages]
+   | ^^^^^^^^^^^
+   = note: there's an inherent method on `vos_sdk::context::Query<Notes>` of the same name, which can be auto-dereferenced from `&vos_sdk::context::Query<A>`
+note: required by a bound in `vos_sdk::context::Command::<A>::call`
+  --> src/context.rs
+   |
+   |     pub async fn call<M: Method>(
+   |                          ^^^^^^ required by this bound in `Command::<A>::call`
+   = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: to access the inherent method on `vos_sdk::context::Query<Notes>`, use the fully-qualified path
+   |
+18 -         let _ = ctx
+19 -             .call(Ref::<Notes>::new(InstanceId(1)), notes::Tag { tag })
+18 +         let _ = vos_sdk::context::Query::call(&ctx, Ref::<Notes>::new(InstanceId(1)), notes::Tag { tag })
+   |
+
+error[E0277]: the trait bound `notes::Tag: Method` is not satisfied
+  --> tests/compile_fail/command_calls_merge.rs:18:17
+   |
+18 |           let _ = ctx
+   |  _________________^
+19 | |             .call(Ref::<Notes>::new(InstanceId(1)), notes::Tag { tag })
+   | |_______________________________________________________________________^ unsatisfied trait bound
+   |
+help: the trait `Method` is not implemented for `notes::Tag`
+  --> tests/compile_fail/command_calls_merge.rs:8:1
+   |
+ 8 | #[messages]
+   | ^^^^^^^^^^^
+help: the trait `Method` is implemented for `Relay`
+  --> tests/compile_fail/command_calls_merge.rs:8:1
+   |
+ 8 | #[messages]
+   | ^^^^^^^^^^^
+note: required by a bound in `vos_sdk::context::Command::<A>::call`
+  --> src/context.rs
+   |
+   |     pub async fn call<M: Method>(
+   |                          ^^^^^^ required by this bound in `Command::<A>::call`
+   = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `notes::Tag: Method` is not satisfied
+  --> tests/compile_fail/command_calls_merge.rs:20:14
+   |
+20 |             .await;
+   |              ^^^^^ unsatisfied trait bound
+   |
+help: the trait `Method` is not implemented for `notes::Tag`
+  --> tests/compile_fail/command_calls_merge.rs:8:1
+   |
+ 8 | #[messages]
+   | ^^^^^^^^^^^
+help: the trait `Method` is implemented for `Relay`
+  --> tests/compile_fail/command_calls_merge.rs:8:1
+   |
+ 8 | #[messages]
+   | ^^^^^^^^^^^
+note: required by a bound in `vos_sdk::context::Command::<A>::call`
+  --> src/context.rs
+   |
+   |     pub async fn call<M: Method>(
+   |                          ^^^^^^ required by this bound in `Command::<A>::call`
+   = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)
