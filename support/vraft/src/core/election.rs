@@ -116,9 +116,10 @@ impl<N: NodeId> Core<N> {
     }
 
     /// A replica at the last term there is campaigns no more: no term
-    /// follows it.
+    /// follows it. Nor does one whose log is full: it could not append the
+    /// entry a new leader starts its term with.
     fn start_pre_election(&mut self) {
-        let Some(next_term) = self.term.checked_add(1) else {
+        let (Some(next_term), Some(_)) = (self.term.checked_add(1), self.log.next_index()) else {
             self.step_down();
             return;
         };
@@ -143,7 +144,7 @@ impl<N: NodeId> Core<N> {
     }
 
     fn start_election(&mut self) {
-        let Some(term) = self.term.checked_add(1) else {
+        let (Some(term), Some(_)) = (self.term.checked_add(1), self.log.next_index()) else {
             self.step_down();
             return;
         };
@@ -182,13 +183,18 @@ impl<N: NodeId> Core<N> {
     }
 
     fn become_leader(&mut self) {
+        // A candidate's log does not grow, so the room it campaigned with
+        // is still there.
+        let Some(index) = self.log.next_index() else {
+            self.step_down();
+            return;
+        };
         self.role = Role::Leader;
         self.led = Some(self.term);
         self.votes.clear();
         self.seen_leader = Some(self.cfg.me);
         // A new leader commits an entry of its own term before it serves
         // reads, so no read sees state a later leader could revert.
-        let index = self.log.last_index() + 1;
         let check_quorum_due = self.now + self.cfg.election_timeout_ms.1;
         self.leading = Some(LeaderState::new(check_quorum_due, index));
         self.rebuild_leader_tracking();

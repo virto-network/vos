@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use crate::config::NodeId;
 use crate::core::ActiveConfigRecord;
-use crate::log_entry::{EntryKind, LogEntry};
+use crate::log_entry::{EntryKind, LAST_INDEX, LogEntry};
 
 /// Bytes an entry costs the cache beyond its payload.
 const ENTRY_OVERHEAD: usize = 64;
@@ -46,6 +46,9 @@ pub(crate) fn entry_bytes<N: NodeId>(entry: &LogEntry<N>) -> usize {
         }
 }
 
+/// Every index it holds, the snapshot's included, is at most
+/// [`LAST_INDEX`]: the core refuses whatever would place one past it, so
+/// `index + 1` never overflows here.
 #[derive(Debug, Clone)]
 pub(crate) struct LogView<N: NodeId> {
     snap_index: u64,
@@ -105,6 +108,11 @@ impl<N: NodeId> LogView<N> {
 
     pub(crate) fn last_index(&self) -> u64 {
         self.last
+    }
+
+    /// The index the next entry takes, if the log has room for one.
+    pub(crate) fn next_index(&self) -> Option<u64> {
+        (self.last < LAST_INDEX).then(|| self.last + 1)
     }
 
     pub(crate) fn last_term(&self) -> u64 {

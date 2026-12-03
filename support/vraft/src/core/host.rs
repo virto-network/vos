@@ -10,7 +10,8 @@ use crate::role::Role;
 impl<N: NodeId> Core<N> {
     /// Whether a tick at `now` would start a campaign, or a campaign's
     /// next round: a member that does not lead, can write, holds the log it
-    /// held before any wipe, and whose election deadline is due.
+    /// held before any wipe, has a term and a log index left to take, and
+    /// whose election deadline is due.
     pub fn campaign_due(&self, now: u64) -> bool {
         self.role != Role::Leader
             && now.max(self.now) >= self.election_deadline
@@ -18,6 +19,7 @@ impl<N: NodeId> Core<N> {
             && !self.writer_stalled
             && !self.short_of_floor()
             && self.term < u64::MAX
+            && self.log.next_index().is_some()
     }
 
     /// Put off a campaign due at `now` until `until`: a host that bounds
