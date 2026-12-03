@@ -17,7 +17,7 @@ default:
 # `kit-lock`, `facility-release`), the benches, what needs a PolkaJam
 # testnet (`jam-testnet`, `jam-statements-testnet`, `e2e-chain`), an
 # aarch64 toolchain (`repro-aarch64`), the Android SDK (`android-facility`,
-# `phone`) or a release (`vendor-verifier`).
+# `phone`) or a release (`release`, `vendor-verifier`).
 
 # A guest build for the PVM: the statement's target, its standard library
 # built from source. Every guest and blob build sets `CARGO_INCREMENTAL` to
@@ -1184,6 +1184,15 @@ slow mode="medium":
     if "{{mode}}" == "full" { with-env { LEAKAGE_N: "2000", LEAKAGE_WRAP_N: "32", LEAKAGE_SEGMENT_N: "256" } { just test-proof } } else { just test-proof }
     just check-release-names
     just fuzz (if "{{mode}}" == "full" { 300 } else { 60 })
+
+# The static x86-64 builds the scale test deploys (`tools/scale`): `vos`
+# and `vos-scale` for musl, from the lock file, each built alone so the
+# harness's dependencies never unify into the node's. Not incremental: the
+# release profile's code, as shipped.
+release:
+    with-env { CARGO_INCREMENTAL: "0" } { cargo build --release --locked --target x86_64-unknown-linux-musl -p vos-cli }
+    with-env { CARGO_INCREMENTAL: "0" } { cargo build --release --locked --target x86_64-unknown-linux-musl -p vos-scale }
+    just _names-absent target/x86_64-unknown-linux-musl/release/vos
 
 # Use the repository's hooks, which run only once this sets them:
 # `fmt-check` before a commit, `check` before a push of HEAD from a tree

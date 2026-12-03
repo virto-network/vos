@@ -9045,6 +9045,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-scale"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ed25519-dalek",
+ "hex",
+ "libc",
+ "mimalloc",
+ "quinn",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "vnet",
+ "vos-abi",
+ "vos-api",
+ "vos-checker",
+ "vos-gateway",
+ "vos-node",
+ "vos-pvm",
+ "vos-wire",
+]
+
+[[package]]
 name = "vos-sdk"
 version = "0.1.0"
 dependencies = [
