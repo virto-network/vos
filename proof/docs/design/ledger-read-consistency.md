@@ -6,7 +6,7 @@ same-key row's value, the ledger is sorted by `(key, ts)`, and `is_write`
 is in the logup tuple. This is the column→trace half of the boundary
 public-input binding: without it `final_state.registers` (and so the
 io-hash in φ9..φ12, which the closing read pins) would be forgeable. The
-gates are `tests/gates/ledger_readconsistency_gate.rs`.
+gates are `segment/tests/gates/ledger_readconsistency_gate.rs`.
 
 As built, the design below differs in three ways: (1) the sortedness
 range-check is a self-contained **boolean bit-decomposition**, not
@@ -37,7 +37,7 @@ that pins `final_state.registers`, hence the io-hash. A negative test that
 forges the *side-note* and then runs the honest trace filler exercises the
 filler, not the constraint; a gate must tamper the trace itself.
 
-### Gate tests — `tests/gates/ledger_readconsistency_gate.rs`
+### Gate tests — `segment/tests/gates/ledger_readconsistency_gate.rs`
 
 Each builds an HONEST `ComponentTrace`, tampers a read row's cells
 (bypassing the filler — exactly what a from-scratch prover does), and
@@ -148,7 +148,7 @@ recompute push it:
 - **`RegisterMemoryClosingChip`** — the closing producer: `is_write = 0`
   (closing reads);
 - **`RegisterMemoryChip`** (consumer) — its `IsWrite` column;
-- **`src/boundary_binding.rs`** — `expected_register_file_sum` takes
+- **`segment/src/boundary_binding.rs`** — `expected_register_file_sum` takes
   `is_write`: 1 for the boundary chip, 0 for the closing chip.
 
 The ledger's `IsWrite` column is filled from `entry.is_write`

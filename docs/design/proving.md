@@ -15,7 +15,7 @@ proofs a phone makes. The recursion AIR's own design is
   [measured] number with no hardware or date ran on the x86 dev machine,
   on or before 2026-11-01.
 - **How a number was built and where it is measured:** the proving
-  times and memory the prover's tests print (`pvm/proof/tests/common`'s
+  times and memory the prover's tests print (`vos-pvm-proof-testkit`'s
   `measured` and `Totals::report`: the segments', leaves', folds' and
   wraps') are a `cargo test` binary's: the test profile (`opt-level = 3`
   for the proof crates alone, the root `Cargo.toml`; debug assertions and
@@ -27,7 +27,7 @@ proofs a phone makes. The recursion AIR's own design is
   Gray Paper v0.8.0's refine calls at its tariff, where a VOS node's
   refine host charges the VOS profile's 10 for `gas` and `log` and its
   accumulate host a flat 10 for every call;
-  `vos-pvm-recair`'s `recursion` test, in
+  `vos-pvm-recursion`'s `recursion` test, in
   `gate`; the fixtures' gas, `vos-statement`'s `fixtures` test, in
   `check`; the Wasm counts, `just judge-wasm`), or **[node side]**: the
   node side's tests and tools (`node/kernel-tests`' kernels and
@@ -220,7 +220,7 @@ attribution). Its full design is `recursion-air.md`.
   regions of pages: two readable (the read-only data, the argument
   window) and two writable (the read-write data with its heap, the
   stack). Their bounds are MEMORY_PAGE's preprocessed columns
-  (`pvm/proof/src/chips/memory_page.rs`), so the preprocessed root, and
+  (`proof/segment/src/chips/memory_page.rs`), so the preprocessed root, and
   through it the program id, pins them: they are part of the program's
   identity. A write to a readable page, or a touch of an unmapped one,
   cannot be proved.
@@ -269,7 +269,7 @@ attribution). Its full design is `recursion-air.md`.
   bitmask and jump table and takes its precompile records as a slice of
   each stream, so a class retried costs no copy of the program and no
   scan of the run's calls. The segment bench
-  (`pvm/proof/benches/segments.rs`, the release bench profile) traces a
+  (`proof/segment/benches/segments.rs`, the release bench profile) traces a
   loop of a witness read, a load, a store, a Poseidon2 call and a BLAKE2b
   compression; two runs each side, the window and proof digests equal on
   both [measured, sigma (i5-1340P, 16 threads, 31 GB), 2026-11-18;
@@ -322,7 +322,7 @@ attribution). Its full design is `recursion-air.md`.
   refuses a segment starting at ts 0 (memory-boundary anchoring): one of
   the ts's two wires has an inverse. The native verifier also bounds both
   boundary timestamps under 2^28, the ledgers' range; the leaf does not,
-  and rests on the fold chain from ts 1 (`pvm/proof/SECURITY.md`, "The
+  and rests on the fold chain from ts 1 (`proof/SECURITY.md`, "The
   leaf's binding").
 - **The halt flag holds** when `pc_out` equals a leaf-circuit constant,
   `PVM_HALT_ADDR` (2^32 − 2^16, `pvm/runtime/src/lib.rs:88`): the return
@@ -410,7 +410,7 @@ attribution). Its full design is `recursion-air.md`.
   - A fold uses under half of the shape, so a child could grow by about
     3,200 columns before the fold outgrows it.
   - A kernel that does not fit is refused (§3.3).
-- **Built** [measured, x86 dev machine, 2026-10-18; `vos-pvm-recair`'s
+- **Built** [measured, x86 dev machine, 2026-10-18; `vos-pvm-recursion`'s
   `fold`]:
   - a child's verification is 16,065 / 21,397 / 2,024 rows (its lifting
     height 2^19, 17 FRI layers, 486 sampled values at 3 points), and the
@@ -470,16 +470,16 @@ attribution). Its full design is `recursion-air.md`.
   is 103,748 bytes; on the JAM-only host the `valid` fixture's verify
   61.2M gas (61,182,113), a statement judged 62.8M (62,765,041) and the
   JAM statements service's refine of one 62.8M (62,792,328), the pins of
-  `pvm/proof/counts.txt`; over 12 seeds of the one-segment run's wrap
+  `proof/counts.txt`; over 12 seeds of the one-segment run's wrap
   (`just repin-proof`, sigma, 2026-11-18) the verify at most 62.1M gas
   and in Wasm under the PVF's semantics 35.2M instructions, at the fitted
   worst shape 63.9M gas and 36.2M instructions of the 50M budget;
 - **Built, format 39 at 24 queries** [measured, x86 dev machine,
   2026-10-19 and 2026-10-24], its proof decoded from a fixed layout
-  (`vos_pvm_final_verifier::masked`), never postcard:
+  (`vos_pvm_wrap_verifier::masked`), never postcard:
   - **the window kernel's wrap:** 148,868 bytes, proved in 7.44 s under
     load at a 3,627 MiB heap peak;
-  - **on the JAM-only host** (`final-verify.elf`, Blake2b-256 in
+  - **on the JAM-only host** (`model-judge.elf`, Blake2b-256 in
     software, the guests' allocator a bump over its arena): the `valid`
     fixture's proof, 146,564 bytes in the fixtures of that measurement
     (A.6 gives the committed one's length), in 79.3M gas, the decode
@@ -572,7 +572,7 @@ pub struct Statement {
   program id is the venue's argument, never the caller's:** a venue that
   verified against the statement's or the proof's id would accept any
   kernel's proof. Each refusal has a class every venue reports alike
-  (`Refusal::code`, the final verifier's `Error::code` under it).
+  (`Refusal::code`, the wrap verifier's `Error::code` under it).
 - **`Seen` and time** (`vos_statement::seen_expiry`): a statement's entry
   may be dropped once its newest root is past `MaxRootAge`
   (`B_w + MaxRootAge`), since a replay then fails `0x5`.
@@ -613,11 +613,15 @@ pub struct Statement {
   transition: a proof's format number selects its channel and parameters
   from the registry (A.4). The statement id leaves the format out, so the
   transition is not a replay (above).
-- **The crates,** under `pvm/proof/`:
-  - `recair` (`vos-pvm-recair`): the recursion prover and its `Context`;
-  - `recair-air` (`vos-pvm-recair-air`): the components' constraint bodies,
-    no_std, with no prover dependency;
-  - `final-verifier` (`vos-pvm-final-verifier`): no_std, for x86, wasm32
+- **The crates,** under `proof/`, but `anchor`, which the actor ABI
+  re-exports, under `pvm/`:
+  - `segment` (`vos-pvm-proof`): the segment AIR, its prover and its
+    native verifier;
+  - `recursion` (`vos-pvm-recursion`): the recursion prover and its
+    `Context`;
+  - `recursion-air` (`vos-pvm-recursion-air`): the components'
+    constraint bodies, no_std, with no prover dependency;
+  - `wrap-verifier` (`vos-pvm-wrap-verifier`): no_std, for x86, wasm32
     and riscv64em-vos (the PVM target);
   - `anchor` (`vos-anchor`): `SpaceId` and the genesis it hashes, the
     window clock, root kinds, anchors, and the digests a venue checks
@@ -625,11 +629,11 @@ pub struct Statement {
     venue's id), no_std, with BLAKE2b its one dependency, and the golden
     vectors every venue computes alike;
   - `statement` (`vos-statement`): the types, the encoding, the io-hash
-    and the id, and the venue's check over `vos-pvm-final-verifier`, with no
+    and the id, and the venue's check over `vos-pvm-wrap-verifier`, with no
     other vos dependency than `vos-anchor`, which it re-exports, so Kreivo
     can depend on it; its `model` is a venue as plain data, which the
     fixtures are judged against, and its JAM refine program
-    (`final-verify.elf`) the harness's on the JAM-only host, which judges
+    (`model-judge.elf`) the harness's on the JAM-only host, which judges
     the fixtures and accepts nothing without a proof. It is not deployed
     as a venue; the JAM venue is the statements service;
   - `statement/service` (`vos-statement-service`): the JAM statements
@@ -645,7 +649,7 @@ pub struct Statement {
     s4's Android client loads) links;
   - the golden fixtures, under `fixtures` (A.6).
 
-  Every venue uses `final-verifier`, `anchor` and `statement`. The source
+  Every venue uses `wrap-verifier`, `anchor` and `statement`. The source
   uses no nightly feature: it builds on stable for x86 and wasm32, and the
   JAM build runs on the pinned nightly with build-std.
 
@@ -663,7 +667,7 @@ last for decades.**
   - **"Proven" bits** are the Johnson-bound count, including the DEEP,
     ALI and logup error terms, taken as the least term (soundcalc's
     rule). Every proven figure in this document is that rule's, for one
-    proof at its format's reference shape; `pvm/proof/SECURITY.md`'s
+    proof at its format's reference shape; `proof/SECURITY.md`'s
     format table gives the summed terms beside it, and no figure is a
     statement's. One tool computes both counts for a
     shape; the format tests pin its output, and the verifier checks
@@ -680,7 +684,7 @@ last for decades.**
 | device proofs (47; verified at ingress, never folded) | ≥ 100 / ≥ 60, with 2 bits of margin, counted on the masked shape | blowup 4, 47 queries, PoW 16, interaction PoW 8; variant (c), `h = 256` (§8, "The device parameters") | 110 / 62 (62.81, each) |
 | the final wrap, masked (39) | ≥ 104 / ≥ 63, the weakest inner format's | blowup 32 (log 5), 16 queries, PoW 26, plus interaction PoW 8; fold step 3, last layer 2^6; affine DEEP batching (§3.5); variant (c) | 106 / 65 (65.79) |
 
-- **The counts** are the security tool's (`pvm/proof/src/security.rs`) at
+- **The counts** are the security tool's (`proof/segment/src/security.rs`) at
   each format's reference shape [model], pinned by the format tests.
 - **The numbers:** 41 and 47 name the segment AIR's current form, the
   chip set the node's segments and the device shape share (§3.2), 47 with
@@ -741,7 +745,7 @@ last for decades.**
   - the fork's divergences (below);
   - the security tool's counts (`security.rs`), and the composition
     argument from one proof's figures to a statement's;
-  - the leaf's binding, the wrap, `vos-pvm-final-verifier` and
+  - the leaf's binding, the wrap, `vos-pvm-wrap-verifier` and
     `vos-statement`, and `derive` with the program id's derivation;
   - the mobile proofs: the masked chips
     (the blinding joined to each chip's last batch, the public sums); the
@@ -778,7 +782,7 @@ last for decades.**
     workspace's nightly; on the verify path, one redundant `into_iter`
     dropped from the DEEP quotients' sampling, the same iteration.
 
-  `pvm/proof/SECURITY.md` keeps the open items' detail (011–013).
+  `proof/SECURITY.md` keeps the open items' detail (011–013).
 
 ## 5. Masking [built: formats 39 and 47]
 
@@ -805,7 +809,7 @@ last for decades.**
   space re-checks at its ingress, never settlement.
 - **How:** variant (c) (each column randomized off its domain, below),
   under eight requirements, R1–R8, as the code names them
-  (`vos_pvm_recair::masked`):
+  (`vos_pvm_recursion::masked`):
   1. the rank check; the prover retries on R1's failure, a public event
      that leaks nothing;
   2. claimed sums blinded: one blinding QM31 a component on one row,
@@ -933,7 +937,7 @@ last for decades.**
   - proving time (mitigated by publishing at the window cadence);
   - the public fields the kernel declares.
 
-## 6. Verifiers [built: the final verifier, the statement, the JAM statements service and the venue rules; Kreivo's pallet proposed]
+## 6. Verifiers [built: the wrap verifier, the statement, the JAM statements service and the venue rules; Kreivo's pallet proposed]
 
 - **Peers:** native, on the same crate.
 - **Kreivo, a general-purpose pallet** [decided], `pallet-spaces`
@@ -987,20 +991,20 @@ last for decades.**
     The statement's words are an input to the verifier, never an output.
   - **Panic-free by construction:** a FRAME runtime cannot catch a panic
     (no unwinding on wasm32 without std; a panic aborts the block's
-    import), so no guard can wrap the decode and the verifier. The final
+    import), so no guard can wrap the decode and the verifier. The wrap
     verifier and the statement code must not panic on any input: the
     shape and sample checks (`check_shape`, `samples_fit`) refuse
     before Stwo reaches its indexing and `unwrap`s, and the statement's
-    decode bounds every count by the bytes left. The final verifier,
+    decode bounds every count by the bytes left. The wrap verifier,
     `vos-statement` and `vos-anchor` deny `unwrap`, `expect`, indexing,
     `panic` and unchecked arithmetic outside their tests; every such site
     on the fork's verify path at the pin is listed with its guard
-    (`SECURITY.md`, § Panic-freedom); the fuzz targets (`pvm/proof/fuzz`)
+    (`SECURITY.md`, § Panic-freedom); the fuzz targets (`proof/fuzz`)
     are replayed from their corpora in `just gate` and fuzzed a minute a
     target in `just slow`.
   - **Every re-pin is a governance event at every venue:** a segment
     format bump (any base-AIR hardening) changes every program id, and a
-    change to `recair`'s compiler or gate set changes every leaf-circuit
+    change to the recursion's compiler or gate set changes every leaf-circuit
     hash, `H_fold` and the pinned wrap root. That is the price of the next
     soundness fix.
   - **The anchor table is keyed by root kind too:** `Venue::anchored`
@@ -1016,7 +1020,7 @@ last for decades.**
   - **Its home:** `pallet-spaces`, in Kreivo, built by the Kreivo teammate
     from `spaces-pallet.md`, to replace pallet-communities later; the
     verifier stack vendored into Kreivo with a sync check against a VOS
-    tag (VOS's kit, `pvm/proof/kit`); frame-contrib and crates.io later.
+    tag (VOS's kit, `proof/kit`); frame-contrib and crates.io later.
 - **The JAM statements service** (`vos-statement-service`): a dedicated
   service; refine verifies anchors' signatures and statements (62.8M gas
   a statement on the JAM-only host [measured]; a report's accumulate has
@@ -1036,7 +1040,7 @@ last for decades.**
   driver, the service's client and `JamVenue` live in `tools/jam-dev`
   (`vos-jam-dev`), which serves the end-to-end tests and the testnets;
   neither `vos` nor `vos-node` depends on it, nor on anything under
-  `tools/` (`just check-no-tools`).
+  `tools/` (`just check-no-leaks`).
   A node reaches JAM later through an extension running a light node.
 - **Venues in the node:** a space anchors and submits at one venue, through
   a `VenueClient` (`vos-venue`: the trait, `ModelVenue`, the `AnchorQueue`
@@ -1183,7 +1187,7 @@ feed-forward. The `0x402` host call computes exactly `C`, so the
 actor's tree, the node and the phone agree word for word. `C` is a
 pseudo-compression (a preimage is one inverse permutation when both
 halves are free): safe in these fixed-depth trees and tagged chains, not
-a general two-input commitment for a kernel (`pvm/proof/SECURITY.md`).
+a general two-input commitment for a kernel (`proof/SECURITY.md`).
 - **A digest** is 8 M31 words. Its bytes are the words as little-endian
   `u32`s, 32 bytes; a decode refuses a word ≥ p.
 - **A tag** `T(name)` is the 8-word block `[t, 0, 0, 0, 0, 0, 0, 0]`, where
@@ -1999,7 +2003,7 @@ Each is stated, with its reason, in the section it governs:
 The specs the recursion, the venues and their tests are built to.
 
 **A.1 The transcript.** The in-AIR verifier replays the native
-verifier's (`verify_on` in `pvm/proof/src/standalone.rs`,
+verifier's (`verify_on` in `proof/segment/src/standalone.rs`,
 through `vos_pvm_proof::proof::replay_prefix`, then Stwo's `verify`), in
 this order:
 1. the domain, format and PCS configuration, then each chip's log size.
@@ -2019,7 +2023,7 @@ this order:
 The boundary states are mixed as bytes, every other value in 16-bit
 limbs (A.3). The boundary chips' claimed sums
 are recomputed from the boundary states
-(`check_boundary_claimed_sums` in `pvm/proof/src/boundary_binding.rs`) as
+(`check_boundary_claimed_sums` in `proof/segment/src/boundary_binding.rs`) as
 public logup terms. A
 transcript-equality test checks that the native and in-AIR channels draw
 alike.
@@ -2080,7 +2084,7 @@ alike.
   (16 limbs), 24 words at the wrap's reserved addresses 0–23, one word
   a wire. Its zero, one and `u` follow them.
 
-**A.4 The format registry,** `pvm/proof/src/format.rs`. Parameters
+**A.4 The format registry,** `proof/segment/src/format.rs`. Parameters
 as log blowup, queries, PoW, fold step, log last layer, interaction PoW;
 counts as conjectured / proven (the least term) at the reference shape
 [model]:
@@ -2109,11 +2113,11 @@ counts as conjectured / proven (the least term) at the reference shape
   next-row masks no constraint reads (§3.2), its chip set shared by the
   node's segments and the device shape; 32 and 39 prove the
   recursion AIR, 32's leaves verifying the segment AIR. A reserved entry is refused until its AIR and channel
-  exist. 32's exist: `vos-pvm-recair` proves and verifies its proofs
+  exist. 32's exist: `vos-pvm-recursion` proves and verifies its proofs
   natively, and the registry
   refuses it, as no verifier outside the recursion reads a leaf or a fold.
-  39 is admitted: `vos-pvm-recair` proves the wrap masked and
-  `vos-pvm-final-verifier` verifies it by its fixed layout; a segment
+  39 is admitted: `vos-pvm-recursion` proves the wrap masked and
+  `vos-pvm-wrap-verifier` verifies it by its fixed layout; a segment
   verifier takes only a segment format.
 
 **A.5 What may leave the prover role:**
@@ -2146,7 +2150,7 @@ its hex, its `Debug` list and, for a number, its digits and byte orders:
   high-entropy values and a run over small ones); the masked wrap's
   randomness (each attempt's entropy and seed, the witness digest, the
   blinding values, the seeds of the mask, salt and `R` columns), shown by
-  the prover's watch seam (`vos-pvm-recair`'s `watch`, a dev edge only);
+  the prover's watch seam (`vos-pvm-recursion`'s `watch`, a dev edge only);
   each debug output's text;
 - **the carriers, by reach:** what leaves the role (a venue's calls, every
   JAM package, extrinsic and work report as sent, the statements
@@ -2192,8 +2196,8 @@ its hex, its `Debug` list and, for a number, its digits and byte orders:
 - the same run under another accepted final format.
 
 Every venue judges them alike. A generator
-(`pvm/proof/tests/kernel/fixtures.rs`) makes them, regenerated at each
-format bump, and stores them under `pvm/proof/fixtures`. It proves a small
+(`proof/segment/tests/kernel/fixtures.rs`) makes them, regenerated at each
+format bump, and stores them under `proof/fixtures`. It proves a small
 kernel stating a fixed statement `S` (two roots of its space, a nonce, an
 output; its `public_args` a venue's id and a nonce, which the io-hash
 binds and no venue reads apart) in three segments, folds them and wraps
@@ -2211,7 +2215,7 @@ at window 42's boundary. 20 cases (`statements.cases`), each a venue's
 state, a statement, a proof or a patch of one, and its verdict; each but
 the accepted one a replay of an accepted statement with one thing
 changed. Every verdict is the same natively, in Wasm (PVF and client;
-`just judge-wasm`) and on the JAM-only host (`final-verify.elf`):
+`just judge-wasm`) and on the JAM-only host (`model-judge.elf`):
 
 | case | verdict | JAM-only host [measured, 2026-11-18] |
 |---|---|---|
@@ -2240,15 +2244,15 @@ changed. Every verdict is the same natively, in Wasm (PVF and client;
   lookup on the JAM-only host, and a proof longer than 140 KiB is refused
   before its lookup.
 - **The guests' size:** the JAM statements service's program is 391,784
-  bytes (the harnesses' `final-verify.elf`, 454,662) [measured,
+  bytes (the harnesses' `model-judge.elf`, 454,662) [measured,
   2026-10-24], within JAM's 4,000,000-byte bound on a
   service's code, its only size bound.
 
 **A.7 Budgets per node** [projected: the design's budgets], each beside
 what is measured. The tests hold tighter bounds of their own: the masked
 wrap's refuses past a 4,608 MiB heap peak or 8 GiB resident
-(`pvm/proof/tests/common/mod.rs`), its verify on the JAM-only host past
-125M gas (`vos-pvm-recair`'s `recursion` test) and a fixture's judgement
+(`vos-pvm-proof-testkit`), its verify on the JAM-only host past
+125M gas (`vos-pvm-recursion`'s `recursion` test) and a fixture's judgement
 there past 150M (`vos-statement`'s `fixtures` test); and `just
 test-proof` runs every prover suite under one 12 GiB `MemoryMax`, which a
 segment's measured 4.8 GiB fits (`recursion-air.md` §4.8), not its 24 GiB

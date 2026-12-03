@@ -2,7 +2,7 @@
 
 Which constraints and chips bind which PVM semantics in the segment
 AIR, and what stays outside the binding.  The format numbers and their
-parameters are in the registry, `src/format.rs`; the trust boundary is
+parameters are in the registry, `segment/src/format.rs`; the trust boundary is
 `SECURITY.md`.
 
 ## What's bound
@@ -254,20 +254,20 @@ belongs here.
 
 ## Test posture
 
-- **Forgery gates** (`tests/gates/*_gate.rs`) — each builds an
+- **Forgery gates** (`segment/tests/gates/*_gate.rs`) — each builds an
   honest trace, edits the columns a from-scratch prover controls into
   a consistent forgery, and asserts the AIR refuses it.
 - **Result forgery** — every `*_negative.rs` suite has
   forge-the-result tests for its op family (alu, control_flow,
   memory, register ledger), BitManip and the rotates among them.
-  Their helpers (`tests/common/mod.rs`) mutate `step.regs_after[rd]`;
+  Their helpers (`vos-pvm-proof-testkit`) mutate `step.regs_after[rd]`;
   a forgery on an auxiliary witness column is a gate's.
 
 ## How to read the source
 
-- Start with `CpuChip::add_constraints` (`src/chips/cpu/constraints/`) — that's
+- Start with `CpuChip::add_constraints` (`segment/src/chips/cpu/constraints/`) — that's
   where 90% of the soundness work lives.
-- `src/chips/cpu/columns.rs` is the canonical column listing —
+- `segment/src/chips/cpu/columns.rs` is the canonical column listing —
   every Column has a doc-comment saying what it binds.
-- `src/chips/cpu/CONSTRAINTS.md` is the house rules — read it
+- `segment/src/chips/cpu/CONSTRAINTS.md` is the house rules — read it
   before adding any new constraint or lookup.

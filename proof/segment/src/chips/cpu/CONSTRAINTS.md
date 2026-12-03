@@ -62,7 +62,7 @@ emission individually is degree-bounded.
 shapes. An odd tail closes in a column of its own on both sides (the
 Poseidon2 call's three fractions end the CPU's): every pair, the tail's
 included, must stay at degree ≤ 3, which the masked degree audits
-(`vos-pvm-recair`'s `circuit` tests) check on the built chip.
+(`vos-pvm-recursion`'s `circuit` tests) check on the built chip.
 
 This is what the SignExtend constraints require: the 4 nibble-AND lookups
 sit in a final block right before `finalize_logup_in_pairs` rather than

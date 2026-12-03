@@ -256,7 +256,7 @@ All four are **unconditionally active** (the page set is never empty, §0).
   extends both chain-continuity struct-eqs to it.
 - FS mix: the roots enter the channel immediately after the `final_ts` mix,
   identically at the prover (`prove.rs`) and the one verifier
-  (`proof::replay_prefix`, which `src/standalone.rs` runs, the prover-side
+  (`proof::replay_prefix`, which `segment/src/standalone.rs` runs, the prover-side
   `verify.rs` through it) — before lookup-element draw, so the claimed-sum
   recomputation is sound. The mix and the root binding equality are
   **strictly unconditional** (no gating on any prover-derived signal).
