@@ -98,15 +98,8 @@ origin rather than who the member is.
 - `tools/`: tooling no node links: `jam` (an agent as a JAM service, from
   its builder's side), `jam-dev` (a PolkaJam testnet's driver), `kreivo`
   (a client of Kreivo's spaces pallet, its mock and the conformance
-  vectors), `phone` (the phone bench) and `keeper` (an operator's tool
-  topping up a home's pool).
-
-## What arrives next
-
-The rest of VOS lands from the `vos-core` branch, one change at a time.
-The docs here name parts of it, in backticks:
-
-- the scale test's harness, `tools/scale`.
+  vectors), `scale` (the scale test's harness), `phone` (the phone bench)
+  and `keeper` (an operator's tool topping up a home's pool).
 
 ## Build and test
 
