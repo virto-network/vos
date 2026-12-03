@@ -17,13 +17,13 @@ The repository's guest workspaces (`agent/programs`, `agent/test-actors`)
 point at these files rather than copying them: their `.cargo/config.toml`
 links with `-T../../pvm/guest/pvm.ld`, and they build with `--target
 ../../pvm/guest/riscv64em-vos.json` under this toolchain. The venue guests
-(`final-verify`, `statement-service`) are of the main workspace and build
-for their own target, `pvm/proof/statement/riscv64em-vos.json`, which
+(`model-judge`, `statement-service`) are of the main workspace and build
+for their own target, `proof/statement/riscv64em-vos.json`, which
 differs from this one in one field: its `max-atomic-width` is 64, not 0.
-The final verifier's graph (Stwo's foldhash seed and tracing-core's
+The wrap verifier's graph (Stwo's foldhash seed and tracing-core's
 callsites) needs `core::sync::atomic`, which a width of 0 removes; with
 64 and no `a` extension LLVM lowers each atomic to a libcall, and the
-venue guests' runtime (`pvm/proof/statement/src/bin/guest/runtime.rs`)
+venue guests' runtime (`proof/statement/src/bin/guest/runtime.rs`)
 defines each as its plain counterpart, a PVM invocation being
 single-threaded. An agent program needs no atomics, and this target keeps
 them out of it. A guest
@@ -35,7 +35,7 @@ A guest whose bytes are pinned (`blobs.lock`, a program id) builds the
 same in every checkout: the agent programs trim their source paths
 (`trim-paths`), the venue guests remap theirs, and a workspace whose path
 dependencies lie outside its root builds from a fixed path, the
-justfile's `_at-fixed-path` (`pvm/proof/README.md`, "Pins, and
+justfile's `_at-fixed-path` (`proof/README.md`, "Pins, and
 re-pinning").
 
 Host calls use `li t0, <id>; csrw 0x801, zero; ecall`, which the compiler
