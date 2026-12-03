@@ -234,6 +234,357 @@ anything they mark "not built" or "open" is here.
   protocol and `vmls`'s use of MLS (`light-node.md` §3). Engage before any
   value rides on VOS.
 
+## Identity and privacy
+
+- **The identity agent replicated on every node** (`identity-and-authority.md`
+  §6), and with it the per-call identity read; the replica's shape (a
+  non-voting vraft role, or the applied state shipped to non-members as
+  a read-only follower) is decided when it is built.
+- **The non-repudiation side store:** a space that wants evidence keeps the
+  proofs an ingress verified. Not built; ingress logs the proven origin
+  only.
+- **A space node can announce a placement** [known limit, the owner,
+  2026-11-25]: an agent's placement after its creation is taken from any
+  node the placement names (`node/host/src/peer.rs`,
+  `PeerMessage::Directory`), so a node of the space that lies can name
+  itself a replica of any agent and lead its group. The space trusts its
+  nodes for integrity (`node/SECURITY.md`, "Who is trusted"), so this
+  stays. A signed placement chain closes it when a space spans several
+  operators: the creation signed by the agent's creator, each change
+  signed by a member of the configuration before it.
+- **Ingress without the prover:** a node computes each device release's
+  program from its kernel and reference run
+  (`vos_pvm_device::Program::from_kernel`), the installing node at the
+  install and every other replica at its first proof, so `vos-node` links
+  the device crate's prover. The verify-only build
+  (`Verifier::of_release`, `just check-device-verifier`) takes the
+  program's CPU words and preprocessed root as a prover build computed
+  them; it needs them carried with the install (the installing node's,
+  under the operator's signature, as its derivation is), a home for them
+  in each replica's state, and the guard's release held to the artifact's
+  kernel. Until then the plain node keeps the prover's dependency edge.
+- **Tree syncing, its last clients:** the device library keeps each
+  credential tree whole from its feed (`light-node.md` §6.7), so no query
+  names the member and its proofs are against the newest root it read;
+  the `vos.credential` facility reads it too. The actor's `path(member)`
+  has no client; it goes at the credential actor's next re-pin, as
+  removing it moves the actor's ELF. The feed is kept whole on the actor
+  and on every device, about 77 bytes a write: a compaction (a snapshot of the leaves, then the changes since)
+  is later work, should a space's history outgrow it.
+- **Full privacy** (`identity-and-authority.md` §8 points here): a shielded pool
+  shared by many spaces, whose integrity does not trust any one space's
+  operators (it verifies each spend's proof in its guest), postponed;
+  where it first runs (a JAM agent or a proving space run by the root
+  space) is decided when it is taken up. A space's own pool is P2's
+  (below). Its design so far: on JAM a final proof costs about 80M gas of
+  refine (the JAM statements service's, measured), so about 60 fit a work
+  package's 5e9, and scanning notes held on JAM needs the JAM light client
+  on the device; an anonymous input travels the client path without a
+  session (self-authenticating, deduplicated by its nullifier, no
+  acknowledgement, a fee note inside its proof, a few padded sizes,
+  accepted from any relay); notes are discovered by scanning with a
+  one-byte view tag, the sender's direct delivery through the messenger
+  the fast path, detection keys deferred, and with every key derived from
+  one master secret a rescan of the pool doubles as recovery.
+- **Authenticators and attestations:** authenticators beyond ed25519 at
+  ingress (SSH keys, P-256, hardware tokens) and device-signed sessions;
+  grants, delegation and narrowed authority sets with revocation epochs;
+  the `Identity` origin; rate limiting keyed by origin kind
+  (`identity-and-authority.md` §5).
+- **Credentials across spaces:** membership and solvency proven to another
+  space or to JAM, then reputation, and opt-in linking (`identity-and-authority.md` §7).
+- **Secret sources:** sources that span devices, iOS, and recovery across
+  devices.
+- **Node-signed feed heads** (next, not built): a node's signature over the
+  credential tree feed's head (its newest root, the feed's length and the
+  node's time), relayed by the gateway and checked by the keeper, so a
+  gateway can no longer end a device's feed answers early at a root of its
+  choosing. Until then the root's grace (`ROOT_GRACE_MS`, 90 s,
+  `light-node.md` §6.7) bounds such a mark to that long; binding the head
+  into the proven statement was weighed and left out, as the proof
+  already names its root. The same signatures would let an alarm be
+  shown to a third party (`node/SECURITY.md`).
+- **The credential facility's gaps** (`identity-and-authority.md` §7):
+  forgetting an enrollment, the claim order.
+- **The onion's screens, their last limits** (`light-node.md` §6.1,
+  `node/SECURITY.md`, "The onion"): a session of the onion's screens has at
+  most four host-service calls in flight, which bounds one circuit's by its
+  connections and sessions, but s4's host-service requests name no peer,
+  so no rate a circuit holds them to; and the onion's SSH server's
+  connections (`[onion] ssh_connections`, `docs/operations.md`) have no
+  idle close (russh's inactivity timeout is reset
+  by the keepalives a live client answers, so an idle close needs
+  s4-server to count a connection's channels and close one holding none
+  for a while). Both need s4-server's work.
+- **The onion's proven calls under many circuits** [known limit, dated
+  2026-11-22, `light-node.md` §6.6]: a proven call's header takes its
+  circuit's places first and one call a circuit waits for the onion's,
+  and a body has 5 s plus its length at 32 KiB/s, at most 30 s. Behind
+  C attacker circuits a member waits about C × 5 / 16 s against headers
+  alone (60 s at about 190 circuits), C × 7 / 16 s against the
+  smallest large bodies kept at their pace (about 137 circuits, 42 KiB/s
+  of upload), and C × 30 / 16 s against bodies of 800 KiB or more uploaded
+  at the slowest pace: about 32 circuits, for about 0.35 MiB/s of upload.
+  A place is held as long as a real proof's upload may take, so only the
+  attacker's bandwidth separates that case from a member's. Past these
+  the bound is the introduction points' rate and arti's service-side
+  proof of work (`pow`, behind `tor-pow`, which no arti release has
+  declared ready).
+- **The admin key's attestation** [known limit, dated 2026-11-18,
+  `light-node.md` §3.5]: a device's admin class and its hardware and
+  hardware flag are its own report (the keystore's `KeyInfo`), not an
+  attestation chain another device verified: a modified client can claim
+  a strong admin. The verified-boot flag is not read at all (s4's bridge
+  reports the security level alone, so it is `false` on every device) and
+  no screen shows it: E24's boot half is not built. Generating the key under an attestation challenge
+  bound to the agent and the device, and each device checking the chain
+  (its security level, the authentication it requires, the root of trust's
+  verified-boot state), is later work; so is the PIN-authenticated delayed
+  admin of a phone without a Class 3 biometric, which today cannot make
+  its admin key at all.
+- **A delayed admin's pairing** [not built]: its add is an operation that
+  waits the operation delay (72 h) past any pairing slot's life, and a
+  joiner that waits that long across restarts is not built: a delayed
+  admin opens no pairing (`Error::DelayedAdmin`), and a strong admin's
+  device pairs it. A phone whose devices are all delayed admins cannot
+  add another.
+- **A carried session's terminal geometry** [low, not fixed]: s4 sends a
+  carried session's exact columns, rows and pixel size, constant per phone
+  and rare in a small space, so a gateway may join a member's carried
+  sessions by them, and their sign-ins across scopes. Rounding them to a
+  few buckets on carried sessions, and reviewing what s4's hello volunteers
+  (fonts, theme, capabilities) for the same, is s4's work.
+- **The kit's calls on a phone** [built 2026-11-18, phone run pending]:
+  `remove_by_kit`, `resolve_by_kit` and `kit_view` from any install, the
+  restore screen's "A lost phone answers the restore"; driven on two
+  phones in the PG3′ session, not yet.
+- **The previous release's artifacts** [proposed]: the app ships its own
+  release's stock artifacts only, so an app one release ahead of a space
+  is refused at the window ("the app or the space must update") until the
+  space moves; shipping the previous release's beside them needs a
+  release process that keeps the previous one's ELF.
+- **A kit's resolution whose evidence never comes** [known limit, dated
+  2026-11-22]: a cosign or a resolution decides at its own evidence
+  (`light-node.md` §3.5), so one withheld leaves its operation where it
+  was for the agent and the devices alike. The kit's evidence is posted
+  only while the kit is held: a post that fails on the way leaves the
+  contest undecided until the user enters the 24 words again (the kit's
+  bytes are wiped ten minutes after entry), and the flow says only that
+  the agent was not reached.
+- **A withheld leave** [known limit, dated 2026-11-22]: a route that takes
+  the signed leave and answers nothing leaves it takeable until the next
+  admin call is logged (§3.5's stated cost); for a leave the operators may
+  log it whenever they choose, and the phone's next pass then posts its
+  evidence unasked and forgets its space, with no veto to answer. The
+  device knows when it signed: dropping a held leave whose flow ended in
+  failure, or posting no evidence for one logged long after the session
+  it was signed in, and showing "a leave is pending" while one is held,
+  is the fix.
+- **An operation without its evidence is not shown** [known limit, dated
+  2026-11-18]: the chrome lists verified operations only, so one whose
+  evidence has not come (its device lost after the call) shows nothing
+  until the agent cancels it at its due time; showing it as unverified
+  needs its own notice kind and words.
+- **The joiner's check is shown, not compared by the app** [known limit,
+  dated 2026-11-18]: the opener's user confirms the two screens show the
+  same six digits; a user who confirms without looking pairs whoever
+  answered the QR first, as before the check.
+- **A cosign or resolution before the evidence is refused, not queued**
+  [known limit, dated 2026-11-18]: the agent refuses one that would make an
+  operation without its evidence mature (`Unevidenced`), and the device
+  shows the refusal; the user signs again once the operation's author has
+  posted it (its next pass). Holding the second signature until then needs
+  a held call of its own kind.
+- **Every personal agent lapses at month 13** [risk, dated 2026-11-17,
+  the owner's choice]: the yearly re-proof flow and the joiners' open
+  claim (`light-node.md`'s E28) are deferred to the next stage of work, so
+  no device proves `Homes.renew`, and a
+  joiner holds no leaf at a home-only home to prove it with. Each agent's
+  lease runs out 13 months after its claim and it enters its 180 days'
+  grace (pushes refused; reads and a restore still served) unless
+  that work ships both before then or the home sets a longer lease
+  (`Policy::lease_ms`, 395 days by default). `Homes.renew`, `Personal.renew`, the
+  recorded nullifiers, the lease and the grace stay built.
+- **The MLS leaf's year** [risk, dated 2026-11-17]: a leaf
+  made from a key package lives 365 days (mls-rs's lifetime), and a
+  joiner's Welcome refuses a tree holding a leaf past it. The yearly
+  prompt that renewed it is deferred with the re-proof; until then
+  any commit of a device renews its own leaf ("Commit now" makes one), so
+  a device that commits nothing for a year blocks the next pairing until
+  it commits or is removed.
+- **No notice of a lapsed lease** [risk, dated 2026-11-17]:
+  the notice that raised the yearly re-proof also raised a lapsed lease,
+  and went with it; a lapsed agent's pushes are refused (`Lapsed`) with
+  no notice of its own. The deferred re-proof flow brings both back.
+- **A left personal space's admin key** [known limit, dated 2026-11-17]:
+  a device that leaves a personal space drops the light node's store and
+  keys but leaves the admin key in the UI's keystore: no `IVosPrompts`
+  call deletes a key, so each leave, move or re-pair leaves one more
+  biometric-bound key there. What that key can still do differs. A move
+  and a pairing from another space make no call to the old agent, where
+  the device stays listed and the key could still sign until the other
+  devices remove it. A Leave (`light-node.md` §3.5, rule 10) is the
+  device's own removal: at its maturity the agent admits the device's
+  keys no more, so the key signs nothing there. Deleting it needs a
+  prompts call of its own.
+- **Scope checkpoints** [deferred, dated 2026-11-17;
+  `light-node.md` §3.6, §8 C4; `node/light/SECURITY.md`]: a newly paired
+  or restored device reads each scope from its start and has read no
+  position to hold the operators to, so it can be served a shortened
+  scope (its newest envelopes withheld) without an alarm; `Partition`
+  is raised only once a later envelope's `seen` position crosses the cut.
+  `Personal`'s `acknowledge` and `acknowledgements` stay for them. Their
+  design: a checkpoint is a scope's state after every envelope up to a
+  position `P` whose causal past is complete, so every device that has
+  read to `P` computes the same state (two devices checkpointing at once
+  hold the same state); its author pushes it sealed with `P` and the
+  state's hash inside. A new device trusts the checkpoint of the device it
+  pairs from, which already hands it the archive and `R` and sends the
+  checkpoint's hash over the pairing channel; a restore, with no pairing
+  device, trusts a checkpoint that two devices other than its author
+  acknowledged (each having recomputed it), or replays. So a new device
+  never replays years of history, and holds the operators to the
+  checkpoint's position.
+- **Restore elsewhere and the move's carry** [deferred, dated 2026-11-17;
+  `light-node.md` §3.9]: a restore lands at its own home (then moves),
+  and a move carries nothing, valid only while the personal space holds
+  the credential and device books; a third local actor whose rows no
+  device writes again (the wallet) needs the carry first.
+- **The registry and the root space** (`identity-and-authority.md` §12): the registry agent on JAM, the
+  root space under a charter, the handover triggers' numbers, and the rules
+  for exit and disputes.
+
+## The personal space and the light node
+
+What `light-node.md` leaves for later; the dated risks and deferred flows
+are under "Identity and privacy" above.
+
+- **The phone gates not yet recorded as passed** (`light-node.md` §2.4):
+  PG1′ and PG2′ at format 47 on the Fairphone 6, twice a day apart; PG3′'s
+  flows and PG6 as onion runs on two phones with the security key; PG5's
+  battery and rendezvous counts; the recorded background-job cases (the "rare"
+  bucket, three days offline, a force-stop, an operation's latency to its
+  notification), which the device-change windows are pinned against.
+- **The personal agents' scale gate** (`light-node.md` §3.3, "The scale gate"):
+  the snapshot's limit and the memory's as a fixed overhead (+56–59 KiB a
+  replica) are met; the commit p99's is missed. The rerun at capped load
+  (2026-11-20) found the rise real at 5,000 calls a second, a load at a
+  knee in front of the nodes (the API's stream bound and a user's calls
+  in order): +87%, and one run collapsed, the executors' waits doubled at
+  the nodes, consistent with the agents' long calls holding executors the
+  shards' batches wait for. At 3,000, near the knee, +23%, one pair.
+  The rerun with the log writer's fix (unsynced commits answered before
+  the sync), below the knee at 3,000 with the API bound raised [measured,
+  `light-node.md` §3.3, "The rerun with the fix"]: +16% and +31%, missed.
+  With the agents, each idle leader holding a session looked at its due
+  rows every 5 s, about a sixth of a node's runtime thread [measured,
+  `light-node.md` §3.3, "What the agents added on the node thread"]; an
+  idle leader now sleeps until what it has due, and a clock step wakes
+  it. The rerun with that [measured, `light-node.md` §3.3, "The rerun
+  with the looks' fix"]: −23% (its base run an outlier) and +33%,
+  missed; the p99 with agents did not move, so the looks were not the
+  rise. Open: the rise's cause (the nodes' stage means rise +2–11%
+  against +33% at the driver's p99: the tail, or a part the node's
+  stages do not time); at 5,000 the executors' waits, which rose with
+  the agents; a personal agent's log, kept whole in memory until 1,024
+  entries; the range scans of an agent's cut roots each batch opens on
+  that thread.
+- **An operation withheld from a device's log** (`light-node.md` §3.5,
+  "The place"; B6): every admin call names its place, so a route can no
+  longer log a vetoed removal again and mature it; what is left is a
+  route showing a device that has not yet read an operation's veto the
+  operation without it, matured at a time the route claims (a clock alarm
+  past an hour's skew). Closing it needs a second route's or the other
+  devices' word on the log before a device takes its own removal (views
+  in envelopes reach it only while it still reads its scopes).
+- **Messaging between members** on `vmls` [E12], in a space or across
+  spaces, the personal agent's inbox its door (`light-node.md` §3.7,
+  §3.10). MLS virtual clients share a virtual leaf's signature and HPKE
+  keys across the user's devices, a secret that syncs, against E2's
+  letter: the owner is asked first.
+- **Plaintext Merge scopes on nodes** ("The core model's unbuilt parts",
+  below) and actors the user installs in the personal agent (E9).
+- **Several homes:** a second home mirroring the first, a live handover
+  between homes, and a successor group after a lost home (`light-node.md`
+  §3.9); reaping a lapsed agent after its grace and returning it to the
+  pool, with tenancy numbers (§3.3).
+- **Forwarding between nodes,** for a gateway that lists only some of a
+  home's nodes (`light-node.md` §3.3; today a home's gateways list every
+  node).
+- **Person leaves for `once` scopes:** a member with three devices holds
+  three leaves, so a `once` scope admits it three times (`light-node.md`
+  §3.8, `identity-and-authority.md` §5).
+- **History and storage:** history horizons for the key archive, garbage
+  collection of covered envelopes and of earlier epochs' archives, and a
+  blob store for media behind the blob-ready `push` and `since`
+  (`light-node.md` §3.4, §3.6); pipelined `since` reads past each scope's
+  first page (the first are asked ahead, `light-node.md` §3.6), and
+  re-reading an envelope passed over once a later archive opens it.
+- **A scope's held nodes, shared by its authors** [known limit, dated
+  2026-11-28]: merkle-crdt holds a node that arrives before its parents
+  within bounds per scope (4,096 nodes, 32 MiB) and per author (256
+  nodes), and drops one past them, which applies only when delivered
+  again. Every device of the user's is an author of each scope, so one
+  device, a faulty one or one the device set removed whose nodes still
+  arrive, can take most of a scope's held room with nodes whose parents
+  never come; the other devices' nodes that arrive early are then
+  dropped until they are delivered again, and the held nodes never
+  expire, since `vos-light` calls no `Replica::drop_held`. The fix is a
+  policy of the light node's: drop an author's held nodes when the
+  device set removes it, and share the room fairly between authors when
+  a bound is met.
+- **An encrypted export file** under the kit's key [E16].
+- **Pluggable transports** (obfs4 through lyrebird, Snowflake, WebTunnel)
+  beside the plain bridges [E22]; **SSH over QUIC**, or a roaming
+  transport in the manner of mosh, once UDP over Tor exists [E23].
+- **Excising a device's operations** after the fact (`light-node.md` §8,
+  C1); today the remedy is removing the device.
+- **A consent model per program id** for developers' device kernels over
+  private data (`light-node.md` §4.4); today such a kernel takes only what
+  the user hands it, never keys.
+- **Local workflows with device effects** (`ctx.prove`,
+  `ctx.call_remote`), which would move the light node's glue around a
+  proven call into the actor.
+- **A device too small for a full replica,** and a wallet's mirror of a
+  large pool (`light-node.md` §8, C10).
+- **MLS on the device is new code:** confirmed epochs, admin-signed
+  commits and copy-and-swap over mls-rs (`light-node.md` §3.4), the risk
+  the external audit's scope names.
+- **Node-signed answers,** so a device's alarm becomes proof a third
+  party can check (`light-node.md` §8, B4; "Node-signed feed heads",
+  above, for the tree's feed).
+- **Not in this design:** a personal space shared by more than one
+  person; iOS (nothing below the secret store is Android-only, but nothing
+  builds it); an anonymity network of VOS's own, or mixnets: Tor only.
+- **Proof bytes over Tor:** the upload dominates a proven call's latency
+  over an onion circuit (`light-node.md` §6.3); smaller device proofs and
+  an upload split over several circuits are the levers.
+- **A `once` sign-in's guard is the enrolling server's word** [known
+  limit, dated 2026-11-22, `light-node.md` §6.2]: the facility reads a
+  method's `once` from what the enrollment pinned, as the enrolling
+  server declared it; the proof does not bind it and the node spends by
+  its own schema. A server that pinned a once-guarded method as `once:
+  false` gets the member's one admission spent with no "Spend your one …?"
+  on the form. And a `once` call whose answer is lost after the proof
+  left has spent the admission with nothing kept to send again: the next
+  try is refused `Once`. Reading each method's guard from the node's
+  schema before the form (a node read) and keeping a once call's request
+  to send again until its expiry are later work.
+- **"Not paid" is the answering node's word** [known limit, dated
+  2026-11-22, `light-node.md` §5.2]: a pending payment past its expiry is
+  said not paid, and forgotten, on a linearizable `paid` read, so a
+  replica that is behind does not answer for the space; but an operator
+  that answers it can say "no" for a transfer that ran, and a user who
+  then pays again pays twice. A read answered by a signed state root
+  (node-signed answers, above) would close it.
+- **The ledger's payment keys grow with its payments** [known limit,
+  dated 2026-11-22, `light-node.md` §5.2]: `Payments` keeps each
+  transfer's external id (32 bytes) for good, beside the transfer's own
+  row, which it keeps for good too, so a retry under a key years later is
+  still refused `Paid`. Bounding both (pruning by age with a stated
+  window past which a key may pay again) waits for the ledger's history
+  horizon.
+
 ## Private payments (P2)
 
 Designed, not built [decided, E13, E18]. P1, the pseudonymous ledger, is

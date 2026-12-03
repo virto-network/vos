@@ -20,9 +20,15 @@ origin rather than who the member is.
   is the recursion AIR.
 - [`docs/design/identity-and-authority.md`](docs/design/identity-and-authority.md):
   origins, guards, credentials and the threat model.
+- [`docs/design/node-api.md`](docs/design/node-api.md): the node's binary
+  API, its gateways and operator requests.
+- [`docs/design/light-node.md`](docs/design/light-node.md): the light
+  node on the user's devices, the personal agent and the personal space,
+  one proving path for device statements, payments, and Tor.
 - [`docs/design/open.md`](docs/design/open.md): known gaps and next work.
 - The security notes: [`proof/SECURITY.md`](proof/SECURITY.md)
-  (what a verified proof proves).
+  (what a verified proof proves) and
+  [`node/light/SECURITY.md`](node/light/SECURITY.md) (the light node and its device library).
 
 ## The crates
 
@@ -53,6 +59,10 @@ origin rather than who the member is.
     `default` (the default agent), `representative`, `credentials`,
     `personal`, `payments`, `homes`, `credential-book`, `device-book`;
     and `test-actors`.
+- `node/`: the light node.
+  - `exec` (the agent program's runs, which the node and the light node
+    share), `light` (the light node: local actors over its own store, and
+    the device library, a member's proven calls), `api` (the binary API).
 - `support/`: standalone libraries the node side builds on.
   - [`vraft`](support/vraft/README.md): Raft consensus as a protocol core
     without I/O (`no_std`), and a deterministic simulator that checks it
@@ -75,8 +85,6 @@ origin rather than who the member is.
 The rest of VOS lands from the `vos-core` branch, one change at a time.
 The docs here name parts of it, in backticks:
 
-- the light node's library: `node/api`, `node/exec` and `node/light`,
-  with `light-node.md` and `node-api.md`;
 - the full node: the rest of `node/`, `tools/jam-dev`, `tools/keeper` and
   `tools/kreivo`, with `spaces-pallet.md`, `clerk-across-spaces.md` and
   `docs/operations.md`;
@@ -96,7 +104,7 @@ CI: the hooks (`just install-hooks`) run `fmt-check` before a commit and
 | tier | runs | when |
 |---|---|---|
 | `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them, a change of a guest the testkit loads counting as the testkit's; it builds only the guests its tests run (the agent's programs, the test actors, the venues' refine programs) | after every edit, before a push; minutes, warm |
-| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile), the doc tests | before a step's commit lands |
+| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile), the doc tests, the suites outside the workspace (the light node's Tor client) | before a step's commit lands |
 | `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the leakage tests), the bench's proving tests, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | at a milestone, `full` before a release; under a 12 GiB memory cap |
 
 The tests that pin a store (`blobs.lock`, the wrap's preprocessed root,
@@ -114,9 +122,9 @@ Beside the tiers:
   program, the harnesses' and the agent programs) rebuild to the
   hashes pinned in `blobs.lock`.
 - `just repin`: every pin store written anew after a change that moves a
-  guest or a circuit (`blobs.lock`, the fixtures, the kit's lock file); at
-  a merge, run it instead of resolving pins by hand. The pin writers are
-  in no tier.
+  guest or a circuit (`blobs.lock`, the device programs' ids, the
+  fixtures, the kit's lock file); at a merge, run it instead of resolving
+  pins by hand. The pin writers are in no tier.
 
 **What a machine needs:**
 
