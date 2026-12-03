@@ -33,13 +33,13 @@ use stwo_constraint_framework::preprocessed_columns::PreProcessedColumnId;
 use stwo_constraint_framework::{
     EvalAtRow, FrameworkEval, InfoEvaluator, ORIGINAL_TRACE_IDX, PointEvaluator, RelationEntry,
 };
-use vos_pvm_proof::Proof;
-use vos_pvm_proof::chip_idx;
-use vos_pvm_proof::framework_access::{
+use vos_pvm_prover::Proof;
+use vos_pvm_prover::chip_idx;
+use vos_pvm_prover::framework_access::{
     AllLookupElements, RelationChallenges, draw_all_lookup_elements, drive_chip_oods,
 };
-use vos_pvm_proof::poseidon2::Poseidon2M31Channel;
-use vos_pvm_proof::recursion::reconstruct_oods_for_recursion;
+use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
+use vos_pvm_prover::recursion::reconstruct_oods_for_recursion;
 use vos_pvm_recursion::compile::{
     self, Compiled, OodsValues, Operand, Recording, Row, compose, compose_values,
 };
@@ -488,7 +488,7 @@ fn the_recursion_airs_components_compile_to_their_recordings() {
         alpha_powers: gate.0.alpha_powers.to_vec(),
     }];
     let shape = compile::relations_of(&relations);
-    let [p2_log, qm31_log, h8_log] = vos_pvm_proof::format::LEAF_FOLD_LOG_SIZES;
+    let [p2_log, qm31_log, h8_log] = vos_pvm_prover::format::LEAF_FOLD_LOG_SIZES;
     let p2 = p2::P2Eval {
         log_size: p2_log,
         relation: gate.clone(),

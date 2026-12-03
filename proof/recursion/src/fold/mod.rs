@@ -18,7 +18,7 @@
 //! against the fold circuit's hash, so by induction every fold in a tree
 //! carries it, and every fold child is a leaf of the program or a true fold.
 //!
-//! **The program:** the id's preimage (`vos_pvm_proof::program_id`'s
+//! **The program:** the id's preimage (`vos_pvm_prover::program_id`'s
 //! [`ID_WORDS`]: the kernel's digest, the leaf-circuit slot, its hashes) is
 //! a witness, the id recomputed from it; both children carry that id, and
 //! the leaf-circuit hashes above are that preimage's. A leaf's program id is
@@ -41,8 +41,8 @@ use std::sync::OnceLock;
 use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_proof::program_id::{ID_WORDS, IdPreimage, MAX_LEAF_CIRCUITS};
+use vos_pvm_prover::poseidon2::P2Hash;
+use vos_pvm_prover::program_id::{ID_WORDS, IdPreimage, MAX_LEAF_CIRCUITS};
 
 use crate::circuit::Qm31Op;
 use crate::context::{Bit, Context, Finalized, Var};

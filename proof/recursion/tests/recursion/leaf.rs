@@ -24,13 +24,13 @@ use std::sync::OnceLock;
 use num_traits::One;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_proof::Proof;
-use vos_pvm_proof::format::SEGMENT;
-use vos_pvm_proof::kernel::{KernelTrace, trace_kernel};
-use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_proof::program_id::HALT_PC;
-use vos_pvm_proof::recursion::{RecursionData, extract_recursion_data};
-use vos_pvm_proof::segment::SegmentCursor;
+use vos_pvm_prover::Proof;
+use vos_pvm_prover::format::SEGMENT;
+use vos_pvm_prover::kernel::{KernelTrace, trace_kernel};
+use vos_pvm_prover::poseidon2::P2Hash;
+use vos_pvm_prover::program_id::HALT_PC;
+use vos_pvm_prover::recursion::{RecursionData, extract_recursion_data};
+use vos_pvm_prover::segment::SegmentCursor;
 use vos_pvm_recursion::leaf::{LeafCircuit, LeafValues, NodeOutput, PADDED_ROWS, State};
 use vos_pvm_recursion::verifier::SegmentShape;
 use vos_pvm_recursion::{Context, NoValue};
@@ -39,7 +39,7 @@ use crate::common;
 
 use crate::common::{assert_transcript_is, print_rows};
 use common::kernel::{IO, blob, entry};
-use vos_pvm_proof_testkit::every_chip::prove_every_chip;
+use vos_pvm_prover_testkit::every_chip::prove_every_chip;
 
 /// A segment's proof, its leaf circuit and the native verifier's record.
 struct Segment {
@@ -194,7 +194,7 @@ fn a_leaf_states_its_segment() {
     assert_eq!(rows("leaf: output"), [7, 2, 0]);
 
     // A derivation's bound counts the rows exactly.
-    let sizes: [u8; vos_pvm_proof::chip_idx::COUNT] = core::array::from_fn(|chip| {
+    let sizes: [u8; vos_pvm_prover::chip_idx::COUNT] = core::array::from_fn(|chip| {
         let mask = segment.proof.component_mask;
         let position = (mask & ((1 << chip) - 1)).count_ones() as usize;
         if mask & 1 << chip != 0 {

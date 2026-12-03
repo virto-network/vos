@@ -1,4 +1,4 @@
-//! Guest-side shims for vos-pvm-proof precompile ECALLs.
+//! The guest side of the runtime's precompile host calls.
 //!
 //! The shim provides a streaming `blake2b_hash` (under the `blake2b`
 //! feature), a kernel's io-hash, a device kernel's over Poseidon2

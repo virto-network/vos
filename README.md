@@ -51,7 +51,8 @@ origin rather than who the member is.
     and roots, as a venue knows them).
   - `guest/`: the guest toolchain; `bench`: benches and cross-host checks.
 - `proof/`: the proving stack ([`proof/README.md`](proof/README.md)):
-  `segment` (the segment AIR, its prover and its native verifier),
+  `prover` (the segment AIR, a run traced and proved, the device's chips
+  and the segment's native verifier),
   `recursion-air` (the recursion AIR's bodies), `recursion` (leaves,
   folds, the wrap, the masked prover), `wrap-verifier` (the wrap's
   verifier a venue runs), `statement` (a statement as a venue judges it,

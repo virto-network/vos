@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::wrap::{values_of, whole_run_root};
-use vos_pvm_proof::format::Format;
-use vos_pvm_proof::program_id::IdPreimage;
-use vos_pvm_proof_testkit::leakage::{
+use vos_pvm_prover::format::Format;
+use vos_pvm_prover::program_id::IdPreimage;
+use vos_pvm_prover_testkit::leakage::{
     Fields, Key, Verdicts, indistinguishable, published, uniform,
 };
 use vos_pvm_recursion::masked::MaskRng;
@@ -21,7 +21,7 @@ use vos_pvm_recursion::tree::Node;
 fn n() -> usize {
     static N: OnceLock<usize> = OnceLock::new();
     *N.get_or_init(|| {
-        let n = vos_pvm_proof_testkit::leakage::heavy_n("LEAKAGE_WRAP_N", 16);
+        let n = vos_pvm_prover_testkit::leakage::heavy_n("LEAKAGE_WRAP_N", 16);
         assert!(
             n >= 16,
             "LEAKAGE_WRAP_N {n}: below 16 the unmasked control passes"
@@ -62,7 +62,7 @@ fn proofs_of(name: &str, root: &Node, program: &IdPreimage) -> Proofs {
     );
     let unmasked = Format {
         masking: None,
-        ..vos_pvm_proof::format::MASKED_WRAP
+        ..vos_pvm_prover::format::MASKED_WRAP
     };
     let control =
         prove_on::<Blake2bMerkleChannel>(&unmasked, &finalized.circuit, &finalized.witness, |_| {})

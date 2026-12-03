@@ -13,12 +13,12 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm::{PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
 
-use vos_pvm_proof::core::tracing::TracingPvm;
-use vos_pvm_proof::format::SEGMENT;
-use vos_pvm_proof::kernel::{kernel_side_note, trace_kernel, KernelTraceError};
-use vos_pvm_proof::shape::KernelShape;
-use vos_pvm_proof::standalone::verify_standalone;
-use vos_pvm_proof::{program_commitment_for_shape, prove, prove_kernel, SegmentError};
+use vos_pvm_prover::core::tracing::TracingPvm;
+use vos_pvm_prover::format::SEGMENT;
+use vos_pvm_prover::kernel::{kernel_side_note, trace_kernel, KernelTraceError};
+use vos_pvm_prover::shape::KernelShape;
+use vos_pvm_prover::standalone::verify_standalone;
+use vos_pvm_prover::{program_commitment_for_shape, prove, prove_kernel, SegmentError};
 
 /// Bounds for fuzz input — keep proving fast (single-digit seconds per
 /// case) so the fuzzer covers ground.
@@ -123,7 +123,7 @@ fn raw(code: &[u8], bitmask: &[u8], regs: &[u64]) -> Vec<String> {
 }
 
 /// The raw run's trace, on a machine of the zone and one page past it.
-fn raw_trace(code: &[u8], bitmask: &[u8], regs: &[u64]) -> vos_pvm_proof::SideNote {
+fn raw_trace(code: &[u8], bitmask: &[u8], regs: &[u64]) -> vos_pvm_prover::SideNote {
     let mut registers = [0u64; PVM_REGISTER_COUNT];
     for (slot, &value) in registers.iter_mut().zip(regs) {
         *slot = value;

@@ -1365,7 +1365,7 @@ dependencies = [
  "vos-abi",
  "vos-pvm-codec",
  "vos-pvm-precompiles",
- "vos-pvm-proof",
+ "vos-pvm-prover",
  "vos-pvm-recursion",
  "vos-pvm-recursion-air",
  "vos-pvm-wrap-verifier",
@@ -1390,7 +1390,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-pvm-proof"
+name = "vos-pvm-prover"
 version = "0.1.0"
 dependencies = [
  "impl-trait-for-tuples",
@@ -1404,13 +1404,13 @@ dependencies = [
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
  "vos-pvm-program",
- "vos-pvm-proof-derive",
+ "vos-pvm-prover-derive",
  "vos-pvm-recursion-air",
  "vos-pvm-wrap-verifier",
 ]
 
 [[package]]
-name = "vos-pvm-proof-derive"
+name = "vos-pvm-prover-derive"
 version = "0.1.0"
 dependencies = [
  "convert_case",
@@ -1421,7 +1421,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-pvm-proof-fuzz"
+name = "vos-pvm-prover-fuzz"
 version = "0.0.0"
 dependencies = [
  "arbitrary",
@@ -1433,7 +1433,7 @@ dependencies = [
  "vos-pvm-compiler",
  "vos-pvm-device",
  "vos-pvm-program",
- "vos-pvm-proof",
+ "vos-pvm-prover",
  "vos-pvm-wrap-verifier",
  "vos-statement",
  "vos-statement-service",
@@ -1456,7 +1456,7 @@ dependencies = [
  "vos-abi",
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
- "vos-pvm-proof",
+ "vos-pvm-prover",
  "vos-pvm-recursion-air",
  "vos-pvm-wrap-verifier",
 ]

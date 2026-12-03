@@ -2,9 +2,9 @@
 //! artifact, its runs traced and proved at its shape.
 
 use stwo::core::vcs_lifted::blake2_merkle::Blake2sM31MerkleChannel;
-use vos_pvm_proof::format::Format;
-use vos_pvm_proof::kernel::KernelTraceError;
-use vos_pvm_proof::side_note::SideNote;
+use vos_pvm_prover::format::Format;
+use vos_pvm_prover::kernel::KernelTraceError;
+use vos_pvm_prover::side_note::SideNote;
 
 use super::verify::{Masked, Verifier, encode, masked, verify};
 use super::{
@@ -19,12 +19,12 @@ use crate::{MaskRng, MaskStats, MaskedProof};
 /// gas. A block's price is its pipeline's cycles, several instructions a
 /// cycle, so gas does not bound steps: a run is traced to at most
 /// [`STEPS`], the most the device format's CPU holds, and refused past them.
-pub const GAS: u64 = 2 << vos_pvm_proof::device::DEVICE_MAX_LOG_SIZE;
+pub const GAS: u64 = 2 << vos_pvm_prover::device::DEVICE_MAX_LOG_SIZE;
 
 /// The most steps a device kernel's run is traced to, `2^DEVICE_MAX_LOG_SIZE`:
 /// the most rows the device format's CPU takes, a row a step. A run past it
 /// fits no device program ([`Error::Fit`]), and its trace stops there.
-pub const STEPS: usize = 1 << vos_pvm_proof::device::DEVICE_MAX_LOG_SIZE;
+pub const STEPS: usize = 1 << vos_pvm_prover::device::DEVICE_MAX_LOG_SIZE;
 
 /// The most gas a reference program's run takes, 2^22: it is never
 /// proved, and returns a kernel's whole arguments, so it hashes them into
@@ -236,8 +236,8 @@ fn trace_run(
     gas: u64,
     steps: usize,
     longer: Error,
-) -> Result<vos_pvm_proof::kernel::KernelTrace, Error> {
-    vos_pvm_proof::kernel::trace_kernel_within(blob, arguments, gas, steps).map_err(|error| {
+) -> Result<vos_pvm_prover::kernel::KernelTrace, Error> {
+    vos_pvm_prover::kernel::trace_kernel_within(blob, arguments, gas, steps).map_err(|error| {
         match error {
             KernelTraceError::Program
             | KernelTraceError::NotCanonical

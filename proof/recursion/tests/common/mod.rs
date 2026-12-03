@@ -286,7 +286,7 @@ pub fn sources(dir: &Path) -> Vec<PathBuf> {
 /// one, permutation for permutation.
 pub fn assert_transcript_is(
     circuit: &TranscriptGadget<SecureField>,
-    transcript: &vos_pvm_proof::recursion::RecursionTranscript,
+    transcript: &vos_pvm_prover::recursion::RecursionTranscript,
 ) {
     let permutations = circuit.permutations();
     assert_eq!(permutations.len(), transcript.records.len());
@@ -324,7 +324,7 @@ pub fn is_refused(finalized: &Finalized<SecureField>) -> bool {
 }
 
 /// The `format::SEGMENT` segment fixture's proof.
-pub fn segment_fixture() -> vos_pvm_proof::Proof {
+pub fn segment_fixture() -> vos_pvm_prover::Proof {
     let bytes = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../fixtures/segment-41.proof"
@@ -335,12 +335,12 @@ pub fn segment_fixture() -> vos_pvm_proof::Proof {
 
 /// A run of six Add64s proved under `format::SEGMENT` over every chip,
 /// the ones it does not use padded; proved once a test binary.
-pub fn full_shape_proof() -> &'static vos_pvm_proof::Proof {
+pub fn full_shape_proof() -> &'static vos_pvm_prover::Proof {
     use vos_pvm::instruction::Opcode;
     use vos_pvm::interpreter::Interpreter;
-    use vos_pvm_proof::core::tracing::TracingPvm;
+    use vos_pvm_prover::core::tracing::TracingPvm;
 
-    static FULL: OnceLock<vos_pvm_proof::Proof> = OnceLock::new();
+    static FULL: OnceLock<vos_pvm_prover::Proof> = OnceLock::new();
     FULL.get_or_init(|| {
         let mut code = Vec::new();
         let mut bitmask = Vec::new();
@@ -366,18 +366,18 @@ pub fn full_shape_proof() -> &'static vos_pvm_proof::Proof {
         tracing.run();
         let steps = tracing.into_trace();
         let started = std::time::Instant::now();
-        let proof = vos_pvm_proof_testkit::every_chip::prove_every_chip(
+        let proof = vos_pvm_prover_testkit::every_chip::prove_every_chip(
             || {
-                vos_pvm_proof::SideNote::new(steps.clone(), code.clone(), bitmask.clone())
+                vos_pvm_prover::SideNote::new(steps.clone(), code.clone(), bitmask.clone())
                     .with_memory(memory.clone())
             },
-            &vos_pvm_proof::format::SEGMENT,
+            &vos_pvm_prover::format::SEGMENT,
         );
         eprintln!(
             "proved over every chip in {:.1}s",
             started.elapsed().as_secs_f64()
         );
-        assert_eq!(proof.component_mask, vos_pvm_proof::chip_idx::ALL);
+        assert_eq!(proof.component_mask, vos_pvm_prover::chip_idx::ALL);
         proof
     })
 }

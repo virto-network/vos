@@ -104,7 +104,7 @@ pub enum StatementError {
     /// The record names no kernel this prover proves: refused for good.
     Kernel(&'static str),
     /// The kernel's run on the record's witness is past what its gas buys
-    /// a proof of (`vos_pvm_proof::max_segments`) or past a proof's steps:
+    /// a proof of (`vos_pvm_prover::max_segments`) or past a proof's steps:
     /// refused for good, before anything is proved where the plan shows it.
     Bound(&'static str),
     /// The prover failed: tried again.

@@ -22,17 +22,17 @@ use vos_pvm_device::masked::{
     DeviceProgram, DeviceProver, device_format, device_shape, install, prove_device,
     prove_device_forced, verify_device,
 };
-use vos_pvm_proof::AirColumn;
-use vos_pvm_proof::chips::poseidon2;
-use vos_pvm_proof::core::ecall::ECALL_WITNESS_INPUT;
-use vos_pvm_proof::device::{device_chip, device_chips_of_mask};
-use vos_pvm_proof::format::{ChannelKind, Format};
-use vos_pvm_proof::framework_access::AllLookupElements;
-use vos_pvm_proof::kernel::{PERM_RW, trace_forged_kernel, trace_kernel_to_exit};
-use vos_pvm_proof::masked::{DeviceComponents, device_bound_sums, device_public_values};
-use vos_pvm_proof::poseidon2::P2MerkleChannel;
-use vos_pvm_proof::segment::SegmentCursor;
-use vos_pvm_proof::side_note::SideNote;
+use vos_pvm_prover::AirColumn;
+use vos_pvm_prover::chips::poseidon2;
+use vos_pvm_prover::core::ecall::ECALL_WITNESS_INPUT;
+use vos_pvm_prover::device::{device_chip, device_chips_of_mask};
+use vos_pvm_prover::format::{ChannelKind, Format};
+use vos_pvm_prover::framework_access::AllLookupElements;
+use vos_pvm_prover::kernel::{PERM_RW, trace_forged_kernel, trace_kernel_to_exit};
+use vos_pvm_prover::masked::{DeviceComponents, device_bound_sums, device_public_values};
+use vos_pvm_prover::poseidon2::P2MerkleChannel;
+use vos_pvm_prover::segment::SegmentCursor;
+use vos_pvm_prover::side_note::SideNote;
 use vos_pvm_recursion::masked::{Checks, MaskRng};
 use vos_pvm_recursion_air::masking::MaskedComponents;
 use vos_pvm_wrap_verifier::Error;
@@ -114,7 +114,7 @@ fn refused_as_unbalanced(
 }
 
 /// [`blob`]'s run on witness 1 with its machine's memory changed first.
-fn forged_run(blob: &[u8], forge: impl FnOnce(&mut vos_pvm_proof::kernel::Memory)) -> SideNote {
+fn forged_run(blob: &[u8], forge: impl FnOnce(&mut vos_pvm_prover::kernel::Memory)) -> SideNote {
     trace_forged_kernel(blob, &witness(1), 10_000, forge)
         .expect("halts")
         .side_note
@@ -205,7 +205,7 @@ fn the_program_is_the_kernels() {
 /// proof checked against it.
 #[test]
 fn a_program_outside_the_formats_count_is_refused() {
-    use vos_pvm_proof::device::DEVICE_MAX_LOG_SIZE;
+    use vos_pvm_prover::device::DEVICE_MAX_LOG_SIZE;
     let format = format();
     let honest = the_program();
     let (proof, _) =
@@ -281,7 +281,7 @@ fn a_fixed_table_short_of_its_entries_is_refused_at_install() {
     let floors = vos_pvm_device::masked::device_floors(&format, program.shape()).expect("floors");
     let mut short = 0;
     for (position, chip) in device_chips_of_mask(active).enumerate() {
-        let Some(&(_, least)) = vos_pvm_proof::shape::FIXED_TABLES
+        let Some(&(_, least)) = vos_pvm_prover::shape::FIXED_TABLES
             .iter()
             .find(|(table, _)| *table == chip)
         else {
@@ -318,7 +318,7 @@ fn an_unused_chip_proves_at_its_pinned_size() {
     let kernel = asm.build();
     let program = program_of(&kernel);
     assert_ne!(program.active & 1 << device_chip::MUL, 0);
-    let mut side_note = vos_pvm_proof::kernel::trace_kernel(&kernel, &[], 10_000)
+    let mut side_note = vos_pvm_prover::kernel::trace_kernel(&kernel, &[], 10_000)
         .expect("halts")
         .side_note
         .expand();
@@ -343,7 +343,7 @@ fn a_run_past_the_programs_shape_is_refused() {
     let kernel = asm.build();
     let format = format();
     let short = |len: usize| {
-        vos_pvm_proof::kernel::trace_kernel(&kernel, &vec![7; len], 1_000_000)
+        vos_pvm_prover::kernel::trace_kernel(&kernel, &vec![7; len], 1_000_000)
             .expect("halts")
             .side_note
             .expand()
@@ -432,7 +432,7 @@ fn a_write_to_a_read_only_page_is_refused() {
 /// kernels, which read none.
 fn program_of(kernel: &[u8]) -> DeviceProgram<<P2 as MerkleChannel>::H> {
     let format = format();
-    let mut reference = vos_pvm_proof::kernel::trace_kernel(kernel, &[], 10_000)
+    let mut reference = vos_pvm_prover::kernel::trace_kernel(kernel, &[], 10_000)
         .unwrap_or_else(|_| {
             // A kernel whose honest run faults is shaped by its forged one.
             trace_forged_kernel(kernel, &[], 10_000, |memory| {
@@ -628,7 +628,7 @@ fn a_wrong_address_carry_is_refused() {
     let position = device_chips_of_mask(program.active)
         .position(|chip| chip == device_chip::POSEIDON2)
         .expect("the Poseidon2 chip");
-    let tamper = |trace: &mut vos_pvm_proof::masked::MaskedDeviceTrace| {
+    let tamper = |trace: &mut vos_pvm_prover::masked::MaskedDeviceTrace| {
         let log_size = trace.log_sizes[position];
         let columns = trace.main_columns_mut().nth(position).expect("the chip");
         let row = bit_reverse_index(coset_index_to_circle_domain_index(0, log_size), log_size);
@@ -725,8 +725,8 @@ fn the_io_hash_is_bound() {
 fn at_the_halt(
     program: &DeviceProgram<<P2 as MerkleChannel>::H>,
     edit: impl Fn(usize, &mut u64, &mut u64),
-) -> impl FnOnce(&mut vos_pvm_proof::masked::MaskedDeviceTrace) {
-    use vos_pvm_proof::chips::device_boundary::Column;
+) -> impl FnOnce(&mut vos_pvm_prover::masked::MaskedDeviceTrace) {
+    use vos_pvm_prover::chips::device_boundary::Column;
     let position = device_chips_of_mask(program.active)
         .position(|chip| chip == device_chip::DEVICE_BOUNDARY)
         .expect("the boundary chip");
@@ -758,7 +758,7 @@ fn at_the_halt(
 /// The run's proof forced with `tamper`, the prover held to `checks`.
 fn tampered(
     program: &DeviceProgram<<P2 as MerkleChannel>::H>,
-    tamper: impl FnOnce(&mut vos_pvm_proof::masked::MaskedDeviceTrace),
+    tamper: impl FnOnce(&mut vos_pvm_prover::masked::MaskedDeviceTrace),
     checks: Checks,
 ) -> Result<Proof<P2>, vos_pvm_device::Error> {
     prove_device_forced::<P2>(
@@ -780,7 +780,7 @@ fn tampered(
 /// the register ledger's closing reads being at the halt.
 #[test]
 fn the_io_registers_read_before_the_halt_are_refused() {
-    use vos_pvm_proof::chips::device_boundary::IO_REGISTERS;
+    use vos_pvm_prover::chips::device_boundary::IO_REGISTERS;
     let program = the_program();
     let earlier = || {
         at_the_halt(program, |register, _, ts| {
@@ -972,7 +972,7 @@ fn a_tampered_proof_is_refused() {
 fn the_io_hash_is_the_one_public_sum() {
     let program = the_program();
     let layout = DeviceComponents::layout(program.shape(), &program.log_sizes).expect("laid out");
-    let position = vos_pvm_proof::device::device_chips_of_mask(program.active)
+    let position = vos_pvm_prover::device::device_chips_of_mask(program.active)
         .position(|chip| chip == device_chip::DEVICE_IO);
     assert_eq!(
         layout.public_sums(),
@@ -989,7 +989,7 @@ fn the_io_hash_is_the_one_public_sum() {
 fn heavy_device_proofs_verify_at_the_device_parameters() {
     let (log_blowup, queries, log_mask_rows, floor) = (2, 47, 8, 10);
     let format = Format {
-        params: vos_pvm_proof::format::FormatParams {
+        params: vos_pvm_prover::format::FormatParams {
             log_blowup,
             ..small_format(ChannelKind::Blake2sM31, log_mask_rows, queries).params
         },
@@ -1041,13 +1041,13 @@ fn shift_kernel() -> Vec<u8> {
 /// shape holds MUL and no DIVREM.
 #[test]
 fn a_logical_right_shifts_forged_result_is_refused() {
-    use vos_pvm_proof::device::device_chip::{DIVREM, MUL};
+    use vos_pvm_prover::device::device_chip::{DIVREM, MUL};
     let kernel = shift_kernel();
     let program = program_of(&kernel);
     assert_ne!(program.active & 1 << MUL, 0);
     assert_eq!(program.active & 1 << DIVREM, 0);
     let honest = || {
-        vos_pvm_proof::kernel::trace_kernel(&kernel, &[], 10_000)
+        vos_pvm_prover::kernel::trace_kernel(&kernel, &[], 10_000)
             .expect("halts")
             .side_note
             .expand()

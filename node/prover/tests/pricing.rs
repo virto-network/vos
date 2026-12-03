@@ -1,6 +1,6 @@
 //! A statement's proof, priced by the gas its attest paid: a run is planned
 //! before anything is proved, and one that takes more segments than its
-//! gas buys (`vos_pvm_proof::max_segments`) is refused for good before the
+//! gas buys (`vos_pvm_prover::max_segments`) is refused for good before the
 //! kernel's program is computed; an ordinary run plans within it, at the
 //! attest's unchanged charge.
 
@@ -9,8 +9,8 @@ use vos_abi::result::{Attest, KernelReturn};
 use vos_node_prover::masked::{MaskedProver, plan};
 use vos_node_prover::{Prover, RERUN_GAS, StatementError};
 use vos_pvm_compiler::assembler::{Assembler, Reg};
-use vos_pvm_proof::kernel::trace_kernel;
-use vos_pvm_proof::{SEGMENT_GAS, max_segments};
+use vos_pvm_prover::kernel::trace_kernel;
+use vos_pvm_prover::{SEGMENT_GAS, max_segments};
 
 /// `build` at the heap's base, which a program of no read-only data lays
 /// out wherever its code is.

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use vos_abi::result::Attest;
 use vos_abi::vos_anchor::{VenueId, WindowClock};
-use vos_pvm_proof::format::SEGMENT;
+use vos_pvm_prover::format::SEGMENT;
 
 use crate::balance;
 use crate::common;

@@ -226,7 +226,7 @@ fn checked_blob(
 /// that is no basic block start, the halt address among them: the machine
 /// panics at such a transfer, and the proof's pin, which knows instruction
 /// starts alone, refuses the program too
-/// (`vos_pvm_proof::kernel::kernel_side_note`).
+/// (`vos_pvm_prover::kernel::kernel_side_note`).
 pub(super) fn transfers(
     code: &[u8],
     bitmask: &[u8],

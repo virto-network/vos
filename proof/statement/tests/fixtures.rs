@@ -7,7 +7,7 @@
 //! vectors are computed natively by `vos-anchor`'s own test and in Wasm by
 //! the harness's `anchors`.
 
-use vos_pvm_proof_testkit::jam;
+use vos_pvm_prover_testkit::jam;
 
 use vos_statement::Refusal;
 use vos_statement::fixtures::{self, Fixture};

@@ -4,10 +4,10 @@ Where the code is that decides what a verifier accepts, path by path, in
 the proving stack's crates. [SECURITY.md](SECURITY.md) says what a verified
 proof proves and what the audit covers; this page says which files and
 functions to read for it. Paths below are relative to `proof/`, the
-anchor's and Poseidon2's (`anchor/`, `poseidon2/`) to `pvm/`; `segment/src/`
-is `vos-pvm-proof`'s.
+anchor's and Poseidon2's (`anchor/`, `poseidon2/`) to `pvm/`; `prover/src/`
+is `vos-pvm-prover`'s.
 
-## The rule in `vos-pvm-proof`
+## The rule in `vos-pvm-prover`
 
 **An item not behind the `prover` feature is verifier-side:** compiled
 into the verifier build, though not every such item is read on a
@@ -26,23 +26,23 @@ visibility outside the parent depends on where an item sits:
 
 | parent | its prover half |
 |---|---|
-| a chip, `segment/src/chips/<chip>.rs` or `<chip>/mod.rs`: columns, `BuiltInComponent::add_constraints` | `segment/src/chips/<chip>/fill.rs`: `impl BuiltInProverComponent`, the helpers and constants only it reads; for a chip whose preprocessed columns read the program, `<chip>/pin.rs`: those columns |
-| `segment/src/chips/blake2b/address.rs` | `address/trace.rs` |
-| `segment/src/chips/cpu/cut.rs`: `CpuColumns`, `ProgramCpuChip`'s AIR | `cut/pin.rs` (the columns a code keeps), `cut/fill.rs` (the cut trace) |
-| `segment/src/device.rs`: the device chip set, its order | `device/pin.rs` (`device_chips_of_code`), `device/run.rs` (`DeviceLayout`, `DeviceRun`) |
-| `segment/src/page_merkle.rs`: the page-hash constants and chaining | `page_merkle/host.rs`: the host's tree, roots and multiproofs |
-| `segment/src/core/step.rs`, `segment/src/memory_layout.rs`, `segment/src/sparse_memory.rs` | `step/trace.rs`, `memory_layout/host.rs`, `sparse_memory/host.rs` |
-| `segment/src/framework/traits/{builtin,erased}.rs`: the verifier's chip traits | `builtin/prover.rs`, `erased/prover.rs`: `BuiltInProverComponent`, `MachineProverComponent` |
-| `segment/src/poseidon2/mod.rs`: the hasher and the channel | `poseidon2/simd_backend.rs`: the prover's backends |
-| `segment/src/masked/mod.rs`: the masked device set | `masked/trace.rs` |
-| `segment/src/chips/table.rs`: the chip table (`chips!`) | `segment/src/prove/active.rs`: which chips a trace activates |
+| a chip, `prover/src/chips/<chip>.rs` or `<chip>/mod.rs`: columns, `BuiltInComponent::add_constraints` | `prover/src/chips/<chip>/fill.rs`: `impl BuiltInProverComponent`, the helpers and constants only it reads; for a chip whose preprocessed columns read the program, `<chip>/pin.rs`: those columns |
+| `prover/src/chips/blake2b/address.rs` | `address/trace.rs` |
+| `prover/src/chips/cpu/cut.rs`: `CpuColumns`, `ProgramCpuChip`'s AIR | `cut/pin.rs` (the columns a code keeps), `cut/fill.rs` (the cut trace) |
+| `prover/src/device.rs`: the device chip set, its order | `device/pin.rs` (`device_chips_of_code`), `device/run.rs` (`DeviceLayout`, `DeviceRun`) |
+| `prover/src/page_merkle.rs`: the page-hash constants and chaining | `page_merkle/host.rs`: the host's tree, roots and multiproofs |
+| `prover/src/core/step.rs`, `prover/src/memory_layout.rs`, `prover/src/sparse_memory.rs` | `step/trace.rs`, `memory_layout/host.rs`, `sparse_memory/host.rs` |
+| `prover/src/framework/traits/{builtin,erased}.rs`: the verifier's chip traits | `builtin/prover.rs`, `erased/prover.rs`: `BuiltInProverComponent`, `MachineProverComponent` |
+| `prover/src/poseidon2/mod.rs`: the hasher and the channel | `poseidon2/simd_backend.rs`: the prover's backends |
+| `prover/src/masked/mod.rs`: the masked device set | `masked/trace.rs` |
+| `prover/src/chips/table.rs`: the chip table (`chips!`) | `prover/src/prove/active.rs`: which chips a trace activates |
 
-Whole modules behind `prover`: `side_note`, `kernel`, `prove`, `verify`
+Whole modules behind the `prover` feature: `side_note`, `kernel`, `prove`, `verify`
 (which takes a `SideNote`; the side-note-free verifier is
 `standalone`), `segment`'s bounds, cursor and windows, the tracer
 (`core/tracing.rs`), the trace builders and the CPU's `classify`,
 `reg_access`, `trace_fill/` and `interaction/`. Two type aliases have a
-twin per configuration, side by side in `segment/src/chips/table.rs`: `DynChip`, the chip
+twin per configuration, side by side in `prover/src/chips/table.rs`: `DynChip`, the chip
 tables' trait object, and `DynComponent`, Stwo's component the masked set
 holds; each is the verifier's trait without `prover` and the prover's
 subtrait with it, which verification upcasts. The tables themselves are
@@ -50,40 +50,40 @@ written once.
 
 **The `prover` feature is not the trust boundary.** No production binary
 builds the verifier-only configuration: `vos-node` and `vos-light` link
-`vos-pvm-proof` with `prover` through `vos-pvm-recursion`. That build serves
+`vos-pvm-prover` with its `prover` feature through `vos-pvm-recursion`. That build serves
 the reference verifier and the compile check above. The code that fixes
 what a verifier holds a proof to (the pin code below) is behind `prover`,
-and two of the four production verifiers are not in `segment/src/` at all.
+and two of the four production verifiers are not in `prover/src/` at all.
 
 ## Three kinds of code
 
-| kind | does | trusted for | in `vos-pvm-proof` |
+| kind | does | trusted for | in `vos-pvm-prover` |
 |---|---|---|---|
 | **check** | runs on every proof: constraints, transcript, PCS | soundness | ungated |
 | **pin** | runs once a program: computes what the verifier holds a proof to | soundness | behind `prover`, but for the program id's derivation |
 | **fill** | runs once a proof: tracer, trace fill, interaction trace, masks | completeness and zero-knowledge, not soundness | behind `prover` |
 
 Pin code stays behind `prover`, among the fill code it shares a trait
-with, but for one file: `segment/src/program_id.rs` is ungated, shared by check and
+with, but for one file: `prover/src/program_id.rs` is ungated, shared by check and
 pin (`KernelEntry::of` derives a kernel's entry state from its blob,
 `KernelProgram::id` its id, both run by `verify_kernel_chain` and the
 leaf). Read it as trusted:
 
-- `segment/src/chips/cpu/cut/pin.rs`: `FAMILIES`, `CpuColumns::always`,
+- `prover/src/chips/cpu/cut/pin.rs`: `FAMILIES`, `CpuColumns::always`,
   `CpuColumns::of_code`: which CPU columns a device program keeps, hence
   which of the CPU's constraints its verifier drops.
-- `segment/src/device/pin.rs`: `device_chips_of_code`, a device program's chip set,
-  with `segment/src/prove/active.rs`: `opcode_component_mask`, the chips an opcode
+- `prover/src/device/pin.rs`: `device_chips_of_code`, a device program's chip set,
+  with `prover/src/prove/active.rs`: `opcode_component_mask`, the chips an opcode
   activates.
-- `segment/src/prove/preprocessed.rs`: `preprocessed_root`, the root of a chip
+- `prover/src/prove/preprocessed.rs`: `preprocessed_root`, the root of a chip
   set's preprocessed columns, through the blanket
   `MachineProverComponent::generate_preprocessed_trace`
-  (`segment/src/framework/traits/erased/prover.rs`).
+  (`prover/src/framework/traits/erased/prover.rs`).
 - `BuiltInProverComponent::generate_preprocessed_trace`, a method of the
   fill trait; every one feeds the preprocessed root a verifier holds. Six
   read the program, each in its chip's `pin.rs` (`preprocessed_trace`,
   which the fill trait's method calls), beside the helpers they share
-  with the fill: `segment/src/chips/program_memory/pin.rs` (the code table every
+  with the fill: `prover/src/chips/program_memory/pin.rs` (the code table every
   step is bound to), `jump_table/pin.rs`, `memory_page/pin.rs` (the
   regions and their permissions), `device_boundary/pin.rs`
   (`DeviceBoundaryChip`'s entry), `word_memory/data/pin.rs` (the program's
@@ -92,8 +92,8 @@ leaf). Read it as trusted:
   `bitwise_lookup`, `bitwise_and_byte`, `byte_to_bits`, `popcount`,
   `bitcount`, `power_of_two`, `range_multiplicity`, `blake2b`,
   `blake2b/boundary`, `word_memory` and `device_boundary` (`DeviceIoChip`).
-- `segment/src/masked/trace.rs`: `device_preprocessed`; `segment/src/kernel.rs`:
-  `kernel_side_note`; `segment/src/prove/shaped.rs`: `program_commitment_for_shape`;
+- `prover/src/masked/trace.rs`: `device_preprocessed`; `prover/src/kernel.rs`:
+  `kernel_side_note`; `prover/src/prove/shaped.rs`: `program_commitment_for_shape`;
   `recursion/src/leaf/program.rs`: `kernel_program`, a kernel's program from
   its install record.
 - `device/src/prove.rs`: `Program::from_kernel`, `Program::sized_for`,
@@ -106,21 +106,21 @@ leaf). Read it as trusted:
   the prover's backend at install, whatever the layout.
 - The format registry, one copy: its plain data (each format's number,
   kind, channel, parameters, masking, floors and status, `admitted`) in
-  `recursion-air/src/format.rs`, `no_std`; `segment/src/format.rs` re-exports it and
+  `recursion-air/src/format.rs`, `no_std`; `prover/src/format.rs` re-exports it and
   adds each format's reference shape and its counts (`COUNTS`), which
   `security.rs` takes. The wrap verifier's `masked::CONFIG` is the
   registry's `MASKED_WRAP.pcs_config()`.
 
 ## The counts, and the argument still to make
 
-- **The counts:** `segment/src/security.rs` (every term, and `proven_count`, the
+- **The counts:** `prover/src/security.rs` (every term, and `proven_count`, the
   least term at its best multiplicity, the counted rule; beside it, in its
   tests alone, `summed_bits_at` and `summed_count`, the summed terms the
-  notes report), `segment/src/format/reference.rs` (each format's reference
+  notes report), `prover/src/format/reference.rs` (each format's reference
   shape: the segment's, the masked wrap's and the device's held to the
-  built chips by `segment/src/format/tests.rs`, `recursion/tests/circuit/masked.rs`
-  and `device/tests/device/format.rs`) and `segment/src/format.rs` (`COUNTS`, what the
-  floors and the verifiers' checks compare). `segment/src/format/table_tests.rs`
+  built chips by `prover/src/format/tests.rs`, `recursion/tests/circuit/masked.rs`
+  and `device/tests/device/format.rs`) and `prover/src/format.rs` (`COUNTS`, what the
+  floors and the verifiers' checks compare). `prover/src/format/table_tests.rs`
   renders SECURITY.md's format table from them and fails when the copy
   differs.
 - **The composition argument is open:** nothing in the tree states a
@@ -152,11 +152,11 @@ leaf). Read it as trusted:
 |---|---|---|---|---|
 | **39**, the masked wrap | a venue: natively, in wasm32, or as a PVM guest (the JAM statements service, below) | `statement/src/lib.rs`: `admit`, then `Admitted::verify` → `wrap-verifier/src/lib.rs`: `verify` (`decode`, `Decoded::verify`) → `wrap-verifier/src/masked.rs`: `verify` → `wrap-verifier/src/masking.rs`: `verify_masked` | `statement/src/lib.rs` (the statement, its decode, `admit`, `judge`); `anchor/src/codec.rs` (the statement's decoder of untrusted bytes, `Reader`), `anchor/src/lib.rs` (`blake2b_256`, the io-hash's and the statement id's hash), `anchor/src/venue.rs` (the venue rules); `wrap-verifier/src/{lib,masked,masking,layout,constants}.rs` (`masking.rs` the masked verifier any masked format runs, `masked.rs` format 39's decode and parameters); `recursion-air/src/` (`gate.rs`, `p2.rs`, `h8.rs`, `qm31.rs`, `format.rs`, `masking/`, `wrap.rs`; the masked transcript is `masking.rs`'s own `replay`, not `transcript.rs`); `vos-pvm-poseidon2` (`poseidon2/src/`) without `packed`; Stwo's verifier core | `PREPROCESSED_ROOT_39` (`wrap-verifier/src/constants.rs`, the wrap circuit, the one copy), `MASKED_WRAP` (`wrap-verifier/src/masked.rs`, the masked format `verify` holds a proof to) and the statement's program id |
 | **32**, leaves and folds | the fold and wrap circuits, in-AIR; natively only `recursion/src/prove.rs`: `verify`, in tests and the prover's own check | none outside the circuits | `recursion-air/src/` without `masking/` (`transcript.rs`: `replay_prefix`, 32's transcript up to the interaction root, which `recursion/src/prove.rs` and the fold's child verifier, `recursion/src/fold/child.rs`, replay); the circuit builders in `recursion/src/`: `fold/`, `wrap.rs`, `verifier/`, `context/`, `circuit.rs`, `gadgets.rs`, `value.rs` | `H_FOLD` (`recursion/src/constants.rs`), a constant of the wrap circuit |
-| **41**, a node's segment | a leaf circuit, in-AIR; no native verifier runs in production | `segment/src/standalone.rs`: `verify_standalone` (the one copy of the checks; the prover-side `verify` runs them at the root it commits again), `verify_kernel_segment`, `verify_kernel_chain`, the reference a leaf is tested against | the node chip set and the AIR plumbing (below); `segment/src/{proof,format,pcs,security,shape,program_id,boundary_binding}.rs` (`segment/src/proof/preflight.rs` the hostile-input preflight of every nested length, `segment/src/proof/transcript.rs` the interaction PoW and the format's security check, `segment/src/proof/malformed.rs` the refusals before the STARK), `recursion-air/src/format.rs`; `recursion/src/compile/` (constraints to gates), `recursion/src/leaf/`, `recursion/src/verifier/{segment,shape,logup}.rs` | the program id: `segment/src/program_id.rs` (`KernelProgram`, `LeafCircuits`; `ProgramId`, `wrap-verifier/src/lib.rs`'s, re-exported), each class's shape, preprocessed root and entry state |
-| **47**, a device proof | a node's ingress, natively | `device/src/verify.rs`: `Verifier::verify` → `device/src/masked/verify.rs`: `verify_device_in` → `wrap-verifier/src/masking.rs`: `verify_masked` | `wrap-verifier/src/masking.rs`; `recursion-air/src/masking/`; `segment/src/masked/mod.rs`; `segment/src/device.rs`; the device chip set and the plumbing (below); `recursion-air/src/format.rs`, `segment/src/format.rs`; `device/src/verify.rs` (`precheck`, `decode`, `Verifier::verify`) and `device/src/masked/verify.rs` (`device_floors`, `device_format`, `verify_device_in`), beside their parents' shared types (`device/src/lib.rs`, `device/src/masked.rs`: `DeviceProgram`, `DeviceProof`, the formats; `device/src/error.rs`: `Refusal`) and `wrap-verifier/src/masking.rs`'s `verifier_format`, `mask_rows` and `reveals` (what a format pins of a component set) and `MaskedProof`; the crate has no `prover` feature, and its prove halves are `device/src/prove.rs` and `device/src/masked/prove.rs`, which the verify files do not import, nor anything of `vos-pvm-recursion` | `device/src/verify.rs`: `DeviceProgramId::of` (the format, the chips, the CPU cut, the log sizes, the preprocessed root) |
+| **41**, a node's segment | a leaf circuit, in-AIR; no native verifier runs in production | `prover/src/standalone.rs`: `verify_standalone` (the one copy of the checks; the prover-side `verify` runs them at the root it commits again), `verify_kernel_segment`, `verify_kernel_chain`, the reference a leaf is tested against | the node chip set and the AIR plumbing (below); `prover/src/{proof,format,pcs,security,shape,program_id,boundary_binding}.rs` (`prover/src/proof/preflight.rs` the hostile-input preflight of every nested length, `prover/src/proof/transcript.rs` the interaction PoW and the format's security check, `prover/src/proof/malformed.rs` the refusals before the STARK), `recursion-air/src/format.rs`; `recursion/src/compile/` (constraints to gates), `recursion/src/leaf/`, `recursion/src/verifier/{segment,shape,logup}.rs` | the program id: `prover/src/program_id.rs` (`KernelProgram`, `LeafCircuits`; `ProgramId`, `wrap-verifier/src/lib.rs`'s, re-exported), each class's shape, preprocessed root and entry state |
+| **47**, a device proof | a node's ingress, natively | `device/src/verify.rs`: `Verifier::verify` → `device/src/masked/verify.rs`: `verify_device_in` → `wrap-verifier/src/masking.rs`: `verify_masked` | `wrap-verifier/src/masking.rs`; `recursion-air/src/masking/`; `prover/src/masked/mod.rs`; `prover/src/device.rs`; the device chip set and the plumbing (below); `recursion-air/src/format.rs`, `prover/src/format.rs`; `device/src/verify.rs` (`precheck`, `decode`, `Verifier::verify`) and `device/src/masked/verify.rs` (`device_floors`, `device_format`, `verify_device_in`), beside their parents' shared types (`device/src/lib.rs`, `device/src/masked.rs`: `DeviceProgram`, `DeviceProof`, the formats; `device/src/error.rs`: `Refusal`) and `wrap-verifier/src/masking.rs`'s `verifier_format`, `mask_rows` and `reveals` (what a format pins of a component set) and `MaskedProof`; the crate has no `prover` feature, and its prove halves are `device/src/prove.rs` and `device/src/masked/prove.rs`, which the verify files do not import, nor anything of `vos-pvm-recursion` | `device/src/verify.rs`: `DeviceProgramId::of` (the format, the chips, the CPU cut, the log sizes, the preprocessed root) |
 
 The masking's zero-knowledge rests on prover code: `recursion/src/masked/`,
-`device/src/masked/prove.rs` and `segment/src/masked/trace.rs`.
+`device/src/masked/prove.rs` and `prover/src/masked/trace.rs`.
 
 **A masked claim's checks are all mandatory.** `masking::Claim` carries
 the circuit's root, the public terms' logup sum and the check of the sums
@@ -204,7 +204,7 @@ none, the wrap, passes a check that holds).
 Public items a production build never compiles, each behind a feature
 `just check-no-leaks` keeps off every production edge; of them, `just
 check-kit` refuses `other-pins` and `model-judge` in the kit's build,
-whose crates hold none of the others: `vos-pvm-proof`'s `chip-isolated`
+whose crates hold none of the others: `vos-pvm-prover`'s `chip-isolated`
 (`prove_with_explicit_components`, `verify_with_explicit_components`,
 `harness`, whose proofs carry `component_mask = 0`, which
 `verify_standalone` refuses; `prove_with_boundary_override`, a prover of
@@ -232,21 +232,21 @@ in its own build.
 ### The chip sets
 
 Each chip's check code is its parent file (or directory, its prover
-modules aside); `segment/src/lib.rs` holds both tables, the node's (`chips!`) and
-the device's own chips over it (`device_chips!`), and `segment/src/device.rs`
+modules aside); `prover/src/lib.rs` holds both tables, the node's (`chips!`) and
+the device's own chips over it (`device_chips!`), and `prover/src/device.rs`
 (`DEVICE_ORDER`, `device_chip`) the device set's order and indices.
 
 | chips | node segment (41) | device (47) |
 |---|---|---|
-| `segment/src/chips/cpu/` (`columns.rs`, `constraints/`, `tuples.rs`), `blake2b/` (`mod.rs`, `address.rs`, `call.rs`, `columns.rs`, `compression/{mod,constraints}.rs`, `consts.rs`, `sw.rs`), `poseidon2.rs`, `register_memory.rs`, `program_memory.rs`, `jump_table.rs`, `witness_input.rs`, `range_multiplicity.rs`, `bitwise_lookup.rs`, `power_of_two.rs`, `popcount.rs`, `bitcount.rs`, `byte_to_bits.rs`, `mul.rs`, `bitwise.rs`, `compare.rs`, `divrem/{mod,constraints}.rs`, `bitwise_and_byte.rs` | yes | yes |
+| `prover/src/chips/cpu/` (`columns.rs`, `constraints/`, `tuples.rs`), `blake2b/` (`mod.rs`, `address.rs`, `call.rs`, `columns.rs`, `compression/{mod,constraints}.rs`, `consts.rs`, `sw.rs`), `poseidon2.rs`, `register_memory.rs`, `program_memory.rs`, `jump_table.rs`, `witness_input.rs`, `range_multiplicity.rs`, `bitwise_lookup.rs`, `power_of_two.rs`, `popcount.rs`, `bitcount.rs`, `byte_to_bits.rs`, `mul.rs`, `bitwise.rs`, `compare.rs`, `divrem/{mod,constraints}.rs`, `bitwise_and_byte.rs` | yes | yes |
 | `memory.rs` (the byte ledger), `blake2b/boundary.rs`, `memory_page.rs`, `memory_merkle.rs`, `memory_root_boundary.rs` (the page tree), `register_memory_boundary.rs`, `register_memory_closing.rs`, `program_boundary.rs` | yes | no |
 | `cpu/cut.rs` (`ProgramCpuChip`, the CPU with its cut columns zero), `word_memory/mod.rs` (`WordMemoryChip`, in the byte ledger's place), `word_memory/boundary.rs`, `word_memory/data.rs`, `device_boundary.rs` (`DeviceBoundaryChip`, `DeviceIoChip`) | no | yes |
 
-The AIR plumbing both sets share: `segment/src/framework/` (`eval.rs`,
-`traits/builtin.rs`, `traits/erased.rs`), `segment/src/lookups/` (the relations),
-`segment/src/trace/eval.rs`, `segment/src/air_column/`, `segment/src/framework_access.rs` and
-`segment/src/chips/ordering.rs` (the ledgers' ordering delta); and the column
-derives the constraints index by, `segment/derive/src/` (`vos-pvm-proof-derive`:
+The AIR plumbing both sets share: `prover/src/framework/` (`eval.rs`,
+`traits/builtin.rs`, `traits/erased.rs`), `prover/src/lookups/` (the relations),
+`prover/src/trace/eval.rs`, `prover/src/air_column/`, `prover/src/framework_access.rs` and
+`prover/src/chips/ordering.rs` (the ledgers' ordering delta); and the column
+derives the constraints index by, `prover/derive/src/` (`vos-pvm-prover-derive`:
 `derive_impl.rs` writes each column enum's sizes, offsets, column count,
 `mask_next_row` and preprocessed impl for `#[derive(AirColumn)]` and
 `#[derive(PreprocessedAirColumn)]`).

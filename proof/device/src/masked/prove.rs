@@ -6,15 +6,17 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
 use stwo::prover::backend::BackendForChannel;
 use stwo::prover::backend::simd::SimdBackend;
-use vos_pvm_proof::SegmentError;
-use vos_pvm_proof::chips::CpuColumns;
-use vos_pvm_proof::device::{DEVICE_MAX_LOG_SIZE, DeviceLayout, DeviceShape, device_chips_of_code};
-use vos_pvm_proof::format::Format;
-use vos_pvm_proof::framework_access::AllLookupElements;
-use vos_pvm_proof::masked::{
+use vos_pvm_prover::SegmentError;
+use vos_pvm_prover::chips::CpuColumns;
+use vos_pvm_prover::device::{
+    DEVICE_MAX_LOG_SIZE, DeviceLayout, DeviceShape, device_chips_of_code,
+};
+use vos_pvm_prover::format::Format;
+use vos_pvm_prover::framework_access::AllLookupElements;
+use vos_pvm_prover::masked::{
     DeviceComponents, DeviceSizes, MaskedDeviceTrace, device_preprocessed, masked_device_trace,
 };
-use vos_pvm_proof::side_note::SideNote;
+use vos_pvm_prover::side_note::SideNote;
 use vos_pvm_recursion::CircuitError;
 use vos_pvm_recursion::masked::{Checks, Committed, MaskRng, MaskStats, MaskedTrace};
 use vos_pvm_recursion::trace::FirstRowFraction;
@@ -91,7 +93,7 @@ where
         active: u32,
         log_sizes: &[u32],
     ) -> Result<Self, Error> {
-        vos_pvm_proof::on_prover_pool(|| Self::installed(format, blob, active, log_sizes))
+        vos_pvm_prover::on_prover_pool(|| Self::installed(format, blob, active, log_sizes))
     }
 
     fn installed(
@@ -104,7 +106,7 @@ where
         if !layout.is_disjoint() {
             return Err(Error::Layout);
         }
-        let code = vos_pvm_proof::kernel::kernel_side_note(blob).map_err(|_| Error::Layout)?;
+        let code = vos_pvm_prover::kernel::kernel_side_note(blob).map_err(|_| Error::Layout)?;
         if active != device_chips_of_code(&code.code, &code.bitmask).ok_or(Error::Precompile)? {
             return Err(Error::Chips);
         }
@@ -167,7 +169,7 @@ where
         side_note: &mut SideNote,
         rng: MaskRng,
     ) -> Result<(DeviceProof<MC::H>, MaskStats), Error> {
-        vos_pvm_proof::on_prover_pool(|| {
+        vos_pvm_prover::on_prover_pool(|| {
             prove_device_with::<MC>(
                 &self.format,
                 &self.program,
@@ -195,7 +197,7 @@ pub fn prove_device<MC: MerkleChannel>(
 where
     SimdBackend: BackendForChannel<MC>,
 {
-    vos_pvm_proof::on_prover_pool(|| {
+    vos_pvm_prover::on_prover_pool(|| {
         prove_device_with::<MC>(
             format,
             program,

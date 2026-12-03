@@ -40,7 +40,7 @@ vos-abi = { workspace = true }
 [dev-dependencies]
 # The proving stack's test helpers: the venue's JAM refine program on
 # the JAM-only host.
-vos-pvm-proof-testkit = { workspace = true }
+vos-pvm-prover-testkit = { workspace = true }
 # The golden fixtures, judged by the service as by every venue.
 vos-statement = { workspace = true, features = ["fixtures"] }
 # The venue rules' suite, run over the service's refine and accumulate.

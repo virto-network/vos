@@ -1,4 +1,4 @@
-//! The segment AIR's test helpers, `vos-pvm-proof-testkit`'s under
+//! The segment AIR's test helpers, `vos-pvm-prover-testkit`'s under
 //! its `prover` feature: segments traced, proved and verified, leaves and
 //! folds, and the heap and memory a proof takes.
 
@@ -6,9 +6,9 @@ use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 
-use vos_pvm_proof::core::step::PvmStep;
-use vos_pvm_proof::core::tracing::TracingPvm;
-use vos_pvm_proof::{prove, verify};
+use vos_pvm_prover::core::step::PvmStep;
+use vos_pvm_prover::core::tracing::TracingPvm;
+use vos_pvm_prover::{prove, verify};
 
 /// Default flat memory size used by every helper here.  4 MB is enough for
 /// every existing test program; bump per-call if a future test needs more.
@@ -65,7 +65,7 @@ pub fn trace_until_opcode_zero(
 /// Build a side note from steps + code + bitmask, then prove and verify.
 /// Panics if either side fails — this is the positive-test happy path.
 pub fn prove_and_verify(steps: Vec<PvmStep>, code: &[u8], bitmask: &[u8]) {
-    let mut side_note = vos_pvm_proof::SideNote::new(steps, code.to_vec(), bitmask.to_vec());
+    let mut side_note = vos_pvm_prover::SideNote::new(steps, code.to_vec(), bitmask.to_vec());
     let proof = prove(&mut side_note).expect("proving failed");
     verify(proof, &side_note).expect("verification failed");
 }
@@ -209,14 +209,14 @@ pub fn forge_three_reg_result(
 pub fn kernel_program(
     blob: &[u8],
     record: &vos_abi::records::Kernel,
-    format: &'static vos_pvm_proof::format::Format,
-) -> vos_pvm_proof::program_id::KernelProgram {
+    format: &'static vos_pvm_prover::format::Format,
+) -> vos_pvm_prover::program_id::KernelProgram {
     let shape =
-        vos_pvm_proof::shape::KernelShape::try_from(&record.shape).expect("an install's shape");
-    let side_note = vos_pvm_proof::kernel::kernel_side_note(blob).expect("a standard program");
+        vos_pvm_prover::shape::KernelShape::try_from(&record.shape).expect("an install's shape");
+    let side_note = vos_pvm_prover::kernel::kernel_side_note(blob).expect("a standard program");
     let preprocessed_roots = (0..shape.classes.len())
         .map(|class| {
-            vos_pvm_proof::program_commitment_for_shape(
+            vos_pvm_prover::program_commitment_for_shape(
                 &side_note,
                 &shape.segment(class).expect("a class"),
                 format,
@@ -224,14 +224,14 @@ pub fn kernel_program(
             .expect("the class's root")
         })
         .collect();
-    vos_pvm_proof::program_id::KernelProgram {
+    vos_pvm_prover::program_id::KernelProgram {
         transpiler: vos_pvm_compiler::TRANSPILER_VERSION,
         program: record.program.0,
         shape,
         format: format.number,
         preprocessed_roots,
         image_root: record.image_root,
-        leaf_circuits: vos_pvm_proof::program_id::LeafCircuits::None,
+        leaf_circuits: vos_pvm_prover::program_id::LeafCircuits::None,
     }
 }
 
@@ -306,16 +306,16 @@ pub struct NodeRun {
 /// the class, proved and verified, its public output the native output's
 /// digest.
 pub fn prove_leaf(
-    program: &vos_pvm_proof::program_id::KernelProgram,
-    entry: &vos_pvm_proof::program_id::KernelEntry,
+    program: &vos_pvm_prover::program_id::KernelProgram,
+    entry: &vos_pvm_prover::program_id::KernelEntry,
     class: usize,
-    proof: &vos_pvm_proof::Proof,
+    proof: &vos_pvm_prover::Proof,
     position: u32,
-    fold_word: vos_pvm_proof::poseidon2::P2Hash,
+    fold_word: vos_pvm_prover::poseidon2::P2Hash,
 ) -> NodeRun {
     use stwo::core::fields::qm31::SecureField;
-    use vos_pvm_proof::poseidon2::P2Hash;
-    use vos_pvm_proof::program_id::LeafCircuits;
+    use vos_pvm_prover::poseidon2::P2Hash;
+    use vos_pvm_prover::program_id::LeafCircuits;
     use vos_pvm_recursion::leaf::{LeafCircuit, PADDED_ROWS};
     use vos_pvm_recursion::verifier::witness::digest_wires;
 
@@ -327,7 +327,7 @@ pub fn prove_leaf(
     let mut transcript = vos_pvm_recursion::Context::<SecureField>::new();
     let verified =
         vos_pvm_recursion::verifier::verify_segment(&mut transcript, &leaf.shape, &values.segment);
-    let records = vos_pvm_proof::recursion::extract_recursion_data(proof)
+    let records = vos_pvm_prover::recursion::extract_recursion_data(proof)
         .transcript
         .records;
     let permutations = verified.channel.transcript().permutations();
@@ -353,7 +353,7 @@ pub fn prove_leaf(
     // A derivation's bound: the built rows exactly, and the finalizing's
     // within its allowance.
     let mut sizes = program.shape.classes[class].log_sizes.iter();
-    let record: [u8; vos_pvm_proof::chip_idx::COUNT] = core::array::from_fn(|chip| {
+    let record: [u8; vos_pvm_prover::chip_idx::COUNT] = core::array::from_fn(|chip| {
         if program.shape.components & 1 << chip != 0 {
             *sizes.next().expect("a size a chip")
         } else {
@@ -409,10 +409,10 @@ pub fn prove_leaf(
 /// [`Counting`]), its proof and output.
 pub fn prove_fold(
     fold: &vos_pvm_recursion::fold::FoldCircuit,
-    program: &vos_pvm_proof::program_id::KernelProgram,
+    program: &vos_pvm_prover::program_id::KernelProgram,
     left: &NodeRun,
     right: &NodeRun,
-    fold_word: vos_pvm_proof::poseidon2::P2Hash,
+    fold_word: vos_pvm_prover::poseidon2::P2Hash,
 ) -> NodeRun {
     use vos_pvm_recursion::leaf::PADDED_ROWS;
     use vos_pvm_recursion::verifier::witness::digest_wires;

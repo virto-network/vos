@@ -54,26 +54,26 @@ build-bench-guests:
         cargo build --release --target ../../../guest/riscv64em-vos.json } } }
 
 # Cross-host checks that need the bench guests, and the precompile's
-# agreement traced (`vos-pvm-proof`'s `bench` suite). The bench guests'
+# agreement traced (`vos-pvm-prover`'s `bench` suite). The bench guests'
 # proofs run in `test-proof`.
 test-bench: build-bench-guests
     cargo test -p vos-pvm-bench
-    cargo test -p vos-pvm-proof --test bench precompile_agreement::
+    cargo test -p vos-pvm-prover --test bench precompile_agreement::
 
 # Machine benches: snapshots of suspended workflows, and nested invocation.
 bench: build-bench-guests
     cargo run --release -p vos-pvm-bench --bin snapshots
     cargo run --release -p vos-pvm-bench --bin nesting
 
-# The segment bench (`proof/segment/benches/segments.rs`): a kernel's run with
+# The segment bench (`proof/prover/benches/segments.rs`): a kernel's run with
 # precompiles cut into windows, then proved, each case in its own process
 # for its peak memory. A proving run: on a host with the memory for it.
 bench-segments:
-    cargo bench -p vos-pvm-proof --bench segments --no-run
-    cargo bench -p vos-pvm-proof --bench segments -- windows
-    cargo bench -p vos-pvm-proof --bench segments -- prove
+    cargo bench -p vos-pvm-prover --bench segments --no-run
+    cargo bench -p vos-pvm-prover --bench segments -- windows
+    cargo bench -p vos-pvm-prover --bench segments -- prove
 
-# Prover integration suites (`vos-pvm-proof`'s, and the agent's kernels
+# Prover integration suites (`vos-pvm-prover`'s, and the agent's kernels
 # proved, `vos-kernel-tests`'), including the soundness gates behind
 # `debug-internals`, the re-runs of the test actors' kernels from their
 # attests on the agent's model, the settlement window's kernel read at a
@@ -110,12 +110,12 @@ bench-segments:
 # among them. Last, the wrap files the suites wrote
 # checked to be final wraps alone, and the carrier audit (`test-carriers`).
 test-proof: build-test-actors build-programs build-model-judge judge-wasm build-bench-guests
-    cargo test -p vos-pvm-proof --features debug-internals --lib --bins --test gates --test isa --test pool -- --test-threads=2
-    cargo test -p vos-pvm-proof --test bench -- diverse_proof:: precompile_tamper:: --test-threads=1
+    cargo test -p vos-pvm-prover --features debug-internals --lib --bins --test gates --test isa --test pool -- --test-threads=2
+    cargo test -p vos-pvm-prover --test bench -- diverse_proof:: precompile_tamper:: --test-threads=1
     cargo test -p vos-kernel-tests --features debug-internals --lib --test witness_input -- --test-threads=2
-    for test in (cargo test -p vos-pvm-proof --features debug-internals --test kernel -- --list --format terse \
+    for test in (cargo test -p vos-pvm-prover --features debug-internals --test kernel -- --list --format terse \
         | lines | where {|line| $line ends-with ': test' } | each {|line| $line \
-        | str replace ': test' '' }) { cargo test -p vos-pvm-proof --features debug-internals --test kernel $test -- \
+        | str replace ': test' '' }) { cargo test -p vos-pvm-prover --features debug-internals --test kernel $test -- \
         --exact --test-threads=1 }
     for test in (cargo test -p vos-kernel-tests --features debug-internals --test kernel -- --list --format terse \
         --skip reads:: | lines | where {|line| $line ends-with ': test' } | each {|line| $line \
@@ -217,12 +217,12 @@ _at-fixed-path dir +args:
     CARGO_INCREMENTAL=0 cargo build --manifest-path "$fixed/{{dir}}/Cargo.toml" {{args}}
 
 # The proof fixtures under `proof/fixtures` (`proving.md` A.6), written
-# anew by their generator, `proof/segment/tests/kernel/fixtures.rs`: at a format bump,
+# anew by their generator, `proof/prover/tests/kernel/fixtures.rs`: at a format bump,
 # or a change of the AIR or a kernel's shape; a file the generator no longer
 # makes is removed. `test-proof` refuses fixtures the generator does not
 # make, byte for byte, and a directory holding any file but its.
 fixtures:
-    with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-proof --test kernel fixtures::the_fixtures_are_the_generators }
+    with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-prover --test kernel fixtures::the_fixtures_are_the_generators }
 
 # The reproducibility gate on aarch64: `vos program-id`, built for aarch64
 # with the masked prover and run under qemu-user, recomputes each known
@@ -308,7 +308,7 @@ clippy:
     cargo clippy -p vos-light --lib --quiet -- -D warnings
     cargo clippy -p vos-cli --features faults --all-targets --quiet -- -D warnings
     cargo clippy -p vos-cli --no-default-features --all-targets --quiet -- -D warnings
-    cargo clippy -p vos-pvm-proof --features debug-internals --all-targets --quiet -- -D warnings
+    cargo clippy -p vos-pvm-prover --features debug-internals --all-targets --quiet -- -D warnings
     cargo clippy -p vos-venue --features model --all-targets --quiet -- -D warnings
     cargo clippy -p vos-kreivo --features kreivo-mock --all-targets --quiet -- -D warnings
     just clippy-prover
@@ -763,7 +763,7 @@ _forbidden +gates:
 
 # The proof crate's `debug-internals` does not imply `seeded-masks`.
 _seeded-masks-unimplied:
-    if (open proof/segment/Cargo.toml | get features.debug-internals | any {|feature| $feature | str contains 'seeded-masks' }) { error make { msg: "debug-internals implies seeded masks" } }
+    if (open proof/prover/Cargo.toml | get features.debug-internals | any {|feature| $feature | str contains 'seeded-masks' }) { error make { msg: "debug-internals implies seeded masks" } }
 
 # The node's binary, built with the prover, names none of the debug
 # outputs' environment variables nor the instruction trace's message.
@@ -826,8 +826,8 @@ check-no-std:
     cargo build -p merkle-crdt --no-default-features --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     cargo build -p vraft --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     cargo build -p vraft --features sim --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
-    cargo build -p vos-pvm-proof --no-default-features --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
-    cargo build -p vos-pvm-proof --no-default-features --target wasm32-unknown-unknown
+    cargo build -p vos-pvm-prover --no-default-features --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
+    cargo build -p vos-pvm-prover --no-default-features --target wasm32-unknown-unknown
     cargo build -p vos-pvm-wrap-verifier --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
     with-env { RUSTFLAGS: "-Zallow-features=" } { cargo build -p vos-pvm-wrap-verifier --target wasm32-unknown-unknown --target-dir target/no-nightly-features }
     cargo build -p vos-anchor --target thumbv7em-none-eabihf -Zbuild-std=core,alloc
@@ -1129,7 +1129,7 @@ check base="origin/master": fmt-check
         let selected = ($changed.stdout | lines); \
         if ($selected | is-empty) { print "check: no workspace package differs from {{base}}" } else { \
         cargo clippy ...($selected | each {|p| [-p $p] } | flatten) --all-targets --quiet -- -D warnings; \
-        let tested = ($selected | where {|p| $p not-in [vos-pvm-proof vos-pvm-bench vos-kernel-tests vos-phone] }); \
+        let tested = ($selected | where {|p| $p not-in [vos-pvm-prover vos-pvm-bench vos-kernel-tests vos-phone] }); \
         if ($tested | any {|p| $p in [vos-statement vos-statement-service] }) { \
         just build-model-judge build-statement-service }; \
         let loaders = (cargo tree --workspace -i vos-testkit -e normal,build,dev --prefix none | lines \
@@ -1140,7 +1140,7 @@ check base="origin/master": fmt-check
         let flags = if ($features | is-empty) { [] } else { [--features ($features | str join ',')] }; \
         if ($tested | is-not-empty) { cargo nextest run --no-tests=pass ...($tested | each {|p| [-p $p] } | flatten) \
         ...$flags }; \
-        if "vos-pvm-proof" in $selected { cargo nextest run -p vos-pvm-proof --test verifier } }
+        if "vos-pvm-prover" in $selected { cargo nextest run -p vos-pvm-prover --test verifier } }
 
 # A step's gate, on the whole tree: every check but the prover suites. The
 # recipes it depends on, then every test binary of the workspace (nextest's
@@ -1153,14 +1153,14 @@ check base="origin/master": fmt-check
 # client, the `vos.credential` facility), the reads at a cut and the slow
 # fault runs.
 gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-actors build-programs
-    cargo nextest run --profile gate --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures
+    cargo nextest run --profile gate --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash
     cargo test -p vos-pvm-recursion --test recursion --test gates -- --test-threads=4 --skip wrap_files::
-    cargo nextest run --profile gate -p vos-pvm-proof --lib --test verifier
-    cargo test -p vos-pvm-proof --doc
+    cargo nextest run --profile gate -p vos-pvm-prover --lib --test verifier
+    cargo test -p vos-pvm-prover --doc
     cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
-    cargo test --workspace --exclude vos-pvm-proof --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures --doc
+    cargo test --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures --doc
     just test-gateway-onion
     just test-light-tor
     just test-gateway-ssh

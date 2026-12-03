@@ -26,7 +26,7 @@ pub enum Refusal {
     /// The record holds no witness: no re-run proves it.
     Unwitnessed,
     /// The kernel's run on the record's witness is past what its gas buys
-    /// a proof of: more segments than `vos_pvm_proof::max_segments`, or
+    /// a proof of: more segments than `vos_pvm_prover::max_segments`, or
     /// more steps than a proof orders.
     Bound,
 }

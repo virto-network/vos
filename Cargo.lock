@@ -8673,8 +8673,8 @@ dependencies = [
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
  "vos-pvm-program",
- "vos-pvm-proof",
- "vos-pvm-proof-testkit",
+ "vos-pvm-prover",
+ "vos-pvm-prover-testkit",
  "vos-pvm-recursion",
  "vos-pvm-wrap-verifier",
  "vos-statement",
@@ -8804,7 +8804,7 @@ dependencies = [
  "vos-node-prover",
  "vos-pvm-compiler",
  "vos-pvm-program",
- "vos-pvm-proof",
+ "vos-pvm-prover",
  "vos-pvm-recursion",
  "vos-testkit",
  "vos-venue",
@@ -8828,7 +8828,7 @@ dependencies = [
  "vos-light",
  "vos-pvm-compiler",
  "vos-pvm-device",
- "vos-pvm-proof",
+ "vos-pvm-prover",
  "vos-pvm-recursion-air",
  "vos-testkit",
  "vos-wire",
@@ -8908,8 +8908,8 @@ dependencies = [
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
  "vos-pvm-program",
- "vos-pvm-proof",
- "vos-pvm-proof-testkit",
+ "vos-pvm-prover",
+ "vos-pvm-prover-testkit",
  "vos-pvm-recursion",
  "vos-pvm-recursion-air",
  "vos-pvm-wrap-verifier",
@@ -8940,7 +8940,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-pvm-proof"
+name = "vos-pvm-prover"
 version = "0.1.0"
 dependencies = [
  "impl-trait-for-tuples",
@@ -8958,9 +8958,9 @@ dependencies = [
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
  "vos-pvm-program",
- "vos-pvm-proof",
- "vos-pvm-proof-derive",
- "vos-pvm-proof-testkit",
+ "vos-pvm-prover",
+ "vos-pvm-prover-derive",
+ "vos-pvm-prover-testkit",
  "vos-pvm-recursion",
  "vos-pvm-recursion-air",
  "vos-pvm-wrap-verifier",
@@ -8968,7 +8968,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-pvm-proof-derive"
+name = "vos-pvm-prover-derive"
 version = "0.1.0"
 dependencies = [
  "convert_case 0.7.1",
@@ -8979,7 +8979,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-pvm-proof-testkit"
+name = "vos-pvm-prover-testkit"
 version = "0.1.0"
 dependencies = [
  "libc",
@@ -8989,7 +8989,7 @@ dependencies = [
  "vos-pvm-compiler",
  "vos-pvm-poseidon2",
  "vos-pvm-program",
- "vos-pvm-proof",
+ "vos-pvm-prover",
  "vos-pvm-recursion",
  "vos-pvm-wrap-verifier",
  "vos-statement",
@@ -9016,8 +9016,8 @@ dependencies = [
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
  "vos-pvm-program",
- "vos-pvm-proof",
- "vos-pvm-proof-testkit",
+ "vos-pvm-prover",
+ "vos-pvm-prover-testkit",
  "vos-pvm-recursion",
  "vos-pvm-recursion-air",
  "vos-pvm-wrap-verifier",
@@ -9099,7 +9099,7 @@ dependencies = [
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-pvm-precompiles",
- "vos-pvm-proof-testkit",
+ "vos-pvm-prover-testkit",
  "vos-pvm-wrap-verifier",
 ]
 
@@ -9113,7 +9113,7 @@ dependencies = [
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-pvm-program",
- "vos-pvm-proof-testkit",
+ "vos-pvm-prover-testkit",
  "vos-statement",
 ]
 

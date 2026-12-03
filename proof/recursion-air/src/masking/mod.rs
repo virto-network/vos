@@ -1,7 +1,7 @@
 //! Masking variant (c) (`docs/design/proving.md` §5, R1–R8), over any
 //! component set a masked format proves: the masked wrap's
 //! ([`crate::wrap::WrapComponents`], [`crate::format::MASKED_WRAP`]) and the
-//! device set's (`vos_pvm_proof::masked`, [`crate::format::DEVICE_PROOF`]).
+//! device set's (`vos_pvm_prover::masked`, [`crate::format::DEVICE_PROOF`]).
 //! A masked format's [`Masking`] lays its trees out.
 //!
 //! - **Constraint bound `log_size + 2`**

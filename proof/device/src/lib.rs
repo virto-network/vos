@@ -49,7 +49,7 @@
 use vos_abi::credentials::{self, DEPTH, EMPTY, Tag, Words};
 use vos_abi::ids::MethodId;
 use vos_abi::{Decode, Encode};
-use vos_pvm_proof::format::{DEVICE_PROOF, Format};
+use vos_pvm_prover::format::{DEVICE_PROOF, Format};
 
 mod error;
 pub mod masked;
@@ -67,7 +67,7 @@ pub use vos_pvm_wrap_verifier::masking::MaskedProof;
 
 /// A device program's id, which a binding names ([`Program::id`]): a hash
 /// of the format and the program, distinct from a kernel's segment program
-/// id (`vos_pvm_proof::program_id::ProgramId`).
+/// id (`vos_pvm_prover::program_id::ProgramId`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DeviceProgramId(pub [u8; 32]);
 

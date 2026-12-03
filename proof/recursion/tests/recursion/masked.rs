@@ -46,7 +46,7 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::fri::{CirclePolyDegreeBound, FriVerificationError, FriVerifier};
 use stwo::core::vcs::blake2b_hash::Blake2bHash;
 use stwo::core::vcs_lifted::blake2b_merkle::Blake2bMerkleChannel;
-use vos_pvm_proof::format::{self, ProofBytes, Status};
+use vos_pvm_prover::format::{self, ProofBytes, Status};
 use vos_pvm_recursion::wrap::{self, WrapCircuit};
 use vos_pvm_recursion_air::format::Masking;
 use vos_pvm_recursion_air::wrap::WrapComponents;
@@ -133,7 +133,7 @@ fn the_masked_wrap_verifies_under_the_registrys_entry() {
         Blake2bHash(PREPROCESSED_ROOT_39)
     );
     assert_eq!(
-        vos_pvm_proof::security::fri_rounds(
+        vos_pvm_prover::security::fri_rounds(
             &entry.params,
             &format::count(entry).unwrap().reference
         )

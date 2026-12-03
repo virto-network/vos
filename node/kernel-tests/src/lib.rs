@@ -3,7 +3,7 @@
 //! model (`vos-testkit`), read at a cut, proved segment by segment, its
 //! leaves folded and the root wrapped under format 39, and its statement
 //! judged at the model venue (`vos-venue`). They share the prover's test
-//! helpers (`vos-pvm-proof-testkit`). The library holds the known
+//! helpers (`vos-pvm-prover-testkit`). The library holds the known
 //! programs' ids alone ([`constants`]).
 
 #![no_std]

@@ -5,10 +5,10 @@ use num_traits::Zero;
 use stwo::core::channel::MerkleChannel;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
-use vos_pvm_proof::device::{DEVICE_MAX_LOG_SIZE, DeviceShape};
-use vos_pvm_proof::format::Format;
-use vos_pvm_proof::framework_access::AllLookupElements;
-use vos_pvm_proof::masked::{DeviceComponents, device_bound_sums, device_public_values};
+use vos_pvm_prover::device::{DEVICE_MAX_LOG_SIZE, DeviceShape};
+use vos_pvm_prover::format::Format;
+use vos_pvm_prover::framework_access::AllLookupElements;
+use vos_pvm_prover::masked::{DeviceComponents, device_bound_sums, device_public_values};
 use vos_pvm_recursion_air::masking::MaskedComponents;
 use vos_pvm_wrap_verifier::Error;
 use vos_pvm_wrap_verifier::masking::{

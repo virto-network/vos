@@ -36,7 +36,7 @@ pub fn verify_segment<V: Value>(
     assert_eq!(values.header.len(), shape.header.len(), "header words");
     assert_eq!(
         values.boundary.len(),
-        vos_pvm_proof::boundary_binding::BOUNDARY_STATE_BYTES.div_ceil(4),
+        vos_pvm_prover::boundary_binding::BOUNDARY_STATE_BYTES.div_ceil(4),
         "boundary wires"
     );
     values.stark.assert_lengths(&shape.stark);
@@ -76,7 +76,7 @@ pub fn verify_segment<V: Value>(
     channel.mix_m31s(
         context,
         &boundary,
-        vos_pvm_proof::boundary_binding::BOUNDARY_STATE_BYTES,
+        vos_pvm_prover::boundary_binding::BOUNDARY_STATE_BYTES,
     );
     let (relations, claimed_sums) = interaction(context, &shape.stark, &mut channel, &values.stark);
 

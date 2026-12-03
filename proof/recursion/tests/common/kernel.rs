@@ -1,7 +1,7 @@
 //! A small kernel: a standard program that sets its io-hash in φ9..12 and
 //! halts, traced from the loader's layout.
 
-use vos_pvm_proof::program_id::ENTRY_TIMESTAMP;
+use vos_pvm_prover::program_id::ENTRY_TIMESTAMP;
 use vos_pvm_recursion::leaf::State;
 
 /// The kernel's io-hash words, φ9..12; φ12's sign-extends, so its high
@@ -47,15 +47,15 @@ pub fn entry(blob: &[u8]) -> State {
 
 /// The kernel's whole run proved as one segment under `format::SEGMENT`, once a
 /// test binary.
-pub fn whole_run() -> &'static vos_pvm_proof::Proof {
-    static WHOLE: std::sync::OnceLock<vos_pvm_proof::Proof> = std::sync::OnceLock::new();
+pub fn whole_run() -> &'static vos_pvm_prover::Proof {
+    static WHOLE: std::sync::OnceLock<vos_pvm_prover::Proof> = std::sync::OnceLock::new();
     WHOLE.get_or_init(|| {
         let blob = blob();
-        let trace = vos_pvm_proof::kernel::trace_kernel(&blob, &[], 1_000).expect("halts");
+        let trace = vos_pvm_prover::kernel::trace_kernel(&blob, &[], 1_000).expect("halts");
         let steps = trace.side_note.steps.len();
-        vos_pvm_proof_testkit::every_chip::prove_every_chip(
-            || vos_pvm_proof::segment::SegmentCursor::new(&trace.side_note).side_note(0, steps),
-            &vos_pvm_proof::format::SEGMENT,
+        vos_pvm_prover_testkit::every_chip::prove_every_chip(
+            || vos_pvm_prover::segment::SegmentCursor::new(&trace.side_note).side_note(0, steps),
+            &vos_pvm_prover::format::SEGMENT,
         )
     })
 }

@@ -20,7 +20,7 @@ use stwo_constraint_framework::preprocessed_columns::PreProcessedColumnId;
 use stwo_constraint_framework::{
     FrameworkEval, INTERACTION_TRACE_IDX, InfoEvaluator, ORIGINAL_TRACE_IDX,
 };
-use vos_pvm_proof::framework_access::{AllLookupElements, drive_chip_oods};
+use vos_pvm_prover::framework_access::{AllLookupElements, drive_chip_oods};
 
 use super::Input;
 use super::dag::{Dag, Node};
@@ -53,7 +53,7 @@ impl Recording {
     /// values do not matter; it must hold every relation the chip uses.
     pub fn chip(chip_idx: usize, log_size: u32, lookup: &AllLookupElements) -> Self {
         Self::new(
-            vos_pvm_proof::chip_idx::NAMES[chip_idx],
+            vos_pvm_prover::chip_idx::NAMES[chip_idx],
             log_size,
             drive_chip_oods(chip_idx, log_size, lookup, InfoEvaluator::empty()),
             drive_chip_oods(chip_idx, log_size, lookup, ExprEvaluator::new()),

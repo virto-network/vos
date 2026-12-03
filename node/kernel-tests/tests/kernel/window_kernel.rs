@@ -33,11 +33,11 @@ use vos_abi::served::Served;
 use vos_abi::vos_anchor::venue::AnchorRefusal;
 use vos_abi::vos_anchor::{RootRead, VenueId, space_id, space_root};
 use vos_abi::{Encode, SpaceId};
-use vos_pvm_proof::format::SEGMENT;
-use vos_pvm_proof::program_id::KernelEntry;
-use vos_pvm_proof::segment::{SegmentCursor, segment_bounds_budgeted};
-use vos_pvm_proof::standalone::{verify_kernel_chain, verify_kernel_segment};
-use vos_pvm_proof::{Proof, prove_kernel};
+use vos_pvm_prover::format::SEGMENT;
+use vos_pvm_prover::program_id::KernelEntry;
+use vos_pvm_prover::segment::{SegmentCursor, segment_bounds_budgeted};
+use vos_pvm_prover::standalone::{verify_kernel_chain, verify_kernel_segment};
+use vos_pvm_prover::{Proof, prove_kernel};
 use vos_statement::vos_pvm_wrap_verifier::Error as FinalError;
 use vos_statement::{Refusal, Statement};
 use vos_tree::{Blake2b, Hasher};
@@ -441,7 +441,7 @@ fn the_window_proves_and_verifies_over_its_shape() {
         blob.len(),
         shape.components,
         shape.components.count_ones(),
-        vos_pvm_proof::chip_idx::COUNT,
+        vos_pvm_prover::chip_idx::COUNT,
         started.elapsed().as_secs_f64(),
     );
     for (index, class) in shape.classes.iter().enumerate() {

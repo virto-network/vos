@@ -1,5 +1,5 @@
 //! The proving stack's test helpers, a dev-dependency of its suites:
-//! `vos-pvm-proof`'s `gates`, `isa`, `kernel` and `verifier`, the
+//! `vos-pvm-prover`'s `gates`, `isa`, `kernel` and `verifier`, the
 //! recursion's, the device's, the statement's and the JAM statements
 //! service's, and on the node side `vos-kernel-tests`'. Each suite uses a
 //! part of them. Without the `prover` feature (on by default) it holds the

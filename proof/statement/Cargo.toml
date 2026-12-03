@@ -49,7 +49,7 @@ vos-anchor = { workspace = true }
 [dev-dependencies]
 # The proving stack's test helpers: the venue's JAM refine program on
 # the JAM-only host.
-vos-pvm-proof-testkit = { workspace = true }
+vos-pvm-prover-testkit = { workspace = true }
 # The io-hash a kernel computes, which a statement's must equal.
 vos-pvm-precompiles = { workspace = true }
 # The JAM-only host the guest runs on, and its linker.

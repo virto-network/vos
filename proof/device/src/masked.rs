@@ -1,6 +1,6 @@
 //! The device profile's masked segment (`docs/design/proving.md` §8): a
 //! kernel's whole run proved masked over the device's chip set
-//! (`vos_pvm_proof::device`), verified against its program.
+//! (`vos_pvm_prover::device`), verified against its program.
 //!
 //! - **The program** ([`DeviceProgram`], [`install`]) is computed from the
 //!   kernel alone, never taken from a proof: its chips (what its code can
@@ -23,7 +23,7 @@
 //!   tell apart; a program's verifier ([`crate::Verifier`]) refuses with a
 //!   [`crate::Refusal`].
 //! - **This is the gates' layer:** its functions take a `Format` itself
-//!   (`vos_pvm_proof::format::Format`, its fields public), so the forgery
+//!   (`vos_pvm_prover::format::Format`, its fields public), so the forgery
 //!   and leakage gates prove and verify under small formats no registry
 //!   holds. Production enters through [`crate::Program`] and
 //!   [`crate::Verifier`] alone, which take a format by its number from
@@ -32,8 +32,8 @@
 //!   its own.
 
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
-use vos_pvm_proof::chips::CpuColumns;
-use vos_pvm_proof::device::{DeviceLayout, DeviceShape};
+use vos_pvm_prover::chips::CpuColumns;
+use vos_pvm_prover::device::{DeviceLayout, DeviceShape};
 use vos_pvm_wrap_verifier::masking::MaskedProof;
 
 #[cfg(feature = "prover")]
@@ -58,7 +58,7 @@ pub const DEVICE_WORD_MEMORY_TAG: u64 = u64::from_le_bytes(*b"VOS/WMEM");
 /// under its format.
 #[derive(Clone, Debug)]
 pub struct DeviceProgram<H: MerkleHasherLifted> {
-    /// The chips, a device mask (`vos_pvm_proof::device::device_chip`).
+    /// The chips, a device mask (`vos_pvm_prover::device::device_chip`).
     pub active: u32,
     /// The CPU's columns, the code's (`CpuColumns::of_code`).
     pub cpu: CpuColumns,

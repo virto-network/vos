@@ -24,7 +24,7 @@ const stack = [proof pvm]
 # verifier, the segment's native verifier and the column derives.
 const audited = [pvm/anchor/src proof/statement/src proof/wrap-verifier/src
     proof/recursion-air/src pvm/poseidon2/src proof/statement/service/src proof/device/src
-    proof/segment/src/standalone.rs proof/segment/derive/src]
+    proof/prover/src/standalone.rs proof/prover/derive/src]
 # Of those, the tests', the vectors' and the harnesses' files.
 const unaudited = [pvm/anchor/src/suite.rs pvm/anchor/src/tests.rs pvm/anchor/src/vectors.rs
     proof/statement/src/fixtures.rs]

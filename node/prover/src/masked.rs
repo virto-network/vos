@@ -15,12 +15,12 @@ use vos_abi::Decode;
 use vos_abi::ids::{MethodId, ProgramHash};
 use vos_abi::records::Kernel;
 use vos_abi::result::{Attest, KernelReturn};
-use vos_pvm_proof::core::step::CompactStep;
-use vos_pvm_proof::format::SEGMENT;
-use vos_pvm_proof::kernel::{KernelTrace, KernelTraceError, trace_kernel};
-use vos_pvm_proof::program_id::{KernelEntry, KernelProgram};
-use vos_pvm_proof::shape::KernelShape;
-use vos_pvm_proof::{KernelPlan, SegmentError, SideNote};
+use vos_pvm_prover::core::step::CompactStep;
+use vos_pvm_prover::format::SEGMENT;
+use vos_pvm_prover::kernel::{KernelTrace, KernelTraceError, trace_kernel};
+use vos_pvm_prover::program_id::{KernelEntry, KernelProgram};
+use vos_pvm_prover::shape::KernelShape;
+use vos_pvm_prover::{KernelPlan, SegmentError, SideNote};
 use vos_pvm_recursion::tree::{Stats, TreeError};
 use vos_venue::vos_statement::ProgramId;
 
@@ -227,9 +227,9 @@ impl MaskedProver {
 /// The price of a statement's proof, and its bound: the attest that made
 /// the record paid `price::ATTEST` and its kernel's gas, which buy the
 /// run's first segment and one more for each
-/// [`vos_pvm_proof::SEGMENT_GAS`] of the gas
-/// ([`vos_pvm_proof::max_segments`]). `kernel`'s run `run` is planned
-/// ([`vos_pvm_proof::plan_kernel`], cut by its class of the most steps, as
+/// [`vos_pvm_prover::SEGMENT_GAS`] of the gas
+/// ([`vos_pvm_prover::max_segments`]). `kernel`'s run `run` is planned
+/// ([`vos_pvm_prover::plan_kernel`], cut by its class of the most steps, as
 /// the prover first cuts it) before anything is proved: its segments, or a
 /// refusal for good of a run that takes more than its gas buys, or more
 /// steps than a proof orders. Planning traces nothing; it builds each
@@ -238,7 +238,7 @@ pub fn plan(kernel: &[u8], run: &SideNote<CompactStep>) -> Result<KernelPlan, St
     let record = kernel_record(kernel).map_err(StatementError::Kernel)?;
     let shape = KernelShape::try_from(&record.shape)
         .map_err(|error| StatementError::Kernel(error.reason()))?;
-    vos_pvm_proof::plan_kernel(run, &shape, vos_pvm_recursion::tree::cut_class(&shape))
+    vos_pvm_prover::plan_kernel(run, &shape, vos_pvm_recursion::tree::cut_class(&shape))
         .map_err(|error| not_proved(&error))
 }
 

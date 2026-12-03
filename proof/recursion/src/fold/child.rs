@@ -32,12 +32,12 @@ use stwo::core::air::Component;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::{CommitmentSchemeVerifier, PcsConfig, TreeVec};
-use vos_pvm_proof::format::LEAF_FOLD_LOG_SIZES;
-use vos_pvm_proof::format::mix_statement_header;
-use vos_pvm_proof::framework_access::{AllLookupElements, air_layout};
-use vos_pvm_proof::poseidon2::{P2MerkleChannel, Poseidon2M31Channel};
-use vos_pvm_proof::proof::{check_format_security, check_interaction_pow};
-use vos_pvm_proof::recursion::{RecursionData, SampleLayout, sample_layout_of};
+use vos_pvm_prover::format::LEAF_FOLD_LOG_SIZES;
+use vos_pvm_prover::format::mix_statement_header;
+use vos_pvm_prover::framework_access::{AllLookupElements, air_layout};
+use vos_pvm_prover::poseidon2::{P2MerkleChannel, Poseidon2M31Channel};
+use vos_pvm_prover::proof::{check_format_security, check_interaction_pow};
+use vos_pvm_prover::recursion::{RecursionData, SampleLayout, sample_layout_of};
 use vos_pvm_recursion_air::gate::{FIRST_OUTPUT_ADDRESS, GATE_WIDTH, U_ADDRESS};
 use vos_pvm_recursion_air::transcript::replay_prefix;
 use vos_pvm_recursion_air::{Components, GateRelation, LogSizes, h8, p2, qm31};
@@ -53,7 +53,7 @@ use crate::verifier::channel::Channel;
 use crate::verifier::stark::{Draws, StarkShape, StarkValues, interaction, verify_rest};
 use crate::verifier::witness::{digest_wires, drawn_positions, pack};
 use crate::verifier::{ShapeMismatch, WitnessError};
-use vos_pvm_proof::format::statement_header_words;
+use vos_pvm_prover::format::statement_header_words;
 
 /// The relation a recursion AIR proof draws, by the name its components'
 /// recordings give it.
@@ -76,7 +76,7 @@ fn components(log_sizes: &LogSizes) -> Components {
 }
 
 /// The [`SampleLayout`] of a recursion AIR proof at `log_sizes`, as
-/// `vos_pvm_proof::recursion::sample_layout` lays out a segment's.
+/// `vos_pvm_prover::recursion::sample_layout` lays out a segment's.
 fn sample_layout(log_sizes: &LogSizes, config: &PcsConfig) -> SampleLayout {
     let components = components(log_sizes);
     let dyns = components.as_dyn();
@@ -181,7 +181,7 @@ impl<V: Value> ChildValues<V> {
 
 /// The native verifier's walk over `proof`, a valid proof of `shape`: its
 /// transcript through the interaction root as [`crate::verify`] runs it,
-/// then Stwo's protocol replayed ([`vos_pvm_proof::recursion::replay_stark`]).
+/// then Stwo's protocol replayed ([`vos_pvm_prover::recursion::replay_stark`]).
 ///
 /// # Errors
 /// [`WitnessError::Unverified`] when the proof does not verify natively; a
@@ -210,7 +210,7 @@ pub fn recursion_data(
     .map_err(|_| WitnessError::Unverified)?;
     let components = Components::new(&relation, &proof.log_sizes, &proof.claimed_sums);
     let dyns: Vec<&dyn Component> = components.as_dyn().to_vec();
-    Ok(vos_pvm_proof::recursion::replay_stark(
+    Ok(vos_pvm_prover::recursion::replay_stark(
         stark,
         &dyns,
         &recorder,

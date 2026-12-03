@@ -22,7 +22,7 @@
 //! the tables to the AIR and the bound to the built circuit, term by term,
 //! on the window kernel's classes, the full shape and kernels of their own.
 //!
-//! The segment format the bound is for is 41's (`vos_pvm_proof::format`):
+//! The segment format the bound is for is 41's (`vos_pvm_prover::format`):
 //! blowup 4, [`QUERIES`] queries, FRI at fold step 1.
 
 use std::cmp::Reverse;
@@ -60,7 +60,7 @@ pub struct Chip {
 use Mask::{Current, Next, Previous};
 
 /// The statement header's words before its log sizes
-/// (`vos_pvm_proof::format::statement_header_words`): the domain's two, the
+/// (`vos_pvm_prover::format::statement_header_words`): the domain's two, the
 /// format, the PCS configuration's five, and no lifting height's one.
 const HEADER_WORDS: usize = 9;
 

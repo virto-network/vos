@@ -1,7 +1,7 @@
 //! The logup sums (`recursion-air.md` §4.5), as the segment verifier
 //! checks them: the components' claimed sums add to zero, and each
 //! boundary chip's is the public term recomputed from the boundary states
-//! (`vos_pvm_proof::boundary_binding`), so the other chips' sums and the
+//! (`vos_pvm_prover::boundary_binding`), so the other chips' sums and the
 //! public terms add to zero.
 //!
 //! The boundary states are the 296 bytes the channel absorbed, one M31 a
@@ -10,7 +10,7 @@
 
 use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
-use vos_pvm_proof::boundary_binding::BoundaryChipPositions;
+use vos_pvm_prover::boundary_binding::BoundaryChipPositions;
 
 use crate::circuit::Qm31Op;
 use crate::context::{Context, Var};

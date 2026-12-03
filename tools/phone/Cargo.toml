@@ -27,7 +27,7 @@ vos-light = { workspace = true }
 vos-abi = { workspace = true }
 vos-wire = { workspace = true }
 # The device profile's masked prover and verifier, and its format.
-vos-pvm-proof = { workspace = true }
+vos-pvm-prover = { workspace = true }
 vos-pvm-device = { workspace = true }
 vos-pvm-recursion-air = { workspace = true }
 serde = { workspace = true }

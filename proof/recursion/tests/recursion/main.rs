@@ -5,7 +5,7 @@
 mod common;
 mod constants;
 /// The venue's JAM refine program on the JAM-only host.
-use vos_pvm_proof_testkit::jam;
+use vos_pvm_prover_testkit::jam;
 
 mod fold;
 mod leaf;

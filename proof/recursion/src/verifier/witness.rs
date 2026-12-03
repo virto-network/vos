@@ -1,6 +1,6 @@
 //! A proof's values as a verifier circuit reads them: the witness builder.
 //! It runs the native verifier's own walk over a valid proof
-//! (`vos_pvm_proof::recursion::extract_recursion_data` for a segment, `replay_stark`
+//! (`vos_pvm_prover::recursion::extract_recursion_data` for a segment, `replay_stark`
 //! for any AIR), then lays each value where the circuit guesses it: per
 //! query, in the order the queries were drawn (repeats kept), each tree's
 //! sorted leaf row and its whole path, and each FRI layer's sibling and path
@@ -29,11 +29,11 @@ use stwo::core::poly::line::LineDomain;
 use stwo::core::proof::StarkProof;
 use stwo::core::utils::bit_reverse_index;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
-use vos_pvm_proof::Proof;
-use vos_pvm_proof::boundary_binding::{BOUNDARY_STATE_BYTES, boundary_state_bytes};
-use vos_pvm_proof::pcs::StarkProofAny;
-use vos_pvm_proof::poseidon2::{P2Hash, P2MerkleHasher, PermKind};
-use vos_pvm_proof::recursion::RecursionData;
+use vos_pvm_prover::Proof;
+use vos_pvm_prover::boundary_binding::{BOUNDARY_STATE_BYTES, boundary_state_bytes};
+use vos_pvm_prover::pcs::StarkProofAny;
+use vos_pvm_prover::poseidon2::{P2Hash, P2MerkleHasher, PermKind};
+use vos_pvm_prover::recursion::RecursionData;
 
 use crate::value::Value;
 
@@ -301,11 +301,11 @@ fn recursion_data<'a>(
         return Err(ShapeMismatch::Structure("not a Poseidon2-M31 proof").into());
     };
     if shape.boundary.is_some() {
-        let root = vos_pvm_proof::pcs::Commitment::Poseidon2M31(shape.preprocessed_root);
-        vos_pvm_proof::standalone::verify_standalone(proof.clone(), root)
+        let root = vos_pvm_prover::pcs::Commitment::Poseidon2M31(shape.preprocessed_root);
+        vos_pvm_prover::standalone::verify_standalone(proof.clone(), root)
             .map_err(|_| WitnessError::Unverified)?;
     }
-    let data = vos_pvm_proof::recursion::extract_recursion_data(proof);
+    let data = vos_pvm_prover::recursion::extract_recursion_data(proof);
     if data.lifting_log_size != shape.stark.layout.lifting_log_size
         || stark.sampled_values.len() != 4
     {

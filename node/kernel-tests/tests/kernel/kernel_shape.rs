@@ -19,15 +19,15 @@ use vos_abi::ids::{AgentId, InstanceId, Principal, ProgramHash};
 use vos_abi::result::Attest;
 use vos_pvm::instruction::Opcode;
 use vos_pvm_compiler::shape as derived_shape;
-use vos_pvm_proof::chip_idx;
-use vos_pvm_proof::format::SEGMENT;
-use vos_pvm_proof::kernel::{KernelTrace, kernel_side_note, trace_kernel};
-use vos_pvm_proof::program_id::{ENTRY_TIMESTAMP, HALT_PC};
-use vos_pvm_proof::program_id::{KernelEntry, KernelProgram, LeafCircuits};
-use vos_pvm_proof::segment::SegmentCursor;
-use vos_pvm_proof::shape::{KernelShape, ProofShape};
-use vos_pvm_proof::standalone::{verify_kernel_chain, verify_kernel_segment, verify_standalone};
-use vos_pvm_proof::{
+use vos_pvm_prover::chip_idx;
+use vos_pvm_prover::format::SEGMENT;
+use vos_pvm_prover::kernel::{KernelTrace, kernel_side_note, trace_kernel};
+use vos_pvm_prover::program_id::{ENTRY_TIMESTAMP, HALT_PC};
+use vos_pvm_prover::program_id::{KernelEntry, KernelProgram, LeafCircuits};
+use vos_pvm_prover::segment::SegmentCursor;
+use vos_pvm_prover::shape::{KernelShape, ProofShape};
+use vos_pvm_prover::standalone::{verify_kernel_chain, verify_kernel_segment, verify_standalone};
+use vos_pvm_prover::{
     Proof, SegmentError, program_commitment_for_shape, prove_kernel, prove_shaped,
 };
 use vos_testkit::model::Model;
@@ -75,7 +75,7 @@ impl Kernel {
     }
 
     /// The whole run as one segment.
-    fn whole(&self) -> vos_pvm_proof::SideNote {
+    fn whole(&self) -> vos_pvm_prover::SideNote {
         let steps = self.trace.side_note.steps.len();
         SegmentCursor::new(&self.trace.side_note).side_note(0, steps)
     }
@@ -147,7 +147,7 @@ fn derive_reads_the_airs_chips() {
         opcodes += 1;
         assert_eq!(
             derived_shape::opcode_chips(op) | chip_idx::ALWAYS,
-            vos_pvm_proof::opcode_component_mask(op),
+            vos_pvm_prover::opcode_component_mask(op),
             "{op:?}"
         );
     }
@@ -166,7 +166,7 @@ fn a_kernels_runs_stay_in_its_shape() {
             Some(&kernel.record.shape),
             derived_shape::kernel_shape(&kernel.blob).as_ref()
         );
-        let used = vos_pvm_proof::active_component_mask(&kernel.whole());
+        let used = vos_pvm_prover::active_component_mask(&kernel.whole());
         assert_eq!(used & !shape.components, 0, "{name}");
         // Every kernel reads its arguments and hashes its io-hash.
         let io = 1 << chip_idx::BLAKE2B | 1 << chip_idx::WITNESS_INPUT | 1 << chip_idx::COMPARE;
@@ -271,7 +271,7 @@ fn a_proof_missing_a_chip_is_refused() {
     };
     let program = kernel.program();
     let shape = program.shape.segment(0).unwrap();
-    let used = vos_pvm_proof::active_component_mask(&kernel.whole());
+    let used = vos_pvm_prover::active_component_mask(&kernel.whole());
     assert_eq!(shape.components & !used, 1 << chip_idx::POPCOUNT);
     let position = (0..chip_idx::POPCOUNT)
         .filter(|chip| shape.components & 1 << chip != 0)
@@ -306,7 +306,7 @@ fn a_proof_at_another_log_size_is_refused() {
 #[test]
 fn a_run_needing_a_dropped_chip_does_not_verify() {
     let (kernel, _, shape) = areas();
-    let used = vos_pvm_proof::active_component_mask(&kernel.whole());
+    let used = vos_pvm_prover::active_component_mask(&kernel.whole());
     let needed = used & chip_idx::OPTIONAL & 1 << chip_idx::MUL;
     assert_ne!(needed, 0, "areas multiplies");
     let position = (0..chip_idx::MUL)
@@ -418,7 +418,7 @@ fn a_predicates_leaf_proves_and_verifies() {
     .expect("the kernel's program");
     assert_eq!(entry, kernel.entry());
     let proof = prove_shaped(&mut kernel.whole(), &shape, &SEGMENT).unwrap();
-    let fold_word = vos_pvm_proof::poseidon2::P2Hash(core::array::from_fn(|i| {
+    let fold_word = vos_pvm_prover::poseidon2::P2Hash(core::array::from_fn(|i| {
         stwo::core::fields::m31::BaseField::from(7_000 + i as u32)
     }));
     let leaf = common::prove_leaf(&program, &entry, 0, &proof, 0, fold_word);

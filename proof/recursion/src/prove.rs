@@ -25,10 +25,10 @@ use stwo::prover::poly::circle::PolyOps;
 use stwo::prover::poly::twiddles::TwiddleTree;
 use stwo::prover::{CommitmentSchemeProver, ComponentProver, ProvingError};
 use vos_pvm_poseidon2::Digest;
-use vos_pvm_proof::format::{ChannelKind, Format, LEAF_FOLD, ProofKind, mix_statement_header};
-use vos_pvm_proof::pcs::ProofHash;
-use vos_pvm_proof::poseidon2::{P2Hash, P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
-use vos_pvm_proof::proof::{
+use vos_pvm_prover::format::{ChannelKind, Format, LEAF_FOLD, ProofKind, mix_statement_header};
+use vos_pvm_prover::pcs::ProofHash;
+use vos_pvm_prover::poseidon2::{P2Hash, P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
+use vos_pvm_prover::proof::{
     MAX_FRI_QUERIES, MAX_MERKLE_WITNESS_HASHES, MAX_PROOF_LOG_SIZE, MIN_PROOF_LOG_SIZE,
     PROOF_COMMITMENT_TREE_COUNT, check_format_security, check_interaction_pow,
 };
@@ -79,9 +79,9 @@ pub enum VerifyError {
     /// The queried rows are not the Fiat–Shamir query positions.
     Queries,
     /// The shared preflight's refusal.
-    Malformed(vos_pvm_proof::proof::Malformed),
+    Malformed(vos_pvm_prover::proof::Malformed),
     /// The format's security floor not met at the proof's shape.
-    Security(vos_pvm_proof::proof::SecurityError),
+    Security(vos_pvm_prover::proof::SecurityError),
     /// Stwo's verifier refused.
     Stwo(stwo::core::verifier::VerificationError),
 }
@@ -107,14 +107,14 @@ impl core::fmt::Display for VerifyError {
 
 impl std::error::Error for VerifyError {}
 
-impl From<vos_pvm_proof::proof::Malformed> for VerifyError {
-    fn from(refusal: vos_pvm_proof::proof::Malformed) -> Self {
+impl From<vos_pvm_prover::proof::Malformed> for VerifyError {
+    fn from(refusal: vos_pvm_prover::proof::Malformed) -> Self {
         Self::Malformed(refusal)
     }
 }
 
-impl From<vos_pvm_proof::proof::SecurityError> for VerifyError {
-    fn from(refusal: vos_pvm_proof::proof::SecurityError) -> Self {
+impl From<vos_pvm_prover::proof::SecurityError> for VerifyError {
+    fn from(refusal: vos_pvm_prover::proof::SecurityError) -> Self {
         Self::Security(refusal)
     }
 }
@@ -505,7 +505,7 @@ fn preflight(proof: &RecursionProof, format: &Format) -> Result<(), VerifyError>
         .iter()
         .chain(&proof.claimed_sums)
         .all(canonical)
-        || !vos_pvm_proof::proof::stark_fields_are_canonical(stark, ProofHash::is_canonical)
+        || !vos_pvm_prover::proof::stark_fields_are_canonical(stark, ProofHash::is_canonical)
     {
         return Err(VerifyError::Noncanonical);
     }
@@ -526,7 +526,7 @@ pub fn verify(proof: RecursionProof, circuit_hash: &Digest) -> Result<(), Verify
     let config = format.pcs_config();
     let layout = Components::new(&GateRelation::dummy(), &log_sizes, &proof.claimed_sums);
     let trace_log_sizes = vos_pvm_recursion_air::committed_log_sizes(&log_sizes);
-    let (protocol, mut shape) = vos_pvm_proof::framework_access::preflight_component_dimensions(
+    let (protocol, mut shape) = vos_pvm_prover::framework_access::preflight_component_dimensions(
         &config,
         stark,
         &layout.as_dyn(),
@@ -561,7 +561,7 @@ pub fn verify(proof: RecursionProof, circuit_hash: &Digest) -> Result<(), Verify
         return Err(VerifyError::Logup);
     }
 
-    let queries = vos_pvm_proof::proof::expected_fiat_shamir_query_count::<P2MerkleChannel>(
+    let queries = vos_pvm_prover::proof::expected_fiat_shamir_query_count::<P2MerkleChannel>(
         channel,
         stark,
         &config,

@@ -33,9 +33,9 @@ use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs::blake2b_hash::Blake2bHash;
 use stwo::core::vcs_lifted::blake2b_merkle::{Blake2bMerkleChannel, Blake2bMerkleHasher};
-use vos_pvm_proof::format::{MASKED_WRAP, ProofBytes, lookup};
-use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_proof::program_id::{ID_WORDS, IdPreimage};
+use vos_pvm_prover::format::{MASKED_WRAP, ProofBytes, lookup};
+use vos_pvm_prover::poseidon2::P2Hash;
+use vos_pvm_prover::program_id::{ID_WORDS, IdPreimage};
 use vos_pvm_recursion_air::gate::Layout;
 use vos_pvm_wrap_verifier::{PUBLIC_WORDS, ProgramId, PublicWords, WrapProof};
 
@@ -230,7 +230,7 @@ fn wrap_proof(proof: RecursionProof<Blake2bMerkleHasher>) -> WrapProof {
 }
 
 /// A wrap proof's bytes as its format lays them out
-/// (`vos_pvm_proof::format::Format::bytes`): `format::MASKED_WRAP`'s fixed
+/// (`vos_pvm_prover::format::Format::bytes`): `format::MASKED_WRAP`'s fixed
 /// layout (`vos_pvm_wrap_verifier::masked::encode`), the one encoding its
 /// verifier reads; `None` for a format the registry does not hold or that
 /// names no wrap's bytes, or a proof its layout cannot hold.

@@ -12,11 +12,11 @@ use stwo::core::channel::Channel as _;
 use stwo::core::circle::CirclePoint;
 use stwo::core::fields::qm31::SecureField;
 use vos_pvm_compiler::leaf::{self, CHIPS, FINALIZE, Mask, RELATIONS};
-use vos_pvm_proof::chip_idx;
-use vos_pvm_proof::format::SEGMENT;
-use vos_pvm_proof::framework_access::{AllLookupElements, draw_all_lookup_elements};
-use vos_pvm_proof::poseidon2::{P2Hash, PermKind, Poseidon2M31Channel};
-use vos_pvm_proof::recursion::sample_layout;
+use vos_pvm_prover::chip_idx;
+use vos_pvm_prover::format::SEGMENT;
+use vos_pvm_prover::framework_access::{AllLookupElements, draw_all_lookup_elements};
+use vos_pvm_prover::poseidon2::{P2Hash, PermKind, Poseidon2M31Channel};
+use vos_pvm_prover::recursion::sample_layout;
 use vos_pvm_recursion::compile::{self, Recording};
 use vos_pvm_recursion::leaf::{LeafCircuit, LeafValues, State};
 use vos_pvm_recursion::verifier::SegmentShape;
@@ -45,7 +45,7 @@ fn drawn(mask: u32) -> (Vec<String>, AllLookupElements) {
 
 /// A tree's columns' masks as runs.
 fn runs(
-    layout: &vos_pvm_proof::recursion::SampleLayout,
+    layout: &vos_pvm_prover::recursion::SampleLayout,
     tree: usize,
     columns: core::ops::Range<usize>,
 ) -> Vec<(Mask, u16)> {
@@ -86,7 +86,7 @@ fn the_tables_are_the_airs() {
     }
     for component in &layout.components {
         let chip = &CHIPS[component.chip];
-        let name = vos_pvm_proof::chip_idx::NAMES[component.chip];
+        let name = vos_pvm_prover::chip_idx::NAMES[component.chip];
         assert_eq!(
             usize::from(chip.preprocessed),
             component.preprocessed_indices.len(),

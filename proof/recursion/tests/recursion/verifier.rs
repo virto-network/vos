@@ -38,11 +38,11 @@ use stwo::core::channel::{Channel as _, MerkleChannel};
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
-use vos_pvm_proof::format::{Format, LEAF_FOLD, SEGMENT, SecurityFloor};
-use vos_pvm_proof::pcs::{FsChannel, StarkProofAny};
-use vos_pvm_proof::poseidon2::{P2Hash, P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
-use vos_pvm_proof::recursion::{RecursionData, extract_recursion_data};
-use vos_pvm_proof::{Proof, chip_idx};
+use vos_pvm_prover::format::{Format, LEAF_FOLD, SEGMENT, SecurityFloor};
+use vos_pvm_prover::pcs::{FsChannel, StarkProofAny};
+use vos_pvm_prover::poseidon2::{P2Hash, P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
+use vos_pvm_prover::recursion::{RecursionData, extract_recursion_data};
+use vos_pvm_prover::{Proof, chip_idx};
 use vos_pvm_recursion::gadgets::TranscriptGadget;
 use vos_pvm_recursion::verifier::bits::{
     assert_trailing_zeros, assert_u16_limbs, check_word_bits, guess_bits,
@@ -312,7 +312,7 @@ fn every_tamper_is_refused_by_its_check() {
     // A boundary byte, its interaction PoW reground natively: the public
     // terms refuse it.
     let mut values = real.values.clone();
-    let mut bytes = vos_pvm_proof::boundary_binding::boundary_state_bytes(
+    let mut bytes = vos_pvm_prover::boundary_binding::boundary_state_bytes(
         &real.proof.initial_state,
         &real.proof.final_state,
     );
@@ -347,7 +347,7 @@ fn regrind_interaction(real: &Real, bytes: &[u8]) -> u64 {
         unreachable!()
     };
     let mut channel = Poseidon2M31Channel::default();
-    vos_pvm_proof::format::mix_statement_header(
+    vos_pvm_prover::format::mix_statement_header(
         &mut channel,
         real.shape.stark.format.number,
         &real.shape.config(),
@@ -471,12 +471,12 @@ fn an_unverified_proof_lays_out_no_values() {
 fn a_shape_the_native_verifier_refuses_builds_no_circuit() {
     for real in [fixture(), full_shape()] {
         assert_eq!(
-            vos_pvm_proof::proof::format_security_bits(
+            vos_pvm_prover::proof::format_security_bits(
                 real.shape.stark.format,
                 &real.shape.config(),
                 &real.shape.stark.layout.security_shape
             ),
-            Ok(vos_pvm_proof::standalone::proof_security_bits(&real.proof).unwrap())
+            Ok(vos_pvm_prover::standalone::proof_security_bits(&real.proof).unwrap())
         );
     }
     let refusal = |format: &'static Format, log_sizes: &[u32]| {
@@ -490,7 +490,7 @@ fn a_shape_the_native_verifier_refuses_builds_no_circuit() {
     };
     refused(&LEAF_FOLD, &WINDOW_LOG_SIZES, "an admitted format");
     let mut oversize = WINDOW_LOG_SIZES;
-    oversize[3] = vos_pvm_proof::DEFAULT_MAX_LOG_SIZE + 1;
+    oversize[3] = vos_pvm_prover::DEFAULT_MAX_LOG_SIZE + 1;
     refused(&SEGMENT, &oversize, "log sizes the native verifier admits");
     // `format::SEGMENT` with a proven floor of 63 bits: the window kernel's
     // shape counts 63, the same with its widest chip at 2^20 rows 62.

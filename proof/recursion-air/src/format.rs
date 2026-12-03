@@ -1,13 +1,13 @@
 //! The proof formats' plain data: each registered format's number, kind,
 //! channel, parameters, encoding, masking, floors and status, and the
 //! header every format's transcript starts with. Both sides read this one
-//! copy: the prover and the segment verifier through `vos_pvm_proof::format`,
+//! copy: the prover and the segment verifier through `vos_pvm_prover::format`,
 //! which adds each format's security count at its reference shape, and the
 //! wrap verifier, which derives its masked format from [`MASKED_WRAP`].
 //!
 //! A proof's `format_version` names an entry of [`REGISTRY`], and the entry
 //! decides its channel, its parameters and its encodings; nothing of these
-//! is read from a proof. `vos_pvm_proof::format`'s notes give each entry's
+//! is read from a proof. `vos_pvm_prover::format`'s notes give each entry's
 //! reasons and counts.
 
 use alloc::vec::Vec;
@@ -193,7 +193,7 @@ const LEAF_FOLD_PARAMS: FormatParams = FormatParams {
     batching: DeepBatching::Powers,
 };
 
-/// Device proofs', picked by measurement (`vos_pvm_proof::format`'s notes).
+/// Device proofs', picked by measurement (`vos_pvm_prover::format`'s notes).
 const DEVICE: FormatParams = FormatParams {
     log_blowup: 2,
     n_queries: 47,

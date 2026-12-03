@@ -71,9 +71,9 @@ use stwo::prover::{
     DomainEvaluationAccumulator, ProvingError, Trace,
 };
 use stwo_constraint_framework::Relation;
-use vos_pvm_proof::format::mix_statement_header;
-use vos_pvm_proof::format::{Format, Masking};
-use vos_pvm_proof::masked::DeviceComponents;
+use vos_pvm_prover::format::mix_statement_header;
+use vos_pvm_prover::format::{Format, Masking};
+use vos_pvm_prover::masked::DeviceComponents;
 use vos_pvm_recursion_air::masking::{
     self as air, BLIND_COLUMNS, BlindRelation, MASKED_COLUMN_EXPANSION,
     MASKED_LOG_CONSTRAINT_EXPANSION, MaskedComponent, MaskedComponents,
@@ -132,7 +132,7 @@ impl MaskedProvers for WrapComponents {
     }
 }
 
-/// The device's masked chip set (`vos_pvm_proof::masked`), which
+/// The device's masked chip set (`vos_pvm_prover::masked`), which
 /// `vos-pvm-device` proves.
 impl MaskedProvers for DeviceComponents {
     fn provers(&self) -> Vec<&dyn ComponentProver<SimdBackend>> {

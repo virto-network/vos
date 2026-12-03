@@ -3,7 +3,7 @@
 //! reproducibility gate recomputes on another architecture.
 
 use vos_abi::schema::Schema;
-use vos_pvm_proof::format::SEGMENT;
+use vos_pvm_prover::format::SEGMENT;
 
 /// The circuits' constants every statement's proof rests on, as the
 /// repository pins them (`vos_pvm_recursion::constants::H_FOLD` and the wrap
@@ -71,7 +71,7 @@ pub enum ProgramIdError {
     /// The derivation holds no kernel for the method.
     NoKernel,
     /// The kernel's program does not build.
-    Kernel(vos_pvm_proof::program_id::KernelError),
+    Kernel(vos_pvm_prover::program_id::KernelError),
 }
 
 impl core::fmt::Display for ProgramIdError {

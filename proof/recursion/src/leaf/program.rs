@@ -12,10 +12,10 @@
 //! is the derivation's. The program id covers the shape itself, so a record
 //! of any policy computes to its own id.
 
-use vos_pvm_proof::format::Format;
-use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_proof::program_id::{KernelEntry, KernelError, KernelProgram, LeafCircuits};
-use vos_pvm_proof::shape::KernelShape;
+use vos_pvm_prover::format::Format;
+use vos_pvm_prover::poseidon2::P2Hash;
+use vos_pvm_prover::program_id::{KernelEntry, KernelError, KernelProgram, LeafCircuits};
+use vos_pvm_prover::shape::KernelShape;
 
 use super::LeafCircuit;
 
@@ -40,14 +40,15 @@ pub fn kernel_program(
     format: &'static Format,
 ) -> Result<(KernelProgram, KernelEntry), KernelError> {
     let shape = KernelShape::try_from(&record.shape).map_err(KernelError::Shape)?;
-    let side_note = vos_pvm_proof::kernel::kernel_side_note(blob).map_err(|error| match error {
-        vos_pvm_proof::kernel::KernelTraceError::NotCanonical => KernelError::NotCanonical,
-        _ => KernelError::NotStandard,
-    })?;
+    let side_note =
+        vos_pvm_prover::kernel::kernel_side_note(blob).map_err(|error| match error {
+            vos_pvm_prover::kernel::KernelTraceError::NotCanonical => KernelError::NotCanonical,
+            _ => KernelError::NotStandard,
+        })?;
     let preprocessed_roots = (0..shape.classes.len())
         .map(|class| {
             let segment = shape.segment(class).expect("a class");
-            vos_pvm_proof::program_commitment_for_shape(&side_note, &segment, format)
+            vos_pvm_prover::program_commitment_for_shape(&side_note, &segment, format)
                 .ok_or(KernelError::Preprocessed)
         })
         .collect::<Result<_, _>>()?;

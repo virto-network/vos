@@ -3,7 +3,7 @@
 //! `blake2b_compress`: one compression per call.  On riscv64 it calls the
 //! precompile and falls back to the bundled software reference when the
 //! host answers `WHAT`; off-target it runs the reference (which matches
-//! `vos_pvm_proof::chips::blake2b::compress` byte-for-byte).
+//! `vos_pvm_prover::chips::blake2b::compress` byte-for-byte).
 //!
 //! `blake2b_hash::<N>(domain, parts)`: streaming hash producing an
 //! N-byte digest (1..=64).  Matches the `blake2` crate's

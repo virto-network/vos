@@ -17,7 +17,7 @@ fn the_circuits_constants_are_the_repositorys() {
     let computed = FoldCircuit::word().0.map(|word| word.0);
     if computed != H_FOLD && std::env::var("VOS_PINS").as_deref() == Ok("write") {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/constants.rs");
-        vos_pvm_proof_testkit::write_constants(
+        vos_pvm_prover_testkit::write_constants(
             &path,
             [("H_FOLD", computed.map(u64::from).to_vec())].into_iter(),
         );

@@ -13,7 +13,7 @@
     reason = "the tests compute the venue rules' answers to check the service against them"
 )]
 
-use vos_pvm_proof_testkit::jam;
+use vos_pvm_prover_testkit::jam;
 mod rig;
 mod rules;
 

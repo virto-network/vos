@@ -96,7 +96,7 @@ pub struct WrapProof {
 
 /// A kernel's program id (`proving.md` §3.6): eight M31 words, each below
 /// `p`. The one type of the value: the prover computes it
-/// (`vos_pvm_proof::program_id`), the wrap's public words carry it
+/// (`vos_pvm_prover::program_id`), the wrap's public words carry it
 /// ([`PublicWords`]), a statement names it and a venue pins it
 /// (`vos-statement`, which re-exports it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

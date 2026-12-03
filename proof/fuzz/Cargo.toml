@@ -1,5 +1,5 @@
 [package]
-name = "vos-pvm-proof-fuzz"
+name = "vos-pvm-prover-fuzz"
 version = "0.0.0"
 publish = false
 edition = "2021"
@@ -18,7 +18,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 arbitrary = { version = "1", features = ["derive"] }
 vos-pvm = { path = "../../pvm/runtime" }
-vos-pvm-proof = { path = "../segment" }
+vos-pvm-prover = { path = "../prover" }
 # The wrap verifier on the bytes a venue receives: arbitrary bytes, and the
 # golden wrap's bytes and structure mutated.
 vos-pvm-wrap-verifier = { path = "../wrap-verifier" }

@@ -6,14 +6,14 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_proof::core::step::TraceStep;
-use vos_pvm_proof::format::SEGMENT;
+use vos_pvm_prover::core::step::TraceStep;
+use vos_pvm_prover::format::SEGMENT;
 #[cfg(feature = "watch")]
-use vos_pvm_proof::pcs::ProofHash;
-use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_proof::program_id::{IdPreimage, KernelEntry, KernelProgram};
-use vos_pvm_proof::shape::KernelShape;
-use vos_pvm_proof::{KernelSegment, Proof, SegmentError, SideNote};
+use vos_pvm_prover::pcs::ProofHash;
+use vos_pvm_prover::poseidon2::P2Hash;
+use vos_pvm_prover::program_id::{IdPreimage, KernelEntry, KernelProgram};
+use vos_pvm_prover::shape::KernelShape;
+use vos_pvm_prover::{KernelSegment, Proof, SegmentError, SideNote};
 use vos_pvm_wrap_verifier::{PUBLIC_WORDS, PublicWords, WrapProof};
 
 use crate::context::Finalized;
@@ -156,7 +156,7 @@ pub fn cut_class(shape: &KernelShape) -> usize {
 /// side note), proved to one root: cut by the budgets of its class of the
 /// most steps (the first such), its steps and its pages, and
 /// each segment proved at the first class that holds it
-/// ([`vos_pvm_proof::prove_kernel`]), each verified in its class's leaf at
+/// ([`vos_pvm_prover::prove_kernel`]), each verified in its class's leaf at
 /// its position, and the leaves folded in adjacent pairs, an odd node
 /// carried up a level. The root states the run from its entry to its
 /// halt, its io-hash the run's.
@@ -186,7 +186,7 @@ fn run_watched(
     run: &SideNote<impl TraceStep>,
     watch: &mut (dyn FnMut(Built<'_>) + Send),
 ) -> Result<(Node, Stats), TreeError> {
-    vos_pvm_proof::on_prover_pool(|| run_on_pool(program, entry, run, watch))
+    vos_pvm_prover::on_prover_pool(|| run_on_pool(program, entry, run, watch))
 }
 
 /// [`run_watched`] on the prover's pool.
@@ -198,7 +198,7 @@ fn run_on_pool(
 ) -> Result<(Node, Stats), TreeError> {
     let cut = cut_class(&program.shape);
     let started = Instant::now();
-    let segments = vos_pvm_proof::prove_kernel(run, &program.shape, cut, &SEGMENT)
+    let segments = vos_pvm_prover::prove_kernel(run, &program.shape, cut, &SEGMENT)
         .map_err(TreeError::Segment)?;
     let mut stats = Stats {
         segments: segments.len(),
@@ -342,7 +342,7 @@ pub fn wrap_with(
 
 #[cfg(test)]
 mod tests {
-    use vos_pvm_proof::shape::{ClassShape, KernelShape};
+    use vos_pvm_prover::shape::{ClassShape, KernelShape};
 
     use super::cut_class;
 

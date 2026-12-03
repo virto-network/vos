@@ -20,8 +20,8 @@ use cipher_clerk::types::{Account, Layer};
 use vos_abi::result::Attest;
 use vos_abi::served::Served;
 use vos_abi::{Encode, SpaceId};
-use vos_pvm_proof::kernel::KernelTrace;
-use vos_pvm_proof::segment::segment_bounds_budgeted;
+use vos_pvm_prover::kernel::KernelTrace;
+use vos_pvm_prover::segment::segment_bounds_budgeted;
 
 use crate::cut::{
     self, AGENT, AGENTS, BUDGET_PATH_BYTES, BUDGET_PATH_COMPRESSIONS, BUDGET_ROW_BYTES,

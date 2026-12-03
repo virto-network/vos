@@ -68,7 +68,7 @@ skip = [
     { crate = "cpufeatures@0.2.17", reason = "chacha20 0.9, keccak 0.1, poly1305 0.8 and sha2 0.10 take 0.2.17; aes 0.9, blake3 and keccak 0.2 take 0.3." },
     { crate = "hashbrown@0.14.5", reason = "dashmap 6's; indexmap 2 takes 0.17." },
     { crate = "hashbrown@0.15.5", reason = "the Stwo fork's, pinned at its revision; indexmap 2 takes 0.17." },
-    { crate = "syn@1.0.109", reason = "vos-pvm-proof-derive is written against syn 1; every other macro crate takes syn 2." },
+    { crate = "syn@1.0.109", reason = "vos-pvm-prover-derive is written against syn 1; every other macro crate takes syn 2." },
     # The node's, each with what takes each version: two generations of
     # the RustCrypto crates (russh 0.65, arti 0.48, mls-rs-crypto-rustcrypto
     # 0.24 and ed25519-dalek 3 on the newer; the light node's
@@ -85,7 +85,7 @@ skip = [
     { crate = "chacha20poly1305@0.10.1", reason = "vos-light 0.1 takes 0.10.1; mls-rs-crypto-rustcrypto 0.24 takes 0.11.0." },
     { crate = "cipher@0.4.4", reason = "chacha20 0.9, chacha20poly1305 0.10, ssh-cipher-fork-arti 0.2 take 0.4.4; aes 0.9, aes-gcm 0.11, blowfish 0.10 and 11 more take 0.5.2." },
     { crate = "const-oid@0.9.6", reason = "der 0.7, digest 0.10, rsa 0.9 take 0.9.6; der 0.8, digest 0.11 take 0.10.2." },
-    { crate = "convert_case@0.7.1", reason = "vos-pvm-proof-derive 0.1 takes 0.7.1; derive_more-impl 2.1 takes 0.10.0." },
+    { crate = "convert_case@0.7.1", reason = "vos-pvm-prover-derive 0.1 takes 0.7.1; derive_more-impl 2.1 takes 0.10.0." },
     { crate = "darling@0.14.4", reason = "derive_builder_core_fork_arti 0.11 takes 0.14.4; instability 0.3, serde_with_macros 3.25 take 0.24.1." },
     { crate = "darling@0.20.11", reason = "mls-rs-codec-derive 0.2 takes 0.20.11; instability 0.3, serde_with_macros 3.25 take 0.24.1." },
     { crate = "darling@0.21.3", reason = "enumset_derive 0.15 takes 0.21.3; instability 0.3, serde_with_macros 3.25 take 0.24.1." },

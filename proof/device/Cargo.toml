@@ -16,7 +16,7 @@ vos-pvm-recursion-air = { workspace = true }
 # the kernel's tracer (the last two the prover's). Not workspace-inherited:
 # the workspace's entry has the prover's features, which a verify-only build
 # leaves out.
-vos-pvm-proof = { path = "../segment", default-features = false }
+vos-pvm-prover = { path = "../prover", default-features = false }
 vos-pvm-precompiles = { workspace = true }
 # The credentials tree a device kernel's auth arguments are laid out over,
 # and a release artifact's encoding.
@@ -42,7 +42,7 @@ default = ["prover"]
 # its recompiler, nor rayon (`just check-device-verifier`): ingress's build.
 prover = [
     "dep:vos-pvm-recursion",
-    "vos-pvm-proof/prover",
+    "vos-pvm-prover/prover",
     "stwo/prover",
     "stwo/parallel",
 ]
@@ -60,7 +60,7 @@ test-device-format = []
 
 [dev-dependencies]
 # The proving stack's test helpers.
-vos-pvm-proof-testkit = { workspace = true, features = ["prover"] }
+vos-pvm-prover-testkit = { workspace = true, features = ["prover"] }
 # The device tests reproduce a proof byte for byte from a seed, and force
 # proofs past the prover's own checks.
 vos-pvm-device = { path = ".", features = ["seeded-masks", "test-device-format"] }

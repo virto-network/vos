@@ -45,7 +45,7 @@ use std::collections::{BTreeSet, HashMap};
 use num_traits::Zero;
 use stwo::core::fields::qm31::SecureField;
 use stwo_constraint_framework::preprocessed_columns::PreProcessedColumnId;
-use vos_pvm_proof::framework_access::RelationChallenges;
+use vos_pvm_prover::framework_access::RelationChallenges;
 
 pub use program::{Operand, Row};
 pub use record::Recording;

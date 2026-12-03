@@ -16,7 +16,7 @@
 //!   tallest committed column is at 17;
 //! - `FriVerifier::commit` derives FRI's rounds from that bound
 //!   ([`FRI_ROUNDS`], `[3, 3, 3, 2]`), which [`crate::masking::fri_rounds`] derives as it
-//!   does and the security count (`vos_pvm_proof::security`) is taken at.
+//!   does and the security count (`vos_pvm_prover::security`) is taken at.
 //!
 //! And the shape is tied to the transcript: the values the verifier's own
 //! sample points batch are the format's ([`DEEP_VALUES`], 538, the

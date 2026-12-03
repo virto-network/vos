@@ -12,8 +12,8 @@
 //! where the native verifier makes it.
 
 use stwo::core::pcs::PcsConfig;
-use vos_pvm_proof::format::{ChannelKind, DeepBatching, Format};
-use vos_pvm_proof::recursion::SampleLayout;
+use vos_pvm_prover::format::{ChannelKind, DeepBatching, Format};
+use vos_pvm_prover::recursion::SampleLayout;
 
 use crate::compile::{Compiled, Input};
 use crate::context::{Bit, Context, Var};

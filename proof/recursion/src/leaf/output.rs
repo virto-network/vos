@@ -23,8 +23,8 @@
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
-use vos_pvm_proof::SegmentState;
-use vos_pvm_proof::poseidon2::{P2Hash, P2MerkleHasher};
+use vos_pvm_prover::SegmentState;
+use vos_pvm_prover::poseidon2::{P2Hash, P2MerkleHasher};
 
 use crate::verifier::witness::pack;
 

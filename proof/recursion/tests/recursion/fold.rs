@@ -31,12 +31,12 @@ use std::sync::OnceLock;
 
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_proof::Proof;
-use vos_pvm_proof::format::SEGMENT;
-use vos_pvm_proof::kernel::trace_kernel;
-use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_proof::program_id::{IdPreimage, LeafCircuits};
-use vos_pvm_proof::segment::SegmentCursor;
+use vos_pvm_prover::Proof;
+use vos_pvm_prover::format::SEGMENT;
+use vos_pvm_prover::kernel::trace_kernel;
+use vos_pvm_prover::poseidon2::P2Hash;
+use vos_pvm_prover::program_id::{IdPreimage, LeafCircuits};
+use vos_pvm_prover::segment::SegmentCursor;
 use vos_pvm_recursion::fold::child::{self, verify_child};
 use vos_pvm_recursion::fold::{FoldCircuit, FoldValues};
 use vos_pvm_recursion::leaf::{LeafCircuit, NodeOutput, PADDED_ROWS, State, preimage};
@@ -47,7 +47,7 @@ use vos_pvm_recursion::{Context, NoValue};
 
 use crate::common::{assert_transcript_is, print_rows};
 use common::kernel::{blob, entry};
-use vos_pvm_proof_testkit::every_chip::prove_every_chip;
+use vos_pvm_prover_testkit::every_chip::prove_every_chip;
 
 /// The run's segments, their leaves, the program and the fold circuit.
 struct Run {

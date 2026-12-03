@@ -4,7 +4,7 @@ The proving stack: the crates that trace PVM programs, prove their runs
 and verify the proofs, with the golden fixtures and the verifier kit. It
 builds on the machine (`pvm/`), which holds what a guest links of it: the
 precompile shims, Poseidon2 and a space's anchor. A proof's format
-([`segment/src/format.rs`](segment/src/format.rs)) names its AIR, channel and
+([`prover/src/format.rs`](prover/src/format.rs)) names its AIR, channel and
 parameters; two paths use them.
 
 The terms below are defined in full in the node side's
@@ -33,7 +33,7 @@ classes and proved to one final proof:
 
 | Format | Proof | Proved by | Verified by |
 |---|---|---|---|
-| 41 | a segment, over its kernel's shape | `vos-pvm-proof` (`prove_kernel`, `prove_shaped`) | its leaf; natively `vos-pvm-proof`'s `standalone`, the reference a leaf is held to |
+| 41 | a segment, over its kernel's shape | `vos-pvm-prover` (`prove_kernel`, `prove_shaped`) | its leaf; natively `vos-pvm-prover`'s `standalone`, the reference a leaf is held to |
 | 32 | a leaf (a segment verified) and a fold (two children verified) | `vos-pvm-recursion` (`tree::prove_run`) | the fold above it, the wrap; natively `vos-pvm-recursion` |
 | 39 | the wrap, masked: the run's program id and io-hash | `vos-pvm-recursion` (`tree::prove_final`) | `vos-pvm-wrap-verifier`, which a venue runs through `vos-statement`: natively, in a chain's runtime through the verifier kit (`kit/`), or as the JAM statements service (`statement-service.elf`) |
 
@@ -45,8 +45,8 @@ classes and proved to one final proof:
 
 | Package | Directory | Purpose |
 |---|---|---|
-| `vos-pvm-proof` | `segment/` | the segment AIR: trace, prove, the format registry, the device chips; without `prover`, the segment's native verifier, `no_std` |
-| `vos-pvm-proof-derive` | `segment/derive/` | the AIR columns' derives |
+| `vos-pvm-prover` | `prover/` | the segment AIR: trace, prove, the format registry, the device chips; without its `prover` feature, the segment's native verifier, `no_std` |
+| `vos-pvm-prover-derive` | `prover/derive/` | the AIR columns' derives |
 | `vos-pvm-recursion-air` | `recursion-air/` | the recursion AIR's columns and constraints (the masking's among them), and the format registry's plain data, `no_std` |
 | `vos-pvm-recursion` | `recursion/` | the recursion: leaves, folds, the wrap, the masked prover |
 | `vos-pvm-device` | `device/` | a device program: made from its kernel or its release artifact, proved, verified |
@@ -54,25 +54,25 @@ classes and proved to one final proof:
 | `vos-statement` | `statement/` | a statement as a venue judges it; the model venue as a JAM refine program, `model-judge.elf`, the harnesses' |
 | `vos-statement-service` | `statement/service/` | the JAM statements service |
 | `vos-kit` | `kit/tool/` | the verifier kit's tool: vendor, sync, hash (its own workspace) |
-| `vos-pvm-proof-testkit` | `testkit/` | the stack's test helpers |
+| `vos-pvm-prover-testkit` | `testkit/` | the stack's test helpers |
 | `vos-pvm-fuzz-corpus` | `corpus/` | the fuzz targets' replay corpora, packed and unpacked (the targets, `fuzz/`, are a workspace of their own) |
 
 ## Prove and verify a kernel's segments
 
 ```rust
-use vos_pvm_proof::{format::SEGMENT, kernel::trace_kernel, prove_kernel};
+use vos_pvm_prover::{format::SEGMENT, kernel::trace_kernel, prove_kernel};
 
 let trace = trace_kernel(&blob, &arguments, gas).expect("a halting run");
 let segments = prove_kernel(&trace.side_note, &shape, 0, &SEGMENT).expect("proofs");
 let proofs: Vec<_> = segments.into_iter().map(|segment| segment.proof).collect();
-vos_pvm_proof::standalone::verify_kernel_chain(proofs, &program, &entry).expect("valid");
+vos_pvm_prover::standalone::verify_kernel_chain(proofs, &program, &entry).expect("valid");
 ```
 
 `shape` is the install record's (`KernelShape::try_from(&record.shape)`),
 `program` the kernel's `KernelProgram` (its program hash, shape, format,
 image root and each class's preprocessed root) and `entry`
-`KernelEntry::of(&program, &blob)`. `segment/tests/kernel/fixtures.rs` (`record`,
-`program`, `generate`) and `vos-pvm-proof-testkit` (`kernel_program`) build
+`KernelEntry::of(&program, &blob)`. `prover/tests/kernel/fixtures.rs` (`record`,
+`program`, `generate`) and `vos-pvm-prover-testkit` (`kernel_program`) build
 each, runnable.
 
 The node's prover (`node/prover`, on the node side) proves a kernel's
@@ -131,8 +131,8 @@ format 39's layout and shape (`LOG_SIZES`, `TREE_WIDTHS`, `DEEP_VALUES`,
 `samples`, `FRI_ROUNDS`, `LOG_DEGREE_BOUND`, in
 `wrap-verifier/src/{constants,masked}.rs`), held by the wrap verifier's
 own tests (`check`) and `vos-pvm-recursion`'s `recursion` test against the
-built wrap (`gate`); the formats' bit counts (`COUNTS`, `segment/src/format.rs`),
-held by the format tests (`vos-pvm-proof --lib`, `gate`); and the compiler's
+built wrap (`gate`); the formats' bit counts (`COUNTS`, `prover/src/format.rs`),
+held by the format tests (`vos-pvm-prover --lib`, `gate`); and the compiler's
 leaf tables (`pvm/compiler/src/leaf.rs`), held to the built leaves by
 `vos-pvm-recursion`'s `recursion` test (`leaf_rows`, `gate`).
 
@@ -215,7 +215,7 @@ reviewed alone and built, pinned and merged with them:
   the model venue, with the check of the known programs' ids
   (`node/kernel-tests/src/constants.rs`, which the node side's `just
   repin` writes) and the node side's `just test-reads`. They use the
-  stack's test helpers (`vos-pvm-proof-testkit`).
+  stack's test helpers (`vos-pvm-prover-testkit`).
 - **The node's prover** (`node/prover`) and the device library
   (`node/light`), through `vos-pvm-recursion` and `vos-pvm-device`.
 
@@ -232,7 +232,7 @@ header) and the data it vendors, the golden fixtures it ships
 (`fixtures/statements.cases` and the wraps) and Kreivo's
 conformance vectors (`tools/kreivo/conformance/`), whose bytes carry no
 header; the kit's `VENDOR` file states it. Files adapted from third-party
-code keep their notices: `segment/NOTICE` (the Nexus zkVM, Stwo),
+code keep their notices: `prover/NOTICE` (the Nexus zkVM, Stwo),
 `recursion/NOTICE` (StarkWare's proving circuits, Stwo) and
 `pvm/poseidon2/src/packed/` (Plonky3), under the Apache-2.0 text in
 `pvm/LICENSE-APACHE-2.0` and Plonky3's MIT licence.
@@ -244,7 +244,7 @@ defines the trust boundary and what the AIR binds.
 [AUDIT.md](AUDIT.md) maps, path by path, the files and functions that
 decide what a verifier accepts, and which code is check, pin or fill.
 [docs/status.md](docs/status.md) tracks constraint coverage, while
-[segment/src/chips/cpu/CONSTRAINTS.md](segment/src/chips/cpu/CONSTRAINTS.md) explains the AIR
+[prover/src/chips/cpu/CONSTRAINTS.md](prover/src/chips/cpu/CONSTRAINTS.md) explains the AIR
 and its shared lookup tables. The design is `docs/design/proving.md`.
 
 The docs' x86 times and memory assume the host's own code generation:

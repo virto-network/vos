@@ -9,11 +9,11 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::quotients::deep_values_of_column;
 use stwo_constraint_framework::InfoEvaluator;
 use vos_pvm_device::masked::{device_floors, device_reveals};
-use vos_pvm_proof::device::{DEVICE_ALL, DEVICE_MAX_LOG_SIZE, DeviceShape, device_chips_of_mask};
-use vos_pvm_proof::format::{DEVICE_PROOF, DEVICE_REFERENCE, FormatParams, lookup};
-use vos_pvm_proof::framework_access::MAX_RELATION_WIDTH;
-use vos_pvm_proof::masked::{DeviceComponents, drive_masked_device_chip};
-use vos_pvm_proof::security::{SecurityShape, proven_count, security_bits};
+use vos_pvm_prover::device::{DEVICE_ALL, DEVICE_MAX_LOG_SIZE, DeviceShape, device_chips_of_mask};
+use vos_pvm_prover::format::{DEVICE_PROOF, DEVICE_REFERENCE, FormatParams, lookup};
+use vos_pvm_prover::framework_access::MAX_RELATION_WIDTH;
+use vos_pvm_prover::masked::{DeviceComponents, drive_masked_device_chip};
+use vos_pvm_prover::security::{SecurityShape, proven_count, security_bits};
 use vos_pvm_recursion_air::masking::{
     BlindRelation, MaskedComponent, MaskedComponents, air_log_size, committed_log_sizes,
     composition_log_degree_bound, sample_points,
@@ -117,7 +117,7 @@ fn the_device_reference_shape_is_the_built_sets() {
     let format = DEVICE_PROOF;
     let built = device_shape(DEVICE_MAX_LOG_SIZE);
     assert_eq!(built, DEVICE_REFERENCE);
-    let counted = vos_pvm_proof::format::count(&format).unwrap();
+    let counted = vos_pvm_prover::format::count(&format).unwrap();
     assert_eq!(counted.reference, DEVICE_REFERENCE);
     let bits = security_bits(&format.params, &built).unwrap();
     assert_eq!(bits, counted.bits);
@@ -139,15 +139,15 @@ fn the_device_reference_shape_is_the_built_sets() {
 fn the_reference_bounds_the_per_program_cpu() {
     let reference = proven_count(&DEVICE_PROOF.params, &DEVICE_REFERENCE).unwrap();
     let blob = crate::support::blob();
-    let code = vos_pvm_proof::kernel::trace_kernel(&blob, &crate::support::witness(1), 10_000)
+    let code = vos_pvm_prover::kernel::trace_kernel(&blob, &crate::support::witness(1), 10_000)
         .unwrap()
         .side_note
         .expand();
     let cut = DeviceShape {
-        cpu: vos_pvm_proof::chips::CpuColumns::of_code(&code.code, &code.bitmask),
+        cpu: vos_pvm_prover::chips::CpuColumns::of_code(&code.code, &code.bitmask),
         ..DEVICE_ALL.into()
     };
-    assert_ne!(cut.cpu, vos_pvm_proof::chips::CpuColumns::ALL);
+    assert_ne!(cut.cpu, vos_pvm_prover::chips::CpuColumns::ALL);
     let count = proven_count(&DEVICE_PROOF.params, &shape_of(cut, DEVICE_MAX_LOG_SIZE)).unwrap();
     assert!(count >= reference, "{count} against {reference}");
 }
@@ -182,12 +182,12 @@ fn every_device_chip_reveals_at_most_its_h() {
 /// against `8 + 3·83 = 257` at 83 queries; 82 queries (254 rows) fit.
 #[test]
 fn an_h_under_the_rows_revealed_is_refused_before_any_proof() {
-    let with = |log_mask_rows, n_queries| vos_pvm_proof::format::Format {
+    let with = |log_mask_rows, n_queries| vos_pvm_prover::format::Format {
         params: FormatParams {
             n_queries,
             ..DEVICE_PROOF.params
         },
-        masking: Some(vos_pvm_proof::format::Masking {
+        masking: Some(vos_pvm_prover::format::Masking {
             log_mask_rows,
             ..DEVICE_PROOF.masking.unwrap()
         }),

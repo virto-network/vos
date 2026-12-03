@@ -4,9 +4,9 @@
 //! makes BLAKE2b's call, and its traced run leaves the Poseidon2 io-hash of
 //! its return.
 
-use vos_pvm_proof::chip_idx;
-use vos_pvm_proof::device::{device_chip, device_chips_of_code};
-use vos_pvm_proof::kernel::{kernel_side_note, trace_kernel};
+use vos_pvm_prover::chip_idx;
+use vos_pvm_prover::device::{device_chip, device_chips_of_code};
+use vos_pvm_prover::kernel::{kernel_side_note, trace_kernel};
 use vos_testkit::programs::{derived, kernel};
 
 /// The `auth` kernel's device chips: Poseidon2's and the witness input's,

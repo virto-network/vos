@@ -28,8 +28,8 @@ use stwo::prover::backend::BackendForChannel;
 use stwo::prover::backend::simd::SimdBackend;
 use vos_pvm_device::masked::{DeviceProof, DeviceProver, device_shape, install, verify_device};
 use vos_pvm_device::{MaskRng, MaskedProof};
-use vos_pvm_proof::format::{ChannelKind, DEVICE_PROOF, Format, FormatParams, Masking};
-use vos_pvm_proof::masked::DeviceComponents;
+use vos_pvm_prover::format::{ChannelKind, DEVICE_PROOF, Format, FormatParams, Masking};
+use vos_pvm_prover::masked::DeviceComponents;
 use vos_pvm_recursion_air::masking::MaskedComponents;
 
 use crate::{hex, ms, peak_rss_mib, quantile};
@@ -168,7 +168,7 @@ fn shape(
     format: &Format,
     kernel: &[u8],
     released: Option<(u32, Vec<u32>)>,
-    trace: impl Fn() -> vos_pvm_proof::SideNote,
+    trace: impl Fn() -> vos_pvm_prover::SideNote,
 ) -> (usize, u32, Vec<u32>) {
     let mut reference = trace();
     let steps = reference.steps.len();
@@ -238,7 +238,7 @@ where
         released,
     } = statement(dir, &cell.statement);
     let trace = || {
-        vos_pvm_proof::kernel::trace_kernel(&kernel, &input, GAS)
+        vos_pvm_prover::kernel::trace_kernel(&kernel, &input, GAS)
             .expect("the kernel runs to its halt")
             .side_note
             .expand()
@@ -292,7 +292,7 @@ fn measure<MC: MerkleChannel>(
         released,
     } = statement(dir, &cell.statement);
     let trace = || {
-        vos_pvm_proof::kernel::trace_kernel(&kernel, &input, GAS)
+        vos_pvm_prover::kernel::trace_kernel(&kernel, &input, GAS)
             .expect("the kernel runs to its halt")
             .side_note
             .expand()
@@ -359,7 +359,7 @@ fn measure<MC: MerkleChannel>(
         cells += chip_cells;
         by_chip.push(format!("[{chip_columns},{chip_cells}]"));
     }
-    let chips: Vec<usize> = vos_pvm_proof::device::device_chips_of_mask(active).collect();
+    let chips: Vec<usize> = vos_pvm_prover::device::device_chips_of_mask(active).collect();
     let sorted = |values: &[f64]| {
         let mut sorted = values.to_vec();
         sorted.sort_by(f64::total_cmp);

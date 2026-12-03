@@ -13,11 +13,11 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::quotients::deep_values_of_column;
 use stwo_constraint_framework::expr::ExprEvaluator;
 use stwo_constraint_framework::{FrameworkEval, InfoEvaluator, Relation};
-use vos_pvm_proof::format::{MASKED_WRAP, MASKED_WRAP_REFERENCE, SEGMENT_REFERENCE};
-use vos_pvm_proof::framework_access::{
+use vos_pvm_prover::format::{MASKED_WRAP, MASKED_WRAP_REFERENCE, SEGMENT_REFERENCE};
+use vos_pvm_prover::framework_access::{
     AllLookupElements, draw_all_lookup_elements, drive_chip_oods,
 };
-use vos_pvm_proof::security::{SecurityShape, proven_count};
+use vos_pvm_prover::security::{SecurityShape, proven_count};
 use vos_pvm_recursion_air::format::MASKED_WRAP_MASKING;
 use vos_pvm_recursion_air::gate::{GATE_WIDTH, GateRelation};
 use vos_pvm_recursion_air::h8::H8Eval;
@@ -135,14 +135,14 @@ fn the_masked_degree_audit_passes() {
 /// columns.
 #[test]
 fn the_segment_chips_pass_the_degree_audit_under_c() {
-    let count = vos_pvm_proof::chip_idx::COUNT;
+    let count = vos_pvm_prover::chip_idx::COUNT;
     assert_eq!(count, 26);
     let mask = ((1u64 << count) - 1) as u32;
     let mut lookups = AllLookupElements::default();
     draw_all_lookup_elements(&mut lookups, &mut Blake2sM31Channel::default(), mask);
     let mut degrees = Vec::new();
     for chip in 0..count {
-        let name = vos_pvm_proof::chip_idx::NAMES[chip];
+        let name = vos_pvm_prover::chip_idx::NAMES[chip];
         let info = drive_chip_oods(chip, 10, &lookups, InfoEvaluator::empty());
         let preprocessed = preprocessed_of(&info);
         let preprocessed: Vec<&str> = preprocessed.iter().map(String::as_str).collect();
@@ -163,8 +163,8 @@ fn the_segment_chips_pass_the_degree_audit_under_c() {
 /// each bounded at `log_size + 2`.
 #[test]
 fn the_masked_device_chips_pass_the_degree_audit() {
-    use vos_pvm_proof::device::{DEVICE_ALL, DeviceShape, device_chip, device_chips_of_mask};
-    use vos_pvm_proof::masked::{DeviceComponents, drive_masked_device_chip};
+    use vos_pvm_prover::device::{DEVICE_ALL, DeviceShape, device_chip, device_chips_of_mask};
+    use vos_pvm_prover::masked::{DeviceComponents, drive_masked_device_chip};
     let shape: DeviceShape = DEVICE_ALL.into();
     let channel = &mut Blake2sM31Channel::default();
     let lookups = DeviceComponents::draw_relations(shape, channel);

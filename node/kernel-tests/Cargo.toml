@@ -13,15 +13,15 @@ test-features = { debug-internals = ["debug-internals"] }
 # every dependency is a dev edge, so the test seams below reach no
 # production build.
 [features]
-# The prover's debug outputs and soundness seams, as `vos-pvm-proof`'s
+# The prover's debug outputs and soundness seams, as `vos-pvm-prover`'s
 # own suites run under them (`just test-proof`).
-debug-internals = ["vos-pvm-proof/debug-internals"]
+debug-internals = ["vos-pvm-prover/debug-internals"]
 
 [dev-dependencies]
 # The proving stack's test helpers.
-vos-pvm-proof-testkit = { workspace = true, features = ["prover"] }
+vos-pvm-prover-testkit = { workspace = true, features = ["prover"] }
 vos-pvm = { workspace = true }
-vos-pvm-proof = { workspace = true, features = ["chip-isolated"] }
+vos-pvm-prover = { workspace = true, features = ["chip-isolated"] }
 vos-pvm-program = { workspace = true }
 vos-pvm-compiler = { workspace = true }
 vos-pvm-precompiles = { workspace = true }

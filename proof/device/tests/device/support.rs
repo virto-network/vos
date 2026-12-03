@@ -11,10 +11,10 @@ use vos_pvm_compiler::assembler::{Assembler, Reg};
 use vos_pvm_device::masked::{
     DeviceProgram, DeviceProof, device_shape, install, prove_device, verify_device,
 };
-use vos_pvm_proof::core::ecall::{ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
-use vos_pvm_proof::format::{ChannelKind, Format, FormatParams, Masking, SEGMENT};
-use vos_pvm_proof::poseidon2::P2MerkleChannel;
-use vos_pvm_proof::side_note::SideNote;
+use vos_pvm_prover::core::ecall::{ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
+use vos_pvm_prover::format::{ChannelKind, Format, FormatParams, Masking, SEGMENT};
+use vos_pvm_prover::poseidon2::P2MerkleChannel;
+use vos_pvm_prover::side_note::SideNote;
 use vos_pvm_recursion::masked::MaskRng;
 use vos_pvm_recursion::masked::MaskStats;
 use vos_pvm_wrap_verifier::Error;
@@ -100,7 +100,7 @@ pub fn witness(seed: u64) -> Vec<u8> {
 
 /// The kernel's run on `input`, traced with the Poseidon2 call served.
 pub fn run(blob: &[u8], input: &[u8]) -> SideNote {
-    vos_pvm_proof::kernel::trace_kernel(blob, input, 10_000)
+    vos_pvm_prover::kernel::trace_kernel(blob, input, 10_000)
         .expect("halts")
         .side_note
         .expand()

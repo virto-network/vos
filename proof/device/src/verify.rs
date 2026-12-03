@@ -4,7 +4,7 @@ use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest as _};
 use stwo::core::vcs::blake2_hash::Blake2sHash;
 use stwo::core::vcs_lifted::blake2_merkle::Blake2sM31MerkleChannel;
-use vos_pvm_proof::format::{DeepBatching, Format};
+use vos_pvm_prover::format::{DeepBatching, Format};
 use vos_pvm_wrap_verifier::masking::MaskedFormat;
 use vos_pvm_wrap_verifier::masking::MaskedProof;
 
@@ -54,20 +54,20 @@ impl Verifier {
     /// not the release's.
     pub fn of_release(
         release: &super::Release,
-        cpu: [u64; vos_pvm_proof::chips::CPU_COLUMN_WORDS],
+        cpu: [u64; vos_pvm_prover::chips::CPU_COLUMN_WORDS],
         circuit: [u8; 32],
     ) -> Result<Self, super::Error> {
         use super::Error;
         let format = *crate::format(release.format).ok_or(Error::Format(release.format))?;
-        let layout = vos_pvm_proof::device::DeviceLayout::of_program(&release.kernel)
+        let layout = vos_pvm_prover::device::DeviceLayout::of_program(&release.kernel)
             .filter(|layout| layout.is_disjoint())
             .ok_or(Error::Layout)?;
-        if !vos_pvm_proof::device::is_device_mask(release.chips) {
+        if !vos_pvm_prover::device::is_device_mask(release.chips) {
             return Err(Error::Chips);
         }
         let program = DeviceProgram {
             active: release.chips,
-            cpu: vos_pvm_proof::chips::CpuColumns::from_words(cpu).ok_or(Error::Chips)?,
+            cpu: vos_pvm_prover::chips::CpuColumns::from_words(cpu).ok_or(Error::Chips)?,
             log_sizes: release.log_sizes.clone(),
             layout,
             circuit: Blake2sHash(circuit),
@@ -86,7 +86,7 @@ impl Verifier {
     }
 
     /// Its CPU's column words, which [`Verifier::of_release`] takes.
-    pub fn cpu(&self) -> [u64; vos_pvm_proof::chips::CPU_COLUMN_WORDS] {
+    pub fn cpu(&self) -> [u64; vos_pvm_prover::chips::CPU_COLUMN_WORDS] {
         self.program.cpu.words()
     }
 
@@ -186,7 +186,7 @@ fn precheck(
     if head.format_version != format.number {
         return Err(Refusal::Format);
     }
-    let public = vos_pvm_proof::masked::device_public_values(io);
+    let public = vos_pvm_prover::masked::device_public_values(io);
     let holds = vos_pvm_wrap_verifier::masking::interaction_pow_holds::<Blake2sM31MerkleChannel>(
         masked,
         &public,
@@ -244,7 +244,7 @@ impl DeviceProgramId {
         {
             hash.update(word.to_le_bytes());
         }
-        if program.cpu != vos_pvm_proof::chips::CpuColumns::ALL {
+        if program.cpu != vos_pvm_prover::chips::CpuColumns::ALL {
             for word in program.cpu.words() {
                 hash.update(word.to_le_bytes());
             }

@@ -12,13 +12,13 @@ use vos_pvm_compiler::assembler::{Assembler, Reg};
 use vos_pvm_device::masked::{
     DeviceProgram, device_shape, install, prove_device, prove_device_forced, verify_device,
 };
-use vos_pvm_proof::AirColumn;
-use vos_pvm_proof::chips::word_memory::{self, boundary};
-use vos_pvm_proof::device::{WORD_BYTES, device_chip, device_chips_of_mask};
-use vos_pvm_proof::format::Format;
-use vos_pvm_proof::masked::MaskedDeviceTrace;
-use vos_pvm_proof::poseidon2::P2MerkleChannel;
-use vos_pvm_proof::side_note::SideNote;
+use vos_pvm_prover::AirColumn;
+use vos_pvm_prover::chips::word_memory::{self, boundary};
+use vos_pvm_prover::device::{WORD_BYTES, device_chip, device_chips_of_mask};
+use vos_pvm_prover::format::Format;
+use vos_pvm_prover::masked::MaskedDeviceTrace;
+use vos_pvm_prover::poseidon2::P2MerkleChannel;
+use vos_pvm_prover::side_note::SideNote;
 use vos_pvm_recursion::masked::{Checks, MaskRng};
 use vos_pvm_wrap_verifier::Error;
 
@@ -113,7 +113,7 @@ fn mixed() -> Vec<u8> {
 
 /// [`mixed`]'s run.
 fn mixed_run() -> SideNote {
-    vos_pvm_proof::kernel::trace_kernel(&mixed(), &[], 10_000)
+    vos_pvm_prover::kernel::trace_kernel(&mixed(), &[], 10_000)
         .expect("halts")
         .side_note
         .expand()
@@ -493,7 +493,7 @@ fn a_lane_taken_on_padding_is_refused() {
 #[test]
 fn an_untouched_byte_of_a_touched_word_is_bound() {
     let forged = || {
-        vos_pvm_proof::kernel::trace_forged_kernel(&mixed(), &[], 10_000, |memory| {
+        vos_pvm_prover::kernel::trace_forged_kernel(&mixed(), &[], 10_000, |memory| {
             memory.init_copy(AREA + 46, &[1]);
         })
         .expect("halts")
@@ -567,7 +567,7 @@ fn pad_inside(trace: &mut MaskedDeviceTrace, program: &Program, chip: usize, is_
 /// (`register_ledger_gate`'s `a_read_follows_its_register_s_writes`).
 #[test]
 fn register_ledger_padding_between_real_rows_is_harmless() {
-    use vos_pvm_proof::chips::register_memory::Column;
+    use vos_pvm_prover::chips::register_memory::Column;
     let format = word();
     let program = mixed_program(&format);
     let tamper = |trace: &mut MaskedDeviceTrace| {

@@ -9,9 +9,9 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm_compiler::assembler::{Assembler, Reg};
 use vos_pvm_device::DeviceProgramId;
 use vos_pvm_device::masked::{DeviceProgram, prove_device_forced, verify_device};
-use vos_pvm_proof::chips::CpuColumns;
-use vos_pvm_proof::core::ecall::{ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
-use vos_pvm_proof::format::{ChannelKind, Format};
+use vos_pvm_prover::chips::CpuColumns;
+use vos_pvm_prover::core::ecall::{ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
+use vos_pvm_prover::format::{ChannelKind, Format};
 use vos_pvm_recursion::masked::{Checks, MaskRng};
 
 use crate::support::{
@@ -60,7 +60,7 @@ fn dividing() -> Vec<u8> {
 #[test]
 fn a_per_program_cpu_proves_its_kernel() {
     let narrow = program::<B2>(&per_program(), &blob());
-    let code = vos_pvm_proof::kernel::kernel_side_note(&blob()).expect("a kernel");
+    let code = vos_pvm_prover::kernel::kernel_side_note(&blob()).expect("a kernel");
     assert_eq!(narrow.cpu, CpuColumns::of_code(&code.code, &code.bitmask));
     assert!(narrow.cpu.width() < CpuColumns::ALL.width());
     for seed in [1, 2] {

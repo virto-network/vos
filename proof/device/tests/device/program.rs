@@ -5,7 +5,7 @@
 
 use vos_pvm_compiler::assembler::{Assembler, Reg};
 use vos_pvm_device::{DeviceProgramId, FORMAT, MAX_PROOF_BYTES, Program, Refusal, decode, encode};
-use vos_pvm_proof::core::ecall::ECALL_WITNESS_INPUT;
+use vos_pvm_prover::core::ecall::ECALL_WITNESS_INPUT;
 use vos_pvm_recursion::masked::MaskRng;
 
 use crate::support::{blob, io_and_halt, io_bytes, witness};
@@ -82,7 +82,7 @@ fn a_programs_id_names_its_kernel_its_shape_and_its_format() {
     let mut taller = program.program().clone();
     taller.log_sizes[0] += 1;
     assert_ne!(DeviceProgramId::of(&FORMAT, &taller), *program.id());
-    let other = vos_pvm_proof::format::Format {
+    let other = vos_pvm_prover::format::Format {
         number: 99,
         ..FORMAT
     };

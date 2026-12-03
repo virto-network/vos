@@ -15,7 +15,7 @@ proofs a phone makes. The recursion AIR's own design is
   [measured] number with no hardware or date ran on the x86 dev machine,
   on or before 2026-11-01.
 - **How a number was built and where it is measured:** the proving
-  times and memory the prover's tests print (`vos-pvm-proof-testkit`'s
+  times and memory the prover's tests print (`vos-pvm-prover-testkit`'s
   `measured` and `Totals::report`: the segments', leaves', folds' and
   wraps') are a `cargo test` binary's: the test profile (`opt-level = 3`
   for the proof crates alone, the root `Cargo.toml`; debug assertions and
@@ -220,7 +220,7 @@ attribution). Its full design is `recursion-air.md`.
   regions of pages: two readable (the read-only data, the argument
   window) and two writable (the read-write data with its heap, the
   stack). Their bounds are MEMORY_PAGE's preprocessed columns
-  (`proof/segment/src/chips/memory_page.rs`), so the preprocessed root, and
+  (`proof/prover/src/chips/memory_page.rs`), so the preprocessed root, and
   through it the program id, pins them: they are part of the program's
   identity. A write to a readable page, or a touch of an unmapped one,
   cannot be proved.
@@ -269,7 +269,7 @@ attribution). Its full design is `recursion-air.md`.
   bitmask and jump table and takes its precompile records as a slice of
   each stream, so a class retried costs no copy of the program and no
   scan of the run's calls. The segment bench
-  (`proof/segment/benches/segments.rs`, the release bench profile) traces a
+  (`proof/prover/benches/segments.rs`, the release bench profile) traces a
   loop of a witness read, a load, a store, a Poseidon2 call and a BLAKE2b
   compression; two runs each side, the window and proof digests equal on
   both [measured, sigma (i5-1340P, 16 threads, 31 GB), 2026-11-18;
@@ -615,8 +615,8 @@ pub struct Statement {
   transition is not a replay (above).
 - **The crates,** under `proof/`, but `anchor`, which the actor ABI
   re-exports, under `pvm/`:
-  - `segment` (`vos-pvm-proof`): the segment AIR, its prover and its
-    native verifier;
+  - `prover` (`vos-pvm-prover`): the segment AIR, a run traced and
+    proved, the device's chips and the segment's native verifier;
   - `recursion` (`vos-pvm-recursion`): the recursion prover and its
     `Context`;
   - `recursion-air` (`vos-pvm-recursion-air`): the components'
@@ -642,7 +642,7 @@ pub struct Statement {
   - the device profile (§8): `vos-pvm-device` (the device program
     from a kernel or its release, its verifier and pre-check, `H_io` of a
     claim, and its `masked` module, the masked device segment);
-    `vos-pvm-proof`'s `device` (the shape) and `masked` (the masked
+    `vos-pvm-prover`'s `device` (the shape) and `masked` (the masked
     segment chips);
   - `device` (`vos-light`, `node/light`): the device library (§8), `std`,
     which the `vos.credential` facility (`node/light/android`, a `cdylib`
@@ -684,7 +684,7 @@ last for decades.**
 | device proofs (47; verified at ingress, never folded) | ≥ 100 / ≥ 60, with 2 bits of margin, counted on the masked shape | blowup 4, 47 queries, PoW 16, interaction PoW 8; variant (c), `h = 256` (§8, "The device parameters") | 110 / 62 (62.81, each) |
 | the final wrap, masked (39) | ≥ 104 / ≥ 63, the weakest inner format's | blowup 32 (log 5), 16 queries, PoW 26, plus interaction PoW 8; fold step 3, last layer 2^6; affine DEEP batching (§3.5); variant (c) | 106 / 65 (65.79) |
 
-- **The counts** are the security tool's (`proof/segment/src/security.rs`) at
+- **The counts** are the security tool's (`proof/prover/src/security.rs`) at
   each format's reference shape [model], pinned by the format tests.
 - **The numbers:** 41 and 47 name the segment AIR's current form, the
   chip set the node's segments and the device shape share (§3.2), 47 with
@@ -787,7 +787,7 @@ last for decades.**
 ## 5. Masking [built: formats 39 and 47]
 
 - **Where:** the final wrap (39) and device proofs (47): the masking is generic over the component set and the
-  channel. The device's chips mask (`vos_pvm_proof::masked`): each chip's
+  channel. The device's chips mask (`vos_pvm_prover::masked`): each chip's
   blinding fraction joins its last batch of fractions, so masking adds no
   column and no degree to any chip; the claimed sum the public values fix
   (DeviceIoChip's) stays unblinded; the fixed tables pad by
@@ -1455,7 +1455,7 @@ reporting every window (§7).
   round price above it with headroom [decided]. A JAM-deployed agent pays it in software, about 37,600 gas a
   permutation [measured, 2026-10-26], as it does BLAKE2b.
 
-**2. The device profile** [built: `vos_pvm_proof::device`,
+**2. The device profile** [built: `vos_pvm_prover::device`,
 `vos_pvm_device`]. The general zkVM runs on
 phones, for any device kernel. It proves one segment with no page-Merkle
 boundary, over the shared chip set (§3.2), its CPU cut to the columns the
@@ -2003,8 +2003,8 @@ Each is stated, with its reason, in the section it governs:
 The specs the recursion, the venues and their tests are built to.
 
 **A.1 The transcript.** The in-AIR verifier replays the native
-verifier's (`verify_on` in `proof/segment/src/standalone.rs`,
-through `vos_pvm_proof::proof::replay_prefix`, then Stwo's `verify`), in
+verifier's (`verify_on` in `proof/prover/src/standalone.rs`,
+through `vos_pvm_prover::proof::replay_prefix`, then Stwo's `verify`), in
 this order:
 1. the domain, format and PCS configuration, then each chip's log size.
    These are constants of a leaf circuit;
@@ -2023,7 +2023,7 @@ this order:
 The boundary states are mixed as bytes, every other value in 16-bit
 limbs (A.3). The boundary chips' claimed sums
 are recomputed from the boundary states
-(`check_boundary_claimed_sums` in `proof/segment/src/boundary_binding.rs`) as
+(`check_boundary_claimed_sums` in `proof/prover/src/boundary_binding.rs`) as
 public logup terms. A
 transcript-equality test checks that the native and in-AIR channels draw
 alike.
@@ -2084,7 +2084,7 @@ alike.
   (16 limbs), 24 words at the wrap's reserved addresses 0–23, one word
   a wire. Its zero, one and `u` follow them.
 
-**A.4 The format registry,** `proof/segment/src/format.rs`. Parameters
+**A.4 The format registry,** `proof/prover/src/format.rs`. Parameters
 as log blowup, queries, PoW, fold step, log last layer, interaction PoW;
 counts as conjectured / proven (the least term) at the reference shape
 [model]:
@@ -2196,7 +2196,7 @@ its hex, its `Debug` list and, for a number, its digits and byte orders:
 - the same run under another accepted final format.
 
 Every venue judges them alike. A generator
-(`proof/segment/tests/kernel/fixtures.rs`) makes them, regenerated at each
+(`proof/prover/tests/kernel/fixtures.rs`) makes them, regenerated at each
 format bump, and stores them under `proof/fixtures`. It proves a small
 kernel stating a fixed statement `S` (two roots of its space, a nonce, an
 output; its `public_args` a venue's id and a nonce, which the io-hash
@@ -2251,7 +2251,7 @@ changed. Every verdict is the same natively, in Wasm (PVF and client;
 **A.7 Budgets per node** [projected: the design's budgets], each beside
 what is measured. The tests hold tighter bounds of their own: the masked
 wrap's refuses past a 4,608 MiB heap peak or 8 GiB resident
-(`vos-pvm-proof-testkit`), its verify on the JAM-only host past
+(`vos-pvm-prover-testkit`), its verify on the JAM-only host past
 125M gas (`vos-pvm-recursion`'s `recursion` test) and a fixture's judgement
 there past 150M (`vos-statement`'s `fixtures` test); and `just
 test-proof` runs every prover suite under one 12 GiB `MemoryMax`, which a

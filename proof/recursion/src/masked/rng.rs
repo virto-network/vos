@@ -19,8 +19,8 @@ use rand_chacha::rand_core::SeedableRng;
 use rayon::prelude::*;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::DeepBatching;
-use vos_pvm_proof::format::statement_header_words;
-use vos_pvm_proof::format::{Format, Masking};
+use vos_pvm_prover::format::statement_header_words;
+use vos_pvm_prover::format::{Format, Masking};
 
 use super::MainColumns;
 use crate::prove::CircuitError;
@@ -101,7 +101,7 @@ pub(crate) fn wipe_stream(stream: &mut ChaCha20Rng) {
     core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
 }
 
-/// Each of `polys`' coefficients wiped (`vos_pvm_proof::masked::wipe_column`):
+/// Each of `polys`' coefficients wiped (`vos_pvm_prover::masked::wipe_column`):
 /// a witness's unmasked columns once they are masked.
 pub(crate) fn wipe_polys(
     polys: &mut [stwo::prover::poly::circle::CircleCoefficients<
@@ -109,7 +109,7 @@ pub(crate) fn wipe_polys(
     >],
 ) {
     for poly in polys {
-        vos_pvm_proof::masked::wipe_column(&mut poly.coeffs);
+        vos_pvm_prover::masked::wipe_column(&mut poly.coeffs);
     }
 }
 
@@ -124,7 +124,7 @@ pub(crate) struct Statement<'a> {
 /// The witness digest R4 hedges with: `BLAKE2b-256` of the domain, the
 /// statement's words as u64 little-endian (the count of its header's words,
 /// then the header the transcript mixes,
-/// `vos_pvm_proof::format::statement_header_words`: the format's number, its
+/// `vos_pvm_prover::format::statement_header_words`: the format's number, its
 /// configuration and each log size; then its DEEP batching, its interaction
 /// PoW, its channel's tag and its masking), the public values' count and
 /// each value's 4 limbs, as u32 little-endian, then each main column's digest
@@ -175,7 +175,7 @@ pub(crate) fn witness_digest(statement: &Statement<'_>, main: &MainColumns<'_>) 
 mod tests {
     use stwo::core::fields::m31::BaseField;
     use stwo::prover::backend::simd::column::BaseColumn;
-    use vos_pvm_proof::format::{ChannelKind, Format, MASKED_WRAP};
+    use vos_pvm_prover::format::{ChannelKind, Format, MASKED_WRAP};
 
     use super::*;
 

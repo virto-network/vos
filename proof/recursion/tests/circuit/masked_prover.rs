@@ -26,7 +26,7 @@ use stwo::prover::backend::simd::SimdBackend;
 use stwo::prover::{ComponentProver, ProvingError};
 use stwo_constraint_framework::preprocessed_columns::PreProcessedColumnId;
 use stwo_constraint_framework::{FrameworkComponent, TraceLocationAllocator};
-use vos_pvm_proof::format::{DeepBatching, Format, FormatParams, MASKED_WRAP, Masking};
+use vos_pvm_prover::format::{DeepBatching, Format, FormatParams, MASKED_WRAP, Masking};
 use vos_pvm_recursion::masked::{
     MaskRng, MaskStats, MaskedProvers, MaskedTrace, prove_masked, rank_m31,
 };

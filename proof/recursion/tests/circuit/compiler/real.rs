@@ -8,7 +8,7 @@ struct Real {
     compiled: Compiled,
     points: Vec<Point>,
     relations: Vec<RelationChallenges>,
-    oods: vos_pvm_proof::recursion::OodsReconstruction,
+    oods: vos_pvm_prover::recursion::OodsReconstruction,
 }
 
 fn real(proof: &Proof) -> Real {

@@ -9,7 +9,7 @@
 //! run live on the agent's reference model, which the agent's own tests
 //! hold the agent to.
 
-use vos_pvm_proof_testkit as common;
+use vos_pvm_prover_testkit as common;
 
 use std::sync::OnceLock;
 
@@ -20,11 +20,11 @@ use vos_abi::result::Attest;
 use vos_pvm::PVM_HALT_ADDR;
 use vos_pvm::precompile::WitnessRead;
 use vos_pvm_program::{StandardProgram, build_standard_program};
-use vos_pvm_proof::SideNote;
-use vos_pvm_proof::core::step::{RegWrite, WitnessWrite};
-use vos_pvm_proof::kernel::{KernelTrace, KernelTraceError, trace_kernel};
-use vos_pvm_proof::segment::SegmentCursor;
-use vos_pvm_proof::{prove, verify};
+use vos_pvm_prover::SideNote;
+use vos_pvm_prover::core::step::{RegWrite, WitnessWrite};
+use vos_pvm_prover::kernel::{KernelTrace, KernelTraceError, trace_kernel};
+use vos_pvm_prover::segment::SegmentCursor;
+use vos_pvm_prover::{prove, verify};
 use vos_testkit::model::Model;
 use vos_testkit::programs::{derived, method};
 
@@ -80,11 +80,11 @@ fn traced_reader(input: &[u8]) -> KernelTrace {
 }
 
 /// Prove one segment and verify it against its side note.
-fn proved(mut side_note: SideNote) -> vos_pvm_proof::Proof {
+fn proved(mut side_note: SideNote) -> vos_pvm_prover::Proof {
     proved_in(&mut side_note)
 }
 
-fn proved_in(side_note: &mut SideNote) -> vos_pvm_proof::Proof {
+fn proved_in(side_note: &mut SideNote) -> vos_pvm_prover::Proof {
     let proof = prove(side_note).expect("proving failed");
     verify(proof.clone(), side_note).expect("verification failed");
     proof
@@ -369,7 +369,7 @@ fn a_kernels_proof_starts_at_its_install_s_image_root() {
             Err(_) => continue,
         };
         assert_eq!(
-            vos_pvm_proof::page_merkle::sparse_image_root(image),
+            vos_pvm_prover::page_merkle::sparse_image_root(image),
             kernel.image_root,
             "{:?}",
             kernel.method
@@ -384,7 +384,7 @@ fn a_kernels_proof_starts_at_its_install_s_image_root() {
         .map(|kernel| kernel.image_root)
         .unwrap();
     assert_eq!(
-        vos_pvm_proof::page_merkle::sparse_image_root(&trace.image),
+        vos_pvm_prover::page_merkle::sparse_image_root(&trace.image),
         image_root
     );
     let steps = trace.side_note.steps.len();
@@ -423,7 +423,7 @@ fn only_a_halting_segment_ends_at_the_halt_address() {
     );
     assert_ne!(proofs[1].final_state.pc, PVM_HALT_ADDR as u32);
     assert_eq!(proofs[2].final_state.pc, PVM_HALT_ADDR as u32);
-    vos_pvm_proof::proof::check_continuity(&proofs).expect("the segments chain");
+    vos_pvm_prover::proof::check_continuity(&proofs).expect("the segments chain");
     for (proof, side_note) in proofs.into_iter().zip(&segments) {
         verify(proof, side_note).expect("the segment verifies");
     }

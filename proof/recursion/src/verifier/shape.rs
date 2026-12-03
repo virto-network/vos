@@ -25,15 +25,15 @@ use std::rc::Rc;
 use stwo::core::channel::Channel as _;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::PcsConfig;
-use vos_pvm_proof::boundary_binding::{BoundaryChipPositions, boundary_positions_in_mask};
-use vos_pvm_proof::format::{Format, Status};
-use vos_pvm_proof::framework_access::boundary_relation_challenges;
-use vos_pvm_proof::framework_access::{AllLookupElements, draw_all_lookup_elements};
-use vos_pvm_proof::pcs::Commitment;
-use vos_pvm_proof::poseidon2::{P2Hash, PermKind, Poseidon2M31Channel};
-use vos_pvm_proof::proof::{MIN_PROOF_LOG_SIZE, check_format_security};
-use vos_pvm_proof::recursion::sample_layout;
-use vos_pvm_proof::{DEFAULT_MAX_LOG_SIZE, Proof, chip_idx};
+use vos_pvm_prover::boundary_binding::{BoundaryChipPositions, boundary_positions_in_mask};
+use vos_pvm_prover::format::{Format, Status};
+use vos_pvm_prover::framework_access::boundary_relation_challenges;
+use vos_pvm_prover::framework_access::{AllLookupElements, draw_all_lookup_elements};
+use vos_pvm_prover::pcs::Commitment;
+use vos_pvm_prover::poseidon2::{P2Hash, PermKind, Poseidon2M31Channel};
+use vos_pvm_prover::proof::{MIN_PROOF_LOG_SIZE, check_format_security};
+use vos_pvm_prover::recursion::sample_layout;
+use vos_pvm_prover::{DEFAULT_MAX_LOG_SIZE, Proof, chip_idx};
 
 use crate::compile::{self, Recording};
 
@@ -75,7 +75,7 @@ pub struct BoundaryTerms {
 
 /// A segment verifier circuit's shape (a leaf's verifier of one segment
 /// proof); the proof's own chips and log sizes are
-/// `vos_pvm_proof::shape::ProofShape`.
+/// `vos_pvm_prover::shape::ProofShape`.
 pub struct SegmentShape {
     /// Its geometry: the trees, the samples, DEEP's plan, FRI's layers and
     /// the compiled constraints.
@@ -121,7 +121,7 @@ impl SegmentShape {
     }
 
     /// The shape of a chip-isolated proof
-    /// (`vos_pvm_proof::prove_chip_isolated_format`): its logup check is the
+    /// (`vos_pvm_prover::prove_chip_isolated_format`): its logup check is the
     /// claimed sums' total alone, as `verify_with_explicit_components`
     /// checks it, without the boundary binding. Such a proof binds no
     /// boundary state and is no segment; it measures a chip's leaf.
@@ -168,7 +168,7 @@ impl SegmentShape {
         );
 
         let header =
-            vos_pvm_proof::format::statement_header_words(format.number, &config, log_sizes);
+            vos_pvm_prover::format::statement_header_words(format.number, &config, log_sizes);
 
         let layout = sample_layout(component_mask, log_sizes, &config);
         if let Err(refusal) = check_format_security(format, &config, &layout.security_shape) {
@@ -210,7 +210,7 @@ impl SegmentShape {
     /// The shape a proof claims: its format, mask, log sizes and
     /// preprocessed root.
     pub fn of(proof: &Proof) -> Self {
-        let format = vos_pvm_proof::proof::proof_format(proof).expect("an admitted format");
+        let format = vos_pvm_prover::proof::proof_format(proof).expect("an admitted format");
         Self::new(
             format,
             proof.component_mask,

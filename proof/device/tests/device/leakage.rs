@@ -35,11 +35,11 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::proof::StarkProof;
 use stwo::core::vcs_lifted::blake2_merkle::Blake2sM31MerkleChannel;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
-use vos_pvm_proof::format::mix_statement_header;
-use vos_pvm_proof::masked::{
+use vos_pvm_prover::format::mix_statement_header;
+use vos_pvm_prover::masked::{
     DeviceComponents, DeviceSizes, device_io_position, device_public_values, masked_device_trace,
 };
-use vos_pvm_proof::poseidon2::P2MerkleChannel;
+use vos_pvm_prover::poseidon2::P2MerkleChannel;
 use vos_pvm_recursion::masked::MaskRng;
 use vos_pvm_recursion_air::masking::MaskedComponents;
 
@@ -136,7 +136,7 @@ fn heavy_the_device_formats_proofs_do_not_depend_on_the_witness() {
 /// [`heavy_the_device_formats_proofs_do_not_depend_on_the_witness`] at
 /// device format `format`.
 #[cfg(feature = "heavy-gates")]
-fn witness_independent(format: &vos_pvm_proof::format::Format) {
+fn witness_independent(format: &vos_pvm_prover::format::Format) {
     use stwo::core::vcs_lifted::blake2_merkle::Blake2sM31MerkleChannel;
     let format = *format;
     let n = n();
@@ -249,7 +249,7 @@ fn every_opening_is_fresh() {
         assert!(shared.is_empty(), "openings shared: {shared:?}");
         a.len()
     };
-    let blake = small_format(vos_pvm_proof::format::ChannelKind::Blake2sM31, 6, 4);
+    let blake = small_format(vos_pvm_prover::format::ChannelKind::Blake2sM31, 6, 4);
     let program = program::<Blake2sM31MerkleChannel>(&blake, &blob());
     let [first, second] = [(); 2].map(|_| {
         prove::<Blake2sM31MerkleChannel>(
@@ -281,7 +281,7 @@ fn every_opening_is_fresh() {
 /// The relations a device proof's transcript draws.
 fn drawn_relations(
     proof: &Proof<P2MerkleChannel>,
-) -> vos_pvm_proof::framework_access::AllLookupElements {
+) -> vos_pvm_prover::framework_access::AllLookupElements {
     let format = format();
     let program = the_program();
     let mut channel = <P2MerkleChannel as MerkleChannel>::C::default();

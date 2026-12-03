@@ -22,11 +22,11 @@ use num_traits::{One, Zero};
 use stwo::core::fields::FieldExpOps;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_proof::format::SEGMENT;
-use vos_pvm_proof::kernel::trace_kernel;
-use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_proof::program_id::{IdPreimage, LeafCircuits};
-use vos_pvm_proof::segment::SegmentCursor;
+use vos_pvm_prover::format::SEGMENT;
+use vos_pvm_prover::kernel::trace_kernel;
+use vos_pvm_prover::poseidon2::P2Hash;
+use vos_pvm_prover::program_id::{IdPreimage, LeafCircuits};
+use vos_pvm_prover::segment::SegmentCursor;
 use vos_pvm_recursion::fold::{CIRCUITS, FoldCircuit};
 use vos_pvm_recursion::gadgets::assert_one_of;
 use vos_pvm_recursion::leaf::{LeafCircuit, PADDED_ROWS};
@@ -38,7 +38,7 @@ use vos_pvm_recursion::{Context, Finalized};
 use crate::common::Rng;
 use crate::common::kernel::{blob, entry, whole_run};
 use crate::forge::{DEEP_ALI, Forgery, LOGUP, assert_accepted, assert_refused, hash_of};
-use vos_pvm_proof_testkit::every_chip::prove_every_chip;
+use vos_pvm_prover_testkit::every_chip::prove_every_chip;
 
 /// The candidates: three hashes and an empty slot, as a short program's
 /// unused leaf-circuit slots are.

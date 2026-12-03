@@ -109,7 +109,7 @@ fn main() {
                 .is_some()
         }),
         ("the io-hash's public values", &|| {
-            !vos_pvm_proof::masked::device_public_values(&io).is_empty()
+            !vos_pvm_prover::masked::device_public_values(&io).is_empty()
         }),
         ("its decode, canonical", &|| {
             decode(&FORMAT, &honest).is_ok()

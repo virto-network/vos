@@ -1,4 +1,4 @@
-# vos-pvm-proof: security considerations
+# vos-pvm-prover: security considerations
 
 What a verified proof proves about a PVM execution, what it does not, and
 which inputs a deployer must supply honestly. It is descriptive, not a
@@ -16,7 +16,7 @@ Two paths verify in production, and one is a reference:
 - **A device proof** (47), a device kernel's run, verified natively at a
   node's ingress by `vos-pvm-device` (`Verifier::verify`) against the
   program the node computed from the kernel.
-- **A segment proof** (41), verified natively by `vos-pvm-proof`'s `standalone`
+- **A segment proof** (41), verified natively by `vos-pvm-prover`'s `standalone`
   (`verify_standalone`, `verify_kernel_segment`, the chain verifiers): the
   reference the leaf circuit is held to (the recursion's tests), linked by
   no production build; a node verifies segments inside its leaves.
@@ -39,7 +39,7 @@ boundaries).
 ## Formats and their bit counts
 
 Each number names one AIR, one channel and one set of parameters
-(`segment/src/format.rs`):
+(`prover/src/format.rs`):
 
 | format | proofs | channel | status |
 |---|---|---|---|
@@ -48,13 +48,13 @@ Each number names one AIR, one channel and one set of parameters
 | 39 | the final wrap, masked (variant (c)), `h = 128` a component (the format's cap 256; § Masking) | Blake2b-256 | admitted: what venues accept |
 | 47 | device proofs, masked (variant (c)), `h = 256`, the per-program CPU and the word ledger | Blake2s-M31 | admitted: proven calls at a space's ingress, a device kernel's run each |
 
-Each format's figures, from the security tool (`segment/src/security.rs`) at the
-format's reference shape (`segment/src/format/reference.rs`). The table is
+Each format's figures, from the security tool (`prover/src/security.rs`) at the
+format's reference shape (`prover/src/format/reference.rs`). The table is
 rendered from the registry and those shapes, and a test
 (`the_security_notes_hold_the_rendered_format_table`) fails when it
 differs from this copy; every figure is rounded down:
 
-<!-- the format table: rendered by `segment/src/format/table_tests.rs` -->
+<!-- the format table: rendered by `prover/src/format/table_tests.rs` -->
 | format | each figure bounds | log blowup, queries, PoW, fold step, last layer, interaction PoW, DEEP batching | reference shape | conjectured | proven, least term (counted) | proven, summed terms: at their best m; at the least term's m | floors | status |
 |---|---|---|---|---|---|---|---|---|
 | 32 | one leaf or fold proof | 2, 44, 20, 1, 0, 8, powers | `LEAF_FOLD_REFERENCE` | 108 | 63.36 (m = 50) | 62.91 (m = 35); 62.41 | 100 / 60 | internal |
@@ -100,13 +100,13 @@ differs from this copy; every figure is rounded down:
   at or under the reference shape (39's fixed layout; a device program's
   log sizes at most `DEVICE_MAX_LOG_SIZE`, which install refuses past),
   and every term of the count is monotone in the shape, so the
-  reference's count bounds every proof's (`segment/src/format.rs`'s notes; the
+  reference's count bounds every proof's (`prover/src/format.rs`'s notes; the
   device format's gates count a cut CPU and a smaller program against the
   reference, `device/tests/device/format.rs`'s
   `the_reference_bounds_the_per_program_cpu` and
   `the_reference_bounds_smaller_programs`).
 - **The proven count is the same on every target.** It is taken in `f64`
-  (`segment/src/security.rs`) by IEEE 754's basic operations alone: addition,
+  (`prover/src/security.rs`) by IEEE 754's basic operations alone: addition,
   subtraction, multiplication and division, each correctly rounded, so
   bit-identical wherever Rust compiles them; comparisons, `f64::min` and
   `is_finite`; conversions from integers, and the saturating cast of the
@@ -162,7 +162,7 @@ verification (39) run Stwo's own quotient, which refuses the point.
   host verifier; arithmetic; BLAKE2b) found holes that the tamper tests had
   not. Each was fixed only after a forgery gate, a consistent forged
   trace, was written and accepted by the unfixed AIR; the gates stay as
-  tests (`segment/tests/gates/*_gate.rs`), run by `just test-proof` (behind
+  tests (`prover/tests/gates/*_gate.rs`), run by `just test-proof` (behind
   `debug-internals`), which `just slow` runs: not `check` or
   `gate`.
 - **Not yet under a forgery gate of that kind:** PROGRAM_MEMORY's decode
@@ -194,7 +194,7 @@ verification (39) run Stwo's own quotient, which refuses the point.
   that computes none) is no answer: the run exits to the host at the call
   (`refine_host.rs`'s `dispatch`, `ExitReason::HostCall`), and the proof
   ends the run there too (an unacknowledged call has no real successor
-  row, `segment/src/chips/cpu/constraints/host_call.rs`). The JAM-only host, as
+  row, `prover/src/chips/cpu/constraints/host_call.rs`). The JAM-only host, as
   a JAM node, answers Gray Paper `WHAT` in φ7 and the run goes on. The
   guest library's `call` (`precompiles/src/ecalls.rs`) is written for
   both: on `WHAT` it computes in software, and a pointer is never `WHAT`.
@@ -274,8 +274,8 @@ verification (39) run Stwo's own quotient, which refuses the point.
 
 The preflight, the format checks, the boundary timestamps' range, the root
 against `hash`, the logup sum, the boundary binding, then Stwo's verifier,
-in that order. The checks are written once (`segment/src/standalone.rs`); the
-prover-side `vos_pvm_proof::verify` runs them at the root it commits again
+in that order. The checks are written once (`prover/src/standalone.rs`); the
+prover-side `vos_pvm_prover::verify` runs them at the root it commits again
 from its side note.
 
 ## Trust boundary: a statement
@@ -414,12 +414,12 @@ masked (§ Masking).
 
 **The CPU cut:** a program's CPU is the full CPU's AIR with the columns its
 code never sets fixed to zero, and the constraints and fractions that
-vanish under that cut dropped (`segment/src/chips/cpu/cut.rs`): every cut trace is
+vanish under that cut dropped (`prover/src/chips/cpu/cut.rs`): every cut trace is
 a trace of the full AIR, so the cut proves no statement the full CPU does
 not. The code binds the cut (an instruction's flags are its code's, by the
 program memory's lookup), and the cut enters the program's id and its
-transcript. The pin code that decides it (`segment/src/chips/cpu/cut/pin.rs`,
-`segment/src/device/pin.rs`) is in the audit's scope. A test evaluates the full
+transcript. The pin code that decides it (`prover/src/chips/cpu/cut/pin.rs`,
+`prover/src/device/pin.rs`) is in the audit's scope. A test evaluates the full
 AIR at random points with the cut columns zero, over each opcode's,
 each precompile's and random programs' cuts and random column sets, and
 finds every dropped constraint and fraction numerator zero.
@@ -436,7 +436,7 @@ relation, logup forces those tuples to match as multisets, so each such
 column holds a value its counterpart bounds; a change to a counterpart's
 own checks is a change to these columns' soundness. The word ledger ties
 an inner row's address to its group by 16-bit halves (`lo_diff`,
-`hi_diff` in `segment/src/chips/word_memory/mod.rs`, each half `lo + 256·hi` of
+`hi_diff` in `prover/src/chips/word_memory/mod.rs`, each half `lo + 256·hi` of
 two limbs), so two rows are one word only because every producer's
 address limbs are bytes: each producer's own carry identity (the CPU's
 loads and stores, the BLAKE2b and Poseidon2 calls', the witness
@@ -585,7 +585,7 @@ inverts each public term's `Gate` denominator, 25 on the wrap, and
 `QM31::inverse` asserts non-zero at the pin; a denominator is zero with
 probability about 2^-124 a term, over challenges drawn after the main
 root. The device path has the same shape in DeviceIoChip's recomputed sum
-(`segment/src/chips/device_boundary.rs`'s `io_claimed_sum`, 4 terms, φ9..12).
+(`prover/src/chips/device_boundary.rs`'s `io_claimed_sum`, 4 terms, φ9..12).
 The channel's draws and `verify_pow_nonce` index nothing from the proof.
 
 Three behaviours of the fork's verify path, each with what VOS does about
@@ -974,7 +974,7 @@ scope to files and functions. Its scope:
   a forgery gate;
 - the fork's divergences: the Blake2b channel, fold step 3, affine DEEP
   batching, the completeness backport;
-- the security tool's counts (`segment/src/security.rs`), variant (c)'s among
+- the security tool's counts (`prover/src/security.rs`), variant (c)'s among
   them, and the rule a claim takes: the counted least term (soundcalc's)
   or the summed terms reported beside it (§ Formats and their bit
   counts);
@@ -1018,7 +1018,7 @@ the prover role, where an audit most needs it said.
   have let the run finish: the AIR accepts a run to its halt whatever its
   gas. Live ≡ traced holds for the runs the host completed.
 - **What a proof binds of a witness-input call** (`0x401`,
-  `segment/src/chips/cpu/constraints/host_call.rs`, `segment/src/chips/witness_input.rs`):
+  `prover/src/chips/cpu/constraints/host_call.rs`, `prover/src/chips/witness_input.rs`):
   its destination φ7 and capacity φ8 as read; a count `c` written to φ7,
   `c ≤ φ8` (CompareChip) and `c < 2^24`; for `c > 0`, the `c` bytes
   `[φ7, φ7 + c)`, below 2^32, written at the call's timestamp through the
@@ -1029,7 +1029,7 @@ the prover role, where an audit most needs it said.
   or none, and more on a later call. The live host gives
   `min(capacity, remaining)`, so 0 only at the input's end or at
   capacity 0
-  (`vos_pvm::precompile::WitnessInput`, `segment/src/core/ecall.rs`); a proved run
+  (`vos_pvm::precompile::WitnessInput`, `prover/src/core/ecall.rs`); a proved run
   need not.
 - **The contract a kernel may rely on:** per call, the count's bound and
   exactly those writes; nothing across calls. A kernel's public result is

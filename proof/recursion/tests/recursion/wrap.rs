@@ -24,12 +24,12 @@ use std::time::Instant;
 use stwo::core::fields::m31::{BaseField, P};
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs::blake2b_hash::Blake2bHash;
-use vos_pvm_proof::Proof;
-use vos_pvm_proof::format::SEGMENT;
-use vos_pvm_proof::kernel::trace_kernel;
-use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_proof::program_id::{IdPreimage, LeafCircuits};
-use vos_pvm_proof::segment::SegmentCursor;
+use vos_pvm_prover::Proof;
+use vos_pvm_prover::format::SEGMENT;
+use vos_pvm_prover::kernel::trace_kernel;
+use vos_pvm_prover::poseidon2::P2Hash;
+use vos_pvm_prover::program_id::{IdPreimage, LeafCircuits};
+use vos_pvm_prover::segment::SegmentCursor;
 use vos_pvm_recursion::fold::FoldCircuit;
 use vos_pvm_recursion::leaf::{LeafCircuit, io_hash_of};
 use vos_pvm_recursion::masked::MaskRng;
@@ -40,7 +40,7 @@ use vos_pvm_recursion::{Context, NoValue};
 use vos_pvm_wrap_verifier::{Error, PUBLIC_WORDS, ProgramId, PublicWords, WrapProof, masked};
 
 use common::kernel::{blob, entry};
-use vos_pvm_proof_testkit::every_chip::prove_every_chip;
+use vos_pvm_prover_testkit::every_chip::prove_every_chip;
 
 /// The four segments' cuts, as the fold's test cuts them.
 const CUTS: [(usize, usize); 4] = [(0, 1), (1, 3), (3, 5), (5, 6)];

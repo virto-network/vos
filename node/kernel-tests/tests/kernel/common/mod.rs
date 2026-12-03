@@ -1,9 +1,9 @@
 //! The node side's helpers: the run's tallies by kind of proof, the
 //! machine's load and resident peak, and a root's masked wrap verified
 //! natively and on the JAM-only host, over the prover's own test helpers
-//! (`vos-pvm-proof-testkit`), which this module re-exports.
+//! (`vos-pvm-prover-testkit`), which this module re-exports.
 
-pub use vos_pvm_proof_testkit::*;
+pub use vos_pvm_prover_testkit::*;
 
 /// The wraps' files, read by `vos-pvm-recursion`'s `wrap_files` check.
 #[path = "../../../../../proof/recursion/tests/common/wrap_files.rs"]
@@ -69,7 +69,7 @@ impl Totals {
 /// layout; its proving time and peak heap added to `wrap`.
 pub fn wrap_root(
     name: &str,
-    program: &vos_pvm_proof::program_id::KernelProgram,
+    program: &vos_pvm_prover::program_id::KernelProgram,
     root: &NodeRun,
     wrap: &mut Tally,
 ) -> ([u32; vos_pvm_wrap_verifier::PUBLIC_WORDS], Vec<u8>) {

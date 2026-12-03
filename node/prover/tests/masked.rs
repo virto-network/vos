@@ -63,7 +63,7 @@ fn a_kernel_is_read_from_its_blob_alone() {
             blob,
             installed,
             vos_pvm_compiler::TRANSPILER_VERSION,
-            &vos_pvm_proof::format::SEGMENT,
+            &vos_pvm_prover::format::SEGMENT,
         )
         .unwrap();
         assert_eq!(prover.program(blob).unwrap(), program.id());

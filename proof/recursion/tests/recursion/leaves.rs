@@ -19,11 +19,11 @@ use crate::common::{
     WINDOW_LOG_SIZES, WINDOW_MASK, assert_transcript_is, bump, is_refused, position_of, print_rows,
 };
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_proof::format::SEGMENT;
-use vos_pvm_proof::pcs::Commitment;
-use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_proof::recursion::{RecursionData, extract_recursion_data};
-use vos_pvm_proof::{
+use vos_pvm_prover::format::SEGMENT;
+use vos_pvm_prover::pcs::Commitment;
+use vos_pvm_prover::poseidon2::P2Hash;
+use vos_pvm_prover::recursion::{RecursionData, extract_recursion_data};
+use vos_pvm_prover::{
     Proof, SideNote, chip_idx, prove_chip_isolated_format, verify_with_explicit_components,
 };
 use vos_pvm_recursion::verifier::{SegmentShape, SegmentValues, verify_segment};
@@ -67,11 +67,11 @@ fn compare() -> &'static Compare {
 
         let components: Vec<_> = (0..chip_idx::COUNT)
             .filter(|&chip| COMPARE_MASK & 1 << chip != 0)
-            .map(|chip| vos_pvm_proof::all_components()[chip])
+            .map(|chip| vos_pvm_prover::all_components()[chip])
             .collect();
-        let verifier: Vec<&dyn vos_pvm_proof::harness::MachineComponent> = components
+        let verifier: Vec<&dyn vos_pvm_prover::harness::MachineComponent> = components
             .iter()
-            .map(|&c| c as &dyn vos_pvm_proof::harness::MachineComponent)
+            .map(|&c| c as &dyn vos_pvm_prover::harness::MachineComponent)
             .collect();
         verify_with_explicit_components(proof.clone(), &side_note, &verifier, &components)
             .expect("verifies natively");

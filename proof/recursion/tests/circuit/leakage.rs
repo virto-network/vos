@@ -22,7 +22,7 @@
 //! A regression guard against gross leaks, not evidence of zero knowledge.
 //!
 //! The family's error rate is 10^-3, Bonferroni over every field
-//! (`vos_pvm_proof_testkit::leakage`). The proofs are seeded, one seed a
+//! (`vos_pvm_prover_testkit::leakage`). The proofs are seeded, one seed a
 //! proof, so a run is reproducible; the seed is hashed with the witness's
 //! digest (R4), so two witnesses' proofs never share a stream.
 
@@ -32,7 +32,7 @@ use rayon::prelude::*;
 
 use crate::common::Rng;
 use crate::masked_prover::format;
-use vos_pvm_proof_testkit::leakage::{
+use vos_pvm_prover_testkit::leakage::{
     Fields, Verdicts, chi2_survival, chi2_two_sample, chi2_uniform, exact_uniform_tail,
     indistinguishable, ks_two_sample, published, uniform,
 };
@@ -40,7 +40,7 @@ use vos_pvm_proof_testkit::leakage::{
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs_lifted::blake2b_merkle::Blake2bMerkleChannel;
-use vos_pvm_proof::format::Format;
+use vos_pvm_prover::format::Format;
 use vos_pvm_recursion::gadgets::{TranscriptGadget, leaf_hash};
 use vos_pvm_recursion::masked::MaskRng;
 use vos_pvm_recursion::prove::{prove_masked_on, prove_on};
@@ -52,7 +52,7 @@ pub(crate) fn n() -> usize {
     #[cfg(feature = "heavy-gates")]
     {
         static N: OnceLock<usize> = OnceLock::new();
-        *N.get_or_init(|| vos_pvm_proof_testkit::leakage::heavy_n("LEAKAGE_N", MEDIUM))
+        *N.get_or_init(|| vos_pvm_prover_testkit::leakage::heavy_n("LEAKAGE_N", MEDIUM))
     }
     #[cfg(not(feature = "heavy-gates"))]
     {

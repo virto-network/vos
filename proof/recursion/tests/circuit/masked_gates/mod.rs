@@ -34,7 +34,7 @@ use crate::masked_prover::{
     LOG_SIZE, Proof, circuit, format, own_circuit, prove, public_sum, verify, verify_as,
     wrap_layout,
 };
-use vos_pvm_proof_testkit::leakage::published;
+use vos_pvm_prover_testkit::leakage::published;
 
 use num_traits::{One, Zero};
 use stwo::core::air::Component;
@@ -56,9 +56,9 @@ use stwo::prover::fri::FriProver;
 use stwo::prover::poly::circle::{PolyOps, SecureEvaluation};
 use stwo::prover::secure_column::SecureColumnByCoords;
 use vos_pvm_poseidon2::{M31, N_STATE};
-use vos_pvm_proof::format::Format;
-use vos_pvm_proof::format::mix_statement_header;
-use vos_pvm_proof::poseidon2::P2MerkleChannel;
+use vos_pvm_prover::format::Format;
+use vos_pvm_prover::format::mix_statement_header;
+use vos_pvm_prover::poseidon2::P2MerkleChannel;
 use vos_pvm_recursion::circuit::Qm31Wiring;
 use vos_pvm_recursion::masked::{MaskRng, MaskedTrace, prove_masked, prove_masked_unchecked};
 use vos_pvm_recursion::prove::prove_on;

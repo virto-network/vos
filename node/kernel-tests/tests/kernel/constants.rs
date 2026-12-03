@@ -7,7 +7,7 @@
 //! that moved.
 
 use vos_kernel_tests::constants;
-use vos_pvm_proof::format::SEGMENT;
+use vos_pvm_prover::format::SEGMENT;
 use vos_testkit::programs::{derived, method};
 
 /// The program id of test actor `actor`'s attestable `name`, from its ELF.

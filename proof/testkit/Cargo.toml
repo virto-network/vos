@@ -1,5 +1,5 @@
 [package]
-name = "vos-pvm-proof-testkit"
+name = "vos-pvm-prover-testkit"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -19,7 +19,7 @@ default = ["prover"]
 prover = [
     "dep:vos-pvm-program",
     "dep:vos-pvm-poseidon2",
-    "dep:vos-pvm-proof",
+    "dep:vos-pvm-prover",
     "dep:vos-pvm-recursion",
     "dep:vos-pvm-wrap-verifier",
     "dep:vos-abi",
@@ -33,7 +33,7 @@ vos-pvm-compiler = { workspace = true }
 vos-statement = { workspace = true, features = ["model-judge"] }
 vos-pvm-program = { workspace = true, optional = true }
 vos-pvm-poseidon2 = { workspace = true, optional = true }
-vos-pvm-proof = { workspace = true, optional = true }
+vos-pvm-prover = { workspace = true, optional = true }
 vos-pvm-recursion = { workspace = true, features = ["recursion"], optional = true }
 vos-pvm-wrap-verifier = { workspace = true, optional = true }
 vos-abi = { workspace = true, optional = true }

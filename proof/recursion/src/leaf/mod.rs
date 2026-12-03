@@ -53,7 +53,7 @@
 //!   pc is range-checked by the leaf, and is also the pc the next segment's
 //!   first step looks up in the program's canonical bytes or the halt
 //!   constant under the halt flag; its timestamp is `next_timestamp`, whose limbs are Range256-checked
-//!   (`proof/segment/src/chips/cpu/constraints/row.rs`); a register is the
+//!   (`proof/prover/src/chips/cpu/constraints/row.rs`); a register is the
 //!   CPU's write tuple's `row.result`, Range256-checked on every real row
 //!   (`cpu/constraints/memory.rs`), the boundary chips being the register
 //!   relation's only other producers; a memory root's limbs are the node
@@ -65,7 +65,7 @@
 //! So a wire past 255 never reaches a leaf whose statement the wrap
 //! accepts. The boundary timestamps' range rests on the same chain: the run
 //! starts at ts 1, and a segment cannot cross the zone the ledgers' mod-p
-//! comparison leaves unprovable (`vos_pvm_proof::standalone::TIMESTAMP_BOUND`).
+//! comparison leaves unprovable (`vos_pvm_prover::standalone::TIMESTAMP_BOUND`).
 //! A leaf alone, outside a fold, is held to the range checks alone.
 
 mod output;
@@ -74,11 +74,11 @@ mod program;
 use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_proof::Proof;
-use vos_pvm_proof::format::LEAF_FOLD_LOG_SIZES;
-use vos_pvm_proof::pcs::Commitment;
-use vos_pvm_proof::poseidon2::P2Hash;
-use vos_pvm_proof::program_id::{ENTRY_TIMESTAMP, HALT_PC, KernelEntry, KernelProgram};
+use vos_pvm_prover::Proof;
+use vos_pvm_prover::format::LEAF_FOLD_LOG_SIZES;
+use vos_pvm_prover::pcs::Commitment;
+use vos_pvm_prover::poseidon2::P2Hash;
+use vos_pvm_prover::program_id::{ENTRY_TIMESTAMP, HALT_PC, KernelEntry, KernelProgram};
 
 use crate::circuit::Qm31Op;
 use crate::context::{Bit, Context, Finalized, Var};
@@ -101,7 +101,7 @@ pub const PADDED_ROWS: [usize; 3] = [
 ];
 
 /// The boundary states' wires, four bytes a wire, in
-/// `vos_pvm_proof::boundary_binding::boundary_state_bytes`' order: the 13
+/// `vos_pvm_prover::boundary_binding::boundary_state_bytes`' order: the 13
 /// registers in (26 wires), the 13 out (26), pc in (1), ts in (2), pc out
 /// (1), ts out (2), the memory root in (8) and out (8).
 mod wires {
@@ -279,7 +279,7 @@ impl LeafCircuit {
     /// When `program` has no such class, its format is not one a segment
     /// circuit verifies, or its root is not a Poseidon2-M31 root.
     pub fn of_class(program: &KernelProgram, entry: &KernelEntry, class: usize) -> Self {
-        let format = vos_pvm_proof::format::lookup(program.format).expect("a known format");
+        let format = vos_pvm_prover::format::lookup(program.format).expect("a known format");
         let segment = program.shape.segment(class).expect("a class of the shape");
         let Commitment::Poseidon2M31(root) = program.preprocessed_roots[class] else {
             panic!("a Poseidon2-M31 preprocessed root")

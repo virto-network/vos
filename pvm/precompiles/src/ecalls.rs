@@ -1,15 +1,15 @@
 //! Host-call identifiers — the wire ABI between guest precompile shims
 //! and the prover's `Blake2bChip`. Mirrors the corresponding constants in
-//! `vos_pvm_proof::core::ecall`.
+//! `vos_pvm_prover::core::ecall`.
 
 /// One blake2b compression per call.
-/// Mirrors `vos_pvm_proof::core::ecall::ECALL_BLAKE2B_COMPRESS`.
+/// Mirrors `vos_pvm_prover::core::ecall::ECALL_BLAKE2B_COMPRESS`.
 /// Convention: φ\[7\]=h_ptr (64B in/out), φ\[8\]=m_ptr (128B in),
 /// φ\[9\]=t_low (counter low 64 bits), φ\[10\]=f (finalize flag).
 pub const ECALL_BLAKE2B_COMPRESS: u32 = 0x400;
 
 /// One Poseidon2-M31 compression per call.
-/// Mirrors `vos_pvm_proof::core::ecall::ECALL_POSEIDON2`.
+/// Mirrors `vos_pvm_prover::core::ecall::ECALL_POSEIDON2`.
 /// Convention: φ\[7\]=input pointer (sixteen words, 64B in), φ\[8\]=output
 /// pointer (eight words, 32B out); a word at or above p traps the call.
 pub const ECALL_POSEIDON2: u32 = 0x402;
