@@ -3,7 +3,7 @@
 //! recursion AIR's padded shape, 2^16 `p2`, 2^17 `qm31` and 2^16 `h8` rows.
 //!
 //! **A bound, without building the circuit.** The leaf is the in-AIR
-//! verifier of a segment of the class (`vos_pvm_recair::verifier`) plus its own
+//! verifier of a segment of the class (`vos_pvm_recursion::verifier`) plus its own
 //! work, and its rows follow from the shape by the verifier's structure:
 //! - **the chips' AIR** ([`CHIPS`], [`RELATIONS`]): each chip's preprocessed
 //!   columns, its main and interaction columns as runs of masks, the
@@ -420,7 +420,7 @@ const LEAF_WORK: [usize; 2] = [2 * 19 + 7, 85 + 448 + 12 * 13 + 2];
 /// The boundary chips' public logup terms over the boundary states.
 const BOUNDARY_TERMS: usize = 644;
 
-/// The `qm31` rows of a query's domain point (recair's
+/// The `qm31` rows of a query's domain point (the recursion's
 /// `verifier::circle::domain_point`) at `log_size`: two for the bit above
 /// the first, four for each bit after it, one to conjugate on the first.
 /// A circle domain has at least four points: `log_size` is at least 2.
@@ -429,7 +429,7 @@ const fn domain_point_rows(log_size: usize) -> usize {
     2 + 4 * (log_size - 2) + 1
 }
 
-/// The `qm31` rows of a query's FRI folds (recair's
+/// The `qm31` rows of a query's FRI folds (the recursion's
 /// `verifier::fri::verify_query`) over `layers`: in each layer the
 /// twiddle's inverse, the pair's difference, its scaling, their sum and the
 /// fold; and the query point's `x` doubled in each layer past the second.
@@ -440,7 +440,7 @@ const fn fri_fold_rows(layers: usize) -> usize {
 }
 
 /// The `qm31` rows of the OODS piece beside the compiled constraints and
-/// the two doubling chains (recair's `verifier::circle::random_point` and
+/// the two doubling chains (the recursion's `verifier::circle::random_point` and
 /// `verifier::oods::check`): the OODS point from its draw (4), the shift
 /// onto the canonic coset (2), the vanishing inverse (1), the sampled
 /// composition's two halves (3 each), their sum (1) and the product checked
@@ -448,7 +448,7 @@ const fn fri_fold_rows(layers: usize) -> usize {
 const OODS_ROWS: usize = 4 + 2 + 1 + 2 * 3 + 1 + 1;
 
 /// The `qm31` rows the shape piece checks beside the header's words, one a
-/// word (recair's `verifier::segment`): the preprocessed root's two.
+/// word (the recursion's `verifier::segment`): the preprocessed root's two.
 const PREPROCESSED_ROOT_WORDS: usize = 2;
 
 /// The rows of a sum of `n` wires: three terms a first row, two each next.
@@ -630,7 +630,7 @@ fn clean_blocks(
 }
 
 /// DEEP's once rows: the powers of `α` the chains and the constants read,
-/// as `vos_pvm_recair::verifier::deep::prepare` takes them, and each
+/// as `vos_pvm_recursion::verifier::deep::prepare` takes them, and each
 /// point's own.
 fn once_rows(by_point: &BTreeMap<u64, Vec<usize>>, items: &mut Items) -> usize {
     let (mut powers, mut conjugates) = (BTreeSet::new(), BTreeSet::new());
@@ -669,7 +669,7 @@ fn once_rows(by_point: &BTreeMap<u64, Vec<usize>>, items: &mut Items) -> usize {
     squarings + products + conjugates.len() + point_rows
 }
 
-/// A leaf's rows by the verifier's pieces, as `vos_pvm_recair`'s context counts
+/// A leaf's rows by the verifier's pieces, as `vos_pvm_recursion`'s context counts
 /// them (`Context::piece`): `[p2, qm31, h8]` each.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Terms {
@@ -889,7 +889,7 @@ mod tests {
         }
     }
 
-    /// The window kernel's class-1 leaf, as `vos_pvm_recair` builds it: its rows
+    /// The window kernel's class-1 leaf, as `vos_pvm_recursion` builds it: its rows
     /// by piece, its DEEP plan's 16 points, and the finalizing's allowance.
     #[test]
     fn the_window_kernels_leaf_is_counted() {

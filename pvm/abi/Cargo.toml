@@ -8,7 +8,7 @@ description = "The actor ABI: the host calls, the identifiers, the key layout, t
 [dependencies]
 scale = { package = "vos-pvm-codec", path = "../codec", default-features = false, features = ["anchor"] }
 # The space an agent belongs to, and the clock that numbers its windows.
-vos-anchor = { path = "../proof/anchor" }
+vos-anchor = { path = "../anchor" }
 # The Gray Paper's naturals, which the JAM invocation's arguments are in,
 # and the standard program an install's record is read from.
 vos-pvm-program = { workspace = true }

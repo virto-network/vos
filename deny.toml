@@ -34,34 +34,37 @@ allow = [
     "Unicode-3.0",
 ]
 # The five crates the verifier kit vendors into a chain's runtime, under the
-# GPL-3.0-or-later (`pvm/README.md`); no other crate takes it.
+# GPL-3.0-or-later (`proof/README.md`, "Licences and provenance"); no other
+# crate of the workspace takes it (the kit's tool, `vos-kit`, is a workspace
+# of its own).
 exceptions = [
     { name = "vos-anchor", allow = ["GPL-3.0-or-later"] },
     { name = "vos-statement", allow = ["GPL-3.0-or-later"] },
-    { name = "vos-pvm-final-verifier", allow = ["GPL-3.0-or-later"] },
-    { name = "vos-pvm-recair-air", allow = ["GPL-3.0-or-later"] },
+    { name = "vos-pvm-wrap-verifier", allow = ["GPL-3.0-or-later"] },
+    { name = "vos-pvm-recursion-air", allow = ["GPL-3.0-or-later"] },
     { name = "vos-pvm-poseidon2", allow = ["GPL-3.0-or-later"] },
 ]
 
 [bans]
 # A crate held twice fails, but those below, each with what pulls each
 # version: no upgrade the crates that pull them accept removes them.
-# Reviewed 2026-11-30.
+# Reviewed 2026-12-01.
 multiple-versions = "deny"
 skip = [
-    { crate = "digest@0.10.7", reason = "blake2 0.10 takes digest 0.10; curve25519-dalek 5, sha2 0.11 and sha3 0.11 take 0.11." },
+    { crate = "digest@0.10.7", reason = "blake2 0.10, sha2 0.10 and sha3 0.10 take digest 0.10; curve25519-dalek 5, sha2 0.11 and sha3 0.11 take 0.11." },
     { crate = "block-buffer@0.10.4", reason = "digest 0.10's; digest 0.11 takes block-buffer 0.12." },
     { crate = "crypto-common@0.1.7", reason = "digest 0.10's; digest 0.11 takes crypto-common 0.2." },
     { crate = "hashbrown@0.14.5", reason = "dashmap 6's; indexmap 2 takes 0.17." },
     { crate = "hashbrown@0.15.5", reason = "the Stwo fork's, pinned at its revision; indexmap 2 takes 0.17." },
-    { crate = "rand@0.8.6", reason = "the Stwo fork, pinned at its revision, and vos-pvm-recair take 0.8; quinn-proto 0.11 takes 0.10." },
-    { crate = "windows-sys@0.52.0", reason = "ring 0.17's; async-io, async-signal, errno, polling, quinn-udp, rustix, socket2 and tempfile take 0.61." },
     { crate = "syn@1.0.109", reason = "vos-pvm-proof-derive is written against syn 1; every other macro crate takes syn 2." },
-    { crate = "syn@2.0.118", reason = "every macro crate but async-trait and vos-pvm-proof-derive takes 2.0.118; async-trait 0.1 (under mls-rs) takes 3.0.6." },
-    { crate = "getrandom@0.2.17", reason = "vos-pvm-recair takes 0.2.17 directly, and ring 0.17 (rustls and quinn, vnet's QUIC) takes it; crypto-common 0.2, mls-rs 0.57, mls-rs-crypto-rustcrypto 0.24, quinn-proto 0.11 and rand 0.10 take 0.4.3." },
-    { crate = "itertools@0.12.1", reason = "the Stwo fork's, pinned at its revision; mls-rs 0.57, mls-rs-codec 0.7 take 0.14.0." },
-    { crate = "rand_core@0.6.4", reason = "rand 0.8 and rand_chacha 0.3 take 0.6.4; mls-rs 0.57, rand 0.10, curve25519-dalek 5, ed25519-dalek 3, x25519-dalek 3 and signature 3 take 0.10.1." },
-    { crate = "spin@0.9.9", reason = "heapless 0.7 takes 0.9.9; mls-rs 0.57 takes 0.10.1." },
+    { crate = "getrandom@0.2.17", reason = "amplify 4.9, rand_core 0.6, ring 0.17 and 8 more take 0.2.17; crypto-bigint 0.7, crypto-common 0.2, jobserver 0.1 and 10 more take 0.4.3." },
+    { crate = "itertools@0.12.1", reason = "stwo 2.2, stwo-constraint-framework 2.2 take 0.12.1; derive-deftly-macros 1.14, tor-basic-utils 0.48, tor-cell 0.48 and 18 more take 0.15.0." },
+    { crate = "itertools@0.14.0", reason = "mls-rs 0.57, mls-rs-codec 0.7, ratatui-core 0.1 and 2 more take 0.14.0; derive-deftly-macros 1.14, tor-basic-utils 0.48, tor-cell 0.48 and 18 more take 0.15.0." },
+    { crate = "rand@0.8.6", reason = "ark-std 0.4, num-bigint-dig 0.8, phf_generator 0.11 and 4 more take 0.8.6; arti-client 0.48, num-bigint 0.5, pageant 0.2 and 20 more take 0.10.3." },
+    { crate = "rand_core@0.6.4", reason = "crypto-bigint 0.5, crypto-common 0.1, elliptic-curve 0.13 and 9 more take 0.6.4; chacha20 0.10, crypto-bigint 0.7, crypto-common 0.2 and 28 more take 0.10.1." },
+    { crate = "spin@0.9.9", reason = "flume 0.12, heapless 0.7, lazy_static 1.5 take 0.9.9; mls-rs 0.57 takes 0.10.1." },
+    { crate = "syn@2.0.118", reason = "asn1-rs-derive 0.6, asn1-rs-impl 0.2, blanket 0.3 and 43 more take 2.0.118; async-trait 0.1, clap_derive 4.6, darling_core 0.24 and 16 more take 3.0.6." },
+    { crate = "windows-sys@0.52.0", reason = "ring 0.17 takes 0.52.0; anstyle-query 1.1, anstyle-wincon 3.0, async-io 2.6 and 17 more take 0.61.2." },
 ]
 
 [sources]

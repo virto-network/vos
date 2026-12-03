@@ -15,7 +15,7 @@ anchor = ["dep:vos-anchor"]
 [dependencies]
 thiserror = { version = "2", default-features = false }
 scale-derive = { package = "vos-pvm-codec-derive", path = "../codec-derive" }
-vos-anchor = { path = "../proof/anchor", optional = true }
+vos-anchor = { path = "../anchor", optional = true }
 
 [dev-dependencies]
 proptest = "1"

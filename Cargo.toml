@@ -10,30 +10,61 @@ members = [
     "pvm/codec-derive",
     "pvm/tree",
     "pvm/abi",
-    "pvm/proof",
-    "pvm/proof/precompiles",
-    "pvm/proof/poseidon2",
-    "pvm/proof/recair-air",
-    "pvm/proof/recair",
-    "pvm/proof/device",
-    "pvm/proof/final-verifier",
-    "pvm/proof/statement",
-    "pvm/proof/statement/service",
-    "pvm/proof/anchor",
-    "pvm/proof/derive",
-    "pvm/proof/verifier",
-    "pvm/proof/corpus",
+    "pvm/anchor",
+    "pvm/precompiles",
+    "pvm/poseidon2",
     "pvm/bench",
+    "proof/segment",
+    "proof/segment/derive",
+    "proof/recursion-air",
+    "proof/recursion",
+    "proof/device",
+    "proof/wrap-verifier",
+    "proof/statement",
+    "proof/statement/service",
+    "proof/testkit",
+    "proof/corpus",
+    "support/merkle-crdt",
+    "support/vmls",
+]
+# A plain `cargo build` builds what ships: the proving stack's testkit
+# enables test features of the proving crates, which a root build would
+# unify.
+default-members = [
+    "support/vraft",
+    "support/vnet",
+    "pvm/runtime",
+    "pvm/compiler",
+    "pvm/program",
+    "pvm/codec",
+    "pvm/codec-derive",
+    "pvm/tree",
+    "pvm/abi",
+    "pvm/anchor",
+    "pvm/precompiles",
+    "pvm/poseidon2",
+    "pvm/bench",
+    "proof/segment",
+    "proof/segment/derive",
+    "proof/recursion-air",
+    "proof/recursion",
+    "proof/device",
+    "proof/wrap-verifier",
+    "proof/statement",
+    "proof/statement/service",
+    "proof/corpus",
     "support/merkle-crdt",
     "support/vmls",
 ]
 exclude = [
     # Built with `cargo fuzz` (nightly flags, panic = abort).
-    "pvm/proof/fuzz",
+    "proof/fuzz",
     "pvm/bench/guests",
-    # The final verifier's Wasm blob and its measuring runner: each its own
+    # The wrap verifier's Wasm blob and its measuring runner: each its own
     # workspace, the blob verify-only for wasm32, the runner on wasmtime.
-    "pvm/proof/final-verifier/wasm",
+    "proof/wrap-verifier/wasm",
+    # The verifier kit's tool, which a consumer builds from a tag alone.
+    "proof/kit/tool",
 ]
 
 [workspace.package]
@@ -60,7 +91,8 @@ codegen-units = 1
 
 [profile.dev.package.vos-pvm]
 opt-level = 3
-# Linking a guest program takes seconds unoptimized.
+# Linking an agent's program takes seconds unoptimized: a node process
+# a test restarts starts in time only with it optimized.
 [profile.dev.package.vos-pvm-compiler]
 opt-level = 3
 
@@ -74,9 +106,8 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.vos-pvm-proof]
 opt-level = 3
-[profile.dev.package.vos-pvm-proof-verifier]
-opt-level = 3
-# The committed maps' tree, hashing in software.
+# The window kernel's test builds a tree of a million rows, hashing in
+# software.
 [profile.dev.package.vos-tree]
 opt-level = 3
 [profile.dev.package.vos-pvm-precompiles]
@@ -84,13 +115,13 @@ opt-level = 3
 [profile.dev.package.vos-pvm-poseidon2]
 opt-level = 3
 # The recursion AIR's prover: its tests prove.
-[profile.dev.package.vos-pvm-recair-air]
+[profile.dev.package.vos-pvm-recursion-air]
 opt-level = 3
-[profile.dev.package.vos-pvm-final-verifier]
+[profile.dev.package.vos-pvm-wrap-verifier]
 opt-level = 3
 [profile.dev.package.vos-statement]
 opt-level = 3
-[profile.dev.package.vos-pvm-recair]
+[profile.dev.package.vos-pvm-recursion]
 opt-level = 3
 [profile.dev.package.vos-pvm-device]
 opt-level = 3
@@ -110,16 +141,18 @@ opt-level = 3
 opt-level = 3
 
 [workspace.dependencies]
-vos-pvm-proof = { path = "pvm/proof" }
-vos-pvm-proof-derive = { path = "pvm/proof/derive" }
-vos-pvm-proof-verifier = { path = "pvm/proof/verifier" }
-vos-pvm-precompiles = { path = "pvm/proof/precompiles" }
-vos-pvm-poseidon2 = { path = "pvm/proof/poseidon2" }
-vos-pvm-recair-air = { path = "pvm/proof/recair-air" }
-vos-pvm-recair = { path = "pvm/proof/recair", default-features = false }
-vos-pvm-final-verifier = { path = "pvm/proof/final-verifier" }
-vos-statement = { path = "pvm/proof/statement" }
-vos-anchor = { path = "pvm/proof/anchor" }
+vos-pvm-proof = { path = "proof/segment" }
+vos-pvm-proof-derive = { path = "proof/segment/derive" }
+vos-pvm-proof-testkit = { path = "proof/testkit", default-features = false }
+vos-pvm-bench = { path = "pvm/bench" }
+vos-pvm-precompiles = { path = "pvm/precompiles" }
+vos-pvm-poseidon2 = { path = "pvm/poseidon2" }
+vos-pvm-recursion-air = { path = "proof/recursion-air" }
+vos-pvm-recursion = { path = "proof/recursion", default-features = false }
+vos-pvm-device = { path = "proof/device" }
+vos-pvm-wrap-verifier = { path = "proof/wrap-verifier" }
+vos-statement = { path = "proof/statement" }
+vos-anchor = { path = "pvm/anchor" }
 vos-pvm = { path = "pvm/runtime" }
 vos-pvm-compiler = { path = "pvm/compiler" }
 vos-pvm-program = { path = "pvm/program" }

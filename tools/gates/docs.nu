@@ -1,25 +1,33 @@
 # The docs' checks (`just doc-check`), from the repository's root. Fails when
-# - a path `pvm/proof/AUDIT.md` names (in backticks, braces expanded) is no
-#   file or directory under `pvm/proof/` or the root, nor the end of one
-#   under `pvm/proof/` (the map gives some relative to their parent's);
+# - a path `proof/AUDIT.md` names (in backticks, braces expanded) is no
+#   file or directory under the proving stack's directories (`stack`) or
+#   the root, nor the end of one under them (the map gives some relative
+#   to their parent's);
 # - a Rust source on a production check path (`audited`) is named by the
 #   map neither by its path, nor by a directory of its crate, nor by a name
-#   no other file under `pvm/proof/` has, and is no test's, vector's or
+#   no other file under the stack has, and is no test's, vector's or
 #   harness's (`unaudited`);
-# - a fuzz target of `pvm/proof/fuzz` goes unnamed in `pvm/proof/SECURITY.md`;
+# - a fuzz target of `proof/fuzz` goes unnamed in `proof/SECURITY.md`;
 # - a relative link of a tracked Markdown doc names no path;
-# - a doc gives `pvm/proof/fixtures/wrap.proof` another length than the
+# - a doc gives `proof/fixtures/wrap.proof` another length than the
 #   file's, or no doc says "`wrap.proof` is N bytes";
 # - an `olanod/stwo` revision a tracked file names is not the root
-#   manifest's pin, or `pvm/proof/SECURITY.md` records no audit at it.
+#   manifest's pin, or `proof/SECURITY.md` records no audit at it.
 
-# The Rust sources on a production check path, under `pvm/proof/`: the
+# The proving stack's directory, which `proof/AUDIT.md`'s paths are
+# relative to, and the machine's, which holds the kit's anchor and
+# Poseidon2.
+const stack = [proof pvm]
+
+# The Rust sources on a production check path, from the root: the
 # verifier kit's five crates, the JAM statements service, the device
 # verifier, the segment's native verifier and the column derives.
-const audited = [anchor/src statement/src final-verifier/src recair-air/src poseidon2/src statement/service/src
-    device/src verifier/src derive/src]
+const audited = [pvm/anchor/src proof/statement/src proof/wrap-verifier/src
+    proof/recursion-air/src pvm/poseidon2/src proof/statement/service/src proof/device/src
+    proof/segment/src/standalone.rs proof/segment/derive/src]
 # Of those, the tests', the vectors' and the harnesses' files.
-const unaudited = [anchor/src/suite.rs anchor/src/tests.rs anchor/src/vectors.rs statement/src/fixtures.rs]
+const unaudited = [pvm/anchor/src/suite.rs pvm/anchor/src/tests.rs pvm/anchor/src/vectors.rs
+    proof/statement/src/fixtures.rs]
 
 # `a/{b,c}.rs` as `a/b.rs` and `a/c.rs`.
 def expand [token: string]: nothing -> list<string> {
@@ -29,40 +37,47 @@ def expand [token: string]: nothing -> list<string> {
     $at.parts | split row ',' | each {|part| expand $"($at.head)($part)($at.tail)" } | flatten
 }
 
+# `path` from the root, `..` resolved.
+def normal [path: string]: nothing -> string {
+    $env.PWD | path join $path | path expand --no-symlink | path relative-to $env.PWD
+}
+
 def audit [] {
-    let proof = ($env.PWD | path join pvm/proof)
-    let under = (glob $"($proof)/**/*" --exclude ['**/target/**'] | path relative-to $proof)
-    let tokens = (open --raw pvm/proof/AUDIT.md
-        | parse -r '`(?P<t>[A-Za-z0-9_.{},/-]+\.(?:rs|md|toml|py|sh)|[A-Za-z0-9_.{},/-]+/)`'
+    let under = ($stack | each {|dir| glob $"($dir)/**/*" --exclude ['**/target/**'] } | flatten
+        | path relative-to $env.PWD)
+    let tokens = (open --raw proof/AUDIT.md
+        | parse -r '`(?P<t>[A-Za-z0-9_.{},/-]+\.(?:rs|md|toml|sh)|[A-Za-z0-9_.{},/-]+/)`'
         | get t | each {|token| expand $token } | flatten | uniq)
+    # Where a token may name a path: under each of the stack's directories,
+    # and from the root.
+    let at = {|token| $stack ++ [.] | each {|base| normal ($base | path join $token) } }
     let missing = ($tokens | where {|path| ($path | str contains '/') and not (
-        ($proof | path join $path | path exists) or ($path | path exists)
+        (do $at $path | any {|candidate| $candidate | path exists })
         or ($under | any {|known| ($known | str ends-with $"/($path | str trim -r -c '/')") }))
-    } | each {|path| $"pvm/proof/AUDIT.md names ($path), which does not exist" })
+    } | each {|path| $"proof/AUDIT.md names ($path), which does not exist" })
     # A crate's directory: the nearest holding a manifest.
-    let crate = {|file| mut dir = ($proof | path join $file | path dirname)
+    let crate = {|file| mut dir = ($file | path dirname)
         while not ($dir | path join Cargo.toml | path exists) { $dir = ($dir | path dirname) }
         $dir }
-    let files = ($audited | each {|dir| glob $"($proof)/($dir)/**/*.rs" --exclude ['**/target/**'] } | flatten
-        | path relative-to $proof | uniq)
+    let files = ($audited | each {|entry| if ($entry | path type) == file { [$entry] } else {
+        glob $"($entry)/**/*.rs" --exclude ['**/target/**'] | path relative-to $env.PWD } } | flatten | uniq)
     if ($files | is-empty) { return ['no Rust source on the production check paths: `audited` names none'] }
     let named = ($files | where {|file| $file in $unaudited or ($tokens | any {|path|
         if ($path | str ends-with '/') {
-            [$proof $env.PWD] | any {|base| let dir = ($base | path join $path | path expand)
-                ($dir | path exists) and ($proof | path join $file | str starts-with $"($dir)/") and ($dir | str starts-with (do $crate $file)) }
+            do $at $path | any {|dir| ($dir | path exists) and ($file | str starts-with $"($dir)/") and ($dir | str starts-with (do $crate $file)) }
         } else if ($path | str contains '/') {
-            $file == $path or $"pvm/proof/($file)" == $path or ($file | str ends-with $"/($path)")
+            $file in (do $at $path) or ($file | str ends-with $"/($path)")
         } else {
             ($file | path basename) == $path and ($under | where {|known| ($known | path basename) == $path } | length) == 1
         } }) })
     $missing ++ ($files | where {|file| $file not-in $named }
-        | each {|file| $"pvm/proof/AUDIT.md does not name pvm/proof/($file), on a production check path" })
+        | each {|file| $"proof/AUDIT.md does not name ($file), on a production check path" })
 }
 
 def fuzz_targets [] {
-    let security = (open --raw pvm/proof/SECURITY.md)
-    open pvm/proof/fuzz/Cargo.toml | get bin.name | where {|target| not ($security | str contains $"`($target)`") }
-        | each {|target| $"pvm/proof/SECURITY.md names no fuzz target ($target)" }
+    let security = (open --raw proof/SECURITY.md)
+    open proof/fuzz/Cargo.toml | get bin.name | where {|target| not ($security | str contains $"`($target)`") }
+        | each {|target| $"proof/SECURITY.md names no fuzz target ($target)" }
 }
 
 def links [docs: list<string>] {
@@ -83,7 +98,7 @@ def links [docs: list<string>] {
 }
 
 def wrap_length [docs: list<string>] {
-    let length = (ls pvm/proof/fixtures/wrap.proof | get size.0 | into int)
+    let length = (ls proof/fixtures/wrap.proof | get size.0 | into int)
     let said = ($docs | each {|doc| open --raw $doc
         | parse -r '`wrap\.proof`\s+is\s+(?P<n>\d{1,3}(?:,\d{3})*)\s+bytes' | get n
         | each {|n| { doc: $doc, n: ($n | str replace -a ',' '' | into int) } } } | flatten)
@@ -100,9 +115,9 @@ def stwo_pin [] {
         $line | parse -r '(?:rev ?= ?"?|\?rev=|/blob/|olanod/stwo at `|pin `)(?P<rev>[0-9a-f]{7,40})' | get rev
         | where {|rev| not ($pin | str starts-with $rev) } | each {|rev| $"($line | split row ':' | first 2 | str join ':'): names olanod/stwo at ($rev), the pin is ($pin)" }
     } | flatten)
-    let audited = (open --raw pvm/proof/SECURITY.md | parse -r "audited at the fork's revision `(?P<rev>[0-9a-f]{8,40})`" | get rev)
+    let audited = (open --raw proof/SECURITY.md | parse -r "audited at the fork's revision `(?P<rev>[0-9a-f]{8,40})`" | get rev)
     $moved ++ (if ($audited | is-empty) or ($audited | any {|rev| not ($pin | str starts-with $rev) }) {
-        [$"pvm/proof/SECURITY.md records no audit of Stwo's verify path at the pin ($pin | str substring 0..7)"] } else { [] })
+        [$"proof/SECURITY.md records no audit of Stwo's verify path at the pin ($pin | str substring 0..7)"] } else { [] })
 }
 
 def main [] {

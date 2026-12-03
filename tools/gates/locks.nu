@@ -9,14 +9,20 @@
 # holds, if the root holds its name at all, and depends on the root's
 # versions where both locks list it: no package of the verifier's graph
 # resolves otherwise there. A package the root lacks altogether (a feature
-# only the side enables) is `deny`'s to check.
+# only the side enables) is `deny`'s to check. The kit's tool, which links no
+# verifier, is held to the root's the same way: a consumer builds it on its
+# own lock.
 
 # Each side workspace and the tools only it links, by name.
 const sides = {
-    "pvm/proof/kit": []
-    "pvm/proof/final-verifier/wasm/blob": []
-    "pvm/proof/fuzz": [libfuzzer-sys arbitrary derive_arbitrary]
+    "proof/kit": []
+    "proof/wrap-verifier/wasm/blob": []
+    "proof/fuzz": [libfuzzer-sys arbitrary derive_arbitrary]
+    "proof/kit/tool": []
 }
+
+# The sides that link no verifier, whose graphs hold no Stwo.
+const verifierless = ["proof/kit/tool"]
 
 # The edges a side lock resolves otherwise than the root's, `[package
 # dependency]` by name: Stwo asks for `hashbrown >=0.15.2`, and the fuzz
@@ -24,7 +30,7 @@ const sides = {
 # it there (and onto its `foldhash 0.2`), where the root, the kit and the
 # Wasm blob take `0.15.5`. Bounding the requirement is the fork's.
 const drift = {
-    "pvm/proof/fuzz": [[stwo hashbrown] [stwo-constraint-framework hashbrown] [hashbrown foldhash]]
+    "proof/fuzz": [[stwo hashbrown] [stwo-constraint-framework hashbrown] [hashbrown foldhash]]
 }
 
 # Each package of `lock`, keyed `name version source`, with its
@@ -72,7 +78,7 @@ def main [] {
             $shared = ($shared | append $key)
             $todo = ($todo ++ ($edges | get $key | where {|to| (name $to) not-in $side.tools and [(name $key) (name $to)] not-in $drifted }))
         }
-        if not ($shared | any {|key| (name $key) == stwo }) { return [$"($lock): Stwo is not in the graph held to the root's"] }
+        if $side.dir not-in $verifierless and not ($shared | any {|key| (name $key) == stwo }) { return [$"($lock): Stwo is not in the graph held to the root's"] }
         let skip = ($own | each {|key| name $key }) ++ $side.tools
         $shared | where {|key| (name $key) not-in $skip } | each {|key|
             if $key not-in ($root | columns) {

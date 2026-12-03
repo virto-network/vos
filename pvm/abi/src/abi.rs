@@ -606,7 +606,7 @@ pub mod precompile {
     /// A proof binds only each call's count (at most the capacity) and its
     /// writes, not how the stream splits: a kernel frames its input by
     /// content and never takes a short or zero read for the end of an input
-    /// it acts on (`pvm/proof/SECURITY.md`, "Three boundaries").
+    /// it acts on (`proof/SECURITY.md`, "Three boundaries").
     ///
     /// **One call's pages are one segment's:** a node cuts a kernel's run
     /// before a step, never inside one, so the pages a call writes, with

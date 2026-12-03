@@ -1,0 +1,153 @@
+[package]
+name = "vos-pvm-proof"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+# The gates that refuse each test-only feature in a production build
+# (`just check-no-leaks`).
+[package.metadata.vos]
+test-features = { seeded-masks = ["seeded-masks"], chip-isolated = ["seeded-masks"], debug-internals = ["debug-internals"] }
+
+[features]
+default = ["prover", "abi"]
+# Prover-side: trace generation, proof creation, the tracer and parallel
+# iteration.  Disable for a verifier-only build (smaller dep tree,
+# no_std-friendly, builds for wasm32-unknown-unknown).
+#
+# `vos-pvm` (`pvm/runtime`, the PVM interpreter the tracer drives) is
+# prover-only: the verifier never executes PVM code, and vos-pvm does not
+# build on 32-bit targets (CODE_WINDOW_SIZE = 1 << 32 overflows usize), so it must stay out
+# of the wasm32 verifier graph.
+#
+# The stwo `std`/`prover`/`parallel` features are forwarded here rather than
+# pinned at the workspace `[workspace.dependencies]` entry: workspace-inherited
+# features are additive (a member cannot remove them), and the verifier-only
+# build needs feature-less stwo (no rayon).  Proof types and verification are
+# in stwo's always-compiled core, so the verifier path needs no stwo features.
+prover = [
+    "dep:vos-pvm",
+    "vos-pvm-poseidon2/packed",
+    "dep:rayon",
+    "stwo/std",
+    "stwo/prover",
+    "stwo/parallel",
+    "stwo-constraint-framework/std",
+    "stwo-constraint-framework/prover",
+    "stwo-constraint-framework/parallel",
+    "serde/std",
+    "num-traits/std",
+]
+# A kernel's shape read from its install's record (`vos_abi::records::Shape`).
+abi = ["dep:vos-abi"]
+# Diagnostic helpers for prover-side debugging: off by default so the
+# production prover surface stays clean; turn on with `--features
+# debug-internals` for `debug_assert_constraints_explicit`, the first
+# failing constraint of a trace that does not prove; and
+# `prove_chip_isolated_format`, a
+# chip's proof alone, which the recursion prover's tests measure a leaf on.
+# Also the environment's debug outputs, which show a trace's rows and sizes
+# (`CPU_DUMP`, `CPU_EXPR_DUMP`, `VOS_PROOF_PROFILE`): no production build
+# enables it (`just check-no-leaks`).
+debug-internals = ["prover", "chip-isolated"]
+# The chip-isolated test seams: a proof of a chosen chip slice and its
+# verify (`prove_with_explicit_components`,
+# `verify_with_explicit_components`) and the trait objects to build the
+# slice with (`harness`), for the chip gates' and the recursion tests' dev
+# edges. Their proofs carry no shape `verify_standalone` admits; no
+# production build enables it (`just check-no-leaks`).
+chip-isolated = ["prover"]
+# The masked device segment's forging seam (`masked::ChipTraces`'s
+# `*_columns_mut`), for the soundness gates' forced proofs alone: no
+# production build enables it (`just check-no-leaks`).
+seeded-masks = ["prover"]
+
+[dependencies]
+vos-pvm-proof-derive = { workspace = true }
+vos-pvm = { workspace = true, optional = true }
+stwo = { workspace = true }
+stwo-constraint-framework = { workspace = true }
+# NOT workspace-inherited (workspace-inherited features are additive and the
+# workspace pins carry default features = std): a verify-only build must stay
+# libstd-free so a no_std runtime (e.g. a wasm PVF built with -Zbuild-std) can
+# link the verifier without a duplicate-lang-item clash against its own panic
+# handler. The `prover` feature adds `serde/std` / `num-traits/std` back for
+# native prover builds.
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+num-traits = { version = "0.2", default-features = false }
+impl-trait-for-tuples = { workspace = true }
+# A kernel's entry, its registers as the loader lays it out, and its hash.
+vos-pvm-program = { workspace = true }
+vos-pvm-precompiles = { workspace = true }
+# The Poseidon2-M31 permutation and its modes, which the Poseidon2-M31
+# channel's hasher and transcript adapt.
+vos-pvm-poseidon2 = { workspace = true }
+# The masking's AIR side (variant (c)), which the masked segment
+# (`masked`) lays the chips out by.
+vos-pvm-recursion-air = { workspace = true }
+# A kernel's program id, the wrap verifier's `ProgramId`, which
+# `program_id` re-exports: one copy, the venue's.
+vos-pvm-wrap-verifier = { workspace = true }
+vos-abi = { workspace = true, optional = true }
+rayon = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The proving stack's test helpers.
+vos-pvm-proof-testkit = { workspace = true, features = ["prover"] }
+# The chip gates prove and verify chip slices alone.
+vos-pvm-proof = { path = ".", features = ["chip-isolated"] }
+vos-pvm-compiler = { workspace = true }
+# The tests' heap handed back between proofs (`malloc_trim`).
+libc = "0.2"
+# The segment fixtures' encoding.
+postcard = { version = "1", features = ["alloc"] }
+# The kernels' leaves: a segment verified in its leaf circuit, proved and
+# verified on the recursion AIR, folded and wrapped; the fixtures' masked
+# wraps, from the seeded seam (`seeded-masks`, a dev edge: no production
+# build has it).
+vos-pvm-recursion = { workspace = true, features = ["recursion", "seeded-masks"] }
+# The golden statements: their types, the venue's check, the fixtures'
+# encoding, and the venue's JAM refine program on the JAM-only host.
+vos-statement = { workspace = true, features = ["fixtures"] }
+# The bench's guests, traced and proved (`tests/bench`).
+vos-pvm-bench = { workspace = true }
+
+# Proving benchmarks (measurement, not correctness — see benches/prove.rs).
+# `harness = false` + a custom `main` keeps them out of `cargo test` and runs
+# them serially (one prove at a time, so large traces never contend for RAM).
+#   cargo bench --bench prove                 # default safe set
+#   cargo bench --bench prove -- log16        # a specific heavy one
+[[bench]]
+name = "prove"
+harness = false
+required-features = ["prover"]
+
+# A kernel's run with precompiles cut into windows and proved: time and peak
+# memory (see benches/segments.rs; `just bench-segments`).
+[[bench]]
+name = "segments"
+harness = false
+required-features = ["prover"]
+
+# Poseidon2-M31 hashing throughput (see benches/poseidon2.rs).
+[[bench]]
+name = "poseidon2"
+harness = false
+required-features = ["prover"]
+
+[lints.clippy]
+module-inception = { level = "allow", priority = 0 }
+# AIR fill code is byte-position-indexed throughout (val_b[0..8],
+# carry chains, schoolbook positions).  `for i in 0..8 { col[i] =
+# ... }` is the natural shape; the iterator-based clippy suggestion
+# (`for (i, item) in col.iter_mut().enumerate()`) obscures that
+# `i` is a position in the constrained byte layout.
+needless_range_loop = { level = "allow", priority = 0 }
+# Lookup-tuple builders take many small arguments by design (one
+# per column); collapsing them into a struct-arg would just rename
+# the same parameters.
+too_many_arguments = { level = "allow", priority = 0 }
+# Hand-formatted ASCII tables / continuation lines in doc-comments
+# don't always satisfy the markdown 2-space-indent rule; the
+# rendered output is fine in both rustdoc and our review tooling.
+doc_lazy_continuation = { level = "allow", priority = 0 }

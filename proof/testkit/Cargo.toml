@@ -1,0 +1,42 @@
+[package]
+name = "vos-pvm-proof-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The proving stack's test helpers, shared by its suites and the node's kernel tests: segments traced and proved, leaves and folds, every chip at once, the venue's JAM refine program on the JAM-only host and the leakage gates' statistics."
+
+# A dev-dependency alone, a development crate no production build holds
+# (`just check-no-leaks`' `tools` gate); its own dependencies enable no test
+# seam, so a workspace build that holds it holds none.
+[package.metadata.vos]
+test-package = ["tools"]
+
+[features]
+default = ["prover"]
+# The segment AIR's, the recursion's and the leakage gates' helpers; without
+# it, the venue's JAM programs alone.
+prover = [
+    "dep:vos-pvm-program",
+    "dep:vos-pvm-poseidon2",
+    "dep:vos-pvm-proof",
+    "dep:vos-pvm-recursion",
+    "dep:vos-pvm-wrap-verifier",
+    "dep:vos-abi",
+    "dep:stwo",
+    "dep:libc",
+]
+
+[dependencies]
+vos-pvm = { workspace = true }
+vos-pvm-compiler = { workspace = true }
+vos-statement = { workspace = true, features = ["model-judge"] }
+vos-pvm-program = { workspace = true, optional = true }
+vos-pvm-poseidon2 = { workspace = true, optional = true }
+vos-pvm-proof = { workspace = true, optional = true }
+vos-pvm-recursion = { workspace = true, features = ["recursion"], optional = true }
+vos-pvm-wrap-verifier = { workspace = true, optional = true }
+vos-abi = { workspace = true, optional = true }
+stwo = { workspace = true, optional = true }
+# The heap handed back between proofs (`malloc_trim`).
+libc = { version = "0.2", optional = true }
