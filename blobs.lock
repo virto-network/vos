@@ -1,6 +1,6 @@
 # Every pinned guest blob's SHA-256, its symbols and relocations stripped,
 # as `just build-blobs` builds it: `just blobs-lock` writes it, `just
 # check-blobs` checks it (the justfile's `_blob-hashes` says which blobs).
-6be7c804a769e831bcc33a742dba60530301a9a75af6a0bf1feb53d88ddf47c8  target/riscv64em-vos/release/final-verify.elf
-fcce9d13a9605dd3489f57cd8bd3e15c44d21a5ec846956b53f0211585afde35  target/riscv64em-vos/release/statement-service.elf
-720b0e0207a3e57cde315bfc297f240407169f7c657852ad55f114c4f7b40096  pvm/proof/final-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_final_verifier_wasm.wasm
+7a27ad87b75c7360423001f2913c6a0c3130ebcee33617370ce1876b28326895  target/riscv64em-vos/release/model-judge.elf
+ea9d653a8698a8cc02a7c8f6f038d8f986785b38cee79bd590b95a16aa508d2a  target/riscv64em-vos/release/statement-service.elf
+7821f0a3943c18cb7d2899255aaa42a0d6ff715df296f01dfc40f9c21cccc999  proof/wrap-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm

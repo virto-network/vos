@@ -201,9 +201,9 @@ dependencies = [
 
 [[package]]
 name = "cfg-if"
-version = "1.0.4"
+version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
+checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "cobs"
@@ -941,9 +941,9 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "serde"
-version = "1.0.228"
+version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e"
+checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -951,22 +951,22 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.228"
+version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41d385c7d4ca58e59fc732af25c3983b67ac852c1a25000afe1175de458b67ad"
+checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.228"
+version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79"
+checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.118",
+ "syn 3.0.6",
 ]
 
 [[package]]
@@ -1021,9 +1021,9 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "smallvec"
-version = "1.15.2"
+version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
+checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "spin"
@@ -1202,9 +1202,9 @@ dependencies = [
 
 [[package]]
 name = "toml_datetime"
-version = "1.1.1+spec-1.1.0"
+version = "1.1.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3165f65f62e28e0115a00b2ebdd37eb6f3b641855f9d636d3cd4103767159ad7"
+checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
 dependencies = [
  "serde_core",
 ]
@@ -1223,9 +1223,9 @@ dependencies = [
 
 [[package]]
 name = "toml_parser"
-version = "1.1.4+spec-1.1.0"
+version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bed810ee007d8e7f9cf20b4774e7198142fa27186e0f805871da7f3c39eaf333"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
 ]
@@ -1364,21 +1364,11 @@ dependencies = [
  "stwo",
  "vos-abi",
  "vos-pvm-codec",
- "vos-pvm-final-verifier",
  "vos-pvm-precompiles",
  "vos-pvm-proof",
- "vos-pvm-recair",
- "vos-pvm-recair-air",
-]
-
-[[package]]
-name = "vos-pvm-final-verifier"
-version = "0.1.0"
-dependencies = [
- "num-traits",
- "serde",
- "stwo",
- "vos-pvm-recair-air",
+ "vos-pvm-recursion",
+ "vos-pvm-recursion-air",
+ "vos-pvm-wrap-verifier",
 ]
 
 [[package]]
@@ -1411,12 +1401,12 @@ dependencies = [
  "stwo-constraint-framework",
  "vos-abi",
  "vos-pvm",
- "vos-pvm-final-verifier",
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
  "vos-pvm-program",
  "vos-pvm-proof-derive",
- "vos-pvm-recair-air",
+ "vos-pvm-recursion-air",
+ "vos-pvm-wrap-verifier",
 ]
 
 [[package]]
@@ -1442,24 +1432,15 @@ dependencies = [
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-pvm-device",
- "vos-pvm-final-verifier",
  "vos-pvm-program",
  "vos-pvm-proof",
- "vos-pvm-proof-verifier",
+ "vos-pvm-wrap-verifier",
  "vos-statement",
  "vos-statement-service",
 ]
 
 [[package]]
-name = "vos-pvm-proof-verifier"
-version = "0.1.0"
-dependencies = [
- "stwo",
- "vos-pvm-proof",
-]
-
-[[package]]
-name = "vos-pvm-recair"
+name = "vos-pvm-recursion"
 version = "0.1.0"
 dependencies = [
  "blake2",
@@ -1473,15 +1454,15 @@ dependencies = [
  "stwo",
  "stwo-constraint-framework",
  "vos-abi",
- "vos-pvm-final-verifier",
  "vos-pvm-poseidon2",
  "vos-pvm-precompiles",
  "vos-pvm-proof",
- "vos-pvm-recair-air",
+ "vos-pvm-recursion-air",
+ "vos-pvm-wrap-verifier",
 ]
 
 [[package]]
-name = "vos-pvm-recair-air"
+name = "vos-pvm-recursion-air"
 version = "0.1.0"
 dependencies = [
  "num-traits",
@@ -1491,11 +1472,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-pvm-wrap-verifier"
+version = "0.1.0"
+dependencies = [
+ "num-traits",
+ "serde",
+ "stwo",
+ "vos-pvm-recursion-air",
+]
+
+[[package]]
 name = "vos-statement"
 version = "0.1.0"
 dependencies = [
  "vos-anchor",
- "vos-pvm-final-verifier",
+ "vos-pvm-wrap-verifier",
 ]
 
 [[package]]
