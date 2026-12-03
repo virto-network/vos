@@ -1,0 +1,21 @@
+[package]
+name = "vos-jam"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "An agent on JAM, from its builder's side: its whole keyspace under one tree, on disk, the simulation and witnesses of its packages, the builder's loop, and a JAM node emulated in process."
+
+[package.metadata.vos]
+test-package = ["tools"]
+
+[dependencies]
+ed25519-dalek = "3"
+fjall = { workspace = true }
+lz4_flex = "0.13"
+thiserror = "2"
+vos-pvm = { workspace = true }
+vos-pvm-compiler = { workspace = true }
+vos-pvm-program = { workspace = true }
+vos-tree = { workspace = true }
+vos-abi = { workspace = true }
+vos-wire = { workspace = true }

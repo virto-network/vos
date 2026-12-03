@@ -1,0 +1,207 @@
+//! The VOS actor SDK's macros.
+//!
+//! - `#[actor]` on the state struct: its encoding, which skips `Table` and
+//!   `CommittedMap` fields, and each one's tag.
+//! - `#[messages]` on the impl block: a message type per handler, the
+//!   dispatcher, which routes to handlers and workflows alike, and the
+//!   program's schema; and for each `#[attestable]` method, the entry its
+//!   kernel is derived from.
+//! - `#[derive(InPlace)]` on a `#[repr(C)]` struct of in-place fields: read
+//!   in place, its encoding its bytes (`vos_sdk::p2`).
+//! - `method_id!("name")`: the id a handler named `name` derives, as a
+//!   literal, for a message to an actor whose crate the sender cannot
+//!   depend on.
+
+mod actor;
+mod in_place;
+mod messages;
+mod names;
+
+use proc_macro::TokenStream;
+use syn::{DeriveInput, Error, ItemImpl, ItemStruct, LitStr, Type, parse_macro_input};
+
+use actor::actor_impl;
+use in_place::in_place_impl;
+use messages::messages_impl;
+
+pub(crate) fn last_segment(ty: &Type) -> Option<&syn::PathSegment> {
+    match ty {
+        Type::Path(path) => path.path.segments.last(),
+        _ => None,
+    }
+}
+
+pub(crate) fn is_named(ty: &Type, name: &str) -> bool {
+    last_segment(ty).is_some_and(|segment| segment.ident == name)
+}
+
+/// The string value of `name = "..."` inside an attribute's arguments.
+pub(crate) fn string_arg(meta: &syn::meta::ParseNestedMeta) -> syn::Result<String> {
+    Ok(meta.value()?.parse::<LitStr>()?.value())
+}
+
+// ===== #[actor] =====
+
+/// The actor's state: a struct of handles on the instance's rows, every
+/// field a `Table`, a `Cell` (one value: a one-row table), a
+/// `CommittedMap` or a merge field (`crdt::GSet`, `crdt::Set`, `crdt::Map`,
+/// named through `crdt`). The struct stores nothing itself, so a field of
+/// any other type is refused; a new instance's struct is each handle's
+/// `Default`.
+///
+/// A field's tag derives from its name, or from `#[table(name = "...")]`,
+/// which keeps rows reachable when the field is renamed. Its key transform
+/// is its type's. The rows a version wrote are read by the next under the
+/// same names, keys and value encodings: a version adds fields, and gives
+/// a value whose shape changes a new field (`vos_sdk::table`).
+///
+/// `#[actor(credentials)]` marks its agent's credential actor
+/// (`identity-and-authority.md` §6): its program's schema says so, and its
+/// install records the instance whose ring the agent's auth guards read.
+///
+/// `#[actor(known_keys)]` and `#[actor(onion_only)]` ask its agent's
+/// ingress to admit a call that would create a session only from a key
+/// its table `admitted` holds, and only requests the gateway received on
+/// its onion service (`light-node.md` §3.3): its program's schema says so,
+/// and its install records the instance whose table ingress reads. An
+/// actor asking `known_keys` holds `admitted: Table<[u8; 32], V>`.
+#[proc_macro_attribute]
+pub fn actor(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let mut marks = actor::Marks::default();
+    let parser = syn::meta::parser(|meta| {
+        let mark = if meta.path.is_ident("credentials") {
+            &mut marks.credentials
+        } else if meta.path.is_ident("known_keys") {
+            &mut marks.known_keys
+        } else if meta.path.is_ident("onion_only") {
+            &mut marks.onion_only
+        } else {
+            return Err(
+                meta.error("expected `credentials`, `known_keys` or `onion_only`, or no argument")
+            );
+        };
+        if *mark {
+            return Err(meta.error("a mark given twice"));
+        }
+        *mark = true;
+        Ok(())
+    });
+    parse_macro_input!(attr with parser);
+    let input = parse_macro_input!(item as ItemStruct);
+    actor_impl(input, marks)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+// ===== #[messages] =====
+
+/// The handlers of an actor.
+///
+/// - **Messages:** each `#[msg]` method becomes a message type, with the
+///   handler's arguments as fields, in a module named after the actor in
+///   snake case, or as `#[messages(module = "...")]` names it;
+///   `#[attestable]` and `#[workflow]` methods likewise.
+/// - **The module** imports its parent's names, so argument types resolve
+///   as they do beside the impl. A message type shadows a parent type of
+///   the same name, so a handler must not be named after an argument type
+///   (a `balance` handler beside a `Balance` argument).
+/// - **Workflows** are routed in the actor's program as handlers are. A
+///   `#[workflow]` takes no `self`: `ctx: &mut Workflow<Self>` if it uses
+///   one, then its arguments.
+/// - **Attestable methods** each run as their own kernel, derived at
+///   install from the entry generated for them, `__vos_attest_<name>`.
+///   `#[attestable(gas = N)]` sets the gas limit its kernel runs within on
+///   a target that bounds kernels' BLAKE2b compressions, which its install
+///   checks; it takes no role.
+/// - **Device kernels:** `#[attestable(device)]` marks a method a device
+///   proves (`proving.md` §8): it takes no `self`, its kernel returns its
+///   statement's parts and leaves their Poseidon2 io-hash, may make the
+///   Poseidon2 call and must reach no BLAKE2b, and no node attests it. Its
+///   arguments by reference, `&T` with `T` in place
+///   (`vos_sdk::p2::InPlace`: digests, paths, `#[derive(InPlace)]`
+///   structs), come first and are read where its witness input left them,
+///   never copied; its message type holds them by value, its encoding
+///   the same bytes. It names its reference run, `reference = path`: a
+///   function returning its message, a public, valid witness (no secret
+///   of anyone's), on whose run the device program each node and each
+///   release computes from the kernel is sized; the entry
+///   `__vos_reference_<name>` returns that message's encoding. A kernel
+///   whose runs may need more rows than its reference's declares
+///   `headroom = k`, each of the program's log sizes raised by `k`.
+/// - **Options:** `#[msg(role = "...", gas = N)]`, the role a caller needs
+///   and the handler's gas limit; `#[workflow(role = "...", gas = N)]`
+///   alike, the role checked when it starts and the gas each step's.
+/// - **Merge handlers:** `#[msg(merge)]` on a `&mut self` handler, its
+///   context `&mut MergeContext<Self>` if it uses one: it runs on a
+///   device's merge entry alone, on every device that applies its
+///   operation, on a new instance's state with its merge fields bound
+///   (it reads no state), and writes its merge fields alone. It takes no
+///   role; its message type implements no `Method`, so no handler calls or
+///   sends to it.
+/// - **Linearizable:** on a query, `#[msg(linearizable)]` always reads
+///   after a read index, whatever consistency its client asks. That governs
+///   the query a client names: a method it calls reads its snapshot.
+/// - **Proven calls:** `#[msg(proven = k)]` admits the callers whose
+///   device proof is of kernel `k`, a device kernel of this actor, as
+///   `Principal::Kernel { program }`; the handler takes the kernel's
+///   claim, its public arguments, as its first argument (after its
+///   context), decoded whole from its own part, and checks it: ingress
+///   checks only the proof and its binding. An actor's own kernel of a
+///   stock kernel's name comes first. The stock kernels of the agent's
+///   credential actor have their
+///   own guards, whose checks ingress runs: `#[msg(credential =
+///   Auth("login"))]` admits the callers proving a member's leaf, each by
+///   its pseudonym in the scope `"login"` names, with `once` each
+///   pseudonym once, which `ctx.nullifier()` gives; `#[msg(credential =
+///   Owner)]` the callers proving an owner digest's
+///   secret, which `ctx.owner()` gives. Only a `&mut self` handler takes
+///   a guard, with no role and not `linearizable`.
+#[proc_macro_attribute]
+pub fn messages(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let mut module = None;
+    let parser = syn::meta::parser(|meta| {
+        if meta.path.is_ident("module") {
+            module = Some(string_arg(&meta)?);
+            Ok(())
+        } else {
+            Err(meta.error("expected `module = \"...\"`"))
+        }
+    });
+    parse_macro_input!(attr with parser);
+    let input = parse_macro_input!(item as ItemImpl);
+    messages_impl(input, module)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+// ===== #[derive(InPlace)] =====
+
+/// A `#[repr(C)]` struct whose fields are all in place (`vos_sdk::p2::InPlace`:
+/// integers, digests, arrays and other such structs), with no padding: its
+/// value is its bytes, so a device kernel takes it by reference, read where
+/// its argument bytes lie, and its encoding is those bytes.
+#[proc_macro_derive(InPlace)]
+pub fn in_place(item: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(item as DeriveInput);
+    in_place_impl(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+// ===== method_id! =====
+
+/// The id a handler named `name` derives (`derive_id` in `vos/method/`), as
+/// a `u32` literal: a crate that sends to an actor it cannot depend on
+/// implements `Method` for the message with it.
+#[proc_macro]
+pub fn method_id(input: TokenStream) -> TokenStream {
+    let name = parse_macro_input!(input as LitStr);
+    let id = vos_abi::ids::derive_id("vos/method/", &name.value());
+    if id == 0 {
+        return Error::new(name.span(), "the name derives the reserved id 0")
+            .into_compile_error()
+            .into();
+    }
+    let id = proc_macro2::Literal::u32_suffixed(id);
+    quote::quote!(#id).into()
+}

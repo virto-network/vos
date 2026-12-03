@@ -1,0 +1,47 @@
+[package]
+name = "shop"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[lib]
+test = false
+bench = false
+
+[[bin]]
+name = "shop"
+path = "src/main.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "big"
+path = "src/bin/big.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "huge"
+path = "src/bin/huge.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "lean"
+path = "src/bin/lean.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "compact"
+path = "src/bin/compact.rs"
+test = false
+bench = false
+
+[dependencies]
+caller = { path = "../caller" }
+counter = { path = "../counter" }
+ledger = { path = "../ledger" }
+vos-pvm-precompiles = { path = "../../../pvm/precompiles" }
+vos-sdk = { workspace = true }

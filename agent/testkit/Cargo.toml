@@ -1,0 +1,38 @@
+[package]
+name = "vos-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A native host for VOS actor programs: the reference model of the default agent."
+publish = false
+
+[package.metadata.vos]
+test-package = ["light-app"]
+
+[dependencies]
+blake2 = "0.10"
+vos-pvm = { workspace = true }
+# For `programs` only: linking and deriving the guest programs tests and
+# benches load.
+vos-pvm-compiler = { workspace = true }
+# The tree's longest key, which a read at a cut's rows are held to, and
+# the served rows' trees (`served`).
+vos-tree = { workspace = true }
+vos-abi = { workspace = true }
+vos-wire = { workspace = true }
+# A personal agent's calls and queries checked as ingress checks them.
+ed25519-dalek = "3"
+# The crash rounds' directory.
+tempfile = "3"
+
+[dev-dependencies]
+lz4_flex = "0.13"
+proptest = "1"
+vos-jam = { workspace = true }
+vos-pvm-poseidon2 = { workspace = true }
+vos-pvm-precompiles = { workspace = true }
+vos-pvm-program = { workspace = true }
+
+[[bench]]
+name = "batch"
+harness = false

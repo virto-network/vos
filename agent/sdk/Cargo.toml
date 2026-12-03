@@ -1,0 +1,16 @@
+[package]
+name = "vos-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The VOS actor SDK: contexts, tables and the actor side of the ABI."
+
+[dependencies]
+vos-sdk-macros = { workspace = true }
+vos-abi = { workspace = true }
+# The proofs a read at a window's cut is served with, checked in the kernel.
+vos-tree = { workspace = true }
+vos-pvm-precompiles = { workspace = true }
+
+[dev-dependencies]
+trybuild = "1"

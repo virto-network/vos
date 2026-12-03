@@ -1,0 +1,15 @@
+[package]
+name = "vos-sdk-macros"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The VOS actor SDK's macros: #[actor], #[messages] and #[derive(InPlace)]."
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
+vos-abi = { workspace = true }

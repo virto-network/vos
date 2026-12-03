@@ -5,7 +5,8 @@
 # them). A change of the root's build files,
 # of the gates' own or a `base` that does not resolve selects every package;
 # a file of a workspace built apart (`exclude`d by the root), or of no
-# package, selects none: `just gate` holds those.
+# package, selects none (but a guest the testkit loads, which selects
+# `vos-testkit`): `just gate` holds those.
 
 def main [base: string] {
     let metadata = (cargo metadata --format-version 1 --offline | from json)
@@ -20,10 +21,17 @@ def main [base: string] {
     } else { [] }
     let apart = (open Cargo.toml | get workspace.exclude)
     let everything = (not $resolves) or ($files | any {|file| ($file in [Cargo.toml Cargo.lock rust-toolchain.toml justfile] or ($file | str starts-with '.cargo/') or ($file | str starts-with '.config/') or ($file | str starts-with 'tools/gates/')) })
+    # The guests the testkit loads (the agent's programs, `programs.toml`,
+    # the test actors and the guest toolchain): a change of one is a change
+    # of the tests that run them.
+    let guests = ((open programs.toml | get program.crate) ++ [agent/programs agent/test-actors pvm/guest])
+    let loads = ($files | any {|file| $file == programs.toml or ($guests | any {|dir| $file | str starts-with $"($dir)/" }) })
+    let loader = ($members | where name == vos-testkit | get id)
     let touched = if $everything { $members.id } else {
-        $files | where {|file| not ($apart | any {|dir| $file | str starts-with $"($dir)/" }) }
-        | each {|file| $members | where {|m| $file | str starts-with $"($m.dir)/" }
-            | sort-by {|m| $m.dir | str length } | last | get -o id } | compact | uniq
+        let owned = ($files | where {|file| not ($apart | any {|dir| $file | str starts-with $"($dir)/" }) }
+            | each {|file| $members | where {|m| $file | str starts-with $"($m.dir)/" }
+                | sort-by {|m| $m.dir | str length } | last | get -o id } | compact)
+        $owned | append (if $loads { $loader } else { [] }) | uniq
     }
     # Whoever depends on a touched package, on any edge.
     let dependents = ($metadata.resolve.nodes | where id in $members.id

@@ -1,0 +1,40 @@
+# The agent's guest programs: every program of the guest workspace
+# `agent/programs`, each built alone for the PVM (`just build-programs`, or
+# `just build-program <name>` for one). The one list of them: the justfile's
+# recipes build, hash and format what it names, the testkit finds a
+# program's ELF by its name here (`vos_testkit::programs`), and the gates'
+# check (`just check-programs`) holds the guest workspace's members to it.
+#
+# A program's ELF is `agent/programs/target/riscv64em-vos/release/<name>.elf`.
+
+[[program]]
+name = "vos-agent"
+crate = "agent/default"
+
+[[program]]
+name = "vos-representative"
+crate = "agent/representative"
+
+[[program]]
+name = "vos-credentials"
+crate = "agent/credentials"
+
+[[program]]
+name = "vos-personal"
+crate = "agent/personal"
+
+[[program]]
+name = "vos-payments"
+crate = "agent/payments"
+
+[[program]]
+name = "vos-homes"
+crate = "agent/homes"
+
+[[program]]
+name = "vos-credential-book"
+crate = "agent/credential-book"
+
+[[program]]
+name = "vos-device-book"
+crate = "agent/device-book"
