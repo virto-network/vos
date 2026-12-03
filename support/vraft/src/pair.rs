@@ -291,8 +291,9 @@ impl<N: Ord + Copy, G: Ord + Copy, T: Ord + Copy> PeerTable<N, G, T> {
             listing,
             ..
         } = frame;
-        // Parts arrive in order: a round is whole once each has. No round
-        // has a part past the last `u32`'s, so one that names it never ends.
+        // Parts arrive in order: a round is whole once each has. `parts` is
+        // a `u32`, so a part at `u32::MAX` is past every round's last: it
+        // ends none.
         let next = match peer.taking {
             _ if part == 0 => Some((round, 0)),
             Some((taking, due)) if taking == round => Some((round, due)),

@@ -33,12 +33,13 @@
 //!   answers, which nothing it asked needs, and with them the terms they
 //!   name;
 //! - from anyone, it refuses what no correct peer sends: a term with no
-//!   successor (`u64::MAX`) or more than 2^32 past its own, an append whose
-//!   entries would run past [`LAST_INDEX`] or a vote request from a log
-//!   that ends past it, a second leader of a term it follows or leads (or
-//!   led), and an append that would replace an entry at or below its
-//!   commit index. A refused message changes nothing and is answered with
-//!   nothing, as if lost; [`Status::refused`] counts them.
+//!   successor (`u64::MAX`) or more than 2^32 past its own, an append that
+//!   reaches past [`LAST_INDEX`] (its previous index or its entries) or a
+//!   vote request from a log that ends past it, a second leader of a term
+//!   it follows or leads (or led), and an append that would replace an
+//!   entry at or below its commit index. A refused message changes
+//!   nothing and is answered with nothing, as if lost; [`Status::refused`]
+//!   counts them.
 //!
 //! What a replica may claim and apply:
 //!

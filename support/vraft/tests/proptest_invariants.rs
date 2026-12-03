@@ -265,8 +265,8 @@ fn an_entry_replaced_by_a_later_leader_keeps_the_invariants() {
 }
 
 /// A snapshot at the last index there is, from the leader of term 7, then
-/// an append after it from a leader of term 8: the snapshot is refused, and
-/// so is an append that names that index.
+/// an append after it from a leader of term 8: nothing panics, and the
+/// invariants hold.
 #[test]
 fn a_snapshot_at_the_last_index_keeps_the_invariants() {
     let ops = vec![

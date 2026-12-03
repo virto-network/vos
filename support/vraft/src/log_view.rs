@@ -47,8 +47,9 @@ pub(crate) fn entry_bytes<N: NodeId>(entry: &LogEntry<N>) -> usize {
 }
 
 /// Every index it holds, the snapshot's included, is at most
-/// [`LAST_INDEX`]: the core refuses whatever would place one past it, so
-/// `index + 1` never overflows here.
+/// [`LAST_INDEX`]: the core refuses whatever would place one past it, and
+/// a host recovers no log that holds one, so `index + 1` never overflows
+/// here.
 #[derive(Debug, Clone)]
 pub(crate) struct LogView<N: NodeId> {
     snap_index: u64,

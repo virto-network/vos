@@ -102,18 +102,21 @@ The core then:
   nothing it asked a non-member needs one;
 - refuses, from anyone, what no correct peer sends: a term with no
   successor (`u64::MAX`), or more than 2^32 past its own (a replica that
-  reaches the last term no longer campaigns), an append whose entries
-  would run past `LAST_INDEX` (`u64::MAX - 1`, so every index a log holds
-  has a successor) or a vote request from a log that ends past it, a
-  second leader of a term it leads, led or follows, and an append whose
-  first entry differing from its log is at or below its commit index. A
-  refused message changes nothing and gets no answer, as if it were lost;
+  reaches the last term no longer campaigns), an append that reaches
+  past `LAST_INDEX` (`u64::MAX - 1`, so every index a log holds has a
+  successor) by its previous index or its entries, or a vote request
+  from a log that ends past it, a second leader of a term it leads, led
+  or follows, and an append whose first entry differing from its log is
+  at or below its commit index. A refused message changes nothing and
+  gets no answer, as if it were lost;
   `Status::refused` counts them, with the answers and vote requests
   dropped above. A member's claim past the leader's log counts as the
   leader's last index. The core does not switch to a snapshot past
   `LAST_INDEX`; a log that reaches it takes no new entry: its replica
   does not campaign, and as leader refuses proposals and membership
-  changes (`LogFull`), and leaves a joint configuration joint.
+  changes (`LogFull`), and leaves a joint configuration joint. A group
+  whose committed log reaches `LAST_INDEX` elects no leader after its
+  current one.
 
 ## Limits
 

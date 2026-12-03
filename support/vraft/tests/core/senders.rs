@@ -443,3 +443,80 @@ fn a_replica_whose_log_is_full_does_not_campaign() {
         assert!(!core.campaign_due(100_000));
     }
 }
+
+/// A follower one entry short of the last index takes an append that
+/// ends at it, and heartbeats after it, and refuses what would run past
+/// it: an entry after the last index, or two after the one before it.
+#[test]
+fn a_follower_takes_entries_up_to_the_last_index_and_no_further() {
+    let start = snapshotted(
+        recovered(1, LAST_INDEX - 1, Vec::new()),
+        (LAST_INDEX - 1, 1),
+    );
+    let mut core = Core::new(config(), start, 0, 7);
+    core.take_actions();
+    let mut answers = Vec::new();
+    let mut deliver = |core: &mut Core<u16>, message| {
+        core.receive(LEADER_A, message);
+        loop {
+            let actions = core.take_actions();
+            if actions.is_empty() {
+                break;
+            }
+            answers.extend(sent(&actions));
+            for write in writes(&actions) {
+                crate::common::persist(core, &write);
+            }
+        }
+    };
+    let commit = LAST_INDEX - 1;
+    let full = |count| vec![(0, 1); count];
+    deliver(
+        &mut core,
+        append(1, LEADER_A, (LAST_INDEX - 1, 1), commit, &full(1)),
+    );
+    deliver(
+        &mut core,
+        append(1, LEADER_A, (LAST_INDEX, 1), commit, &full(1)),
+    );
+    deliver(&mut core, append(1, LEADER_A, (LAST_INDEX, 1), commit, &[]));
+    deliver(
+        &mut core,
+        append(1, LEADER_A, (LAST_INDEX - 1, 1), commit, &full(2)),
+    );
+    let status = core.status();
+    assert_eq!(status.refused, 2);
+    assert_eq!(status.last_log_index, LAST_INDEX);
+    assert!(
+        answers.iter().any(|answer| matches!(
+            answer,
+            Message::AppendAnswer {
+                result: AppendResult::Matched { matched },
+                ..
+            } if *matched == LAST_INDEX
+        )),
+        "{answers:?}"
+    );
+    assert!(
+        answers.iter().all(|answer| matches!(
+            answer,
+            Message::AppendAnswer {
+                result: AppendResult::Matched { .. },
+                ..
+            }
+        )),
+        "{answers:?}"
+    );
+}
+
+/// A switch a host moved past the last index installs nothing.
+#[test]
+fn a_switch_past_the_last_index_installs_nothing() {
+    let mut core = following_a();
+    let mut switch = core.snapshot_switch(10, 1, None).expect("switched");
+    switch.meta.snap_last_index = u64::MAX;
+    core.snapshot_installed(switch);
+    assert!(core.take_actions().is_empty());
+    let status = core.status();
+    assert_eq!((status.snap_last_index, status.last_log_index), (0, 3));
+}

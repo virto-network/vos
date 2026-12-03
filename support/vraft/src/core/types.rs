@@ -157,7 +157,8 @@ pub struct SnapshotSwitch<N: NodeId> {
     pub(super) carried: bool,
 }
 
-/// What a replica recovers from its store.
+/// What a replica recovers from its store: a log the core wrote, so its
+/// snapshot and entries are at most [`crate::LAST_INDEX`].
 #[derive(Debug, Clone)]
 pub struct Recovered<N: NodeId> {
     pub meta: Meta<N>,

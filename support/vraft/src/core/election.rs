@@ -119,7 +119,11 @@ impl<N: NodeId> Core<N> {
     /// follows it. Nor does one whose log is full: it could not append the
     /// entry a new leader starts its term with.
     fn start_pre_election(&mut self) {
-        let (Some(next_term), Some(_)) = (self.term.checked_add(1), self.log.next_index()) else {
+        let Some(next_term) = self
+            .term
+            .checked_add(1)
+            .filter(|_| self.log.next_index().is_some())
+        else {
             self.step_down();
             return;
         };
@@ -144,7 +148,11 @@ impl<N: NodeId> Core<N> {
     }
 
     fn start_election(&mut self) {
-        let (Some(term), Some(_)) = (self.term.checked_add(1), self.log.next_index()) else {
+        let Some(term) = self
+            .term
+            .checked_add(1)
+            .filter(|_| self.log.next_index().is_some())
+        else {
             self.step_down();
             return;
         };
