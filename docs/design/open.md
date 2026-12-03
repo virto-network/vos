@@ -4,6 +4,54 @@ The one forward-looking list. Each item names the gap, what is known about
 it and where its design lives. The design docs describe what is built;
 anything they mark "not built" or "open" is here.
 
+## Performance and scale
+
+The scale results are in `core-model.md` §14, "The scale test".
+
+- **Client latency at the users target (T1).** The best p99 at 10^6 users
+  and 4,000 transfers a second is 1.31 s against a 50 ms target. The levers
+  not yet taken:
+  - the gap between a batch's commit and its apply;
+  - the fsync on a disk the nodes share, and its write amplification
+    (re-measure on separate disks);
+  - batched signature checks on the executors.
+
+  Several batches in flight per group is built and off by default: it pays
+  only with cheaper batches or appends pipelined to followers.
+- **The soak's p99 drift (T6)** with the state on a shared disk: commit p50
+  56 → 92 ms and fsync mean 28 → 40 ms over two hours. Re-measure on
+  separate disks.
+- **Recovery throughput (T5).** Throughput back to 80% within 30 s of a
+  node's restart missed (33–36 s), driven by the driver's 30 s call
+  timeout and the restart's catch-up at the knee. Killing a whole host (as
+  opposed to a node's unit) needs a second node machine.
+- **Headroom on several hosts (T2).** The knee on four or more node hosts
+  is unmeasured; one host's knee was not re-measured after the last levers.
+- **Leaders unbalanced after a cold restart** (45,621 / 29,961 / 24,484 of
+  100,066 groups; p99 8.4 s against 1.3 s). No leader rebalance exists.
+- **Window proportionality (T4).** The representative's work per reader is
+  not separated from the rest.
+- **Stale sessions past the soak's hour:** 120 `Expired` / `StaleSession`
+  refusals for sessions the agents expired while the driver still held
+  them. Not investigated. Whether a client resumes its session after a
+  timeout instead of opening another is the client's design.
+- **Budgets not re-measured over the node API:** the replicated agent's
+  rate (at least 20,000 calls a second, p99 within 10 ms) is at its edge,
+  a follower query's p99 misses its 100 µs, and many active agents (64
+  agents at 40,000 a second) misses (`core-model.md` §14).
+- **The storage engine's tuning:** compaction under sustained writes, cache
+  sizing per node, cold reads (`core-model.md` §9.5).
+- **Placement:** agents placed and rebalanced through membership changes.
+- **The executors' verification gate** (`node/SECURITY.md`, "Denial of
+  service": at least 100 credentialed verifications a second per
+  verifying thread, scaling linearly): a device proof's verification
+  alone takes about 12 ms on a quiet x86 core, past the 10 ms a call
+  that rate leaves, so the gate's rate for device proofs is the owner's to
+  restate (the bench drives `50·k`); its own run, the node pinned to a
+  many-core host's performance cores and the generator on another machine
+  over QUIC, is not done. A bound per verification under full
+  load (within 5 ms on average) is not yet a gate.
+
 ## Proving
 
 - **The device prover's next levers:** format 47 takes word-level memory
@@ -917,14 +965,24 @@ Over Tor (`light-node.md` §6), not the address it came from.
   serve the encoded package and context as the caller gives them; the
   fixture encodes no work package, so nothing holds them to its items.
 
-## Venues
+## Chains and extensions
 
 - **Anchoring limits** (`proving.md` §7): a single founding key can squat a
   space's registration at a venue, and one genesis can be registered at two
   venues.
-- **The Kreivo leg:** the spaces pallet (`spaces-pallet.md`, with the node
-  side) is the teammate's port, built against the verifier kit and the
-  conformance vectors; its own open questions are in that doc's §13.
+
+- **The Kreivo leg:** the spaces pallet (`spaces-pallet.md`) is the
+  teammate's port; VOS's Kreivo client runs against the mock until the
+  pallet and its transport exist. The pallet's own open questions are in
+  `spaces-pallet.md` §13.
+- **The extension host.** Chain transports (Kreivo over sube, a JAM light
+  node) become extensions once the host is defined; the prover stays built
+  into the node.
+
+## The Clerk across spaces
+
+- The plan is `clerk-across-spaces.md` [proposed]: the transport between
+  spaces, the `ClerkSettle` handler and cipher-clerk's one-cut window.
 
 ## The core model's unbuilt parts
 

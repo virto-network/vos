@@ -22,11 +22,18 @@ origin rather than who the member is.
   origins, guards, credentials and the threat model.
 - [`docs/design/node-api.md`](docs/design/node-api.md): the node's binary
   API, its gateways and operator requests.
+- [`docs/design/spaces-pallet.md`](docs/design/spaces-pallet.md): the
+  design of Kreivo's spaces pallet, the venue VOS anchors at on Kreivo.
 - [`docs/design/light-node.md`](docs/design/light-node.md): the light
   node on the user's devices, the personal agent and the personal space,
   one proving path for device statements, payments, and Tor.
+- [`docs/design/clerk-across-spaces.md`](docs/design/clerk-across-spaces.md):
+  the Clerk's settlement across spaces, proposed.
 - [`docs/design/open.md`](docs/design/open.md): known gaps and next work.
-- The security notes: [`proof/SECURITY.md`](proof/SECURITY.md)
+- [`docs/operations.md`](docs/operations.md): operating a space's nodes,
+  its anchors and its onion service.
+- The security notes: [`node/SECURITY.md`](node/SECURITY.md) (the
+  credential surface), [`proof/SECURITY.md`](proof/SECURITY.md)
   (what a verified proof proves) and
   [`node/light/SECURITY.md`](node/light/SECURITY.md) (the light node and its device library).
 
@@ -59,10 +66,18 @@ origin rather than who the member is.
     `default` (the default agent), `representative`, `credentials`,
     `personal`, `payments`, `homes`, `credential-book`, `device-book`;
     and `test-actors`.
-- `node/`: the light node.
-  - `exec` (the agent program's runs, which the node and the light node
-    share), `light` (the light node: local actors over its own store, and
-    the device library, a member's proven calls), `api` (the binary API).
+- `node/`: the node, and the light node.
+  - `host` (storage, the leader loops, the API), `exec` (the agent
+    program's runs, which the node and the light node share), `light` (the
+    light node: local actors over its own store, and the device library,
+    a member's proven calls), `api` (the binary API), `prover` (the
+    leader's prover worker), `venue` (anchoring and submitting
+    statements), `cli` (the `vos` command).
+  - `http` and `gateway`: the HTTP front and the gateway, which hold no
+    authority.
+  - `checker`: the exactly-once checker and the shared test harness;
+    `kernel-tests`: the agent's kernels proved against its reference
+    model; `fuzz`: the node API's and ingress's fuzz targets.
 - `support/`: standalone libraries the node side builds on.
   - [`vraft`](support/vraft/README.md): Raft consensus as a protocol core
     without I/O (`no_std`), and a deterministic simulator that checks it
@@ -78,16 +93,15 @@ origin rather than who the member is.
     swapped in on confirmation, and a proposal policy; the light node's
     device group.
 - `tools/`: tooling no node links: `jam` (an agent as a JAM service, from
-  its builder's side).
+  its builder's side), `jam-dev` (a PolkaJam testnet's driver), `kreivo`
+  (a client of Kreivo's spaces pallet, its mock and the conformance
+  vectors) and `keeper` (an operator's tool topping up a home's pool).
 
 ## What arrives next
 
 The rest of VOS lands from the `vos-core` branch, one change at a time.
 The docs here name parts of it, in backticks:
 
-- the full node: the rest of `node/`, `tools/jam-dev`, `tools/keeper` and
-  `tools/kreivo`, with `spaces-pallet.md`, `clerk-across-spaces.md` and
-  `docs/operations.md`;
 - the device's apps: the `vos.credential` facility (`node/light/android`),
   the s4 demo (`node/gateway/demo`) and the phone bench (`tools/phone`);
 - the scale test's harness, `tools/scale`.
@@ -104,15 +118,16 @@ CI: the hooks (`just install-hooks`) run `fmt-check` before a commit and
 | tier | runs | when |
 |---|---|---|
 | `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them, a change of a guest the testkit loads counting as the testkit's; it builds only the guests its tests run (the agent's programs, the test actors, the venues' refine programs) | after every edit, before a push; minutes, warm |
-| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile), the doc tests, the suites outside the workspace (the light node's Tor client) | before a step's commit lands |
-| `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the leakage tests), the bench's proving tests, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | at a milestone, `full` before a release; under a 12 GiB memory cap |
+| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks and faults, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile; the node's crash harnesses with `cargo test`), the doc tests, the suites outside the workspace (the gateway's onion and SSH ports, the light node's Tor client), the reads at a cut and the slow fault runs | before a step's commit lands |
+| `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the agent's kernels proved, the leakage tests, the carrier audit), the bench's proving tests, the release binary's scan, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | at a milestone, `full` before a release; under a 12 GiB memory cap |
 
 The tests that pin a store (`blobs.lock`, the wrap's preprocessed root,
-the formats' bit counts, the wrap verifier's layout constants, the leaf
-tables, `H_FOLD`, the kit's lock) run in `gate`, the layout constants in
-`check` too when their package changes; the golden fixtures and the
-proving gates' counts in `slow`. A milestone runs `gate`, then `slow`:
-`slow` holds the proving suites alone.
+the formats' bit counts, the wrap verifier's layout constants, the
+conformance vectors, the leaf tables, `H_FOLD`, the kit's lock) run in
+`gate`, the layout constants in `check` too when their package changes;
+the golden fixtures, the known programs' ids and the proving gates'
+counts in `slow`. A milestone runs `gate`, then `slow`: `slow` holds the
+proving suites alone.
 
 Beside the tiers:
 
@@ -122,9 +137,12 @@ Beside the tiers:
   program, the harnesses' and the agent programs) rebuild to the
   hashes pinned in `blobs.lock`.
 - `just repin`: every pin store written anew after a change that moves a
-  guest or a circuit (`blobs.lock`, the device programs' ids, the
-  fixtures, the kit's lock file); at a merge, run it instead of resolving
-  pins by hand. The pin writers are in no tier.
+  guest or a circuit (`blobs.lock`, the device programs' and the known
+  programs' ids, the fixtures, the conformance vectors, the kit's lock
+  file); at a merge, run it instead of resolving pins by hand. The pin
+  writers are in no tier.
+- `just e2e-chain`: an agent's statements proved and judged at a JAM
+  statements service on a PolkaJam testnet.
 
 **What a machine needs:**
 
