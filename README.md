@@ -11,10 +11,15 @@ origin rather than who the member is.
 
 ## Design
 
+- [`docs/design/core-model.md`](docs/design/core-model.md): agents,
+  actors, execution, state, replication, the JAM integration, the
+  performance budgets and the scale test.
 - [`docs/design/proving.md`](docs/design/proving.md): the proof layers,
   formats, masking, verifiers, roots and anchors, and the mobile device
   profile. [`docs/design/recursion-air.md`](docs/design/recursion-air.md)
   is the recursion AIR.
+- [`docs/design/identity-and-authority.md`](docs/design/identity-and-authority.md):
+  origins, guards, credentials and the threat model.
 - [`docs/design/open.md`](docs/design/open.md): known gaps and next work.
 - The security notes: [`proof/SECURITY.md`](proof/SECURITY.md)
   (what a verified proof proves).
@@ -41,6 +46,14 @@ origin rather than who the member is.
   and the JAM statements service), `device` (a member's device proofs),
   the golden fixtures, the verifier kit (`kit`), the fuzz targets and
   their corpora, and the stack's test helpers (`testkit`).
+- `agent/`: the agent side.
+  - `wire` (the node's formats and the stock actors' messages), `sdk`
+    and `sdk-macros` (`#[actor]`, `#[messages]`), `testkit` (the tests'
+    world of agents, and the reference model of the default agent).
+  - The guest programs, listed in [`programs.toml`](programs.toml):
+    `default` (the default agent), `representative`, `credentials`,
+    `personal`, `payments`, `homes`, `credential-book`, `device-book`;
+    and `test-actors`.
 - `support/`: standalone libraries the node side builds on.
   - [`vraft`](support/vraft/README.md): Raft consensus as a protocol core
     without I/O (`no_std`), and a deterministic simulator that checks it
@@ -55,14 +68,14 @@ origin rather than who the member is.
     storage in the caller's store, candidates processed on a copy and
     swapped in on confirmation, and a proposal policy; the light node's
     device group.
+- `tools/`: tooling no node links: `jam` (an agent as a JAM service, from
+  its builder's side).
 
 ## What arrives next
 
 The rest of VOS lands from the `vos-core` branch, one change at a time.
 The docs here name parts of it, in backticks:
 
-- the agent framework: `agent/`, `tools/jam` and `programs.toml`, with the
-  design docs `core-model.md` and `identity-and-authority.md`;
 - the light node's library: `node/api`, `node/exec` and `node/light`,
   with `light-node.md` and `node-api.md`;
 - the full node: the rest of `node/`, `tools/jam-dev`, `tools/keeper` and
@@ -83,8 +96,8 @@ CI: the hooks (`just install-hooks`) run `fmt-check` before a commit and
 
 | tier | runs | when |
 |---|---|---|
-| `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them; it builds only the guests its tests run (the venues' refine programs) | after every edit, before a push; minutes, warm |
-| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile), the doc tests | before a step's commit lands |
+| `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them, a change of a guest the testkit loads counting as the testkit's; it builds only the guests its tests run (the agent's programs, the test actors, the venues' refine programs) | after every edit, before a push; minutes, warm |
+| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile), the doc tests | before a step's commit lands |
 | `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the leakage tests), the bench's proving tests, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | at a milestone, `full` before a release; under a 12 GiB memory cap |
 
 The tests that pin a store (`blobs.lock`, the wrap's preprocessed root,
@@ -99,8 +112,8 @@ Beside the tiers:
 - `just test-proof`: the prover suites alone (run under a 12 GiB memory
   limit).
 - `just check-blobs`: the pinned blobs (the JAM statements service's
-  program and the harnesses') rebuild to the hashes pinned in
-  `blobs.lock`.
+  program, the harnesses' and the agent programs) rebuild to the
+  hashes pinned in `blobs.lock`.
 - `just repin`: every pin store written anew after a change that moves a
   guest or a circuit (`blobs.lock`, the fixtures, the kit's lock file); at
   a merge, run it instead of resolving pins by hand. The pin writers are
@@ -116,9 +129,10 @@ Beside the tiers:
 | `slow` | `cargo-fuzz`; a 12 GiB memory cap (e.g. `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just slow`); an x86-64 host with AVX2 for the docs' times (`.cargo/config.toml` builds with `target-cpu=native`) |
 
 `gate` writes outside the checkout: `/tmp/vos-checkout` (a symbolic link
-to the checkout, from which the Wasm blob is built so its bytes are the
-same from any checkout) and `/tmp/vos-checkout.lock`. Another user's
-entry there blocks the build, and the recipe names that user.
+to the checkout, from which the Wasm blob, the agent's programs and the
+test actors are built so their bytes are the same from any checkout) and
+`/tmp/vos-checkout.lock`. Another user's entry there blocks the build,
+and the recipe names that user.
 
 Licence: AGPL-3.0-or-later (`LICENSE`), but the five crates the verifier
 kit vendors into a chain's runtime and the kit's own files, under the
