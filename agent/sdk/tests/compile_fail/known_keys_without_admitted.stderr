@@ -1,0 +1,11 @@
+error: `known_keys` needs a table `admitted: Table<[u8; 32], V>`, whose rows ingress reads as the admitted keys
+ --> tests/compile_fail/known_keys_without_admitted.rs:4:12
+  |
+4 | pub struct Gated {
+  |            ^^^^^
+
+error[E0425]: cannot find type `Gated` in module `super`
+ --> tests/compile_fail/known_keys_without_admitted.rs:9:6
+  |
+9 | impl Gated {
+  |      ^^^^^ not found in `super`
