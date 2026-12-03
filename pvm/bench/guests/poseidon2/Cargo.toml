@@ -21,4 +21,4 @@ codegen-units = 1
 
 
 [dependencies]
-vos-pvm-precompiles = { path = "../../../proof/precompiles" }
+vos-pvm-precompiles = { path = "../../../precompiles" }

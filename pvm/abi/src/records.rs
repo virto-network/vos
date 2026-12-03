@@ -127,7 +127,7 @@ pub struct SegmentClass {
     pub log_sizes: [u8; SEGMENT_CHIPS],
 }
 
-/// The segment AIR's chips (`vos_pvm_proof::chip_idx::COUNT`).
+/// The segment AIR's chips (`vos_pvm_prover::chip_idx::COUNT`).
 pub const SEGMENT_CHIPS: usize = 26;
 
 /// The segment AIR's chips by index: bit i of a shape's chips, and

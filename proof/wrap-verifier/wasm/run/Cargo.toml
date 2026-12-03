@@ -1,0 +1,29 @@
+[workspace]
+
+# Measures the wrap verifier's Wasm blob (`../blob`) under wasmtime 35.0.0
+# (the version polkadot-sdk stable2603 pins), configured as
+# sc-executor-wasmtime configures it: the client's semantics (block import
+# and benchmarking) or the PVF's (validation: stack-depth metering, NaN
+# canonicalization), with sp-io's freeing-bump host allocator. Retired
+# instructions by `perf_event`.
+[package]
+name = "vos-pvm-wrap-verifier-wasm-run"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+wasmtime = { version = "=35.0.0", default-features = false, features = ["cranelift", "gc", "gc-null", "parallel-compilation", "pooling-allocator", "threads", "runtime", "std"] }
+# sp-io's host allocator. Through sp-core (schnorrkel, ed25519-zebra) it
+# holds curve25519-dalek 4, whose AVX-512 backend miscomputes a scalar
+# multiplication on an attacker-chosen point (RUSTSEC-2026-0620): the
+# harness calls the allocator alone, so no curve code runs.
+sc-allocator = "39"
+wasm-instrument = { version = "0.4", default-features = false }
+anyhow = "1"
+perf-event2 = "0.7"
+# The runner held to the performance cores of a hybrid CPU.
+libc = "0.2"
+# The golden fixtures and the judgements' inputs.
+vos-statement = { path = "../../../statement", features = ["fixtures"] }

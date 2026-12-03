@@ -7,12 +7,14 @@
 
 [profile.default]
 default-filter = """
-not (package(vos-pvm-recair) & (binary(recursion) | binary(gates)))
+not (package(vos-pvm-recursion) & (binary(recursion) | binary(gates)))
 & not (package(vraft) & binary(simulated))
 """
 
 [profile.gate]
-default-filter = "not (package(vos-pvm-recair) & (binary(recursion) | binary(gates)))"
+default-filter = """
+not (package(vos-pvm-recursion) & (binary(recursion) | binary(gates)))
+"""
 
 # The masked prover's suites, four tests at a time: at every core at once
 # the recursion suite passed 12 GiB, the limit the gates run under.
@@ -20,9 +22,9 @@ default-filter = "not (package(vos-pvm-recair) & (binary(recursion) | binary(gat
 masked = { max-threads = 4 }
 
 [[profile.default.overrides]]
-filter = "package(vos-pvm-recair) | package(vos-pvm-device)"
+filter = "package(vos-pvm-recursion) | package(vos-pvm-device)"
 test-group = "masked"
 
 [[profile.gate.overrides]]
-filter = "package(vos-pvm-recair) | package(vos-pvm-device)"
+filter = "package(vos-pvm-recursion) | package(vos-pvm-device)"
 test-group = "masked"

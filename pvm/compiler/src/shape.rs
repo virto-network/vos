@@ -17,7 +17,7 @@
 //!   that holds it; a prover cuts it again when none does.
 //!
 //! The chips' order and the opcodes each serves are the segment AIR's
-//! (`vos_pvm_proof::chip_idx`, its CPU's opcode classes); the prover's
+//! (`vos_pvm_prover::chip_idx`, its CPU's opcode classes); the prover's
 //! tests hold this module to them, opcode by opcode and size by size.
 
 use vos_abi::records::{SEGMENT_CHIPS, SegmentClass, Shape};

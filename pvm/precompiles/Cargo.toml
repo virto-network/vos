@@ -1,0 +1,13 @@
+[package]
+name = "vos-pvm-precompiles"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "The guest side of the runtime's precompile host calls, which the prover's chips record when a run is proven.  VOS actors link this to call into chip-accelerated host computations via the JAM ECALL ABI.  On host (non-riscv64) builds the calls fall through to a software reference so the same code path runs in tests."
+
+[dependencies]
+# The Poseidon2-M31 permutation the Poseidon2 shim falls back to.
+vos-pvm-poseidon2 = { path = "../poseidon2" }
+
+[dev-dependencies]
+blake2 = "0.10"
