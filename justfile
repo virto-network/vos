@@ -1123,7 +1123,7 @@ check-programs:
 # when a package that runs them is tested: the venues' refine programs for
 # the statement's crates, the test actors and the agent's programs for the
 # testkit and every package depending on it.
-check base="origin/vos-core": fmt-check
+check base="origin/master": fmt-check
     let changed = (nu tools/gates/changed.nu {{base}} | complete); \
         if $changed.exit_code != 0 { print -e $changed.stderr; error make { msg: "check: the changed packages could not be read" } }; \
         let selected = ($changed.stdout | lines); \
