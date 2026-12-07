@@ -13,9 +13,9 @@ use blake2::{Blake2b512, Digest as _};
 use ed25519_dalek::{Signature, VerifyingKey};
 use scale::{Decode, Encode};
 use sha2::Sha256;
-use vos_abi::credentials::{self, P, Tag, Words, compress};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
-use vos_abi::result::Outcome;
+use vos_agent_abi::credentials::{self, P, Tag, Words, compress};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
+use vos_agent_abi::result::Outcome;
 use vos_api::Kind;
 use vos_light::wire::{self, Answer};
 use vos_light::{
@@ -386,7 +386,7 @@ fn a_bad_witness_is_refused_before_proving() {
         DeviceError::Config
     );
     let long = Call {
-        arguments: vec![0; vos_abi::abi::cap::REQUEST - vos_abi::abi::cap::CLAIM + 1],
+        arguments: vec![0; vos_agent_abi::abi::cap::REQUEST - vos_agent_abi::abi::cap::CLAIM + 1],
         ..call.clone()
     };
     assert_eq!(

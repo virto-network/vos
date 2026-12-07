@@ -43,9 +43,9 @@ pub use model::{ANSWERED, ATTEMPT, COUNTER, INBOX, Log, Methods, Mode, Nodes, SE
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use vos_abi::ids::AgentId;
-use vos_abi::records::unstored;
-use vos_abi::{Decode, keys};
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::records::unstored;
+use vos_agent_abi::{Decode, keys};
 use vos_node::store::{Fjall, Snapshot};
 
 /// Whether `done` holds within `within`, checking every 5 ms, the wait

@@ -25,8 +25,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use fjall::{Database, Keyspace, KeyspaceCreateOptions, PersistMode, Readable};
-use vos_abi::ids::{AgentId, InstanceId};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::{Decode, Encode};
 use vos_exec::{ProgramStore, StateReader, value_window};
 use vos_wire::apply::State;
 

@@ -18,9 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ed25519_dalek::SigningKey;
-use vos_abi::ids::{AgentId, InstanceId, Principal};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode, WindowClock};
+use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode, WindowClock};
 use vos_gateway::Gateway;
 use vos_gateway::limits::{Limits, PerAddress};
 use vos_gateway::ssh::{App, Placeholder};
@@ -56,7 +56,7 @@ pub enum Invitation {
 pub struct LocalSpace {
     node: Node,
     socket: PathBuf,
-    space: vos_abi::SpaceId,
+    space: vos_agent_abi::SpaceId,
     key: SigningKey,
     agent: AgentId,
     operator: Mutex<Client>,

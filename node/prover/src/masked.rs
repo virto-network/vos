@@ -11,10 +11,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use vos_abi::Decode;
-use vos_abi::ids::{MethodId, ProgramHash};
-use vos_abi::records::Kernel;
-use vos_abi::result::{Attest, KernelReturn};
+use vos_agent_abi::Decode;
+use vos_agent_abi::ids::{MethodId, ProgramHash};
+use vos_agent_abi::records::Kernel;
+use vos_agent_abi::result::{Attest, KernelReturn};
 use vos_pvm_prover::core::step::CompactStep;
 use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::kernel::{KernelTrace, KernelTraceError, trace_kernel};

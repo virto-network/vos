@@ -613,7 +613,7 @@ fn an_alarm_outlives_the_request_failed_after_it() {
 }
 
 /// The name of `Personal`'s method `id`, as the world calls it.
-fn named(id: vos_abi::ids::MethodId) -> &'static str {
+fn named(id: vos_agent_abi::ids::MethodId) -> &'static str {
     vos_wire::personal::method::ALL
         .iter()
         .find(|(_, method)| *method == id)

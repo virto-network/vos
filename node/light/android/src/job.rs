@@ -41,7 +41,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::{Decode, Encode};
 use vos_light::group::Alarm;
 
 use crate::kept::Kept;

@@ -29,7 +29,7 @@ disclosing = ["prove", "vos-pvm-recursion/watch"]
 tracing = "0.1"
 # Every statement's venue: its anchors read, its statements submitted.
 vos-venue = { workspace = true }
-vos-abi = { workspace = true }
+vos-agent-abi = { workspace = true }
 vos-wire = { workspace = true }
 vos-pvm-prover = { workspace = true, optional = true }
 vos-pvm-recursion = { workspace = true, optional = true, features = ["recursion"] }

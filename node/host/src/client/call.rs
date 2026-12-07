@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
-use vos_abi::Encode;
-use vos_abi::abi::Refusal;
-use vos_abi::ids::{AgentId, InstanceId, MethodId};
+use vos_agent_abi::Encode;
+use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 use vos_api::Kind;
 use vos_wire::defaults;
 use vos_wire::ingress::{Contact, Rejection, Response};

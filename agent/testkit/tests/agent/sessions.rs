@@ -6,13 +6,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::*;
-use vos_abi::Encode;
-use vos_abi::abi::Refusal;
-use vos_abi::ids::{Session, SessionId, SessionRef};
-use vos_abi::keys;
-use vos_abi::keys::Due;
-use vos_abi::records::{SessionMark, stored};
-use vos_abi::result::{InputRef, Outcome, Run, Step, WorkResult, Write};
+use vos_agent_abi::Encode;
+use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::ids::{Session, SessionId, SessionRef};
+use vos_agent_abi::keys;
+use vos_agent_abi::keys::Due;
+use vos_agent_abi::records::{SessionMark, stored};
+use vos_agent_abi::result::{InputRef, Outcome, Run, Step, WorkResult, Write};
 use vos_wire::batch::Input;
 use vos_wire::{defaults, expiry};
 

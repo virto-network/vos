@@ -1,0 +1,21 @@
+[package]
+name = "vos-agent-abi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The actor ABI: the host calls, the identifiers, the key layout, the records of an install, a step's result, the messages between agents, the rows a read at a cut is served and the storage-backed types' merges."
+
+[dependencies]
+scale = { package = "vos-pvm-codec", path = "../../pvm/codec", default-features = false, features = ["anchor"] }
+# What a program's derivation and its proofs read of it, re-exported.
+vos-abi = { workspace = true }
+# The space an agent belongs to, and the clock that numbers its windows.
+vos-anchor = { workspace = true }
+# The key transforms every table's rows are keyed by.
+vos-tree = { workspace = true }
+# BLAKE2b-256: tables' ids, served roots and attests' digests; the io-hashes
+# a kernel's return states.
+vos-pvm-precompiles = { workspace = true }
+
+[dev-dependencies]
+vos-pvm = { workspace = true }

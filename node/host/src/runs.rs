@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Mutex;
 
-use vos_abi::result::{InputRef, Outcome, Run, Step, WorkResult};
+use vos_agent_abi::result::{InputRef, Outcome, Run, Step, WorkResult};
 use vos_wire::peer::NodeNumber;
 
 use crate::lock;

@@ -20,9 +20,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use vos_abi::ids::{AgentId, InstanceId};
-use vos_abi::keys;
-use vos_abi::result::Write;
+use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::keys;
+use vos_agent_abi::result::Write;
 use vos_checker::crash::{Round, Rounds, journal, slot_key};
 use vos_node::NoHooks;
 use vos_node::storage::{Change, StorageThread};

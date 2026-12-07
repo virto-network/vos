@@ -3,7 +3,7 @@
 //! ([`package`]), a node's ingress ([`ingress`]) and its peers' messages
 //! ([`peer`]); and the messages of the credential actor ([`credentials`]),
 //! the personal agent ([`personal`]), the homes ([`homes`]), the books
-//! ([`books`]) and the ledger ([`payments`]). The actor ABI they are built on is `vos-abi`'s.
+//! ([`books`]) and the ledger ([`payments`]). The actor ABI they are built on is `vos-agent-abi`'s.
 //!
 //! Everything here is SCALE-coded with the workspace codec, the encoding JAM
 //! uses.
@@ -21,11 +21,11 @@ macro_rules! methods {
     ($($id:ident = $name:literal;)*) => {
         $(
             #[doc = concat!("`", $name, "`.")]
-            pub const $id: vos_abi::ids::MethodId =
-                vos_abi::ids::MethodId(vos_sdk_macros::method_id!($name));
+            pub const $id: vos_agent_abi::ids::MethodId =
+                vos_agent_abi::ids::MethodId(vos_sdk_macros::method_id!($name));
         )*
         /// Every id above, by its handler's name.
-        pub const ALL: &[(&str, vos_abi::ids::MethodId)] = &[$(($name, $id)),*];
+        pub const ALL: &[(&str, vos_agent_abi::ids::MethodId)] = &[$(($name, $id)),*];
     };
 }
 

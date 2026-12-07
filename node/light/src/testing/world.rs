@@ -21,11 +21,11 @@ use std::sync::{Arc, Mutex};
 
 use russh::keys::ssh_key;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use vos_abi::credentials as tree;
-use vos_abi::credentials::{DEPTH, EMPTY, Words};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode, SpaceId};
+use vos_agent_abi::credentials as tree;
+use vos_agent_abi::credentials::{DEPTH, EMPTY, Words};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_api::Kind;
 use vos_testkit::personal::Agent;
 use vos_wire::credentials::method as credentials;
@@ -664,8 +664,8 @@ impl World {
                 handle: space.handle,
                 agent,
                 identity: space.identity,
-                homes: vos_abi::ids::InstanceId(space.homes.as_ref().unwrap().instance),
-                credentials: vos_abi::ids::InstanceId(space.credentials),
+                homes: vos_agent_abi::ids::InstanceId(space.homes.as_ref().unwrap().instance),
+                credentials: vos_agent_abi::ids::InstanceId(space.credentials),
             },
             onions: space.onions.clone(),
         }
@@ -1280,13 +1280,13 @@ impl State {
                 .is_some_and(|lapse| *lapse > now)
             {
                 return Outcome::Failed {
-                    code: vos_abi::abi::Failure::Handler,
+                    code: vos_agent_abi::abi::Failure::Handler,
                     detail: vos_wire::homes::HomesError::Spent.encode(),
                 };
             }
             let Some(at) = homes.pool.iter().position(|agent| *agent == chosen) else {
                 return Outcome::Failed {
-                    code: vos_abi::abi::Failure::Handler,
+                    code: vos_agent_abi::abi::Failure::Handler,
                     detail: vos_wire::homes::HomesError::Claimed.encode(),
                 };
             };
@@ -1310,7 +1310,7 @@ impl State {
             let external = vos_wire::payments::external_id(&owner, &key);
             if self.paid.contains_key(&external) {
                 return Outcome::Failed {
-                    code: vos_abi::abi::Failure::Handler,
+                    code: vos_agent_abi::abi::Failure::Handler,
                     detail: vos_wire::payments::PaymentError::Paid.encode(),
                 };
             }
@@ -1493,7 +1493,7 @@ impl ssh::Connection for Connection {
             Fate::Forge => self.world.forged(body),
             Fate::Refuse(refusal) => Response::Ran {
                 outcome: Outcome::Failed {
-                    code: vos_abi::abi::Failure::Handler,
+                    code: vos_agent_abi::abi::Failure::Handler,
                     detail: refusal.encode(),
                 },
                 at: 1,

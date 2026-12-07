@@ -13,13 +13,13 @@
 
 use alloc::vec::Vec;
 
-use vos_abi::abi::{AttestError, Failure, Kind, cap};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, RequestId, WorkflowId};
-use vos_abi::keys::{self, Due};
-use vos_abi::message::{Answer, Await};
-use vos_abi::records::{Snapshot, Workflow, WorkflowState};
-use vos_abi::result::{Attested, InputRef, Outcome, Outgoing, Page, Run};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::{AttestError, Failure, Kind, cap};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, RequestId, WorkflowId};
+use vos_agent_abi::keys::{self, Due};
+use vos_agent_abi::message::{Answer, Await};
+use vos_agent_abi::records::{Snapshot, Workflow, WorkflowState};
+use vos_agent_abi::result::{Attested, InputRef, Outcome, Outgoing, Page, Run};
+use vos_agent_abi::{Decode, Encode};
 use vos_pvm_program::REGISTER_COUNT;
 use vos_wire::defaults;
 
@@ -390,7 +390,7 @@ pub(crate) fn wait(
                 WorkflowState::Ended(outcome) => Some(outcome.clone().into()),
                 _ => {
                     workflow.waiter = Some(awaiting);
-                    run.writes.push(vos_abi::result::Write {
+                    run.writes.push(vos_agent_abi::result::Write {
                         key: keys::workflow(id),
                         value: Some(workflow.encode()),
                     });

@@ -25,6 +25,7 @@ members = [
     "pvm/codec-derive",
     "pvm/tree",
     "pvm/abi",
+    "agent/abi",
     "pvm/anchor",
     "pvm/precompiles",
     "pvm/poseidon2",
@@ -75,6 +76,7 @@ default-members = [
     "pvm/codec-derive",
     "pvm/tree",
     "pvm/abi",
+    "agent/abi",
     "pvm/anchor",
     "pvm/precompiles",
     "pvm/poseidon2",
@@ -249,6 +251,7 @@ vos-pvm-compiler = { path = "pvm/compiler" }
 vos-pvm-program = { path = "pvm/program" }
 vos-wire = { path = "agent/wire" }
 vos-abi = { path = "pvm/abi" }
+vos-agent-abi = { path = "agent/abi" }
 vos-tree = { path = "pvm/tree" }
 merkle-crdt = { path = "support/merkle-crdt" }
 vos-exec = { path = "node/exec" }

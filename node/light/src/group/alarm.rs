@@ -1,7 +1,7 @@
 //! Why a candidate was void, the alarms a device raises and what each asks
 //! of the user, and the clock alarm.
 
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::{Decode, Encode};
 use vos_wire::personal::{DeviceId, Scope};
 
 /// Why a candidate was void, as this device counted.

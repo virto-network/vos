@@ -1,21 +1,21 @@
 //! Encodings pinned byte for byte, and Gray Paper structures captured from
 //! PolkaJam.
 
-use vos_abi::abi::Failure;
-use vos_abi::ids::{
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::{
     AgentId, InstanceId, MapId, MethodId, Principal, ProgramHash, Session, SessionId, WorkflowId,
     derive_id,
 };
-use vos_abi::jam::{AccumulateInput, RefineArgs, WorkError};
-use vos_abi::keys::{Due, Transform};
-use vos_abi::merge::Origin;
-use vos_abi::message::{Answer, Await, Body};
-use vos_abi::records::{
+use vos_agent_abi::jam::{AccumulateInput, RefineArgs, WorkError};
+use vos_agent_abi::keys::{Due, Transform};
+use vos_agent_abi::merge::Origin;
+use vos_agent_abi::message::{Answer, Await, Body};
+use vos_agent_abi::records::{
     Derivation, DeviceRelease, Kernel, Previous, Reference, SegmentClass, Shape, Snapshot,
     Workflow, WorkflowState,
 };
-use vos_abi::result::{CommittedWrite, InputRef, Outcome, Outgoing, Page, Run, Write};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::result::{CommittedWrite, InputRef, Outcome, Outgoing, Page, Run, Write};
+use vos_agent_abi::{Decode, Encode};
 use vos_wire::batch::{Admin, Batch, Input, Merge, Message, Work};
 use vos_wire::ingress::Grant;
 
@@ -102,9 +102,9 @@ fn captured_inputs_decode_and_reencode() {
 /// ELF.
 #[test]
 fn installs_keep_their_bytes() {
-    use vos_abi::abi::cap::Target;
-    use vos_abi::records::Installed;
-    use vos_abi::schema::Schema;
+    use vos_agent_abi::abi::cap::Target;
+    use vos_agent_abi::records::Installed;
+    use vos_agent_abi::schema::Schema;
     use vos_wire::ingress::Install;
     let derivation = Derivation {
         program: ProgramHash([3; 32]),
@@ -182,8 +182,8 @@ fn installs_keep_their_bytes() {
         derivation: derivation.clone(),
         roles: vec![(b"m".to_vec(), 7)],
         target: Target::Jam,
-        space: vos_abi::SpaceId([0xa1; 32]),
-        clock: vos_abi::WindowClock {
+        space: vos_agent_abi::SpaceId([0xa1; 32]),
+        clock: vos_agent_abi::WindowClock {
             origin_ms: 0x0102_0304_0506_0708,
             length_ms: 600_000,
         },
@@ -340,11 +340,11 @@ fn committed_writes_keep_their_bytes() {
     assert_eq!(Run::decode(&bytes).unwrap().0, run);
     assert_eq!(Transform::Hashed.encode(), [0]);
     assert_eq!(
-        vos_abi::records::versioned(0x0102, &[0xdd]),
+        vos_agent_abi::records::versioned(0x0102, &[0xdd]),
         [0x02, 0x01, 0, 0, 0, 0, 0, 0, 0xdd]
     );
     assert_eq!(
-        vos_abi::records::unversioned(&[0x02, 0x01, 0, 0, 0, 0, 0, 0, 0xdd]),
+        vos_agent_abi::records::unversioned(&[0x02, 0x01, 0, 0, 0, 0, 0, 0, 0xdd]),
         Some((0x0102, &[0xdd][..]))
     );
 }
@@ -656,7 +656,7 @@ fn workflows_keep_their_bytes() {
             pages: vec![(12, [13; 32])],
             pending: Some(11),
         }),
-        target: vos_abi::abi::cap::Target::Jam,
+        target: vos_agent_abi::abi::cap::Target::Jam,
         stored: 14,
     };
     let bytes = [
@@ -689,7 +689,7 @@ fn workflows_keep_their_bytes() {
     assert_eq!(record.encode(), bytes);
     round_trip(&record);
     // Its head is its fields before the snapshot.
-    let (head, used) = vos_abi::records::WorkflowHead::decode(&bytes).unwrap();
+    let (head, used) = vos_agent_abi::records::WorkflowHead::decode(&bytes).unwrap();
     assert_eq!(
         (head.method, head.owner, head.state),
         (record.method, record.owner, record.state.clone())
@@ -733,7 +733,7 @@ fn peer_messages_keep_their_bytes() {
         time: 0,
         program: ProgramHash([0; 32]),
         accumulate_gas: 0,
-        space: vos_abi::SpaceId::NONE,
+        space: vos_agent_abi::SpaceId::NONE,
     };
     let order = Order {
         term: 2,
@@ -1066,7 +1066,7 @@ fn a_merge_encodes_in_field_order() {
 /// rejections.
 #[test]
 fn ingress_refusals_and_rejections_keep_their_bytes() {
-    use vos_abi::abi::Refusal;
+    use vos_agent_abi::abi::Refusal;
     use vos_wire::ingress::{AdmissionRefusal, Rejection, Response};
     assert_eq!(
         Response::Refused(Refusal::Sequence).encode(),

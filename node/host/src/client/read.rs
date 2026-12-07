@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use vos_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
-use vos_abi::schema::Schema;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
+use vos_agent_abi::schema::Schema;
+use vos_agent_abi::{Decode, Encode};
 use vos_api::Kind;
 use vos_wire::ingress::{Consistency, Rejection, Response};
 

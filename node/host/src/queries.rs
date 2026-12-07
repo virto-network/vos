@@ -7,11 +7,11 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vos_abi::Decode;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal};
-use vos_abi::keys;
-use vos_abi::records::{Installed, unstored};
-use vos_abi::result::Outcome;
+use vos_agent_abi::Decode;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
+use vos_agent_abi::keys;
+use vos_agent_abi::records::{Installed, unstored};
+use vos_agent_abi::result::Outcome;
 use vos_wire::batch::{Query, Work};
 use vos_wire::ingress::{Consistency, Rejection, Response};
 use vos_wire::peer::{NodeNumber, PeerMessage};

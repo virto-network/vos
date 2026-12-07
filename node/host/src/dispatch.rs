@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use smol::future::FutureExt;
 use vnet::{Arrivals, Class, Incoming};
-use vos_abi::Encode;
-use vos_abi::ids::AgentId;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::AgentId;
 use vos_wire::peer::{NodeNumber, PeerMessage};
 
 use crate::calls::Forwardable;

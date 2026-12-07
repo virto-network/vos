@@ -251,7 +251,7 @@ budget, past which it is answered `Busy`.
   declares it, `#[actor(known_keys, onion_only)]`, and its schema carries
   it (`vos_abi::schema::Admission`, after the credentials' part of the
   section); its install writes the agent's row `admission`
-  (`vos_abi::keys::admission`: the declaring instance and the two flags),
+  (`vos_agent_abi::keys::admission`: the declaring instance and the two flags),
   which ingress reads as it reads the credential ring. One actor of an
   agent declares it: an install declaring one at another instance, or
   installing a program that declares none over the declaring instance,
@@ -265,7 +265,7 @@ budget, past which it is answered `Busy`.
   - **known keys only:** a `Call` whose session the agent does not hold
     (its row `session_index` absent) is refused `Admission(UnknownKey)`
     unless its session's key is a row of the declaring actor's hashed
-    table `admitted` (`vos_abi::keys::admitted`; any value, its presence
+    table `admitted` (`vos_agent_abi::keys::admitted`; any value, its presence
     read). So an unknown key costs three point reads (the agent's row
     `admission`, the session's, the key's), no verification and no write:
     10^4 session attempts verified nothing and wrote nothing (§8, test

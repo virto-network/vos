@@ -4,14 +4,14 @@
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use vos_abi::abi::{Failure, Kind, Refusal};
-use vos_abi::ids::{AgentId, Principal};
-use vos_abi::keys::Due;
-use vos_abi::message::{Await, Body};
-use vos_abi::records::Workflow;
-use vos_abi::result::{CommittedWrite, InputRef, Outcome, Outgoing, Run, Step, Write};
-use vos_abi::served::ClosedRow;
-use vos_abi::{Encode, keys};
+use vos_agent_abi::abi::{Failure, Kind, Refusal};
+use vos_agent_abi::ids::{AgentId, Principal};
+use vos_agent_abi::keys::Due;
+use vos_agent_abi::message::{Await, Body};
+use vos_agent_abi::records::Workflow;
+use vos_agent_abi::result::{CommittedWrite, InputRef, Outcome, Outgoing, Run, Step, Write};
+use vos_agent_abi::served::ClosedRow;
+use vos_agent_abi::{Encode, keys};
 use vos_wire::batch::Message;
 use vos_wire::defaults;
 

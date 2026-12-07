@@ -17,7 +17,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use ed25519_dalek::{Signer, SigningKey};
-use vos_abi::ids::{InstanceId, Session};
+use vos_agent_abi::ids::{InstanceId, Session};
 use vos_light::group::{Agent, DeviceGroup, Event, Prepared};
 use vos_light::{Config, Light};
 use vos_wire::ingress::call_message;

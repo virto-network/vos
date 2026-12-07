@@ -26,5 +26,5 @@ vos-pvm-program = { path = "../../pvm/program" }
 vos-pvm-precompiles = { path = "../../pvm/precompiles" }
 vos-sdk = { path = "../sdk" }
 vos-tree = { path = "../../pvm/tree" }
-vos-abi = { path = "../../pvm/abi" }
+vos-agent-abi = { path = "../abi" }
 vos-wire = { path = "../wire" }

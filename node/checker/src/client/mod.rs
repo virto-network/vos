@@ -10,10 +10,10 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
-use vos_abi::abi::Refusal;
-use vos_abi::ids::{AgentId, InstanceId, Session};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::ids::{AgentId, InstanceId, Session};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_api::Kind;
 use vos_node::client::{ClientError, naming, send_within, signed_call};
 use vos_wire::defaults::SESSION_SKEW_MS;

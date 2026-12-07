@@ -5,13 +5,13 @@ mod at_cut;
 
 use std::collections::BTreeMap;
 
-use vos_abi::abi::cap::{self, Limits};
-use vos_abi::abi::{self, Failure, Kind, Op, Rows, code, price};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash, WorkflowId};
-use vos_abi::message::{Await, Body};
-use vos_abi::records::WorkflowState;
-use vos_abi::result::{Attest, InstanceGas, KernelReturn, Outcome, Outgoing};
-use vos_abi::{Encode, keys};
+use vos_agent_abi::abi::cap::{self, Limits};
+use vos_agent_abi::abi::{self, Failure, Kind, Op, Rows, code, price};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash, WorkflowId};
+use vos_agent_abi::message::{Await, Body};
+use vos_agent_abi::records::WorkflowState;
+use vos_agent_abi::result::{Attest, InstanceGas, KernelReturn, Outcome, Outgoing};
+use vos_agent_abi::{Encode, keys};
 use vos_pvm::ExitReason;
 use vos_pvm::refine::Machine;
 
@@ -391,7 +391,7 @@ impl<'a> Invocation<'a> {
         r: &[u64; 13],
     ) -> Result<(), Failure> {
         // No merge lane here, as in `memory::row`.
-        if vos_abi::abi::MergeRows::is(r[7]) {
+        if vos_agent_abi::abi::MergeRows::is(r[7]) {
             return Err(Failure::Trapped);
         }
         let cursor = match r[12] {
@@ -610,7 +610,7 @@ impl<'a> Invocation<'a> {
         }
         self.messages.push(Outgoing { to: agent, body });
         let within = if within == 0 {
-            vos_abi::defaults::AWAIT_MS
+            vos_agent_abi::defaults::AWAIT_MS
         } else {
             within
         };

@@ -41,7 +41,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::{Decode, Encode};
 use vos_light::route::{Clearnet, Purpose, Refused, Routes};
 use vos_light::tor::{BootstrapError, Circuit, Client, Config, Dial, Dialing, Registrar, Target};
 use vos_light::tor::{Hour, Tor, TorConfig};

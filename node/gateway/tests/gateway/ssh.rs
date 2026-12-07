@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use ed25519_dalek::SigningKey;
 use russh::keys::{PublicKeyOrCertificate, ssh_key};
 use russh::{ChannelMsg, client};
-use vos_abi::ids::{AgentId, InstanceId, MethodId};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
+use vos_agent_abi::{Decode, Encode};
 use vos_api::{FRAME_ERROR, FrameError, Framing, Kind, frame};
 use vos_checker::programs::Programs;
 use vos_gateway::Gateway;
@@ -385,7 +385,7 @@ async fn the_relay_marks_each_frame_with_its_port() {
         served.clock.load(Ordering::SeqCst) + 10_000,
         Consistency::Applied { at: 0 },
         GATED,
-        vos_abi::ids::MethodId(vos_abi::ids::derive_id("vos/method/", "count")),
+        vos_agent_abi::ids::MethodId(vos_agent_abi::ids::derive_id("vos/method/", "count")),
         Vec::new(),
     );
     let body = (gated, query).encode();
@@ -619,12 +619,13 @@ async fn a_flood_of_junk_proofs_is_held_to_the_caps_and_members_are_served() {
             "{body:?}"
         );
     }
-    let session = vos_abi::ids::Session {
+    let session = vos_agent_abi::ids::Session {
         key: key.verifying_key().to_bytes(),
         name: [3; 16],
         t0: served.clock.load(Ordering::SeqCst),
     };
-    let increment = vos_abi::ids::MethodId(vos_abi::ids::derive_id("vos/method/", "increment"));
+    let increment =
+        vos_agent_abi::ids::MethodId(vos_agent_abi::ids::derive_id("vos/method/", "increment"));
     let call = vos_node::client::signed_call(
         &identity,
         &key,
@@ -1045,7 +1046,7 @@ async fn the_onions_ssh_serves_the_screens_marked_onion_and_limited_per_circuit(
             served.clock.load(Ordering::SeqCst) + 10_000,
             Consistency::Applied { at: 0 },
             GATED,
-            vos_abi::ids::MethodId(vos_abi::ids::derive_id("vos/method/", "count")),
+            vos_agent_abi::ids::MethodId(vos_agent_abi::ids::derive_id("vos/method/", "count")),
             Vec::new(),
         );
         frame(

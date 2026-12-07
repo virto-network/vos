@@ -24,7 +24,7 @@ pub use s4_credential_contract::Kind;
 pub const RP_ID: &str = "vos.device";
 
 /// What the device keeps to reach its source again.
-#[derive(Clone, Debug, PartialEq, Eq, vos_abi::Encode, vos_abi::Decode)]
+#[derive(Clone, Debug, PartialEq, Eq, vos_agent_abi::Encode, vos_agent_abi::Decode)]
 pub enum Reference {
     /// The Keystore key's alias.
     #[codec(index = 1)]

@@ -5,12 +5,12 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use vos_abi::abi::Failure;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Session, WorkflowId};
-use vos_abi::keys;
-use vos_abi::message::Body;
-use vos_abi::records::{SessionMark, Workflow};
-use vos_abi::result::{InputRef, Outcome, ResultWriter, Run, Step};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session, WorkflowId};
+use vos_agent_abi::keys;
+use vos_agent_abi::message::Body;
+use vos_agent_abi::records::{SessionMark, Workflow};
+use vos_agent_abi::result::{InputRef, Outcome, ResultWriter, Run, Step};
 use vos_wire::batch::{Batch, Input, Message};
 use vos_wire::defaults;
 

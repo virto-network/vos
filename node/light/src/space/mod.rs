@@ -61,9 +61,9 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
-use vos_abi::ids::InstanceId;
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::InstanceId;
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_wire::credentials::Onion;
 use vos_wire::personal::{KitKind, NewDevice, NewKit};
 use zeroize::Zeroizing;

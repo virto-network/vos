@@ -16,7 +16,7 @@ use world::{Death, Step};
 const PHONE: u8 = 7;
 
 fn transfer() -> Step {
-    Step::proven(vos_abi::ids::MethodId(vos_light::method_id("transfer")))
+    Step::proven(vos_agent_abi::ids::MethodId(vos_light::method_id("transfer")))
 }
 
 fn pay() -> Value {

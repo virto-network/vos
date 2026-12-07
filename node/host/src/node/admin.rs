@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vos_abi::abi::cap::Target;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
 use vos_wire::batch::Admin;
 use vos_wire::ingress::Unplaced;
 use vos_wire::peer::{CreationRecord, NodeNumber, Placement};

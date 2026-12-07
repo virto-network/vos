@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use vnet::Network;
-use vos_abi::Encode;
-use vos_abi::ids::AgentId;
-use vos_abi::result::Outcome;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::result::Outcome;
 use vos_checker::carriers::{self, Audit, Canary, Kind, Logs, Reach};
 use vos_node::net;
 use vos_node::{Config, Hooks};

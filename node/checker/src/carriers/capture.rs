@@ -10,10 +10,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use vos_abi::ids::AgentId;
-use vos_abi::result::WorkResult;
-use vos_abi::vos_anchor::Anchor;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::result::WorkResult;
+use vos_agent_abi::vos_anchor::Anchor;
+use vos_agent_abi::{Decode, Encode};
 use vos_node::store::EntryKind;
 use vos_node::{Hooks, Node};
 use vos_statement_service::item::Item;

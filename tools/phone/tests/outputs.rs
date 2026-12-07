@@ -7,10 +7,10 @@
 use std::path::Path;
 use std::process::Command;
 
-use vos_abi::credentials as tree;
-use vos_abi::credentials::{Tag, member_root};
-use vos_abi::ids::{AgentId, InstanceId};
-use vos_abi::{Encode, SpaceId};
+use vos_agent_abi::credentials as tree;
+use vos_agent_abi::credentials::{Tag, member_root};
+use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::{Encode, SpaceId};
 use vos_checker::carriers::{Audit, Kind, Reach};
 use vos_wire::credentials::{AuthClaim, Siblings, binding, scope};
 
@@ -100,7 +100,7 @@ fn the_benchs_lines_and_proofs_hold_no_secret() {
     let proved = dir.path().join("kernel.proof");
     let elf = std::fs::read(vos_testkit::programs::program_elf("vos-credentials")).unwrap();
     let device = vos_light::release::device(&elf, "auth").unwrap();
-    std::fs::write(&kernel, vos_abi::Encode::encode(&device)).unwrap();
+    std::fs::write(&kernel, vos_agent_abi::Encode::encode(&device)).unwrap();
     std::fs::write(&witness, &input).unwrap();
     let out = proofs.to_str().unwrap();
     run(

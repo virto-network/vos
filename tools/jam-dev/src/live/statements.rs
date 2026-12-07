@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use vos_abi::result::digest;
+use vos_agent_abi::result::digest;
 use vos_pvm_compiler::ServiceMetadata;
 use vos_statement::vos_anchor::{RootKind, SpaceId};
 use vos_statement_service::MAX_ITEMS;

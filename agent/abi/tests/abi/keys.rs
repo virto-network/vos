@@ -1,11 +1,11 @@
 //! The agent's keys, byte for byte.
 
-use vos_abi::Encode;
-use vos_abi::abi::{self, Failure, Rows};
-use vos_abi::ids::{
+use vos_agent_abi::Encode;
+use vos_agent_abi::abi::{self, Failure, Rows};
+use vos_agent_abi::ids::{
     AgentId, InstanceId, MapId, Principal, ProgramHash, RequestId, Session, SessionId, WorkflowId,
 };
-use vos_abi::keys::{self, Due, Transform};
+use vos_agent_abi::keys::{self, Due, Transform};
 
 /// Every key's layout, byte for byte: each row tag once, the integers
 /// big-endian. Stored state is keyed by these bytes.
@@ -380,7 +380,7 @@ fn rows_are_keyed_by_their_table() {
         Err(Failure::Cap)
     );
     assert!(keys::row(instance, table(Transform::Ordered), &long[1..]).is_ok());
-    let value = vos_abi::records::stored_versioned(0, &vec![0; abi::cap::VALUE]);
+    let value = vos_agent_abi::records::stored_versioned(0, &vec![0; abi::cap::VALUE]);
     let largest = (hashed, value).encode().len();
     assert_eq!(largest, abi::cap::STORED_ROW);
 }
@@ -398,17 +398,17 @@ fn page_rows_name_their_page() {
 /// and its rows keyed `agent (4, BE) ‖ kind ‖ w (8, BE)`, ordered.
 #[test]
 fn the_representatives_rows_keep_their_bytes() {
-    use vos_abi::served::{
+    use vos_agent_abi::served::{
         REPRESENTATIVE_ROOTS, REPRESENTATIVE_TAG, representative_map, representative_row,
     };
-    use vos_abi::vos_anchor::RootKind;
+    use vos_agent_abi::vos_anchor::RootKind;
     assert_eq!(
         REPRESENTATIVE_TAG,
-        vos_abi::ids::derive_id("vos/table/", REPRESENTATIVE_ROOTS)
+        vos_agent_abi::ids::derive_id("vos/table/", REPRESENTATIVE_ROOTS)
     );
     let raw = [&7u32.to_be_bytes()[..], &[0], &9u64.to_be_bytes()].concat();
     assert_eq!(
-        representative_row(vos_abi::ids::AgentId(7), RootKind::Space, 9),
+        representative_row(vos_agent_abi::ids::AgentId(7), RootKind::Space, 9),
         keys::committed(&representative_map(), &Transform::Ordered.apply(&raw))
     );
 }
@@ -418,13 +418,13 @@ fn the_representatives_rows_keep_their_bytes() {
 /// admits by them (its rejections' bytes: `vos-wire`'s tests).
 #[test]
 fn the_admission_rows_keep_their_bytes() {
-    use vos_abi::Decode;
-    use vos_abi::records::Admitting;
-    use vos_abi::schema::{ADMITTED, Admission};
+    use vos_agent_abi::Decode;
+    use vos_agent_abi::records::Admitting;
+    use vos_agent_abi::schema::{ADMITTED, Admission};
     assert_eq!(keys::admission(), [0x00, 0x29]);
     let key = [7u8; 32];
     let rows = Rows::Table {
-        tag: vos_abi::ids::derive_id("vos/table/", ADMITTED),
+        tag: vos_agent_abi::ids::derive_id("vos/table/", ADMITTED),
         transform: Transform::Hashed,
     };
     assert_eq!(

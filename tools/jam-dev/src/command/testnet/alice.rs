@@ -1,8 +1,8 @@
 //! Alice, the run's client: her calls, signed for the agent's service.
 
 use ed25519_dalek::SigningKey;
-use vos_abi::ids::{InstanceId, MethodId, Principal, Session};
-use vos_abi::result::digest;
+use vos_agent_abi::ids::{InstanceId, MethodId, Principal, Session};
+use vos_agent_abi::result::digest;
 use vos_jam::{Error, admit};
 use vos_node::client::signed_call;
 use vos_wire::batch::Input;

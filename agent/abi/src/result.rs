@@ -9,6 +9,7 @@ use crate::ids::{
 };
 use crate::message::{Answer, Await, Body};
 use crate::vos_anchor::RootRead;
+pub use vos_abi::ids::digest;
 
 /// What one refine produced. Steps are in dispatch order; accumulate applies
 /// their writes in that order. Inputs not covered by a step were not
@@ -188,13 +189,6 @@ impl PageSection {
 
 /// A page's bytes, as a workflow's snapshot holds it.
 pub const PAGE: usize = 4096;
-
-/// BLAKE2b-256 of `bytes`: a page's hash, as a snapshot names it, and on
-/// JAM a work result's, as refine's output names it.
-#[inline]
-pub fn digest(bytes: &[u8]) -> [u8; 32] {
-    vos_pvm_precompiles::blake2b_256(bytes)
-}
 
 /// A refine's output split: the work result, and its page section. A work
 /// result with nothing after it stores no pages.

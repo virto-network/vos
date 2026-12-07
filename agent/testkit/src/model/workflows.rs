@@ -15,14 +15,16 @@
 
 use std::collections::BTreeMap;
 
-use vos_abi::abi::cap::{self, Limits};
-use vos_abi::abi::{self, AttestError, Failure, Kind, Op, code, price};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash, RequestId, WorkflowId};
-use vos_abi::keys::{self, Due};
-use vos_abi::message::{Answer, Await};
-use vos_abi::records::{Snapshot, Workflow, WorkflowState};
-use vos_abi::result::{Attested, InstanceGas, Outcome, Outgoing, PAGE, Page, Write, digest};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::cap::{self, Limits};
+use vos_agent_abi::abi::{self, AttestError, Failure, Kind, Op, code, price};
+use vos_agent_abi::ids::{
+    AgentId, InstanceId, MethodId, Principal, ProgramHash, RequestId, WorkflowId,
+};
+use vos_agent_abi::keys::{self, Due};
+use vos_agent_abi::message::{Answer, Await};
+use vos_agent_abi::records::{Snapshot, Workflow, WorkflowState};
+use vos_agent_abi::result::{Attested, InstanceGas, Outcome, Outgoing, PAGE, Page, Write, digest};
+use vos_agent_abi::{Decode, Encode};
 use vos_pvm::ExitReason;
 use vos_pvm::refine::{Machine, MemoryModel, PreparedProgram};
 use vos_pvm::spi::StandardLayout;

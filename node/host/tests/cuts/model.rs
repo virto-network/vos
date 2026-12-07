@@ -31,12 +31,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use vos_abi::abi::cap::Target;
-use vos_abi::ids::{AgentId, InstanceId, MapId, RequestId, WorkflowId};
-use vos_abi::keys::{self, Transform};
-use vos_abi::records::{PendingRead, unstored};
-use vos_abi::result::{CommittedWrite, InputRef, Outcome, Run, Step, WorkResult, Write};
-use vos_abi::{Decode, Encode, SpaceId, WindowClock};
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::ids::{AgentId, InstanceId, MapId, RequestId, WorkflowId};
+use vos_agent_abi::keys::{self, Transform};
+use vos_agent_abi::records::{PendingRead, unstored};
+use vos_agent_abi::result::{CommittedWrite, InputRef, Outcome, Run, Step, WorkResult, Write};
+use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_node::NoHooks;
 use vos_node::roots::{self, Build, CutProof, ReadRow};
 use vos_node::storage::{Change, StorageThread};

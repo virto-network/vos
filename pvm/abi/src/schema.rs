@@ -5,7 +5,6 @@
 use alloc::vec::Vec;
 
 use crate::abi::Kind;
-use crate::defaults::{HANDLER_GAS, MAX_HANDLER_GAS};
 use crate::ids::MethodId;
 use crate::{Decode, Encode};
 
@@ -24,6 +23,13 @@ pub const MAX_NAME: usize = 256;
 
 /// The longest name a credential guard's scope takes.
 pub const MAX_GUARD_NAME: usize = 64;
+/// A handler's gas limit when its schema declares none: about 330
+/// gets, 150 puts or 5,000 register-only operations, or about 16,000
+/// BLAKE2b compressions.
+pub const HANDLER_GAS: u64 = 10_000_000;
+/// The most gas a handler's schema may request: node policy, which
+/// the agent and the testkit read here.
+pub const MAX_HANDLER_GAS: u64 = 100_000_000;
 
 /// An installed record carries it whole; a program's section as
 /// [`Schema::section`] writes it.
@@ -124,17 +130,6 @@ pub mod stock {
 }
 
 impl CredentialGuard {
-    /// Whether `caller` is an origin it admits: its kernel's.
-    pub fn admits(&self, caller: &crate::ids::Principal) -> bool {
-        use crate::ids::Principal;
-        matches!(
-            (self, caller),
-            (CredentialGuard::Auth { .. }, Principal::Anonymous { .. })
-                | (CredentialGuard::Owner, Principal::Owner(_))
-                | (CredentialGuard::Kernel { .. }, Principal::Kernel { .. })
-        )
-    }
-
     /// The device kernel's method name, and whether it is a stock kernel of
     /// the credential actor rather than one of the method's own actor.
     pub fn kernel(&self) -> (&[u8], bool) {

@@ -3,9 +3,9 @@
 
 use alloc::vec::Vec;
 
-use vos_abi::abi::{Failure, Rows, cap, price};
-use vos_abi::ids::InstanceId;
-use vos_abi::keys;
+use vos_agent_abi::abi::{Failure, Rows, cap, price};
+use vos_agent_abi::ids::InstanceId;
+use vos_agent_abi::keys;
 
 use crate::machines::Machine;
 

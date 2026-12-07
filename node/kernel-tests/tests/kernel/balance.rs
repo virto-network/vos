@@ -7,11 +7,11 @@
 use crate::common;
 use crate::cut::{self, AGENT, Cut, INSTANCE, Rng, Venue, genesis, read_live, traced};
 
-use vos_abi::Encode;
-use vos_abi::abi::AttestError;
-use vos_abi::ids::MapId;
-use vos_abi::keys::{self, Transform};
-use vos_abi::vos_anchor::{VenueId, space_id};
+use vos_agent_abi::Encode;
+use vos_agent_abi::abi::AttestError;
+use vos_agent_abi::ids::MapId;
+use vos_agent_abi::keys::{self, Transform};
+use vos_agent_abi::vos_anchor::{VenueId, space_id};
 use vos_statement::Statement;
 use vos_testkit::programs::table_tag;
 use vos_tree::{Blake2b, Hasher};

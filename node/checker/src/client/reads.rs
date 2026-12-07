@@ -3,9 +3,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use vos_abi::Decode;
-use vos_abi::ids::InstanceId;
-use vos_abi::result::Outcome;
+use vos_agent_abi::Decode;
+use vos_agent_abi::ids::InstanceId;
+use vos_agent_abi::result::Outcome;
 use vos_api::Kind;
 use vos_node::client::ClientError;
 use vos_wire::ingress::{Consistency, Rejection, Response};

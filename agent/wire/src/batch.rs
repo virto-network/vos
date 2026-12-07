@@ -4,19 +4,21 @@ use alloc::vec::Vec;
 use scale::{Decode, Encode};
 
 use crate::ingress::Grant;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash, RequestId, Session};
-use vos_abi::keys::Due;
-use vos_abi::message::{Await, Body};
-use vos_abi::records::{Derivation, DeviceRelease};
+use vos_agent_abi::ids::{
+    AgentId, InstanceId, MethodId, Principal, ProgramHash, RequestId, Session,
+};
+use vos_agent_abi::keys::Due;
+use vos_agent_abi::message::{Await, Body};
+use vos_agent_abi::records::{Derivation, DeviceRelease};
 
 /// A refine's work item payload: a batch through the log, a query on
 /// applied state, a batch on JAM, or a merge on a device.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Work {
-    /// Refine returns the encoded [`vos_abi::result::WorkResult`].
+    /// Refine returns the encoded [`vos_agent_abi::result::WorkResult`].
     #[codec(index = 0)]
     Batch(Batch),
-    /// Refine returns the encoded [`vos_abi::result::Outcome`] and nothing
+    /// Refine returns the encoded [`vos_agent_abi::result::Outcome`] and nothing
     /// else: a query never writes.
     #[codec(index = 1)]
     Query(Query),
@@ -25,7 +27,7 @@ pub enum Work {
     /// result and its pages.
     #[codec(index = 2)]
     Package(crate::package::Package),
-    /// Refine returns the encoded [`vos_abi::result::WorkResult`] of the
+    /// Refine returns the encoded [`vos_agent_abi::result::WorkResult`] of the
     /// merge's one step, and an empty page section, as for a batch.
     #[codec(index = 3)]
     Merge(Merge),
@@ -84,7 +86,7 @@ pub struct Query {
 pub struct Merge {
     pub time: u64,
     pub seed: [u8; 32],
-    pub origin: vos_abi::merge::Origin,
+    pub origin: vos_agent_abi::merge::Origin,
     pub instance: InstanceId,
     pub method: MethodId,
     pub arguments: Vec<u8>,
@@ -151,9 +153,9 @@ pub enum Input {
         awaiting: Option<Await>,
     },
     /// A read at window `window`'s cut, `request`, served: the encoded
-    /// [`vos_abi::served::Served`] of its rows proved at the cut, or `None`
+    /// [`vos_agent_abi::served::Served`] of its rows proved at the cut, or `None`
     /// when the cut could not prove them or they pass the target's
-    /// [`vos_abi::abi::cap::Limits::served`]. Refine runs the kernel on the
+    /// [`vos_agent_abi::abi::cap::Limits::served`]. Refine runs the kernel on the
     /// call's arguments and the served bytes, and resumes the workflow
     /// with its output, if it still awaits that request. The node puts it
     /// in a batch once its replica has built the cut.
@@ -166,7 +168,7 @@ pub enum Input {
     /// The agent's root at window `window`'s cut, `root`, for its space's
     /// representative `to`: refine sends it to the representative as a
     /// [`Body::Report`], once a window, after the latest window it reported
-    /// ([`vos_abi::keys::reported`]). The node puts it in a batch once its
+    /// ([`vos_agent_abi::keys::reported`]). The node puts it in a batch once its
     /// replica has built the cut, which it records only for a window a
     /// read waits on, or every window when the agent reports every one
     /// ([`Admin::ReportEveryWindow`]).
@@ -179,7 +181,7 @@ pub enum Input {
     /// The representative's close of window `window`: its root at its cut
     /// of the window, `rep_root`, and for each agent that asked, its row's
     /// salt and path against it. Refine sends each agent past the close
-    /// mark ([`vos_abi::keys::close_mark`]) its [`Body::Closed`]. The node
+    /// mark ([`vos_agent_abi::keys::close_mark`]) its [`Body::Closed`]. The node
     /// puts it in a batch once its replica has built the cut, at most
     /// [`crate::defaults::CLOSE_PATHS`] paths a close.
     #[codec(index = 8)]
@@ -191,8 +193,8 @@ pub enum Input {
     /// The statement `id` of one of the agent's attests at window
     /// `window`'s cut proved, its final proof the blob `proof` (its
     /// BLAKE2b-256) in the prover's blob store, the attest's record the one
-    /// whose digest is `attested` ([`vos_abi::result::Attest::digest`]):
-    /// refine records it ([`vos_abi::keys::proven`]), the first proof of an id
+    /// whose digest is `attested` ([`vos_agent_abi::result::Attest::digest`]):
+    /// refine records it ([`vos_agent_abi::keys::proven`]), the first proof of an id
     /// alone. The prover, the agent's leader, puts it in a batch once the
     /// proof is stored.
     #[codec(index = 9)]
@@ -233,7 +235,7 @@ pub struct CredentialedInput {
     /// By batch time.
     pub expires_ms: u64,
     /// The kernel's claim, its public arguments: at most
-    /// [`vos_abi::abi::cap::CLAIM`] bytes.
+    /// [`vos_agent_abi::abi::cap::CLAIM`] bytes.
     pub claim: Vec<u8>,
     /// The kernel the proof is of: a method of the credential actor for a
     /// stock guard, of `instance` for a kernel guard, whose apply runs the
@@ -268,7 +270,7 @@ pub struct Message {
 }
 
 /// The representative's close of a window as its node keeps it
-/// ([`vos_abi::keys::closing`]), once its cut's build is done: its root at the
+/// ([`vos_agent_abi::keys::closing`]), once its cut's build is done: its root at the
 /// cut, and for each agent that reported the window and whose row the cut
 /// holds, in agent order, the row's salt and a `vos_tree::BatchProof`'s
 /// encoding of it against the root. A window no agent's row reaches has
@@ -305,9 +307,9 @@ pub enum Admin {
         instance: InstanceId,
         derivation: Derivation,
         roles: Vec<(Vec<u8>, u8)>,
-        target: vos_abi::abi::cap::Target,
-        space: vos_abi::SpaceId,
-        clock: vos_abi::WindowClock,
+        target: vos_agent_abi::abi::cap::Target,
+        space: vos_agent_abi::SpaceId,
+        clock: vos_agent_abi::WindowClock,
     },
     /// Grant a principal a role in this agent, or (`None`) revoke it, as
     /// the operator posted it. A role is a byte; a package's schema names
@@ -317,7 +319,7 @@ pub enum Admin {
     /// Record the agent's cut, and report its root there, at every window
     /// (`true`), as an issuer whose verifiers demand a recent root does, or
     /// only at the windows a read waits on (`false`, the default)
-    /// ([`vos_abi::keys::every_window`]). Set on the representative, it
+    /// ([`vos_agent_abi::keys::every_window`]). Set on the representative, it
     /// anchors nothing of its own: a window is anchored for the reports of
     /// other agents its cut holds.
     #[codec(index = 2)]

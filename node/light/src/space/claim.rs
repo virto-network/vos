@@ -4,10 +4,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use vos_abi::Decode;
-use vos_abi::Encode;
-use vos_abi::ids::MethodId;
-use vos_abi::result::Outcome;
+use vos_agent_abi::Decode;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::MethodId;
+use vos_agent_abi::result::Outcome;
 use vos_wire::credentials::{self, CredentialError, Open};
 use vos_wire::homes::{self, HomesError};
 use vos_wire::personal::{Body, Entry};

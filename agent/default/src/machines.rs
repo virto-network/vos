@@ -13,7 +13,7 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-use vos_abi::abi::{Failure, code, precompile};
+use vos_agent_abi::abi::{Failure, code, precompile};
 use vos_pvm_program::{
     HALT_ADDRESS, INPUT_SIZE, PAGE_SIZE, REGISTER_COUNT, Region, StandardHeader, ZONE_SIZE,
 };

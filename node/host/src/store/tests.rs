@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use vos_abi::ids::{InstanceId, SessionId};
-use vos_abi::keys;
-use vos_abi::result::Write;
+use vos_agent_abi::ids::{InstanceId, SessionId};
+use vos_agent_abi::keys;
+use vos_agent_abi::result::Write;
 
 use super::*;
 

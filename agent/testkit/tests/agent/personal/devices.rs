@@ -1296,7 +1296,7 @@ fn the_released_r2_is_deleted_at_the_restored_devices_first_commit() {
 /// target.
 #[test]
 fn an_open_removal_is_keyed_by_its_maturity_its_signer_and_its_kind() {
-    use vos_abi::keys::{self, Transform};
+    use vos_agent_abi::keys::{self, Transform};
     use vos_testkit::programs::table_tag;
 
     let mut home = seasoned(3);

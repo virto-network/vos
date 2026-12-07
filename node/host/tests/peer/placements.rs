@@ -93,7 +93,10 @@ fn a_placement_comes_from_its_creator_then_from_its_members() {
     };
     assert_eq!(check(3, stranger), Err(Refusal::NotTheCreator));
     // A record of another space, or of none, from its very creator.
-    for space in [vos_abi::SpaceId([0xb2; 32]), vos_abi::SpaceId::NONE] {
+    for space in [
+        vos_agent_abi::SpaceId([0xb2; 32]),
+        vos_agent_abi::SpaceId::NONE,
+    ] {
         let other = CreationRecord {
             space,
             ..record.clone()

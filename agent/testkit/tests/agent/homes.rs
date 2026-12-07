@@ -10,11 +10,11 @@
 //! rate, a pool the keeper stops filling ending `PoolEmpty`.
 
 use tree::Digest;
-use vos_abi::credentials as tree;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal};
-use vos_abi::message::Body;
-use vos_abi::result::{Outcome, Outgoing, Run};
-use vos_abi::{Decode, Encode, SpaceId};
+use vos_agent_abi::credentials as tree;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
+use vos_agent_abi::message::Body;
+use vos_agent_abi::result::{Outcome, Outgoing, Run};
+use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_testkit::{World, answer};
 use vos_wire::batch::{Input, Message};
 use vos_wire::credentials::{CredentialError, Open, RootEntry, meets, open_work};

@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
-use vos_abi::keys;
-use vos_abi::records::{Workflow, WorkflowState};
-use vos_abi::result::{Attest, Outcome};
-use vos_abi::vos_anchor::{
+use vos_agent_abi::keys;
+use vos_agent_abi::records::{Workflow, WorkflowState};
+use vos_agent_abi::result::{Attest, Outcome};
+use vos_agent_abi::vos_anchor::{
     MAX_ROOT_AGE_MS, MIN_LENGTH_MS, RootKind, SpaceId, WindowClock, blake2b_256,
 };
 use vos_checker::carriers::{self, Canary, Frames, Logs, Tapped};
@@ -207,7 +207,7 @@ impl Run {
             |venue: Arc<dyn Fn(NodeNumber, SpaceId) -> Arc<dyn VenueClient> + Send + Sync>| {
                 let (prover, hooks): (Arc<dyn Prover>, _) = (prover.clone(), Arc::clone(&canary));
                 move |number: NodeNumber, config: &mut Config| {
-                    let space = vos_abi::vos_anchor::space_id(
+                    let space = vos_agent_abi::vos_anchor::space_id(
                         config.space.as_ref().unwrap().genesis().unwrap(),
                     );
                     config.venue = Some(venue(number, space));
@@ -561,7 +561,7 @@ fn replay(jam: &Jam, statement: &Statement, proof: &[u8]) -> u32 {
         let landed = jam.wire.sent()[since..].iter().find_map(|sent| {
             jam.venue
                 .statements
-                .outcome(&vos_abi::result::digest(&sent.package), &payload)
+                .outcome(&vos_agent_abi::result::digest(&sent.package), &payload)
                 .ok()
                 .flatten()
         });

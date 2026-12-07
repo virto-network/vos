@@ -7732,6 +7732,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-agent-abi"
+version = "0.1.0"
+dependencies = [
+ "vos-abi",
+ "vos-anchor",
+ "vos-pvm-codec",
+ "vos-pvm-precompiles",
+ "vos-tree",
+]
+
+[[package]]
 name = "vos-anchor"
 version = "0.1.0"
 dependencies = [
@@ -7745,7 +7756,7 @@ dependencies = [
  "async-channel",
  "async-lock",
  "futures-lite",
- "vos-abi",
+ "vos-agent-abi",
  "vos-pvm-codec",
  "vos-pvm-precompiles",
  "vos-wire",
@@ -7758,7 +7769,7 @@ dependencies = [
  "fjall",
  "hex",
  "tracing",
- "vos-abi",
+ "vos-agent-abi",
  "vos-pvm",
  "vos-wire",
 ]
@@ -7785,7 +7796,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "vos-abi",
+ "vos-agent-abi",
  "vos-api",
  "vos-exec",
  "vos-light",
@@ -7821,7 +7832,7 @@ dependencies = [
  "tokio-util",
  "tor-rtcompat",
  "vmls",
- "vos-abi",
+ "vos-agent-abi",
  "vos-api",
  "vos-exec",
  "vos-pvm",
@@ -7992,7 +8003,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.118",
- "vos-abi",
+ "vos-agent-abi",
 ]
 
 [[package]]
@@ -8002,7 +8013,7 @@ dependencies = [
  "blake2 0.10.6",
  "ed25519-dalek",
  "tempfile",
- "vos-abi",
+ "vos-agent-abi",
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-tree",
@@ -8021,7 +8032,7 @@ dependencies = [
 name = "vos-wire"
 version = "0.1.0"
 dependencies = [
- "vos-abi",
+ "vos-agent-abi",
  "vos-pvm-codec",
  "vos-pvm-precompiles",
  "vos-sdk-macros",

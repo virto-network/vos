@@ -19,9 +19,9 @@
 //! build never enables.
 
 #[cfg(feature = "release")]
-use vos_abi::ids::MethodId;
-use vos_abi::records::Derivation;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::MethodId;
+use vos_agent_abi::records::Derivation;
+use vos_agent_abi::{Decode, Encode};
 use vos_pvm::pool::CodeHash;
 
 /// The transpiler's version whose packages this light node installs: the

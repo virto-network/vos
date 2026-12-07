@@ -6,13 +6,12 @@ use super::price;
 use crate::defaults::MAX_HANDLER_GAS;
 use crate::ids::MethodId;
 
-pub const REQUEST: usize = 64 << 10;
+pub use vos_abi::abi::cap::*;
+
 /// A proven call's claim, its kernel's public arguments (a spend's are
 /// about 240 bytes): the log carries it, and a kernel guard's handler takes
 /// it before the call's arguments, which are at most [`REQUEST`] less it.
 pub const CLAIM: usize = 1 << 10;
-/// The largest package an install carries, the ELF a derivation reads.
-pub const MAX_ELF: usize = 64 << 20;
 pub const REPLY: usize = 64 << 10;
 pub const KEY: usize = 1 << 10;
 /// An ordered table's key: a tree path through it is then at most
@@ -31,11 +30,6 @@ pub const STORED_ROW: usize = 8 + crate::keys::TABLE_PREFIX + 16 + 2 * KEY + 2 +
 pub const MESSAGES: usize = 16;
 pub const MESSAGE: usize = 64 << 10;
 pub const ATTESTS: usize = 16;
-/// The rows a read at a window's cut is served, inline in its
-/// `vos_wire::batch::Input::Resume`: about 155 rows of a million-row map,
-/// whose proofs take about 2,970 compressions, within a kernel's bound on
-/// JAM.
-pub const SERVED: usize = 128 << 10;
 /// What an attest at a window's cut counts against [`Limits::attests`]: its
 /// witness input holds the served rows too, so it weighs two plain ones.
 pub const AT_CUT: usize = 2;

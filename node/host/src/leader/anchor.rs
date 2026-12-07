@@ -32,9 +32,9 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::Signer;
-use vos_abi::ids::AgentId;
-use vos_abi::keys;
-use vos_abi::vos_anchor::{Anchor, RootKind};
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::keys;
+use vos_agent_abi::vos_anchor::{Anchor, RootKind};
 use vos_venue::{AnchorOutcome, Held};
 use vos_wire::peer::{NodeNumber, PeerMessage};
 

@@ -17,9 +17,9 @@ use cipher_clerk::conventions::PseudoAccount;
 use cipher_clerk::ids::JournalId;
 use cipher_clerk::kernel::Value;
 use cipher_clerk::types::{Account, Layer};
-use vos_abi::result::Attest;
-use vos_abi::served::Served;
-use vos_abi::{Encode, SpaceId};
+use vos_agent_abi::result::Attest;
+use vos_agent_abi::served::Served;
+use vos_agent_abi::{Encode, SpaceId};
 use vos_pvm_prover::kernel::KernelTrace;
 use vos_pvm_prover::segment::segment_bounds_budgeted;
 

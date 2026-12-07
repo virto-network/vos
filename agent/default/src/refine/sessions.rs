@@ -4,11 +4,11 @@
 
 use alloc::collections::BTreeMap;
 
-use vos_abi::abi::Refusal;
-use vos_abi::ids::{Session, SessionId, SessionRef};
-use vos_abi::keys;
-use vos_abi::records::SessionMark;
-use vos_abi::result::InputRef;
+use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::ids::{Session, SessionId, SessionRef};
+use vos_agent_abi::keys;
+use vos_agent_abi::records::SessionMark;
+use vos_agent_abi::result::InputRef;
 use vos_wire::batch::Request;
 use vos_wire::defaults;
 

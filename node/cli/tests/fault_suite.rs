@@ -33,8 +33,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use vos_abi::ids::AgentId;
-use vos_abi::keys;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::keys;
 use vos_checker::processes::relay::Link;
 use vos_checker::processes::{Options, PROCESS_WAIT, Processes};
 use vos_checker::programs::package;

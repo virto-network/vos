@@ -13,10 +13,10 @@
 
 use crate::common;
 
-use vos_abi::Encode;
-use vos_abi::abi::cap::Target;
-use vos_abi::ids::{AgentId, InstanceId, Principal, ProgramHash};
-use vos_abi::result::Attest;
+use vos_agent_abi::Encode;
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::ids::{AgentId, InstanceId, Principal, ProgramHash};
+use vos_agent_abi::result::Attest;
 use vos_pvm::instruction::Opcode;
 use vos_pvm_compiler::shape as derived_shape;
 use vos_pvm_prover::chip_idx;
@@ -39,7 +39,7 @@ const GAS: u64 = 100_000_000;
 /// it.
 struct Kernel {
     blob: Vec<u8>,
-    record: vos_abi::records::Kernel,
+    record: vos_agent_abi::records::Kernel,
     trace: KernelTrace,
 }
 
@@ -134,7 +134,7 @@ fn kernel(name: &str, values: &[u64]) -> Kernel {
 }
 
 /// The derivation's chips are the AIR's (their order is one table,
-/// `vos_abi::records::segment_chip`): the chips every proof holds, and,
+/// `vos_agent_abi::records::segment_chip`): the chips every proof holds, and,
 /// opcode by opcode, the chips a step of it activates.
 #[test]
 fn derive_reads_the_airs_chips() {
@@ -261,8 +261,8 @@ fn a_proof_missing_a_chip_is_refused() {
         .unwrap();
     let kernel = Kernel {
         trace: trace_kernel(&blob, &[], GAS).expect("halts"),
-        record: vos_abi::records::Kernel {
-            method: vos_abi::ids::MethodId(1),
+        record: vos_agent_abi::records::Kernel {
+            method: vos_agent_abi::ids::MethodId(1),
             program: ProgramHash::of(&blob),
             image_root,
             shape: record,

@@ -2124,7 +2124,7 @@ counts as conjectured / proven (the least term) at the reference shape
 - the `Statement`;
 - the final proof.
 
-`Attest` (`pvm/abi/src/result.rs`) is `{ program, window,
+`Attest` (`agent/abi/src/result.rs`) is `{ program, window,
 witness_input, output, public_args, roots }`:
 - **`window`:** the window whose cut it read at, for a read at a cut;
   none for a plain attest;

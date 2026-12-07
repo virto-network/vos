@@ -5,7 +5,7 @@
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use vmls::{Expected, Kind};
-use vos_abi::Decode;
+use vos_agent_abi::Decode;
 use vos_wire::ingress::CallMessage;
 use vos_wire::personal::{
     AdminCall, Attached, Body, DeviceId, Effect, Entry, Op, OpState, Place, Policy, Signer,

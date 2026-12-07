@@ -85,8 +85,8 @@ extern crate alloc;
 
 use alloc::collections::BTreeMap;
 
-use vos_abi::credentials as tree;
-use vos_abi::credentials::{DEPTH, Digest, EMPTY, Words};
+use vos_agent_abi::credentials as tree;
+use vos_agent_abi::credentials::{DEPTH, Digest, EMPTY, Words};
 use vos_sdk::p2::{self, InPlace, Secret, Tag, TagHash};
 use vos_sdk::prelude::*;
 use vos_wire::credentials::{

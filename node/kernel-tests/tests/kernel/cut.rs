@@ -11,17 +11,17 @@ use std::sync::Arc;
 use cipher_clerk::kernel::Value;
 use cipher_clerk::types::Account;
 use ed25519_dalek::{Signer, SigningKey};
-use vos_abi::abi::cap::Target;
-use vos_abi::abi::{AttestError, Failure};
-use vos_abi::ids::{AgentId, InstanceId, MapId, Principal, ProgramHash, RequestId};
-use vos_abi::keys::{self, Transform};
-use vos_abi::message::Body;
-use vos_abi::records::{PendingRead, WorkflowState};
-use vos_abi::result::{Attest, KernelReturn, Outcome};
-use vos_abi::served::{Served, representative_row};
-use vos_abi::vos_anchor::venue::{AnchorRefusal, Anchoring};
-use vos_abi::vos_anchor::{Anchor, RootKind, RootRead, SpaceGenesis, VenueId, space_root};
-use vos_abi::{Decode, Encode, SpaceId, WindowClock};
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::abi::{AttestError, Failure};
+use vos_agent_abi::ids::{AgentId, InstanceId, MapId, Principal, ProgramHash, RequestId};
+use vos_agent_abi::keys::{self, Transform};
+use vos_agent_abi::message::Body;
+use vos_agent_abi::records::{PendingRead, WorkflowState};
+use vos_agent_abi::result::{Attest, KernelReturn, Outcome};
+use vos_agent_abi::served::{Served, representative_row};
+use vos_agent_abi::vos_anchor::venue::{AnchorRefusal, Anchoring};
+use vos_agent_abi::vos_anchor::{Anchor, RootKind, RootRead, SpaceGenesis, VenueId, space_root};
+use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_pvm_prover::core::step::CompactStep;
 use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::kernel::{KernelTrace, trace_kernel};
@@ -330,7 +330,7 @@ pub fn read_live(
 }
 
 /// `actor`'s kernel that made `attest`, and its install's record of it.
-pub fn kernel_of(actor: &str, attest: &Attest) -> (Vec<u8>, vos_abi::records::Kernel) {
+pub fn kernel_of(actor: &str, attest: &Attest) -> (Vec<u8>, vos_agent_abi::records::Kernel) {
     let derived = derived(actor);
     let install = derived.derivation();
     let blob = derived
@@ -432,7 +432,7 @@ pub fn prove_at_first_class(
 pub fn prove_whole(
     name: &str,
     blob: &[u8],
-    record: &vos_abi::records::Kernel,
+    record: &vos_agent_abi::records::Kernel,
     trace: &KernelTrace,
     cut: usize,
 ) -> (KernelProgram, NodeRun, usize, Totals) {

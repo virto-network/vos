@@ -44,9 +44,9 @@ use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
 use rayon::prelude::*;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal};
-use vos_abi::result::Outcome;
-use vos_abi::{Encode, SpaceId, WindowClock};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Encode, SpaceId, WindowClock};
 use vos_checker::calls::installed;
 use vos_checker::programs::{Programs, actor, method, package, program, program_elf};
 use vos_light::{Call, DeviceProgram, Prover, ProverConfig, Threads};

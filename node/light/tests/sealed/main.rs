@@ -22,9 +22,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ed25519_dalek::SigningKey;
-use vos_abi::ids::{InstanceId, MethodId};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{InstanceId, MethodId};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_light::personal::{
     Answer, Frontier, Link, SealedSync, SyncError, Unusable, Waiting, open_recovery, recovery_key,
 };
@@ -76,7 +76,7 @@ fn set(light: &Light, instance: InstanceId, key: u64, value: u64) {
 fn count(light: &Light, instance: InstanceId, key: u64) -> Option<u64> {
     let outcome = light
         .query(
-            vos_abi::ids::Principal::Client([0xd1; 32]),
+            vos_agent_abi::ids::Principal::Client([0xd1; 32]),
             instance,
             method("count"),
             key.encode(),

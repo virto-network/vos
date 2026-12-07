@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use vos_abi::ids::AgentId;
+use vos_agent_abi::ids::AgentId;
 use vos_node::client;
 
 use crate::{at, key_bytes};

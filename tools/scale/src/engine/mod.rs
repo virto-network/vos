@@ -26,9 +26,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use smol::{LocalExecutor, Timer};
-use vos_abi::Encode;
-use vos_abi::ids::{AgentId, InstanceId, WorkflowId};
-use vos_abi::result::Outcome;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::{AgentId, InstanceId, WorkflowId};
+use vos_agent_abi::result::Outcome;
 use vos_api::Kind as ApiKind;
 use vos_node::client::{Target, signed_workflow_read, workflow_read_not_after};
 use vos_wire::ingress::{Consistency, Response, WorkflowStatus};

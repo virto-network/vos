@@ -14,7 +14,7 @@ quic = ["dep:quinn"]
 
 [dependencies]
 scale = { package = "vos-pvm-codec", path = "../../pvm/codec", default-features = false }
-vos-abi = { workspace = true }
+vos-agent-abi = { workspace = true }
 vos-wire = { workspace = true }
 # The enrollment check's hash.
 vos-pvm-precompiles = { workspace = true }

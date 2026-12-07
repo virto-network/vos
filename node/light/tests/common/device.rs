@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 
 use ed25519_dalek::SigningKey;
 use merkle_crdt::{Author, Node};
-use vos_abi::Decode;
-use vos_abi::ids::{InstanceId, MethodId, Principal};
-use vos_abi::result::Outcome;
+use vos_agent_abi::Decode;
+use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
+use vos_agent_abi::result::Outcome;
 use vos_light::group::{Archive, archive};
 use vos_light::release::Package;
 use vos_light::sync::{self, Blake2b256, Cid, Ops};

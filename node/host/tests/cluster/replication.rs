@@ -6,9 +6,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use vos_abi::abi::Refusal;
-use vos_abi::ids::AgentId;
-use vos_abi::{Encode, SpaceId, WindowClock, keys};
+use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::{Encode, SpaceId, WindowClock, keys};
 use vos_checker::calls::done;
 use vos_checker::hooks::carries;
 use vos_checker::programs::actor;

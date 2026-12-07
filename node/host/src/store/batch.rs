@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 
 use fjall::PersistMode;
-use vos_abi::Encode;
-use vos_abi::ids::AgentId;
-use vos_abi::result::Write;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::result::Write;
 use vos_wire::peer::{CreationRecord, Placement};
 
 use super::keys::{

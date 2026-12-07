@@ -2,7 +2,7 @@
 //! each resolved by its name in the built actor's schema: a handler
 //! renamed, or one host code names and the actor lacks, fails here.
 
-use vos_abi::ids::MethodId;
+use vos_agent_abi::ids::MethodId;
 use vos_testkit::programs::{program, schema};
 
 fn resolves(name: &str, all: &[(&str, MethodId)]) {

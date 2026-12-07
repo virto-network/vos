@@ -22,9 +22,9 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use vos_abi::credentials::Digest as Bytes;
-use vos_abi::ids::{InstanceId, MethodId};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::credentials::Digest as Bytes;
+use vos_agent_abi::ids::{InstanceId, MethodId};
+use vos_agent_abi::{Decode, Encode};
 use vos_wire::credentials::{meets, open_work};
 use vos_wire::homes;
 use vos_wire::personal::{Body, Entry, Kit, NewDevice};

@@ -4,13 +4,7 @@
 /// own ([`crate::keys::due`]), so a backlog of them never holds a
 /// session's or a workflow's row back.
 pub const SWEEP_BINDINGS: usize = 64;
-/// A handler's gas limit when its schema declares none: about 330
-/// gets, 150 puts or 5,000 register-only operations, or about 16,000
-/// BLAKE2b compressions.
-pub const HANDLER_GAS: u64 = 10_000_000;
-/// The most gas a handler's schema may request: node policy, which
-/// the agent and the testkit read here.
-pub const MAX_HANDLER_GAS: u64 = 100_000_000;
+pub use vos_abi::schema::{HANDLER_GAS, MAX_HANDLER_GAS};
 /// Gas the agent accounts for serving one precompile call of an inner
 /// machine, beyond the price the machine pays: the exit, the copies in
 /// and out, and the computation, natively on a VOS node (about 5,000 in

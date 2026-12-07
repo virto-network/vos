@@ -16,8 +16,8 @@ use scale::{Decode, Encode};
 
 use crate::batch::{CredentialedInput, Message};
 use crate::ingress::{Call, Response};
-use vos_abi::SpaceId;
-use vos_abi::ids::{AgentId, ProgramHash};
+use vos_agent_abi::SpaceId;
+use vos_agent_abi::ids::{AgentId, ProgramHash};
 
 /// A node of the space: the 8-bit node part of an agent id.
 pub type NodeNumber = u8;

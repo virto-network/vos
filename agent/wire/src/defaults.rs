@@ -20,7 +20,7 @@ pub const SWEEP_LIMIT: usize = 32;
 /// batch of the last `CREDENTIAL_HORIZON_MS` and `BINDING_KEPT_MS`. A batch
 /// listing more is cut short before the first past it, which the leader
 /// sends again.
-pub const BATCH_CREDENTIALED: usize = vos_abi::defaults::SWEEP_BINDINGS;
+pub const BATCH_CREDENTIALED: usize = vos_agent_abi::defaults::SWEEP_BINDINGS;
 /// The most sessions an agent holds: more are refused until some are
 /// collected.
 pub const MAX_SESSIONS: u64 = 1 << 16;
@@ -34,15 +34,15 @@ pub const MAX_CUTS: u64 = 32;
 /// and close rows: a cut recording window `w` deletes those of every window
 /// before `w − CUT_KEEP`. It covers a read's whole life, to its deadline. A
 /// consensus constant, on every host.
-pub const CUT_KEEP: u64 = vos_abi::defaults::READ_WINDOWS;
+pub const CUT_KEEP: u64 = vos_agent_abi::defaults::READ_WINDOWS;
 /// The most paths one of the representative's closes sends, a message
 /// each, within every target's messages a step
-/// ([`vos_abi::abi::cap::Limits::messages`]): a window whose agents asked for
+/// ([`vos_agent_abi::abi::cap::Limits::messages`]): a window whose agents asked for
 /// more goes in several.
 pub const CLOSE_PATHS: usize = 8;
 
 // A close's paths, a message each, fit a step on every target.
-const _: () = assert!(CLOSE_PATHS <= vos_abi::abi::cap::JAM.messages);
+const _: () = assert!(CLOSE_PATHS <= vos_agent_abi::abi::cap::JAM.messages);
 
 // An expired session's batch time is past its t0 plus the skew: it was
 // created within the skew of t0, so a collected session can never be
@@ -64,8 +64,8 @@ pub const REFINE_GAS: u64 = 1_000_000_000;
 /// earlier steps left covers its reserve, its handler's limit and the
 /// finish, and it takes its reserve, the gas its handler used, the
 /// installed records it read first, and its served precompiles'
-/// [`PRECOMPILE_SERVING`](vos_abi::defaults::PRECOMPILE_SERVING) or
-/// [`POSEIDON2_SERVING`](vos_abi::defaults::POSEIDON2_SERVING). So every host
+/// [`PRECOMPILE_SERVING`](vos_agent_abi::defaults::PRECOMPILE_SERVING) or
+/// [`POSEIDON2_SERVING`](vos_agent_abi::defaults::POSEIDON2_SERVING). So every host
 /// dispatches the same steps.
 pub const STEP_RESERVE: u64 = 300_000;
 /// The same for an input that runs no handler: an acknowledgement, a
@@ -142,7 +142,7 @@ pub fn batch_start(batch: &crate::batch::Batch, len: usize) -> u64 {
 /// with no less, so every batch makes progress, and every workflow's
 /// step can run.
 pub const fn min_refine_gas(max_inputs: usize) -> u64 {
-    use vos_abi::abi::cap;
+    use vos_agent_abi::abi::cap;
     let handler = STEP_RESERVE + RECORD_BYTE * cap::STEP_WRITES as u64;
     let workflow = WORKFLOW_RESERVE
         + ARM_PAGE * cap::WORKFLOW_PAGES as u64
@@ -159,7 +159,7 @@ pub const fn min_refine_gas(max_inputs: usize) -> u64 {
     SWEEP_RESERVE
         + INPUT_RESERVE * max_inputs.saturating_sub(1) as u64
         + first
-        + vos_abi::defaults::MAX_HANDLER_GAS
+        + vos_agent_abi::defaults::MAX_HANDLER_GAS
         + FINISH_RESERVE
 }
 
@@ -226,7 +226,7 @@ const _: () = assert!(min_refine_gas(256) <= REFINE_GAS);
 /// acquiring its machine at its counter, and writing its record and
 /// rows back. Measured by the testkit's
 /// `the_workflow_reserves_cover_the_agents_own_work`. What a step takes
-/// of its batch's budget in all: [`vos_abi::abi::cap::STEP_PAGES`].
+/// of its batch's budget in all: [`vos_agent_abi::abi::cap::STEP_PAGES`].
 pub const WORKFLOW_RESERVE: u64 = 400_000;
 /// The same per page its program may write, which every step arms
 /// read-only and a pool prices a machine by.
@@ -236,7 +236,7 @@ pub const ARM_PAGE: u64 = 200;
 /// base, hashed, in software on JAM, and compressed. About 340,000 on
 /// a VOS node and 830,000 on JAM for a page of random bytes, which
 /// compress the slowest. How many a step writes:
-/// [`vos_abi::abi::cap::STEP_PAGES`].
+/// [`vos_agent_abi::abi::cap::STEP_PAGES`].
 pub const WRITTEN_PAGE: u64 = 1_100_000;
 /// The same per page a step restores: read, decompressed, hashed, in
 /// software on JAM, and written back. About 230,000 on a VOS node and

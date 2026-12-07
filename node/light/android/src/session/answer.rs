@@ -3,7 +3,7 @@
 
 //! What a node's answer to a credentialed call refused.
 
-use vos_abi::abi;
+use vos_agent_abi::abi;
 use vos_light::wire;
 use vos_wire::ingress::{CredentialRefusal, Response};
 
@@ -27,7 +27,7 @@ pub(super) fn root_refused(answer: &[u8]) -> Option<bool> {
 
 /// The node's refusal an answer's body carries, if it is one.
 pub(super) fn node_refusal(body: &[u8]) -> Option<abi::Refusal> {
-    match <Response as vos_abi::Decode>::decode_exact(body) {
+    match <Response as vos_agent_abi::Decode>::decode_exact(body) {
         Some(Response::Refused(refusal)) => Some(refusal),
         _ => None,
     }

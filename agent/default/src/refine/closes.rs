@@ -7,14 +7,14 @@
 
 use alloc::vec::Vec;
 
-use vos_abi::ids::AgentId;
-use vos_abi::message::Body;
-use vos_abi::result::{CommittedWrite, InputRef, Outcome, Outgoing, Run, Write};
-use vos_abi::served::{
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::message::Body;
+use vos_agent_abi::result::{CommittedWrite, InputRef, Outcome, Outgoing, Run, Write};
+use vos_agent_abi::served::{
     AgentRoot, ClosedRow, REPORTS_KEPT, REPRESENTATIVE, representative_ask, representative_row,
 };
-use vos_abi::vos_anchor::RootKind;
-use vos_abi::{Decode, Encode, SpaceId, WindowClock, keys};
+use vos_agent_abi::vos_anchor::RootKind;
+use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock, keys};
 use vos_wire::batch::AgentPath;
 use vos_wire::defaults;
 

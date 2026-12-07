@@ -3,8 +3,8 @@
 //! the kit or by another device, and a commit now.
 
 use ed25519_dalek::Signer as _;
-use vos_abi::Encode;
-use vos_abi::ids::MethodId;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::MethodId;
 use vos_wire::personal::{
     AdminClass, Attached, Attestation, Candidacy, DeviceView, NewAdmin, Overview, PersonalError,
     Place, Recorded, Standing, Status, method,

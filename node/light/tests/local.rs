@@ -15,10 +15,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use ed25519_dalek::SigningKey;
 use merkle_crdt::Author;
-use vos_abi::abi::Failure;
-use vos_abi::ids::{InstanceId, MethodId};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::{InstanceId, MethodId};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_light::release::Package;
 use vos_light::sync::{Call, Hold, Op, Quarantine};
 use vos_light::{Config, Disk, Error, Light, MAX_ARGUMENTS};
@@ -375,7 +375,7 @@ fn invalid_operations_are_quarantined_never_applied_and_reported() {
     let new: Vec<_> = after.iter().filter(|row| !before.contains(row)).collect();
     let quarantined_rows = new
         .iter()
-        .filter(|(key, _)| key.starts_with(&vos_abi::keys::quarantined_op_prefix(BOOK)))
+        .filter(|(key, _)| key.starts_with(&vos_agent_abi::keys::quarantined_op_prefix(BOOK)))
         .count();
     assert_eq!(quarantined_rows, 4);
     let replayed = device.light.replay(BOOK).unwrap();

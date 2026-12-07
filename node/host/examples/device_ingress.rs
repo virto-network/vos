@@ -28,11 +28,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
-use vos_abi::credentials as tree;
-use vos_abi::credentials::{Tag, Words};
-use vos_abi::ids::{AgentId, InstanceId, Principal};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode, SpaceId, WindowClock};
+use vos_agent_abi::credentials as tree;
+use vos_agent_abi::credentials::{Tag, Words};
+use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_checker::calls::installed;
 use vos_checker::programs::{Programs, actor, method, package, program, program_elf};
 use vos_light::{DEVICE_FORMAT, DeviceProgram, Prover, ProverConfig, Threads};
@@ -275,7 +275,7 @@ fn main() {
     let served = start();
     std::fs::write(
         options.dir.join("auth.device"),
-        vos_abi::Encode::encode(&device),
+        vos_agent_abi::Encode::encode(&device),
     )
     .expect("the release artifact written");
     let prover = options.prove.then(|| {

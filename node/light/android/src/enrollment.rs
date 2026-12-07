@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::{Decode, Encode};
 
 use crate::kept::Kept;
 use crate::source::Reference;

@@ -7,13 +7,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use vos_abi::abi::surface::LOST;
-use vos_abi::abi::{Failure, Refusal, cap, code};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash, Session, SessionId};
-use vos_abi::jam::{AccumulateInput, Operand, RefineArgs};
-use vos_abi::records::{DeviceRelease, Installed, SessionMark, unstored};
-use vos_abi::result::{Outcome, Run, Step, WorkResult};
-use vos_abi::{Decode, Encode, keys};
+use vos_agent_abi::abi::surface::LOST;
+use vos_agent_abi::abi::{Failure, Refusal, cap, code};
+use vos_agent_abi::ids::{
+    AgentId, InstanceId, MethodId, Principal, ProgramHash, Session, SessionId,
+};
+use vos_agent_abi::jam::{AccumulateInput, Operand, RefineArgs};
+use vos_agent_abi::records::{DeviceRelease, Installed, SessionMark, unstored};
+use vos_agent_abi::result::{Outcome, Run, Step, WorkResult};
+use vos_agent_abi::{Decode, Encode, keys};
 use vos_pvm::accumulate_host::AccumulateContext;
 use vos_pvm::inner::gp_call::HISTORICAL_LOOKUP;
 use vos_pvm::pool::{CodeHash, MachinePool};

@@ -14,9 +14,9 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use vos_abi::ids::{AgentId, InstanceId, MethodId};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode, WindowClock, keys};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode, WindowClock, keys};
 use vos_checker::calls::install_at_leader;
 use vos_checker::programs::{actor, package, schema};
 use vos_checker::rounds::{ASKED, ROUNDS, Rounds, TOLD};

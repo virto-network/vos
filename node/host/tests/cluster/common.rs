@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use smol::future::FutureExt;
 use vnet::memory::Endpoint;
 use vnet::{Arrivals, Class, Network};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode, WindowClock};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode, WindowClock};
 use vos_checker::calls::{done, install_at_leader};
 use vos_checker::hub::Numbered;
 use vos_checker::programs::Programs;
@@ -404,7 +404,7 @@ impl Cluster {
         });
         self.install_package(
             agent,
-            vos_abi::served::REPRESENTATIVE,
+            vos_agent_abi::served::REPRESENTATIVE,
             &vos_checker::programs::program_package("vos-representative"),
         );
         agent

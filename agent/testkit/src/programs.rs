@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
-use vos_abi::ids::{MethodId, ProgramHash};
-use vos_abi::records::Derivation;
-use vos_abi::schema::Schema;
+use vos_agent_abi::ids::{MethodId, ProgramHash};
+use vos_agent_abi::records::Derivation;
+use vos_agent_abi::schema::Schema;
 use vos_pvm_compiler::Derived;
 
 /// The repository's root.
@@ -252,7 +252,7 @@ impl Programs {
 /// The tag of an actor's table or committed map named `name`, as
 /// `#[actor]` derives it.
 pub fn table_tag(name: &str) -> u32 {
-    vos_abi::ids::derive_id("vos/table/", name)
+    vos_agent_abi::ids::derive_id("vos/table/", name)
 }
 
 /// The schema `program` carries.

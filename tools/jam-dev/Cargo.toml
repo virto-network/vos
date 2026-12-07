@@ -34,5 +34,5 @@ vos-statement = { workspace = true, features = ["fixtures"] }
 vos-statement-service = { workspace = true }
 vos-tree = { workspace = true }
 vos-venue = { workspace = true }
-vos-abi = { workspace = true }
+vos-agent-abi = { workspace = true }
 vos-wire = { workspace = true }

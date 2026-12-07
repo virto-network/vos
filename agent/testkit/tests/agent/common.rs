@@ -2,10 +2,10 @@
 //! in the reference model alike, and what the differential tests compare
 //! of a batch's steps.
 
-use vos_abi::abi::cap::Target;
-use vos_abi::ids::{InstanceId, MethodId, Principal, ProgramHash, Session, SessionRef};
-use vos_abi::result::{InputRef, Outcome, Run, Step, WorkResult, Write};
-use vos_abi::{Encode, SpaceId, WindowClock};
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::ids::{InstanceId, MethodId, Principal, ProgramHash, Session, SessionRef};
+use vos_agent_abi::result::{InputRef, Outcome, Run, Step, WorkResult, Write};
+use vos_agent_abi::{Encode, SpaceId, WindowClock};
 use vos_pvm_compiler::Derived;
 use vos_testkit::model::{Model, Step as KitStep};
 pub use vos_testkit::node::{
@@ -87,8 +87,8 @@ impl Actors {
             derivation: derived("ledger").derivation(),
             roles: vec![(b"minter".to_vec(), MINTER)],
             target,
-            space: vos_abi::SpaceId::NONE,
-            clock: vos_abi::WindowClock::DEFAULT,
+            space: vos_agent_abi::SpaceId::NONE,
+            clock: vos_agent_abi::WindowClock::DEFAULT,
         })
     }
 
@@ -174,8 +174,8 @@ pub fn install_for(target: Target, instance: InstanceId, program: ProgramHash) -
         derivation: bare(program),
         roles: vec![],
         target,
-        space: vos_abi::SpaceId::NONE,
-        clock: vos_abi::WindowClock::DEFAULT,
+        space: vos_agent_abi::SpaceId::NONE,
+        clock: vos_agent_abi::WindowClock::DEFAULT,
     })
 }
 

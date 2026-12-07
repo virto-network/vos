@@ -13,10 +13,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vos_abi::Decode;
-use vos_abi::ids::{AgentId, Principal, WorkflowId};
-use vos_abi::keys;
-use vos_abi::records::{Workflow, WorkflowHead, WorkflowState, unstored};
+use vos_agent_abi::Decode;
+use vos_agent_abi::ids::{AgentId, Principal, WorkflowId};
+use vos_agent_abi::keys;
+use vos_agent_abi::records::{Workflow, WorkflowHead, WorkflowState, unstored};
 use vos_wire::ingress::{Consistency, Response, WorkflowStatus};
 
 use crate::node::Inner;
@@ -141,9 +141,9 @@ fn status(record: &WorkflowHead, reader: Principal) -> WorkflowStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vos_abi::Encode;
-    use vos_abi::ids::{InstanceId, MethodId, ProgramHash};
-    use vos_abi::result::Outcome;
+    use vos_agent_abi::Encode;
+    use vos_agent_abi::ids::{InstanceId, MethodId, ProgramHash};
+    use vos_agent_abi::result::Outcome;
 
     /// The head of a record of `owner`'s workflow in `state`.
     fn record(owner: Principal, state: WorkflowState) -> WorkflowHead {
@@ -160,7 +160,7 @@ mod tests {
             waiter: None,
             state,
             snapshot: None,
-            target: vos_abi::abi::cap::Target::Vos,
+            target: vos_agent_abi::abi::cap::Target::Vos,
             stored: 0,
         };
         WorkflowHead::decode(&record.encode()).unwrap().0

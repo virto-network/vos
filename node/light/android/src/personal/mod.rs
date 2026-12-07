@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use vos_abi::ids::InstanceId;
+use vos_agent_abi::ids::InstanceId;
 use vos_light::group::Alarm;
 use vos_light::route::{Purpose, Route};
 use vos_light::space::{self, AdminKey, Approval, Card, Enrolled, Error, Host, Proof};

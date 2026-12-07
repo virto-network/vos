@@ -11,9 +11,9 @@ mod placements;
 mod wire;
 
 use proptest::prelude::*;
-use vos_abi::Encode;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash, Session};
-use vos_abi::result::Outcome;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash, Session};
+use vos_agent_abi::result::Outcome;
 use vos_node::net;
 use vos_node::peer::{self, Drops, Refusal, decode, from_wire, to_wire};
 use vos_wire::ingress::{Call, Response};
@@ -68,7 +68,7 @@ fn forward() -> PeerMessage {
 
 const SPACE: [NodeNumber; 4] = [1, 2, 3, 4];
 /// The space's id.
-const OURS: vos_abi::SpaceId = vos_abi::SpaceId([0xa1; 32]);
+const OURS: vos_agent_abi::SpaceId = vos_agent_abi::SpaceId([0xa1; 32]);
 
 /// A placement of `replicas`, the configuration before it `before`,
 /// announced at `term` and `index`, committed or not, and not joint.

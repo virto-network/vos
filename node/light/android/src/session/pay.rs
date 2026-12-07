@@ -10,7 +10,7 @@
 
 use std::time::Instant;
 
-use vos_abi::ids::MethodId;
+use vos_agent_abi::ids::MethodId;
 use vos_light::wire;
 use vos_wire::ingress::CredentialRefusal;
 
@@ -56,7 +56,7 @@ enum Settles {
 }
 
 fn settles(answer: &[u8]) -> Settles {
-    use vos_abi::abi::Refusal as Node;
+    use vos_agent_abi::abi::Refusal as Node;
     match wire::credentialed_answer(answer) {
         Ok(wire::Answer::Ran { .. }) => Settles::Ran,
         Ok(wire::Answer::Expiry { now }) => Settles::ProveAgain(Some(now)),
@@ -349,7 +349,7 @@ impl Session {
             (
                 pending.instance,
                 MethodId(vos_light::method_id("paid")),
-                vos_abi::Encode::encode(&external),
+                vos_agent_abi::Encode::encode(&external),
             ),
             now + super::EXPIRY_MS,
             vos_wire::ingress::Consistency::Linearizable,

@@ -9,7 +9,7 @@
 //! on its own evidence alone.
 
 use ed25519_dalek::SigningKey;
-use vos_abi::Encode;
+use vos_agent_abi::Encode;
 use vos_light::group::{Alarm, Course, DeviceGroup, Event, GroupError, Remedy, Restored, Why};
 use vos_light::kit::KitKey;
 use vos_wire::personal::{

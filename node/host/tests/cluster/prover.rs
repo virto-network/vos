@@ -18,9 +18,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use vos_abi::ids::{AgentId, Session};
-use vos_abi::result::{Attest, Outcome};
-use vos_abi::{Decode, keys};
+use vos_agent_abi::ids::{AgentId, Session};
+use vos_agent_abi::result::{Attest, Outcome};
+use vos_agent_abi::{Decode, keys};
 use vos_checker::stays;
 use vos_node::{Config, Node};
 use vos_node_prover::{FORMAT, Job, Options, Prover, State, StatementError};

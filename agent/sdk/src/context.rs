@@ -10,11 +10,11 @@ use core::time::Duration;
 
 use alloc::vec::Vec;
 
-use vos_abi::abi::{AttestError, Failure};
-use vos_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};
-use vos_abi::message::Answer;
-use vos_abi::result::Attested;
-use vos_abi::{Decode, DecodeError, Encode, keys};
+use vos_agent_abi::abi::{AttestError, Failure};
+use vos_agent_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};
+use vos_agent_abi::message::Answer;
+use vos_agent_abi::result::Attested;
+use vos_agent_abi::{Decode, DecodeError, Encode, keys};
 
 use crate::host;
 use crate::state::{self, New, Tables};

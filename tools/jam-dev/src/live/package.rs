@@ -14,7 +14,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::json;
-use vos_abi::result::digest;
+use vos_agent_abi::result::digest;
 use vos_tree::Hash;
 
 use super::rpc::decoded;

@@ -43,8 +43,8 @@
 //! No push-notification token is given to any space (§8, L3).
 
 use ed25519_dalek::Signer as _;
-use vos_abi::ids::{InstanceId, MethodId};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{InstanceId, MethodId};
+use vos_agent_abi::{Decode, Encode};
 use vos_wire::personal::{
     Attached, Body, DeviceId, DeviceView, Entry, Op, Overview, PersonalError, Recorded, Signer,
     Vote, Voted, method,

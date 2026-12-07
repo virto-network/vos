@@ -22,11 +22,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use vos_abi::Encode;
-use vos_abi::ids::{AgentId, InstanceId, MapId};
-use vos_abi::keys::{self, Transform};
-use vos_abi::records::{stored, versioned};
-use vos_abi::result::Write;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::{AgentId, InstanceId, MapId};
+use vos_agent_abi::keys::{self, Transform};
+use vos_agent_abi::records::{stored, versioned};
+use vos_agent_abi::result::Write;
 use vos_checker::crash::{Round, Rounds, journal};
 use vos_node::NoHooks;
 use vos_node::roots::{self, Build};

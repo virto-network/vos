@@ -35,10 +35,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use vos_abi::ids::{AgentId, MapId};
-use vos_abi::keys;
-use vos_abi::records::{unstored, unversioned};
-use vos_abi::{Decode, Encode, scale};
+use vos_agent_abi::ids::{AgentId, MapId};
+use vos_agent_abi::keys;
+use vos_agent_abi::records::{unstored, unversioned};
+use vos_agent_abi::{Decode, Encode, scale};
 use vos_tree::{BatchProof, Blake2b, Child, Hash, Leaf, Node, NodeStore, empty_root, node_at};
 
 use crate::store::Snapshot;

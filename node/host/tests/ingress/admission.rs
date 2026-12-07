@@ -11,9 +11,9 @@
 use std::io::Write;
 use std::os::unix::net::UnixStream;
 
-use vos_abi::abi::Failure;
-use vos_abi::ids::derive_id;
-use vos_abi::schema::Schema;
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::derive_id;
+use vos_agent_abi::schema::Schema;
 use vos_api::{Framing, Kind, Mark, marked};
 use vos_checker::programs::package;
 use vos_node::client::{signed_call, signed_query};

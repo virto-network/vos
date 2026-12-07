@@ -10,12 +10,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use vos_abi::abi::Failure;
-use vos_abi::ids::{AgentId, WorkflowId};
-use vos_abi::keys;
-use vos_abi::message::{Answer, Await, Body};
-use vos_abi::result::{InputRef, Outcome, Run, Step, WorkResult};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::{AgentId, WorkflowId};
+use vos_agent_abi::keys;
+use vos_agent_abi::message::{Answer, Await, Body};
+use vos_agent_abi::result::{InputRef, Outcome, Run, Step, WorkResult};
+use vos_agent_abi::{Decode, Encode};
 use vos_checker::hooks::{Holds, carries};
 use vos_node::net;
 use vos_node::peer::Refusal;

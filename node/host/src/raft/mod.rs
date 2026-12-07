@@ -17,7 +17,7 @@
 //! it too. At or below the applied index the state holds its effect, so
 //! the log is compacted past it rather than left ending below it.
 
-use vos_abi::ids::AgentId;
+use vos_agent_abi::ids::AgentId;
 use vraft::core::{Load, Recovered, SnapshotSwitch, Write};
 use vraft::{ActiveConfigRecord, EntryKind as RaftKind, LogEntry as RaftEntry, Meta};
 

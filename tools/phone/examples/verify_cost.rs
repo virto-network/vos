@@ -15,7 +15,7 @@
 
 use std::time::{Duration, Instant};
 
-use vos_abi::credentials::{DEPTH, EMPTY, member_root};
+use vos_agent_abi::credentials::{DEPTH, EMPTY, member_root};
 use vos_light::release::device;
 use vos_light::{AuthWitness, Call, Digest, Prover, ProverConfig, Threads, claim_io};
 use vos_light::{derive_secret, member};

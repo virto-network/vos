@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use vnet::{ClassSpec, Classes};
-use vos_abi::ids::AgentId;
+use vos_agent_abi::ids::AgentId;
 use vos_checker::calls::{Ran, done};
 use vos_checker::hooks::{FailNextSync, Gate};
 use vos_node::{CallError, net};

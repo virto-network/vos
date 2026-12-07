@@ -63,8 +63,8 @@ use std::collections::BTreeMap;
 use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest};
 use vmls::{Mls, Namespace};
-use vos_abi::ids::{InstanceId, MethodId};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{InstanceId, MethodId};
+use vos_agent_abi::{Decode, Encode};
 use vos_wire::ingress::CallMessage;
 use vos_wire::personal::{
     Attached, DeviceId, DeviceView, Effect, NewDevice, Op, Place, Policy, Scope, Signer, Status,

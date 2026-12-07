@@ -5,10 +5,10 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vos_abi::ids::AgentId;
-use vos_abi::records::{Installed, unstored};
-use vos_abi::result::{WorkResult, Write as StateWrite};
-use vos_abi::{Decode, keys};
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::records::{Installed, unstored};
+use vos_agent_abi::result::{WorkResult, Write as StateWrite};
+use vos_agent_abi::{Decode, keys};
 
 use super::Shared;
 use crate::fault::{Fault, read};

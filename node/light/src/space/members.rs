@@ -2,8 +2,8 @@
 //! device's own confirmation), a retired device's revocations, and the
 //! credential book's records of this device's enrollments.
 
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_wire::books::{DeviceHandle, Enrolled as BookEntry, credential_book};
 use vos_wire::credentials::CredentialError;
 

@@ -13,10 +13,10 @@ use vos_pvm_prover_testkit as common;
 
 use std::sync::OnceLock;
 
-use vos_abi::Encode;
-use vos_abi::abi::cap::Target;
-use vos_abi::ids::{AgentId, InstanceId, Principal, ProgramHash};
-use vos_abi::result::Attest;
+use vos_agent_abi::Encode;
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::ids::{AgentId, InstanceId, Principal, ProgramHash};
+use vos_agent_abi::result::Attest;
 use vos_pvm::PVM_HALT_ADDR;
 use vos_pvm::precompile::WitnessRead;
 use vos_pvm_program::{StandardProgram, build_standard_program};
@@ -291,8 +291,8 @@ fn kernels() -> Model {
 }
 
 /// The derivation an install of the `kernels` actor records.
-fn install() -> &'static vos_abi::records::Derivation {
-    static DERIVATION: OnceLock<vos_abi::records::Derivation> = OnceLock::new();
+fn install() -> &'static vos_agent_abi::records::Derivation {
+    static DERIVATION: OnceLock<vos_agent_abi::records::Derivation> = OnceLock::new();
     DERIVATION.get_or_init(|| derived("kernels").derivation())
 }
 
@@ -317,7 +317,7 @@ fn live_attests(values: &[u64]) -> Vec<Attest> {
         &values.to_vec().encode(),
     );
     assert!(
-        matches!(step.outcome, vos_abi::result::Outcome::Done(_)),
+        matches!(step.outcome, vos_agent_abi::result::Outcome::Done(_)),
         "{:?}",
         step.outcome
     );

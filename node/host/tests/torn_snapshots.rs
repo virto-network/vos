@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use vos_abi::ids::{AgentId, InstanceId};
-use vos_abi::keys::{self, Transform};
-use vos_abi::result::Write;
+use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::keys::{self, Transform};
+use vos_agent_abi::result::Write;
 use vos_node::store::{Fjall, PersistMode, Tuning};
 
 const AGENT: AgentId = AgentId(1);

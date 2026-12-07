@@ -43,8 +43,8 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
 use merkle_crdt::Ingested;
-use vos_abi::ids::InstanceId;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::InstanceId;
+use vos_agent_abi::{Decode, Encode};
 use vos_wire::personal::{
     DeviceId, Envelope, PersonalError, Pushed, RECOVERY, Scope, Woken, envelope_id,
 };

@@ -4,8 +4,8 @@
 //! kernel's program is computed; an ordinary run plans within it, at the
 //! attest's unchanged charge.
 
-use vos_abi::ids::ProgramHash;
-use vos_abi::result::{Attest, KernelReturn};
+use vos_agent_abi::ids::ProgramHash;
+use vos_agent_abi::result::{Attest, KernelReturn};
 use vos_node_prover::masked::{MaskedProver, plan};
 use vos_node_prover::{Prover, RERUN_GAS, StatementError};
 use vos_pvm_compiler::assembler::{Assembler, Reg};

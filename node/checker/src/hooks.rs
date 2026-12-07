@@ -5,8 +5,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 
-use vos_abi::ids::AgentId;
-use vos_abi::message::Body;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::message::Body;
 use vos_node::Hooks;
 use vos_wire::batch::{Batch, Input, Message};
 

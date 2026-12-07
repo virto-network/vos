@@ -33,8 +33,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use vnet::Class;
-use vos_abi::ids::AgentId;
-use vos_abi::{Decode, SpaceId};
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::{Decode, SpaceId};
 use vos_wire::peer::{self, NodeNumber, PeerMessage, Placement, Raft, SnapshotChunk};
 use vraft::{AppendResult, EntryKind, LogEntry, Message};
 

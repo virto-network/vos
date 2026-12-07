@@ -21,9 +21,9 @@
 use std::path::Path;
 use std::time::Instant;
 
-use vos_abi::ids::{InstanceId, MethodId, Principal};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode, keys};
+use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode, keys};
 use vos_light::release::Package;
 use vos_light::{Config, Light};
 

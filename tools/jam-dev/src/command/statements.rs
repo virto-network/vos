@@ -24,8 +24,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ed25519_dalek::{Signer, SigningKey};
-use vos_abi::jam::RefineArgs;
-use vos_abi::result::digest;
+use vos_agent_abi::jam::RefineArgs;
+use vos_agent_abi::result::digest;
 use vos_jam_dev::live::statements::{Deployed, deploy};
 use vos_jam_dev::live::{PolkaJam, Watch};
 use vos_jam_dev::venue::{JamVenue, register_code};

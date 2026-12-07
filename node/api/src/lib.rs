@@ -19,7 +19,7 @@ pub use frame::{
 pub use operated::{CREDENTIALS, OPERATOR_DOMAIN, Operated, operator_message};
 
 use scale::{Decode, Encode};
-use vos_abi::abi::cap;
+use vos_agent_abi::abi::cap;
 
 /// The node API's protocol over QUIC: its ALPN name.
 pub const ALPN: &[u8] = b"vos-api/1";

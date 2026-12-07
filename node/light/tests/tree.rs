@@ -10,9 +10,9 @@
 mod common;
 
 use scale::{Decode, Encode};
-use vos_abi::credentials::{self, EMPTY, P, Words, leaf};
-use vos_abi::ids::{AgentId, MethodId};
-use vos_abi::result::Outcome;
+use vos_agent_abi::credentials::{self, EMPTY, P, Words, leaf};
+use vos_agent_abi::ids::{AgentId, MethodId};
+use vos_agent_abi::result::Outcome;
 use vos_light::{DeviceError, Digest, Synced, TreeKeeper, derive_secret, member, wire};
 use vos_wire::credentials::Feed;
 use vos_wire::ingress::QueryCall;

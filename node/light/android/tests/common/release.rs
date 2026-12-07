@@ -9,7 +9,7 @@
 //! facility-release` writes them; the `release` test holds the embedded
 //! ones to them.
 
-use vos_abi::Encode as _;
+use vos_agent_abi::Encode as _;
 use vos_testkit::programs;
 
 /// Each artifact's file name and bytes.

@@ -10,9 +10,9 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
-use vos_abi::Encode;
-use vos_abi::abi::Refusal;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Session};
+use vos_agent_abi::Encode;
+use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session};
 use vos_node::client::{signed_call, signed_query};
 use vos_wire::ingress::{Consistency, Rejection, Response};
 
@@ -445,8 +445,8 @@ impl Shared {
 mod tests {
     use super::{Fate, UserSession, fate};
     use ed25519_dalek::SigningKey;
-    use vos_abi::abi::Refusal;
-    use vos_abi::result::Outcome;
+    use vos_agent_abi::abi::Refusal;
+    use vos_agent_abi::result::Outcome;
     use vos_wire::ingress::{Rejection, Response};
 
     #[test]

@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use vos_abi::ids::AgentId;
+use vos_agent_abi::ids::AgentId;
 use vos_exec::{ProgramStore, StateReader, value_window};
 
 use crate::blobs::Blobs;

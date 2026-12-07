@@ -19,11 +19,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use vos_abi::abi::cap::Target;
-use vos_abi::ids::{InstanceId, MethodId, ProgramHash};
-use vos_abi::records::{Workflow, WorkflowState, unstored};
-use vos_abi::result::{Outcome, Step, WorkResult, digest};
-use vos_abi::{Decode, Encode, keys};
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::ids::{InstanceId, MethodId, ProgramHash};
+use vos_agent_abi::records::{Workflow, WorkflowState, unstored};
+use vos_agent_abi::result::{Outcome, Step, WorkResult, digest};
+use vos_agent_abi::{Decode, Encode, keys};
 use vos_jam::programs::Installable;
 use vos_jam::{Builder, Chain, Emulated, Error, Runner, Store, Taken};
 use vos_jam_dev::live::statements::{ENDOWMENT, PREIMAGE_TIMEOUT};
@@ -117,8 +117,8 @@ impl Actors {
                 derivation: package.derivation.clone(),
                 roles: vec![],
                 target: Target::Jam,
-                space: vos_abi::SpaceId::NONE,
-                clock: vos_abi::WindowClock::DEFAULT,
+                space: vos_agent_abi::SpaceId::NONE,
+                clock: vos_agent_abi::WindowClock::DEFAULT,
             })
         };
         vec![install(COUNTER, &self.counter), install(SHOP, &self.shop)]

@@ -5,12 +5,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use vos_abi::abi::Failure;
-use vos_abi::abi::cap::Target;
-use vos_abi::credentials::{DEPTH, Digest, EMPTY};
-use vos_abi::ids::{InstanceId, Principal};
-use vos_abi::result::{Outcome, Step, WorkResult};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::credentials::{DEPTH, Digest, EMPTY};
+use vos_agent_abi::ids::{InstanceId, Principal};
+use vos_agent_abi::result::{Outcome, Step, WorkResult};
+use vos_agent_abi::{Decode, Encode};
 use vos_pvm_poseidon2::{M31, P};
 use vos_testkit::programs::{method, program};
 use vos_wire::batch::{Admin, Input};
@@ -198,8 +198,8 @@ impl Actor {
             derivation: derived.derivation(),
             roles: vec![(b"registrar".to_vec(), REGISTRAR)],
             target,
-            space: vos_abi::SpaceId::NONE,
-            clock: vos_abi::WindowClock::DEFAULT,
+            space: vos_agent_abi::SpaceId::NONE,
+            clock: vos_agent_abi::WindowClock::DEFAULT,
         });
         let grant = Input::Admin(Admin::SetRole(Grant {
             principal: ALICE,
@@ -450,7 +450,7 @@ fn the_feed_replays_to_the_tree() {
     assert_eq!(length, 6);
     assert_eq!(
         changes[4].leaves,
-        vec![(2, vos_abi::credentials::digest(&EMPTY[0]))]
+        vec![(2, vos_agent_abi::credentials::digest(&EMPTY[0]))]
     );
     assert_eq!(changes[5].leaves.len(), 256);
     replay(&changes);
@@ -762,19 +762,19 @@ fn the_ring_keeps_a_root_a_batch_from_its_time() {
         assert_eq!(root.since, time);
         roots.push(root.root);
     }
-    let rows = vos_abi::abi::Rows::Table {
+    let rows = vos_agent_abi::abi::Rows::Table {
         tag: vos_testkit::programs::table_tag(tables::RING),
-        transform: vos_abi::keys::Transform::Hashed,
+        transform: vos_agent_abi::keys::Transform::Hashed,
     };
-    let key = vos_abi::keys::row(CREDENTIALS, rows, &[tables::RING_KEY]).unwrap();
+    let key = vos_agent_abi::keys::row(CREDENTIALS, rows, &[tables::RING_KEY]).unwrap();
     let ring: Ring = actor.node.value(&key).expect("the ring's row");
     // A cell's row is its table's row under the one-byte key 0.
     let cell = |name: &str| -> u64 {
-        let rows = vos_abi::abi::Rows::Table {
+        let rows = vos_agent_abi::abi::Rows::Table {
             tag: vos_testkit::programs::table_tag(name),
-            transform: vos_abi::keys::Transform::Hashed,
+            transform: vos_agent_abi::keys::Transform::Hashed,
         };
-        let key = vos_abi::keys::row(CREDENTIALS, rows, &[0]).unwrap();
+        let key = vos_agent_abi::keys::row(CREDENTIALS, rows, &[0]).unwrap();
         actor.node.value(&key).expect("the cell's row")
     };
     assert_eq!(cell(tables::COUNT), actor.query::<(), u64>("count", ()));
@@ -819,8 +819,10 @@ fn an_enrollment_of_the_most_members_fits_a_handler() {
     let steps = actor.node.batch(3, vec![enroll, revoke]).steps;
     let (one, gone) = (ran(&steps[0]).gas_used, ran(&steps[1]).gas_used);
     println!("enroll_many(256): {many} gas; enroll: {one}; revoke: {gone}");
-    assert!(many <= vos_abi::defaults::MAX_HANDLER_GAS);
-    assert!(one <= vos_abi::defaults::HANDLER_GAS && gone <= vos_abi::defaults::HANDLER_GAS);
+    assert!(many <= vos_agent_abi::defaults::MAX_HANDLER_GAS);
+    assert!(
+        one <= vos_agent_abi::defaults::HANDLER_GAS && gone <= vos_agent_abi::defaults::HANDLER_GAS
+    );
 }
 
 /// An actor's Poseidon2 call, which its agent serves: the reference

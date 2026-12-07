@@ -5,7 +5,7 @@
 //! the store's layout's ([`crate::store::LAYOUT`]): a store of another
 //! layout is refused whole, and a change to a row is a new layout.
 
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::{Decode, Encode};
 
 use super::{Acked, Error, Kept, Refreshed, Restoring, State};
 use crate::store::{Change, Store};

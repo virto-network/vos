@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
 use fjall::{Database, Keyspace, KeyspaceCreateOptions, PersistMode};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::{Decode, Encode};
 
 /// The database's directory, under the facility's.
 pub const DIRECTORY: &str = "facility";

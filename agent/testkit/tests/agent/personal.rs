@@ -21,10 +21,10 @@ mod upgrade;
 use std::borrow::{Borrow, BorrowMut};
 use std::collections::BTreeMap;
 
-use vos_abi::abi::Failure;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
-use vos_abi::result::{Outcome, Run};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
+use vos_agent_abi::result::{Outcome, Run};
+use vos_agent_abi::{Decode, Encode};
 use vos_testkit::World;
 use vos_testkit::programs::program_elf;
 use vos_wire::batch::{Query, Work};
@@ -476,7 +476,7 @@ impl<W: BorrowMut<World>> Home<W> {
             .last()
             .expect("the claim's answer")
             .clone();
-        let vos_abi::message::Body::Call {
+        let vos_agent_abi::message::Body::Call {
             method, arguments, ..
         } = sent.body
         else {

@@ -30,9 +30,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use support::{count, cpu_ticks};
-use vos_abi::Encode;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
-use vos_abi::result::Outcome;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
+use vos_agent_abi::result::Outcome;
 use vos_checker::calls::install_at_leader;
 use vos_checker::percentiles;
 use vos_checker::programs::{Programs, method};

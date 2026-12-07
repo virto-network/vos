@@ -16,17 +16,17 @@ use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 
-use vos_abi::abi::cap::{self, Limits};
-use vos_abi::abi::{
+use vos_agent_abi::abi::cap::{self, Limits};
+use vos_agent_abi::abi::{
     self, AttestError, Failure, Kind, MergeRows, Op, Rows, code, precompile, price,
 };
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, RequestId, WorkflowId};
-use vos_abi::merge::{Cutoff, Origin};
-use vos_abi::message::{Await, Body};
-use vos_abi::records::{Installed, PendingRead};
-use vos_abi::result::{Attest, Attested, InstanceGas, KernelReturn, Outcome, Outgoing};
-use vos_abi::served::{ClosedRow, Served};
-use vos_abi::{Decode, Encode, SpaceId, WindowClock, keys};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, RequestId, WorkflowId};
+use vos_agent_abi::merge::{Cutoff, Origin};
+use vos_agent_abi::message::{Await, Body};
+use vos_agent_abi::records::{Installed, PendingRead};
+use vos_agent_abi::result::{Attest, Attested, InstanceGas, KernelReturn, Outcome, Outgoing};
+use vos_agent_abi::served::{ClosedRow, Served};
+use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock, keys};
 use vos_wire::defaults;
 
 use super::base::{Base, Corrupt, Meter, role_byte};
@@ -40,13 +40,13 @@ use memory::{copy_out, read, read_key, row, window, write};
 const READS: usize = cap::REQUEST;
 
 /// Whether `rows` are a read at a cut of `instance`'s rows: at least one,
-/// at most [`vos_abi::defaults::MAX_READS`], strictly increasing, each a committed
+/// at most [`vos_agent_abi::defaults::MAX_READS`], strictly increasing, each a committed
 /// row of `instance`'s ([`keys::committed_entry`]) no longer than a tree's
 /// key.
 fn valid_reads(instance: InstanceId, rows: &[Vec<u8>]) -> bool {
     let prefix = keys::instance_committed(instance);
     !rows.is_empty()
-        && rows.len() <= vos_abi::defaults::MAX_READS
+        && rows.len() <= vos_agent_abi::defaults::MAX_READS
         && rows.windows(2).all(|pair| pair[0] < pair[1])
         && rows.iter().all(|row| {
             row.starts_with(&prefix)
@@ -195,7 +195,7 @@ impl<'a> Invocation<'a> {
         // A guarded method admits its credential's origin alone, and no
         // other method admits one.
         let admitted = match &schema.credential {
-            Some(guard) => guard.admits(caller),
+            Some(guard) => caller.admitted_by(guard),
             None => !caller.is_credential(),
         };
         if !admitted {
@@ -695,7 +695,7 @@ impl<'a> Invocation<'a> {
                 .insert(key, Some(value));
         }
         let deadline = clock
-            .boundary(window.saturating_add(vos_abi::defaults::READ_WINDOWS))
+            .boundary(window.saturating_add(vos_agent_abi::defaults::READ_WINDOWS))
             .unwrap_or(u64::MAX);
         Ok(Ok(Pause::Attesting(alloc::boxed::Box::new(Attesting {
             counter: awaiting.counter,
@@ -868,7 +868,7 @@ impl<'a> Invocation<'a> {
         }
         self.messages.push(Outgoing { to: agent, body });
         let within = match within {
-            0 => vos_abi::defaults::AWAIT_MS,
+            0 => vos_agent_abi::defaults::AWAIT_MS,
             within => within,
         };
         Ok(Pause::Await {

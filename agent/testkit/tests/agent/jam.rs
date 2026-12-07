@@ -9,14 +9,16 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use vos_abi::abi::cap::Target;
-use vos_abi::abi::{Rows, cap};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash, Session, WorkflowId};
-use vos_abi::keys::{self, Transform};
-use vos_abi::message::{Answer, Await, Body};
-use vos_abi::records::{Workflow, WorkflowState, stored, unstored};
-use vos_abi::result::{Outcome, Outgoing, PAGE, Step, WorkResult, digest, split_output};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::abi::{Rows, cap};
+use vos_agent_abi::ids::{
+    AgentId, InstanceId, MethodId, Principal, ProgramHash, Session, WorkflowId,
+};
+use vos_agent_abi::keys::{self, Transform};
+use vos_agent_abi::message::{Answer, Await, Body};
+use vos_agent_abi::records::{Workflow, WorkflowState, stored, unstored};
+use vos_agent_abi::result::{Outcome, Outgoing, PAGE, Step, WorkResult, digest, split_output};
+use vos_agent_abi::{Decode, Encode};
 use vos_jam::builder::POLKAJAM_REFINE_GAS;
 use vos_jam::{
     Builder, Chain, Emulated, Error, Fate, Fault, Landed, Refined, Runner, Store, Taken, builder,
@@ -288,7 +290,7 @@ fn ran_or_refused(result: &WorkResult) {
     for step in &result.steps {
         if let Step::Ran(run) = step {
             assert!(
-                matches!(run.outcome, vos_abi::result::Outcome::Done(_)),
+                matches!(run.outcome, vos_agent_abi::result::Outcome::Done(_)),
                 "{:?}",
                 run.outcome
             );
@@ -342,7 +344,7 @@ type WitnessKeys = Vec<(Vec<u8>, Opened)>;
 /// keys under its multiproof, and each range complete. A committed row's
 /// leaf commits its bare value.
 fn shows(package: &Package) -> bool {
-    use vos_abi::records::leaf_value;
+    use vos_agent_abi::records::leaf_value;
     use vos_tree::value_hash;
     let commitment = |key: &[u8], salt: &[u8; 16], value: &[u8]| {
         value_hash(&Blake2b, salt, leaf_value(key, value).expect("a value row"))

@@ -97,7 +97,7 @@ fn named(step: world::Step) -> String {
     if step.method == 0 {
         return kind.into();
     }
-    let modules: [(&str, &[(&str, vos_abi::ids::MethodId)]); 3] = [
+    let modules: [(&str, &[(&str, vos_agent_abi::ids::MethodId)]); 3] = [
         ("p", vos_wire::personal::method::ALL),
         ("c", vos_wire::credentials::method::ALL),
         ("h", vos_wire::homes::method::ALL),

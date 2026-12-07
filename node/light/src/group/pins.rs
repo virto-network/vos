@@ -3,8 +3,8 @@
 //! layout of the store (`crate::store::LAYOUT`) or a new pairing code
 //! (`crate::pairing`), never a silent one.
 
-use vos_abi::Encode;
-use vos_abi::ids::InstanceId;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::InstanceId;
 use vos_wire::personal::{
     AdminClass, Attestation, Effect, KitKind, NewDevice, NewKit, Op, Policy, Signer, Vote,
 };

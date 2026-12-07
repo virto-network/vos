@@ -21,8 +21,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use vos_abi::ids::AgentId;
-use vos_abi::result::Write;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::result::Write;
 use vos_wire::peer::{CreationRecord, Placement};
 
 use crate::store::{Fjall, HardState, LogEntry, Membership, Row, Switch};

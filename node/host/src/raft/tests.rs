@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use vos_abi::result::Write as StateWrite;
+use vos_agent_abi::result::Write as StateWrite;
 use vraft::core::{Action, Answer, Core};
 use vraft::{Config, Message, Role};
 

@@ -7,9 +7,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
-use vos_abi::ids::{AgentId, MethodId, Session};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode, keys};
+use vos_agent_abi::ids::{AgentId, MethodId, Session};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode, keys};
 use vos_api::Kind;
 use vos_checker::calls::{Total, install_at_leader, signed_query};
 use vos_checker::programs::{actor, method, package};

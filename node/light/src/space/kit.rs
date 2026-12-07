@@ -7,8 +7,8 @@
 //! evidence was lost has it posted when the kit calls again.
 
 use ed25519_dalek::Signer as _;
-use vos_abi::Encode;
-use vos_abi::ids::MethodId;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::MethodId;
 use vos_wire::homes;
 use vos_wire::ingress::CallMessage;
 use vos_wire::personal::{

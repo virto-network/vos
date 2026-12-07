@@ -2,12 +2,12 @@
 //! its outcome, a reply consumed in its pair's order, and a message the
 //! leader asserts failed in refine, each against the testkit.
 
-use vos_abi::Encode;
-use vos_abi::abi::{Failure, Refusal};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
-use vos_abi::keys;
-use vos_abi::message::{Answer, Await, Body};
-use vos_abi::result::{Outcome, Outgoing, Step};
+use vos_agent_abi::Encode;
+use vos_agent_abi::abi::{Failure, Refusal};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
+use vos_agent_abi::keys;
+use vos_agent_abi::message::{Answer, Await, Body};
+use vos_agent_abi::result::{Outcome, Outgoing, Step};
 use vos_testkit::model::{Model, Step as KitStep, decode};
 use vos_wire::batch::{Input, Message};
 

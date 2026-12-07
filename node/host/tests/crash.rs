@@ -12,9 +12,9 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use vos_abi::ids::{AgentId, InstanceId};
-use vos_abi::keys;
-use vos_abi::result::Write;
+use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::keys;
+use vos_agent_abi::result::Write;
 use vos_checker::crash::{Round, Rounds, journal, slot_key};
 use vos_node::store::{Fjall, LogEntry, PersistMode};
 

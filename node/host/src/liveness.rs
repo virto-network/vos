@@ -20,8 +20,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use smol::future::FutureExt;
 use vnet::Incoming;
-use vos_abi::Encode;
-use vos_abi::ids::AgentId;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::AgentId;
 use vos_wire::peer::{Leading, NodeNumber, PeerMessage};
 use vraft::Role;
 use vraft::pair::{Frame, PeerTable, Round, Telling};

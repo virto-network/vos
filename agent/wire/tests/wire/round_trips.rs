@@ -1,14 +1,14 @@
 //! Every wire type round-trips through its encoding.
 
 use proptest::prelude::*;
-use vos_abi::abi::{self, Failure, Rows};
-use vos_abi::ids::{
+use vos_agent_abi::abi::{self, Failure, Rows};
+use vos_agent_abi::ids::{
     AgentId, InstanceId, MapId, ProgramHash, RequestId, Session, SessionId, WorkflowId,
 };
-use vos_abi::jam::{AccumulateInput, Operand, RefineArgs, Transfer};
-use vos_abi::keys::{self, Due, Transform};
-use vos_abi::records::{leaf_value, stored};
-use vos_abi::result::WorkResult;
+use vos_agent_abi::jam::{AccumulateInput, Operand, RefineArgs, Transfer};
+use vos_agent_abi::keys::{self, Due, Transform};
+use vos_agent_abi::records::{leaf_value, stored};
+use vos_agent_abi::result::WorkResult;
 use vos_wire::batch::Batch;
 
 use crate::strategies::*;

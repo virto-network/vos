@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::{Decode, Encode};
 use vos_wire::personal::{Envelope, RECOVERY, RecoveryView, Scope};
 use zeroize::Zeroizing;
 

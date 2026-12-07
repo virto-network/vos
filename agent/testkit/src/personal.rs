@@ -10,11 +10,11 @@
 //! homes' agents through it.
 
 use ed25519_dalek::{Signer as _, SigningKey, Verifier as _};
-use vos_abi::ids::{AgentId, MethodId, Principal, Session};
-use vos_abi::message::Body;
-use vos_abi::records::Derivation;
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, SpaceId};
+use vos_agent_abi::ids::{AgentId, MethodId, Principal, Session};
+use vos_agent_abi::message::Body;
+use vos_agent_abi::records::Derivation;
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, SpaceId};
 use vos_wire::batch::{Input, Query, Request, Work};
 use vos_wire::ingress::{self, QueryCall};
 use vos_wire::personal::{Kit, NewDevice, PersonalError, Policy};

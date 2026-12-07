@@ -20,9 +20,9 @@ use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
-use vos_abi::Encode;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, derive_id};
-use vos_abi::result::Outcome;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, derive_id};
+use vos_agent_abi::result::Outcome;
 use vos_node::client::{Client, Operator};
 use vos_wire::ingress::Response;
 use vos_wire::personal::{AdminClass, Attestation, Kit, NewDevice, Policy};

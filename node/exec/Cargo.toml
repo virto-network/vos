@@ -11,7 +11,7 @@ fjall = { workspace = true }
 hex = "0.4"
 tracing = "0.1"
 vos-pvm = { workspace = true }
-vos-abi = { workspace = true }
+vos-agent-abi = { workspace = true }
 vos-wire = { workspace = true }
 
 [dev-dependencies]

@@ -22,12 +22,12 @@ use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use tree::Digest;
-use vos_abi::abi::{Failure, Refusal};
-use vos_abi::credentials as tree;
-use vos_abi::ids::{AgentId, InstanceId, MethodId};
-use vos_abi::records::RETIREMENT_MS;
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode, SpaceId, WindowClock};
+use vos_agent_abi::abi::{Failure, Refusal};
+use vos_agent_abi::credentials as tree;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
+use vos_agent_abi::records::RETIREMENT_MS;
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_checker::Nodes;
 use vos_checker::programs::{actor, actor_elf, method, program_elf};
 use vos_light::release::Release;
@@ -457,8 +457,8 @@ fn every_ingress_refusal_comes_in_its_check_order() {
         format: 38,
         proof: vec![7; vos_pvm_device::MAX_PROOF_BYTES + 1],
         expires_ms: real.expires_ms + 600_000,
-        claim: vec![1; vos_abi::abi::cap::CLAIM + 1],
-        arguments: vec![0; vos_abi::abi::cap::REQUEST - vos_abi::abi::cap::CLAIM + 1],
+        claim: vec![1; vos_agent_abi::abi::cap::CLAIM + 1],
+        arguments: vec![0; vos_agent_abi::abi::cap::REQUEST - vos_agent_abi::abi::cap::CLAIM + 1],
         ..real.clone()
     };
     let check = |call: &Credentialed, code: CredentialRefusal, what: &str| match (

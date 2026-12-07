@@ -4,10 +4,10 @@
 //! statement accepted, and one whose output, public arguments or witness
 //! is not refused; and `vos program-id`'s ids, the repository's constants.
 
-use vos_abi::Encode;
-use vos_abi::abi::cap::Target;
-use vos_abi::ids::{AgentId, InstanceId, Principal, ProgramHash};
-use vos_abi::result::Attest;
+use vos_agent_abi::Encode;
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::ids::{AgentId, InstanceId, Principal, ProgramHash};
+use vos_agent_abi::result::Attest;
 use vos_kernel_tests::constants;
 use vos_node_prover::masked::{MaskedProver, kernel_record};
 use vos_node_prover::program::program_id;

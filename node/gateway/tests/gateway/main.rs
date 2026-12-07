@@ -16,9 +16,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Session, WorkflowId};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session, WorkflowId};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_api::{Kind, Mark};
 use vos_checker::calls::{install_of, installed};
 use vos_checker::programs::Programs;

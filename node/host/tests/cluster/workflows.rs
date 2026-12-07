@@ -7,10 +7,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use vos_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
-use vos_abi::records::{Workflow, WorkflowState};
-use vos_abi::result::{InputRef, Outcome, Run, Step, WorkResult, Write};
-use vos_abi::{Decode, Encode, keys};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
+use vos_agent_abi::records::{Workflow, WorkflowState};
+use vos_agent_abi::result::{InputRef, Outcome, Run, Step, WorkResult, Write};
+use vos_agent_abi::{Decode, Encode, keys};
 use vos_checker::calls::{Ran, installed};
 use vos_checker::hooks::Holds;
 use vos_checker::programs::{derived, method, package};

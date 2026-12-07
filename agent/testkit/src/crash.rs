@@ -11,8 +11,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
-use vos_abi::ids::InstanceId;
-use vos_abi::keys;
+use vos_agent_abi::ids::InstanceId;
+use vos_agent_abi::keys;
 
 use crate::Random;
 

@@ -125,7 +125,7 @@ fn only_a_window_a_read_waits_on_is_cut() {
 #[test]
 fn a_read_never_moves_the_reading_window_back() {
     let mut reads = Reads::with(&[(1, 10)]);
-    let later = vos_abi::records::stored(&(WINDOW + 1).encode());
+    let later = vos_agent_abi::records::stored(&(WINDOW + 1).encode());
     reads.node.state.insert(keys::reading(), later);
     reads.kit.set_row(keys::reading(), (WINDOW + 1).encode());
     reads.start(T0 + 10, "sum_at_cut", vec![1u64]);
@@ -211,14 +211,14 @@ fn a_report_goes_once_a_window() {
         root: [window as u8; 32],
     };
     let result = reads.batch(T0 + 1, vec![report(3, REPRESENTATIVE)]);
-    let call = vos_abi::served::AgentRoot {
+    let call = vos_agent_abi::served::AgentRoot {
         kind: RootKind::Space,
         window: 3,
         root: [3; 32],
     };
     assert_eq!(
         ran(&result.steps[0]).messages,
-        [vos_abi::result::Outgoing {
+        [vos_agent_abi::result::Outgoing {
             to: REPRESENTATIVE,
             body: Body::Report(call),
         }]
@@ -372,7 +372,8 @@ fn a_closed_is_taken_once_from_the_representative() {
         ],
     );
     reads.closes = 2;
-    let held = |reads: &Reads| row::<vos_abi::served::ClosedRow>(reads, &keys::closed(WINDOW));
+    let held =
+        |reads: &Reads| row::<vos_agent_abi::served::ClosedRow>(reads, &keys::closed(WINDOW));
     assert_eq!(held(&reads).unwrap().rep_root, [2; 32]);
     assert!(reads.node.get(&keys::closed(9)).is_none(), "not cut");
     reads.batch(time + 2, vec![closed(REPRESENTATIVE, 3, WINDOW, 4)]);

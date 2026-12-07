@@ -3,13 +3,13 @@
 //! the origins, the binding digest and the scope, and the system rows
 //! apply keeps.
 
-use vos_abi::abi::Refusal;
-use vos_abi::credentials::Tag;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash};
-use vos_abi::keys::{self, Due};
-use vos_abi::records::DeviceRelease;
-use vos_abi::result::InputRef;
-use vos_abi::{Decode, Encode, SpaceId, defaults};
+use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::credentials::Tag;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash};
+use vos_agent_abi::keys::{self, Due};
+use vos_agent_abi::records::DeviceRelease;
+use vos_agent_abi::result::InputRef;
+use vos_agent_abi::{Decode, Encode, SpaceId, defaults};
 use vos_wire::batch::{CredentialedInput, Input};
 use vos_wire::credentials::{self, AuthClaim, Bound, OwnerClaim};
 use vos_wire::ingress::{CredentialRefusal, Credentialed, Rejection};
@@ -239,12 +239,12 @@ fn the_binding_and_the_scope_are_their_fields_hashes() {
         assert_ne!(other.digest(), expected);
     }
     let binding = credentials::binding(&expected);
-    let words = vos_abi::credentials::compress(
+    let words = vos_agent_abi::credentials::compress(
         &Tag::Binding.block(),
-        &vos_abi::credentials::reduced(&expected),
+        &vos_agent_abi::credentials::reduced(&expected),
     );
-    assert_eq!(binding, vos_abi::credentials::digest(&words));
-    assert!(vos_abi::credentials::words(&binding).is_some());
+    assert_eq!(binding, vos_agent_abi::credentials::digest(&words));
+    assert!(vos_agent_abi::credentials::words(&binding).is_some());
 
     let scope = credentials::scope(&space, AgentId(1), InstanceId(2), b"vote");
     let hash = blake2b(
@@ -258,9 +258,11 @@ fn the_binding_and_the_scope_are_their_fields_hashes() {
         ]
         .concat(),
     );
-    let words =
-        vos_abi::credentials::compress(&Tag::Scope.block(), &vos_abi::credentials::reduced(&hash));
-    assert_eq!(scope, vos_abi::credentials::digest(&words));
+    let words = vos_agent_abi::credentials::compress(
+        &Tag::Scope.block(),
+        &vos_agent_abi::credentials::reduced(&hash),
+    );
+    assert_eq!(scope, vos_agent_abi::credentials::digest(&words));
     // The device library's vector (`vos-light`'s `SCOPE_VECTOR`): the
     // name in SCALE, as `proving.md` §8 pins it.
     assert_eq!(
@@ -280,9 +282,12 @@ fn the_binding_and_the_scope_are_their_fields_hashes() {
     // Two spaces sharing a handle: one secret, one guard's name, two
     // nullifiers.
     let secret = [1, 2, 3, 4, 5, 6, 7, 8];
-    let nullifier = |scope: &vos_abi::credentials::Digest| {
-        let key = vos_abi::credentials::compress(&Tag::Nf.block(), &secret);
-        vos_abi::credentials::compress(&key, &vos_abi::credentials::words(scope).unwrap())
+    let nullifier = |scope: &vos_agent_abi::credentials::Digest| {
+        let key = vos_agent_abi::credentials::compress(&Tag::Nf.block(), &secret);
+        vos_agent_abi::credentials::compress(
+            &key,
+            &vos_agent_abi::credentials::words(scope).unwrap(),
+        )
     };
     let elsewhere = credentials::scope(&SpaceId([0x12; 32]), AgentId(1), InstanceId(2), b"vote");
     assert_ne!(nullifier(&scope), nullifier(&elsewhere));
@@ -313,7 +318,7 @@ fn the_credential_rows_are_their_own_and_read_back() {
     assert_eq!(keys::due_entry(&row), Some((7, Due::Binding([9; 32]))));
     assert_eq!(keys::due_entry(&row[..row.len() - 1]), None);
     assert_eq!(keys::due_entry(&[&row[..], &[0]].concat()), None);
-    let session = keys::due(7, Due::Session(vos_abi::ids::SessionId(1)));
+    let session = keys::due(7, Due::Session(vos_agent_abi::ids::SessionId(1)));
     assert_eq!(
         keys::due_entry(&[&session[..], &[0]].concat()),
         None,
@@ -330,15 +335,18 @@ fn the_credential_rows_are_their_own_and_read_back() {
     };
     let listed = keys::sweep_rows(scan, 7, 8).unwrap();
     assert_eq!(listed.len(), 1 + defaults::SWEEP_BINDINGS);
-    assert_eq!(listed[0], (7, Due::Session(vos_abi::ids::SessionId(1))));
+    assert_eq!(
+        listed[0],
+        (7, Due::Session(vos_agent_abi::ids::SessionId(1)))
+    );
 }
 
 /// The ring's row is the credential actor's hashed table `ring`'s one row,
 /// under the key byte 0, at that actor's instance alone.
 #[test]
 fn the_rings_row_is_its_tables_one_row() {
-    let rows = vos_abi::abi::Rows::Table {
-        tag: vos_abi::ids::derive_id("vos/table/", credentials::tables::RING),
+    let rows = vos_agent_abi::abi::Rows::Table {
+        tag: vos_agent_abi::ids::derive_id("vos/table/", credentials::tables::RING),
         transform: keys::Transform::Hashed,
     };
     let actor = InstanceId(9);

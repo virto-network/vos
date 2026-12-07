@@ -3,11 +3,11 @@
 
 use alloc::vec::Vec;
 
-use vos_abi::Decode;
-use vos_abi::abi::{Failure, cap, precompile};
-use vos_abi::defaults;
-use vos_abi::ids::ProgramHash;
-use vos_abi::result::KernelReturn;
+use vos_agent_abi::Decode;
+use vos_agent_abi::abi::{Failure, cap, precompile};
+use vos_agent_abi::defaults;
+use vos_agent_abi::ids::ProgramHash;
+use vos_agent_abi::result::KernelReturn;
 
 use crate::machines::{self, ARGUMENTS, Exit, Machine};
 use crate::refine::base::Meter;

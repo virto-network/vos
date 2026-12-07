@@ -30,13 +30,13 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 
 use crate::{defaults, expiry};
-use vos_abi::abi::cap::Target;
-use vos_abi::ids::{Session, SessionId, SessionRef};
-use vos_abi::keys::Due;
-use vos_abi::records::{SessionMark, stored, stored_versioned, unstored};
-use vos_abi::result::{InputRef, Page, Run, Step, WorkResult};
-use vos_abi::{Decode, Encode, keys};
-use vos_abi::{SpaceId, WindowClock};
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::ids::{Session, SessionId, SessionRef};
+use vos_agent_abi::keys::Due;
+use vos_agent_abi::records::{SessionMark, stored, stored_versioned, unstored};
+use vos_agent_abi::result::{InputRef, Page, Run, Step, WorkResult};
+use vos_agent_abi::{Decode, Encode, keys};
+use vos_agent_abi::{SpaceId, WindowClock};
 
 /// The agent's rows as apply reads and writes them, each as stored.
 pub trait State {

@@ -9,12 +9,12 @@
 //! workflow learns at once. One not closed waits until its deadline ends
 //! it.
 
-use vos_abi::abi::cap::{Limits, Target};
-use vos_abi::ids::{AgentId, RequestId};
-use vos_abi::keys;
-use vos_abi::records::{PendingRead, unstored};
-use vos_abi::served::{ClosedRow, Served};
-use vos_abi::{Decode, Encode, SpaceId};
+use vos_agent_abi::abi::cap::{Limits, Target};
+use vos_agent_abi::ids::{AgentId, RequestId};
+use vos_agent_abi::keys;
+use vos_agent_abi::records::{PendingRead, unstored};
+use vos_agent_abi::served::{ClosedRow, Served};
+use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_wire::batch::Input;
 
 use super::Leader;

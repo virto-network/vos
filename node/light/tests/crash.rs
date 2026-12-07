@@ -10,10 +10,10 @@ mod common;
 
 use std::path::Path;
 
-use vos_abi::ids::{InstanceId, Principal};
-use vos_abi::records::unstored;
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode, keys};
+use vos_agent_abi::ids::{InstanceId, Principal};
+use vos_agent_abi::records::unstored;
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode, keys};
 use vos_light::release::Package;
 use vos_light::{Config, Light};
 use vos_testkit::crash::{Round, Rounds, journal};

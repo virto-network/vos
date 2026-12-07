@@ -2,7 +2,7 @@
 //! that scans it (the joiner), and the joiner's acknowledgement a pass puts
 //! in the slot when the process that made it died first.
 
-use vos_abi::Encode;
+use vos_agent_abi::Encode;
 use vos_wire::books::DeviceHandle;
 use vos_wire::personal::{AdminClass, InboxItem, Overview, PersonalError, method};
 use zeroize::Zeroizing;

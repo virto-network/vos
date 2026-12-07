@@ -8,7 +8,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::{Decode, Encode};
 use vos_api::{Kind, Operated};
 
 fuzz_target!(|data: &[u8]| {

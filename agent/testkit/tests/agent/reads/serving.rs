@@ -19,7 +19,7 @@ fn a_read_at_a_cut_is_served_and_stated() {
     let id = reads.start(T0 + 10, "sum_at_cut", keys.clone());
     let record = reads.record(id);
     let deadline = CLOCK
-        .boundary(WINDOW + vos_abi::defaults::READ_WINDOWS)
+        .boundary(WINDOW + vos_agent_abi::defaults::READ_WINDOWS)
         .unwrap();
     assert!(
         matches!(
@@ -72,7 +72,7 @@ fn a_read_at_a_cut_is_served_and_stated() {
     );
     assert_eq!(
         space_root(&SPACE, WINDOW, &served.rep_root),
-        vos_abi::vos_anchor::space_root(&SPACE, WINDOW, &served.rep_root)
+        vos_agent_abi::vos_anchor::space_root(&SPACE, WINDOW, &served.rep_root)
     );
     assert!(
         reads.node.get(&keys::request(WINDOW, request)).is_none(),
@@ -196,7 +196,7 @@ fn the_kernel_traps_on_another_window_or_instance() {
         run_kernel(&kernel, &input, 1 << 32)
     };
     let ran = run(&served).expect("the rows as served");
-    let parts = vos_abi::result::KernelReturn::decode(&ran.output)
+    let parts = vos_agent_abi::result::KernelReturn::decode(&ran.output)
         .unwrap()
         .0;
     assert_eq!(parts.output, 30u64.encode());
@@ -303,10 +303,10 @@ fn an_ask_is_refused_at_once() {
     let mut reads = Reads::with(&[(1, 10)]);
     let id = reads.start(T0 + 10, "sum_at_cut", vec![1u64, 1]);
     assert_eq!(ended(&reads.record(id)), &failed_with(AttestError::Reads));
-    let many: Vec<u64> = (0..vos_abi::defaults::MAX_READS as u64 + 1).collect();
+    let many: Vec<u64> = (0..vos_agent_abi::defaults::MAX_READS as u64 + 1).collect();
     let id = reads.start(T0 + 20, "sum_at_cut", many);
     assert_eq!(ended(&reads.record(id)), &failed_with(AttestError::Reads));
-    let fewest: Vec<u64> = (0..vos_abi::defaults::MAX_READS as u64).collect();
+    let fewest: Vec<u64> = (0..vos_agent_abi::defaults::MAX_READS as u64).collect();
     let id = reads.start(T0 + 30, "sum_at_cut", fewest);
     assert!(matches!(
         reads.record(id).state,
@@ -323,7 +323,7 @@ fn a_read_not_served_by_its_deadline_ends_not_closed() {
     let id = reads.start(T0 + 10, "sum_at_cut", vec![1u64]);
     let (request, read) = reads.asked(WINDOW, id, 0);
     let deadline = CLOCK
-        .boundary(WINDOW + vos_abi::defaults::READ_WINDOWS)
+        .boundary(WINDOW + vos_agent_abi::defaults::READ_WINDOWS)
         .unwrap();
     let early = reads.node.sweep(deadline - 1);
     reads.batch(deadline - 1, vec![early]);

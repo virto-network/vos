@@ -6,11 +6,11 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use vos_abi::ids::{AgentId, Session, SessionId, WorkflowId};
-use vos_abi::keys::Due;
-use vos_abi::records::{Workflow, WorkflowState, unstored};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode, keys};
+use vos_agent_abi::ids::{AgentId, Session, SessionId, WorkflowId};
+use vos_agent_abi::keys::Due;
+use vos_agent_abi::records::{Workflow, WorkflowState, unstored};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode, keys};
 use vos_checker::rounds::ROUNDS;
 use vos_checker::{ANSWERED, ATTEMPT, Client, PAUSING, Random, Touring, wait_until};
 use vos_node::Node;

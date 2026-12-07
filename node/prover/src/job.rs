@@ -1,10 +1,10 @@
 //! A statement's job in the prover's table: where its record is, the
 //! statement, and how far it has come.
 
-use vos_abi::ids::AgentId;
-use vos_abi::result::Attest;
-use vos_abi::vos_anchor::{MAX_ROOT_AGE_MS, WindowClock};
-use vos_abi::{Decode, Encode, scale};
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::result::Attest;
+use vos_agent_abi::vos_anchor::{MAX_ROOT_AGE_MS, WindowClock};
+use vos_agent_abi::{Decode, Encode, scale};
 use vos_venue::vos_statement::Statement;
 
 /// Why a statement is refused for good: by the venue, with its code, or by
@@ -70,7 +70,7 @@ impl Encode for Refusal {
 }
 
 impl Decode for Refusal {
-    fn decode(data: &[u8]) -> Result<(Self, usize), vos_abi::DecodeError> {
+    fn decode(data: &[u8]) -> Result<(Self, usize), vos_agent_abi::DecodeError> {
         u32::decode(data).map(|(code, used)| (Self::of(code), used))
     }
 }
@@ -136,7 +136,7 @@ impl State {
 pub struct Job {
     pub agent: AgentId,
     /// The digest of the attest's record ([`Attest::digest`]), which names
-    /// it in its agent's state (`vos_abi::keys::attested`).
+    /// it in its agent's state (`vos_agent_abi::keys::attested`).
     pub attested: [u8; 32],
     /// The window whose cut the attest read at.
     pub window: u64,

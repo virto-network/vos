@@ -8,13 +8,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
-use vos_abi::abi::Failure;
-use vos_abi::credentials::Digest;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session, SessionId};
-use vos_abi::keys;
-use vos_abi::records::{SessionMark, unstored};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, WindowClock};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::credentials::Digest;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session, SessionId};
+use vos_agent_abi::keys;
+use vos_agent_abi::records::{SessionMark, unstored};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, WindowClock};
 use vos_checker::calls::installed;
 use vos_checker::hooks::Gate;
 use vos_checker::hub::Numbered;
@@ -151,7 +151,7 @@ impl Cluster {
         let offset = Arc::new(AtomicI64::new(0));
         let venue_offset = Arc::clone(&offset);
         let venue = Arc::new(vos_venue::ModelVenue::new(
-            vos_abi::vos_anchor::VenueId([0x7e; 32]),
+            vos_agent_abi::vos_anchor::VenueId([0x7e; 32]),
             Arc::new(move || {
                 vos_node::wall_clock().saturating_add_signed(venue_offset.load(Ordering::SeqCst))
             }),

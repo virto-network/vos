@@ -26,7 +26,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::net::Numbered;
-use vos_abi::ids::{AgentId, ProgramHash};
+use vos_agent_abi::ids::{AgentId, ProgramHash};
 use vos_pvm::pool::CodeHash;
 use vos_wire::batch::Request;
 use vos_wire::ingress::{Contact, NodeId};
@@ -199,22 +199,26 @@ pub(crate) struct Counters {
 impl Inner {
     /// The space the node's agents belong to, and the clock that numbers
     /// its windows: its genesis's, or no space and the default clock.
-    pub(crate) fn space_and_clock(&self) -> (vos_abi::SpaceId, vos_abi::WindowClock) {
+    pub(crate) fn space_and_clock(&self) -> (vos_agent_abi::SpaceId, vos_agent_abi::WindowClock) {
         self.space.as_ref().map_or(
-            (vos_abi::SpaceId::NONE, vos_abi::WindowClock::DEFAULT),
+            (
+                vos_agent_abi::SpaceId::NONE,
+                vos_agent_abi::WindowClock::DEFAULT,
+            ),
             |space| (space.id(), space.clock()),
         )
     }
 
     /// The space's genesis, when the node has one.
-    pub(crate) fn genesis(&self) -> Option<&vos_abi::vos_anchor::SpaceGenesis> {
+    pub(crate) fn genesis(&self) -> Option<&vos_agent_abi::vos_anchor::SpaceGenesis> {
         self.space.as_ref().and_then(|space| space.genesis())
     }
 
-    /// The space's representative ([`vos_abi::served::representative`]):
+    /// The space's representative ([`vos_agent_abi::served::representative`]):
     /// none without a genesis.
     pub(crate) fn representative(&self) -> Option<AgentId> {
-        self.genesis().and_then(vos_abi::served::representative)
+        self.genesis()
+            .and_then(vos_agent_abi::served::representative)
     }
 
     /// The anchor keys the space has registered: the venue's listing, or,
@@ -633,7 +637,7 @@ mod tests {
     fn an_epoch_being_dropped_takes_no_install() {
         use crate::group::empty_epoch;
         use crate::storage::Change;
-        use vos_abi::ids::AgentId;
+        use vos_agent_abi::ids::AgentId;
         let dir = tempfile::tempdir().unwrap();
         let node = Node::open(dir.path(), Config::new(agent_program())).unwrap();
         let inner = &node.inner;

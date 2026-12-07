@@ -3,10 +3,10 @@
 //! signature checked as ingress checks it. The batch time is the test's.
 
 use ed25519_dalek::{Signer, SigningKey};
-use vos_abi::abi::Failure;
-use vos_abi::ids::{AgentId, MethodId};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::{AgentId, MethodId};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_light::release::Package;
 use vos_testkit::personal::Agent;
 use vos_testkit::programs;

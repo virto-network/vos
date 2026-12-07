@@ -576,7 +576,7 @@ impl Inner {
         enrollment: &Enrollment,
         kernel: Kernel,
     ) -> Result<(), Refusal> {
-        let shipped = <Release as vos_abi::Decode>::decode_exact(self.stock.artifact(kernel))
+        let shipped = <Release as vos_agent_abi::Decode>::decode_exact(self.stock.artifact(kernel))
             .ok_or_else(|| refused(Code::Prove, "a stock kernel's artifact does not decode"))?;
         let window = self.window(enrollment, WINDOW_TTL).await?;
         // A window that admits none of them is read again next time: the
@@ -672,7 +672,7 @@ impl Inner {
     /// enrolled guard proves with it.
     pub(crate) fn program(&self, kernel: &[u8]) -> Result<Arc<DeviceProgram>, DeviceError> {
         self.programs.get(warm::key(kernel), || {
-            <Release as vos_abi::Decode>::decode_exact(kernel)
+            <Release as vos_agent_abi::Decode>::decode_exact(kernel)
                 .ok_or(DeviceError::Prove)
                 .and_then(|device| {
                     DeviceProgram::from_release(&device).map_err(DeviceError::Program)
@@ -1886,9 +1886,9 @@ mod tests {
         for artifact in [&stock.auth, &stock.owner] {
             facility.inner.program(artifact).unwrap();
         }
-        let mut renamed = <Release as vos_abi::Decode>::decode_exact(&stock.owner).unwrap();
+        let mut renamed = <Release as vos_agent_abi::Decode>::decode_exact(&stock.owner).unwrap();
         renamed.id[0] ^= 1;
-        let renamed = vos_abi::Encode::encode(&renamed);
+        let renamed = vos_agent_abi::Encode::encode(&renamed);
         assert_eq!(
             facility.inner.program(&renamed).map(drop),
             Err(DeviceError::Program(vos_light::ProgramError::IdMismatch))

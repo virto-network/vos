@@ -17,9 +17,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
-use vos_abi::Encode;
-use vos_abi::ids::AgentId;
-use vos_abi::result::Outcome;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::result::Outcome;
 use vos_node::client::Client;
 use vos_wire::ingress::{ReplicaStatus, Response};
 

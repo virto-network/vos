@@ -21,11 +21,11 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::ops::Range;
 
-use vos_abi::abi::Failure;
-use vos_abi::abi::cap::Limits;
-use vos_abi::ids::{ProgramHash, WorkflowId};
-use vos_abi::records::Workflow;
-use vos_abi::result::{PAGE, Page, PageSection, digest};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::abi::cap::Limits;
+use vos_agent_abi::ids::{ProgramHash, WorkflowId};
+use vos_agent_abi::records::Workflow;
+use vos_agent_abi::result::{PAGE, Page, PageSection, digest};
 use vos_pvm_program::{REGISTER_COUNT, StandardHeader};
 
 use super::base::Base;

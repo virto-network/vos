@@ -39,11 +39,11 @@ use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
-use vos_abi::credentials as tree;
-use vos_abi::credentials::{Tag, Words};
-use vos_abi::ids::{AgentId, InstanceId};
-use vos_abi::result::{InputRef, Outcome, Step, WorkResult};
-use vos_abi::{Decode, Encode, SpaceId, WindowClock};
+use vos_agent_abi::credentials as tree;
+use vos_agent_abi::credentials::{Tag, Words};
+use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::result::{InputRef, Outcome, Step, WorkResult};
+use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_api::{Event, FRAME_ERROR, Frame, FrameError, Framing, Kind as ApiKind, Reader};
 use vos_checker::Nodes;
 use vos_checker::carriers::{self, Audit, Kind, Logs, Reach};
@@ -89,7 +89,7 @@ const CANARY: &str = "credential-carrier-canary";
 /// The member's secret source's output: high in entropy, so a carrier
 /// holding it is found.
 fn source_output() -> [u8; 32] {
-    vos_abi::vos_anchor::blake2b_256(&[b"the carrier audit's secret source"])
+    vos_agent_abi::vos_anchor::blake2b_256(&[b"the carrier audit's secret source"])
 }
 
 /// One connection to a node's API socket, every byte each way kept: the
@@ -225,7 +225,7 @@ impl Founded {
             .call(
                 self.agent,
                 instance,
-                vos_abi::ids::MethodId(self.method(instance, name)),
+                vos_agent_abi::ids::MethodId(self.method(instance, name)),
                 &arguments.encode(),
             )
             .unwrap();

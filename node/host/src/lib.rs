@@ -56,8 +56,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use vos_abi::Encode;
-use vos_abi::ids::AgentId;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::AgentId;
 use vos_wire::batch::Batch;
 use vos_wire::peer::{CreationRecord, NodeNumber};
 

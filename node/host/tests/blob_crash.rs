@@ -27,7 +27,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use vos_abi::ids::AgentId;
+use vos_agent_abi::ids::AgentId;
 use vos_checker::Random;
 use vos_checker::crash::{Round, Rounds, tear};
 use vos_node::NoHooks;

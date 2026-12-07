@@ -9,10 +9,10 @@ mod common;
 use std::collections::BTreeSet;
 
 use ed25519_dalek::SigningKey;
-use vos_abi::abi::Failure;
-use vos_abi::ids::{InstanceId, MethodId};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::{InstanceId, MethodId};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_light::release::{self, Package};
 use vos_light::sync::{Call, Hold, Op};
 use vos_light::{Config, Error, Light};

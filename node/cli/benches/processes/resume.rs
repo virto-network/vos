@@ -10,11 +10,11 @@
 
 use std::time::{Duration, Instant};
 
-use vos_abi::ids::{AgentId, Principal, Session, WorkflowId};
-use vos_abi::message::{Answer, Await, Body};
-use vos_abi::records::{Workflow, WorkflowState};
-use vos_abi::result::Outcome;
-use vos_abi::{Encode, keys};
+use vos_agent_abi::ids::{AgentId, Principal, Session, WorkflowId};
+use vos_agent_abi::message::{Answer, Await, Body};
+use vos_agent_abi::records::{Workflow, WorkflowState};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Encode, keys};
 use vos_checker::calls::installed;
 use vos_checker::percentiles;
 use vos_checker::processes::{Running, space_file};

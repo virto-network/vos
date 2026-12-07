@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
-use vos_abi::ids::{AgentId, InstanceId};
-use vos_abi::result::Outcome;
+use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::result::Outcome;
 use vos_node::client::{Client, Operator};
 use vos_wire::ingress::{Install, Response};
 
@@ -305,7 +305,7 @@ pub fn create(inventory: &Inventory, request: &Request) -> Result<Agents, String
             &operators,
             agent,
             &replicas,
-            vos_abi::served::REPRESENTATIVE.0,
+            vos_agent_abi::served::REPRESENTATIVE.0,
             &read_elf(path)?,
             Vec::new(),
         )?;
@@ -314,7 +314,7 @@ pub fn create(inventory: &Inventory, request: &Request) -> Result<Agents, String
             agent: agent.0,
             replicas,
             actor: "representative".into(),
-            instance: vos_abi::served::REPRESENTATIVE.0,
+            instance: vos_agent_abi::served::REPRESENTATIVE.0,
             leader: None,
         });
     }

@@ -20,14 +20,16 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 
-use vos_abi::abi::cap;
-use vos_abi::abi::cap::Target;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash, Session, WorkflowId};
-use vos_abi::jam::{AccumulateInput, Operand, RefineArgs};
-use vos_abi::keys::{self, Due};
-use vos_abi::records::{Workflow, unstored};
-use vos_abi::result::{InputRef, Outcome, Step, WorkResult, split_output};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::cap;
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::ids::{
+    AgentId, InstanceId, MethodId, Principal, ProgramHash, Session, WorkflowId,
+};
+use vos_agent_abi::jam::{AccumulateInput, Operand, RefineArgs};
+use vos_agent_abi::keys::{self, Due};
+use vos_agent_abi::records::{Workflow, unstored};
+use vos_agent_abi::result::{InputRef, Outcome, Step, WorkResult, split_output};
+use vos_agent_abi::{Decode, Encode};
 use vos_pvm::accumulate_host::{self, ACCUMULATE_ENTRY, AccumulateContext};
 use vos_pvm::pool::{MachinePool, OuterMachines};
 use vos_pvm::refine_host::{RefineContext, StateReader};
@@ -89,8 +91,8 @@ impl Node {
             derivation: vos_testkit::programs::bare(program),
             roles: vec![],
             target: Target::Vos,
-            space: vos_abi::SpaceId::NONE,
-            clock: vos_abi::WindowClock::DEFAULT,
+            space: vos_agent_abi::SpaceId::NONE,
+            clock: vos_agent_abi::WindowClock::DEFAULT,
         })
     }
 

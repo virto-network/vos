@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use vos_abi::Decode;
-use vos_abi::jam::{AccumulateInput, Operand};
+use vos_agent_abi::Decode;
+use vos_agent_abi::jam::{AccumulateInput, Operand};
 use vos_pvm::ExitReason;
 use vos_pvm::accumulate_host::{AccumulateContext, ServiceStorage};
 use vos_pvm::refine::MemoryModel;

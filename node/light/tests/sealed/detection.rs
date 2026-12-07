@@ -8,8 +8,8 @@
 //! sample audit of a device's own pushes (B2).
 
 use ed25519_dalek::SigningKey;
-use vos_abi::Encode;
-use vos_abi::ids::InstanceId;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::InstanceId;
 use vos_light::group::{Alarm, DeviceGroup, Event};
 use vos_light::personal::{Answer, Frontier, Link, SealedSync, Unusable, Waiting};
 use vos_light::route::Route;

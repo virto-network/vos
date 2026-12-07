@@ -1,18 +1,18 @@
 //! The credential actor's rows and ring of roots, as its rows hold them
 //! (`identity-and-authority.md` §6, `proving.md` §8), over the tree of
-//! [`vos_abi::credentials`]: the paths it serves, the claims a device
+//! [`vos_agent_abi::credentials`]: the paths it serves, the claims a device
 //! proves, and the freshness rule ingress and apply judge a root by.
 
 use alloc::vec::Vec;
 
 use scale::{Decode, DecodeError, Encode};
 
-use vos_abi::credentials::{
+use vos_agent_abi::credentials::{
     DEPTH, Digest, EMPTY, Tag, compress, digest, member_root, reduced, words,
 };
 
-use vos_abi::SpaceId;
-use vos_abi::ids::{AgentId, InstanceId, MethodId};
+use vos_agent_abi::SpaceId;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 
 /// The credential actor's handlers.
 pub mod method {
@@ -72,7 +72,7 @@ pub const CONFIRM_MS: u64 = 24 * 3_600_000;
 pub const MAX_ONIONS: usize = 16;
 
 /// The most bytes one page of the tree's feed holds, encoded: under a
-/// query's reply cap ([`vos_abi::abi::cap::REPLY`]) with room for its framing.
+/// query's reply cap ([`vos_agent_abi::abi::cap::REPLY`]) with room for its framing.
 /// A page holds at least one change, and a change holds at most
 /// [`ENROLL_MANY`] leaves, about 9 KiB.
 pub const FEED_BYTES: usize = 48 << 10;
@@ -527,11 +527,11 @@ pub fn meets(work: &[u8; 32], difficulty: u8) -> bool {
 /// id.
 #[inline]
 pub fn ring_key(actor: InstanceId) -> Vec<u8> {
-    let rows = vos_abi::abi::Rows::Table {
-        tag: vos_abi::ids::derive_id("vos/table/", tables::RING),
-        transform: vos_abi::keys::Transform::Hashed,
+    let rows = vos_agent_abi::abi::Rows::Table {
+        tag: vos_agent_abi::ids::derive_id("vos/table/", tables::RING),
+        transform: vos_agent_abi::keys::Transform::Hashed,
     };
-    vos_abi::keys::row(actor, rows, &[tables::RING_KEY]).expect("a hashed row's key")
+    vos_agent_abi::keys::row(actor, rows, &[tables::RING_KEY]).expect("a hashed row's key")
 }
 
 /// The time apply judges a proven call's root at ([`Ring::accepts`]): the

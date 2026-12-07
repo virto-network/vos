@@ -64,12 +64,12 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use vos_abi::abi::cap::{self, Target};
-use vos_abi::ids::{ProgramHash, WorkflowId};
-use vos_abi::keys;
-use vos_abi::keys::Due;
-use vos_abi::records::{Workflow, WorkflowState};
-use vos_abi::result::{PAGE, digest};
+use vos_agent_abi::abi::cap::{self, Target};
+use vos_agent_abi::ids::{ProgramHash, WorkflowId};
+use vos_agent_abi::keys;
+use vos_agent_abi::keys::Due;
+use vos_agent_abi::records::{Workflow, WorkflowState};
+use vos_agent_abi::result::{PAGE, digest};
 use vos_wire::batch::{Admin, Batch, Input, Work};
 use vos_wire::defaults;
 use vos_wire::package::{MAX_SEGMENTS, Package, SEGMENT, result_segments};
@@ -540,7 +540,7 @@ fn skip(inputs: &mut Vec<Input>, workflow: WorkflowId) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use vos_abi::ids::{AgentId, SessionId};
+    use vos_agent_abi::ids::{AgentId, SessionId};
 
     use super::*;
 

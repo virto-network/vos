@@ -6,14 +6,14 @@
 
 use std::collections::BTreeMap;
 
-use vos_abi::Encode;
-use vos_abi::abi::cap::Target;
-use vos_abi::abi::{Failure, Op, cap, price};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash, WorkflowId};
-use vos_abi::keys::{self, Due};
-use vos_abi::message::{Answer, Await, Body};
-use vos_abi::records::{Workflow, WorkflowState, stored};
-use vos_abi::result::{InputRef, Outcome, Outgoing, Run, Step, WorkResult, split_output};
+use vos_agent_abi::Encode;
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::abi::{Failure, Op, cap, price};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash, WorkflowId};
+use vos_agent_abi::keys::{self, Due};
+use vos_agent_abi::message::{Answer, Await, Body};
+use vos_agent_abi::records::{Workflow, WorkflowState, stored};
+use vos_agent_abi::result::{InputRef, Outcome, Outgoing, Run, Step, WorkResult, split_output};
 use vos_testkit::model::{Model, decode};
 use vos_testkit::programs::{actor, method};
 use vos_wire::batch::{Admin, Input, Message};
@@ -129,8 +129,8 @@ impl Flows {
             derivation: vos_testkit::programs::bare(self.node.add(shop)),
             roles: vec![],
             target,
-            space: vos_abi::SpaceId::NONE,
-            clock: vos_abi::WindowClock::DEFAULT,
+            space: vos_agent_abi::SpaceId::NONE,
+            clock: vos_agent_abi::WindowClock::DEFAULT,
         })
     }
 
@@ -152,8 +152,8 @@ impl Flows {
             derivation: derived.derivation(),
             roles: vec![],
             target: Target::Vos,
-            space: vos_abi::SpaceId::NONE,
-            clock: vos_abi::WindowClock::DEFAULT,
+            space: vos_agent_abi::SpaceId::NONE,
+            clock: vos_agent_abi::WindowClock::DEFAULT,
         })
     }
 

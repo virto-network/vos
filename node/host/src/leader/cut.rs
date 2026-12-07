@@ -8,10 +8,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use vos_abi::ids::AgentId;
-use vos_abi::keys;
-use vos_abi::result::WorkResult;
-use vos_abi::{SpaceId, WindowClock};
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::keys;
+use vos_agent_abi::result::WorkResult;
+use vos_agent_abi::{SpaceId, WindowClock};
 use vos_wire::apply::Waits;
 use vos_wire::batch::Batch;
 

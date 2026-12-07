@@ -27,7 +27,7 @@ vos-pvm-compiler = { workspace = true }
 vos-pvm-precompiles = { workspace = true }
 vos-pvm-poseidon2 = { workspace = true }
 vos-pvm-wrap-verifier = { workspace = true }
-vos-abi = { workspace = true }
+vos-agent-abi = { workspace = true }
 stwo = { workspace = true }
 # The tests' heap handed back between proofs (`malloc_trim`).
 libc = "0.2"

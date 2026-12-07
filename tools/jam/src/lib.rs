@@ -25,7 +25,7 @@ mod simulate;
 mod store;
 mod witness;
 
-use vos_abi::ids::WorkflowId;
+use vos_agent_abi::ids::WorkflowId;
 use vos_pvm::ExitReason;
 use vos_pvm::refine::RefineError;
 
@@ -101,7 +101,7 @@ pub enum Error {
     /// An install for another target than JAM, which a JAM service's
     /// agent runs on.
     #[error("an install for {0:?}: a JAM service takes installs for JAM alone")]
-    Target(vos_abi::abi::cap::Target),
+    Target(vos_agent_abi::abi::cap::Target),
 }
 
 /// A store's error as a string: `Store` keeps `PartialEq`.

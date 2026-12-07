@@ -28,9 +28,9 @@
 //! it enrolls the member; from then on the person's devices enroll and
 //! revoke one another.
 
-use vos_abi::ids::{InstanceId, MethodId, Principal};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_wire::books::{DeviceHandle, Enrolled, Space, credential_book};
 use vos_wire::credentials;
 

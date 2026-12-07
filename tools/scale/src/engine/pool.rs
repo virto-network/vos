@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use smol::Timer;
-use vos_abi::ids::AgentId;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::{Decode, Encode};
 use vos_api::{FRAME_ERROR, FrameError, Kind, Mark};
 use vos_wire::ingress::Response;
 

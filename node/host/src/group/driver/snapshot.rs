@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use smol::future::FutureExt;
-use vos_abi::Encode;
+use vos_agent_abi::Encode;
 use vos_wire::peer::{
     Configuration, Manifest, NodeNumber, PeerMessage, SnapshotAck, SnapshotChunk,
 };

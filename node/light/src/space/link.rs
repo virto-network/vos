@@ -29,9 +29,9 @@ use crate::personal::{Answer, Frontier, Link, WAKES};
 use crate::route::{Purpose, Route};
 use crate::wire;
 use ed25519_dalek::{Signer as _, SigningKey};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Session};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_api::Kind;
 use vos_wire::defaults::SESSION_EXPIRY_MS;
 use vos_wire::ingress::{self, Consistency, QueryCall, Response};
@@ -519,8 +519,8 @@ impl<H: Host> Control for AgentLink<'_, H> {
 mod tests {
     use std::sync::Mutex;
 
-    use vos_abi::abi::Failure;
-    use vos_abi::ids::{InstanceId, Session};
+    use vos_agent_abi::abi::Failure;
+    use vos_agent_abi::ids::{InstanceId, Session};
     use vos_wire::credentials::Onion;
 
     use super::*;

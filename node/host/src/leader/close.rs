@@ -10,9 +10,9 @@
 //! nothing for a window its mark has passed ([`keys::reported`],
 //! [`keys::close_mark`]).
 
-use vos_abi::Decode;
-use vos_abi::ids::AgentId;
-use vos_abi::keys;
+use vos_agent_abi::Decode;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::keys;
 use vos_wire::batch::Closing;
 use vos_wire::batch::Input;
 use vos_wire::defaults;

@@ -7,11 +7,11 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::ops::Range;
 
-use vos_abi::abi::{Failure, cap};
-use vos_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};
-use vos_abi::records::{Installed, unstored, unversioned};
-use vos_abi::result::{PAGE, PageSection};
-use vos_abi::{Decode, keys};
+use vos_agent_abi::abi::{Failure, cap};
+use vos_agent_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};
+use vos_agent_abi::records::{Installed, unstored, unversioned};
+use vos_agent_abi::result::{PAGE, PageSection};
+use vos_agent_abi::{Decode, keys};
 use vos_wire::credentials::Ring;
 use vos_wire::defaults;
 

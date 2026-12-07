@@ -10,10 +10,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use vos_abi::ids::{AgentId, InstanceId, Principal};
-use vos_abi::records::{Installed, unstored};
-use vos_abi::schema::Schema;
-use vos_abi::{Decode, Encode, keys};
+use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
+use vos_agent_abi::records::{Installed, unstored};
+use vos_agent_abi::schema::Schema;
+use vos_agent_abi::{Decode, Encode, keys};
 use vos_api::{Kind, Mark};
 use vos_wire::ingress::{
     AdmissionRefusal, AgentInfo, QueryCall, Rejection, Response, WorkflowRead,

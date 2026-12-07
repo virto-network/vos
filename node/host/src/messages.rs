@@ -10,7 +10,7 @@
 
 use std::sync::atomic::Ordering;
 
-use vos_abi::ids::AgentId;
+use vos_agent_abi::ids::AgentId;
 use vos_wire::batch::Message;
 use vos_wire::peer::{NodeNumber, PeerMessage};
 

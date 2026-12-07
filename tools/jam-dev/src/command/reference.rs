@@ -6,10 +6,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use vos_abi::abi::surface::LOST;
-use vos_abi::abi::{cap, code};
-use vos_abi::jam::{AccumulateInput, Operand};
-use vos_abi::result::{WorkResult, split_output};
+use vos_agent_abi::abi::surface::LOST;
+use vos_agent_abi::abi::{cap, code};
+use vos_agent_abi::jam::{AccumulateInput, Operand};
+use vos_agent_abi::result::{WorkResult, split_output};
 use vos_pvm::ExitReason;
 use vos_pvm::accumulate_host::AccumulateContext;
 use vos_pvm::inner::gp_call::HISTORICAL_LOOKUP;

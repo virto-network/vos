@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Session};
-use vos_abi::schema::Schema;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session};
+use vos_agent_abi::schema::Schema;
 use vos_node::client::Target;
 use vos_wire::peer::NodeNumber;
 

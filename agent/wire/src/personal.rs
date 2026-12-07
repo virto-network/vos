@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 use scale::{Decode, Encode};
 
 /// `Personal`'s instance in every personal agent.
-pub const PERSONAL: vos_abi::ids::InstanceId = vos_abi::ids::InstanceId(5);
+pub const PERSONAL: vos_agent_abi::ids::InstanceId = vos_agent_abi::ids::InstanceId(5);
 
 /// `Personal`'s handlers.
 pub mod method {
@@ -60,7 +60,7 @@ pub mod method {
 
     /// The admin calls, the device-set calls and the commit, which name
     /// their place in the log first.
-    pub const PLACED: [vos_abi::ids::MethodId; 10] = [
+    pub const PLACED: [vos_agent_abi::ids::MethodId; 10] = [
         ADD, REMOVE, REPLACE, ROTATE, REGROUP, RESTORE, VETO, COSIGN, RESOLVE, COMMIT,
     ];
 }

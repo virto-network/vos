@@ -22,10 +22,10 @@ use s4_server::rui::{
 };
 use s4_server::{HostServiceError, HostServiceRequest, Identifier, Server, Value};
 use tokio::sync::OnceCell;
-use vos_abi::abi::Failure;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode, SpaceId};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_api::{FRAME_ERROR, Kind, Mark};
 use vos_gateway::Gateway;
 use vos_gateway::ssh::APPLICATION;

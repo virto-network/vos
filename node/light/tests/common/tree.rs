@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use vos_abi::credentials::{self, DEPTH, EMPTY, Words, compress};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::credentials::{self, DEPTH, EMPTY, Words, compress};
+use vos_agent_abi::{Decode, Encode};
 use vos_light::{AuthWitness, Digest};
 use vos_wire::credentials::{Change, Feed, RootEntry, method};
 use vos_wire::ingress::QueryCall;

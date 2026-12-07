@@ -11,7 +11,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
-use vos_abi::ids::AgentId;
+use vos_agent_abi::ids::AgentId;
 use vos_wire::peer::{CreationRecord, NodeNumber, SnapshotAck, SnapshotChunk};
 use vraft::core::{ChangeMembershipError, ProposeError, ReadIndexError};
 use vraft::{Message, Role};

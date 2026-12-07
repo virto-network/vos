@@ -12,9 +12,9 @@
 //! its computations' digest.
 
 use ed25519_dalek::SigningKey;
-use vos_abi::Encode;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
-use vos_abi::schema::Schema;
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
+use vos_agent_abi::schema::Schema;
 use vos_node::client::signed_workflow_read;
 use vos_wire::ingress::{Consistency, Install};
 

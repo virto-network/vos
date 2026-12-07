@@ -14,9 +14,9 @@ use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use ed25519_dalek::{Signer as _, SigningKey};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Session};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_api::{Framing, Kind, Mark, marked};
 use vos_checker::programs::program_elf;
 use vos_light::group::{DeviceGroup, Event};
@@ -129,7 +129,7 @@ impl Sockets {
             agent,
             identity,
             instance.0,
-            vos_abi::ids::MethodId(vos_light::method_id(name)),
+            vos_agent_abi::ids::MethodId(vos_light::method_id(name)),
             arguments.encode(),
             not_after,
         )

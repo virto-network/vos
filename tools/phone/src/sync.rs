@@ -20,9 +20,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
-use vos_abi::ids::{InstanceId, MethodId};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{InstanceId, MethodId};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_light::personal::{Answer, Frontier, Link, SealedSync};
 use vos_light::release::Package;
 use vos_light::route::Route;

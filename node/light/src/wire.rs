@@ -10,10 +10,10 @@
 
 use ed25519_dalek::{Signer, SigningKey};
 use scale::{Decode, Encode};
-use vos_abi::abi::Failure;
-use vos_abi::ids::Session;
-use vos_abi::ids::{AgentId, InstanceId, MethodId};
-use vos_abi::result::Outcome;
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::Session;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
+use vos_agent_abi::result::Outcome;
 use vos_api::Kind;
 use vos_wire::credentials::{Feed, method};
 use vos_wire::ingress::{
@@ -135,7 +135,7 @@ pub fn answer<T: Decode, E: Decode>(outcome: &Outcome) -> Result<Result<T, E>, D
 /// kernel release it was proved under, at apply: the space no longer
 /// admits this app's proofs, and the app is to be updated.
 pub fn format_refused(answer: &[u8]) -> bool {
-    use vos_abi::abi::Refusal;
+    use vos_agent_abi::abi::Refusal;
     use vos_wire::ingress::CredentialRefusal;
     match credentialed_answer(answer) {
         Ok(Answer::Refused(CredentialRefusal::Format)) => true,

@@ -18,12 +18,12 @@
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 
-use vos_abi::abi::{Failure, Refusal};
-use vos_abi::ids::{InstanceId, MethodId, Principal};
-use vos_abi::keys::{self, Due};
-use vos_abi::result::{InputRef, Outcome, Step, Write};
-use vos_abi::schema::CredentialGuard;
-use vos_abi::{Decode, Encode, SpaceId};
+use vos_agent_abi::abi::{Failure, Refusal};
+use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
+use vos_agent_abi::keys::{self, Due};
+use vos_agent_abi::result::{InputRef, Outcome, Step, Write};
+use vos_agent_abi::schema::CredentialGuard;
+use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_wire::batch::CredentialedInput;
 use vos_wire::credentials::{self, AuthClaim, Ring};
 use vos_wire::defaults;

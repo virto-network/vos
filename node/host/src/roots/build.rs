@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vos_abi::ids::AgentId;
-use vos_abi::keys;
-use vos_abi::records::unstored;
-use vos_abi::result::Write;
-use vos_abi::{Encode, SpaceId, WindowClock};
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::keys;
+use vos_agent_abi::records::unstored;
+use vos_agent_abi::result::Write;
+use vos_agent_abi::{Encode, SpaceId, WindowClock};
 use vos_tree::{Blake2b, Child, Leaf, empty_root};
 
 use super::{

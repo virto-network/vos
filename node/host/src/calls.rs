@@ -24,11 +24,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use vos_abi::abi::Refusal;
-use vos_abi::ids::{AgentId, Principal, Session, SessionId};
-use vos_abi::keys;
-use vos_abi::records::SessionMark;
-use vos_abi::result::Outcome;
+use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::ids::{AgentId, Principal, Session, SessionId};
+use vos_agent_abi::keys;
+use vos_agent_abi::records::SessionMark;
+use vos_agent_abi::result::Outcome;
 use vos_wire::batch::{CredentialedInput, Request};
 use vos_wire::defaults;
 use vos_wire::ingress::{Call, Rejection, Response};

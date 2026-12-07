@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use ed25519_dalek::{Signer, SigningKey};
-use vos_abi::Encode;
-use vos_abi::ids::{AgentId, InstanceId, MethodId};
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 use vos_api::client::Answer;
 use vos_api::{Kind, Mark};
 use vos_wire::ingress::{Consistency, QueryCall};

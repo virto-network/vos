@@ -8,11 +8,11 @@ use std::ops::Bound;
 use std::sync::Arc;
 
 use merkle_crdt::{Apply, Event, Rows};
-use vos_abi::abi::Failure;
-use vos_abi::ids::{AgentId, InstanceId};
-use vos_abi::merge::Origin;
-use vos_abi::records::stored;
-use vos_abi::result::Outcome;
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::merge::Origin;
+use vos_agent_abi::records::stored;
+use vos_agent_abi::result::Outcome;
 use vos_exec::{ProgramStore, StateReader, value_window};
 
 use super::{Error, Halt, Light, MAX_ARGUMENTS, Written, keep, release};

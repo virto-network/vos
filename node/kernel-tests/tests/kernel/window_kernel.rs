@@ -28,11 +28,11 @@ use cipher_clerk::conventions::PseudoAccount;
 use cipher_clerk::ids::JournalId;
 use cipher_clerk::kernel::Value;
 use cipher_clerk::types::{Account, Layer};
-use vos_abi::abi::AttestError;
-use vos_abi::served::Served;
-use vos_abi::vos_anchor::venue::AnchorRefusal;
-use vos_abi::vos_anchor::{RootRead, VenueId, space_id, space_root};
-use vos_abi::{Encode, SpaceId};
+use vos_agent_abi::abi::AttestError;
+use vos_agent_abi::served::Served;
+use vos_agent_abi::vos_anchor::venue::AnchorRefusal;
+use vos_agent_abi::vos_anchor::{RootRead, VenueId, space_id, space_root};
+use vos_agent_abi::{Encode, SpaceId};
 use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::program_id::KernelEntry;
 use vos_pvm_prover::segment::{SegmentCursor, segment_bounds_budgeted};
@@ -752,7 +752,7 @@ fn the_window_is_stated_at_the_model_venue() {
         "a missing representative row"
     );
 
-    let (net, seq, c_new) = vos_abi::Decode::decode(&statement.output)
+    let (net, seq, c_new) = vos_agent_abi::Decode::decode(&statement.output)
         .map(|(settlement, _): (Settlement, _)| settlement)
         .expect("the settlement");
     let tampered = Statement {

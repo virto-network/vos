@@ -4,7 +4,7 @@
 //! group started from what the agent holds.
 
 use ed25519_dalek::Signer as _;
-use vos_abi::Encode;
+use vos_agent_abi::Encode;
 use vos_wire::homes;
 use vos_wire::personal::{
     Attached, Body, DeviceView, Entry, KitKind, NewDevice, OpState, Overview, Place, RECOVERY,

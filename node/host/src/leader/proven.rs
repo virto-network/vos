@@ -5,7 +5,7 @@
 //! queued.
 //! Refine keeps the first proof of an id alone.
 
-use vos_abi::keys;
+use vos_agent_abi::keys;
 use vos_wire::batch::Input;
 
 use super::Leader;

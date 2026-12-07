@@ -1,6 +1,6 @@
 //! Why a run of the agent program produced nothing.
 
-use vos_abi::Decode;
+use vos_agent_abi::Decode;
 use vos_pvm::ExitReason;
 
 /// Why a batch, an apply, a query or a merge produced nothing.

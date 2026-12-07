@@ -3,10 +3,10 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use vos_abi::abi::Refusal;
-use vos_abi::ids::AgentId;
-use vos_abi::keys;
-use vos_abi::result::{Outcome, Step, WorkResult};
+use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::keys;
+use vos_agent_abi::result::{Outcome, Step, WorkResult};
 use vos_wire::batch::Request;
 
 use super::{Leader, is_due};

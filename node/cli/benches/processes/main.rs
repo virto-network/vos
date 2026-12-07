@@ -49,9 +49,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
-use vos_abi::Decode;
-use vos_abi::ids::{AgentId, InstanceId};
-use vos_abi::result::Outcome;
+use vos_agent_abi::Decode;
+use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::result::Outcome;
 use vos_checker::calls::signed_query;
 use vos_checker::programs::package;
 use vos_wire::ingress::{Consistency, Response};

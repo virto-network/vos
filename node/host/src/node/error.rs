@@ -1,8 +1,8 @@
 //! What a node answers when a call, a replacement or its start fails.
 
-use vos_abi::abi::Refusal;
-use vos_abi::ids::AgentId;
-use vos_abi::result::Outcome;
+use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::result::Outcome;
 use vos_wire::ingress::{Contact, Unplaced};
 
 /// How the node answered a request or an admin command.

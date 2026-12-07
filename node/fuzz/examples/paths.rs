@@ -12,8 +12,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use vos_abi::ids::AgentId;
-use vos_abi::Decode;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::Decode;
 use vos_api::{Event, Framing, Operated, Reader, Requests};
 use vos_wire::ingress::Credentialed;
 

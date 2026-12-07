@@ -385,7 +385,7 @@ pub fn derive(elf: &[u8]) -> Result<Derived, DeriveError> {
         schema,
         heap,
         transpiler_version: TRANSPILER_VERSION,
-        elf: vos_abi::result::digest(&without_temporary_names(elf)?),
+        elf: vos_abi::ids::digest(&without_temporary_names(elf)?),
     })
 }
 

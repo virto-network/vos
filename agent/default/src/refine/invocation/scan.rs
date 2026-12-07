@@ -3,8 +3,8 @@
 
 use alloc::vec::Vec;
 
-use vos_abi::Encode;
-use vos_abi::keys::Transform;
+use vos_agent_abi::Encode;
+use vos_agent_abi::keys::Transform;
 
 use super::Invocation;
 use crate::refine::base::Corrupt;

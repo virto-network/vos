@@ -14,10 +14,10 @@
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use vos_abi::ids::{AgentId, WorkflowId};
-use vos_abi::records::leaf_value;
-use vos_abi::result::{PAGE, WorkResult, digest};
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{AgentId, WorkflowId};
+use vos_agent_abi::records::leaf_value;
+use vos_agent_abi::result::{PAGE, WorkResult, digest};
+use vos_agent_abi::{Decode, Encode};
 use vos_tree::{Blake2b, Hash, PartialTree, salt, value_hash};
 use vos_wire::apply::{Host, State, apply};
 use vos_wire::package::{JamOutput, Opened, Package, SEGMENT, ScannedRange, StateWitness};

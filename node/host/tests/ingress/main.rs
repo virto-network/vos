@@ -27,11 +27,11 @@ use std::time::{Duration, Instant};
 use ed25519_dalek::SigningKey;
 use std::collections::HashMap;
 
-use vos_abi::abi::Refusal;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Session, WorkflowId};
-use vos_abi::keys;
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session, WorkflowId};
+use vos_agent_abi::keys;
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_api::Kind;
 use vos_checker::calls::{done, installed};
 use vos_checker::hooks::{FailNextSync, Gate, carries};
@@ -71,7 +71,7 @@ fn schema_marked(
     socket: &std::path::Path,
     agent: AgentId,
     instance: InstanceId,
-) -> Option<vos_abi::schema::Schema> {
+) -> Option<vos_agent_abi::schema::Schema> {
     use std::io::Write;
     let mut stream = api::connect(socket);
     let body = (agent, instance).encode();

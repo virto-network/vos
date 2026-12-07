@@ -1,7 +1,7 @@
 //! What a device group keeps of the log: the devices it knows, the calls
 //! and admin calls it holds, the device set, and its state as stored.
 
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::{Decode, Encode};
 use vos_wire::ingress::CallMessage;
 use vos_wire::personal::{
     AdminCall, AdminClass, DeviceId, Effect, KitEntry, NewDevice, Op, Place, Policy, Signer, Vote,

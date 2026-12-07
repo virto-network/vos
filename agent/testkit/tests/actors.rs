@@ -2,10 +2,10 @@
 //! build-test-actors`) running on the testkit. The tests fail, not skip,
 //! when the programs are missing.
 
-use vos_abi::abi::{Failure, Kind};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::{Failure, Kind};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_testkit::model::{InstallError, Model, decode};
 use vos_testkit::programs::{actor, kernel, method, schema};
 

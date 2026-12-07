@@ -6,11 +6,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
-use vos_abi::abi::cap::Refused;
-use vos_abi::abi::{Failure, Refusal};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::abi::cap::Refused;
+use vos_agent_abi::abi::{Failure, Refusal};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_node::client::{Client, ClientError};
 use vos_wire::ingress::{Consistency, Response, WorkflowStatus};
 

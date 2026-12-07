@@ -9,9 +9,9 @@
 //! Two homes on the one node are two homes to a device, each its own agent,
 //! credential actor and handle, as moving home needs.
 
-use vos_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
-use vos_abi::result::Outcome;
-use vos_abi::{Decode, Encode};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_keeper::{Home as Pool, Keeper};
 use vos_node::client::{Client, Operator, Target};
 use vos_wire::credentials::{CredentialError, Onion};

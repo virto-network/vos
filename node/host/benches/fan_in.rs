@@ -38,9 +38,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use support::{count, cpu_ticks};
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
-use vos_abi::result::Outcome;
-use vos_abi::{Encode, keys};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Encode, keys};
 use vos_checker::calls::installed;
 use vos_checker::programs::{Programs, method};
 use vos_checker::spaces::{open_node, space};

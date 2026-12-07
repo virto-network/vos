@@ -10,13 +10,13 @@
 //! persons, whose devices enroll and revoke each other by their owner
 //! proofs.
 
-use vos_abi::abi::cap::Target;
-use vos_abi::abi::{Failure, Refusal};
-use vos_abi::credentials::Digest;
-use vos_abi::ids::{InstanceId, Principal, Session};
-use vos_abi::keys::{self, Due};
-use vos_abi::result::{Outcome, Step};
-use vos_abi::{Decode, Encode, SpaceId, WindowClock};
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::abi::{Failure, Refusal};
+use vos_agent_abi::credentials::Digest;
+use vos_agent_abi::ids::{InstanceId, Principal, Session};
+use vos_agent_abi::keys::{self, Due};
+use vos_agent_abi::result::{Outcome, Step};
+use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_testkit::programs::{actor, actor_elf, method, program, program_elf};
 use vos_wire::batch::{Admin, CredentialedInput, Input, Request};
 use vos_wire::credentials::{self, AuthClaim, CredentialError, OwnerClaim, Ring, RootEntry};
@@ -38,7 +38,7 @@ const START: u64 = 1_000_000;
 
 /// The owner digest of a secret, as an owner proof states it.
 fn owner(seed: u32) -> Digest {
-    vos_abi::credentials::digest(&[seed, 1, 2, 3, 4, 5, 6, 7])
+    vos_agent_abi::credentials::digest(&[seed, 1, 2, 3, 4, 5, 6, 7])
 }
 
 /// A node holding the credential actor (a member enrolled), the ledger
@@ -1019,7 +1019,7 @@ fn a_batch_runs_at_most_its_credentialed_calls() {
 
 /// A device's member digest, apart from every [`owner`].
 fn member(seed: u32) -> Digest {
-    vos_abi::credentials::digest(&[seed, 11, 12, 13, 14, 15, 16, 17])
+    vos_agent_abi::credentials::digest(&[seed, 11, 12, 13, 14, 15, 16, 17])
 }
 
 /// A person's devices enroll and revoke each other by their owner proofs
@@ -1569,7 +1569,7 @@ fn apply_refuses_a_release_the_kernels_window_does_not_hold() {
     let origin = agent.anonymous("login", 1);
     let mut call = agent.call(origin, POLL, "login", (), time + 60_000, Some(root));
     let current = call.release;
-    call.release.kernel = vos_abi::ids::ProgramHash([0x5e; 32]);
+    call.release.kernel = vos_agent_abi::ids::ProgramHash([0x5e; 32]);
     let step = agent.step(time, &call);
     assert_eq!(refused(&step), Refusal::Release);
     assert!(!agent.node.state.contains_key(&keys::binding(&call.binding)));
@@ -1617,7 +1617,7 @@ fn apply_refuses_a_device_format_the_release_or_the_log_retired() {
     // The row a release with a newer format lets the log write for 47.
     agent.node.state.insert(
         keys::format_retired(47),
-        vos_abi::records::stored(&(time + 5).encode()),
+        vos_agent_abi::records::stored(&(time + 5).encode()),
     );
     let call = login(&mut agent, 47, 3);
     assert!(done(&agent.step(time + 4, &call)));

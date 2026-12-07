@@ -4,10 +4,10 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::Instant;
 
-use vos_abi::ids::AgentId;
-use vos_abi::keys;
-use vos_abi::records::unstored;
-use vos_abi::result::Outgoing;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::keys;
+use vos_agent_abi::records::unstored;
+use vos_agent_abi::result::Outgoing;
 use vos_wire::batch::Message;
 
 use super::Leader;
@@ -83,7 +83,7 @@ impl Leader {
                 continue;
             };
             let Some(outgoing) = unstored(&value).and_then(|bytes| {
-                <Outgoing as vos_abi::Decode>::decode(bytes)
+                <Outgoing as vos_agent_abi::Decode>::decode(bytes)
                     .ok()
                     .map(|(outgoing, _)| outgoing)
             }) else {

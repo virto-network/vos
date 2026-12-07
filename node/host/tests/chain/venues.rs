@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use vos_abi::result::Attest;
+use vos_agent_abi::result::Attest;
 use vos_jam_dev::JamVenue;
 use vos_jam_dev::live::{PolkaJam, Watch};
 use vos_kreivo::Transport;
@@ -192,7 +192,7 @@ impl Wire {
     pub fn outcome(&self, jam: &JamVenue, payload: &[u8]) -> Option<Outcome> {
         self.sent().iter().find_map(|sent| {
             jam.statements
-                .outcome(&vos_abi::result::digest(&sent.package), payload)
+                .outcome(&vos_agent_abi::result::digest(&sent.package), payload)
                 .ok()
                 .flatten()
         })

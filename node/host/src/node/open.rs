@@ -10,8 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::SigningKey;
 use vnet::{Arrivals, Network};
-use vos_abi::ids::AgentId;
-use vos_abi::ids::ProgramHash;
+use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::ids::ProgramHash;
 use vos_pvm::PvmBackend;
 use vos_pvm::pool::{CodeHash, MachinePool, OuterMachines, PoolError};
 use vos_wire::defaults;

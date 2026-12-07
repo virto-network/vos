@@ -8,7 +8,7 @@ mod testnet;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use vos_abi::result::digest;
+use vos_agent_abi::result::digest;
 use vos_pvm_compiler::ServiceMetadata;
 
 use crate::{at, link};

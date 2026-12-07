@@ -65,8 +65,8 @@ use sha2::{Digest as _, Sha256};
 use stwo::core::channel::{Blake2sM31Channel, Channel};
 use stwo::core::proof_of_work::GrindOps;
 use stwo::prover::backend::simd::SimdBackend;
-use vos_abi::Decode;
-use vos_abi::credentials::member_root;
+use vos_agent_abi::Decode;
+use vos_agent_abi::credentials::member_root;
 use vos_light::release::Release;
 use vos_light::{
     AuthWitness, Call, DEVICE_FORMAT, DeviceProgram, Digest, Proven, Prover, ProverConfig, Threads,

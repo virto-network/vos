@@ -26,12 +26,12 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use vos_abi::abi::Failure;
-use vos_abi::abi::cap::Target;
-use vos_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
-use vos_abi::records::Derivation;
-use vos_abi::result::{Outcome, Outgoing, Run, Step};
-use vos_abi::{Decode, Encode, SpaceId, WindowClock};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
+use vos_agent_abi::records::Derivation;
+use vos_agent_abi::result::{Outcome, Outgoing, Run, Step};
+use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_pvm_compiler::Derived;
 use vos_wire::batch::{Admin, CredentialedInput, Input, Message, Query, Request, Work};
 use vos_wire::credentials::{self, AuthClaim, OwnerClaim, RootEntry};
