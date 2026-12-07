@@ -2,11 +2,6 @@
 //! cut through attestable `&self` methods, whose kernels check the served
 //! rows against the space's root; and the public arguments' forms, a
 //! venue's, the reader's and `#[public]` arguments', in order.
-
-#![no_std]
-
-extern crate alloc;
-
 use vos_chip::prelude::*;
 use vos_chip::table::Read;
 
@@ -176,7 +171,7 @@ impl Reader {
         rounds: u64,
     ) -> Result<u64, AttestError> {
         ctx.attest_at_cut(reader::Spin { key, rounds })
-            .reads(|reader: &Reader| alloc::vec![reader.entries.read(&key)])
+            .reads(|reader: &Reader| vec![reader.entries.read(&key)])
             .await
     }
 
@@ -266,7 +261,7 @@ impl Reader {
     /// A rootless statement `len` bytes long, its tag public.
     #[attestable]
     pub fn padded(#[public] tag: u8, len: u32) -> Vec<u8> {
-        alloc::vec![tag; len as usize]
+        vec![tag; len as usize]
     }
 
     /// A rootless statement of two public arguments around a private one.

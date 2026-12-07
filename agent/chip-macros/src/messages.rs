@@ -514,6 +514,17 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
             #(#entries)*
         }
 
+        // The program's entry, when this crate is built as the program
+        // (`vos_chip::program!`). A host build knows no `vos_program`.
+        #[allow(unexpected_cfgs)]
+        mod __vos_program {
+            #[cfg(vos_program)]
+            ::vos_chip::program!(
+                super::#module,
+                heap = <super::#chip as ::vos_chip::state::Marked>::HEAP
+            );
+        }
+
         /// Messages to this chip, one per handler.
         pub mod #module {
             use super::*;
@@ -542,7 +553,7 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
                 ADMISSION,
             );
 
-            /// The schema's section bytes; `vos_chip::chip_program!` places
+            /// The schema's section bytes; `vos_chip::program!` places
             /// them in `.vos_schema`, first in the program's read-only data.
             /// The chip's `#[chip(...)]` marks set its mark and its
             /// admission.
@@ -554,7 +565,7 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
             );
 
             /// Each attestable method's entry, which
-            /// `vos_chip::chip_program!` places in `.vos_attest`.
+            /// `vos_chip::program!` places in `.vos_attest`.
             pub const ATTESTABLES: [::vos_chip::runtime::Attestable; #attestable_count] =
                 [#(#attestables),*];
         }

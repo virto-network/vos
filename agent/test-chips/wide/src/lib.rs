@@ -1,8 +1,5 @@
 //! A chip binding more kernels than JAM's limit, 32: thirty-three
 //! attestable methods, each its own kernel.
-
-#![no_std]
-
 use vos_chip::prelude::*;
 
 #[chip]

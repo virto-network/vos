@@ -9,18 +9,6 @@ license = "AGPL-3.0-or-later"
 publish = false
 workspace = "../programs"
 
-[lib]
-name = "vos_personal"
-path = "src/lib.rs"
-test = false
-bench = false
-
-[[bin]]
-name = "vos-personal"
-path = "src/main.rs"
-test = false
-bench = false
-
 [features]
 # The next version of the layout's test (`agent/test-chips/personal-next`):
 # the same tables, answering a later version.

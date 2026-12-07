@@ -5,10 +5,9 @@
 //! declared by hand, their ids `vos_wire::homes::method`'s, which the
 //! testkit's `methods` test holds to `Homes`' handlers.
 
-use alloc::vec::Vec;
+use vos_chip::prelude::*;
 
 use vos_chip::context::{Method, Never};
-use vos_chip::prelude::*;
 use vos_wire::personal::PersonalError;
 
 /// `Homes`, named only as the chip these messages go to.

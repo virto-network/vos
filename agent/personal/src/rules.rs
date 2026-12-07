@@ -2,11 +2,9 @@
 //! the log, maturity and verdicts settled lazily on batch time, and the
 //! quotas.
 
-use alloc::collections::BTreeSet;
-use alloc::vec::Vec;
+use vos_chip::prelude::*;
 
 use vos_chip::context::Method;
-use vos_chip::prelude::*;
 use vos_wire::personal::{
     ANSWER_BYTES, Author, Body, DAY_MS, Device, DeviceId, Entry, Holder, Item, Kit, NewDevice,
     PersonalError, Policy, Recipient, Recorded, Scope, Standing, Status, Verdict, Void, Vote,

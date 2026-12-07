@@ -21,9 +21,8 @@
 //! devices take it only behind that evidence, so a signer who withholds
 //! it decides nothing on either side.
 
-use alloc::vec::Vec;
-
 use vos_chip::prelude::*;
+
 use vos_wire::personal::{
     AdminCall, AdminClass, Body, Cancel, Device, DeviceId, Holder, KitEntry, NewDevice, Op,
     OpState, Operation, PersonalError, Place, RECOVERY, Recorded, Removal, Signer, Standing,

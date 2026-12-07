@@ -2,6 +2,14 @@
 [target.riscv64em-vos]
 rustflags = [
     "-Zunstable-options",
+    # Every crate is `no_std`, a chip without saying so; the crate built as
+    # the program is also `no_main`, and alone given `vos_program`, under
+    # which its entry is emitted (`just _program`).
+    "-Zcrate-attr=no_std",
+    # A crate that says `no_std` itself, as the libraries chips build on
+    # do, would warn of it twice.
+    "-Aunused-attributes",
+    "--check-cfg=cfg(vos_program)",
     "-Clink-arg=-T../../pvm/guest/pvm.ld",
 ]
 

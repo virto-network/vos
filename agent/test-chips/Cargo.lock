@@ -11,11 +11,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ample"
+version = "0.1.0"
+dependencies = [
+ "bounds",
+ "vos-chip",
+]
+
+[[package]]
 name = "balance"
 version = "0.1.0"
 dependencies = [
  "vos-chip",
  "vos-tree",
+]
+
+[[package]]
+name = "big"
+version = "0.1.0"
+dependencies = [
+ "shop",
+ "vos-chip",
 ]
 
 [[package]]
@@ -79,6 +95,14 @@ dependencies = [
  "blake2",
  "curve25519-dalek",
  "zeroize",
+]
+
+[[package]]
+name = "compact"
+version = "0.1.0"
+dependencies = [
+ "shop",
+ "vos-chip",
 ]
 
 [[package]]
@@ -177,6 +201,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "door"
+version = "0.1.0"
+dependencies = [
+ "gated",
+ "vos-chip",
+]
+
+[[package]]
 name = "fiat-crypto"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -216,11 +248,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "huge"
+version = "0.1.0"
+dependencies = [
+ "shop",
+ "vos-chip",
+]
+
+[[package]]
 name = "kernels"
 version = "0.1.0"
 dependencies = [
  "vos-chip",
  "vos-pvm-precompiles",
+]
+
+[[package]]
+name = "lean"
+version = "0.1.0"
+dependencies = [
+ "shop",
+ "vos-chip",
 ]
 
 [[package]]
@@ -286,6 +334,14 @@ dependencies = [
 name = "reader"
 version = "0.1.0"
 dependencies = [
+ "vos-chip",
+]
+
+[[package]]
+name = "roomy"
+version = "0.1.0"
+dependencies = [
+ "kernels",
  "vos-chip",
 ]
 

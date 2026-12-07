@@ -79,12 +79,6 @@
 //! without reading; the claims carry no kind byte, the guard naming the
 //! kernel.
 
-#![no_std]
-
-extern crate alloc;
-
-use alloc::collections::BTreeMap;
-
 use vos_agent_abi::credentials as tree;
 use vos_agent_abi::credentials::{DEPTH, Digest, EMPTY, Words};
 use vos_chip::p2::{self, InPlace, Secret, Tag, TagHash};

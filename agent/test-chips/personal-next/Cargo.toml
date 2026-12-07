@@ -8,12 +8,6 @@ edition.workspace = true
 license = "AGPL-3.0-or-later"
 publish.workspace = true
 
-[[bin]]
-name = "personal-next"
-path = "src/main.rs"
-test = false
-bench = false
-
 [dependencies]
 vos-chip = { workspace = true }
 vos-personal = { path = "../../personal", features = ["next"] }

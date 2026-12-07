@@ -8,18 +8,6 @@ license = "AGPL-3.0-or-later"
 publish = false
 workspace = "../programs"
 
-[lib]
-name = "vos_agent"
-path = "src/lib.rs"
-test = false
-bench = false
-
-[[bin]]
-name = "vos-agent"
-path = "src/main.rs"
-test = false
-bench = false
-
 [dependencies]
 lz4_flex = { version = "0.13", default-features = false, features = ["checked-decode"] }
 vos-pvm-program = { path = "../../pvm/program" }

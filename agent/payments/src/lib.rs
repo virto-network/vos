@@ -12,10 +12,6 @@
 //! and balance readable by the agent's callers, and `rekey` an operator's
 //! (`identity-and-authority.md` §7).
 
-#![no_std]
-
-extern crate alloc;
-
 use cipher_clerk::codec;
 use cipher_clerk::conventions::{AccountKind, BankCode, Holder, client_external_id};
 use cipher_clerk::ids::ExternalId;

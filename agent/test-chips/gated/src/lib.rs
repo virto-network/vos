@@ -1,12 +1,6 @@
 //! A chip whose agent admits a session only from a key it holds and a
-//! request only through the onion (`#[chip(known_keys, onion_only)]`),
-//! and a door, in an agent of its own that asks nothing, through which
-//! another agent's message admits a key to it.
-
-#![no_std]
-
-extern crate alloc;
-
+//! request only through the onion (`#[chip(known_keys, onion_only)]`).
+//! The `door` chip admits a key to it by message.
 use vos_chip::prelude::*;
 
 #[chip(known_keys, onion_only)]
@@ -39,28 +33,5 @@ impl Gated {
     #[msg]
     pub async fn count(&self) -> u64 {
         self.count.get_or_default()
-    }
-}
-
-#[chip]
-pub struct Door {}
-
-#[messages]
-impl Door {
-    /// Admit `key` to the gated chip at `instance` of agent `agent`, by
-    /// message.
-    #[msg]
-    pub async fn admit(
-        &mut self,
-        ctx: &mut Command<Self>,
-        agent: u32,
-        instance: u32,
-        key: [u8; 32],
-    ) {
-        ctx.send(
-            AgentId(agent),
-            Ref::<Gated>::new(InstanceId(instance)),
-            gated::Admit { key },
-        );
     }
 }

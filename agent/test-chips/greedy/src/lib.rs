@@ -1,8 +1,5 @@
 //! An attestable method declaring more gas than a kernel runs with on JAM,
 //! 2,457,600: what its 4,096 compressions pay for.
-
-#![no_std]
-
 use vos_chip::prelude::*;
 
 #[chip]

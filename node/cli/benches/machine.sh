@@ -184,8 +184,8 @@ trap cleanup EXIT
 # --- The builds -----------------------------------------------------------------
 note "building (the first build installs the pinned toolchains and takes a while)"
 {
-  (cd agent/programs && confined nice -n 10 cargo build --release -p vos-agent --target ../../pvm/guest/riscv64em-vos.json)
-  (cd agent/test-chips && confined nice -n 10 cargo build --release --target ../../pvm/guest/riscv64em-vos.json)
+  confined nice -n 10 just build-program vos-agent
+  confined nice -n 10 just build-test-chips
   confined nice -n 10 cargo bench -p vos-cli --bench processes --no-run
   confined nice -n 10 cargo bench -p vos-node --bench acceptance --no-run
 } > "$out/build.log" 2>&1 || { note "the build failed: see $out/build.log"; exit 1; }

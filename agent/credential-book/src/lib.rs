@@ -20,13 +20,6 @@
 //! its operation is never recorded, and a device applying a peer's that
 //! its handler refuses quarantines it.
 
-#![no_std]
-
-extern crate alloc;
-
-use alloc::string::String;
-use alloc::vec::Vec;
-
 use vos_chip::prelude::*;
 use vos_wire::books::{
     AGENTS, BookError, DeviceHandle, Enrolled, Guard, Location, Pinned, Space, named,

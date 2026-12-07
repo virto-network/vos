@@ -13,9 +13,6 @@
 //! write them; the chip declares them for its view. Its node
 //! builds its tree at its cut, signs the anchor of `S_w` and sends each
 //! agent that asked its row's path ([`vos_wire::batch::Input::Close`]).
-
-#![no_std]
-
 use vos_chip::prelude::*;
 
 /// An agent's root's row: the agent, the root's kind, the window, as

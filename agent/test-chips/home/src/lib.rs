@@ -4,12 +4,6 @@
 //! messages `Homes` sends (`claim`, `renew`), without the member's proof
 //! `Homes` asks first, and takes `Personal`'s answers as `Homes` does.
 
-#![no_std]
-
-extern crate alloc;
-
-use alloc::vec::Vec;
-
 use vos_chip::prelude::*;
 use vos_personal::Personal;
 use vos_personal::personal::{Claim, Renew};

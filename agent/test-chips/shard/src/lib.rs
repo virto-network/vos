@@ -3,11 +3,6 @@
 //! shard by message, a workflow, and a balance read at a window's cut. As
 //! the stand-in identity agent: a row of key bytes a user, written in bulk
 //! and then one at a time.
-
-#![no_std]
-
-extern crate alloc;
-
 use vos_chip::prelude::*;
 
 /// An account: a user's, by the id the load derives from its index.
@@ -114,7 +109,7 @@ impl Shard {
         id: Account,
     ) -> Result<bool, AttestError> {
         ctx.attest_at_cut(shard::Holds { threshold, id })
-            .reads(|shard: &Shard| alloc::vec![shard.accounts.read(&id)])
+            .reads(|shard: &Shard| vec![shard.accounts.read(&id)])
             .await
     }
 

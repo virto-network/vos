@@ -21,10 +21,6 @@
 //! the node. Its loads and stores are a word at a time, at any alignment,
 //! so the run stays under 2^11 steps, the CPU at the masking's floor.
 
-#![no_std]
-
-extern crate alloc;
-
 use core::mem::MaybeUninit;
 
 use vos_chip::credentials::Tag;
@@ -248,7 +244,7 @@ unsafe fn same(ours: &[u64; 4], theirs: *const u8) -> u64 {
 /// kept for the run, each argument where they lie. It shares no code with
 /// the kernel's entry, so the kernel's code is as without it.
 mod reference {
-    use alloc::vec::Vec;
+    use vos_chip::prelude::*;
 
     use vos_chip::p2::TagHash;
     use vos_chip::p2::reference::{BINDING, PATH, SCOPE, SECRET};

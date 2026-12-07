@@ -2,13 +2,6 @@
 //! and a grow-only set of the devices the user retired beside them, which
 //! the first release has no handler for.
 
-#![no_std]
-
-extern crate alloc;
-
-use alloc::string::String;
-use alloc::vec::Vec;
-
 use vos_chip::prelude::*;
 use vos_wire::books::{BookError, LABEL_BYTES, SETTING_BYTES, VALUE_BYTES};
 

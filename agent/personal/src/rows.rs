@@ -1,9 +1,8 @@
 //! The rows `Personal` keeps for itself, beside the wire's: each encoding
 //! fixed for good, as every row's (the layout is append-only).
 
-use alloc::vec::Vec;
-
 use vos_chip::prelude::*;
+
 use vos_chip::table::{FixedKey, TableKey};
 use vos_wire::personal::{DeviceId, KitEntry, NewKit, Pending, Signer};
 

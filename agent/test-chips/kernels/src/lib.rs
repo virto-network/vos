@@ -4,12 +4,6 @@
 //! and calls through a vtable, each run as a kernel derived from this
 //! chip's ELF.
 
-#![no_std]
-
-extern crate alloc;
-
-use alloc::boxed::Box;
-
 use vos_chip::prelude::*;
 
 #[chip]

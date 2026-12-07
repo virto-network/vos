@@ -175,10 +175,10 @@ judge-wasm: build-wasm-blobs
 # The wrap verifier's Wasm blob, built as a runtime builds it, from the
 # fixed path (`_at-fixed-path`), `--locked` on its lock file (`just locks`).
 build-wasm-blobs:
-    just _at-fixed-path proof/wrap-verifier/wasm/blob --release --locked
+    just _at-fixed-path proof/wrap-verifier/wasm/blob build --release --locked
 
-# `cargo build` of the workspace at `dir` (from the repository's root) as
-# if the checkout were at `/tmp/vos-checkout`, a symbolic link to it held
+# `cargo <command>` in the workspace at `dir` (from the repository's root)
+# as if the checkout were at `/tmp/vos-checkout`, a symbolic link to it held
 # under a lock for the build. Cargo hashes a package outside its
 # workspace's root by its absolute path into its symbols, whose order
 # lays out the program's code: built from the fixed path, a guest whose
@@ -194,7 +194,7 @@ build-wasm-blobs:
 # builds from it, or left it) blocks this user's builds, and the recipe
 # names that user; build inside a private mount namespace that binds the
 # checkout at the fixed path instead.
-_at-fixed-path dir +args:
+_at-fixed-path dir command +args:
     #!/usr/bin/env bash
     set -euo pipefail
     fixed=/tmp/vos-checkout
@@ -214,7 +214,7 @@ _at-fixed-path dir +args:
     ln -sfn "$here" "$fixed"
     if [ "$(stat -c %U "$fixed")" != "$me" ] || [ "$(readlink "$fixed")" != "$here" ]; then echo "$fixed is not this user's link to $here" >&2; exit 1; fi
     cd "{{dir}}"
-    CARGO_INCREMENTAL=0 cargo build --manifest-path "$fixed/{{dir}}/Cargo.toml" {{args}}
+    CARGO_INCREMENTAL=0 cargo {{command}} --manifest-path "$fixed/{{dir}}/Cargo.toml" {{args}}
 
 # The proof fixtures under `proof/fixtures` (`proving.md` A.6), written
 # anew by their generator, `proof/prover/tests/kernel/fixtures.rs`: at a format bump,
@@ -330,7 +330,8 @@ clippy-prover:
 # only the guest target's that the build downloads: both recipes fetch
 # them before they stamp.
 build-test-chips:
-    just _at-fixed-path agent/test-chips --release --target ../../pvm/guest/riscv64em-vos.json
+    for package in (cargo metadata --manifest-path agent/test-chips/Cargo.toml --no-deps --offline --format-version 1 \
+        | from json | get packages.name) { just _program agent/test-chips $package }
     cd agent/test-chips; cargo fetch --locked
     touch agent/test-chips/target/riscv64em-vos/release/.built
 
@@ -345,11 +346,21 @@ build-programs:
     cd agent/programs; cargo fetch --locked
     touch agent/programs/target/riscv64em-vos/release/.built
 
-# One of the agent's guest programs, alone, from the fixed path
-# (`_at-fixed-path`): its features never unified with another's.
+# One of the agent's guest programs, alone (`_program`).
 build-program package:
     if "{{package}}" not-in (open programs.toml | get program.name) { error make { msg: "{{package}} is no program of programs.toml" } }
-    just _at-fixed-path agent/programs --release -p {{package}} --target ../../pvm/guest/riscv64em-vos.json
+    just _program agent/programs {{package}}
+
+# Package `package` of the guest workspace `dir` built as its program, from
+# the fixed path (`_at-fixed-path`), alone, its features never unified with
+# another's: its library built as a binary, the crate `no_main` and alone
+# given `vos_program`, under which its entry is emitted (a chip's, by
+# `#[messages]`). Its ELF is named after the package.
+_program dir package:
+    just _at-fixed-path {{dir}} rustc --release -p {{package}} --lib --crate-type bin \
+        --target ../../pvm/guest/riscv64em-vos.json -- -Zcrate-attr=no_main --cfg vos_program
+    let release = "{{dir}}/target/riscv64em-vos/release"; let built = ("{{package}}" | str replace -a "-" "_"); \
+        if $built != "{{package}}" { cp $"($release)/($built).elf" $"($release)/{{package}}.elf" }
 
 # The guest programs, each with its crate and its ELF (`programs.toml`).
 programs:
@@ -365,7 +376,7 @@ build-model-judge: (_venue-guest "vos-statement" "model-judge" "pvm-guest")
 
 # Every guest blob `blobs.lock` pins, its hash then its path from the
 # repository's root: the venue's programs, the agent's guest programs
-# (`programs.toml`), the wrap verifier's Wasm blobs and the test chips (the bins of
+# (`programs.toml`), the wrap verifier's Wasm blobs and the test chips (the packages of
 # their workspace, so an ELF another branch left in its target is none). Each is hashed with its symbols and
 # relocations stripped (the toolchain's `rust-objcopy`): an out-of-tree
 # workspace's symbol names hash its path dependencies' absolute paths
@@ -380,7 +391,7 @@ _blob-hashes:
         "target/riscv64em-vos/release/statement-service.elf"] ++ (open programs.toml \
         | get program.name | each {|name| $"{{program_elf}}($name).elf" }) ++ ["proof/wrap-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm"]; \
         let chips = (cargo metadata --manifest-path agent/test-chips/Cargo.toml --no-deps --format-version 1 \
-        | from json | get packages.targets | flatten | where {|target| "bin" in $target.kind } | get name | sort \
+        | from json | get packages.name | sort \
         | each {|name| $"agent/test-chips/target/riscv64em-vos/release/($name).elf" }); \
         let sysroot = (rustc --print sysroot | str trim); \
         let objcopy = ($sysroot | path join lib rustlib (rustc -vV | lines | parse "host: {host}" \

@@ -2,11 +2,6 @@
 //! sleep, compute, fail, write their memory back and reach the shop's
 //! state in sections, for the agent's workflow tests.
 
-#![no_std]
-
-extern crate alloc;
-
-use alloc::vec;
 use core::cell::UnsafeCell;
 
 use caller::Caller;
@@ -17,7 +12,7 @@ use vos_chip::prelude::*;
 /// The counter a workflow asks at another agent, its "risk" agent.
 const RISK: Ref<Counter> = Ref::new(InstanceId(1));
 
-#[chip]
+#[chip(heap = 4 << 20)]
 pub struct Shop {
     sales: Cell<u64>,
     /// Orders by id, their amounts: what workflows record in sections.

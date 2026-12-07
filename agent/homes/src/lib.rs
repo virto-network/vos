@@ -31,13 +31,6 @@
 //! The chip's state is its tables and cells, so a later version adds
 //! tables beside these.
 
-#![no_std]
-
-extern crate alloc;
-
-use alloc::collections::BTreeSet;
-use alloc::vec::Vec;
-
 use vos_chip::prelude::*;
 use vos_personal::Personal;
 use vos_personal::personal::{Claim, Renew};

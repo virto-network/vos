@@ -9,18 +9,6 @@ license = "AGPL-3.0-or-later"
 publish = false
 workspace = "../programs"
 
-[lib]
-name = "vos_credential_book"
-path = "src/lib.rs"
-test = false
-bench = false
-
-[[bin]]
-name = "vos-credential-book"
-path = "src/main.rs"
-test = false
-bench = false
-
 [dependencies]
 vos-chip = { path = "../chip" }
 # The books' types, which the app reads their queries by.

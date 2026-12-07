@@ -1,12 +1,13 @@
-# Chips vos-chip's tests run, built for the PVM with the guest toolchain:
-# `just build-test-chips`. Each chip is a library (its state, handlers,
-# workflows and message types, which other chips use) and a program
-# (`chip_program!`).
+# The test chips, built for the PVM with the guest toolchain: `just
+# build-test-chips`, each crate's library built as its program. A crate is
+# one chip, a library other chips use (its state, handlers, workflows and
+# message types), whose program `#[messages]` emits; or a program of another
+# crate's chip, with another heap (`vos_chip::program!`).
 [workspace]
 members = [
     "counter", "ledger", "poll", "caller", "tracker", "shop", "rounds", "kernels", "tainted", "bounds", "wide",
     "bulky", "greedy", "window", "reader", "accounts", "balance", "shard", "device", "device-next", "chip-device", "gated",
-    "home", "personal-next", "notes", "credentials-next", "device-book-next",
+    "home", "personal-next", "door", "big", "huge", "lean", "compact", "ample", "roomy", "notes", "credentials-next", "device-book-next",
 ]
 resolver = "3"
 

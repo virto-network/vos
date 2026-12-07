@@ -3,12 +3,6 @@
 //! merge handlers and read by queries; and probes of what the merge entry
 //! refuses.
 
-#![no_std]
-
-extern crate alloc;
-
-use alloc::format;
-
 use vos_chip::prelude::*;
 
 #[chip]

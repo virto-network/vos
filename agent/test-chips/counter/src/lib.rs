@@ -1,10 +1,6 @@
 //! A counter: a cell, queries, one linearizable, and a command that
 //! can fail; a committed map; and probes of the agent's enforcement.
 
-#![no_std]
-
-extern crate alloc;
-
 use vos_chip::abi::Rows;
 use vos_chip::keys::Transform;
 use vos_chip::prelude::*;
@@ -117,7 +113,7 @@ impl Counter {
     /// `rows` names.
     #[msg(gas = 50_000_000)]
     pub async fn store(&mut self, rows: u64, key: Vec<u8>, size: u32) -> u32 {
-        vos_chip::host::put_raw(rows, &key, &alloc::vec![7u8; size as usize]);
+        vos_chip::host::put_raw(rows, &key, &vec![7u8; size as usize]);
         size
     }
 
@@ -131,7 +127,7 @@ impl Counter {
         after: Option<Vec<u8>>,
         capacity: u32,
     ) -> (u64, Vec<(Vec<u8>, u32, u64)>) {
-        let mut out = alloc::vec![0u8; capacity as usize];
+        let mut out = vec![0u8; capacity as usize];
         let written = vos_chip::host::scan_raw(rows, after.as_deref(), &mut out);
         let mut listed = Vec::new();
         let mut rest = out.get(..written as usize).unwrap_or_default();
@@ -181,7 +177,7 @@ impl Counter {
     /// A reply of `len` bytes.
     #[msg]
     pub async fn large(&self, len: u32) -> Vec<u8> {
-        alloc::vec![5u8; len as usize]
+        vec![5u8; len as usize]
     }
 
     /// A query that writes through the raw ABI: the agent traps it.
@@ -202,7 +198,7 @@ impl Counter {
     #[msg(gas = 50_000_000)]
     pub async fn fill(&mut self, rows: u32, size: u32) -> u32 {
         for row in 0..rows {
-            self.blobs.insert(&row, &alloc::vec![7u8; size as usize]);
+            self.blobs.insert(&row, &vec![7u8; size as usize]);
         }
         rows
     }
@@ -243,7 +239,7 @@ impl Counter {
         let mut rows = [0u8; 64];
         let mut long = [8u8; 1024];
         let mut zeros = [0u8; 1024];
-        let mut full = alloc::vec![0u8; vos_chip::abi::cap::SCAN];
+        let mut full = vec![0u8; vos_chip::abi::cap::SCAN];
         let mut h = [1u8; 64];
         let mut words = [1u32; 8];
         for (kind, start, count) in phases {

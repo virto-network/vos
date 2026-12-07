@@ -29,10 +29,15 @@ pub use vos_agent_abi::{Decode, Encode, abi, credentials, keys, scale, schema, s
 pub use vos_chip_macros::{chip, messages, method_id};
 
 /// What a chip crate needs in scope: the macros, the contexts, tables,
-/// cells and committed maps, and the names the derived encodings use.
+/// cells and committed maps, the names the derived encodings use, and the
+/// allocating types a crate without `std` takes from `alloc`.
 pub mod prelude {
-    pub use alloc::string::String;
+    pub use alloc::borrow::ToOwned;
+    pub use alloc::boxed::Box;
+    pub use alloc::collections::{BTreeMap, BTreeSet};
+    pub use alloc::string::{String, ToString};
     pub use alloc::vec::Vec;
+    pub use alloc::{format, vec};
     pub use core::time::Duration;
 
     pub use crate::context::{

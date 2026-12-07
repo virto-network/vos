@@ -69,6 +69,13 @@ pub(crate) fn string_arg(meta: &syn::meta::ParseNestedMeta) -> syn::Result<Strin
 pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut marks = chip::Marks::default();
     let parser = syn::meta::parser(|meta| {
+        if meta.path.is_ident("heap") {
+            if marks.heap.is_some() {
+                return Err(meta.error("a heap given twice"));
+            }
+            marks.heap = Some(meta.value()?.parse()?);
+            return Ok(());
+        }
         let mark = if meta.path.is_ident("credentials") {
             &mut marks.credentials
         } else if meta.path.is_ident("known_keys") {
@@ -76,9 +83,9 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
         } else if meta.path.is_ident("onion_only") {
             &mut marks.onion_only
         } else {
-            return Err(
-                meta.error("expected `credentials`, `known_keys` or `onion_only`, or no argument")
-            );
+            return Err(meta.error(
+                "expected `credentials`, `known_keys`, `onion_only` or `heap = N`, or no argument",
+            ));
         };
         if *mark {
             return Err(meta.error("a mark given twice"));

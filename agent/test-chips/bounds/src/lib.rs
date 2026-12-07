@@ -1,13 +1,6 @@
 //! What a target bounds at run time: attests by count and by their bytes
 //! either way, a kernel's gas, and a handler's heap against a workflow's.
 
-#![no_std]
-
-extern crate alloc;
-
-use alloc::vec;
-use alloc::vec::Vec;
-
 use vos_chip::prelude::*;
 
 #[chip]

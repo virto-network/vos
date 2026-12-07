@@ -4,10 +4,6 @@
 //! them. The costs of a read's prologue, its rows' multiproof and the
 //! agent's root's path to the space's root, are measured on these.
 
-#![no_std]
-
-extern crate alloc;
-
 use cipher_clerk::codec;
 use cipher_clerk::kernel::Value;
 use cipher_clerk::types::{Account, Layer};
@@ -37,7 +33,7 @@ impl Accounts {
         id: [u8; 16],
     ) -> Result<bool, AttestError> {
         ctx.attest_at_cut(accounts::Holds { threshold, id })
-            .reads(|accounts: &Accounts| alloc::vec![accounts.accounts.read(&id)])
+            .reads(|accounts: &Accounts| vec![accounts.accounts.read(&id)])
             .await
     }
 

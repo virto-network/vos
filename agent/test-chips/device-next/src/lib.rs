@@ -10,10 +10,6 @@
 //! read in place, the slot's four bytes, then the kind byte and four
 //! digests, each digest copied, as the kind byte leaves them unaligned.
 
-#![no_std]
-
-extern crate alloc;
-
 use vos_chip::p2::{DEPTH, Digest, InPlace, Path, Secret, Tag, TagHash};
 use vos_chip::prelude::*;
 

@@ -1,8 +1,5 @@
 //! A chip whose program is past JAM's limit, 512 KiB: a table of 640 KiB
 //! in its read-only data, which a handler reads.
-
-#![no_std]
-
 use vos_chip::prelude::*;
 
 /// The table's words.

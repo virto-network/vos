@@ -236,7 +236,7 @@ pub const REFERENCE: u64 = 1 << 34;
 /// [`vos_agent_abi::records::MAX_HEADROOM`].
 pub const HEADROOM_SHIFT: u32 = 40;
 
-/// A chip program: `chip_program!(crate_name::module)`, naming the
+/// A chip program: `program!(crate_name::module)`, naming the
 /// module `#[messages]` generates, with a heap of [`PROGRAM_HEAP`] or
 /// `heap = N` bytes, its workflows' too. It places the schema first in the
 /// program's read-only data, then the table of its attestable methods'
@@ -249,12 +249,15 @@ pub const HEADROOM_SHIFT: u32 = 40;
 /// start to its result, pausing at host calls that return only once the
 /// agent resumes it, in a later step, restored from its snapshot.
 ///
-/// It belongs in the chip's binary crate alone, once: `VOS_ATTEST`,
-/// `_start` and `vos_entry` are unmangled symbols of the program.
+/// `#[messages]` invokes it for its chip, under `vos_program`, a `cfg` the
+/// guest build gives the crate it builds as the program alone, so a chip
+/// another depends on adds no entry to it. A crate that builds another
+/// crate's chip as its own program, with another heap, invokes it itself.
+/// One a program: `VOS_ATTEST`, `_start` and `vos_entry` are unmangled.
 #[macro_export]
-macro_rules! chip_program {
+macro_rules! program {
     ($($module:ident)::+) => {
-        $crate::chip_program!($($module)::+, heap = $crate::runtime::PROGRAM_HEAP);
+        $crate::program!($($module)::+, heap = $crate::runtime::PROGRAM_HEAP);
     };
     ($($module:ident)::+, heap = $heap:expr) => {
         $crate::program_runtime!($heap, chip);

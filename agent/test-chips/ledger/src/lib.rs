@@ -1,8 +1,5 @@
 //! A ledger: balances in a table, a role-gated mint, transfers that fail
 //! without funds, scans, an attestable checksum and a workflow.
-
-#![no_std]
-
 use vos_chip::prelude::*;
 
 #[chip]

@@ -8,17 +8,5 @@ license = "AGPL-3.0-or-later"
 publish = false
 workspace = "../programs"
 
-[lib]
-name = "vos_representative"
-path = "src/lib.rs"
-test = false
-bench = false
-
-[[bin]]
-name = "vos-representative"
-path = "src/main.rs"
-test = false
-bench = false
-
 [dependencies]
 vos-chip = { path = "../chip" }

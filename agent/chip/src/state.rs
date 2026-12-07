@@ -18,6 +18,9 @@ pub trait Marked {
     /// known keys keeps them as the rows of its table `admitted`
     /// ([`vos_agent_abi::schema::ADMITTED`]).
     const ADMISSION: vos_agent_abi::schema::Admission;
+    /// `#[chip(heap = N)]`: its program's heap, its workflows' too, by default
+    /// [`crate::runtime::PROGRAM_HEAP`].
+    const HEAP: usize = crate::runtime::PROGRAM_HEAP;
 }
 
 /// The chip's struct, its handles unbound. `#[chip]` implements it, each

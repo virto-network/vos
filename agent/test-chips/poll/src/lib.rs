@@ -2,11 +2,6 @@
 //! (`identity-and-authority.md` §5), one `once` in the scope `"vote"`,
 //! another in `"vote/2"`, and a plain one, `"login"`. Its agent needs the
 //! credential chip.
-
-#![no_std]
-
-extern crate alloc;
-
 use vos_chip::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]

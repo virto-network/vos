@@ -27,6 +27,7 @@ pub(crate) struct Marks {
     pub(crate) credentials: bool,
     pub(crate) known_keys: bool,
     pub(crate) onion_only: bool,
+    pub(crate) heap: Option<syn::Expr>,
 }
 
 pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Tokens> {
@@ -34,7 +35,9 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Toke
         credentials,
         known_keys,
         onion_only,
+        heap,
     } = marks;
+    let heap = heap.map(|heap| quote!(const HEAP: usize = #heap;));
     let name = input.ident.clone();
     let Fields::Named(fields) = &mut input.fields else {
         return Err(Error::new(
@@ -139,6 +142,7 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Toke
                     known_keys: #known_keys,
                     onion_only: #onion_only,
                 };
+            #heap
         }
 
         impl ::vos_chip::state::Tables for #name {

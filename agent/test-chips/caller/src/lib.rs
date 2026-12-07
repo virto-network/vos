@@ -1,8 +1,6 @@
 //! A chip that calls the ledger: nested commands and queries, a callee's
 //! error returned to it, and a cycle.
 
-#![no_std]
-
 use ledger::{Ledger, LedgerError};
 use vos_chip::prelude::*;
 

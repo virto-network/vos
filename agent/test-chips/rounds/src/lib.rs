@@ -7,12 +7,6 @@
 //! applied, so an effect applied twice shows, and one of a failed tour is
 //! known applied once or not at all.
 
-#![no_std]
-
-extern crate alloc;
-
-use alloc::vec;
-
 use vos_chip::prelude::*;
 
 /// A round's await of another agent: past any clock jump a checker makes

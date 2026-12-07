@@ -20,10 +20,6 @@
 //! rows; this kernel takes one cut and a carried state, and nets the
 //! delta itself.
 
-#![no_std]
-
-extern crate alloc;
-
 use cipher_clerk::codec;
 use cipher_clerk::conventions::{Flow, PseudoAccount};
 use cipher_clerk::ids::JournalId;

@@ -8,11 +8,6 @@
 //! is linkable to the others; a fresh salt for each statement unlinks them. The
 //! commitment binds neither the space nor the map; the root `S_w` binds the
 //! space.
-
-#![no_std]
-
-extern crate alloc;
-
 use vos_chip::prelude::*;
 use vos_tree::{Blake2b, Hasher};
 
@@ -64,7 +59,7 @@ impl Balances {
             salt,
             account,
         })
-        .reads(|balances: &Balances| alloc::vec![balances.balances.read(&account)])
+        .reads(|balances: &Balances| vec![balances.balances.read(&account)])
         .await
     }
 

@@ -5,10 +5,6 @@
 //! `auth`'s). Its claim is owner's public arguments, `owner` and the call's
 //! `binding`, the binding carried without being read.
 
-#![no_std]
-
-extern crate alloc;
-
 use vos_chip::p2::{Tag, TagHash};
 use vos_chip::prelude::*;
 
@@ -16,7 +12,7 @@ use vos_chip::prelude::*;
 /// statement (`vos_chip::p2::reference`) in its arguments, the stock
 /// `owner` kernel's bytes, decoded where they lie.
 mod reference {
-    use alloc::vec::Vec;
+    use vos_chip::prelude::*;
 
     use vos_chip::p2::reference::{BINDING, SECRET};
 

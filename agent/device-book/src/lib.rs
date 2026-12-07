@@ -12,13 +12,6 @@
 //! The chip's struct holds merge fields alone, so a later release adds
 //! fields beside these and runs every earlier release's operations.
 
-#![no_std]
-
-extern crate alloc;
-
-use alloc::string::String;
-use alloc::vec::Vec;
-
 use vos_chip::prelude::*;
 use vos_wire::books::{BookError, LABEL_BYTES, SETTING_BYTES, VALUE_BYTES};
 

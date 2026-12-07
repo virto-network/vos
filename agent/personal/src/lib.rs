@@ -38,16 +38,10 @@
 //! The layout is append-only across versions: a later version adds tables
 //! beside these.
 
-#![no_std]
-
-extern crate alloc;
-
 mod devices;
 pub mod home;
 mod rows;
 mod rules;
-
-use alloc::vec::Vec;
 
 use vos_chip::context::Method;
 use vos_chip::prelude::*;
