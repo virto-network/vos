@@ -19,7 +19,7 @@ use vos_light::group::Alarm;
 use vos_light::route::{Purpose, Route};
 use vos_light::space::{self, AdminKey, Approval, Card, Enrolled, Error, Host, Proof};
 
-use vos_wire::credentials::Onion;
+use vos_credentials::wire::Onion;
 use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::job::{Passed, Personal};
@@ -914,7 +914,7 @@ fn elsewhere(error: Error) -> Refused {
     }
 }
 
-impl From<KitKind> for vos_wire::personal::KitKind {
+impl From<KitKind> for vos_personal::wire::KitKind {
     fn from(kind: KitKind) -> Self {
         match kind {
             KitKind::Phrase => Self::Phrase,
@@ -923,11 +923,11 @@ impl From<KitKind> for vos_wire::personal::KitKind {
     }
 }
 
-impl From<vos_wire::personal::KitKind> for KitKind {
-    fn from(kind: vos_wire::personal::KitKind) -> Self {
+impl From<vos_personal::wire::KitKind> for KitKind {
+    fn from(kind: vos_personal::wire::KitKind) -> Self {
         match kind {
-            vos_wire::personal::KitKind::Phrase => Self::Phrase,
-            vos_wire::personal::KitKind::SecurityKey => Self::SecurityKey,
+            vos_personal::wire::KitKind::Phrase => Self::Phrase,
+            vos_personal::wire::KitKind::SecurityKey => Self::SecurityKey,
         }
     }
 }
@@ -1540,7 +1540,7 @@ impl crate::session::PersonalLink for Space {
         self.personal.enrolled();
     }
 
-    fn home(&self) -> Option<([u8; 32], [u8; 32], Vec<vos_wire::credentials::Onion>)> {
+    fn home(&self) -> Option<([u8; 32], [u8; 32], Vec<vos_credentials::wire::Onion>)> {
         self.personal
             .home()
             .map(|kept| (kept.home.handle, kept.home.space, kept.onions))

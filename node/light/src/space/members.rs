@@ -4,8 +4,8 @@
 
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::books::{DeviceHandle, Enrolled as BookEntry, credential_book};
-use vos_wire::credentials::CredentialError;
+use vos_credential_book::wire::{DeviceHandle, Enrolled as BookEntry, method as credential_book};
+use vos_credentials::wire::CredentialError;
 
 use super::{CREDENTIAL_BOOK, EXPIRY_MS, Enrolled, Error, Host, Personal, Prompts, Proof};
 use super::{To, failed, secret, store_failed};
@@ -66,14 +66,14 @@ impl<H: Host> Personal<H> {
             }
             let entry = BookEntry {
                 name: hex_prefix(&enrollment.handle),
-                credentials: vos_wire::books::Location {
+                credentials: vos_credential_book::wire::Location {
                     agent: enrollment.credentials.0,
                     instance: enrollment.credentials.1,
                 },
                 agents: enrollment
                     .agents
                     .iter()
-                    .map(|(agent, identity)| vos_wire::books::Agent {
+                    .map(|(agent, identity)| vos_credential_book::wire::Agent {
                         agent: *agent,
                         identity: *identity,
                     })

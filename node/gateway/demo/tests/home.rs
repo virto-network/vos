@@ -12,14 +12,14 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use vos_credentials::wire::Onion;
 use vos_facility::node::{Device, Node};
 use vos_facility::personal::{Claim, Home as Code, KitKind};
 use vos_facility::testing::Phone;
 use vos_gateway_demo::home::{HOME_CREDENTIALS, HOMES, Home};
 use vos_gateway_demo::{LocalSpace, Rate, Served, random};
 use vos_light::tor::{Circuit, Dial, Dialing, Stream, Target};
-use vos_wire::credentials::Onion;
-use vos_wire::personal::Policy;
+use vos_personal::wire::Policy;
 
 /// The test's policy: the session's, in seconds.
 const POLICY: Policy = Policy {

@@ -22,6 +22,7 @@ use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_api::{Framing, Kind, frame};
+use vos_credentials::wire::{Change, Onion};
 use vos_light::route::{Clearnet, Purpose, Refused, Route, Routes};
 use vos_light::testing::ssh::{self, Answer};
 use vos_light::testing::{Held, Seen};
@@ -30,7 +31,6 @@ use vos_light::tor::{
     onion_address,
 };
 use vos_light::{DeviceError, TreeKeeper, wire};
-use vos_wire::credentials::{Change, Onion};
 use vos_wire::ingress::{QueryCall, Response};
 
 use common::tree::{Writes, serve_feed};

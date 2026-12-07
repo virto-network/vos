@@ -26,7 +26,7 @@ use vos_agent_abi::{Decode, Encode};
 use vos_light::personal::{Answer, Frontier, Link, SealedSync};
 use vos_light::release::Package;
 use vos_light::route::Route;
-use vos_wire::personal::{
+use vos_personal::wire::{
     ANSWER_BYTES, Envelope, Header, MAX_ENVELOPE, PersonalError, Pushed, Scope, Woken, envelope_id,
 };
 

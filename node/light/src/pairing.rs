@@ -59,9 +59,9 @@ use blake2::digest::consts::U16;
 use ed25519_dalek::SigningKey;
 use vos_agent_abi::ids::InstanceId;
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::books::{DeviceHandle, Space};
-use vos_wire::credentials::Onion;
-use vos_wire::personal::{Author, InboxItem, NewDevice, Recipient, Scope};
+use vos_credential_book::wire::{DeviceHandle, Space};
+use vos_credentials::wire::Onion;
+use vos_personal::wire::{Author, InboxItem, NewDevice, Recipient, Scope};
 use zeroize::{Zeroize, Zeroizing};
 
 mod noise;

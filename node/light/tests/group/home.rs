@@ -8,12 +8,12 @@ use vos_agent_abi::ids::{AgentId, MethodId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_light::release::Package;
+use vos_personal::wire::{Body, Entry, Kit, NewDevice, Overview, PersonalError, Place, Policy};
 use vos_testkit::personal::Agent;
 use vos_testkit::programs;
 use vos_wire::ingress::{self, call_message};
-use vos_wire::personal::{Body, Entry, Kit, NewDevice, Overview, PersonalError, Place, Policy};
 
-pub use vos_wire::personal::PERSONAL;
+pub use vos_personal::wire::PERSONAL;
 /// The agent's identity, which calls are signed for.
 pub const IDENTITY: [u8; 32] = [0x1d; 32];
 const AGENT: AgentId = AgentId(7);
@@ -151,7 +151,7 @@ impl Home {
     pub fn wake(&mut self, key: &SigningKey) -> bool {
         let signed = self.sign(key, "wake", ().encode());
         self.send(signed)
-            .answer::<vos_wire::personal::Woken>()
+            .answer::<vos_personal::wire::Woken>()
             .is_ok()
     }
 
@@ -179,7 +179,7 @@ impl Home {
     /// for a call now, not yet sent: an admin call placed at the log's
     /// head first.
     pub fn sign(&mut self, key: &SigningKey, name: &str, arguments: Vec<u8>) -> Signed {
-        let arguments = if vos_wire::personal::method::PLACED.contains(&self.method(name)) {
+        let arguments = if vos_personal::wire::method::PLACED.contains(&self.method(name)) {
             self.head(key.verifying_key().to_bytes())
                 .arguments(&arguments)
         } else {

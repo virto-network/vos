@@ -27,9 +27,10 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_api::{FRAME_ERROR, Kind, Mark};
+use vos_credentials::wire::CredentialError;
 use vos_gateway::Gateway;
 use vos_gateway::ssh::APPLICATION;
-use vos_wire::credentials::{CredentialError, RootEntry};
+use vos_wire::credentials::RootEntry;
 use vos_wire::ingress::{AgentInfo, CredentialRefusal, Rejection, Response};
 
 mod client;

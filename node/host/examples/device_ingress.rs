@@ -35,10 +35,11 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_checker::calls::installed;
 use vos_checker::programs::{Programs, chip, method, package, program, program_elf};
+use vos_credentials::wire::Path as TreePath;
 use vos_light::{DEVICE_FORMAT, DeviceProgram, Prover, ProverConfig, Threads};
 use vos_node::client::{self, Client, Target};
 use vos_node::{Config, Node};
-use vos_wire::credentials::{AuthClaim, Bound, Path as TreePath};
+use vos_wire::credentials::{AuthClaim, Bound};
 use vos_wire::ingress::{Credentialed, Response};
 
 const CREDENTIALS: InstanceId = InstanceId(9);

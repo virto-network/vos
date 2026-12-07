@@ -336,20 +336,20 @@ build-test-chips:
     touch agent/test-chips/target/riscv64em-vos/release/.built
 
 # Where a guest program of `programs.toml` is built, its ELF named after it.
-program_elf := "agent/programs/target/riscv64em-vos/release/"
+program_elf := "agent/system-chips/target/riscv64em-vos/release/"
 
 # The agent's guest programs (`programs.toml`), each built alone in the
-# agent's guest workspace (`agent/programs`) with the workspace's nightly
+# agent's guest workspace (`agent/system-chips`) with the workspace's nightly
 # for `pvm/guest`'s target.
 build-programs:
     for program in (open programs.toml | get program) { just build-program $program.name }
-    cd agent/programs; cargo fetch --locked
-    touch agent/programs/target/riscv64em-vos/release/.built
+    cd agent/system-chips; cargo fetch --locked
+    touch agent/system-chips/target/riscv64em-vos/release/.built
 
 # One of the agent's guest programs, alone (`_program`).
 build-program package:
     if "{{package}}" not-in (open programs.toml | get program.name) { error make { msg: "{{package}} is no program of programs.toml" } }
-    just _program agent/programs {{package}}
+    just _program agent/system-chips {{package}}
 
 # Package `package` of the guest workspace `dir` built as its program, from
 # the fixed path (`_at-fixed-path`), alone, its features never unified with
@@ -719,14 +719,14 @@ _forbidden +gates:
         [seeded-masks "--workspace"] \
         [seeded-masks "-p vos-cli --features prover"] \
         [seeded-masks "-p vos-light"] \
-        [seeded-masks "--manifest-path agent/programs/Cargo.toml --workspace"] \
+        [seeded-masks "--manifest-path agent/system-chips/Cargo.toml --workspace"] \
         [seeded-masks "--manifest-path proof/fuzz/Cargo.toml --locked"] \
         [seeded-masks "--manifest-path proof/wrap-verifier/wasm/run/Cargo.toml"] \
         [seeded-masks "--manifest-path proof/wrap-verifier/wasm/blob/Cargo.toml --locked"] \
         [debug-internals "--workspace"] \
         [debug-internals "-p vos-cli --features prover"] \
         [debug-internals "-p vos-statement-service --features pvm-guest"] \
-        [debug-internals "--manifest-path agent/programs/Cargo.toml --workspace"] \
+        [debug-internals "--manifest-path agent/system-chips/Cargo.toml --workspace"] \
         [debug-internals "--manifest-path proof/wrap-verifier/wasm/run/Cargo.toml"] \
         [debug-internals "--manifest-path proof/wrap-verifier/wasm/blob/Cargo.toml --locked"] \
         [test-device-format "--workspace"] \
@@ -1112,18 +1112,18 @@ test-reads: build-test-chips build-programs
         if $listed != $named { error make { msg: $"test-reads names ($named) tests, of which ($listed) exist" } }
     cargo test -p vos-kernel-tests --test kernel -- --test-threads=1 --exact {{reads_tests}}
 
-# `programs.toml` and the agent's guest workspace (`agent/programs`) name
+# `programs.toml` and the agent's guest workspace (`agent/system-chips`) name
 # the same programs, each at its crate.
 check-programs:
     let listed = (open programs.toml | get program | select name crate); \
-    let built = (cargo metadata --manifest-path agent/programs/Cargo.toml --no-deps --offline --format-version 1 \
+    let built = (cargo metadata --manifest-path agent/system-chips/Cargo.toml --no-deps --offline --format-version 1 \
         | from json | get packages | each {|p| { name: $p.name, crate: ($p.manifest_path | path dirname \
         | path relative-to $env.PWD) } }); \
-    let failures = ($listed | where {|p| $p not-in $built } | each {|p| $"programs.toml names ($p.name) at ($p.crate), which agent/programs does not build there" }) \
-        ++ ($built | where {|p| $p not-in $listed } | each {|p| $"agent/programs builds ($p.name) at ($p.crate), which programs.toml does not name" }); \
+    let failures = ($listed | where {|p| $p not-in $built } | each {|p| $"programs.toml names ($p.name) at ($p.crate), which agent/system-chips does not build there" }) \
+        ++ ($built | where {|p| $p not-in $listed } | each {|p| $"agent/system-chips builds ($p.name) at ($p.crate), which programs.toml does not name" }); \
     for failure in $failures { print -e $failure }; \
-    if ($failures | is-not-empty) { error make { msg: "programs.toml and agent/programs differ" } }; \
-    print $"programs.toml names the programs agent/programs builds: ($listed | length)"
+    if ($failures | is-not-empty) { error make { msg: "programs.toml and agent/system-chips differ" } }; \
+    print $"programs.toml names the programs agent/system-chips builds: ($listed | length)"
 
 # The inner loop: formatting, then the lints and the tests of the packages
 # that differ from `base` and of every package depending on them

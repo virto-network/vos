@@ -668,10 +668,10 @@ pub(crate) fn notice(raised: vos_light::job::Notice) -> Notice {
             at: at.unwrap_or(0),
             matures,
             by: match by {
-                vos_wire::personal::Signer::Device(device) => device,
-                vos_wire::personal::Signer::Kit(_) => 0,
+                vos_personal::wire::Signer::Device(device) => device,
+                vos_personal::wire::Signer::Kit(_) => 0,
             },
-            by_kit: matches!(by, vos_wire::personal::Signer::Kit(_)),
+            by_kit: matches!(by, vos_personal::wire::Signer::Kit(_)),
             contested,
             cannot_resolve,
             kit_only,

@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use vos_agent_abi::credentials::{self, DEPTH, EMPTY, Words, compress};
 use vos_agent_abi::{Decode, Encode};
+use vos_credentials::wire::{Change, Feed, method};
 use vos_light::{AuthWitness, Digest};
-use vos_wire::credentials::{Change, Feed, RootEntry, method};
+use vos_wire::credentials::RootEntry;
 use vos_wire::ingress::QueryCall;
 
 /// A sparse tree of depth 32 over `C`, rebuilt from its leaves at every

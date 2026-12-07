@@ -5,7 +5,7 @@
 
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::InstanceId;
-use vos_wire::personal::{
+use vos_personal::wire::{
     AdminClass, Attestation, Effect, KitKind, NewDevice, NewKit, Op, Policy, Signer, Vote,
 };
 

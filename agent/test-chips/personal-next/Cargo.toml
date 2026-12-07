@@ -10,4 +10,4 @@ publish.workspace = true
 
 [dependencies]
 vos-chip = { workspace = true }
-vos-personal = { path = "../../personal", features = ["next"] }
+vos-personal = { path = "../../system-chips/personal", features = ["next"] }

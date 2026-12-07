@@ -7,7 +7,7 @@
 use vos_chip::prelude::*;
 use vos_personal::Personal;
 use vos_personal::personal::{Claim, Renew};
-use vos_wire::personal::{Kit, NewDevice, PersonalError, Policy};
+use vos_personal::wire::{Kit, NewDevice, PersonalError, Policy};
 
 #[chip]
 pub struct Home {}

@@ -59,7 +59,7 @@ fn call(method: MethodId, release: u32, arguments: Vec<u8>) -> Op {
 /// the same; and what is out of bounds is declined, recording nothing.
 #[test]
 fn the_credential_book_and_the_device_book_read_back() {
-    use vos_wire::books::{Agent, DeviceHandle, Enrolled, Guard, Location, Pinned};
+    use vos_credential_book::wire::{Agent, DeviceHandle, Enrolled, Guard, Location, Pinned};
 
     let agent = common::agent();
     let credentials = common::package(programs::program_elf("vos-credential-book"), 1);
@@ -170,7 +170,7 @@ fn the_credential_book_and_the_device_book_read_back() {
             (2u32, "theme".to_string(), b"light".to_vec()).encode(),
         );
         phone.done("unset", (1u32, "sync".to_string()).encode());
-        let long = "x".repeat(vos_wire::books::LABEL_BYTES + 1);
+        let long = "x".repeat(vos_device_book::wire::LABEL_BYTES + 1);
         assert!(matches!(
             phone.call("label", (1u32, long).encode()).unwrap(),
             Outcome::Failed {
@@ -337,7 +337,7 @@ fn invalid_operations_are_quarantined_never_applied_and_reported() {
     let device = Device::new(agent, BOOK, &first);
     let label = device.method("label");
     let garbler = SigningKey::from_bytes(&[4; 32]);
-    let long = "x".repeat(vos_wire::books::LABEL_BYTES + 1);
+    let long = "x".repeat(vos_device_book::wire::LABEL_BYTES + 1);
     let ops = vec![
         call(label, 1, (1u32, long).encode()),
         call(label, 1, vec![0xff; 3]),

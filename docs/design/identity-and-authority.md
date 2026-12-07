@@ -715,7 +715,7 @@ across a space's agents wait for the identity agent above.
   on both. The rows dominate: an enrollment costs the chip about 4.1M
   gas, a revocation 4.1M, an `enroll_many` of 256 fresh slots 78M of the
   100M a handler may request [measured].
-- **Built:** `vos-credentials` (`agent/credentials`), `#[chip(credentials)]`;
+- **Built:** `vos-credentials` (`agent/system-chips/credentials`), `#[chip(credentials)]`;
   the tree's values, the ring and its freshness rule in
   `vos_wire::credentials` (`Ring::accepts`, `RootRefusal::{Unknown,
   Stale}`, `credentials::judged_at`, `defaults::ROOT_GRACE_MS`), which

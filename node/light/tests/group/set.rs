@@ -12,7 +12,7 @@ use ed25519_dalek::SigningKey;
 use vos_agent_abi::Encode;
 use vos_light::group::{Alarm, Course, DeviceGroup, Event, GroupError, Remedy, Restored, Why};
 use vos_light::kit::KitKey;
-use vos_wire::personal::{
+use vos_personal::wire::{
     Attached, Body, DeviceView, Effect, Entry, OpState, Operation, Overview, PersonalError,
     Recorded, RecoveryView, Woken, chain,
 };
@@ -692,10 +692,10 @@ fn a_delayed_admins_add_waits_its_delay() {
 fn a_replaced_admin_key_signs_and_renews_its_leaf() {
     let (mut home, mut phones) = seasoned(3);
     let new_admin = |n: u8| SigningKey::from_bytes(&[0x70 | n; 32]);
-    let replacement = |key: &SigningKey| vos_wire::personal::NewAdmin {
+    let replacement = |key: &SigningKey| vos_personal::wire::NewAdmin {
         key: key.verifying_key().to_bytes(),
-        class: vos_wire::personal::AdminClass::Strong,
-        attestation: vos_wire::personal::Attestation {
+        class: vos_personal::wire::AdminClass::Strong,
+        attestation: vos_personal::wire::Attestation {
             hardware: true,
             verified_boot: true,
         },
@@ -749,15 +749,15 @@ fn a_replaced_admin_key_signs_and_renews_its_leaf() {
     }
     signed(&settle(&mut home, &mut all(&mut phones)));
     assert!(matches!(
-        home.query::<vos_wire::personal::Operation>(
+        home.query::<vos_personal::wire::Operation>(
             phones[0].sync_key(),
             "operation",
             index.encode()
         )
         .unwrap()
         .state,
-        vos_wire::personal::OpState::Cancelled {
-            why: vos_wire::personal::Cancel::Unevidenced,
+        vos_personal::wire::OpState::Cancelled {
+            why: vos_personal::wire::Cancel::Unevidenced,
             ..
         }
     ));
@@ -773,10 +773,10 @@ fn a_replaced_admin_key_signs_and_renews_its_leaf() {
 fn a_resolved_replacement_waits_out_its_probation() {
     let (mut home, mut phones) = seasoned(2);
     let fresh = SigningKey::from_bytes(&[0x73; 32]);
-    let admin = vos_wire::personal::NewAdmin {
+    let admin = vos_personal::wire::NewAdmin {
         key: fresh.verifying_key().to_bytes(),
-        class: vos_wire::personal::AdminClass::Strong,
-        attestation: vos_wire::personal::Attestation {
+        class: vos_personal::wire::AdminClass::Strong,
+        attestation: vos_personal::wire::Attestation {
             hardware: true,
             verified_boot: true,
         },

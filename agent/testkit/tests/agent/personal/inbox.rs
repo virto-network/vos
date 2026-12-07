@@ -2,7 +2,7 @@
 //! read by the devices and a slot's two parties, its items expiring
 //! lazily; and the pairing slot, admitted for its slot alone.
 
-use vos_wire::personal::{
+use vos_personal::wire::{
     Author, Candidacy, Effect, InboxItem, Item, PersonalError, Recipient, Recorded,
 };
 

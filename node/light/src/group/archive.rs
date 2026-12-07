@@ -15,7 +15,7 @@ use blake2::digest::consts::U16;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::personal::Scope;
+use vos_personal::wire::Scope;
 use zeroize::{Zeroize, Zeroizing};
 
 /// The `R`s a device holds drawn and not yet named.
@@ -222,7 +222,7 @@ impl Archive {
         let Some(at) = self
             .drawn
             .iter()
-            .position(|r| vos_wire::personal::r_hash(r) == *hash)
+            .position(|r| vos_personal::wire::r_hash(r) == *hash)
         else {
             return false;
         };
@@ -243,7 +243,7 @@ impl Archive {
         if let Some(at) = self
             .drawn
             .iter()
-            .position(|r| vos_wire::personal::r_hash(r) == *hash)
+            .position(|r| vos_personal::wire::r_hash(r) == *hash)
         {
             let mut r = self.drawn.remove(at);
             r.zeroize();

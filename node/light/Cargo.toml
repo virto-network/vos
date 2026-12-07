@@ -38,6 +38,11 @@ tor = [
 testing = ["tor", "release", "dep:vos-testkit", "dep:hmac"]
 
 [dependencies]
+vos-credential-book = { workspace = true }
+vos-payments = { workspace = true }
+vos-homes = { workspace = true }
+vos-personal = { workspace = true }
+vos-credentials = { workspace = true }
 # The local agent's store.
 fjall = { workspace = true }
 # Each local instance's scope: its DAG of signed nodes, over the store.
@@ -96,6 +101,7 @@ vos-testkit = { path = "../../agent/testkit", optional = true }
 hmac = { version = "0.12", optional = true }
 
 [dev-dependencies]
+vos-device-book = { workspace = true }
 # The release build, as the tests compute the artifacts.
 vos-light = { path = ".", features = ["release"] }
 # The guest programs' ELFs, and their methods by name; the crash rounds.

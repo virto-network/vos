@@ -15,10 +15,10 @@ use vos_light::personal::{Answer, Frontier, Link, SealedSync};
 use vos_light::release::{self, Package};
 use vos_light::route::Route;
 use vos_light::{Config, Light};
-use vos_testkit::programs;
-use vos_wire::personal::{
+use vos_personal::wire::{
     Candidacy, Entry, Envelope, PersonalError, Policy, Pushed, Recorded, Scope, Vote, Voted, Woken,
 };
+use vos_testkit::programs;
 
 use super::personal::{Keys, PERSONAL, Personal, Signer, kit, method, outcome};
 use super::*;

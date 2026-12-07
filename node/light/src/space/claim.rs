@@ -8,9 +8,10 @@ use vos_agent_abi::Decode;
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::MethodId;
 use vos_agent_abi::result::Outcome;
-use vos_wire::credentials::{self, CredentialError, Open};
-use vos_wire::homes::{self, HomesError};
-use vos_wire::personal::{Body, Entry};
+use vos_credentials::wire::{CredentialError, Open};
+use vos_homes::wire as homes;
+use vos_homes::wire::HomesError;
+use vos_personal::wire::{Body, Entry};
 
 use super::link::Signer;
 use super::{
@@ -140,7 +141,7 @@ impl<H: Host> Personal<H> {
             home,
             Purpose::Member,
             home.credentials.0,
-            credentials::method::OPENING,
+            vos_credentials::wire::method::OPENING,
             Vec::new(),
         )?;
         terms.ok_or(Error::NoOpenClaim)

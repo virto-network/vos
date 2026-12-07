@@ -31,7 +31,7 @@ use vos_light::personal::{
 use vos_light::route::Route;
 use vos_light::sealed::{self, OpenError};
 use vos_light::{Error, Light, MAX_ARGUMENTS};
-use vos_wire::personal::{Envelope, PersonalError, Policy, Pushed, RECOVERY, Scope, Woken};
+use vos_personal::wire::{Envelope, PersonalError, Policy, Pushed, RECOVERY, Scope, Woken};
 
 use home::Home;
 use phone::Phone;
@@ -292,7 +292,7 @@ fn paired_phones_sync_sealed_scopes() {
     for envelope in &held {
         let header = sealed::header_of(&envelope.bytes).unwrap();
         assert_eq!((header.scope, header.epoch), (scope, epoch));
-        let padded = envelope.bytes.len() - vos_wire::personal::Header::BYTES - sealed::TAG;
+        let padded = envelope.bytes.len() - vos_personal::wire::Header::BYTES - sealed::TAG;
         assert_eq!(sealed::padme(padded), padded);
     }
 
@@ -605,7 +605,7 @@ fn a_catch_up_reads_page_after_page() {
         sync.catch_up(NOTES)
     })
     .unwrap();
-    assert!(caught.bytes > vos_wire::personal::ANSWER_BYTES);
+    assert!(caught.bytes > vos_personal::wire::ANSWER_BYTES);
     assert!(caught.alarms.is_empty(), "{:?}", caught.alarms);
     assert_eq!(caught.ingested.unwrap().applied.len(), 40);
     assert_eq!(phones[1].light.cursor(NOTES).unwrap(), Some(40));

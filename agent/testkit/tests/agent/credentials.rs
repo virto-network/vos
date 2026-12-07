@@ -11,12 +11,13 @@ use vos_agent_abi::credentials::{DEPTH, Digest, EMPTY};
 use vos_agent_abi::ids::{InstanceId, Principal};
 use vos_agent_abi::result::{Outcome, Step, WorkResult};
 use vos_agent_abi::{Decode, Encode};
+use vos_credentials::wire::{
+    Change, CredentialError, FEED_BYTES, Feed, MAX_ONIONS, Onion, Path, Siblings,
+};
 use vos_pvm_poseidon2::{M31, P};
 use vos_testkit::programs::{method, program};
 use vos_wire::batch::{Admin, Input};
-use vos_wire::credentials::{
-    Change, CredentialError, FEED_BYTES, Feed, MAX_ONIONS, Onion, Path, RootEntry,
-};
+use vos_wire::credentials::RootEntry;
 use vos_wire::ingress::Grant;
 
 use crate::common::{ALICE, BOB, COUNTER, GAS, Node, Sessions, counter_only, ran};
@@ -158,7 +159,7 @@ impl Reference {
         Some(Path {
             root: self.root(),
             slot,
-            siblings: vos_wire::credentials::Siblings(siblings),
+            siblings: vos_credentials::wire::Siblings(siblings),
         })
     }
 
@@ -747,7 +748,8 @@ fn an_invitation_enrolls_its_member_until_its_expiry() {
 /// apply read.
 #[test]
 fn the_ring_keeps_a_root_a_batch_from_its_time() {
-    use vos_wire::credentials::{RING, Ring, RootRefusal, tables};
+    use vos_credentials::wire::tables;
+    use vos_wire::credentials::{RING, Ring, RootRefusal};
     let mut chip = founded(&[]);
     let empty: RootEntry = chip.query("root", ());
     assert_eq!(empty.since, 1);
@@ -867,4 +869,18 @@ fn an_chips_poseidon2_call_is_served_and_a_word_at_or_above_p_traps() {
         }
     }
     assert_eq!(gas[0], gas[1], "one price on both hosts");
+}
+
+/// A path's codec is its root, its slot and 1,024 bytes of siblings.
+#[test]
+fn a_path_round_trips() {
+    let path = Path {
+        root: [1; 32],
+        slot: 7,
+        siblings: Siblings(core::array::from_fn(|i| [i as u8; 32])),
+    };
+    let bytes = path.encode();
+    assert_eq!(bytes.len(), 32 + 4 + DEPTH * 32);
+    assert_eq!(Path::decode_exact(&bytes), Some(path));
+    assert_eq!(Path::decode_exact(&bytes[..bytes.len() - 1]), None);
 }

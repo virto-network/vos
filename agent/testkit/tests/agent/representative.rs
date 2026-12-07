@@ -1,4 +1,4 @@
-//! The space's representative (`agent/representative`) on the default
+//! The space's representative (`agent/system-chips/representative`) on the default
 //! agent, against the testkit: an agent's report, sent as the agent's
 //! report step sends it, stores the agent's root in the representative's
 //! committed map under exactly the key a read's path names

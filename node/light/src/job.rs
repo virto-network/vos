@@ -45,7 +45,7 @@
 use ed25519_dalek::Signer as _;
 use vos_agent_abi::ids::{InstanceId, MethodId};
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::personal::{
+use vos_personal::wire::{
     Attached, Body, DeviceId, DeviceView, Entry, Op, Overview, PersonalError, Recorded, Signer,
     Vote, Voted, method,
 };
@@ -142,7 +142,7 @@ pub enum Read {
     Log(u64),
     Overview,
     Devices,
-    Since(vos_wire::personal::Scope, u64),
+    Since(vos_personal::wire::Scope, u64),
     /// The recovery scope's view, which a restore's finish reads.
     Recovery,
 }

@@ -20,7 +20,7 @@ use vos_agent_abi::{Decode, Encode};
 use crate::kept::Kept;
 use crate::source::Reference;
 
-pub use vos_wire::credentials::Onion;
+pub use vos_credentials::wire::Onion;
 
 /// A space's agent: its id and the identity calls to it are signed for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]

@@ -18,7 +18,7 @@ use vos_agent_abi::Encode;
 
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let agent_elf = root.join("agent/programs/target/riscv64em-vos/release/vos-agent.elf");
+    let agent_elf = root.join("agent/system-chips/target/riscv64em-vos/release/vos-agent.elf");
     let notes_elf = root.join("agent/test-chips/target/riscv64em-vos/release/notes.elf");
     for elf in [&agent_elf, &notes_elf] {
         println!("cargo::rerun-if-changed={}", elf.display());
@@ -37,7 +37,7 @@ fn main() {
     std::fs::write(out.join("agent.bin"), agent).unwrap();
     std::fs::write(out.join("notes.bin"), notes).unwrap();
     let credentials_elf =
-        root.join("agent/programs/target/riscv64em-vos/release/vos-credentials.elf");
+        root.join("agent/system-chips/target/riscv64em-vos/release/vos-credentials.elf");
     println!("cargo::rerun-if-changed={}", credentials_elf.display());
     let credentials = std::fs::read(&credentials_elf).ok();
     let derived = credentials

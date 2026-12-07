@@ -1,7 +1,7 @@
 //! What the personal space's rows keep and how a local chip is installed.
 
 use super::*;
-use vos_wire::personal::{AdminClass, Attestation};
+use vos_personal::wire::{AdminClass, Attestation};
 
 /// A state with each field set, its values fixed.
 fn every_field() -> State {
@@ -31,7 +31,7 @@ fn every_field() -> State {
         label: b"phone".to_vec(),
     };
     let kit = NewKit {
-        entries: vec![vos_wire::personal::KitEntry {
+        entries: vec![vos_personal::wire::KitEntry {
             kind: KitKind::SecurityKey,
             signing: [30; 32],
             sealing: [31; 32],

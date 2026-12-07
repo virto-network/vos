@@ -11,7 +11,7 @@
 use vos_light::group::Alarm;
 use vos_light::job::{self, Commit, Control, Kind, Notice, Pass, Post};
 use vos_light::kit::KitSecret;
-use vos_wire::personal::{Cancel, DeviceView, Entry, OpState, Operation, Overview};
+use vos_personal::wire::{Cancel, DeviceView, Entry, OpState, Operation, Overview};
 
 use super::kit::{household_with, open_restore, operate};
 use super::*;
@@ -595,7 +595,7 @@ fn an_alarm_outlives_the_request_failed_after_it() {
         scope,
         Envelope {
             position,
-            id: vos_wire::personal::envelope_id(&bytes),
+            id: vos_personal::wire::envelope_id(&bytes),
             bytes,
         },
     ));
@@ -614,7 +614,7 @@ fn an_alarm_outlives_the_request_failed_after_it() {
 
 /// The name of `Personal`'s method `id`, as the world calls it.
 fn named(id: vos_agent_abi::ids::MethodId) -> &'static str {
-    vos_wire::personal::method::ALL
+    vos_personal::wire::method::ALL
         .iter()
         .find(|(_, method)| *method == id)
         .map(|(name, _)| *name)

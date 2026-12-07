@@ -64,8 +64,8 @@ use ed25519_dalek::SigningKey;
 use vos_agent_abi::ids::InstanceId;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::credentials::Onion;
-use vos_wire::personal::{KitKind, NewDevice, NewKit};
+use vos_credentials::wire::Onion;
+use vos_personal::wire::{KitKind, NewDevice, NewKit};
 use zeroize::Zeroizing;
 
 use crate::group::{Alarm, DeviceGroup};
@@ -89,7 +89,7 @@ pub use status::{Phase, Status};
 /// a leave makes anew (`light_dir`); the device's is the newest whose
 /// first batch made it so.
 pub const LIGHT: &str = "light";
-pub use vos_wire::personal::PERSONAL;
+pub use vos_personal::wire::PERSONAL;
 /// The local chips: the credential book and the device book.
 pub const CREDENTIAL_BOOK: InstanceId = InstanceId(1);
 pub const DEVICE_BOOK: InstanceId = InstanceId(2);
@@ -651,7 +651,7 @@ impl<H: Host> Personal<H> {
 
     /// The home's onion set read again from its registrar, once a day
     /// ([`ONIONS_EVERY_MS`]), through the set pinned: a usable set (1 to
-    /// [`vos_wire::credentials::MAX_ONIONS`] distinct onions) becomes the
+    /// [`vos_credentials::wire::MAX_ONIONS`] distinct onions) becomes the
     /// kept home's, the onions it no longer names pinned beside it for
     /// [`ONIONS_KEPT_MS`]. The answer is the gateway's word.
     fn refresh_onions(&self, held: &mut Held, now: u64) -> Result<(), Error> {
@@ -680,7 +680,7 @@ impl<H: Host> Personal<H> {
                     home.agent,
                     &home.identity,
                     home.credentials.0,
-                    vos_wire::credentials::method::ONIONS,
+                    vos_credentials::wire::method::ONIONS,
                     Vec::new(),
                     now + EXPIRY_MS,
                 )
@@ -706,7 +706,7 @@ impl<H: Host> Personal<H> {
                 previous.push(onion);
             }
         }
-        previous.truncate(vos_wire::credentials::MAX_ONIONS);
+        previous.truncate(vos_credentials::wire::MAX_ONIONS);
         let until = match previous.is_empty() {
             true => 0,
             false if same_onions(&onions, &kept.onions) => held
@@ -1108,7 +1108,7 @@ impl<H: Host> Personal<H> {
             sync: held.light.sync_key().verifying_key().to_bytes(),
             admin: admin.key,
             class: admin.class(),
-            attestation: vos_wire::personal::Attestation {
+            attestation: vos_personal::wire::Attestation {
                 hardware: admin.hardware,
                 verified_boot: admin.verified_boot,
             },

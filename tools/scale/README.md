@@ -114,7 +114,7 @@ second while active (`--per-user`, 0.1; or `--rate` for `U·a·r` itself).
 ## Personal agents
 
 `--personal N`, given to `run` or `agents`, adds `N` personal agents
-(`agent/personal`, `light-node.md` §3.3–§3.7) beside the load's agents,
+(`agent/system-chips/personal`, `light-node.md` §3.3–§3.7) beside the load's agents,
 and one more, the full agent, for the fill:
 
 - **Each agent** is created on three nodes by weight, `Personal` installed

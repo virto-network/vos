@@ -6,10 +6,10 @@
 //! secret source, and its prompts behind the chrome's forms, each form read
 //! back into the prompt it shows.
 
+use vos_credentials::wire::Onion;
 use vos_light::space::{Approval, Card, Prompts as _};
 pub use vos_light::testing::Phone;
 use vos_light::testing::hmac;
-use vos_wire::credentials::Onion;
 use zeroize::Zeroizing;
 
 use crate::node::{Device, Prompts};

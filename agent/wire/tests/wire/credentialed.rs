@@ -346,13 +346,13 @@ fn the_credential_rows_are_their_own_and_read_back() {
 #[test]
 fn the_rings_row_is_its_tables_one_row() {
     let rows = vos_agent_abi::abi::Rows::Table {
-        tag: vos_agent_abi::ids::derive_id("vos/table/", credentials::tables::RING),
+        tag: vos_agent_abi::ids::derive_id("vos/table/", credentials::RING_TABLE),
         transform: keys::Transform::Hashed,
     };
     let chip = InstanceId(9);
     assert_eq!(
         credentials::ring_key(chip),
-        keys::row(chip, rows, &[credentials::tables::RING_KEY]).unwrap()
+        keys::row(chip, rows, &[credentials::RING_KEY]).unwrap()
     );
     assert_ne!(
         credentials::ring_key(chip),

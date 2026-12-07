@@ -1,4 +1,4 @@
-//! A personal agent (`Personal`, `agent/personal`) on a node, through its
+//! A personal agent (`Personal`, `agent/system-chips/personal`) on a node, through its
 //! socket and the onion's mark, beside a home's stand-in (the `home` test
 //! chip) granted its role `homes`: its devices admitted once the home
 //! assigns it and no key before; its reads for admitted keys alone; admin
@@ -16,11 +16,11 @@ use vos_agent_abi::ids::{Principal, derive_id};
 use vos_api::{Framing, Kind, Mark, marked};
 use vos_checker::programs::{package, program_package};
 use vos_node::client::{signed_call, signed_query};
-use vos_wire::ingress::{AdmissionRefusal, CallMessage, Rejection as Rejected};
-use vos_wire::personal::{
+use vos_personal::wire::{
     AdminClass, Attached, Attestation, Body, Candidacy, Effect, Entry, Envelope, Header, Kit,
     KitEntry, KitKind, NewDevice, Overview, PersonalError, Place, Policy, Pushed, Recorded, Voted,
 };
+use vos_wire::ingress::{AdmissionRefusal, CallMessage, Rejection as Rejected};
 
 use super::api::{connect, receive};
 use super::*;

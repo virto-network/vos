@@ -24,6 +24,11 @@ vos-testkit = { path = "../../../agent/testkit" }
 vos-keeper = { path = "../../../tools/keeper" }
 vos-agent-abi = { path = "../../../agent/abi" }
 vos-wire = { path = "../../../agent/wire" }
+# The system chips' wire types.
+vos-credentials = { path = "../../../agent/system-chips/credentials" }
+vos-personal = { path = "../../../agent/system-chips/personal" }
+vos-homes = { path = "../../../agent/system-chips/homes" }
+vos-payments = { path = "../../../agent/system-chips/payments" }
 vos-api = { path = "../../api" }
 # An agent's identity, its creation record's BLAKE2b-256.
 vos-pvm-precompiles = { path = "../../../pvm/precompiles" }

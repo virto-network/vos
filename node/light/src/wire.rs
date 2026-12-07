@@ -15,7 +15,7 @@ use vos_agent_abi::ids::Session;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 use vos_agent_abi::result::Outcome;
 use vos_api::Kind;
-use vos_wire::credentials::{Feed, method};
+use vos_credentials::wire::{Feed, method};
 use vos_wire::ingress::{
     self, AgentInfo, Consistency, CredentialRefusal, Credentialed, QueryCall, Rejection, Response,
     query_message,

@@ -98,9 +98,9 @@ fn named(step: world::Step) -> String {
         return kind.into();
     }
     let modules: [(&str, &[(&str, vos_agent_abi::ids::MethodId)]); 3] = [
-        ("p", vos_wire::personal::method::ALL),
-        ("c", vos_wire::credentials::method::ALL),
-        ("h", vos_wire::homes::method::ALL),
+        ("p", vos_personal::wire::method::ALL),
+        ("c", vos_credentials::wire::method::ALL),
+        ("h", vos_homes::wire::method::ALL),
     ];
     let names: Vec<String> = modules
         .iter()

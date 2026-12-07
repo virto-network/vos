@@ -1,0 +1,14 @@
+# The home's chip (`light-node.md` §3.3), installed beside the home's
+# credential chip: the pool of personal agents and their claims, built
+# for the PVM with the guest toolchain: `just build-programs`.
+[package]
+name = "vos-homes"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+vos-chip = { path = "../../chip" }
+# `Personal`'s messages, which `Homes` sends its pool's agents.
+vos-personal = { path = "../personal" }

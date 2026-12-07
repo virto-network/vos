@@ -72,12 +72,12 @@ fn origin() -> Origin {
 }
 
 /// The ledger's error a payment's answer carries, if it carries one.
-fn refused(answer: &Value) -> Option<vos_wire::payments::PaymentError> {
+fn refused(answer: &Value) -> Option<vos_payments::wire::PaymentError> {
     match vos_light::wire::credentialed_answer(&bytes(field(answer, "answer"))) {
         Ok(vos_light::wire::Answer::Ran {
             outcome: Outcome::Failed { detail, .. },
             ..
-        }) => vos_wire::payments::PaymentError::decode_exact(&detail),
+        }) => vos_payments::wire::PaymentError::decode_exact(&detail),
         _ => None,
     }
 }

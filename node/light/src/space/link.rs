@@ -33,11 +33,11 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_api::Kind;
-use vos_wire::defaults::SESSION_EXPIRY_MS;
-use vos_wire::ingress::{self, Consistency, QueryCall, Response};
-use vos_wire::personal::{
+use vos_personal::wire::{
     DeviceView, Entry, Envelope, Overview, PersonalError, Pushed, Scope, Woken, method,
 };
+use vos_wire::defaults::SESSION_EXPIRY_MS;
+use vos_wire::ingress::{self, Consistency, QueryCall, Response};
 
 /// How long a query is good for, by the node's clock.
 const QUERY_MS: u64 = 60_000;
@@ -521,7 +521,7 @@ mod tests {
 
     use vos_agent_abi::abi::Failure;
     use vos_agent_abi::ids::{InstanceId, Session};
-    use vos_wire::credentials::Onion;
+    use vos_credentials::wire::Onion;
 
     use super::*;
     use crate::space::{Enrolled, Error, Proof};
@@ -592,7 +592,7 @@ mod tests {
                     detail: PersonalError::Settling.encode(),
                 }
             } else if call.method == method::ALIVE {
-                Outcome::Done(vos_wire::personal::Recorded { at: 0, index: 0 }.encode())
+                Outcome::Done(vos_personal::wire::Recorded { at: 0, index: 0 }.encode())
             } else {
                 Outcome::Done(0u64.encode())
             };

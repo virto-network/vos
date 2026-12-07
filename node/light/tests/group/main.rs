@@ -19,7 +19,7 @@ use mls_rs::{ExtensionList, ProtocolVersion};
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::InstanceId;
 use vos_light::group::{Alarm, Course, DeviceGroup, Event, Remedy, Why};
-use vos_wire::personal::{
+use vos_personal::wire::{
     Attached, Body, Effect, Entry, Overview, PersonalError, Policy, Recorded, Scope, Vote, chain,
     vote_message,
 };
@@ -165,7 +165,7 @@ fn a_commit_signed_again_once_taken_posts_the_call_the_log_holds() {
         .unwrap();
     let taken = home
         .send(first)
-        .answer::<vos_wire::personal::Candidacy>()
+        .answer::<vos_personal::wire::Candidacy>()
         .unwrap();
     let cursor = phones[0].group().cursor();
     let entries = home.log(phones[0].sync_key(), cursor).unwrap();
@@ -178,7 +178,7 @@ fn a_commit_signed_again_once_taken_posts_the_call_the_log_holds() {
         .unwrap();
     let answered = home
         .send(again)
-        .answer::<vos_wire::personal::Candidacy>()
+        .answer::<vos_personal::wire::Candidacy>()
         .unwrap();
     assert_eq!(answered.index, taken.index);
     let Event::Evidence {
@@ -243,14 +243,14 @@ fn commit_attaching(
     let hash = attached
         .welcome
         .as_deref()
-        .map(vos_wire::personal::welcome_hash);
+        .map(vos_personal::wire::welcome_hash);
     let reply = home.call(
         &phone.admin,
         "commit",
         ((epoch, effect), (handshake, hash)).encode(),
     );
     let index = reply
-        .answer::<vos_wire::personal::Candidacy>()
+        .answer::<vos_personal::wire::Candidacy>()
         .unwrap()
         .index;
     evidence(home, phone, index, reply.message, reply.signature, attached);
@@ -474,7 +474,7 @@ fn a_commit_that_is_not_an_admin_call_is_refused() {
     let prepared = phones[1].group().commit(None, home.now()).unwrap();
     let reply = home.call(&phones[1].sync, "commit", prepared.arguments());
     assert_eq!(
-        reply.answer::<vos_wire::personal::Candidacy>(),
+        reply.answer::<vos_personal::wire::Candidacy>(),
         Err(PersonalError::SyncKey)
     );
     phones[1].group().abandon().unwrap();
@@ -518,7 +518,7 @@ fn without_valid_evidence_no_device_moves() {
     let (mut home, mut phones) = household(3);
     let prepared = phones[0].group().commit(None, home.now()).unwrap();
     let reply = home.call(&phones[0].admin, "commit", prepared.arguments());
-    reply.answer::<vos_wire::personal::Candidacy>().unwrap();
+    reply.answer::<vos_personal::wire::Candidacy>().unwrap();
     let (_, others) = phones.split_at_mut(1);
     let events = settle(&mut home, &mut all(others));
     assert!(
@@ -554,7 +554,7 @@ fn without_valid_evidence_no_device_moves() {
     let prepared = phones[0].group().commit(None, home.now()).unwrap();
     let reply = home.call(&phones[0].admin, "commit", prepared.arguments());
     let index = reply
-        .answer::<vos_wire::personal::Candidacy>()
+        .answer::<vos_personal::wire::Candidacy>()
         .unwrap()
         .index;
     evidence(
@@ -764,7 +764,7 @@ fn two_attacker_devices_are_removed_by_one_commit() {
         let signature = attacker.sync.sign(b"nack").to_bytes();
         let reply = home.call(&attacker.sync, "nack", (3u64, signature).encode());
         assert_eq!(
-            reply.answer::<vos_wire::personal::Voted>(),
+            reply.answer::<vos_personal::wire::Voted>(),
             Err(PersonalError::NotAdmitted)
         );
     }

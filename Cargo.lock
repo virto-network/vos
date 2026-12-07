@@ -8522,6 +8522,7 @@ dependencies = [
  "vnet",
  "vos-agent-abi",
  "vos-api",
+ "vos-credentials",
  "vos-gateway",
  "vos-kreivo",
  "vos-node",
@@ -8580,6 +8581,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-credential-book"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+]
+
+[[package]]
+name = "vos-credentials"
+version = "0.1.0"
+dependencies = [
+ "vos-agent-abi",
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-wire",
+]
+
+[[package]]
+name = "vos-device-book"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+]
+
+[[package]]
 name = "vos-exec"
 version = "0.1.0"
 dependencies = [
@@ -8631,6 +8656,14 @@ dependencies = [
  "vos-http",
  "vos-node",
  "vos-wire",
+]
+
+[[package]]
+name = "vos-homes"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-personal",
 ]
 
 [[package]]
@@ -8699,6 +8732,7 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "vos-agent-abi",
+ "vos-homes",
  "vos-node",
  "vos-wire",
 ]
@@ -8779,8 +8813,14 @@ dependencies = [
  "vmls",
  "vos-agent-abi",
  "vos-api",
+ "vos-credential-book",
+ "vos-credentials",
+ "vos-device-book",
  "vos-exec",
+ "vos-homes",
  "vos-light",
+ "vos-payments",
+ "vos-personal",
  "vos-pvm",
  "vos-pvm-codec",
  "vos-pvm-compiler",
@@ -8818,7 +8858,10 @@ dependencies = [
  "vos-agent-abi",
  "vos-api",
  "vos-checker",
+ "vos-credential-book",
+ "vos-credentials",
  "vos-exec",
+ "vos-homes",
  "vos-http",
  "vos-jam",
  "vos-jam-dev",
@@ -8826,6 +8869,7 @@ dependencies = [
  "vos-kreivo",
  "vos-light",
  "vos-node-prover",
+ "vos-personal",
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-pvm-device",
@@ -8857,6 +8901,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-payments"
+version = "0.1.0"
+dependencies = [
+ "cipher-clerk",
+ "vos-chip",
+ "vos-pvm-precompiles",
+]
+
+[[package]]
+name = "vos-personal"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-wire",
+]
+
+[[package]]
 name = "vos-phone"
 version = "0.1.0"
 dependencies = [
@@ -8870,7 +8932,9 @@ dependencies = [
  "tempfile",
  "vos-agent-abi",
  "vos-checker",
+ "vos-credentials",
  "vos-light",
+ "vos-personal",
  "vos-pvm-compiler",
  "vos-pvm-device",
  "vos-pvm-prover",
@@ -9111,6 +9175,7 @@ dependencies = [
  "vos-checker",
  "vos-gateway",
  "vos-node",
+ "vos-personal",
  "vos-pvm",
  "vos-wire",
 ]
@@ -9151,7 +9216,14 @@ dependencies = [
  "proptest",
  "tempfile",
  "vos-agent-abi",
+ "vos-chip",
+ "vos-credential-book",
+ "vos-credentials",
+ "vos-device-book",
+ "vos-homes",
  "vos-jam",
+ "vos-payments",
+ "vos-personal",
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-pvm-poseidon2",
@@ -9186,7 +9258,6 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "vos-agent-abi",
- "vos-chip-macros",
  "vos-pvm",
  "vos-pvm-codec",
  "vos-pvm-precompiles",

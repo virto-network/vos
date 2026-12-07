@@ -6,17 +6,17 @@
 use ed25519_dalek::{Signature, VerifyingKey};
 use vmls::{Expected, Kind};
 use vos_agent_abi::Decode;
-use vos_wire::ingress::CallMessage;
-use vos_wire::personal::{
+use vos_personal::wire::{
     AdminCall, Attached, Body, DeviceId, Effect, Entry, Op, OpState, Place, Policy, Signer,
     Verdict, Void, Vote, chain, vote_message, welcome_hash,
 };
+use vos_wire::ingress::CallMessage;
 
 use super::{
     Act, Alarm, CONFIRM, Check, Course, DeviceGroup, Event, GroupError, Known, Named, Passing,
     Pending, Processed, Remedy, Why,
 };
-use vos_wire::personal::method;
+use vos_personal::wire::method;
 
 /// A commit call's arguments after its place: its epoch, effect,
 /// handshake and Welcome's hash.

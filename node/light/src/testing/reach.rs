@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use vos_wire::credentials::Onion;
+use vos_credentials::wire::Onion;
 
 use super::{World, program};
 use crate::route::{Purpose, Route, Routes};

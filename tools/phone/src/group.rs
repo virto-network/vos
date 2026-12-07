@@ -20,10 +20,10 @@ use ed25519_dalek::{Signer, SigningKey};
 use vos_agent_abi::ids::{InstanceId, Session};
 use vos_light::group::{Agent, DeviceGroup, Event, Prepared};
 use vos_light::{Config, Light};
-use vos_wire::ingress::call_message;
-use vos_wire::personal::{
+use vos_personal::wire::{
     AdminCall, AdminClass, Attestation, Body, DeviceId, Entry, NewDevice, Place, chain,
 };
+use vos_wire::ingress::call_message;
 
 use crate::light::{AGENT, embedded, percentile};
 
@@ -155,7 +155,7 @@ fn round(
     let index = script.append(Body::Candidate {
         call: AdminCall {
             origin: committer_admin,
-            method: vos_wire::personal::method::COMMIT.0,
+            method: vos_personal::wire::method::COMMIT.0,
             arguments: arguments.clone(),
         },
         by: committer as DeviceId,
@@ -173,7 +173,7 @@ fn round(
         &session,
         index,
         INSTANCE,
-        vos_wire::personal::method::COMMIT,
+        vos_personal::wire::method::COMMIT,
         &arguments,
     );
     let signature = devices[committer].admin.sign(&message).to_bytes();
@@ -304,7 +304,7 @@ pub fn group(args: &[String]) {
         let root = Path::new(&dir).join(format!("group-{size}"));
         let (mut devices, mut script) = household(&root, size);
         // Past the paired devices' probation, as the log's time runs.
-        script.now += vos_wire::personal::Policy::DEFAULT.probation_ms;
+        script.now += vos_personal::wire::Policy::DEFAULT.probation_ms;
         let scope = [0x6e; 16];
         for device in &mut devices {
             device.group.key(scope).unwrap();

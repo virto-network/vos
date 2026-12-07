@@ -15,7 +15,7 @@ use vos_light::personal::{Answer, Frontier, Link, SealedSync, Unusable, Waiting}
 use vos_light::route::Route;
 use vos_light::sealed::{self, Body as Sealed, View};
 use vos_light::sync::Quarantine;
-use vos_wire::personal::{
+use vos_personal::wire::{
     AdminCall, Attached, Body, Entry, Op, OpState, Overview, PersonalError, Place, Pushed,
     Recorded, Scope, Signer, Woken, chain,
 };
@@ -33,7 +33,7 @@ use super::{
 struct Shown<'a> {
     link: HomeLink<'a>,
     serve: Box<
-        dyn FnMut(Scope, Vec<vos_wire::personal::Envelope>) -> Vec<vos_wire::personal::Envelope>
+        dyn FnMut(Scope, Vec<vos_personal::wire::Envelope>) -> Vec<vos_personal::wire::Envelope>
             + 'a,
     >,
 }
@@ -56,7 +56,7 @@ impl Link for Shown<'_> {
         &mut self,
         scope: Scope,
         position: u64,
-    ) -> Result<Result<Vec<vos_wire::personal::Envelope>, PersonalError>, Broken> {
+    ) -> Result<Result<Vec<vos_personal::wire::Envelope>, PersonalError>, Broken> {
         let key = self.link.sync.verifying_key().to_bytes();
         let held = all_of(self.link.home, key, scope);
         Ok(Ok((self.serve)(scope, held)
@@ -75,11 +75,11 @@ impl Link for Shown<'_> {
 }
 
 /// Every envelope of `scope` the agent holds, read as `key`.
-fn all_of(home: &Home, key: [u8; 32], scope: Scope) -> Vec<vos_wire::personal::Envelope> {
-    let mut all: Vec<vos_wire::personal::Envelope> = Vec::new();
+fn all_of(home: &Home, key: [u8; 32], scope: Scope) -> Vec<vos_personal::wire::Envelope> {
+    let mut all: Vec<vos_personal::wire::Envelope> = Vec::new();
     loop {
         let after = all.last().map_or(0, |envelope| envelope.position);
-        let page: Vec<vos_wire::personal::Envelope> =
+        let page: Vec<vos_personal::wire::Envelope> =
             home.query(key, "since", (scope, after).encode()).unwrap();
         if page.is_empty() {
             return all;
@@ -94,7 +94,7 @@ fn shown<T>(
     home: &mut Home,
     phone: &mut Phone,
     instances: &[InstanceId],
-    serve: impl FnMut(Scope, Vec<vos_wire::personal::Envelope>) -> Vec<vos_wire::personal::Envelope>,
+    serve: impl FnMut(Scope, Vec<vos_personal::wire::Envelope>) -> Vec<vos_personal::wire::Envelope>,
     f: impl FnOnce(&mut SealedSync<'_, Shown<'_>>) -> T,
 ) -> T {
     let mut link = Shown {
@@ -279,13 +279,13 @@ fn seal_node(
 fn placed(
     scope: Scope,
     envelope: Vec<u8>,
-) -> impl FnMut(Scope, Vec<vos_wire::personal::Envelope>) -> Vec<vos_wire::personal::Envelope> {
+) -> impl FnMut(Scope, Vec<vos_personal::wire::Envelope>) -> Vec<vos_personal::wire::Envelope> {
     move |at, mut held| {
         if at == scope {
             let position = held.last().map_or(0, |last| last.position) + 1;
-            held.push(vos_wire::personal::Envelope {
+            held.push(vos_personal::wire::Envelope {
                 position,
-                id: vos_wire::personal::envelope_id(&envelope),
+                id: vos_personal::wire::envelope_id(&envelope),
                 bytes: envelope.clone(),
             });
         }
@@ -723,7 +723,7 @@ fn a_partitioned_scope_raises_the_alarm() {
     let (a, b) = (&mut a[0], &mut b[0]);
     with(&mut home, a, &BOTH, |sync| sync.catch_up(NOTES)).unwrap();
     write(&mut home, a, &BOTH, OTHER, 1);
-    let hide = |at: Scope, mut held: Vec<vos_wire::personal::Envelope>| {
+    let hide = |at: Scope, mut held: Vec<vos_personal::wire::Envelope>| {
         if at == scope {
             held.retain(|envelope| envelope.position <= 3);
         }
@@ -878,7 +878,7 @@ fn a_later_configuration_lowers_no_delay() {
         method: home.method("remove").0,
         arguments: stolen.call.arguments.clone(),
     };
-    let zero = vos_wire::personal::Policy {
+    let zero = vos_personal::wire::Policy {
         operation_delay_ms: 0,
         kit_delay_ms: 0,
         probation_ms: 0,
@@ -1281,13 +1281,13 @@ fn a_frontier_node_at_the_last_number_cuts_its_author_off() {
         Default::default(),
     );
     let envelope = seal_node(b, NOTES, &key, epoch, last.to_bytes());
-    let swapped = move |at: Scope, mut held: Vec<vos_wire::personal::Envelope>| {
+    let swapped = move |at: Scope, mut held: Vec<vos_personal::wire::Envelope>| {
         if at == scope {
             let frontier = held
                 .iter_mut()
                 .find(|envelope| envelope.position == 1)
                 .unwrap();
-            frontier.id = vos_wire::personal::envelope_id(&envelope);
+            frontier.id = vos_personal::wire::envelope_id(&envelope);
             frontier.bytes = envelope.clone();
         }
         held
@@ -1318,7 +1318,7 @@ fn the_audit_of_a_devices_own_pushes_pushes_a_deleted_one_again() {
     .unwrap();
     assert_eq!(audited.checked.len(), 3);
     assert!(audited.alarms.is_empty());
-    let deleted = |_: Scope, mut held: Vec<vos_wire::personal::Envelope>| {
+    let deleted = |_: Scope, mut held: Vec<vos_personal::wire::Envelope>| {
         held.retain(|envelope| envelope.position != 2);
         held
     };

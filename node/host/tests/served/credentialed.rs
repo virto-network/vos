@@ -30,13 +30,12 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_checker::Nodes;
 use vos_checker::programs::{chip, chip_elf, method, program_elf};
+use vos_credentials::wire::{CredentialError, ENROLL_MANY, Path};
 use vos_light::release::Release;
 use vos_light::{Call, DEVICE_FORMAT, DeviceProgram, Prover, ProverConfig, Threads};
 use vos_node::client::{self, Client};
 use vos_node::net;
-use vos_wire::credentials::{
-    AuthClaim, Bound, CredentialError, ENROLL_MANY, Path, RING, RootEntry, binding, scope,
-};
+use vos_wire::credentials::{AuthClaim, Bound, RING, RootEntry, binding, scope};
 use vos_wire::defaults::ROOT_GRACE_MS;
 use vos_wire::ingress::{
     CredentialRefusal, Credentialed, DeviceWindow, FormatWindow, Rejection, Response,

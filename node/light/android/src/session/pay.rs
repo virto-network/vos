@@ -342,7 +342,7 @@ impl Session {
             .ok_or_else(|| refused(Code::NotPinned, "the ledger's agent was not pinned"))?
             .identity;
         let now = self.node_now(enrollment).await?;
-        let external = vos_wire::payments::external_id(&pending.owner, &pending.key);
+        let external = vos_payments::wire::external_id(&pending.owner, &pending.key);
         let query = wire::query_request_at(
             pending.agent,
             &identity,

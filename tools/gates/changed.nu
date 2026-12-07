@@ -24,7 +24,7 @@ def main [base: string] {
     # The guests the testkit loads (the agent's programs, `programs.toml`,
     # the test chips and the guest toolchain): a change of one is a change
     # of the tests that run them.
-    let guests = ((open programs.toml | get program.crate) ++ [agent/programs agent/test-chips pvm/guest])
+    let guests = ((open programs.toml | get program.crate) ++ [agent/system-chips agent/test-chips pvm/guest])
     let loads = ($files | any {|file| $file == programs.toml or ($guests | any {|dir| $file | str starts-with $"($dir)/" }) })
     let loader = ($members | where name == vos-testkit | get id)
     let touched = if $everything { $members.id } else {

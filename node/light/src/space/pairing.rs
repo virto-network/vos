@@ -3,8 +3,8 @@
 //! in the slot when the process that made it died first.
 
 use vos_agent_abi::Encode;
-use vos_wire::books::DeviceHandle;
-use vos_wire::personal::{AdminClass, InboxItem, Overview, PersonalError, method};
+use vos_credential_book::wire::DeviceHandle;
+use vos_personal::wire::{AdminClass, InboxItem, Overview, PersonalError, method};
 use zeroize::Zeroizing;
 
 use super::link::Signer;
@@ -27,7 +27,7 @@ pub(super) enum Pairing {
     },
     /// Declined: its slot left open for the joiner to read the decline,
     /// closed when the next offer opens one.
-    Declined { slot: vos_wire::personal::Scope },
+    Declined { slot: vos_personal::wire::Scope },
 }
 
 /// The code a pairing offer shows: the QR code's bytes, which hold the

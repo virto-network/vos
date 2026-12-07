@@ -6,7 +6,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use vos_agent_abi::Encode;
 use vos_light::group::{DeviceGroup, Event, Pairing, Prepared};
 use vos_light::kit::{KitKey, KitSecret, SecurityKey, Split};
-use vos_wire::personal::{
+use vos_personal::wire::{
     AdminClass, Attached, Attestation, Candidacy, NewDevice, PersonalError, Vote,
 };
 use zeroize::Zeroizing;
@@ -217,7 +217,7 @@ impl Phone {
     /// A call any phone makes: liveness, which the log counts seen.
     pub fn alive(&mut self, home: &mut Home) {
         let reply = home.call(&self.sync, "alive", ().encode());
-        reply.answer::<vos_wire::personal::Recorded>().unwrap();
+        reply.answer::<vos_personal::wire::Recorded>().unwrap();
         if let Some(group) = &mut self.group {
             group.called(reply.at);
         }

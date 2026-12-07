@@ -45,7 +45,7 @@ use std::collections::btree_map::Entry;
 use merkle_crdt::Ingested;
 use vos_agent_abi::ids::InstanceId;
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::personal::{
+use vos_personal::wire::{
     DeviceId, Envelope, PersonalError, Pushed, RECOVERY, Scope, Woken, envelope_id,
 };
 use zeroize::Zeroizing;

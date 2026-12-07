@@ -4,7 +4,7 @@
 //! a removal, the kit's operations, a restore and its `R2`, kit rotation,
 //! admin-key replacement, a delayed admin's add, a regroup and a leave.
 
-use vos_wire::personal::{
+use vos_personal::wire::{
     AdminClass, Attestation, Body, Cancel, DeviceView, Entry, NewAdmin, OpState, RECOVERY,
     RecoveryView, Standing, Verdict, Void,
 };
@@ -539,7 +539,7 @@ fn a_kit_rotation_replaces_the_kit_and_its_recovery_scope_starts_over() {
     assert_eq!((recovery.from, recovery.entries), (1, first.entries));
     let resealed = envelope(RECOVERY, epoch, 2, 300);
     home.push(0, resealed.clone()).unwrap();
-    let read: Vec<vos_wire::personal::Envelope> = home
+    let read: Vec<vos_personal::wire::Envelope> = home
         .query(kit_key(1, 1), "since", (RECOVERY, 0u64))
         .unwrap();
     assert_eq!(
@@ -996,7 +996,7 @@ fn operations_are_signed_end_to_end_and_their_evidence_stored() {
     assert!(matches!(
         entries[0].1.body,
         Body::Operation {
-            by: vos_wire::personal::Signer::Kit(0),
+            by: vos_personal::wire::Signer::Kit(0),
             ..
         }
     ));

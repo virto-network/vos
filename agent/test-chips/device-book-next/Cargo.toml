@@ -10,4 +10,5 @@ publish.workspace = true
 
 [dependencies]
 vos-chip = { workspace = true }
-vos-wire = { path = "../../wire" }
+# Its wire types, the first release's.
+vos-device-book = { path = "../../system-chips/device-book" }

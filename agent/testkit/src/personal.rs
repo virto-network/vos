@@ -15,13 +15,13 @@ use vos_agent_abi::message::Body;
 use vos_agent_abi::records::Derivation;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, SpaceId};
+use vos_personal::wire::{Kit, NewDevice, PersonalError, Policy};
 use vos_wire::batch::{Input, Query, Request, Work};
 use vos_wire::ingress::{self, QueryCall};
-use vos_wire::personal::{Kit, NewDevice, PersonalError, Policy};
 
 use crate::world::World;
 
-pub use vos_wire::personal::PERSONAL;
+pub use vos_personal::wire::PERSONAL;
 
 /// `Homes`' instance in the home's agent, which a claim's answer goes to.
 pub const HOMES_AT: u32 = 3;
@@ -241,7 +241,7 @@ impl Agent {
         else {
             panic!("a call: {sent:?}")
         };
-        if *method == vos_wire::homes::method::ASSIGNED {
+        if *method == vos_homes::wire::method::ASSIGNED {
             Ok(())
         } else {
             Err(PersonalError::decode_exact(arguments).expect("a refusal"))

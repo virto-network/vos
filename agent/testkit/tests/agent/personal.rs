@@ -1,4 +1,4 @@
-//! `Personal`, the personal agent's chip (`agent/personal`, built by `just
+//! `Personal`, the personal agent's chip (`agent/system-chips/personal`, built by `just
 //! build-programs`), in the default agent on a VOS host, call by call at
 //! batch times a test sets: the commit log, the device set's origins, the
 //! votes and verdicts, evidence, sealed scopes, quotas, the inbox, the
@@ -25,19 +25,19 @@ use vos_agent_abi::abi::Failure;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::result::{Outcome, Run};
 use vos_agent_abi::{Decode, Encode};
-use vos_testkit::World;
-use vos_testkit::programs::program_elf;
-use vos_wire::batch::{Query, Work};
-use vos_wire::ingress::call_message;
-use vos_wire::personal::{
+use vos_personal::wire::{
     AdminClass, Attached, Attestation, Body, Candidacy, DeviceId, DeviceView, Effect, Entry,
     HOUR_MS, Header, Kit, KitEntry, KitKind, NewDevice, NewKit, Operation, Overview, PersonalError,
     Place, Policy, Pushed, Recorded, RecoveryView, Scope, Voted, Woken, r_hash, r2_hash,
 };
+use vos_testkit::World;
+use vos_testkit::programs::program_elf;
+use vos_wire::batch::{Query, Work};
+use vos_wire::ingress::call_message;
 
 use crate::common::{AGENT, Node};
 
-pub use vos_wire::personal::PERSONAL;
+pub use vos_personal::wire::PERSONAL;
 /// The principal holding the role `homes`: the home's agent, whose
 /// `Homes` claims the agent.
 pub const HOMES: Principal = Principal::Agent(AgentId(0x50));
@@ -334,7 +334,7 @@ impl<W: Borrow<World>> Home<W> {
     /// `arguments` of `name` as `caller` signs them: placed at the log's
     /// head first for an admin call.
     pub fn placed(&self, caller: Principal, name: &str, arguments: &[u8]) -> Vec<u8> {
-        if vos_wire::personal::method::PLACED.contains(&self.method(name)) {
+        if vos_personal::wire::method::PLACED.contains(&self.method(name)) {
             self.head(caller).arguments(arguments)
         } else {
             arguments.to_vec()
@@ -482,7 +482,7 @@ impl<W: BorrowMut<World>> Home<W> {
         else {
             panic!("a call: {sent:?}")
         };
-        if method == vos_wire::homes::method::ASSIGNED {
+        if method == vos_homes::wire::method::ASSIGNED {
             Ok(())
         } else {
             Err(PersonalError::decode_exact(&arguments).expect("a refusal"))
@@ -638,7 +638,7 @@ impl<W: BorrowMut<World>> Home<W> {
         r2: [u8; 32],
     ) -> Result<Recorded, PersonalError> {
         // An admin call's arguments are as the log holds them, placed.
-        let arguments = match vos_wire::personal::method::PLACED.contains(&self.method(name)) {
+        let arguments = match vos_personal::wire::method::PLACED.contains(&self.method(name)) {
             true => self.logged(index),
             false => arguments.encode(),
         };

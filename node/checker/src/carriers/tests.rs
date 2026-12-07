@@ -369,7 +369,7 @@ fn a_word_is_found_in_its_forms() {
 #[test]
 fn a_members_secret_and_place_are_needles() {
     use vos_agent_abi::credentials::{DEPTH, EMPTY, digest};
-    use vos_wire::credentials::{Path, Siblings};
+    use vos_credentials::wire::{Path, Siblings};
 
     let mut needles = Needles::default();
     let words = needles.device_secret("member", &[0x6f; 32], &[0x48; 32]);

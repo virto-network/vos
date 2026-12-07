@@ -40,7 +40,7 @@ pub struct Status {
     pub owed: u32,
     /// The kind of the kit the device set holds, as this device verified
     /// it: what a kit's call from this install enters.
-    pub kit: Option<vos_wire::personal::KitKind>,
+    pub kit: Option<vos_personal::wire::KitKind>,
     /// This device's admin key, once made, is a delayed admin's (not kept
     /// in hardware): it opens no pairing.
     pub delayed: bool,
@@ -90,7 +90,7 @@ pub(super) fn read(held: &Held) -> Result<Status, super::Error> {
         delayed: held
             .state
             .admin
-            .is_some_and(|admin| admin.class() != vos_wire::personal::AdminClass::Strong),
+            .is_some_and(|admin| admin.class() != vos_personal::wire::AdminClass::Strong),
     })
 }
 

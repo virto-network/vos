@@ -5,7 +5,7 @@
 use ed25519_dalek::Signer as _;
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::MethodId;
-use vos_wire::personal::{
+use vos_personal::wire::{
     AdminClass, Attached, Attestation, Candidacy, DeviceView, NewAdmin, Overview, PersonalError,
     Place, Recorded, Standing, Status, method,
 };
@@ -351,7 +351,7 @@ impl<H: Host> Personal<H> {
     pub fn rotate_kit(
         &self,
         prompts: &dyn Prompts,
-        kind: vos_wire::personal::KitKind,
+        kind: vos_personal::wire::KitKind,
     ) -> Result<Posted, Error> {
         let mut held = self.held();
         let kept = held.state.home.clone().ok_or(Error::NoSpace)?;
@@ -374,7 +374,7 @@ impl<H: Host> Personal<H> {
     pub fn replace_admin(
         &self,
         prompts: &dyn Prompts,
-        kind: vos_wire::personal::KitKind,
+        kind: vos_personal::wire::KitKind,
     ) -> Result<Posted, Error> {
         let mut held = self.held();
         let me = held

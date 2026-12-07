@@ -179,7 +179,7 @@ name = "device-book-next"
 version = "0.1.0"
 dependencies = [
  "vos-chip",
- "vos-wire",
+ "vos-device-book",
 ]
 
 [[package]]
@@ -244,7 +244,6 @@ version = "0.1.0"
 dependencies = [
  "vos-chip",
  "vos-personal",
- "vos-wire",
 ]
 
 [[package]]
@@ -534,7 +533,15 @@ version = "0.1.0"
 dependencies = [
  "vos-agent-abi",
  "vos-chip",
+ "vos-pvm-precompiles",
  "vos-wire",
+]
+
+[[package]]
+name = "vos-device-book"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
 ]
 
 [[package]]
@@ -542,6 +549,7 @@ name = "vos-personal"
 version = "0.1.0"
 dependencies = [
  "vos-chip",
+ "vos-pvm-precompiles",
  "vos-wire",
 ]
 
@@ -594,7 +602,6 @@ name = "vos-wire"
 version = "0.1.0"
 dependencies = [
  "vos-agent-abi",
- "vos-chip-macros",
  "vos-pvm-codec",
  "vos-pvm-precompiles",
  "vos-tree",

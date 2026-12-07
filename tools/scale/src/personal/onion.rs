@@ -16,8 +16,8 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_api::{Kind, Mark};
 use vos_node::client::{signed_call, signed_query};
+use vos_personal::wire::PersonalError;
 use vos_wire::ingress::{Consistency, Response};
-use vos_wire::personal::PersonalError;
 
 use super::{INSTANCE, Member, device_keys, method};
 use crate::deploy::DeployedNode;
@@ -282,7 +282,7 @@ pub fn admitted<'a>(
                             let query = device.query(nodes.now(), "overview", Vec::new());
                             let answer = nodes.query(node, device.agent, &query).await;
                             matches!(
-                                Answer::<vos_wire::personal::Overview>::of(&answer),
+                                Answer::<vos_personal::wire::Overview>::of(&answer),
                                 Answer::Reply(_)
                             )
                         })

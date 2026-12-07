@@ -2,7 +2,7 @@
 //! sign a query, and admission covers sessions alone, so each read checks
 //! its caller.
 
-use vos_wire::personal::{
+use vos_personal::wire::{
     Acknowledged, DeviceView, Entry, Envelope, InboxItem, PersonalError, Recorded, Scope,
 };
 

@@ -182,7 +182,7 @@ pub(crate) trait PersonalLink: Send + Sync {
     fn enrolled(&self);
     /// The home the device's agent is at: its handle, its space and its
     /// onion set.
-    fn home(&self) -> Option<([u8; 32], [u8; 32], Vec<vos_wire::credentials::Onion>)>;
+    fn home(&self) -> Option<([u8; 32], [u8; 32], Vec<vos_credentials::wire::Onion>)>;
 }
 
 /// One enrollment's credential tree, its refresher while a session holds
@@ -1055,7 +1055,7 @@ impl Session {
         // own onion set (a home in a space the user belongs to).
         if let Some((handle, space, home_onions)) = self.inner.personal().and_then(|p| p.home()) {
             let named = crate::enrollment::onions(&request.onions);
-            let same = |a: &[vos_wire::credentials::Onion], b: &[vos_wire::credentials::Onion]| {
+            let same = |a: &[vos_credentials::wire::Onion], b: &[vos_credentials::wire::Onion]| {
                 a.iter().all(|onion| b.contains(onion)) && b.iter().all(|onion| a.contains(onion))
             };
             if (request.handle == handle || request.space == space) && !same(&named, &home_onions) {

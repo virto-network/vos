@@ -19,10 +19,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use vos_credentials::wire::Onion;
 use vos_light::route::{Purpose, Routes};
 use vos_light::tor::{Client, Config, Tor, TorConfig, onion_key};
 use vos_light::wire;
-use vos_wire::credentials::Onion;
 
 struct Args {
     dir: String,

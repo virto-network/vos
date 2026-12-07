@@ -4,7 +4,7 @@
 //!
 //! - **The open claim:** a home-only space admits anyone whose work meets
 //!   its registrar's difficulty under the period's salt ([`work`], over
-//!   the registrar's answer [`vos_wire::credentials::Open`]): a call of
+//!   the registrar's answer [`vos_credentials::wire::Open`]): a call of
 //!   `claim_open(member, nonce)` in a session of its own
 //!   ([`open_claim`]), made by the device that claims the agent.
 //! - **The claim** ([`Claim`]): of the agent `Homes` answers `pooled` for,
@@ -25,12 +25,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use vos_agent_abi::credentials::Digest as Bytes;
 use vos_agent_abi::ids::{InstanceId, MethodId};
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::credentials::{meets, open_work};
-use vos_wire::homes;
-use vos_wire::personal::{Body, Entry, Kit, NewDevice};
+use vos_credentials::wire::{meets, open_work};
+use vos_homes::wire as homes;
+use vos_personal::wire::{Body, Entry, Kit, NewDevice};
 use zeroize::Zeroize;
 
-pub use vos_wire::homes::SCOPE;
+pub use vos_homes::wire::SCOPE;
 
 use crate::group::{Agent, DeviceGroup, GroupError};
 use crate::kit::{KitKey, Split};
@@ -93,7 +93,7 @@ pub fn open_claim(
         home.agent,
         &home.identity,
         home.credentials.0,
-        vos_wire::credentials::method::CLAIM_OPEN,
+        vos_credentials::wire::method::CLAIM_OPEN,
         (*member, nonce).encode(),
         now,
     )

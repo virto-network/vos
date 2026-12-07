@@ -12,12 +12,12 @@
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
+use vos_credentials::wire::{CredentialError, Onion};
+use vos_homes::wire::{Counts, HomesError, Terms};
 use vos_keeper::{Home as Pool, Keeper};
 use vos_node::client::{Client, Operator, Target};
-use vos_wire::credentials::{CredentialError, Onion};
-use vos_wire::homes::{Counts, HomesError, Terms};
+use vos_personal::wire::Policy;
 use vos_wire::ingress::Response;
-use vos_wire::personal::Policy;
 
 use crate::LocalSpace;
 
@@ -25,7 +25,7 @@ use crate::LocalSpace;
 /// agent.
 pub const HOME_CREDENTIALS: InstanceId = InstanceId(9);
 pub const HOMES: InstanceId = InstanceId(3);
-pub use vos_wire::personal::PERSONAL;
+pub use vos_personal::wire::PERSONAL;
 const MINUTE: u64 = 60_000;
 
 /// A phone session's home policy: a device's own operations (a removal, a

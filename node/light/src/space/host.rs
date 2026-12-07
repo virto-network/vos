@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use vos_wire::credentials::Onion;
+use vos_credentials::wire::Onion;
 use zeroize::Zeroizing;
 
 use super::Error;
@@ -136,11 +136,11 @@ impl AdminKey {
     /// The class the device set records it in: a strong admin only when
     /// the key is hardware-backed, a delayed one otherwise. The flags are
     /// the device's own report until an attestation is verified.
-    pub fn class(&self) -> vos_wire::personal::AdminClass {
+    pub fn class(&self) -> vos_personal::wire::AdminClass {
         if self.hardware {
-            vos_wire::personal::AdminClass::Strong
+            vos_personal::wire::AdminClass::Strong
         } else {
-            vos_wire::personal::AdminClass::Delayed
+            vos_personal::wire::AdminClass::Delayed
         }
     }
 }

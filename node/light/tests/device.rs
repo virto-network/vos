@@ -17,12 +17,13 @@ use vos_agent_abi::credentials::{self, P, Tag, Words, compress};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
 use vos_agent_abi::result::Outcome;
 use vos_api::Kind;
+use vos_credentials::wire::Feed;
 use vos_light::wire::{self, Answer};
 use vos_light::{
     AuthWitness, Call, DEVICE_FORMAT, DeviceError, DeviceProgram, Digest, PEAK_BYTES, Proven,
     Prover, ProverConfig, Threads, derive_secret, member, owner, scope, source_input, verify,
 };
-use vos_wire::credentials::{AuthClaim, Feed, OwnerClaim, RING, Ring, RootRefusal};
+use vos_wire::credentials::{AuthClaim, OwnerClaim, RING, Ring, RootRefusal};
 use vos_wire::ingress::{
     AdmissionRefusal, Consistency, CredentialRefusal, Credentialed, QueryCall, Rejection, Response,
     query_message,

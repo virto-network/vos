@@ -21,7 +21,7 @@ use common::phone::*;
 use common::world::{Death, Step};
 use common::*;
 use vos_facility::personal::{Claim, KitKind, Why};
-use vos_wire::personal::Policy;
+use vos_personal::wire::Policy;
 
 /// The deaths tried in `trace`: at each call (by its occurrence) and each
 /// query's first, before and after.
@@ -263,7 +263,7 @@ fn a_pairing_whose_opener_dies_at_its_commit_ends_paired() {
         second.node.space().unwrap().set_wait(15_000);
         let corpse = first.kill(
             &world,
-            Step::call(vos_wire::personal::method::COMMIT),
+            Step::call(vos_personal::wire::method::COMMIT),
             1,
             death,
         );

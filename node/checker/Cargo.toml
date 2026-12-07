@@ -10,6 +10,7 @@ publish = false
 # vos-node: cargo allows it, as integration tests link the same library.
 # vos-node's own unit tests must never use it, being a second instance.
 [dependencies]
+vos-credentials = { workspace = true }
 # The carrier audit's search: every needle in one pass over a carrier.
 aho-corasick = "1"
 # The carrier audit's hashes of private arguments: BLAKE3 beside the

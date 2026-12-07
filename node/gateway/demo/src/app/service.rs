@@ -1,7 +1,7 @@
 //! The demo's host service: the app's operations over the node API.
 
 use super::*;
-use vos_wire::payments::PaymentError;
+use vos_payments::wire::PaymentError;
 
 /// What the app learned of the space, once.
 #[derive(Clone, Copy)]

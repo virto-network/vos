@@ -9,12 +9,12 @@
 use ed25519_dalek::Signer as _;
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::MethodId;
-use vos_wire::homes;
-use vos_wire::ingress::CallMessage;
-use vos_wire::personal::{
+use vos_homes::wire as homes;
+use vos_personal::wire::{
     AdminClass, Attached, Body, DeviceView, Entry, KitKind, OpState, Operation, Overview, Place,
     Recorded, Standing, method,
 };
+use vos_wire::ingress::CallMessage;
 
 use super::link::{AgentLink, Key, Signer, answer};
 use super::set::{Device, call_placed, evidence};

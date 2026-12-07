@@ -42,10 +42,10 @@ use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use vos_agent_abi::{Decode, Encode};
+use vos_credentials::wire::Onion;
 use vos_light::route::{Clearnet, Purpose, Refused, Routes};
 use vos_light::tor::{BootstrapError, Circuit, Client, Config, Dial, Dialing, Registrar, Target};
 use vos_light::tor::{Hour, Tor, TorConfig};
-use vos_wire::credentials::Onion;
 
 use crate::enrollment::write_private;
 use crate::kept::Kept;

@@ -3,7 +3,7 @@
 //! the first release has no handler for.
 
 use vos_chip::prelude::*;
-use vos_wire::books::{BookError, LABEL_BYTES, SETTING_BYTES, VALUE_BYTES};
+use vos_device_book::wire::{BookError, LABEL_BYTES, SETTING_BYTES, VALUE_BYTES};
 
 #[chip]
 pub struct DeviceBook {

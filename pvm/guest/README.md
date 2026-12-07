@@ -13,7 +13,7 @@ Everything a Rust guest needs to build a Gray Paper 0.8.0 standard program:
 - `rust-toolchain.toml`: the workspace's nightly, for a guest built outside the
   repository.
 
-The repository's guest workspaces (`agent/programs`, `agent/test-chips`)
+The repository's guest workspaces (`agent/system-chips`, `agent/test-chips`)
 point at these files rather than copying them: their `.cargo/config.toml`
 links with `-T../../pvm/guest/pvm.ld`, and they build with `--target
 ../../pvm/guest/riscv64em-vos.json` under this toolchain. The venue guests

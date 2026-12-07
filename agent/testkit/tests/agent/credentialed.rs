@@ -17,12 +17,13 @@ use vos_agent_abi::ids::{InstanceId, Principal, Session};
 use vos_agent_abi::keys::{self, Due};
 use vos_agent_abi::result::{Outcome, Step};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
+use vos_credentials::wire::CredentialError;
+use vos_payments::wire::PaymentError;
 use vos_testkit::programs::{chip, chip_elf, method, program, program_elf};
 use vos_wire::batch::{Admin, CredentialedInput, Input, Request};
-use vos_wire::credentials::{self, AuthClaim, CredentialError, OwnerClaim, Ring, RootEntry};
+use vos_wire::credentials::{self, AuthClaim, OwnerClaim, Ring, RootEntry};
 use vos_wire::defaults::{self, BINDING_KEPT_MS, CREDENTIAL_HORIZON_MS, ROOT_GRACE_MS};
 use vos_wire::ingress::Grant;
-use vos_wire::payments::PaymentError;
 
 use crate::common::{AGENT, ALICE, BOB, Node, failed, ran, refused};
 
@@ -528,7 +529,7 @@ fn a_payment_key_pays_once() {
         agent.query(
             PAYMENTS,
             "paid",
-            vos_wire::payments::external_id(&alice, &key),
+            vos_payments::wire::external_id(&alice, &key),
         )
     };
     let (key, other) = ([7; 32], [8; 32]);
@@ -554,7 +555,7 @@ fn a_payment_key_pays_once() {
     let bobs: bool = agent.query(
         PAYMENTS,
         "paid",
-        vos_wire::payments::external_id(&bob, &key),
+        vos_payments::wire::external_id(&bob, &key),
     );
     assert!(!bobs);
     assert!(matches!(
@@ -1079,7 +1080,7 @@ fn a_persons_devices_enroll_and_revoke_each_other_by_their_owner_proofs() {
     let error = |error: CredentialError| error as u8;
     let enrolled = |agent: &Agent, device: u32| {
         agent
-            .query::<_, Option<credentials::Path>>(CREDENTIALS, "path", member(device))
+            .query::<_, Option<vos_credentials::wire::Path>>(CREDENTIALS, "path", member(device))
             .is_some()
     };
 
@@ -1233,7 +1234,7 @@ fn a_persons_devices_enroll_and_revoke_each_other_by_their_owner_proofs() {
     // The second retires the first, whose proof holds no person after;
     // the first enrolled again, its slot reused.
     let slot = agent
-        .query::<_, Option<credentials::Path>>(CREDENTIALS, "path", member(1))
+        .query::<_, Option<vos_credentials::wire::Path>>(CREDENTIALS, "path", member(1))
         .unwrap()
         .slot;
     ok(revoke(&mut agent, 2, 1));
@@ -1243,7 +1244,8 @@ fn a_persons_devices_enroll_and_revoke_each_other_by_their_owner_proofs() {
         error(CredentialError::NoPerson)
     );
     ok(enroll(&mut agent, 2, 1));
-    let again = agent.query::<_, Option<credentials::Path>>(CREDENTIALS, "path", member(1));
+    let again =
+        agent.query::<_, Option<vos_credentials::wire::Path>>(CREDENTIALS, "path", member(1));
     assert_eq!(again.map(|path| path.slot), Some(slot));
     ok(confirm(&mut agent, 1));
     ok(revoke(&mut agent, 1, 1));
@@ -1281,7 +1283,7 @@ fn a_persons_devices_enroll_and_revoke_each_other_by_their_owner_proofs() {
 
 /// A person's limit.
 const LIMIT: u8 = 2;
-const REPLACEMENTS: u8 = credentials::REPLACEMENTS;
+const REPLACEMENTS: u8 = vos_credentials::wire::REPLACEMENTS;
 const ENROLLMENTS: u8 = CredentialError::Enrollments as u8;
 
 /// Device churn is held to the person's enrollments of the period
@@ -1371,7 +1373,7 @@ fn a_persons_device_churn_is_held_to_its_enrollments_of_the_period() {
     assert_eq!(detail(&step), ENROLLMENTS);
 
     // The next period counts from the devices held then.
-    let next = start + credentials::ENROLLMENT_PERIOD_MS;
+    let next = start + vos_credentials::wire::ENROLLMENT_PERIOD_MS;
     for _ in 1..LIMIT + REPLACEMENTS {
         device += 1;
         let step = enroll(&mut agent, next, device);
@@ -1418,7 +1420,7 @@ fn the_registrar_expels_a_person_whole() {
     let time = START + 10;
     let enrolled = |agent: &Agent, device: u32| {
         agent
-            .query::<_, Option<credentials::Path>>(CREDENTIALS, "path", member(device))
+            .query::<_, Option<vos_credentials::wire::Path>>(CREDENTIALS, "path", member(device))
             .is_some()
     };
     let first = agent.request(ALICE, CREDENTIALS, "enroll", member(1), time);
@@ -1467,11 +1469,11 @@ fn the_registrar_expels_a_person_whole() {
     let steps = agent.node.batch(time, vec![stranger]).steps;
     assert_eq!(failed(&steps[0]), Failure::Forbidden);
     let changed: u64 = agent
-        .query::<_, credentials::Feed>(CREDENTIALS, "feed", 0u64)
+        .query::<_, vos_credentials::wire::Feed>(CREDENTIALS, "feed", 0u64)
         .length;
     let expel = agent.request(ALICE, CREDENTIALS, "revoke_person", member(3), time);
     agent.done(time, vec![expel]);
-    let feed: credentials::Feed = agent.query(CREDENTIALS, "feed", 0u64);
+    let feed: vos_credentials::wire::Feed = agent.query(CREDENTIALS, "feed", 0u64);
     assert_eq!(feed.length, changed + 1, "one write");
     for device in 1..=4 {
         assert!(!enrolled(&agent, device), "device {device}'s leaf");
@@ -1515,7 +1517,7 @@ fn an_owner_digest_another_person_named_is_held_a_day_at_most() {
     let own = (member(31), owner(31)).encode();
     let within = owned(&mut agent, time + 1_000, 40, "enroll_device", own.clone());
     assert_eq!(detail(&within), CredentialError::Held as u8);
-    let later = time + credentials::CONFIRM_MS + 1;
+    let later = time + vos_credentials::wire::CONFIRM_MS + 1;
     assert!(done(&owned(&mut agent, later, 40, "enroll_device", own)));
     assert!(done(&owned(
         &mut agent,
@@ -1548,7 +1550,7 @@ fn an_owner_digest_another_person_named_is_held_a_day_at_most() {
     // which person 1 does not hold, so it joins no person.
     let mine = (member(50), owner(51)).encode();
     assert!(done(&owned(&mut agent, later, 31, "enroll_device", mine)));
-    let after = later + credentials::CONFIRM_MS + 1;
+    let after = later + vos_credentials::wire::CONFIRM_MS + 1;
     let theirs = (member(52), owner(51)).encode();
     assert!(done(&owned(&mut agent, after, 1, "enroll_device", theirs)));
     let confirm = owned(&mut agent, after, 51, "confirm_device", member(50).encode());

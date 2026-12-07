@@ -8,7 +8,7 @@ use std::fmt;
 
 use blake2::{Blake2b512, Digest as _};
 use vos_agent_abi::credentials::{self, EMPTY, P, Tag, Words};
-use vos_wire::credentials::Path;
+use vos_credentials::wire::Path;
 
 use super::{Kind, Needle, Needles, SMALL_FLOOR};
 

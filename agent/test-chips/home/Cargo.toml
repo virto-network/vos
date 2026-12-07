@@ -7,6 +7,5 @@ publish.workspace = true
 
 [dependencies]
 vos-chip = { workspace = true }
-vos-wire = { path = "../../wire" }
 # Its messages' types.
-vos-personal = { path = "../../personal" }
+vos-personal = { path = "../../system-chips/personal" }

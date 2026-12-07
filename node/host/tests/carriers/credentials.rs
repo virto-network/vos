@@ -49,6 +49,7 @@ use vos_checker::Nodes;
 use vos_checker::carriers::{self, Audit, Kind, Logs, Reach};
 use vos_checker::processes::Front;
 use vos_checker::programs::{chip, chip_elf, method, program, program_elf};
+use vos_credentials::wire::{Path, Siblings};
 use vos_light::wire::{self, Answer};
 use vos_light::{
     AuthWitness, Call, DEVICE_FORMAT, DeviceError, DeviceProgram, Proven, Prover, ProverConfig,
@@ -57,7 +58,7 @@ use vos_light::{
 use vos_node::client::{self, Client, Target};
 use vos_node::store::EntryKind;
 use vos_pvm_recursion::masked::{MaskRng, drawn_in};
-use vos_wire::credentials::{AuthClaim, Path, Siblings, scope};
+use vos_wire::credentials::{AuthClaim, scope};
 use vos_wire::ingress::{CredentialRefusal, Credentialed, Response};
 use vos_wire::peer::NodeNumber;
 

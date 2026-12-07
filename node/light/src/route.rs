@@ -19,7 +19,7 @@
 //!   connection that may be on the clearnet.
 
 use vos_api::Kind;
-use vos_wire::credentials::Onion;
+use vos_credentials::wire::Onion;
 
 /// The key the routes of the home whose handle is `handle` are kept under,
 /// apart from every enrolled space's ([`space`]): a
@@ -154,13 +154,13 @@ pub const OPT_OUT_WARNING: &str = "Without Tor, this space's operators see this 
      and your personal space stays on Tor.";
 
 /// A registrar's onion set is usable: 1 to
-/// [`MAX_ONIONS`](vos_wire::credentials::MAX_ONIONS) onions, no key twice.
+/// [`MAX_ONIONS`](vos_credentials::wire::MAX_ONIONS) onions, no key twice.
 pub(crate) fn usable_onions(onions: &[Onion]) -> bool {
     let repeated = onions
         .iter()
         .enumerate()
         .any(|(at, onion)| onions[..at].iter().any(|seen| seen.key == onion.key));
-    !onions.is_empty() && onions.len() <= vos_wire::credentials::MAX_ONIONS && !repeated
+    !onions.is_empty() && onions.len() <= vos_credentials::wire::MAX_ONIONS && !repeated
 }
 
 /// A space's routes: the onions it pins, the clearnet port it may offer,

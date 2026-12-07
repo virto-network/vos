@@ -14,15 +14,15 @@ use ed25519_dalek::SigningKey;
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::InstanceId;
 use vos_agent_abi::result::Outcome;
+use vos_credential_book::wire::{Agent, DeviceHandle, Enrolled, Location};
 use vos_light::group::{DeviceGroup, Event};
 use vos_light::home::{self, Claim, ClaimError, Home as HomeSpace};
 use vos_light::memberships::{self, Enrollment};
 use vos_light::pairing::{
     Code, Hello, Joined, Joiner, Membership, Offer, Opened, Opener, PairError, Put,
 };
+use vos_personal::wire::{Attached, DeviceView, InboxItem, PersonalError, Recorded, Status};
 use vos_testkit::programs;
-use vos_wire::books::{Agent, DeviceHandle, Enrolled, Location};
-use vos_wire::personal::{Attached, DeviceView, InboxItem, PersonalError, Recorded, Status};
 
 use crate::home::{Home, PERSONAL};
 use crate::phone::{Phone, kit_key};
@@ -112,7 +112,7 @@ fn open_in(
         at + policy().slot_ttl_ms,
         7,
         PERSONAL,
-        vec![vos_wire::credentials::Onion {
+        vec![vos_credentials::wire::Onion {
             key: [0x0e; 32],
             ssh_host_key: [0x0f; 32],
         }],
@@ -322,7 +322,7 @@ fn a_phone_is_paired_through_the_slot_and_reads_at_once() {
         call.arguments,
         (handle_of(2, &club()).member, handle_of(2, &club()).owner).encode()
     );
-    assert_eq!(call.method, vos_wire::credentials::method::ENROLL_DEVICE.0);
+    assert_eq!(call.method, vos_credentials::wire::method::ENROLL_DEVICE.0);
     memberships::done(&phones[0].store, &club()).unwrap();
     assert!(
         memberships::enrollments(&phones[0].store)
@@ -641,7 +641,7 @@ fn a_phone_is_retired_once_its_successor_is_paired() {
     assert_eq!(revoked, vec![(club(), handle_of(1, &club()))]);
     let (membership, handle) = &revoked[0];
     let call = memberships::revoke_call(membership, &handle.member, home.now() + 60_000).unwrap();
-    assert_eq!(call.method, vos_wire::credentials::method::REVOKE_DEVICE.0);
+    assert_eq!(call.method, vos_credentials::wire::method::REVOKE_DEVICE.0);
     assert_eq!(call.arguments, handle_of(1, &club()).member.encode());
     assert_eq!(
         (call.space, call.agent, call.instance),
@@ -691,7 +691,7 @@ fn a_claim_with_a_phrase_and_a_security_key_starts_the_group() {
         Err(ClaimError::Kit)
     ));
     let call = claim.call(&home_space(&home), home.now() + 60_000).unwrap();
-    assert_eq!(call.method, vos_wire::homes::method::CLAIM.0);
+    assert_eq!(call.method, vos_homes::wire::method::CLAIM.0);
     drop(claim);
 
     // Again after a restart, the same claim.
@@ -699,7 +699,7 @@ fn a_claim_with_a_phrase_and_a_security_key_starts_the_group() {
     assert_eq!(claim.agent(), (7, home.identity));
     let call_again = claim.call(&home_space(&home), call.expires_ms).unwrap();
     assert_eq!(call_again.arguments, call.arguments, "the same claim again");
-    let (device, kit, agent): (vos_wire::personal::NewDevice, vos_wire::personal::Kit, u32) =
+    let (device, kit, agent): (vos_personal::wire::NewDevice, vos_personal::wire::Kit, u32) =
         vos_agent_abi::Decode::decode_exact(&call.arguments).unwrap();
     assert_eq!((device, agent), (phone.keys.clone(), 7));
     let early = home.log(phone.sync_key(), 0).unwrap_or_default();
@@ -733,8 +733,8 @@ fn a_claim_with_a_phrase_and_a_security_key_starts_the_group() {
         let r1 = secret.open_r1(entry, &home.identity).expect("its R1 opens");
         let r = vos_light::kit::join(&r1, &kit.r2);
         assert_eq!(
-            vos_wire::personal::r_hash(&r),
-            vos_wire::personal::r_hash(
+            vos_personal::wire::r_hash(&r),
+            vos_personal::wire::r_hash(
                 group
                     .archive()
                     .recovery

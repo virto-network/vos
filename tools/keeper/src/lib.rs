@@ -27,8 +27,8 @@ use vos_agent_abi::abi::Failure;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, derive_id};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
+use vos_homes::wire::{AgentsPage, Counts, HomesError, PAGE};
 use vos_node::client::{Client, Operator};
-use vos_wire::homes::{AgentsPage, Counts, HomesError, PAGE};
 use vos_wire::ingress::{Install, Response};
 
 /// The role byte `Personal`'s install names `homes` by.

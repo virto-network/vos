@@ -24,8 +24,8 @@ use vos_agent_abi::Encode;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, derive_id};
 use vos_agent_abi::result::Outcome;
 use vos_node::client::{Client, Operator};
+use vos_personal::wire::{AdminClass, Attestation, Kit, NewDevice, Policy};
 use vos_wire::ingress::Response;
-use vos_wire::personal::{AdminClass, Attestation, Kit, NewDevice, Policy};
 
 use crate::agents::{Mix, Placed, created, install, operators, place, read_elf};
 use crate::deploy::Deployed;

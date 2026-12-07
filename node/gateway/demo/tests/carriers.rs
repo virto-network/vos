@@ -39,6 +39,7 @@ use vos_agent_abi::credentials::Tag;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_checker::carriers::{self, Audit, Kind, Logs, Reach};
+use vos_credentials::wire::{Path, Siblings};
 use vos_gateway_demo::{CREDENTIALS, LocalSpace, PAYMENTS, POLL, Served, random};
 use vos_light::route::{Purpose, Routes};
 use vos_light::tor::{Circuit, Client, Config, Dial, Dialing, Registrar, Stream, Target};
@@ -48,7 +49,7 @@ use vos_light::{
     TreeKeeper,
 };
 use vos_pvm_recursion::masked::{MaskRng, drawn_in};
-use vos_wire::credentials::{AuthClaim, Path, Siblings};
+use vos_wire::credentials::AuthClaim;
 use vos_wire::ingress::CredentialRefusal;
 
 /// The space's handle, which the member's secret source is asked for.

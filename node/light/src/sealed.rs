@@ -25,7 +25,7 @@
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::personal::{Header, MAX_ENVELOPE, Scope};
+use vos_personal::wire::{Header, MAX_ENVELOPE, Scope};
 use zeroize::Zeroizing;
 
 /// The AEAD's tag.

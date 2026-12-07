@@ -5,8 +5,8 @@
 
 use ed25519_dalek::Signer as _;
 use vos_agent_abi::Encode;
-use vos_wire::homes;
-use vos_wire::personal::{
+use vos_homes::wire as homes;
+use vos_personal::wire::{
     Attached, Body, DeviceView, Entry, KitKind, NewDevice, OpState, Overview, Place, RECOVERY,
     Recorded, RecoveryView, method,
 };
@@ -264,10 +264,10 @@ impl<H: Host> Personal<H> {
             loop {
                 let after = envelopes
                     .last()
-                    .map_or(0, |envelope: &vos_wire::personal::Envelope| {
+                    .map_or(0, |envelope: &vos_personal::wire::Envelope| {
                         envelope.position
                     });
-                let page: Vec<vos_wire::personal::Envelope> =
+                let page: Vec<vos_personal::wire::Envelope> =
                     answered(link.query(method::SINCE, (RECOVERY, after)))?;
                 if page.is_empty() {
                     break;
@@ -285,7 +285,7 @@ impl<H: Host> Personal<H> {
             // The log as the agent's head names it, so the policy is the
             // head's log's.
             let chain = read.iter().fold([0; 32], |chain, (index, entry)| {
-                vos_wire::personal::chain(&chain, *index, entry.at, &entry.body)
+                vos_personal::wire::chain(&chain, *index, entry.at, &entry.body)
             });
             if read.len() as u64 != overview.next || chain != overview.chain {
                 return Err(failed("the log read is not the one the agent's head names"));

@@ -18,7 +18,7 @@ use crate::{Code, Refusal};
 /// The interface's AIDL source root, beside this crate.
 pub const AIDL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/aar/src/main/aidl");
 
-/// A device's label, at most this many bytes (`vos_wire::books::LABEL_BYTES`).
+/// A device's label, at most this many bytes (`vos_device_book::wire::LABEL_BYTES`).
 pub const MAX_LABEL: usize = 64;
 
 byte_enum! {
@@ -503,7 +503,7 @@ parcel! {
 
     /// A device of the set, as the chrome lists it: its id and label,
     /// whether its admin is strong, its standing
-    /// (`vos_wire::personal::Standing`'s index), its last call the agent
+    /// (`vos_personal::wire::Standing`'s index), its last call the agent
     /// took (0 before any), whether a removal of it matured, and whether it
     /// is this device.
     #[derive(Clone, Debug, PartialEq, Eq)]

@@ -67,7 +67,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use scale::{Decode, Encode};
 use vos_agent_abi::credentials::{self, DEPTH, EMPTY, Words};
-use vos_wire::credentials::{ENROLL_MANY, FEED_BYTES, Feed, RootEntry};
+use vos_credentials::wire::{ENROLL_MANY, FEED_BYTES, Feed};
+use vos_wire::credentials::RootEntry;
 
 use crate::{AuthWitness, DeviceError, Digest, wire};
 

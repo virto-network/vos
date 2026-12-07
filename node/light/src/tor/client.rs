@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
 use vos_api::Kind;
 use vos_api::client::Answer;
-use vos_wire::credentials::Onion;
+use vos_credentials::wire::Onion;
 
 use super::connection::{Connection, OpenError};
 use super::dial::{Circuit, Dial, Target, Unpublished};
@@ -66,7 +66,7 @@ pub enum Error {
     /// A timed fetch's query could not be made.
     Query(String),
     /// The registrar served an empty set, or one past
-    /// [`MAX_ONIONS`](vos_wire::credentials::MAX_ONIONS) or naming an onion
+    /// [`MAX_ONIONS`](vos_credentials::wire::MAX_ONIONS) or naming an onion
     /// twice: the pinned set is kept.
     Onions,
 }
@@ -719,7 +719,7 @@ impl Client {
                     registrar.agent,
                     &registrar.identity,
                     registrar.instance,
-                    vos_wire::credentials::method::ONIONS,
+                    vos_credentials::wire::method::ONIONS,
                     Vec::new(),
                     now + 60_000,
                 )

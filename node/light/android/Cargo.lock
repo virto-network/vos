@@ -867,6 +867,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cipher-clerk"
+version = "0.4.0"
+source = "git+https://codeberg.org/Virto/CipherClerk.git?tag=v0.4.0#420617c5cebfb36f995dea2f85e8b1b3b79cc9a6"
+dependencies = [
+ "blake2 0.10.6",
+ "curve25519-dalek",
+ "zeroize",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7763,6 +7773,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-chip"
+version = "0.1.0"
+dependencies = [
+ "vos-agent-abi",
+ "vos-chip-macros",
+ "vos-pvm-precompiles",
+ "vos-tree",
+]
+
+[[package]]
 name = "vos-chip-macros"
 version = "0.1.0"
 dependencies = [
@@ -7770,6 +7790,30 @@ dependencies = [
  "quote",
  "syn 2.0.118",
  "vos-agent-abi",
+]
+
+[[package]]
+name = "vos-credential-book"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+]
+
+[[package]]
+name = "vos-credentials"
+version = "0.1.0"
+dependencies = [
+ "vos-agent-abi",
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-wire",
+]
+
+[[package]]
+name = "vos-device-book"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
 ]
 
 [[package]]
@@ -7808,13 +7852,26 @@ dependencies = [
  "tokio",
  "vos-agent-abi",
  "vos-api",
+ "vos-credentials",
+ "vos-device-book",
  "vos-exec",
+ "vos-homes",
  "vos-light",
+ "vos-payments",
+ "vos-personal",
  "vos-pvm",
  "vos-pvm-codec",
  "vos-testkit",
  "vos-wire",
  "zeroize",
+]
+
+[[package]]
+name = "vos-homes"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-personal",
 ]
 
 [[package]]
@@ -7844,7 +7901,12 @@ dependencies = [
  "vmls",
  "vos-agent-abi",
  "vos-api",
+ "vos-credential-book",
+ "vos-credentials",
  "vos-exec",
+ "vos-homes",
+ "vos-payments",
+ "vos-personal",
  "vos-pvm",
  "vos-pvm-codec",
  "vos-pvm-compiler",
@@ -7854,6 +7916,24 @@ dependencies = [
  "vos-wire",
  "x25519-dalek",
  "zeroize",
+]
+
+[[package]]
+name = "vos-payments"
+version = "0.1.0"
+dependencies = [
+ "cipher-clerk",
+ "vos-chip",
+ "vos-pvm-precompiles",
+]
+
+[[package]]
+name = "vos-personal"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-wire",
 ]
 
 [[package]]
@@ -8014,6 +8094,8 @@ dependencies = [
  "ed25519-dalek",
  "tempfile",
  "vos-agent-abi",
+ "vos-homes",
+ "vos-personal",
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-tree",
@@ -8033,7 +8115,6 @@ name = "vos-wire"
 version = "0.1.0"
 dependencies = [
  "vos-agent-abi",
- "vos-chip-macros",
  "vos-pvm-codec",
  "vos-pvm-precompiles",
  "vos-tree",

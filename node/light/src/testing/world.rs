@@ -27,9 +27,9 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_api::Kind;
+use vos_credentials::wire::method as credentials;
+use vos_personal::wire::method as personal;
 use vos_testkit::personal::Agent;
-use vos_wire::credentials::method as credentials;
-use vos_wire::personal::method as personal;
 
 use super::held::Held;
 pub use super::ssh::Seen;
@@ -37,10 +37,11 @@ use super::ssh::{self, Answer};
 use crate::release::{Package, Release};
 use crate::space::Kept;
 use crate::tor::{Circuit, Dial, Dialing, Stream, Target, onion_address};
-use vos_wire::credentials::{Change, Feed, Onion, Open, RootEntry};
+use vos_credentials::wire::{Change, Feed, Onion, Open};
+use vos_personal::wire::{Kit, NewDevice, Policy};
+use vos_wire::credentials::RootEntry;
 use vos_wire::ingress::{self, AgentInfo, Credentialed, QueryCall, Response};
 use vos_wire::peer::CreationRecord;
-use vos_wire::personal::{Kit, NewDevice, Policy};
 
 /// A test home's policy: seconds, not days, and no field its default, so
 /// a device that takes `Policy::DEFAULT` for the home's is seen to. A
@@ -165,7 +166,7 @@ enum Fate {
     /// never log it.
     Forge,
     /// Answered with the agent's refusal, made up on the route.
-    Refuse(vos_wire::personal::PersonalError),
+    Refuse(vos_personal::wire::PersonalError),
 }
 
 /// The device's clock, in milliseconds: the world runs on it, offset.
@@ -317,7 +318,7 @@ pub struct State {
     pub refusing: std::collections::VecDeque<(Response, Option<[u8; 32]>)>,
     pub feed_reads: usize,
     /// The ledger's transfers made, by their external id (the payer's
-    /// digest and key, `vos_wire::payments::external_id`): a second under
+    /// digest and key, `vos_payments::wire::external_id`): a second under
     /// one id is refused `Paid`, as `Payments` refuses it.
     pub paid: std::collections::HashMap<[u8; 32], (Vec<u8>, u64)>,
     /// The policy each personal agent is configured with at its claim,
@@ -345,7 +346,7 @@ pub struct State {
     forging: HashMap<u8, Step>,
     /// Each phone's requests of a step the route answers with a refusal of
     /// the agent's it made up, and how many more ([`World::refuse`]).
-    made_up: HashMap<u8, (Step, vos_wire::personal::PersonalError, usize)>,
+    made_up: HashMap<u8, (Step, vos_personal::wire::PersonalError, usize)>,
     /// Each phone whose reads of the control log a route forks, by the
     /// operation it logs again ([`World::relog`]).
     relogs: HashMap<u8, u64>,
@@ -760,7 +761,7 @@ impl World {
         &self,
         tag: u8,
         step: Step,
-        refusal: vos_wire::personal::PersonalError,
+        refusal: vos_personal::wire::PersonalError,
         times: usize,
     ) {
         self.state
@@ -989,7 +990,7 @@ impl World {
     /// phone tagged `tag`, from the fork [`World::relog`] makes, if it
     /// makes one for that phone.
     fn forked(&self, tag: u8, kind: u16, body: &[u8]) -> Option<Vec<u8>> {
-        use vos_wire::personal::{Body, Entry, Op, OpState, Overview, chain};
+        use vos_personal::wire::{Body, Entry, Op, OpState, Overview, chain};
         let state = self.state.lock().unwrap();
         let op = *state.relogs.get(&tag)?;
         if Kind::from_u16(kind) != Some(Kind::Query) {
@@ -1114,10 +1115,10 @@ impl World {
         else {
             panic!("the agent's overview");
         };
-        let next = vos_wire::personal::Overview::decode_exact(&overview)
+        let next = vos_personal::wire::Overview::decode_exact(&overview)
             .expect("an overview")
             .next;
-        let recorded = vos_wire::personal::Recorded {
+        let recorded = vos_personal::wire::Recorded {
             at: now,
             index: next,
         };
@@ -1191,18 +1192,18 @@ impl State {
         }
         let homes = space.homes.as_ref().expect("a home's `Homes`");
         assert_eq!(query.instance.0, homes.instance);
-        if named(vos_wire::homes::method::POOLED) {
+        if named(vos_homes::wire::method::POOLED) {
             return done(homes.pool.first().copied());
         }
-        if named(vos_wire::homes::method::FIND) {
+        if named(vos_homes::wire::method::FIND) {
             let index = <[u8; 32]>::decode_exact(&query.arguments).unwrap();
             return done(homes.kits.get(&index).copied());
         }
-        if named(vos_wire::homes::method::AGENT) {
+        if named(vos_homes::wire::method::AGENT) {
             let nullifier = <[u8; 32]>::decode_exact(&query.arguments).unwrap();
             return done(homes.nullifiers.get(&nullifier).copied());
         }
-        if named(vos_wire::homes::method::SPENT) {
+        if named(vos_homes::wire::method::SPENT) {
             let nullifier = <[u8; 32]>::decode_exact(&query.arguments).unwrap();
             return done(homes.spent.get(&nullifier).copied());
         }
@@ -1221,8 +1222,8 @@ impl State {
         );
         assert_eq!(call.method, credentials::CLAIM_OPEN);
         let (member, nonce) = <([u8; 32], u64)>::decode_exact(&call.arguments).unwrap();
-        assert!(vos_wire::credentials::meets(
-            &vos_wire::credentials::open_work(&space.handle, &member, &[3; 32], nonce),
+        assert!(vos_credentials::wire::meets(
+            &vos_credentials::wire::open_work(&space.handle, &member, &[3; 32], nonce),
             2
         ));
         done(space.tree.enroll(&member, now))
@@ -1270,7 +1271,7 @@ impl State {
             crate::verify(&proof, &call, &program(kernel), None)
                 .expect("the proof verifies against its call");
         }
-        if homes && named(vos_wire::homes::method::CLAIM) {
+        if homes && named(vos_homes::wire::method::CLAIM) {
             let (device, kit, chosen) =
                 <(NewDevice, Kit, u32)>::decode_exact(&request.arguments).unwrap();
             let homes = space.homes.as_mut().unwrap();
@@ -1281,13 +1282,13 @@ impl State {
             {
                 return Outcome::Failed {
                     code: vos_agent_abi::abi::Failure::Handler,
-                    detail: vos_wire::homes::HomesError::Spent.encode(),
+                    detail: vos_homes::wire::HomesError::Spent.encode(),
                 };
             }
             let Some(at) = homes.pool.iter().position(|agent| *agent == chosen) else {
                 return Outcome::Failed {
                     code: vos_agent_abi::abi::Failure::Handler,
-                    detail: vos_wire::homes::HomesError::Claimed.encode(),
+                    detail: vos_homes::wire::HomesError::Claimed.encode(),
                 };
             };
             homes.pool.remove(at);
@@ -1307,11 +1308,11 @@ impl State {
             let owner = vos_wire::credentials::OwnerClaim::decode_exact(&request.claim)
                 .unwrap()
                 .owner;
-            let external = vos_wire::payments::external_id(&owner, &key);
+            let external = vos_payments::wire::external_id(&owner, &key);
             if self.paid.contains_key(&external) {
                 return Outcome::Failed {
                     code: vos_agent_abi::abi::Failure::Handler,
-                    detail: vos_wire::payments::PaymentError::Paid.encode(),
+                    detail: vos_payments::wire::PaymentError::Paid.encode(),
                 };
             }
             self.paid.insert(external, (to, amount));

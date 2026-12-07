@@ -135,7 +135,7 @@ pub fn program_elf(name: &str) -> PathBuf {
         listed().iter().any(|listed| listed == name),
         "{name} is no program of programs.toml"
     );
-    guest("agent/programs", name, "build-programs")
+    guest("agent/system-chips", name, "build-programs")
 }
 
 /// The agent's guest program `name`'s ELF, its package, as its crate

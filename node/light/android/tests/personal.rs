@@ -1342,7 +1342,7 @@ fn a_restore_cancelled_by_alive_is_opened_anew() {
 /// space is at its new home.
 #[test]
 fn a_move_cut_short_after_its_leave_claims_again() {
-    let claim = common::world::Step::proven(vos_wire::homes::method::CLAIM);
+    let claim = common::world::Step::proven(vos_homes::wire::method::CLAIM);
     let world = world();
     let home = world.home(HOME, 2, 1);
     let elsewhere = world.home(ELSEWHERE, 3, 2);

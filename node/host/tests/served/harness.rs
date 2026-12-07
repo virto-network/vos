@@ -21,10 +21,10 @@ use vos_checker::hub::Numbered;
 use vos_checker::programs::agent;
 use vos_checker::spaces::space;
 use vos_checker::{Log, Nodes};
+use vos_credentials::wire::Path;
 use vos_light::AuthWitness;
 use vos_node::client::{Client, Target};
 use vos_node::{CallError, Config, Hooks, Node, Peers, Space};
-use vos_wire::credentials::Path;
 use vos_wire::ingress::Response;
 use vos_wire::peer::NodeNumber;
 

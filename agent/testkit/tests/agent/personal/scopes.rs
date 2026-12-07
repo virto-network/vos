@@ -4,7 +4,7 @@
 //! and a read cost.
 
 use vos_agent_abi::result::Outcome;
-use vos_wire::personal::{
+use vos_personal::wire::{
     Acknowledged, Candidacy, Envelope, MAX_ENVELOPE, PersonalError, Policy, Pushed, RECOVERY,
     Recorded, envelope_id,
 };

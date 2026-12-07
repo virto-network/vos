@@ -2,7 +2,7 @@
 //! of the user, and the clock alarm.
 
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::personal::{DeviceId, Scope};
+use vos_personal::wire::{DeviceId, Scope};
 
 /// Why a candidate was void, as this device counted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,5 +130,5 @@ pub enum Remedy {
 /// time `agent`, both in milliseconds.
 pub fn clock(local: u64, agent: u64) -> Option<Alarm> {
     let skew_ms = local.abs_diff(agent);
-    (skew_ms > vos_wire::personal::HOUR_MS).then_some(Alarm::Clock { skew_ms })
+    (skew_ms > vos_personal::wire::HOUR_MS).then_some(Alarm::Clock { skew_ms })
 }

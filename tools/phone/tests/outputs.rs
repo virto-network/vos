@@ -12,7 +12,8 @@ use vos_agent_abi::credentials::{Tag, member_root};
 use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::{Encode, SpaceId};
 use vos_checker::carriers::{Audit, Kind, Reach};
-use vos_wire::credentials::{AuthClaim, Siblings, binding, scope};
+use vos_credentials::wire::Siblings;
+use vos_wire::credentials::{AuthClaim, binding, scope};
 
 #[allow(dead_code)]
 #[path = "../src/member.rs"]
@@ -62,7 +63,7 @@ fn the_benchs_lines_and_proofs_hold_no_secret() {
     let member = tree::digest(&tree::compress(&Tag::Member.block(), &words));
     let siblings = siblings();
     let root = member_root(&tree::words(&member).unwrap(), SLOT, &siblings);
-    let path = vos_wire::credentials::Path {
+    let path = vos_credentials::wire::Path {
         root: tree::digest(&root),
         slot: SLOT,
         siblings: Siblings(siblings.map(|sibling| tree::digest(&sibling))),

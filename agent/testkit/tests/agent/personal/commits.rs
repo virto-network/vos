@@ -3,7 +3,7 @@
 //! matured removals every commit carries.
 
 use vos_agent_abi::abi::Failure;
-use vos_wire::personal::{
+use vos_personal::wire::{
     Body, Candidacy, DeviceView, Effect, Entry, Overview, PersonalError, Policy, Recorded,
     Standing, Verdict, Void, Voted,
 };

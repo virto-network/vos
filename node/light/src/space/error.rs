@@ -2,9 +2,9 @@
 //! so a UI branches on it and words it itself. [`Error`]'s `Display` is
 //! the plain sentence a log or a test reads.
 
-use vos_wire::credentials::CredentialError;
-use vos_wire::homes::HomesError;
-use vos_wire::personal::PersonalError;
+use vos_credentials::wire::CredentialError;
+use vos_homes::wire::HomesError;
+use vos_personal::wire::PersonalError;
 
 /// Why a flow stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -245,7 +245,7 @@ pub(crate) fn answered<T>(answer: crate::personal::Answer<T, String>) -> Result<
 pub(crate) fn logged(
     link: &mut impl crate::job::Control<Error = String>,
     from: u64,
-) -> Result<Vec<(u64, vos_wire::personal::Entry)>, Error> {
+) -> Result<Vec<(u64, vos_personal::wire::Entry)>, Error> {
     crate::job::log(link, from).map_err(|error| match error {
         crate::personal::SyncError::Refused(error) => Error::AgentRefused(error),
         error => unreached(error),

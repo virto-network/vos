@@ -2,10 +2,10 @@
 //! and admin calls it holds, the device set, and its state as stored.
 
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::ingress::CallMessage;
-use vos_wire::personal::{
+use vos_personal::wire::{
     AdminCall, AdminClass, DeviceId, Effect, KitEntry, NewDevice, Op, Place, Policy, Signer, Vote,
 };
+use vos_wire::ingress::CallMessage;
 
 use super::Agent;
 use crate::kit::KitKey;
@@ -231,7 +231,7 @@ impl Made {
     }
 
     pub(super) fn vetoes_any(&self) -> bool {
-        self.method == vos_wire::personal::method::VETO.0
+        self.method == vos_personal::wire::method::VETO.0
     }
 }
 
@@ -260,7 +260,7 @@ impl Sent {
     /// Whether it is the operation at `op`, or a veto, cosign or
     /// resolution of it: cancelled, its evidence decides nothing more.
     pub(crate) fn about(&self, op: u64) -> bool {
-        use vos_wire::personal::method::{COSIGN, RESOLVE, VETO};
+        use vos_personal::wire::method::{COSIGN, RESOLVE, VETO};
         self.index == Some(op)
             || CallMessage::parse(&self.message).is_some_and(|signed| {
                 [VETO, COSIGN, RESOLVE].contains(&signed.method)

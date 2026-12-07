@@ -65,11 +65,11 @@ use blake2::{Blake2b, Digest};
 use vmls::{Mls, Namespace};
 use vos_agent_abi::ids::{InstanceId, MethodId};
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::ingress::CallMessage;
-use vos_wire::personal::{
+use vos_personal::wire::{
     Attached, DeviceId, DeviceView, Effect, NewDevice, Op, Place, Policy, Scope, Signer, Status,
     Vote, welcome_hash,
 };
+use vos_wire::ingress::CallMessage;
 use zeroize::Zeroize;
 
 use crate::kit::{KitKey, Split};
@@ -269,7 +269,7 @@ pub struct Prepared {
 
 impl Prepared {
     /// The commit call's arguments after its place, which the call names
-    /// first ([`vos_wire::personal::Place::arguments`]), as
+    /// first ([`vos_personal::wire::Place::arguments`]), as
     /// `Personal::commit` takes them.
     pub fn arguments(&self) -> Vec<u8> {
         let hash = self.welcome.as_deref().map(welcome_hash);
@@ -325,9 +325,9 @@ pub struct Restored {
 /// each later one over it ([`Policy::over`]), from [`Policy::DEFAULT`]. A
 /// restored device starts from it, never from a policy of its own.
 pub fn configured<'a>(
-    entries: impl IntoIterator<Item = &'a (u64, vos_wire::personal::Entry)>,
+    entries: impl IntoIterator<Item = &'a (u64, vos_personal::wire::Entry)>,
 ) -> Policy {
-    use vos_wire::personal::Body;
+    use vos_personal::wire::Body;
     let mut assigned = None;
     let mut policy = Policy::DEFAULT;
     for (index, entry) in entries {
@@ -779,7 +779,7 @@ impl DeviceGroup {
     }
 
     /// The device the pending candidate adds, while its add is undecided.
-    pub fn added(&self) -> Option<&vos_wire::personal::NewDevice> {
+    pub fn added(&self) -> Option<&vos_personal::wire::NewDevice> {
         self.state
             .pending
             .as_ref()
@@ -903,7 +903,7 @@ impl DeviceGroup {
         let theirs = taken.recovery.take();
         if let (Some(named), Some(theirs)) = (named, theirs)
             && theirs.since == named.since
-            && vos_wire::personal::r_hash(&theirs.r) == named.hash
+            && vos_personal::wire::r_hash(&theirs.r) == named.hash
         {
             taken.recovery = Some(theirs);
         }

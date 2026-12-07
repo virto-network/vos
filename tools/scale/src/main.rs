@@ -144,7 +144,7 @@ impl PersonalArgs {
         (self.personal > 0).then(|| personal::Request {
             count: self.personal,
             personal: self.personal_elf.clone().unwrap_or_else(|| {
-                guest("agent/programs/target/riscv64em-vos/release/vos-personal.elf")
+                guest("agent/system-chips/target/riscv64em-vos/release/vos-personal.elf")
             }),
             home: self
                 .home_elf
@@ -403,9 +403,9 @@ fn artifacts(args: DeployArgs) -> deploy::Artifacts {
         bins: args
             .bins
             .unwrap_or_else(|| repository().join("target/x86_64-unknown-linux-musl/release")),
-        agent: args
-            .agent
-            .unwrap_or_else(|| guest("agent/programs/target/riscv64em-vos/release/vos-agent.elf")),
+        agent: args.agent.unwrap_or_else(|| {
+            guest("agent/system-chips/target/riscv64em-vos/release/vos-agent.elf")
+        }),
         repository: repository(),
     }
 }
@@ -417,7 +417,7 @@ fn agents_request(args: &AgentsArgs) -> (PathBuf, Option<PathBuf>) {
         .unwrap_or_else(|| guest("agent/test-chips/target/riscv64em-vos/release/shard.elf"));
     let representative = args
         .representative
-        .then(|| guest("agent/programs/target/riscv64em-vos/release/vos-representative.elf"));
+        .then(|| guest("agent/system-chips/target/riscv64em-vos/release/vos-representative.elf"));
     (chip, representative)
 }
 

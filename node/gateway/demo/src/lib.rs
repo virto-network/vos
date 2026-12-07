@@ -287,7 +287,7 @@ impl LocalSpace {
         self.write(
             CREDENTIALS,
             "register",
-            (member, owner, vos_wire::credentials::MAX_DEVICES),
+            (member, owner, vos_credentials::wire::MAX_DEVICES),
         )?;
         self.write(
             PAYMENTS,
@@ -370,7 +370,7 @@ impl LocalSpace {
     pub fn members(&self, count: u32) -> Result<(), String> {
         let mut left = count as usize;
         while left > 0 {
-            let at_once = left.min(vos_wire::credentials::ENROLL_MANY);
+            let at_once = left.min(vos_credentials::wire::ENROLL_MANY);
             let digests: Vec<[u8; 32]> = (0..at_once)
                 .map(|_| random::<32>().map(|byte| byte & 0x3f))
                 .collect();
@@ -478,7 +478,7 @@ pub struct Onion {
     pub address: String,
     /// Its key and the SSH host key its port 22 presents, as the
     /// registrar's onion set and a home's code name them.
-    pub pinned: vos_wire::credentials::Onion,
+    pub pinned: vos_credentials::wire::Onion,
     _served: vos_gateway::served::Served,
 }
 
@@ -649,7 +649,7 @@ key = "{onion}"
         data: &Path,
         socket: &Path,
         rate: Option<Rate>,
-    ) -> Result<(vos_gateway::served::Front, vos_wire::credentials::Onion), String> {
+    ) -> Result<(vos_gateway::served::Front, vos_credentials::wire::Onion), String> {
         let config = self.gateway_file(served, data, unbound(), socket, rate)?;
         let gateway = Self::front_gateway(&config)?;
         let onion = config.onion.as_ref().expect("the file's onion");
@@ -670,7 +670,7 @@ fn unbound() -> SocketAddr {
 /// port 22 presents.
 fn pinned(
     config: &vos_gateway::config::Config,
-) -> Result<(String, vos_wire::credentials::Onion), String> {
+) -> Result<(String, vos_credentials::wire::Onion), String> {
     let path = config.ssh_host_key.as_ref().expect("the file's host key");
     let host_key = russh::keys::load_secret_key(path, None)
         .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -693,7 +693,7 @@ fn pinned(
         .to_bytes();
     Ok((
         fingerprint,
-        vos_wire::credentials::Onion { key, ssh_host_key },
+        vos_credentials::wire::Onion { key, ssh_host_key },
     ))
 }
 

@@ -3,7 +3,7 @@
 //! call, its arguments compared byte for byte with the call recorded, and
 //! a commit's Welcome bound by its hash.
 
-use vos_wire::personal::{Body, Candidacy, Effect, Entry, PersonalError, Recorded, welcome_hash};
+use vos_personal::wire::{Body, Candidacy, Effect, Entry, PersonalError, Recorded, welcome_hash};
 
 use super::*;
 
@@ -147,7 +147,7 @@ fn evidence_is_stored_beside_its_call_its_arguments_byte_for_byte() {
     let before: Vec<(u64, Entry)> = home.query(sync(1), "log", stored.index - 1).unwrap();
     assert_eq!(
         entries[0].1.chain,
-        vos_wire::personal::chain(
+        vos_personal::wire::chain(
             &before[0].1.chain,
             stored.index,
             entries[0].1.at,

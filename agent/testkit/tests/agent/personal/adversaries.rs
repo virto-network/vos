@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 
 use proptest::prelude::*;
-use vos_wire::personal::{
+use vos_personal::wire::{
     DeviceView, NewAdmin, Op, OpState, Operation, RECOVERY, RecoveryView, Signer, Standing, Status,
 };
 

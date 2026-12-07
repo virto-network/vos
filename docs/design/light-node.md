@@ -209,8 +209,8 @@ are not built (each in `open.md`):
   phone. A disk that fills anyway (another app's writes) fails fjall's
   write, which then refuses every write until the store is opened again.
 - **The first local chips** [built]: the credential book and the device
-  book (§3.1), stock programs (`agent/credential-book`,
-  `agent/device-book`) whose types are `vos_wire::books`'.
+  book (§3.1), stock programs (`agent/system-chips/credential-book`,
+  `agent/system-chips/device-book`) whose types are `vos_credential_book::wire`'.
 - **The host-call layer** is `vos-exec`, which `vos-node` and `vos-light`
   link; ingress's device programs (`credentialed.rs`'s use of
   `vos_pvm_device`) stay in the node, as the light node never
@@ -402,7 +402,7 @@ until the user accepts or declines for good, since a single device with
 no kit loses everything with the phone (§8, D2).
 
 **The first local chips** [built: `vos-credential-book`,
-`vos-device-book`, their types `vos_wire::books`]:
+`vos-device-book`, their types `vos_credential_book::wire`]:
 - the credential book: the spaces the user is a member of, each device's
   handles there, the pinned agents and methods the facility pins today.
   The member trees a device keeps for its proofs (§6.7) stay on the
@@ -580,8 +580,8 @@ joiner's own leaf at the home it needs not built, `open.md`]:
 - **Reaping** an agent after its grace, wiping it and returning it to the
   pool, is later work (`open.md`).
 
-**`Homes` as built** [built, `agent/homes`, its wire types
-`vos_wire::homes`; tested in the testkit's agent suite,
+**`Homes` as built** [built, `agent/system-chips/homes`, its wire types
+`vos_homes::wire`; tested in the testkit's agent suite,
 `agent/testkit/tests/agent/homes.rs`, and on three nodes,
 `node/host/tests/served/homes.rs`; where the text above leaves a choice,
 this is the one taken]:
@@ -1048,7 +1048,7 @@ would not decode what the previous version wrote (the codec has no
 optional tail), and a chip's struct stores nothing (`core-model.md`
 §9.1: state is rows, a single value a `Cell`, and a changed value type a
 new table), so `Personal`'s state is its tables and cells, and its
-version answers `version` [built, `agent/personal`]. The upgrade test
+version answers `version` [built, `agent/system-chips/personal`]. The upgrade test
 installs the next version, built from the same tables, over a populated
 agent and reads every row back
 (`agent/testkit/tests/agent/personal/upgrade.rs`; it adds no table, since
@@ -1058,8 +1058,8 @@ stops on the first refusal. The layout
 binds from the first release: until then rows change freely. A change that cannot
 be append-only waits for state migration (`open.md`, "Upgrades").
 
-**`Personal` as built** [built, `agent/personal`, its wire types
-`vos_wire::personal`]: the commit log, the votes and verdicts, evidence,
+**`Personal` as built** [built, `agent/system-chips/personal`, its wire types
+`vos_personal::wire`]: the commit log, the votes and verdicts, evidence,
 sealed scopes, acknowledgements, the recovery scope, quotas, the inbox,
 pairing slots, the lease and its grace, and gated reads, over the device
 set of §3.5 (its rules as built are there): devices with their keys,
@@ -1767,7 +1767,7 @@ restarts under it, and the others pair again from it.
   re-pushed recovery envelopes; until the move completes the kit opens
   nothing at the new home (§3.9).
 
-**The device set as built** [built, `agent/personal/src/devices.rs`,
+**The device set as built** [built, `agent/system-chips/personal/src/devices.rs`,
 property-tested in `agent/testkit/tests/agent/personal/adversaries.rs`;
 where the rules above leave a choice, this is the one taken]:
 - **Operations** (`add`, `remove`, `replace`, `rotate`, `regroup`,
@@ -3149,7 +3149,7 @@ transfer the operators see linking the two (§8, L4).
 
 ### 5.2 P1 as built
 
-[built, `agent/payments`]: one journal and currency; each account
+[built, `agent/system-chips/payments`]: one journal and currency; each account
 named (its handle for a payee, kept in its row's `user_data`) and held
 by one owner digest, opened by an operator's invitation of the name and
 the digest; `transfer(to, amount)` pays from the account of the digest
@@ -4037,7 +4037,7 @@ against a no-flood baseline:
 `feed(from)` and `feed_after(root)`, `vos_light::TreeKeeper`,
 `Client::read_tree`]:
 - **The chip keeps every write of its tree** as a `Change`
-  (`vos_wire::credentials`): the leaves it set, each at its slot, and the
+  (`vos_credentials::wire`): the leaves it set, each at its slot, and the
   root it left with the batch time it became the root, the entry it left
   in the ring. `feed(from)` serves them in order from the `from`th, as
   many as 48 KiB holds (`FEED_BYTES`, at least one), with the feed's
@@ -4231,7 +4231,7 @@ version is pinned a release, with an upgrade step budgeted regularly.
 | `merkle-crdt` (`support/merkle-crdt`) | the incremental apply (`core-model.md` §9.4); the author, its sequence and signature in the payload; a `Store` the caller implements (the light node's over fjall is `vos-light`'s `sync::ScopeStore`; the crate is `no_std`, with a `std` feature); fetching is the caller's, sans I/O so an asynchronous client drives the round trips (`Replica::wanted`, `have` and `cursor` say what to fetch, `ingest` takes it) |
 | `vos-credentials` | the stock `auth` and `owner` kernels, with their references; each stock guard's compatibility window of program ids (§4.4), the kernels' ingress checks staying in the node (§4.3); the registrar's open claim priced by work (§3.3), its person records, `enroll_device` and `revoke_device` (§3.8) |
 | `vos-gateway` | the onion service behind a `tor` feature, serving the same SSH as the clearnet and nothing else (§6.1); the SSH `vos-api` subsystem's relay set with `Call` and `Credentialed`, capped per connection, circuit, agent and onion; the transport mark on every relayed request; every node of its space an upstream when given its space file (§3.3) |
-| system chips | `Homes` (`agent/homes`: the pool, claims, the indexes by nullifier and by kit key, the yearly re-proof and the lease) and `Personal` (`agent/personal`: the device set and its contests, liveness, the commit log and confirmations, sealed scopes, checkpoint acknowledgements, the inbox, quotas, gated queries, an append-only layout), each one package; `Payments` (`agent/payments`) |
+| system chips | `Homes` (`agent/system-chips/homes`: the pool, claims, the indexes by nullifier and by kit key, the yearly re-proof and the lease) and `Personal` (`agent/system-chips/personal`: the device set and its contests, liveness, the commit log and confirmations, sealed scopes, checkpoint acknowledgements, the inbox, quotas, gated queries, an append-only layout), each one package; `Payments` (`agent/system-chips/payments`) |
 | `vos-keeper` (`tools/keeper`) | the operator's keeper: topping up the pool, granting `Homes` its role, upgrading `Personal` in batches (§3.3) |
 
 **What the `recursion` feature saves** [measured, x86-64 host building

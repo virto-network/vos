@@ -6,8 +6,8 @@
 
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::MethodId;
+use vos_personal::wire::{AdminCall, AdminClass, DeviceId, Op, Place, Signer, method};
 use vos_wire::ingress::CallMessage;
-use vos_wire::personal::{AdminCall, AdminClass, DeviceId, Op, Place, Signer, method};
 
 use super::follow::verifies;
 use super::{Act, Alarm, Call, Check, Claim, DeviceGroup, Event, GroupError, Support};

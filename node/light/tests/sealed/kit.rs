@@ -11,7 +11,7 @@ use vos_light::group::{Alarm, Archive, DeviceGroup, Event, Restored};
 use vos_light::job::{Commit, owed_commit};
 use vos_light::kit::{self, KitKey, KitSecret, Split};
 use vos_light::personal::recover;
-use vos_wire::personal::{
+use vos_personal::wire::{
     Attached, DeviceView, OpState, Operation, Overview, Recorded, RecoveryView, Woken,
 };
 
@@ -345,7 +345,7 @@ fn liveness_cancels_a_restore_and_the_kit_is_rotated() {
     assert!(matches!(
         state(&home, phones[0].sync_key(), index),
         OpState::Cancelled {
-            why: vos_wire::personal::Cancel::Alive,
+            why: vos_personal::wire::Cancel::Alive,
             ..
         }
     ));
@@ -519,7 +519,7 @@ fn r_rotates_at_a_removal_and_the_removed_device_opens_nothing_after() {
     assert_eq!(phones[1].group().confirmed(), epoch);
     let new = r_of(&mut phones[0]);
     assert_ne!(new, old);
-    assert_eq!(vos_wire::personal::r_hash(&new), rekey.r_hash);
+    assert_eq!(vos_personal::wire::r_hash(&new), rekey.r_hash);
     let view: RecoveryView = home
         .query(phones[0].sync_key(), "recovery", ().encode())
         .unwrap();
@@ -656,7 +656,7 @@ fn a_restore_a_device_judges_invalid_is_answered_alive() {
     assert!(matches!(
         state(&home, phones[0].sync_key(), index),
         OpState::Cancelled {
-            why: vos_wire::personal::Cancel::Alive,
+            why: vos_personal::wire::Cancel::Alive,
             ..
         }
     ));
@@ -684,7 +684,7 @@ fn a_held_calls_evidence_is_posted_again_after_a_kill() {
     assert!(
         entries.iter().any(|(_, entry)| matches!(
             entry.body,
-            vos_wire::personal::Body::Evidence { index, .. } if index == removal
+            vos_personal::wire::Body::Evidence { index, .. } if index == removal
         )),
         "the evidence posted from the held call"
     );
@@ -707,7 +707,7 @@ fn read_voided(home: &mut Home, phone: &mut Phone, epoch: u64) -> bool {
     let (cursor, before) = phone.group().view();
     let mut entries = home.log(phone.sync_key(), cursor).unwrap();
     let verdict = entries.iter().position(|(_, entry)| {
-        matches!(entry.body, vos_wire::personal::Body::Verdict { epoch: of, .. } if of == epoch)
+        matches!(entry.body, vos_personal::wire::Body::Verdict { epoch: of, .. } if of == epoch)
     });
     if let Some(at) = verdict {
         entries.truncate(at + 1);
@@ -715,11 +715,11 @@ fn read_voided(home: &mut Home, phone: &mut Phone, epoch: u64) -> bool {
             .checked_sub(1)
             .map_or(before, |previous| entries[previous].1.chain);
         let (index, entry) = &mut entries[at];
-        entry.body = vos_wire::personal::Body::Verdict {
+        entry.body = vos_personal::wire::Body::Verdict {
             epoch,
-            verdict: vos_wire::personal::Verdict::Void(vos_wire::personal::Void::Nack),
+            verdict: vos_personal::wire::Verdict::Void(vos_personal::wire::Void::Nack),
         };
-        entry.chain = vos_wire::personal::chain(&last, *index, entry.at, &entry.body);
+        entry.chain = vos_personal::wire::chain(&last, *index, entry.at, &entry.body);
     }
     for event in phone.group().follow(entries).unwrap() {
         match event {
@@ -804,7 +804,7 @@ fn a_rotation_maturing_before_a_removals_commit_reaches_no_removed_device() {
         .unwrap();
     let candidacy = home
         .send(signed)
-        .answer::<vos_wire::personal::Candidacy>()
+        .answer::<vos_personal::wire::Candidacy>()
         .unwrap();
     let Event::Evidence {
         index,
@@ -899,7 +899,7 @@ fn a_rotation_the_kit_signs_is_re_sealed_by_the_next_commit() {
     sync_keys(&mut home, &mut phones);
     for phone in &mut phones {
         assert!(phone.group().holds_recovery());
-        assert_eq!(vos_wire::personal::r_hash(&r_of(phone)), rekey.r_hash);
+        assert_eq!(vos_personal::wire::r_hash(&r_of(phone)), rekey.r_hash);
     }
     let r = r_of(&mut phones[0]);
     assert!(open_recovery(&r, &home.identity, &kit_reads(&home, &next)).is_some());

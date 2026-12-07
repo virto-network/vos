@@ -46,9 +46,9 @@
 use std::path::PathBuf;
 
 use tokio::io::AsyncBufReadExt as _;
+use vos_credentials::wire::Onion;
 use vos_gateway_demo::home::{Home, SESSION};
 use vos_gateway_demo::{Invitation, LocalSpace, random};
-use vos_wire::credentials::Onion;
 
 /// An invitation asked, waiting for the operator's `yes` to its check.
 struct Asked {

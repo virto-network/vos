@@ -14,6 +14,7 @@ name = "vos-scale"
 path = "src/main.rs"
 
 [dependencies]
+vos-personal = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 ed25519-dalek = "3"
 hex = "0.4"

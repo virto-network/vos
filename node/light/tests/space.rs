@@ -17,8 +17,8 @@ use std::time::Duration;
 use vos_light::group::Alarm;
 use vos_light::space::{Claim, Error, Personal, Phase};
 use vos_light::testing::{Death, Phone, Reach, Step, World, artifacts, policy};
-use vos_wire::personal::method;
-use vos_wire::personal::{KitKind, PersonalError, Policy, Standing};
+use vos_personal::wire::method;
+use vos_personal::wire::{KitKind, PersonalError, Policy, Standing};
 
 const HOME: [u8; 32] = [0x61; 32];
 
@@ -175,7 +175,7 @@ fn an_open_claim_refused_behind_the_phrase_shows_new_words() {
     let first = device(&world, 0x13);
     world.refuse(
         0x13,
-        Step::call(vos_wire::credentials::method::CLAIM_OPEN),
+        Step::call(vos_credentials::wire::method::CLAIM_OPEN),
         PersonalError::NotAdmitted,
         1,
     );
@@ -223,7 +223,7 @@ fn a_move_to_a_home_that_holds_the_nullifier_spent_is_refused_first() {
             .space
             .move_home(&phone.phone, request(home))
             .unwrap_err(),
-        Error::HomeRefused(vos_wire::homes::HomesError::Spent)
+        Error::HomeRefused(vos_homes::wire::HomesError::Spent)
     );
     assert_eq!(phone.space.status().unwrap().phase, Phase::Held);
     assert_eq!(phone.phone.phrases.lock().unwrap().len(), shown, "no kit");

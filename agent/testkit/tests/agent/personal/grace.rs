@@ -3,7 +3,7 @@
 //! removal, and still takes removals, `alive`, votes and evidence, and
 //! serves reads; only a re-proof moves the lease.
 
-use vos_wire::personal::{
+use vos_personal::wire::{
     Candidacy, Effect, Envelope, PersonalError, Policy, RECOVERY, Recipient, Recorded,
 };
 

@@ -14,8 +14,8 @@ use smol::LocalExecutor;
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::AgentId;
 use vos_node::client::Operator;
+use vos_personal::wire::{Envelope, MAX_ENVELOPE, PersonalError, Pushed};
 use vos_wire::ingress::{ReplicaStatus, Response};
-use vos_wire::personal::{Envelope, MAX_ENVELOPE, PersonalError, Pushed};
 
 use super::Personals;
 use super::load::{SCOPE, envelope};

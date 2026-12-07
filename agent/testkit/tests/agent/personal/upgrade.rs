@@ -4,13 +4,13 @@
 //! back and goes on.
 
 use vos_agent_abi::abi::cap::Target;
-use vos_testkit::node::ran;
-use vos_testkit::programs::derived;
-use vos_wire::batch::{Admin, Input};
-use vos_wire::personal::{
+use vos_personal::wire::{
     Acknowledged, Candidacy, DeviceView, Entry, Envelope, InboxItem, Operation, Overview,
     Recipient, RecoveryView, Verdict, Voted,
 };
+use vos_testkit::node::ran;
+use vos_testkit::programs::derived;
+use vos_wire::batch::{Admin, Input};
 
 use vos_agent_abi::{SpaceId, WindowClock};
 

@@ -25,7 +25,7 @@ use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use ed25519_dalek::SigningKey;
 use sha2::Sha256;
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::personal::{Kit, KitEntry, KitKind, NewKit, r_hash, r2_hash};
+use vos_personal::wire::{Kit, KitEntry, KitKind, NewKit, r_hash, r2_hash};
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -213,7 +213,7 @@ impl KitSecret {
 /// The index `Homes` keeps a personal agent under for a kit whose signing
 /// key is `signing`: `BLAKE2b-256("vos/personal/kit/index" ‖ signing)`.
 pub fn index(signing: &[u8; 32]) -> [u8; 32] {
-    vos_wire::personal::kit_index(signing)
+    vos_personal::wire::kit_index(signing)
 }
 
 /// `R1` sealed to `key`'s sealing key at the agent whose identity is
@@ -326,5 +326,5 @@ impl Split {
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Card {
     pub handle: [u8; 32],
-    pub onions: Vec<vos_wire::credentials::Onion>,
+    pub onions: Vec<vos_credentials::wire::Onion>,
 }

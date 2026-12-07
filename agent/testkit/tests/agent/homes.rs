@@ -1,4 +1,4 @@
-//! `Homes`, the home's chip (`agent/homes`, built by `just build-programs`),
+//! `Homes`, the home's chip (`agent/system-chips/homes`, built by `just build-programs`),
 //! in the default agent beside the credential chip, and its pool's agents,
 //! each `Personal` in an agent of its own, the messages between them
 //! relayed as the nodes deliver them: a pool of 200 stocked and claimed; a
@@ -15,14 +15,15 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_agent_abi::message::Body;
 use vos_agent_abi::result::{Outcome, Outgoing, Run};
 use vos_agent_abi::{Decode, Encode, SpaceId};
-use vos_testkit::{World, answer};
-use vos_wire::batch::{Input, Message};
-use vos_wire::credentials::{CredentialError, Open, RootEntry, meets, open_work};
-use vos_wire::homes::{AgentsPage, Counts, HomesError, Standing, Terms};
-use vos_wire::personal::{
+use vos_credentials::wire::{CredentialError, Open, meets, open_work};
+use vos_homes::wire::{AgentsPage, Counts, HomesError, Standing, Terms};
+use vos_personal::wire::{
     AdminClass, Attestation, Envelope, Kit, KitEntry, KitKind, NewDevice, Overview, PersonalError,
     Policy, RECOVERY, kit_index,
 };
+use vos_testkit::{World, answer};
+use vos_wire::batch::{Input, Message};
+use vos_wire::credentials::RootEntry;
 
 use crate::common::ALICE;
 use crate::personal::{
@@ -900,7 +901,7 @@ fn owner(seed: u32) -> Digest {
 
 /// A person's limit.
 const LIMIT: u8 = 2;
-const REPLACEMENTS: u8 = vos_wire::credentials::REPLACEMENTS;
+const REPLACEMENTS: u8 = vos_credentials::wire::REPLACEMENTS;
 
 /// B13 at a home that is the user's own space: a person of limit 2 whose
 /// device enrolls a new device, which claims a pooled agent under its own

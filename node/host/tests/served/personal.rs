@@ -19,6 +19,9 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_api::{Framing, Kind, Mark, marked};
 use vos_checker::programs::program_elf;
+use vos_credential_book::wire::DeviceHandle;
+use vos_credentials::wire::{CredentialError, Open, Path};
+use vos_homes::wire::HomesError;
 use vos_light::group::{DeviceGroup, Event};
 use vos_light::home::{self, Claim, ClaimError, Home as HomeSpace};
 use vos_light::kit::KitSecret;
@@ -27,14 +30,11 @@ use vos_light::pairing::{Code, Hello, Joined, Joiner, Membership, Offer, Opened,
 use vos_light::wire::{self, Answer};
 use vos_light::{Call, Config, DeviceProgram, Light, Prover, ProverConfig, Threads};
 use vos_node::client::Client;
-use vos_wire::books::DeviceHandle;
-use vos_wire::credentials::{CredentialError, Open, Path};
-use vos_wire::homes::HomesError;
-use vos_wire::ingress::{Call as Signed, Response};
-use vos_wire::personal::{
+use vos_personal::wire::{
     AdminClass, Attached, Attestation, Body, Candidacy, Entry, InboxItem, NewDevice, Overview,
     PersonalError, Place, Policy, Recorded, Vote,
 };
+use vos_wire::ingress::{Call as Signed, Response};
 
 use crate::harness::{NODES, OPERATOR_SEED, answer, assert_done, witness};
 use crate::homes::{CREDENTIALS, Founded, HANDLE, HOMES, PERSONAL};
@@ -391,7 +391,7 @@ impl Phone {
                             "nack"
                         };
                         personal
-                            .call::<vos_wire::personal::Voted>(
+                            .call::<vos_personal::wire::Voted>(
                                 sockets,
                                 &mut self.sync,
                                 name,
@@ -669,7 +669,7 @@ fn a_personal_space_is_claimed_paired_and_its_first_phone_retired() {
             at + policy().slot_ttl_ms,
             agent,
             PERSONAL,
-            vec![vos_wire::credentials::Onion {
+            vec![vos_credentials::wire::Onion {
                 key: [0x0e; 32],
                 ssh_host_key: [0x0f; 32],
             }],
@@ -826,7 +826,7 @@ fn a_personal_space_is_claimed_paired_and_its_first_phone_retired() {
     second.evidence(&mut sockets, personal, index, message, signature, attached);
     std::thread::sleep(Duration::from_millis(policy().operation_delay_ms + 200));
     personal
-        .call::<vos_wire::personal::Woken>(&mut sockets, &mut second.sync, "wake", Vec::new())
+        .call::<vos_personal::wire::Woken>(&mut sockets, &mut second.sync, "wake", Vec::new())
         .0
         .unwrap();
     second.read(&mut sockets, personal);

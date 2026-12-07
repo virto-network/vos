@@ -25,8 +25,24 @@ pub mod table;
 
 pub use alloc::vec::Vec;
 pub use vos_agent_abi::vos_anchor::VenueId;
-pub use vos_agent_abi::{Decode, Encode, abi, credentials, keys, scale, schema, served};
+pub use vos_agent_abi::{Decode, Encode, abi, credentials, ids, keys, scale, schema, served};
 pub use vos_chip_macros::{chip, messages, method_id};
+
+/// The method ids of a chip's handlers, for host code that calls the chip
+/// or compares a call's method: each a constant named after its handler,
+/// and `ALL` with their names, which a test holds to the built chip (as
+/// `vos-testkit`'s `methods` test does), so a handler renamed fails it.
+#[macro_export]
+macro_rules! methods {
+    ($($id:ident = $name:literal;)*) => {
+        $(
+            #[doc = concat!("`", $name, "`.")]
+            pub const $id: $crate::ids::MethodId = $crate::ids::MethodId($crate::method_id!($name));
+        )*
+        /// Every id above, by its handler's name.
+        pub const ALL: &[(&str, $crate::ids::MethodId)] = &[$(($name, $id)),*];
+    };
+}
 
 /// What a chip crate needs in scope: the macros, the contexts, tables,
 /// cells and committed maps, the names the derived encodings use, and the

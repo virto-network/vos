@@ -31,8 +31,7 @@
 use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
-use vos_wire::books::{DeviceHandle, Enrolled, Space, credential_book};
-use vos_wire::credentials;
+use vos_credential_book::wire::{DeviceHandle, Enrolled, Space, method as credential_book};
 
 use crate::pairing::{Hello, Membership};
 use crate::store::{Change, Store, StoreError};
@@ -79,8 +78,11 @@ impl Enrollment {
     /// device's owner secret in the space ([`crate::Prover::prove_owner`]).
     pub fn call(&self, expires_ms: u64) -> Result<Call, DeviceError> {
         let arguments = (self.device.member, self.device.owner).encode();
-        self.membership
-            .call(credentials::method::ENROLL_DEVICE, arguments, expires_ms)
+        self.membership.call(
+            vos_credentials::wire::method::ENROLL_DEVICE,
+            arguments,
+            expires_ms,
+        )
     }
 }
 
@@ -161,7 +163,7 @@ pub fn confirm_call(
     expires_ms: u64,
 ) -> Result<Call, DeviceError> {
     membership.call(
-        credentials::method::CONFIRM_DEVICE,
+        vos_credentials::wire::method::CONFIRM_DEVICE,
         member.encode(),
         expires_ms,
     )
@@ -182,7 +184,7 @@ pub fn revoke_call(
     expires_ms: u64,
 ) -> Result<Call, DeviceError> {
     membership.call(
-        credentials::method::REVOKE_DEVICE,
+        vos_credentials::wire::method::REVOKE_DEVICE,
         member.encode(),
         expires_ms,
     )

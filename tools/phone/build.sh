@@ -18,7 +18,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-$root/target/phone}
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-/opt/android-sdk/ndk/28.2.13676358}
 cd "$root"
-for elf in agent/programs/target/riscv64em-vos/release/vos-agent.elf \
+for elf in agent/system-chips/target/riscv64em-vos/release/vos-agent.elf \
   agent/test-chips/target/riscv64em-vos/release/notes.elf; do
   [ -f "$elf" ] || { echo "$elf: run \`just build-programs build-test-chips\` first" >&2; exit 1; }
 done

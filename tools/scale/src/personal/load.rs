@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use smol::{LocalExecutor, Timer};
 use vos_agent_abi::Encode;
+use vos_personal::wire::{Envelope, Header, MAX_ENVELOPE, Pushed, Recorded, Scope};
 use vos_wire::ingress::Response;
-use vos_wire::personal::{Envelope, Header, MAX_ENVELOPE, Pushed, Recorded, Scope};
 
 use super::Member;
 use super::onion::{Answer, Device, Nodes};
@@ -386,7 +386,7 @@ pub fn run_local(plan: &Plan, out: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{MAX_ENVELOPE, Mix, envelope, size};
-    use vos_wire::personal::Header;
+    use vos_personal::wire::Header;
 
     #[test]
     fn envelopes_are_sized_and_parse() {

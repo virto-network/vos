@@ -23,6 +23,7 @@ seeded = ["vos-light/seeded-masks"]
 mimalloc = ["dep:mimalloc"]
 
 [dependencies]
+vos-personal = { workspace = true }
 vos-light = { workspace = true }
 vos-agent-abi = { workspace = true }
 vos-wire = { workspace = true }
@@ -48,6 +49,7 @@ vos-light = { workspace = true, features = ["release"] }
 vos-agent-abi = { workspace = true }
 
 [dev-dependencies]
+vos-credentials = { workspace = true }
 # Its outputs searched for the member's secret (`tests/outputs.rs`): dev
 # edges only.
 vos-checker = { path = "../../node/checker" }

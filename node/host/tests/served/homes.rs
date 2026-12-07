@@ -20,13 +20,13 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_checker::Nodes;
 use vos_checker::programs::{chip_elf, program_elf};
+use vos_credentials::wire::{CredentialError, Open, Path};
+use vos_homes::wire::{AgentsPage, Counts, HomesError, Standing, Terms};
 use vos_keeper::{Home, Keeper, KeeperError};
 use vos_light::{Call, DeviceError, DeviceProgram, Prover, ProverConfig, Threads, method_id};
 use vos_node::client::{self, Client, Operator};
-use vos_wire::credentials::{CredentialError, Open, Path};
-use vos_wire::homes::{AgentsPage, Counts, HomesError, Standing, Terms};
+use vos_personal::wire::{AdminClass, Attestation, Kit, KitEntry, KitKind, NewDevice, Policy};
 use vos_wire::ingress::{Credentialed, NodeId, Response};
-use vos_wire::personal::{AdminClass, Attestation, Kit, KitEntry, KitKind, NewDevice, Policy};
 
 use crate::harness::{Cluster, NODES, OPERATOR_SEED, done, witness};
 
