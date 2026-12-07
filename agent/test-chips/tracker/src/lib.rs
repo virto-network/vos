@@ -1,10 +1,10 @@
-//! A refine program that drives one inner machine with the default agent's
+//! A refine program that drives one inner machine with the agent runtime's
 //! own code, for the agent's tests: acquired as the agent acquires one,
 //! tracked or not, the agent's writes made into it, and run until it stops
 //! with its precompiles served. It reports how the machine stopped, its
 //! gas and registers, the pages written and its output.
 
-use vos_agent::machines::{ARGUMENTS, Exit, Machine, header};
+use vos_agent_runtime::machines::{ARGUMENTS, Exit, Machine, header};
 use vos_chip::abi::precompile;
 use vos_chip::prelude::*;
 use vos_chip::runtime::Output;

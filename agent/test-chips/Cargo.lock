@@ -444,7 +444,7 @@ dependencies = [
 name = "tracker"
 version = "0.1.0"
 dependencies = [
- "vos-agent",
+ "vos-agent-runtime",
  "vos-chip",
 ]
 
@@ -478,7 +478,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-agent"
+name = "vos-agent-abi"
+version = "0.1.0"
+dependencies = [
+ "vos-abi",
+ "vos-anchor",
+ "vos-pvm-codec",
+ "vos-pvm-precompiles",
+ "vos-tree",
+]
+
+[[package]]
+name = "vos-agent-runtime"
 version = "0.1.0"
 dependencies = [
  "lz4_flex",
@@ -488,17 +499,6 @@ dependencies = [
  "vos-pvm-program",
  "vos-tree",
  "vos-wire",
-]
-
-[[package]]
-name = "vos-agent-abi"
-version = "0.1.0"
-dependencies = [
- "vos-abi",
- "vos-anchor",
- "vos-pvm-codec",
- "vos-pvm-precompiles",
- "vos-tree",
 ]
 
 [[package]]

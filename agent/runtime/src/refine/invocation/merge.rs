@@ -20,6 +20,9 @@ use crate::refine::base::Corrupt;
 /// An element's entries, each its author and its entry's bytes.
 type Entries = Vec<([u8; 32], Vec<u8>)>;
 
+/// A row: its key and its bytes.
+type Row = (Vec<u8>, Vec<u8>);
+
 impl From<merge::Malformed> for Corrupt {
     fn from(_: merge::Malformed) -> Corrupt {
         Corrupt
@@ -121,7 +124,7 @@ impl Invocation<'_> {
         element: Vec<u8>,
         keep: Keep,
         value: Option<Vec<u8>>,
-    ) -> Result<Option<(Vec<u8>, Vec<u8>)>, Failure> {
+    ) -> Result<Option<Row>, Failure> {
         let origin = self.origin.ok_or(Failure::Trapped)?;
         let entry = Entry::new(&origin, self.merge_writes, value.as_deref()).encode();
         self.merge_writes += 1;

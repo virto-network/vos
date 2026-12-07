@@ -234,13 +234,7 @@ dependencies = [
 name = "vos-agent"
 version = "0.1.0"
 dependencies = [
- "lz4_flex",
- "vos-agent-abi",
- "vos-chip",
- "vos-pvm-precompiles",
- "vos-pvm-program",
- "vos-tree",
- "vos-wire",
+ "vos-agent-runtime",
 ]
 
 [[package]]
@@ -252,6 +246,19 @@ dependencies = [
  "vos-pvm-codec",
  "vos-pvm-precompiles",
  "vos-tree",
+]
+
+[[package]]
+name = "vos-agent-runtime"
+version = "0.1.0"
+dependencies = [
+ "lz4_flex",
+ "vos-agent-abi",
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-pvm-program",
+ "vos-tree",
+ "vos-wire",
 ]
 
 [[package]]

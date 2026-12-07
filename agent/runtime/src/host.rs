@@ -27,13 +27,19 @@ pub const SELF_SERVICE: u64 = u64::MAX;
 #[cfg(target_arch = "riscv64")]
 pub use vos_chip::ecalli;
 
+/// A host call off the guest target, where no host serves it.
+#[cfg(not(target_arch = "riscv64"))]
+#[doc(hidden)]
+pub fn no_host(_id: u64, _args: [u64; 6]) -> (u64, u64) {
+    unreachable!("the agent runs on the PVM")
+}
+
 #[cfg(not(target_arch = "riscv64"))]
 #[macro_export]
 macro_rules! ecalli {
-    ($id:expr, $a:expr) => {{
-        let _: (u64, [u64; 6]) = ($id, $a);
-        unreachable!("the agent runs on the PVM")
-    }};
+    ($id:expr, $a:expr) => {
+        $crate::host::no_host($id, $a)
+    };
 }
 
 #[cfg(not(target_arch = "riscv64"))]

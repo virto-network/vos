@@ -6,5 +6,5 @@ license = "AGPL-3.0-or-later"
 publish.workspace = true
 
 [dependencies]
-vos-agent = { path = "../../default" }
+vos-agent-runtime = { path = "../../runtime" }
 vos-chip = { workspace = true }

@@ -8465,6 +8465,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-agent-runtime"
+version = "0.1.0"
+dependencies = [
+ "lz4_flex 0.13.1",
+ "vos-agent-abi",
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-pvm-program",
+ "vos-tree",
+ "vos-wire",
+]
+
+[[package]]
 name = "vos-anchor"
 version = "0.1.0"
 dependencies = [

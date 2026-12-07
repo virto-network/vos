@@ -1041,7 +1041,7 @@ commits a second across a space [est].
 
 **`Personal`'s upgrades over agents that hold data:**
 `Admin::Install` replaces the program and touches no table
-(`agent/default/src/refine/admin.rs`), and state migration is unbuilt, so
+(`agent/runtime/src/refine/admin.rs`), and state migration is unbuilt, so
 `Personal`'s storage layout is **append-only across versions:** new
 tables, never a changed key or encoding. A field added to a row's type
 would not decode what the previous version wrote (the codec has no

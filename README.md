@@ -69,11 +69,14 @@ own handlers, and reached by messages (`call`, `send`, `request`).
   - `abi` (the chip ABI: the host calls, the key layout, an install's
     records, a step's result, the messages between agents), `wire` (the
     node's formats and the stock chips' messages), `chip` and
-    `chip-macros` (`#[chip]`, `#[messages]`), `testkit` (the tests'
-    world of agents, and the reference model of the default agent).
+    `chip-macros` (`#[chip]`, `#[messages]`), `runtime` (the agent
+    runtime: refine, accumulate and the inner machines chips run in),
+    `testkit` (the tests' world of agents, and the reference model of the
+    default agent).
   - The guest programs, listed in [`programs.toml`](programs.toml):
-    `default` (the default agent), `representative`, `credentials`,
-    `personal`, `payments`, `homes`, `credential-book`, `device-book`;
+    `default` (the default agent, the runtime as it comes),
+    `representative`, `credentials`, `personal`, `payments`, `homes`,
+    `credential-book`, `device-book`;
     and `test-chips`.
 - `node/`: the node, and the light node.
   - `host` (storage, the leader loops, the API), `exec` (the agent
