@@ -33,11 +33,13 @@
 //!   answers, which nothing it asked needs, and with them the terms they
 //!   name;
 //! - from anyone, it refuses what no correct peer sends: a term with no
-//!   successor (`u64::MAX`) or more than 2^32 past its own, a second leader
-//!   of a term it follows or leads (or led),
-//!   and an append that would replace an entry at or below its commit
-//!   index. A refused message changes nothing and is answered with
-//!   nothing, as if lost; [`Status::refused`] counts them.
+//!   successor (`u64::MAX`) or more than 2^32 past its own, an append that
+//!   reaches past [`LAST_INDEX`] (its previous index or its entries) or a
+//!   vote request from a log that ends past it, a second leader of a term
+//!   it follows or leads (or led), and an append that would replace an
+//!   entry at or below its commit index. A refused message changes
+//!   nothing and is answered with nothing, as if lost; [`Status::refused`]
+//!   counts them.
 //!
 //! What a replica may claim and apply:
 //!
@@ -54,7 +56,7 @@ use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::vec::Vec;
 
 use crate::config::{Config, NodeId};
-use crate::log_entry::LogEntry;
+use crate::log_entry::{LAST_INDEX, LogEntry};
 use crate::log_view::LogView;
 use crate::message::Message;
 use crate::random::Random;
@@ -279,7 +281,7 @@ impl<N: NodeId> Core<N> {
             .filter(|entry| entry.index > meta.snap_last_index)
             .collect();
         log.append(&live);
-        log.evict(log.last_index() + 1);
+        log.evict(log.last_index().saturating_add(1));
         let commit = meta
             .commit_index
             .max(recovered.applied)
@@ -471,7 +473,10 @@ impl<N: NodeId> Core<N> {
             Message::PreVote { next_term, .. } => *next_term,
             message => message.term(),
         };
-        if named == u64::MAX || named > self.term.saturating_add(TERM_LEAP) {
+        if named == u64::MAX
+            || named > self.term.saturating_add(TERM_LEAP)
+            || past_last_index(message)
+        {
             return false;
         }
         if self.active.contains(from) {
@@ -514,7 +519,13 @@ impl<N: NodeId> Core<N> {
             });
             return;
         }
-        let index = self.log.last_index() + 1;
+        let Some(index) = self.log.next_index() else {
+            self.answer(Answer::Propose {
+                token,
+                result: Err(ProposeError::LogFull),
+            });
+            return;
+        };
         self.write_entries(alloc::vec![LogEntry::data(index, self.term, payload)]);
         self.answer(Answer::Propose {
             token,
@@ -729,5 +740,28 @@ impl<N: NodeId> Core<N> {
             leader_hint: self.seen_leader,
             refused: self.refused,
         }
+    }
+}
+
+/// Whether `message` places the sender's log past [`LAST_INDEX`]: an append
+/// whose entries would run past it, or a vote request from a log that
+/// ends past it. No correct replica's log does.
+fn past_last_index<N: NodeId>(message: &Message<N>) -> bool {
+    match message {
+        Message::Append {
+            prev_index,
+            entries,
+            ..
+        } => u64::try_from(entries.len())
+            .ok()
+            .and_then(|count| prev_index.checked_add(count))
+            .is_none_or(|last| last > LAST_INDEX),
+        Message::Vote { last_index, .. } | Message::PreVote { last_index, .. } => {
+            *last_index > LAST_INDEX
+        }
+        Message::AppendAnswer { .. }
+        | Message::VoteAnswer { .. }
+        | Message::PreVoteAnswer { .. }
+        | Message::TimeoutNow { .. } => false,
     }
 }

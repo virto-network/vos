@@ -102,13 +102,21 @@ The core then:
   nothing it asked a non-member needs one;
 - refuses, from anyone, what no correct peer sends: a term with no
   successor (`u64::MAX`), or more than 2^32 past its own (a replica that
-  reaches the last term no longer campaigns), a second leader of a term
-  it leads, led or follows, and an append whose first entry differing
-  from its log is at or below its commit index. A refused message
-  changes nothing and gets no answer, as if it were lost;
+  reaches the last term no longer campaigns), an append that reaches
+  past `LAST_INDEX` (`u64::MAX - 1`, so every index a log holds has a
+  successor) by its previous index or its entries, or a vote request
+  from a log that ends past it, a second leader of a term it leads, led
+  or follows, and an append whose first entry differing from its log is
+  at or below its commit index. A refused message changes nothing and
+  gets no answer, as if it were lost;
   `Status::refused` counts them, with the answers and vote requests
   dropped above. A member's claim past the leader's log counts as the
-  leader's last index.
+  leader's last index. The core does not switch to a snapshot past
+  `LAST_INDEX`; a log that reaches it takes no new entry: its replica
+  does not campaign, and as leader refuses proposals and membership
+  changes (`LogFull`), and leaves a joint configuration joint. A group
+  whose committed log reaches `LAST_INDEX` elects no leader after its
+  current one.
 
 ## Limits
 
@@ -118,8 +126,10 @@ The core then:
   grant two candidates, burn terms (at most 2^32 a message, so wedging
   a group at the last term takes billions of them), install a
   configuration of its choice on followers, and as leader send a
-  snapshot. The checks above bound what a node outside the group can do,
-  not what a member can.
+  snapshot. As leader it can fill a follower's log for good with one
+  snapshot at `LAST_INDEX`: indexes have no leap bound as terms do, since
+  a snapshot rightly takes a lagging follower far ahead. The checks above
+  bound what a node outside the group can do, not what a member can.
 - **The host's filter is the defence against outsiders.** A node outside
   the configuration whose appends the host passes can still write
   entries past a follower's commit and have it commit them on its word.

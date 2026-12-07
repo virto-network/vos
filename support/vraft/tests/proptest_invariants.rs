@@ -58,7 +58,7 @@ fn op() -> impl Strategy<Value = Op> {
     // the current term.
     let peer = || prop::sample::select(PEERS.to_vec());
     let term = prop_oneof![8 => 0u64..12, 1 => Just(u64::MAX - 1), 1 => Just(u64::MAX)];
-    let index = prop_oneof![8 => 0u64..30, 1 => Just(u64::MAX)];
+    let index = prop_oneof![8 => 0u64..30, 1 => Just(u64::MAX - 1), 1 => Just(u64::MAX)];
     let position = || (index.clone(), term.clone());
     prop_oneof![
         (peer(), term.clone(), position(), index.clone(), 0u8..3)
@@ -260,6 +260,19 @@ fn an_entry_replaced_by_a_later_leader_keeps_the_invariants() {
         append(leader, 0, (0, 0), 0, 1),
         append(leader, 11, (0, 1), 0, 0),
         append(leader, 11, (0, 0), 0, 1),
+    ];
+    invariants_hold(ops).unwrap();
+}
+
+/// A snapshot at the last index there is, from the leader of term 7, then
+/// an append after it from a leader of term 8: nothing panics, and the
+/// invariants hold.
+#[test]
+fn a_snapshot_at_the_last_index_keeps_the_invariants() {
+    let ops = vec![
+        append(0xCCCC, 7, (0, 0), 0, 0),
+        Op::Install(0xCCCC, 7, (u64::MAX, 0)),
+        append(0xBBBB, 8, (u64::MAX, 1), 0, 0),
     ];
     invariants_hold(ops).unwrap();
 }

@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use super::{ChangeMembershipError, Core, Progress, SnapshotSwitch};
 use crate::config::NodeId;
-use crate::log_entry::{EntryKind, LogEntry};
+use crate::log_entry::{EntryKind, LAST_INDEX, LogEntry};
 use crate::message::{AppendResult, Message};
 use crate::meta::Meta;
 use crate::role::Role;
@@ -154,7 +154,9 @@ impl<N: NodeId> Core<N> {
         {
             return Err(ChangeMembershipError::DuplicateMember);
         }
-        let index = self.log.last_index() + 1;
+        let Some(index) = self.log.next_index() else {
+            return Err(ChangeMembershipError::LogFull);
+        };
         let old = self.active.current.clone();
         self.write_entries(alloc::vec![LogEntry::config_change(
             index,
@@ -202,7 +204,10 @@ impl<N: NodeId> Core<N> {
             self.adopt_configuration(ActiveConfigRecord::steady(pending, members));
             return;
         }
-        let index = self.log.last_index() + 1;
+        // A full log stays joint: the final entry has no index to take.
+        let Some(index) = self.log.next_index() else {
+            return;
+        };
         self.write_entries(alloc::vec![LogEntry::config_change(
             index, self.term, None, members,
         )]);
@@ -287,11 +292,11 @@ impl<N: NodeId> Core<N> {
     /// ignored, and this replica's own configuration there serves.
     ///
     /// `None` when the switch is not this replica's to make: it does not
-    /// follow a leader, the snapshot is no later than its own, one of its
-    /// writes is not yet reported durable (it would land after the switch),
-    /// or the snapshot disagrees with its log at a committed index (no
-    /// correct leader sends that). The host drops the snapshot; the leader
-    /// sends another.
+    /// follow a leader, the snapshot is past [`LAST_INDEX`] or no later than
+    /// its own, one of its writes is not yet reported durable (it would land
+    /// after the switch), or the snapshot disagrees with its log at a
+    /// committed index (no correct leader sends either). The host drops the
+    /// snapshot; the leader sends another.
     pub fn snapshot_switch(
         &self,
         index: u64,
@@ -303,6 +308,7 @@ impl<N: NodeId> Core<N> {
         let settled = self.open.is_none() && self.writes.is_empty();
         if !follows
             || !settled
+            || index > LAST_INDEX
             || index <= self.log.snap_index()
             || (!keeps_suffix && index <= self.commit)
         {
@@ -359,7 +365,7 @@ impl<N: NodeId> Core<N> {
             carried,
         } = switch;
         let (index, term) = (meta.snap_last_index, meta.snap_last_term);
-        if index <= self.log.snap_index() {
+        if index <= self.log.snap_index() || index > LAST_INDEX {
             return;
         }
         // The core was fed something between the switch and now, against

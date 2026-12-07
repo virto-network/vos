@@ -291,7 +291,9 @@ impl<N: Ord + Copy, G: Ord + Copy, T: Ord + Copy> PeerTable<N, G, T> {
             listing,
             ..
         } = frame;
-        // Parts arrive in order: a round is whole once each has.
+        // Parts arrive in order: a round is whole once each has. `parts` is
+        // a `u32`, so a part at `u32::MAX` is past every round's last: it
+        // ends none.
         let next = match peer.taking {
             _ if part == 0 => Some((round, 0)),
             Some((taking, due)) if taking == round => Some((round, due)),
@@ -299,7 +301,7 @@ impl<N: Ord + Copy, G: Ord + Copy, T: Ord + Copy> PeerTable<N, G, T> {
         };
         peer.taking = next
             .filter(|&(_, due)| due == part)
-            .map(|(round, due)| (round, due + 1));
+            .and_then(|(round, due)| Some((round, due.checked_add(1)?)));
         let mut changed = cleared;
         let applies =
             listing.since == 0 || peer.whole.is_some_and(|(taken, _)| listing.since <= taken);
@@ -482,6 +484,21 @@ mod tests {
         table.heard(2, 20, frame(5, 2, (1, 2), whole(&[(8, 4)])));
         assert_eq!(table.renewed(2), Some(11));
         assert_eq!(table.taken(2), Some((5, 1)));
+    }
+
+    /// A part at the last `u32`, arriving in order, is no part a round of
+    /// at most that many has: the round is not taken whole, and nothing
+    /// wraps.
+    #[test]
+    fn a_part_at_the_last_u32_ends_no_round() {
+        let mut table = PeerTable::<u8, u32, u64>::new();
+        table.heard(2, 10, frame(5, 1, (0, 2), whole(&[(7, 4)])));
+        table.peers.get_mut(&2).expect("heard").taking = Some((1, u32::MAX));
+        let heard = table.heard(2, 11, frame(5, 1, (u32::MAX, u32::MAX), whole(&[(7, 4)])));
+        assert!(heard.is_some_and(|heard| !heard.refused));
+        assert_eq!(table.peers[&2].taking, None);
+        assert_eq!(table.taken(2), None);
+        assert_eq!(table.listed(2, &7, 4), None);
     }
 
     #[test]
