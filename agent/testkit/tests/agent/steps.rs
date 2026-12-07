@@ -21,14 +21,14 @@ mod kernels;
 mod scans;
 
 use crate::common::{
-    AGENT, ALICE, Actors, BOB, CALLER, COUNTER, GAS, LEDGER, MINTER, Node, Sessions, done, failed,
+    AGENT, ALICE, BOB, CALLER, COUNTER, Chips, GAS, LEDGER, MINTER, Node, Sessions, done, failed,
     install, ran, ran_done, refused, request, setup,
 };
 
 #[test]
 fn a_failed_step_consumes_its_input_and_later_steps_see_earlier_writes() {
-    let (actors, mut node, _, mut sessions) = setup();
-    let increment = actors.method(COUNTER, "increment");
+    let (chips, mut node, _, mut sessions) = setup();
+    let increment = chips.method(COUNTER, "increment");
     let result = node.batch(
         1,
         vec![
@@ -44,19 +44,19 @@ fn a_failed_step_consumes_its_input_and_later_steps_see_earlier_writes() {
     let (_, mark) = node.session(&Sessions::session(&ALICE)).unwrap();
     assert_eq!(mark.sequence, 3, "the failed request was consumed too");
     assert_eq!(
-        node.query(ALICE, COUNTER, actors.method(COUNTER, "value"), ().encode()),
+        node.query(ALICE, COUNTER, chips.method(COUNTER, "value"), ().encode()),
         Outcome::Done(8u64.encode())
     );
 }
 
 #[test]
 fn kinds_and_unserved_ids_are_enforced() {
-    let (actors, mut node, _, mut sessions) = setup();
+    let (chips, mut node, _, mut sessions) = setup();
     let result = node.batch(
         1,
         vec![
-            sessions.request(ALICE, COUNTER, actors.method(COUNTER, "sneaky"), ()),
-            sessions.request(ALICE, COUNTER, actors.method(COUNTER, "unserved"), ()),
+            sessions.request(ALICE, COUNTER, chips.method(COUNTER, "sneaky"), ()),
+            sessions.request(ALICE, COUNTER, chips.method(COUNTER, "unserved"), ()),
         ],
     );
     assert_eq!(
@@ -69,7 +69,7 @@ fn kinds_and_unserved_ids_are_enforced() {
         node.query(
             ALICE,
             COUNTER,
-            actors.method(COUNTER, "increment"),
+            chips.method(COUNTER, "increment"),
             1u64.encode()
         ),
         Outcome::Failed {
@@ -82,9 +82,9 @@ fn kinds_and_unserved_ids_are_enforced() {
 
 #[test]
 fn per_step_caps_fail_the_step_and_messages_reach_the_outbox() {
-    let (actors, mut node, _, mut sessions) = setup();
-    let fill = actors.method(COUNTER, "fill");
-    let spam = actors.method(COUNTER, "spam");
+    let (chips, mut node, _, mut sessions) = setup();
+    let fill = chips.method(COUNTER, "fill");
+    let spam = chips.method(COUNTER, "spam");
     let result = node.batch(
         1,
         vec![
@@ -108,11 +108,11 @@ fn per_step_caps_fail_the_step_and_messages_reach_the_outbox() {
 
 #[test]
 fn each_per_step_cap_holds_its_limit_and_fails_one_byte_past() {
-    let (actors, mut node, _, mut sessions) = setup();
-    let echo = actors.method(COUNTER, "echo");
-    let large = actors.method(COUNTER, "large");
-    let fill = actors.method(COUNTER, "fill");
-    let put_and_scan = actors.method(COUNTER, "put_and_scan");
+    let (chips, mut node, _, mut sessions) = setup();
+    let echo = chips.method(COUNTER, "echo");
+    let large = chips.method(COUNTER, "large");
+    let fill = chips.method(COUNTER, "fill");
+    let put_and_scan = chips.method(COUNTER, "put_and_scan");
     // Past 16 KiB, a byte vector encodes with a 4-byte length.
     let bytes = |encoded: usize| encoded - 4;
     let rows = |transform| Rows::Table { tag: 7, transform }.register();
@@ -156,8 +156,8 @@ fn each_per_step_cap_holds_its_limit_and_fails_one_byte_past() {
 
 #[test]
 fn an_ack_clears_the_outbox_through_its_sequence() {
-    let (actors, mut node, _, mut sessions) = setup();
-    let spam = actors.method(COUNTER, "spam");
+    let (chips, mut node, _, mut sessions) = setup();
+    let spam = chips.method(COUNTER, "spam");
     node.batch(1, vec![sessions.request(ALICE, COUNTER, spam, 3u32)]);
     let to = AgentId(5);
     let pending = |node: &Node| -> Vec<u64> {
@@ -189,21 +189,21 @@ fn an_ack_clears_the_outbox_through_its_sequence() {
 
 #[test]
 fn roles_nested_calls_cycles_and_attests() {
-    let (actors, mut node, _, mut sessions) = setup();
+    let (chips, mut node, _, mut sessions) = setup();
     let result = node.batch(
         1,
         vec![
-            sessions.request(BOB, LEDGER, actors.method(LEDGER, "mint"), (1u64, 10u64)),
-            sessions.request(ALICE, LEDGER, actors.method(LEDGER, "mint"), (1u64, 100u64)),
+            sessions.request(BOB, LEDGER, chips.method(LEDGER, "mint"), (1u64, 10u64)),
+            sessions.request(ALICE, LEDGER, chips.method(LEDGER, "mint"), (1u64, 100u64)),
             sessions.request(
                 ALICE,
                 CALLER,
-                actors.method(CALLER, "pay"),
+                chips.method(CALLER, "pay"),
                 ((LEDGER.0, 1u64), (2u64, 40u64)),
             ),
-            sessions.request(ALICE, CALLER, actors.method(CALLER, "recurse"), ()),
-            sessions.request(ALICE, LEDGER, actors.method(LEDGER, "audit"), vec![1u64, 2]),
-            sessions.request(ALICE, CALLER, actors.method(CALLER, "relay"), LEDGER.0),
+            sessions.request(ALICE, CALLER, chips.method(CALLER, "recurse"), ()),
+            sessions.request(ALICE, LEDGER, chips.method(LEDGER, "audit"), vec![1u64, 2]),
+            sessions.request(ALICE, CALLER, chips.method(CALLER, "relay"), LEDGER.0),
         ],
     );
     assert_eq!(failed(&result.steps[0]), Failure::Forbidden);
@@ -223,19 +223,19 @@ fn roles_nested_calls_cycles_and_attests() {
 
 #[test]
 fn a_call_that_cannot_get_a_machine_fails_the_step() {
-    let actors = Actors::load();
+    let chips = Chips::load();
     let mut node = Node::new();
     let mut kit = Model::new(AGENT);
-    let caller = node.add(&actors.caller);
+    let caller = node.add(&chips.caller);
     let installs: Vec<Input> = (100..170)
         .map(|instance| install(InstanceId(instance), caller))
         .collect();
     node.batch(0, installs);
     for instance in 100..170 {
-        kit.install(InstanceId(instance), &actors.caller, &[], &[])
+        kit.install(InstanceId(instance), &chips.caller, &[], &[])
             .unwrap();
     }
-    let hop = actors.method(CALLER, "hop");
+    let hop = chips.method(CALLER, "hop");
     let mut sessions = Sessions::new();
     let result = node.batch(
         1,
@@ -260,8 +260,8 @@ fn a_call_that_cannot_get_a_machine_fails_the_step() {
 /// the same prefix whatever gas it has beyond its budget.
 #[test]
 fn a_refine_dispatches_only_what_its_budget_can_finish() {
-    let (actors, node, _, mut sessions) = setup();
-    let increment = actors.method(COUNTER, "increment");
+    let (chips, node, _, mut sessions) = setup();
+    let increment = chips.method(COUNTER, "increment");
     let inputs: Vec<Input> = (0..10)
         .map(|_| sessions.request(ALICE, COUNTER, increment, 1u64))
         .collect();
@@ -290,8 +290,8 @@ fn a_refine_dispatches_only_what_its_budget_can_finish() {
 /// and decoding may take, traps at its start rather than run out partway.
 #[test]
 fn a_refine_given_less_gas_than_its_budget_traps() {
-    let (actors, node, _, mut sessions) = setup();
-    let increment = actors.method(COUNTER, "increment");
+    let (chips, node, _, mut sessions) = setup();
+    let increment = chips.method(COUNTER, "increment");
     let budget = 100_000_000;
     let work = node.budgeted_work(
         1,
@@ -311,20 +311,20 @@ fn a_refine_given_less_gas_than_its_budget_traps() {
 /// meters the same.
 #[test]
 fn a_step_whose_precompiles_overrun_the_budget_waits_or_fails() {
-    let (actors, mut node, _, _) = setup();
+    let (chips, mut node, _, _) = setup();
     let mut jam = Node::jam(true);
     for program in [
-        &actors.counter,
-        &actors.ledger,
-        &actors.checksum,
-        &actors.caller,
+        &chips.counter,
+        &chips.ledger,
+        &chips.checksum,
+        &chips.caller,
     ] {
         jam.add(program);
     }
     jam.state = node.state.clone();
     jam.version = node.version;
-    let increment = actors.method(COUNTER, "increment");
-    let hash = actors.method(COUNTER, "hash");
+    let increment = chips.method(COUNTER, "increment");
+    let hash = chips.method(COUNTER, "hash");
     // Forty rounds: forty-two compressions, the first round's three blocks
     // and one a round after.
     let hashing = |sequence| {
@@ -392,8 +392,8 @@ fn a_step_whose_precompiles_overrun_the_budget_waits_or_fails() {
 /// once.
 #[test]
 fn a_full_batch_of_small_steps_fits_the_default_budget() {
-    let (actors, mut node, _, _) = setup();
-    let increment = actors.method(COUNTER, "increment");
+    let (chips, mut node, _, _) = setup();
+    let increment = chips.method(COUNTER, "increment");
     let inputs: Vec<Input> = (1..=256)
         .map(|sequence| request(ALICE, sequence, COUNTER, increment, 1u64.encode()))
         .collect();
@@ -415,12 +415,12 @@ fn a_full_batch_of_small_steps_fits_the_default_budget() {
     assert!(taken * 5 < defaults::REFINE_GAS, "{taken}");
 }
 
-/// An actor's precompile calls cost it their price, as the testkit serves
+/// A chip's precompile calls cost it their price, as the testkit serves
 /// them, though the agent serves each by an exit.
 #[test]
 fn precompile_calls_cost_their_price() {
-    let (actors, mut node, mut kit, mut sessions) = setup();
-    let hash = actors.method(COUNTER, "hash");
+    let (chips, mut node, mut kit, mut sessions) = setup();
+    let hash = chips.method(COUNTER, "hash");
     let arguments = (vec![7u8; 1000], 20u32);
     let result = node.batch(
         1,
@@ -433,14 +433,14 @@ fn precompile_calls_cost_their_price() {
     assert_eq!(run.gas_used, expected.gas_used);
 }
 
-/// A workflow method runs in its actor's program, never as a handler: a
+/// A workflow method runs in its chip's program, never as a handler: a
 /// request naming one starts a workflow, whose first step follows it, a
 /// query naming one is unknown, and a call naming one traps.
 #[test]
 fn a_workflow_method_is_no_handler() {
-    let (actors, mut node, mut kit, mut sessions) = setup();
-    let tally = actors.method(LEDGER, "tally");
-    let ops = actors.method(COUNTER, "ops");
+    let (chips, mut node, mut kit, mut sessions) = setup();
+    let tally = chips.method(LEDGER, "tally");
+    let ops = chips.method(COUNTER, "ops");
     let call = (vec![(6u8, 0u32, 1u32)], (LEDGER.0, tally.0));
     let result = node.batch(
         1,
@@ -483,8 +483,8 @@ fn a_workflow_method_is_no_handler() {
 
 #[test]
 fn a_refine_stops_before_its_result_outgrows_the_cap() {
-    let (actors, mut node, _, mut sessions) = setup();
-    let echo = actors.method(COUNTER, "echo");
+    let (chips, mut node, _, mut sessions) = setup();
+    let echo = chips.method(COUNTER, "echo");
     let mut inputs: Vec<Input> = (0..80)
         .map(|_| sessions.request(ALICE, COUNTER, echo, vec![7u8; 64_000]))
         .collect();
@@ -503,10 +503,10 @@ fn a_refine_stops_before_its_result_outgrows_the_cap() {
 /// testkit keeps the same rows.
 #[test]
 fn committed_writes_leave_value_dirty_and_seed_rows() {
-    let (actors, mut node, mut kit, mut sessions) = setup();
-    let set = actors.method(COUNTER, "set_entries");
-    let entry = actors.method(COUNTER, "entry");
-    let entries = actors.method(COUNTER, "entries");
+    let (chips, mut node, mut kit, mut sessions) = setup();
+    let set = chips.method(COUNTER, "set_entries");
+    let entry = chips.method(COUNTER, "entry");
+    let entries = chips.method(COUNTER, "entries");
     let batches = [
         vec![(1u64, Some(10u64)), (2, Some(20)), (3, Some(30))],
         vec![(2, None), (3, Some(31)), (4, Some(40))],
@@ -586,10 +586,10 @@ fn committed_writes_leave_value_dirty_and_seed_rows() {
 
 #[test]
 fn state_the_agent_did_not_write_fails_only_the_steps_that_read_it() {
-    let (actors, mut node, _, mut sessions) = setup();
-    let increment = actors.method(COUNTER, "increment");
-    let mint = actors.method(LEDGER, "mint");
-    let holders = actors.method(LEDGER, "holders");
+    let (chips, mut node, _, mut sessions) = setup();
+    let increment = chips.method(COUNTER, "increment");
+    let mint = chips.method(LEDGER, "mint");
+    let holders = chips.method(LEDGER, "holders");
     node.batch(
         1,
         vec![
@@ -623,8 +623,8 @@ fn state_the_agent_did_not_write_fails_only_the_steps_that_read_it() {
         vec![
             sessions.request(ALICE, COUNTER, increment, 1u64),
             sessions.request(ALICE, LEDGER, holders, ()),
-            sessions.request(BOB, LEDGER, actors.method(LEDGER, "balance"), 1u64),
-            sessions.request(ALICE, LEDGER, actors.method(LEDGER, "balance"), 1u64),
+            sessions.request(BOB, LEDGER, chips.method(LEDGER, "balance"), 1u64),
+            sessions.request(ALICE, LEDGER, chips.method(LEDGER, "balance"), 1u64),
         ],
     );
     assert_eq!(failed(&result.steps[0]), Failure::Trapped, "a corrupt get");
@@ -637,17 +637,17 @@ fn state_the_agent_did_not_write_fails_only_the_steps_that_read_it() {
     assert_eq!(done::<u64>(&result.steps[3]), 10, "other rows still read");
 }
 
-/// One random request among the test actors' handlers.
+/// One random request among the test chips' handlers.
 fn input() -> impl Strategy<Value = (u8, u8, u64, u64)> {
     (0u8..19, 0u8..2, 0u64..200, 0u64..4)
 }
 
 /// The request `choice` picks: a handler, its caller, an amount and an
 /// account.
-fn chosen(actors: &Actors, sessions: &mut Sessions, choice: (u8, u8, u64, u64)) -> Input {
+fn chosen(chips: &Chips, sessions: &mut Sessions, choice: (u8, u8, u64, u64)) -> Input {
     let (handler, who, amount, account) = choice;
     let caller = if who == 0 { ALICE } else { BOB };
-    let m = |instance, name| actors.method(instance, name);
+    let m = |instance, name| chips.method(instance, name);
     match handler {
         0 => sessions.request(caller, COUNTER, m(COUNTER, "increment"), amount),
         1 => sessions.request(caller, COUNTER, m(COUNTER, "value"), ()),
@@ -702,12 +702,12 @@ proptest! {
         batches in prop::collection::vec(prop::collection::vec(input(), 1..6), 1..4),
         seed in any::<[u8; 32]>(),
     ) {
-        let (actors, mut node, mut kit, mut sessions) = setup();
+        let (chips, mut node, mut kit, mut sessions) = setup();
         for (number, choices) in batches.into_iter().enumerate() {
             let time = 1 + number as u64;
             let inputs: Vec<Input> = choices
                 .into_iter()
-                .map(|choice| chosen(&actors, &mut sessions, choice))
+                .map(|choice| chosen(&chips, &mut sessions, choice))
                 .collect();
             let result = node.apply(&node.seeded_work(time, seed, inputs.clone()));
             kit.batch(time, seed);

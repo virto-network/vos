@@ -59,7 +59,7 @@ fn agents_are_read_over_the_api() {
         .map(|_| Placed {
             agent: node.create_agent().unwrap().0,
             replicas: vec![1],
-            actor: "idle".into(),
+            chip: "idle".into(),
             instance: 1,
             leader: None,
         })

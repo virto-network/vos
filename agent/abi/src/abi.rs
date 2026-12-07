@@ -1,21 +1,21 @@
-//! The actor ABI: host calls from an actor's inner machine to the agent
+//! The chip ABI: host calls from a chip's inner machine to the agent
 //! program that hosts it.
 //!
-//! The ids are private to the agent and its actors, in a block that meets no
+//! The ids are private to the agent and its chips, in a block that meets no
 //! Gray Paper id, node extension or precompile.
 //!
 //! **Conventions,** for every operation below:
 //! - Arguments are in φ7 onwards, in the order listed; results replace φ7,
 //!   and φ8 where noted.
-//! - A buffer is an address and a length. One the actor cannot read, or for
+//! - A buffer is an address and a length. One the chip cannot read, or for
 //!   an output cannot write, fails the invocation.
 //! - Outputs copy at most the given capacity and return the whole length
-//!   in φ7, as the Gray Paper's `read` does: an actor whose buffer was short
+//!   in φ7, as the Gray Paper's `read` does: a chip whose buffer was short
 //!   calls again with a larger one, or from an offset where there is one.
 //! - A row operation names its [`Rows`] and a key, and the agent keys the
 //!   row itself: the struct state at [`crate::keys::instance_struct`], under
 //!   the empty key; a table's or committed map's row at its prefix and the
-//!   key under the table's [`crate::keys::Transform`]. So an actor reaches
+//!   key under the table's [`crate::keys::Transform`]. So a chip reaches
 //!   only its own state, and every row key stays prefix-free whatever bytes
 //!   it passes. A [`Rows`] the agent does not know, or a struct key that is
 //!   not empty, fails the invocation; an ordered key longer than
@@ -23,7 +23,7 @@
 //! - Each operation costs its price ([`price::of`]) plus
 //!   [`price::PER_BYTE`] for every byte copied either way, and a row
 //!   operation [`price::KEY_BYTE`] more for every byte of a key it
-//!   transforms or a scan returns, charged from the actor's frame before it
+//!   transforms or a scan returns, charged from the chip's frame before it
 //!   is served (a scan's output, before it is copied).
 //! - An id the agent does not serve, including every Gray Paper id and node
 //!   extension, costs [`price::OPERATION`], answers [`code::WHAT`] and
@@ -54,8 +54,8 @@ pub use vos_abi::abi::{INVOCATION_HEAP, Kind};
 /// The rows a row operation reaches, in its φ7.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Rows {
-    /// The instance's struct row: one row, under the empty key. No actor
-    /// of the SDK keeps one: its state is its tables' rows.
+    /// The instance's struct row: one row, under the empty key. No chip
+    /// of vos-chip keeps one: its state is its tables' rows.
     Struct,
     /// A table's rows, by its tag.
     Table { tag: u32, transform: Transform },
@@ -148,7 +148,7 @@ impl MergeRows {
 }
 
 /// An enum over host call ids, each variant its id, with `from_id` for an
-/// id an actor passes.
+/// id a chip passes.
 macro_rules! operations {
     (
         $(#[$meta:meta])*
@@ -184,7 +184,7 @@ macro_rules! operations {
 }
 
 operations! {
-    /// The actor ABI's operations, each by its host call's id.
+    /// The chip ABI's operations, each by its host call's id.
     pub enum Op {
         /// φ7 output, φ8 offset, φ9 capacity → φ7 the request's arguments'
         /// length.
@@ -220,7 +220,7 @@ operations! {
         /// or 0 for the table's first rows → φ7 the bytes written: whole rows
         /// back to back in the table's order (hash order for a hashed table,
         /// key order for an ordered one), each the SCALE encoding of `(key,
-        /// value)` as two byte vectors, the key as the actor wrote it. 0 when
+        /// value)` as two byte vectors, the key as the chip wrote it. 0 when
         /// no rows remain; [`code::FULL`] when the next row alone exceeds the
         /// capacity.
         Scan = 0x513,
@@ -425,7 +425,7 @@ pub const fn workflow_may_use(section: bool, op: Op) -> bool {
     }
 }
 
-/// Gas an operation costs the actor, charged before it is served: the
+/// Gas an operation costs the chip, charged before it is served: the
 /// operation's price, then [`price::PER_BYTE`] for every byte copied either
 /// way, and [`price::KEY_BYTE`] for every byte of a key a row operation
 /// transforms or a scan returns.
@@ -536,7 +536,7 @@ pub mod precompile {
     pub const WITNESS_INPUT: u64 = 0x401;
 
     /// A witness-input call's price to its kernel, before its bytes: the
-    /// copy into the kernel, as an actor's input costs.
+    /// copy into the kernel, as a chip's input costs.
     pub const WITNESS_INPUT_CALL: u64 = super::price::INPUT;
 
     /// A witness-input call's price for each byte it writes.

@@ -182,7 +182,7 @@ impl Node {
         Some(self.inner.run(agent)?.shared.state().applied)
     }
 
-    /// Install a package as `instance` of `agent`: the ELF its actor's
+    /// Install a package as `instance` of `agent`: the ELF its chip's
     /// crate built, from which the node derives its programs, stored and
     /// pooled, and its roles' bytes. The install is queued and answered
     /// with its derivation, encoded.

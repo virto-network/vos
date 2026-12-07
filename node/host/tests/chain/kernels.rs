@@ -14,8 +14,8 @@ pub struct Kernel {
 }
 
 impl Kernel {
-    fn load(prover: &Serial, actor: &str, method: &str) -> Self {
-        let blob = vos_testkit::programs::kernel(actor, method);
+    fn load(prover: &Serial, chip: &str, method: &str) -> Self {
+        let blob = vos_testkit::programs::kernel(chip, method);
         let program = prover.program(&blob).expect("the kernel's program id");
         Self { blob, program }
     }
@@ -26,7 +26,7 @@ impl Kernel {
     }
 }
 
-/// `balance`'s and the window actor's kernels at a cut, and the reader's
+/// `balance`'s and the window chip's kernels at a cut, and the reader's
 /// rootless `ordered`.
 pub struct Kernels {
     pub balance: Kernel,

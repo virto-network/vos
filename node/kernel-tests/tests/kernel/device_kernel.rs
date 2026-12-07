@@ -1,5 +1,5 @@
-//! A device kernel derived from an actor's ELF (`#[attestable(device)]`,
-//! the `device` test actor's `auth`, `just build-test-actors`): its device
+//! A device kernel derived from a chip's ELF (`#[attestable(device)]`,
+//! the `device` test chip's `auth`, `just build-test-chips`): its device
 //! shape holds no BLAKE2b and no AND table, since nothing its entry reaches
 //! makes BLAKE2b's call, and its traced run leaves the Poseidon2 io-hash of
 //! its return.
@@ -121,47 +121,47 @@ fn device_steps(blob: &[u8], input: &[u8], public: &[u8]) -> usize {
     trace.side_note.steps.len()
 }
 
-/// The credential statements written with the SDK (`light-node.md` §4.2,
+/// The credential statements written with vos-chip (`light-node.md` §4.2,
 /// the stock kernels of `vos-credentials`) run within 1.15× the hand-lean
-/// kernels' steps: auth beside the `device` actor's, the same credential
+/// kernels' steps: auth beside the `device` chip's, the same credential
 /// statement in its own layout (an eight-byte slot, a claim with no kind
-/// byte), and owner beside the `sdk-device` actor's `owner_lean`; a wrong
+/// byte), and owner beside the `chip-device` chip's `owner_lean`; a wrong
 /// claim traps each.
 #[test]
-fn sdk_form_kernels_run_within_the_lean_kernels_steps() {
+fn chip_form_kernels_run_within_the_lean_kernels_steps() {
     let lean = kernel("device", "auth");
     let (input, public) = vos_testkit::model::device_auth_input();
     let lean_auth = device_steps(&lean, &input, &public);
     let credentials = credentials();
-    let sdk = release(&credentials, "auth").0;
+    let chip = release(&credentials, "auth").0;
     let owner = release(&credentials, "owner").0;
     let (input, public) =
-        vos_testkit::model::device_sdk_auth_arguments(0x0123_4567, 0x1234_5678, &[0, 5, 17]);
-    let sdk_auth = device_steps(&sdk, &input, &public);
+        vos_testkit::model::device_chip_auth_arguments(0x0123_4567, 0x1234_5678, &[0, 5, 17]);
+    let chip_auth = device_steps(&chip, &input, &public);
     let (owner_input, owner_public) = vos_testkit::model::device_owner_arguments(0x0123_4567);
     let lean_owner = device_steps(
-        &kernel("sdk-device", "owner_lean"),
+        &kernel("chip-device", "owner_lean"),
         &owner_input,
         &owner_public,
     );
-    let sdk_owner = device_steps(&owner, &owner_input, &owner_public);
-    println!("auth: {sdk_auth} steps in SDK form, {lean_auth} by hand");
-    println!("owner: {sdk_owner} steps in SDK form, {lean_owner} by hand");
+    let chip_owner = device_steps(&owner, &owner_input, &owner_public);
+    println!("auth: {chip_auth} steps in chip form, {lean_auth} by hand");
+    println!("owner: {chip_owner} steps in chip form, {lean_owner} by hand");
     assert!(
-        20 * sdk_auth <= 23 * lean_auth,
-        "auth: {sdk_auth} against {lean_auth}"
+        20 * chip_auth <= 23 * lean_auth,
+        "auth: {chip_auth} against {lean_auth}"
     );
     assert!(
-        20 * sdk_owner <= 23 * lean_owner,
-        "owner: {sdk_owner} against {lean_owner}"
+        20 * chip_owner <= 23 * lean_owner,
+        "owner: {chip_owner} against {lean_owner}"
     );
-    assert!(sdk_auth < 1 << 11, "auth: {sdk_auth} steps");
+    assert!(chip_auth < 1 << 11, "auth: {chip_auth} steps");
     for field in [128, 64] {
         // The claim's `map_root`, then its `nullifier`.
         let mut wrong = input.clone();
         let at = wrong.len() - field;
         wrong[at] ^= 1;
-        assert!(trace_kernel(&sdk, &wrong, 50_000_000).is_err());
+        assert!(trace_kernel(&chip, &wrong, 50_000_000).is_err());
     }
     let mut wrong = owner_input.clone();
     wrong[32] ^= 1;
@@ -172,15 +172,15 @@ fn sdk_form_kernels_run_within_the_lean_kernels_steps() {
 /// a witness of another path shape too, and verifies against its claim's
 /// io-hash alone.
 #[test]
-fn sdk_form_kernels_prove_under_their_programs() {
+fn chip_form_kernels_prove_under_their_programs() {
     use vos_pvm_device::{FORMAT, Program, encode};
     use vos_pvm_recursion::masked::MaskRng;
     let full: Vec<usize> = (0..32).collect();
     let cases = [
         (
             "auth",
-            vos_testkit::model::device_sdk_auth_arguments(0x0101_0101, 0, &[]),
-            vos_testkit::model::device_sdk_auth_arguments(0x0202_0202, u32::MAX, &full),
+            vos_testkit::model::device_chip_auth_arguments(0x0101_0101, 0, &[]),
+            vos_testkit::model::device_chip_auth_arguments(0x0202_0202, u32::MAX, &full),
         ),
         (
             "owner",
@@ -219,7 +219,7 @@ fn sdk_form_kernels_prove_under_their_programs() {
 /// its reference program and its headroom, as its install derives them.
 fn release(elf: &[u8], method: &str) -> (Vec<u8>, Vec<u8>, u8) {
     let derived = vos_pvm_compiler::derive(elf).expect("derives");
-    let id = vos_testkit::programs::method(&derived.actor, method).0;
+    let id = vos_testkit::programs::method(&derived.chip, method).0;
     let kernel = derived
         .kernels
         .iter()
@@ -234,14 +234,14 @@ fn release(elf: &[u8], method: &str) -> (Vec<u8>, Vec<u8>, u8) {
     (kernel, reference, headroom)
 }
 
-/// The credential actor's ELF.
+/// The credential chip's ELF.
 fn credentials() -> Vec<u8> {
     std::fs::read(vos_testkit::programs::program_elf("vos-credentials"))
-        .expect("the credential actor")
+        .expect("the credential chip")
 }
 
 /// A device kernel's reference program returns its reference arguments:
-/// the `device` actor's, auth's reference statement in the hand-lean
+/// the `device` chip's, auth's reference statement in the hand-lean
 /// layout (`auth_reference`), and its program is the one those arguments
 /// size; the stock kernels' and `owner_lean`'s each give a program their
 /// own arguments prove under.
@@ -270,11 +270,11 @@ fn a_reference_program_returns_its_kernels_reference_arguments() {
     .expect("its program");
     assert_eq!(program.id(), sized.id());
     let credentials = credentials();
-    let sdk_device = vos_testkit::programs::package("sdk-device");
+    let chip_device = vos_testkit::programs::package("chip-device");
     for (elf, method) in [
         (&credentials, "auth"),
         (&credentials, "owner"),
-        (&sdk_device, "owner_lean"),
+        (&chip_device, "owner_lean"),
     ] {
         let (kernel, reference, headroom) = release(elf, method);
         let arguments = ReferenceProgram(&reference)
@@ -296,7 +296,7 @@ fn a_reference_program_returns_its_kernels_reference_arguments() {
         ReferenceProgram(&reference).arguments().unwrap()
     };
     assert_eq!(
-        reference(&sdk_device, "owner_lean"),
+        reference(&chip_device, "owner_lean"),
         reference(&credentials, "owner")
     );
 }
@@ -337,7 +337,7 @@ fn a_headroom_raises_every_log_size() {
 }
 
 /// `device_fits`: random witnesses of the stock kernels (a secret, a
-/// slot, siblings filled at random levels) and of the `device` actor's
+/// slot, siblings filled at random levels) and of the `device` chip's
 /// hand-lean `auth` run within the programs their references size, so
 /// every one proves under one program.
 #[test]
@@ -377,7 +377,7 @@ fn random_witnesses_fit_the_reference_programs() {
         let filled: Vec<usize> = (0..32).filter(|_| next() & 1 == 1).collect();
         for (name, program) in &programs {
             let input = match *name {
-                "auth" => vos_testkit::model::device_sdk_auth_arguments(seed, slot, &filled).0,
+                "auth" => vos_testkit::model::device_chip_auth_arguments(seed, slot, &filled).0,
                 "owner" => vos_testkit::model::device_owner_arguments(seed).0,
                 _ => vos_testkit::model::device_auth_arguments(seed, slot, &filled).0,
             };
@@ -388,7 +388,7 @@ fn random_witnesses_fit_the_reference_programs() {
     }
 }
 
-/// The `device` actor's release and its next one (`device-next`, its
+/// The `device` chip's release and its next one (`device-next`, its
 /// kernel written otherwise) are two programs of one statement: each runs
 /// on the other's arguments and states the same public parts, so the same
 /// io-hash and the same nullifier; their program ids differ.

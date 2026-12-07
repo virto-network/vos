@@ -102,14 +102,14 @@ fn pair_mark(node: &Node) -> Option<u64> {
 /// does not await is answered nothing.
 #[test]
 fn a_request_is_answered_in_the_outbox_whatever_its_outcome() {
-    let (actors, mut node, mut kit, _) = setup();
-    let increment = actors.method(COUNTER, "increment");
+    let (chips, mut node, mut kit, _) = setup();
+    let increment = chips.method(COUNTER, "increment");
     let bodies = [
         call(COUNTER, increment, 5u64, true),
         call(COUNTER, increment, u64::MAX, true),
-        call(LEDGER, actors.method(LEDGER, "mint"), (1u64, 10u64), true),
+        call(LEDGER, chips.method(LEDGER, "mint"), (1u64, 10u64), true),
         call(COUNTER, MethodId(999), (), true),
-        call(COUNTER, actors.method(COUNTER, "spam"), 2u32, true),
+        call(COUNTER, chips.method(COUNTER, "spam"), 2u32, true),
         call(COUNTER, increment, 1u64, false),
     ];
     let result = node.batch(1, messages(1, &bodies));
@@ -154,7 +154,7 @@ fn a_request_is_answered_in_the_outbox_whatever_its_outcome() {
     assert_eq!(node.value::<u64>(&keys::pair_out(SENDER)), Some(5));
     assert_eq!(pair_mark(&node), Some(6));
     assert_eq!(
-        node.query(ALICE, COUNTER, actors.method(COUNTER, "value"), ().encode()),
+        node.query(ALICE, COUNTER, chips.method(COUNTER, "value"), ().encode()),
         Outcome::Done(6u64.encode()),
         "the requests that ran"
     );
@@ -209,7 +209,7 @@ fn a_reply_is_consumed_in_its_pairs_order() {
 /// refused as any message is.
 #[test]
 fn a_message_failed_in_refine_is_consumed_and_answered() {
-    let (actors, mut node, mut kit, _) = setup();
+    let (chips, mut node, mut kit, _) = setup();
     let awaits = [Some(awaiting(1)), None];
     let result = node.batch(1, failures(5, &awaits[..1]));
     assert_eq!(refused(&result.steps[0]), Refusal::Sequence);
@@ -237,7 +237,7 @@ fn a_message_failed_in_refine_is_consumed_and_answered() {
         Some(Body::Reply { .. })
     ));
     assert_eq!(
-        node.query(ALICE, COUNTER, actors.method(COUNTER, "value"), ().encode()),
+        node.query(ALICE, COUNTER, chips.method(COUNTER, "value"), ().encode()),
         Outcome::Done(0u64.encode()),
         "nothing ran"
     );

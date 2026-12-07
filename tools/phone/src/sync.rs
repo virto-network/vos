@@ -1,7 +1,7 @@
 //! Sealed sync on the phone (`vos-phone sync`): PG6's 1 MiB catch-up, the
 //! device's part. Two devices, each a light node's store under one
 //! directory, paired in one device group over a scripted agent log
-//! (`group.rs`); the notes actor installed on both; the writer records a
+//! (`group.rs`); the notes chip installed on both; the writer records a
 //! mebibyte of titles in a fresh scope and pushes it sealed, the reader
 //! catches the scope up from its start: every envelope opened and its node
 //! applied through the merge entry, one synced batch a page. The agent is

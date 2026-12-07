@@ -3,8 +3,8 @@
 
 use alloc::vec::Vec;
 
-use vos_sdk::prelude::*;
-use vos_sdk::table::{FixedKey, TableKey};
+use vos_chip::prelude::*;
+use vos_chip::table::{FixedKey, TableKey};
 use vos_wire::personal::{DeviceId, KitEntry, NewKit, Pending, Signer};
 
 /// The control log's next index and its chain so far.

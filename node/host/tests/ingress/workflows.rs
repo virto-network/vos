@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// The rounds actor at the served agent, its tours asking a second agent's
+/// The rounds chip at the served agent, its tours asking a second agent's
 /// rounds.
 struct Tours {
     other: AgentId,
@@ -11,7 +11,7 @@ struct Tours {
 }
 
 impl Served {
-    /// Install the rounds actor with its workflows, and at a second agent
+    /// Install the rounds chip with its workflows, and at a second agent
     /// the rounds its tours ask and tell.
     fn tours(&self) -> Tours {
         let operator = self.operator();

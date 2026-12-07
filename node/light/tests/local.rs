@@ -1,4 +1,4 @@
-//! The light node's local actors as the app ships them, and what it keeps
+//! The light node's local chips as the app ships them, and what it keeps
 //! out of their state: the credential book and the device book read back
 //! and synced; an operation of a later release, or of a kind this build
 //! does not know, held, and the release's replayed once it is installed;
@@ -32,7 +32,7 @@ const BOOK: InstanceId = InstanceId(2);
 fn device_books() -> (Package, Package) {
     (
         common::package(programs::program_elf("vos-device-book"), 1),
-        common::package(programs::actor_elf("device-book-next"), 2),
+        common::package(programs::chip_elf("device-book-next"), 2),
     )
 }
 

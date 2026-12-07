@@ -6,7 +6,7 @@ package team.virto.vos.personal;
 import team.virto.s4.vos.Onion;
 
 /**
- * A home as the device reaches it: its space and handle, the agent holding its credential actor and
+ * A home as the device reaches it: its space and handle, the agent holding its credential chip and
  * `Homes` with the identity calls to it are signed for, their instances, and its onions (a home is
  * onion-only).
  */

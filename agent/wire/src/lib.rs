@@ -1,9 +1,9 @@
-//! The node's formats and the stock actors' messages: a refine's batch
+//! The node's formats and the stock chips' messages: a refine's batch
 //! ([`batch`]), the apply of its result ([`apply`]), a work package
 //! ([`package`]), a node's ingress ([`ingress`]) and its peers' messages
-//! ([`peer`]); and the messages of the credential actor ([`credentials`]),
+//! ([`peer`]); and the messages of the credential chip ([`credentials`]),
 //! the personal agent ([`personal`]), the homes ([`homes`]), the books
-//! ([`books`]) and the ledger ([`payments`]). The actor ABI they are built on is `vos-agent-abi`'s.
+//! ([`books`]) and the ledger ([`payments`]). The chip ABI they are built on is `vos-agent-abi`'s.
 //!
 //! Everything here is SCALE-coded with the workspace codec, the encoding JAM
 //! uses.
@@ -12,17 +12,17 @@
 
 extern crate alloc;
 
-/// The method ids of an actor's handlers, each a constant named after its
+/// The method ids of a chip's handlers, each a constant named after its
 /// handler, and [`ALL`](personal::method::ALL) with their names: what host
-/// code calls an actor with or compares a call's method to, each name held
-/// to the built actor by the test that resolves it there (`vos-testkit`'s
+/// code calls a chip with or compares a call's method to, each name held
+/// to the built chip by the test that resolves it there (`vos-testkit`'s
 /// `methods` test), so a handler renamed fails that test.
 macro_rules! methods {
     ($($id:ident = $name:literal;)*) => {
         $(
             #[doc = concat!("`", $name, "`.")]
             pub const $id: vos_agent_abi::ids::MethodId =
-                vos_agent_abi::ids::MethodId(vos_sdk_macros::method_id!($name));
+                vos_agent_abi::ids::MethodId(vos_chip_macros::method_id!($name));
         )*
         /// Every id above, by its handler's name.
         pub const ALL: &[(&str, vos_agent_abi::ids::MethodId)] = &[$(($name, $id)),*];

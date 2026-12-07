@@ -7,11 +7,11 @@
 
 use alloc::vec::Vec;
 
-use vos_sdk::context::{Method, Never};
-use vos_sdk::prelude::*;
+use vos_chip::context::{Method, Never};
+use vos_chip::prelude::*;
 use vos_wire::personal::PersonalError;
 
-/// `Homes`, named only as the actor these messages go to.
+/// `Homes`, named only as the chip these messages go to.
 pub enum Homes {}
 
 /// The claim was taken: the agent is assigned.
@@ -45,7 +45,7 @@ pub struct Rekey {
 macro_rules! sent {
     ($message:ident, $id:ident) => {
         impl Method for $message {
-            type Actor = Homes;
+            type Chip = Homes;
             const ID: u32 = vos_wire::homes::method::$id.0;
             type Reply = ();
             type Error = Never;

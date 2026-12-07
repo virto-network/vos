@@ -11,7 +11,7 @@ use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::{Encode, SpaceId, WindowClock, keys};
 use vos_checker::calls::done;
 use vos_checker::hooks::carries;
-use vos_checker::programs::actor;
+use vos_checker::programs::chip;
 use vos_node::peer::Refusal as PeerRefusal;
 use vos_node::store::EntryKind;
 use vos_node::{CallError, Hooks, Node, Reply, Space};
@@ -325,7 +325,7 @@ fn a_record_reaches_a_node_that_was_down_from_a_replica() {
 #[test]
 fn a_replica_with_another_agent_program_refuses_the_group() {
     // Node 3 runs another program as its agent program.
-    let counter = actor("counter");
+    let counter = chip("counter");
     let cluster = Cluster::tuned(3, move |number, config| {
         if number == 3 {
             config.agent = counter.clone();

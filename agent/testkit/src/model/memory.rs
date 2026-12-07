@@ -1,5 +1,5 @@
-//! An actor's memory as the model reads and writes it, at its price, the
-//! rows its keys name, and what is served beside the actor ABI.
+//! A chip's memory as the model reads and writes it, at its price, the
+//! rows its keys name, and what is served beside the chip ABI.
 
 use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest};
@@ -24,7 +24,7 @@ pub(crate) fn held(key: &[u8], value: &[u8]) -> Result<Vec<u8>, Failure> {
 }
 
 /// The agent-relative key of the row an operation names, by the register
-/// `rows` and the actor's key at `address`/`len`. The testkit models no
+/// `rows` and the chip's key at `address`/`len`. The testkit models no
 /// merge lane: a merge field's rows trap, before the key is read, as a
 /// command's or a workflow's do in the agent.
 pub(crate) fn row(
@@ -54,7 +54,7 @@ pub(crate) fn read_key(machine: &mut Machine, address: u64, len: u64) -> Result<
 }
 
 /// Serve a precompile as the agent serves its machines': the node's price,
-/// then its work on the actor's memory.
+/// then its work on the chip's memory.
 pub(crate) fn precompile(machine: &mut Machine, id: u64) -> Result<(), Failure> {
     if !machine.charge(vos_pvm::precompile::price(id).unwrap_or(0)) {
         return Err(Failure::OutOfGas);
@@ -208,7 +208,7 @@ pub(crate) fn random(seed: &[u8; 32], step: u32, draw: u64) -> [u8; 32] {
         .into()
 }
 
-/// The actor's bytes at `address`, at most `limit` of them; an unreadable
+/// The chip's bytes at `address`, at most `limit` of them; an unreadable
 /// buffer traps and a longer one exceeds a cap.
 pub(crate) fn read(
     machine: &mut Machine,

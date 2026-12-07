@@ -60,7 +60,7 @@ pub const LOCAL: AgentId = AgentId(1);
 /// The most bytes of arguments a call takes: its node, sealed with its
 /// writer's view and `seen` positions, fits one envelope
 /// ([`crate::sealed::MAX_BODY`]) with room for its parents. Larger objects
-/// are chunked by the actor, an operation a chunk.
+/// are chunked by the chip, an operation a chunk.
 pub const MAX_ARGUMENTS: usize = 48 << 10;
 
 /// A local node sealed for its push: the epoch it was sealed under, and
@@ -924,7 +924,7 @@ fn unexpected() -> Error {
     Error::Fault(Fault::Agent("its output is not one step".into()))
 }
 
-/// The release of the actor installed at `instance`, if one is.
+/// The release of the chip installed at `instance`, if one is.
 fn release(snapshot: &Snapshot, instance: InstanceId) -> Result<Option<u32>, Error> {
     match snapshot.get(&keys::release(instance))? {
         Some(bytes) => Ok(Some(

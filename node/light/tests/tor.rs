@@ -56,7 +56,7 @@ struct Gateway {
     onions: Mutex<Vec<Onion>>,
     /// What the client told the dialer of its dormancy, in order.
     dormant: Mutex<Vec<bool>>,
-    /// The credential actor's feed, which `feed` answers three changes a
+    /// The credential chip's feed, which `feed` answers three changes a
     /// page.
     feed: Mutex<Vec<Change>>,
 }

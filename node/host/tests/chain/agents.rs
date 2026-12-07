@@ -18,7 +18,7 @@ use vos_agent_abi::Encode;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, RequestId, Session};
 use vos_agent_abi::result::{Attest, Outcome, Step};
 use vos_agent_abi::vos_anchor::VenueId;
-use vos_checker::programs::{actor, method};
+use vos_checker::programs::{chip, method};
 use vos_tree::{Blake2b, Hasher};
 use vos_wire::batch::Request;
 use vos_wire::peer::NodeNumber;
@@ -29,7 +29,7 @@ use crate::support::{READER, agent_with, call, reader_agent, results};
 pub const BALANCE: InstanceId = InstanceId(3);
 pub const WINDOW: InstanceId = InstanceId(4);
 const REPLICAS: [NodeNumber; 3] = [1, 2, 3];
-/// The window actor's pair: its currency, and the journal its aggregate
+/// The window chip's pair: its currency, and the journal its aggregate
 /// rows are kept in.
 const CURRENCY: u32 = 840;
 const AGGREGATE: JournalId = JournalId([0; 16]);
@@ -212,7 +212,7 @@ impl Agents {
             session(cluster, agents.balance, 1),
             1,
             BALANCE,
-            method(&actor("balance"), "set"),
+            method(&chip("balance"), "set"),
             balances().encode(),
         );
         assert!(matches!(
@@ -223,7 +223,7 @@ impl Agents {
             session(cluster, agents.window, 1),
             1,
             WINDOW,
-            method(&actor("window"), "put"),
+            method(&chip("window"), "put"),
             window_accounts().encode(),
         );
         assert!(matches!(
@@ -256,7 +256,7 @@ impl Agents {
                 session(cluster, self.balance, window + 100),
                 1,
                 BALANCE,
-                method(&actor("balance"), "at_least_at_cut"),
+                method(&chip("balance"), "at_least_at_cut"),
                 arguments,
             ),
         )
@@ -287,7 +287,7 @@ impl Agents {
                 session(cluster, self.window, window + 200),
                 1,
                 WINDOW,
-                method(&actor("window"), "settle_at_cut"),
+                method(&chip("window"), "settle_at_cut"),
                 arguments,
             ),
         )
@@ -330,7 +330,7 @@ impl Agents {
             session(cluster, self.reader, 300),
             1,
             READER,
-            method(&actor("reader"), "attest_plain"),
+            method(&chip("reader"), "attest_plain"),
             arguments,
         );
         assert!(matches!(

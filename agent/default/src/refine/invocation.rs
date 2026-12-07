@@ -1,6 +1,6 @@
-//! One step's invocation: an actor's handler or a workflow's machine, run
+//! One step's invocation: a chip's handler or a workflow's machine, run
 //! against the step's overlays, with its nested calls, and every operation
-//! of the actor ABI served.
+//! of the chip ABI served.
 
 mod ended;
 mod kernel;
@@ -241,7 +241,7 @@ impl<'a> Invocation<'a> {
         }
     }
 
-    /// An instance's installed record: actors cannot write system keys,
+    /// An instance's installed record: chips cannot write system keys,
     /// so the refine's committed writes and applied state hold it.
     fn installed(&self, instance: InstanceId) -> Result<Rc<Installed>, Failure> {
         self.base.installed(instance)?.ok_or(Failure::Unknown)

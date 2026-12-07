@@ -1,6 +1,6 @@
 //! Personal agents (`light-node.md` §3.3–§3.7) at scale: `N` agents, each
 //! with `Personal` installed and claimed by a home's stand-in (the `home`
-//! test actor, in an agent of its own granted the role `homes`, sending the
+//! test chip, in an agent of its own granted the role `homes`, sending the
 //! claim `Homes` sends, without a member's proof) for a test
 //! device whose sync and admin keys the harness derives from the seed.
 //! Each device then wakes every period, a new session each time, and sends
@@ -250,7 +250,7 @@ pub fn create(inventory: &Inventory, request: &Request) -> Result<Personals, Str
     let home_placed = Placed {
         agent: home.0,
         replicas,
-        actor: "home".into(),
+        chip: "home".into(),
         instance: INSTANCE,
         leader: None,
     };

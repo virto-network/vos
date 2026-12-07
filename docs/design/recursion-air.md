@@ -27,7 +27,7 @@ verifier, and the gates its build passed.
   `recursion` test's (`just gate`), the fixtures' gas `vos-statement`'s
   `fixtures` test's (`just check`); the window kernel's segments,
   leaves, folds and wrap the node side's `vos-kernel-tests`' (the window
-  kernel is a test actor's, which a tree of `pvm/` alone does not
+  kernel is a test chip's, which a tree of `pvm/` alone does not
   hold).
 - **Paths:**
   - `P` = vos-core's `pvm/proof` (at `b5d42dc2`);
@@ -564,7 +564,7 @@ Every leaf has the recursion AIR's 458 columns; what varies is the rows.
 | window kernel, segment FRI fold step 3 | 8,009 | 53,036 / 109,569 / 46,080 | 2^16 / 2^17 / 2^16 | 33.2M | same | same |
 | full 25-chip shape, class 1 sizes | 8,024 | 59,396 / 101,336 / 46,440 | 2^16 / 2^17 / 2^16 | 33.2M | 0.6–1.4 GiB | 1.2–2.6 s |
 | solvency predicate, 32k cut (39 queries, pre-hardening) | 4,538 | 38,911 / 70,235 / 25,233 | 2^16 / 2^17 / 2^15 | 31.4M | 0.6–1.3 GiB | 1.1–2.5 s |
-| `areas`, a predicate-like kernel (the `kernels` actor), class 0, its leaf [measured] | 23 chips | 56,698 / 101,510 / 46,040 | 2^16 / 2^17 / 2^16 | 33.2M | 0.92 GiB of heap | 1.4–1.5 s [measured] |
+| `areas`, a predicate-like kernel (the `kernels` chip), class 0, its leaf [measured] | 23 chips | 56,698 / 101,510 / 46,040 | 2^16 / 2^17 / 2^16 | 33.2M | 0.92 GiB of heap | 1.4–1.5 s [measured] |
 
 - **Against the segment:** the kernel's segment commits 230.4M cells at the
   32k cut [model, the Appendix]: the leaf is **0.14×** in cells, as the AIR

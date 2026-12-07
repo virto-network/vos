@@ -5,7 +5,7 @@
 //! kernel's proof starts at the image root its install recorded and ends at
 //! the halt address exactly when it halts.
 //!
-//! The kernels are the `kernels` test actor's (`just build-test-actors`),
+//! The kernels are the `kernels` test chip's (`just build-test-chips`),
 //! run live on the agent's reference model, which the agent's own tests
 //! hold the agent to.
 
@@ -282,7 +282,7 @@ mod refused {
     }
 }
 
-/// The `kernels` actor installed on the agent's reference model.
+/// The `kernels` chip installed on the agent's reference model.
 fn kernels() -> Model {
     let mut kit = Model::new(AgentId(7));
     kit.install_derived(Target::Vos, InstanceId(9), &derived("kernels"), &[])
@@ -290,7 +290,7 @@ fn kernels() -> Model {
     kit
 }
 
-/// The derivation an install of the `kernels` actor records.
+/// The derivation an install of the `kernels` chip records.
 fn install() -> &'static vos_agent_abi::records::Derivation {
     static DERIVATION: OnceLock<vos_agent_abi::records::Derivation> = OnceLock::new();
     DERIVATION.get_or_init(|| derived("kernels").derivation())
@@ -309,7 +309,7 @@ fn kernel_blob(program: ProgramHash) -> Vec<u8> {
 /// The attests of one live run of `check`: each kernel's on `values`.
 fn live_attests(values: &[u64]) -> Vec<Attest> {
     let mut kit = kernels();
-    let check = method(&derived("kernels").actor, "check");
+    let check = method(&derived("kernels").chip, "check");
     let step = kit.command(
         Principal::Client([1; 32]),
         InstanceId(9),

@@ -121,7 +121,7 @@ order_delta = both_real · order_val                            # =0 off real→
   since a field-wrapped negative ≈ p−small ≈ 2^31 needs 31 bits → rejected).
 - **28-bit bound is load-bearing**: it must remain comfortably below the M31
   modulus so a wrapped negative cannot alias a valid small positive. The
-  canonical actor-proof budget admits fewer than 100M steps, which is `< 2^27`;
+  canonical program-proof budget admits fewer than 100M steps, which is `< 2^27`;
   register/address deltas are smaller still.
 
 **Degree:** `both_real·key_same·ts_diff` is degree 4. These chips keep

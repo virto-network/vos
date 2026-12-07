@@ -8,8 +8,8 @@ use super::*;
 /// earlier ones included; the testkit agrees.
 #[test]
 fn a_scan_runs_in_its_tables_order_from_any_cursor() {
-    let (actors, mut node, mut kit, mut sessions) = setup();
-    let scan = actors.method(COUNTER, "put_and_scan");
+    let (chips, mut node, mut kit, mut sessions) = setup();
+    let scan = chips.method(COUNTER, "put_and_scan");
     let keys = vec![
         vec![4u8, 1],
         vec![4, 2],
@@ -69,8 +69,8 @@ fn a_scan_runs_in_its_tables_order_from_any_cursor() {
 /// table takes it. The testkit agrees.
 #[test]
 fn an_ordered_key_past_its_cap_fails_the_step() {
-    let (actors, mut node, mut kit, mut sessions) = setup();
-    let scan = actors.method(COUNTER, "put_and_scan");
+    let (chips, mut node, mut kit, mut sessions) = setup();
+    let scan = chips.method(COUNTER, "put_and_scan");
     let rows = |transform| Rows::Table { tag: 7, transform }.register();
     let long = vec![9u8; cap::ORDERED_KEY + 1];
     let cases = [
@@ -118,9 +118,9 @@ fn an_ordered_key_past_its_cap_fails_the_step() {
 /// small for one is `FULL`. The testkit agrees.
 #[test]
 fn rows_at_their_caps_scan_back_in_a_later_batch() {
-    let (actors, mut node, mut kit, mut sessions) = setup();
-    let store = actors.method(COUNTER, "store");
-    let scan = actors.method(COUNTER, "scan_rows");
+    let (chips, mut node, mut kit, mut sessions) = setup();
+    let store = chips.method(COUNTER, "store");
+    let scan = chips.method(COUNTER, "scan_rows");
     let tables = [
         (
             Rows::Table {
@@ -207,31 +207,31 @@ fn rows_at_their_caps_scan_back_in_a_later_batch() {
 /// order, a committed map in its own. The testkit agrees.
 #[test]
 fn rows_iterate_in_order_across_refills() {
-    let (actors, mut node, mut kit, mut sessions) = setup();
+    let (chips, mut node, mut kit, mut sessions) = setup();
     let count = 300u64;
     let entries: Vec<(u64, Option<u64>)> = (0..count).map(|key| (key * 7, Some(key))).collect();
     let accounts: Vec<(u64, u64)> = (0..count).map(|id| (id * 11, id + 1)).collect();
     let writes = [
         (
             COUNTER,
-            actors.method(COUNTER, "fill"),
+            chips.method(COUNTER, "fill"),
             (count as u32, 8u32).encode(),
         ),
         (
             COUNTER,
-            actors.method(COUNTER, "set_entries"),
+            chips.method(COUNTER, "set_entries"),
             entries.encode(),
         ),
-        (LEDGER, actors.method(LEDGER, "mint_all"), accounts.encode()),
+        (LEDGER, chips.method(LEDGER, "mint_all"), accounts.encode()),
     ];
     let reads = [
-        (COUNTER, actors.method(COUNTER, "blob_keys"), ().encode()),
+        (COUNTER, chips.method(COUNTER, "blob_keys"), ().encode()),
         (
             COUNTER,
-            actors.method(COUNTER, "entries"),
+            chips.method(COUNTER, "entries"),
             None::<u64>.encode(),
         ),
-        (LEDGER, actors.method(LEDGER, "holders"), ().encode()),
+        (LEDGER, chips.method(LEDGER, "holders"), ().encode()),
     ];
     let request =
         |sessions: &mut Sessions,
@@ -291,8 +291,8 @@ fn rows_iterate_in_order_across_refills() {
 /// of the struct fails the invocation; the testkit agrees.
 #[test]
 fn rows_the_agent_does_not_know_fail_the_invocation() {
-    let (actors, mut node, mut kit, mut sessions) = setup();
-    let scan = actors.method(COUNTER, "put_and_scan");
+    let (chips, mut node, mut kit, mut sessions) = setup();
+    let scan = chips.method(COUNTER, "put_and_scan");
     let table = Rows::Table {
         tag: 7,
         transform: Transform::Hashed,

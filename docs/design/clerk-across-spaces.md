@@ -2,8 +2,8 @@
 
 A plan of record [proposed]: the Clerk (cipher-clerk v0.4.0) inside a VOS
 space, payments between two spaces, and windows that settle at the
-spaces' venue by statement. Not built; the `window` test actor
-(`agent/test-actors/window`) models its statement.
+spaces' venue by statement. Not built; the `window` test chip
+(`agent/test-chips/window`) models its statement.
 
 It builds on what exists:
 - **the statements:** a kernel's final proof, masked (format 39), over
@@ -50,7 +50,7 @@ carried commitment (C.4).
 
 ## C.1 The Clerk agent in one space
 
-- **Storage:** a `LedgerState` over the SDK's `CommittedMap`s, one table
+- **Storage:** a `LedgerState` over vos-chip's `CommittedMap`s, one table
   per record kind, with point keys only.
 - **Authority from ingress:**
   - an owner is derived from an encoded origin (a kind tag plus an id),
@@ -132,7 +132,7 @@ carried commitment (C.4).
   rows at one anchored cut. No old tree or anchor is kept; the
   creation-window stamp is not needed. cipher-clerk's `NetFlow` gains it,
   or is wrapped.
-  - **The model** (the `window` test actor): the pair's two aggregate
+  - **The model** (the `window` test chip): the pair's two aggregate
     rows, an outgoing and an incoming pseudo-account in one aggregate
     journal, their ids derived from the peer and the currency;
     `c = BLAKE2b-256(domain ‖ peer ‖ currency ‖ salt ‖ out_dr ‖ out_cr ‖
@@ -148,7 +148,7 @@ carried commitment (C.4).
     handler keys `c` by the statement's space, which `S_w` binds.
   - **The library change:** cipher-clerk's `settlement::window(space,
     anchor_i, anchor_j, reads)` takes two anchors and per-journal rows;
-    the test actor nets the delta itself. The window is to take one cut,
+    the test chip nets the delta itself. The window is to take one cut,
     the pair's aggregate rows and a carried state (the totals, the
     sequence number, the salts), refuse a total below the carried one,
     drop `RowsOutOfOrder` and the anchors from `NetFlow`, and keep its

@@ -117,7 +117,7 @@ pub(super) fn kernel(
 
 /// The data a kernel keeps of `elf`, `objects` the ranges it reaches, the
 /// rest zeros: the read-only data as long as its last object, in as many
-/// zones as the actor's, so the read-write data stays where it was
+/// zones as the chip's, so the read-write data stays where it was
 /// linked; the read-write data's initialized part as far as its last
 /// object reaches.
 fn reached_data(

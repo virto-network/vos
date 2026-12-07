@@ -7,12 +7,12 @@ use crate::ids::{MethodId, ProgramHash};
 use crate::{Decode, Encode};
 
 /// The programs a node derived from a package's ELF at its install, by
-/// their hashes: the actor's program, which holds its handlers and its
+/// their hashes: the chip's program, which holds its handlers and its
 /// workflows, a kernel for each attestable method, by method in ascending
 /// order, and each device kernel's reference program, likewise; their
 /// provenance, the ELF's hash, the names of its temporary symbols left
 /// out (`vos_pvm_compiler::Derived::elf`), and the version of the
-/// transpiler that derived them; and the pages of the actor's heap its
+/// transpiler that derived them; and the pages of the chip's heap its
 /// program leaves out. The same ELF and version derive the same bytes on
 /// any machine.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
@@ -21,7 +21,7 @@ pub struct Derivation {
     pub kernels: Vec<Kernel>,
     pub elf: [u8; 32],
     pub transpiler: u32,
-    /// The pages of the actor's heap past its program's read-write data,
+    /// The pages of the chip's heap past its program's read-write data,
     /// which a workflow's machine maps there: a handler and a kernel run
     /// on the heap their programs hold, a workflow on the whole.
     pub heap: u32,
@@ -149,7 +149,7 @@ pub const MAX_CLASSES: usize = 4;
 
 impl Derivation {
     /// The derivation of the package whose ELF's hash is `elf`
-    /// (`vos_pvm_compiler::Derived::elf`): its actor's program and each
+    /// (`vos_pvm_compiler::Derived::elf`): its chip's program and each
     /// attestable method's kernel, by the method's id, with its shape, by
     /// the kernel's position, as version `transpiler` derived them, each
     /// named by its hash, and the `heap` pages its program leaves out. The
@@ -162,7 +162,7 @@ impl Derivation {
     /// kernel, which a derivation never makes.
     pub fn new(
         elf: [u8; 32],
-        actor: &[u8],
+        chip: &[u8],
         kernels: &[(u32, Vec<u8>)],
         shapes: &[Shape],
         references: &[(u32, Vec<u8>, u8)],
@@ -171,7 +171,7 @@ impl Derivation {
     ) -> Self {
         assert_eq!(kernels.len(), shapes.len(), "a shape a kernel");
         Self {
-            program: ProgramHash::of(actor),
+            program: ProgramHash::of(chip),
             kernels: kernels
                 .iter()
                 .zip(shapes)
@@ -219,7 +219,7 @@ impl Derivation {
         })
     }
 
-    /// Every program it derived, the actor's first, then the kernels', then
+    /// Every program it derived, the chip's first, then the kernels', then
     /// the references': what its agent pins.
     pub fn programs(&self) -> impl Iterator<Item = ProgramHash> + '_ {
         core::iter::once(self.program)

@@ -216,27 +216,27 @@ fn previous(over: Option<&Installed>, installed: &Installed, now: u64) -> Vec<Pr
     previous
 }
 
-/// The row naming the agent's credential actor that an install of
+/// The row naming the agent's credential chip that an install of
 /// `schema` at `instance` writes, if it is one; or its failure,
-/// [`Failure::Credentials`]: a second credential actor at another
-/// instance, the actor's instance replaced by a program that is not one,
-/// or a guard naming a stock kernel in an agent with no credential actor.
+/// [`Failure::Credentials`]: a second credential chip at another
+/// instance, the chip's instance replaced by a program that is not one,
+/// or a guard naming a stock kernel in an agent with no credential chip.
 fn credentials(
     base: &Base,
     instance: InstanceId,
     schema: &Schema,
 ) -> Result<Option<Write>, Outcome> {
     let refused = || Outcome::failed(Failure::Credentials);
-    let actor = match base.read(&keys::credentials()) {
+    let chip = match base.read(&keys::credentials()) {
         Ok(row) => row
             .map(|bytes| InstanceId::decode_exact(&bytes).ok_or(Corrupt))
             .transpose(),
         Err(corrupt) => Err(corrupt),
     }
     .map_err(|_| Outcome::failed(Failure::Trapped))?;
-    match actor {
-        Some(actor) if actor != instance && schema.credentials => Err(refused()),
-        Some(actor) if actor == instance && !schema.credentials => Err(refused()),
+    match chip {
+        Some(chip) if chip != instance && schema.credentials => Err(refused()),
+        Some(chip) if chip == instance && !schema.credentials => Err(refused()),
         None if schema.guards_stock() && !schema.credentials => Err(refused()),
         None if schema.credentials => Ok(Some(Write {
             key: keys::credentials(),
@@ -246,11 +246,11 @@ fn credentials(
     }
 }
 
-/// The row naming the actor that declares the agent's admission, which an
+/// The row naming the chip that declares the agent's admission, which an
 /// install of `schema` at `instance` writes, if it declares one; or its
-/// failure, [`Failure::Admission`]: a second declaring actor at another
-/// instance, or the declaring actor's instance replaced by a program that
-/// declares none. An install over the declaring actor writes the row
+/// failure, [`Failure::Admission`]: a second declaring chip at another
+/// instance, or the declaring chip's instance replaced by a program that
+/// declares none. An install over the declaring chip writes the row
 /// again, with what it asks now.
 fn admission(base: &Base, instance: InstanceId, schema: &Schema) -> Result<Option<Write>, Outcome> {
     let recorded = base
@@ -325,7 +325,7 @@ fn host_target(base: &Base) -> Option<Target> {
 /// install, on a host serving `host` alone, or any: its target is the
 /// agent's and the host's, or it fails `Target`; each kernel is
 /// bound to an attestable method, every attestable method has exactly one,
-/// and every role name is mapped, read from the actor program's schema, or
+/// and every role name is mapped, read from the chip program's schema, or
 /// it fails `Unknown`; its statics are within its target's limits
 /// ([`within`]), or it fails `Cap`. A refusal against the target says why
 /// in its detail ([`Refused`]).

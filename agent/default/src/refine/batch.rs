@@ -354,7 +354,7 @@ pub(crate) fn run_batch(base: &mut Base, batch: Batch) -> ResultWriter {
         }
         if admin {
             // An admin step may change installed records, and the
-            // credential actor.
+            // credential chip.
             base.installed.borrow_mut().clear();
             *base.ring.borrow_mut() = None;
         }

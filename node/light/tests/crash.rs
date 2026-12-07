@@ -1,7 +1,7 @@
 //! A light node killed mid-operation reopens on one prefix of its
-//! operations, each whole: the child installs the notes actor and calls a
+//! operations, each whole: the child installs the notes chip and calls a
 //! merge handler in a loop, call `n` setting count `n` to `n`, each a node
-//! of the actor's scope, and reports each call it committed; the store,
+//! of the chip's scope, and reports each call it committed; the store,
 //! reopened after the kill (and in later rounds a tear of the journal's
 //! tail, as a power loss could leave it), holds the nodes of the first
 //! calls and their counts, no more and no fewer.
@@ -29,7 +29,7 @@ const TEAR: u64 = 512;
 /// `TEAR` bytes reaches at most `TEAR / 32` operations.
 const TEAR_REACH: u64 = TEAR / 32;
 
-/// The child: install the notes actor if this store has not, then call it
+/// The child: install the notes chip if this store has not, then call it
 /// in a loop, reporting each call's number once committed.
 fn writer(dir: &Path) {
     let (agent, notes) = (common::agent(), common::notes());

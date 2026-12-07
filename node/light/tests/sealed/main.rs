@@ -1,5 +1,5 @@
 //! Sealed sync (`light-node.md` §3.6) against `Personal` in a home: paired
-//! phones' local actors syncing through sealed envelopes, each pushed
+//! phones' local chips syncing through sealed envelopes, each pushed
 //! under the confirmed epoch and read by its cursor; and the §8 scenarios
 //! naming it: a push resealed only after `StaleEpoch` (A8, A10), retries
 //! deduplicated (A10), forged and replayed envelopes (B5), archives pushed
@@ -175,7 +175,7 @@ impl Link for HomeLink<'_> {
 }
 
 /// A home claimed by phone 1 and `count - 1` more phones paired and
-/// confirmed, each past its probation, the notes actor installed on each
+/// confirmed, each past its probation, the notes chip installed on each
 /// as [`NOTES`] and its scope tracked: its key archived at every confirmed
 /// epoch from now.
 fn household(count: u8) -> (Home, Vec<Phone>) {
@@ -266,7 +266,7 @@ fn scope_of(phone: &Phone, instance: InstanceId) -> Scope {
     phone.light.scope_id(instance).unwrap().0
 }
 
-/// Paired phones sync a local actor's scope both ways through sealed
+/// Paired phones sync a local chip's scope both ways through sealed
 /// envelopes: what one sets, the other reads after its catch-up; the agent
 /// holds each node once, under the scope's opaque id and the confirmed
 /// epoch, its bytes padded; each envelope carries its writer's view of the

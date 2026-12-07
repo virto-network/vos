@@ -28,7 +28,7 @@
 #                  available, which would squeeze other services first.
 #   --soak         also the 64 agents' 15-minute soak, on tmpfs.
 #
-# Builds the agent, the test actors and the benches, then runs: the
+# Builds the agent, the test chips and the benches, then runs: the
 # in-process bench (one node: refine and dry run an input); one agent and
 # the quiet, query (applied and linearizable) and idle rows, then a
 # failover of the idle agents; one agent with its sessions spread over
@@ -185,7 +185,7 @@ trap cleanup EXIT
 note "building (the first build installs the pinned toolchains and takes a while)"
 {
   (cd agent/programs && confined nice -n 10 cargo build --release -p vos-agent --target ../../pvm/guest/riscv64em-vos.json)
-  (cd agent/test-actors && confined nice -n 10 cargo build --release --target ../../pvm/guest/riscv64em-vos.json)
+  (cd agent/test-chips && confined nice -n 10 cargo build --release --target ../../pvm/guest/riscv64em-vos.json)
   confined nice -n 10 cargo bench -p vos-cli --bench processes --no-run
   confined nice -n 10 cargo bench -p vos-node --bench acceptance --no-run
 } > "$out/build.log" 2>&1 || { note "the build failed: see $out/build.log"; exit 1; }

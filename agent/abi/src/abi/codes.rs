@@ -1,4 +1,4 @@
-//! The closed sets of codes the agent and its actors exchange.
+//! The closed sets of codes the agent and its chips exchange.
 
 use alloc::vec::Vec;
 
@@ -101,14 +101,14 @@ codes! {
         /// its genesis.
         Space = 14,
         /// An install of a program with an auth credential guard into an
-        /// agent with no credential actor, or of a second credential actor
-        /// at another instance: an agent's guards read the one actor its
+        /// agent with no credential chip, or of a second credential chip
+        /// at another instance: an agent's guards read the one chip its
         /// row `credentials` names ([`crate::keys::credentials`]).
         Credentials = 15,
         /// An install of a program declaring an admission at another
         /// instance than the one the row `admission` names, or of a program
         /// declaring none at that instance: an agent's ingress reads the
-        /// one actor its row names ([`crate::keys::admission`]).
+        /// one chip its row names ([`crate::keys::admission`]).
         Admission = 16,
     }
 }
@@ -140,7 +140,7 @@ codes! {
         /// once already, here or at another replica. Its first outcome is
         /// not repeated.
         Replayed = 8,
-        /// An auth call whose root is neither the credential actor's newest
+        /// An auth call whose root is neither the credential chip's newest
         /// nor superseded at most `vos_wire::defaults::ROOT_GRACE_MS` before
         /// the time `vos_wire::credentials::judged_at` makes of the batch's.
         StaleRoot = 9,
@@ -189,7 +189,7 @@ codes! {
         Unserved = 6,
         /// Not served within [`crate::defaults::READ_WINDOWS`] windows.
         NotClosed = 7,
-        /// The output did not decode as the method's type: the SDK's own.
+        /// The output did not decode as the method's type: vos-chip's own.
         Undecodable = 8,
     }
 }

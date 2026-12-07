@@ -38,7 +38,7 @@ pub const AT_CUT: usize = 2;
 /// output, the public arguments and the roots (4 each).
 pub const ATTEST_FRAMING: usize = 64;
 pub const WORK_RESULT: usize = 4 << 20;
-/// The pages a workflow's program, its actor's, may write, its data,
+/// The pages a workflow's program, its chip's, may write, its data,
 /// heap and stack: a start of a workflow of a larger one fails.
 pub const WORKFLOW_PAGES: usize = 4096;
 /// The raw bytes of the pages one workflow step may write: past it, the
@@ -194,10 +194,10 @@ pub struct Limits {
     /// [`super::Failure::Expired`] instead of restoring it. `None`: kept
     /// until the workflow ends.
     pub pages_kept: Option<u64>,
-    /// The pages an actor's program may write, checked at install; `None`
+    /// The pages a chip's program may write, checked at install; `None`
     /// where only a workflow's start checks them.
     pub program_pages: Option<usize>,
-    /// The bytes of an actor's program, checked at install.
+    /// The bytes of a chip's program, checked at install.
     pub program: usize,
     /// The kernels an install binds.
     pub kernels: usize,
@@ -244,7 +244,7 @@ pub const JAM_PAGES_KEPT: u64 = (28 - 1) * 24 * 60 * 60 * 1000;
 /// the bytes, half as many; a read at a window's cut is served a quarter of
 /// the rows, well inside a package's bound; its writes a 16th of the bytes,
 /// in at most 128 rows. A workflow holds a ninth of the pages, and writes a 32nd of them
-/// in a step; an actor's program writes at most a 16th of them, and loads
+/// in a step; a chip's program writes at most a 16th of them, and loads
 /// within a step's reserve. A kernel hashes about a 40th of what the most
 /// gas a handler may request pays for.
 ///
@@ -352,10 +352,10 @@ pub enum Refused {
     /// The kernels it binds.
     #[codec(index = 1)]
     Kernels { kernels: u64, most: u64 },
-    /// The bytes of its actor's program.
+    /// The bytes of its chip's program.
     #[codec(index = 2)]
     Program { bytes: u64, most: u64 },
-    /// The pages its actor's program may write, its whole heap's included.
+    /// The pages its chip's program may write, its whole heap's included.
     #[codec(index = 3)]
     Pages { pages: u64, most: u64 },
     /// The gas an attestable method declares for its kernel.

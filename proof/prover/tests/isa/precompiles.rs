@@ -151,7 +151,7 @@ fn prove_blake2b_via_ecall() {
     let mut regs = [0u64; vos_pvm::PVM_REGISTER_COUNT];
     // PVM A0/A1/A2/A3 map to φ[7/8/9/10].  The vos-pvm-precompiles
     // shim's `in("a0") h_ptr, in("a1") m_ptr, in("a2") t_low,
-    // in("a3") f_flag` lands the actor's blake2b arguments in
+    // in("a3") f_flag` lands the program's blake2b arguments in
     // φ[7/8/9/10], where the host handler reads them.
     regs[7] = h_addr; // a0 = h pointer
     regs[8] = m_addr; // a1 = m pointer

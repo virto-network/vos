@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The personal space through the facility as `:vos` serves it, against
-//! homes in process: each a credential actor and `Homes` in front of a pool
+//! homes in process: each a credential chip and `Homes` in front of a pool
 //! of personal agents running `Personal`, every request over the world's
 //! gateway as its onions serve it. A claim, a pairing between two
 //! facilities, the memberships it leaves, a removal carried by a commit

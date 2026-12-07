@@ -1,9 +1,9 @@
-//! The settlement window's kernel, the `window` test actor's (`just
-//! build-test-actors`), under a carried commitment: it opens `c_prev`, the
+//! The settlement window's kernel, the `window` test chip's (`just
+//! build-test-chips`), under a carried commitment: it opens `c_prev`, the
 //! venue's commitment to a pair's running totals at its last settlement,
 //! with the totals and the salt, privately; reads the pair's two aggregate
 //! rows at one window's cut, served and checked against the space's root by
-//! the SDK's prologue; checks no total fell; and states `(net, seq, c_new)`,
+//! vos-chip's prologue; checks no total fell; and states `(net, seq, c_new)`,
 //! the net since, the next sequence number and the commitment to the new
 //! totals, rooted at the cut and naming no anchor.
 //!

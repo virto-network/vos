@@ -12,7 +12,7 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, keys};
 use vos_api::Kind;
 use vos_checker::calls::{Total, install_at_leader, signed_query};
-use vos_checker::programs::{actor, method, package};
+use vos_checker::programs::{chip, method, package};
 use vos_checker::{ANSWERED, COUNTER, Nodes, wait_until};
 use vos_node::client::{Client, naming, send_within, signed_call};
 use vos_wire::ingress::{Call, Consistency, Rejection, Response};
@@ -35,8 +35,8 @@ fn counter_agent(cluster: &Cluster, replicas: Vec<NodeNumber>) -> (AgentId, Meth
     install_at_leader(|| cluster.leading(agent), agent, COUNTER, &counter);
     (
         agent,
-        method(&actor("counter"), "increment"),
-        method(&actor("counter"), "value"),
+        method(&chip("counter"), "increment"),
+        method(&chip("counter"), "value"),
     )
 }
 

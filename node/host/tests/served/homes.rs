@@ -1,5 +1,5 @@
 //! The home on three nodes of a founded space (`light-node.md` §3.3): the
-//! home's agent holding the credential actor and `Homes`; the keeper
+//! home's agent holding the credential chip and `Homes`; the keeper
 //! (`vos-keeper`) making 200 personal agents, each `Personal` installed and the
 //! home's agent granted its role `homes`, and stocking them; each claimed by a
 //! member's proof of `Auth("home")`, made as a device makes it, and assigned by
@@ -19,7 +19,7 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_checker::Nodes;
-use vos_checker::programs::{actor_elf, program_elf};
+use vos_checker::programs::{chip_elf, program_elf};
 use vos_keeper::{Home, Keeper, KeeperError};
 use vos_light::{Call, DeviceError, DeviceProgram, Prover, ProverConfig, Threads, method_id};
 use vos_node::client::{self, Client, Operator};
@@ -405,12 +405,12 @@ fn a_pool_of_200_is_made_by_the_keeper_and_claimed() {
 
     // The next `Personal` over the pool, 16 at a time; then a program that
     // declares no admission, which every agent's install refuses.
-    let next_version = std::fs::read(actor_elf("personal-next")).unwrap();
+    let next_version = std::fs::read(chip_elf("personal-next")).unwrap();
     assert_eq!(
         keeper.upgrade(&next_version, 16).unwrap(),
         POOL as usize + 1
     );
-    let counter = std::fs::read(actor_elf("counter")).unwrap();
+    let counter = std::fs::read(chip_elf("counter")).unwrap();
     match keeper.upgrade(&counter, 16) {
         Err(KeeperError::Refused { agent, .. }) => {
             assert!(claimed[..16].contains(&agent.0), "the first batch's")
@@ -419,9 +419,9 @@ fn a_pool_of_200_is_made_by_the_keeper_and_claimed() {
     }
 
     // A top-up whose install fails (a program with an auth guard, in an
-    // agent with no credential actor) leaves its agent unfinished: named
+    // agent with no credential chip) leaves its agent unfinished: named
     // in the error, stocked by none; finished, it is pooled.
-    let guarded = std::fs::read(actor_elf("poll")).unwrap();
+    let guarded = std::fs::read(chip_elf("poll")).unwrap();
     let pooled = keeper.tally().unwrap().pooled;
     let unfinished = match keeper.top_up(pooled + 1, &guarded, 1) {
         Err(KeeperError::Unfinished { agents, .. }) => agents,

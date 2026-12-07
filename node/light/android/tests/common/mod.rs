@@ -3,7 +3,7 @@
 
 //! The stand-ins the facility's tests share: a software secret source, a
 //! scripted chrome, and the spaces in process behind a gateway its Tor
-//! client dials ([`world`]): the credential actor's tree from its feed, a
+//! client dials ([`world`]): the credential chip's tree from its feed, a
 //! home's `Homes`, personal agents running `Personal`.
 
 #![allow(dead_code, unused_imports)]

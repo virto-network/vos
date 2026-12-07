@@ -413,7 +413,7 @@ fn the_representatives_rows_keep_their_bytes() {
     );
 }
 
-/// The admission row, and an admitted key's row: the declaring actor's
+/// The admission row, and an admitted key's row: the declaring chip's
 /// hashed table `admitted`, keyed by the key's bytes. Ingress refuses or
 /// admits by them (its rejections' bytes: `vos-wire`'s tests).
 #[test]

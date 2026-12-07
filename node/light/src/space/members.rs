@@ -24,7 +24,7 @@ pub enum Owed {
 }
 
 /// A membership in a space other than the home: the space, its handle, its
-/// credential actor's agent and instance, and what is owed there.
+/// credential chip's agent and instance, and what is owed there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Membership {
     pub space: [u8; 32],

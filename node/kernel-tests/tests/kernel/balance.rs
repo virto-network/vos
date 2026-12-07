@@ -1,4 +1,4 @@
-//! The `balance` test actor's read at a window's cut: whether an account
+//! The `balance` test chip's read at a window's cut: whether an account
 //! held at least a threshold, the account public only as a salted
 //! commitment. Run live at the cut on the agent's reference model,
 //! re-traced, proved whole, wrapped masked under 39, and judged at the
@@ -20,12 +20,12 @@ pub(crate) const ACCOUNT: [u8; 32] = [0xAC; 32];
 const BALANCE: u64 = 5_000;
 pub(crate) const SALT: [u8; 16] = [0x5A; 16];
 
-/// The actor's commitment to `account` under `salt` (`balance::commitment`).
+/// The chip's commitment to `account` under `salt` (`balance::commitment`).
 pub(crate) fn commitment(salt: &[u8; 16], account: &[u8; 32]) -> [u8; 32] {
     Blake2b.hash(b"vos/test/balance/account", &[salt, account])
 }
 
-/// An account's full row key in the actor's balances.
+/// An account's full row key in the chip's balances.
 fn row(account: &[u8; 32]) -> Vec<u8> {
     let map = MapId {
         instance: INSTANCE,

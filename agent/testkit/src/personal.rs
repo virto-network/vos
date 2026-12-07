@@ -45,7 +45,7 @@ fn verified(key: &[u8; 32], message: &[u8], signature: &[u8; 64], what: &str) {
 }
 
 impl Agent {
-    /// `Personal`, of `derivation` and its `programs` (the actor's first,
+    /// `Personal`, of `derivation` and its `programs` (the chip's first,
     /// as a release's package holds them), installed at `agent`, whose
     /// identity is `identity`, at `now`; its role `homes` granted to the
     /// home's agent `homes`.
@@ -93,7 +93,7 @@ impl Agent {
         &mut self.world
     }
 
-    /// The id of `Personal`'s method `name`, as the installed actor
+    /// The id of `Personal`'s method `name`, as the installed chip
     /// derives it.
     pub fn method(&self, name: &str) -> MethodId {
         self.world.method(self.agent, PERSONAL, name)

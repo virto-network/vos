@@ -119,7 +119,7 @@ pub struct Client {
     /// The requests answered: through a prefix, and those above it.
     acked: Mutex<Acked>,
     /// A touring client's tours: each request starts one, at the rounds
-    /// actor, asking the next agent.
+    /// chip, asking the next agent.
     touring: Option<tours::Touring>,
 }
 

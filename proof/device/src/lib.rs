@@ -38,8 +38,8 @@
 //! - **The masked segment** ([`masked`]) is the layer under the program:
 //!   the device chip set proved and verified masked, which the forgery and
 //!   leakage gates drive directly.
-//! - **The hand-lean auth kernel** (the `device` test actor's, the
-//!   reference the SDK form is measured against) states a kind byte, then
+//! - **The hand-lean auth kernel** (the `device` test chip's, the
+//!   reference the chip form is measured against) states a kind byte, then
 //!   `map_root`, `scope`, `nullifier` and `binding`, as its public
 //!   arguments and no output; its arguments are the siblings, the secret,
 //!   the slot and those public bytes, in that order ([`auth_arguments`]).
@@ -175,7 +175,7 @@ pub fn auth_public(
 }
 
 /// The reference run's arguments of an auth kernel in the hand-lean
-/// layout ([`auth_arguments`]), which the `device` test actor's reference
+/// layout ([`auth_arguments`]), which the `device` test chip's reference
 /// returns: a fixed secret's member at slot 0 of the empty tree, its
 /// nullifier in a fixed scope, a fixed binding. A public statement of no
 /// member of any space: the secret's words are the constants below, known

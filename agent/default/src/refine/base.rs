@@ -151,7 +151,7 @@ pub(crate) struct Base {
     /// Installed records read in this refine. Only admin steps change
     /// them, and they clear it.
     pub(crate) installed: RefCell<BTreeMap<InstanceId, Option<Rc<Installed>>>>,
-    /// The credential actor's ring read in this refine, by its row's key:
+    /// The credential chip's ring read in this refine, by its row's key:
     /// paid once, as an installed record is. A step that writes the row,
     /// and an admin step, clear it.
     pub(crate) ring: RefCell<Option<(Vec<u8>, Rc<Ring>)>>,

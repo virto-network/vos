@@ -65,7 +65,7 @@ pub const BUDGET_PATH_COMPRESSIONS: f64 = 15.0;
 pub const BUDGET_PATH_BYTES: f64 = 590.0;
 pub const BUDGET_SIXTEEN_STEPS: f64 = 205_841.0;
 
-/// The committed map of accounts the `accounts` and `window` test actors
+/// The committed map of accounts the `accounts` and `window` test chips
 /// keep.
 fn accounts_map() -> MapId {
     MapId {
@@ -81,7 +81,7 @@ pub fn account_row(id: &[u8]) -> Vec<u8> {
 }
 
 /// An account's value as the map stores it: its cipher-clerk encoding,
-/// encoded as the SDK encodes a byte vector.
+/// encoded as vos-chip encodes a byte vector.
 pub fn account_value(account: &Account<Value>) -> Vec<u8> {
     cipher_clerk::codec::to_bytes(account).encode()
 }
@@ -264,19 +264,19 @@ impl Live {
     }
 }
 
-/// A live read at [`WINDOW`]'s cut through `actor`'s workflow `workflow`
+/// A live read at [`WINDOW`]'s cut through `chip`'s workflow `workflow`
 /// on `arguments`, installed at [`INSTANCE`] of [`AGENT`] in `cut`'s space:
 /// the window cut, the agent's root reported to the representative, its
 /// `Closed` of the window from `cut` applied, and the read's rows served from `cut` and
 /// changed by `serve`.
 pub fn read_live(
     cut: &Cut,
-    actor: &str,
+    chip: &str,
     workflow: &str,
     arguments: &[u8],
     serve: impl FnOnce(&mut Served),
 ) -> Live {
-    let derived = derived(actor);
+    let derived = derived(chip);
     let mut kit = Model::new(AGENT);
     kit.install_derived_in((cut.space, CLOCK), Target::Vos, INSTANCE, &derived, &[])
         .expect("installs");
@@ -285,7 +285,7 @@ pub fn read_live(
     let start = kit.command(
         Principal::Client([1; 32]),
         INSTANCE,
-        method(&derived.actor, workflow),
+        method(&derived.chip, workflow),
         arguments,
     );
     let Outcome::Started(id) = start.outcome else {
@@ -329,9 +329,9 @@ pub fn read_live(
     }
 }
 
-/// `actor`'s kernel that made `attest`, and its install's record of it.
-pub fn kernel_of(actor: &str, attest: &Attest) -> (Vec<u8>, vos_agent_abi::records::Kernel) {
-    let derived = derived(actor);
+/// `chip`'s kernel that made `attest`, and its install's record of it.
+pub fn kernel_of(chip: &str, attest: &Attest) -> (Vec<u8>, vos_agent_abi::records::Kernel) {
+    let derived = derived(chip);
     let install = derived.derivation();
     let blob = derived
         .kernels

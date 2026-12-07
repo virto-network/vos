@@ -13,12 +13,12 @@ use vos_wire::batch::{Admin, Input, Message, Work};
 use vos_wire::ingress::Grant;
 
 use crate::common::{
-    ALICE, Actors, BOB, CALLER, COUNTER, GAS, LEDGER, MINTER, Node, Sessions, done, install,
+    ALICE, BOB, CALLER, COUNTER, Chips, GAS, LEDGER, MINTER, Node, Sessions, done, install,
     ran_done,
 };
 
 /// Every program calls only what a JAM node serves, or what has a
-/// fallback there (`abi::surface`): the default agent, the test actors and
+/// fallback there (`abi::surface`): the default agent, the test chips and
 /// the kernels, every `ecalli` in them, reachable or not.
 #[test]
 fn every_program_calls_only_its_surface() {
@@ -38,22 +38,22 @@ fn every_program_calls_only_its_surface() {
             "the agent {name}: the check sees its calls"
         );
     }
-    let actors = Actors::load();
+    let chips = Chips::load();
     for (name, blob) in [
-        ("counter", &actors.counter),
-        ("ledger", &actors.ledger),
-        ("caller", &actors.caller),
+        ("counter", &chips.counter),
+        ("ledger", &chips.ledger),
+        ("caller", &chips.caller),
     ] {
         for call in calls(blob) {
-            assert!(surface::actor(call), "{name} calls {call:#x}");
+            assert!(surface::chip(call), "{name} calls {call:#x}");
         }
     }
-    for call in calls(&actors.checksum) {
+    for call in calls(&chips.checksum) {
         assert!(surface::kernel(call), "checksum calls {call:#x}");
     }
     // The shop's program holds its workflows: it pauses, reaches its state
     // in sections, and compresses.
-    let shop = calls(&vos_testkit::programs::actor("shop"));
+    let shop = calls(&vos_testkit::programs::chip("shop"));
     for call in [
         abi::Op::Request.id(),
         abi::Op::Result.id(),
@@ -65,7 +65,7 @@ fn every_program_calls_only_its_surface() {
         assert!(shop.contains(&call), "the shop calls {call:#x}");
     }
     for call in shop {
-        assert!(surface::actor(call), "shop calls {call:#x}");
+        assert!(surface::chip(call), "shop calls {call:#x}");
     }
 }
 
@@ -179,7 +179,7 @@ fn vos_and_jam_hosts_agree_on_batches_that_read_no_state() {
     }
 }
 
-/// Batches that run actors refine on a VOS host and on a JAM host to the
+/// Batches that run chips refine on a VOS host and on a JAM host to the
 /// same work result, byte for byte, and accumulate to the same storage:
 /// requests and a message, nested calls, an attestable, and precompile
 /// calls, which the agent serves at the same price on both, though their
@@ -189,8 +189,8 @@ fn vos_and_jam_hosts_agree_on_batches_that_read_no_state() {
 /// witness gives it (`jam`); without one a batch that reads state has no
 /// result there (`a_refine_that_cannot_read_state_produces_no_result`).
 #[test]
-fn vos_and_jam_hosts_agree_on_batches_that_run_actors() {
-    let actors = Actors::load();
+fn vos_and_jam_hosts_agree_on_batches_that_run_chips() {
+    let chips = Chips::load();
     let mut vos = Node::new();
     let mut jam = Node::jam(true);
     let mut add = |blob: &[u8]| {
@@ -198,13 +198,13 @@ fn vos_and_jam_hosts_agree_on_batches_that_run_actors() {
         assert_eq!(jam.add(blob), hash);
         hash
     };
-    let counter = add(&actors.counter);
-    let caller = add(&actors.caller);
-    for program in [&actors.ledger, &actors.checksum] {
+    let counter = add(&chips.counter);
+    let caller = add(&chips.caller);
+    for program in [&chips.ledger, &chips.checksum] {
         add(program);
     }
     let mut sessions = Sessions::new();
-    let method = |instance, name| actors.method(instance, name);
+    let method = |instance, name| chips.method(instance, name);
     let hash = |sessions: &mut Sessions, rounds: u32| {
         sessions.request(
             ALICE,
@@ -215,14 +215,14 @@ fn vos_and_jam_hosts_agree_on_batches_that_run_actors() {
     };
     let installs = vec![
         install(COUNTER, counter),
-        actors.install_ledger(&mut vos),
+        chips.install_ledger(&mut vos),
         install(CALLER, caller),
         Input::Admin(Admin::SetRole(Grant {
             principal: ALICE,
             role: Some(MINTER),
         })),
     ];
-    let actor_steps = vec![
+    let chip_steps = vec![
         sessions.request(ALICE, COUNTER, method(COUNTER, "increment"), 5u64),
         hash(&mut sessions, 4),
         sessions.request(ALICE, LEDGER, method(LEDGER, "mint"), (1u64, 100u64)),
@@ -247,7 +247,7 @@ fn vos_and_jam_hosts_agree_on_batches_that_run_actors() {
     let hashes: Vec<Input> = (0..10).map(|_| hash(&mut sessions, 3)).collect();
     // Room for a few of the hashes after the first, each 50M of limit.
     let short = 52_000_000;
-    let batches = [(installs, GAS), (actor_steps, GAS), (hashes, short)];
+    let batches = [(installs, GAS), (chip_steps, GAS), (hashes, short)];
     for (time, (inputs, budget)) in batches.into_iter().enumerate() {
         let time = time as u64 + 1;
         let work = vos.budgeted_work(time, [time as u8; 32], budget, inputs);
@@ -290,10 +290,10 @@ fn refined(node: &Node, work: &Work, gas: u64) -> (Vec<u8>, u64) {
 
 #[test]
 fn without_a_pool_the_loader_builds_the_machines() {
-    let actors = Actors::load();
+    let chips = Chips::load();
     let mut node = Node::with(false, true);
-    let counter = node.add(&actors.counter);
-    let increment = actors.method(COUNTER, "increment");
+    let counter = node.add(&chips.counter);
+    let increment = chips.method(COUNTER, "increment");
     let mut sessions = Sessions::new();
     let first = node.batch(
         1,
@@ -316,10 +316,10 @@ fn without_a_pool_the_loader_builds_the_machines() {
 /// agent's target.
 #[test]
 fn a_refine_that_cannot_read_state_produces_no_result() {
-    let actors = Actors::load();
+    let chips = Chips::load();
     let mut node = Node::jam(false);
-    let counter = node.add(&actors.counter);
-    let increment = actors.method(COUNTER, "increment");
+    let counter = node.add(&chips.counter);
+    let increment = chips.method(COUNTER, "increment");
     let mut sessions = Sessions::new();
     let inputs = [
         vec![sessions.request(ALICE, COUNTER, increment, 5u64)],

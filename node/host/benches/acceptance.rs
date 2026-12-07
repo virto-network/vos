@@ -9,13 +9,13 @@
 //!   sync included, and its execution alone.
 //! - A query: the counter's `value` on applied state.
 //! - A workflow's resume: a reply delivered to the leader, until the
-//!   workflow's next step is applied. A tour of the rounds actor awaits an
+//!   workflow's next step is applied. A tour of the rounds chip awaits an
 //!   agent the node does not hold, whose replies the bench delivers as
 //!   that agent's would arrive; each resumed step runs its round and
 //!   awaits the next reply.
 //!
 //! `cargo bench -p vos-node --bench acceptance` (after `just build-programs
-//! build-test-actors`); `VOS_PVM_BACKEND=interpreter` runs the
+//! build-test-chips`); `VOS_PVM_BACKEND=interpreter` runs the
 //! interpreter. Data goes under `target/`: on the reference laptop `/tmp`
 //! is tmpfs.
 
@@ -84,7 +84,7 @@ fn state(node: &Node, agent: AgentId, id: WorkflowId) -> WorkflowState {
         .state
 }
 
-/// A tour's resumes at `agent`, which runs the rounds actor: each the time
+/// A tour's resumes at `agent`, which runs the rounds chip: each the time
 /// from a reply delivered to the node, the tour's leader, until the tour's
 /// next step is applied.
 fn resumes(node: &Node, agent: AgentId, session: u64) -> Vec<Duration> {

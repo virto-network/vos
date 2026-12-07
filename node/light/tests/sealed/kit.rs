@@ -19,7 +19,7 @@ use super::*;
 use crate::phone::Touch;
 
 /// A home claimed by phone 1 with the kit of `keys`, `count - 1` more
-/// phones paired, every phone seasoned and seen, the notes actor
+/// phones paired, every phone seasoned and seen, the notes chip
 /// installed on each and its scope tracked: the claim's split too.
 pub(super) fn household_with(count: u8, keys: Vec<KitKey>) -> (Home, Vec<Phone>, Split) {
     let mut home = Home::new(policy());

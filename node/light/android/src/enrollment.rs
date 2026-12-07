@@ -29,7 +29,7 @@ pub struct Agent {
     pub identity: [u8; 32],
 }
 
-/// An actor's place: its agent and instance.
+/// A chip's place: its agent and instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Location {
     pub agent: u32,
@@ -109,7 +109,7 @@ pub struct Enrollment {
     pub space: [u8; 32],
     pub agents: Vec<Agent>,
     pub methods: Vec<Method>,
-    /// The credential actor, whose tree the member's leaf is in.
+    /// The credential chip, whose tree the member's leaf is in.
     pub credentials: Location,
     pub source: Reference,
     /// The member digest, the leaf the device keeps the tree for.

@@ -179,7 +179,7 @@ pub struct Config {
     /// What every agent of the node's space asks of the gateway's mark
     /// (`light-node.md` §6.5): its proven calls, or every request read of
     /// an agent, only through the onion. An agent may ask more of its own
-    /// (`#[actor(onion_only)]`).
+    /// (`#[chip(onion_only)]`).
     pub onion: crate::admission::OnionPolicy,
 }
 

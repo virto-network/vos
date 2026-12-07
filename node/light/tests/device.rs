@@ -633,7 +633,7 @@ fn a_root_unknown_answer_proves_anew_at_the_new_root() {
 }
 
 /// The stock kernels' release artifacts, computed from the credential
-/// actor's ELF as a node's install computes their programs: each one's
+/// chip's ELF as a node's install computes their programs: each one's
 /// program committed from the artifact alone, no reference run, and one
 /// whose shape or id is not the artifact's refused.
 #[test]
@@ -666,12 +666,12 @@ fn the_stock_kernels_programs_come_from_their_release_artifacts() {
 
 /// What a stock kernel's program is under format 47: its chips, its log
 /// sizes and its id, as a release computes them from the credential
-/// actor's ELF and the facility embeds them (`node/light/android/release`),
+/// chip's ELF and the facility embeds them (`node/light/android/release`),
 /// pinned in `tests/device.pins`, a line a kernel. Every app proves
 /// under this id, so a prover change that moves it (a CPU column, a chip's
 /// index, a trace's rows on the reference run, a preprocessed column) is a
 /// new device format, never the same number: this gate fails first. A
-/// change of the credential actor's kernels moves it too: `just repin`
+/// change of the credential chip's kernels moves it too: `just repin`
 /// writes the pins anew (this test, under `VOS_PINS=write`), with
 /// `blobs.lock` and the facility's artifacts.
 #[test]

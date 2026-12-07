@@ -47,11 +47,11 @@ impl Proved {
     }
 }
 
-/// `attest`, recorded by `actor`'s kernel, proved as the worker proves it
+/// `attest`, recorded by `chip`'s kernel, proved as the worker proves it
 /// and accepted at a model venue holding `root` anchored in the space of
 /// `genesis(1)`.
-fn prove(name: &str, actor: &str, attest: &Attest) -> Proved {
-    let (blob, record) = cut::kernel_of(actor, attest);
+fn prove(name: &str, chip: &str, attest: &Attest) -> Proved {
+    let (blob, record) = cut::kernel_of(chip, attest);
     common::resident_peak_mib(true);
     let started = Instant::now();
     let ((proof, rerun, program, stats, id), _, heap_mib) = common::measured(|| {

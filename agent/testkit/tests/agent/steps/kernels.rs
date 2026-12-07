@@ -1,5 +1,5 @@
 //! Kernels: an attestable method's, bound at install, derived from an
-//! actor's ELF, and run on the arguments their witness input reads.
+//! chip's ELF, and run on the arguments their witness input reads.
 
 use super::*;
 use vos_agent_abi::abi::cap::Target;
@@ -24,7 +24,7 @@ fn a_kernels_argument_window_is_unmapped() {
         },
     })
     .unwrap();
-    let actors = Actors::load();
+    let chips = Chips::load();
     let mut node = Node::new();
     let mut kit = Model::new(AGENT);
     let program = node.add(&scribble);
@@ -35,7 +35,7 @@ fn a_kernels_argument_window_is_unmapped() {
         target,
         space,
         clock,
-    }) = actors.install_ledger(&mut node)
+    }) = chips.install_ledger(&mut node)
     else {
         unreachable!("an install")
     };
@@ -51,15 +51,15 @@ fn a_kernels_argument_window_is_unmapped() {
             clock,
         })],
     );
-    let checksum = method(&actors.ledger, "checksum");
+    let checksum = method(&chips.ledger, "checksum");
     kit.install(
         LEDGER,
-        &actors.ledger,
+        &chips.ledger,
         &[(checksum, &scribble)],
         &[("minter", MINTER)],
     )
     .unwrap();
-    let audit = actors.method(LEDGER, "audit");
+    let audit = chips.method(LEDGER, "audit");
     let mut sessions = Sessions::new();
     let result = node.batch(1, vec![sessions.request(ALICE, LEDGER, audit, vec![1u64])]);
     assert_eq!(failed(&result.steps[0]), Failure::Trapped);
@@ -70,11 +70,11 @@ fn a_kernels_argument_window_is_unmapped() {
 
 /// An install binds each kernel to an attestable method: exactly one for
 /// each, and none that names another method; a workflow needs none, as it
-/// runs in the actor's program. Its record keeps the derivation, which the
+/// runs in the chip's program. Its record keeps the derivation, which the
 /// install answers.
 #[test]
 fn an_install_binds_each_kernel_to_an_attestable_method() {
-    let actors = Actors::load();
+    let chips = Chips::load();
     let mut node = Node::new();
     let Input::Admin(Admin::Install {
         instance,
@@ -83,7 +83,7 @@ fn an_install_binds_each_kernel_to_an_attestable_method() {
         target,
         space,
         clock,
-    }) = actors.install_ledger(&mut node)
+    }) = chips.install_ledger(&mut node)
     else {
         unreachable!("an install")
     };
@@ -101,10 +101,7 @@ fn an_install_binds_each_kernel_to_an_attestable_method() {
         })
     };
     let checksum = derivation.kernels[0].clone();
-    let (mint, tally) = (
-        actors.method(LEDGER, "mint"),
-        actors.method(LEDGER, "tally"),
-    );
+    let (mint, tally) = (chips.method(LEDGER, "mint"), chips.method(LEDGER, "tally"));
     let result = node.batch(
         0,
         vec![
@@ -139,7 +136,7 @@ fn an_install_binds_each_kernel_to_an_attestable_method() {
     assert_eq!(installed.derivation, derivation);
 }
 
-/// Kernels derived from an actor's ELF run in the agent as in the model,
+/// Kernels derived from a chip's ELF run in the agent as in the model,
 /// on every host and for every target: a precompile and its fallback's
 /// constants, a switch table and calls through a vtable, each its own
 /// kernel, within its method's gas limit for JAM.
@@ -153,7 +150,7 @@ fn derived_kernels_run_in_the_agent() {
         .iter()
         .map(|(method, kernel)| (MethodId(*method), kernel.as_slice()))
         .collect();
-    let check = method(&derived.actor, "check");
+    let check = method(&derived.chip, "check");
     let hosts = || [Node::new(), Node::jam(true)];
     for (target, mut node) in hosts()
         .map(|node| (Target::Vos, node))
@@ -168,13 +165,13 @@ fn derived_kernels_run_in_the_agent() {
             space: vos_agent_abi::SpaceId::NONE,
             clock: vos_agent_abi::WindowClock::DEFAULT,
         });
-        node.add(&derived.actor);
+        node.add(&derived.chip);
         for (_, kernel) in &kernels {
             node.add(kernel);
         }
         ran_done(&node.batch(0, vec![install]).steps[0]);
         let mut kit = Model::new(AGENT);
-        kit.install_for(target, instance, &derived.actor, &kernels, &[])
+        kit.install_for(target, instance, &derived.chip, &kernels, &[])
             .unwrap();
         let mut sessions = Sessions::new();
         let values = vec![1u64, 2, 3, 40];
@@ -194,7 +191,7 @@ fn derived_kernels_run_in_the_agent() {
 
 /// No node attests a device kernel's method: the agent refuses the attest
 /// before the kernel runs, as the model does, though the install binds the
-/// kernel. The device actor's `login` guard needs the credential actor,
+/// kernel. The device chip's `login` guard needs the credential chip,
 /// installed first.
 #[test]
 fn a_device_kernels_method_is_never_attested() {
@@ -206,15 +203,15 @@ fn a_device_kernels_method_is_never_attested() {
         .iter()
         .map(|(method, kernel)| (MethodId(*method), kernel.as_slice()))
         .collect();
-    let auth = method(&derived.actor, "auth");
-    let attest_raw = method(&derived.actor, "attest_raw");
+    let auth = method(&derived.chip, "auth");
+    let attest_raw = method(&derived.chip, "attest_raw");
     let mut node = Node::new();
-    node.add(&derived.actor);
+    node.add(&derived.chip);
     for (_, kernel) in &kernels {
         node.add(kernel);
     }
     let credentials = vos_testkit::programs::program_derived("vos-credentials");
-    node.add(&credentials.actor);
+    node.add(&credentials.chip);
     let install = |instance, derivation, roles: &[&str]| {
         Input::Admin(Admin::Install {
             instance,
@@ -236,7 +233,7 @@ fn a_device_kernels_method_is_never_attested() {
         ran_done(step);
     }
     let mut kit = Model::new(AGENT);
-    kit.install_for(Target::Vos, instance, &derived.actor, &kernels, &[])
+    kit.install_for(Target::Vos, instance, &derived.chip, &kernels, &[])
         .unwrap();
     let (input, _) = vos_testkit::model::device_auth_input();
     let arguments = (auth.0, input);

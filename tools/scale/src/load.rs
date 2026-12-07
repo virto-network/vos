@@ -462,7 +462,7 @@ impl<'a> Plan<'a> {
 
     /// The user acting now: a slot drawn uniformly, its user replaced once
     /// its span ended.
-    fn actor(&mut self) -> u64 {
+    fn chip(&mut self) -> u64 {
         let at = (self.mix.next() % self.slots.len() as u64) as usize;
         match self.slots[at] {
             Some(slot) if slot.until > self.t => slot.user,
@@ -535,7 +535,7 @@ impl Iterator for Plan<'_> {
             });
         }
         self.t = next;
-        let user = self.actor();
+        let user = self.chip();
         let kind = self.model.shares.pick(self.mix.unit());
         let payee = (kind == Kind::Transfer).then(|| self.payee(user));
         Some(Planned {

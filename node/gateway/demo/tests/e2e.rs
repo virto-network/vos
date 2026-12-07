@@ -4,7 +4,7 @@
 //! `vos.credential` facility s4's own (`s4-credential`) proving with this
 //! tree's device library, its secret source a software HMAC key and its
 //! chrome a script, the stock kernels' release artifacts this tree's
-//! credential actor's. The client enrolls, the operator invites the two
+//! credential chip's. The client enrolls, the operator invites the two
 //! digests it shows, it claims them, signs in on the path it fetched apart
 //! by the stock auth kernel, and pays from its account by the stock owner
 //! kernel: what the chrome confirmed is paid, whatever the document's fields
@@ -441,10 +441,10 @@ fn digests(form: &Form) -> ([u8; 32], [u8; 32]) {
     (member, owner)
 }
 
-/// The stock kernels' release artifacts of this tree's credential actor,
+/// The stock kernels' release artifacts of this tree's credential chip,
 /// which the space installs: the ones s4's facility embeds, so a pin of s4
-/// whose artifacts are another credential actor's fails here. They follow
-/// the actor's code and data and the transpiler, never another crate's
+/// whose artifacts are another credential chip's fails here. They follow
+/// the chip's code and data and the transpiler, never another crate's
 /// edit that leaves those as they are.
 fn stock() -> Stock {
     let elf = std::fs::read(vos_testkit::programs::program_elf("vos-credentials")).unwrap();
@@ -456,7 +456,7 @@ fn stock() -> Stock {
     };
     assert!(
         stock == Stock::embedded(),
-        "s4's embedded stock artifacts are not this tree's: the credential actor's code or the \
+        "s4's embedded stock artifacts are not this tree's: the credential chip's code or the \
          transpiler moved; run s4's `just vos-release` at this tree and re-pin s4"
     );
     stock
@@ -754,7 +754,10 @@ async fn a_request_naming_another_method_never_reaches_the_node() {
     let request = |instance: u32, name: &str| {
         let body = vos_wire::ingress::Credentialed {
             instance: vos_agent_abi::ids::InstanceId(instance),
-            method: vos_agent_abi::ids::MethodId(vos_agent_abi::ids::derive_id("vos/method/", name)),
+            method: vos_agent_abi::ids::MethodId(vos_agent_abi::ids::derive_id(
+                "vos/method/",
+                name,
+            )),
             arguments: Vec::new(),
             nonce: [7; 16],
             expires_ms: 0,

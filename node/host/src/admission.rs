@@ -10,11 +10,11 @@
 //!   enforcement.
 //! - **Known keys only:** a call that would create a session (its session
 //!   row absent) is refused unless its key is a row of the declaring
-//!   actor's admitted table. The key is only an index into the rows, so an
+//!   chip's admitted table. The key is only an index into the rows, so an
 //!   unknown key costs three point reads (the agent's admission, the
 //!   session's row, the key's) and no verification, and writes nothing.
 //!   A call in a session the agent holds is not looked up: admission
-//!   covers the creation of sessions, the actor's handlers the rest.
+//!   covers the creation of sessions, the chip's handlers the rest.
 //!
 //! A replica reads its own applied state: a key admitted in the latest
 //! batch may be refused until the replica applies it, and its client

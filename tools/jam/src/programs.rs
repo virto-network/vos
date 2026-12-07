@@ -1,7 +1,7 @@
 //! The programs an agent on JAM runs, as preimages of its service.
 //!
 //! - **Derived** from each package's ELF by the derivation a VOS node runs
-//!   at install ([`vos_pvm_compiler::derive`]): the actor's program, a
+//!   at install ([`vos_pvm_compiler::derive`]): the chip's program, a
 //!   kernel per attestable method and each device kernel's reference
 //!   program, the same bytes and hashes from the same ELF and transpiler
 //!   version, named by the same constructor ([`Derivation::new`]), so the
@@ -19,11 +19,11 @@ use vos_agent_abi::schema::Schema;
 use crate::Error;
 
 /// What an install takes of a package: its programs, to provide as
-/// preimages, the derivation that names them, and the actor's schema.
+/// preimages, the derivation that names them, and the chip's schema.
 #[derive(Clone, Debug)]
 pub struct Installable {
     pub derivation: Derivation,
-    /// The actor's program, then each kernel, by method, then each device
+    /// The chip's program, then each kernel, by method, then each device
     /// kernel's reference program, in the derivation's order.
     pub programs: Vec<Vec<u8>>,
     pub schema: Schema,

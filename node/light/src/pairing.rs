@@ -160,7 +160,7 @@ impl Code {
 
 /// A space the user is a member of, as the joining device needs it to
 /// derive its secret there and confirm its enrollment: the space, its
-/// handle, and its credential actor.
+/// handle, and its credential chip.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Membership {
     pub space: Space,

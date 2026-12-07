@@ -54,9 +54,9 @@ fn expiry_row(bucket: u64, id: SessionId) -> Vec<u8> {
 
 #[test]
 fn sessions_refuse_gaps_and_expiry_and_keep_a_reply_window() {
-    let (actors, mut node, _, _) = setup();
+    let (chips, mut node, _, _) = setup();
     let session = session(9, 9, 1);
-    let request = |sequence: u64| increment_in(&actors, session, sequence);
+    let request = |sequence: u64| increment_in(&chips, session, sequence);
     let result = node.batch(1, vec![request(2), request(1), request(1), request(2)]);
     assert_eq!(refused(&result.steps[0]), Refusal::Sequence);
     assert_eq!(done::<u64>(&result.steps[1]), 1);
@@ -79,12 +79,12 @@ fn sessions_refuse_gaps_and_expiry_and_keep_a_reply_window() {
 /// the batch's time.
 #[test]
 fn sessions_are_named_by_their_client_and_created_by_accumulate() {
-    let (actors, mut node, _, _) = setup();
+    let (chips, mut node, _, _) = setup();
     let now = 1_000_000;
     let (first, second) = (session(1, 1, now), session(1, 2, now - 30_000));
     let stale = session(1, 3, now - defaults::SESSION_SKEW_MS - 1);
     let ahead = session(1, 4, now + defaults::SESSION_SKEW_MS + 1);
-    let request = |session: Session, sequence: u64| increment_in(&actors, session, sequence);
+    let request = |session: Session, sequence: u64| increment_in(&chips, session, sequence);
     let result = node.batch(
         now,
         vec![
@@ -223,16 +223,16 @@ fn accumulate_skips_stale_sessions_and_results_from_the_past() {
 /// it from the window); after, its requests name a stale t0 and never run.
 #[test]
 fn sessions_are_collected_once_expired_and_moved_while_active() {
-    let (actors, mut node, _, _) = setup();
+    let (chips, mut node, _, _) = setup();
     let now = 100 * defaults::SESSION_BUCKET_MS;
     let bucket = expiry::bucket(now);
     let (idle, active) = (session(3, 1, now), session(3, 2, now));
     node.batch(
         now,
         vec![
-            increment_in(&actors, idle, 1),
-            increment_in(&actors, idle, 2),
-            increment_in(&actors, active, 1),
+            increment_in(&chips, idle, 1),
+            increment_in(&chips, idle, 2),
+            increment_in(&chips, active, 1),
         ],
     );
     let (idle_id, _) = node.session(&idle).unwrap();
@@ -243,7 +243,7 @@ fn sessions_are_collected_once_expired_and_moved_while_active() {
     assert_eq!(node.value::<u64>(&keys::key_sessions(&[3; 32])), Some(2));
 
     let later = now + defaults::SESSION_EXPIRY_MS / 2;
-    node.batch(later, vec![increment_in(&actors, active, 2)]);
+    node.batch(later, vec![increment_in(&chips, active, 2)]);
     assert_eq!(
         node.get(&expiry_row(bucket, active_id)),
         Some(Vec::new()),
@@ -255,10 +255,7 @@ fn sessions_are_collected_once_expired_and_moved_while_active() {
     assert_eq!(swept(&result.steps[0]), Vec::new(), "not due yet");
     let result = node.batch(
         due - 1,
-        vec![
-            increment_in(&actors, idle, 3),
-            increment_in(&actors, idle, 2),
-        ],
+        vec![increment_in(&chips, idle, 3), increment_in(&chips, idle, 2)],
     );
     assert_eq!(refused(&result.steps[0]), Refusal::Expired);
     assert_eq!(refused(&result.steps[1]), Refusal::Sequence);
@@ -288,9 +285,9 @@ fn sessions_are_collected_once_expired_and_moved_while_active() {
     let result = node.batch(
         due + 1,
         vec![
-            increment_in(&actors, idle, 3),
-            increment_in(&actors, idle, 1),
-            increment_in(&actors, session(3, 3, due), 1),
+            increment_in(&chips, idle, 3),
+            increment_in(&chips, idle, 1),
+            increment_in(&chips, session(3, 3, due), 1),
         ],
     );
     assert_eq!(refused(&result.steps[0]), Refusal::StaleSession);
@@ -317,7 +314,7 @@ fn sessions_are_collected_once_expired_and_moved_while_active() {
 /// a batch creates; collection makes room again, a sweep at a time.
 #[test]
 fn session_caps_refuse_new_sessions_until_some_are_collected() {
-    let (actors, mut node, _, _) = setup();
+    let (chips, mut node, _, _) = setup();
     let now = 100 * defaults::SESSION_BUCKET_MS;
     let one_key = |name: u64| Session {
         key: [4; 32],
@@ -326,9 +323,9 @@ fn session_caps_refuse_new_sessions_until_some_are_collected() {
     };
     let other = session(5, 0, now);
     let mut inputs: Vec<Input> = (0..=defaults::MAX_KEY_SESSIONS)
-        .map(|name| increment_in(&actors, one_key(name), 1))
+        .map(|name| increment_in(&chips, one_key(name), 1))
         .collect();
-    inputs.push(increment_in(&actors, other, 1));
+    inputs.push(increment_in(&chips, other, 1));
     let result = node.batch(now, inputs);
     let cap = defaults::MAX_KEY_SESSIONS as usize;
     for step in &result.steps[..cap] {
@@ -340,7 +337,7 @@ fn session_caps_refuse_new_sessions_until_some_are_collected() {
         node.value::<u64>(&keys::key_sessions(&[4; 32])),
         Some(defaults::MAX_KEY_SESSIONS)
     );
-    let result = node.batch(now + 1, vec![increment_in(&actors, one_key(999), 1)]);
+    let result = node.batch(now + 1, vec![increment_in(&chips, one_key(999), 1)]);
     assert_eq!(refused(&result.steps[0]), Refusal::KeySessionsFull);
 
     // The agent's cap, at one session from it.
@@ -352,9 +349,9 @@ fn session_caps_refuse_new_sessions_until_some_are_collected() {
     let result = node.batch(
         now + 2,
         vec![
-            increment_in(&actors, session(6, 0, now), 1),
-            increment_in(&actors, session(7, 0, now), 1),
-            increment_in(&actors, session(6, 0, now), 2),
+            increment_in(&chips, session(6, 0, now), 1),
+            increment_in(&chips, session(7, 0, now), 1),
+            increment_in(&chips, session(6, 0, now), 2),
         ],
     );
     ran(&result.steps[0]);
@@ -381,7 +378,7 @@ fn session_caps_refuse_new_sessions_until_some_are_collected() {
     let result = node.batch(
         due + 1,
         vec![increment_in(
-            &actors,
+            &chips,
             Session {
                 t0: due,
                 ..one_key(999)
@@ -474,10 +471,10 @@ fn accumulate_holds_the_caps_and_clears_the_rows_a_sweep_lists() {
 /// there, or not due, is passed over.
 #[test]
 fn refine_takes_the_due_rows_listed_by_their_keys() {
-    let (actors, mut node, _, _) = setup();
+    let (chips, mut node, _, _) = setup();
     let now = 100 * defaults::SESSION_BUCKET_MS;
     let session = session(8, 8, now);
-    node.batch(now, vec![increment_in(&actors, session, 1)]);
+    node.batch(now, vec![increment_in(&chips, session, 1)]);
     let (id, _) = node.session(&session).unwrap();
     let bucket = expiry::bucket(now);
     node.state.insert(expiry_row(bucket, id), vec![0xff]);
@@ -691,7 +688,7 @@ proptest! {
     fn the_session_life_cycle_matches_the_model(
         batches in proptest::collection::vec(life_batch(), 1..14)
     ) {
-        let (actors, mut node) = counter_only(Node::new());
+        let (chips, mut node) = counter_only(Node::new());
         let mut model = SessionModel::default();
         let mut time = 100 * defaults::SESSION_BUCKET_MS;
         // The t0 each (key, name) first went with, to send it again.
@@ -727,7 +724,7 @@ proptest! {
                     _ => 1,
                 };
                 requested.push((session, sequence));
-                inputs.push(increment_in(&actors, session, sequence));
+                inputs.push(increment_in(&chips, session, sequence));
             }
             // Refine decides every step on the state before the batch;
             // accumulate sweeps first, then applies the steps that ran.

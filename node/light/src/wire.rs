@@ -116,9 +116,9 @@ pub fn outcome(body: &[u8]) -> Result<Outcome, DeviceError> {
 }
 
 /// A handler's answer in `outcome`, a call's or a query's: its reply, or
-/// the actor's error `E` (`PersonalError`, `HomesError`,
+/// the chip's error `E` (`PersonalError`, `HomesError`,
 /// `CredentialError`); any other outcome, or one that does not decode,
-/// [`DeviceError::Decode`]. The one reading of a stock actor's answer
+/// [`DeviceError::Decode`]. The one reading of a stock chip's answer
 /// every flow and test shares.
 pub fn answer<T: Decode, E: Decode>(outcome: &Outcome) -> Result<Result<T, E>, DeviceError> {
     match outcome {
@@ -212,7 +212,7 @@ pub fn query_request_at(
     Ok(request(Kind::Query as u16, (AgentId(agent), query)))
 }
 
-/// A query of the credential actor's `feed(from)`, the tree's changes from
+/// A query of the credential chip's `feed(from)`, the tree's changes from
 /// the `from`th on, at `instance` of `agent`, signed by a fresh key over
 /// the agent's `identity`: it names no member.
 pub fn feed_query(
@@ -232,7 +232,7 @@ pub fn feed_query(
     )
 }
 
-/// A query of the credential actor's `feed_after(root)`, the tree's
+/// A query of the credential chip's `feed_after(root)`, the tree's
 /// changes after the last that left `root`, at `instance` of `agent`,
 /// signed by a fresh key over the agent's `identity`: it names the root,
 /// which every member that read the feed as far holds, and no place.
@@ -258,7 +258,7 @@ pub fn feed_answer(body: &[u8]) -> Result<Feed, DeviceError> {
     query_answer(body)
 }
 
-/// The page from a `feed_after` query's answer: none for a root the actor
+/// The page from a `feed_after` query's answer: none for a root the chip
 /// knows of no change leaving.
 pub fn feed_after_answer(body: &[u8]) -> Result<Option<Feed>, DeviceError> {
     query_answer(body)

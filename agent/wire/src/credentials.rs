@@ -1,4 +1,4 @@
-//! The credential actor's rows and ring of roots, as its rows hold them
+//! The credential chip's rows and ring of roots, as its rows hold them
 //! (`identity-and-authority.md` §6, `proving.md` §8), over the tree of
 //! [`vos_agent_abi::credentials`]: the paths it serves, the claims a device
 //! proves, and the freshness rule ingress and apply judge a root by.
@@ -14,7 +14,7 @@ use vos_agent_abi::credentials::{
 use vos_agent_abi::SpaceId;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 
-/// The credential actor's handlers.
+/// The credential chip's handlers.
 pub mod method {
     methods! {
         FOUND = "found";
@@ -81,9 +81,9 @@ pub const FEED_BYTES: usize = 48 << 10;
 /// under.
 pub const REGISTRAR: &str = "registrar";
 
-/// The actor's tables, by name: each tagged
+/// The chip's tables, by name: each tagged
 /// `derive_id("vos/table/", name)`, plain rows. A table of one row is a
-/// cell of the actor's (`vos_sdk::table::Cell`), its row under
+/// cell of the chip's (`vos_chip::table::Cell`), its row under
 /// [`RING_KEY`](tables::RING_KEY), the key of every cell.
 pub mod tables {
     /// One row, a cell: the space's handle, 32 bytes, once founded.
@@ -389,7 +389,7 @@ pub fn binding(b: &[u8; 32]) -> Digest {
     digest(&compress(&Tag::Binding.block(), &reduced(b)))
 }
 
-/// Why the credential actor refused a call: its handlers' error.
+/// Why the credential chip refused a call: its handlers' error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 #[repr(u8)]
 pub enum CredentialError {
@@ -417,7 +417,7 @@ pub enum CredentialError {
     /// The handle is set already.
     #[codec(index = 7)]
     Founded = 7,
-    /// No handle is set yet: the actor takes no write before it is.
+    /// No handle is set yet: the chip takes no write before it is.
     #[codec(index = 8)]
     Unfounded = 8,
     /// The handle given is all zeros, which reads as none.
@@ -520,18 +520,18 @@ pub fn meets(work: &[u8; 32], difficulty: u8) -> bool {
     zeros >= difficulty
 }
 
-/// The key of the ring's row of the credential actor at `actor`: the row
+/// The key of the ring's row of the credential chip at `chip`: the row
 /// [`tables::RING_KEY`] of its hashed table [`tables::RING`], which
 /// ingress and the refine both read. Inline, so it is compiled only where
 /// it is called: a pinned kernel that does not call it keeps its program
 /// id.
 #[inline]
-pub fn ring_key(actor: InstanceId) -> Vec<u8> {
+pub fn ring_key(chip: InstanceId) -> Vec<u8> {
     let rows = vos_agent_abi::abi::Rows::Table {
         tag: vos_agent_abi::ids::derive_id("vos/table/", tables::RING),
         transform: vos_agent_abi::keys::Transform::Hashed,
     };
-    vos_agent_abi::keys::row(actor, rows, &[tables::RING_KEY]).expect("a hashed row's key")
+    vos_agent_abi::keys::row(chip, rows, &[tables::RING_KEY]).expect("a hashed row's key")
 }
 
 /// The time apply judges a proven call's root at ([`Ring::accepts`]): the

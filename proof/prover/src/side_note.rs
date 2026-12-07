@@ -79,7 +79,7 @@ pub struct SideNote<S = PvmStep> {
     /// Initial register state at the start of the traced execution.  Seeds
     /// the RegisterMemoryBoundaryChip producers at ts=0 and surfaces in the
     /// public SegmentState boundary.  Default all-zero; callers that care
-    /// (ECALL tests, actor entry points with non-zero regs) override via
+    /// (ECALL tests, program entry points with non-zero regs) override via
     /// with_initial_regs or direct assignment.
     pub initial_regs: [u64; NUM_REGS],
     /// Final register state at the end of the traced execution.  Seeds

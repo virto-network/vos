@@ -1,6 +1,6 @@
 //! The carrier audit over proven calls (`identity-and-authority.md` §5,
 //! `node/light/SECURITY.md`): three nodes of a founded space with the
-//! credential actor, the poll, the ledger and the device actor; a
+//! credential chip, the poll, the ledger and the device chip; a
 //! member's device secret derived from a known source output, its path
 //! computed from the tree's feed, and its calls proved by the device
 //! library as a phone proves them, by the stock kernels' release
@@ -14,8 +14,8 @@
 //! (`Replayed`), a `once` vote and a second (`Once`), a proof cut by a
 //! byte (`Proof`), another call's arguments (`Binding`), an expired call
 //! (`Expiry`), an unregistered format (`Format`), an owner's payment by the
-//! stock `owner` kernel, an actor's own kernel's sign-in (the device
-//! actor's hand-lean `auth`, its claim checked by the handler), its replay
+//! stock `owner` kernel, a chip's own kernel's sign-in (the device
+//! chip's hand-lean `auth`, its claim checked by the handler), its replay
 //! and its proof sent to a stock guard (`Kind`), a frame of no kind and
 //! one past its kind's limit (`FrameError`), each on a connection the
 //! device keeps for its calls; its time and the tree's feed read on one of
@@ -48,7 +48,7 @@ use vos_api::{Event, FRAME_ERROR, Frame, FrameError, Framing, Kind as ApiKind, R
 use vos_checker::Nodes;
 use vos_checker::carriers::{self, Audit, Kind, Logs, Reach};
 use vos_checker::processes::Front;
-use vos_checker::programs::{actor, actor_elf, method, program, program_elf};
+use vos_checker::programs::{chip, chip_elf, method, program, program_elf};
 use vos_light::wire::{self, Answer};
 use vos_light::{
     AuthWitness, Call, DEVICE_FORMAT, DeviceError, DeviceProgram, Proven, Prover, ProverConfig,
@@ -182,9 +182,9 @@ impl Founded {
         let elf = |path: std::path::PathBuf| std::fs::read(path).unwrap();
         let elfs = [
             elf(program_elf("vos-credentials")),
-            elf(actor_elf("poll")),
+            elf(chip_elf("poll")),
             elf(program_elf("vos-payments")),
-            elf(actor_elf("device")),
+            elf(chip_elf("device")),
         ];
         let installs = [
             (CREDENTIALS, &elfs[0][..], "registrar"),
@@ -208,9 +208,9 @@ impl Founded {
     fn method(&self, instance: InstanceId, name: &str) -> u32 {
         let program = match instance {
             CREDENTIALS => program("vos-credentials"),
-            POLL => actor("poll"),
+            POLL => chip("poll"),
             PAYMENTS => program("vos-payments"),
-            _ => actor("device"),
+            _ => chip("device"),
         };
         method(&program, name).0
     }
@@ -466,7 +466,7 @@ fn no_carrier_holds_a_members_device_secret_or_its_place() {
     let paid = prover.prove_owner(&secret, &pay, &owner_program).unwrap();
     answers.push(ran(send(&pay, &paid)));
 
-    // An actor's own kernel's sign-in, its replay, and its proof sent to a
+    // A chip's own kernel's sign-in, its replay, and its proof sent to a
     // stock guard.
     let device = vos_light::release::device(&vos_testkit::programs::package("device"), "auth");
     let program = DeviceProgram::from_release(&device.unwrap()).unwrap();

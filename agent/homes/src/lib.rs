@@ -1,9 +1,9 @@
-//! `Homes`, the home's actor (`light-node.md` §3.3): the pool of personal
+//! `Homes`, the home's chip (`light-node.md` §3.3): the pool of personal
 //! agents and the claims that take them.
 //!
-//! - **Beside the credential actor:** an auth guard reads the ring of the
+//! - **Beside the credential chip:** an auth guard reads the ring of the
 //!   agent it guards, so `Homes` is installed in the agent holding the
-//!   home's credential actor. A claim and a re-proof are proven calls
+//!   home's credential chip. A claim and a re-proof are proven calls
 //!   under `Auth("home")`; the caller's nullifier in that scope is its
 //!   pseudonym here.
 //! - **The pool:** the keeper creates agents with `Personal` installed,
@@ -28,7 +28,7 @@
 //!   claims nothing: one nullifier takes at most one agent a delay, however
 //!   quickly its device leaves.
 //!
-//! The actor's state is its tables and cells, so a later version adds
+//! The chip's state is its tables and cells, so a later version adds
 //! tables beside these.
 
 #![no_std]
@@ -38,9 +38,9 @@ extern crate alloc;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
+use vos_chip::prelude::*;
 use vos_personal::Personal;
 use vos_personal::personal::{Claim, Renew};
-use vos_sdk::prelude::*;
 use vos_wire::homes::{AgentsPage, Counts, HomesError, PAGE, Standing, Terms};
 use vos_wire::personal::{Kit, NewDevice, PersonalError, kit_index};
 
@@ -60,7 +60,7 @@ pub struct Held {
     pub kit: Vec<[u8; 32]>,
 }
 
-#[actor]
+#[chip]
 pub struct Homes {
     /// Every agent stocked, by its id.
     agents: Table<u32, Held, Ordered>,

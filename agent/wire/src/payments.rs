@@ -1,4 +1,4 @@
-//! The ledger's wire types (`light-node.md` §5.2): what its actor,
+//! The ledger's wire types (`light-node.md` §5.2): what its chip,
 //! `Payments`, takes and answers, and its errors.
 
 use alloc::vec::Vec;

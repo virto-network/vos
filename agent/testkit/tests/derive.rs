@@ -1,8 +1,8 @@
 //! One ELF in, programs out: the derivation an install runs over every test
-//! actor's package. It gives the bytes `link_elf_spi` gives for the actor's
+//! chip's package. It gives the bytes `link_elf_spi` gives for the chip's
 //! program but for the heap it holds, the same bytes in any process,
-//! kernels laid out alike whatever heap their actor declares, which run
-//! their methods as the actor's code does, and it refuses a kernel that
+//! kernels laid out alike whatever heap their chip declares, which run
+//! their methods as the chip's code does, and it refuses a kernel that
 //! makes a host call other than a precompile. Fed mutated packages, it
 //! never panics.
 
@@ -18,9 +18,9 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Schema;
 use vos_pvm_compiler::{DeriveError, INVOCATION_HEAP, derive, link_elf_spi};
 use vos_testkit::model::{Model, decode};
-use vos_testkit::programs::{actor_elf, derived, method, package};
+use vos_testkit::programs::{chip_elf, derived, method, package};
 
-/// Every test actor's package, by name: those an install takes.
+/// Every test chip's package, by name: those an install takes.
 const PACKAGES: [&str; 16] = [
     "counter", "ledger", "caller", "shop", "big", "huge", "lean", "compact", "rounds", "kernels",
     "roomy", "bounds", "ample", "wide", "bulky", "greedy",
@@ -36,7 +36,7 @@ fn digest(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Each package's derivation, a line each: its actor's program, schema
+/// Each package's derivation, a line each: its chip's program, schema
 /// and kernels, by their hashes.
 fn derivations() -> String {
     let mut lines = String::new();
@@ -44,7 +44,7 @@ fn derivations() -> String {
         let derived = derive(&package(name)).expect("derives");
         lines += &format!(
             "{name} {} {} {} {}",
-            digest(&derived.actor),
+            digest(&derived.chip),
             digest(&derived.schema),
             derived.heap,
             derived.transpiler_version
@@ -86,20 +86,20 @@ fn a_derivation_is_the_same_in_every_process() {
     println!("{derived}");
 }
 
-/// The actor's program is what `link_elf_spi` links from the ELF, but for
+/// The chip's program is what `link_elf_spi` links from the ELF, but for
 /// its heap: it holds at most the first [`INVOCATION_HEAP`] bytes of the
 /// ELF's heap arena, and leaves the pages past them, [`Derived::heap`], to
 /// a workflow's machine. The schema is the program's.
 ///
 /// [`Derived::heap`]: vos_pvm_compiler::Derived::heap
 #[test]
-fn the_actors_program_is_the_elf_linked() {
+fn the_chips_program_is_the_elf_linked() {
     let parse = |blob: &[u8]| vos_pvm::spi::parse_standard_program(blob).unwrap();
     for name in PACKAGES {
         let elf = package(name);
         let derived = derive(&elf).unwrap();
         let linked = parse(&link_elf_spi(&elf).unwrap());
-        let parsed = parse(&derived.actor);
+        let parsed = parse(&derived.chip);
         assert_eq!(
             parsed,
             vos_pvm::spi::StandardProgram {
@@ -133,7 +133,7 @@ fn the_actors_program_is_the_elf_linked() {
     }
 }
 
-/// Kernels run their methods as the actor's code does: a precompile and
+/// Kernels run their methods as the chip's code does: a precompile and
 /// its fallback's constants, a jump table of relative entries and calls
 /// through a vtable, each reached from its entry alone, and each kernel's
 /// hash pinned by its own code.
@@ -145,7 +145,7 @@ fn kernels_run_their_methods() {
         "a jump table's ADD32 and SUB32: {kinds:?}"
     );
     let derived = derived("kernels");
-    let program = &derived.actor;
+    let program = &derived.chip;
     let mut kit = Model::new(AgentId(7));
     let kernels: Vec<(MethodId, &[u8])> = derived
         .kernels
@@ -222,12 +222,12 @@ fn kernels_run_their_methods() {
 }
 
 /// A kernel's memory is laid out by the ELF's code and data and the heap a
-/// kernel holds, whatever heap its actor declares: the kernels of an actor
+/// kernel holds, whatever heap its chip declares: the kernels of a chip
 /// built with a heap past [`INVOCATION_HEAP`] map what those of its build
 /// with the default heap map, and so do its programs for handlers; a
 /// workflow's machine maps the rest of its heap.
 #[test]
-fn a_kernels_layout_is_its_actors_whatever_its_heap() {
+fn a_kernels_layout_is_its_chips_whatever_its_heap() {
     let layout = |blob: &[u8]| {
         let program = vos_pvm::spi::parse_standard_program(blob).unwrap();
         let layout = program.layout(&[]).unwrap();
@@ -242,7 +242,7 @@ fn a_kernels_layout_is_its_actors_whatever_its_heap() {
         arena(4 << 20) - INVOCATION_HEAP / page,
         "the pages past what a kernel holds"
     );
-    assert_eq!(layout(&small.actor), layout(&roomy.actor));
+    assert_eq!(layout(&small.chip), layout(&roomy.chip));
     assert_eq!(small.kernels.len(), roomy.kernels.len());
     for ((method, kernel), (other, wide)) in small.kernels.iter().zip(&roomy.kernels) {
         assert_eq!(method, other);
@@ -513,11 +513,11 @@ proptest! {
     }
 }
 
-/// The test actors' ELFs are where the derivation reads them.
+/// The test chips' ELFs are where the derivation reads them.
 #[test]
 fn every_package_is_built() {
     for name in PACKAGES.into_iter().chain(["tainted"]) {
-        assert!(actor_elf(name).exists(), "{name}");
+        assert!(chip_elf(name).exists(), "{name}");
     }
 }
 

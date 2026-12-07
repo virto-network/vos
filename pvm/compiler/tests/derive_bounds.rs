@@ -539,10 +539,7 @@ fn relocations_of_an_unloaded_section_change_nothing() {
         derive(&plain).expect("derives"),
         derive(&debug).expect("derives"),
     );
-    assert_eq!(
-        (&plain.actor, &plain.kernels),
-        (&debug.actor, &debug.kernels)
-    );
+    assert_eq!((&plain.chip, &plain.kernels), (&debug.chip, &debug.kernels));
 }
 
 /// A package of `methods` attestable methods, each entry reading by a

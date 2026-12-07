@@ -7,9 +7,9 @@ use vos_agent_abi::ids::ProgramHash;
 use vos_agent_abi::{Decode, Encode, scale};
 use vos_pvm::PvmBackend;
 use vos_pvm_program::{CodeBlob, StandardProgram, build_standard_program};
-use vos_testkit::programs::actor;
+use vos_testkit::programs::chip;
 
-use crate::common::{Actors, Node};
+use crate::common::{Chips, Node};
 
 const PAGE: u64 = 4096;
 /// Where the scribbler's read-only data, read-write data and stack lie.
@@ -89,7 +89,7 @@ fn backends() -> Vec<PvmBackend> {
 /// `probe` run by the tracker on `node`'s host and `backend`.
 fn run(node: &Node, probe: &Probe, backend: PvmBackend) -> Report {
     static TRACKER: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    let tracker = TRACKER.get_or_init(|| actor("tracker"));
+    let tracker = TRACKER.get_or_init(|| chip("tracker"));
     let invocation = node.run_outer(tracker, &probe.encode(), backend);
     assert_eq!(
         invocation.exit,
@@ -235,12 +235,12 @@ fn a_fault_outside_the_tracked_pages_is_still_a_fault() {
     }
 }
 
-/// A program the SDK built, an attestable's, run tracked from its arguments
+/// A program vos-chip built, an attestable's, run tracked from its arguments
 /// to its result: its pages written lie among those it may write, and
 /// every host and backend agree on them.
 #[test]
 fn a_tracked_program_runs_to_its_result() {
-    let checksum = Actors::load().checksum;
+    let checksum = Chips::load().checksum;
     let values: Vec<u64> = (1..=300).collect();
     let probe = Probe {
         program: ProgramHash::of(&checksum).0,
@@ -409,7 +409,7 @@ fn a_witness_input_outside_writable_memory_is_refused() {
 /// the kernel traps before its method runs.
 #[test]
 fn a_kernel_refuses_an_input_past_its_arguments() {
-    let checksum = Actors::load().checksum;
+    let checksum = Chips::load().checksum;
     // The most a request holds: 8,191 values, their count first, and four
     // bytes past them, which the method's decoding leaves.
     let values: Vec<u64> = (0..8_191).collect();

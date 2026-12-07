@@ -23,7 +23,7 @@
 
 use alloc::vec::Vec;
 
-use vos_sdk::prelude::*;
+use vos_chip::prelude::*;
 use vos_wire::personal::{
     AdminCall, AdminClass, Body, Cancel, Device, DeviceId, Holder, KitEntry, NewDevice, Op,
     OpState, Operation, PersonalError, Place, RECOVERY, Recorded, Removal, Signer, Standing,
@@ -254,7 +254,7 @@ impl Personal {
     /// An admin call's start: its place the log's head, what fell due
     /// settled at the call's time, the agent assigned, and its signer's;
     /// with the call as the log carries it, `message` its arguments.
-    pub(crate) fn admin<M: vos_sdk::context::Method>(
+    pub(crate) fn admin<M: vos_chip::context::Method>(
         &mut self,
         ctx: &Command<Self>,
         place: Place,
@@ -265,7 +265,7 @@ impl Personal {
 
     /// [`Personal::admin`], `leaving`'s admin key taken on its probation
     /// too: a removal of `leaving`, which it may sign itself.
-    pub(crate) fn admin_as<M: vos_sdk::context::Method>(
+    pub(crate) fn admin_as<M: vos_chip::context::Method>(
         &mut self,
         ctx: &Command<Self>,
         place: Place,

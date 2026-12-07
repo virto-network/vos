@@ -1,12 +1,12 @@
-//! An agent's admission at ingress, on the gated test actor
-//! (`#[actor(known_keys, onion_only)]`) and its door, an agent that asks
+//! An agent's admission at ingress, on the gated test chip
+//! (`#[chip(known_keys, onion_only)]`) and its door, an agent that asks
 //! nothing: an unknown key's session attempts refused before any
 //! verification, writing nothing; a key admitted by another agent's
 //! message creating its session, once its replica applied it; a key no
 //! longer admitted keeping its session; and every kind that reads the
 //! agent refused without the gateway's onion mark, a clearnet one or none,
 //! over the socket and QUIC. The installs that would leave the agent's row
-//! naming no declaring actor fail.
+//! naming no declaring chip fail.
 
 use std::io::Write;
 use std::os::unix::net::UnixStream;
@@ -23,7 +23,7 @@ use vos_wire::ingress::{AdmissionRefusal, Credentialed};
 use super::api::{connect, receive};
 use super::*;
 
-/// The gated actor's instance in its agent, and the door's in its own.
+/// The gated chip's instance in its agent, and the door's in its own.
 const GATED: InstanceId = InstanceId(1);
 const DOOR: InstanceId = InstanceId(1);
 /// The session attempts an unknown key makes.
@@ -506,12 +506,12 @@ fn the_mark_is_read_over_quic() {
     assert_eq!(done(ask(Mark::Onion)), 0);
 }
 
-/// The agent's row names one declaring actor for good: an install of a
+/// The agent's row names one declaring chip for good: an install of a
 /// second at another instance fails `Admission`, and so does one over the
-/// declaring actor of a program that declares none; an install of it over
+/// declaring chip of a program that declares none; an install of it over
 /// itself runs.
 #[test]
-fn the_declaring_actor_is_one_and_stays() {
+fn the_declaring_chip_is_one_and_stays() {
     let gates = Gates::start();
     let node = &gates.served.node;
     let failed = |reply: Result<Reply, CallError>| match reply {

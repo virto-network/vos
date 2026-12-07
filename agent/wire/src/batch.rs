@@ -225,7 +225,7 @@ pub enum Input {
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct CredentialedInput {
     /// `Anonymous { scope, nullifier }` for the stock auth kernel,
-    /// `Owner(digest)` for owner, `Kernel { program }` for an actor's own.
+    /// `Owner(digest)` for owner, `Kernel { program }` for a chip's own.
     pub origin: Principal,
     pub instance: InstanceId,
     pub method: MethodId,
@@ -237,7 +237,7 @@ pub struct CredentialedInput {
     /// The kernel's claim, its public arguments: at most
     /// [`vos_agent_abi::abi::cap::CLAIM`] bytes.
     pub claim: Vec<u8>,
-    /// The kernel the proof is of: a method of the credential actor for a
+    /// The kernel the proof is of: a method of the credential chip for a
     /// stock guard, of `instance` for a kernel guard, whose apply runs the
     /// handler only while its guard still names it.
     pub kernel: MethodId,

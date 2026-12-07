@@ -1,4 +1,4 @@
-//! The node's API, end to end on the default agent and the counter actor:
+//! The node's API, end to end on the default agent and the counter chip:
 //! client-named sessions, signed calls in their sequences, the reply
 //! window, expiry, the operator's signed commands, workflows started by
 //! clients and read by their owners, the API's frames on its socket

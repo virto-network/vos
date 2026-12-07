@@ -22,9 +22,9 @@ def main [base: string] {
     let apart = (open Cargo.toml | get workspace.exclude)
     let everything = (not $resolves) or ($files | any {|file| ($file in [Cargo.toml Cargo.lock rust-toolchain.toml justfile] or ($file | str starts-with '.cargo/') or ($file | str starts-with '.config/') or ($file | str starts-with 'tools/gates/')) })
     # The guests the testkit loads (the agent's programs, `programs.toml`,
-    # the test actors and the guest toolchain): a change of one is a change
+    # the test chips and the guest toolchain): a change of one is a change
     # of the tests that run them.
-    let guests = ((open programs.toml | get program.crate) ++ [agent/programs agent/test-actors pvm/guest])
+    let guests = ((open programs.toml | get program.crate) ++ [agent/programs agent/test-chips pvm/guest])
     let loads = ($files | any {|file| $file == programs.toml or ($guests | any {|dir| $file | str starts-with $"($dir)/" }) })
     let loader = ($members | where name == vos-testkit | get id)
     let touched = if $everything { $members.id } else {

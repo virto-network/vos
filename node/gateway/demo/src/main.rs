@@ -25,7 +25,7 @@
 //!   the QR code its own window shows after an enrollment, scanned and
 //!   pasted here): its six-digit check is printed, and `yes`, once the
 //!   phone shows the same six, invites the member digest into the
-//!   credential actor's tree and the account `ACCOUNT` for the owner
+//!   credential chip's tree and the account `ACCOUNT` for the owner
 //!   digest, claiming both for a device that enrolled through the screens:
 //!   at once when the phone's "Done" on its digests came first, otherwise
 //!   as it comes, within the invitation's 10 minutes (a line says so

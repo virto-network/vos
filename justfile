@@ -49,7 +49,7 @@ phone out="target/phone":
 # Bench guests, built with the workspace's nightly for `pvm/guest`'s target.
 build-bench-guests:
     with-env { CARGO_INCREMENTAL: "0" } { for guest in \
-        [pvm/bench/guests/workflows pvm/bench/guests/actor pvm/bench/guests/agent pvm/bench/guests/hash-software \
+        [pvm/bench/guests/workflows pvm/bench/guests/chip pvm/bench/guests/agent pvm/bench/guests/hash-software \
         pvm/bench/guests/hash-precompile pvm/bench/guests/poseidon2 pvm/bench/guests/diverse] { do { cd $guest; \
         cargo build --release --target ../../../guest/riscv64em-vos.json } } }
 
@@ -75,7 +75,7 @@ bench-segments:
 
 # Prover integration suites (`vos-pvm-prover`'s, and the agent's kernels
 # proved, `vos-kernel-tests`'), including the soundness gates behind
-# `debug-internals`, the re-runs of the test actors' kernels from their
+# `debug-internals`, the re-runs of the test chips' kernels from their
 # attests on the agent's model, the settlement window's kernel read at a
 # cut and proved over its shape, the kernels' leaves and the window
 # kernel's folds proved on the recursion AIR, the window's and the
@@ -109,7 +109,7 @@ bench-segments:
 # one test at a time, the device format's leakage gate (47's)
 # among them. Last, the wrap files the suites wrote
 # checked to be final wraps alone, and the carrier audit (`test-carriers`).
-test-proof: build-test-actors build-programs build-model-judge judge-wasm build-bench-guests
+test-proof: build-test-chips build-programs build-model-judge judge-wasm build-bench-guests
     cargo test -p vos-pvm-prover --features debug-internals --lib --bins --test gates --test isa --test pool -- --test-threads=2
     cargo test -p vos-pvm-prover --test bench -- diverse_proof:: precompile_tamper:: --test-threads=1
     cargo test -p vos-kernel-tests --features debug-internals --lib --test witness_input -- --test-threads=2
@@ -134,7 +134,7 @@ test-proof: build-test-actors build-programs build-model-judge judge-wasm build-
 # worst shape (`proof/counts.txt`), and the node's predicate wrap
 # (`node/kernel-tests/tests/counts.txt`). Under the 12 GiB limit
 # `test-proof` names; in no tier, as `repin` is in none.
-repin-proof: build-test-actors build-programs build-model-judge judge-wasm
+repin-proof: build-test-chips build-programs build-model-judge judge-wasm
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1 }
     with-env { VOS_PINS: "write" } { cargo test -p vos-kernel-tests --features debug-internals --test kernel kernel_shape::the_predicate_wraps -- --exact --test-threads=1 }
     cargo test -p vos-pvm-recursion --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1
@@ -155,7 +155,7 @@ repin-proof: build-test-actors build-programs build-model-judge judge-wasm
 # Tor client and carried by the gateway's onion in process (the demo's
 # `tests/carriers.rs`, outside the workspace), every carrier searched
 # again. About ten minutes and 6 GiB.
-test-carriers: build-test-actors build-programs
+test-carriers: build-test-chips build-programs
     cargo test -p vos-node --features disclosing --test carriers -- audit:: credentials:: --nocapture --test-threads=1
     cargo test -p vos-phone --bins --test outputs -- --nocapture
     cargo test --manifest-path node/gateway/demo/Cargo.toml --test carriers -- --nocapture
@@ -226,14 +226,14 @@ fixtures:
 
 # The reproducibility gate on aarch64: `vos program-id`, built for aarch64
 # with the masked prover and run under qemu-user, recomputes each known
-# kernel's program id from its test actor's ELF and the circuits'
+# kernel's program id from its test chip's ELF and the circuits'
 # constants (`H_fold`, the wrap's root), each the repository's
 # (`node/kernel-tests/src/constants.rs`, `proof/recursion/src/constants.rs`;
 # the root the wrap verifier's, `proof/wrap-verifier/src/constants.rs`).
 # It needs `qemu-aarch64`, an aarch64 GNU toolchain (`aarch64-linux-gnu-gcc`,
 # its sysroot at `/usr/aarch64-linux-gnu`) and the toolchain's
 # `aarch64-unknown-linux-gnu` target; on an ARM host, run `vos program-id` natively.
-repro-aarch64: build-test-actors
+repro-aarch64: build-test-chips
     with-env { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: "aarch64-linux-gnu-gcc", \
         CC_aarch64_unknown_linux_gnu: "aarch64-linux-gnu-gcc", AR_aarch64_unknown_linux_gnu: "aarch64-linux-gnu-ar" } \
         { cargo build -p vos-cli --no-default-features --features prover --target aarch64-unknown-linux-gnu }
@@ -246,7 +246,7 @@ repro-aarch64: build-test-actors
         let vos = {|...args| ^qemu-aarch64 -L /usr/aarch64-linux-gnu target/aarch64-unknown-linux-gnu/debug/vos \
         program-id ...$args | str trim }; for case in [[window settle WINDOW_PROGRAM] \
         [balance at_least BALANCE_PROGRAM] [kernels areas PREDICATE_PROGRAM]] { \
-        let printed = (do $vos $"agent/test-actors/target/riscv64em-vos/release/($case.0).elf" $case.1); \
+        let printed = (do $vos $"agent/test-chips/target/riscv64em-vos/release/($case.0).elf" $case.1); \
         if $printed != (do $pinned $case.2) { error make { msg: $"($case.2) on aarch64: ($printed)" } } }; \
         let circuits = (do $vos "--circuits" | lines); \
         let names = ($circuits | each {|line| $line | split row " " | first }); \
@@ -273,7 +273,7 @@ export MIMALLOC_ALLOW_THP := "0"
 fmt-check:
     cargo fmt --all -- --check
     for manifest in (((open programs.toml | get program.crate) ++ \
-        [agent/test-actors pvm/bench/guests proof/fuzz node/fuzz proof/wrap-verifier/wasm proof/kit node/gateway/demo \
+        [agent/test-chips pvm/bench/guests proof/fuzz node/fuzz proof/wrap-verifier/wasm proof/kit node/gateway/demo \
         node/light/android]) | each {|dir| glob $'($dir)/**/Cargo.toml' --exclude ['**/target/**'] } | flatten \
         | where {|manifest| open --raw $manifest \
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
@@ -320,7 +320,7 @@ clippy-prover:
     cargo clippy -p vos-node --features chain --tests --quiet -- -D warnings
 
 
-# The SDK's test actors, built with the workspace's nightly for
+# The test chips of vos-chip, built with the workspace's nightly for
 # `pvm/guest`'s target, from the fixed path: some depend on crates
 # outside their workspace. The stamp it leaves (`.built`, as
 # `build-programs`') is what the testkit holds the sources to: a test
@@ -329,10 +329,10 @@ clippy-prover:
 # --offline`, which needs every platform's dependencies in the cache, not
 # only the guest target's that the build downloads: both recipes fetch
 # them before they stamp.
-build-test-actors:
-    just _at-fixed-path agent/test-actors --release --target ../../pvm/guest/riscv64em-vos.json
-    cd agent/test-actors; cargo fetch --locked
-    touch agent/test-actors/target/riscv64em-vos/release/.built
+build-test-chips:
+    just _at-fixed-path agent/test-chips --release --target ../../pvm/guest/riscv64em-vos.json
+    cd agent/test-chips; cargo fetch --locked
+    touch agent/test-chips/target/riscv64em-vos/release/.built
 
 # Where a guest program of `programs.toml` is built, its ELF named after it.
 program_elf := "agent/programs/target/riscv64em-vos/release/"
@@ -365,12 +365,12 @@ build-model-judge: (_venue-guest "vos-statement" "model-judge" "pvm-guest")
 
 # Every guest blob `blobs.lock` pins, its hash then its path from the
 # repository's root: the venue's programs, the agent's guest programs
-# (`programs.toml`), the wrap verifier's Wasm blobs and the test actors (the bins of
+# (`programs.toml`), the wrap verifier's Wasm blobs and the test chips (the bins of
 # their workspace, so an ELF another branch left in its target is none). Each is hashed with its symbols and
 # relocations stripped (the toolchain's `rust-objcopy`): an out-of-tree
 # workspace's symbol names hash its path dependencies' absolute paths
 # (cargo's `-C metadata`), so its symbol table differs between checkouts
-# while its code does not. The agent's programs, the test actors and the
+# while its code does not. The agent's programs, the test chips and the
 # Wasm blobs, whose code that hash orders, are built from a fixed path
 # (`_at-fixed-path`).
 _blob-hashes:
@@ -379,13 +379,13 @@ _blob-hashes:
         let fixed = ["target/riscv64em-vos/release/model-judge.elf" \
         "target/riscv64em-vos/release/statement-service.elf"] ++ (open programs.toml \
         | get program.name | each {|name| $"{{program_elf}}($name).elf" }) ++ ["proof/wrap-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm"]; \
-        let actors = (cargo metadata --manifest-path agent/test-actors/Cargo.toml --no-deps --format-version 1 \
+        let chips = (cargo metadata --manifest-path agent/test-chips/Cargo.toml --no-deps --format-version 1 \
         | from json | get packages.targets | flatten | where {|target| "bin" in $target.kind } | get name | sort \
-        | each {|name| $"agent/test-actors/target/riscv64em-vos/release/($name).elf" }); \
+        | each {|name| $"agent/test-chips/target/riscv64em-vos/release/($name).elf" }); \
         let sysroot = (rustc --print sysroot | str trim); \
         let objcopy = ($sysroot | path join lib rustlib (rustc -vV | lines | parse "host: {host}" \
         | get host.0) bin rust-objcopy); let stripped = (mktemp -t); \
-        for path in ($fixed ++ $actors) { with-env { LD_LIBRARY_PATH: ($sysroot \
+        for path in ($fixed ++ $chips) { with-env { LD_LIBRARY_PATH: ($sysroot \
         | path join lib) } { ^$objcopy --strip-all $path $stripped }; \
         print $"(open --raw $stripped | hash sha256)  ($path)" }; rm $stripped
 
@@ -394,7 +394,7 @@ _blob-hashes:
 # (`vos-statement`'s `model-judge`, whose pinned program and state its
 # input carries); `statement-service.elf`, the one deployed, links none
 # (`_forbidden`'s `venue-model` rows); every other line of `blobs.lock` is an agent
-# program (`programs.toml`) or a test actor, on the node side. A blob that
+# program (`programs.toml`) or a test chip, on the node side. A blob that
 # joins the lock joins one of these, or fails here.
 check-blob-roles:
     let judges = {|args| cargo tree ...($args | split row ' ') -e no-dev --target all -f '{p}|{f}' --prefix none | lines | any {|line| \
@@ -406,12 +406,12 @@ check-blob-roles:
     let deployed = [target/riscv64em-vos/release/statement-service.elf]; \
     let programs = (if ('programs.toml' | path exists) { open programs.toml | get program.name | each {|name| $"{{program_elf}}($name).elf" } } else { [] }); \
     let pinned = (open --raw blobs.lock | lines | where {|line| not ($line | str starts-with '#') and $line != '' } | each {|line| $line | split row '  ' | last }); \
-    let unknown = ($pinned | where {|path| $path not-in ($harnesses ++ $deployed ++ $programs) and not ($path | str starts-with 'agent/test-actors/') }); \
+    let unknown = ($pinned | where {|path| $path not-in ($harnesses ++ $deployed ++ $programs) and not ($path | str starts-with 'agent/test-chips/') }); \
     if ($unknown | is-not-empty) { error make { msg: $"blobs.lock pins blobs of no role: ($unknown | str join ', ')" } }; \
     print $"the pinned blobs by role: ($harnesses | length) harnesses' linking the model judge, ($deployed | length) deployed, ($pinned | length) in all"
 
 # Every guest blob `blobs.lock` pins, built as `gate` builds it.
-build-blobs: build-model-judge build-statement-service build-programs build-wasm-blobs build-test-actors
+build-blobs: build-model-judge build-statement-service build-programs build-wasm-blobs build-test-chips
 
 # `blobs.lock` written anew from the blobs as built: after a change that
 # moves one, which the lock's diff then shows.
@@ -492,7 +492,7 @@ check-blobs: build-blobs check-blob-roles
 
 # The slow fault runs: the fault build's process tests and the
 # five-process fault suite.
-test-faults: build-test-actors build-programs
+test-faults: build-test-chips build-programs
     cargo test -p vos-cli --features faults --test processes faults::
     cargo test -p vos-cli --features faults --test fault_suite
 
@@ -500,7 +500,7 @@ test-faults: build-test-actors build-programs
 # pinned exactly): clippy, and the
 # gateway's tests, the flood of junk proven calls held to the caps among
 # them. No network: the onion's streams are made in process.
-test-gateway-onion: build-test-actors build-programs
+test-gateway-onion: build-test-chips build-programs
     cargo clippy -p vos-gateway --features tor --all-targets --quiet -- -D warnings
     cargo test -p vos-gateway --features tor
 
@@ -521,7 +521,7 @@ test-light-tor:
 # space (`node/gateway/demo`, outside the workspace): a headless s4 client
 # enrolling, signing in and paying through the SSH port, proving with the
 # device library through s4's `vos.credential` facility.
-test-gateway-ssh: build-test-actors build-programs
+test-gateway-ssh: build-test-chips build-programs
     cargo clippy -p vos-gateway --features ssh --all-targets --quiet -- -D warnings
     cargo test -p vos-gateway --features ssh
     cargo clippy --manifest-path node/gateway/demo/Cargo.toml --all-targets --quiet -- -D warnings
@@ -570,8 +570,8 @@ pin-s4 rev:
 
 # The facility's release artifacts (`node/light/android/release`) written
 # anew from this tree's guests: the stock kernels' (`auth.device`,
-# `owner.device`, from the credential actor), the default agent's program,
-# linked, and the light node's local actors' packages. After a change that
+# `owner.device`, from the credential chip), the default agent's program,
+# linked, and the light node's local chips' packages. After a change that
 # moves a guest, which `test-facility` then fails on.
 facility-release: build-programs
     cargo run --manifest-path node/light/android/Cargo.toml --example release
@@ -636,7 +636,7 @@ android-facility out="target/android/maven":
 # starts and stops: a workflow suspended in one work package and resumed in
 # later ones, every read witnessed. In no tier: it needs the PolkaJam
 # binaries, in POLKAJAM or the directory `testnet.sh` names by default.
-jam-testnet: build-test-actors build-programs
+jam-testnet: build-test-chips build-programs
     bash tools/jam-dev/testnet.sh
 
 # The JAM statements service on a local PolkaJam testnet, which it starts
@@ -659,7 +659,7 @@ jam-statements-testnet: build-statement-service
 # binaries and a C compiler. About 25 minutes, one
 # masked proof at a time (about 6 GiB): run it under a 12 GiB limit, e.g.
 # `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just e2e-chain`.
-e2e-chain: build-test-actors build-programs build-statement-service
+e2e-chain: build-test-chips build-programs build-statement-service
     cargo test -p vos-node --features chain --test chain --no-run
     bash tools/jam-dev/testnet.sh chain
 
@@ -1062,12 +1062,12 @@ check-device-verifier:
     print "the device verifier links neither the prover, nor the runtime, nor rayon"
 
 # The layers: a package under `pvm/` has no path dependency outside
-# `pvm/`, so the PVM, its compiler and the actor ABI read, build and test
-# alone; a package under `proof/` none outside `pvm/` and `proof/`, so the
-# proving stack builds on the machine alone. On a normal, a build or a dev
-# edge. Git and registry dependencies (the Stwo fork) are allowed, and
-# listed. Every package under both is read, the workspaces built apart
-# included (`cargo metadata` of each manifest).
+# `pvm/`, so the PVM, its compiler and what a program's derivation
+# reads build and test alone; a package under `proof/` none outside `pvm/`
+# and `proof/`, so the proving stack builds on the machine alone. On a
+# normal, a build or a dev edge. Git and registry dependencies (the Stwo
+# fork) are allowed, and listed. Every package under both is read, the
+# workspaces built apart included (`cargo metadata` of each manifest).
 check-layers:
     let layers = [[layer allowed]; [pvm [pvm/]] [proof [pvm/ proof/]]]; \
     let edges = ($layers | each {|layer| let manifests = (glob $"($layer.layer)/**/Cargo.toml" \
@@ -1094,7 +1094,7 @@ check-layers:
 # test is not skipped unseen.
 reads_tests := "window_kernel::the_window_settles_at_a_cut window_kernel::a_carried_state_that_does_not_open_is_refused window_kernel::an_older_cut_is_refused window_kernel::rows_off_the_cut_are_refused balance::a_balance_is_stated_at_a_cut balance::a_commitment_that_does_not_open_is_refused reads::a_read_at_a_cut_re_runs_as_its_live_run"
 
-test-reads: build-test-actors build-programs
+test-reads: build-test-chips build-programs
     let named = ([{{reads_tests}}] | length); \
         let listed = (cargo test -p vos-kernel-tests --test kernel -- --list --exact {{reads_tests}} | lines \
         | where {|line| $line ends-with ': test' } | length); \
@@ -1121,7 +1121,7 @@ check-programs:
 # crate's but its native verifier's, the bench's, the agent's kernels' and
 # the phone bench's) are left to `gate` and `slow`. The guests are built
 # when a package that runs them is tested: the venues' refine programs for
-# the statement's crates, the test actors and the agent's programs for the
+# the statement's crates, the test chips and the agent's programs for the
 # testkit and every package depending on it.
 check base="origin/master": fmt-check
     let changed = (nu tools/gates/changed.nu {{base}} | complete); \
@@ -1134,7 +1134,7 @@ check base="origin/master": fmt-check
         just build-model-judge build-statement-service }; \
         let loaders = (cargo tree --workspace -i vos-testkit -e normal,build,dev --prefix none | lines \
         | each {|line| $line | split row ' ' | first } | uniq); \
-        if ($tested | any {|p| $p in $loaders }) { just build-test-actors build-programs }; \
+        if ($tested | any {|p| $p in $loaders }) { just build-test-chips build-programs }; \
         let features = ([[package feature]; [vos-anchor vectors] [vos-statement fixtures]] | where package in $tested \
         | each {|row| $"($row.package)/($row.feature)" }); \
         let flags = if ($features | is-empty) { [] } else { [--features ($features | str join ',')] }; \
@@ -1152,7 +1152,7 @@ check base="origin/master": fmt-check
 # (the gateway's onion and SSH ports with the demo, the light node's Tor
 # client, the `vos.credential` facility), the reads at a cut and the slow
 # fault runs.
-gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-actors build-programs
+gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
     cargo nextest run --profile gate --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --exclude vos-phone --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash

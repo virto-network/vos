@@ -1,5 +1,5 @@
 //! The end to end on chain: two spaces of three nodes each running
-//! `balance`, the window actor, the reader and the representative, each
+//! `balance`, the window chip, the reader and the representative, each
 //! proving with the masked prover; one anchoring at Kreivo, as its spaces
 //! pallet's mock models it, the other at the JAM statements service on a
 //! PolkaJam testnet.

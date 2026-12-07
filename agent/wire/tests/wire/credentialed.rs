@@ -293,7 +293,7 @@ fn the_binding_and_the_scope_are_their_fields_hashes() {
     assert_ne!(nullifier(&scope), nullifier(&elsewhere));
 }
 
-/// The rows apply keeps: the credential actor's instance, each binding
+/// The rows apply keeps: the credential chip's instance, each binding
 /// digest, each admitted nullifier by its scope; a binding's due row is
 /// in its own index, its time then its 32 bytes, and reads back; each
 /// index lists its own rows, so due bindings never hold a session's row
@@ -341,21 +341,21 @@ fn the_credential_rows_are_their_own_and_read_back() {
     );
 }
 
-/// The ring's row is the credential actor's hashed table `ring`'s one row,
-/// under the key byte 0, at that actor's instance alone.
+/// The ring's row is the credential chip's hashed table `ring`'s one row,
+/// under the key byte 0, at that chip's instance alone.
 #[test]
 fn the_rings_row_is_its_tables_one_row() {
     let rows = vos_agent_abi::abi::Rows::Table {
         tag: vos_agent_abi::ids::derive_id("vos/table/", credentials::tables::RING),
         transform: keys::Transform::Hashed,
     };
-    let actor = InstanceId(9);
+    let chip = InstanceId(9);
     assert_eq!(
-        credentials::ring_key(actor),
-        keys::row(actor, rows, &[credentials::tables::RING_KEY]).unwrap()
+        credentials::ring_key(chip),
+        keys::row(chip, rows, &[credentials::tables::RING_KEY]).unwrap()
     );
     assert_ne!(
-        credentials::ring_key(actor),
+        credentials::ring_key(chip),
         credentials::ring_key(InstanceId(8))
     );
 }

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false
-description = "The s4 demo on a local space: one node of a founded space with the credential actor, the poll and the ledger, test homes of personal agents beside it, and the gateway's SSH port and its onion, hosted by arti, serving the screens; and its end-to-end test, a headless s4 client proving with the device library."
+description = "The s4 demo on a local space: one node of a founded space with the credential chip, the poll and the ledger, test homes of personal agents beside it, and the gateway's SSH port and its onion, hosted by arti, serving the screens; and its end-to-end test, a headless s4 client proving with the device library."
 
 # Outside VOS's workspace, on a lock of its own: s4's crates, which
 # `just check` never resolves (`just test-gateway-ssh`).
@@ -53,7 +53,7 @@ vos-pvm-recursion = { path = "../../../proof/recursion", default-features = fals
 # A sign-in's device proof made and encoded outside the facility.
 vos-pvm-device = { path = "../../../proof/device" }
 tracing = "0.1"
-# The stock kernels' release artifacts, from this tree's credential actor.
+# The stock kernels' release artifacts, from this tree's credential chip.
 vos-light = { path = "../../light", features = ["release"] }
 hmac = "0.12"
 sha2 = "0.10"

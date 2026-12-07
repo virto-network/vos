@@ -2,7 +2,7 @@
 //! library's proven calls by the stock kernels, auth and owner, proved
 //! through `vos-light` on fixed statements under the device format from
 //! the kernels' release artifacts (`release::Release`, which the binary
-//! embeds, computed from the credential actor's ELF at build), timed,
+//! embeds, computed from the credential chip's ELF at build), timed,
 //! verified, their peak memory read, and the PoW grinds timed alone.
 //!
 //! - `vos-phone run [--reps N] [--threads auto|N] [--cells auth,owner] [--grind N] [--out DIR]`:
@@ -33,7 +33,7 @@
 //!   proof's bytes written to `--out`, one `kernel` line.
 //!
 //! - `vos-phone light --store DIR [--calls N] [--check]`: the light node
-//!   (`light.rs`): a local actor installed from the release artifacts the
+//!   (`light.rs`): a local chip installed from the release artifacts the
 //!   binary embeds, called and queried over a store at DIR, timed; or, with
 //!   `--check`, the store checked after a kill.
 //!
@@ -85,7 +85,7 @@ use member::{HANDLE, SLOT, SOURCE_OUTPUT};
 const CELLS: [&str; 2] = ["auth", "owner"];
 
 /// The stock kernels' release artifacts, as the build computed them from
-/// the credential actor's ELF; empty without it.
+/// the credential chip's ELF; empty without it.
 static AUTH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/auth.device"));
 static OWNER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/owner.device"));
 
@@ -98,7 +98,7 @@ fn device_artifact(cell: &str) -> Release {
     };
     assert!(
         !bytes.is_empty(),
-        "built without the credential actor's ELF: `just build-programs` first"
+        "built without the credential chip's ELF: `just build-programs` first"
     );
     Release::decode_exact(bytes).expect("a release artifact")
 }

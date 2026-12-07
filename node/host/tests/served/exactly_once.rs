@@ -18,7 +18,7 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, WindowClock, keys};
 use vos_checker::calls::install_at_leader;
-use vos_checker::programs::{actor, package, schema};
+use vos_checker::programs::{chip, package, schema};
 use vos_checker::rounds::{ASKED, ROUNDS, Rounds, TOLD};
 use vos_checker::{
     ANSWERED, ATTEMPT, COUNTER, Client, INBOX, Methods, Mode, Random, SECOND, Touring,
@@ -40,7 +40,7 @@ impl Drop for Ending<'_> {
     }
 }
 
-/// Install the rounds actor at `agent` as the instance its tours start at,
+/// Install the rounds chip at `agent` as the instance its tours start at,
 /// and as those the previous agent's tours ask and tell.
 fn install_rounds(cluster: &Cluster, agent: AgentId, rounds: &Rounds) {
     for instance in [ASKED, TOLD, ROUNDS] {
@@ -97,7 +97,7 @@ pub(crate) fn exactly_once(
     println!("seed {seed}");
     let mut random = Random::new(seed);
     let cluster = Cluster::founded(seed, alongside.and_then(Alongside::clock));
-    let methods = Methods::of(&schema(&actor("counter")));
+    let methods = Methods::of(&schema(&chip("counter")));
     let agents = agents(&cluster, rounds.as_ref());
     if let Some(alongside) = alongside {
         alongside.before(&cluster, &agents);

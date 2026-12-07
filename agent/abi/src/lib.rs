@@ -1,4 +1,4 @@
-//! The actor ABI: what an actor's program and the agent that runs it agree
+//! The chip ABI: what a chip's program and the agent that runs it agree
 //! on. The host calls and their bounds ([`abi`]), the identifiers
 //! ([`ids`]), the key layout of an agent's rows ([`keys`]), a program's
 //! schema ([`schema`]), the records of an install and of a workflow

@@ -161,7 +161,7 @@ The scale results are in `core-model.md` §14, "The scale test".
   whole) and traps on a frame cut short, so a proved run's result is the
   live run's on the bytes it read, however they were split [audited,
   2026-11-18: the window, balance and predicate kernels, the credential
-  actor's `auth` and `owner`, the test actors' device kernels; none reads
+  chip's `auth` and `owner`, the test chips' device kernels; none reads
   the witness otherwise].
 - **Live fault text:** `ExitReason`'s `Debug` and executor panic messages
   can carry state into logs; the fix is the variant alone and a static
@@ -314,9 +314,9 @@ The scale results are in `core-model.md` §14, "The scale test".
 - **Tree syncing, its last clients:** the device library keeps each
   credential tree whole from its feed (`light-node.md` §6.7), so no query
   names the member and its proofs are against the newest root it read;
-  the `vos.credential` facility reads it too. The actor's `path(member)`
-  has no client; it goes at the credential actor's next re-pin, as
-  removing it moves the actor's ELF. The feed is kept whole on the actor
+  the `vos.credential` facility reads it too. The chip's `path(member)`
+  has no client; it goes at the credential chip's next re-pin, as
+  removing it moves the chip's ELF. The feed is kept whole on the chip
   and on every device, about 77 bytes a write: a compaction (a snapshot of the leaves, then the changes since)
   is later work, should a space's history outgrow it.
 - **Full privacy** (`identity-and-authority.md` §8 points here): a shielded pool
@@ -496,7 +496,7 @@ The scale results are in `core-model.md` §14, "The scale test".
 - **Restore elsewhere and the move's carry** [deferred, dated 2026-11-17;
   `light-node.md` §3.9]: a restore lands at its own home (then moves),
   and a move carries nothing, valid only while the personal space holds
-  the credential and device books; a third local actor whose rows no
+  the credential and device books; a third local chip whose rows no
   device writes again (the wallet) needs the carry first.
 - **The registry and the root space** (`identity-and-authority.md` §12): the registry agent on JAM, the
   root space under a charter, the handover triggers' numbers, and the rules
@@ -551,7 +551,7 @@ are under "Identity and privacy" above.
   keys across the user's devices, a secret that syncs, against E2's
   letter: the owner is asked first.
 - **Plaintext Merge scopes on nodes** ("The core model's unbuilt parts",
-  below) and actors the user installs in the personal agent (E9).
+  below) and chips the user installs in the personal agent (E9).
 - **Several homes:** a second home mirroring the first, a live handover
   between homes, and a successor group after a lost home (`light-node.md`
   §3.9); reaping a lapsed agent after its grace and returning it to the
@@ -592,7 +592,7 @@ are under "Identity and privacy" above.
   the user hands it, never keys.
 - **Local workflows with device effects** (`ctx.prove`,
   `ctx.call_remote`), which would move the light node's glue around a
-  proven call into the actor.
+  proven call into the chip.
 - **A device too small for a full replica,** and a wallet's mirror of a
   large pool (`light-node.md` §8, C10).
 - **MLS on the device is new code:** confirmed epochs, admin-signed
@@ -643,16 +643,16 @@ on the personal space and Tor as built.
 
 ### The shape
 
-Two actors and one library:
-- **`Payments`**, the public actor in the space, gains a shielded pool
+Two chips and one library:
+- **`Payments`**, the public chip in the space, gains a shielded pool
   beside cipher-clerk's double-entry ledger (note commitments, nullifiers,
   encrypted notes). It never sees a note's value or owner.
-- **`Wallet`**, a local actor in the user's personal space: the notes
+- **`Wallet`**, a local chip in the user's personal space: the notes
   the user's devices hold and the nullifiers they have spent, each note
   marked with the device whose key spends it (E2), synced across the
   devices through the personal space.
   It plans spends; the light node builds and proves them with the
-  device's key, which never enters the actor's state. A local actor whose
+  device's key, which never enters the chip's state. A local chip whose
   rows no device writes again needs the move's carry first (above, under
   "Identity and privacy": "Restore elsewhere and the move's carry").
 - **cipher-clerk**, redesigned (below): the ledger kernel, and a shielded
@@ -673,7 +673,7 @@ Its spending key reaches only kernels the light node ships
 cipher-clerk (codeberg's `Virto/CipherClerk`; VOS pins tag `v0.4.0`,
 commit `420617c`, on curve25519-dalek 5.1, in its root `Cargo.toml`, and uses its codec, `Account`, `Layer`,
 `Value` and `settlement::window` in the `accounts` and `window` test
-actors) has a sound transparent kernel (its tests are most of the 315 the
+chips) has a sound transparent kernel (its tests are most of the 315 the
 workspace runs with every feature; about 114 are the privacy modules') and a notes
 prototype that is not for value (its status file says so): Pedersen commitments on
 Ristretto, a BLAKE2b nullifier, a pool that rebuilds its tree on every
@@ -687,36 +687,36 @@ repository** [decided, E18]**:**
 
 | # | change | why | Phase 3 item |
 |---|---|---|---|
-| R1 | **One hash, Poseidon2-M31's compression `C`**, behind a trait `Compress { fn compress(l: &Digest, r: &Digest) -> Digest }`; cipher-clerk ships no permutation; VOS's SDK implements it over `0x402` in a kernel and natively on hosts; cipher-clerk's tests take golden vectors from VOS | the zkVM proves `0x402` in one chip row and BLAKE2b or a curve not at all cheaply; one hash keeps device shapes free of BLAKE2b (`proving.md` §8, `H_io`) | 8 |
+| R1 | **One hash, Poseidon2-M31's compression `C`**, behind a trait `Compress { fn compress(l: &Digest, r: &Digest) -> Digest }`; cipher-clerk ships no permutation; vos-chip implements it over `0x402` in a kernel and natively on hosts; cipher-clerk's tests take golden vectors from VOS | the zkVM proves `0x402` in one AIR-chip row and BLAKE2b or a curve not at all cheaply; one hash keeps device shapes free of BLAKE2b (`proving.md` §8, `H_io`) | 8 |
 | R2 | **Hash commitments, not Pedersen**: `cm = C(C(T(note), [asset, v₀, v₁, v₂, 0…]), C(rho, C(owner, r)))`, value in three 24-bit words; `r` a 248-bit blinding the caller passes (randomness as a parameter, v0.3.0's rule kept). The order lets a pool compute a deposit's `cm` from a public amount, a protocol `rho` and the depositor's `C(owner, r)` (below) | the spend proof checks the balance in Rust, so no homomorphism is needed; no curve in the kernel | 4 |
 | R3 | **Keys hash-only, per device**: `sk` per device and pool, 32 random bytes drawn by the light node, wrapped under a per-use keystore key; for recovery, HPKE-sealed to each kit's X25519 key (never under `R`, which every device holds) and stored at the personal agent, released only to a matured restore as `R2` is (`light-node.md` §3.5), re-sealed at each kit rotation: no device opens another's `sk`, a leaked kit alone gets nothing before 7 days unvetoed and unrefuted, and the operators with a leaked kit can spend (the owner is asked first); `owner = C(T(note-owner), sk)`, `nk = C(T(note-nf), sk)`; the device proves knowledge of `sk` | spend authorization without an embedded curve: option 1 of item 1 ("the device proves, with `ak = Poseidon(ask)`"); no delegated proving, which the light node does not need | 1, 2 |
 | R4 | **Nullifier** `nf = C(nk, C(pool, cm))`, scoped to the pool's id; **`rho` of each output** `C(T(rho), C(nf₀, [i, 0…]))` (two calls), bound to the transaction's first nullifier; **a deposit's `rho`** `C(T(rho-deposit), W(b))`, `b` the deposit call's binding digest, unique and recorded | unique per note, unlinkable to `cm` without `nk`; `rho` fixed by the protocol closes Faerie Gold (F3) for spends and deposits alike; `nk`'s tag apart from the credential's `T(nf)`; a note of one pool spends in no other | 3 |
 | R5 | **Fixed-shape transactions**, `Tx<const I, const O>`: `asset` (the transaction's one asset, its fee's too), `anchor`, `nullifiers: [Digest; I]`, `commitments: [Digest; O]`, `memos_hash`, `value_balance: i64` (a withdrawal's amount, or 0), `leg` (the withdrawal's destination account id, or zero), `fee: u64`, `pool: Digest`, `binding`; deposits are not transactions (below) | a proof's shape is its kernel's; two kernels, 1-in-2-out (`spend`) and 2-in-1-out (`join`), cover payments and consolidation; the transparent leg and the fee's asset are in what the proof binds | 4, 5 |
 | R6 | **`shielded::check::<H, I, O>(tx, witness) -> Result<(), SpendError>`**: `no_std`, no allocation, fixed arrays, no `BTreeMap`, no panic; `Witness` the input notes, their positions and paths, `sk`, the output notes; plus `shielded::Plan` and `shielded::build` (host side, taking the device's `sk`) | the device kernel's body; the same function runs on hosts as the reference | 11 |
-| R7 | **An incremental note tree**: append-only, depth 32, its frontier (33 digests) and a ring of the last 64 anchors in point rows behind a `NoteState` trait (as `LedgerState`), O(32) calls an append | F21; the actor stores it in its tables; the anchor ring mirrors the credential actor's | 7 |
+| R7 | **An incremental note tree**: append-only, depth 32, its frontier (33 digests) and a ring of the last 64 anchors in point rows behind a `NoteState` trait (as `LedgerState`), O(32) calls an append | F21; the chip stores it in its tables; the anchor ring mirrors the credential chip's | 7 |
 | R8 | **The pool a pseudo-account of the L0 kernel**: a transaction's `value_balance` is one kernel transfer between the payer's or payee's transparent account and the `ShieldedPool` pseudo-account, under the depositor's `Authority` or the proof's | `seal` and `open` kept as the kernel's two legs, not a second ledger | 9 |
 | R9 | **Encrypted notes**: a memo per output, X25519 to the recipient's address key and ChaCha20-Poly1305 (the `viewing-keys` envelope's AEAD), a one-byte view tag; outgoing ciphertext under the sender's `ovk`; host side only, never in a kernel; the transaction binds `memos_hash` | note delivery through the pool's feed (below); the recipient checks a note's `owner` against its own on receipt (F8) | 2, 6 |
 | R10 | **Deleted**: `notes` (replaced by `shielded`), `fmd-experimental`, `stealth-experimental` (F8: unspendable), the Ristretto `AuthKey` and Schnorr outside the `signatures` helper the CLI uses | fewer pieces (`pvm-precompile` and its VOS git dependency went in v0.4.0); nothing in VOS uses them; the view tag and scanning replace FMD at this scale | — |
-| R11 | **Recovery and refusals** written as tests against `check` and the pool: Faerie Gold, a spend back by the sender, a double spend (at the actor), an anchor out of the ring, a fee or memo-hash mismatch, an overflow, a wrong pool, a mismatched owner on receipt (the wallet's check, R9) | Phase 3's refusal list | 10, 11 |
+| R11 | **Recovery and refusals** written as tests against `check` and the pool: Faerie Gold, a spend back by the sender, a double spend (at the chip), an anchor out of the ring, a fee or memo-hash mismatch, an overflow, a wrong pool, a mismatched owner on receipt (the wallet's check, R9) | Phase 3's refusal list | 10, 11 |
 
 **Kept as they are:** the L0 kernel (`apply_batch`, `Authority`,
 `LedgerState`, the two layers, two-phase transfers, the encodings, the
 fit check), payments between spaces and `settlement::window` (the window
-test actor's kernel), and `ValueModel` (`Value` the only model; the
+test chip's kernel), and `ValueModel` (`Value` the only model; the
 confidential model stays on paper: notes make it unnecessary for privacy).
 cipher-clerk stays independent of VOS: its kernel depends on no VOS crate
 once R10 drops the git dependency, and VOS depends on its tag.
 
 ### The code a developer writes
 
-The whole of the payments actor's private path, with cipher-clerk doing
+The whole of the payments chip's private path, with cipher-clerk doing
 the cryptography (sketch; names follow the table above):
 
 ```rust
 use cipher_clerk::shielded::{self, Spend, Join, NoteTree};
-use vos_sdk::prelude::*;
+use vos_chip::prelude::*;
 
-#[actor]
+#[chip]
 pub struct Payments {
     clerk: Clerk,                       // cipher-clerk's L0 accounts, in tables
     notes: NoteTree,                    // the frontier and the anchor ring
@@ -776,10 +776,10 @@ impl Payments {
 }
 ```
 
-The wallet, a local actor whose scope the personal space syncs:
+The wallet, a local chip whose scope the personal space syncs:
 
 ```rust
-#[actor]
+#[chip]
 pub struct Wallet {
     notes: crdt::GSet<Owned>,           // notes received: the note, its position, its device
     spent: crdt::GSet<Digest>,          // nullifiers spent or seen spent
@@ -819,7 +819,7 @@ program computed from the light node's own build of cipher-clerk and
 checked equal to the pool's installed one, `light-node.md` §4.4), sends the proven call
 over Tor, and on `Ok` records `spent(nf)`. A local workflow with
 device effects (`ctx.prove`, `ctx.call_remote`) would move that glue into
-the actor; it is a later extension of the local host.
+the chip; it is a later extension of the local host.
 
 ### What is proved on the device, and what is checked publicly
 
@@ -877,7 +877,7 @@ Over Tor (`light-node.md` §6), not the address it came from.
 - calls: `owner` and `nk` 2, the input's commitment 4, its nullifier 2,
   its path 32, two outputs' `rho` 4 and commitments 8, `H_io` over a claim
   of about 260 bytes 12: about 64, under the Poseidon2 chip's 2^10 floor;
-- steps: about 2,800–3,600 in SDK form, so the CPU at 2^12 rows (auth's
+- steps: about 2,800–3,600 in chip form, so the CPU at 2^12 rows (auth's
   2^11), the memory ledger one power of two above auth's;
 - the cell model's time at that size: 0.9–1.3 s on the Fairphone 6 today
   [model, est], 0.7–0.95 s with both levers; peak 0.7–0.9 GiB; a proof of
@@ -987,7 +987,7 @@ Over Tor (`light-node.md` §6), not the address it came from.
 ## The core model's unbuilt parts
 
 - **The merge lane** (`core-model.md` §9.4): built on devices (the light
-  node's local actors: `crdt::{GSet, Set, Map}` stored per author, read
+  node's local chips: `crdt::{GSet, Set, Map}` stored per author, read
   filtered by equivocations and the cutoffs a host gives, `#[msg(merge)]`
   handlers run on every device that applies their operation). Open: the
   merge lane on nodes (plaintext scopes, commands reading merge fields,
@@ -995,7 +995,7 @@ Over Tor (`light-node.md` §6), not the address it came from.
   on a log, an add-wins set and a list type, masking, and thin clients.
 - **Refine on any replica,** with read-set validation (§7.2).
 - **Attestable writes** ("the root after", §9.2, §11.1).
-- **Upgrades:** state migration for actors.
+- **Upgrades:** state migration for chips.
 - **Workflows:** external signals beyond replies and timers.
 - **Packages:** licensing, metering per instance, bytecode visibility
   (§6.4).

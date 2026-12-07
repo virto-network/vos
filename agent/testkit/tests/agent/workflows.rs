@@ -15,11 +15,11 @@ use vos_agent_abi::message::{Answer, Await, Body};
 use vos_agent_abi::records::{Workflow, WorkflowState, stored};
 use vos_agent_abi::result::{InputRef, Outcome, Outgoing, Run, Step, WorkResult, split_output};
 use vos_testkit::model::{Model, decode};
-use vos_testkit::programs::{actor, method};
+use vos_testkit::programs::{chip, method};
 use vos_wire::batch::{Admin, Input, Message};
 use vos_wire::defaults;
 
-use crate::common::{ALICE, Actors, COUNTER, LEDGER, Node, SHOP, Sessions, agrees, ran};
+use crate::common::{ALICE, COUNTER, Chips, LEDGER, Node, SHOP, Sessions, agrees, ran};
 
 mod budget;
 mod hosts;
@@ -51,11 +51,11 @@ fn relayed(times: u32) -> (u32, u32, u32) {
     (rounds, len, times)
 }
 
-/// A node and the model with the test actors and the shop installed, and
+/// A node and the model with the test chips and the shop installed, and
 /// what drives them: the client's sessions, other agents' pair sequences,
 /// and the batch time.
 pub struct Flows {
-    actors: Actors,
+    chips: Chips,
     programs: BTreeMap<&'static str, Vec<u8>>,
     node: Node,
     kit: Model,
@@ -76,7 +76,7 @@ fn programs() -> BTreeMap<&'static str, Vec<u8>> {
         .get_or_init(|| {
             ["shop", "big", "huge", "lean"]
                 .into_iter()
-                .map(|name| (name, actor(name)))
+                .map(|name| (name, chip(name)))
                 .collect()
         })
         .clone()
@@ -87,12 +87,12 @@ impl Flows {
         Self::for_target(node, Target::Vos)
     }
 
-    /// The node and the model with the actors installed for `target`, the
+    /// The node and the model with the chips installed for `target`, the
     /// shop as its own program on VOS, and on JAM, whose limits hold a
     /// smaller heap, with the default one.
     pub fn for_target(node: Node, target: Target) -> Self {
         let mut flows = Self {
-            actors: Actors::load(),
+            chips: Chips::load(),
             programs: programs(),
             node,
             kit: Model::new(crate::common::AGENT),
@@ -102,7 +102,7 @@ impl Flows {
             budget: crate::common::GAS,
         };
         flows
-            .actors
+            .chips
             .install_for(target, &mut flows.node, &mut flows.kit);
         let shop = match target {
             Target::Vos => "shop",
@@ -143,7 +143,7 @@ impl Flows {
         self.kit
             .install_derived(Target::Vos, SHOP, &derived, &[])
             .unwrap();
-        self.node.add(&derived.actor);
+        self.node.add(&derived.chip);
         for (_, kernel) in &derived.kernels {
             self.node.add(kernel);
         }
@@ -349,7 +349,7 @@ impl Flows {
     /// The caller installed at each of `instances`, in the node and the
     /// model.
     fn callers(&mut self, instances: std::ops::RangeInclusive<u32>) {
-        let program = self.node.add(&self.actors.caller);
+        let program = self.node.add(&self.chips.caller);
         let installs = instances
             .clone()
             .map(|instance| crate::common::install(InstanceId(instance), program))
@@ -357,7 +357,7 @@ impl Flows {
         self.node.batch(self.time, installs);
         for instance in instances {
             self.kit
-                .install(InstanceId(instance), &self.actors.caller, &[], &[])
+                .install(InstanceId(instance), &self.chips.caller, &[], &[])
                 .unwrap();
         }
         self.kit.version = self.node.version;
@@ -381,7 +381,7 @@ fn due(result: &WorkResult, id: u64) -> &Run {
 
 /// The request a workflow sends the risk agent's counter.
 fn asks_risk(flows: &Flows, run: &Run, workflow: u64, counter: u64, by: u64) {
-    let increment = flows.actors.method(COUNTER, "increment");
+    let increment = flows.chips.method(COUNTER, "increment");
     let request = Outgoing {
         to: RISK,
         body: Body::Call {

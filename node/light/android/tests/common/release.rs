@@ -3,8 +3,8 @@
 
 //! The facility's release artifacts (`release/`), as this tree's guests
 //! make them (`just build-programs`): the stock kernels' (`auth.device`, `owner.device`,
-//! from the credential actor), the default agent's program, linked
-//! (`agent.program`), and the light node's local actors' packages
+//! from the credential chip), the default agent's program, linked
+//! (`agent.program`), and the light node's local chips' packages
 //! (`credential-book.package`, `device-book.package`). `just
 //! facility-release` writes them; the `release` test holds the embedded
 //! ones to them.

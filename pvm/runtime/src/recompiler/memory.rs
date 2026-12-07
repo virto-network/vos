@@ -15,7 +15,7 @@
 //! runs for tracking, makes them writable and retries the store
 //! ([`Activation`]). Protection and captures therefore cost in proportion to
 //! the slots the guest writes, never to how much it maps. A slot with few
-//! writable pages, such as a small actor's stack, starts tracking as soon as
+//! writable pages, such as a small chip's stack, starts tracking as soon as
 //! they are mapped, since that is cheaper than its first fault.
 //!
 //! Each run of pages with one protection is one kernel mapping, and the

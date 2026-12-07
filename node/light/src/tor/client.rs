@@ -35,7 +35,7 @@ pub const FEED_PAGES: usize = 256;
 /// A space, by its handle.
 pub type SpaceId = [u8; 32];
 
-/// The space's credential actor, whose registrar serves its onion set and
+/// The space's credential chip, whose registrar serves its onion set and
 /// whose feed serves its tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Registrar {
@@ -739,7 +739,7 @@ impl Client {
     }
 
     /// Read `space`'s credential tree into `keeper` from the feed of its
-    /// credential actor (`credentials`), on the space's feed connection:
+    /// credential chip (`credentials`), on the space's feed connection:
     /// the node's time, for the queries' life, then each page from the
     /// keeper's place until the feed holds no more, or [`FEED_PAGES`] pages
     /// (the keeper then due at once), the time read again for a page past

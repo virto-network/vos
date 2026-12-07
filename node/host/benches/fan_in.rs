@@ -29,7 +29,7 @@
 //! threads, `QUEUE` each agent's queue cap.
 //!
 //! `cargo bench -p vos-node --bench fan_in` (after `just build-programs
-//! build-test-actors`). Data goes under `target/`.
+//! build-test-chips`). Data goes under `target/`.
 
 mod support;
 

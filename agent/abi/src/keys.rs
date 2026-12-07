@@ -502,20 +502,20 @@ pub fn member(principal: &Principal) -> Vec<u8> {
     key(&[&Row::Member.prefix(), &principal.encode()])
 }
 
-/// The instance of the agent's credential actor, whose ring its auth
-/// guards read: written by the actor's install, once.
+/// The instance of the agent's credential chip, whose ring its auth
+/// guards read: written by the chip's install, once.
 pub fn credentials() -> Vec<u8> {
     Row::Credentials.prefix().to_vec()
 }
 
 /// What the agent's ingress asks of its requests
-/// ([`crate::records::Admitting`]): written by the install of the actor
+/// ([`crate::records::Admitting`]): written by the install of the chip
 /// that declares it.
 pub fn admission() -> Vec<u8> {
     Row::Admission.prefix().to_vec()
 }
 
-/// The row of `key` in the [`crate::schema::ADMITTED`] table of the actor
+/// The row of `key` in the [`crate::schema::ADMITTED`] table of the chip
 /// at `instance`, hashed: present when the agent admits the key to create
 /// a session.
 pub fn admitted(instance: InstanceId, key: &[u8; 32]) -> Vec<u8> {
@@ -567,7 +567,7 @@ pub const AUTHOR: usize = 32;
 
 /// An author's cutoff in `instance`'s scope ([`crate::merge::Cutoff`]): its
 /// operations at this sequence number and later are filtered when a merge
-/// field is read. A device writes it, never an actor.
+/// field is read. A device writes it, never a chip.
 pub fn cutoff(instance: InstanceId, author: &[u8; 32]) -> Vec<u8> {
     key(&[&Row::Cutoff.prefix(), &instance.0.to_be_bytes(), author])
 }
@@ -578,7 +578,7 @@ pub fn lamport(cid: &[u8; 32]) -> Vec<u8> {
     key(&[&Row::Lamport.prefix(), cid])
 }
 
-/// An operation of a kind, or of a release of its actor, the device does
+/// An operation of a kind, or of a release of its chip, the device does
 /// not run yet, or whose run faulted there, kept until it runs, with its
 /// origin: in `instance`'s scope, by its node's CID and its index there, so
 /// two equivocating nodes' never share a row.
@@ -617,14 +617,14 @@ pub fn quarantined_op_prefix(instance: InstanceId) -> Vec<u8> {
 /// A removed author's cutoff in `instance`'s scope, apart from the
 /// [`cutoff`] the reads filter by, which an equivocation lowers too: its
 /// operations at this sequence number and later that arrive are
-/// quarantined. A device writes it, never an actor.
+/// quarantined. A device writes it, never a chip.
 pub fn removed(instance: InstanceId, author: &[u8; 32]) -> Vec<u8> {
     key(&[&Row::Removed.prefix(), &instance.0.to_be_bytes(), author])
 }
 
-/// The release version of the local actor installed at `instance` on a
+/// The release version of the local chip installed at `instance` on a
 /// device, which its operations carry: a device holds an operation of a
-/// later one until it installs it. A device writes it, never an actor.
+/// later one until it installs it. A device writes it, never a chip.
 pub fn release(instance: InstanceId) -> Vec<u8> {
     key(&[&Row::Release.prefix(), &instance.0.to_be_bytes()])
 }

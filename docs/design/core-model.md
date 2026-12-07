@@ -1,6 +1,6 @@
 # VOS core model
 
-The model of the VOS core: agents and actors, execution, state,
+The model of the VOS core: agents and chips, execution, state,
 replication, proving and JAM. `open.md` lists the known gaps and the next
 work. Tags:
 
@@ -21,9 +21,9 @@ builds. Each gives its date.
    VOS node and on JAM.
 2. Writing an agent is easy: `#[agent]` on a main function, and a default
    agent for the common case.
-3. **Actors** are independently compiled, distributed and licensed skills
+3. **Chips** are independently compiled, distributed and licensed skills
    that agents install and invoke.
-4. **Privacy first.** An actor's state is private. Only `#[attestable]`
+4. **Privacy first.** A chip's state is private. Only `#[attestable]`
    methods produce proofs: their arguments and the state they read stay
    private, and only their return values are public.
 5. Consistency is chosen per field: ordered by the agent's log, or CRDT
@@ -50,7 +50,7 @@ builds. Each gives its date.
 - Encrypted private agents with key rotation.
 - JAR compatibility.
 - Privacy for agents on JAM: their state is public by design.
-- A node-side fast path for actor calls.
+- A node-side fast path for chip calls.
 - Concurrent execution of dispatches inside one refine.
 - The Merge lane on JAM.
 - Operations tooling beyond the basics until the core meets its performance
@@ -73,7 +73,7 @@ builds. Each gives its date.
 - **Batch before anything else.** An fsync costs 0.35–0.5 ms, and a
   segment proof has a fixed cost of about 2 s [measured, 2026-10-08].
   Logs, storage and proofs are batched.
-- **Untrusted code is checked at run time.** Actors are separately compiled
+- **Untrusted code is checked at run time.** Chips are separately compiled
   vendor code. Macros make correct use easy, but the agent enforces every
   rule when serving calls.
 - **Measure.** Performance tests hold every hot path to section 14's
@@ -88,12 +88,12 @@ builds. Each gives its date.
 | Gateway | A process in front of a space's nodes (`vos-gateway`): HTTP, public TLS, SSH and per-address limits, translated onto the nodes' API. It relays and holds no authority. |
 | Agent | Unit of deployment, state, ordering, replication and placement: an agent program, its state and its installed instances. |
 | Agent program | The agent's PVM code (refine and accumulate): the default agent or a custom `#[agent]`. |
-| Package | Content-addressed, vendor-signed bundle: actor and workflow programs, schema, attestable programs, metadata, license terms. |
-| Actor | An `#[actor]` struct with private state, and its impl block of methods. |
-| Actor instance | An installed actor inside an agent. Its handlers run to completion within one refine. |
+| Package | Content-addressed, vendor-signed bundle: chip and workflow programs, schema, attestable programs, metadata, license terms. |
+| Chip | An `#[chip]` struct with private state, and its impl block of methods. |
+| Chip instance | An installed chip inside an agent. Its handlers run to completion within one refine. |
 | Workflow | A durable orchestration without shared state. The only code that suspends across refines. |
 | Invocation | One run of a handler or workflow step, in its own inner machine. |
-| Step | An actor handler with its synchronous call tree, or the part of a workflow between two suspension points. Atomic. |
+| Step | A chip handler with its synchronous call tree, or the part of a workflow between two suspension points. Atomic. |
 | Snapshot | The persisted execution state of a suspended workflow. |
 | Work result | Refine's output for a batch of inputs; what the agent's log orders. |
 | Lane | A field's state class: Linear (agent log) or Merge (CRDT). |
@@ -106,7 +106,7 @@ builds. Each gives its date.
 - Nodes in a space trust each other and may crash. Raft is sufficient.
 - Local disk is trusted; no integrity re-checks beyond the storage engine's
   own.
-- The PVM protects nodes from agent code, and agents from actor code:
+- The PVM protects nodes from agent code, and agents from chip code:
   memory isolation, gas, mediated host calls.
 - Member devices are clients. They may replicate Merge scopes they are
   authorized for, never Linear state.
@@ -125,7 +125,7 @@ builds. Each gives its date.
 - Agents on JAM are public. Spaces trust their state as far as JAM's
   consensus goes, and never put private data there.
 
-## 6. Agents and actors
+## 6. Agents and chips
 
 ### 6.1 Agent program [decided shape, proposed details]
 
@@ -155,13 +155,13 @@ accumulate (IC 5).
   Merge emission, external replies and timers.
 - The node implements every host call natively.
 
-### 6.2 The actor framework [decided shape; API proposed]
+### 6.2 The chip framework [decided shape; API proposed]
 
-An actor is a struct of handles on its private state's rows (section
+A chip is a struct of handles on its private state's rows (section
 9.1) and an impl block of methods. Each method takes `self` and a context:
 
 ```rust
-#[actor(role = LedgerRole)]
+#[chip(role = LedgerRole)]
 pub struct Ledger {
     owner: Cell<PrincipalId>,                     // Linear, one row
     accounts: CommittedMap<AccountId, Account>,   // Linear, committed: attestable reads
@@ -196,11 +196,11 @@ impl Ledger {
 }
 ```
 
-- `#[actor]` marks the struct and `#[messages]` its impl block. Handlers
+- `#[chip]` marks the struct and `#[messages]` its impl block. Handlers
   are `async fn`s taking `&self` (a query) or `&mut self` (a command) and
   a context. `#[msg(role = ...)]` names the role a caller needs, from the
   package's schema; the agent checks it before dispatch.
-- **The context is the actor's whole ABI:** calls, sends, workflow starts,
+- **The context is the chip's whole ABI:** calls, sends, workflow starts,
   `now`, `random`, the caller's identity and logging (section 6.5). The
   context type differs by handler kind, so a query cannot reach a mutating
   operation [decided]:
@@ -213,11 +213,11 @@ impl Ledger {
   - `Workflow<A>`: `call`, `send`, `request` (a call to another agent,
     awaited), `start` and `result` of workflows, `sleep_until`, attests
     at a window's cut, and the sections `read` and `update` on its
-    actor's state (section 6.5).
+    chip's state (section 6.5).
   - A call returns `CallError::Failed` for the callee's own error,
     `Forbidden` for a role refusal and `Undecodable`; any other callee
     failure fails the whole step, so the caller never sees it.
-- `#[messages]` generates a module named after the actor with a type per
+- `#[messages]` generates a module named after the chip with a type per
   handler, its arguments as fields: `ledger::Transfer { from, to, amount
   }`, sent to a `Ref<Ledger>`.
 - Tables are fields, used directly (`self.accounts.get(&id)`); the agent
@@ -237,7 +237,7 @@ impl Ledger {
 
 - `.await` marks a point where a handler or workflow yields. The API keeps
   it everywhere, so a later scheduler can run dispatches concurrently
-  without changing actor code.
+  without changing chip code.
 - **v1 runs one dispatch at a time,** in batch order. A same-agent call
   completes before the awaiting code continues, within the same refine.
   The dispatch order is the order of steps in the work result.
@@ -250,18 +250,18 @@ impl Ledger {
 
 ### 6.4 Packages [decided: a package is the ELF, its programs derived at install; proposed details]
 
-- A package is the ELF its actor's crate builds: its entry, which routes
+- A package is the ELF its chip's crate builds: its entry, which routes
   by method to a command, a query or a workflow, an entry per attestable
   method, and its schema (methods, state fields and their lanes) in a
   section of its own; with its vendor id, signature and license terms.
   Packages are content-addressed by the ELF and move between spaces.
-- Installing derives the package's programs from the ELF: the actor's
+- Installing derives the package's programs from the ELF: the chip's
   program, which holds its handlers and its workflows, and one kernel per
   attestable method (section 11.1). The install record holds the derived
   program and kernel hashes, the schema, the transpiler's version and the
   ELF's hash, the names of its temporary symbols (`.L…`) left out: LLVM
   names a crate's private data after a hash that follows its source, so an
-  edit to another crate's source that leaves the actor's code and data as
+  edit to another crate's source that leaves the chip's code and data as
   they are moves neither its programs nor its install record, nor a
   release artifact of it. Its other names keep each crate's metadata hash:
   a change of a dependency's version or features, or of the compiler,
@@ -271,21 +271,21 @@ impl Ledger {
   checked against and its steps run within (section 12): the agent's,
   which its first install records, and every later install must name. An
   installed program is never transpiled again.
-- Installing creates an actor instance with an id, the package hash and a
+- Installing creates a chip instance with an id, the package hash and a
   state namespace.
 - Upgrade drain rule: new invocations use the new program immediately.
   Running workflows finish on the program they started with, or fail at
   their deadline; the old program is released when the last one ends.
-  Actor handlers never span refines, so actors need no draining.
+  Chip handlers never span refines, so chips need no draining.
 - Licensing hook: installing may require a license, either a grant signed by
   the vendor's space or a proof from it. Per-instance gas metering comes for
   free, since every machine reports its gas. Details [open].
 - Bytecode is visible to the space that runs it; the PVM does not encrypt
   programs. [open: confirm this is acceptable]
 
-### 6.5 The actor ABI [decided: served by the agent program; operation list proposed]
+### 6.5 The chip ABI [decided: served by the agent program; operation list proposed]
 
-Actors and workflows run as inner machines. Their host calls exit to the
+Chips and workflows run as inner machines. Their host calls exit to the
 agent program, which serves them. Precompiles are the one exception
 (section 11.2). The default ABI:
 
@@ -306,7 +306,7 @@ agent program, which serves them. Precompiles are the one exception
 - **Unknown ids:** the agent answers any id it does not serve with `WHAT`,
   as a JAM node does. That includes a precompile id an inner machine
   raises on JAM.
-- **A workflow reads and writes its actor's Linear state through sections
+- **A workflow reads and writes its chip's Linear state through sections
   only:** `ctx.read` and `ctx.update`, synchronous and atomic, on the state
   of the instance it runs for, tables included, as that instance. Inside a
   section the agent serves only that instance's row operations, `now` and
@@ -314,7 +314,7 @@ agent program, which serves them. Precompiles are the one exception
   never spans a pause: state is read afresh after every await.
 - **Inside an attestable method,** the agent serves no ABI at all. Only
   precompiles run (section 11.1).
-- An actor cannot touch another instance's state; everything else is a call
+- A chip cannot touch another instance's state; everything else is a call
   or a message. Custom agents can add operations.
 - **The caller** is the input's origin (section 8.6): for a credentialed
   call, `ctx.nullifier()` reads an auth proof's pseudonym and `ctx.owner()`
@@ -323,7 +323,7 @@ agent program, which serves them. Precompiles are the one exception
 
 **No node-side fast path** [decided]:
 
-- Serving actor calls through the agent costs 2.4–3.6 µs more per transfer
+- Serving chip calls through the agent costs 2.4–3.6 µs more per transfer
   than the node serving them directly [measured, 2026-10-08]. That is
   about 20 agent host calls at about 0.12 µs each, about 7% of one core
   for an agent at 25k transfers per second.
@@ -336,7 +336,7 @@ agent program, which serves them. Precompiles are the one exception
 ### 6.6 Machines [decided]
 
 - **Pool.** The node keeps reusable machines keyed by program hash, for
-  actors and for agent programs alike. A pooled machine is reused across
+  chips and for agent programs alike. A pooled machine is reused across
   requests and refines.
 - **Reset** [decided]. Before reuse, a machine is made observationally equal
   to a fresh `instantiate`:
@@ -353,7 +353,7 @@ agent program, which serves them. Precompiles are the one exception
   - `instantiate` produces the same layout as the JAM loader, bit for bit.
   - The pool resets only the pages written since the last reset: acquire
     plus reset after a use costs 2.4 µs on the interpreter and 3.5 µs on
-    the JIT for a small ledger actor [measured, 2026-10-09, `pvm/bench
+    the JIT for a small ledger chip [measured, 2026-10-09, `pvm/bench
     nesting`].
 - **Prepared programs** (decoded, and JIT-compiled) are cached by hash.
   Preparing one costs 64–140 µs per KB [measured, 2026-10-08], so it
@@ -370,7 +370,7 @@ agent program, which serves them. Precompiles are the one exception
   page instead costs 350–630 µs [measured, 2026-10-09, `pvm/bench
   snapshots`].
 - **The JIT (the recompiler to native code) is the default backend**
-  [decided] for agents, actors and workflows. The interpreter serves
+  [decided] for agents, chips and workflows. The interpreter serves
   tracing for proofs and platforms without the JIT.
   - On short handlers the JIT is only about 1.6× faster, because
     host-call exits dominate. That is headroom to optimize, not a reason to
@@ -400,7 +400,7 @@ validated at accumulate. The node supplies:
   work results, so refines can pipeline;
 - a timestamp and a random seed for the batch.
 
-The agent loop dispatches inputs one at a time (section 6.3). Actor
+The agent loop dispatches inputs one at a time (section 6.3). Chip
 handlers run to completion; workflows run until they finish, suspend or
 fail.
 
@@ -427,7 +427,7 @@ index (section 9.5). It does the following:
   local clock;
 - applies Merge operations emitted by Linear steps (section 9.4).
 
-Accumulate never re-executes actor code and never re-verifies history. On
+Accumulate never re-executes chip code and never re-verifies history. On
 JAM, the default agent's accumulate also maintains the committed root over
 all state (section 12), so it has two paths: VOS and JAM.
 
@@ -465,7 +465,7 @@ all state (section 12), so it has two paths: VOS and JAM.
 
 ## 8. Handlers, workflows and snapshots
 
-### 8.1 Actor handlers [decided]
+### 8.1 Chip handlers [decided]
 
 - A command runs to completion within the refine that starts it. Handlers
   are never preempted.
@@ -503,7 +503,7 @@ all state (section 12), so it has two paths: VOS and JAM.
 
 Why handlers run to completion:
 
-- hot actors never block on remote latency, never produce snapshots and
+- hot chips never block on remote latency, never produce snapshots and
   cannot deadlock across agents;
 - one invocation per instance at a time holds without mailboxes;
 - upgrades apply at the next invocation.
@@ -648,7 +648,7 @@ Why handlers run to completion:
   `Client(key)` 0, `Agent(id)` 1, `Instance(id)` 2, `Anonymous { scope,
   nullifier }` 3 (the stock auth kernel's pseudonym in its scope),
   `Owner(digest)` 4 (the stock owner kernel's digest) and `Kernel {
-  program }` 7 (an actor kernel's program); `Identity` 5 and `Jam` 6
+  program }` 7 (a chip kernel's program); `Identity` 5 and `Jam` 6
   reserved. No role is ever granted to `Anonymous`, `Owner` or `Kernel`.
 - **The request** is the node API's `Credentialed` (kind `0x0104`, a
   gateway's `POST /agents/{agent}/credentialed`): an instance, a method,
@@ -673,10 +673,10 @@ Why handlers run to completion:
   scope name, proven by the stock auth kernel; `#[msg(credential =
   Owner)]` admits `Owner` origins, proven by
   the stock owner kernel (the handler compares the digest with the live
-  row it debits); `#[msg(proven = k)]` names one of the actor's own device
+  row it debits); `#[msg(proven = k)]` names one of the chip's own device
   kernels and admits `Kernel` origins, the handler taking the claim first;
   a method without one refuses them all. A stock guard needs its agent's
-  credential actor, found through the system row `credentials →
+  credential chip, found through the system row `credentials →
   instance`.
 - **The `once` guard** [decided]: `#[msg(credential = Auth("vote"),
   once)]` admits a nullifier once in its scope (space, agent, instance,
@@ -694,7 +694,7 @@ Why handlers run to completion:
 ### 9.1 Lanes per field [decided]
 
 ```rust
-#[actor]
+#[chip]
 struct Channel {
     topic: Cell<String>,               // Linear, one row
     members: Table<PrincipalId, Role>, // Linear, its rows
@@ -703,9 +703,9 @@ struct Channel {
 ```
 
 **State is rows; the struct holds handles only** [decided; built,
-`vos_sdk::table`]. Every field is a `Table`, a `Cell<T>` (one value: a
+`vos_chip::table`]. Every field is a `Table`, a `Cell<T>` (one value: a
 one-row table, its row at key `0u8` under the field's tag), a
-`CommittedMap` or a merge field, and `#[actor]` refuses any other: a value
+`CommittedMap` or a merge field, and `#[chip]` refuses any other: a value
 kept in the struct would be one stored row of all its fields, which no
 later version could add a field to. A handler reads and writes the rows
 it touches and nothing else; a new instance has no rows, and its struct
@@ -829,7 +829,7 @@ The Local (replica-only) lane is deferred until a use case needs it.
 ### 9.4 Merge lane [proposed; built on devices]
 
 The Merge lane is built on devices and not on nodes: the light node
-(`light-node.md` §2.1) runs local actors' merge fields and `#[msg(merge)]`
+(`light-node.md` §2.1) runs local chips' merge fields and `#[msg(merge)]`
 handlers over `support/merkle-crdt`'s DAGs, one a local instance; no node
 path serves a merge field, and no command reads or emits one. Its open
 questions are in `open.md`: the epochs and cutoffs of the authorization
@@ -877,7 +877,7 @@ rule on a log, masking, a list type, and thin clients.
   runs on the devices, against the control log (the personal agent's,
   `light-node.md` §3.5): an author is valid if its key was in the device
   set when its envelope was accepted, and within its frontier if later
-  removed. The local actors' scopes are sealed.
+  removed. The local chips' scopes are sealed.
 - **An operation is a merge handler's call, run on every device**
   [decided; built, `vos-light`'s `sync`]. A device's operation is the
   handler, its arguments, and the device's time and seed; a node carries
@@ -889,7 +889,7 @@ rule on a log, masking, a list type, and thin clients.
   instance's state, its merge fields bound, and the agent traps a read or
   a write of any other row. Its effects are its operation's alone,
   whatever the device has applied, so every device writes the same. Each
-  operation carries the release of its actor its issuing device ran. One
+  operation carries the release of its chip its issuing device ran. One
   of a kind the device's build does not know, of a later release than the
   one installed, or whose run faults on the device, is held in the scope's
   rows and replayed once the device can run it (an install replays its
@@ -898,7 +898,7 @@ rule on a log, masking, a list type, and thin clients.
   operation only when its run is done) is quarantined, never applied, and
   listed with its author.
 - **The storage-backed types** [decided; built, `vos_agent_abi::merge`, the
-  SDK's `crdt`]. A merge field keeps **one entry an element or key and
+  vos-chip's `crdt`]. A merge field keeps **one entry an element or key and
   author chain**, under the element's row and the author's key: the
   stamp of the write that made it (the node's Lamport clock, one more than
   its parents' greatest, then the sequence number, operation index and
@@ -913,7 +913,7 @@ rule on a log, masking, a list type, and thin clients.
     resolve by Lamport clock, then author, on every device alike, so an
     add concurrent with a removal is not guaranteed to win. Add-wins
     needs each operation's causal context (a version vector a node, an
-    entry an author); it is later work, should a local actor need it.
+    entry an author); it is later work, should a local chip need it.
   - `crdt::Map<K, V>`: last-writer-wins per key, a removal a write of no
     value.
   - Iteration walks a field's rows in its transform's order, an element's
@@ -963,7 +963,7 @@ rule on a log, masking, a list type, and thin clients.
     1k keys and at 100k alike; a scan costs 100–120 µs a key at 1k and
     123–127 µs at 100k, the cutoff adding up to a sixth. A read is the
     agent program's work on the interpreter, row by row; the light node
-    reading natively is the lever if a local actor's reads need it.
+    reading natively is the lever if a local chip's reads need it.
 - CRDT types are storage-backed. A list type that rebuilds its whole order
   on every call and never drops tombstones does not meet the budget.
 - **Linear-emitted chain.** Linear handlers may emit Merge operations, for
@@ -1203,7 +1203,7 @@ outbox sequence numbers, which receivers deduplicate.
 
 ### 11.1 Mechanism [decided: restricted methods; details proposed]
 
-- An `#[attestable]` method is derived from the actor's ELF by reachability
+- An `#[attestable]` method is derived from the chip's ELF by reachability
   from its entry: its kernel, the code and data its entry's relocations
   reach, linked and transpiled once at install (section 6.4). It is pure: it
   uses no context and makes no calls, sends, `now` or `random`; only
@@ -1240,7 +1240,7 @@ outbox sequence numbers, which receivers deduplicate.
   root) and is not venue-bound. Its io-hash is `H_io`, over the Poseidon2
   compression (`proving.md` §8), so its code may call `0x402` and never
   BLAKE2b's `0x400`, which the derivation checks; its end
-  (`vos_sdk::device::DeviceReturn`) writes the public arguments and the
+  (`vos_chip::device::DeviceReturn`) writes the public arguments and the
   output once and hashes them in place. No node attests one: the agent
   refuses `Attest` of a `Device` method before its kernel runs, and a
   workflow's attest of one does not compile. A guard names it
@@ -1267,7 +1267,7 @@ outbox sequence numbers, which receivers deduplicate.
   JIP-1 `log` at 100). BLAKE2b compression is `0x400`; the witness input
   `0x401`; the Poseidon2-M31 compression `0x402` (64 bytes of 16 M31
   words in, each below p or the call traps, 32 bytes out), which the
-  credential actor's tree and device kernels hash with. VOS extension calls
+  credential chip's tree and device kernels hash with. VOS extension calls
   take `0x480..=0x4ff` (`instantiate` is `0x480`). The whole block
   `0x400..=0x4ff` should be reserved through a JIP, because a future Gray
   Paper id in it would silently break the fallback.
@@ -1335,7 +1335,7 @@ The proving figures below were measured on earlier segment formats
 
 ### 11.4 Privacy [decided: top priority; requirements]
 
-The model: an actor's state is private; an `#[attestable]` method's
+The model: a chip's state is private; an `#[attestable]` method's
 arguments and the state it reads are private inputs to the circuit; its
 return value is the public output that on-chain agents act on.
 
@@ -1449,7 +1449,7 @@ Around the proof:
       from which every page it holds has been stored. A workflow whose
       pages DA lacks within that keep stays due, and the builder leaves
       it out.
-  - **Programs are derived from the actor's ELF** (section 6.4) and
+  - **Programs are derived from the chip's ELF** (section 6.4) and
     provided as preimages, solicited by the agent.
   - **Messages between agents on JAM,** as transfers with small memos
     and payloads in preimages, are not built yet. Each hop would take
@@ -1500,7 +1500,7 @@ Around the proof:
   - **One page price everywhere:** the limits cap a step and never price
     it; VOS pays JAM's page prices.
 - **The end-to-end run on a PolkaJam testnet** (`just jam-testnet`):
-  - the default agent and two actors, installed for JAM, run as a
+  - the default agent and two chips, installed for JAM, run as a
     service;
   - a workflow started in one package resumes across three later ones,
     its pages exported and imported by segment root;
@@ -1512,7 +1512,7 @@ Around the proof:
 
 ## 13. Portability [decided direction]
 
-- **`no_std + alloc` core crates:** wire types, the agent and actor SDK, the
+- **`no_std + alloc` core crates:** wire types, the agent and the chip library, the
   PVM interpreter and inner machines, vraft, merkle-crdt, storage traits
   and the proof verifier.
 - **`std` adapters at the edges:** the LSM engine, the networking, the
@@ -1546,7 +1546,7 @@ Around the proof:
 
 | Path | Budget | Measured | Status |
 |---|---|---|---|
-| Actor invocation, refine and accumulate, one node | ≤ 50 µs | the default agent on one node with fjall storage, counter increments under load: 21–24 µs per request on the JIT, 85 µs on the interpreter, plus a 0.9 ms synced commit per batch of 165–210 requests [measured, 2026-10-10] | passes on the JIT; the interpreter, kept for tracing and platforms without the JIT, misses |
+| Chip invocation, refine and accumulate, one node | ≤ 50 µs | the default agent on one node with fjall storage, counter increments under load: 21–24 µs per request on the JIT, 85 µs on the interpreter, plus a 0.9 ms synced commit per batch of 165–210 requests [measured, 2026-10-10] | passes on the JIT; the interpreter, kept for tracing and platforms without the JIT, misses |
 | Committed-map write on the apply path [proposed] | ≤ 5 µs; background root building keeps up with apply | about 4.3 µs a committed write at 1M keys: accumulate 1.05 µs on the JIT, the store's value and dirty rows 3.2–3.3 µs. The root builder at 20k committed writes a second for 30 s: 19.9k rows a second built, a median build of 137 ms, at most 14 versions behind, caught up in 162 ms [measured, 2026-10-15] | passes; the builder near its capacity, a faster native BLAKE2b its lever |
 | Fixed cost per refine [proposed] | ≤ 50 µs; pooled acquire and reset ≤ 5 µs; a new machine ≤ 50 µs | an empty refine on a kept agent machine 13 µs (JIT) and 10 µs (interpreter); pooled acquire, use and reset 1.6 and 1.1 µs; a new machine 7–10 and about 32 µs [measured, 2026-10-09 and 2026-10-10] | passes |
 | Replicated agent on 3 LAN nodes, simple mutations | ≥ 20k per second per agent; p99 commit ≤ 10 ms at half load | three node processes over QUIC, signed calls through an HTTP ingress since replaced by the node API [measured, 2026-10-13]. The most, closed loop at 256 sessions: 18.6–19.5k/s on the reference pinning, 19.7–20.1k/s with the leader on cores of its own. The half-load p99, open loop: 6.7–14.2 ms in five runs (8.2 ms over HTTPS), and 7.0–10.9 ms in four with cores of its own (three within 10 ms) | at the edge on the development desktop: capacity just short or just met; the half-load p99 not met reliably; not re-measured over the node API or on a machine of its own |
@@ -1556,7 +1556,7 @@ Around the proof:
 | Fan-in across nodes [proposed] | — | three nodes over QUIC, one receiving agent: 13.2k messages a second applied from 4 senders, 17.6k from 8; past the receiver's queue, its refine bounds it (97–98% busy, about 1.1 frames a message when nothing drops); after a full queue drains, the receiver asks its dropped senders to resend, so 32 senders' backlog drains in about 5 s [measured, 2026-10-15] | refine-bound; no frame batching needed |
 | A witnessed read on JAM [proposed] | — | beyond the VOS run, on the JAM-only host at PolkaJam's prices: about 255k gas for a read alone, about 192k each among 64, about 85k a row of a scanned range; a workflow package's own work at most about 4.9M; the end-to-end run's refines 0.26M–41M of a 1e9 limit [measured, 2026-10-15] | far within the refine limit |
 | Table point read or write at 10M rows (host cost) | ≤ 5 µs | write 2.5–3.3 µs; read 2.5–3.2 µs compacted, 5.0–5.2 µs with 620k fresh updates in the memtable and level 0, about 0.1 ms cold [measured, 2026-10-10]; read under the 64-agent run's writes at 31–32k inputs/s, over a whole memtable cycle, at the store: mean 2.68–2.72 µs, p99 3.70–3.81 µs, against 2.29–2.34 and 3.54–3.68 alone [measured, 2026-10-13] | passes compacted and under continuous writes; at the edge behind a bulk of fresh writes to the table itself |
-| Query on a follower | ≤ 100 µs | through a node's query path (executor round trip, snapshot, refine in query mode, one actor): median 49 µs and p99 115–175 µs on the JIT, median 87 µs on the interpreter [measured, 2026-10-10]; a follower of three processes, over the former HTTP ingress: p50 0.12–0.23 ms, p99 0.22–0.34 ms client to answer, 86–92 µs of the follower's CPU a query; linearizable, p50 0.36–0.41 ms and 244 µs [measured, 2026-10-13] | met at the median, missed at p99 |
+| Query on a follower | ≤ 100 µs | through a node's query path (executor round trip, snapshot, refine in query mode, one chip): median 49 µs and p99 115–175 µs on the JIT, median 87 µs on the interpreter [measured, 2026-10-10]; a follower of three processes, over the former HTTP ingress: p50 0.12–0.23 ms, p99 0.22–0.34 ms client to answer, 86–92 µs of the follower's CPU a query; linearizable, p50 0.36–0.41 ms and 244 µs [measured, 2026-10-13] | met at the median, missed at p99 |
 | Request latency on a quiet node [proposed] | ≤ 5 ms at p99 | one request at a time on one node: about 3 ms in process, the batch's 2 ms linger plus a 0.9 ms synced commit; its execution, 260–340 µs, is idle-core cost [measured, 2026-10-10]; three processes over the former HTTP ingress, one call at a time: p50 2.7 ms, p99 3.3 ms [measured, 2026-10-13] | passes |
 | Merge apply, cost per operation at 1M operations | ≤ 2× the cost at 1k | 1.5–1.8× with an incremental-apply prototype on LWW maps, in memory [measured, 2026-10-08]; `support/merkle-crdt` on a fjall store, signatures checked, a node of a batch of 100: 63–68 µs at 1M against 55–99 µs at 1k [measured, 2026-11-03] | passes over the light node's fjall store; no handler runs over it yet (section 9.4) |
 | 1,000 mostly idle Raft groups per node | no thread per group; idle CPU ≤ 5% of one core | 0.16% of a core and 45.6 MiB of RSS per 1,000 idle replicas, on the scale test's nodes (section 14.1) [measured, 2026-10-27] | passes |
@@ -1576,17 +1576,17 @@ Around the proof:
   17–20 µs in one process, so a machine of its own may move the
   replicated rows.
 - No hot path may grow with history length.
-- **A heap per kind of invocation:** an actor configures one heap, its
+- **A heap per kind of invocation:** a chip configures one heap, its
   arena the last section of its read-write data (`.vos_heap`), from whose
-  start the SDK's allocator bumps fresh memory. Its install's derivation
-  holds the arena's first 512 KiB in the actor's program and in each
+  start vos-chip's allocator bumps fresh memory. Its install's derivation
+  holds the arena's first 512 KiB in the chip's program and in each
   kernel, all a handler or a kernel maps (on JAM through the loader's
   calls, about 372,000 gas a call for 12 MiB, about 15,000 for 512 KiB;
   on VOS in the pool's price by pages); a workflow's machine maps the
   rest past them (`Derivation::heap`), armed with its writable pages. So
   a kernel's memory is laid out by its program alone, the same whatever
-  heap its actor declares. The allocator gives a handler or a kernel the
-  arena's first 512 KiB alone (`abi::INVOCATION_HEAP`, the SDK's default
+  heap its chip declares. The allocator gives a handler or a kernel the
+  arena's first 512 KiB alone (`abi::INVOCATION_HEAP`, vos-chip's default
   heap): past them its allocation fails and the step traps, `Trapped`,
   at the allocation, whether or not it would touch the memory. A
   workflow's entry marks it, and it allocates from the whole arena. A
@@ -1649,7 +1649,7 @@ The setup [measured, 2026-10-27 to 2026-11-01]:
 ### 15.1 Neobank transfer
 
 Agent `bank` (default agent) is replicated on nodes N1–N3. It holds a
-`ledger` actor instance (a Clerk ledger package) and runs `checked_transfer`
+`ledger` chip instance (a Clerk ledger package) and runs `checked_transfer`
 workflows for requests that need a risk check. `risk` is another agent.
 
 Plain transfer:

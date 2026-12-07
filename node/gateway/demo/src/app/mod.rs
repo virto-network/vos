@@ -1,7 +1,7 @@
 //! The demo's s4 app on the gateway's SSH port
 //! ([`vos_gateway::ssh::App`]), its three screens
 //! *Enroll*, *Sign in* and *Pay*, server-owned s4 documents over the
-//! credential actor and the ledger, `Payments`, of one agent. *Sign in*
+//! credential chip and the ledger, `Payments`, of one agent. *Sign in*
 //! offers the poll's `login`, proven by the stock `auth` kernel; *Pay* the
 //! ledger's `transfer`, proven by the stock `owner` kernel, from the
 //! account of the device's owner digest. The proofs are the member's
@@ -45,7 +45,7 @@ pub const SERVICE: &str = "vos.gateway";
 /// The client facility that proves.
 pub const FACILITY: &str = "vos.credential";
 
-/// The agent the demo serves and its actors' instances.
+/// The agent the demo serves and its chips' instances.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Demo {
     pub agent: u32,

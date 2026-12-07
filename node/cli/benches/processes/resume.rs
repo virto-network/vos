@@ -4,7 +4,7 @@
 //! leader, runs in this process on its share of the cores, so the bench
 //! delivers the replies of an agent no node holds as that agent's would
 //! arrive; nodes 2 and 3 are `vos node run` processes over QUIC. Each tour
-//! of the rounds actor awaits a reply each round, at an agent on the three
+//! of the rounds chip awaits a reply each round, at an agent on the three
 //! nodes and, in turn, at one on node 1 alone: the difference is the
 //! replication's.
 

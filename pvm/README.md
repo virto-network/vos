@@ -2,9 +2,10 @@
 
 This directory owns the virtual machine VOS runs agents on (the Gray
 Paper's PVM), its compiler, the standard-program format, the snapshot
-codec, the actor ABI (`abi`) and the committed maps' Merkle tree its keys
-are laid out for (`tree`), both VOS's own. No package here depends on a
-path outside this directory, on any edge, dev edges included (`just
+codec, what a program's derivation and proofs read (`abi`: its ids, its
+schema, its records, the credential tree, the JAM invocation's arguments)
+and the committed maps' Merkle tree (`tree`), both VOS's own. No package here depends on a path
+outside this directory, on any edge, dev edges included (`just
 check-layers`). Runtime and compiler changes are reviewed and released
 with the rest of the repository.
 
@@ -14,7 +15,7 @@ this directory and nothing here builds on it. What a guest links of it is
 here, the machine's: the precompile shims and their ECALL ids
 (`precompiles`), the Poseidon2 permutation the runtime answers the
 precompile with (`poseidon2`) and a space's anchor as a venue knows it
-(`anchor`), whose types the actor ABI's attests and served roots carry and
+(`anchor`), whose types a kernel's attests and served roots carry and
 the codec encodes. `poseidon2` and `anchor` are two of the verifier kit's
 crates, under the GPL-3.0-or-later (`proof/README.md`, "Licences and
 provenance").
@@ -25,7 +26,7 @@ The compiler and the ABI cannot depend on the proving stack, so what they
 must know of it is written here, and moves a program id when it changes:
 
 - **The shape policy** (`compiler/src/shape.rs`): the classes of segment a
-  kernel's shape holds, and each chip's log size in them.
+  kernel's shape holds, and each AIR chip's log size in them.
 - **The recursion leaf's row bound** (`compiler/src/leaf.rs`): a kernel's
   shape refused when its leaf would pass the recursion AIR's padded
   shape.
@@ -40,8 +41,8 @@ the repository, so the directory is reviewed alone and built, pinned and
 merged with the trees around it:
 
 - **Committed fixtures from agent programs:**
-  `compiler/tests/fixtures/roomy.elf` is the `roomy` test actor's ELF
-  (`agent/test-actors`, on the node side), built there and committed here;
+  `compiler/tests/fixtures/roomy.elf` is the `roomy` test chip's ELF
+  (`agent/test-chips`, on the node side), built there and committed here;
   the directory's tests read the committed file alone.
 - **The shared files:** the root `Cargo.toml` and `Cargo.lock`,
   `blobs.lock` and the `justfile`. The PVM guests `blobs.lock` pins

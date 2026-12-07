@@ -1,0 +1,16 @@
+[package]
+name = "vos-chip"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The VOS chip library: contexts, tables and the chip side of the ABI."
+
+[dependencies]
+vos-chip-macros = { workspace = true }
+vos-agent-abi = { workspace = true }
+# The proofs a read at a window's cut is served with, checked in the kernel.
+vos-tree = { workspace = true }
+vos-pvm-precompiles = { workspace = true }
+
+[dev-dependencies]
+trybuild = "1"

@@ -1,5 +1,5 @@
 //! A device: its light node at a directory of its own, its store's archive
-//! the devices' shared one, one local actor installed.
+//! the devices' shared one, one local chip installed.
 
 use std::collections::BTreeSet;
 

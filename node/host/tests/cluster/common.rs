@@ -390,7 +390,7 @@ impl Cluster {
     }
 
     /// The space's representative on `replicas`, created at node 1, the
-    /// space's first founding node, with its actor installed, once every
+    /// space's first founding node, with its chip installed, once every
     /// replica runs its group.
     pub fn representative(&self, replicas: &[NodeNumber]) -> AgentId {
         let agent = self

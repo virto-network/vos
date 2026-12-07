@@ -1,9 +1,9 @@
-//! The test harness of VOS actors.
+//! The test harness of VOS chips.
 //!
 //! - [`World`]: a test's agents, each the default agent on a VOS node's
-//!   hosts ([`node::Node`]), their actors installed, calls made by name at
+//!   hosts ([`node::Node`]), their chips installed, calls made by name at
 //!   the world's clock, the messages between them delivered. What an
-//!   actor's tests start from.
+//!   chip's tests start from.
 //! - [`personal`]: a personal agent as a home's node runs it, its calls
 //!   and queries taken as ingress takes them.
 //! - [`programs`]: the guest programs the repository builds, by name.

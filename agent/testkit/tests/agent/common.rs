@@ -1,4 +1,4 @@
-//! The test actors installed in a node ([`vos_testkit::node::Node`]) and
+//! The test chips installed in a node ([`vos_testkit::node::Node`]) and
 //! in the reference model alike, and what the differential tests compare
 //! of a batch's steps.
 
@@ -11,7 +11,7 @@ use vos_testkit::model::{Model, Step as KitStep};
 pub use vos_testkit::node::{
     AGENT, GAS, Node, Sessions, done, failed, ran, ran_done, refused, request,
 };
-use vos_testkit::programs::{actor, bare, derived, kernel, method};
+use vos_testkit::programs::{bare, chip, derived, kernel, method};
 use vos_wire::batch::{Admin, Input, Request};
 use vos_wire::ingress::Grant;
 
@@ -33,7 +33,7 @@ pub fn install_in(
     instance: InstanceId,
     derived: &Derived,
 ) -> (Model, WorkResult) {
-    node.add(&derived.actor);
+    node.add(&derived.chip);
     for (_, kernel) in &derived.kernels {
         node.add(kernel);
     }
@@ -53,21 +53,21 @@ pub fn install_in(
     (kit, installed)
 }
 
-/// The test actors, installed in a node and a testkit alike, and the
+/// The test chips, installed in a node and a testkit alike, and the
 /// ledger's attestable's kernel, derived from its ELF.
-pub struct Actors {
+pub struct Chips {
     pub counter: Vec<u8>,
     pub ledger: Vec<u8>,
     pub caller: Vec<u8>,
     pub checksum: Vec<u8>,
 }
 
-impl Actors {
+impl Chips {
     pub fn load() -> Self {
         Self {
-            counter: actor("counter"),
-            ledger: actor("ledger"),
-            caller: actor("caller"),
+            counter: chip("counter"),
+            ledger: chip("ledger"),
+            caller: chip("caller"),
             checksum: kernel("ledger", "checksum"),
         }
     }
@@ -78,7 +78,7 @@ impl Actors {
         self.install_ledger_for(Target::Vos, node)
     }
 
-    /// [`Actors::install_ledger`] for `target`.
+    /// [`Chips::install_ledger`] for `target`.
     pub fn install_ledger_for(&self, target: Target, node: &mut Node) -> Input {
         node.add(&self.ledger);
         node.add(&self.checksum);
@@ -114,13 +114,13 @@ impl Actors {
         method(program, name)
     }
 
-    /// Install the actors and make Alice a minter, in the node through a
+    /// Install the chips and make Alice a minter, in the node through a
     /// batch of admin inputs and in the testkit directly.
     pub fn install(&self, node: &mut Node, kit: &mut Model) {
         self.install_for(Target::Vos, node, kit);
     }
 
-    /// [`Actors::install`] for `target`.
+    /// [`Chips::install`] for `target`.
     pub fn install_for(&self, target: Target, node: &mut Node, kit: &mut Model) {
         let counter = node.add(&self.counter);
         let caller = node.add(&self.caller);
@@ -151,13 +151,13 @@ impl Actors {
 
 /// A request incrementing the counter by one, in `session` at `sequence`,
 /// from the session's key.
-pub fn increment_in(actors: &Actors, session: Session, sequence: u64) -> Input {
+pub fn increment_in(chips: &Chips, session: Session, sequence: u64) -> Input {
     Input::Request(Request {
         session,
         sequence,
         caller: Principal::Client(session.key),
         instance: COUNTER,
-        method: actors.method(COUNTER, "increment"),
+        method: chips.method(COUNTER, "increment"),
         arguments: 1u64.encode(),
     })
 }
@@ -195,22 +195,22 @@ pub fn ran_step(session: SessionRef, sequence: u64, writes: Vec<Write>) -> Step 
     })
 }
 
-pub fn setup() -> (Actors, Node, Model, Sessions) {
-    let actors = Actors::load();
+pub fn setup() -> (Chips, Node, Model, Sessions) {
+    let chips = Chips::load();
     let mut node = Node::new();
     let mut kit = Model::new(AGENT);
-    actors.install(&mut node, &mut kit);
+    chips.install(&mut node, &mut kit);
     kit.version = node.version;
-    (actors, node, kit, Sessions::new())
+    (chips, node, kit, Sessions::new())
 }
 
 /// `node` with the counter alone installed.
-pub fn counter_only(mut node: Node) -> (Actors, Node) {
-    let actors = Actors::load();
-    let program = node.add(&actors.counter);
+pub fn counter_only(mut node: Node) -> (Chips, Node) {
+    let chips = Chips::load();
+    let program = node.add(&chips.counter);
     let result = node.batch(0, vec![install(COUNTER, program)]);
     ran(&result.steps[0]);
-    (actors, node)
+    (chips, node)
 }
 
 /// A step of the node's and the model's agree, field by field.

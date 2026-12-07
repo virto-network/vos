@@ -52,7 +52,7 @@ pub struct Served {
 pub const REPRESENTATIVE: InstanceId = InstanceId(0);
 
 /// The name of the representative's committed map of agents' roots, its
-/// tag's source as `#[actor]` derives one.
+/// tag's source as `#[chip]` derives one.
 pub const REPRESENTATIVE_ROOTS: &str = "roots";
 
 /// The tag [`REPRESENTATIVE_ROOTS`] derives

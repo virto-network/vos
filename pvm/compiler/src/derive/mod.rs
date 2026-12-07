@@ -1,7 +1,7 @@
-//! One ELF in, programs out: from the ELF an actor's crate builds, the
-//! actor's program and one kernel per attestable method.
+//! One ELF in, programs out: from the ELF a chip's crate builds, the
+//! chip's program and one kernel per attestable method.
 //!
-//! - **The actor's program** is the ELF linked from its entry, `_start`, as
+//! - **The chip's program** is the ELF linked from its entry, `_start`, as
 //!   [`crate::link_elf_spi`] links it. Its workflows are in it, routed by
 //!   method.
 //! - **A kernel** is the ELF linked from one attestable method's entry
@@ -29,11 +29,11 @@
 //! the kernel, its addresses unchanged.
 //!
 //! **A heap per kind of invocation:** an ELF's heap arena, its `.vos_heap`
-//! section, ends its read-write data. The actor's program and each kernel
+//! section, ends its read-write data. The chip's program and each kernel
 //! hold its first [`INVOCATION_HEAP`] bytes, all a handler or a kernel
 //! maps; the pages past them, [`Derived::heap`], a workflow's machine maps
 //! past its program's. So a kernel's memory, laid out by its program
-//! alone, is the same whatever heap its actor declares.
+//! alone, is the same whatever heap its chip declares.
 //!
 //! **A kernel makes no host call but the precompiles and its witness
 //! input:** one whose reachable code does is refused, naming the chain of
@@ -53,7 +53,7 @@
 //! step, never inside one, so a step touching more pages than the shape's
 //! largest class (24, or 17 for a kernel holding the Poseidon2 chip,
 //! [`crate::shape::POSEIDON2_CLASSES`]) has no proof: a witness-input call
-//! writing more than about 64 KiB at once (`vos_abi::abi::precompile::
+//! writing more than about 64 KiB at once (`vos_agent_abi::abi::precompile::
 //! WITNESS_INPUT`). The derivation does not see a run's calls; a kernel
 //! reads a larger input in several.
 //!
@@ -99,8 +99,8 @@ use kernel::kernel;
 /// the same ELF may, so a derived program's hash is pinned per version.
 pub const TRANSPILER_VERSION: u32 = 1;
 
-/// The bytes of its actor's heap arena a handler's or a kernel's program
-/// holds, [`vos_abi::abi::INVOCATION_HEAP`], the most the SDK's allocator
+/// The bytes of its chip's heap arena a handler's or a kernel's program
+/// holds, [`vos_abi::abi::INVOCATION_HEAP`], the most vos-chip's allocator
 /// gives one: a workflow's machine maps the rest.
 pub const INVOCATION_HEAP: u64 = vos_abi::abi::INVOCATION_HEAP as u64;
 
@@ -127,21 +127,21 @@ const SERVED_CHUNK: u64 = ARGUMENTS;
 const READS_SERVED: u64 = 1 << 32;
 
 /// The `VOS_ATTEST` entry's bit for a device kernel's method
-/// (`vos_sdk::runtime::DEVICE`).
+/// (`vos_chip::runtime::DEVICE`).
 const DEVICE: u64 = 1 << 33;
 
 /// The `VOS_ATTEST` entry's bit, beside [`DEVICE`], for a device kernel's
-/// reference run (`vos_sdk::runtime::REFERENCE`).
+/// reference run (`vos_chip::runtime::REFERENCE`).
 const REFERENCE: u64 = 1 << 34;
 
 /// Where a reference's method word holds its kernel's headroom
-/// (`vos_sdk::runtime::HEADROOM_SHIFT`), eight bits.
+/// (`vos_chip::runtime::HEADROOM_SHIFT`), eight bits.
 const HEADROOM_SHIFT: u32 = 40;
 
 /// The largest ELF a derivation reads: an install's body.
 pub use vos_abi::abi::cap::MAX_ELF;
 
-/// The most bytes a derivation's programs hold together: its actor's, its
+/// The most bytes a derivation's programs hold together: its chip's, its
 /// kernels' and their references'.
 pub const MAX_DERIVED: usize = 4 * MAX_ELF;
 
@@ -151,25 +151,25 @@ pub const MAX_DERIVED: usize = 4 * MAX_ELF;
 pub const MAX_CODE: usize = 8 << 20;
 
 /// The most bytes of data a derivation's kernels copy together: each
-/// kernel copies the data it reaches, at least the actor's read-only data,
+/// kernel copies the data it reaches, at least the chip's read-only data,
 /// whose zeros its blob may leave out, so an object reached by every
 /// kernel is copied once for each.
 pub const MAX_KERNEL_DATA: u64 = MAX_DERIVED as u64;
 
-/// The most attestable methods an actor may have: a schema's methods.
+/// The most attestable methods a chip may have: a schema's methods.
 const MAX_ATTESTABLES: usize = 1024;
 
 /// A `VOS_ATTEST` entry's length: a method's id, then its entry's address,
 /// eight bytes each.
 const ATTEST_ENTRY: u64 = 16;
 
-/// What an ELF derives: its actor's program, a kernel per attestable
+/// What an ELF derives: its chip's program, a kernel per attestable
 /// method by its id in ascending order, the schema's section as the ELF's
 /// `.vos_schema` holds it, the pages of its heap the programs leave out,
 /// and the version that derived them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Derived {
-    pub actor: Vec<u8>,
+    pub chip: Vec<u8>,
     pub kernels: Vec<(u32, Vec<u8>)>,
     /// Each kernel's shape, by its position in `kernels`: the node's
     /// segment shape. A device kernel's is recorded alike but never proved,
@@ -183,7 +183,7 @@ pub struct Derived {
     /// in ascending order: one a device kernel.
     pub references: Vec<(u32, Vec<u8>, u8)>,
     pub schema: Vec<u8>,
-    /// The pages of the actor's heap past its program's read-write data,
+    /// The pages of the chip's heap past its program's read-write data,
     /// which a workflow's machine maps there.
     pub heap: u32,
     pub transpiler_version: u32,
@@ -194,10 +194,10 @@ pub struct Derived {
 }
 
 impl Derived {
-    /// Its programs in the order a derivation names them: the actor's,
+    /// Its programs in the order a derivation names them: the chip's,
     /// then each kernel's, then each reference's.
     pub fn programs(&self) -> Vec<Vec<u8>> {
-        let mut programs = vec![self.actor.clone()];
+        let mut programs = vec![self.chip.clone()];
         programs.extend(self.kernels.iter().map(|(_, kernel)| kernel.clone()));
         programs.extend(
             self.references
@@ -211,7 +211,7 @@ impl Derived {
     pub fn derivation(&self) -> vos_abi::records::Derivation {
         vos_abi::records::Derivation::new(
             self.elf,
-            &self.actor,
+            &self.chip,
             &self.kernels,
             &self.shapes,
             &self.references,
@@ -289,7 +289,7 @@ pub enum DeriveError {
     StepPages { method: u32, pages: u64, most: u16 },
 }
 
-/// Derive an actor's program and its kernels from its ELF.
+/// Derive a chip's program and its kernels from its ELF.
 pub fn derive(elf: &[u8]) -> Result<Derived, DeriveError> {
     if elf.len() > MAX_ELF {
         return Err(DeriveError::TooLarge(elf.len()));
@@ -314,7 +314,7 @@ pub fn derive(elf: &[u8]) -> Result<Derived, DeriveError> {
     }
     let schema = linked.schema.take().ok_or(DeriveError::NoSchema)?;
     let heap = invocation_heap(&mut linked)?;
-    let actor = spi_blob(transpile_with(&linked, Link::Whole)?)?;
+    let chip = spi_blob(transpile_with(&linked, Link::Whole)?)?;
     let graph = Graph::new(&linked);
     let (entries, reference_entries) = attestables(&linked)?;
     kinds_as_declared(&schema, &entries)?;
@@ -327,7 +327,7 @@ pub fn derive(elf: &[u8]) -> Result<Derived, DeriveError> {
     let inputs: Vec<Input> = entries.iter().map(|entry| entry.input).collect();
     // Each program is counted as it is made: a derivation holds at most
     // `MAX_DERIVED` bytes and one program more.
-    let mut held = actor.len();
+    let mut held = chip.len();
     let mut hold = |program: Vec<u8>| {
         held += program.len();
         if held > MAX_DERIVED {
@@ -377,7 +377,7 @@ pub fn derive(elf: &[u8]) -> Result<Derived, DeriveError> {
         })
         .collect::<Result<_, DeriveError>>()?;
     Ok(Derived {
-        actor,
+        chip,
         kernels,
         shapes,
         devices,

@@ -12,8 +12,8 @@
 //! passed by the node's clock; owner proofs paying from their accounts; no log entry
 //! holding a proof; a verified call holding no large body's place while it
 //! waits to apply; the device library's requests and proofs admitted as
-//! they leave it; an actor's own kernel's proof run by its handler on its
-//! claim; compatibility windows across a credential actor's upgrade; and a
+//! they leave it; a chip's own kernel's proof run by its handler on its
+//! claim; compatibility windows across a credential chip's upgrade; and a
 //! second device enrolled and revoked by its first device's owner proofs.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -29,7 +29,7 @@ use vos_agent_abi::records::RETIREMENT_MS;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_checker::Nodes;
-use vos_checker::programs::{actor, actor_elf, method, program_elf};
+use vos_checker::programs::{chip, chip_elf, method, program_elf};
 use vos_light::release::Release;
 use vos_light::{Call, DEVICE_FORMAT, DeviceProgram, Prover, ProverConfig, Threads};
 use vos_node::client::{self, Client};
@@ -53,7 +53,7 @@ const POLL: InstanceId = InstanceId(3);
 /// The registrar's and the operator's role byte: one key holds both.
 const ROLE: u8 = 1;
 const OPERATOR: [u8; 32] = [21; 32];
-/// The space's handle, which the credential actor is founded with.
+/// The space's handle, which the credential chip is founded with.
 const HANDLE: [u8; 32] = [0x42; 32];
 
 /// A member's device secret, from a source's output of its seed, and the
@@ -77,14 +77,14 @@ impl Secret {
 }
 
 /// The stock kernel `kernel`'s release artifact, from the credential
-/// actor's ELF `elf`, as an app embeds it.
+/// chip's ELF `elf`, as an app embeds it.
 fn stock(elf: &[u8], kernel: &str) -> Release {
     vos_light::release::device(elf, kernel).expect("a stock kernel's release artifact")
 }
 
-/// The founded space's agent: the credential actor, the poll and the
+/// The founded space's agent: the credential chip, the poll and the
 /// ledger installed, the operator's key their registrar and
-/// operator, the actor founded; the stock kernels' programs, from their
+/// operator, the chip founded; the stock kernels' programs, from their
 /// release artifacts, and a prover.
 struct Founded {
     cluster: Cluster,
@@ -105,7 +105,7 @@ impl Founded {
         let cluster = Cluster::founded(SEED, Some(WindowClock::DEFAULT));
         let elf = |path: std::path::PathBuf| std::fs::read(path).unwrap();
         let credentials_elf = elf(program_elf("vos-credentials"));
-        let (poll, payments) = (elf(actor_elf("poll")), elf(program_elf("vos-payments")));
+        let (poll, payments) = (elf(chip_elf("poll")), elf(program_elf("vos-payments")));
         let installs = [
             (CREDENTIALS, &credentials_elf[..], "registrar"),
             (POLL, &poll[..], "operator"),
@@ -125,7 +125,7 @@ impl Founded {
             space,
             operator: Mutex::new(operator),
             credentials: vos_checker::programs::program("vos-credentials"),
-            poll: actor("poll"),
+            poll: chip("poll"),
             payments: vos_checker::programs::program("vos-payments"),
             nonce: AtomicU64::new(0),
             auth: program("auth"),
@@ -195,7 +195,7 @@ impl Founded {
         }
     }
 
-    /// `secret`'s member's path, as the actor serves it now.
+    /// `secret`'s member's path, as the chip serves it now.
     fn path(&self, secret: &Secret) -> Path {
         let path: Option<Path> = self.read(CREDENTIALS, "path", secret.member());
         path.expect("an enrolled member's path")
@@ -1255,14 +1255,14 @@ fn the_device_librarys_proofs_are_admitted() {
 
 const DEVICE: InstanceId = InstanceId(4);
 
-/// The hand-lean `auth` kernel's claim (the `device` actor's): its kind
+/// The hand-lean `auth` kernel's claim (the `device` chip's): its kind
 /// byte, then the four digests.
 fn device_claim(root: &Digest, scope: &Digest, nullifier: &Digest, binding: &Digest) -> Vec<u8> {
     vos_pvm_device::auth_public(root, scope, nullifier, binding).to_vec()
 }
 
-/// An actor's own kernel's proof (`#[msg(proven = auth)]`, the `device`
-/// actor's hand-lean `auth`): ingress checks the proof and its binding, a
+/// A chip's own kernel's proof (`#[msg(proven = auth)]`, the `device`
+/// chip's hand-lean `auth`): ingress checks the proof and its binding, a
 /// follower computing the program the first time and the leader holding
 /// it from the install, and the handler takes the claim first and checks
 /// it at apply, its caller `Kernel { program }`: it admits the claim's
@@ -1275,14 +1275,14 @@ fn device_claim(root: &Digest, scope: &Digest, nullifier: &Digest, binding: &Dig
 /// with the same claims, the guard admits both releases' proofs, and the
 /// handler refuses the second of one nullifier whichever proved it.
 #[test]
-fn an_actor_kernels_proof_is_checked_by_its_handler_at_apply() {
+fn an_chip_kernels_proof_is_checked_by_its_handler_at_apply() {
     use vos_light::wire::{self, Answer};
 
     let founded = Founded::new();
     let agent = founded.agent;
-    let elf = |name: &str| std::fs::read(actor_elf(name)).unwrap();
+    let elf = |name: &str| std::fs::read(chip_elf(name)).unwrap();
     founded.install(DEVICE, &elf("device"), "operator");
-    let device = actor("device");
+    let device = chip("device");
     let login = method(&device, "login");
     let at = founded.follower();
     let leader = founded.cluster.leader(agent).unwrap();
@@ -1454,9 +1454,9 @@ fn window(founded: &Founded, at: NodeNumber, instance: InstanceId) -> DeviceWind
 
 /// Compatibility windows (`light-node.md` §4.4) of the stock `auth`
 /// kernel, on its release artifacts as an app embeds them: the credential
-/// actor's (release one) and `credentials-next`'s (release two, its kernel
+/// chip's (release one) and `credentials-next`'s (release two, its kernel
 /// written otherwise, the same claims). The space's window, the credential
-/// actor's, names the programs the artifacts name, computed from the same
+/// chip's, names the programs the artifacts name, computed from the same
 /// ELFs. An app shipping release one alone signs in at a space upgraded to
 /// release two, as the member's pseudonym; an app shipping both proves
 /// with release two, and the poll's `once` guard refuses it, the same
@@ -1477,7 +1477,7 @@ fn an_app_one_release_behind_signs_in_until_its_window_closes() {
     let elf = |path: std::path::PathBuf| std::fs::read(path).unwrap();
     let (release_one, release_two) = (
         elf(program_elf("vos-credentials")),
-        elf(actor_elf("credentials-next")),
+        elf(chip_elf("credentials-next")),
     );
     let one = stock(&release_one, "auth");
     let two = stock(&release_two, "auth");
@@ -1544,7 +1544,7 @@ fn an_app_one_release_behind_signs_in_until_its_window_closes() {
     let (chosen, _, _) = sign_in(&new_app).unwrap();
     assert_eq!(chosen, one.id, "the newest the space admits");
 
-    // The space upgrades its credential actor to release two: both are
+    // The space upgrades its credential chip to release two: both are
     // admitted, release one for 60 days.
     let upgraded = time();
     founded.install(CREDENTIALS, &release_two, "registrar");
@@ -1960,11 +1960,7 @@ fn a_retired_release_is_refused_at_apply_behind_a_lagging_replica() {
     let secret = Secret::new(0x62);
     founded.write(CREDENTIALS, "enroll", secret.member());
     let path = founded.path(&secret);
-    founded.install(
-        CREDENTIALS,
-        &elf(actor_elf("credentials-next")),
-        "registrar",
-    );
+    founded.install(CREDENTIALS, &elf(chip_elf("credentials-next")), "registrar");
     let leading = founded.cluster.leading(agent).applied(agent);
     vos_checker::spaces::wait_in_process("the install applied", || {
         founded
@@ -2012,7 +2008,7 @@ fn a_retired_release_is_refused_at_apply_behind_a_lagging_replica() {
 
 /// The tree kept from its feed: a follower's feed read page by page into
 /// the device's keeper, no query naming the member; the path it computes
-/// the actor's `path`; its proof, against the newest root, admitted by a
+/// the chip's `path`; its proof, against the newest root, admitted by a
 /// follower's ingress and run. Enrollments since are read alone, from the
 /// keeper's place, and a proof at the new root is admitted too.
 #[test]

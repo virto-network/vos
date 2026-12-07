@@ -22,7 +22,7 @@ struct Args {
     /// (`unix:<path>`) or a loopback gateway's `http://` address.
     #[arg(long = "node", required = true)]
     nodes: Vec<String>,
-    /// The home's agent, which holds `Homes` and the credential actor.
+    /// The home's agent, which holds `Homes` and the credential chip.
     #[arg(long)]
     home: u32,
     /// `Homes`' instance there.

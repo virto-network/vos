@@ -1,4 +1,4 @@
-//! `DeviceBook`, a local actor (`light-node.md` §3.1): the labels and
+//! `DeviceBook`, a local chip (`light-node.md` §3.1): the labels and
 //! settings of the user's devices, by their ids in the device set. The
 //! device set's authority is the personal agent's log (§3.5); this is its
 //! user-facing mirror, which any of the user's devices edits offline and
@@ -9,7 +9,7 @@
 //! refuses what is out of bounds, so its operation is never recorded, and
 //! a device applying a peer's that its handler refuses quarantines it.
 //!
-//! The actor's struct holds merge fields alone, so a later release adds
+//! The chip's struct holds merge fields alone, so a later release adds
 //! fields beside these and runs every earlier release's operations.
 
 #![no_std]
@@ -19,10 +19,10 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use vos_sdk::prelude::*;
+use vos_chip::prelude::*;
 use vos_wire::books::{BookError, LABEL_BYTES, SETTING_BYTES, VALUE_BYTES};
 
-#[actor]
+#[chip]
 pub struct DeviceBook {
     /// Each device's label.
     labels: crdt::Map<u32, String>,

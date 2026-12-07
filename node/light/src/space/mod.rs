@@ -1,5 +1,5 @@
 //! The device's personal space (`light-node.md` §3): the light node with
-//! its local actors, the device group at the personal agent, and the flows
+//! its local chips, the device group at the personal agent, and the flows
 //! a UI drives, over the [`Host`]'s network, its prompts the user's
 //! ([`Prompts`]).
 //!
@@ -90,15 +90,15 @@ pub use status::{Phase, Status};
 /// first batch made it so.
 pub const LIGHT: &str = "light";
 pub use vos_wire::personal::PERSONAL;
-/// The local actors: the credential book and the device book.
+/// The local chips: the credential book and the device book.
 pub const CREDENTIAL_BOOK: InstanceId = InstanceId(1);
 pub const DEVICE_BOOK: InstanceId = InstanceId(2);
 
 /// The light node's artifacts: the default agent's program, and the local
-/// actors' packages. The local actors are the credential book and the
+/// chips' packages. The local chips are the credential book and the
 /// device book, which each device writes again from what it holds: so a
 /// leave, a move home among them, carries nothing (`Personal::forget`). A
-/// local actor holding what no device writes again needs the move to carry
+/// local chip holding what no device writes again needs the move to carry
 /// its scope first.
 #[derive(Clone)]
 pub struct Artifacts {
@@ -291,7 +291,7 @@ fn partial(directory: &Path, generation: u32) -> PathBuf {
     PathBuf::from(dir)
 }
 
-/// A store made anew as generation `generation`, its local actors
+/// A store made anew as generation `generation`, its local chips
 /// installed, made the device's by its first batch, which writes `state`:
 /// all of it under a partial directory, renamed to the generation's once
 /// written, so a store cut short is never one the next open takes. A
@@ -438,14 +438,14 @@ impl State {
     }
 }
 
-/// Each local actor in `books` installed, or upgraded in place: one not
+/// Each local chip in `books` installed, or upgraded in place: one not
 /// installed, or installed at a release before the package's, as the store
 /// records it. Whether one was.
 fn install(light: &Light, books: &[(InstanceId, Vec<u8>)]) -> Result<bool, Error> {
     let mut changed = false;
     for (instance, package) in books {
         let package = crate::release::Package::decode_exact(package)
-            .ok_or_else(|| store_failed("a local actor's package does not decode"))?;
+            .ok_or_else(|| store_failed("a local chip's package does not decode"))?;
         let at = light.release(*instance).map_err(store_failed)?;
         if at.is_some_and(|at| at >= package.release) {
             continue;
@@ -454,7 +454,7 @@ fn install(light: &Light, books: &[(InstanceId, Vec<u8>)]) -> Result<bool, Error
             Ok(Outcome::Done(_)) => changed = true,
             Ok(other) => {
                 return Err(store_failed(format!(
-                    "a local actor's install answered {other:?}"
+                    "a local chip's install answered {other:?}"
                 )));
             }
             Err(error) => return Err(store_failed(error)),
@@ -554,7 +554,7 @@ pub struct Passed {
 
 impl<H: Host> Personal<H> {
     /// The personal space under `directory`, its light node opened from
-    /// `artifacts`, its local actors installed or upgraded, what a flow
+    /// `artifacts`, its local chips installed or upgraded, what a flow
     /// left done in the store made the device's, its homes' routes told to
     /// the host. A store this build does not read, or a row of it, is
     /// refused as in need of repair, and left as it is.
@@ -759,7 +759,7 @@ impl<H: Host> Personal<H> {
 
     /// Forget the personal space this device holds, for good, with no call
     /// to its agent: a store made anew under the next generation's
-    /// directory, its local actors installed there, then made the device's
+    /// directory, its local chips installed there, then made the device's
     /// by its first batch, which keeps the source and the label and drops
     /// the home, the agent, the admin key and every flow's state; the old
     /// store's directory deleted after. The device then holds no personal
@@ -848,7 +848,7 @@ impl<H: Host> Personal<H> {
         // The log is followed and `alive` posted even when the scopes
         // cannot be read.
         let instances = light.instances().unwrap_or_else(|error| {
-            failures.push(format!("the local actors: {error}"));
+            failures.push(format!("the local chips: {error}"));
             Vec::new()
         });
         let pass = match crate::job::run(light, group, &mut link, &instances, now) {

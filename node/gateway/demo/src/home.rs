@@ -1,13 +1,13 @@
 //! A test home on the demo's node (`light-node.md` §3.3, E20): a home in
-//! the shape of Virto's (its own agent, credential actor and handle, behind
+//! the shape of Virto's (its own agent, credential chip and handle, behind
 //! an onion and an SSH host key of its own), in the demo's space on its
 //! one node rather than a space of its own, its delays, its lease and its
 //! open claim's difficulty cut to a phone session's. Its agent holds the credential
-//! actor and `Homes`, in front of a pool of personal agents the keeper
+//! chip and `Homes`, in front of a pool of personal agents the keeper
 //! (`vos-keeper`) makes and stocks; the registrar admits open claims at a
 //! low difficulty and serves the gateway's onion as the home's onion set.
 //! Two homes on the one node are two homes to a device, each its own agent,
-//! credential actor and handle, as moving home needs.
+//! credential chip and handle, as moving home needs.
 
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
 use vos_agent_abi::result::Outcome;
@@ -56,14 +56,14 @@ const DAY_MS: u64 = 86_400_000;
 #[derive(Clone, Copy, Debug)]
 pub struct Home {
     pub agent: AgentId,
-    /// Its credential actor's handle.
+    /// Its credential chip's handle.
     pub handle: [u8; 32],
     /// Its agent's identity, which a query's signature covers.
     pub identity: [u8; 32],
 }
 
 impl LocalSpace {
-    /// A home founded on this node: its agent with the credential actor
+    /// A home founded on this node: its agent with the credential chip
     /// (handle `handle`) and `Homes` configured with `policy`, open claims
     /// admitted at [`DIFFICULTY`], and a pool of `pool` personal agents
     /// made and stocked by the keeper.
@@ -186,7 +186,7 @@ impl LocalSpace {
 
     /// `home`'s code, as the app scans or pastes it (s4's `Codes.home`):
     /// `VOSHOME1:` and upper-case hex of the space ‖ the handle ‖ the
-    /// agent ‖ its identity ‖ `Homes`' instance ‖ the credential actor's ‖
+    /// agent ‖ its identity ‖ `Homes`' instance ‖ the credential chip's ‖
     /// the onions' count ‖ each onion's key and SSH host key, the three ids
     /// as big-endian u32s.
     pub fn home_code(&self, home: &Home, onions: &[Onion]) -> String {

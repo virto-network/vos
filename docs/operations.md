@@ -200,7 +200,7 @@ onion-only space; set it alike on every node of the space).
   key (`seed` files in hex) are made `0600`; one its group or others may
   read or write is refused at start (`chmod 600` it).
 - **The onion set:** the registrar sets the space's onions in the
-  credential actor (`set_onions`, each onion's key and its SSH host key),
+  credential chip (`set_onions`, each onion's key and its SSH host key),
   which devices read (`onions`). Set it again when a gateway's onion
   changes.
 - **Every node an upstream:** with `space = "<the space file>"`, a
@@ -218,7 +218,7 @@ genesis, so a new `SpaceId`:
   `dispatch_as_sovereign`, which stays callable on an ended space (its
   existential deposit stays); the registration deposit is released to it
   when the space ends;
-- the credential actor (`vos-credentials`, `design/identity-and-authority.md`
+- the credential chip (`vos-credentials`, `design/identity-and-authority.md`
   §6) is installed again with the same handle, and its tree re-seeded from the ended space's `member`
   digests, with no member action;
 - the Clerk's pair commitments with every counterparty reset.

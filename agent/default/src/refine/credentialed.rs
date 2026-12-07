@@ -173,11 +173,11 @@ fn guard(
 }
 
 /// Whether the release `call`'s proof was verified against is in its
-/// kernel's window at the batch's time: the kernel's actor's
-/// ([`CredentialGuard::kernel`]), the credential actor's for a stock
+/// kernel's window at the batch's time: the kernel's chip's
+/// ([`CredentialGuard::kernel`]), the credential chip's for a stock
 /// guard. A method with no guard names no kernel, and a call of another
 /// kernel than its guard names is the guard's to refuse: nothing is
-/// refused here for either; a kernel whose actor is gone admits no
+/// refused here for either; a kernel whose chip is gone admits no
 /// release.
 fn released(
     base: &Base,
@@ -187,7 +187,7 @@ fn released(
     let Some(guard) = guard else {
         return Ok(true);
     };
-    let actor = match guard.kernel().1 {
+    let chip = match guard.kernel().1 {
         false => call.instance,
         true => {
             let Some(bytes) = base
@@ -199,7 +199,7 @@ fn released(
             InstanceId::decode_exact(&bytes).ok_or(Failure::Trapped)?
         }
     };
-    let Some(installed) = base.installed(actor)? else {
+    let Some(installed) = base.installed(chip)? else {
         return Ok(false);
     };
     let named = core::str::from_utf8(guard.kernel().0)
@@ -235,18 +235,18 @@ fn space(base: &Base) -> Option<SpaceId> {
     SpaceId::decode_exact(&bytes).filter(|space| *space != SpaceId::NONE)
 }
 
-/// The credential actor's ring, `None` in an agent with none; its row
+/// The credential chip's ring, `None` in an agent with none; its row
 /// paid for by its length the first time a refine reads it
 /// ([`Base::ring`]). A row that does not read fails the step
 /// ([`Failure::Trapped`]), as one the meter cannot pay does
 /// ([`Failure::OutOfGas`]).
 fn ring(base: &Base) -> Result<Option<Rc<Ring>>, Failure> {
     let corrupt = |_: Corrupt| Failure::Trapped;
-    let Some(actor) = base.read(&keys::credentials()).map_err(corrupt)? else {
+    let Some(chip) = base.read(&keys::credentials()).map_err(corrupt)? else {
         return Ok(None);
     };
-    let actor = InstanceId::decode_exact(&actor).ok_or(Failure::Trapped)?;
-    let key = credentials::ring_key(actor);
+    let chip = InstanceId::decode_exact(&chip).ok_or(Failure::Trapped)?;
+    let key = credentials::ring_key(chip);
     if let Some((cached, ring)) = base.ring.borrow().as_ref()
         && *cached == key
     {

@@ -8520,6 +8520,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-chip"
+version = "0.1.0"
+dependencies = [
+ "trybuild",
+ "vos-agent-abi",
+ "vos-chip-macros",
+ "vos-pvm-precompiles",
+ "vos-tree",
+]
+
+[[package]]
+name = "vos-chip-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.118",
+ "vos-agent-abi",
+]
+
+[[package]]
 name = "vos-cli"
 version = "0.1.0"
 dependencies = [
@@ -9082,27 +9103,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-sdk"
-version = "0.1.0"
-dependencies = [
- "trybuild",
- "vos-agent-abi",
- "vos-pvm-precompiles",
- "vos-sdk-macros",
- "vos-tree",
-]
-
-[[package]]
-name = "vos-sdk-macros"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.118",
- "vos-agent-abi",
-]
-
-[[package]]
 name = "vos-statement"
 version = "0.1.0"
 dependencies = [
@@ -9173,10 +9173,10 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "vos-agent-abi",
+ "vos-chip-macros",
  "vos-pvm",
  "vos-pvm-codec",
  "vos-pvm-precompiles",
- "vos-sdk-macros",
  "vos-tree",
 ]
 

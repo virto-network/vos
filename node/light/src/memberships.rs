@@ -43,7 +43,7 @@ const ENROLL: &[u8] = b"m/enroll/";
 const CONFIRM: &[u8] = b"m/confirm/";
 
 /// A membership's row: by its space and its handle, since one space may
-/// hold several credential actors.
+/// hold several credential chips.
 fn key(prefix: &[u8], space: &Space, handle: &[u8; 32]) -> Vec<u8> {
     [prefix, &space[..], &handle[..]].concat()
 }
@@ -231,7 +231,7 @@ fn read<T: Decode>(
 }
 
 /// The membership of `space` as the credential book holds it, for the
-/// device whose handle there is `handle`: its credential actor's agent
+/// device whose handle there is `handle`: its credential chip's agent
 /// must be among its agents, whose identity it is signed for.
 fn membership_of(space: Space, enrolled: &Enrolled, handle: [u8; 32]) -> Option<Membership> {
     let agent = enrolled

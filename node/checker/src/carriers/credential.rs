@@ -1,7 +1,7 @@
 //! A member's device credential as needles (`proving.md` §8,
 //! `node/light/SECURITY.md`): what its secret source gives and all that
 //! follows from it, which nothing but the device holds, and where the
-//! member sits in the credential actor's tree, which a credentialed call
+//! member sits in the credential chip's tree, which a credentialed call
 //! never carries.
 
 use std::fmt;

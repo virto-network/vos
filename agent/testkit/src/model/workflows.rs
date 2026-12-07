@@ -1,5 +1,5 @@
 //! The model's workflows: started by a request or a call, run in their
-//! instance's actor program, stepped by the input that resumes each, a unit
+//! instance's chip program, stepped by the input that resumes each, a unit
 //! at a time, reaching their instance's state in sections, and snapshotted
 //! between steps as the default agent snapshots them: the counter after the
 //! pausing call, or where the step was preempted, the registers, each page
@@ -515,7 +515,7 @@ impl Model {
                 );
             }
         }
-        // Its first step enters the actor program as a handler does, the
+        // Its first step enters the chip program as a handler does, the
         // method routed; a machine preempted resumes as it was; one paused
         // learns its input's length.
         let registers = machine.registers_mut();

@@ -1,11 +1,11 @@
-//! The credential actor: the members of a space, each a `member` digest at
+//! The credential chip: the members of a space, each a `member` digest at
 //! a slot of a positional sparse Merkle tree of Poseidon2-M31 compressions,
 //! depth 32 (`identity-and-authority.md` §6, `proving.md` §8). A member
 //! proves its leaf under a root of the ring in zero knowledge; ingress and
 //! apply accept a root while it is the newest, and for `ROOT_GRACE_MS` after
 //! a write superseded it ([`vos_wire::credentials::Ring::accepts`]).
 //!
-//! A library actor, installed in the agent whose methods it guards. Its
+//! A library chip, installed in the agent whose methods it guards. Its
 //! rows are plain: `slots`, `nodes`, `free`, `invites`, `ring`, `changes` and
 //! `roots` ([`vos_wire::credentials::tables`]). Each hash is one `0x402` call,
 //! served natively by a VOS node and in software on JAM, so the tree is a
@@ -71,10 +71,10 @@
 //! limit and three in one spanning a period's end.
 //!
 //! **The stock kernels** (`light-node.md` §4.2): `auth` and `owner`, the
-//! device kernels every space gets with this actor, written with the SDK
-//! (`vos_sdk::p2`), their arguments read in place. Each is sized on the
+//! device kernels every space gets with this chip, written with vos-chip
+//! (`vos_chip::p2`), their arguments read in place. Each is sized on the
 //! credential kernels' public reference statement
-//! (`vos_sdk::p2::reference`), and a release embeds their device programs.
+//! (`vos_chip::p2::reference`), and a release embeds their device programs.
 //! Each claim ends with the call's `binding`, which the kernel carries
 //! without reading; the claims carry no kind byte, the guard naming the
 //! kernel.
@@ -87,8 +87,8 @@ use alloc::collections::BTreeMap;
 
 use vos_agent_abi::credentials as tree;
 use vos_agent_abi::credentials::{DEPTH, Digest, EMPTY, Words};
-use vos_sdk::p2::{self, InPlace, Secret, Tag, TagHash};
-use vos_sdk::prelude::*;
+use vos_chip::p2::{self, InPlace, Secret, Tag, TagHash};
+use vos_chip::prelude::*;
 use vos_wire::credentials::{
     CONFIRM_MS, Change, CredentialError, ENROLL_MANY, ENROLLMENT_PERIOD_MS, FEED_BYTES, Feed,
     MAX_DEVICES, MAX_DIFFICULTY, MAX_ONIONS, Onion, Open, Path, REPLACEMENTS, Ring, RootEntry,
@@ -174,7 +174,7 @@ pub struct OwnerClaim {
 /// The stock kernels' reference runs: the public reference statement, each
 /// in its kernel's arguments.
 mod reference {
-    use vos_sdk::p2::reference::{BINDING, PATH, SCOPE, SECRET};
+    use vos_chip::p2::reference::{BINDING, PATH, SCOPE, SECRET};
 
     use super::*;
 
@@ -203,7 +203,7 @@ mod reference {
     }
 }
 
-#[actor(credentials)]
+#[chip(credentials)]
 pub struct Credentials {
     /// The space's handle, 32 bytes its founder drew; unset until `found`.
     handle: Cell<Digest>,
@@ -235,7 +235,7 @@ pub struct Credentials {
 #[messages]
 impl Credentials {
     /// Set the space's handle, once, and the ring's first root, the empty
-    /// tree's: the install's step. A re-founded space's actor takes the
+    /// tree's: the install's step. A re-founded space's chip takes the
     /// ended space's handle.
     #[msg(role = "registrar")]
     pub async fn found(

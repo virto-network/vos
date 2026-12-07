@@ -1,4 +1,4 @@
-//! Fuzz target: arbitrary bytes as an actor's linked ELF through
+//! Fuzz target: arbitrary bytes as a chip's linked ELF through
 //! `vos_pvm_compiler::derive`, which a node runs on the ELF of a program it
 //! is given to install. Seeded with the compiler's test ELF and the
 //! guests built in this checkout (`cargo run --example seed`).

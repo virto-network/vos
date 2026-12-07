@@ -1,4 +1,4 @@
-//! What the personal space's rows keep and how a local actor is installed.
+//! What the personal space's rows keep and how a local chip is installed.
 
 use super::*;
 use vos_wire::personal::{AdminClass, Attestation};
@@ -199,10 +199,10 @@ fn the_personal_rows_read_back_and_a_bad_one_needs_repair() {
     assert!(matches!(State::read(store), Err(Error::NeedsRepair(_))));
 }
 
-/// A local actor upgraded in place to a later release the app carries,
+/// A local chip upgraded in place to a later release the app carries,
 /// never downgraded to an earlier one.
 #[test]
-fn a_local_actor_is_upgraded_in_place() {
+fn a_local_chip_is_upgraded_in_place() {
     let directory = tempfile::tempdir().unwrap();
     let artifacts = artifacts();
     let light = Light::open(directory.path(), &artifacts.agent, Config::default()).unwrap();

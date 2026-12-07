@@ -38,7 +38,7 @@ pub use contract::{
 pub use vos_light::space::{AdminOffer, Artifacts, CREDENTIAL_BOOK, DEVICE_BOOK, LIGHT, PERSONAL};
 
 /// The light node's artifacts this crate embeds (`just facility-release`):
-/// the default agent's program, and the local actors' packages.
+/// the default agent's program, and the local chips' packages.
 pub fn embedded() -> Artifacts {
     Artifacts {
         agent: include_bytes!("../../release/agent.program").to_vec(),

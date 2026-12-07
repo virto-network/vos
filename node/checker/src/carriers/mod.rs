@@ -74,7 +74,7 @@ pub enum Kind {
     /// nullifier's key, their plain hashes, and a device kernel's
     /// arguments, which hold `s`.
     DeviceSecret,
-    /// Where a member sits in the credential actor's tree: its member
+    /// Where a member sits in the credential chip's tree: its member
     /// digest, its leaf and the occupied siblings of its path. A path
     /// query's answer holds them; a credentialed call, its log entry and
     /// its answer never do, or the call is linked to its member.

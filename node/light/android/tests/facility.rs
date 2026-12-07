@@ -951,7 +951,7 @@ async fn a_window_without_this_apps_programs_is_refused_before_proving() {
 
     world.state.lock().unwrap().window = None;
     sign_in_held(&session, &chrome).await.unwrap();
-    // A stock kernel is the credential actor's method: its window is the
+    // A stock kernel is the credential chip's method: its window is the
     // one read, whichever instance the call goes to.
     let asked = world.state.lock().unwrap().windows_asked.clone();
     assert!(!asked.is_empty());

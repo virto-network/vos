@@ -23,7 +23,7 @@ fn the_meter_holds_workflows_steps() {
         // A hundred pages after a send, in a batch of 150M.
         let mut flows = Flows::new(Node::on(backend));
         flows.budget = 150_000_000;
-        let increment = flows.actors.method(COUNTER, "increment");
+        let increment = flows.chips.method(COUNTER, "increment");
         let handler = flows.sessions.request(ALICE, COUNTER, increment, 1u64);
         let start = flows.start("splurge", (RISK.0, 100 * 4096u32));
         let result = flows.unmodelled(1, vec![handler, start]);

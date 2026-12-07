@@ -1,5 +1,5 @@
 //! `Payments`, the space's ledger paid from by owner proofs
-//! (`light-node.md` §5.2): cipher-clerk's kernel in an actor, one account
+//! (`light-node.md` §5.2): cipher-clerk's kernel in a chip, one account
 //! per owner digest, so per device. Each account has a name, its handle
 //! for a payee, kept in its row's `user_data`; `transfer` runs under
 //! `#[msg(credential = Owner)]` and pays from the account of the digest
@@ -24,7 +24,7 @@ use cipher_clerk::{
     Account, AccountFlags, AccountId, Authority, Authorized, EventStatus, Journal, JournalId,
     Layer, LedgerState, PendingStatus, Transfer, TransferId, Value,
 };
-use vos_sdk::prelude::*;
+use vos_chip::prelude::*;
 
 pub use vos_wire::payments::{Holding, MAX_NAME, Name, Owner, PaymentError, PaymentKey};
 
@@ -54,7 +54,7 @@ pub struct Invitation {
     pub expires_ms: u64,
 }
 
-#[actor]
+#[chip]
 pub struct Payments {
     /// cipher-clerk's rows, in its encoding, by their ids.
     accounts: Table<[u8; 16], Vec<u8>>,
@@ -239,7 +239,7 @@ impl Payments {
         expires_ms: u64,
     ) -> Result<(), PaymentError> {
         named(&name)?;
-        if vos_sdk::credentials::words(&owner).is_none() {
+        if vos_chip::credentials::words(&owner).is_none() {
             return Err(PaymentError::BadOwner);
         }
         if self.names.get(&name).is_some() || self.owners.get(&owner).is_some() {
@@ -408,7 +408,7 @@ impl Payments {
     /// a freeze: a lost secret's recovery, once its member enrolled again.
     #[msg(role = "operator")]
     pub async fn rekey(&mut self, name: Name, owner: Owner) -> Result<(), PaymentError> {
-        if vos_sdk::credentials::words(&owner).is_none() {
+        if vos_chip::credentials::words(&owner).is_none() {
             return Err(PaymentError::BadOwner);
         }
         let (id, mut account) = self.named_account(&name).ok_or(PaymentError::NoAccount)?;

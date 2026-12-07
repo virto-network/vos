@@ -1,4 +1,4 @@
-//! `Personal`, the personal agent's actor (`agent/personal`, built by `just
+//! `Personal`, the personal agent's chip (`agent/personal`, built by `just
 //! build-programs`), in the default agent on a VOS host, call by call at
 //! batch times a test sets: the commit log, the device set's origins, the
 //! votes and verdicts, evidence, sealed scopes, quotas, the inbox, the
@@ -221,7 +221,7 @@ impl Encode for Raw<'_> {
     }
 }
 
-/// A step's answer: its reply, or the actor's error.
+/// A step's answer: its reply, or the chip's error.
 pub fn answer<T: Decode>(name: &str, outcome: &Outcome) -> Result<T, PersonalError> {
     match outcome {
         Outcome::Done(bytes) => Ok(T::decode_exact(bytes).expect("the reply decodes")),
@@ -405,7 +405,7 @@ impl<W: BorrowMut<World>> Home<W> {
             .call(caller, PERSONAL, name, Raw(&arguments))
     }
 
-    /// `caller`'s call of `name`: its reply, or the actor's error. Refused
+    /// `caller`'s call of `name`: its reply, or the chip's error. Refused
     /// `Settling`, the caller wakes the agent until it settled what was due
     /// and calls again, as a device does.
     pub fn call<T: Decode>(

@@ -3,7 +3,7 @@
 # space's ingress, the gate phone over adb.
 #
 # The host runs one node of a founded space (`cargo run --release -p
-# vos-node --example device_ingress`): the credential actor and the poll
+# vos-node --example device_ingress`): the credential chip and the poll
 # installed, a member enrolled. For each round (3 by default) it writes
 # the stock `auth` kernel's witness input for a sign-in to the poll's
 # `login`, good for 110 s by the node's clock; the phone proves it
@@ -54,7 +54,7 @@ wait_file() {
 }
 {
   cd "$root"
-  just build-programs build-test-actors >/dev/null
+  just build-programs build-test-chips >/dev/null
   cargo build --release -p vos-node --example device_ingress
   if [ "${PG2_LOCAL:-0}" = 1 ]; then
     mkdir -p "$dir"; uname -a

@@ -1,4 +1,4 @@
-//! The actor ABI: kinds, operations, codes and schemas.
+//! The chip ABI: kinds, operations, codes and schemas.
 
 use vos_agent_abi::abi::{self, Failure, Keep, Kind, MergeRows, Op, Refusal, Rows};
 use vos_agent_abi::ids::{MethodId, WorkflowId};
@@ -96,13 +96,13 @@ fn kinds_reach_only_their_operations() {
     }
 }
 
-/// An operation's id names it, and no other id names one: the actor ABI's
+/// An operation's id names it, and no other id names one: the chip ABI's
 /// block holds them all.
 #[test]
 fn operations_are_their_ids() {
     for &op in Op::ALL {
         assert_eq!(Op::from_id(op.id()), Some(op));
-        assert!(abi::surface::ACTOR_ABI.contains(&op.id()), "{op:?}");
+        assert!(abi::surface::CHIP_ABI.contains(&op.id()), "{op:?}");
     }
     let ids: Vec<u64> = (0..0x1000u64)
         .filter(|&id| Op::from_id(id).is_some())
@@ -267,8 +267,8 @@ fn schemas_read_back_from_their_section_and_validate() {
     );
 }
 
-/// An admission follows the credentials' part, which an actor that asks
-/// one but is no credential actor and guards nothing carries empty: a
+/// An admission follows the credentials' part, which a chip that asks
+/// one but is no credential chip and guards nothing carries empty: a
 /// section without one keeps its bytes. An admission that asks nothing, an
 /// empty mark with none after it, or bytes past it do not read.
 #[test]
@@ -344,7 +344,7 @@ fn an_admission_follows_the_credentials_part() {
 
 /// A guard sits on a command alone, with no role and not linearizable, an
 /// auth guard's name 1 to 64 bytes, a kernel guard's a device kernel of
-/// the program; the credential actor's mark is the section's last byte.
+/// the program; the credential chip's mark is the section's last byte.
 #[test]
 fn credential_guards_validate_and_the_mark_is_last() {
     use vos_agent_abi::ids::Principal;
@@ -418,7 +418,7 @@ fn credential_guards_validate_and_the_mark_is_last() {
     assert_eq!(Schema::read(&own.section()), Ok(own.clone()));
     assert!(
         !own.guards_stock(),
-        "a kernel guard needs no credential actor"
+        "a kernel guard needs no credential chip"
     );
     let refused = MethodId(3);
     for methods in [

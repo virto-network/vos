@@ -4,7 +4,7 @@
 //!
 //! The read is of the workflow's record, the agent's own row under
 //! `keys::workflow`, in the format the agent writes, its head alone
-//! decoded: no actor runs, so a read costs a row, and a wait reads the row
+//! decoded: no chip runs, so a read costs a row, and a wait reads the row
 //! again at each apply, off the node's runtime thread. Only the workflow's
 //! owner learns anything of it, as only its owner may wait for it in the
 //! agent: any other key is answered `Unknown`, as for a workflow never

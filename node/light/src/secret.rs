@@ -50,7 +50,7 @@ pub fn derive_secret(source_output: &[u8; 32], handle: &[u8; 32]) -> DeviceSecre
     secret
 }
 
-/// `member(s) = C(T(member), s)`: the digest the credential actor's tree
+/// `member(s) = C(T(member), s)`: the digest the credential chip's tree
 /// holds under the member's leaf.
 pub fn member(secret: &DeviceSecret) -> Digest {
     Digest(compress(&Tag::Member.block(), &secret.0))

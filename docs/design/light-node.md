@@ -18,11 +18,11 @@ attestable Rust, and clients reaching a space over Tor.
 **The owner's direction** (2026-11-02), in their words:
 
 > I thought the library for android was a "light node" of vos that could
-> later run pvm programs locally (for local only actors storing user's
+> later run pvm programs locally (for local only chips storing user's
 > private data, a system that can be used as base for the user private
 > space across devices that mostly uses the merkle-crdt sync system). I'm
 > not sure I like the idea of maintaining custom circuits; the payments
-> system is meant to be a rather elegant example of vos actors, it should
+> system is meant to be a rather elegant example of vos chips, it should
 > show without being too complex how a user can write high level
 > attestable rust code that could also run in their user's devices. I like
 > the fast proof times we accomplished but it shouldn't have come at the
@@ -51,7 +51,7 @@ devices decrypt each other's messages".
 | E6 | The space's nodes keep full ciphertext replicas of the user's DAG (durable, a backup), not only expiring mailboxes. |
 | E7 | MLS among the user's devices; data sealed under per-epoch keys from the MLS exporter, history readable by new devices through a key archive; removal is an MLS remove and a revocation of that device's leaf, with no global rotation. |
 | E8 | Several home spaces allowed (CRDT replicas are free to multiply); one is built. |
-| E9 | Actors the user installs in the personal agent: later; sync and the inbox first. |
+| E9 | Chips the user installs in the personal agent: later; sync and the inbox first. |
 | E10 | Anonymous calls (sign-in, spends) go from the device to their target over Tor, never through the personal agent, which would link them. The personal agent holds only ciphertext and what its operators may see. |
 | E11 | The edge scenarios that could bite later worked through before code (§8); the remaining design questions taken at their recommendations. |
 | E12 | Keep MLS, built as one shared `vmls` layer: the personal space its first user, member messaging and virtual clients later; one stack, fewer pieces. |
@@ -96,7 +96,7 @@ are not built (each in `open.md`):
   new home as a first claim does, and the other devices leave and pair
   again. Valid only while the personal space holds the credential book and
   the device book alone, which every device writes again from what it
-  holds; a local actor holding what no device writes again needs the carry
+  holds; a local chip holding what no device writes again needs the carry
   back first.
 - **A restore is at its own home** (§3.5): restoring elsewhere is
   restoring there, then moving. **Scope checkpoints** are not built
@@ -113,10 +113,10 @@ are not built (each in `open.md`):
 ### 1.2 Goals
 
 1. **A light node, not a proving library.** `vos-light` is a light node
-   of VOS: the PVM runtime running local actors, a local store, the
+   of VOS: the PVM runtime running local chips, a local store, the
    device prover, a node-API client, merkle-crdt sync and MLS
    (`vmls`). It runs on the phone, inside s4's Android client.
-2. **The user's private space across devices.** Local actors hold the
+2. **The user's private space across devices.** Local chips hold the
    user's private data (notes, credentials, contacts, the wallet later);
    the user's devices keep them in agreement with merkle-crdt, through a
    personal agent that holds only ciphertext (§3).
@@ -124,13 +124,13 @@ are not built (each in `open.md`):
    `#[attestable(device)]` kernel written in Rust and proved by the general
    zkVM under the device profile. No hand-written circuit outside the
    recursion (§4.1).
-4. **Payments as the showcase.** A short, readable pair of actors on
+4. **Payments as the showcase.** A short, readable pair of chips on
    cipher-clerk, whose spend is one Rust function proved on the phone
    (§5). P1, pseudonymous, is built; P2, private, is designed in
    `open.md` (E13).
 5. **Fewer pieces.** One light node crate (`vos-light`) and one proving
    path. arti's and mls-rs's dependency trees, `vmls`, two system
-   actors (`Homes`, `Personal`) and the CRDT fields come with it; the
+   chips (`Homes`, `Personal`) and the CRDT fields come with it; the
    claim is about what VOS maintains as proving and transport code, not a
    smaller dependency graph.
 6. **Network privacy.** Clients reach a space's gateway as a Tor onion
@@ -147,13 +147,13 @@ are not built (each in `open.md`):
 | part | what | from |
 |---|---|---|
 | **PVM runtime** | the interpreter, its machine pool and inner machines; no JIT (the recompiler is x86-64 Linux only, `pvm/runtime/src/lib.rs`) | `vos-pvm` [built] |
-| **the agent program** | the default agent, `vos-agent`: local actors are installed into it as into a node's agent; its merge entry runs `#[msg(merge)]` handlers writing merge fields, and its queries read them filtered (`core-model.md` §9.4) | `agent/default` [built, extended] |
-| **merge and query dispatch** | local actors are Merge-only (`#[msg(merge)]` handlers and `&self` queries; `core-model.md` §9.2: a merge handler runs on "any replica or device, no log"), so the light node runs the agent program's merge and query entries over its store, one fjall batch per operation; no refine, no accumulate, no work results, sessions or sweeps; no Raft, no leader, no peers | the executor's host-call layer, reused from `vos-node` without its pipeline (§7.1) |
-| **release artifacts** | the transpiled programs of the local actors and the stock kernels' device programs, computed at release and embedded with their ELF bytes; the phone runs no transpiler and no reference run (§4.4) | the release build [built] |
+| **the agent program** | the default agent, `vos-agent`: local chips are installed into it as into a node's agent; its merge entry runs `#[msg(merge)]` handlers writing merge fields, and its queries read them filtered (`core-model.md` §9.4) | `agent/default` [built, extended] |
+| **merge and query dispatch** | local chips are Merge-only (`#[msg(merge)]` handlers and `&self` queries; `core-model.md` §9.2: a merge handler runs on "any replica or device, no log"), so the light node runs the agent program's merge and query entries over its store, one fjall batch per operation; no refine, no accumulate, no work results, sessions or sweeps; no Raft, no leader, no peers | the executor's host-call layer, reused from `vos-node` without its pipeline (§7.1) |
+| **release artifacts** | the transpiled programs of the local chips and the stock kernels' device programs, computed at release and embedded with their ELF bytes; the phone runs no transpiler and no reference run (§4.4) | the release build [built] |
 | **local store** | fjall, as the node's, with small caches (8–16 MiB block cache [est]) | `vos-node`'s `store` [built] |
 | **device prover** | the device profile (format 47, the per-program CPU and the word ledger, §4.4), masked, `Threads::Auto` | `vos-pvm-prover` and `vos-pvm-device`'s masked device segment, its recursion prover featured out (§7.1) |
 | **node-API client** | the multiplexed `vos-api` client over SSH's `vos-api` subsystem, over an arti onion stream (§6) [E23] | `vos-api` [built] |
-| **sync** | merkle-crdt DAGs of the local actors' Merge fields, one a local instance, its `Store` over fjall, sealed before they leave the device (§3.6) | `support/merkle-crdt` [built: incremental apply, author chains, bounded parents and held nodes; fetching is the caller's], its fjall `Store` the light node's `sync::ScopeStore`, `vos-light`'s `sync` and `personal` [built: nodes recorded and applied through the merge entry, sealed at push and read by the cursor over `Personal`, §3.6] |
+| **sync** | merkle-crdt DAGs of the local chips' Merge fields, one a local instance, its `Store` over fjall, sealed before they leave the device (§3.6) | `support/merkle-crdt` [built: incremental apply, author chains, bounded parents and held nodes; fetching is the caller's], its fjall `Store` the light node's `sync::ScopeStore`, `vos-light`'s `sync` and `personal` [built: nodes recorded and applied through the merge entry, sealed at push and read by the cursor over `Personal`, §3.6] |
 | **MLS** | the user's device group, through `vmls` over mls-rs, on the host side, native, never in a guest | `vmls` [built]; the storage providers and copy-and-swap adapted from the `messaging` branch (§3.4) |
 | **secrets** | per device, as today: the member secret from the keystore's HMAC; the admin key in the hardware keystore; the sync key and MLS state wrapped after first unlock; a security-key kit through the `hmac-secret` path (§3.5) | `vos-light`'s `secret` [built, extended] |
 | **Tor** | arti's client, one `TorClient` per process | arti (§6) |
@@ -185,7 +185,7 @@ are not built (each in `open.md`):
 - **Held and quarantined operations** [built, `vos-light`'s `sync`]: a
   peer's operation the device cannot run yet is held in its scope's rows,
   `Hold::Kind` (a kind the build does not know), `Hold::Release` (a later
-  release of its actor than the one installed, §3.2) or `Hold::Fault` (a
+  release of its chip than the one installed, §3.2) or `Hold::Fault` (a
   run that faulted here); an install replays its instance's
   (`Light::replay`). One that is invalid is quarantined, never applied:
   `Quarantine::Invalid` (a frame no device records),
@@ -208,7 +208,7 @@ are not built (each in `open.md`):
   are exempt, being small and what removes a device or gets data off the
   phone. A disk that fills anyway (another app's writes) fails fjall's
   write, which then refuses every write until the store is opened again.
-- **The first local actors** [built]: the credential book and the device
+- **The first local chips** [built]: the credential book and the device
   book (§3.1), stock programs (`agent/credential-book`,
   `agent/device-book`) whose types are `vos_wire::books`'.
 - **The host-call layer** is `vos-exec`, which `vos-node` and `vos-light`
@@ -216,7 +216,7 @@ are not built (each in `open.md`):
   `vos_pvm_device`) stay in the node, as the light node never
   computes one from a kernel once they are release artifacts.
 - **Release artifacts** (`vos_light::release`, built behind its `release`
-  feature on the host that builds the app): the local actors' packages,
+  feature on the host that builds the app): the local chips' packages,
   the agent program, and the device kernels' programs
   (`release::Release`, `vos_pvm_device::Release`: the kernel, its chips, its log sizes, its id, and
   the hash of the ELF it came from, as an install record names it, its
@@ -234,9 +234,9 @@ recompiler.
 
 **What a light node is to a space:** a client. It holds no authority in
 any space and replicates no Linear state (`core-model.md` §5: member
-devices may replicate Merge scopes, never Linear state). It runs actors of
+devices may replicate Merge scopes, never Linear state). It runs chips of
 its own (the personal space, §3), proves device kernels of a space's
-actors, and calls a space through its gateway.
+chips, and calls a space through its gateway.
 
 ### 2.2 Process model on Android
 
@@ -312,7 +312,7 @@ actors, and calls a space through its gateway.
 |---|---|---|
 | idle, foreground (store open, arti bootstrapped, no proof) | ≤ 96 MiB resident, of which arti ≤ 48 MiB | [est]: interpreter and pool a few MiB, fjall's caches 8–16 MiB, arti's directory and circuits (§6.4), MLS state under 1 MiB for a few devices |
 | the facility's `.so` | growth from arti ≤ 10 MB [provisional]; from `vmls` and mls-rs ≤ 2 MB | arti: +13.85 MB stripped on arm64, missing the limit by 39% (within twice it); +8.84 MB under fat LTO [measured, §6.4, 2026-11-02]; mls-rs +0.86 MB stripped [measured, arm64-v8a, 2026-11-02, §3.4] |
-| local actor call | ≤ 1 ms on the interpreter | 85 µs an invocation on the node's interpreter [measured, `core-model.md` §14], with the fsync of a local commit dominating |
+| local chip call | ≤ 1 ms on the interpreter | 85 µs an invocation on the node's interpreter [measured, `core-model.md` §14], with the fsync of a local commit dominating |
 | proving a sign-in | ≤ 1 GiB peak (target 768 MiB) | 513 MiB [measured, `proving.md` §8] |
 | background sync job | ≤ 30 s wall, ≤ 1 MB down a run with nothing new | [est]: arti from a warm directory, one onion connection, one cursor query a scope and one for the device-set log |
 | battery | no work while backgrounded beyond the periodic job; no persistent circuit | the design's rule, PG5's to measure (§2.4) |
@@ -330,7 +330,7 @@ and synced in a group) is the lever, against §2.2's rule that every write
 is crash-safe.
 
 **On the phones** [measured, 2026-11-06, `light.sh`, the notes
-actor, a release build]: the Fairphone 6 opens a new store in 263 ms and
+chip, a release build]: the Fairphone 6 opens a new store in 263 ms and
 reopens it in 125 ms; a call through the merge entry, synced, takes
 0.46–0.53 ms p50 and 0.52–1.07 ms p95; a query 22–33 ms. Within the 1 ms
 budget. The Pixel 1 opens in 552 and 262 ms; a call takes 7.7–8.1 ms p50
@@ -375,11 +375,11 @@ are §3.4's and §6.4's. The rest are `open.md`'s.
 ### 3.1 The shape
 
 A user's **personal space** is two things:
-- **Local actors on each of the user's devices,** run by the light node,
+- **Local chips on each of the user's devices,** run by the light node,
   holding the user's private data in Merge fields (CRDTs). Each device is
   a full replica and works offline; nothing waits on a network.
 - **A personal agent** [decided, E4] in the user's **home space**: an
-  ordinary agent of that space, run by its nodes, with one system actor,
+  ordinary agent of that space, run by its nodes, with one system chip,
   `Personal`, installed. It orders the few operations that need one order
   (the device set, the device group's commits), stores the user's sealed
   DAG nodes durably on every replica [decided, E6], and holds an inbox.
@@ -401,7 +401,7 @@ also where the recovery kit is made, §3.5) at first launch and again
 until the user accepts or declines for good, since a single device with
 no kit loses everything with the phone (§8, D2).
 
-**The first local actors** [built: `vos-credential-book`,
+**The first local chips** [built: `vos-credential-book`,
 `vos-device-book`, their types `vos_wire::books`]:
 - the credential book: the spaces the user is a member of, each device's
   handles there, the pinned agents and methods the facility pins today.
@@ -411,13 +411,13 @@ no kit loses everything with the phone (§8, D2).
   set's authority is the personal agent's log, §3.5; this is its
   user-facing mirror).
 
-**Before a third local actor is added** [the owner, 2026-11-17]: a move
+**Before a third local chip is added** [the owner, 2026-11-17]: a move
 home carries nothing (§3.9), which is valid only while the personal space
 holds just these two books, whose rows every device writes again at the
-new home from what it holds. An actor whose rows no device writes again
+new home from what it holds. A chip whose rows no device writes again
 (a wallet's) needs the move's carry back first (`open.md`).
 
-Each actor instance is one sync scope: one merkle-crdt DAG
+Each chip instance is one sync scope: one merkle-crdt DAG
 (`core-model.md` §9.4's "one DAG per sync scope"). A merge handler's
 effects depend only on its operation, so every device that applies a DAG
 converges; randomness and time come from the device that issues an
@@ -454,7 +454,7 @@ operation and travel inside it.
   number and signature beside its operations, and the whole node is
   sealed (§3.6).
 - **Operations are versioned** [built]: each operation carries the
-  release of its actor the issuing device ran (`release::Package`'s
+  release of its chip the issuing device ran (`release::Package`'s
   `release`, numbered from 1), and an operation of a later release, or of
   a kind the build does not know, is held and applied once the device
   updates, never quarantined, so devices on different app versions do not
@@ -518,8 +518,8 @@ user's ordinary one, and §3.10 says what its operators can then link.
 today (`CreateAgent`, `Install` and `Grant` are operator kinds,
 `node/api/src/lib.rs`), so the design keeps a **pool of agents the
 operator makes ahead of time**:
-- **`Homes`**, a system actor in the agent that holds the home's
-  credential actor (an `Auth` guard reads the ring of the agent it guards,
+- **`Homes`**, a system chip in the agent that holds the home's
+  credential chip (an `Auth` guard reads the ring of the agent it guards,
   `node/host/src/credentialed.rs`, so `Homes` lives beside it), keeps the
   pool: agent ids the keeper created with `Personal` installed and handed
   over with `homes.stock(ids)`, an operator-role call.
@@ -539,7 +539,7 @@ operator makes ahead of time**:
   under the nullifier and under `H(each recovery public key)` (§3.5), and
   sends it
   `claim(device, kit, policy, homes)`; `Command::send` is one-way
-  (`agent/sdk/src/context.rs`), so `Personal` answers `assigned` or
+  (`agent/chip/src/context.rs`), so `Personal` answers `assigned` or
   `refused`, and `Homes` releases a refused one. The chrome refuses a
   claim on a device that already holds a personal space's archive, so a
   user's second device never claims a second agent by mistake. Its times
@@ -640,7 +640,7 @@ this is the one taken]:
   record a nullifier not theirs, holding a member who has not claimed out
   of the home, which a nullifier's 32 bytes keep from anyone who never
   saw it. These messages name `Homes`'
-  handlers by their ids (`vos_sdk::method_id!`), since `Homes` depends on
+  handlers by their ids (`vos_chip::method_id!`), since `Homes` depends on
   `Personal`'s crate for its own messages; the relayed suites prove the
   ids by the answers taken.
 - **The re-proof** (`renew(agent)` under `Auth("home")`): a nullifier
@@ -704,8 +704,8 @@ this is the one taken]:
   and every claim was assigned [measured, the served suite on a debug build
   with the prover's crates optimized, Core Ultra 7 155H, 2026-11-07, two
   runs].
-- **The `home` test actor stays, for the node's suites and the scale
-  harness alone** (`agent/test-actors/home`): it sends a client's `claim`
+- **The `home` test chip stays, for the node's suites and the scale
+  harness alone** (`agent/test-chips/home`): it sends a client's `claim`
   and `renew` on to a personal agent as `Homes` does, without the member's
   proof `Homes` asks first (a proof a claim, about 1.6 s each on a debug
   build, above, for each of the scale harness's thousands of agents), and
@@ -982,15 +982,15 @@ gateway that lists only some, is later work (`open.md`).
 **Admission** [built, `node-api.md` §2–§3]: a personal agent sets two
 flags that ingress reads from the agent's own state, as it reads the
 credential ring. `Personal` declares them,
-`#[actor(known_keys, onion_only)]`; its schema carries them and its
+`#[chip(known_keys, onion_only)]`; its schema carries them and its
 install writes the agent's row `admission` (the declaring instance and
-the flags). One actor of an agent declares them, for good: a second
-declaring actor at another instance, or a program declaring none
+the flags). One chip of an agent declares them, for good: a second
+declaring chip at another instance, or a program declaring none
 installed over the declaring one, fails the install (`Admission`).
-Nothing in the node knows a personal agent: any agent's actor may ask.
+Nothing in the node knows a personal agent: any agent's chip may ask.
 - **known keys only:** a session-creating call from a key absent from the
   agent's admitted-keys rows is refused `Admission(UnknownKey)`. The rows
-  are the declaring actor's hashed table `admitted`, keyed by the 32-byte
+  are the declaring chip's hashed table `admitted`, keyed by the 32-byte
   key, any value (the node reads a row's presence; `Personal` may keep
   what a key is in it). The lookup runs **before** the signature check
   (the key is only an index into the rows; the check that the call
@@ -1030,7 +1030,7 @@ Nothing in the node knows a personal agent: any agent's actor may ask.
 - **Reads are gated in the handlers:** a `Query` is signed by any key
   (`agent/wire/src/ingress.rs`, `QueryCall`) and admission covers
   sessions, so every `Personal` query checks `Query::caller()`
-  (`agent/sdk/src/context.rs`) against the admitted keys and answers
+  (`agent/chip/src/context.rs`) against the admitted keys and answers
   nothing to others. Other members and outsiders read nothing of a
   personal agent; its operators read its tables (§3.10).
 
@@ -1045,14 +1045,14 @@ commits a second across a space [est].
 `Personal`'s storage layout is **append-only across versions:** new
 tables, never a changed key or encoding. A field added to a row's type
 would not decode what the previous version wrote (the codec has no
-optional tail), and an actor's struct stores nothing (`core-model.md`
+optional tail), and a chip's struct stores nothing (`core-model.md`
 §9.1: state is rows, a single value a `Cell`, and a changed value type a
 new table), so `Personal`'s state is its tables and cells, and its
 version answers `version` [built, `agent/personal`]. The upgrade test
 installs the next version, built from the same tables, over a populated
 agent and reads every row back
 (`agent/testkit/tests/agent/personal/upgrade.rs`; it adds no table, since
-`#[actor]` gives a field no `#[cfg]`); each release is to install so over
+`#[chip]` gives a field no `#[cfg]`); each release is to install so over
 a populated agent of the one before. The keeper upgrades in batches and
 stops on the first refusal. The layout
 binds from the first release: until then rows change freely. A change that cannot
@@ -2088,7 +2088,7 @@ the one taken; a pass's times [World]: §6.3]:
   scope's when they would not fit. One node an envelope: the largest body
   is 59,388 bytes, and a call takes at most 48 KiB of arguments
   (`MAX_ARGUMENTS`), so every node fits with room for its parents; larger
-  objects are the actor's to chunk.
+  objects are the chip's to chunk.
 - **Seal at push:** `SealedSync::push` seals each outbox node not yet
   queued under the confirmed epoch, writes the queue (one synced batch)
   and sends it 16 envelopes a round trip; each prefix the agent took is
@@ -2332,7 +2332,7 @@ in the facility's `tests/job.rs` and `killed.rs`]:
   and past the window it reads nothing more: the same window bounds what
   any device accepts as a maturity's evidence. The choice over a signed
   refusal: the agent holds no key the operators do not (its state is
-  replicated on their nodes, and an actor has no secret of its own), so
+  replicated on their nodes, and a chip has no secret of its own), so
   an agent's signature would only be the operators' word, while the
   log's evidence is the user's devices' and kit's signatures, which no
   operator or gateway can make. The cost: a removed device's key reads,
@@ -2507,7 +2507,7 @@ skip expired items, each write deletes a few; no timer).
   default, since §3.10 already concedes the link there) or "at my next
   sign-in".
 - The registrar keeps a person record (each device's member and owner
-  digests, their count and a per-member limit), which a credential actor
+  digests, their count and a per-member limit), which a credential chip
   alone cannot (member and owner digests are unlinkable by design).
   [built] The registrar registers a person's first device with both its
   digests (`register(member, owner, limit)`); from then on the person's
@@ -2528,7 +2528,7 @@ skip expired items, each write deletes a few; no timer).
 - **A person's enrollments are counted** [decided, built]: a device
   revoked and another enrolled is a fresh leaf, so a fresh nullifier in
   every scope, and the limit alone bounds the devices held, not the
-  pseudonyms a person makes by churning them. The credential actor counts
+  pseudonyms a person makes by churning them. The credential chip counts
   a person's devices of a year of batch time (`ENROLLMENT_PERIOD_MS`), those
   it held as the year began and those it enrolled in it, and refuses
   `enroll_device` past its limit and `REPLACEMENTS` (2), `Enrollments`,
@@ -2685,7 +2685,7 @@ host-tested in its `tests/personal.rs` and `crashes.rs`; nothing is
 carried; where the text above leaves a choice, this is the one taken]:
 - **Valid only while the personal space holds the credential book and the
   device book alone** (§3.1), which every device writes again from what it
-  holds: a move drops the scopes' history at the old home. A local actor
+  holds: a move drops the scopes' history at the old home. A local chip
   whose rows no device writes again (a wallet's) needs the carry back
   before it is installed in the personal space (`open.md`).
 - **Leave, claim, pair again:** the mover checks that the new home's
@@ -2762,18 +2762,18 @@ change, a re-pin and a new fixture. It is retired [decided, E1], and every
 device statement is a device kernel [built: the stock kernels prove auth
 and owner]. Kept: the recursion AIR's `p2` and `qm31` (the folds and the
 wrap use them); the Poseidon2-M31 compression, `0x402` and its chip; the
-credential actor and its tree; `H_io`; the device format and its chips.
+credential chip and its tree; `H_io`; the device format and its chips.
 The light node links the zkVM and its masking without the recursion's
 leaves, folds and wrap (§7.1).
 
-### 4.2 Every device statement a kernel in an actor
+### 4.2 Every device statement a kernel in a chip
 
 Sign-in, ownership and spending are `#[attestable(device)]` methods,
-each a short Rust function in the actor whose state it concerns:
-- **auth** and **owner** in the credential actor (`vos-credentials`), the
+each a short Rust function in the chip whose state it concerns:
+- **auth** and **owner** in the credential chip (`vos-credentials`), the
   stock kernels every space gets with it;
-- **spend** and **join** in the payments actor, with P2 (`open.md`, E13);
-- any actor's own, under the same rules.
+- **spend** and **join** in the payments chip, with P2 (`open.md`, E13);
+- any chip's own, under the same rules.
 
 ```rust
 // vos-credentials, beside the tree it proves membership of [built], each
@@ -2794,19 +2794,19 @@ pub fn owner(secret: &Secret, #[public] claim: &OwnerClaim) {
 Each claim struct ends with the call's `binding` (§4.3), which the kernel
 carries without reading, as auth's does today.
 
-**High-level code at the lean kernel's cost.** The `device` test actor's
+**High-level code at the lean kernel's cost.** The `device` test chip's
 auth kernel takes 1,722 steps because it is written by hand: arguments
 decoded in place by `InPlace`, word loads through inline assembly, the path
-walked in one lane (`agent/test-actors/device/src/lib.rs`); the same
+walked in one lane (`agent/test-chips/device/src/lib.rs`); the same
 statement written plainly took 18,733 steps [measured, `proving.md` §8],
 about ×11, which the cell model puts at about 3 s on the phone [model].
-The tricks are in the SDK [built], so the code above is what a developer
+The tricks are in vos-chip [built], so the code above is what a developer
 writes (the stock `auth` and `owner` above):
 - **in-place arguments by the macro:** a device kernel's arguments by
-  reference, `&T` with `T: vos_sdk::p2::InPlace` (`Digest`, `[T; N]`,
+  reference, `&T` with `T: vos_chip::p2::InPlace` (`Digest`, `[T; N]`,
   `Path`, integers, and `#[derive(InPlace)]` `#[repr(C)]` structs of them
   with no padding), come first and are read where the witness input left
-  them (`vos_sdk::p2::in_place`: the bounds and the alignment checked,
+  them (`vos_chip::p2::in_place`: the bounds and the alignment checked,
   never a copy); the macro refuses one after an argument by value, since
   each in-place size is whole words and the first lies page-aligned. A
   `Digest` is 8-aligned, so the code moves it as four plain `u64` loads
@@ -2814,7 +2814,7 @@ writes (the stock `auth` and `owner` above):
   `Path` its 32 siblings then its slot as eight bytes (1,032 bytes), and a
   claim its digests alone: the stock kernels' claims carry no kind byte,
   the guard naming the kernel (§4.3);
-- **`vos_sdk::p2`:** `Digest`, `Tag` with `TagHash::hash`, `Digest::hash`
+- **`vos_chip::p2`:** `Digest`, `Tag` with `TagHash::hash`, `Digest::hash`
   and `Path::root` over `0x402`, written once, lean (the lane walk with
   selects, no branch on the slot's bits, a digest's equality by every word
   without an early exit), and shared by every kernel and by cipher-clerk
@@ -2825,47 +2825,47 @@ writes (the stock `auth` and `owner` above):
   `unaligned-scalar-mem` feature (`pvm/guest/riscv64em-vos.json`), so an
   unaligned `u64` load is one `ld` (the PVM serves unaligned accesses;
   without the feature the target's unaligned reads go byte by byte);
-- **the gate** (`device_kernel::sdk_form_kernels_run_within_the_lean_kernels_steps`):
-  the SDK-form kernels within 1.15× the hand-lean kernels' steps. **Met**
+- **the gate** (`device_kernel::chip_form_kernels_run_within_the_lean_kernels_steps`):
+  the chip-form kernels within 1.15× the hand-lean kernels' steps. **Met**
   [measured, step counts of the traced run on the host, Intel Core Ultra 7
   155H, 2026-11-02]:
 
-| kernel | the target before the feature | with `unaligned-scalar-mem` | and the SDK's words as plain accesses |
+| kernel | the target before the feature | with `unaligned-scalar-mem` | and vos-chip's words as plain accesses |
 |---|---|---|---|
 | auth by hand (`device`) | 1,722 | 1,635 | 1,624 |
-| auth in SDK form | 1,839 (×1.068) | 1,770 (×1.083) | 1,710 (×1.053) |
+| auth in chip form | 1,839 (×1.068) | 1,770 (×1.083) | 1,710 (×1.053) |
 | owner by hand (`owner_lean`, over `p2`'s call and word accesses) | 708 | 639 | 604 |
-| owner in SDK form | 708 (×1.00) | 639 (×1.00) | 619 (×1.025) |
+| owner in chip form | 708 (×1.00) | 639 (×1.00) | 619 (×1.025) |
 
-  The SDK-form auth's device program has the hand-lean one's log sizes
+  The chip-form auth's device program has the hand-lean one's log sizes
   (the CPU at 2^11 rows, the memory ledger at 2^14) and its proof the same
   size, about 0.88 MB; owner's CPU sits at the 2^10 floor, its proof about
   0.85 MB [measured, the same host]. Its extra steps (about 117) are the
   in-place checks and the digests copied once more into each call's block
   where the hand-lean kernel computes into the lane. With the target
-  feature and the SDK's plain accesses, the SDK-form auth (1,710) runs
+  feature and vos-chip's plain accesses, the chip-form auth (1,710) runs
   under the hand-lean kernel on the target before the feature (1,722). So **the
-  SDK-form kernels are the stock ones**, and the hand-lean kernels
-  stay as the test actors' references; the fallback (the hand-lean
-  kernels shipped as stock, the assembly kept inside `vos_sdk::p2`) is not
+  chip-form kernels are the stock ones**, and the hand-lean kernels
+  stay as the test chips' references; the fallback (the hand-lean
+  kernels shipped as stock, the assembly kept inside `vos_chip::p2`) is not
   taken.
 - **The device end inlined** [measured, step counts of the traced run on
   the host, Intel Core Ultra 7 155H, 2026-11-03]: a crate with several
   device kernels, or a kernel and its reference entry, called
   one outlined `DeviceReturn` end and its part writers. With them
-  `#[inline(always)]`, on the target before the feature, the SDK-form auth takes 1,546
+  `#[inline(always)]`, on the target before the feature, the chip-form auth takes 1,546
   steps (from 1,839) and owner 385 (from 708, `owner_lean` 383); the
-  hand-lean auth stays at 1,722. The programs shrink with them: the SDK
+  hand-lean auth stays at 1,722. The programs shrink with them: vos-chip
   form's auth at the hand-lean one's sizes but one chip a size smaller
   (2^12 rows where it had 2^13), owner two chips a size smaller; proofs
   about 0.88 MB and 0.85 MB as before. The stock kernels in the credential
-  actor are these.
+  chip are these.
 - **The transpiler and `unaligned-scalar-mem`** [measured, 2026-11-02, on
   a side branch]: LLVM emits plain misaligned `ld`/`sd`/`lw`/`sw`
-  where it emitted byte loops, and the transpiler takes them: the test actors,
-  the default agent, the representative and the credential actor rebuilt
-  with the feature (every one of their ELFs moves), the SDK's and the
-  node's suites (`vos-sdk` through `vos-scale`, about 740 tests) pass but
+  where it emitted byte loops, and the transpiler takes them: the test chips,
+  the default agent, the representative and the credential chip rebuilt
+  with the feature (every one of their ELFs moves), vos-chip's and the
+  node's suites (`vos-chip` through `vos-scale`, about 740 tests) pass but
   for the pinned program ids, which move as expected, and one timing test
   that passes alone; the proof crate's kernel tests pass through the
   device kernels, the balance kernel and the fixtures, the pinned
@@ -2884,11 +2884,11 @@ picked the circuit; a proven call carries the kernel's claim:
   in their SCALE encoding. The format is a device format the node admits:
   47 alone by release (§4.4).
 - **The guard names the kernel:** `#[msg(proven = spend)]`, naming a
-  device kernel of this actor. `#[msg(credential = Auth("login"))]` and
+  device kernel of this chip. `#[msg(credential = Auth("login"))]` and
   `#[msg(credential = Owner)]` name the stock kernels, so purses-style
   code reads as it did: the stock auth kernel's scope needs the guard's
   name, and one spelling serves both. `proven = auth` and `proven = owner`
-  are refused, naming that form, unless the actor has its own kernel of
+  are refused, naming that form, unless the chip has its own kernel of
   that name, whose name comes first [built].
 - **Ingress's generic checks,** in order: the frame, the decode, the
   agent, the space, the format, the sizes, the expiry, the method and its
@@ -2904,7 +2904,7 @@ picked the circuit; a proven call carries the kernel's claim:
     scope, its root in the ring and fresh, and `once` (whose nullifier is
     auth's claim field); owner's none (the handler compares `ctx.owner()`
     with the live row). Their refusal codes are kept;
-  - **an actor's own kernel's run at apply only,** in its handler (the
+  - **a chip's own kernel's run at apply only,** in its handler (the
     pool's anchor in its ring and its nullifiers unseen, `open.md`'s
     P2). There is
     no pre-check at ingress: that would need a host-to-guest entry point
@@ -2961,7 +2961,7 @@ format, the chips, the sizes and the root.
 - **The reference** [built]: `#[attestable(device, reference = path,
   headroom = k)]` names a function returning the kernel's message, its
   reference arguments (a public, valid witness: the credential kernels'
-  is `vos_sdk::p2::reference`, a fixed public secret's member at slot 0
+  is `vos_chip::p2::reference`, a fixed public secret's member at slot 0
   of the empty tree; later the pool's spend's). The macro refuses a device
   kernel without one. It generates an entry, `__vos_reference_<name>`,
   whose run returns the message's encoding, and the derivation links it
@@ -2991,7 +2991,7 @@ format, the chips, the sizes and the root.
   from the package's ELF as a node's install does
   (`vos_light::release::devices`), the stock kernels' among them, and the
   app embeds the artifacts (`release::Release`, `vos_pvm_device::Release`: the kernel, its chips and
-  log sizes, its id, the ELF's hash) beside the local actors' packages
+  log sizes, its id, the ELF's hash) beside the local chips' packages
   (the phone bench's `kernel` command takes one, `tools/phone`). The phone
   runs no transpiler and no reference run: it commits a program's
   preprocessed tree from its artifact and checks the id
@@ -3063,7 +3063,7 @@ format, the chips, the sizes and the root.
     proves with the newest program it ships that the window holds, in a
     format it holds (`vos_light::choose`, `wire::devices_request` [built];
     the facility's sign-in and payment read it before their prompt, over
-    `Fetch`, the window of the space's credential actor, whose methods the
+    `Fetch`, the window of the space's credential chip, whose methods the
     stock kernels are, kept ten minutes while it admits the app's programs [built,
     2026-11-18]). When the space admits none it refuses before any prompt,
     use of the secret or proof (`DeviceError::Window`: "the space admits
@@ -3128,7 +3128,7 @@ and from the 645 ms gate run it is about 478 ms, so 0.5 s would leave a
 ## 5. Payments as the showcase
 
 Payments show how far plain attestable Rust carries a system feature: a
-short actor on cipher-clerk (VOS pins its tag `v0.4.0`), whose
+short chip on cipher-clerk (VOS pins its tag `v0.4.0`), whose
 authorization is the stock `owner` kernel proved on the phone. P1, the
 pseudonymous ledger, is built on cipher-clerk v0.4.0's L0 kernel, which it
 needs as it is; P2, the shielded pool and the wallet, and cipher-clerk's
@@ -3138,9 +3138,9 @@ shielded release (after v0.4.0), which only P2 needs, are designed in `open.md`,
 ### 5.1 The shape
 
 **P1, pseudonymous:** `Payments` is cipher-clerk's
-L0 kernel in an actor, its user accounts held by `Owner` digests,
+L0 kernel in a chip, its user accounts held by `Owner` digests,
 `transfer` under `#[msg(credential = Owner)]` proved by the stock
-`owner` kernel. It replaces the `purses` test actor (a hand-rolled
+`owner` kernel. It replaces the `purses` test chip (a hand-rolled
 ledger) with cipher-clerk's, and keeps today's privacy: a public payer,
 amounts and payees in clear to the operators, custodial `rekey`.
 Accounts are per owner digest, so per device (E2): a payment comes from
@@ -3315,7 +3315,7 @@ open (§6.6). arti in process is the onion's one host (E30). The
 `vos-api` relay set holds `Call` and `Credentialed`. A proven call's
 body is read only once it holds its places, the port's, its connection's
 and its circuit's, and must then arrive within 30 s.
-The registrar serves the onion set (the credential actor's `set_onions`
+The registrar serves the onion set (the credential chip's `set_onions`
 and `onions`, each onion's key and its SSH host key). A gateway given its
 space file starts only if every node of it is an upstream. A space's
 nodes may ask the onion's mark of its proven calls, or of every request
@@ -4033,17 +4033,17 @@ against a no-flood baseline:
   Tor Project has not recommended it for high-risk onion services; its library crates take breaking minor releases about monthly
   (arti-client 0.45, 0.46 and 0.47 in August, September and October 2026).
 
-**The credential tree's feed** [built: the credential actor's
+**The credential tree's feed** [built: the credential chip's
 `feed(from)` and `feed_after(root)`, `vos_light::TreeKeeper`,
 `Client::read_tree`]:
-- **The actor keeps every write of its tree** as a `Change`
+- **The chip keeps every write of its tree** as a `Change`
   (`vos_wire::credentials`): the leaves it set, each at its slot, and the
   root it left with the batch time it became the root, the entry it left
   in the ring. `feed(from)` serves them in order from the `from`th, as
   many as 48 KiB holds (`FEED_BYTES`, at least one), with the feed's
   length; any caller reads it, as every member reads the same feed.
   `feed_after(root)` serves the page after the last change that left
-  `root` (the actor indexes each root by its last write, `roots`), none
+  `root` (the chip indexes each root by its last write, `roots`), none
   for a root no change left.
 - **The query names no place of the device's** [built]: a keeper's first
   read is `feed(0)`, every keeper's first, and every read after is
@@ -4065,7 +4065,7 @@ against a no-flood baseline:
   it keeps withholding. Within the grace the mark is the
   split an honest keeper one period behind already shows, which only a
   settled root (below) closes. Of the ways to close it further: a head
-  bound to the ring's entry inside the actor alone would show the keeper
+  bound to the ring's entry inside the chip alone would show the keeper
   nothing, since every answer, the binding with it, is the gateway's to
   forge; the head bound into the proven statement adds nothing over the
   grace, since the proof already names its root and the ring judges that
@@ -4126,7 +4126,7 @@ against a no-flood baseline:
     through the feed's circuit (below); the grace is sized to the timer
     instead.
 - **Back onto the real feed** [built]: a keeper whose pages are refused,
-  or whose root the actor knows no change leaving (a fork a gateway
+  or whose root the chip knows no change leaving (a fork a gateway
   served, a re-founded space whose feed starts again), two reads in a
   row drops its tree and reads from `feed(0)` again (`Synced::reset`);
   one such read, as from a replica behind the keeper's, holds nothing
@@ -4165,7 +4165,7 @@ against a no-flood baseline:
   yet still stand apart.
 - **Bounded against its gateway:** a page at most `FEED_BYTES` (or one
   change of at most 256 leaves), no slot past the lowest never used, as
-  the actor places members (so about two nodes a leaf), at most 256 pages
+  the chip places members (so about two nodes a leaf), at most 256 pages
   a read; no path given until a read reaches the feed's end, as a page may
   end between two writes of one batch, whose first root the ring never
   holds.
@@ -4175,9 +4175,9 @@ against a no-flood baseline:
   closing the split above, at up to 45 s more of revocation lag; it needs
   the path at that root, the leaves' values before the changes since.
 - **Not yet:** the feed is kept whole, about 77 bytes a single write, on
-  the actor and on every device (`open.md`).
+  the chip and on every device (`open.md`).
 
-**What it costs** [measured, x86: Intel Core Ultra 7 155H; the actor on
+**What it costs** [measured, x86: Intel Core Ultra 7 155H; the chip on
 the testkit's refine, the keeper in a release build; 2026-11-08; a
 throwaway spike]. A feed query is 139 bytes; an answer with nothing new
 34 bytes, one with one new enrollment 114.
@@ -4220,23 +4220,23 @@ version is pinned a release, with an upgrade step budgeted regularly.
 
 | crate | what it holds of this design |
 |---|---|
-| `vos-light` (`node/light`) | the light node: merge and query dispatch over its store (no log), the release artifacts it embeds (local actors' programs, the stock kernels' device programs), the prover's device path, the node-API client, sync of sealed scopes, the device group through `vmls`, the personal space's flows (`space`), arti's client behind a feature; its device library (secrets, wire, the tree keeper) |
+| `vos-light` (`node/light`) | the light node: merge and query dispatch over its store (no log), the release artifacts it embeds (local chips' programs, the stock kernels' device programs), the prover's device path, the node-API client, sync of sealed scopes, the device group through `vmls`, the personal space's flows (`space`), arti's client behind a feature; its device library (secrets, wire, the tree keeper) |
 | `vos-facility` (`node/light/android`, outside the workspace) | the `vos.credential` facility's cdylib and the `:vos` service: the Binder interfaces, Tor, the jobs, the personal space's screens (§2.2, §7.3) |
 | `vmls` (`support/vmls`) | one MLS layer for VOS over mls-rs [decided, E12]: storage providers over a store the caller implements (the light node's over fjall, `vos_light::store::GroupStore`), copy-and-swap of group state for candidates, held commits, a proposal policy; the device group its first user (`vos_light::group`, which holds the confirmation hash) |
 | `vos-exec` (`node/exec`) | the executor's host-call layer, which `vos-node` and `vos-light` link; ingress's device programs stay in the node (the light node takes them as release artifacts) |
 | `vos-node` (`node/host`) | admission at ingress for an agent that asks: known keys looked up before the signature, and the gateway's transport mark for onion-only agents (§3.3); the device-format window at ingress (§4.4) |
 | `vos-pvm-recursion` | the leaves, folds and wrap behind a `recursion` feature, on by default (the masking needs `context`, `circuit` and `trace`, which stay), so a device links less of the recursion prover |
-| `vos-sdk`, `vos-sdk-macros` | `#[attestable(device, reference = …, headroom = …)]`; `#[msg(proven = kernel)]`; in-place kernel arguments; `vos_sdk::p2` (digests, tags, paths); `crdt::{GSet, Set, Map}` and `#[msg(merge)]` on the light node |
+| `vos-chip`, `vos-chip-macros` | `#[attestable(device, reference = …, headroom = …)]`; `#[msg(proven = kernel)]`; in-place kernel arguments; `vos_chip::p2` (digests, tags, paths); `crdt::{GSet, Set, Map}` and `#[msg(merge)]` on the light node |
 | `vos-wire`, `vos-api` | `Credentialed.claim`, the kernel's public arguments; `CredentialedInput` carries the claim; `Principal::Kernel { program }` (index 7); the frame's transport mark (`node-api.md` §2; a missing mark is clearnet, §3.3) |
 | `merkle-crdt` (`support/merkle-crdt`) | the incremental apply (`core-model.md` §9.4); the author, its sequence and signature in the payload; a `Store` the caller implements (the light node's over fjall is `vos-light`'s `sync::ScopeStore`; the crate is `no_std`, with a `std` feature); fetching is the caller's, sans I/O so an asynchronous client drives the round trips (`Replica::wanted`, `have` and `cursor` say what to fetch, `ingest` takes it) |
 | `vos-credentials` | the stock `auth` and `owner` kernels, with their references; each stock guard's compatibility window of program ids (§4.4), the kernels' ingress checks staying in the node (§4.3); the registrar's open claim priced by work (§3.3), its person records, `enroll_device` and `revoke_device` (§3.8) |
 | `vos-gateway` | the onion service behind a `tor` feature, serving the same SSH as the clearnet and nothing else (§6.1); the SSH `vos-api` subsystem's relay set with `Call` and `Credentialed`, capped per connection, circuit, agent and onion; the transport mark on every relayed request; every node of its space an upstream when given its space file (§3.3) |
-| system actors | `Homes` (`agent/homes`: the pool, claims, the indexes by nullifier and by kit key, the yearly re-proof and the lease) and `Personal` (`agent/personal`: the device set and its contests, liveness, the commit log and confirmations, sealed scopes, checkpoint acknowledgements, the inbox, quotas, gated queries, an append-only layout), each one package; `Payments` (`agent/payments`) |
+| system chips | `Homes` (`agent/homes`: the pool, claims, the indexes by nullifier and by kit key, the yearly re-proof and the lease) and `Personal` (`agent/personal`: the device set and its contests, liveness, the commit log and confirmations, sealed scopes, checkpoint acknowledgements, the inbox, quotas, gated queries, an append-only layout), each one package; `Payments` (`agent/payments`) |
 | `vos-keeper` (`tools/keeper`) | the operator's keeper: topping up the pool, granting `Homes` its role, upgrading `Personal` in batches (§3.3) |
 
 **What the `recursion` feature saves** [measured, x86-64 host building
 for arm64 Android (NDK 28.2, API 30), stripped, 2026-11-02]: a
-facility-shaped `cdylib` linking `vos-light` (a local actor installed,
+facility-shaped `cdylib` linking `vos-light` (a local chip installed,
 called and queried; a device kernel proved; the three credential proofs)
 is 9,933,368 bytes without the feature and 9,979,576 with it under fat LTO
 (46 KB, 0.5%), and 13,684,120 against 13,894,072 without LTO (210 KB,
@@ -4251,7 +4251,7 @@ device's crates faster); its size argument is small.
   formats (§4.4) and, for an agent that asks, admits only known keys and
   only onion-marked requests (§3.3); its install computes a device program
   for every device kernel (§4.4). The personal agent is
-  an ordinary agent running ordinary actors: nothing in the node knows
+  an ordinary agent running ordinary chips: nothing in the node knows
   what a personal agent is.
 - **The gateway** keeps HTTP, TLS and SSH, and adds the onion service
   (§6): the same SSH behind an onion address, and nothing else [E23]. Its
@@ -4347,7 +4347,7 @@ device's crates faster); its size argument is small.
 - **Leaving** [built, `vos_light::space`]:
   a device gives up its personal space with no call to its agent: a light
   node store made anew under the next generation's directory
-  (`light.<n>`), the local actors installed there, then made the
+  (`light.<n>`), the local chips installed there, then made the
   device's by its first batch (`p/ready`), which keeps the secret source
   and the label and drops the home, the agent, the admin key's public
   half and every flow's state, and named once written (made under
@@ -4423,7 +4423,7 @@ device's crates faster); its size argument is small.
   confirm window (72 h by default): a pairing completes while the other
   devices sync.
 
-### 7.4 The SDK macros and the derivation
+### 7.4 The chip macros and the derivation
 
 - `#[attestable(device)]` methods may take references to fixed-size
   argument types (decoded in place, first among the arguments: built,
@@ -4431,20 +4431,20 @@ device's crates faster); its size argument is small.
   the macro and the derivation refuse a device kernel without a
   reference, and the derivation records each reference program by its
   hash beside its kernel (`Derivation::references`).
-- `#[msg(proven = k)]` names a device kernel of the actor or of the agent's
-  credential actor; the method's first argument is the kernel's claim
+- `#[msg(proven = k)]` names a device kernel of the chip or of the agent's
+  credential chip; the method's first argument is the kernel's claim
   type, checked equal at compile time (`pay(tx, memos)`: `tx` first).
-- A local actor is an ordinary package; `#[actor]` needs no new mode. The
+- A local chip is an ordinary package; `#[chip]` needs no new mode. The
   light node refuses to install one with Linear fields or workflows (the
   derivation's schema says which).
-- `Homes` and `Personal` are written with the SDK as any actor is: they are
-  the showcase's other half, how far plain actors carry a system feature.
+- `Homes` and `Personal` are written with vos-chip as any chip is: they are
+  the showcase's other half, how far plain chips carry a system feature.
 
 ### 7.5 What stays
 
 The node's Raft, store, executors and API; the default agent; the
 recursion, the final wrap and its venues (formats 39, 41); statements and
-anchors; the credential actor and its Poseidon2 tree; `0x402` and its
+anchors; the credential chip and its Poseidon2 tree; `0x402` and its
 chip; `H_io`; the device format's machinery; the gateway's HTTP and SSH;
 s4's facility model; cipher-clerk's L0 kernel and settlement.
 
@@ -4859,8 +4859,8 @@ runs neither vetoes nor posts `alive` until the user opens the app.
 operation, MLS state change and queue change is one fjall batch; pushes
 and commits are idempotent.
 
-**D7. A local actor's new version changes its state's shape.** *Known
-limit:* state migration is unbuilt; such an actor starts a new scope and
+**D7. A local chip's new version changes its state's shape.** *Known
+limit:* state migration is unbuilt; such a chip starts a new scope and
 the device re-imports.
 
 **D8. An app release and a space's upgrade land days apart.**

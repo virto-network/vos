@@ -1,5 +1,5 @@
-# The home's actor (`light-node.md` §3.3), installed beside the home's
-# credential actor: the pool of personal agents and their claims, built
+# The home's chip (`light-node.md` §3.3), installed beside the home's
+# credential chip: the pool of personal agents and their claims, built
 # for the PVM with the guest toolchain: `just build-programs`.
 [package]
 name = "vos-homes"
@@ -22,7 +22,7 @@ test = false
 bench = false
 
 [dependencies]
-vos-sdk = { path = "../sdk" }
+vos-chip = { path = "../chip" }
 vos-wire = { path = "../wire" }
 # `Personal`'s messages, which `Homes` sends its pool's agents.
 vos-personal = { path = "../personal" }

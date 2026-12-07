@@ -1,5 +1,5 @@
-//! `Homes`, the home's actor (`agent/homes`, built by `just build-programs`),
-//! in the default agent beside the credential actor, and its pool's agents,
+//! `Homes`, the home's chip (`agent/homes`, built by `just build-programs`),
+//! in the default agent beside the credential chip, and its pool's agents,
 //! each `Personal` in an agent of its own, the messages between them
 //! relayed as the nodes deliver them: a pool of 200 stocked and claimed; a
 //! double claim, a kit's key twice and a claim `Personal` refuses; a
@@ -100,7 +100,7 @@ fn work(member: &Digest, open: &Open) -> u64 {
         .unwrap()
 }
 
-/// The home's agent, the credential actor and `Homes` installed, `ALICE`
+/// The home's agent, the credential chip and `Homes` installed, `ALICE`
 /// its registrar and operator; and the pool's agents, each `Personal` in
 /// an agent of the same world, whose role `homes` the home's agent holds.
 struct Space {

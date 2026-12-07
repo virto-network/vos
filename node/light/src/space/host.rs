@@ -108,7 +108,7 @@ pub enum Proof {
 
 /// An enrollment of this device in a space: the space and its handle, the
 /// member and owner digests there, the source its secret is derived from
-/// (as [`Prompts::evaluate_source`] names it), the credential actor and the
+/// (as [`Prompts::evaluate_source`] names it), the credential chip and the
 /// agents the space names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Enrolled {
@@ -117,7 +117,7 @@ pub struct Enrolled {
     pub member: [u8; 32],
     pub owner: [u8; 32],
     pub source: Vec<u8>,
-    /// The credential actor's agent and instance.
+    /// The credential chip's agent and instance.
     pub credentials: (u32, u32),
     /// Each agent of the space and its identity.
     pub agents: Vec<(u32, [u8; 32])>,

@@ -9,7 +9,7 @@ use vos_wire::credentials::{Change, Feed, RootEntry, method};
 use vos_wire::ingress::QueryCall;
 
 /// A sparse tree of depth 32 over `C`, rebuilt from its leaves at every
-/// read: the credential actor's, as `proving.md` §8 defines it.
+/// read: the credential chip's, as `proving.md` §8 defines it.
 #[derive(Clone, Default)]
 pub struct Tree {
     pub leaves: BTreeMap<u32, Words>,
@@ -103,7 +103,7 @@ impl Writes {
     }
 }
 
-/// The credential actor's reply over `changes` to `query`, a query of
+/// The credential chip's reply over `changes` to `query`, a query of
 /// `feed(from)` or of `feed_after(root)`, at most `per_page` changes a
 /// page: none for another method.
 pub fn serve_feed(changes: &[Change], query: &QueryCall, per_page: usize) -> Option<Vec<u8>> {

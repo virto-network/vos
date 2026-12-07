@@ -24,7 +24,7 @@ bench = false
 lz4_flex = { version = "0.13", default-features = false, features = ["checked-decode"] }
 vos-pvm-program = { path = "../../pvm/program" }
 vos-pvm-precompiles = { path = "../../pvm/precompiles" }
-vos-sdk = { path = "../sdk" }
+vos-chip = { path = "../chip" }
 vos-tree = { path = "../../pvm/tree" }
 vos-agent-abi = { path = "../abi" }
 vos-wire = { path = "../wire" }

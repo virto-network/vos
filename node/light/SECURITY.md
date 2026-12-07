@@ -19,7 +19,7 @@ searched for the secret by its `tests/leaks.rs`.
 ## The local agent
 
 - **Its programs are the app's:** the agent program and each local
-  actor's programs are release artifacts the app embeds
+  chip's programs are release artifacts the app embeds
   (`light-node.md` §4.4); an install checks each program's hash against
   the derivation it names, and the phone runs no transpiler.
 - **Its store is plaintext on the device:** the local agent's rows, its
@@ -60,7 +60,7 @@ searched for the secret by its `tests/leaks.rs`.
   merge handler writes.
 - **What a device does not run, it keeps:** a peer's operation this
   device cannot run yet (a kind its build does not know, a later release
-  of the actor than it installed, a run that faults here) is held and
+  of the chip than it installed, a run that faults here) is held and
   replayed by an install; one that is invalid (a frame no device records,
   a run that fails where its issuing device's was done) is quarantined,
   never applied, and listed with its author for the chrome (§8, C1). So
@@ -335,7 +335,7 @@ searched for the secret by its `tests/leaks.rs`.
 
 ## The tree, and what reading it shows
 
-- **The tree is kept whole from the credential actor's feed**
+- **The tree is kept whole from the credential chip's feed**
   (`TreeKeeper`): every write of the tree, read in order a page at a
   time, the member's path computed on the device. A feed query names the
   keeper's place in the feed, nothing of the member's, and is signed by a
@@ -374,7 +374,7 @@ searched for the secret by its `tests/leaks.rs`.
   the grace leaves it).
 - **What a gateway can make the device hold is bounded:** a page at most
   48 KiB (or one change of at most 256 leaves), no slot past the lowest
-  never used, as the actor places members, so about two nodes a leaf;
+  never used, as the chip places members, so about two nodes a leaf;
   and one read at most 256 pages. No path is given until a read reaches
   the feed's end.
 - **A feed query names the keeper's place:** a restored keeper's first
@@ -537,7 +537,7 @@ What the personal agent and the device's keys still leave open
   registrar learns which device leaves are one member's (L7).
 - **Envelopes' sizes, counts and times** are padded, not hidden (C8), and
   counts are the operators' to see.
-- **A local actor's new state shape** is not migrated: it starts a new
+- **A local chip's new state shape** is not migrated: it starts a new
   scope and the device imports again (D7).
 - **A newly paired or restored device can be served a shortened scope**
   without an alarm (C4; no checkpoint guards a fresh device's first

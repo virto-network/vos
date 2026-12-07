@@ -43,7 +43,7 @@ use crate::{call, secret};
 const CLAIM_ROW: &[u8] = b"c/claim";
 
 /// A home as a device reaches it: its space, its stable handle, the agent
-/// holding its credential actor and `Homes` with the identity calls to it
+/// holding its credential chip and `Homes` with the identity calls to it
 /// are signed for, and their instances. `Homes`' agent and instance are
 /// the scope of every "home" nullifier.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]

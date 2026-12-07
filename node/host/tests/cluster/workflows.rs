@@ -32,8 +32,8 @@ struct Shop {
 impl Shop {
     fn load() -> Self {
         Self {
-            shop: derived("shop").actor,
-            lean: derived("lean").actor,
+            shop: derived("shop").chip,
+            lean: derived("lean").chip,
         }
     }
 

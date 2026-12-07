@@ -1,7 +1,7 @@
-//! The credential actor in the default agent, on a VOS host and on the
+//! The credential chip in the default agent, on a VOS host and on the
 //! JAM-only host: its tree against a reference built from scratch, its
 //! slots, its paths, its ring, its feed and its refusals; and the
-//! Poseidon2 call it makes, as an actor's precompile.
+//! Poseidon2 call it makes, as a chip's precompile.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -176,19 +176,19 @@ impl Reference {
     }
 }
 
-/// A node with the credential actor installed, `ALICE` its registrar, and
+/// A node with the credential chip installed, `ALICE` its registrar, and
 /// its handle set at time 1.
-struct Actor {
+struct Chip {
     node: Node,
     program: Vec<u8>,
     sessions: Sessions,
 }
 
-impl Actor {
+impl Chip {
     fn on(mut node: Node, target: Target) -> Self {
         let derived = vos_testkit::programs::program_derived("vos-credentials");
-        node.add(&derived.actor);
-        let mut actor = Self {
+        node.add(&derived.chip);
+        let mut chip = Self {
             node,
             program: program("vos-credentials"),
             sessions: Sessions::new(),
@@ -205,14 +205,14 @@ impl Actor {
             principal: ALICE,
             role: Some(REGISTRAR),
         }));
-        let installed = actor.node.batch(0, vec![install, grant]);
+        let installed = chip.node.batch(0, vec![install, grant]);
         assert!(
             installed
                 .steps
                 .iter()
                 .all(|step| matches!(step, Step::Ran(_)))
         );
-        actor
+        chip
     }
 
     fn input<A: Encode>(&mut self, caller: Principal, name: &str, arguments: A) -> Input {
@@ -290,8 +290,8 @@ fn decode<T: Decode>(bytes: &[u8]) -> T {
 /// by the reference's walk and by `Path::proves`.
 #[test]
 fn the_tree_equals_a_reference_built_from_scratch_on_vos_and_jam() {
-    let mut vos = Actor::on(Node::new(), Target::Vos);
-    let mut jam = Actor::on(Node::jam(true), Target::Vos);
+    let mut vos = Chip::on(Node::new(), Target::Vos);
+    let mut jam = Chip::on(Node::jam(true), Target::Vos);
     let mut reference = Reference::default();
     let mut rng = Rng(0x5eed_c0de);
     let mut seed = 0;
@@ -349,20 +349,20 @@ fn the_tree_equals_a_reference_built_from_scratch_on_vos_and_jam() {
             };
             assert_eq!(reply, *expected, "batch {time}: the slots");
         }
-        for actor in [&mut vos, &mut jam] {
-            actor.node.accumulate(&on_vos);
-            actor.node.version += 1;
+        for chip in [&mut vos, &mut jam] {
+            chip.node.accumulate(&on_vos);
+            chip.node.version += 1;
         }
         assert_eq!(vos.node.state, jam.node.state, "storage after batch {time}");
-        for actor in [&vos, &jam] {
-            let root: RootEntry = actor.query("root", ());
+        for chip in [&vos, &jam] {
+            let root: RootEntry = chip.query("root", ());
             let expected = RootEntry {
                 root: reference.root(),
                 since: time,
             };
             assert_eq!(root, expected, "batch {time}");
             assert_eq!(
-                actor.query::<_, u64>("count", ()),
+                chip.query::<_, u64>("count", ()),
                 reference.slots.len() as u64
             );
         }
@@ -381,7 +381,7 @@ fn the_tree_equals_a_reference_built_from_scratch_on_vos_and_jam() {
     assert!(reference.slots.len() > 8 && reference.next as usize > reference.slots.len());
 }
 
-impl Actor {
+impl Chip {
     /// The whole feed, page by page from `from`, and its length.
     fn feed_from(&self, mut from: u64) -> (Vec<Change>, u64) {
         let mut changes = Vec::new();
@@ -406,7 +406,7 @@ impl Actor {
 
 /// The feed replayed onto an empty tree: each change's root the
 /// reference's, rebuilt from scratch from the leaves set so far; the last
-/// the actor's root.
+/// the chip's root.
 fn replay(changes: &[Change]) -> BTreeMap<u32, Digest> {
     let mut leaves = BTreeMap::new();
     let mut since = 0;
@@ -425,28 +425,28 @@ fn replay(changes: &[Change]) -> BTreeMap<u32, Digest> {
 
 /// The feed, at every batch of random enrollments, many-member enrollments
 /// and revocations: read page by page from the start, it replays to the
-/// actor's root and to each change's own, and a revocation sets the empty
+/// chip's root and to each change's own, and a revocation sets the empty
 /// leaf; a feed read from a later place gives the same changes; its length
 /// counts the tree's writes. The page bound: as many changes as
 /// `FEED_BYTES` holds, the feed past its length empty.
 #[test]
 fn the_feed_replays_to_the_tree() {
     let members: Vec<Digest> = (1..=4).map(member).collect();
-    let mut actor = founded(&members);
-    let (changes, length) = actor.feed_from(0);
+    let mut chip = founded(&members);
+    let (changes, length) = chip.feed_from(0);
     assert_eq!(length, 4);
     let leaves = replay(&changes);
     assert_eq!(leaves.len(), 4);
     assert!(changes.iter().all(|change| change.root.since == 1));
-    let revoke = actor.input(ALICE, "revoke", members[2]);
-    let many = actor.input(
+    let revoke = chip.input(ALICE, "revoke", members[2]);
+    let many = chip.input(
         ALICE,
         "enroll_many",
         (10..266).map(member).collect::<Vec<_>>(),
     );
-    let steps = actor.node.batch(2, vec![revoke, many]).steps;
+    let steps = chip.node.batch(2, vec![revoke, many]).steps;
     assert_eq!(answer::<()>(&steps[0]), Ok(()));
-    let (changes, length) = actor.feed_from(0);
+    let (changes, length) = chip.feed_from(0);
     assert_eq!(length, 6);
     assert_eq!(
         changes[4].leaves,
@@ -456,18 +456,18 @@ fn the_feed_replays_to_the_tree() {
     replay(&changes);
     assert_eq!(
         changes.last().unwrap().root,
-        actor.query::<_, RootEntry>("root", ())
+        chip.query::<_, RootEntry>("root", ())
     );
-    assert_eq!(actor.feed_from(4).0, changes[4..]);
+    assert_eq!(chip.feed_from(4).0, changes[4..]);
 
     // Single enrollments past a page: the page stops at the bound.
     for time in 3..13u64 {
         let inputs = (0..80)
-            .map(|i| actor.input(ALICE, "enroll", member(1_000 * time + i)))
+            .map(|i| chip.input(ALICE, "enroll", member(1_000 * time + i)))
             .collect();
-        actor.node.batch(time, inputs);
+        chip.node.batch(time, inputs);
     }
-    let first: Feed = actor.query("feed", 6u64);
+    let first: Feed = chip.query("feed", 6u64);
     let bytes: usize = first.changes.iter().map(Change::encoded_len).sum();
     assert_eq!(
         first.changes[0].encoded_len(),
@@ -476,15 +476,15 @@ fn the_feed_replays_to_the_tree() {
     assert!(bytes <= FEED_BYTES);
     assert!(bytes + first.changes[0].encoded_len() > FEED_BYTES);
     assert_eq!(first.length, 806);
-    let (changes, length) = actor.feed_from(0);
+    let (changes, length) = chip.feed_from(0);
     assert_eq!(length, 806);
     replay(&changes);
     assert_eq!(
         changes.last().unwrap().root,
-        actor.query::<_, RootEntry>("root", ())
+        chip.query::<_, RootEntry>("root", ())
     );
     for from in [806u64, 900] {
-        let past: Feed = actor.query("feed", from);
+        let past: Feed = chip.query("feed", from);
         assert_eq!((past.changes.len(), past.length), (0, 806));
     }
 }
@@ -496,47 +496,47 @@ fn the_feed_replays_to_the_tree() {
 #[test]
 fn the_feed_reads_on_after_a_root() {
     let members: Vec<Digest> = (1..=4).map(member).collect();
-    let mut actor = founded(&members);
-    let revoke = actor.input(ALICE, "revoke", members[3]);
-    actor.node.batch(2, vec![revoke]);
-    let enroll = actor.input(ALICE, "enroll", members[3]);
-    actor.node.batch(3, vec![enroll]);
-    let (changes, length) = actor.feed_from(0);
+    let mut chip = founded(&members);
+    let revoke = chip.input(ALICE, "revoke", members[3]);
+    chip.node.batch(2, vec![revoke]);
+    let enroll = chip.input(ALICE, "enroll", members[3]);
+    chip.node.batch(3, vec![enroll]);
+    let (changes, length) = chip.feed_from(0);
     assert_eq!(length, 6);
     assert_eq!(
         changes[5].root.root, changes[3].root.root,
         "the tree returned"
     );
     for (at, change) in changes.iter().enumerate() {
-        let after: Option<Feed> = actor.query("feed_after", change.root.root);
+        let after: Option<Feed> = chip.query("feed_after", change.root.root);
         let last = changes
             .iter()
             .rposition(|other| other.root.root == change.root.root)
             .unwrap();
         assert!(last >= at);
-        let place: Feed = actor.query("feed", last as u64 + 1);
+        let place: Feed = chip.query("feed", last as u64 + 1);
         assert_eq!(after, Some(place));
     }
-    let unknown: Option<Feed> = actor.query("feed_after", [7u8; 32]);
+    let unknown: Option<Feed> = chip.query("feed_after", [7u8; 32]);
     assert_eq!(unknown, None);
 }
 
-/// A step's result: its reply, or the actor's error.
+/// A step's result: its reply, or the chip's error.
 fn answer<T: Decode>(step: &Step) -> Result<T, CredentialError> {
     vos_testkit::answer(&ran(step).outcome)
 }
 
-/// A founded actor on a VOS host, with `members` enrolled at time 1.
-fn founded(members: &[Digest]) -> Actor {
-    let mut actor = Actor::on(Node::new(), Target::Vos);
-    let mut inputs = vec![actor.input(ALICE, "found", HANDLE)];
-    inputs.extend(members.iter().map(|m| actor.input(ALICE, "enroll", *m)));
-    let result = actor.node.batch(1, inputs);
+/// A founded chip on a VOS host, with `members` enrolled at time 1.
+fn founded(members: &[Digest]) -> Chip {
+    let mut chip = Chip::on(Node::new(), Target::Vos);
+    let mut inputs = vec![chip.input(ALICE, "found", HANDLE)];
+    inputs.extend(members.iter().map(|m| chip.input(ALICE, "enroll", *m)));
+    let result = chip.node.batch(1, inputs);
     assert_eq!(answer::<()>(&result.steps[0]), Ok(()));
     for (step, slot) in result.steps[1..].iter().zip(0..) {
         assert_eq!(answer(step), Ok(slot));
     }
-    actor
+    chip
 }
 
 /// A revoked member's slot is freed, and enrollments take the freed slots
@@ -546,9 +546,9 @@ fn founded(members: &[Digest]) -> Actor {
 #[test]
 fn freed_slots_are_reused_lowest_first() {
     let members: Vec<Digest> = (1..=6).map(member).collect();
-    let mut actor = founded(&members);
-    let revokes = [4, 1, 3].map(|i| actor.input(ALICE, "revoke", members[i]));
-    let revoked = actor.node.batch(2, revokes.to_vec());
+    let mut chip = founded(&members);
+    let revokes = [4, 1, 3].map(|i| chip.input(ALICE, "revoke", members[i]));
+    let revoked = chip.node.batch(2, revokes.to_vec());
     assert!(
         revoked
             .steps
@@ -556,27 +556,27 @@ fn freed_slots_are_reused_lowest_first() {
             .all(|step| answer::<()>(step) == Ok(()))
     );
     let enrolls: Vec<Input> = [10, 11, 12, 13]
-        .map(|seed| actor.input(ALICE, "enroll", member(seed)))
+        .map(|seed| chip.input(ALICE, "enroll", member(seed)))
         .into_iter()
-        .chain([actor.input(ALICE, "enroll", members[1])])
+        .chain([chip.input(ALICE, "enroll", members[1])])
         .collect();
-    let enrolled = actor.node.batch(3, enrolls);
+    let enrolled = chip.node.batch(3, enrolls);
     let slots: Vec<Result<u32, _>> = enrolled.steps.iter().map(answer).collect();
     assert_eq!(slots, [Ok(1), Ok(3), Ok(4), Ok(6), Ok(7)]);
-    assert_eq!(actor.query::<_, u64>("count", ()), 8);
-    let path: Option<Path> = actor.query("path", members[1]);
+    assert_eq!(chip.query::<_, u64>("count", ()), 8);
+    let path: Option<Path> = chip.query("path", members[1]);
     assert_eq!(path.map(|path| path.slot), Some(7));
-    let gone: Option<Path> = actor.query("path", members[4]);
+    let gone: Option<Path> = chip.query("path", members[4]);
     assert_eq!(gone, None);
     // An enrollment of many takes the slots never used, past any freed.
-    let revoked = actor.input(ALICE, "revoke", members[0]);
-    actor.node.batch(4, vec![revoked]);
-    let many = actor.input(ALICE, "enroll_many", vec![member(20), member(21)]);
-    let steps = actor.node.batch(5, vec![many]).steps;
+    let revoked = chip.input(ALICE, "revoke", members[0]);
+    chip.node.batch(4, vec![revoked]);
+    let many = chip.input(ALICE, "enroll_many", vec![member(20), member(21)]);
+    let steps = chip.node.batch(5, vec![many]).steps;
     assert_eq!(answer::<Vec<u32>>(&steps[0]), Ok(vec![8, 9]));
-    let one = actor.input(ALICE, "enroll", member(22));
+    let one = chip.input(ALICE, "enroll", member(22));
     assert_eq!(
-        answer::<u32>(&actor.node.batch(6, vec![one]).steps[0]),
+        answer::<u32>(&chip.node.batch(6, vec![one]).steps[0]),
         Ok(0)
     );
 }
@@ -587,33 +587,33 @@ fn freed_slots_are_reused_lowest_first() {
 /// of many that fails on one enrolls none; every write but `claim` under
 /// `registrar`.
 #[test]
-fn the_actor_refuses_what_its_rules_refuse() {
-    let mut actor = Actor::on(Node::new(), Target::Vos);
-    let early = actor.input(ALICE, "enroll", member(1));
-    let zero = actor.input(ALICE, "found", [0u8; 32]);
-    let found = actor.input(ALICE, "found", HANDLE);
-    let again = actor.input(ALICE, "found", [7u8; 32]);
-    let steps = actor.node.batch(1, vec![early, zero, found, again]).steps;
+fn the_chip_refuses_what_its_rules_refuse() {
+    let mut chip = Chip::on(Node::new(), Target::Vos);
+    let early = chip.input(ALICE, "enroll", member(1));
+    let zero = chip.input(ALICE, "found", [0u8; 32]);
+    let found = chip.input(ALICE, "found", HANDLE);
+    let again = chip.input(ALICE, "found", [7u8; 32]);
+    let steps = chip.node.batch(1, vec![early, zero, found, again]).steps;
     assert_eq!(answer::<u32>(&steps[0]), Err(CredentialError::Unfounded));
     assert_eq!(answer::<()>(&steps[1]), Err(CredentialError::ZeroHandle));
     assert_eq!(answer::<()>(&steps[2]), Ok(()));
     assert_eq!(answer::<()>(&steps[3]), Err(CredentialError::Founded));
-    assert_eq!(actor.query::<_, Digest>("handle", ()), HANDLE);
+    assert_eq!(chip.query::<_, Digest>("handle", ()), HANDLE);
 
     let mut malformed = member(2);
     malformed[28..].copy_from_slice(&P.to_le_bytes());
-    let empty_root: RootEntry = actor.query("root", ());
+    let empty_root: RootEntry = chip.query("root", ());
     let inputs = vec![
-        actor.input(ALICE, "enroll", malformed),
-        actor.input(ALICE, "enroll", member(1)),
-        actor.input(ALICE, "enroll", member(1)),
-        actor.input(ALICE, "revoke", member(3)),
-        actor.input(ALICE, "enroll_many", vec![member(4); 257]),
-        actor.input(ALICE, "enroll_many", vec![member(5), member(6), member(5)]),
-        actor.input(BOB, "enroll", member(7)),
-        actor.input(BOB, "revoke", member(1)),
+        chip.input(ALICE, "enroll", malformed),
+        chip.input(ALICE, "enroll", member(1)),
+        chip.input(ALICE, "enroll", member(1)),
+        chip.input(ALICE, "revoke", member(3)),
+        chip.input(ALICE, "enroll_many", vec![member(4); 257]),
+        chip.input(ALICE, "enroll_many", vec![member(5), member(6), member(5)]),
+        chip.input(BOB, "enroll", member(7)),
+        chip.input(BOB, "revoke", member(1)),
     ];
-    let steps = actor.node.batch(2, inputs).steps;
+    let steps = chip.node.batch(2, inputs).steps;
     assert_eq!(answer::<u32>(&steps[0]), Err(CredentialError::NotADigest));
     assert_eq!(answer::<u32>(&steps[1]), Ok(0));
     assert_eq!(answer::<u32>(&steps[2]), Err(CredentialError::Enrolled));
@@ -632,9 +632,9 @@ fn the_actor_refuses_what_its_rules_refuse() {
             }
         ));
     }
-    assert_eq!(actor.query::<_, u64>("count", ()), 1, "only member 1");
-    assert_eq!(actor.query::<_, Option<Path>>("path", member(5)), None);
-    let root: RootEntry = actor.query("root", ());
+    assert_eq!(chip.query::<_, u64>("count", ()), 1, "only member 1");
+    assert_eq!(chip.query::<_, Option<Path>>("path", member(5)), None);
+    let root: RootEntry = chip.query("root", ());
     assert_ne!(root.root, empty_root.root);
     assert_eq!(root.since, 2);
 }
@@ -644,21 +644,21 @@ fn the_actor_refuses_what_its_rules_refuse() {
 /// and the set kept.
 #[test]
 fn the_registrar_serves_the_onion_set() {
-    let mut actor = founded(&[]);
+    let mut chip = founded(&[]);
     let onion = |byte: u8| Onion {
         key: [byte; 32],
         ssh_host_key: [!byte; 32],
     };
-    assert_eq!(actor.query::<_, Vec<Onion>>("onions", ()), Vec::new());
+    assert_eq!(chip.query::<_, Vec<Onion>>("onions", ()), Vec::new());
     let set = vec![onion(1), onion(2)];
     let past: Vec<Onion> = (0..=MAX_ONIONS as u8).map(onion).collect();
     let inputs = vec![
-        actor.input(BOB, "set_onions", set.clone()),
-        actor.input(ALICE, "set_onions", set.clone()),
-        actor.input(ALICE, "set_onions", vec![onion(3), onion(3)]),
-        actor.input(ALICE, "set_onions", past),
+        chip.input(BOB, "set_onions", set.clone()),
+        chip.input(ALICE, "set_onions", set.clone()),
+        chip.input(ALICE, "set_onions", vec![onion(3), onion(3)]),
+        chip.input(ALICE, "set_onions", past),
     ];
-    let steps = actor.node.batch(2, inputs).steps;
+    let steps = chip.node.batch(2, inputs).steps;
     assert!(matches!(
         ran(&steps[0]).outcome,
         Outcome::Failed {
@@ -669,7 +669,7 @@ fn the_registrar_serves_the_onion_set() {
     assert_eq!(answer::<()>(&steps[1]), Ok(()));
     assert_eq!(answer::<()>(&steps[2]), Err(CredentialError::TooMany));
     assert_eq!(answer::<()>(&steps[3]), Err(CredentialError::TooMany));
-    assert_eq!(actor.query::<_, Vec<Onion>>("onions", ()), set);
+    assert_eq!(chip.query::<_, Vec<Onion>>("onions", ()), set);
 }
 
 /// An invitation names its member's digest, which any caller may claim
@@ -678,15 +678,15 @@ fn the_registrar_serves_the_onion_set() {
 /// member withdraws the invitation.
 #[test]
 fn an_invitation_enrolls_its_member_until_its_expiry() {
-    let mut actor = founded(&[member(1)]);
+    let mut chip = founded(&[member(1)]);
     let inputs = vec![
-        actor.input(ALICE, "invite", (member(2), 5_000u64)),
-        actor.input(ALICE, "invite", (member(3), 3_000u64)),
-        actor.input(ALICE, "invite", (member(4), 9_000u64)),
-        actor.input(ALICE, "invite", (member(1), 9_000u64)),
-        actor.input(BOB, "invite", (member(5), 9_000u64)),
+        chip.input(ALICE, "invite", (member(2), 5_000u64)),
+        chip.input(ALICE, "invite", (member(3), 3_000u64)),
+        chip.input(ALICE, "invite", (member(4), 9_000u64)),
+        chip.input(ALICE, "invite", (member(1), 9_000u64)),
+        chip.input(BOB, "invite", (member(5), 9_000u64)),
     ];
-    let steps = actor.node.batch(2, inputs).steps;
+    let steps = chip.node.batch(2, inputs).steps;
     for step in &steps[..3] {
         assert_eq!(answer::<()>(step), Ok(()));
     }
@@ -699,19 +699,19 @@ fn an_invitation_enrolls_its_member_until_its_expiry() {
         }
     ));
     let inputs = vec![
-        actor.input(ALICE, "revoke", member(4)),
-        actor.input(BOB, "claim", member(4)),
+        chip.input(ALICE, "revoke", member(4)),
+        chip.input(BOB, "claim", member(4)),
     ];
-    let steps = actor.node.batch(3, inputs).steps;
+    let steps = chip.node.batch(3, inputs).steps;
     assert_eq!(answer::<()>(&steps[0]), Ok(()), "withdrawn");
     assert_eq!(answer::<u32>(&steps[1]), Err(CredentialError::NotInvited));
     let inputs = vec![
-        actor.input(BOB, "claim", member(2)),
-        actor.input(BOB, "claim", member(2)),
-        actor.input(BOB, "claim", member(3)),
-        actor.input(BOB, "claim", member(6)),
+        chip.input(BOB, "claim", member(2)),
+        chip.input(BOB, "claim", member(2)),
+        chip.input(BOB, "claim", member(3)),
+        chip.input(BOB, "claim", member(6)),
     ];
-    let steps = actor.node.batch(4_000, inputs).steps;
+    let steps = chip.node.batch(4_000, inputs).steps;
     assert_eq!(answer::<u32>(&steps[0]), Ok(1));
     assert_eq!(answer::<u32>(&steps[1]), Err(CredentialError::Enrolled));
     assert_eq!(answer::<u32>(&steps[2]), Err(CredentialError::Expired));
@@ -719,25 +719,25 @@ fn an_invitation_enrolls_its_member_until_its_expiry() {
     // The expiry is inclusive: a claim at `expires_ms` enrolls, one a
     // millisecond later is refused.
     let inputs = vec![
-        actor.input(ALICE, "invite", (member(7), 6_000u64)),
-        actor.input(ALICE, "invite", (member(8), 5_999u64)),
+        chip.input(ALICE, "invite", (member(7), 6_000u64)),
+        chip.input(ALICE, "invite", (member(8), 5_999u64)),
     ];
-    actor.node.batch(5_000, inputs);
+    chip.node.batch(5_000, inputs);
     let inputs = vec![
-        actor.input(BOB, "claim", member(7)),
-        actor.input(BOB, "claim", member(8)),
+        chip.input(BOB, "claim", member(7)),
+        chip.input(BOB, "claim", member(8)),
     ];
-    let steps = actor.node.batch(6_000, inputs).steps;
+    let steps = chip.node.batch(6_000, inputs).steps;
     assert_eq!(answer::<u32>(&steps[0]), Ok(2));
     assert_eq!(answer::<u32>(&steps[1]), Err(CredentialError::Expired));
     let mut malformed = member(9);
     malformed[..4].copy_from_slice(&P.to_le_bytes());
-    let invited = vec![actor.input(ALICE, "invite", (malformed, 9_000u64))];
+    let invited = vec![chip.input(ALICE, "invite", (malformed, 9_000u64))];
     assert_eq!(
-        answer::<()>(&actor.node.batch(7_000, invited).steps[0]),
+        answer::<()>(&chip.node.batch(7_000, invited).steps[0]),
         Err(CredentialError::NotADigest)
     );
-    assert_eq!(actor.query::<_, u64>("count", ()), 3);
+    assert_eq!(chip.query::<_, u64>("count", ()), 3);
 }
 
 /// The ring: the install's entry is the empty tree's from the founding's
@@ -748,17 +748,17 @@ fn an_invitation_enrolls_its_member_until_its_expiry() {
 #[test]
 fn the_ring_keeps_a_root_a_batch_from_its_time() {
     use vos_wire::credentials::{RING, Ring, RootRefusal, tables};
-    let mut actor = founded(&[]);
-    let empty: RootEntry = actor.query("root", ());
+    let mut chip = founded(&[]);
+    let empty: RootEntry = chip.query("root", ());
     assert_eq!(empty.since, 1);
     let mut roots = vec![empty.root];
     for time in 2..2 + RING as u64 {
         let inputs = vec![
-            actor.input(ALICE, "enroll", member(2 * time)),
-            actor.input(ALICE, "enroll", member(2 * time + 1)),
+            chip.input(ALICE, "enroll", member(2 * time)),
+            chip.input(ALICE, "enroll", member(2 * time + 1)),
         ];
-        actor.node.batch(time, inputs);
-        let root: RootEntry = actor.query("root", ());
+        chip.node.batch(time, inputs);
+        let root: RootEntry = chip.query("root", ());
         assert_eq!(root.since, time);
         roots.push(root.root);
     }
@@ -767,7 +767,7 @@ fn the_ring_keeps_a_root_a_batch_from_its_time() {
         transform: vos_agent_abi::keys::Transform::Hashed,
     };
     let key = vos_agent_abi::keys::row(CREDENTIALS, rows, &[tables::RING_KEY]).unwrap();
-    let ring: Ring = actor.node.value(&key).expect("the ring's row");
+    let ring: Ring = chip.node.value(&key).expect("the ring's row");
     // A cell's row is its table's row under the one-byte key 0.
     let cell = |name: &str| -> u64 {
         let rows = vos_agent_abi::abi::Rows::Table {
@@ -775,11 +775,11 @@ fn the_ring_keeps_a_root_a_batch_from_its_time() {
             transform: vos_agent_abi::keys::Transform::Hashed,
         };
         let key = vos_agent_abi::keys::row(CREDENTIALS, rows, &[0]).unwrap();
-        actor.node.value(&key).expect("the cell's row")
+        chip.node.value(&key).expect("the cell's row")
     };
-    assert_eq!(cell(tables::COUNT), actor.query::<(), u64>("count", ()));
+    assert_eq!(cell(tables::COUNT), chip.query::<(), u64>("count", ()));
     assert_eq!(cell(tables::NEXT), cell(tables::COUNT), "no slot freed");
-    assert_eq!(cell(tables::CHANGED), actor.feed_from(0).1);
+    assert_eq!(cell(tables::CHANGED), chip.feed_from(0).1);
     assert_eq!(ring.0.len(), RING);
     assert_eq!(
         ring.0.iter().map(|entry| entry.root).collect::<Vec<_>>(),
@@ -801,22 +801,22 @@ fn the_ring_keeps_a_root_a_batch_from_its_time() {
 /// one revocation cost a handler.
 #[test]
 fn an_enrollment_of_the_most_members_fits_a_handler() {
-    let mut actor = founded(&[]);
+    let mut chip = founded(&[]);
     let mut reference = Reference::default();
     let members: Vec<Digest> = (1..=256).map(member).collect();
     for member in &members {
         reference.enroll(*member);
     }
-    let input = actor.input(ALICE, "enroll_many", members.clone());
-    let result = actor.node.batch(2, vec![input]);
+    let input = chip.input(ALICE, "enroll_many", members.clone());
+    let result = chip.node.batch(2, vec![input]);
     let slots: Vec<u32> = answer(&result.steps[0]).unwrap();
     assert_eq!(slots, (0..256).collect::<Vec<_>>());
     let many = ran(&result.steps[0]).gas_used;
-    let root: RootEntry = actor.query("root", ());
+    let root: RootEntry = chip.query("root", ());
     assert_eq!(root.root, reference.root());
-    let enroll = actor.input(ALICE, "enroll", member(1_000));
-    let revoke = actor.input(ALICE, "revoke", members[100]);
-    let steps = actor.node.batch(3, vec![enroll, revoke]).steps;
+    let enroll = chip.input(ALICE, "enroll", member(1_000));
+    let revoke = chip.input(ALICE, "revoke", members[100]);
+    let steps = chip.node.batch(3, vec![enroll, revoke]).steps;
     let (one, gone) = (ran(&steps[0]).gas_used, ran(&steps[1]).gas_used);
     println!("enroll_many(256): {many} gas; enroll: {one}; revoke: {gone}");
     assert!(many <= vos_agent_abi::defaults::MAX_HANDLER_GAS);
@@ -825,11 +825,11 @@ fn an_enrollment_of_the_most_members_fits_a_handler() {
     );
 }
 
-/// An actor's Poseidon2 call, which its agent serves: the reference
+/// A chip's Poseidon2 call, which its agent serves: the reference
 /// compression on a VOS host and on the JAM-only host, at one price; a
 /// word at or above p, p itself included, traps it on both.
 #[test]
-fn an_actors_poseidon2_call_is_served_and_a_word_at_or_above_p_traps() {
+fn an_chips_poseidon2_call_is_served_and_a_word_at_or_above_p_traps() {
     let words: Vec<u32> = (0..16).map(|i| (i * 0x0765_4321 + 11) % P).collect();
     let expected: Vec<u32> = {
         let state: [M31; 16] = core::array::from_fn(|i| M31::new(words[i]));
@@ -842,8 +842,8 @@ fn an_actors_poseidon2_call_is_served_and_a_word_at_or_above_p_traps() {
     };
     let mut gas = Vec::new();
     for node in [Node::new(), Node::jam(true)] {
-        let (actors, node) = counter_only(node);
-        let compress = actors.method(COUNTER, "compress");
+        let (chips, node) = counter_only(node);
+        let compress = chips.method(COUNTER, "compress");
         let mut sessions = Sessions::new();
         let mut inputs = vec![sessions.request(ALICE, COUNTER, compress, words.clone())];
         for (index, word) in [(0, P), (15, P), (8, u32::MAX)] {

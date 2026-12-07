@@ -7,7 +7,7 @@
 //! the host's physical performance cores. No absolute rate is claimed.
 //!
 //! One node of a founded space of one runs `AGENTS` agents of the credential
-//! actor, the ledger and the counter. For each run the proofs are made first, on
+//! chip, the ledger and the counter. For each run the proofs are made first, on
 //! every core of the generator, enough for `--seconds` (10 by default) at
 //! `PER_EXECUTOR·k` a second, each good until 115 s past when making them all is
 //! expected to end (a proof expires at most 120 s after the node's time),
@@ -35,7 +35,7 @@
 //!   A,B,… [--seconds S] k`: the generator alone, from another host, at
 //!   `PER_EXECUTOR·k` a second over QUIC.
 //!
-//! After `just build-programs build-test-actors`.
+//! After `just build-programs build-test-chips`.
 
 use std::io::BufRead;
 use std::sync::Arc;
@@ -48,7 +48,7 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Encode, SpaceId, WindowClock};
 use vos_checker::calls::installed;
-use vos_checker::programs::{Programs, actor, method, package, program, program_elf};
+use vos_checker::programs::{Programs, chip, method, package, program, program_elf};
 use vos_light::{Call, DeviceProgram, Prover, ProverConfig, Threads};
 use vos_node::client::{self, Client, ClientError, Operator, Target};
 use vos_node::{Config, Node};
@@ -404,7 +404,7 @@ fn run(reached: &Reached, client_target: &Target, executors: usize, seconds: f64
     });
     let after = reached.stats();
     drop(calls);
-    let increment: MethodId = method(&actor("counter"), "increment");
+    let increment: MethodId = method(&chip("counter"), "increment");
     let clients: Vec<std::sync::Mutex<Client>> = (0..SENDERS)
         .map(|sender| {
             let mut seed = [9u8; 32];

@@ -30,7 +30,7 @@ impl AgentId {
     }
 }
 
-/// An actor instance installed in an agent.
+/// A chip instance installed in an agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Encode, Decode)]
 pub struct InstanceId(pub u32);
 
@@ -117,7 +117,7 @@ pub enum Principal {
     /// owner a row names.
     #[codec(index = 4)]
     Owner([u8; 32]),
-    /// A proof of an actor's own device kernel (`#[msg(proven = k)]`):
+    /// A proof of a chip's own device kernel (`#[msg(proven = k)]`):
     /// `program` is the kernel's device program the proof was verified
     /// under. The claim reaches the handler as its first argument, and the
     /// handler checks it.

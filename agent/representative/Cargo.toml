@@ -1,4 +1,4 @@
-# The space's representative, a system agent's actor, built for the PVM
+# The space's representative, a system agent's chip, built for the PVM
 # with the guest toolchain: `just build-programs`.
 [package]
 name = "vos-representative"
@@ -21,4 +21,4 @@ test = false
 bench = false
 
 [dependencies]
-vos-sdk = { path = "../sdk" }
+vos-chip = { path = "../chip" }

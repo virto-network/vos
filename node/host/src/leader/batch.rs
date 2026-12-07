@@ -420,7 +420,7 @@ impl Leader {
 
     /// A batch's time: the node's clock, or while it trails the agent's
     /// time, `floor`, a millisecond past it, as when it reads `floor` and
-    /// the credential actor's newest root is from `floor`. Leadership
+    /// the credential chip's newest root is from `floor`. Leadership
     /// stays: every replica would trail an agent a fast clock once led. A
     /// trailing leader's batches, and one at the time of the newest root,
     /// each take a time of their own, so the ring, which replaces a root

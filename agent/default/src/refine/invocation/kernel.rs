@@ -1,4 +1,4 @@
-//! What the agent serves beside the actor ABI: precompiles, attestable
+//! What the agent serves beside the chip ABI: precompiles, attestable
 //! methods' kernels and random bytes.
 
 use alloc::vec::Vec;

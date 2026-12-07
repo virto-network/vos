@@ -126,7 +126,7 @@ impl Stock {
     }
 
     /// The artifacts this crate embeds, built from this tree's credential
-    /// actor (`just facility-release`).
+    /// chip (`just facility-release`).
     pub fn embedded() -> Self {
         Self {
             auth: include_bytes!("../../release/auth.device").to_vec(),
@@ -163,7 +163,7 @@ pub(crate) struct Inner {
     trees: Mutex<HashMap<(String, String), Arc<Tree>>>,
     /// The device's personal space, while it runs.
     personal: Mutex<Option<std::sync::Weak<dyn PersonalLink>>>,
-    /// Each space's device window for its credential actor, as its node answered it
+    /// Each space's device window for its credential chip, as its node answered it
     /// last, and when: read before a proof, and kept for [`WINDOW_TTL`]
     /// while it admits this app's programs.
     windows: Mutex<HashMap<WindowKey, (Instant, DeviceWindow)>>,
@@ -258,12 +258,12 @@ pub(crate) fn pinned(enrollment: &Enrollment) -> Pinned {
     }
 }
 
-/// `enrollment`'s credential actor, whose feed serves its tree.
+/// `enrollment`'s credential chip, whose feed serves its tree.
 fn registrar(enrollment: &Enrollment) -> Result<Registrar, String> {
     let location = enrollment.credentials;
     let identity = enrollment
         .agent(location.agent)
-        .ok_or("the credential actor's agent was not pinned")?
+        .ok_or("the credential chip's agent was not pinned")?
         .identity;
     Ok(Registrar {
         agent: location.agent,
@@ -305,7 +305,7 @@ impl Facility {
     }
 
     /// The same, proving with the stock kernels' artifacts `stock`: a
-    /// client of a VOS tree whose credential actor is built apart (tests).
+    /// client of a VOS tree whose credential chip is built apart (tests).
     pub fn with_stock(mut self, stock: Stock) -> Self {
         self.inner_mut().stock = stock;
         self
@@ -567,7 +567,7 @@ impl Inner {
     }
 
     /// Whether the space admits the stock `kernel`'s program, as the device
-    /// window of `enrollment`'s credential actor, whose method a stock
+    /// window of `enrollment`'s credential chip, whose method a stock
     /// kernel is, says (`light-node.md` §4.4): read before anything is
     /// asked or proved, so a space behind the app, or ahead of it, is
     /// refused with the window's words and not a proof's.
@@ -602,8 +602,8 @@ impl Inner {
         enrollment: &Enrollment,
         fresh: Duration,
     ) -> Result<DeviceWindow, Refusal> {
-        let actor = enrollment.credentials;
-        let key = (enrollment.handle, actor.agent, actor.instance);
+        let chip = enrollment.credentials;
+        let key = (enrollment.handle, chip.agent, chip.instance);
         let held = || {
             self.windows
                 .lock()
@@ -631,7 +631,7 @@ impl Inner {
             .request(
                 enrollment.routes(),
                 Purpose::Feed,
-                &wire::devices_request(actor.agent, actor.instance),
+                &wire::devices_request(chip.agent, chip.instance),
             )
             .await
             .map_err(|error| refused(Code::Api, format!("the space's device window: {error}")))?;
@@ -647,8 +647,8 @@ impl Inner {
 
     /// `enrollment`'s window read again at the next call.
     fn forget_window(&self, enrollment: &Enrollment) {
-        let actor = enrollment.credentials;
-        let key = (enrollment.handle, actor.agent, actor.instance);
+        let chip = enrollment.credentials;
+        let key = (enrollment.handle, chip.agent, chip.instance);
         self.windows.lock().expect("windows poisoned").remove(&key);
     }
 

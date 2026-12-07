@@ -1,6 +1,6 @@
 //! The transport mark on the gateway's relay path: an HTTP port in front of
 //! one node, the gateway's relay marking as the onion service's port does,
-//! and the onion-only gated test actor behind them. A call over the
+//! and the onion-only gated test chip behind them. A call over the
 //! clearnet port is refused `OnionOnly`, whatever the client sent; relayed
 //! marked onion an unknown key is refused `UnknownKey`, and a key its door
 //! admitted runs.

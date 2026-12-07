@@ -49,7 +49,7 @@ pub enum Command {
         #[command(subcommand)]
         command: AgentCommand,
     },
-    /// Install a package, an actor's ELF, as an instance of an agent, with
+    /// Install a package, a chip's ELF, as an instance of an agent, with
     /// the operator key: prints the programs the node derived from it.
     Install(InstallArgs),
     /// Grant a client key a role in an agent, or revoke it, with the
@@ -70,13 +70,13 @@ pub enum Command {
     /// Read a workflow the client key started, by the id its start was
     /// answered with: where it stands, or its result once it ended.
     Workflow(WorkflowArgs),
-    /// The program id of an actor's attestable method's kernel, derived
+    /// The program id of a chip's attestable method's kernel, derived
     /// from its ELF as an install derives it: eight M31 words, in decimal.
     /// With `--circuits`, the circuits' constants instead, each a line of
     /// its name and its words or bytes.
     #[cfg(feature = "prover")]
     ProgramId {
-        /// The actor's package, the ELF its crate built.
+        /// The chip's package, the ELF its crate built.
         #[arg(required_unless_present = "circuits")]
         elf: Option<std::path::PathBuf>,
         /// The attestable method.
@@ -242,8 +242,8 @@ pub struct InstallArgs {
     pub agent: u32,
     #[arg(long)]
     pub instance: u32,
-    /// The package: the ELF the actor's crate built with the guest
-    /// toolchain, uploaded as it is. The node derives the actor's program
+    /// The package: the ELF the chip's crate built with the guest
+    /// toolchain, uploaded as it is. The node derives the chip's program
     /// and its attestable methods' kernels from it.
     #[arg(long)]
     pub elf: PathBuf,

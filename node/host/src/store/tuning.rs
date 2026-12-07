@@ -12,7 +12,7 @@ pub struct Tuning {
     /// Block cache, shared by every partition.
     pub cache_bytes: u64,
     /// Skip filters on the last level, where most rows live: reads of
-    /// actor state mostly hit, and a filter that says "maybe" costs a
+    /// chip state mostly hit, and a filter that says "maybe" costs a
     /// lookup for nothing. Misses then cost a block search.
     pub expect_hits: bool,
     /// Size of the hash index in each data block, relative to its keys; 0

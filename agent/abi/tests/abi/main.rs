@@ -1,4 +1,4 @@
-//! The actor ABI's types: their encodings, byte for byte, and the rules
+//! The chip ABI's types: their encodings, byte for byte, and the rules
 //! they carry.
 
 mod abi;

@@ -24,7 +24,7 @@ use vos_jam::{
     Builder, Chain, Emulated, Error, Fate, Fault, Landed, Refined, Runner, Store, Taken, builder,
 };
 use vos_pvm::PvmBackend;
-use vos_testkit::programs::{actor, method};
+use vos_testkit::programs::{chip, method};
 use vos_tree::{Blake2b, Hash, Hasher, empty_root};
 use vos_wire::batch::{Admin, Input, Message, Request, Work};
 use vos_wire::defaults;
@@ -36,7 +36,7 @@ mod cuts;
 mod driven;
 
 use crate::common::{
-    AGENT, ALICE, Actors, BOB, CALLER, COUNTER, LEDGER, MINTER, Node, SHOP, done, install_for,
+    AGENT, ALICE, BOB, CALLER, COUNTER, Chips, LEDGER, MINTER, Node, SHOP, done, install_for,
 };
 
 /// A batch time well past JAM's common era; the sessions start at it.
@@ -300,12 +300,12 @@ fn ran_or_refused(result: &WorkResult) {
 
 /// The installs of the counter, the ledger with its programs and the
 /// caller, for JAM, and Alice a minter.
-fn installs(paired: &mut Paired, actors: &Actors) -> Vec<Input> {
-    let counter = ProgramHash::of(&actors.counter);
-    let caller = ProgramHash::of(&actors.caller);
+fn installs(paired: &mut Paired, chips: &Chips) -> Vec<Input> {
+    let counter = ProgramHash::of(&chips.counter);
+    let caller = ProgramHash::of(&chips.caller);
     vec![
         install_for(Target::Jam, COUNTER, counter),
-        actors.install_ledger_for(Target::Jam, &mut paired.vos),
+        chips.install_ledger_for(Target::Jam, &mut paired.vos),
         install_for(Target::Jam, CALLER, caller),
         Input::Admin(Admin::SetRole(vos_wire::ingress::Grant {
             principal: ALICE,
@@ -314,24 +314,24 @@ fn installs(paired: &mut Paired, actors: &Actors) -> Vec<Input> {
     ]
 }
 
-fn programs(actors: &Actors) -> Vec<&[u8]> {
+fn programs(chips: &Chips) -> Vec<&[u8]> {
     vec![
-        &actors.counter,
-        &actors.ledger,
-        &actors.caller,
-        &actors.checksum,
+        &chips.counter,
+        &chips.ledger,
+        &chips.caller,
+        &chips.checksum,
     ]
 }
 
-/// A pair with the test actors and the shop, its workflows in its
+/// A pair with the test chips and the shop, its workflows in its
 /// program, installed for JAM with the default heap, and the shop's
 /// upgrade among its preimages: and the shop's program.
-fn with_shop(backend: PvmBackend, actors: &Actors) -> (Paired, Vec<u8>) {
-    let (shop, compact) = (actor("lean"), actor("compact"));
-    let mut all = programs(actors);
+fn with_shop(backend: PvmBackend, chips: &Chips) -> (Paired, Vec<u8>) {
+    let (shop, compact) = (chip("lean"), chip("compact"));
+    let mut all = programs(chips);
     all.extend([shop.as_slice(), compact.as_slice()]);
     let mut paired = Paired::new(backend, &all, POLKAJAM_REFINE_GAS);
-    let mut first = installs(&mut paired, actors);
+    let mut first = installs(&mut paired, chips);
     first.push(install_for(Target::Jam, SHOP, ProgramHash::of(&shop)));
     ran_or_refused(&paired.batch(T0, first).result);
     (paired, shop)

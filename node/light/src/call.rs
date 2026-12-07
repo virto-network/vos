@@ -99,7 +99,7 @@ pub fn scope(space: &[u8; 32], agent: u32, instance: u32, name: &[u8]) -> Option
     Some(Digest::from_bytes(&scope).expect("a compression's words are below p"))
 }
 
-/// The id of the method named `name`, as an actor's handler derives it:
+/// The id of the method named `name`, as a chip's handler derives it:
 /// [`derive_id`] in `vos/method/`.
 pub fn method_id(name: &str) -> u32 {
     derive_id("vos/method/", name)

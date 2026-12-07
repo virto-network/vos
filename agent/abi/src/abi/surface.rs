@@ -4,9 +4,9 @@ use core::ops::RangeInclusive;
 /// its machines' ([`super::precompile`]); a JAM node answers `WHAT`,
 /// and the shims compute in software.
 pub const PRECOMPILES: RangeInclusive<u64> = 0x400..=0x47f;
-/// The actor ABI, which an agent serves; ids it does not serve answer
+/// The chip ABI, which an agent serves; ids it does not serve answer
 /// `WHAT`.
-pub const ACTOR_ABI: RangeInclusive<u64> = 0x500..=0x5ff;
+pub const CHIP_ABI: RangeInclusive<u64> = 0x500..=0x5ff;
 
 /// A VOS node's refine extension: a machine of a program the node
 /// holds, from its pool, at a counter. A host that answers `WHAT` leaves
@@ -53,9 +53,9 @@ pub fn agent(id: u64) -> Option<OnJam> {
     }
 }
 
-/// An actor program's call: the actor ABI or a precompile.
-pub fn actor(id: u64) -> bool {
-    ACTOR_ABI.contains(&id) || PRECOMPILES.contains(&id)
+/// A chip program's call: the chip ABI or a precompile.
+pub fn chip(id: u64) -> bool {
+    CHIP_ABI.contains(&id) || PRECOMPILES.contains(&id)
 }
 
 /// An attestable method's kernel's call: the BLAKE2b or the Poseidon2

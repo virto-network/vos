@@ -11,7 +11,7 @@ node or driver.
 | `check` | Reads every host: architecture, kernel, clock offset, free memory and disk, the data disk's type, CPU and governor, the link's speed, the tools, the user manager, and whether the ports are free. It refuses a host that would make the numbers mislead, and exits 1 if it refuses any host. |
 | `deploy` | Ships the static `vos` and `vos-scale` and the agent's ELF to every host with `rsync`, wipes the nodes' data, makes each node's key, and founds a new space. |
 | `up` | Starts a run: each node and each host's sampler in a `systemd-run --user` unit under a memory cap. The drivers and the coordinator reach each node over its API's QUIC, pinned by its key, so the harness makes no certificates. |
-| `agents` | Creates the `K` ledger shards and `I` idle agents on three nodes each, picked by weight, with the shard actor installed in each, `--creators` of them at once (16); `--identity-rows U` creates the stand-in identity agent on every node and writes its rows; `--representative` creates the space's representative first. |
+| `agents` | Creates the `K` ledger shards and `I` idle agents on three nodes each, picked by weight, with the shard chip installed in each, `--creators` of them at once (16); `--identity-rows U` creates the stand-in identity agent on every node and writes its rows; `--representative` creates the space's representative first. |
 | `drive` | Drives the load model from every driver host while it polls each node's `/stats` and `/agents/*/status`. |
 | `collect` | Copies each host's samples, node log and driver record into the run's directory. |
 | `down` | Stops every unit on every host, by unit name. |
@@ -119,7 +119,7 @@ and one more, the full agent, for the fill:
 
 - **Each agent** is created on three nodes by weight, `Personal` installed
   with its role `homes` declared, and the home's stand-in (the `home` test
-  actor, an agent of its own on three nodes) granted that role; the home
+  chip, an agent of its own on three nodes) granted that role; the home
   then passes a test home's policy (delays in minutes, a 64 MiB quota from
   the first push) and the agent's assignment to a test device, whose sync
   and admin keys are derived from the seed and the agent's index, so the
@@ -196,7 +196,7 @@ Every host, nodes and drivers alike, needs:
 
 The coordinator also needs the repository, built from its root:
 
-    just release build-programs build-test-actors
+    just release build-programs build-test-chips
 
 `just release` builds the static `vos` and `vos-scale` under
 `target/x86_64-unknown-linux-musl/release/`. `deploy` takes them from

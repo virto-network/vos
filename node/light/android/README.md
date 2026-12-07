@@ -21,7 +21,7 @@ nothing of VOS.
 
 | operation | arguments | the chrome shows | answers |
 |---|---|---|---|
-| `enroll` | the space's handle and id, its agents with their identities, the methods the device may prove for (each its guard: `auth` with its scope and `once`, or `owner`), the credential actor's place, its onions (each with its SSH host key) and whether it is onion-only | all of it, to pin, and the source to use | the member's and the owner's digests |
+| `enroll` | the space's handle and id, its agents with their identities, the methods the device may prove for (each its guard: `auth` with its scope and `once`, or `owner`), the credential chip's place, its onions (each with its SSH host key) and whether it is onion-only | all of it, to pin, and the source to use | the member's and the owner's digests |
 | `sign_in` | a pinned auth method's agent, instance and name, and its arguments | the method, its scope and, for a `once` guard, that the call spends the member's one admission there | the node's answer to the `Credentialed` request the facility sent over Tor, and the proving time |
 | `pay` | a pinned owner method (`transfer`), a payee's account and an amount | that it pays from this device's account; the payee and the amount in its own editable form | the node's answer to the transfer, encoded from what the user confirmed, and the confirmed values |
 | `refresh` | none | nothing | the held path dropped, fetched again apart |
@@ -30,7 +30,7 @@ Every proof is a run of one of VOS's stock kernels, `auth` for a sign-in and
 `owner` for a payment, proved under VOS's device format
 (`vos_light::DEVICE_FORMAT`) against the program the kernel's release artifact
 names, which the binding names too. The artifacts (`release/*.device`) are
-built from this tree's credential actor and embedded in the crate (`Stock`);
+built from this tree's credential chip and embedded in the crate (`Stock`);
 a server never sends a kernel, so the secret enters only the stock kernels.
 `just facility-release` writes them anew, and `tests/release.rs` fails while
 they are not this tree's guests'. A proof is allowed the device budget,
@@ -127,7 +127,7 @@ node's artifacts (`release/agent.program`, `release/*-book.package`) are
 embedded, `just facility-release` writes them with the stock kernels', and the
 tests run this tree's personal agent in process (`vos_testkit::personal`), its
 user and phone the shared `Phone` (`vos_light::testing`, this crate's
-`testing` feature). A local actor installed at an earlier release than the app
+`testing` feature). A local chip installed at an earlier release than the app
 carries is upgraded in place.
 
 The flows are `vos_light::space`'s, over a `Host` and a `Prompts`; this crate is
@@ -182,7 +182,7 @@ once the proof is made; the output is zeroized once copied.
 
 ## The tree and time
 
-Each enrollment's tree is read from its credential actor's feed on a jittered
+Each enrollment's tree is read from its credential chip's feed on a jittered
 timer while a session is open, not because a proof is about to be made (but a
 sign-in with no path yet reads it every 5 s for up to a minute, waiting for the
 operator's invitation), and kept beside the enrollment (`<enrollment>.tree`),

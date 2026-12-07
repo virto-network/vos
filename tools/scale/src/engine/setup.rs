@@ -70,12 +70,12 @@ pub(super) fn methods(plan: &Plan, targets: &[Target]) -> Result<Methods, String
         AgentId(first.agent),
         InstanceId(first.instance),
     )
-    .map_err(|error| format!("the shard actor's schema from node {node}: {error}"))?
+    .map_err(|error| format!("the shard chip's schema from node {node}: {error}"))?
     .ok_or("nothing installed in the first shard")?;
     let id = |name: &str| {
         schema
             .method_id(name)
-            .ok_or_else(|| format!("the shard actor has no method {name}"))
+            .ok_or_else(|| format!("the shard chip has no method {name}"))
     };
     Ok(Methods {
         transfer: id("transfer")?,

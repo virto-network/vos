@@ -1,6 +1,6 @@
 //! A personal agent (`Personal`, `agent/personal`) on a node, through its
 //! socket and the onion's mark, beside a home's stand-in (the `home` test
-//! actor) granted its role `homes`: its devices admitted once the home
+//! chip) granted its role `homes`: its devices admitted once the home
 //! assigns it and no key before; its reads for admitted keys alone; admin
 //! calls verified at ingress and their origin checked by the agent, their
 //! evidence stored as signed and checked by a device; a removed device

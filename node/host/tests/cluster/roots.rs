@@ -25,7 +25,7 @@ use crate::common::{
 };
 
 /// The counter's committed map, as its value rows on `node` name it: its
-/// transform is the field's, whichever the SDK's default.
+/// transform is the field's, whichever vos-chip's default.
 fn entries(node: &Node, agent: AgentId) -> MapId {
     let tag = table_tag("entries");
     node.probes()

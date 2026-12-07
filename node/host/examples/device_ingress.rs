@@ -1,5 +1,5 @@
 //! A device proof accepted at a space's ingress (`proving.md` §8), the
-//! host's side: one node of a founded space, the credential actor and the
+//! host's side: one node of a founded space, the credential chip and the
 //! poll installed, a member enrolled; for each round a sign-in to the
 //! poll's `login`, whose guard is the stock `auth` kernel's. The kernel's
 //! release artifact and each round's witness input are written for a
@@ -21,7 +21,7 @@
 //!   the call ran as the member's pseudonym.
 //!
 //! Exits 0 when every round ran. After `just build-programs
-//! build-test-actors`. `tools/phone/scripts/pg2.sh` drives it with a
+//! build-test-chips`. `tools/phone/scripts/pg2.sh` drives it with a
 //! phone.
 
 use std::path::{Path, PathBuf};
@@ -34,7 +34,7 @@ use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_checker::calls::installed;
-use vos_checker::programs::{Programs, actor, method, package, program, program_elf};
+use vos_checker::programs::{Programs, chip, method, package, program, program_elf};
 use vos_light::{DEVICE_FORMAT, DeviceProgram, Prover, ProverConfig, Threads};
 use vos_node::client::{self, Client, Target};
 use vos_node::{Config, Node};
@@ -46,7 +46,7 @@ const POLL: InstanceId = InstanceId(3);
 /// The registrar's role byte, the operator's key holding it.
 const ROLE: u8 = 1;
 const OPERATOR: [u8; 32] = [21; 32];
-/// The space's handle, which the credential actor is founded with.
+/// The space's handle, which the credential chip is founded with.
 const HANDLE: [u8; 32] = [0x42; 32];
 /// The member's secret: a public test value, no device's.
 const SECRET: Words = [
@@ -90,7 +90,7 @@ fn options() -> Options {
     options
 }
 
-/// One node of a founded space, the credential actor founded with
+/// One node of a founded space, the credential chip founded with
 /// [`HANDLE`] and [`SECRET`]'s member enrolled, the poll beside it.
 struct Served {
     _node: Node,
@@ -176,7 +176,7 @@ fn ran(answer: &Response) -> Option<&[u8]> {
 }
 
 impl Served {
-    /// The member's path, as the credential actor serves it now.
+    /// The member's path, as the credential chip serves it now.
     fn path(&self) -> TreePath {
         let not_after = client::time(&self.socket).unwrap() + 60_000;
         let answer = self
@@ -198,7 +198,7 @@ impl Served {
     /// Round `round`'s call of `login`, its claim, and the stock auth
     /// kernel's witness input that proves it under `program`.
     fn round(&self, round: u32, program: &[u8; 32]) -> (Credentialed, Vec<u8>) {
-        let login = method(&actor("poll"), "login");
+        let login = method(&chip("poll"), "login");
         let mut nonce = [0u8; 16];
         nonce[..4].copy_from_slice(&round.to_le_bytes());
         getrandom::getrandom(&mut nonce[4..]).expect("the OS's randomness");
@@ -268,7 +268,7 @@ fn wait_for(path: &Path, wait: Duration) -> Option<Vec<u8>> {
 fn main() {
     let options = options();
     std::fs::create_dir_all(&options.dir).expect("the directory");
-    let elf = std::fs::read(program_elf("vos-credentials")).expect("the credential actor");
+    let elf = std::fs::read(program_elf("vos-credentials")).expect("the credential chip");
     let device =
         vos_light::release::device(&elf, "auth").expect("the stock kernel's release artifact");
     let program = DeviceProgram::from_release(&device).expect("the kernel's program");

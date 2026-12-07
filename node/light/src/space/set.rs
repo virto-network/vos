@@ -249,7 +249,7 @@ impl<H: Host> Personal<H> {
     /// by the follow that read it (`Personal::forget`): the group's MLS
     /// state, the key archive and `R`'s share, the kit's state, the home,
     /// the agent, the admin key's public half, every flow's state and the
-    /// local actors' rows go with the store; the secret source's key and
+    /// local chips' rows go with the store; the secret source's key and
     /// the label stay, as at a fresh install. The other devices commit the
     /// removal, as any matured one. The leave posted but not read through,
     /// the space stays held and the flow answers `Unreachable`: the next

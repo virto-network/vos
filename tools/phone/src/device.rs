@@ -121,7 +121,7 @@ fn masks() -> MaskRng {
 }
 
 /// The stock kernels' reference arguments, as the build computed them from
-/// the credential actor's ELF; empty without it.
+/// the credential chip's ELF; empty without it.
 static AUTH_INPUT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/auth.input"));
 static OWNER_INPUT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/owner.input"));
 

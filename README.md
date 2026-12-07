@@ -9,10 +9,16 @@ Kreivo's spaces pallet). Members act through credentials: a phone proves
 it holds a member's secret, and the space learns a scoped, anonymous
 origin rather than who the member is.
 
+A **chip** is a portable, executable program that holds state, operations
+and workflows, extending what an agent can do: an agent runs the chips
+installed in it. A chip's instances follow the actor model, with the agent
+as their runtime: an instance's state is private to it, changed only by its
+own handlers, and reached by messages (`call`, `send`, `request`).
+
 ## Design
 
 - [`docs/design/core-model.md`](docs/design/core-model.md): agents,
-  actors, execution, state, replication, the JAM integration, the
+  chips, execution, state, replication, the JAM integration, the
   performance budgets and the scale test.
 - [`docs/design/proving.md`](docs/design/proving.md): the proof layers,
   formats, masking, verifiers, roots and anchors, and the mobile device
@@ -41,17 +47,17 @@ origin rather than who the member is.
 
 - `pvm/`: the PVM.
   - `runtime` (interpreter and recompiler), `compiler` (RISC-V ELF to
-    PVM), `program` (the standard-program format), `codec`, `abi` (the
-    actor ABI: the host calls, the identifiers, the key layout, the
-    schema, an install's records, a step's result, the messages between
-    agents and the credential tree) and `tree` (the committed maps'
+    PVM), `program` (the standard-program format), `codec`, `abi` (what a
+    program and the tools that derive and prove it agree on: its ids, its
+    schema, its derivation's and its kernels' records, the credential tree
+    and the JAM invocation's arguments) and `tree` (the committed maps'
     Merkle tree).
   - `precompiles` (the guests' precompile shims), `poseidon2` (the
     Poseidon2-M31 permutation) and `anchor` (a space's identity, windows
     and roots, as a venue knows them).
   - `guest/`: the guest toolchain; `bench`: benches and cross-host checks.
 - `proof/`: the proving stack ([`proof/README.md`](proof/README.md)):
-  `prover` (the segment AIR, a run traced and proved, the device's chips
+  `prover` (the segment AIR, a run traced and proved, the device's AIR chips
   and the segment's native verifier),
   `recursion-air` (the recursion AIR's bodies), `recursion` (leaves,
   folds, the wrap, the masked prover), `wrap-verifier` (the wrap's
@@ -60,17 +66,19 @@ origin rather than who the member is.
   the golden fixtures, the verifier kit (`kit`), the fuzz targets and
   their corpora, and the stack's test helpers (`testkit`).
 - `agent/`: the agent side.
-  - `wire` (the node's formats and the stock actors' messages), `sdk`
-    and `sdk-macros` (`#[actor]`, `#[messages]`), `testkit` (the tests'
+  - `abi` (the chip ABI: the host calls, the key layout, an install's
+    records, a step's result, the messages between agents), `wire` (the
+    node's formats and the stock chips' messages), `chip` and
+    `chip-macros` (`#[chip]`, `#[messages]`), `testkit` (the tests'
     world of agents, and the reference model of the default agent).
   - The guest programs, listed in [`programs.toml`](programs.toml):
     `default` (the default agent), `representative`, `credentials`,
     `personal`, `payments`, `homes`, `credential-book`, `device-book`;
-    and `test-actors`.
+    and `test-chips`.
 - `node/`: the node, and the light node.
   - `host` (storage, the leader loops, the API), `exec` (the agent
     program's runs, which the node and the light node share), `light` (the
-    light node: local actors over its own store, and the device library,
+    light node: local chips over its own store, and the device library,
     a member's proven calls), `api` (the binary API), `prover` (the
     leader's prover worker), `venue` (anchoring and submitting
     statements), `cli` (the `vos` command).
@@ -113,7 +121,7 @@ CI: the hooks (`just install-hooks`) run `fmt-check` before a commit and
 
 | tier | runs | when |
 |---|---|---|
-| `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them, a change of a guest the testkit loads counting as the testkit's; it builds only the guests its tests run (the agent's programs, the test actors, the venues' refine programs) | after every edit, before a push; minutes, warm |
+| `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them, a change of a guest the testkit loads counting as the testkit's; it builds only the guests its tests run (the agent's programs, the test chips, the venues' refine programs) | after every edit, before a push; minutes, warm |
 | `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks and faults, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile; the node's crash harnesses with `cargo test`), the doc tests, the suites outside the workspace (the gateway's onion and SSH ports with the demo, the light node's Tor client, the `vos.credential` facility), the reads at a cut and the slow fault runs | before a step's commit lands |
 | `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the agent's kernels proved, the leakage tests, the carrier audit), the bench's proving tests, the release binary's scan, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | at a milestone, `full` before a release; under a 12 GiB memory cap |
 
@@ -151,7 +159,7 @@ Beside the tiers:
 
 `gate` writes outside the checkout: `/tmp/vos-checkout` (a symbolic link
 to the checkout, from which the Wasm blob, the agent's programs and the
-test actors are built so their bytes are the same from any checkout) and
+test chips are built so their bytes are the same from any checkout) and
 `/tmp/vos-checkout.lock`. Another user's entry there blocks the build,
 and the recipe names that user.
 

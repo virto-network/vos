@@ -1,5 +1,5 @@
 //! The personal agent's wire types (`light-node.md` §3.3–§3.7): what its
-//! actor, `Personal`, takes and answers, and what devices compute to talk
+//! chip, `Personal`, takes and answers, and what devices compute to talk
 //! to it.
 //!
 //! The agent orders the device group's commits, stores the user's sealed

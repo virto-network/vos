@@ -7763,6 +7763,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-chip-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.118",
+ "vos-agent-abi",
+]
+
+[[package]]
 name = "vos-exec"
 version = "0.1.0"
 dependencies = [
@@ -7997,16 +8007,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-sdk-macros"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.118",
- "vos-agent-abi",
-]
-
-[[package]]
 name = "vos-testkit"
 version = "0.1.0"
 dependencies = [
@@ -8033,9 +8033,9 @@ name = "vos-wire"
 version = "0.1.0"
 dependencies = [
  "vos-agent-abi",
+ "vos-chip-macros",
  "vos-pvm-codec",
  "vos-pvm-precompiles",
- "vos-sdk-macros",
  "vos-tree",
 ]
 

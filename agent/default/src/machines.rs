@@ -1,4 +1,4 @@
-//! Inner machines: an actor's program or a kernel, from the node's pool
+//! Inner machines: a chip's program or a kernel, from the node's pool
 //! (`instantiate`) or built here from its blob (the loader), which a JAM
 //! node's preimages supply.
 //!

@@ -14,8 +14,8 @@
 //! `Busy` before its proof is decoded.
 //!
 //! **The kernel:** the stock `auth` and `owner` of the agent's credential
-//! actor, whose checks run here (auth's scope, its root fresh in the
-//! ring, `once`), or a device kernel of the method's own actor, whose
+//! chip, whose checks run here (auth's scope, its root fresh in the
+//! ring, `once`), or a device kernel of the method's own chip, whose
 //! claim its handler checks at apply. Its program is one this node
 //! computes from a release of the installed kernel
 //! ([`vos_pvm_device::Program::from_kernel`], kept per release), its
@@ -149,7 +149,7 @@ impl DevicePrograms {
 struct Front {
     space: SpaceId,
     guard: CredentialGuard,
-    /// The kernel the guard names, a method of its actor.
+    /// The kernel the guard names, a method of its chip.
     kernel: MethodId,
     window: Vec<DeviceRelease>,
     /// The node's clock the expiry was checked at, which the root's
@@ -441,13 +441,13 @@ impl Inner {
         if !shaped {
             return Err(CredentialRefusal::Kind.into());
         }
-        // A stock kernel is the credential actor's; a kernel guard's, the
-        // method's own actor's.
+        // A stock kernel is the credential chip's; a kernel guard's, the
+        // method's own chip's.
         let (name, stock) = guard.kernel();
         let kernels = match stock {
             false => record,
             true => read::<InstanceId>(snapshot, agent, &keys::credentials())?
-                .map(|actor| installed(snapshot, agent, actor))
+                .map(|chip| installed(snapshot, agent, chip))
                 .transpose()?
                 .flatten()
                 .ok_or(CredentialRefusal::Kind)?,
@@ -617,10 +617,10 @@ fn installed(
         .and_then(|bytes| Installed::decode_exact(unstored(&bytes)?)))
 }
 
-/// That `root` is in the credential actor's ring and fresh at `now`, the
+/// That `root` is in the credential chip's ring and fresh at `now`, the
 /// node's clock the call's expiry was checked at: `RootUnknown`
 /// (retryable) when the ring does not hold it or the agent has no
-/// credential actor; `RootStale` when it was superseded more than
+/// credential chip; `RootStale` when it was superseded more than
 /// [`defaults::ROOT_GRACE_MS`] before. Judged by the clock, not this
 /// replica's latest batch time, which an idle space leaves behind: an
 /// expiry at most the horizon past it puts apply's time
@@ -634,13 +634,13 @@ fn fresh(snapshot: &Snapshot, agent: AgentId, root: &[u8; 32], now: u64) -> Resu
     })
 }
 
-/// The ring of `agent`'s credential actor, if it has one.
+/// The ring of `agent`'s credential chip, if it has one.
 pub(crate) fn ring(snapshot: &Snapshot, agent: AgentId) -> Result<Option<Ring>, Fault> {
-    let Some(actor) = read::<InstanceId>(snapshot, agent, &keys::credentials())? else {
+    let Some(chip) = read::<InstanceId>(snapshot, agent, &keys::credentials())? else {
         return Ok(None);
     };
     Ok(snapshot
-        .get(agent, &credentials::ring_key(actor))?
+        .get(agent, &credentials::ring_key(chip))?
         .and_then(|bytes| Ring::decode_exact(unstored(&bytes)?)))
 }
 

@@ -100,10 +100,10 @@ struct AgentsArgs {
     /// them when not 0.
     #[arg(long, default_value_t = 0)]
     identity_rows: u64,
-    /// The actor installed in each (`just build-test-actors`): the shard
-    /// actor by default.
+    /// The chip installed in each (`just build-test-chips`): the shard
+    /// chip by default.
     #[arg(long)]
-    actor: Option<PathBuf>,
+    chip: Option<PathBuf>,
     #[arg(long, default_value_t = 1)]
     instance: u32,
     /// Create the space's representative first, with its package.
@@ -131,7 +131,7 @@ struct PersonalArgs {
     /// `Personal`'s ELF (`just build-programs`).
     #[arg(long)]
     personal_elf: Option<PathBuf>,
-    /// The home's stand-in, the `home` test actor (`just build-test-actors`).
+    /// The home's stand-in, the `home` test chip (`just build-test-chips`).
     #[arg(long)]
     home_elf: Option<PathBuf>,
     /// Personal agents created at once.
@@ -146,9 +146,10 @@ impl PersonalArgs {
             personal: self.personal_elf.clone().unwrap_or_else(|| {
                 guest("agent/programs/target/riscv64em-vos/release/vos-personal.elf")
             }),
-            home: self.home_elf.clone().unwrap_or_else(|| {
-                guest("agent/test-actors/target/riscv64em-vos/release/home.elf")
-            }),
+            home: self
+                .home_elf
+                .clone()
+                .unwrap_or_else(|| guest("agent/test-chips/target/riscv64em-vos/release/home.elf")),
             seed,
             creators: self.personal_creators,
         })
@@ -295,7 +296,7 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
-    /// Create agents by weight and install an actor in each.
+    /// Create agents by weight and install a chip in each.
     Agents(AgentsArgs),
     /// Drive a load from the driver hosts while polling every node.
     Drive {
@@ -354,7 +355,7 @@ enum Command {
         #[arg(long)]
         identity: bool,
         #[arg(long)]
-        actor: Option<PathBuf>,
+        chip: Option<PathBuf>,
         #[arg(long)]
         representative: bool,
         #[arg(long)]
@@ -410,25 +411,25 @@ fn artifacts(args: DeployArgs) -> deploy::Artifacts {
 }
 
 fn agents_request(args: &AgentsArgs) -> (PathBuf, Option<PathBuf>) {
-    let actor = args
-        .actor
+    let chip = args
+        .chip
         .clone()
-        .unwrap_or_else(|| guest("agent/test-actors/target/riscv64em-vos/release/shard.elf"));
+        .unwrap_or_else(|| guest("agent/test-chips/target/riscv64em-vos/release/shard.elf"));
     let representative = args
         .representative
         .then(|| guest("agent/programs/target/riscv64em-vos/release/vos-representative.elf"));
-    (actor, representative)
+    (chip, representative)
 }
 
 fn make_agents(inventory: &Inventory, args: &AgentsArgs, run: Option<&Run>) -> Result<(), String> {
-    let (actor, representative) = agents_request(args);
+    let (chip, representative) = agents_request(args);
     agents::create(
         inventory,
         &agents::Request {
             count: args.count,
             idle: args.idle,
             identity_rows: args.identity_rows,
-            actor: &actor,
+            chip: &chip,
             instance: args.instance,
             representative: representative.as_deref(),
             seed: args.seed,
@@ -603,7 +604,7 @@ fn run(cli: Cli) -> Result<(), String> {
             idle,
             creators,
             identity,
-            actor,
+            chip,
             representative,
             label,
             no_deploy,
@@ -639,7 +640,7 @@ fn run(cli: Cli) -> Result<(), String> {
                         count: shards,
                         idle,
                         identity_rows: if identity { load.users } else { 0 },
-                        actor,
+                        chip,
                         instance: 1,
                         representative,
                         seed: load.seed,

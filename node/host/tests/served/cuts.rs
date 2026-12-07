@@ -33,7 +33,7 @@ use vos_agent_abi::records::unstored;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, WindowClock};
 use vos_checker::calls::install_at_leader;
-use vos_checker::programs::{actor, method, package, table_tag};
+use vos_checker::programs::{chip, method, package, table_tag};
 use vos_checker::{ANSWERED, Mode, cuts, replicated, wait_until};
 use vos_node::roots;
 use vos_node::store::Snapshot;
@@ -104,7 +104,7 @@ impl Cuts {
     /// Rewrite rows of `agent`'s reader's committed map until `done`, in a
     /// session of its own, started again whenever the agent refuses it.
     fn write(&self, cluster: &Cluster, agent: AgentId, done: &AtomicBool) {
-        let set_entries = method(&actor("reader"), "set_entries");
+        let set_entries = method(&chip("reader"), "set_entries");
         let mut name = 0u128;
         let mut session = None;
         let mut sequence = 0;
@@ -152,7 +152,7 @@ impl Cuts {
     /// Start reads of `agent`'s reader at their window's cut until `done`,
     /// a few a window, each in a session of its own's next request.
     fn read(&self, cluster: &Cluster, agent: AgentId, done: &AtomicBool) {
-        let sum_noted = method(&actor("reader"), "sum_noted");
+        let sum_noted = method(&chip("reader"), "sum_noted");
         let mut tag = 0u64;
         let mut name = 0u128;
         let mut session = None;

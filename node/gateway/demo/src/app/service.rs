@@ -244,7 +244,7 @@ pub(super) fn payment_error(detail: &[u8]) -> String {
 
 fn credential_error(detail: &[u8]) -> String {
     CredentialError::decode_exact(detail).map_or_else(
-        || "the credential actor refused".into(),
+        || "the credential chip refused".into(),
         |error| format!("{error:?}"),
     )
 }

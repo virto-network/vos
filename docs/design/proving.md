@@ -64,7 +64,7 @@ proofs a phone makes. The recursion AIR's own design is
 ## 2. What the research found
 
 - **Verifying a raw segment on JAM is not viable.**
-  - A segment's AIR is wide: 26 chips and about 8,000 columns (§3.2).
+  - A segment's AIR is wide: 26 AIR chips and about 8,000 columns (§3.2).
     The page-Merkle boundary and BLAKE2b's chips are a large share of
     any shape that holds them.
   - Verify gas is linear in columns. The best measured segment verify
@@ -80,14 +80,14 @@ proofs a phone makes. The recursion AIR's own design is
   - In a Wasm runtime it takes 23M instructions, about 1.7 ms. On Kreivo
     a proof is about 0.3% of a block's weight, and its bytes bind first.
 - **Recursion works on StarkWare's design** [measured on their stack]:
-  - one of our chips' constraints compiled to circuit gates automatically
+  - one of our AIR chips' constraints compiled to circuit gates automatically
     and verified in-circuit;
   - a 2-to-1 fold node took 10.5–18.7 s and 5.3–9.0 GiB.
   - Their stack's costs come from its Blake2s gates: folds at 1.4–2.1× a
     segment's proving, and a floor of 2^20 rows on every circuit (its XOR
     table).
   - Our own narrow recursion AIR (`recursion-air.md`) has 458 columns,
-    built from counts measured on our chips. It verifies the window
+    built from counts measured on our AIR chips. It verifies the window
     kernel's segment in 33.2M cells, **0.16× the segment's own proving**
     (0.054× at the 131k cut) [model]. Its fold converges at once.
   - A recursion AIR built wide, laying a child's columns out as columns,
@@ -241,10 +241,10 @@ attribution). Its full design is `recursion-air.md`.
     chip (one permutation a row, its 64 input bytes read and 32 output
     bytes written through the memory ledger, each input word
     range-checked below p, so a call the live PVM traps has no proof), an
-    optional chip at index 2 of the segment's 26 (`SEGMENT_CHIPS`). Node
+    optional AIR chip at index 2 of the segment's 26 (`SEGMENT_CHIPS`). Node
     kernels may make the call; `derive` admits it in every kernel;
-  - **the Poseidon2 chip's shape classes** [decided]: a kernel
-    holding the chip takes (12, 8), (15, 8) and (12, 17), its third class
+  - **the Poseidon2 AIR chip's shape classes** [decided]: a kernel
+    holding the AIR chip takes (12, 8), (15, 8) and (12, 17), its third class
     at 17 pages, since at 24 its leaf passes 2^17 `qm31` rows beside
     BLAKE2b's chips; a kernel without the chip keeps 24 pages. One step
     touching more pages than its largest class (a witness-input read past
@@ -388,12 +388,12 @@ attribution). Its full design is `recursion-air.md`.
   - **The kernel leaf fits.** At 40 queries over the window kernel's
     shape, its leaf is 55,455 / 99,485 / 44,040 rows under format 41 (its
     logical right shifts multiply, so its shape holds no DIVREM)
-    [measured], 15% of `p2` spare; every test actor's kernel's classes fit
+    [measured], 15% of `p2` spare; every test chip's kernel's classes fit
     within 57,825 / 129,629 / 46,040 [model, the derivation's bound]. A
-    kernel holding the Poseidon2 chip beside BLAKE2b's takes the chip's
+    kernel holding the Poseidon2 AIR chip beside BLAKE2b's takes its
     classes (§3.2; at 24 pages its leaf would pass 2^17 `qm31` rows, about
     135k): built, 59,105 / 99,904 / 47,920 at (15, 8) and 59,145 / 105,859
-    / 47,240 at (12, 17) [measured], and every test actor's kernel, the
+    / 47,240 at (12, 17) [measured], and every test chip's kernel, the AIR
     chip added, within 63,637 / 111,167 / 51,520 [model]. Over the
     window kernel's 8,009-column shape before the two cuts, at 40 queries,
     its `p2` was 57,700 rows [measured]; at 44 queries it would have been
@@ -405,7 +405,7 @@ attribution). Its full design is `recursion-air.md`.
     cells). The fold's shape is kept [decided]: changing it moves the
     fold-circuit hash and every venue's pinned wrap (§6). A per-program
     CPU (§9) narrows every leaf; a 4-way split of the CPU by opcode family
-    would pass 2^16 `p2` rows on a kernel holding the Poseidon2 chip
+    would pass 2^16 `p2` rows on a kernel holding the Poseidon2 AIR chip
     (66,254) [model].
   - A fold uses under half of the shape, so a child could grow by about
     3,200 columns before the fold outgrows it.
@@ -613,10 +613,10 @@ pub struct Statement {
   transition: a proof's format number selects its channel and parameters
   from the registry (A.4). The statement id leaves the format out, so the
   transition is not a replay (above).
-- **The crates,** under `proof/`, but `anchor`, which the actor ABI
+- **The crates,** under `proof/`, but `anchor`, which the agent ABI
   re-exports, under `pvm/`:
   - `prover` (`vos-pvm-prover`): the segment AIR, a run traced and
-    proved, the device's chips and the segment's native verifier;
+    proved, the device's AIR chips and the segment's native verifier;
   - `recursion` (`vos-pvm-recursion`): the recursion prover and its
     `Context`;
   - `recursion-air` (`vos-pvm-recursion-air`): the components'
@@ -787,13 +787,13 @@ last for decades.**
 ## 5. Masking [built: formats 39 and 47]
 
 - **Where:** the final wrap (39) and device proofs (47): the masking is generic over the component set and the
-  channel. The device's chips mask (`vos_pvm_prover::masked`): each chip's
+  channel. The device's AIR chips mask (`vos_pvm_prover::masked`): each one's
   blinding fraction joins its last batch of fractions, so masking adds no
-  column and no degree to any chip; the claimed sum the public values fix
+  column and no degree to any AIR chip; the claimed sum the public values fix
   (DeviceIoChip's) stays unblinded; the fixed tables pad by
-  repeating their entries with no multiplicity; every chip pads to four
+  repeating their entries with no multiplicity; every AIR chip pads to four
   times its `h`. The device shape proves them masked against its program
-  (`vos_pvm_device::masked`): the program's chips mixed after the
+  (`vos_pvm_device::masked`): the program's AIR chips mixed after the
   header, its log sizes pinned, the io-hash the one public sum. Node
   segment, leaf and fold proofs stay unmasked, in the prover role, as the
   witness rows do.
@@ -1031,7 +1031,7 @@ last for decades.**
   (`vos_anchor::venue`) as Kreivo's pallet does; accepted program ids are constants
   changed by redeploy; a statement rides in its `Submit` item's payload
   and its proof as the item's extrinsic, since JAM-NP's CE 133 bounds the
-  package at 204,802 bytes. An actor in the default agent cannot host
+  package at 204,802 bytes. A chip in the default agent cannot host
   it: `MAX_HANDLER_GAS` 100M, a 512 KiB program cap, 2 KiB messages, no
   preimage access.
 - **The JAM client is development tooling** [decided]: VOS ships the
@@ -1158,14 +1158,14 @@ removes a state, at the cost named where it is stated (§11).
     JAM's node at `0x03` [decided]. `RootKind { Space = 0 }`; 1 is
     reserved for a Poseidon2 kind, which the cross-space credential will
     take (§8). The in-space credential's tree needs none: it lives in its
-    actor's rows, and only its space's ingress reads it.
+    chip's rows, and only its space's ingress reads it.
 
 ## 8. Mobile [built: the device profile and the stock kernels]
 
 Device-held secrets with hash credentials come first; standard
 signatures need chips and come after (part 3). Every device statement is
 a device kernel proved under the device profile (format 47): the stock
-`auth` and `owner` kernels, and any actor's own (`light-node.md` §4). The
+`auth` and `owner` kernels, and any chip's own (`light-node.md` §4). The
 phone's budgets for a statement under the device profile: at most 1.0 s,
 1 GiB of peak resident memory and a 1.5 MiB proof, verified on the phone
 and accepted at a space's ingress, its verify at ingress at most 40 ms on
@@ -1177,14 +1177,14 @@ pending, the phone sessions'.
 **1. The credential values and the stock kernels** [built]. The stock
 kernels prove facts about a device secret `s`, and a space's ingress
 verifies them. This section pins what they hash, the tree they read and
-the secret's derivation; the actor keeping the tree, the request,
+the secret's derivation; the chip keeping the tree, the request,
 ingress's checks and the origins are `identity-and-authority.md` §5–§7.
 
 **The hash is one function,** Poseidon2-M31's compression `C(l, r)`: the
 first 8 words of the width-16 permutation (4 + 4 full rounds, 14 partial,
 `vos-pvm-poseidon2`'s constants) of `l ‖ r`, each half 8 words, with no
 feed-forward. The `0x402` host call computes exactly `C`, so the
-actor's tree, the node and the phone agree word for word. `C` is a
+chip's tree, the node and the phone agree word for word. `C` is a
 pseudo-compression (a preimage is one inverse permutation when both
 halves are free): safe in these fixed-depth trees and tagged chains, not
 a general two-input commitment for a kernel (`proof/SECURITY.md`).
@@ -1202,7 +1202,7 @@ a general two-input commitment for a kernel (`proof/SECURITY.md`).
 
 | value | definition | where it lives |
 |---|---|---|
-| `member(s)` | `C(T(member), s)` | the credential actor's tree, under a leaf |
+| `member(s)` | `C(T(member), s)` | the credential chip's tree, under a leaf |
 | `owner(s)` | `C(T(owner), s)` | a ledger row's owner |
 | `leaf(m)` | `C(T(leaf), m)` | the tree, at the member's slot |
 | a node | `C(left, right)` | the tree |
@@ -1236,8 +1236,8 @@ first, is 1 when the level-`l` node is a right child. No leaf equals
 `E_0` but with a preimage of `C`, so an empty slot proves nothing. An
 enrollment costs 33 calls of `C`, the leaf and 32 levels; a revocation 32.
 
-**The stock kernels** (the credential actor's `auth` and `owner`, written
-with the SDK, `vos_sdk::p2`; `light-node.md` §4.2): each claim is SCALE
+**The stock kernels** (the credential chip's `auth` and `owner`, written
+with vos-chip, `vos_chip::p2`; `light-node.md` §4.2): each claim is SCALE
 words of 32 bytes, the call's `binding` last, which the kernel carries
 without reading; the claims carry no kind byte, the guard naming the
 kernel.
@@ -1266,7 +1266,7 @@ kernel.
   nullifier's outer compression, so the kernel hashes it; `binding` is
   read by no instruction, bound through the io-hash.
 - **The program id** of each is its device program's (below, *The device
-  program*), from the credential actor's release; the binding names it,
+  program*), from the credential chip's release; the binding names it,
   so a proof under one kernel authorizes nothing under another.
 - **Their cost** is the device profile's (below) and `light-node.md`
   §4.4's: on the phone a sign-in in about 0.6 s, a proof of about 0.88 MB.
@@ -1437,7 +1437,7 @@ impl TreeKeeper {
   the phone.
 
 **No Poseidon2 root kind for the in-space credential** [decided]: the
-credential tree lives in the actor's own rows,
+credential tree lives in the chip's own rows,
 hashed through `0x402`, and no venue checks a Poseidon2 root. `RootKind`
 1 stays reserved for the cross-space credential, which will prove its
 root's place under `S_w` by a BLAKE2b path outside the proof, its issuer
@@ -1570,9 +1570,9 @@ same statement under BLAKE2b's io-hash [measured, Fairphone 6,
   = 1 << 33` in its method word beside `READS_SERVED`, its schema kind
   `Device`; it takes no `&self` (a device reads no root and no node serves
   it rows) and is not `venue_bound` (no venue judges its statement); its
-  end is `vos_sdk::device::DeviceReturn`, which writes `E` once, in place,
+  end is `vos_chip::device::DeviceReturn`, which writes `E` once, in place,
   and `H_io` (a device kernel always returns its parts, however few). A
-  `proven = k` guard must name one of the actor's, or a stock kernel,
+  `proven = k` guard must name one of the chip's, or a stock kernel,
   else the macro refuses, and the schema's validation checks it again. The derivation admits
   `0x402` in any kernel and refuses `0x400` in a marked one, naming the
   chain of functions that reaches it; it refuses a mark its schema kind
@@ -1611,7 +1611,7 @@ same statement under BLAKE2b's io-hash [measured, Fairphone 6,
   entry: `device_chips_of_code` adds BLAKE2b and the AND table for any
   reachable call, and the derivation keeps everything a relocation
   reaches. So nothing a device kernel reaches may call `compute_io_hash`,
-  the SDK's node ends (`attested`, `attested_output`) or
+  vos-chip's node ends (`attested`, `attested_output`) or
   the credential tree's BLAKE2b helpers (`vos_abi::credentials::tag_word`,
   `vos_wire::credentials`' `scope` and `Bound::digest`); a kernel takes
   the tags as `Tag::word()`'s constants.
@@ -1619,7 +1619,7 @@ same statement under BLAKE2b's io-hash [measured, Fairphone 6,
   device chips to neither BLAKE2b's nor the AND table's
   (`device_kernel::a_device_kernels_shape_holds_no_blake2b`).
 
-**The lean kernel** [built; the `device` test actor's `auth`]: the auth
+**The lean kernel** [built; the `device` test chip's `auth`]: the auth
 statement in 1,722 steps, under 2^11, which a gate holds, so the CPU sits
 at 2^11 rows [measured, 2026-10-31]. Its arguments are read where the witness input
 left them (a pointer decoded in place, no copy; the siblings first, so
@@ -1724,7 +1724,7 @@ the derivation's `references`), each size raised by its headroom
 (`Program::from_kernel`, the reference a `ReferenceProgram`, distinct
 from the `ReferenceArguments` a test sizes a program on,
 `Program::sized_for`); the stock kernels' reference is auth's public
-reference statement (`vos_sdk::p2::reference`, and `auth_reference` in
+reference statement (`vos_chip::p2::reference`, and `auth_reference` in
 the hand-lean test kernel's layout: a fixed, public secret's member at
 slot 0 of the empty tree, a fixed scope and binding), so every node computes one
 program from the installed kernel's release, and a release build the
@@ -1760,7 +1760,7 @@ words, the binding last, and whose output is empty. Ingress takes the
 claim from the request, recomputes the io-hash, verifies the proof under
 its format against the device program the node computes from the
 installed kernel the guard names (above), runs a stock kernel's checks
-(`identity-and-authority.md` §5), and logs the claim, which an actor
+(`identity-and-authority.md` §5), and logs the claim, which a chip
 kernel's handler judges at apply. The trace is witness-independent: the
 prover pads every chip to the program id's log sizes and fails on a run
 past them, and the stock auth kernel walks its path with selects.
@@ -1795,7 +1795,7 @@ x86's [measured, Pixel 1, 2026-11-09]. The gates are the Fairphone 6's;
 this is the floor of an older phone.
 
 **What brought it there,** each lever measured on the phone (the auth
-statement over the credential actor's Poseidon2 tree, masked, blowup 4,
+statement over the credential chip's Poseidon2 tree, masked, blowup 4,
 47 queries, PoW 16, automatic threads, the median) [measured, Fairphone
 6, 2026-10-27 to 2026-10-31]:
 
@@ -2164,7 +2164,7 @@ its hex, its `Debug` list and, for a number, its digits and byte orders:
   files and the wrap's randomness, which no carrier may hold;
 - **the proven calls** (`node/host/tests/carriers/credentials.rs`):
   a member's calls proved by the device library under the stock kernels
-  and an actor's own, sent over the node API's socket and a gateway over
+  and a chip's own, sent over the node API's socket and a gateway over
   QUIC, refused at ingress in each way a device meets;
   needles the member's device secret (its source's output, `w`, `s` and
   each word, the nullifier's key, their hashes, a device kernel's

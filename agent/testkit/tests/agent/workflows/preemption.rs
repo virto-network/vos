@@ -364,7 +364,7 @@ fn requests_progress_beside_large_computations() {
         let start = flows.start("grind", (276_480u32, 3u32));
         flows.unmodelled(1, vec![start]);
     }
-    let increment = flows.actors.method(COUNTER, "increment");
+    let increment = flows.chips.method(COUNTER, "increment");
     let mut steps = [0; 2];
     for _ in 0..6 {
         let mut inputs = vec![flows.sweeping(1)];

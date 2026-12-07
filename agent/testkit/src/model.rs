@@ -1,11 +1,11 @@
-//! The reference model of the default agent: a native host for actor
-//! programs, which runs them on the PVM interpreter and serves the actor
+//! The reference model of the default agent: a native host for chip
+//! programs, which runs them on the PVM interpreter and serves the chip
 //! ABI against in-memory state, with the default agent's semantics.
 //!
 //! It is the model for the agent's differential test, so it shares no
 //! overlay, dispatch or enforcement code with the agent: only the wire
 //! definitions in `vos_wire`. It models no merge lane: an operation on a
-//! merge field's rows traps here, so an actor's merge fields are tested on
+//! merge field's rows traps here, so a chip's merge fields are tested on
 //! the light node (`vos-light`).
 
 mod closes;
@@ -158,7 +158,7 @@ impl Model {
         }
     }
 
-    /// Install an actor program for a VOS node ([`Model::install_for`]).
+    /// Install a chip program for a VOS node ([`Model::install_for`]).
     pub fn install(
         &mut self,
         instance: InstanceId,
@@ -169,7 +169,7 @@ impl Model {
         self.install_for(Target::Vos, instance, program, kernels, roles)
     }
 
-    /// Install an actor program, which holds its handlers and workflows,
+    /// Install a chip program, which holds its handlers and workflows,
     /// for `target`, binding its attestable methods to their kernels and
     /// its role names to role bytes. Refused for another target than the
     /// agent's, which its first install names, and past the target's limits
@@ -201,7 +201,7 @@ impl Model {
     }
 
     /// Install what an ELF derived ([`crate::programs::derived`]) for `target`:
-    /// its actor's program, its kernels, and the pages of its heap its
+    /// its chip's program, its kernels, and the pages of its heap its
     /// program leaves out, which its workflows map.
     pub fn install_derived(
         &mut self,
@@ -232,7 +232,7 @@ impl Model {
             (space, clock),
             target,
             instance,
-            &derived.actor,
+            &derived.chip,
             derived.heap,
             &kernels,
             roles,
@@ -655,7 +655,7 @@ pub fn device_parts(returned: &[u8], io_hash: &[u8; 32]) -> Option<KernelReturn>
         .filter(|parts| parts.device_io_hash().as_ref() == Some(io_hash))
 }
 
-/// The device test actor's `auth` statement over a credential tree: its
+/// The device test chip's `auth` statement over a credential tree: its
 /// witness input (the siblings, the secret, the slot, then its claim: the
 /// kind byte, `map_root`, `scope`, `nullifier` and `binding`) and its
 /// public arguments, those last 129 bytes.
@@ -699,7 +699,7 @@ pub fn device_auth_arguments(seed: u32, slot: u32, filled: &[usize]) -> (Vec<u8>
 /// siblings, the slot as eight little-endian bytes, the secret, then the
 /// claim: `map_root`, `scope`, `nullifier` and `binding`) and its public
 /// arguments, the claim's 128 bytes.
-pub fn device_sdk_auth_arguments(seed: u32, slot: u32, filled: &[usize]) -> (Vec<u8>, Vec<u8>) {
+pub fn device_chip_auth_arguments(seed: u32, slot: u32, filled: &[usize]) -> (Vec<u8>, Vec<u8>) {
     let (lean, public) = device_auth_arguments(seed, slot, filled);
     let (siblings, rest) = lean.split_at(1024);
     let (secret, _) = rest.split_at(32);
@@ -713,8 +713,8 @@ pub fn device_sdk_auth_arguments(seed: u32, slot: u32, filled: &[usize]) -> (Vec
 /// An owner kernel's arguments for the secret `seed` gives (word `i` is
 /// `seed + 7,919·i`): its witness input (the secret, then the claim:
 /// `owner = C(T(owner), s)` and a binding) and its public arguments, the
-/// claim's 64 bytes. The stock `owner` kernel and the `sdk-device` test
-/// actor's `owner_lean` both read it.
+/// claim's 64 bytes. The stock `owner` kernel and the `chip-device` test
+/// chip's `owner_lean` both read it.
 pub fn device_owner_arguments(seed: u32) -> (Vec<u8>, Vec<u8>) {
     use vos_agent_abi::credentials::{Tag, compress, digest};
     let secret: [u32; 8] = core::array::from_fn(|i| seed + 7_919 * i as u32);

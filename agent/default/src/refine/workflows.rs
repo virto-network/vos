@@ -1,7 +1,7 @@
 //! Workflows: their table and their steps.
 //!
 //! A workflow's record (`keys::workflow`) holds its program, its
-//! instance's actor program, which routes its method, its owner, state and
+//! instance's chip program, which routes its method, its owner, state and
 //! snapshot ([`super::snapshots`]). A workflow that has not ended pins its
 //! program and counts toward the agent's live workflows; every
 //! workflow has exactly one row in the due index, at its next step's time,
@@ -480,7 +480,7 @@ fn drop_request(id: WorkflowId, workflow: &Workflow, rows: &mut Overlay) {
 /// Restore workflow `id`'s machine, run it through its step with `resume`
 /// as its input, `spent` of its share already spent on its read at a cut,
 /// and capture it if it paused. Its first step enters the
-/// actor program at its start, as a handler does: the method in φ7, the
+/// chip program at its start, as a handler does: the method in φ7, the
 /// workflow's kind in φ8 and its arguments' length in φ9. A machine resumed
 /// from a pause has the input's length in φ7; one preempted resumes as it
 /// was, its unserved call first.

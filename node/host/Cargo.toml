@@ -98,7 +98,7 @@ parity-scale-codec = "3.7.5"
 rayon = "1"
 # The node's binary runs on mimalloc: its tests run on it too.
 mimalloc = "0.1.52"
-# The window actor's accounts, which the end to end on chain writes.
+# The window chip's accounts, which the end to end on chain writes.
 cipher-clerk = { workspace = true, features = ["settlement"] }
 # The JAM statements service the end to end on chain deploys, and the
 # development tooling that deploys it on a PolkaJam testnet and anchors and

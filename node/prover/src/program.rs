@@ -1,4 +1,4 @@
-//! A kernel's program id from its actor's ELF, as an install derives the
+//! A kernel's program id from its chip's ELF, as an install derives the
 //! kernel: what `vos program-id <elf> <method>` prints, and the
 //! reproducibility gate recomputes on another architecture.
 
@@ -29,13 +29,13 @@ pub fn circuits() -> Vec<(&'static str, Vec<u32>)> {
 }
 
 /// The program id of the kernel of `method`, an attestable method of the
-/// actor whose package is `elf`: derived as an install derives it, its
+/// chip whose package is `elf`: derived as an install derives it, its
 /// program recomputed from the kernel's blob.
 pub fn program_id(elf: &[u8], method: &str) -> Result<[u32; 8], ProgramIdError> {
     let derived = vos_pvm_compiler::derive(elf).map_err(ProgramIdError::Derive)?;
-    let actor = vos_pvm_program::parse_standard_program(&derived.actor)
+    let chip = vos_pvm_program::parse_standard_program(&derived.chip)
         .ok_or(ProgramIdError::NotStandard)?;
-    let schema = Schema::read(&actor.ro_data).map_err(ProgramIdError::Schema)?;
+    let schema = Schema::read(&chip.ro_data).map_err(ProgramIdError::Schema)?;
     let id = schema.method_id(method).ok_or(ProgramIdError::NoMethod)?;
     let install = derived.derivation();
     let record = install
@@ -54,15 +54,15 @@ pub fn program_id(elf: &[u8], method: &str) -> Result<[u32; 8], ProgramIdError> 
     Ok(program.id().0)
 }
 
-/// Why an actor's package gives no program id for a method: each the
+/// Why a chip's package gives no program id for a method: each the
 /// package's own fault, a public artifact's.
 #[derive(Debug)]
 pub enum ProgramIdError {
     /// The package does not derive.
     Derive(vos_pvm_compiler::DeriveError),
-    /// The actor is not a standard program.
+    /// The chip is not a standard program.
     NotStandard,
-    /// The actor's schema does not read.
+    /// The chip's schema does not read.
     Schema(vos_agent_abi::schema::SchemaError),
     /// The schema names no such method.
     NoMethod,
@@ -78,7 +78,7 @@ impl core::fmt::Display for ProgramIdError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Derive(error) => write!(f, "the package does not derive: {error}"),
-            Self::NotStandard => f.write_str("the actor is not a standard program"),
+            Self::NotStandard => f.write_str("the chip is not a standard program"),
             Self::Schema(error) => write!(f, "its schema: {error:?}"),
             Self::NoMethod => f.write_str("no such method"),
             Self::NotAttestable => f.write_str("the method is not attestable"),

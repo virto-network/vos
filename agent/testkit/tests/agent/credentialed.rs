@@ -5,8 +5,8 @@
 //! and forgotten by the sweep; a `once` nullifier recorded only on `Ok`;
 //! the guards (an origin admitted by its guard alone, an auth scope the
 //! guard's, a kernel guard's handler taking the claim first); the
-//! credential actor's row and its install's refusals; the ledger,
-//! `Payments`, paid from by its owners' proofs; and the credential actor's
+//! credential chip's row and its install's refusals; the ledger,
+//! `Payments`, paid from by its owners' proofs; and the credential chip's
 //! persons, whose devices enroll and revoke each other by their owner
 //! proofs.
 
@@ -17,7 +17,7 @@ use vos_agent_abi::ids::{InstanceId, Principal, Session};
 use vos_agent_abi::keys::{self, Due};
 use vos_agent_abi::result::{Outcome, Step};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
-use vos_testkit::programs::{actor, actor_elf, method, program, program_elf};
+use vos_testkit::programs::{chip, chip_elf, method, program, program_elf};
 use vos_wire::batch::{Admin, CredentialedInput, Input, Request};
 use vos_wire::credentials::{self, AuthClaim, CredentialError, OwnerClaim, Ring, RootEntry};
 use vos_wire::defaults::{self, BINDING_KEPT_MS, CREDENTIAL_HORIZON_MS, ROOT_GRACE_MS};
@@ -41,7 +41,7 @@ fn owner(seed: u32) -> Digest {
     vos_agent_abi::credentials::digest(&[seed, 1, 2, 3, 4, 5, 6, 7])
 }
 
-/// A node holding the credential actor (a member enrolled), the ledger
+/// A node holding the credential chip (a member enrolled), the ledger
 /// and the poll, in `SPACE`; `ALICE` the registrar and the operator.
 struct Agent {
     node: Node,
@@ -55,7 +55,7 @@ struct Agent {
 impl Agent {
     fn install(node: &mut Node, instance: InstanceId, elf: &[u8], roles: &[(&str, u8)]) -> Step {
         let derived = vos_pvm_compiler::derive(elf).expect("derives");
-        node.add(&derived.actor);
+        node.add(&derived.chip);
         let install = Input::Admin(Admin::Install {
             instance,
             derivation: derived.derivation(),
@@ -75,10 +75,10 @@ impl Agent {
     }
 
     fn on(mut node: Node) -> Self {
-        let poll_elf = std::fs::read(actor_elf("poll")).unwrap();
+        let poll_elf = std::fs::read(chip_elf("poll")).unwrap();
         let payments_elf = std::fs::read(program_elf("vos-payments")).unwrap();
         let credentials_elf = std::fs::read(program_elf("vos-credentials")).unwrap();
-        // An auth guard needs the agent's credential actor.
+        // An auth guard needs the agent's credential chip.
         let before = Self::install(&mut node, POLL, &poll_elf, &[]);
         assert_eq!(failed(&before), Failure::Credentials);
         let registrar = [("registrar", REGISTRAR)];
@@ -96,7 +96,7 @@ impl Agent {
             node.value::<InstanceId>(&keys::credentials()),
             Some(CREDENTIALS)
         );
-        // One credential actor an agent.
+        // One credential chip an agent.
         let second = Self::install(&mut node, InstanceId(10), &credentials_elf, &registrar);
         assert_eq!(failed(&second), Failure::Credentials);
         // Its instance replaced by a program that is not one.
@@ -118,7 +118,7 @@ impl Agent {
             node,
             credentials: program("vos-credentials"),
             payments: program("vos-payments"),
-            poll: actor("poll"),
+            poll: chip("poll"),
             sessions: 0,
             nonce: 0,
         };
@@ -845,7 +845,7 @@ fn a_once_guard_admits_a_nullifier_once_on_ok_alone() {
 }
 
 /// The agent's own work on a credentialed auth call, its scope computed
-/// again and the credential actor's ring read beside the handler's run,
+/// again and the credential chip's ring read beside the handler's run,
 /// leaves a fifth of a step's reserve spare, on a VOS host and on a JAM
 /// host, whose Poseidon2 compression is software, with the ring full: the
 /// ring is paid for once a refine, by the batch's first auth call.
@@ -896,17 +896,17 @@ fn a_credentialed_calls_own_work_is_within_a_steps_reserve() {
 
 /// A kernel guard's handler takes the claim before the call's arguments,
 /// its caller the kernel's program, and checks the claim itself: the
-/// `device` actor's `login` records each nullifier and refuses it the
+/// `device` chip's `login` records each nullifier and refuses it the
 /// second time, the binding digest recorded all the same. Its agent needs
-/// no credential actor, and an auth origin is no kernel's.
+/// no credential chip, and an auth origin is no kernel's.
 #[test]
 fn a_kernel_guards_handler_takes_the_claim_first() {
     let mut node = Node::new();
     let device = InstanceId(4);
-    let elf = std::fs::read(actor_elf("device")).unwrap();
+    let elf = std::fs::read(chip_elf("device")).unwrap();
     let step = Agent::install(&mut node, device, &elf, &[]);
     assert!(matches!(ran(&step).outcome, Outcome::Done(_)), "{step:?}");
-    let login = method(&actor("device"), "login");
+    let login = method(&chip("device"), "login");
     let claim = |nullifier: u8, binding: u8| {
         [
             &[0u8][..],
@@ -917,7 +917,7 @@ fn a_kernel_guards_handler_takes_the_claim_first() {
         ]
         .concat()
     };
-    let auth = method(&actor("device"), "auth");
+    let auth = method(&chip("device"), "auth");
     let release = node.release(device, auth);
     let call = |origin, claim: Vec<u8>, binding| CredentialedInput {
         origin,
@@ -1558,7 +1558,7 @@ fn an_owner_digest_another_person_named_is_held_a_day_at_most() {
 }
 
 /// Apply holds every proven call to its kernel's window, whatever the node
-/// that verified it admits: a proof of a release the credential actor's
+/// that verified it admits: a proof of a release the credential chip's
 /// window does not hold is refused `Release`, writing nothing, and one of
 /// the release it holds runs.
 #[test]

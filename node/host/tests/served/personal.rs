@@ -39,7 +39,7 @@ use vos_wire::personal::{
 use crate::harness::{NODES, OPERATOR_SEED, answer, assert_done, witness};
 use crate::homes::{CREDENTIALS, Founded, HANDLE, HOMES, PERSONAL};
 
-/// The other space's credential actor, and its handle.
+/// The other space's credential chip, and its handle.
 const CLUB: InstanceId = InstanceId(9);
 const CLUB_HANDLE: [u8; 32] = [0xc1; 32];
 
@@ -483,7 +483,7 @@ impl Phone {
         self.evidence(sockets, personal, index, message, signature, attached);
     }
 
-    /// Its path in the credential actor of `agent` at `instance`.
+    /// Its path in the credential chip of `agent` at `instance`.
     pub(crate) fn path(
         &self,
         sockets: &mut Sockets,
@@ -639,7 +639,7 @@ fn a_personal_space_is_claimed_paired_and_its_first_phone_retired() {
     let me = first.handle(&CLUB_HANDLE);
     club.write("register", (me.member, me.owner, 4u8));
     // The club's agent is in the nodes' one space beside the home's, its
-    // credential actor apart by its handle.
+    // credential chip apart by its handle.
     let membership = Membership {
         space: home.space.0,
         handle: CLUB_HANDLE,
@@ -907,7 +907,7 @@ fn a_personal_space_is_claimed_paired_and_its_first_phone_retired() {
 }
 
 /// Another space on the same nodes: its own agent holding a credential
-/// actor, whose registrar enrolls and registers the first device.
+/// chip, whose registrar enrolls and registers the first device.
 struct Club {
     agent: AgentId,
     caller: std::sync::Mutex<Client>,

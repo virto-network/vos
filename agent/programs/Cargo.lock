@@ -236,9 +236,9 @@ version = "0.1.0"
 dependencies = [
  "lz4_flex",
  "vos-agent-abi",
+ "vos-chip",
  "vos-pvm-precompiles",
  "vos-pvm-program",
- "vos-sdk",
  "vos-tree",
  "vos-wire",
 ]
@@ -262,10 +262,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-chip"
+version = "0.1.0"
+dependencies = [
+ "vos-agent-abi",
+ "vos-chip-macros",
+ "vos-pvm-precompiles",
+ "vos-tree",
+]
+
+[[package]]
+name = "vos-chip-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+ "vos-agent-abi",
+]
+
+[[package]]
 name = "vos-credential-book"
 version = "0.1.0"
 dependencies = [
- "vos-sdk",
+ "vos-chip",
  "vos-wire",
 ]
 
@@ -274,7 +294,7 @@ name = "vos-credentials"
 version = "0.1.0"
 dependencies = [
  "vos-agent-abi",
- "vos-sdk",
+ "vos-chip",
  "vos-wire",
 ]
 
@@ -282,7 +302,7 @@ dependencies = [
 name = "vos-device-book"
 version = "0.1.0"
 dependencies = [
- "vos-sdk",
+ "vos-chip",
  "vos-wire",
 ]
 
@@ -290,8 +310,8 @@ dependencies = [
 name = "vos-homes"
 version = "0.1.0"
 dependencies = [
+ "vos-chip",
  "vos-personal",
- "vos-sdk",
  "vos-wire",
 ]
 
@@ -300,7 +320,7 @@ name = "vos-payments"
 version = "0.1.0"
 dependencies = [
  "cipher-clerk",
- "vos-sdk",
+ "vos-chip",
  "vos-wire",
 ]
 
@@ -308,7 +328,7 @@ dependencies = [
 name = "vos-personal"
 version = "0.1.0"
 dependencies = [
- "vos-sdk",
+ "vos-chip",
  "vos-wire",
 ]
 
@@ -352,27 +372,7 @@ dependencies = [
 name = "vos-representative"
 version = "0.1.0"
 dependencies = [
- "vos-sdk",
-]
-
-[[package]]
-name = "vos-sdk"
-version = "0.1.0"
-dependencies = [
- "vos-agent-abi",
- "vos-pvm-precompiles",
- "vos-sdk-macros",
- "vos-tree",
-]
-
-[[package]]
-name = "vos-sdk-macros"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "vos-agent-abi",
+ "vos-chip",
 ]
 
 [[package]]
@@ -388,9 +388,9 @@ name = "vos-wire"
 version = "0.1.0"
 dependencies = [
  "vos-agent-abi",
+ "vos-chip-macros",
  "vos-pvm-codec",
  "vos-pvm-precompiles",
- "vos-sdk-macros",
  "vos-tree",
 ]
 

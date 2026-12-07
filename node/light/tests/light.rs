@@ -1,4 +1,4 @@
-//! Local actors on the light node, installed from release artifacts: their
+//! Local chips on the light node, installed from release artifacts: their
 //! merge handlers' operations recorded as signed nodes and their merge
 //! fields read by queries, kept across a reopen; what the merge entry
 //! refuses; and two devices exchanging their nodes and converging, an
@@ -65,11 +65,11 @@ fn the_agent_program_is_held_to_the_service_code_bound() {
 }
 
 /// The artifacts round-trip as the app embeds them, and install: the notes
-/// actor's merge handlers write its fields, its queries read them, and the
+/// chip's merge handlers write its fields, its queries read them, and the
 /// light node opened again holds it all, its programs pooled from the
 /// store, its author the same.
 #[test]
-fn a_local_actor_installed_from_release_artifacts_is_called() {
+fn a_local_chip_installed_from_release_artifacts_is_called() {
     let (agent, notes) = (common::agent(), common::notes());
     // As `vos-phone`'s build script encodes a package: its derivation, its
     // programs, then its release.

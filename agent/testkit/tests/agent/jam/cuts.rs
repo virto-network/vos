@@ -60,10 +60,10 @@ fn record_rows(witness: &[(Vec<u8>, Opened)]) -> usize {
 /// space and the clock to cut.
 #[test]
 fn vos_and_jam_cut_the_same_windows_and_witness_the_record_whole() {
-    let actors = Actors::load();
-    let mut paired = Paired::new(PvmBackend::Default, &programs(&actors), POLKAJAM_REFINE_GAS);
-    let counter = ProgramHash::of(&actors.counter);
-    let increment = actors.method(COUNTER, "increment");
+    let chips = Chips::load();
+    let mut paired = Paired::new(PvmBackend::Default, &programs(&chips), POLKAJAM_REFINE_GAS);
+    let counter = ProgramHash::of(&chips.counter);
+    let increment = chips.method(COUNTER, "increment");
     let installed = paired.batch(
         T0,
         vec![
@@ -111,7 +111,7 @@ fn vos_and_jam_cut_the_same_windows_and_witness_the_record_whole() {
 /// over it traps (`Failure::Trapped`) and installs nothing.
 #[test]
 fn a_record_stored_in_part_traps_on_every_host() {
-    let actors = Actors::load();
+    let chips = Chips::load();
     let record = [
         (keys::target(), Target::Vos.encode()),
         (keys::space(), SPACE.encode()),
@@ -120,7 +120,7 @@ fn a_record_stored_in_part_traps_on_every_host() {
     for (target, jam) in [(Target::Vos, false), (Target::Jam, true)] {
         for held in 1..7u8 {
             let mut node = if jam { Node::jam(true) } else { Node::new() };
-            let counter = node.add(&actors.counter);
+            let counter = node.add(&chips.counter);
             for (at, (key, value)) in record.iter().enumerate() {
                 if held & (1 << at) != 0 {
                     node.state.insert(key.clone(), stored(value));

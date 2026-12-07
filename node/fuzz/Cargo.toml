@@ -19,7 +19,7 @@ libfuzzer-sys = "0.4"
 vos-api = { path = "../api" }
 # The identifiers and the codec those bodies are in.
 vos-agent-abi = { path = "../../agent/abi" }
-# A proven call's body and the credential actor's claims, as ingress reads
+# A proven call's body and the credential chip's claims, as ingress reads
 # them.
 vos-wire = { path = "../../agent/wire" }
 # A proven call's claim's io-hash, as ingress computes it.

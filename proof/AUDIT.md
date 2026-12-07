@@ -13,7 +13,7 @@ is `vos-pvm-prover`'s.
 into the verifier build, though not every such item is read on a
 verifier's path (a few constants of a chip's layout are the prover's
 alone). The crate's `--no-default-features` build, which also leaves out
-the `abi` feature's checks against the actor ABI's records, compiles
+the `abi` feature's checks against `vos-abi`'s records, compiles
 exactly those items, and `just check-no-std` builds it for
 `thumbv7em-none-eabihf` and `wasm32-unknown-unknown`, so check code that
 called into prover code would fail to compile there.

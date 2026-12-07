@@ -1,5 +1,5 @@
 //! The s4 demo on a local space: one node of a
-//! founded space whose agent holds the credential actor, the poll and the
+//! founded space whose agent holds the credential chip, the poll and the
 //! ledger (`Payments`), an operator who
 //! invites members and mints, and the
 //! gateway's SSH port serving the demo's screens ([`app`], an s4 app on the
@@ -27,7 +27,7 @@ use vos_gateway::ssh::{App, Placeholder};
 use vos_gateway::upstream::{Address, Upstream};
 use vos_node::client::{self, Client, Operator, Target};
 use vos_node::{Config, Node};
-use vos_testkit::programs::{actor_elf, agent, method};
+use vos_testkit::programs::{agent, chip_elf, method};
 use vos_wire::ingress::{Install, Response};
 
 use crate::app::{Demo, DemoApp};
@@ -109,7 +109,7 @@ pub(crate) fn agent_with(
 }
 
 impl LocalSpace {
-    /// Found a space of one node at `data`, the credential actor's handle
+    /// Found a space of one node at `data`, the credential chip's handle
     /// `handle`, the operator's key `operator`.
     pub fn found(data: &Path, handle: [u8; 32], operator: [u8; 32]) -> Result<Self, String> {
         let program = agent();
@@ -153,7 +153,7 @@ impl LocalSpace {
                     vos_testkit::programs::program_elf("vos-credentials"),
                     "registrar",
                 ),
-                (POLL, actor_elf("poll"), "operator"),
+                (POLL, chip_elf("poll"), "operator"),
                 (
                     PAYMENTS,
                     vos_testkit::programs::program_elf("vos-payments"),
@@ -173,7 +173,7 @@ impl LocalSpace {
                     CREDENTIALS,
                     vos_testkit::programs::program("vos-credentials"),
                 ),
-                (POLL, vos_testkit::programs::actor("poll")),
+                (POLL, vos_testkit::programs::chip("poll")),
                 (PAYMENTS, vos_testkit::programs::program("vos-payments")),
             ],
             held: app::Held::default(),
@@ -265,7 +265,7 @@ impl LocalSpace {
         client::time(&Target::socket(self.socket.clone())).map_err(|error| format!("{error:?}"))
     }
 
-    /// Invite a member's two digests: `member` into the credential actor's
+    /// Invite a member's two digests: `member` into the credential chip's
     /// tree, recorded with `owner` as its person's first device, so the
     /// member's devices enroll one another (a member registered already is
     /// refused there, `Held`); and the account `account` for `owner`. A
@@ -365,7 +365,7 @@ impl LocalSpace {
     }
 
     /// `count` members of random digests enrolled in the credential
-    /// actor's tree, 256 a call: a tree whose feed a new device reads
+    /// chip's tree, 256 a call: a tree whose feed a new device reads
     /// whole, about 77 bytes a member.
     pub fn members(&self, count: u32) -> Result<(), String> {
         let mut left = count as usize;

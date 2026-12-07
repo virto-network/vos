@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 use std::time::Duration;
 
 use vos_checker::processes::{Running, Started, read_log, run};
-use vos_checker::programs::{actor_elf, agent, program_elf};
+use vos_checker::programs::{agent, chip_elf, program_elf};
 use vos_checker::wait_until;
 
 const VOS: &str = env!("CARGO_BIN_EXE_vos");
@@ -277,7 +277,7 @@ fn a_client_calls_an_agent_the_operator_installed() {
     let public = vos(["key", "new", "--out", &key]);
     assert_eq!(public.len(), 64);
     let agent = vos(["agent", "create", "--node", &url, "--data", &data]);
-    let installed = vos(install(&url, &data, &agent, "1", &actor_elf("counter")));
+    let installed = vos(install(&url, &data, &agent, "1", &chip_elf("counter")));
     assert!(installed.starts_with("done"), "{installed}");
     let client = Client {
         url: &url,
@@ -317,8 +317,8 @@ fn a_client_calls_an_agent_the_operator_installed() {
     assert!(after.contains(&format!("at {agent} ")), "{after}");
 }
 
-/// An operator installs a package, the ELF its actor's crate built: the
-/// node derives its programs, the actor's and a kernel per attestable
+/// An operator installs a package, the ELF its chip's crate built: the
+/// node derives its programs, the chip's and a kernel per attestable
 /// method, and the install prints their hashes, as the derivation here
 /// gives them. An ELF that is no package is refused before anything is
 /// sent, and the agent refuses an install whose roles leave one unmapped.
@@ -328,7 +328,7 @@ fn an_operator_installs_a_package() {
     let (_node, data, url) = single_node(dir.path());
     let key = new_key(dir.path(), "client.key");
     let agent = vos(["agent", "create", "--node", &url, "--data", &data]);
-    let ledger = actor_elf("ledger");
+    let ledger = chip_elf("ledger");
     let instance_2 = |elf: &Path| install(&url, &data, &agent, "2", elf);
 
     let refused = vos_fails(instance_2(&program_elf("vos-agent")));
@@ -378,7 +378,7 @@ fn malformed_arguments_exit_with_code_2() {
     };
     let installing = |role: &str| {
         [
-            install(url, "data", "1", "2", Path::new("actor.elf")),
+            install(url, "data", "1", "2", Path::new("chip.elf")),
             vec!["--role".into(), role.into()],
         ]
         .concat()
@@ -419,7 +419,7 @@ fn a_client_reads_the_workflow_it_started() {
     let dir = tempfile::tempdir().unwrap();
     let (_node, data, url) = single_node(dir.path());
     let agent = vos(["agent", "create", "--node", &url, "--data", &data]);
-    let ledger = install(&url, &data, &agent, "2", &actor_elf("ledger"));
+    let ledger = install(&url, &data, &agent, "2", &chip_elf("ledger"));
     let installed = vos([ledger, vec!["--role".into(), "minter=1".into()]].concat());
     assert!(installed.starts_with("done"), "{installed}");
     let (owner, stranger) = (
@@ -581,7 +581,7 @@ fn a_pending_call_whose_session_was_collected_is_lost() {
     let data = data.to_str().unwrap();
     let key = new_key(dir.path(), "client.key");
     let agent = vos(["agent", "create", "--node", &url, "--data", data]);
-    let installed = vos(install(&url, data, &agent, "1", &actor_elf("counter")));
+    let installed = vos(install(&url, data, &agent, "1", &chip_elf("counter")));
     assert!(installed.starts_with("done"), "{installed}");
     let client = |url: &str, command: &str, method: &str, args: &str| {
         let client = Client {

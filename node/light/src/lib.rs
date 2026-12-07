@@ -1,7 +1,7 @@
 //! The light node (`docs/design/light-node.md` §2): what a member's phone
 //! runs as VOS. Each module's header says more.
 //!
-//! - **Local actors** ([`Light`]): one local agent on the interpreter over
+//! - **Local chips** ([`Light`]): one local agent on the interpreter over
 //!   the light node's own store ([`Store`]), its programs release
 //!   artifacts ([`release`]).
 //! - **Sync** ([`mod@sync`]): each local instance one merkle-crdt scope.
@@ -29,8 +29,8 @@
 //!   program's device format, against the program ingress computes from the
 //!   same kernel, which the app embeds as a release artifact
 //!   ([`release::Release`], [`DeviceProgram`]). The stock kernels of the
-//!   credential actor take the secret: auth, a member's leaf under the
-//!   actor's root with its nullifier in a scope ([`Prover::prove_auth`]);
+//!   credential chip take the secret: auth, a member's leaf under the
+//!   chip's root with its nullifier in a scope ([`Prover::prove_auth`]);
 //!   owner, the secret behind a row's owner digest
 //!   ([`Prover::prove_owner`]). Any other kernel takes only public data
 //!   ([`Prover::prove_kernel`]). A [`Call`] names what a proof authorizes;
@@ -43,7 +43,7 @@
 //! - **The wire** ([`mod@wire`]): the node-API requests a client sends for
 //!   its time, the tree's feed and a credentialed call, and the answers
 //!   it decodes.
-//! - **The tree** ([`TreeKeeper`]): the credential actor's whole tree,
+//! - **The tree** ([`TreeKeeper`]): the credential chip's whole tree,
 //!   kept from its feed on a jittered timer, each page checked against the
 //!   root its last change names; the member's path computed on the device,
 //!   so no query names the member, and its proofs made against the newest
@@ -121,7 +121,7 @@ impl Digest {
     }
 }
 
-/// A member's place in the credential actor's tree, as
+/// A member's place in the credential chip's tree, as
 /// [`TreeKeeper::witness`] computes it: the tree's root, the member's slot and the 32 siblings from
 /// its leaf up. Its `Debug` shows neither: they place the member's leaf.
 #[derive(Clone, PartialEq, Eq)]

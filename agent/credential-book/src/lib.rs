@@ -1,7 +1,7 @@
-//! `CredentialBook`, a local actor (`light-node.md` §3.1): what the user
+//! `CredentialBook`, a local chip (`light-node.md` §3.1): what the user
 //! confirmed of each space it is a member of, synced among its devices.
 //!
-//! - **Memberships:** each space by its id, its name, its credential actor
+//! - **Memberships:** each space by its id, its name, its credential chip
 //!   and the agents of it the user's devices call, with the identity each
 //!   one's queries are signed over.
 //! - **Handles:** each device's handle in a space, which its secret source
@@ -27,12 +27,12 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use vos_sdk::prelude::*;
+use vos_chip::prelude::*;
 use vos_wire::books::{
     AGENTS, BookError, DeviceHandle, Enrolled, Guard, Location, Pinned, Space, named,
 };
 
-#[actor]
+#[chip]
 pub struct CredentialBook {
     /// Each membership, by its space.
     spaces: crdt::Map<Space, Enrolled>,

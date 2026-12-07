@@ -1,14 +1,14 @@
-//! The light node on the phone (`vos-phone light`): the notes actor, a
-//! local actor, installed from the release artifacts this binary embeds
+//! The light node on the phone (`vos-phone light`): the notes chip, a
+//! local chip, installed from the release artifacts this binary embeds
 //! (its build script computes them on the host from the agent's and the
-//! actor's ELFs: the phone runs no transpiler), then called and queried
+//! chip's ELFs: the phone runs no transpiler), then called and queried
 //! over a store in a directory, each operation timed; and the store
 //! checked after a kill (`--check`).
 //!
 //! `vos-phone light --store DIR [--calls N]`: opens the light node at DIR,
-//! installs the notes actor if the store is new, makes N calls (default
+//! installs the notes chip if the store is new, makes N calls (default
 //! 200), call `n` a merge operation setting count `n` to `n`, recorded as
-//! a signed node of the actor's scope, and reads the counts back. One JSON
+//! a signed node of the chip's scope, and reads the counts back. One JSON
 //! line an operation kind: `open`, `install` (when it ran), `calls` (the
 //! count, each call's p50 and p95 in microseconds, and the counts held),
 //! `query`.
@@ -27,7 +27,7 @@ use vos_agent_abi::{Decode, Encode, keys};
 use vos_light::release::Package;
 use vos_light::{Config, Light};
 
-/// The default agent's program, linked, and the notes actor's package, as
+/// The default agent's program, linked, and the notes chip's package, as
 /// the build script computed them; empty when it found no ELFs to build
 /// them from.
 pub static AGENT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/agent.bin"));
@@ -121,14 +121,14 @@ fn check(light: &Light, methods: &Methods) -> bool {
     consistent
 }
 
-/// The notes actor's methods the bench calls.
+/// The notes chip's methods the bench calls.
 struct Methods {
     set: MethodId,
     count: MethodId,
     counted: MethodId,
 }
 
-/// Whether the notes actor is installed.
+/// Whether the notes chip is installed.
 fn installed(light: &Light) -> bool {
     let row = light
         .store()
@@ -138,7 +138,7 @@ fn installed(light: &Light) -> bool {
     row.is_some()
 }
 
-/// The calls the store holds: its author's nodes in the actor's scope.
+/// The calls the store holds: its author's nodes in the chip's scope.
 fn recorded(light: &Light) -> u64 {
     let have = light.have(INSTANCE).expect("the scope");
     have.get(&light.author()).map_or(0, |seq| seq + 1)
@@ -174,7 +174,7 @@ fn query<T: Decode>(light: &Light, method: MethodId, arguments: Vec<u8>) -> T {
 pub fn embedded(artifacts: &[&[u8]]) {
     if artifacts.iter().any(|bytes| bytes.is_empty()) {
         eprintln!(
-            "built without the release artifacts: `just build-programs build-test-actors`, then build again"
+            "built without the release artifacts: `just build-programs build-test-chips`, then build again"
         );
         std::process::exit(2);
     }

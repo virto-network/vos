@@ -123,7 +123,7 @@ discovered the hard way:
     that's what you mean.
   - **Hash-bench / fibonacci traces.**  These exercise tight loops with
     many steps; constraint changes that interact with CpuChip's logup
-    pair structure should pass `prove_fibonacci_actor` (a few hundred
+    pair structure should pass `prove_fibonacci_program` (a few hundred
     steps) before claiming the change is safe at scale.
 
 Minimum sweep: `cargo test -p vos-pvm-prover --features debug-internals --test

@@ -20,7 +20,7 @@ use vos_wire::ingress::Response;
 
 use common::tree::{Writes, serve_feed};
 
-/// The credential actor's answer over `writes` to `request`, a query of
+/// The credential chip's answer over `writes` to `request`, a query of
 /// `feed(from)` or of `feed_after(root)`: a page of at most four changes.
 fn serve(writes: &Writes, request: &[u8]) -> Vec<u8> {
     let (_, query) = <(AgentId, QueryCall)>::decode_exact(&request[2..]).unwrap();
@@ -371,7 +371,7 @@ fn a_padded_feed_leaves_no_mark_in_the_next_query() {
 }
 
 /// T2: a keeper off the real feed finds its way back. One whose root the
-/// actor knows no change leaving (a fork it was served, or a re-founded
+/// chip knows no change leaving (a fork it was served, or a re-founded
 /// space whose feed starts again, shorter or longer than its place) drops
 /// its tree after two such reads and reads the feed from its start: its
 /// member's path is the real tree's.

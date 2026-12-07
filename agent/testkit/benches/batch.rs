@@ -1,12 +1,12 @@
 //! The default agent's refine on a real batch, on the interpreter and the
 //! JIT: the time per request in a batch of counter increments, and the
-//! marginal time of one actor ABI operation, which is one exit from the
-//! actor's machine, the agent serving it, and one re-entry. And its
+//! marginal time of one chip ABI operation, which is one exit from the
+//! chip's machine, the agent serving it, and one re-entry. And its
 //! accumulate: the time per write of a work result's table writes, and of
 //! its committed writes, each a value row and a dirty row, against
 //! in-memory storage.
 //!
-//! And a workflow's step, through the agent: a step of the rounds actor's
+//! And a workflow's step, through the agent: a step of the rounds chip's
 //! `rewrite`, which writes every page of its memory each step, restores
 //! its snapshot's pages, runs to its next pause, faulting once on each
 //! page it writes, and captures them; its refine beyond an empty one's,
@@ -14,7 +14,7 @@
 //! budget, capture plus restore of 50 KB, is 1 ms.
 //!
 //! `cargo bench -p vos-testkit --bench batch` (after `just build-programs
-//! build-test-actors`).
+//! build-test-chips`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -35,13 +35,13 @@ use vos_pvm::pool::{MachinePool, OuterMachines};
 use vos_pvm::refine_host::{RefineContext, StateReader};
 use vos_pvm::{ExitReason, PvmBackend};
 use vos_testkit::node::serve;
-use vos_testkit::programs::{actor, agent, method};
+use vos_testkit::programs::{agent, chip, method};
 use vos_wire::batch::{Admin, Batch, Input, Request, Work};
 
 const AGENT: AgentId = AgentId(7);
 const COUNTER: InstanceId = InstanceId(1);
 const LEDGER: InstanceId = InstanceId(2);
-/// The rounds actor, whose workflow the bench steps.
+/// The rounds chip, whose workflow the bench steps.
 const WORKFLOWS: InstanceId = InstanceId(3);
 const ALICE: Principal = Principal::Client([1; 32]);
 /// A refine's gas: its batch's budget, and room beyond it for decoding.
@@ -313,9 +313,9 @@ fn requests(
 fn main() {
     let programs = Programs {
         agent: agent(),
-        counter: actor("counter"),
-        ledger: actor("ledger"),
-        rounds: actor("rounds"),
+        counter: chip("counter"),
+        ledger: chip("ledger"),
+        rounds: chip("rounds"),
     };
     let (agent, counter, ledger) = (&programs.agent, &programs.counter, &programs.ledger);
     let increment = method(counter, "increment");

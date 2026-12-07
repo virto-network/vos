@@ -437,7 +437,7 @@ parcel! {
     }
 
     /// A home as the device reaches it: its space and handle, the agent
-    /// holding its credential actor and `Homes`, with the identity calls to
+    /// holding its credential chip and `Homes`, with the identity calls to
     /// it are signed for, their instances, and its onions (a home is
     /// onion-only).
     #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -486,7 +486,7 @@ parcel! {
     }
 
     /// A membership in a space other than the home: the space, its handle,
-    /// its credential actor's agent and instance, what is owed there, and,
+    /// its credential chip's agent and instance, what is owed there, and,
     /// once this device is enrolled there (`enrolled`), the space's name
     /// as its gateway gave it at the enrollment (its application, else its
     /// host): none before.

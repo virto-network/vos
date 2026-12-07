@@ -392,7 +392,7 @@ fn public_arguments_come_in_order() {
         assert_eq!(attest.window, None);
         assert!(attest.roots.is_empty());
     }
-    let schema = vos_testkit::programs::schema(&reads.derived.actor);
+    let schema = vos_testkit::programs::schema(&reads.derived.chip);
     let kind = |name: &str| schema.method(reads.method(name)).unwrap().kind;
     assert_eq!(kind("stamped"), Kind::Stating);
     assert_eq!(kind("ordered"), Kind::Stating);

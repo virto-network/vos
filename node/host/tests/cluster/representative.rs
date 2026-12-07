@@ -248,7 +248,7 @@ fn an_agent_that_misses_the_close_ends_not_closed() {
         rows_proof: proof.rows_proof.clone(),
     };
     let derived = vos_checker::programs::derived("reader");
-    let method = vos_checker::programs::method(&derived.actor, "sum_entries");
+    let method = vos_checker::programs::method(&derived.chip, "sum_entries");
     let kernel = derived
         .kernels
         .iter()

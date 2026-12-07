@@ -132,7 +132,7 @@ fn the_next_version_installed_over_a_populated_agent_reads_everything_back() {
     // On the node itself, at the batch time the reads above were made at.
     let now = home.now();
     let node = home.world().node_mut(crate::common::AGENT);
-    node.add(&next.actor);
+    node.add(&next.chip);
     let install = Input::Admin(Admin::Install {
         instance: PERSONAL,
         derivation: next.derivation(),

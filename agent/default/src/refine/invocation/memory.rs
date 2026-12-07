@@ -1,4 +1,4 @@
-//! An actor's memory as the agent reads and writes it, at its price, and
+//! A chip's memory as the agent reads and writes it, at its price, and
 //! the rows its keys name.
 
 use alloc::vec::Vec;
@@ -10,7 +10,7 @@ use vos_agent_abi::keys;
 use crate::machines::Machine;
 
 /// The agent-relative key of the row an operation names: its rows, by the
-/// register `rows`, and the actor's key at `address`.
+/// register `rows`, and the chip's key at `address`.
 pub(crate) fn row(
     machine: &mut Machine,
     instance: InstanceId,
@@ -32,7 +32,7 @@ pub(crate) fn read_key(machine: &mut Machine, address: u64, len: u64) -> Result<
     Ok(key)
 }
 
-/// The actor's bytes, at most `limit`: a longer buffer exceeds a cap and
+/// The chip's bytes, at most `limit`: a longer buffer exceeds a cap and
 /// an unreadable one traps.
 pub(crate) fn read(
     machine: &mut Machine,
@@ -50,7 +50,7 @@ pub(crate) fn read(
     machine.peek(address, len).ok_or(Failure::Trapped)
 }
 
-/// Write `bytes` into the actor's memory through the machine's tracked
+/// Write `bytes` into the chip's memory through the machine's tracked
 /// write, at their price.
 pub(crate) fn write(machine: &mut Machine, address: u64, bytes: &[u8]) -> Result<(), Failure> {
     if !machine.charge(bytes.len() as u64 * price::PER_BYTE) {

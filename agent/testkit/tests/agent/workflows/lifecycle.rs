@@ -10,10 +10,10 @@ use super::*;
 /// among the live workflows gone, its collection due. Batches of the
 /// default budget.
 #[test]
-fn a_transfer_awaits_one_answer_then_calls_this_agents_actors() {
+fn a_transfer_awaits_one_answer_then_calls_this_agents_chips() {
     for backend in Node::backends() {
         let mut flows = Flows::at_default_budget(Node::on(backend));
-        let mint = flows.actors.method(LEDGER, "mint");
+        let mint = flows.chips.method(LEDGER, "mint");
         let minted = flows.sessions.request(ALICE, LEDGER, mint, (1u64, 100u64));
         let start = flows.start("transfer", transfer(30));
         let result = flows.batch(1, vec![minted, start]);
@@ -66,7 +66,7 @@ fn a_transfer_awaits_one_answer_then_calls_this_agents_actors() {
         assert_eq!(flows.count(&keys::workflow_pins(&program)), None);
         assert_eq!(flows.count(&keys::live_workflows()), None);
         assert_eq!(flows.sales(), 30);
-        let balance = flows.actors.method(LEDGER, "balance");
+        let balance = flows.chips.method(LEDGER, "balance");
         let balance = |id: u64| flows.node.query(ALICE, LEDGER, balance, id.encode());
         assert_eq!(balance(1), Outcome::Done(70u64.encode()));
         assert_eq!(balance(2), Outcome::Done(30u64.encode()));
@@ -475,7 +475,7 @@ fn a_workflow_starts_another_agents_and_awaits_its_result() {
     }
 }
 
-/// A workflow keeps the program it started on, its instance's actor
+/// A workflow keeps the program it started on, its instance's chip
 /// program, whatever an upgrade installs meanwhile: it pins it until it
 /// ends.
 #[test]
@@ -630,7 +630,7 @@ fn a_jam_workflow_past_its_pages_keep_expires() {
 }
 
 /// A derived program holds the heap a handler maps, and a workflow's
-/// machine maps the rest of its actor's heap past it: a computation larger
+/// machine maps the rest of its chip's heap past it: a computation larger
 /// than a handler's heap runs to its end, beside handlers, on every host
 /// and as the model runs it.
 #[test]
@@ -907,8 +907,8 @@ fn a_lost_pinned_program_stops_the_refine() {
     let lost = vos_pvm::ExitReason::HostCall(vos_agent_abi::abi::surface::LOST);
     assert_eq!(refined.exit, lost, "a workflow's program");
     flows.node.add(&blob);
-    let counter = flows.node.forget(&ProgramHash::of(&flows.actors.counter));
-    let increment = flows.actors.method(COUNTER, "increment");
+    let counter = flows.node.forget(&ProgramHash::of(&flows.chips.counter));
+    let increment = flows.chips.method(COUNTER, "increment");
     let request = flows.sessions.request(ALICE, COUNTER, increment, 1u64);
     assert_eq!(flows.refine(1, vec![request]).exit, lost, "a handler's");
     flows.node.add(&counter);

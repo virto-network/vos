@@ -1,5 +1,5 @@
 //! The masked prover's checks before it proves, on the `kernels` test
-//! actor's live run (`just build-test-actors`): a kernel's record and
+//! chip's live run (`just build-test-chips`): a kernel's record and
 //! program recomputed from its blob alone; a record whose re-run is its
 //! statement accepted, and one whose output, public arguments or witness
 //! is not refused; and `vos program-id`'s ids, the repository's constants.
@@ -13,9 +13,9 @@ use vos_node_prover::masked::{MaskedProver, kernel_record};
 use vos_node_prover::program::program_id;
 use vos_node_prover::{Prover, StatementError};
 use vos_testkit::model::Model;
-use vos_testkit::programs::{actor_elf, derived, method};
+use vos_testkit::programs::{chip_elf, derived, method};
 
-/// The `kernels` actor's `check` run live on `values`: each kernel's blob
+/// The `kernels` chip's `check` run live on `values`: each kernel's blob
 /// and the attest it recorded.
 fn attests(values: &[u64]) -> Vec<(Vec<u8>, Attest)> {
     let derived = derived("kernels");
@@ -25,7 +25,7 @@ fn attests(values: &[u64]) -> Vec<(Vec<u8>, Attest)> {
     let step = kit.command(
         Principal::Client([1; 32]),
         InstanceId(9),
-        method(&derived.actor, "check"),
+        method(&derived.chip, "check"),
         &values.to_vec().encode(),
     );
     step.attests
@@ -107,19 +107,19 @@ fn a_record_whose_rerun_is_not_its_statement_is_refused() {
     }
 }
 
-/// `vos program-id`'s id of each known kernel, from its actor's ELF, is
+/// `vos program-id`'s id of each known kernel, from its chip's ELF, is
 /// the repository's constant.
 #[test]
 fn the_program_ids_are_the_repositorys() {
-    for (actor, name, pinned) in [
+    for (chip, name, pinned) in [
         ("window", "settle", constants::WINDOW_PROGRAM),
         ("balance", "at_least", constants::BALANCE_PROGRAM),
         ("kernels", "areas", constants::PREDICATE_PROGRAM),
     ] {
-        let elf = std::fs::read(actor_elf(actor)).unwrap();
-        assert_eq!(program_id(&elf, name).unwrap(), pinned, "{actor}'s {name}");
+        let elf = std::fs::read(chip_elf(chip)).unwrap();
+        assert_eq!(program_id(&elf, name).unwrap(), pinned, "{chip}'s {name}");
     }
-    let elf = std::fs::read(actor_elf("kernels")).unwrap();
+    let elf = std::fs::read(chip_elf("kernels")).unwrap();
     assert!(program_id(&elf, "check").is_err(), "not attestable");
     assert!(program_id(&elf, "nothing").is_err());
 }

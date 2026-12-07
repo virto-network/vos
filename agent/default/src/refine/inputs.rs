@@ -248,7 +248,7 @@ pub(crate) fn split_writes(overlay: Overlay) -> (Vec<Write>, Vec<CommittedWrite>
 }
 
 /// An acknowledgement from agent `to`: unsequenced, never refused, and
-/// it runs no actor. Accumulate clears the outbox through `sequence`.
+/// it runs no chip. Accumulate clears the outbox through `sequence`.
 pub(crate) fn acknowledge(to: AgentId, sequence: u64) -> Step {
     Step::Ran(consumed(
         InputRef::Ack { to, sequence },

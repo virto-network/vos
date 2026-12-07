@@ -72,7 +72,7 @@ pub enum Column {
     /// a SELF-CONTAINED non-negativity range-check (no Range256 lookup — the
     /// consumer pass runs with an immutable `&SideNote` and cannot bump
     /// multiplicities).  28 bits covers every timestamp admitted by the
-    /// canonical 100M-gas actor-proof budget and `reg_diff − 1 < NUM_REGS`.
+    /// canonical 100M-gas program-proof budget and `reg_diff − 1 < NUM_REGS`.
     /// `2^28 < p/4`, so a field-wrapped negative (≈ p − small) cannot alias a
     /// valid positive in the admitted range.
     #[size = 28]

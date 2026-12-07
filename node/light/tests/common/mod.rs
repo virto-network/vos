@@ -1,5 +1,5 @@
 //! What the light node's test binaries share: the release artifacts from
-//! this tree's guests, a device's light node with one local actor
+//! this tree's guests, a device's light node with one local chip
 //! installed, and the reference credential tree with its feed.
 
 #![allow(dead_code)]
@@ -26,8 +26,8 @@ pub fn package(elf: PathBuf, release: u32) -> Package {
     release::package(&std::fs::read(elf).unwrap(), release).unwrap()
 }
 
-/// The notes actor's package, its first release.
+/// The notes chip's package, its first release.
 pub fn notes() -> &'static Package {
     static NOTES: OnceLock<Package> = OnceLock::new();
-    NOTES.get_or_init(|| package(programs::actor_elf("notes"), 1))
+    NOTES.get_or_init(|| package(programs::chip_elf("notes"), 1))
 }

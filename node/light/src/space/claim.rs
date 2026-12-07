@@ -281,7 +281,7 @@ impl<H: Host> Personal<H> {
         }
     }
 
-    /// `home`'s tree read into `keeper` from the credential actor's feed,
+    /// `home`'s tree read into `keeper` from the credential chip's feed,
     /// page by page, each query's expiry from `feed`, the feed's own
     /// reading of the node's time, while it lasts, else from one read now.
     fn read_tree(

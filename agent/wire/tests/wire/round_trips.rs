@@ -158,7 +158,7 @@ proptest! {
     }
 
     /// No row key of any kind is a proper prefix of another, whatever the
-    /// parts an actor or a client chooses: a tree over the whole keyspace
+    /// parts a chip or a client chooses: a tree over the whole keyspace
     /// needs prefix-free keys. Each kind's fixed parts have fixed widths,
     /// and its one variable part comes last, escaped or hashed.
     #[test]

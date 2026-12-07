@@ -15,7 +15,7 @@ The terms below are defined in full in the node side's
   through the witness input and halts with its io-hash in φ9 to φ12, the
   PVM's registers 9 to 12 (`pvm/compiler/src/derive/mod.rs`). A **device
   kernel** is one a member's device proves whole, under format 47.
-- **Install record:** what installing an actor fixes of each kernel,
+- **Install record:** what installing a chip fixes of each kernel,
   `vos_abi::records::Kernel`: its program's hash, the root of its initial
   memory and its **shape**: the chips of the segment AIR its code can
   reach and, for each **class** of segment (a cut: at most so many steps
@@ -86,9 +86,9 @@ last:
 
 | Pin | Holds | Written by | Checked by | Tier |
 |---|---|---|---|---|
-| `blobs.lock` | every guest blob's SHA-256, stripped: the JAM statements service's program (`statement-service.elf`, deployed), the harnesses' programs (`model-judge.elf` and the wrap verifier's Wasm blob, deployed nowhere) and, on the node side, the agent programs and the test actors | `just blobs-lock` | `just check-blobs` | `gate` |
+| `blobs.lock` | every guest blob's SHA-256, stripped: the JAM statements service's program (`statement-service.elf`, deployed), the harnesses' programs (`model-judge.elf` and the wrap verifier's Wasm blob, deployed nowhere) and, on the node side, the agent programs and the test chips | `just blobs-lock` | `just check-blobs` | `gate` |
 | `proof/recursion/src/constants.rs` | the fold circuit's hash, `H_FOLD` | `VOS_PINS=write` on `vos-pvm-recursion`'s `recursion` test's `constants::` | the same test, and `vos-kernel-tests`' `constants::` under both of the prover's feature sets | `gate`; `slow` (`test-proof`) |
-| `node/kernel-tests/src/constants.rs` | the known programs' ids, of the test actors' kernels | `VOS_PINS=write` on `vos-kernel-tests`' `constants::`, from the test actors | the same test | `slow` (`test-proof`), on the node side |
+| `node/kernel-tests/src/constants.rs` | the known programs' ids, of the test chips' kernels | `VOS_PINS=write` on `vos-kernel-tests`' `constants::`, from the test chips | the same test | `slow` (`test-proof`), on the node side |
 | `proof/fixtures` | the golden fixtures: segment proofs and their patches, the wrap's proofs, the statements' cases | `just fixtures` | `the_fixtures_are_the_generators`: every file the generator's bytes, and no file it does not make | `slow` (`test-proof`) |
 | `proof/counts.txt` | the proving gates' counts: JAM gas of a statement judged and refined and of the masked wrap's verify (one segment, the maximum over seeds and the fitted worst shape), the Wasm verifier's instructions; each exact, or within 2% where fitted (1% for the Wasm instructions over seeds, which move by an instruction or so between runs) | `VOS_PINS=write` on the test that measures it: `just repin` for the statement's and the one-segment wrap's, `just repin-proof` for the heavy gates' (`vos-pvm-recursion`'s `heavy-gates`) | the same tests | `check` (the statement's), `gate` (the one-segment wrap's), `slow` (`test-proof`, the heavy gates') |
 | `proof/kit/Cargo.lock` | the lock VOS's `check-kit` builds the vendored kit on, VOS's pruned to what the kit links (the kit does not ship it: a runtime resolves the kit's dependencies on its own lock) | `just kit-lock` | `just check-locks`: every package at the root lock's versions | `gate` |
@@ -175,7 +175,7 @@ Two things a pin depends on that are not in the source:
 - **The checkout's path.** Cargo hashes a package outside its workspace's
   root by its absolute path into its symbols, whose order lays out a
   program's code. The guests whose path dependencies lie outside their
-  workspace (the agent programs, the test actors, the Wasm blob) are
+  workspace (the agent programs, the test chips, the Wasm blob) are
   built through the justfile's `_at-fixed-path`, as if the checkout were
   at `/tmp/vos-checkout`; the venue guests remap their paths instead
   (`_venue-guest`); the agent programs also trim theirs
@@ -210,7 +210,7 @@ reviewed alone and built, pinned and merged with them:
 ## What reads it from outside
 
 - **The agent's kernels proved** (`node/kernel-tests`, on the node side):
-  each test actor's kernel re-run from its attest against the agent's
+  each test chip's kernel re-run from its attest against the agent's
   reference model, read at a cut, proved, folded, wrapped and judged at
   the model venue, with the check of the known programs' ids
   (`node/kernel-tests/src/constants.rs`, which the node side's `just

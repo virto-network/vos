@@ -15,7 +15,7 @@ use vos_agent_abi::result::{Attest, InputRef, Outcome, Step, WorkResult};
 use vos_agent_abi::served::{representative_asks_of, representative_row};
 use vos_agent_abi::vos_anchor::{MAX_LENGTH_MS, RootKind, RootRead, VenueId};
 use vos_agent_abi::{Decode, Encode, WindowClock};
-use vos_checker::programs::{actor, method, package, table_tag};
+use vos_checker::programs::{chip, method, package, table_tag};
 use vos_node::roots::{self, AgentStore};
 use vos_node::store::EntryKind;
 use vos_node::{Config, Node, Reply};
@@ -76,16 +76,16 @@ pub(crate) fn results(node: &Node, agent: AgentId, after: u64) -> Vec<(u64, Work
 /// The reader, installed beside the counter.
 pub(crate) const READER: InstanceId = InstanceId(2);
 
-/// An agent on `replicas` with the counter and `actor` installed as
+/// An agent on `replicas` with the counter and `chip` installed as
 /// `instance`.
 pub(crate) fn agent_with(
     cluster: &Cluster,
     replicas: &[NodeNumber],
     instance: InstanceId,
-    actor: &str,
+    chip: &str,
 ) -> AgentId {
     let agent = cluster.counter_agent(replicas);
-    cluster.install_package(agent, instance, &package(actor));
+    cluster.install_package(agent, instance, &package(chip));
     agent
 }
 
@@ -96,7 +96,7 @@ pub(crate) fn reader_agent(cluster: &Cluster, replicas: &[NodeNumber]) -> AgentI
 
 /// The reader's method `name`.
 pub(crate) fn reader(name: &str) -> MethodId {
-    method(&actor("reader"), name)
+    method(&chip("reader"), name)
 }
 
 /// The reader's committed map, `entries`.

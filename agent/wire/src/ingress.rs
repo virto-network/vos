@@ -193,7 +193,7 @@ pub enum Consistency {
 }
 
 /// The operator's `POST /agents/{agent}/install`: the package, the ELF its
-/// actor's crate built, as it is, from which the node derives its programs,
+/// chip's crate built, as it is, from which the node derives its programs,
 /// and the agent's role byte for each role name its schema uses. Answered
 /// with the install's outcome, the [`vos_agent_abi::records::Derivation`] encoded.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
@@ -346,7 +346,7 @@ pub enum CredentialRefusal {
     /// A `once` guard's nullifier its scope has admitted.
     #[codec(index = 9)]
     Once,
-    /// An auth root the credential actor's ring does not hold, on this
+    /// An auth root the credential chip's ring does not hold, on this
     /// replica: retryable, by reading the tree's feed again or asking another
     /// replica. An honest member meets it when this replica lags, or when
     /// 64 later roots pushed it out.

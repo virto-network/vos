@@ -83,7 +83,7 @@ impl Prompts for Stamped {
 
 /// A request's name: its kind, and the method it names, by the module
 /// whose methods hold it (`p.` the personal agent, `c.` the credential
-/// actor, `h.` `Homes`).
+/// chip, `h.` `Homes`).
 fn named(step: world::Step) -> String {
     let kind = match step.kind {
         0x0002 => "Time",

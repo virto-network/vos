@@ -1,8 +1,8 @@
-//! `Personal`, the personal agent's actor (`light-node.md` §3.3–§3.7): it
+//! `Personal`, the personal agent's chip (`light-node.md` §3.3–§3.7): it
 //! orders the device group's commits, stores the user's sealed envelopes
 //! and holds an inbox, for the devices of its device set alone.
 //!
-//! - **Admission:** `#[actor(known_keys, onion_only)]`. Ingress admits a
+//! - **Admission:** `#[chip(known_keys, onion_only)]`. Ingress admits a
 //!   session only from a key of `admitted` (a device's sync and admin
 //!   keys, the kit's signing keys, an open pairing slot's key) and a
 //!   request only through the onion. A key admitted no more keeps its
@@ -49,8 +49,8 @@ mod rules;
 
 use alloc::vec::Vec;
 
-use vos_sdk::context::Method;
-use vos_sdk::prelude::*;
+use vos_chip::context::Method;
+use vos_chip::prelude::*;
 use vos_wire::ingress::CallMessage;
 use vos_wire::personal::{
     Acknowledged, AdminCall, AdminClass, Attached, Author, Body, Candidacy, Device, DeviceId,
@@ -84,7 +84,7 @@ pub const OPEN_SLOTS: usize = 4;
 /// The inbox items a pairing slot's holder writes.
 pub const SLOT_ITEMS: u32 = 4;
 
-#[actor(known_keys, onion_only)]
+#[chip(known_keys, onion_only)]
 pub struct Personal {
     /// The keys ingress admits, and what each is.
     admitted: Table<[u8; 32], Holder>,
@@ -619,7 +619,7 @@ impl Personal {
             return Err(PersonalError::Evidenced);
         }
         // The agent's identity, which the message names, is the devices' to
-        // check: an actor does not read it.
+        // check: a chip does not read it.
         let signed = CallMessage::parse(&message).ok_or(PersonalError::Mismatch)?;
         let (_, me) = ctx.me();
         if signed.session.key != call.origin

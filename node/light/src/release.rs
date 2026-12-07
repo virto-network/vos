@@ -2,7 +2,7 @@
 //! runs and proves, computed when the app is built and embedded in it, so
 //! the phone runs no transpiler and no reference run.
 //!
-//! - A [`Package`] is a local actor as an install names it: its derivation
+//! - A [`Package`] is a local chip as an install names it: its derivation
 //!   and its programs, transpiled from its ELF. The agent program is the
 //!   default agent, linked. A package of another [`TRANSPILER`] is refused
 //!   at its install.
@@ -35,10 +35,10 @@ pub const TRANSPILER: u32 = 1;
 /// ([`crate::DeviceProgram::from_release`]) and checks the id it gets.
 pub use vos_pvm_device::Release;
 
-/// A local actor's release artifact: its derivation, its programs (the
-/// actor's, then each kernel's, then each reference's, in the
+/// A local chip's release artifact: its derivation, its programs (the
+/// chip's, then each kernel's, then each reference's, in the
 /// derivation's order), and its release, numbered from 1 up across the
-/// actor's releases. Every operation a device issues carries the release
+/// chip's releases. Every operation a device issues carries the release
 /// it ran on, and a device holds one of a later release than it installed
 /// until it installs that one (`light-node.md` §3.2); a later release runs
 /// every earlier one's operations as they ran, and one that cannot starts
@@ -52,7 +52,7 @@ pub struct Package {
 
 impl Package {
     /// Its programs with their hashes, if they are the derivation's, in its
-    /// order: the actor's, then each kernel's, then each reference's.
+    /// order: the chip's, then each kernel's, then each reference's.
     pub fn checked(&self) -> Option<Vec<([u8; 32], &[u8])>> {
         let named: Vec<[u8; 32]> = self.derivation.programs().map(|hash| hash.0).collect();
         if named.len() != self.programs.len() {
@@ -68,7 +68,7 @@ impl Package {
     }
 }
 
-/// The release artifact of release `release` of the local actor whose
+/// The release artifact of release `release` of the local chip whose
 /// ELF is `elf`: its programs derived from it as a node's install derives
 /// them.
 #[cfg(feature = "release")]

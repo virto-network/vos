@@ -5,7 +5,7 @@
 //! missing a chip, or at another log size is refused before any
 //! cryptographic check.
 //!
-//! The kernels are the `kernels` test actor's (`just build-test-actors`):
+//! The kernels are the `kernels` test chip's (`just build-test-chips`):
 //! `digest` hashes its input through the BLAKE2b precompile, as the window
 //! kernel does, and `areas` computes over its input and hashes only its
 //! io-hash, as a solvency predicate; its run verifies in its leaf, and
@@ -35,7 +35,7 @@ use vos_testkit::programs::{derived, method};
 
 const GAS: u64 = 100_000_000;
 
-/// A kernel of the `kernels` actor, as its install records it, and a run of
+/// A kernel of the `kernels` chip, as its install records it, and a run of
 /// it.
 struct Kernel {
     blob: Vec<u8>,
@@ -91,7 +91,7 @@ fn kernels(values: &[u64]) -> Vec<(&'static str, Kernel)> {
     let step = kit.command(
         Principal::Client([1; 32]),
         InstanceId(9),
-        method(&derived.actor, "check"),
+        method(&derived.chip, "check"),
         &values.to_vec().encode(),
     );
     let attests: Vec<Attest> = step.attests;
@@ -248,7 +248,7 @@ fn skipping() -> Vec<u8> {
 
 /// A proof of a run without a chip of its shape the run does not use
 /// verifies on its own, but not as the kernel's: its chips are fewer than
-/// its shape. The kernels of the `kernels` actor use every chip their code
+/// its shape. The kernels of the `kernels` chip use every chip their code
 /// reaches on any input, so the kernel is one that skips a count of set
 /// bits.
 #[test]

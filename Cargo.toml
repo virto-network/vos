@@ -2,8 +2,8 @@
 resolver = "3"
 members = [
     "agent/wire",
-    "agent/sdk",
-    "agent/sdk-macros",
+    "agent/chip",
+    "agent/chip-macros",
     "agent/testkit",
     "node/host",
     "node/exec",
@@ -55,8 +55,8 @@ members = [
 # which a root build would unify into `vos`.
 default-members = [
     "agent/wire",
-    "agent/sdk",
-    "agent/sdk-macros",
+    "agent/chip",
+    "agent/chip-macros",
     "agent/testkit",
     "node/host",
     "node/exec",
@@ -99,7 +99,7 @@ exclude = [
     "proof/fuzz",
     "node/fuzz",
     "pvm/bench/guests",
-    "agent/test-actors",
+    "agent/test-chips",
     # The agent's guest programs (`programs.toml`), whose crates name it
     # as their workspace.
     "agent/programs",
@@ -263,9 +263,9 @@ vos-kreivo = { path = "tools/kreivo" }
 vos-venue = { path = "node/venue" }
 vos-node-prover = { path = "node/prover" }
 vraft = { path = "support/vraft" }
-vos-sdk = { path = "agent/sdk" }
-vos-sdk-macros = { path = "agent/sdk-macros" }
-# The settlement window, which the window test actor's kernel states.
+vos-chip = { path = "agent/chip" }
+vos-chip-macros = { path = "agent/chip-macros" }
+# The settlement window, which the window test chip's kernel states.
 cipher-clerk = { git = "https://codeberg.org/Virto/CipherClerk.git", tag = "v0.4.0", default-features = false }
 
 # Stwo from the fork's `vos/wrap` branch: upstream `e1286720` with dashmap

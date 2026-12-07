@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use vos_checker::calls::done;
-use vos_checker::programs::actor;
+use vos_checker::programs::chip;
 use vos_node::store::{Fjall, PersistMode};
 use vos_wire::ingress::Unplaced;
 use vos_wire::peer::{NodeNumber, PeerMessage};
@@ -327,7 +327,7 @@ fn a_removed_replica_back_with_its_old_log_disturbs_nothing() {
 #[test]
 fn a_replacement_by_a_node_that_cannot_run_the_program_is_refused() {
     // Node 4 runs another program as its agent program.
-    let counter = actor("counter");
+    let counter = chip("counter");
     let cluster = Cluster::tuned(4, move |number, config| {
         if number == 4 {
             config.agent = counter.clone();

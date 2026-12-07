@@ -1,6 +1,6 @@
-//! The home's wire types (`light-node.md` §3.3): what its actor, `Homes`,
+//! The home's wire types (`light-node.md` §3.3): what its chip, `Homes`,
 //! takes and answers. `Homes` lives in the agent that holds the home's
-//! credential actor, keeps a pool of personal agents the keeper made, and
+//! credential chip, keeps a pool of personal agents the keeper made, and
 //! assigns one to each claim under `Auth("home")`, indexing it by the
 //! claiming device's nullifier and by each recovery kit's key.
 

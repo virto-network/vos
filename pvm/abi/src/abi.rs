@@ -5,9 +5,9 @@ use alloc::vec::Vec;
 
 use scale::{Decode, Encode};
 
-/// The bytes from the start of an actor's heap arena that a handler's or a
+/// The bytes from the start of a chip's heap arena that a handler's or a
 /// kernel's program holds: an install's derivation leaves the arena's rest
-/// out of its programs, and a workflow's machine maps it. The SDK's
+/// out of its programs, and a workflow's machine maps it. vos-chip's
 /// allocator gives a handler or a kernel no more, and its default arena is
 /// this large.
 pub const INVOCATION_HEAP: usize = 512 << 10;
@@ -27,18 +27,18 @@ pub enum Kind {
     /// its kernel returns its output alone. No operations at all.
     #[codec(index = 2)]
     Attestable = 2,
-    /// A `#[workflow]` method: routed in the actor's program as a handler
+    /// A `#[workflow]` method: routed in the chip's program as a handler
     /// is, but run by the agent as a workflow, never as a handler. Its
-    /// instance's state it reaches only inside a section ([`Op::Open`]).
+    /// instance's state it reaches only inside a section (`vos_agent_abi::abi::Op::Open`).
     #[codec(index = 3)]
     Workflow = 3,
     /// An `#[attestable]` method that states public arguments, a venue's
     /// or its own `#[public]` ones, and reads no root: its kernel returns
-    /// its statement's parts ([`crate::result::KernelReturn`]).
+    /// its statement's parts (`vos_agent_abi::result::KernelReturn`).
     #[codec(index = 4)]
     Stating = 4,
     /// An `#[attestable]` `&self` method: run at a window's cut
-    /// ([`Op::AttestAt`]), its kernel reads the rows served there after its
+    /// (`vos_agent_abi::abi::Op::AttestAt`), its kernel reads the rows served there after its
     /// arguments, and returns its statement's parts, the space's root among
     /// them.
     #[codec(index = 5)]
@@ -47,14 +47,14 @@ pub enum Kind {
     /// 47), never attested by a node; its io-hash is the Poseidon2 one
     /// (`vos_pvm_precompiles::compute_device_io_hash`), and its kernel
     /// returns its statement's parts as that hash encodes them
-    /// ([`crate::result::KernelReturn::from_device_return`]), no root among
+    /// (`vos_agent_abi::result::KernelReturn::from_device_return`), no root among
     /// them.
     #[codec(index = 6)]
     Device = 6,
     /// A `#[msg(merge)]` handler: run on a device's merge entry alone, on
     /// every device that applies its operation, never through a log
     /// (`core-model.md` §9.2). It writes its instance's merge fields
-    /// ([`MergeRows`]) and nothing else, and reads no row: its
+    /// (`vos_agent_abi::abi::MergeRows`) and nothing else, and reads no row: its
     /// effects are its operation's alone, so every device that applies it
     /// writes the same.
     #[codec(index = 7)]
@@ -67,7 +67,7 @@ impl Kind {
         self as u8
     }
 
-    /// Whether a method of this kind runs as a handler of the actor's: a
+    /// Whether a method of this kind runs as a handler of the chip's: a
     /// command or a query. An attestable method runs as its kernel, bound
     /// at install, and a workflow as a workflow.
     pub const fn is_handler(self) -> bool {

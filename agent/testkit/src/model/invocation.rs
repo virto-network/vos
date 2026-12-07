@@ -1,5 +1,5 @@
-//! One step's execution: an actor's handlers, nested calls and every
-//! operation of the actor ABI, served against the step's overlays.
+//! One step's execution: a chip's handlers, nested calls and every
+//! operation of the chip ABI, served against the step's overlays.
 
 mod at_cut;
 
@@ -222,7 +222,7 @@ impl<'a> Invocation<'a> {
                         continue;
                     }
                     let Some(op) = Op::from_id(id) else {
-                        // Not an actor operation: the agent answers WHAT.
+                        // Not a chip operation: the agent answers WHAT.
                         if !machine.charge(price::OPERATION) {
                             return Err(Failure::OutOfGas);
                         }

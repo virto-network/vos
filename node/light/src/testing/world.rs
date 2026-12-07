@@ -4,7 +4,7 @@
 //! SSH server of its own, which records the connection's target, circuit,
 //! SSH key and every request it carried.
 //!
-//! - **A space** ([`World::space`]): its agent, its credential actor (the
+//! - **A space** ([`World::space`]): its agent, its credential chip (the
 //!   tree served from its feed (`feed`, `feed_after`), an open claim's work and `enroll_device`
 //!   placing a leaf, `revoke_device` clearing one), its onions; a home's
 //!   `Homes` too ([`World::home`]): a pool of personal agents, each one a
@@ -176,7 +176,7 @@ pub fn wall() -> u64 {
         .as_millis() as u64
 }
 
-/// A credential actor's tree, kept as the feed serves it.
+/// A credential chip's tree, kept as the feed serves it.
 #[derive(Default)]
 pub struct Tree {
     leaves: Vec<Words>,
@@ -288,7 +288,7 @@ pub struct Homes {
     pub spent: HashMap<[u8; 32], u64>,
 }
 
-/// A space's agent: its identity, its credential actor and its tree, its
+/// A space's agent: its identity, its credential chip and its tree, its
 /// `Homes` if it is a home.
 pub struct Space {
     pub space: [u8; 32],
@@ -441,11 +441,11 @@ impl Kernels {
 }
 
 impl Kernels {
-    /// The artifacts of this tree's credential actor (`just
+    /// The artifacts of this tree's credential chip (`just
     /// build-programs`).
     pub fn built() -> Self {
         let elf = std::fs::read(vos_testkit::programs::program_elf("vos-credentials"))
-            .expect("the credential actor's ELF");
+            .expect("the credential chip's ELF");
         let kernel = |name| {
             crate::release::device(&elf, name)
                 .expect("its kernel")
@@ -631,7 +631,7 @@ impl World {
     }
 
     /// A home-only space whose handle is `handle`: its agent holding the
-    /// credential actor and `Homes`, and a pool of `pool` personal agents.
+    /// credential chip and `Homes`, and a pool of `pool` personal agents.
     pub fn home(&self, handle: [u8; 32], onion: u8, pool: usize) -> u32 {
         let agent = self.space(handle, onion);
         let now = self.now();

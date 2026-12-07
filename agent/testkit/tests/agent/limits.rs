@@ -10,7 +10,7 @@ use vos_agent_abi::records::{Derivation, Workflow, WorkflowState};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Encode, SpaceId, WindowClock, keys};
 use vos_testkit::model::{InstallError, Model};
-use vos_testkit::programs::{actor, derived, method, package};
+use vos_testkit::programs::{chip, derived, method, package};
 use vos_wire::batch::{Admin, Input};
 
 use crate::common::{AGENT, ALICE, COUNTER, MINTER, Node, Sessions, ran};
@@ -38,7 +38,7 @@ fn bare(instance: InstanceId, program: ProgramHash, target: Target) -> Input {
     install(instance, vos_testkit::programs::bare(program), target)
 }
 
-/// Test actor `name` derived, its programs added to `node`, installed at
+/// Test chip `name` derived, its programs added to `node`, installed at
 /// `instance` for `target`: the install, and the model's.
 fn derived_install(
     node: &mut Node,
@@ -48,7 +48,7 @@ fn derived_install(
     target: Target,
 ) -> (Input, Result<(), InstallError>) {
     let derived = derived(name);
-    node.add(&derived.actor);
+    node.add(&derived.chip);
     for (_, kernel) in &derived.kernels {
         node.add(kernel);
     }
@@ -72,9 +72,9 @@ fn refusal(refused: Refused) -> Outcome {
 #[test]
 fn an_agent_on_jam_runs_within_its_limits() {
     const BOUNDS: InstanceId = InstanceId(2);
-    let counter = actor("counter");
+    let counter = chip("counter");
     let (spam, fill) = (method(&counter, "spam"), method(&counter, "fill"));
-    let attest = method(&derived("bounds").actor, "attest");
+    let attest = method(&derived("bounds").chip, "attest");
     // A row of the counter's table: its key's bytes beside the value's.
     let value = JAM.step_writes - 64;
     // An echo's arguments: its padding's four-byte length, the padding,
@@ -153,7 +153,7 @@ fn an_agent_on_jam_runs_within_its_limits() {
 #[test]
 fn a_kernel_runs_within_its_declared_gas_on_jam() {
     const BOUNDS: InstanceId = InstanceId(2);
-    let spun = method(&derived("bounds").actor, "spun");
+    let spun = method(&derived("bounds").chip, "spun");
     let rounds = [100u32, 20_000];
     for target in [Target::Vos, Target::Jam] {
         for mut node in hosts() {
@@ -196,16 +196,16 @@ fn a_kernel_runs_within_its_declared_gas_on_jam() {
 /// install writes no record.
 #[test]
 fn an_install_past_the_jam_limits_is_refused() {
-    let shop = actor("shop");
+    let shop = chip("shop");
     // The pages the shop's program may write, as the model counts them.
     let pages = match Model::new(AGENT).install_for(Target::Jam, InstanceId(1), &shop, &[], &[]) {
         Err(InstallError::Refused(Refused::Pages { pages, .. })) => pages,
         other => panic!("{other:?}"),
     };
     let kernels = derived("wide").kernels.len() as u64;
-    let bytes = derived("bulky").actor.len() as u64;
+    let bytes = derived("bulky").chip.len() as u64;
     let greedy = derived("greedy");
-    let hash = method(&greedy.actor, "hash");
+    let hash = method(&greedy.chip, "hash");
     let most = JAM.kernel_gas().unwrap();
     let expected = [
         Some(Refused::Pages {
@@ -238,7 +238,7 @@ fn an_install_past_the_jam_limits_is_refused() {
         for mut node in hosts() {
             let mut kit = Model::new(AGENT);
             let shop_hash = node.add(&shop);
-            let lean_hash = node.add(&actor("lean"));
+            let lean_hash = node.add(&chip("lean"));
             let mut inputs = vec![bare(InstanceId(1), shop_hash, target)];
             let mut models = vec![kit.install_for(target, InstanceId(1), &shop, &[], &[])];
             for (instance, name) in [(2, "wide"), (3, "bulky"), (4, "greedy"), (5, "ledger")] {
@@ -248,7 +248,7 @@ fn an_install_past_the_jam_limits_is_refused() {
                 models.push(model);
             }
             inputs.push(bare(InstanceId(6), lean_hash, target));
-            models.push(kit.install_for(target, InstanceId(6), &actor("lean"), &[], &[]));
+            models.push(kit.install_for(target, InstanceId(6), &chip("lean"), &[], &[]));
             let result = node.batch(0, inputs);
             for (index, ((step, model), expected)) in
                 result.steps.iter().zip(&models).zip(&expected).enumerate()
@@ -276,21 +276,21 @@ fn an_install_past_the_jam_limits_is_refused() {
 }
 
 /// A device kernel declaring more gas than a kernel runs with on JAM (the
-/// device actor's `auth`, 50M) installs for JAM, in the agent on every host
+/// device chip's `auth`, 50M) installs for JAM, in the agent on every host
 /// as in the model, and a JAM builder derives it: its gas bounds a
 /// device's run, which no node makes. Its `login` guard needs the
-/// credential actor, installed first.
+/// credential chip, installed first.
 #[test]
 fn a_device_kernels_gas_is_not_held_to_jams_kernel_cap() {
     let device = derived("device");
-    let auth = method(&device.actor, "auth");
-    let schema = vos_testkit::programs::schema(&device.actor);
+    let auth = method(&device.chip, "auth");
+    let schema = vos_testkit::programs::schema(&device.chip);
     let declared = schema.method(auth).and_then(|method| method.gas);
     assert!(declared > JAM.kernel_gas(), "{declared:?}");
     vos_jam::programs::derive(&package("device")).expect("a JAM builder derives it");
     let credentials = vos_testkit::programs::program_derived("vos-credentials");
     for mut node in hosts() {
-        node.add(&credentials.actor);
+        node.add(&credentials.chip);
         let mut kit = Model::new(AGENT);
         let (input, model) =
             derived_install(&mut node, &mut kit, "device", InstanceId(2), Target::Jam);
@@ -317,7 +317,7 @@ fn a_device_kernels_gas_is_not_held_to_jams_kernel_cap() {
 /// none.
 #[test]
 fn an_install_for_another_target_than_its_agents_is_refused() {
-    let (counter, shop) = (actor("counter"), actor("shop"));
+    let (counter, shop) = (chip("counter"), chip("shop"));
     for (first, other) in [(Target::Vos, Target::Jam), (Target::Jam, Target::Vos)] {
         for mut node in hosts() {
             let mut kit = Model::new(AGENT);
@@ -368,7 +368,7 @@ fn an_install_for_another_target_than_its_agents_is_refused() {
 /// none.
 #[test]
 fn an_install_into_another_space_than_its_agents_is_refused() {
-    let (counter, shop) = (actor("counter"), actor("shop"));
+    let (counter, shop) = (chip("counter"), chip("shop"));
     let space = SpaceId([0xa1; 32]);
     let clock = WindowClock {
         origin_ms: 1_760_000_000_000,
@@ -452,8 +452,8 @@ fn an_install_into_another_space_than_its_agents_is_refused() {
     }
 }
 
-/// A handler is given its actor's heap up to [`INVOCATION_HEAP`]: an
-/// allocation past it fails, and the step traps, though the actor's heap
+/// A handler is given its chip's heap up to [`INVOCATION_HEAP`]: an
+/// allocation past it fails, and the step traps, though the chip's heap
 /// is larger and the memory never touched; one within it runs. A workflow
 /// allocates from the whole heap. On every host, as in the model.
 #[test]
@@ -461,8 +461,8 @@ fn a_handler_allocates_within_the_invocation_heap() {
     const BOUNDS: InstanceId = InstanceId(2);
     let ample = derived("ample");
     let (reserve, reserved) = (
-        method(&ample.actor, "reserve"),
-        method(&ample.actor, "reserved"),
+        method(&ample.chip, "reserve"),
+        method(&ample.chip, "reserved"),
     );
     let within = (INVOCATION_HEAP / 2) as u32;
     let past = INVOCATION_HEAP as u32 * 2;

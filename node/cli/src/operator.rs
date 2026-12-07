@@ -129,7 +129,7 @@ impl InstallArgs {
     }
 }
 
-/// The programs an install derived, a line each: `done`, then the actor's
+/// The programs an install derived, a line each: `done`, then the chip's
 /// program, each kernel by its method's name, the ELF and the transpiler
 /// version.
 fn derived_lines(derivation: &Derivation, schema: &Schema) -> String {

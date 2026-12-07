@@ -1,10 +1,10 @@
 # Identity and authority
 
-Who acts in a space, how a request proves it, what each actor may do,
+Who acts in a space, how a request proves it, what each chip may do,
 and what anyone outside a space learns. VOS builds primitives (origins,
 attestations, credentials, proofs, personal spaces) and each space
 composes its privacy model from them. The in-space credential (§5–§7)
-is built: the credential actor and its tree, credentialed calls at the
+is built: the credential chip and its tree, credentialed calls at the
 node API's ingress, the `once` guard, device proofs, signed operator
 requests, and the device library with the `vos.credential` facility.
 Full privacy (§8) is postponed; known gaps and next work are in
@@ -17,7 +17,7 @@ Tags as in the core model: **[decided]** a settled choice, **[built]**,
 
 - **Members of different weight.** Some members run nodes in an agent's
   consensus. Some run light nodes that sync only a few agents or
-  actors. Most run no node at all and use the space through HTTP, SSH or
+  chips. Most run no node at all and use the space through HTTP, SSH or
   an app reaching nodes that stay up.
 - **A stable identity, controlled by devices.** As Kreivo's pass does:
   - one identity, controlled by an ed25519 key, a passkey, an SSH key or
@@ -44,7 +44,7 @@ Tags as in the core model: **[decided]** a settled choice, **[built]**,
   new spaces, which may charge fees, and which governs, as a DAO, the
   policies registered spaces follow.
 - **VOS and JAM working together.** Spaces stay private and put on JAM
-  only what other spaces or the JAM world need. Actors on each side
+  only what other spaces or the JAM world need. Chips on each side
   call each other under a permission model, and the space's attestable
   proofs disclose the minimum.
 
@@ -63,7 +63,7 @@ Tags as in the core model: **[decided]** a settled choice, **[built]**,
 - **Proven calls** carry a device kernel's proof and its claim instead
   of a signature and a session: ingress verifies it and logs the origin
   it proves, `Anonymous` (a pseudonym in a scope), `Owner` (a digest) or
-  `Kernel` (an actor kernel's program) (§5–§7).
+  `Kernel` (a chip kernel's program) (§5–§7).
 - **Operator requests** are signed by an operator key the node lists,
   with a nonce and an expiry (§6).
 - **Nodes** have keys of their own, and a space's nodes trust each other:
@@ -77,9 +77,9 @@ Secrecy and anonymity are different things, so they are two axes, not
 one tier. A space picks the cells it needs; each cell names the
 primitives that serve it.
 
-| | **Actor named** | **Actor anonymous** |
+| | **Chip named** | **Chip anonymous** |
 |---|---|---|
-| **Data the operators can read** | plain actor state, signed origins: most spaces | anonymous origins with a scoped nullifier: votes, polls, rate-limited posting |
+| **Data the operators can read** | plain chip state, signed origins: most spaces | anonymous origins with a scoped nullifier: votes, polls, rate-limited posting |
 | **Data hidden from the operators** | data encrypted to its members, as the messenger's end-to-end encryption does | a personal space plus a shielded pool: private payments (postponed) |
 
 - **A space's own trust model holds in every cell:** its operators see
@@ -101,7 +101,7 @@ primitives that serve it.
 | **Identity** | who, stably, in one space | the space's identity agent |
 | **Authenticator** | how a request proves it speaks for an identity | a device key, a passkey, an SSH key, a hardware token |
 | **Origin** | who a running call acts for, as the agent sees it | every logged input |
-| **Attestation** | a claim an issuer makes about a subject, valid until a time, revocable by its issuer | issued by actors; shown in clear as a grant, or proven in zero knowledge as a credential |
+| **Attestation** | a claim an issuer makes about a subject, valid until a time, revocable by its issuer | issued by chips; shown in clear as a grant, or proven in zero knowledge as a credential |
 | **Membership** | a principal's relation to a space, on independent axes | the space's roster |
 
 - **A pseudonym** is just an identity in another space (§7).
@@ -182,7 +182,7 @@ compare it, and on JAM its size is paid as payload.
   [decided];
 - `Jam { service }`, at index 6, reserved: a JAM service, authenticated by
   the chain or a light client;
-- `Kernel { program }`, 7: an actor's own device kernel's, `program` the
+- `Kernel { program }`, 7: a chip's own device kernel's, `program` the
   id of the kernel's program the proof is of; its handler takes the
   kernel's claim and judges it (`light-node.md` §4).
 
@@ -199,7 +199,7 @@ wants one says "from agent G, with claim `decision(d)`".
   revocation epoch at issue.
 - **In clear:**
   - **grants** inside a space, delegated and narrowed, for example "this
-    app may call `transfer` on actor A, up to 100, until Friday";
+    app may call `transfer` on chip A, up to 100, until Friday";
   - **roles,** named claim sets an issuer grants. `#[msg(role = ..)]`
     stays, as one kind of guard.
 - **Committed:** a salted leaf under the issuer's anchored root,
@@ -255,7 +255,7 @@ proves and the kernel's claim.
   The claim is the kernel's public arguments, SCALE-encoded, its last 32
   bytes the binding: the stock `auth` kernel's `AuthClaim { map_root,
   scope, nullifier, binding }` (128 bytes), the stock `owner` kernel's
-  `OwnerClaim { owner, binding }` (64), an actor kernel's its own.
+  `OwnerClaim { owner, binding }` (64), a chip kernel's its own.
 - **The node's clock:** the API's `Time` request answers the node's time
   in milliseconds, a SCALE `u64` (a gateway's `GET /time`). A client reads
   it before it picks `expires_ms`, because the proof binds that value and
@@ -283,26 +283,26 @@ proves and the kernel's claim.
   - `#[msg(credential = Owner)]` is `CredentialGuard::Owner`, proven by
     the stock `owner` kernel. It admits `Owner` origins; the handler debits the account the digest
     holds (`ctx.owner()`), at apply, as the account is then.
-  - `#[msg(proven = k)]`, `k` one of the actor's own device kernels, is
+  - `#[msg(proven = k)]`, `k` one of the chip's own device kernels, is
     `CredentialGuard::Kernel { name }`. It admits `Kernel { program }`
     origins, `program` one of the kernel's window; the handler's first
     argument is the claim, decoded whole from its own part as the
-    kernel's public arguments (`vos_sdk::device::Claim`), which it checks
+    kernel's public arguments (`vos_chip::device::Claim`), which it checks
     at apply (`light-node.md` §4); apply runs it only while the guard
     still names the kernel the proof is of (`CredentialedInput.kernel`).
-    An actor's own kernel takes its name before a stock one's. With no
+    A chip's own kernel takes its name before a stock one's. With no
     own `auth`, `#[msg(proven = auth)]` is refused: the stock auth
     kernel's guard is `credential = Auth(..)`, which names its scope.
   - The stock kernels' checks (the auth scope, the root's ring and
     freshness, `once`) are the node's, in Rust, at ingress and at apply;
-    an actor kernel's are its handler's, at apply.
+    a chip kernel's are its handler's, at apply.
   - Only a `&mut self` handler takes one, and no role or `linearizable`
     beside it, nor `credential` and `proven` together. A method without
     a guard refuses `Anonymous`, `Owner` and `Kernel` callers
     (`Failure::Forbidden`).
-  - A stock guard needs its agent's credential actor (§6), whose
+  - A stock guard needs its agent's credential chip (§6), whose
     release holds the stock kernels: installing a program with one into
-    an agent without that actor fails `Failure::Credentials` (15).
+    an agent without that chip fails `Failure::Credentials` (15).
   - **`once`** [decided]: `#[msg(credential = Auth("vote"), once)]`
     admits each nullifier once in its scope. The nullifier is a stable
     pseudonym, so the guard, not the handler, keeps the set: apply records
@@ -348,13 +348,13 @@ proves and the kernel's claim.
   | 6 | `proof` within 1.5 MiB, `claim` within `cap::CLAIM`, `arguments` within `cap::REQUEST - cap::CLAIM` | `Size`, 2 | 403 |
   | 7 | `now ≤ expires_ms ≤ now + 120 s`, `now` the node's clock | `Expiry { now }`, 3 | 403 |
   | 8 | the instance's method exists and has a guard | `Method`, 4 | 403 |
-  | 9 | the claim's shape is the guard's (auth 128 bytes, owner 64, an actor kernel's at least 32), and the guard's kernel has a window: the credential actor's for a stock kernel, the method's actor's for its own | `Kind`, 5 | 403 |
+  | 9 | the claim's shape is the guard's (auth 128 bytes, owner 64, a chip kernel's at least 32), and the guard's kernel has a window: the credential chip's for a stock kernel, the method's chip's for its own | `Kind`, 5 | 403 |
   | 10 | the window's programs are held, at least one computed | `Unavailable` while one is computed (retryable), else `Kind`, 5 | 503, 403 |
   | 11 | auth: the claim's `scope` is the one the guard's name gives | `Scope`, 6 | 403 |
   | 12 | the claim's `binding` is `C(T(binding), W(b))` of this request, `b` under one of the window's programs | `Binding`, 7 | 403 |
   | 13 | `b` is not recorded | `Replayed`, 8 | 409 |
   | 14 | auth with `once`: `(scope, nullifier)` not recorded | `Once`, 9 | 409 |
-  | 15 | auth: `map_root` is in the credential actor's ring | `RootUnknown`, 10 (`RootRefusal::Unknown`): retryable, read the tree's feed again, or ask another replica; an honest member meets it on a replica's lag, a root a later write at its own batch time replaced (a trailing leader times each batch past the one before), or one past the ring's 64 entries (§6) | 503 |
+  | 15 | auth: `map_root` is in the credential chip's ring | `RootUnknown`, 10 (`RootRefusal::Unknown`): retryable, read the tree's feed again, or ask another replica; an honest member meets it on a replica's lag, a root a later write at its own batch time replaced (a trailing leader times each batch past the one before), or one past the ring's 64 entries (§6) | 503 |
   | 16 | auth: `map_root` is the ring's newest, or was superseded at most `ROOT_GRACE_MS` before the node's clock | `RootStale`, 11 | 403 |
   | 17 | a verification slot is free: fewer verifications in flight than the node's budget (by default twice its executor threads) | `Busy` (not a credential code) | 503 |
   | 18 | on an executor, the proof's interaction PoW holds over its leading fields before it is decoded; then it decodes and verifies under the program the binding names against `H_io` of the claim | `Proof`, 12 | 403 |
@@ -396,7 +396,7 @@ proves and the kernel's claim.
      (`Admin::RetireFormat`, the operator's `Retire::Format` for an
      agent, one call for each agent that takes proven calls): refused,
      `Refusal::Format` (11); then the release one the kernel's window
-     (`Installed::window`, the kernel's actor's, the credential actor's
+     (`Installed::window`, the kernel's chip's, the credential chip's
      for a stock guard) no longer holds at `t`, past its date or retired
      through the agent's log (`Admin::Retire`): refused,
      `Refusal::Release` (12), so a replica that has not applied a
@@ -417,7 +417,7 @@ proves and the kernel's claim.
      the sweep at `expires_ms` plus 60 s through the bindings' due index
      (the sweep's step lists the bindings it forgets beside its sessions,
      64 at most);
-  6. the method runs, its caller the origin, under its guard, an actor
+  6. the method runs, its caller the origin, under its guard, a chip
      kernel's handler on the claim then the arguments; whatever it
      returns, `b` stays recorded (`Failure::Forbidden` or a trap consumes
      the input);
@@ -534,19 +534,19 @@ origin is the sending service or space, and the authority is a proof
   self-registration, invitation (onboarding tokens), or
   a governance decision.
 
-**The credential actor** [decided; its tree is `proving.md`
-§8's]: `vos-credentials`, a library actor installed in the agent whose
+**The credential chip** [decided; its tree is `proving.md`
+§8's]: `vos-credentials`, a library chip installed in the agent whose
 methods it guards. A guard reads only its own agent's state, so a
-credential guards the methods of the agent its actor lives in; credentials
+credential guards the methods of the agent its chip lives in; credentials
 across a space's agents wait for the identity agent above.
-- **One an agent:** its program's schema marks it the credential actor
-  (`#[actor(credentials)]`); its install writes the system row
+- **One an agent:** its program's schema marks it the credential chip
+  (`#[chip(credentials)]`); its install writes the system row
   `credentials → instance`, and the install of a second, at another
   instance, fails `Failure::Credentials`. Ingress and refine find it there.
 - **Its install** takes the space's **handle**: 32 bytes the founder draws
   once and keeps across re-foundings, so members' device secrets survive
   one [decided]. It is public: the app shows it and pins it at a
-  member's first enrollment. The actor takes it by `found(handle)`, role
+  member's first enrollment. The chip takes it by `found(handle)`, role
   `registrar`, once and never zeros, which also writes the ring's first
   root; it takes no other write before.
 - **Its rows,** the instance's tables, each tagged
@@ -621,7 +621,7 @@ across a space's agents wait for the identity agent above.
     64), at most `cap` members a period of `period_ms` of batch time
     (`Cap` past it, a cap of 0 closing it, `Closed`). The salt is the
     period's, `BLAKE2b-256("vos/cred/open/salt" ‖ seed ‖ period)`, from a
-    seed the actor draws at its first opening, which no query answers
+    seed the chip draws at its first opening, which no query answers
     (its replicas and operators hold it); the
     period's salt and the one before are accepted, so work made just
     before a period ends still counts, and none is made before its
@@ -709,23 +709,23 @@ across a space's agents wait for the identity agent above.
     with a key drawn for it alone.
 - **Its cost:** 33 calls of `0x402` an enrollment (32 a revocation, whose
   leaf is the empty one; an `enroll_many` shares the nodes its members
-  have in common), each 3,000 gas to the actor. The VOS host serves it
+  have in common), each 3,000 gas to the chip. The VOS host serves it
   natively and a JAM-deployed agent through the shim's software
   permutation (about 37,600 gas), so the tree is a function of its writes
-  on both. The rows dominate: an enrollment costs the actor about 4.1M
+  on both. The rows dominate: an enrollment costs the chip about 4.1M
   gas, a revocation 4.1M, an `enroll_many` of 256 fresh slots 78M of the
   100M a handler may request [measured].
-- **Built:** `vos-credentials` (`agent/credentials`), `#[actor(credentials)]`;
+- **Built:** `vos-credentials` (`agent/credentials`), `#[chip(credentials)]`;
   the tree's values, the ring and its freshness rule in
   `vos_wire::credentials` (`Ring::accepts`, `RootRefusal::{Unknown,
   Stale}`, `credentials::judged_at`, `defaults::ROOT_GRACE_MS`), which
   ingress, apply and the device library share; a reference built from `proving.md` §8 alone equals the
-  actor's tree over random enrollments and revocations, on a VOS host and
+  chip's tree over random enrollments and revocations, on a VOS host and
   on the JAM-only host [measured].
 - **Re-founding:** a space that changes venue, or whose anchors
   equivocated, ends and founds again under a new `SpaceId` (§11); its
   sovereign funds leave by its controller and its Clerk pairs reset. The
-  re-founding runbook installs the new space's credential actor with the
+  re-founding runbook installs the new space's credential chip with the
   ended space's handle and re-seeds it with `enroll_many` from the ended
   space's `member` digests, with no member action. Slots may move, and a
   member's device reads the new space's feed.
@@ -733,7 +733,7 @@ across a space's agents wait for the identity agent above.
 ## 7. Credentials: facts proven about oneself
 
 **What it is:**
-- An actor in one space attests a fact about one of its identities as a
+- A chip in one space attests a fact about one of its identities as a
   committed attestation. The leaf sits under the issuer's committed root.
 - The holder proves the fact to another space, or to JAM, in zero
   knowledge against the issuer's anchored root (§11). It reveals neither
@@ -771,13 +771,13 @@ across a space's agents wait for the identity agent above.
 
 **In a space first** [decided]: the first credentials are proven
 to their own space's ingress, not across spaces. Membership (auth) proves
-a leaf of the space's credential actor (§6) and yields an `Anonymous`
+a leaf of the space's credential chip (§6) and yields an `Anonymous`
 origin; ownership (owner) proves the secret behind an account's owner digest
 and yields an `Owner` origin (§5). Their stock kernels, words and format are
 `proving.md` §8's. Across spaces the pitfalls above hold as written; in a
 space three of them take a simpler form:
 - **No epoch in the leaf** (`member = C(T(member), s)`): revocation removes
-  the leaf, and the device could neither keep an epoch nor the actor check
+  the leaf, and the device could neither keep an epoch nor the chip check
   one.
 - **Freshness is time, not windows:** a root is accepted for
   `ROOT_GRACE_MS` after it was superseded (§6).
@@ -804,7 +804,7 @@ the device never exports, evaluated once a use after the user's consent
   `w = BLAKE2b-512("vos/device/secret/v1" ‖ handle ‖ o)`;
   `s_i = u64_le(w[8i..8i+8]) mod p` for `i < 8`; derived again at each
   use, never stored; `member(s) = C(T(member), s)` goes to the credential
-  actor, `owner(s) = C(T(owner), s)` to a ledger account;
+  chip, `owner(s) = C(T(owner), s)` to a ledger account;
 - **the sources** [decided]: by default an Android Keystore HMAC key
   (non-exportable, user authentication by a biometric or the PIN at every
   use through `BiometricPrompt` with the `Mac` as its crypto object,
@@ -824,7 +824,7 @@ the device never exports, evaluated once a use after the user's consent
   ingress calls), proves auth, owner and device-kernel statements, and
   builds every node-API request and decodes every answer, so neither the
   client nor a gateway encodes a credential's bytes. Its `TreeKeeper`
-  keeps the whole tree from the actor's feed, each page checked against
+  keeps the whole tree from the chip's feed, each page checked against
   the root its last change names, on a jittered timer of its own, and
   computes the member's path, so no query names the member (`light-node.md` §6.7):
   on a 30 s timer jittered by half a period either way, a `RootUnknown`
@@ -995,9 +995,9 @@ space A", and only to whom they choose.
 ## 8. Full privacy: personal spaces and a shielded pool
 
 **The shielded pool is postponed** [decided]: the "hidden from the
-operators, actor anonymous" cell, a tier each space opts into [decided].
+operators, chip anonymous" cell, a tier each space opts into [decided].
 The personal space is built as a personal agent at a home space and local
-actors on the user's devices, and the network layer as Tor at the gateway
+chips on the user's devices, and the network layer as Tor at the gateway
 and the light node (`light-node.md` §3, §6). The pool's design, its
 integrity without trusting its host and one pool shared by many spaces are
 `open.md`'s ("Private payments (P2)", "Full privacy").
@@ -1009,7 +1009,7 @@ integrity without trusting its host and one pool shared by many spaces are
 - **Syncing:** a light node or device replicating some agents, or some
   Merge scopes, for reading and local use. It needs read authority per
   agent or scope, never write.
-- **Using:** acts on actors through any node, with no node of its own.
+- **Using:** acts on chips through any node, with no node of its own.
 - **Guests:** public methods only.
 
 Hosting grants no application authority: an operator can stop serving
@@ -1029,7 +1029,7 @@ an agent, but approving a payment is a member's grant like any other.
   - **the light client** (header finality tracking) is a design of its
     own, not built (`open.md`).
 - **Guards are the same on both sides:**
-  - a VOS actor can require an input from a given JAM service;
+  - a VOS chip can require an input from a given JAM service;
   - a JAM agent can require one from a registered space's
     representative, carrying a valid proof.
 - Crossing the boundary is a message, never a synchronous call. JAM's
@@ -1072,7 +1072,7 @@ an agent, but approving a payment is a member's grant like any other.
   - two anchors of one window under different roots are an
     equivocation, and end the space for good: its roots
     refused, no resume, the record a tombstone; the space founds again
-    under a new `SpaceId`, its credential actor installed with the same
+    under a new `SpaceId`, its credential chip installed with the same
     handle and re-seeded from the ended space's `member` digests [decided];
   - **no migration:** a space anchors at one venue for good; one that
     changes venue founds again [decided] (`proving.md` §7);
@@ -1179,7 +1179,7 @@ whose tests are its specification:
 - **Epochs plus short expiries** (§5): one bump voids every earlier
   grant at one local read, and no revocation list crosses a space.
 - **Credentials in a space first** (§6–§7): membership in the credential
-  actor's own rows, under a stable handle so members' secrets survive a
+  chip's own rows, under a stable handle so members' secrets survive a
   re-founding, and no epoch in the leaf, since revocation removes it;
   then solvency, across spaces.
 - **A public payer:** an owner proof shows knowledge of the secret behind

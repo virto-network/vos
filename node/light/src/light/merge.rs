@@ -39,7 +39,7 @@ pub(super) struct Merging<'a> {
     pub(super) snapshot: Arc<Snapshot>,
     /// The batch's writes so far, which later runs read above the store.
     written: Arc<Written>,
-    /// The release of the instance's actor installed here.
+    /// The release of the instance's chip installed here.
     release: u32,
     /// A local operation: its handler's failure declines it.
     local: bool,

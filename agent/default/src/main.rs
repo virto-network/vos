@@ -1,6 +1,6 @@
 //! The default agent program.
 //!
-//! Refine (instruction 0) runs a batch of inputs as steps, each an actor
+//! Refine (instruction 0) runs a batch of inputs as steps, each a chip
 //! invocation in an inner machine, and returns the work result; or runs a
 //! query and returns its outcome. Accumulate (instruction 5) applies work
 //! results to the agent's storage with the Gray Paper's `write`.
@@ -14,11 +14,11 @@ mod accumulate;
 mod refine;
 
 use vos_agent::{host, machines};
-use vos_sdk::runtime::Output;
+use vos_chip::runtime::Output;
 
 // The heap holds a batch's overlays and its output, up to
 // `vos_agent_abi::abi::cap::OUTPUT`.
-vos_sdk::program_runtime!(64 << 20);
+vos_chip::program_runtime!(64 << 20);
 
 core::arch::global_asm!(
     ".global _start",

@@ -1,6 +1,6 @@
 //! The reproducibility gate's program ids (`vos_kernel_tests::constants`),
 //! recomputed from their sources: each known kernel's program id from its
-//! test actor's ELF, derived as an install derives it; and the circuits'
+//! test chip's ELF, derived as an install derives it; and the circuits'
 //! constants (`vos_pvm_recursion::constants`), which the recursion's own
 //! `constants::` writes. `test-proof` runs it under both of the prover's
 //! feature sets; under `VOS_PINS=write` (`just repin`) it writes the ids
@@ -10,10 +10,10 @@ use vos_kernel_tests::constants;
 use vos_pvm_prover::format::SEGMENT;
 use vos_testkit::programs::{derived, method};
 
-/// The program id of test actor `actor`'s attestable `name`, from its ELF.
-pub fn program_id(actor: &str, name: &str) -> [u32; 8] {
-    let derived = derived(actor);
-    let id = method(&derived.actor, name);
+/// The program id of test chip `chip`'s attestable `name`, from its ELF.
+pub fn program_id(chip: &str, name: &str) -> [u32; 8] {
+    let derived = derived(chip);
+    let id = method(&derived.chip, name);
     let install = derived.derivation();
     let record = install
         .kernels
@@ -35,7 +35,7 @@ pub fn program_id(actor: &str, name: &str) -> [u32; 8] {
     program.id().0
 }
 
-/// Each known program's id is what its test actor's ELF derives.
+/// Each known program's id is what its test chip's ELF derives.
 #[test]
 fn the_programs_ids_are_the_repositorys() {
     let computed = [

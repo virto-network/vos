@@ -1,4 +1,4 @@
-//! Refine: a batch's inputs as steps, each an actor invocation served
+//! Refine: a batch's inputs as steps, each a chip invocation served
 //! against overlays of this refine's writes, or a workflow's step; or a
 //! query on applied state; or a merge, a device's call with no log
 //! ([`merge`]). On JAM, a batch comes as a package with the witness of the

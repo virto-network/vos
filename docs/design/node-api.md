@@ -244,15 +244,15 @@ budget, past which it is answered `Busy`.
   devices prove in. Neither ever moves a date later; apply refuses a proof
   of a retired release `Refusal::Release` and of a retired format
   `Refusal::Format`, on every replica.
-- **The credential actor's `feed(from)`, `path(member)` and `root()`** are `Query`s
+- **The credential chip's `feed(from)`, `path(member)` and `root()`** are `Query`s
   like any other, signed by a key the device library draws for each
   (`identity-and-authority.md` §6); no kind of their own.
-- **An agent's admission** [decided, `light-node.md` §3.3]: an actor
-  declares it, `#[actor(known_keys, onion_only)]`, and its schema carries
+- **An agent's admission** [decided, `light-node.md` §3.3]: a chip
+  declares it, `#[chip(known_keys, onion_only)]`, and its schema carries
   it (`vos_abi::schema::Admission`, after the credentials' part of the
   section); its install writes the agent's row `admission`
   (`vos_agent_abi::keys::admission`: the declaring instance and the two flags),
-  which ingress reads as it reads the credential ring. One actor of an
+  which ingress reads as it reads the credential ring. One chip of an
   agent declares it: an install declaring one at another instance, or
   installing a program that declares none over the declaring instance,
   fails `Admission` (16). Ingress checks it before any signature or
@@ -264,17 +264,17 @@ budget, past which it is answered `Busy`.
     the node's kinds stay open.
   - **known keys only:** a `Call` whose session the agent does not hold
     (its row `session_index` absent) is refused `Admission(UnknownKey)`
-    unless its session's key is a row of the declaring actor's hashed
+    unless its session's key is a row of the declaring chip's hashed
     table `admitted` (`vos_agent_abi::keys::admitted`; any value, its presence
     read). So an unknown key costs three point reads (the agent's row
     `admission`, the session's, the key's), no verification and no write:
     10^4 session attempts verified nothing and wrote nothing (§8, test
     18). A call in a session the agent holds is not looked up: admission
     covers the creation of sessions; a key no longer admitted keeps its
-    sessions until they expire, and the actor's handlers judge the rest.
+    sessions until they expire, and the chip's handlers judge the rest.
     A key admitted in the latest batch may be refused at a replica that
     has not applied it; the client retries. Queries and workflow reads
-    are signed by any key and not looked up: the actor's handlers gate
+    are signed by any key and not looked up: the chip's handlers gate
     them. A credentialed call has no key: its guard admits it.
 
   Apply does not check either: the rows are ingress's filter, so a call
@@ -681,7 +681,7 @@ could replay, and a relay keeps nothing it can reuse.
 | 15 | `vos-scale`'s localhost inventory driving over the node API, a short run | scale |
 | 16 | `api_connections` refused at accept (the socket) and at the handshake (QUIC); the 60 s frame deadline on both; a stale socket file replaced, and a twin refused by the lock | node |
 | 17 | the gateway's 413 never reaching the node (its count of API frames unchanged) | gateway |
-| 18 | an agent's admission: an unknown key's 10^4 session attempts, each a session of its own with no valid signature, all `UnknownKey`, the node's verifications and the agent's applied index unchanged; a key admitted by another agent's message refused until applied, then its session created; a key revoked keeping its session and creating no other; every kind that reads an onion-only agent refused unmarked and clearnet, over the socket and QUIC, before any verification; the installs that would leave no declaring actor failing `Admission` | node |
+| 18 | an agent's admission: an unknown key's 10^4 session attempts, each a session of its own with no valid signature, all `UnknownKey`, the node's verifications and the agent's applied index unchanged; a key admitted by another agent's message refused until applied, then its session created; a key revoked keeping its session and creating no other; every kind that reads an onion-only agent refused unmarked and clearnet, over the socket and QUIC, before any verification; the installs that would leave no declaring chip failing `Admission` | node |
 | 19 | the mark on the relay path: an HTTP port marking clearnet and the relay marking onion in front of the onion-only agent, the clearnet's call `OnionOnly`, the onion's `UnknownKey` then run; the `vos-api` subsystem relaying an onion-marked query under its clearnet port's mark (`OnionOnly`) and under an onion port's (answered) | gateway |
 | 20 | the codec: the mark pinned, each read back, an unknown one `UnknownMark` from the header; the fuzz target's frames written again being the bytes read | `vos-api` |
 | 21 | a space's own ask of the mark: proven calls refused unmarked and clearnet before any proof is read while key-signed queries are answered; an onion-only space refusing every read of an agent off the onion, an agent's record open | node |

@@ -238,8 +238,8 @@ impl Inner {
         Ok(agent)
     }
 
-    /// Install a package, the ELF its actor's crate built: its programs
-    /// derived from it off the node's runtime thread, the actor's and a
+    /// Install a package, the ELF its chip's crate built: its programs
+    /// derived from it off the node's runtime thread, the chip's and a
     /// kernel per attestable method, stored and pooled, then the install
     /// queued at the leader, its entry naming their blobs. A derivation
     /// that fails, or panics, fails the install, never the node.

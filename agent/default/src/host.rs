@@ -25,7 +25,7 @@ pub use vos_agent_abi::abi::surface::{INSTANTIATE, LOST, STATE_READ, STATE_SCAN}
 pub const SELF_SERVICE: u64 = u64::MAX;
 
 #[cfg(target_arch = "riscv64")]
-pub use vos_sdk::ecalli;
+pub use vos_chip::ecalli;
 
 #[cfg(not(target_arch = "riscv64"))]
 #[macro_export]

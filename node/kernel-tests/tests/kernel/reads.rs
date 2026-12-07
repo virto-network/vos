@@ -1,5 +1,5 @@
-//! Reads at a window's cut through the SDK's prologue (`&self` attestable
-//! methods, `vos_sdk::runtime::verify_served`): the `accounts` test actor's
+//! Reads at a window's cut through vos-chip's prologue (`&self` attestable
+//! methods, `vos_chip::runtime::verify_served`): the `accounts` test chip's
 //! kernels run live on the testkit, at a window's cut, on rows served from
 //! an agent's map of a million cipher-clerk accounts under a
 //! representative's tree of 1,024 agents, each with its roots of three
@@ -105,7 +105,7 @@ fn large() -> &'static Cut {
     })
 }
 
-/// A live read at window `WINDOW`'s cut through the accounts actor's
+/// A live read at window `WINDOW`'s cut through the accounts chip's
 /// workflow `workflow` on `arguments`, its rows served from `cut`: the
 /// attest its resumed step recorded, the served rows, and its kernel.
 fn read(cut: &Cut, workflow: &str, arguments: Vec<u8>) -> (Attest, Served, Vec<u8>) {

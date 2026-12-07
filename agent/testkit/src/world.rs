@@ -1,5 +1,5 @@
-//! A world of agents for an actor's tests: each the default agent on a
-//! VOS node's refine and accumulate hosts ([`Node`]), its actors installed
+//! A world of agents for a chip's tests: each the default agent on a
+//! VOS node's refine and accumulate hosts ([`Node`]), its chips installed
 //! from their derivations, calls made by name in one session per caller,
 //! every batch at the world's clock, and the messages between its agents
 //! delivered in order as the nodes deliver them.
@@ -63,7 +63,7 @@ pub struct World {
 /// One agent: its node, and what a caller names its instances by.
 struct Agent {
     node: Node,
-    /// Each installed instance's actor program, linked, and its space.
+    /// Each installed instance's chip program, linked, and its space.
     installed: BTreeMap<InstanceId, (Vec<u8>, SpaceId)>,
     /// Each caller's session, its last sequence and its last call's time.
     sessions: BTreeMap<Principal, (Session, u64, u64)>,
@@ -113,7 +113,7 @@ impl World {
         &mut self.agents.get_mut(&agent).expect("an agent").node
     }
 
-    /// The id of method `name` of the actor at `agent`'s `instance`.
+    /// The id of method `name` of the chip at `agent`'s `instance`.
     pub fn method(&self, agent: AgentId, instance: InstanceId, name: &str) -> MethodId {
         let (program, _) = self.agents[&agent]
             .installed
@@ -253,14 +253,14 @@ impl On<'_> {
         derived: &Derived,
         roles: &[(&str, u8)],
     ) -> &mut Self {
-        let programs: Vec<&[u8]> = std::iter::once(derived.actor.as_slice())
+        let programs: Vec<&[u8]> = std::iter::once(derived.chip.as_slice())
             .chain(derived.kernels.iter().map(|(_, kernel)| kernel.as_slice()))
             .collect();
         self.install_derivation(space, instance, derived.derivation(), &programs, roles)
     }
 
     /// The install of `derivation` at `instance` in `space`, the node
-    /// holding `programs`, the actor's program first: a release's package
+    /// holding `programs`, the chip's program first: a release's package
     /// installs so.
     pub fn install_derivation(
         &mut self,
@@ -273,8 +273,8 @@ impl On<'_> {
         for program in programs {
             self.node().add(program);
         }
-        let actor = programs.first().expect("the actor's program").to_vec();
-        self.this_mut().installed.insert(instance, (actor, space));
+        let chip = programs.first().expect("the chip's program").to_vec();
+        self.this_mut().installed.insert(instance, (chip, space));
         let install = Input::Admin(Admin::Install {
             instance,
             derivation,
@@ -309,7 +309,7 @@ impl On<'_> {
         self
     }
 
-    /// The id of method `name` of the actor at `instance`.
+    /// The id of method `name` of the chip at `instance`.
     pub fn method(&self, instance: InstanceId, name: &str) -> MethodId {
         self.world.method(self.agent, instance, name)
     }
@@ -413,8 +413,8 @@ impl On<'_> {
     }
 
     /// The input a member's proven call of `instance`'s `name` is past
-    /// ingress: its proof of the credential actor at `credentials`' stock
-    /// `auth` kernel verified, its claim at the actor's root now, in scope
+    /// ingress: its proof of the credential chip at `credentials`' stock
+    /// `auth` kernel verified, its claim at the chip's root now, in scope
     /// `scope` of `instance`, under the member's `nullifier` there, bound
     /// to a binding of its own.
     pub fn credentialed(
@@ -455,7 +455,7 @@ impl On<'_> {
     }
 
     /// The input an owner's proven call of `instance`'s `name` is past
-    /// ingress: its proof of the credential actor at `credentials`' stock
+    /// ingress: its proof of the credential chip at `credentials`' stock
     /// `owner` kernel verified, its claim the owner digest `owner`, bound
     /// to a binding of its own.
     pub fn owned(

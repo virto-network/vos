@@ -1,7 +1,7 @@
 //! Window cuts on replicated agents: the leader's `Cut` marker for an idle
 //! agent a read waits on, timed at its own clock, and none for one no read
 //! waits on; a fast clock's jump cutting several windows at one version; and reads at a cut, the reader's workflows'
-//! (`agent/test-actors/reader`): a replica down across a cut, and a leader
+//! (`agent/test-chips/reader`): a replica down across a cut, and a leader
 //! change between a cut and its close, each finding every replica holding
 //! the cut's proofs; and a read served by its leader and stated.
 //!

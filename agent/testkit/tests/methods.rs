@@ -1,6 +1,6 @@
-//! The stock actors' method ids host code names (`vos_wire::*::method`),
-//! each resolved by its name in the built actor's schema: a handler
-//! renamed, or one host code names and the actor lacks, fails here.
+//! The stock chips' method ids host code names (`vos_wire::*::method`),
+//! each resolved by its name in the built chip's schema: a handler
+//! renamed, or one host code names and the chip lacks, fails here.
 
 use vos_agent_abi::ids::MethodId;
 use vos_testkit::programs::{program, schema};
@@ -17,7 +17,7 @@ fn resolves(name: &str, all: &[(&str, MethodId)]) {
 }
 
 #[test]
-fn every_method_id_host_code_names_is_a_handler_of_its_actor() {
+fn every_method_id_host_code_names_is_a_handler_of_its_chip() {
     resolves("vos-personal", vos_wire::personal::method::ALL);
     resolves("vos-homes", vos_wire::homes::method::ALL);
     resolves("vos-credentials", vos_wire::credentials::method::ALL);

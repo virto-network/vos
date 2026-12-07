@@ -1,8 +1,8 @@
-//! Sync (`light-node.md` §3.2): each local actor instance is one scope, a
+//! Sync (`light-node.md` §3.2): each local chip instance is one scope, a
 //! merkle-crdt DAG whose nodes the light node's author key signs, each a
 //! batch of operations. An operation is a merge handler's call with the
 //! time and seed of the device that issued it, and the release of its
-//! actor that device ran, so every device that applies the node runs the
+//! chip that device ran, so every device that applies the node runs the
 //! handler again and writes the same entries (`vos_agent_abi::merge`).
 //!
 //! Applying a node ([`apply_node`]) writes beside its operations' runs:
@@ -12,7 +12,7 @@
 //! scope's rows without running:
 //!
 //! - **held** ([`Hold`]) while this device cannot run it yet: a kind this
-//!   build does not know, a later release of its actor than the one
+//!   build does not know, a later release of its chip than the one
 //!   installed, or a run that faulted here. A held operation runs at the
 //!   next replay that can run it (an install replays its instance's), so
 //!   devices on different releases converge once they update;
@@ -53,7 +53,7 @@ pub type Cid = merkle_crdt::Cid<Blake2b256>;
 
 /// A merge handler's call: the operation a device issues, with its time
 /// and seed, which every device that applies it runs on, and the release
-/// of its actor the issuing device ran it on.
+/// of its chip the issuing device ran it on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
     pub release: u32,
@@ -143,7 +143,7 @@ pub enum Hold {
     /// A kind this build does not know: it runs after the app's update.
     #[codec(index = 0)]
     Kind = 0,
-    /// A release of its actor after the one installed here: it runs once
+    /// A release of its chip after the one installed here: it runs once
     /// that release is installed.
     #[codec(index = 1)]
     Release = 1,

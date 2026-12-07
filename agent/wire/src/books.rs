@@ -1,6 +1,6 @@
-//! The light node's first local actors' wire types (`light-node.md` §3.1):
+//! The light node's first local chips' wire types (`light-node.md` §3.1):
 //! what the credential book and the device book take and answer, so the
-//! app reads their queries without either actor's crate.
+//! app reads their queries without either chip's crate.
 //!
 //! - **The credential book:** each space the user is a member of
 //!   ([`Enrolled`]), each device's handle and digests there
@@ -62,7 +62,7 @@ pub const VALUE_BYTES: usize = 1024;
 /// A space's id.
 pub type Space = [u8; 32];
 
-/// An actor's place in a space: its agent and instance.
+/// A chip's place in a space: its agent and instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Location {
     pub agent: u32,
@@ -80,7 +80,7 @@ pub struct Agent {
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Enrolled {
     pub name: String,
-    /// The credential actor, whose tree the members' leaves are in.
+    /// The credential chip, whose tree the members' leaves are in.
     pub credentials: Location,
     pub agents: Vec<Agent>,
 }

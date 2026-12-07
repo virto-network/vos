@@ -2,10 +2,10 @@
 # light.sh <vos-phone> <out.txt> [rounds]: the light node's gate on the gate
 # phone over adb (`light-node.md` §2.1).
 #
-# 1. A local actor installed from the release artifacts the binary embeds
+# 1. A local chip installed from the release artifacts the binary embeds
 #    and called: `vos-phone light` on a new store, 500 merge operations
-#    timed, each a signed node of the actor's scope, then read back; then
-#    again on the same store, which reopens with the notes actor installed
+#    timed, each a signed node of the chip's scope, then read back; then
+#    again on the same store, which reopens with the notes chip installed
 #    and its operations applied.
 # 2. A process killed mid-operation leaves the store consistent: for each
 #    round (10 by default), `vos-phone light` calling in a loop on one store
@@ -17,7 +17,7 @@
 # was pushed is removed at the end. Exits 0 when every step passed.
 #
 # <vos-phone> is `tools/phone/build.sh`'s `vos-phone-timing`, built after
-# `just build-programs build-test-actors` (its build script embeds the
+# `just build-programs build-test-chips` (its build script embeds the
 # artifacts from those ELFs); the phone is adb's LIGHT_SERIAL (the gate
 # phone's by default). With LIGHT_LOCAL=1 the "phone" is this host and
 # <vos-phone> an x86 build (`cargo build --release -p vos-phone`): the

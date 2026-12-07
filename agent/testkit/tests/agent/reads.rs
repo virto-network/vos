@@ -103,7 +103,7 @@ impl Reads {
     }
 
     fn method(&self, name: &str) -> MethodId {
-        method(&self.derived.actor, name)
+        method(&self.derived.chip, name)
     }
 
     /// Alice's request of the reader's `name`, next in her session.

@@ -54,7 +54,7 @@ pub const REFINE_GAS: u64 = 1_000_000_000;
 /// or a message's call, beyond its handler's gas and the installed
 /// records it reads ([`RECORD_BYTE`]): admitting it, acquiring its top
 /// machine, through the loader on JAM, and framing its step. About
-/// 50,000 for the test actors; the rest is for larger programs, up to
+/// 50,000 for the test chips; the rest is for larger programs, up to
 /// about 512 KiB, whose loading grows with the blob. Measured by the
 /// testkit's `the_reserves_cover_the_agents_own_work`.
 ///
@@ -181,7 +181,7 @@ pub const ACK_LIMIT: u64 = 1024;
 /// reads are at most 45 s apart.
 pub const FEED_PERIOD_MS: u64 = 30_000;
 
-/// How long a credential actor's root stays accepted after a write
+/// How long a credential chip's root stays accepted after a write
 /// superseded it, in milliseconds ([`crate::credentials::Ring::accepts`],
 /// at ingress by the node's clock, at apply at
 /// [`crate::credentials::judged_at`]): two of the feed timer's longest

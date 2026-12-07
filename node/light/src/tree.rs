@@ -1,4 +1,4 @@
-//! The member's credential tree, kept whole from the credential actor's
+//! The member's credential tree, kept whole from the credential chip's
 //! feed (`light-node.md` §6.7): every write of the tree read in order, a
 //! page at a time, on the space's feed connection, and the member's path
 //! computed here. So no query names the member, and its proofs are made
@@ -16,7 +16,7 @@
 //! was. What a gateway can make the
 //! device hold is bounded: a page at most [`FEED_BYTES`] (or one change of
 //! at most [`ENROLL_MANY`] leaves), and no slot past the lowest never used,
-//! as the actor places members, so about two nodes a leaf. The answer is
+//! as the chip places members, so about two nodes a leaf. The answer is
 //! still the gateway's word, as any answer it relays: a withheld change
 //! shows as `RootStale` at the next proof, which [`TreeKeeper::unknown`]
 //! answers. Until a read reaches the feed's end no path is given, since a
@@ -25,7 +25,7 @@
 //!
 //! **What a query names.** The first read is `feed(0)`, every keeper's
 //! first; each read after is `feed_after(root)`, the root the keeper
-//! holds, which the actor answers from the last change that left it. So a
+//! holds, which the chip answers from the last change that left it. So a
 //! query names no place of the keeper's own: a gateway that padded its
 //! answers with changes undoing each other left the device at the root
 //! every member holds, where a place it wrote would mark the device in
@@ -42,7 +42,7 @@
 //! would join the proofs through it. A device's first sign-in, which waits
 //! for its leaf, and a claim of a personal agent read it otherwise
 //! (`light-node.md` §6.2, §3.8). A page that says more follows is due
-//! at once. The credential actor's ring holds the last 64 roots, one a
+//! at once. The credential chip's ring holds the last 64 roots, one a
 //! tree-changing batch, and accepts a superseded root for `ROOT_GRACE_MS`
 //! (90 s, two of the timer's longest gaps) while the ring still holds it:
 //! a root held at most one period behind the tree survives, with time left
@@ -85,7 +85,7 @@ pub struct TreeKeeper {
     /// The root the last change left, and the batch time it became the
     /// root; the empty tree's from 0 before any.
     root: RootEntry,
-    /// The lowest slot no change has set: the actor places a member at a
+    /// The lowest slot no change has set: the chip places a member at a
     /// freed slot or at the lowest never used, so no change sets a slot
     /// past it, which bounds the tree to about two nodes a leaf.
     fresh: u64,
@@ -229,7 +229,7 @@ impl TreeKeeper {
     }
 
     /// The query of the feed's next page at `instance` of `agent`, the
-    /// credential actor, signed by a fresh key over the agent's
+    /// credential chip, signed by a fresh key over the agent's
     /// `identity`: `feed(0)` from the feed's start, else `feed_after` the
     /// root the keeper holds. It names nothing of the member's, and no
     /// place of the keeper's own: a root is every member's that read the
@@ -259,7 +259,7 @@ impl TreeKeeper {
     /// The answer to [`TreeKeeper::request`], read at `now_ms`: its page
     /// applied, and the timer set (due at once while the feed holds more).
     /// A keeper off the real feed `OFF_FEED` (two) reads in a row (its pages
-    /// refused, or its root one the actor knows no change leaving: a fork
+    /// refused, or its root one the chip knows no change leaving: a fork
     /// a gateway served, or a re-founded space) drops its tree and starts
     /// over from the feed's start ([`Synced::reset`]); a single such read,
     /// as from a replica behind, holds nothing new.
@@ -325,7 +325,7 @@ impl TreeKeeper {
     }
 
     /// `page` applied as [`TreeKeeper::apply`] does; from the keeper's
-    /// place when `placed`, else from where the actor answered a
+    /// place when `placed`, else from where the chip answered a
     /// `feed_after` (the last change that left the keeper's root).
     fn read(&mut self, page: &Feed, placed: bool) -> Result<Synced, DeviceError> {
         let end = page
@@ -471,7 +471,7 @@ impl TreeKeeper {
     }
 
     /// Set `leaves` (in slot order) and every node above them, once each,
-    /// as the actor's write does; each node's previous value pushed to
+    /// as the chip's write does; each node's previous value pushed to
     /// `undo`. The member's slot follows its leaf.
     fn set_leaves(&mut self, leaves: &[(u32, Words)], undo: &mut Vec<((u8, u32), Option<Words>)>) {
         for &(slot, leaf) in leaves {

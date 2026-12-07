@@ -1,6 +1,6 @@
 //! The guest programs this repository builds: the agent's programs, by
 //! their names in `programs.toml` (`just build-programs`), and the test
-//! actors (`just build-test-actors`); linked or derived as an install
+//! chips (`just build-test-chips`); linked or derived as an install
 //! derives them, and their methods by name: for the tests and benches of
 //! the testkit and of the node.
 //!
@@ -154,9 +154,9 @@ pub fn agent() -> Vec<u8> {
     program("vos-agent")
 }
 
-/// Test actor `name`'s ELF.
-pub fn actor_elf(name: &str) -> PathBuf {
-    guest("agent/test-actors", name, "build-test-actors")
+/// Test chip `name`'s ELF.
+pub fn chip_elf(name: &str) -> PathBuf {
+    guest("agent/test-chips", name, "build-test-chips")
 }
 
 fn read(elf: &Path) -> Vec<u8> {
@@ -167,15 +167,15 @@ fn link(elf: &Path) -> Vec<u8> {
     vos_pvm_compiler::link_elf_spi(&read(elf)).expect("links")
 }
 
-/// Test actor `name`'s ELF, its package, as a crate builds it.
+/// Test chip `name`'s ELF, its package, as a crate builds it.
 pub fn package(name: &str) -> Vec<u8> {
-    read(&actor_elf(name))
+    read(&chip_elf(name))
 }
 
-/// Test actor `name`, derived from its ELF as an install derives it: its
+/// Test chip `name`, derived from its ELF as an install derives it: its
 /// program, its kernels by method, and its schema. Derived once a process.
 pub fn derived(name: &str) -> Derived {
-    derived_once(actor_elf(name))
+    derived_once(chip_elf(name))
 }
 
 /// The agent's guest program `name`, derived from its ELF as an install
@@ -196,7 +196,7 @@ fn derived_once(elf: PathBuf) -> Derived {
         .clone()
 }
 
-/// The derivation of an actor program a test holds alone, linked or built:
+/// The derivation of a chip program a test holds alone, linked or built:
 /// no kernels, and no ELF it names.
 pub fn bare(program: ProgramHash) -> Derivation {
     Derivation {
@@ -209,10 +209,10 @@ pub fn bare(program: ProgramHash) -> Derivation {
     }
 }
 
-/// The kernel of test actor `name`'s attestable method `method`.
+/// The kernel of test chip `name`'s attestable method `method`.
 pub fn kernel(name: &str, method: &str) -> Vec<u8> {
     let derived = derived(name);
-    let id = self::method(&derived.actor, method);
+    let id = self::method(&derived.chip, method);
     derived
         .kernels
         .into_iter()
@@ -221,12 +221,12 @@ pub fn kernel(name: &str, method: &str) -> Vec<u8> {
         .unwrap_or_else(|| panic!("{name} has no attestable {method}"))
 }
 
-/// Test actor `name`, linked.
-pub fn actor(name: &str) -> Vec<u8> {
-    link(&actor_elf(name))
+/// Test chip `name`, linked.
+pub fn chip(name: &str) -> Vec<u8> {
+    link(&chip_elf(name))
 }
 
-/// The default agent, linked, and the counter actor, linked and as its
+/// The default agent, linked, and the counter chip, linked and as its
 /// package, the ELF an install takes.
 pub struct Programs {
     pub agent: Vec<u8>,
@@ -238,7 +238,7 @@ impl Programs {
     pub fn load() -> Self {
         Self {
             agent: agent(),
-            counter: actor("counter"),
+            counter: chip("counter"),
             counter_elf: package("counter"),
         }
     }
@@ -249,8 +249,8 @@ impl Programs {
     }
 }
 
-/// The tag of an actor's table or committed map named `name`, as
-/// `#[actor]` derives it.
+/// The tag of a chip's table or committed map named `name`, as
+/// `#[chip]` derives it.
 pub fn table_tag(name: &str) -> u32 {
     vos_agent_abi::ids::derive_id("vos/table/", name)
 }

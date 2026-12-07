@@ -16,7 +16,7 @@ use crate::common::{
 };
 
 /// A refine's gas is the agent's serving plus its steps' gas, which holds
-/// what the actors run and what they are charged. Over a phase of one kind
+/// what the chips run and what they are charged. Over a phase of one kind
 /// of operation, the slope of their difference is what the agent spends per
 /// operation beyond its charge. Measured at a handler's limit, after the
 /// writes that make the agent's overlays largest (a step's own, and a
@@ -27,10 +27,10 @@ fn every_operation_pays_for_its_serving() {
         self, ATTEST, GET, INPUT, KEY_BYTE, LOG, MACHINE, OPERATION, PER_BYTE, PUT, RANDOM, SCAN,
         SEND,
     };
-    let (actors, node, _, _) = setup();
-    let ops = actors.method(COUNTER, "ops");
-    let total = actors.method(LEDGER, "total");
-    let audits = actors.method(LEDGER, "audits");
+    let (chips, node, _, _) = setup();
+    let ops = chips.method(COUNTER, "ops");
+    let total = chips.method(LEDGER, "total");
+    let audits = chips.method(LEDGER, "audits");
     // Steps in one batch, each a request; the agent's gas beyond theirs.
     let unpaid = |steps: Vec<(InstanceId, MethodId, Vec<u8>)>| -> i64 {
         let inputs = steps
@@ -199,13 +199,13 @@ fn every_operation_pays_for_its_serving() {
     // a scan merges them.
     let mut deep = Node::new();
     let mut kit = Model::new(AGENT);
-    actors.install(&mut deep, &mut kit);
-    let caller = deep.add(&actors.caller);
+    chips.install(&mut deep, &mut kit);
+    let caller = deep.add(&chips.caller);
     let installs = (100..170)
         .map(|instance| install(InstanceId(instance), caller))
         .collect();
     deep.batch(1, installs);
-    let dive = actors.method(CALLER, "dive");
+    let dive = chips.method(CALLER, "dive");
     let at_depth = |kind: u8, count: u32| -> i64 {
         let arguments = ((101u32, 60u32), (kind, count)).encode();
         deep.agent_gas(vec![request(ALICE, 1, InstanceId(100), dive, arguments)])
@@ -310,8 +310,8 @@ fn the_reserves_cover_the_agents_own_work() {
     use vos_agent_abi::message::Body;
     use vos_wire::batch::{Input, Message};
     for (host, node) in [("VOS", Node::new()), ("JAM", Node::jam(true))] {
-        let (actors, mut node) = counter_only(node);
-        let value = actors.method(COUNTER, "value");
+        let (chips, mut node) = counter_only(node);
+        let value = chips.method(COUNTER, "value");
         let empty = node.agent_gas(vec![]);
         let record = node.state[&vos_agent_abi::keys::installed(COUNTER)].len() as u64;
         let check = |name: &str, cost: i64, taken: u64| {
@@ -385,7 +385,7 @@ fn the_reserves_cover_the_agents_own_work() {
                     name: [name; 16],
                     t0: 10 * bucket,
                 };
-                crate::common::increment_in(&actors, session, 1)
+                crate::common::increment_in(&chips, session, 1)
             })
             .collect();
         node.batch(10 * bucket, created);
@@ -431,8 +431,8 @@ fn the_reserves_cover_the_agents_own_work() {
     }
 }
 
-/// An actor's precompile call exits to the agent, which serves it: the
-/// actor pays the node's price for it on every host, and the agent's own
+/// A chip's precompile call exits to the agent, which serves it: the
+/// chip pays the node's price for it on every host, and the agent's own
 /// work serving it, its bounce (the exit, the copies, and the compression,
 /// natively on a VOS node and in software on JAM), leaves a fifth of what
 /// the agent accounts for it spare (`PRECOMPILE_SERVING` for a BLAKE2b
@@ -445,10 +445,10 @@ fn serving_a_precompile_costs_the_agent_its_bounce() {
         ("Poseidon2", 20, POSEIDON2),
     ] {
         let price = price(id).unwrap();
-        let mut actor_gas = Vec::new();
+        let mut chip_gas = Vec::new();
         for (host, node) in [("VOS", Node::new()), ("JAM", Node::jam(true))] {
-            let (actors, node) = counter_only(node);
-            let ops = actors.method(COUNTER, "ops");
+            let (chips, node) = counter_only(node);
+            let ops = chips.method(COUNTER, "ops");
             // The refine's gas and its step's, with `count` compressions.
             let run = |count: u32| {
                 let arguments = (vec![(kind, 0u32, count)], (0u32, 0u32)).encode();
@@ -463,18 +463,18 @@ fn serving_a_precompile_costs_the_agent_its_bounce() {
             let per_call = (used - used_without) / 1000;
             let bounce = price as i64 + (refine - used - (refine_without - used_without)) / 1000;
             println!(
-                "{host}: a {name} compression costs the actor {per_call}, {price} of it its \
+                "{host}: a {name} compression costs the chip {per_call}, {price} of it its \
                  price; serving it costs the agent {bounce}"
             );
-            actor_gas.push(per_call);
+            chip_gas.push(per_call);
             assert!(
                 bounce <= (serving(id) * 4 / 5) as i64,
                 "{host}, {name}: {bounce}"
             );
         }
         assert_eq!(
-            actor_gas[0], actor_gas[1],
-            "{name}: the actor pays the same on both"
+            chip_gas[0], chip_gas[1],
+            "{name}: the chip pays the same on both"
         );
     }
 }
@@ -493,8 +493,8 @@ fn the_start_reserves_cover_decoding_a_batch() {
     use vos_agent_abi::message::Body;
     use vos_testkit::programs::derived;
     use vos_wire::batch::{Admin, Input, Message};
-    let (actors, node, _, _) = setup();
-    let increment = actors.method(COUNTER, "increment");
+    let (chips, node, _, _) = setup();
+    let increment = chips.method(COUNTER, "increment");
     let requests = |count: u64, len: usize| -> Vec<Input> {
         (1..=count)
             .map(|sequence| request(ALICE, sequence, COUNTER, increment, vec![7; len]))

@@ -3,10 +3,10 @@
 
 use super::*;
 
-/// A builder over its own store, beside the test actors and the shop, and
+/// A builder over its own store, beside the test chips and the shop, and
 /// an emulated chain it submits to.
 struct Driven {
-    actors: Actors,
+    chips: Chips,
     shop: Vec<u8>,
     runner: Runner,
     builder: Builder,
@@ -18,15 +18,15 @@ struct Driven {
 
 impl Driven {
     /// A builder whose packages each have `refine_gas`, over `store`, and
-    /// the actors and the shop installed through it.
+    /// the chips and the shop installed through it.
     fn new(store: Store, refine_gas: u64) -> Self {
-        let actors = Actors::load();
-        let (paired, shop) = with_shop(PvmBackend::Default, &actors);
+        let chips = Chips::load();
+        let (paired, shop) = with_shop(PvmBackend::Default, &chips);
         let mut driven = Self {
             runner: paired.runner,
             builder: Builder::new(store, refine_gas).unwrap(),
             chain: Emulated::default(),
-            actors,
+            chips,
             shop,
             sequence: 0,
             time: T0,
@@ -39,7 +39,7 @@ impl Driven {
     fn installs(&mut self) -> Vec<Input> {
         let hash = ProgramHash::of;
         vec![
-            install_for(Target::Jam, COUNTER, hash(&self.actors.counter)),
+            install_for(Target::Jam, COUNTER, hash(&self.chips.counter)),
             install_for(Target::Jam, SHOP, hash(&self.shop)),
         ]
     }
@@ -93,8 +93,8 @@ impl Driven {
 fn the_builder_refuses_an_install_for_vos() {
     let mut driven = Driven::new(Store::temporary().unwrap(), POLKAJAM_REFINE_GAS);
     let root = driven.builder.store.root().unwrap();
-    let counter = ProgramHash::of(&driven.actors.counter);
-    let increment = driven.actors.method(COUNTER, "increment");
+    let counter = ProgramHash::of(&driven.chips.counter);
+    let increment = driven.chips.method(COUNTER, "increment");
     let inputs = vec![
         driven.request(COUNTER, increment, 1u64),
         install_for(Target::Vos, InstanceId(7), counter),
@@ -114,9 +114,9 @@ fn the_refine_refuses_an_install_for_vos() {
     use vos_agent_abi::abi::Failure;
     use vos_agent_abi::abi::cap::Refused;
 
-    let actors = Actors::load();
-    let mut paired = Paired::new(PvmBackend::Default, &programs(&actors), POLKAJAM_REFINE_GAS);
-    let counter = ProgramHash::of(&actors.counter);
+    let chips = Chips::load();
+    let mut paired = Paired::new(PvmBackend::Default, &programs(&chips), POLKAJAM_REFINE_GAS);
+    let counter = ProgramHash::of(&chips.counter);
     let seed = Blake2b.hash(b"seed", &[&T0.to_le_bytes()]);
     let install = install_for(Target::Jam, COUNTER, counter);
     let mut prepared = paired
@@ -166,7 +166,7 @@ fn the_refine_refuses_an_install_for_vos() {
 #[test]
 fn the_builder_makes_a_refused_package_again() {
     let mut driven = Driven::new(Store::temporary().unwrap(), POLKAJAM_REFINE_GAS);
-    let increment = driven.actors.method(COUNTER, "increment");
+    let increment = driven.chips.method(COUNTER, "increment");
     driven.chain.faults = vec![Fault::Late, Fault::Starved];
     let request = driven.request(COUNTER, increment, 5u64);
     let taken = driven.try_run(vec![request.clone()]).expect("it lands");
@@ -204,7 +204,7 @@ fn the_builder_fits_its_budget_to_a_packages_gas() {
         "refused below {least}"
     );
     let mut driven = Driven::new(Store::temporary().unwrap(), POLKAJAM_REFINE_GAS);
-    let ops = driven.actors.method(COUNTER, "ops");
+    let ops = driven.chips.method(COUNTER, "ops");
     // Steps putting rows at JAM's limit, each its own, whose own work
     // passes the bound together.
     let rows = cap::JAM.step_rows as u32 - 8;
@@ -257,8 +257,8 @@ fn the_builder_fits_its_budget_to_a_packages_gas() {
 /// packages.
 #[test]
 fn a_workflow_at_its_page_cap_runs_to_its_end_at_the_builders_budget() {
-    let actors = Actors::load();
-    let (mut paired, shop) = with_shop(PvmBackend::Default, &actors);
+    let chips = Chips::load();
+    let (mut paired, shop) = with_shop(PvmBackend::Default, &chips);
     let most = cap::JAM.held_pages;
     // Two chunks of whole pages, each a few bytes short of whole pages,
     // which with the workflow's stack and vectors leave it a few pages
@@ -297,7 +297,7 @@ fn a_workflow_at_its_page_cap_runs_to_its_end_at_the_builders_budget() {
     }
     assert!(held <= most, "{held} pages held");
     // Its last step, beside requests putting rows at JAM's limit.
-    let ops = actors.method(COUNTER, "ops");
+    let ops = chips.method(COUNTER, "ops");
     let rows = cap::JAM.step_rows as u32 - 8;
     let requests: Vec<Input> = (0..32u32)
         .map(|index| {
@@ -358,7 +358,7 @@ fn workflows_whose_pages_da_lacks_are_left_out_at_once() {
         .sweep(time)
         .unwrap()
         .expect("the naps are due");
-    let increment = driven.actors.method(COUNTER, "increment");
+    let increment = driven.chips.method(COUNTER, "increment");
     let request = driven.request(COUNTER, increment, 4u64);
     let taken = driven.try_run(vec![sweep, request]).expect("it lands");
     assert_eq!(taken.prepared.skipped, naps);
@@ -383,14 +383,14 @@ fn workflows_whose_pages_da_lacks_are_left_out_at_once() {
 fn a_jam_workflow_past_its_pages_keep_ends_without_them() {
     const LEAN: InstanceId = InstanceId(5);
     let mut driven = Driven::new(Store::temporary().unwrap(), POLKAJAM_REFINE_GAS);
-    let lean = actor("lean");
+    let lean = chip("lean");
     driven.run(vec![install_for(Target::Jam, LEAN, ProgramHash::of(&lean))]);
     let nap = method(&lean, "nap");
     let start = driven.request(LEAN, nap, 500u64);
     driven.run(vec![start]);
     let workflow = WorkflowId(0);
     driven.chain.da = vos_jam::Da::default();
-    let increment = driven.actors.method(COUNTER, "increment");
+    let increment = driven.chips.method(COUNTER, "increment");
     let sweep = driven
         .builder
         .sweep(driven.time + 1_000)
@@ -431,7 +431,7 @@ fn the_builder_takes_a_package_that_landed_first() {
         .expect("one package behind");
     assert_eq!(second.store.root().unwrap(), landed.root);
     // The second lands a package of Bob's.
-    let increment = first.actors.method(COUNTER, "increment");
+    let increment = first.chips.method(COUNTER, "increment");
     let bob = Input::Request(Request {
         session: Session {
             key: [2; 32],
@@ -526,7 +526,7 @@ fn the_builder_fits_a_batch_to_a_packages_segments() {
 #[test]
 fn the_builder_fits_a_batch_to_ce_133s_package_bound() {
     let mut driven = Driven::new(Store::temporary().unwrap(), POLKAJAM_REFINE_GAS);
-    let increment = driven.actors.method(COUNTER, "increment");
+    let increment = driven.chips.method(COUNTER, "increment");
     // Requests of 4 KiB of arguments each, 256 KiB together.
     let requests: Vec<Input> = (0..64)
         .map(|_| driven.request(COUNTER, increment, vec![7u8; 4096]))
@@ -593,8 +593,8 @@ fn the_builders_store_outlives_it() {
     let start = driven.request(SHOP, nap, 500u64);
     driven.run(vec![start]);
     let root = driven.builder.store.root().unwrap();
-    let program = ProgramHash::of(&driven.actors.counter);
-    let len = driven.actors.counter.len() as u32;
+    let program = ProgramHash::of(&driven.chips.counter);
+    let len = driven.chips.counter.len() as u32;
     // The builder gone, its store reopened: the old one is dropped first,
     // which releases its lock on the directory, a temporary store standing
     // in meanwhile.
@@ -652,7 +652,7 @@ impl Drop for Scratch {
 fn a_workflow_resumes_on_its_program_through_an_upgrade_on_jam() {
     let mut driven = Driven::new(Store::temporary().unwrap(), POLKAJAM_REFINE_GAS);
     let hash = ProgramHash::of;
-    let (shop, compact) = (hash(&driven.shop), hash(&actor("compact")));
+    let (shop, compact) = (hash(&driven.shop), hash(&chip("compact")));
     let nap = method(&driven.shop, "nap");
     let start = driven.request(SHOP, nap, 2_500u64);
     driven.run(vec![start]);

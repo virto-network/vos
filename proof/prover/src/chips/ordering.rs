@@ -6,7 +6,7 @@ use num_traits::{One, Zero};
 use stwo_constraint_framework::EvalAtRow;
 
 /// Ordering deltas must fit below this bit width. Twenty-eight bits cover
-/// the canonical actor-proof budget (<100M steps), a register's
+/// the canonical program-proof budget (<100M steps), a register's
 /// `2·ts_diff + is_write_diff` left untouched for 2^27 steps among them,
 /// while staying far enough below the M31 modulus (`2^28 < p/4`) to reject
 /// a field-wrapped negative as an alleged positive.

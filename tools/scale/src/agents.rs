@@ -1,5 +1,5 @@
 //! `agents`: the load model's agents, each created on three nodes drawn by
-//! the nodes' weights with the shard actor installed: `K` ledger shards
+//! the nodes' weights with the shard chip installed: `K` ledger shards
 //! and `I` idle agents; the stand-in identity agent on every node, its `U`
 //! rows written; with `--representative`, the space's representative
 //! first, on three founding nodes by weight. The agents are kept in the
@@ -20,7 +20,7 @@ use crate::hosts::wait_for;
 use crate::inventory::{Host, Inventory};
 use crate::nodes::{operator, target};
 
-/// Identity rows a call writes: the shard actor's most.
+/// Identity rows a call writes: the shard chip's most.
 const FILL: u64 = 1_000;
 
 /// Agents created at once, by default.
@@ -35,7 +35,7 @@ pub(crate) const INSTALLED: Duration = Duration::from_secs(120);
 pub struct Placed {
     pub agent: u32,
     pub replicas: Vec<u8>,
-    pub actor: String,
+    pub chip: String,
     pub instance: u32,
     /// Its leader as last read, by node number.
     #[serde(default)]
@@ -196,7 +196,7 @@ fn fill_identities(
     .map_err(|error| format!("the identity agent: {error}"))?;
     let method = schema
         .method_id("fill_identities")
-        .ok_or("the shard actor has no fill_identities")?;
+        .ok_or("the shard chip has no fill_identities")?;
     // Each node by its key, where a writer's redirect goes.
     let routes = deployed
         .nodes
@@ -280,7 +280,7 @@ pub struct Request<'a> {
     pub idle: u32,
     /// The identity agent's rows, `U`; none without one.
     pub identity_rows: u64,
-    pub actor: &'a Path,
+    pub chip: &'a Path,
     pub instance: u32,
     /// The representative's ELF, to create and install it first.
     pub representative: Option<&'a Path>,
@@ -290,7 +290,7 @@ pub struct Request<'a> {
 }
 
 /// Create `request.count` agents by the nodes' weights, each with the
-/// actor installed, as [`Request`] says.
+/// chip installed, as [`Request`] says.
 pub fn create(inventory: &Inventory, request: &Request) -> Result<Agents, String> {
     let deployed = Deployed::read(inventory)?;
     let operators = operators(inventory, &deployed)?;
@@ -313,14 +313,14 @@ pub fn create(inventory: &Inventory, request: &Request) -> Result<Agents, String
         agents.representative = Some(Placed {
             agent: agent.0,
             replicas,
-            actor: "representative".into(),
+            chip: "representative".into(),
             instance: vos_agent_abi::served::REPRESENTATIVE.0,
             leader: None,
         });
     }
-    let elf = read_elf(request.actor)?;
-    let actor = request
-        .actor
+    let elf = read_elf(request.chip)?;
+    let chip = request
+        .chip
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -338,7 +338,7 @@ pub fn create(inventory: &Inventory, request: &Request) -> Result<Agents, String
         Ok(Placed {
             agent: agent.0,
             replicas,
-            actor: actor.clone(),
+            chip: chip.clone(),
             instance: request.instance,
             leader: None,
         })

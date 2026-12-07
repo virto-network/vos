@@ -6,7 +6,7 @@ ingress verifies and in what order, what the log keeps, what the operators
 and the gateways that relay requests learn, and where the node is open to
 denial of service. It is descriptive, not a formal argument. The design is
 `docs/design/identity-and-authority.md` (§5 the request, its checks and
-the apply rule; §6 the credential actor; §7 the threat model) and
+the apply rule; §6 the credential chip; §7 the threat model) and
 `docs/design/proving.md` §8 (the statements). What the device library
 holds is `node/light/SECURITY.md`'s, and what a verified proof proves is
 `proof/SECURITY.md`'s.
@@ -17,7 +17,7 @@ holds is `node/light/SECURITY.md`'s, and what a verified proof proves is
   the origin it proved and the claim, never the proof:
   `Anonymous { scope, nullifier }` for the stock auth kernel,
   `Owner(digest)` for the stock owner kernel, `Kernel { program }` for an
-  actor's own kernel. Every replica applies the origin as logged; none
+  chip's own kernel. Every replica applies the origin as logged; none
   verifies again. An operator
   can therefore log an origin it never verified, as it could run any call:
   members trust their space's nodes for integrity. A space that wants
@@ -77,12 +77,12 @@ frame checks and the agent's placement come first, as for any call):
    (`Size`);
 7. `now ≤ expires_ms ≤ now + 120 s` by the node's clock (`Expiry`);
 8. the method exists and carries a guard (`Method`): `auth` or `owner`,
-   the stock kernels, or one of the actor's own device kernels;
+   the stock kernels, or one of the chip's own device kernels;
 9. the claim's shape is the guard's (`Kind`): a stock auth claim's 128
    bytes (root, scope, nullifier, binding), a stock owner claim's 64
-   (owner, binding), an actor kernel's at least the binding's 32; and the
-   kernel's window is installed: the credential actor's for a stock
-   kernel, the method's actor's for its own;
+   (owner, binding), a chip kernel's at least the binding's 32; and the
+   kernel's window is installed: the credential chip's for a stock
+   kernel, the method's chip's for its own;
 10. the window's programs are held (`Unavailable` while one is computed,
     below), at least one computed (`Kind`);
 11. for auth, the scope is the one the guard's name gives in this space,
@@ -97,7 +97,7 @@ frame checks and the agent's placement come first, as for any call):
     whether it was admitted by a request bound to its own arguments and
     a proof of nothing. Checking it after the proof would spend a
     verification on every such probe;
-15. for auth, the root is in the credential actor's ring (`RootUnknown`,
+15. for auth, the root is in the credential chip's ring (`RootUnknown`,
     retryable: an honest member meets it on a lagging replica, after a
     later write at the same batch time replaced its root (a leader whose
     clock trails times each batch a millisecond past the one before, so
@@ -123,14 +123,14 @@ frame checks and the agent's placement come first, as for any call):
     failed).
 
 The origin follows the guard: the auth claim's scope and nullifier, the
-owner claim's owner, or the program's id for an actor's kernel, whose
+owner claim's owner, or the program's id for a chip's kernel, whose
 handler takes the claim as its first argument and checks it at apply (a
 stock kernel's checks are the node's, above).
 
 **A device proof** (format 47: the device profile, one masked segment
 without the page-Merkle boundary, every chip at most 2^17 rows, the
 proof at most 1.5 MiB; `proving.md` §8) is of a device kernel's run: one
-of the credential actor's stock kernels (`auth`, `owner`), or an actor's
+of the credential chip's stock kernels (`auth`, `owner`), or a chip's
 own. Its program (the kernel's chips, their log sizes
 and the preprocessed root) is one this node computes from a release of
 the installed kernel (the kernel, its reference program and its
@@ -161,10 +161,10 @@ grow), so neither the install nor a device traces far past a program's
 shape; a reference program, run once a release and never proved, with at
 most 2^22 (`device::REFERENCE_GAS`).
 
-**A device kernel is trusted as its actor's code is.** A stock kernel is
-the credential actor's, and what its proof states is what the kernel
+**A device kernel is trusted as its chip's code is.** A stock kernel is
+the credential chip's, and what its proof states is what the kernel
 computes: the stock auth kernel's member under the root and its
-nullifier, the stock owner kernel's owner. An actor's own kernel is its
+nullifier, the stock owner kernel's owner. A chip's own kernel is its
 attestable method: one that skipped a check would admit anyone to the
 guarded methods of its own instance, as a handler with no check would.
 Its claim reaches its handler, which judges it at apply (a root's
@@ -184,7 +184,7 @@ fresh by the batch's time (`StaleRoot`), or for a `once` guard if the
 nullifier is admitted (`Once`). Otherwise the binding digest is recorded
 until `expires_ms` plus a minute, whatever the method then does, and the
 method runs as the origin; a `once` nullifier is recorded for good only if
-the method returned `Ok`, in the same apply. An actor kernel's handler
+the method returned `Ok`, in the same apply. A chip kernel's handler
 takes the claim first, then the call's arguments. A batch runs at most 64
 proven calls (`defaults::BATCH_CREDENTIALED`). So:
 
@@ -215,7 +215,7 @@ from other members, not from the operators of the nodes and gateways that
 serve its requests:
 
 - **No path leak from the tree's feed.** The device library keeps the
-  credential actor's whole tree from its feed (`TreeKeeper`): every
+  credential chip's whole tree from its feed (`TreeKeeper`): every
   write of the tree, read a page at a time on the space's feed
   connection, each query naming its place in the feed and nothing of
   the member's, signed by a key drawn for it alone. The member's path is
@@ -255,16 +255,16 @@ serve its requests:
   and a leaf is `C(T(leaf), member)`, so whoever knows a member digest
   learns from the feed whether and since when it is enrolled, with no
   query naming it.
-- **From a copied handle:** two spaces whose credential actors share a
+- **From a copied handle:** two spaces whose credential chips share a
   handle can link their common members' `member` and `owner` digests; their
   nullifiers stay apart, since the scope names the space. The app shows and
   pins a space's handle at a member's first enrollment.
 
 **Audited** (`just test-carriers`, `node/host/tests/carriers/credentials.rs`):
 a member's sign-ins and `once` votes by the stock auth kernel, a
-payment by the stock owner kernel, an actor kernel's sign-in, and
+payment by the stock owner kernel, a chip kernel's sign-in, and
 ingress's refusals (a replay, `Once`, a cut proof, another call's
-arguments, an expired call, an unregistered format, an actor kernel's
+arguments, an expired call, an unregistered format, a chip kernel's
 proof sent to a stock guard, two frame errors), over the API's socket and a
 gateway relaying onto the API over QUIC. No carrier holds the member's
 device secret (its source's output, `w`, `s`, the nullifier's key, their
@@ -442,7 +442,7 @@ them until an HTTP client exists (E23). What that changes for the node and its o
 
 ## The home and its personal agents
 
-A home is a space whose agent holds the credential actor and `Homes` in
+A home is a space whose agent holds the credential chip and `Homes` in
 front of a pool of personal agents (`light-node.md` §3.3); each agent runs
 `Personal`, holds a user's ciphertext and a small log of rare operations,
 and takes requests only through the onion, only from the keys its log

@@ -1,7 +1,7 @@
 //! Sealed sync through a node's socket and the onion's mark
 //! (`light-node.md` §3.6): two phones' light nodes, one device group at a
 //! personal agent on a node, one phone writing a mebibyte into a local
-//! actor's scope and pushing it sealed, the other catching it up from its
+//! chip's scope and pushing it sealed, the other catching it up from its
 //! cursor, every envelope opened and its node applied through the merge
 //! entry. PG6's 1 MiB catch-up in its clearnet form, timed: run in release
 //! for the gate's numbers, `VOS_CATCH_UP_ROUNDS` catch-ups of each shape
@@ -189,11 +189,11 @@ fn read(personal: &mut Personal, phone: &mut Phone) {
 }
 
 /// The release artifacts: the default agent, linked, and the notes
-/// actor's package.
+/// chip's package.
 fn artifacts() -> (Vec<u8>, Package) {
     let read = |path: std::path::PathBuf| std::fs::read(path).unwrap();
     let agent = release::agent(&read(programs::program_elf("vos-agent"))).unwrap();
-    let notes = release::package(&read(programs::actor_elf("notes")), 1).unwrap();
+    let notes = release::package(&read(programs::chip_elf("notes")), 1).unwrap();
     (agent, notes)
 }
 

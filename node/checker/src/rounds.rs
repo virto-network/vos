@@ -1,4 +1,4 @@
-//! The rounds actor's tours, as the checker starts them, and their
+//! The rounds chip's tours, as the checker starts them, and their
 //! owners' signed reads. Each round asks the next agent's rounds to tally
 //! its amount and awaits their total, tallies it here, tells the next
 //! agent's other rounds to tally it, as a message, then sleeps and
@@ -28,7 +28,7 @@ pub const TOLD: InstanceId = InstanceId(6);
 /// A tour's rounds.
 pub(crate) const ROUNDS_A_TOUR: u64 = 3;
 
-/// The rounds actor's methods a checker calls.
+/// The rounds chip's methods a checker calls.
 #[derive(Clone, Copy, Debug)]
 pub struct TourMethods {
     pub tour: MethodId,
@@ -37,7 +37,7 @@ pub struct TourMethods {
 }
 
 impl TourMethods {
-    /// The rounds actor's methods, by their names in its `schema`.
+    /// The rounds chip's methods, by their names in its `schema`.
     pub fn of(schema: &Schema) -> Self {
         let method = |name: &str| {
             schema
@@ -52,7 +52,7 @@ impl TourMethods {
     }
 }
 
-/// The rounds actor's package and program, its workflows in it, and its
+/// The rounds chip's package and program, its workflows in it, and its
 /// methods.
 pub struct Rounds {
     /// Its package, the ELF its crate built.
@@ -62,7 +62,7 @@ pub struct Rounds {
 
 impl Rounds {
     pub fn load() -> Self {
-        let program = crate::programs::actor("rounds");
+        let program = crate::programs::chip("rounds");
         Self {
             elf: crate::programs::package("rounds"),
             methods: TourMethods::of(&crate::programs::schema(&program)),
@@ -131,7 +131,7 @@ impl Tour {
     }
 }
 
-/// The rounds actor's `churn`, on the host: `passes` passes over `words`
+/// The rounds chip's `churn`, on the host: `passes` passes over `words`
 /// pseudo-random words drawn from `seed`, each word mixed with the next.
 /// Their digest.
 pub(crate) fn churn(seed: u64, words: u32, passes: u32) -> u64 {

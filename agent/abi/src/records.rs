@@ -28,9 +28,9 @@ pub struct Previous {
 pub const RETIREMENT_MS: u64 = 60 * 24 * 60 * 60 * 1000;
 
 /// What the agent's ingress asks of its requests, under
-/// [`crate::keys::admission`]: the instance whose actor declared it, whose
+/// [`crate::keys::admission`]: the instance whose chip declared it, whose
 /// table [`crate::schema::ADMITTED`] holds the admitted keys, and what it
-/// asks. Written by that actor's install, and by each install over it.
+/// asks. Written by that chip's install, and by each install over it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Admitting {
     pub instance: InstanceId,
@@ -39,7 +39,7 @@ pub struct Admitting {
 
 /// An installed instance, under [`crate::keys::installed`]: the programs
 /// derived from its package, the agent's role byte for each role name, the
-/// actor program's schema, read once at install, and the target whose
+/// chip program's schema, read once at install, and the target whose
 /// limits its program was checked against and its steps run within.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Installed {
@@ -61,7 +61,7 @@ impl Installed {
             .map(|(_, byte)| *byte)
     }
 
-    /// The actor's program: its handlers and its workflows.
+    /// The chip's program: its handlers and its workflows.
     pub fn program(&self) -> ProgramHash {
         self.derivation.program
     }
@@ -104,7 +104,7 @@ pub struct Workflow {
     /// The record's format, [`Workflow::FORMAT`]: a record of another the
     /// agent refuses to read.
     pub format: u8,
-    /// The program it runs, its instance's actor program, which it pins
+    /// The program it runs, its instance's chip program, which it pins
     /// until it ends, whatever an upgrade does meanwhile.
     pub program: ProgramHash,
     /// The instance whose method it is: its calls' caller, and the state
@@ -259,7 +259,7 @@ pub struct PendingRead {
 
 /// Every value the agent stores begins with this byte. Gray Paper storage
 /// deletes a key written with an empty value; the byte keeps an empty
-/// value present, as the actor ABI allows.
+/// value present, as the chip ABI allows.
 pub const STORED: u8 = 1;
 
 /// A value as the agent stores it.

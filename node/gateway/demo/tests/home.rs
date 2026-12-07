@@ -1,6 +1,6 @@
 //! The demo's test home end to end as far as it runs without a phone: the
 //! home founded on the demo's node as `vos-gateway-demo --homes` founds it
-//! (its agent with the credential actor and `Homes`, the keeper's pool of
+//! (its agent with the credential chip and `Homes`, the keeper's pool of
 //! personal agents, the open claim admitted at a low difficulty, the
 //! gateway's onion as its onion set), its code as the app reads it, and
 //! two phones, each s4's facility as `:vos` serves it, every request over

@@ -15,10 +15,10 @@ fn packages_agree_with_vos_on_stateful_batches() {
 }
 
 fn stateful_batches(backend: PvmBackend) {
-    let actors = Actors::load();
-    let mut paired = Paired::new(backend, &programs(&actors), POLKAJAM_REFINE_GAS);
-    let method = |instance, name| actors.method(instance, name);
-    let first = installs(&mut paired, &actors);
+    let chips = Chips::load();
+    let mut paired = Paired::new(backend, &programs(&chips), POLKAJAM_REFINE_GAS);
+    let method = |instance, name| chips.method(instance, name);
+    let first = installs(&mut paired, &chips);
     ran_or_refused(&paired.batch(T0, first).result);
 
     let mut inputs = vec![
@@ -107,10 +107,10 @@ fn packages_agree_with_vos_on_scans_and_committed_maps() {
 }
 
 fn scans_and_committed_maps(backend: PvmBackend) {
-    let actors = Actors::load();
-    let mut paired = Paired::new(backend, &programs(&actors), POLKAJAM_REFINE_GAS);
-    let method = |instance, name| actors.method(instance, name);
-    let first = installs(&mut paired, &actors);
+    let chips = Chips::load();
+    let mut paired = Paired::new(backend, &programs(&chips), POLKAJAM_REFINE_GAS);
+    let method = |instance, name| chips.method(instance, name);
+    let first = installs(&mut paired, &chips);
     paired.batch(T0, first);
 
     // Raw tables of both transforms, from every cursor.
@@ -209,8 +209,8 @@ fn packages_agree_with_vos_on_workflows_across_packages() {
 }
 
 fn workflows_across_packages(backend: PvmBackend) {
-    let actors = Actors::load();
-    let (mut paired, shop) = with_shop(backend, &actors);
+    let chips = Chips::load();
+    let (mut paired, shop) = with_shop(backend, &chips);
 
     let start = |paired: &mut Paired, name: &str, arguments: Vec<u8>| {
         let method = method(&shop, name);
@@ -326,14 +326,14 @@ fn requests(result: &WorkResult) -> Vec<Await> {
 /// A witnessed read's gas on JAM, beyond the VOS refine's: per key the
 /// witness opens, and per scan, by the rows of its range. Rows of a hashed
 /// table of 1,000; a scan reads a page of applied rows at a time, some 90
-/// of these, however few its actor asks for.
+/// of these, however few its chip asks for.
 #[test]
 fn a_witnessed_reads_gas_on_jam() {
-    let actors = Actors::load();
-    let mut paired = Paired::new(PvmBackend::Default, &programs(&actors), POLKAJAM_REFINE_GAS);
-    let first = installs(&mut paired, &actors);
+    let chips = Chips::load();
+    let mut paired = Paired::new(PvmBackend::Default, &programs(&chips), POLKAJAM_REFINE_GAS);
+    let first = installs(&mut paired, &chips);
     paired.batch(T0, first);
-    let ops = actors.method(COUNTER, "ops");
+    let ops = chips.method(COUNTER, "ops");
     let phases = |phases: Vec<(u8, u32, u32)>| (phases, COUNTER.0, ops.0);
     // A thousand rows, in steps within JAM's rows a step writes.
     let fills = (0..8)
@@ -361,7 +361,7 @@ fn a_witnessed_reads_gas_on_jam() {
         "JAM: a witnessed read alone, {} gas beyond a VOS read; among 64, {per_key} a key",
         lone - base
     );
-    let scan = actors.method(COUNTER, "scan_rows");
+    let scan = chips.method(COUNTER, "scan_rows");
     let raw = Rows::Table {
         tag: 3,
         transform: Transform::Hashed,
@@ -388,14 +388,9 @@ fn a_witnessed_reads_gas_on_jam() {
 /// only a root after the one it holds, at a time that fits its slot.
 #[test]
 fn a_package_refines_and_accumulates_only_on_what_it_shows() {
-    let actors = Actors::load();
-    let (mut paired, shop) = with_shop(PvmBackend::Default, &actors);
-    let fill = paired.request(
-        ALICE,
-        COUNTER,
-        actors.method(COUNTER, "fill"),
-        (40u32, 8u32),
-    );
+    let chips = Chips::load();
+    let (mut paired, shop) = with_shop(PvmBackend::Default, &chips);
+    let fill = paired.request(ALICE, COUNTER, chips.method(COUNTER, "fill"), (40u32, 8u32));
     let compute = paired.request(ALICE, SHOP, method(&shop, "compute"), (20_000u32, 2u32));
     paired.batch(T0 + 1_000, vec![fill, compute]);
 
@@ -423,7 +418,7 @@ fn a_package_refines_and_accumulates_only_on_what_it_shows() {
 
     // A read left out of the witness, a value not the row's, a row read
     // but opened by its commitment alone, and keys out of order.
-    let read = paired.request(ALICE, COUNTER, actors.method(COUNTER, "value"), ());
+    let read = paired.request(ALICE, COUNTER, chips.method(COUNTER, "value"), ());
     let prepared = prepare(&paired, vec![read], T0 + 2_000);
     let at = prepared
         .package
@@ -465,7 +460,7 @@ fn a_package_refines_and_accumulates_only_on_what_it_shows() {
     // ranges that overlap. The read never applied, the scan takes its
     // place in Alice's session.
     *paired.sequences.get_mut(&ALICE).unwrap() -= 1;
-    let scan = paired.request(ALICE, COUNTER, actors.method(COUNTER, "blob_keys"), ());
+    let scan = paired.request(ALICE, COUNTER, chips.method(COUNTER, "blob_keys"), ());
     let prepared = prepare(&paired, vec![scan], T0 + 2_000);
     let mut package = prepared.package.clone();
     let widest = |package: &mut Package| {

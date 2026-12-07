@@ -186,7 +186,7 @@ parameters are in the registry, `prover/src/format.rs`; the trust boundary is
   timestamp, and `is_write` is in the tuple, so a read cannot pose
   as a write; see `docs/design/ledger-read-consistency.md`.  The
   ordering deltas are 28-bit decompositions: they cover the 100M-gas
-  actor-proof budget and stay well below the M31 modulus, so a
+  program-proof budget and stay well below the M31 modulus, so a
   wrapped negative has no decomposition.
 - **Source-operand binding**: `ValBIsReg` / `ValDIsReg` flags
   + `RegValB` / `RegValD` columns tie `val_b` / `val_d` to
@@ -246,7 +246,7 @@ parameters are in the registry, `prover/src/format.rs`; the trust boundary is
 ## Open soundness gaps
 
 **Per-opcode ISA coverage: no known gaps.**  Every PVM ISA opcode
-reachable from RISC-V actor code (or from synthetic forge tests) is
+reachable from RISC-V program code (or from synthetic forge tests) is
 bound by an algebraic constraint or terminally constrained.  The
 parts not yet under a forgery gate, and the external audit's scope,
 are in `SECURITY.md`.  A gap found by a forge test or a re-audit

@@ -48,9 +48,9 @@ pub struct TestnetArgs {
     /// The agent program, as built by `just build-programs`.
     #[arg(long, env = "VOS_AGENT")]
     pub agent: PathBuf,
-    /// The test actors' programs, as `just build-test-actors` builds them.
+    /// The test chips' programs, as `just build-test-chips` builds them.
     #[arg(long)]
-    pub actors: PathBuf,
+    pub chips: PathBuf,
     /// The builder's directory: its store, the files it hands `jamt`, and
     /// the record.
     #[arg(long)]
@@ -78,24 +78,24 @@ pub fn run(args: TestnetArgs) -> Result<(), String> {
     outcome
 }
 
-/// The test actors the agent runs, each derived once from its ELF, as a VOS
+/// The test chips the agent runs, each derived once from its ELF, as a VOS
 /// node derives it: the counter and the shop, its workflows in its program,
 /// built with the default heap, which a JAM service's limits admit.
-struct Actors {
+struct Chips {
     counter: Installable,
     shop: Installable,
 }
 
-impl Actors {
+impl Chips {
     fn derive(dir: &std::path::Path) -> Result<Self, String> {
-        let actor = |name: &str| {
+        let chip = |name: &str| {
             let path = dir.join(format!("{name}.elf"));
             let elf = std::fs::read(&path).map_err(at(&path))?;
             vos_jam::programs::derive(&elf).map_err(at(&path))
         };
         Ok(Self {
-            counter: actor("counter")?,
-            shop: actor("lean")?,
+            counter: chip("counter")?,
+            shop: chip("lean")?,
         })
     }
 
@@ -134,13 +134,13 @@ struct Rig {
     vos: Vos,
 }
 
-/// A run on the testnet: its node, the agent and the actors, Alice, the
+/// A run on the testnet: its node, the agent and the chips, Alice, the
 /// attempts each package took, and the record.
 struct Testnet {
     args: TestnetArgs,
     node: PolkaJam,
     agent: Vec<u8>,
-    actors: Actors,
+    chips: Chips,
     alice: Alice,
     attempts: Vec<(String, usize)>,
     record: String,
@@ -163,7 +163,7 @@ impl Testnet {
         };
         Ok(Self {
             agent: link(&args.agent)?,
-            actors: Actors::derive(&args.actors)?,
+            chips: Chips::derive(&args.chips)?,
             args,
             node,
             alice: Alice::new()?,
@@ -201,7 +201,7 @@ impl Testnet {
         let _ = std::fs::remove_dir_all(&store);
         let prepared =
             Arc::new(PreparedProgram::new(&self.agent).map_err(|error| format!("{error:?}"))?);
-        let programs = self.actors.programs();
+        let programs = self.chips.programs();
         let runner = Runner::new(prepared, &blob, service, programs.values().cloned());
         let mut rig = Rig {
             builder: Builder::new(Store::open(&store)?, parameters.max_refine_gas)?,
@@ -242,10 +242,10 @@ impl Testnet {
             ));
         }
 
-        let installs = self.actors.installs();
+        let installs = self.chips.installs();
         self.step(&mut rig, "install the counter and the shop", installs, &[])?;
-        let increment = method(&self.actors.counter, "increment")?;
-        let fill = method(&self.actors.counter, "fill")?;
+        let increment = method(&self.chips.counter, "increment")?;
+        let fill = method(&self.chips.counter, "fill")?;
         let calls = vec![
             self.alice
                 .call(service, COUNTER, increment, 5u64.encode())?,
@@ -254,7 +254,7 @@ impl Testnet {
         ];
         let ran = self.step(&mut rig, "write state", calls, &[])?;
         expect_done(&ran.result)?;
-        let start = method(&self.actors.shop, "compute")?;
+        let start = method(&self.chips.shop, "compute")?;
         let call = self
             .alice
             .call(service, SHOP, start, (16_000u32, 2u32).encode())?;
@@ -291,7 +291,7 @@ impl Testnet {
             exported += ran.exports;
             imported += ran.imports;
         }
-        let keys_of = method(&self.actors.counter, "blob_keys")?;
+        let keys_of = method(&self.chips.counter, "blob_keys")?;
         let call = self.alice.call(service, COUNTER, keys_of, ().encode())?;
         let ran = self.step(&mut rig, "scan the table", vec![call], &[])?;
         expect_done(&ran.result)?;

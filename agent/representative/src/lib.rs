@@ -10,19 +10,19 @@
 //! build ([`vos_wire::batch::Input::Report`]), which the agent's refine
 //! sends as a [`vos_agent_abi::message::Body::Report`] and the representative's
 //! refine stores natively in `roots` and `asked`, so no program's call can
-//! write them; the actor declares them for its view. Its node
+//! write them; the chip declares them for its view. Its node
 //! builds its tree at its cut, signs the anchor of `S_w` and sends each
 //! agent that asked its row's path ([`vos_wire::batch::Input::Close`]).
 
 #![no_std]
 
-use vos_sdk::prelude::*;
+use vos_chip::prelude::*;
 
 /// An agent's root's row: the agent, the root's kind, the window, as
 /// `vos_agent_abi::served::representative_row` keys it.
 pub type RepKey = (u32, (u8, u64));
 
-#[actor]
+#[chip]
 pub struct Representative {
     /// Each agent's root at each window's cut.
     roots: CommittedMap<RepKey, [u8; 32], Ordered>,

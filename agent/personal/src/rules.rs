@@ -5,8 +5,8 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-use vos_sdk::context::Method;
-use vos_sdk::prelude::*;
+use vos_chip::context::Method;
+use vos_chip::prelude::*;
 use vos_wire::personal::{
     ANSWER_BYTES, Author, Body, DAY_MS, Device, DeviceId, Entry, Holder, Item, Kit, NewDevice,
     PersonalError, Policy, Recipient, Recorded, Scope, Standing, Status, Verdict, Void, Vote,
@@ -91,9 +91,9 @@ impl Personal {
 
     /// Tell the home's `Homes` `message`, if a claim through it assigned
     /// the agent; delivered once the step commits.
-    pub(crate) fn tell_home<M: Method<Actor = Homes>>(&self, message: M) {
+    pub(crate) fn tell_home<M: Method<Chip = Homes>>(&self, message: M) {
         if let Some((agent, instance)) = self.home.get() {
-            vos_sdk::host::send(agent, instance, M::ID, &message.encode());
+            vos_chip::host::send(agent, instance, M::ID, &message.encode());
         }
     }
 

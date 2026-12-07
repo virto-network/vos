@@ -26,7 +26,7 @@
 //! Each run gives every process's CPU, and the CPU per commit.
 //!
 //! `cargo bench -p vos-cli --bench processes` (after `just build-programs
-//! build-test-actors`). Its settings:
+//! build-test-chips`). Its settings:
 //! - `ROWS` picks rows (`agent,agents,quiet,query,linearizable,idle,
 //!   failover,failover-idle,soak,resume,catch-up`; all but the last five
 //!   by default);
