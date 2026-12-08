@@ -954,7 +954,7 @@ Every served row's key, value and salt and every value the run wrote,
 served or not, are needles; so are each served value's plain and
 domain-prefixed hashes, and the served rows and the witness blobs are
 searched whole. The audit runs twice: over high-entropy rows past 2^40,
-and over small values.
+and over small values (`node/host/tests/carriers/audit.rs`).
 
 | carrier | what it carries | reach | checked by |
 |---|---|---|---|

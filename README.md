@@ -115,8 +115,6 @@ proposals live in the project's issues.
 The rest of VOS lands from the `vos-core` branch, one change at a time.
 The docs here name parts of it, in backticks:
 
-- the rest of the full node: the host's suites (`node/host/tests`,
-  `node/host/benches`);
 - the device's apps: the `vos.credential` facility (`node/light/android`),
   the s4 demo (`node/gateway/demo`) and the phone bench (`tools/phone`);
 - the scale test's harness, `tools/scale`.
@@ -133,8 +131,8 @@ CI: the hooks (`just install-hooks`) run `fmt-check` before a commit and
 | tier | runs | when |
 |---|---|---|
 | `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them, a change of a guest the testkit loads counting as the testkit's; it builds only the guests its tests run (the agent's programs, the test chips, the venues' refine programs) | after every edit, before a push; minutes, warm |
-| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks and faults, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile), the doc tests, the suites outside the workspace (the gateway's onion and SSH ports, the light node's Tor client), the reads at a cut and the slow fault runs | before a merge |
-| `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the agent's kernels proved, the leakage tests), the bench's proving tests, the release binary's scan, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | after `gate`, before merging a change to the prover, a circuit or a pinned guest; `full` before a release; under a 12 GiB memory cap |
+| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks and faults, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile; the node's crash harnesses with `cargo test`), the doc tests, the suites outside the workspace (the gateway's onion and SSH ports, the light node's Tor client), the reads at a cut and the slow fault runs | before a merge |
+| `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the agent's kernels proved, the leakage tests, the carrier audit), the bench's proving tests, the release binary's scan, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | after `gate`, before merging a change to the prover, a circuit or a pinned guest; `full` before a release; under a 12 GiB memory cap |
 
 The tests that pin a store (`blobs.lock`, the wrap's preprocessed root,
 the formats' bit counts, the wrap verifier's layout constants, the
@@ -155,6 +153,8 @@ Beside the tiers:
   programs' ids, the fixtures, the conformance vectors, the kit's lock
   file); at a merge, run it instead of resolving pins by hand. The pin
   writers are in no tier.
+- `just e2e-chain`: an agent's statements proved and judged at a JAM
+  statements service on a PolkaJam testnet.
 
 **What a machine needs:**
 
