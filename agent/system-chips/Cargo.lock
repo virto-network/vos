@@ -313,12 +313,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-homes"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-personal",
+]
+
+[[package]]
 name = "vos-payments"
 version = "0.1.0"
 dependencies = [
  "cipher-clerk",
  "vos-chip",
  "vos-pvm-precompiles",
+]
+
+[[package]]
+name = "vos-personal"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-wire",
 ]
 
 [[package]]
