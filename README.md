@@ -33,7 +33,8 @@ own handlers, and reached by messages (`call`, `send`, `request`).
   one proving path for device statements, payments, and Tor.
 - [`proof/README.md`](proof/README.md): the proving stack: its formats,
   how a kernel's segments are proved and verified, its pins and licences.
-- The security notes: [`proof/SECURITY.md`](proof/SECURITY.md)
+- The security notes: [`node/SECURITY.md`](node/SECURITY.md) (the
+  credential surface), [`proof/SECURITY.md`](proof/SECURITY.md)
   (what a verified proof proves) and
   [`node/light/SECURITY.md`](node/light/SECURITY.md) (the light node and its device library).
 
@@ -76,14 +77,16 @@ proposals live in the project's issues.
     `system-chips`, the chips most agents need, each with its wire types:
     `representative`, `credentials`, `personal`, `payments`, `homes`,
     `credential-book`, `device-book`; and `test-chips`.
-- `node/`: the light node, and the node's prover worker and venue.
-  - `exec` (the agent program's runs, which the node and the light node
-    share), `light` (the light node: local chips over its own store, and
-    the device library, a member's proven calls), `api` (the binary API),
-    `prover` (the leader's prover worker), `venue` (anchoring and
-    submitting statements).
+- `node/`: the node, and the light node.
+  - `host` (storage, the leader loops, the API), `exec` (the agent
+    program's runs, which the node and the light node share), `light` (the
+    light node: local chips over its own store, and the device library,
+    a member's proven calls), `api` (the binary API), `prover` (the
+    leader's prover worker), `venue` (anchoring and submitting
+    statements).
+  - `http`: the HTTP front, which holds no authority.
   - `kernel-tests`: the agent's kernels proved against its reference
-    model.
+    model; `fuzz`: the node API's and ingress's fuzz targets.
 - `support/`: standalone libraries the node side builds on.
   - [`vraft`](support/vraft/README.md): Raft consensus as a protocol core
     without I/O (`no_std`), and a deterministic simulator that checks it
@@ -106,9 +109,9 @@ proposals live in the project's issues.
 The rest of VOS lands from the `vos-core` branch, one change at a time.
 The docs here name parts of it, in backticks:
 
-- the rest of the full node: the host and its HTTP front, the gateway,
-  the checker and the `vos` command (`node/`), `tools/kreivo`,
-  `tools/jam-dev` and `tools/keeper`, with `docs/operations.md`;
+- the rest of the full node: the gateway, the checker and the `vos`
+  command (`node/`), the host's suites, `tools/kreivo`, `tools/jam-dev`
+  and `tools/keeper`, with `docs/operations.md`;
 - the device's apps: the `vos.credential` facility (`node/light/android`),
   the s4 demo (`node/gateway/demo`) and the phone bench (`tools/phone`);
 - the scale test's harness, `tools/scale`.

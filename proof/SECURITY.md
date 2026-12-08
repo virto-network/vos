@@ -480,7 +480,8 @@ arbitrary bytes and on the golden device proof mutated past its pre-check.
 
 **The interaction PoW is 8 bits:** well-formed junk ground for 2^8 nonces
 passes `precheck` and costs a decode and the composition (11–27 ms on one
-x86 thread, by the machine's load) before the 16-bit PoW refuses it.
+x86 thread, by the machine's load) before the 16-bit PoW refuses it. What
+bounds such a flood at a node is `node/SECURITY.md`'s.
 
 ## Trust boundary: the code
 
