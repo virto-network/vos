@@ -1,187 +1,101 @@
-# Ledger read-consistency (register + RAM)
+# Ledger read-consistency (registers and RAM)
 
 `RegisterMemoryChip` and `MemoryChip` enforce read-after-write against a
-from-scratch prover: each read's value is bound cross-row to the previous
-same-key row's value, the ledger is sorted by `(key, ts)`, and `is_write`
-is in the logup tuple. This is the column→trace half of the boundary
-public-input binding: without it `final_state.registers` (and so the
-io-hash in φ9..φ12, which the closing read pins) would be forgeable. The
-gates are `prover/tests/gates/ledger_readconsistency_gate.rs`.
+from-scratch prover: each read's value is bound across rows to the previous
+same-key row's value, the ledger is sorted, and `is_write` is in the logup
+tuple. This is the column-to-trace half of the boundary binding: without
+it `final_state.registers`, and so the io-hash in φ9..φ12 that the closing
+read pins, would be forgeable. The gates are
+`prover/tests/gates/ledger_readconsistency_gate.rs` (and the register and
+memory ledger gates beside it): each tampers an honest `ComponentTrace`
+directly, bypassing the filler as a from-scratch prover would, and asserts
+the constraints refuse it.
 
-As built, the design below differs in three ways: (1) the sortedness
-range-check is a self-contained **boolean bit-decomposition**, not
-Range256 (the consumer pass runs with an immutable `&SideNote` and cannot
-bump multiplicities); (2) `LOG_CONSTRAINT_DEGREE_BOUND` stays at 1 — the
-prover rejects any value > 1 on these chips — so the gadget is flattened
-to degree ≤ 2 with helper columns (register: `BothRealH` + `OrderValH`;
-RAM: `AdvLoH` + `AdvHiH` for the 16-bit-half lexicographic address
-compare); (3) a `≥ 1 padding row` guarantee makes the cyclic last→row-0
-wraparound always a padding transition, so the gadget never fires across
-it.
+## Why three bindings
 
-## The gap
+The logup balance fixes the multiset of producer tuples; a prover is free
+only in the rows' order and the witness columns (`prev_value`, the
+same-key flag, a register row's `is_write`). The closing producer's value
+is the one freely chosen value. Each attack needs its own fix:
+1. **`prev_value` tampered** (a read's value and `prev_value` set to a lie,
+   so `is_read · (value − prev_value) = 0` holds) → cross-row value
+   binding (A);
+2. **reordering** (a stale write placed right before the closing read) →
+   sortedness (B): the closing read's ts is the segment's last plus one, so
+   it sorts last and its predecessor is the true last access;
+3. **`is_write` flipped** on a read, so read-consistency skips it → `is_write`
+   in the tuple (C). This matters for every read, not only the closing
+   one: a read flipped to a write decouples cross-step dataflow.
 
-Read-after-write enforced only via `is_read · (value − prev_value) = 0`,
-with `prev_value` a **free** main-trace witness column, binds nothing:
+## (A) Cross-row value binding
 
-- no `#[mask_next_row]` would tie `prev_value[i]` to the previous ledger
-  row's `value[i-1]`;
-- no constraint would bind `IsSame{Reg,Addr}Next`;
-- no `(key, ts)` sortedness / timestamp-monotonicity check would hold.
-
-So a from-scratch prover sets a read row's `prev_value := value (= a lie
-L)`; read-consistency holds (`L − L = 0`) while the *actual* previous
-ledger row carries the true value `T ≠ L`. This forges any register/RAM
-read — including the synthetic closing read (`RegisterMemoryClosingChip`)
-that pins `final_state.registers`, hence the io-hash. A negative test that
-forges the *side-note* and then runs the honest trace filler exercises the
-filler, not the constraint; a gate must tamper the trace itself.
-
-### Gate tests — `prover/tests/gates/ledger_readconsistency_gate.rs`
-
-Each builds an HONEST `ComponentTrace`, tampers a read row's cells
-(bypassing the filler — exactly what a from-scratch prover does), and
-asserts the constraints REJECT:
-
-- **prev_value tamper:** a register read (φ2 written 12@ts1, read 12@ts2,
-  Value+PrevValue → 99) and a RAM read (StoreIndU8 0x42→[0x1000] then
-  LoadIndU8, Value+PrevValue → 0x99);
-- **reorder:** a stale write placed immediately before the closing read or
-  a read (defeats value binding alone; closed by sortedness);
-- **is_write flip:** the closing read or a read marked `is_write=1` so
-  read-consistency skips (defeats value binding + sortedness; closed by
-  the `is_write` tuple binding).
-
-## Why all three sub-fixes are necessary (attack-by-attack)
-
-The logup balance already fixes the *multiset* of producer tuples; the prover's
-only freedom is the ledger row **order** + the free witness columns
-(`prev_value`, `IsSame*Next`, and — for registers — `is_write`). The closing
-producer's value (`final_regs[r]`) is the one freely-chosen value.
-
-1. **prev_value tamper** (the gate tests) → **cross-row value binding**.
-2. **reorder** (put a stale write right before the closing read so its prev is a
-   lie) → **(key, ts) sortedness** (closing_ts = last+1 is max, so with ts
-   non-decreasing the closing read sorts last → its predecessor is the true last
-   access). Timestamps are per-STEP counters chained +1 by CpuChip and bounded
-   `< 2^28 < p/4`, so **non-decreasing (≤)** monotonicity is SUFFICIENT (equal-ts
-   collisions occur only within one step and are self-policed by
-   read-consistency + the bound tuple values).
-3. **is_write-flip** (mark the closing/any read `is_write=1`; read-consistency is
-   gated on `is_read` so it skips → value free) → **bind `is_write`**. A
-   column outside the tuple a from-scratch prover sets freely, so the
-   register tuple carries `is_write`, as memory's does
-   (`(addr[4],value[1],ts[8],is_write[1])`). Needed for ALL reads, not just closing:
-   a normal read flipped to a write decouples its value from the last write,
-   forging cross-step dataflow.
-
-## The fix
-
-### (A) Cross-row value binding — both chips, degree 2
-
-`#[mask_next_row]` is on `PrevValue` (and on `RegAddr`/`Address`, `Ts0`/
-`Timestamp`, `IsPadding` — needed for the sortedness reads below), and
-`IsSame{Reg,Addr}Next` is a **bound boolean** `key_same` (= "next row is real and
-same key"). Constraint (evaluated at row i, reading row i+1):
+`PrevValue`, the key, the timestamp, `IsWrite` and `IsPadding` carry
+`#[mask_next_row]`; `IsSame{Reg,Addr}Next` (`key_same`) is a bound boolean,
+1 iff the next row is real and has the same key. At row i:
 
 ```
 key_same · (prev_value_next[k] − value_cur[k]) = 0      for each value byte k
+(1 − is_write) · (value[k] − prev_value[k]) = 0
 ```
 
-Honest-consistent: the filler sets `prev_value = previous row's value` for ALL
-rows (reads AND writes), so binding it everywhere is fine; the
-read-consistency (`is_read·(value−prev_value)`) then chains value through reads.
+The filler sets `prev_value` to the previous row's value on every row, so
+the binding holds everywhere and the read rule chains values through
+reads.
 
-### (B) Sortedness — both chips, via SELF-CONTAINED bit-decomposition
+## (B) Sortedness by bit decomposition
 
-**Why not Range256:** the consumer pass runs in PARALLEL with an immutable
-`&SideNote` (`prove.rs:634`), so the ledger chips CANNOT bump `range256_counts`
-— only producers (CpuChip) can. So the shared Range256 table is unusable here.
-It uses **boolean bit-decomposition** (no lookup, no cross-chip multiplicity):
-decompose the ordering delta into N bits, constrain each `bit·(bit−1)=0` and
-`Σ bits·2^i == delta`.
-
-Bind `key_same` + sortedness together (no inverse hint needed):
+The ordering delta is decomposed into 28 boolean bits (`OrderBits`,
+`Σ bits·2^i = delta`): no lookup, because the consumer pass runs on an
+immutable `&SideNote` and cannot bump the shared range table's
+multiplicities.
 
 ```
-both_real   = (1 − is_pad_cur) · (1 − is_pad_next)            # deg 2; =0 on padding boundaries AND the cyclic last→row0 wraparound (last row is padding)
-key_diff    = key_val_next − key_val_cur                       # reg: single limb (faithful); MEM: see (B-mem)
-key_same boolean:        key_same·(key_same−1) = 0
-key_same ⇒ keys equal:   key_same · key_diff = 0
-key_same ⇒ both real:    key_same · (1 − both_real) = 0        # deg 3 — flattened, see Degree
-order_val   = key_same·ts_diff + (1−key_same)·(key_diff − 1)   # ts_diff = ts_next − ts_cur (combine_le)
-order_delta = both_real · order_val                            # =0 off real→real transitions
-Σ bits·2^i == order_delta ;  each bit boolean                  # 28 bits: ts_diff<100M, key_diff−1<13
+both_real   = (1 − is_pad_cur) · (1 − is_pad_next)
+key_same ⇒ keys equal, key_same ⇒ both_real
+order_val   = key_same · (2·ts_diff + is_write_diff) + (1 − key_same) · (key_diff − 1)
+order_delta = both_real · order_val                    # 28-bit decomposition
 ```
 
-- `key_same=1` ⇒ ts non-decreasing (order_val = ts_diff ≥ 0).
-- `key_same=0` ⇒ order_val = key_diff−1 ≥ 0 ⇒ key strictly increases ⇒ keys are
-  CONTIGUOUS (no value-chain bleed between keys) AND `key_same` is forced
-  truthful (claiming 0 on equal keys gives −1, which has no 28-bit decomposition
-  since a field-wrapped negative ≈ p−small ≈ 2^31 needs 31 bits → rejected).
-- **28-bit bound is load-bearing**: it must remain comfortably below the M31
-  modulus so a wrapped negative cannot alias a valid small positive. The
-  canonical actor-proof budget admits fewer than 100M steps, which is `< 2^27`;
-  register/address deltas are smaller still.
+- `key_same = 1` ⇒ `(ts, is_write)` non-decreasing: within a timestamp a
+  key's reads sort before its writes, so a step that reads and writes one
+  register or byte reads the value from before it.
+- `key_same = 0` ⇒ the key strictly increases, so keys are contiguous and
+  `key_same` is truthful: claiming 0 on equal keys gives −1, a field
+  element near p with no 28-bit decomposition.
+- **The 28-bit bound is load-bearing:** `2^28 < p/4`, so a wrapped negative
+  cannot alias a valid positive; a provable segment's timestamps stay
+  under 2^28 (`crate::standalone::TIMESTAMP_BOUND`).
+- **The RAM key is a u32 address, past p,** so `combine_le(addr)` wraps.
+  The address is compared lexicographically by 16-bit halves: exactly one
+  of `IsSameAddrNext`, `AdvLoH` (high halves equal, low increasing) and
+  `AdvHiH` (high increasing) holds on a real-to-real transition, each
+  half's difference in the same decomposition.
+- **Degree:** these chips keep `LOG_CONSTRAINT_DEGREE_BOUND` at 1, so the
+  products are flattened through helper columns to degree ≤ 2 (registers:
+  `BothRealH`, `OrderValH`).
+- **Padding:** the trace always has at least one padding row, so the cyclic
+  last-to-first wrap is a padding transition and the gadget never fires
+  across it.
 
-**Degree:** `both_real·key_same·ts_diff` is degree 4. These chips keep
-`LOG_CONSTRAINT_DEGREE_BOUND` at 1, so the products are flattened through
-helper witness columns to degree ≤ 2 (above).
+## (C) `is_write` in the register tuple
 
-**(B-mem) Memory key = u32 address > p:** `combine_le(addr[4])` WRAPS, so a
-single field `key_diff` is not faithful. It compares limb-wise: split into two 16-bit
-halves `a_lo,a_hi (< 2^16 < p, faithful)` and do a 2-level lexicographic compare
-(`hi` first, then `lo`), each half's diff via the same bit-decomposition gadget.
-~2× the register gadget's columns. (Register key = `reg_addr` single limb < 13,
-faithful → simple.)
+The register tuple is `(reg, value[8], ts[8], is_write)`, as RAM's carries
+`is_write`, so the balance binds it. Every emitter pushes it: the CPU (0
+for its operand reads, 1 for the result write),
+`RegisterMemoryBoundaryChip` (1, the ts = 0 writes),
+`RegisterMemoryClosingChip` (0, the closing reads), the ledger's `IsWrite`
+column, and `boundary_binding::expected_register_file_sum`.
 
-### (C) Bind `is_write` on the register ledger
+## (D) One access a row, one chain a key
 
-The register tuple is `(reg[1], value[8], ts[8], is_write[1])`, as the RAM
-tuple carries `is_write`. Every emitter, the consumer and the verifier's
-recompute push it:
+The register ledger holds one access a row, like memory's; it is not a
+segment's dominant cost, and merging reads would make sortedness subtle.
 
-- **CpuChip** (prover and AIR) — `0` for the ValB/ValD/ValA/blake2b
-  reads, `1` for the Result write;
-- **`RegisterMemoryBoundaryChip`** — the initial-state producer:
-  `is_write = 1` (ts=0 writes);
-- **`RegisterMemoryClosingChip`** — the closing producer: `is_write = 0`
-  (closing reads);
-- **`RegisterMemoryChip`** (consumer) — its `IsWrite` column;
-- **`prover/src/boundary_binding.rs`** — `expected_register_file_sum` takes
-  `is_write`: 1 for the boundary chip, 0 for the closing chip.
-
-The ledger's `IsWrite` column is filled from `entry.is_write`
-(`build_entries_from_side_note`: initial_regs→write, CpuChip reads→read,
-result→write, closing→read), so it matches the producers — carrying it in
-the tuple makes the balance BIND it.
-
-### (D) One access a row (no read merge)
-
-The register ledger holds one access a row, structurally identical to
-memory's. Merging consecutive same-(reg, value) reads into multi-slot rows
-would make sortedness subtle (a merged read-run spanning a write; per-slot
-ts monotonicity; ts-last selection). The larger ledger costs little: the
-register ledger is not a segment's dominant cost.
-
-A merge, if one is ever designed: consecutive same-(reg, value) reads fold into
-rows of up to `B5_MERGE_CAP = 4` slots (even, for `finalize_logup_in_pairs`; the
-canonical bench's 29,280 rows at 4 fit log size 15). Writes never merge, and a
-run longer than the cap splits into adjacent merged rows. The merge must be
-deterministic and invertible (`unmerge(merge(e)) == e` for every (reg,
-ts)-sorted `e`). Each merged row carries `Mult ∈ 0..=4`, `SlotReal_i = (Mult >
-i)` and a timestamp `TS_i` per slot, each slot consuming `−SlotReal_i ·
-(RegAddr, Value, TS_i)`, the sort key `(RegAddr, TS_0)`. It needs per-slot
-ordering and a link to the next row: a slot a prover may light consumes any
-read at its `Ts_i`, unordered and unchained.
-
-**Chain start.** The adjacent-real-rows gadget alone is switched off by
-padding, so rows after a padding row could form a second, unordered chain
-for a register whose first row took a free `PrevValue`. A chain of
-same-register rows starts at its register's `ts = 0` write (the
-`ChainStartH` helper: a row whose predecessor is no same-register real row
-is a write at `ts = 0`), and a register has exactly one, from the boundary
-chip. Memory's address groups follow the same rule (each starts at its
-page's ts = 0 write, `memory-merkle-binding.md` §2). Within a timestamp a
-register's reads sort before its writes, so a step cannot read its own
-result.
+**Chain start.** Padding switches the gadget off, so rows after a padding
+row could form a second, unordered chain for a key whose first row took a
+free `PrevValue`. A register's chain of same-register rows starts at its
+`ts = 0` write (`ChainStartH`: a row with no same-register real
+predecessor is a write at ts 0), and a register has exactly one, from the
+boundary chip. Memory's address groups follow the same rule: each starts
+at its page's ts = 0 write and ends at its closing read
+(`memory-merkle-binding.md` §2).
