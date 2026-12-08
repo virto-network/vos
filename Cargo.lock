@@ -1317,6 +1317,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "lz4_flex"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ef0d4ed8669f8f8826eb00dc878084aa8f253506c4fd5e8f58f5bce72ddb97e"
+
+[[package]]
 name = "maybe-async"
 version = "0.2.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2693,6 +2699,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-agent-runtime"
+version = "0.1.0"
+dependencies = [
+ "lz4_flex 0.13.1",
+ "vos-agent-abi",
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-pvm-program",
+ "vos-tree",
+ "vos-wire",
+]
+
+[[package]]
 name = "vos-anchor"
 version = "0.1.0"
 dependencies = [
@@ -2740,7 +2759,7 @@ name = "vos-pvm-bench"
 version = "0.1.0"
 dependencies = [
  "blake2",
- "lz4_flex",
+ "lz4_flex 0.11.6",
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-pvm-program",
@@ -2965,6 +2984,18 @@ dependencies = [
  "proptest",
  "vos-pvm-codec",
  "vos-pvm-precompiles",
+]
+
+[[package]]
+name = "vos-wire"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "vos-agent-abi",
+ "vos-pvm",
+ "vos-pvm-codec",
+ "vos-pvm-precompiles",
+ "vos-tree",
 ]
 
 [[package]]

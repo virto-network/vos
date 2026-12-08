@@ -1,0 +1,19 @@
+[package]
+name = "vos-wire"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The VOS node's formats, and the credential ring and claims its ingress and the agent's admission read, on the chip ABI."
+
+[dependencies]
+# The chip ABI the formats carry.
+vos-agent-abi = { workspace = true }
+scale = { package = "vos-pvm-codec", path = "../../pvm/codec", default-features = false, features = ["anchor"] }
+# A package's proofs of its rows.
+vos-tree = { workspace = true }
+# BLAKE2b-256 of a whole buffer: a guard's scope and a call's binding.
+vos-pvm-precompiles = { workspace = true }
+
+[dev-dependencies]
+proptest = "1"
+vos-pvm = { workspace = true }
