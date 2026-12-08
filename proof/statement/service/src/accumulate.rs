@@ -22,11 +22,11 @@
 //! hashes for its submitter to read: a later package of the same payload,
 //! anyone's, keeps its own. Rows age out: an anchor, a `Seen` entry and an
 //! outcome are queued, by the hour they expire in, and dropped a few an
-//! accumulate once that hour is past (`spaces-pallet.md` §6.5); a space and
+//! accumulate once that hour is past (`tools/kreivo/README.md` §4.5); a space and
 //! its evidence never do. `MaxRootAge` is a constant here: a raise is a
 //! redeploy that first prunes the anchors older than the old bound, or a
 //! `Seen` entry dropped by the old bound would let its statement's replay
-//! through anchors still fresh by the new one (`spaces-pallet.md` §6.5).
+//! through anchors still fresh by the new one (`tools/kreivo/README.md` §4.5).
 
 use vos_statement::vos_anchor::venue::{self as rules, Anchoring, Held, Roots, Status, VenueState};
 use vos_statement::vos_anchor::{Anchor, RootKind, RootRead, SpaceId, VenueId};

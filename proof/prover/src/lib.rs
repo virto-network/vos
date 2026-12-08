@@ -35,7 +35,7 @@
 //! and builds for wasm32 and an embedded target (`just check-no-std`).
 //! Prover code sits in child modules behind `prover`, each declared at the
 //! edge of its parent (`#[cfg(feature = "prover")] mod fill;`); the stack's
-//! `AUDIT.md` maps each parent to its prover half.
+//! `SECURITY.md` states the rule ("Trust boundary: the code").
 //!
 //! The verifier half:
 //! - [`chips`]: each chip's columns and constraints, and the chip table

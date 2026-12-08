@@ -185,10 +185,9 @@ fmt-check:
 # The docs: rustdoc without a warning (a broken link, a link from a public
 # doc to a private item among them; vraft's with its simulator, the `sim`
 # feature), and
-# `tools/gates/docs.nu`: the audit map's paths exist and name every
-# production source, SECURITY.md names every fuzz target, the docs'
-# relative links resolve, `wrap.proof`'s length and the Stwo pin are given
-# as they are.
+# `tools/gates/docs.nu`: `proof/SECURITY.md`'s paths exist and place every
+# production crate and name every fuzz target, the docs' relative links
+# resolve, `wrap.proof`'s length and the Stwo pin are given as they are.
 doc-check:
     nu tools/gates/docs.nu
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc --workspace --no-deps --quiet }
@@ -452,7 +451,7 @@ check-no-std:
 _kit := "cargo run --quiet --locked --manifest-path proof/kit/tool/Cargo.toml --target-dir target/kit/tool --"
 
 # The verifier kit, which a chain's runtime vendors (Kreivo's
-# `vendor/vos-verifier/`, `spaces-pallet.md` §3), written into `dir` by
+# `vendor/vos-verifier/`, `tools/kreivo/README.md` §2), written into `dir` by
 # `vos-kit vendor`: `vos-anchor`, `vos-statement`, `vos-pvm-wrap-verifier`,
 # `vos-pvm-recursion-air` and `vos-pvm-poseidon2` with concrete manifests (Stwo
 # a git dependency at the pin, without default features; `pvm-guest` left
@@ -470,8 +469,8 @@ vendor-verifier dir rev="":
 # accepted. A consumer runs `proof/kit/vos-sync.sh`, copied outside its
 # kit, which pins VOS's repository, refuses a kit of another tag than the
 # one it expects and builds and runs the tag's tool, never the kit's own:
-# `scripts/vos-sync.sh vendor/vos-verifier <tag>` (`spaces-pallet.md`
-# §3.1).
+# `scripts/vos-sync.sh vendor/vos-verifier <tag>` (`tools/kreivo/README.md`
+# §2).
 vos-sync dir:
     {{_kit}} sync {{dir}} --vos . --allow-untagged --scratch target/kit/scratch
 
