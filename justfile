@@ -196,11 +196,15 @@ _at-fixed-path dir command +args:
 fixtures:
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-prover --test kernel fixtures::the_fixtures_are_the_generators }
 
+# The tests run on mimalloc as the node's binary does, and as it does with
+# transparent huge pages off.
+export MIMALLOC_ALLOW_THP := "0"
+
 # Formatting: the workspace's, and each crate's it excludes.
 fmt-check:
     cargo fmt --all -- --check
     for manifest in (((open programs.toml | get program.crate) ++ \
-        [agent/test-chips pvm/bench/guests proof/fuzz proof/wrap-verifier/wasm proof/kit]) \
+        [agent/test-chips pvm/bench/guests proof/fuzz node/fuzz proof/wrap-verifier/wasm proof/kit]) \
         | each {|dir| glob $'($dir)/**/Cargo.toml' --exclude ['**/target/**'] } | flatten \
         | where {|manifest| open --raw $manifest \
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
@@ -229,9 +233,17 @@ clippy:
     cargo clippy -p merkle-crdt --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p vraft --lib --quiet -- -D warnings
     cargo clippy -p vos-venue --all-targets --quiet -- -D warnings
+    cargo clippy -p vos-http --all-targets --quiet -- -D warnings
     cargo clippy -p vos-light --lib --quiet -- -D warnings
     cargo clippy -p vos-pvm-prover --features debug-internals --all-targets --quiet -- -D warnings
     cargo clippy -p vos-venue --features model --all-targets --quiet -- -D warnings
+    just clippy-prover
+
+# The node with the masked prover (`prover`): it builds and lints clean.
+clippy-prover:
+    cargo clippy -p vos-node --features prover --all-targets --quiet -- -D warnings
+    cargo clippy -p vos-node --features chain --tests --quiet -- -D warnings
+
 
 # The test chips of vos-chip, built with the workspace's nightly for
 # `pvm/guest`'s target, from the fixed path: some depend on crates
@@ -373,8 +385,8 @@ blobs-lock: build-blobs
 # written, on purpose: the wrap verifier's own constants
 # (`proof/wrap-verifier/src/constants.rs`), a venue's verifying key,
 # which a circuit change moves by hand; and the fuzz targets' replay
-# corpora (`proof/fuzz/replay/*.tar`), which are kept, not generated.
-# Last, the stores that moved are listed.
+# corpora (`proof/fuzz/replay/*.tar`, `node/fuzz/replay/*.tar`),
+# which are kept, not generated. Last, the stores that moved are listed.
 repin: locks blobs-lock
     with-env { VOS_PINS: "write" } { cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned }
     cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned
@@ -441,9 +453,14 @@ _forbidden +gates:
     if ($untagged | is-not-empty) { error make { msg: $"the tools under tools/ the tools gate does not refuse: ($untagged)" } }; \
     let table = [ \
         [gate args]; \
+        [faults "--workspace"] \
+        [tools "-p vos-node"] \
+        [tools "-p vos-node --features prover"] \
         [tools "-p vos-pvm-device"] \
         [tools "-p vos-statement-service --features pvm-guest"] \
         [venue-mock "--workspace"] \
+        [venue-model "-p vos-node"] \
+        [venue-model "-p vos-node --features prover"] \
         [venue-model "-p vos-statement-service --features pvm-guest"] \
         [seeded-masks "--workspace"] \
         [seeded-masks "-p vos-light"] \
@@ -458,6 +475,8 @@ _forbidden +gates:
         [debug-internals "--manifest-path proof/wrap-verifier/wasm/blob/Cargo.toml --locked"] \
         [test-device-format "--workspace"] \
         [light-app "-p vos-light"] \
+        [store-dump "-p vos-node"] \
+        [store-dump "-p vos-node --features prover"] \
         [heap-peak "--workspace"] \
         [heap-peak "-p vos-statement --features pvm-guest"] \
         [heap-peak "-p vos-statement-service --features pvm-guest"] \
@@ -497,14 +516,14 @@ _seeded-masks-unimplied:
 # Every `check-no-*` gate below, each build resolved once, and more of
 # the table's: the model venue (`venue-mock`: `vos-venue`'s `model` on no
 # normal or build edge of any workspace member; `venue-model`: that and
-# `vos-statement`'s `model-judge` in no build of the JAM statements
-# service's program, which the development tools' harnesses link), the
-# light node's app (`light-app`: the light library's own build holds no
-# `vos-testkit`), and the guests' heap peak (`heap-peak`:
+# `vos-statement`'s `model-judge` in neither the node nor the JAM
+# statements service's program, which the development tools' harnesses
+# link), the light node's app (`light-app`: the light library's own build
+# holds no `vos-testkit`), and the guests' heap peak (`heap-peak`:
 # `vos-statement`'s and the JAM statements service's, a measurement
 # build's, in no workspace member's nor the venues' guests' builds).
-check-no-leaks: (_forbidden "tools" "venue-model" "venue-mock" "seeded-masks" "debug-internals" "test-device-format" "light-app" "heap-peak") _seeded-masks-unimplied
-    print "no test seam, debug output, test device format, heap peak, model venue or development tool in a production build"
+check-no-leaks: (_forbidden "tools" "venue-model" "venue-mock" "seeded-masks" "debug-internals" "test-device-format" "light-app" "store-dump" "heap-peak") _seeded-masks-unimplied
+    print "no test seam, debug output, test device format, store dump, heap peak, model venue or development tool in a production build"
 
 # The builds without std, for an embedded target on core and alloc
 # alone, built from the toolchain's source. merkle-crdt, without its
@@ -635,8 +654,8 @@ _kit-workspace:
         | sort)}, profile: {dev: {debug: false}}} | to toml | save -f target/kit/build/Cargo.toml
     cp proof/kit/Cargo.lock target/kit/build/Cargo.lock
 
-# The fuzz targets, built apart with `cargo fuzz`. The prover's
-# (`proof/fuzz`): the wrap verifier on arbitrary bytes, on
+# The fuzz targets, each workspace built apart with `cargo fuzz`. The
+# prover's (`proof/fuzz`): the wrap verifier on arbitrary bytes, on
 # the golden wraps mutated, on format 39's layout past its header and on
 # its queried parts reshaped within the layout's bounds; the statement's
 # and the space's decoders and the venue's check; prove-then-verify on
@@ -644,8 +663,10 @@ _kit-workspace:
 # golden device proof mutated, under 47; the compiler's derive on ELF
 # bytes; a standard program's parse and run on both backends; and the JAM
 # statements service's refine on work items.
-# A target's property is no panic and nothing accepted but a golden (a
-# device proof: its one encoding). Its targets are its manifest's `[[bin]]`s.
+# The node's (`node/fuzz`): the node API's frame reader and operator
+# envelope, and a credentialed call's decode, ingress's. A target's
+# property is no panic and nothing accepted but a golden (a device proof:
+# its one encoding). Each workspace's targets are its manifest's `[[bin]]`s.
 # Each target's libFuzzer bounds where they are not the default's (an
 # input of 256 KiB and a byte, 8 GiB, ten minutes an input): a device
 # input up to an io-hash and a whole device proof (`MAX_PROOF_BYTES`), and
@@ -672,6 +693,9 @@ _fuzz_rustflags := '-C target-cpu=native'
 fuzz-replay:
     cd proof/fuzz; cargo fetch --locked
     cd proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
+        with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name) { cargo fuzz run --fuzz-dir . -O -s none --target-dir target/no-sanitizer $target \
+        $"target/replay/($target)" -- -runs=0 -rss_limit_mb=8192 } }
+    cd node/fuzz; cargo run -q --locked --manifest-path ../../proof/corpus/Cargo.toml -- unpack replay target/replay; \
         with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name) { cargo fuzz run --fuzz-dir . -O -s none --target-dir target/no-sanitizer $target \
         $"target/replay/($target)" -- -runs=0 -rss_limit_mb=8192 } }
 
@@ -722,6 +746,10 @@ fuzz secs="60":
         [-O -s none --target-dir target/no-sanitizer] } else { [-a] }; \
         cargo fuzz run --fuzz-dir . ...$build $target $"corpus/($target)" $"target/replay/($target)" -- -max_total_time={{secs}} \
         -len_control=0 ...$limits } }
+    cd node/fuzz; cargo run -q --locked --manifest-path ../../proof/corpus/Cargo.toml -- unpack replay target/replay; \
+        with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name) { let limits = {{_fuzz_default}}; \
+        mkdir $"corpus/($target)"; cargo fuzz run --fuzz-dir . -a $target $"corpus/($target)" $"target/replay/($target)" -- \
+        -max_total_time={{secs}} -len_control=0 ...$limits } }
 
 # The workspace's dependencies (`deny.toml`, cargo-deny): every licence on
 # the AGPL-compatible allowlist, no advisory of the RustSec database but
@@ -740,7 +768,8 @@ fuzz secs="60":
 # shipped code.
 # The verifier kit's (`proof/kit/Cargo.lock`) is no workspace's here:
 # it is the root's pruned to what the kit links (`kit-lock`), which the
-# root's check holds.
+# root's check holds. The node's fuzz targets (`node/fuzz`) keep no lock:
+# their graph resolves anew, as `cargo fuzz` builds it.
 deny:
     cargo deny check --hide-inclusion-graph
     for manifest in ([proof/wrap-verifier/wasm/blob/Cargo.toml proof/fuzz/Cargo.toml proof/kit/tool/Cargo.toml \
