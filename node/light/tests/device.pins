@@ -1,0 +1,5 @@
+# The stock kernels' device programs under the device format: a line a
+# kernel, its chips, its log sizes and its id. Written by `just repin`
+# (`the_stock_kernels_programs_are_pinned` under `VOS_PINS=write`).
+auth 1022619925 11,10,11,10,10,12,10,10,11,10,11,10,10,10,10,10,10,10 0b7f877d65bf2b63bab57b2c80e8ac595475ae5a45a8b5b437ece84a44ef9425
+owner 1022619925 10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10 c0083527841c442e690d13b2b9df8b2b4504ef22b4a2e8248aa25fe585ae0bab
