@@ -1,14 +1,14 @@
-//! An agent program hosting the ledger actor as a JAM inner machine.
+//! An agent program hosting the ledger chip as a JAM inner machine.
 //!
 //! The first argument byte selects the run:
 //! - `N warm`: refine. Take inputs until exhausted, run each through the
-//!   actor and serve its state calls: reads go to the node (`STATE_GET`)
+//!   chip and serve its state calls: reads go to the node (`STATE_GET`)
 //!   through an overlay of this refine's own writes; writes are buffered.
-//!   `warm` = 1 reuses one actor machine for the whole batch; 0 builds and
+//!   `warm` = 1 reuses one chip machine for the whole batch; 0 builds and
 //!   expunges one per input. Output: the work result.
 //! - `A result`: accumulate a work result through `STATE_PUT`.
 //! - `H n`: n empty node host calls.
-//! - `Y n`: n actor yields, each a full invoke round trip.
+//! - `Y n`: n chip yields, each a full invoke round trip.
 //!
 //! Work result: n_writes u32, (key u64, value u64) × n_writes, n_replies
 //! u32, reply checksum u64.
@@ -49,17 +49,17 @@ const STATE_PUT: u64 = 0x102;
 const PROGRAM: u64 = 0x103;
 const NOP: u64 = 0x104;
 
-// Actor calls served here.
-const ACTOR_GET: u64 = 0x200;
-const ACTOR_PUT: u64 = 0x201;
-const ACTOR_YIELD: u64 = 0x2ff;
+// Chip calls served here.
+const CHIP_GET: u64 = 0x200;
+const CHIP_PUT: u64 = 0x201;
+const CHIP_YIELD: u64 = 0x2ff;
 
 const NONE: u64 = u64::MAX;
 const ZONE: u64 = 0x1_0000;
 const PAGE: u64 = 4096;
 const INPUT: u64 = 1 << 24;
 const HALT: u64 = (1 << 32) - (1 << 16);
-const ACTOR_GAS: u64 = 1_000_000_000;
+const CHIP_GAS: u64 = 1_000_000_000;
 
 macro_rules! hostcall {
     ($id:expr, $a0:expr, $a1:expr, $a2:expr, $a3:expr) => {{
@@ -129,7 +129,7 @@ fn zone_round(x: u64) -> u64 {
     x.div_ceil(ZONE) * ZONE
 }
 
-struct Actor {
+struct Chip {
     id: u64,
     stack_top: u64,
     args_base: u64,
@@ -137,7 +137,7 @@ struct Actor {
 
 /// Build an inner machine from a standard program: code through `machine`,
 /// then each region through `pages` and `poke`.
-fn load_actor(spi: &[u8]) -> Actor {
+fn load_chip(spi: &[u8]) -> Chip {
     let ro_len = le(&spi[0..3]);
     let rw_len = le(&spi[3..6]);
     let heap_pages = le(&spi[6..8]);
@@ -178,7 +178,7 @@ fn load_actor(spi: &[u8]) -> Actor {
     pages(stack_top - stack_size, stack_size, 2);
     let args_base = (1 << 32) - ZONE - INPUT;
     pages(args_base, PAGE, 2);
-    Actor {
+    Chip {
         id,
         stack_top,
         args_base,
@@ -225,45 +225,45 @@ struct Batch {
     checksum: u64,
 }
 
-fn read_inner_u64(actor: &Actor, address: u64) -> u64 {
+fn read_inner_u64(chip: &Chip, address: u64) -> u64 {
     let mut bytes = [0u8; 8];
-    let (status, _) = hostcall!(PEEK, actor.id, bytes.as_mut_ptr(), address, 8u64);
+    let (status, _) = hostcall!(PEEK, chip.id, bytes.as_mut_ptr(), address, 8u64);
     assert!(status == 0);
     u64::from_le_bytes(bytes)
 }
 
-/// Run one request to completion, serving the actor's calls.
-fn call_actor(actor: &Actor, request: &[u8], batch: &mut Batch) {
+/// Run one request to completion, serving the chip's calls.
+fn call_chip(chip: &Chip, request: &[u8], batch: &mut Batch) {
     let (status, _) = hostcall!(
         POKE,
-        actor.id,
+        chip.id,
         request.as_ptr(),
-        actor.args_base,
+        chip.args_base,
         request.len()
     );
     assert!(status == 0);
     let frame = FRAME.get();
     *frame = [0; 14];
-    frame[0] = ACTOR_GAS;
+    frame[0] = CHIP_GAS;
     frame[1] = HALT;
-    frame[2] = actor.stack_top;
-    frame[8] = actor.args_base;
+    frame[2] = chip.stack_top;
+    frame[8] = chip.args_base;
     frame[9] = request.len() as u64;
     loop {
-        let (status, detail) = hostcall!(INVOKE, actor.id, frame.as_mut_ptr(), 0u64, 0u64);
+        let (status, detail) = hostcall!(INVOKE, chip.id, frame.as_mut_ptr(), 0u64, 0u64);
         // frame[1 + i] is register ω_i.
         match (status, detail) {
             (0, _) => {
                 let (address, len) = (frame[8], frame[9]);
                 for i in 0..len / 8 {
-                    let word = read_inner_u64(actor, address + i * 8);
+                    let word = read_inner_u64(chip, address + i * 8);
                     batch.checksum = batch.checksum.rotate_left(7) ^ word;
                 }
                 batch.replies += 1;
                 return;
             }
-            (3, ACTOR_GET) => {
-                let key = read_inner_u64(actor, frame[8]);
+            (3, CHIP_GET) => {
+                let key = read_inner_u64(chip, frame[8]);
                 let value = match overlay_get(key) {
                     Some(value) => value,
                     None => {
@@ -284,13 +284,13 @@ fn call_actor(actor: &Actor, request: &[u8], batch: &mut Batch) {
                     }
                 };
                 let bytes = value.to_le_bytes();
-                let (status, _) = hostcall!(POKE, actor.id, bytes.as_ptr(), frame[10], 8u64);
+                let (status, _) = hostcall!(POKE, chip.id, bytes.as_ptr(), frame[10], 8u64);
                 assert!(status == 0);
                 frame[8] = 8;
             }
-            (3, ACTOR_PUT) => {
-                let key = read_inner_u64(actor, frame[8]);
-                let value = read_inner_u64(actor, frame[10]);
+            (3, CHIP_PUT) => {
+                let key = read_inner_u64(chip, frame[8]);
+                let value = read_inner_u64(chip, frame[10]);
                 overlay_put(key, value);
                 WRITES.get()[batch.writes] = (key, value);
                 batch.writes += 1;
@@ -301,10 +301,10 @@ fn call_actor(actor: &Actor, request: &[u8], batch: &mut Batch) {
     }
 }
 
-/// The actor as an inner machine: from the node's pool when `hash` is given
+/// The chip as an inner machine: from the node's pool when `hash` is given
 /// and the host serves `instantiate`, else built here. Either way a page is
 /// mapped for requests at the standard argument address.
-fn acquire_actor(spi: &[u8], hash: Option<&[u8]>) -> Actor {
+fn acquire_chip(spi: &[u8], hash: Option<&[u8]>) -> Chip {
     if let Some(hash) = hash {
         let (id, _) = hostcall!(INSTANTIATE, hash.as_ptr(), 0u64, 0u64, 0u64);
         if id != WHAT {
@@ -312,19 +312,19 @@ fn acquire_actor(spi: &[u8], hash: Option<&[u8]>) -> Actor {
             let args_base = (1 << 32) - ZONE - INPUT;
             let (status, _) = hostcall!(PAGES, id, args_base / PAGE, 1u64, 2u64);
             assert!(status == 0);
-            return Actor {
+            return Chip {
                 id,
                 stack_top: (1 << 32) - 2 * ZONE - INPUT,
                 args_base,
             };
         }
     }
-    load_actor(spi)
+    load_chip(spi)
 }
 
-/// Serve a batch. `mode` 0 builds the actor per request, 1 reuses one
-/// actor, 2 takes the actor from the pool per request; `hash` names the
-/// actor for the pool.
+/// Serve a batch. `mode` 0 builds the chip per request, 1 reuses one
+/// chip, 2 takes the chip from the pool per request; `hash` names the
+/// chip for the pool.
 fn refine(mode: u8, hash: Option<&[u8]>) -> &'static [u8] {
     let program = PROGRAM_BUF.get();
     let (len, _) = hostcall!(PROGRAM, program.as_mut_ptr(), program.len(), 0u64, 0u64);
@@ -334,7 +334,7 @@ fn refine(mode: u8, hash: Option<&[u8]>) -> &'static [u8] {
         replies: 0,
         checksum: 0,
     };
-    let mut cached: Option<Actor> = None;
+    let mut cached: Option<Chip> = None;
     loop {
         let input = INPUT_BUF.get();
         let (len, _) = hostcall!(INPUT_NEXT, input.as_mut_ptr(), input.len(), 0u64, 0u64);
@@ -343,12 +343,12 @@ fn refine(mode: u8, hash: Option<&[u8]>) -> &'static [u8] {
         }
         let request = &input[..len as usize];
         if mode == 1 {
-            let actor = cached.get_or_insert_with(|| load_actor(spi));
-            call_actor(actor, request, &mut batch);
+            let chip = cached.get_or_insert_with(|| load_chip(spi));
+            call_chip(chip, request, &mut batch);
         } else {
-            let actor = acquire_actor(spi, if mode == 2 { hash } else { None });
-            call_actor(&actor, request, &mut batch);
-            hostcall!(EXPUNGE, actor.id, 0u64, 0u64, 0u64);
+            let chip = acquire_chip(spi, if mode == 2 { hash } else { None });
+            call_chip(&chip, request, &mut batch);
+            hostcall!(EXPUNGE, chip.id, 0u64, 0u64, 0u64);
         }
     }
 
@@ -377,22 +377,22 @@ fn accumulate(result: &[u8]) {
 fn yields(n: u64) {
     let program = PROGRAM_BUF.get();
     let (len, _) = hostcall!(PROGRAM, program.as_mut_ptr(), program.len(), 0u64, 0u64);
-    let actor = load_actor(&program[..len as usize]);
+    let chip = load_chip(&program[..len as usize]);
     let request = [b'Y'; 1];
-    let (status, _) = hostcall!(POKE, actor.id, request.as_ptr(), actor.args_base, 1u64);
+    let (status, _) = hostcall!(POKE, chip.id, request.as_ptr(), chip.args_base, 1u64);
     assert!(status == 0);
     let frame = FRAME.get();
     *frame = [0; 14];
     frame[1] = HALT;
-    frame[2] = actor.stack_top;
-    frame[8] = actor.args_base;
+    frame[2] = chip.stack_top;
+    frame[8] = chip.args_base;
     frame[9] = 1;
     for _ in 0..n {
-        frame[0] = ACTOR_GAS;
-        let (status, detail) = hostcall!(INVOKE, actor.id, frame.as_mut_ptr(), 0u64, 0u64);
-        assert!(status == 3 && detail == ACTOR_YIELD);
+        frame[0] = CHIP_GAS;
+        let (status, detail) = hostcall!(INVOKE, chip.id, frame.as_mut_ptr(), 0u64, 0u64);
+        assert!(status == 3 && detail == CHIP_YIELD);
     }
-    hostcall!(EXPUNGE, actor.id, 0u64, 0u64, 0u64);
+    hostcall!(EXPUNGE, chip.id, 0u64, 0u64, 0u64);
 }
 
 #[repr(C)]

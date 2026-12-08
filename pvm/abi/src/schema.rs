@@ -1,18 +1,17 @@
-//! An actor program's schema: its methods. The program carries it first in
+//! A chip program's schema: its methods. The program carries it first in
 //! its read-only data, so the agent reads it from a loaded machine and the
 //! node from the blob, without running anything.
 
 use alloc::vec::Vec;
 
 use crate::abi::Kind;
-use crate::defaults::{HANDLER_GAS, MAX_HANDLER_GAS};
 use crate::ids::MethodId;
 use crate::{Decode, Encode};
 
 /// The section starts with these bytes, then the schema's length as four
 /// little-endian bytes, then the schema: its methods, each without its
-/// credential guard, then, only when the program is the credential actor,
-/// a method has a guard or the actor asks an [`Admission`], the
+/// credential guard, then, only when the program is the credential chip,
+/// a method has a guard or the chip asks an [`Admission`], the
 /// [`Credentials`] that say which, then, only when it asks one, the
 /// [`Admission`]. A program with none of them carries its methods alone.
 pub const MAGIC: [u8; 4] = *b"VOSS";
@@ -24,30 +23,37 @@ pub const MAX_NAME: usize = 256;
 
 /// The longest name a credential guard's scope takes.
 pub const MAX_GUARD_NAME: usize = 64;
+/// A handler's gas limit when its schema declares none: about 330
+/// gets, 150 puts or 5,000 register-only operations, or about 16,000
+/// BLAKE2b compressions.
+pub const HANDLER_GAS: u64 = 10_000_000;
+/// The most gas a handler's schema may request: node policy, which
+/// the agent and the testkit read here.
+pub const MAX_HANDLER_GAS: u64 = 100_000_000;
 
 /// An installed record carries it whole; a program's section as
 /// [`Schema::section`] writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Schema {
     pub methods: Vec<MethodSchema>,
-    /// The program is its agent's credential actor (`#[actor(credentials)]`):
-    /// its install records the row [`crate::keys::credentials`], whose ring
+    /// The program is its agent's credential chip (`#[chip(credentials)]`):
+    /// its install records the row `vos_agent_abi::keys::credentials`, whose ring
     /// the agent's auth guards read.
     pub credentials: bool,
     /// What ingress asks of its agent's requests
-    /// (`#[actor(known_keys, onion_only)]`): its install records the row
-    /// [`crate::keys::admission`], which ingress reads.
+    /// (`#[chip(known_keys, onion_only)]`): its install records the row
+    /// `vos_agent_abi::keys::admission`, which ingress reads.
     pub admission: Admission,
 }
 
-/// What an agent's ingress asks of the requests it takes, as one actor of
+/// What an agent's ingress asks of the requests it takes, as one chip of
 /// the agent declares (`light-node.md` §3.3). Ingress reads it from the row
-/// [`crate::keys::admission`] its install writes; the agent's refine does
+/// `vos_agent_abi::keys::admission` its install writes; the agent's refine does
 /// not check it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
 pub struct Admission {
     /// A call that would create a session is refused unless its key is a
-    /// row of the declaring actor's [`ADMITTED`] table, looked up before
+    /// row of the declaring chip's [`ADMITTED`] table, looked up before
     /// its signature is checked.
     pub known_keys: bool,
     /// A call, query, workflow read, credentialed call or schema read is
@@ -63,9 +69,9 @@ impl Admission {
     }
 }
 
-/// The table of the admitted keys an actor declaring
+/// The table of the admitted keys a chip declaring
 /// [`Admission::known_keys`] keeps: its rows' keys the ed25519 keys, any
-/// value; ingress reads a row's presence ([`crate::keys::admitted`]).
+/// value; ingress reads a row's presence (`vos_agent_abi::keys::admitted`).
 pub const ADMITTED: &str = "admitted";
 
 /// A method in a program's section: its schema but its guard.
@@ -80,19 +86,19 @@ struct Plain {
 }
 
 /// What follows a section's methods when the program is the credential
-/// actor, guards a method or asks an [`Admission`]: the mark, and each
+/// chip, guards a method or asks an [`Admission`]: the mark, and each
 /// guard by its method.
 #[derive(Encode, Decode)]
 pub struct Credentials {
-    pub actor: bool,
+    pub chip: bool,
     pub guards: Vec<(MethodId, CredentialGuard)>,
 }
 
 /// The device kernel a proven call's proof is of, for a method to run it
 /// (`identity-and-authority.md` §5, `light-node.md` §4.3), from its
 /// handler's attribute: one of the stock kernels of the agent's credential
-/// actor, whose checks ingress runs, or a device kernel of the method's own
-/// actor, whose claim its handler checks at apply.
+/// chip, whose checks ingress runs, or a device kernel of the method's own
+/// chip, whose claim its handler checks at apply.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum CredentialGuard {
     /// `#[msg(credential = Auth("name"))]`: the stock `auth` kernel, an
@@ -107,14 +113,14 @@ pub enum CredentialGuard {
     /// with the row it debits.
     #[codec(index = 1)]
     Owner,
-    /// `#[msg(proven = name)]`: the device kernel `name` of this actor, a
+    /// `#[msg(proven = name)]`: the device kernel `name` of this chip, a
     /// `Kernel` origin naming its program; the handler takes the claim as
     /// its first argument and checks it.
     #[codec(index = 2)]
     Kernel { name: Vec<u8> },
 }
 
-/// The stock kernels' names: the device kernels of the credential actor.
+/// The stock kernels' names: the device kernels of the credential chip.
 pub mod stock {
     /// Auth's: a member's leaf under a root of the ring, and its nullifier
     /// in a scope.
@@ -124,19 +130,8 @@ pub mod stock {
 }
 
 impl CredentialGuard {
-    /// Whether `caller` is an origin it admits: its kernel's.
-    pub fn admits(&self, caller: &crate::ids::Principal) -> bool {
-        use crate::ids::Principal;
-        matches!(
-            (self, caller),
-            (CredentialGuard::Auth { .. }, Principal::Anonymous { .. })
-                | (CredentialGuard::Owner, Principal::Owner(_))
-                | (CredentialGuard::Kernel { .. }, Principal::Kernel { .. })
-        )
-    }
-
     /// The device kernel's method name, and whether it is a stock kernel of
-    /// the credential actor rather than one of the method's own actor.
+    /// the credential chip rather than one of the method's own chip.
     pub fn kernel(&self) -> (&[u8], bool) {
         match self {
             CredentialGuard::Auth { .. } => (stock::AUTH.as_bytes(), true),
@@ -148,7 +143,7 @@ impl CredentialGuard {
 
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct MethodSchema {
-    /// [`crate::ids::derive_id`] of the method's name in `vos/method/`.
+    /// `vos_agent_abi::ids::derive_id` of the method's name in `vos/method/`.
     pub id: MethodId,
     pub name: Vec<u8>,
     pub kind: Kind,
@@ -225,7 +220,7 @@ impl Schema {
             .collect();
         if self.credentials || !guards.is_empty() || self.admission.asks() {
             Credentials {
-                actor: self.credentials,
+                chip: self.credentials,
                 guards,
             }
             .encode_to(&mut body);
@@ -284,10 +279,10 @@ impl Schema {
                 }
             }
             // An empty mark says nothing, unless an admission follows it.
-            if !credentials.actor && credentials.guards.is_empty() && !schema.admission.asks() {
+            if !credentials.chip && credentials.guards.is_empty() && !schema.admission.asks() {
                 return Err(SchemaError::Undecodable);
             }
-            schema.credentials = credentials.actor;
+            schema.credentials = credentials.chip;
             for (id, guard) in credentials.guards {
                 let method = schema
                     .methods
@@ -352,7 +347,7 @@ impl Schema {
     }
 
     /// Whether a method's guard names a stock kernel, which needs the
-    /// agent's credential actor.
+    /// agent's credential chip.
     pub fn guards_stock(&self) -> bool {
         self.methods.iter().any(|method| {
             matches!(

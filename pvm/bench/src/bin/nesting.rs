@@ -1,4 +1,4 @@
-//! Invocation overhead: the ledger actor hosted by the agent program as a
+//! Invocation overhead: the ledger chip hosted by the agent program as a
 //! JAM inner machine (nested path) versus driven by the node directly
 //! (fast path), on the interpreter and the JIT, with a machine built per
 //! request (fresh), lent from the machine pool per request (pooled), or
@@ -13,20 +13,20 @@ use vos_pvm::pool::{MachinePool, PoolProgram};
 use vos_pvm::refine::{Invocation, Machine, MemoryModel, PreparedProgram};
 use vos_pvm::refine_host::RefineContext;
 use vos_pvm::{ExitReason, PvmBackend};
-use vos_pvm_bench::{LoadedActor, Spi, le, load_actor, parse_standard_program};
+use vos_pvm_bench::{LoadedChip, Spi, le, load_chip, parse_standard_program};
 
 const INPUT_NEXT: u64 = 0x100;
 const STATE_GET: u64 = 0x101;
 const STATE_PUT: u64 = 0x102;
 const PROGRAM: u64 = 0x103;
-const ACTOR_GET: u64 = 0x200;
-const ACTOR_PUT: u64 = 0x201;
-const ACTOR_YIELD: u64 = 0x2ff;
+const CHIP_GET: u64 = 0x200;
+const CHIP_PUT: u64 = 0x201;
+const CHIP_YIELD: u64 = 0x2ff;
 const INSTANTIATE: u64 = 0x480;
 
 const HALT: u64 = (1 << 32) - (1 << 16);
 const AGENT_GAS: u64 = 1 << 50;
-const ACTOR_GAS: u64 = 1_000_000_000;
+const CHIP_GAS: u64 = 1_000_000_000;
 const ACCOUNTS: u64 = 10_000;
 const REPEATS: usize = 7;
 
@@ -37,13 +37,13 @@ static PHASES_PRINTED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 type State = HashMap<u64, u64>;
 
 /// Restore a used machine's writable memory to the program image (zeros
-/// here, as the actor has no initialized data), as a pool would without
+/// here, as the chip has no initialized data), as a pool would without
 /// dirty-page tracking.
-fn native_reset(inner: &mut InnerMachines, actor: &LoadedActor) {
+fn native_reset(inner: &mut InnerMachines, chip: &LoadedChip) {
     static ZEROS: [u8; 1 << 20] = [0; 1 << 20];
-    for (base, size) in &actor.writable {
+    for (base, size) in &chip.writable {
         inner
-            .poke(actor.id, *base as u32, &ZEROS[..*size as usize])
+            .poke(chip.id, *base as u32, &ZEROS[..*size as usize])
             .expect("reset");
     }
 }
@@ -68,37 +68,37 @@ struct Batch {
 
 fn native_call(
     inner: &mut InnerMachines,
-    actor: &LoadedActor,
+    chip: &LoadedChip,
     request: &[u8],
     state: &State,
     batch: &mut Batch,
 ) {
     inner
-        .poke(actor.id, actor.args_base as u32, request)
+        .poke(chip.id, chip.args_base as u32, request)
         .expect("poke request");
     let mut registers = [0u64; 13];
     registers[0] = HALT;
-    registers[1] = actor.stack_top;
-    registers[7] = actor.args_base;
+    registers[1] = chip.stack_top;
+    registers[7] = chip.args_base;
     registers[8] = request.len() as u64;
-    let mut gas = ACTOR_GAS;
+    let mut gas = CHIP_GAS;
     loop {
         let outcome = inner
-            .invoke(actor.id, InvokeState { gas, registers })
+            .invoke(chip.id, InvokeState { gas, registers })
             .expect("invoke");
         registers = outcome.state.registers;
         gas = outcome.state.gas;
         match outcome.exit {
             InnerExit::Halt => {
                 for i in 0..registers[8] / 8 {
-                    let word = peek_u64(inner, actor.id, registers[7] + i * 8);
+                    let word = peek_u64(inner, chip.id, registers[7] + i * 8);
                     batch.checksum = batch.checksum.rotate_left(7) ^ word;
                 }
                 batch.replies += 1;
                 return;
             }
-            InnerExit::Host(ACTOR_GET) => {
-                let key = peek_u64(inner, actor.id, registers[7]);
+            InnerExit::Host(CHIP_GET) => {
+                let key = peek_u64(inner, chip.id, registers[7]);
                 let value = batch
                     .overlay
                     .get(&key)
@@ -106,28 +106,28 @@ fn native_call(
                     .copied()
                     .unwrap_or(0);
                 inner
-                    .poke(actor.id, registers[9] as u32, &value.to_le_bytes())
+                    .poke(chip.id, registers[9] as u32, &value.to_le_bytes())
                     .expect("poke");
                 registers[7] = 8;
             }
-            InnerExit::Host(ACTOR_PUT) => {
-                let key = peek_u64(inner, actor.id, registers[7]);
-                let value = peek_u64(inner, actor.id, registers[9]);
+            InnerExit::Host(CHIP_PUT) => {
+                let key = peek_u64(inner, chip.id, registers[7]);
+                let value = peek_u64(inner, chip.id, registers[9]);
                 batch.overlay.insert(key, value);
                 batch.writes.push((key, value));
                 registers[7] = 0;
             }
-            other => panic!("actor exit {other:?}"),
+            other => panic!("chip exit {other:?}"),
         }
     }
 }
 
-/// The node's pool, with the actor installed.
-static ACTOR_POOL: OnceLock<(Arc<MachinePool>, Arc<PoolProgram>)> = OnceLock::new();
+/// The node's pool, with the chip installed.
+static CHIP_POOL: OnceLock<(Arc<MachinePool>, Arc<PoolProgram>)> = OnceLock::new();
 
-/// Lend the actor from the pool, with a page mapped for its request at the
+/// Lend the chip from the pool, with a page mapped for its request at the
 /// standard argument address.
-fn pooled_actor(inner: &mut InnerMachines, program: &Arc<PoolProgram>) -> LoadedActor {
+fn pooled_chip(inner: &mut InnerMachines, program: &Arc<PoolProgram>) -> LoadedChip {
     const ZONE: u64 = 0x1_0000;
     const INPUT: u64 = 1 << 24;
     let id = inner.instantiate(program, 0).expect("instantiate");
@@ -140,7 +140,7 @@ fn pooled_actor(inner: &mut InnerMachines, program: &Arc<PoolProgram>) -> Loaded
             PageMode::AllocateReadWrite,
         )
         .expect("request page");
-    LoadedActor {
+    LoadedChip {
         id,
         stack_top: (1 << 32) - 2 * ZONE - INPUT,
         args_base,
@@ -167,7 +167,7 @@ fn native_batch(
 ) -> (Batch, Duration) {
     let started = Instant::now();
     let mut inner = InnerMachines::with_backend(backend);
-    let (pool, program) = ACTOR_POOL.get().expect("actor pool");
+    let (pool, program) = CHIP_POOL.get().expect("chip pool");
     if reuse == Reuse::Pooled {
         inner.set_pool(Arc::clone(pool));
     }
@@ -175,25 +175,25 @@ fn native_batch(
     let mut cached = None;
     for request in requests {
         if reuse == Reuse::Pooled {
-            let actor = pooled_actor(&mut inner, program);
-            native_call(&mut inner, &actor, request, state, &mut batch);
-            inner.expunge(actor.id).expect("expunge");
+            let chip = pooled_chip(&mut inner, program);
+            native_call(&mut inner, &chip, request, state, &mut batch);
+            inner.expunge(chip.id).expect("expunge");
         } else if reuse != Reuse::Fresh {
-            let actor = cached.get_or_insert_with(|| load_actor(&mut inner, spi));
-            native_call(&mut inner, actor, request, state, &mut batch);
+            let chip = cached.get_or_insert_with(|| load_chip(&mut inner, spi));
+            native_call(&mut inner, chip, request, state, &mut batch);
             if reuse == Reuse::Reset {
-                native_reset(&mut inner, actor);
+                native_reset(&mut inner, chip);
             }
         } else {
-            let actor = load_actor(&mut inner, spi);
-            native_call(&mut inner, &actor, request, state, &mut batch);
-            inner.expunge(actor.id).expect("expunge");
+            let chip = load_chip(&mut inner, spi);
+            native_call(&mut inner, &chip, request, state, &mut batch);
+            inner.expunge(chip.id).expect("expunge");
         }
     }
     (batch, started.elapsed())
 }
 
-// ── Nested: the agent program hosts the actor ───────────────
+// ── Nested: the agent program hosts the chip ───────────────
 
 fn read_u64(machine: &Machine, address: u64) -> u64 {
     let mut bytes = [0u8; 8];
@@ -212,7 +212,7 @@ fn run_agent(
     let mut context =
         RefineContext::load_prepared(prepared, args, AGENT_GAS, model).expect("load agent");
     if pooled {
-        context = context.with_pool(Arc::clone(&ACTOR_POOL.get().expect("actor pool").0));
+        context = context.with_pool(Arc::clone(&CHIP_POOL.get().expect("chip pool").0));
     }
     let invocation = context.try_run_with_host(host).expect("backend");
     let elapsed = started.elapsed();
@@ -220,7 +220,7 @@ fn run_agent(
     (invocation, elapsed)
 }
 
-/// How the agent hosts the actor across a batch.
+/// How the agent hosts the chip across a batch.
 #[derive(Clone, Copy, PartialEq)]
 enum Hosting {
     /// Built with `machine`, `pages` and `poke` per request.
@@ -228,14 +228,14 @@ enum Hosting {
     /// Built once and reused.
     Warm,
     /// Lent from the pool with `instantiate` per request. Without a pool
-    /// the host answers `WHAT` and the agent builds the actor itself.
+    /// the host answers `WHAT` and the agent builds the chip itself.
     Pooled { pool: bool },
 }
 
 fn nested_batch(
     prepared: &PreparedProgram,
     model: MemoryModel,
-    actor_spi: &[u8],
+    chip_spi: &[u8],
     requests: &[Request],
     state: &State,
     hosting: Hosting,
@@ -247,7 +247,7 @@ fn nested_batch(
         Hosting::Warm => args.push(1),
         Hosting::Pooled { .. } => {
             args.push(2);
-            args.extend_from_slice(&vos_pvm::pool::CodeHash::of(actor_spi).0);
+            args.extend_from_slice(&vos_pvm::pool::CodeHash::of(chip_spi).0);
         }
     }
     let pooled = matches!(hosting, Hosting::Pooled { pool: true });
@@ -281,9 +281,9 @@ fn nested_batch(
                 assert!(
                     machine
                         .memory_mut()
-                        .write_bytes_checked(registers[7] as u32, actor_spi)
+                        .write_bytes_checked(registers[7] as u32, chip_spi)
                 );
-                actor_spi.len() as u64
+                chip_spi.len() as u64
             }
             // A host without a pool answers `instantiate` as JAM does.
             INSTANTIATE => u64::MAX - 1,
@@ -389,22 +389,22 @@ fn backends() -> [(&'static str, PvmBackend, MemoryModel); 2] {
 
 fn main() {
     let agent_spi = vos_pvm_bench::guest_program("agent");
-    let actor_spi = vos_pvm_bench::guest_program("actor");
-    let actor = parse_standard_program(&actor_spi);
+    let chip_spi = vos_pvm_bench::guest_program("chip");
+    let chip = parse_standard_program(&chip_spi);
     let pool = Arc::new(MachinePool::new());
     let program = pool
-        .program(&pool.install(&actor_spi).expect("install"))
+        .program(&pool.install(&chip_spi).expect("install"))
         .unwrap();
-    let _ = ACTOR_POOL.set((pool, program));
+    let _ = CHIP_POOL.set((pool, program));
     println!(
-        "agent {} bytes; actor {} bytes (code {}, ro {}, rw {}, heap pages {}, stack {})",
+        "agent {} bytes; chip {} bytes (code {}, ro {}, rw {}, heap pages {}, stack {})",
         agent_spi.len(),
-        actor_spi.len(),
-        actor.code.len(),
-        actor.ro.len(),
-        actor.rw.len(),
-        actor.heap_pages,
-        actor.stack
+        chip_spi.len(),
+        chip.code.len(),
+        chip.ro.len(),
+        chip.rw.len(),
+        chip.heap_pages,
+        chip.stack
     );
     let state: State = (0..ACCOUNTS).map(|a| (a, 1_000_000)).collect();
     let n = 1000;
@@ -429,21 +429,21 @@ fn main() {
                 "nested" => drop(nested_batch(
                     &agent,
                     model,
-                    &actor_spi,
+                    &chip_spi,
                     &transfers[..1],
                     &state,
                     Hosting::Warm,
                 )),
                 "fresh" => drop(native_batch(
                     backend,
-                    &actor,
+                    &chip,
                     &transfers[..1],
                     &state,
                     Reuse::Fresh,
                 )),
                 "pooled" => drop(native_batch(
                     backend,
-                    &actor,
+                    &chip,
                     &transfers[..1],
                     &state,
                     Reuse::Pooled,
@@ -466,7 +466,7 @@ fn main() {
                                 let label = match id {
                                     PROGRAM => "agent started (PROGRAM)",
                                     INPUT_NEXT if served == 0 => "first INPUT_NEXT",
-                                    STATE_GET => "actor built and run to its first GET",
+                                    STATE_GET => "chip built and run to its first GET",
                                     INPUT_NEXT => "transfer done",
                                     _ => "other",
                                 };
@@ -494,9 +494,9 @@ fn main() {
                                         PROGRAM => {
                                             assert!(machine.memory_mut().write_bytes_checked(
                                                 registers[7] as u32,
-                                                &actor_spi
+                                                &chip_spi
                                             ));
-                                            actor_spi.len() as u64
+                                            chip_spi.len() as u64
                                         }
                                         _ => return Err(ExitReason::Panic),
                                     };
@@ -537,10 +537,9 @@ fn main() {
         let agent = PreparedProgram::new_with_backend(&agent_spi, backend).unwrap();
 
         // Correctness: nested and native agree on writes, replies and state.
-        let (result, _) =
-            nested_batch(&agent, model, &actor_spi, &transfers, &state, Hosting::Warm);
+        let (result, _) = nested_batch(&agent, model, &chip_spi, &transfers, &state, Hosting::Warm);
         let (writes, replies, checksum) = decode_result(&result);
-        let (native, _) = native_batch(backend, &actor, &transfers, &state, Reuse::Warm);
+        let (native, _) = native_batch(backend, &chip, &transfers, &state, Reuse::Warm);
         assert_eq!(writes, native.writes, "writes differ");
         assert_eq!(
             (replies, checksum),
@@ -552,7 +551,7 @@ fn main() {
             Hosting::Pooled { pool: true },
             Hosting::Pooled { pool: false },
         ] {
-            let (other, _) = nested_batch(&agent, model, &actor_spi, &transfers, &state, hosting);
+            let (other, _) = nested_batch(&agent, model, &chip_spi, &transfers, &state, hosting);
             assert_eq!(other, result, "nested hostings differ");
         }
         let mut applied = state.clone();
@@ -587,8 +586,8 @@ fn main() {
                         run_agent(&agent, model, &args, false, |id, machine| {
                             if id == PROGRAM {
                                 let at = machine.registers()[7] as u32;
-                                assert!(machine.memory_mut().write_bytes_checked(at, &actor_spi));
-                                machine.registers_mut()[7] = actor_spi.len() as u64;
+                                assert!(machine.memory_mut().write_bytes_checked(at, &chip_spi));
+                                machine.registers_mut()[7] = chip_spi.len() as u64;
                                 Ok(())
                             } else {
                                 Err(ExitReason::Panic)
@@ -602,7 +601,7 @@ fn main() {
         let per_yield = (us(yields(count)) - us(yields(1))) / (count - 1) as f64;
         let native_yield = {
             let mut inner = InnerMachines::with_backend(backend);
-            let a = load_actor(&mut inner, &actor);
+            let a = load_chip(&mut inner, &chip);
             inner.poke(a.id, a.args_base as u32, b"Y").unwrap();
             let mut registers = [0u64; 13];
             registers[0] = HALT;
@@ -615,18 +614,18 @@ fn main() {
                     .invoke(
                         a.id,
                         InvokeState {
-                            gas: ACTOR_GAS,
+                            gas: CHIP_GAS,
                             registers,
                         },
                     )
                     .unwrap();
-                assert_eq!(out.exit, InnerExit::Host(ACTOR_YIELD));
+                assert_eq!(out.exit, InnerExit::Host(CHIP_YIELD));
                 registers = out.state.registers;
             }
             us(started.elapsed()) / count as f64
         };
         println!(
-            "   node host call from the agent: {per_call:.3} µs; actor yield round trip: nested {per_yield:.3} µs, native {native_yield:.3} µs"
+            "   node host call from the agent: {per_call:.3} µs; chip yield round trip: nested {per_yield:.3} µs, native {native_yield:.3} µs"
         );
 
         // Program preparation (decode, and compile on the JIT), uncached.
@@ -642,11 +641,11 @@ fn main() {
             )
         };
         println!(
-            "   prepare program: agent ({} B) {:.1} µs, actor ({} B) {:.1} µs",
+            "   prepare program: agent ({} B) {:.1} µs, chip ({} B) {:.1} µs",
             agent_spi.len(),
             us(prepare(&agent_spi)),
-            actor_spi.len(),
-            us(prepare(&actor_spi)),
+            chip_spi.len(),
+            us(prepare(&chip_spi)),
         );
 
         // Machine creation.
@@ -671,11 +670,11 @@ fn main() {
         for _ in 0..REPEATS * 3 {
             let mut inner = InnerMachines::with_backend(backend);
             let started = Instant::now();
-            let id = inner.create(&actor.code, 0).unwrap();
+            let id = inner.create(&chip.code, 0).unwrap();
             create.push(started.elapsed());
             inner.expunge(id).unwrap();
             let started = Instant::now();
-            let a = load_actor(&mut inner, &actor);
+            let a = load_chip(&mut inner, &chip);
             layout.push(started.elapsed());
             let mut batch = Batch::default();
             let started = Instant::now();
@@ -689,7 +688,7 @@ fn main() {
             expunge.push(started.elapsed());
         }
         println!(
-            "   agent machine per refine: {:.1} µs; actor: create {:.1} µs, create + layout {:.1} µs, \
+            "   agent machine per refine: {:.1} µs; chip: create {:.1} µs, create + layout {:.1} µs, \
              first call {:.1} µs, second call {:.1} µs, expunge {:.1} µs",
             us(load_agent),
             us(median(create)),
@@ -725,7 +724,7 @@ fn main() {
                                     nested_batch(
                                         &agent,
                                         model,
-                                        &actor_spi,
+                                        &chip_spi,
                                         &op_requests[..k],
                                         &state,
                                         hosting,
@@ -751,7 +750,7 @@ fn main() {
                         median(
                             (0..REPEATS)
                                 .map(|_| {
-                                    native_batch(backend, &actor, &op_requests[..k], &state, *reuse)
+                                    native_batch(backend, &chip, &op_requests[..k], &state, *reuse)
                                         .1
                                 })
                                 .collect(),

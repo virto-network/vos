@@ -1,21 +1,21 @@
-//! A committed package, the `kernels` test actor's ELF built with a heap
+//! A committed package, the `kernels` test chip's ELF built with a heap
 //! past what a kernel holds (`roomy`), whose derived programs are pinned:
 //! a change to the bytes the derivation gives fails here until
 //! [`TRANSPILER_VERSION`] moves and the pins with it, since an installed
 //! kernel's hash is pinned on chain per version.
 //!
-//! The fixture is rebuilt with `just build-test-actors`, from
-//! `agent/test-actors/target/riscv64em-vos/release/roomy.elf`. A rebuild
-//! derives the same programs while the actor's source stands, but not the
+//! The fixture is rebuilt with `just build-test-chips`, from
+//! `agent/test-chips/target/riscv64em-vos/release/roomy.elf`. A rebuild
+//! derives the same programs while the chip's source stands, but not the
 //! same file: its symbols' names carry crate hashes that follow where it
-//! was built and the SDK's dependencies. Its ELF hash leaves the temporary
+//! was built and vos-chip's dependencies. Its ELF hash leaves the temporary
 //! symbols' names out, which follow the dependencies' source, so an edit to
 //! a dependency's source that leaves the code as it is moves neither the
 //! programs nor the hash.
 
 use vos_pvm_compiler::{TRANSPILER_VERSION, derive};
 
-/// The version, the actor's program's hash, the pages of its heap it
+/// The version, the chip's program's hash, the pages of its heap it
 /// leaves out, and each kernel's hash by method: `areas`, `digest` and
 /// `named`.
 const PINNED: (u32, &str, u32, [(u32, &str); 3]) = (
@@ -66,7 +66,7 @@ fn a_fixed_package_derives_its_pinned_programs() {
     assert_eq!(
         (
             TRANSPILER_VERSION,
-            hash(&derived.actor),
+            hash(&derived.chip),
             derived.heap,
             kernels
         ),

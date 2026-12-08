@@ -85,7 +85,7 @@ impl RefineContext {
     }
 
     /// Explicit execution backend for both the outer runtime and its inner
-    /// actors. Backend failures remain host errors ([`Self::try_run`]),
+    /// chips. Backend failures remain host errors ([`Self::try_run`]),
     /// never signed guest outcomes or retries on another backend.
     pub fn load_with_backend(
         program: &[u8],

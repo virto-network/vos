@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "bench-actor"
+name = "bench-chip"
 version = "0.1.0"

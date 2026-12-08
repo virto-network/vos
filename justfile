@@ -41,7 +41,7 @@ _venue-guest package bin features:
 # Bench guests, built with the workspace's nightly for `pvm/guest`'s target.
 build-bench-guests:
     with-env { CARGO_INCREMENTAL: "0" } { for guest in \
-        [pvm/bench/guests/workflows pvm/bench/guests/actor pvm/bench/guests/agent pvm/bench/guests/hash-software \
+        [pvm/bench/guests/workflows pvm/bench/guests/chip pvm/bench/guests/agent pvm/bench/guests/hash-software \
         pvm/bench/guests/hash-precompile pvm/bench/guests/poseidon2 pvm/bench/guests/diverse] { do { cd $guest; \
         cargo build --release --target ../../../guest/riscv64em-vos.json } } }
 
@@ -659,12 +659,12 @@ check-device-verifier:
     print "the device verifier links neither the prover, nor the runtime, nor rayon"
 
 # The layers: a package under `pvm/` has no path dependency outside
-# `pvm/`, so the PVM, its compiler and the actor ABI read, build and test
-# alone; a package under `proof/` none outside `pvm/` and `proof/`, so the
-# proving stack builds on the machine alone. On a normal, a build or a dev
-# edge. Git and registry dependencies (the Stwo fork) are allowed, and
-# listed. Every package under both is read, the workspaces built apart
-# included (`cargo metadata` of each manifest).
+# `pvm/`, so the PVM, its compiler and what a program's derivation
+# reads build and test alone; a package under `proof/` none outside `pvm/`
+# and `proof/`, so the proving stack builds on the machine alone. On a
+# normal, a build or a dev edge. Git and registry dependencies (the Stwo
+# fork) are allowed, and listed. Every package under both is read, the
+# workspaces built apart included (`cargo metadata` of each manifest).
 check-layers:
     let layers = [[layer allowed]; [pvm [pvm/]] [proof [pvm/ proof/]]]; \
     let edges = ($layers | each {|layer| let manifests = (glob $"($layer.layer)/**/Cargo.toml" \

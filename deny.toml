@@ -9,6 +9,10 @@ all-features = true
 [advisories]
 version = 2
 yanked = "warn"
+# Unmaintained crates count wherever they sit in the graph, not only as a
+# workspace crate's direct dependency (cargo-deny's default from 0.22):
+# each one held below is reviewed.
+unmaintained = "all"
 # Each advisory left open, with what holds it: none has an upgrade the
 # crate that pulls it accepts. Reviewed 2026-11-30.
 ignore = [
