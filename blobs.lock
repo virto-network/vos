@@ -25,6 +25,8 @@ c8200f4326c2003d1e5067c8e64b7c3e955072862e64bd9b030b2e5664d7756d  agent/test-chi
 159c40a0b40605cae4335f460572295a787c740b2d25f9521a4f195eae017910  agent/test-chips/target/riscv64em-vos/release/device.elf
 9eadcc14d152722fc45737e53c7ed55334f57039b62f38466db80435bf61f359  agent/test-chips/target/riscv64em-vos/release/device-book-next.elf
 a0245e9c719011b04866e361e219ea7cd727d4f523030e2a6521b883c991467b  agent/test-chips/target/riscv64em-vos/release/device-next.elf
+800dc6353c22eac95cd555cc3372122d09edfeac6a499e0332d46f635b170904  agent/test-chips/target/riscv64em-vos/release/door.elf
+ebff6b476893f23ea06747ccd472ababf74328801c941b17ac8803f5bb8baf06  agent/test-chips/target/riscv64em-vos/release/gated.elf
 3754ac30ff4c014fdfadbcbea3d6aac2698699284a59f4afd6f5f8acb8635564  agent/test-chips/target/riscv64em-vos/release/greedy.elf
 3f12470fcf5c98076c6043513a61170a6eacebea34aa4118560da5b0757997ec  agent/test-chips/target/riscv64em-vos/release/huge.elf
 291e3f19d0cc0a228c23b27d887c0fc9d98d435dff19f4c5e18d93dd9f645cc2  agent/test-chips/target/riscv64em-vos/release/kernels.elf
