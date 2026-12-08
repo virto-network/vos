@@ -1,0 +1,10 @@
+# The venue rules are written once, in `vos_anchor::venue`: this crate
+# calls them and restates none (as `proof/statement/clippy.toml` holds
+# the statement's venues). Its tests, and the one strict signature check a
+# venue hands the core, allow it where they must.
+disallowed-methods = [
+    { path = "vos_anchor::WindowClock::boundary", reason = "a window's boundary is the venue rules' (`vos_anchor::venue`)" },
+    { path = "vos_anchor::WindowClock::registrable", reason = "the window lengths a venue registers are the venue rules' (`vos_anchor::venue`)" },
+    { path = "vos_anchor::venue::small_order", reason = "the key bounds are the venue rules' (`vos_anchor::venue`)" },
+    { path = "ed25519_dalek::VerifyingKey::verify_strict", reason = "a venue verifies with the one strict check it hands the core" },
+]

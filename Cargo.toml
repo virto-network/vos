@@ -12,6 +12,7 @@ members = [
     "node/api",
     "node/http",
     "node/gateway",
+    "node/cli",
     "node/checker",
     "node/venue",
     "node/prover",
@@ -43,11 +44,13 @@ members = [
     "support/merkle-crdt",
     "support/vmls",
     "tools/jam",
+    "tools/jam-dev",
     "tools/kreivo",
+    "tools/keeper",
 ]
 # A plain `cargo build` builds what ships: the development crates (the
 # checker, the kernel tests, the JAM tooling, Kreivo's client) enable test
-# features of the node's crates, which a root build would unify.
+# features of the node's crates, which a root build would unify into `vos`.
 default-members = [
     "agent/wire",
     "agent/chip",
@@ -60,6 +63,7 @@ default-members = [
     "node/api",
     "node/http",
     "node/gateway",
+    "node/cli",
     "node/venue",
     "node/prover",
     "support/vraft",
@@ -87,6 +91,7 @@ default-members = [
     "proof/corpus",
     "support/merkle-crdt",
     "support/vmls",
+    "tools/keeper",
 ]
 exclude = [
     # Built with `cargo fuzz` (nightly flags, panic = abort).
