@@ -281,10 +281,9 @@ fmt-check:
 # The docs: rustdoc without a warning (a broken link, a link from a public
 # doc to a private item among them; the model venue's and Kreivo's mock
 # with their features, vraft's with its simulator, the `sim` feature), and
-# `tools/gates/docs.nu`: the audit map's paths exist and name every
-# production source, SECURITY.md names every fuzz target, the docs'
-# relative links resolve, `wrap.proof`'s length and the Stwo pin are given
-# as they are.
+# `tools/gates/docs.nu`: `proof/SECURITY.md`'s paths exist and name every
+# production source and every fuzz target, the docs' relative links
+# resolve, `wrap.proof`'s length and the Stwo pin are given as they are.
 doc-check:
     nu tools/gates/docs.nu
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc --workspace --no-deps --quiet }
