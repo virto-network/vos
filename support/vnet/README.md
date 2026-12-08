@@ -94,7 +94,7 @@ assert_eq!(incoming.from, their_key);
 | connections | one inbound a key, the newer replacing the older | one stream a key and class, the same | — |
 | protocol violations | the first logged; the 16th closes the connection | the first ends the stream | — |
 
-**Limits that stay:**
+**Limits:**
 
 - A class's arrival queue is shared by its peers: one that floods takes
   most of its places. Budgets are per class and per peer, so what peers

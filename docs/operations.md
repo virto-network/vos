@@ -2,8 +2,9 @@
 
 How an operator reaches a node, replaces one, and what an operator does
 about a space's anchors at its venue (the protocol is `design/proving.md`
-§7; the venue's calls are `design/spaces-pallet.md` (Kreivo) and the JAM
-statements service's controls) and about its gateway's onion service.
+§7; the venue's calls are Kreivo's spaces pallet's, as `tools/kreivo`
+calls them, and the JAM statements service's controls) and about its
+gateway's onion service.
 
 ## Reaching a node
 
@@ -113,7 +114,8 @@ stop once), and keeps the latest (`Node::anchor_alerts`):
   replica of the representative, named with the root it holds, holds
   another row of it than the leader's. The majority decides, so a
   minority's dissent alone never holds the evidence back: with a quorum
-  holding the leader's row the evidence goes all the same; without one, nothing is sent and the leader asks again every 2 s. The named
+  holding the leader's row the evidence goes all the same; without one,
+  nothing is sent and the leader asks again every 2 s. The named
   root tells which side is wrong: equal to the venue's held root, that
   replica (or a fork of it) is the equivocator, its key compromised;
   equal to neither, it is an apply bug, a cloned store or a compromise.
@@ -131,8 +133,9 @@ report every window, and every window it reports is anchored:
 
 (`--every false` goes back to the windows its reads wait on.) The issuer
 must be an agent other than the representative: the representative's own
-cuts carry no report of it, so a window only it saw is not anchored. A read whose window's close does
-not come by `B_{w+2}` fails `NotClosed`; its caller asks again.
+cuts carry no report of it, so a window only it saw is not anchored. A
+read whose window's close does not come by `B_{w+2}` fails `NotClosed`;
+its caller asks again.
 
 ## A row that does not decode
 
@@ -186,8 +189,8 @@ onion-only space; set it alike on every node of the space).
   `per_address_in_flight` (64).
 - **The onion's SSH:** with an SSH port, the onion's port 22 serves the
   same screens (`vos-gateway`'s placeholder, or an application's built on
-  its library) and `vos-api` subsystem, under the same `ssh_host_key`: the key the onion set lists
-  for that onion. Its screens' own host-service calls pass no per-circuit
+  its library) and `vos-api` subsystem, under the same `ssh_host_key`:
+  the key the onion set lists for that onion. Its screens' own host-service calls pass no per-circuit
   limit, only the server's bound per session. The onion's SSH server
   holds at most `ssh_connections` connections in all (`[onion]`, 128 by
   default; the clearnet SSH port's is the top-level `ssh_connections`),
@@ -219,6 +222,5 @@ genesis, so a new `SpaceId`:
   existential deposit stays); the registration deposit is released to it
   when the space ends;
 - the credential chip (`vos-credentials`, `design/identity-and-authority.md`
-  §6) is installed again with the same handle, and its tree re-seeded from the ended space's `member`
-  digests, with no member action;
-- the Clerk's pair commitments with every counterparty reset.
+  §6) is installed again with the same handle, and its tree re-seeded
+  from the ended space's `member` digests, with no member action.
