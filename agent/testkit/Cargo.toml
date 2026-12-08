@@ -35,6 +35,7 @@ vos-payments = { workspace = true }
 vos-credentials = { workspace = true }
 lz4_flex = "0.13"
 proptest = "1"
+vos-jam = { workspace = true }
 vos-pvm-poseidon2 = { workspace = true }
 vos-pvm-precompiles = { workspace = true }
 vos-pvm-program = { workspace = true }
