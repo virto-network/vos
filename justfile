@@ -604,6 +604,9 @@ android-facility out="target/android/maven":
     let manifest = "node/light/android/Cargo.toml"
     let contract = (cargo metadata --manifest-path $manifest --format-version 1 | from json | get packages | where name == "s4-credential-contract" | get manifest_path.0)
     let s4 = ($contract | path dirname | path dirname)
+    if not ((rustup target list --installed | lines) | any {|target| $target == "aarch64-linux-android" }) {
+        rustup target add aarch64-linux-android
+    }
     let jni = ("target/android/jni" | path expand)
     let out = ("{{out}}" | path expand)
     cargo ndk -t arm64-v8a -P 30 -o $jni build --manifest-path $manifest --lib --release --features android

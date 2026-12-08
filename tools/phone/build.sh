@@ -11,13 +11,14 @@
 #   SHA-256 compiled in, every proof checked byte for byte.
 #
 # The references come from an x86 run of the seeded build over the same
-# cells. Needs cargo-ndk, the rustup target aarch64-linux-android and
-# ANDROID_NDK_HOME (default /opt/android-sdk/ndk/28.2.13676358).
+# cells. Needs cargo-ndk and ANDROID_NDK_HOME (default
+# /opt/android-sdk/ndk/28.2.13676358).
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-$root/target/phone}
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-/opt/android-sdk/ndk/28.2.13676358}
 cd "$root"
+rustup target list --installed | grep -qx aarch64-linux-android || rustup target add aarch64-linux-android
 for elf in agent/system-chips/target/riscv64em-vos/release/vos-agent.elf \
   agent/test-chips/target/riscv64em-vos/release/notes.elf; do
   [ -f "$elf" ] || { echo "$elf: run \`just build-programs build-test-chips\` first" >&2; exit 1; }
