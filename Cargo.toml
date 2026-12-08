@@ -9,6 +9,9 @@ members = [
     "node/exec",
     "node/light",
     "node/api",
+    "node/venue",
+    "node/prover",
+    "node/kernel-tests",
     "support/vraft",
     "support/vnet",
     "pvm/runtime",
@@ -38,8 +41,9 @@ members = [
     "tools/jam",
 ]
 # A plain `cargo build` builds what ships: the development crates (the
-# proving stack's testkit, the JAM tooling) enable test features of the
-# proving and agent crates, which a root build would unify.
+# proving stack's testkit, the kernel tests, the JAM tooling) enable test
+# features of the proving, agent and node crates, which a root build would
+# unify.
 default-members = [
     "agent/wire",
     "agent/chip",
@@ -49,6 +53,8 @@ default-members = [
     "node/exec",
     "node/light",
     "node/api",
+    "node/venue",
+    "node/prover",
     "support/vraft",
     "support/vnet",
     "pvm/runtime",
@@ -234,9 +240,12 @@ merkle-crdt = { path = "support/merkle-crdt" }
 vos-exec = { path = "node/exec" }
 vos-api = { path = "node/api" }
 vos-jam = { path = "tools/jam" }
+vos-venue = { path = "node/venue" }
 vos-chip = { path = "agent/chip" }
 vos-chip-macros = { path = "agent/chip-macros" }
 vos-agent-runtime = { path = "agent/runtime" }
+# The settlement window, which the window test chip's kernel states.
+cipher-clerk = { git = "https://codeberg.org/Virto/CipherClerk.git", tag = "v0.4.0", default-features = false }
 
 # Stwo from the fork's `vos/wrap` branch: upstream `e1286720` with dashmap
 # optional, Poseidon252 behind a feature, and upstream's `74951f79`, which

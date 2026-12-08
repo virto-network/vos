@@ -7148,6 +7148,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-kernel-tests"
+version = "0.1.0"
+dependencies = [
+ "cipher-clerk",
+ "ed25519-dalek",
+ "libc",
+ "stwo",
+ "vos-agent-abi",
+ "vos-pvm",
+ "vos-pvm-compiler",
+ "vos-pvm-device",
+ "vos-pvm-poseidon2",
+ "vos-pvm-precompiles",
+ "vos-pvm-program",
+ "vos-pvm-prover",
+ "vos-pvm-prover-testkit",
+ "vos-pvm-recursion",
+ "vos-pvm-wrap-verifier",
+ "vos-statement",
+ "vos-testkit",
+ "vos-tree",
+ "vos-venue",
+]
+
+[[package]]
 name = "vos-light"
 version = "0.1.0"
 dependencies = [
@@ -7197,6 +7222,23 @@ dependencies = [
  "vos-wire",
  "x25519-dalek",
  "zeroize",
+]
+
+[[package]]
+name = "vos-node-prover"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "vos-agent-abi",
+ "vos-kernel-tests",
+ "vos-node-prover",
+ "vos-pvm-compiler",
+ "vos-pvm-program",
+ "vos-pvm-prover",
+ "vos-pvm-recursion",
+ "vos-testkit",
+ "vos-venue",
+ "vos-wire",
 ]
 
 [[package]]
@@ -7487,6 +7529,16 @@ dependencies = [
  "proptest",
  "vos-pvm-codec",
  "vos-pvm-precompiles",
+]
+
+[[package]]
+name = "vos-venue"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "tracing",
+ "vos-anchor",
+ "vos-statement",
 ]
 
 [[package]]

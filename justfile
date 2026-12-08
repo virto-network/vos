@@ -65,15 +65,27 @@ bench-segments:
     cargo bench -p vos-pvm-prover --bench segments -- windows
     cargo bench -p vos-pvm-prover --bench segments -- prove
 
-# Prover integration suites (`vos-pvm-prover`'s), including the soundness
-# gates behind `debug-internals`, the Poseidon2-M31 kernel's leaves on the
-# recursion AIR, program identity, the recursion's seams, the fixtures
-# checked against their generator and judged in Wasm, and the bench's
-# guests proved end to end and refused when tampered with.
+# Prover integration suites (`vos-pvm-prover`'s, and the agent's kernels
+# proved, `vos-kernel-tests`'), including the soundness gates behind
+# `debug-internals`, the re-runs of the test chips' kernels from their
+# attests on the agent's model, the settlement window's kernel read at a
+# cut and proved over its shape, the kernels' leaves and the window
+# kernel's folds proved on the recursion AIR, the window's and the
+# balance's whole runs folded and wrapped under format 39, their
+# statements judged at the model venue against the space's anchors, the
+# fixtures checked against their generator and judged in Wasm, and the
+# bench's guests proved end to end and refused when tampered with.
+# The repository's constants (`H_fold`, `vos-pvm-recursion`'s, and the known
+# programs' ids, `vos-kernel-tests`') are recomputed with and without
+# `debug-internals`, and the prover worker's throughput at
+# the default window length is measured (`vos-kernel-tests`' `throughput`).
 # Memory-heavy: the library, `gates` and `isa` run two tests at a time, and
 # `kernel`, whose proving runs each take several GiB, one at a time: each
-# of its tests in a process of its own, as freed heap is not all returned
-# between tests, so the recipe fits under a 12 GiB limit, e.g.
+# of its tests (a window's up to about 9 GiB at its peak) in a process of
+# its own, and `reads` (a million-row fixture held for the process's life)
+# in one, as freed heap is not all returned between tests (a masked wrap
+# after the balance's, the fixtures' and others' in one process passed 12
+# GiB), so the recipe fits under a 12 GiB limit, e.g.
 # `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just test-proof`.
 # They cover every admitted format, the Poseidon2-M31 segment format among
 # them; the verifier's suite runs in `check` and `gate`.
@@ -89,13 +101,20 @@ bench-segments:
 # one test at a time, the device format's leakage gate (47's)
 # among them. Last, the wrap files the suites wrote
 # checked to be final wraps alone.
-test-proof: build-model-judge judge-wasm build-bench-guests
+test-proof: build-test-chips build-programs build-model-judge judge-wasm build-bench-guests
     cargo test -p vos-pvm-prover --features debug-internals --lib --bins --test gates --test isa --test pool -- --test-threads=2
     cargo test -p vos-pvm-prover --test bench -- diverse_proof:: precompile_tamper:: --test-threads=1
+    cargo test -p vos-kernel-tests --features debug-internals --lib --test witness_input -- --test-threads=2
     for test in (cargo test -p vos-pvm-prover --features debug-internals --test kernel -- --list --format terse \
         | lines | where {|line| $line ends-with ': test' } | each {|line| $line \
         | str replace ': test' '' }) { cargo test -p vos-pvm-prover --features debug-internals --test kernel $test -- \
         --exact --test-threads=1 }
+    for test in (cargo test -p vos-kernel-tests --features debug-internals --test kernel -- --list --format terse \
+        --skip reads:: | lines | where {|line| $line ends-with ': test' } | each {|line| $line \
+        | str replace ': test' '' }) { cargo test -p vos-kernel-tests --features debug-internals --test kernel $test \
+        -- --exact --test-threads=1 }
+    cargo test -p vos-kernel-tests --features debug-internals --test kernel reads:: -- --test-threads=1
+    cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1
     cargo test -p vos-pvm-recursion --features heavy-gates --test circuit --test recursion -- leakage heavy --test-threads=1
     cargo test -p vos-pvm-device --features heavy-gates --test device -- leakage heavy --test-threads=1
     cargo test -p vos-pvm-recursion --test recursion wrap_files:: -- --test-threads=1
@@ -103,12 +122,15 @@ test-proof: build-model-judge judge-wasm build-bench-guests
 # The proving gates' counts only a proving run measures, written anew
 # (`VOS_PINS=write`) after a change that moves format 39: the masked
 # wrap's verify gas and Wasm instructions over seeds and at the fitted
-# worst shape (`proof/counts.txt`). Under the 12 GiB limit
+# worst shape (`proof/counts.txt`), and the node's predicate wrap
+# (`node/kernel-tests/tests/counts.txt`). Under the 12 GiB limit
 # `test-proof` names; in no tier, as `repin` is in none.
-repin-proof: build-model-judge judge-wasm
+repin-proof: build-test-chips build-programs build-model-judge judge-wasm
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1 }
+    with-env { VOS_PINS: "write" } { cargo test -p vos-kernel-tests --features debug-internals --test kernel kernel_shape::the_predicate_wraps -- --exact --test-threads=1 }
     cargo test -p vos-pvm-recursion --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1
-    git status --porcelain -- proof/counts.txt
+    cargo test -p vos-kernel-tests --features debug-internals --test kernel kernel_shape::the_predicate_wraps -- --exact --test-threads=1
+    git status --porcelain -- proof/counts.txt node/kernel-tests/tests/counts.txt
 
 # The golden fixtures (`proof/fixtures`) judged in Wasm, by the final
 # verifier's blob built as a runtime builds it, under the PVF's semantics
@@ -184,28 +206,32 @@ fmt-check:
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
 
 # The docs: rustdoc without a warning (a broken link, a link from a public
-# doc to a private item among them; vraft's with its simulator, the `sim`
-# feature), and
+# doc to a private item among them; the model venue's with its feature,
+# vraft's with its simulator, the `sim` feature), and
 # `tools/gates/docs.nu`: `proof/SECURITY.md`'s paths exist and place every
 # production crate and name every fuzz target, the docs' relative links
 # resolve, `wrap.proof`'s length and the Stwo pin are given as they are.
 doc-check:
     nu tools/gates/docs.nu
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc --workspace --no-deps --quiet }
+    with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vos-venue --features model --no-deps --quiet }
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vraft --features sim --no-deps --quiet }
 
 # The lints of every feature set the gates build: the workspace's, the
-# proof crate's debug outputs, and the libraries alone where their tests
-# turn features on. The venue crates' own rules (`clippy.toml` in
-# `proof/statement`) ban the calls that restate an anchor
+# proof crate's debug outputs, the model venue, and the libraries alone
+# where their tests turn features on. The venue crates' own rules
+# (`clippy.toml` in `proof/statement` and `node/venue`) ban the calls that
+# restate an anchor
 # rule.
 clippy:
     cargo clippy --workspace --all-targets --quiet -- -D warnings
     cargo clippy -p vos-pvm-recursion --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p merkle-crdt --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p vraft --lib --quiet -- -D warnings
+    cargo clippy -p vos-venue --all-targets --quiet -- -D warnings
     cargo clippy -p vos-light --lib --quiet -- -D warnings
     cargo clippy -p vos-pvm-prover --features debug-internals --all-targets --quiet -- -D warnings
+    cargo clippy -p vos-venue --features model --all-targets --quiet -- -D warnings
 
 # The test chips of vos-chip, built with the workspace's nightly for
 # `pvm/guest`'s target, from the fixed path: some depend on crates
@@ -325,13 +351,17 @@ blobs-lock: build-blobs
 # whose pins are current it changes nothing.
 # 1. the guests built, and `blobs.lock` (`blobs-lock`);
 # 2. the stock kernels' device programs, `node/light/tests/device.pins`;
-# 3. the circuits' constants, `proof/recursion/src/constants.rs` (the
-#    recursion's circuits are built: minutes, and several GiB);
+# 3. the known programs' ids and the circuits' constants,
+#    `node/kernel-tests/src/constants.rs` and
+#    `proof/recursion/src/constants.rs` (the recursion's circuits are
+#    built: minutes, and several GiB);
 # 4. the golden fixtures, `proof/fixtures` (`fixtures`: it proves,
 #    under the 12 GiB limit `test-proof` names), and the proving gates'
 #    counts over them, `proof/counts.txt`: a statement judged
 #    and refined on the JAM-only host, the one-segment masked wrap's verify
-#    (the heavy gates' counts are a proving run's: `just repin-proof`);
+#    (the heavy gates' counts and the node's,
+#    `node/kernel-tests/tests/counts.txt`, are a proving run's: `just
+#    repin-proof`);
 # 5. the lock `check-kit` builds the kit on, `proof/kit/Cargo.lock`
 #    (`kit-lock`).
 # The conformance vectors the kit carries (`tools/kreivo/conformance`)
@@ -349,18 +379,20 @@ repin: locks blobs-lock
     with-env { VOS_PINS: "write" } { cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned }
     cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion constants:: -- --test-threads=1 }
-    rustfmt --edition 2024 proof/recursion/src/constants.rs
+    with-env { VOS_PINS: "write" } { cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1 }
+    rustfmt --edition 2024 proof/recursion/src/constants.rs node/kernel-tests/src/constants.rs
     cargo test -p vos-pvm-recursion --test recursion constants:: -- --test-threads=1
+    cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1
     just fixtures
     with-env { VOS_PINS: "write" } { cargo test -p vos-statement --features fixtures --test fixtures every_fixture_is_judged_on_the_jam_only_host_as_recorded -- --exact }
     with-env { VOS_PINS: "write" } { cargo test -p vos-statement-service --test service a_140_kib_extrinsic_is_read_as_the_proof -- --exact }
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion masked::the_masked_wrap_verifies_on_the_jam_only_host -- --exact }
     just kit-lock
     let moved = (git status --porcelain -- blobs.lock node/light/tests/device.pins \
-        proof/recursion/src/constants.rs proof/fixtures \
+        proof/recursion/src/constants.rs node/kernel-tests/src/constants.rs proof/fixtures \
         proof/counts.txt \
         proof/kit/Cargo.lock proof/wrap-verifier/wasm/blob/Cargo.lock proof/fuzz/Cargo.lock proof/kit/tool/Cargo.lock \
-        | lines); \
+        node/kernel-tests/tests/counts.txt | lines); \
         if ($moved | is-empty) { print "repin: every pin store is this tree's already" } else { print "repin: moved"; \
         $moved | each {|line| print $line }; null }
 
@@ -411,6 +443,7 @@ _forbidden +gates:
         [gate args]; \
         [tools "-p vos-pvm-device"] \
         [tools "-p vos-statement-service --features pvm-guest"] \
+        [venue-mock "--workspace"] \
         [venue-model "-p vos-statement-service --features pvm-guest"] \
         [seeded-masks "--workspace"] \
         [seeded-masks "-p vos-light"] \
@@ -462,16 +495,15 @@ _seeded-masks-unimplied:
     if (open proof/prover/Cargo.toml | get features.debug-internals | any {|feature| $feature | str contains 'seeded-masks' }) { error make { msg: "debug-internals implies seeded masks" } }
 
 # Every `check-no-*` gate below, each build resolved once, and more of
-# the table's: the model venue (`venue-model`: `vos-statement`'s
-# `model-judge` in no build of the JAM statements service's program,
-# which the development tools' harnesses link),
-# the light node's app (`light-app`: the light library's own build holds
-# no `vos-testkit`),
-# and the guests' heap peak
-# (`heap-peak`: `vos-statement`'s and the JAM statements service's, a
-# measurement build's, in no workspace member's nor the venues' guests'
-# builds).
-check-no-leaks: (_forbidden "tools" "venue-model" "seeded-masks" "debug-internals" "test-device-format" "light-app" "heap-peak") _seeded-masks-unimplied
+# the table's: the model venue (`venue-mock`: `vos-venue`'s `model` on no
+# normal or build edge of any workspace member; `venue-model`: that and
+# `vos-statement`'s `model-judge` in no build of the JAM statements
+# service's program, which the development tools' harnesses link), the
+# light node's app (`light-app`: the light library's own build holds no
+# `vos-testkit`), and the guests' heap peak (`heap-peak`:
+# `vos-statement`'s and the JAM statements service's, a measurement
+# build's, in no workspace member's nor the venues' guests' builds).
+check-no-leaks: (_forbidden "tools" "venue-model" "venue-mock" "seeded-masks" "debug-internals" "test-device-format" "light-app" "heap-peak") _seeded-masks-unimplied
     print "no test seam, debug output, test device format, heap peak, model venue or development tool in a production build"
 
 # The builds without std, for an embedded target on core and alloc
@@ -755,6 +787,21 @@ check-layers:
     if ($outside | is-not-empty) { error make { msg: "a package depends on a path outside its layer" } }; \
     print $"no package under pvm/ depends on a path outside it, nor one under proof/ outside pvm/ and proof/: ($edges | get package | uniq | length) packages, ($local | length) path edges"
 
+# The live runs of reads at a cut on the agent's model, with no proving:
+# the window's, the balance's and a small map's reads, re-traced, and the
+# kernels' refusals, so a change of the served contract fails `gate`.
+# One at a time: four at once were killed past 12 GiB. Each is named
+# exactly, and the recipe fails unless every name is a test, so a renamed
+# test is not skipped unseen.
+reads_tests := "window_kernel::the_window_settles_at_a_cut window_kernel::a_carried_state_that_does_not_open_is_refused window_kernel::an_older_cut_is_refused window_kernel::rows_off_the_cut_are_refused balance::a_balance_is_stated_at_a_cut balance::a_commitment_that_does_not_open_is_refused reads::a_read_at_a_cut_re_runs_as_its_live_run"
+
+test-reads: build-test-chips build-programs
+    let named = ([{{reads_tests}}] | length); \
+        let listed = (cargo test -p vos-kernel-tests --test kernel -- --list --exact {{reads_tests}} | lines \
+        | where {|line| $line ends-with ': test' } | length); \
+        if $listed != $named { error make { msg: $"test-reads names ($named) tests, of which ($listed) exist" } }
+    cargo test -p vos-kernel-tests --test kernel -- --test-threads=1 --exact {{reads_tests}}
+
 # `programs.toml` and the agent's guest workspace (`agent/system-chips`) name
 # the same programs, each at its crate.
 check-programs:
@@ -772,18 +819,18 @@ check-programs:
 # that differ from `base` and of every package depending on them
 # (`tools/gates/changed.nu`), each test in nextest's `default` profile,
 # which leaves the heavy binaries out. The suites that prove (the proof
-# crate's but its native verifier's, and the bench's) are left to `gate`
-# and `slow`. The guests are built when a package that runs them is
-# tested: the venues' refine programs for the statement's crates, the test
-# chips and the agent's programs for the testkit and every package
-# depending on it.
+# crate's but its native verifier's, the bench's and the agent's kernels')
+# are left to `gate` and `slow`. The guests are built
+# when a package that runs them is tested: the venues' refine programs for
+# the statement's crates, the test chips and the agent's programs for the
+# testkit and every package depending on it.
 check base="origin/master": fmt-check
     let changed = (nu tools/gates/changed.nu {{base}} | complete); \
         if $changed.exit_code != 0 { print -e $changed.stderr; error make { msg: "check: the changed packages could not be read" } }; \
         let selected = ($changed.stdout | lines); \
         if ($selected | is-empty) { print "check: no workspace package differs from {{base}}" } else { \
         cargo clippy ...($selected | each {|p| [-p $p] } | flatten) --all-targets --quiet -- -D warnings; \
-        let tested = ($selected | where {|p| $p not-in [vos-pvm-prover vos-pvm-bench] }); \
+        let tested = ($selected | where {|p| $p not-in [vos-pvm-prover vos-pvm-bench vos-kernel-tests] }); \
         if ($tested | any {|p| $p in [vos-statement vos-statement-service] }) { \
         just build-model-judge build-statement-service }; \
         let loaders = (cargo tree --workspace -i vos-testkit -e normal,build,dev --prefix none | lines \
@@ -803,16 +850,17 @@ check base="origin/master": fmt-check
 # suites that share their proofs in one process; the proof crate's library
 # tests, its native verifier's and its doc tests; the guests' heap peak;
 # the doc tests; then the light node's Tor client, outside the workspace's
-# default build.
+# default build, and the reads at a cut.
 gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
-    cargo nextest run --profile gate --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --features vos-anchor/vectors,vos-statement/fixtures
+    cargo nextest run --profile gate --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-light --test crash
     cargo test -p vos-pvm-recursion --test recursion --test gates -- --test-threads=4 --skip wrap_files::
     cargo nextest run --profile gate -p vos-pvm-prover --lib --test verifier
     cargo test -p vos-pvm-prover --doc
     cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
-    cargo test --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --features vos-anchor/vectors,vos-statement/fixtures --doc
+    cargo test --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures --doc
     just test-light-tor
+    just test-reads
 
 # The milestone tier, after `gate` (it holds the proving suites alone),
 # under a 12 GiB memory cap on a host for proving, e.g.
