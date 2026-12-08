@@ -39,8 +39,8 @@ they are not this tree's guests'. A proof is allowed the device budget,
 A stock kernel's program is computed once and kept while an enrollment's
 guard proves with it: in the background, at a low priority, when the
 facility opens (skipped on a device in power-save mode or low on battery),
-at enrollment and at a session's grant. A sign-in waits for a program under way rather than
-racing it, and one proof runs at a time. After a proof the heap's free pages
+at enrollment and at a session's grant. A sign-in waits for a program under
+way rather than racing it, and one proof runs at a time. After a proof the heap's free pages
 go back to the system: what stays is the programs and the pools.
 
 A request naming a space, an agent or a method enrollment did not pin is
@@ -94,12 +94,10 @@ why the last pass did not finish), which the screens branch on; the screens'
 watcher (`watch`: each flow's stage and each pass's end); the restore screen's
 sitting (`kitHold`, `kitForget`: the kit entered once and held in `:vos` for
 its flows, ten minutes at most, wiped when the screen closes or the app goes
-to the background); and the
-personal space's operations (`src/personal/`, called as
+to the background); and the personal space's operations (`src/personal/`, called as
 `node.personal()?.claim(..)`), each refusing with a `Refused` of its `Why`
 (`vos_light::space::Error`'s kinds), worded by the screens' `Words`. Every
-native
-method is one entry of `src/android.rs`'s `natives!` table, which
+native method is one entry of `src/android.rs`'s `natives!` table, which
 `cargo test` holds the Java `native` declarations to. A debug build's probe
 runs from a shell through s4's `VosProbe` (`am instrument -w -r -e op sync -e
 count N team.virto.s4/.VosProbe`, or `-e op personal`): the ops it does not
@@ -147,11 +145,11 @@ restore, a move: no new kit, no second agent) or the background job finishes (a
 pairing's acknowledgement, the credential book's records). Leaving a personal
 space (a move, a pairing from another one) makes the light node's store anew
 under `light.<n>`, made the device's by its first batch, the old store deleted
-after. `tests/crashes.rs` kills it at each request of each flow. A phone of an
-earlier build (light `LAYOUT` 9 or before, or enrollments as TOML files) clears
-the app's data and claims or pairs again, and enrolls again. A device paired in
-enrolls in each offered
-space with the key its handle there came from.
+after. `tests/crashes.rs` kills it at each request of each flow. A store of an
+earlier layout (the light node's `LAYOUT`, the facility's database's) is not
+migrated: once the app's data is cleared, the device claims or pairs, and
+enrolls, again. A device paired in enrolls in each offered space
+with the key its handle there came from.
 
 ## Tor
 
@@ -186,8 +184,8 @@ Each enrollment's tree is read from its credential chip's feed on a jittered
 timer while a session is open, not because a proof is about to be made (but a
 sign-in with no path yet reads it every 5 s for up to a minute, waiting for the
 operator's invitation), and kept beside the enrollment (`<enrollment>.tree`),
-so a restart reads only the changes since; a root the node no longer holds makes the feed due at a
-drawn delay. The node's time is read before an expiry is picked.
+so a restart reads only the changes since; a root the node no longer holds
+makes the feed due at a drawn delay. The node's time is read before an expiry is picked.
 
 ## Building
 

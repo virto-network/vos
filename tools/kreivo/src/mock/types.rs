@@ -1,5 +1,5 @@
-//! The pallet's types as SCALE encodes them (`spaces-pallet.md` §5, §6,
-//! §8): each derived, its variants and fields in the design's order and at
+//! The pallet's types as SCALE encodes them (`tools/kreivo/README.md` §4,
+//! §4.7): each derived, its variants and fields in the design's order and at
 //! its pinned indices, so its bytes are FRAME's.
 
 use parity_scale_codec::{Decode, Encode};
@@ -127,7 +127,7 @@ pub struct AnchorArg {
     pub signature: [u8; 64],
 }
 
-/// The pallet's calls at their pinned indices (§6); 5 and 6 are retired,
+/// The pallet's calls at their pinned indices (§4); 5 and 6 are retired,
 /// never reused. The vectors are `BoundedVec<u8, _>`, whose encoding is a
 /// `Vec<u8>`'s: the bounds are checked after the decode
 /// ([`Call::within`]).
@@ -268,7 +268,7 @@ pub enum TokenError {
     FundsUnavailable,
 }
 
-/// The pallet's errors at their pinned indices (§8); 18, 23, 24, 26 and 28
+/// The pallet's errors at their pinned indices (§4.7); 18, 23, 24, 26 and 28
 /// are retired, never reused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -312,7 +312,7 @@ impl From<Error> for DispatchError {
     }
 }
 
-/// The pallet's events at their pinned indices (§8); 5 and 9 are retired,
+/// The pallet's events at their pinned indices (§4.7); 5 and 9 are retired,
 /// never reused.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Event {
@@ -401,7 +401,7 @@ pub const PAUSE_ANCHOR: u8 = 2;
 pub const PAUSE_REGISTER: u8 = 4;
 
 /// The pallet's storage as the venue rules (`vos_anchor::venue`) and
-/// `judge` read it (§3, §6.1).
+/// `judge` read it (§3, §4.1).
 pub(crate) struct StorageVenue<'a> {
     pub(super) chain: &'a Chain,
 }

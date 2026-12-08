@@ -2,7 +2,7 @@
 //! while the client's last read has its space active, its signer listed
 //! and anchors not paused, unless the venue already holds a root at its
 //! window; the pallet's answer placed by one table ([`outcome`],
-//! `spaces-pallet.md` §9) and kept; and a submit checked against the
+//! `tools/kreivo/README.md` §5) and kept; and a submit checked against the
 //! venue's state before it is paid for.
 
 use std::sync::Arc;
@@ -291,7 +291,7 @@ impl Shared {
     }
 
     /// What the venue's state says of `statement` before paying for it, in
-    /// `spaces-pallet.md` §6.3's order as far as its storage tells (the pause,
+    /// `tools/kreivo/README.md` §4.3's order as far as its storage tells (the pause,
     /// the format, the program, a repeat), then the paying space and its
     /// budget: a verdict, or none to send it. A read that fails says nothing.
     pub(super) fn before_paying(
@@ -355,7 +355,7 @@ impl AnchorSend for KreivoSend {
 }
 
 /// The leader's outcome of an anchor the pallet refused with `error`
-/// (`spaces-pallet.md` §9), its code kept:
+/// (`tools/kreivo/README.md` §5), its code kept:
 /// - 14 `AlreadyAnchored`: taken, the venue holding that root;
 /// - 15 `WindowNotAfterLast`, 17 `WindowTooOld`, 12 `BadAnchorSignature`
 ///   (signing again with the same key makes the same signature), 13 the

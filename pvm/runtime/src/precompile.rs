@@ -40,7 +40,7 @@ pub const POSEIDON2: u64 = 0x402;
 ///
 /// Serving one natively takes 1,925 time-stamp-counter cycles at the
 /// median against BLAKE2b's 405 to 414, about 4.7 times, on one pinned core
-/// of the reference machine (`docs/design/open.md`), so about 2,800 at
+/// of the reference machine (`proving.md` §8.3), so about 2,800 at
 /// [`BLAKE2B_COMPRESS_GAS`]'s gas a cycle; the price is the round 3,000
 /// above it. Computing the same compression in software inside the guest
 /// costs about 37,600 gas.

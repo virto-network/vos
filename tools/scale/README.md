@@ -1,6 +1,6 @@
 # vos-scale: the scale test's harness
 
-`vos-scale` runs the scale test (`docs/design/core-model.md` §14, "The
+`vos-scale` runs the scale test (`docs/design/core-model.md` §14.1, "The
 scale test", which defines its targets T1–T6) on a LAN's machines. It
 runs on one machine, the coordinator, and reaches every other host over
 ssh. An `inventory.toml` drives it, with one `[[host]]` entry for each
@@ -12,16 +12,16 @@ node or driver.
 | `deploy` | Ships the static `vos` and `vos-scale` and the agent's ELF to every host with `rsync`, wipes the nodes' data, makes each node's key, and founds a new space. |
 | `up` | Starts a run: each node and each host's sampler in a `systemd-run --user` unit under a memory cap. The drivers and the coordinator reach each node over its API's QUIC, pinned by its key, so the harness makes no certificates. |
 | `agents` | Creates the `K` ledger shards and `I` idle agents on three nodes each, picked by weight, with the shard chip installed in each, `--creators` of them at once (16); `--identity-rows U` creates the stand-in identity agent on every node and writes its rows; `--representative` creates the space's representative first. |
-| `drive` | Drives the load model from every driver host while it polls each node's `/stats` and `/agents/*/status`. |
+| `drive` | Drives the load model from every driver host while it polls each node's `Stats` and each placed agent's `Status` over the node's API. |
 | `collect` | Copies each host's samples, node log and driver record into the run's directory. |
 | `down` | Stops every unit on every host, by unit name. |
 | `report` | Summarises a run: each host's binding resource, the nodes' stages, leader changes, the drivers' rates and latencies, and the slowest node host. `--compare RUN` sets two runs side by side. |
 | `run` | Does all of these with one command: deploy, up, agents, drive, collect, down, report. |
 
 `--kill NAME`, given to `run` or `drive`, is the recovery target T5's
-fault: that node host's
-unit is killed outright (SIGKILL) `--kill-at-s` seconds into the load (600
-by default) and started again on its data at `--restart-at-s` (900). The
+fault: that node host's unit is killed outright (SIGKILL) `--kill-at-s`
+seconds into the load (600 by default) and started again on its data at
+`--restart-at-s` (900). The
 kill, the unit's end, the restart and the node's first answer are written
 to the run's `faults.json`, to read the polls and the drivers' intervals
 against; a shorter `harness.every_s` gives them a finer grain.
@@ -65,8 +65,7 @@ second while active (`--per-user`, 0.1; or `--rate` for `U·a·r` itself).
   holds a row a user, replicated on every node; the first driver writes
   it `--identity-hz` times a second (10).
 - **The readers** (`--readers`, 0 by default; the window target T4's is
-  1%): a share of all
-  the agents, the shards and the idle ones, each read once at a cut every
+  1%): a share of all the agents, the shards and the idle ones, each read once at a cut every
   window, at a uniform time within it (`reader`, and `reader_read` timed
   from the close).
 - **The drivers** split the users and the rate. Each signs its calls ahead
@@ -80,8 +79,7 @@ second while active (`--per-user`, 0.1; or `--rate` for `U·a·r` itself).
   node lists in its `operators`, signs its commands and its polls. A run
   ends with the gateway's cost, a row of its own: the node's time asked of
   the first node's API directly and through a gateway in front of it, 500
-  times each. A
-  call goes to its agent's leader as last learned, a query to a follower;
+  times each. A call goes to its agent's leader as last learned, a query to a follower;
   a node that does not answer, or answers `Unavailable` or names no
   leader, is left out for 2 s and the leader's place moves to the next
   replica. Each operation is timed from its schedule (or from its send,
@@ -109,7 +107,7 @@ second while active (`--per-user`, 0.1; or `--rate` for `U·a·r` itself).
   every node, and writes no identity rows. Its total line's `load_cores`
   and `threads_cpu_s` give the CPU it took.
 - **Not modeled**, as every report says: the per-call identity read,
-  credentialed calls, cross-space traffic and proving.
+  credentialed calls (measured apart), cross-space traffic and proving.
 
 ## Personal agents
 
@@ -205,9 +203,8 @@ there unless `--bins` says otherwise.
 ## Hardware-key ssh
 
 Every remote command goes over one shared ssh connection a host
-(`ControlMaster`, kept for 8 hours): a key that asks for a touch, such as
-a YubiKey, asks once a host when the first command connects, not on every
-command. Open the connections before a run, touching once each, with
+(`ControlMaster`, kept for 8 hours): a hardware key that asks for a touch
+asks once a host when the first command connects, not on every command. Open the connections before a run, touching once each, with
 `ssh -o ControlMaster=auto -o ControlPath=~/.ssh/vos-scale-%C -o ControlPersist=8h HOST true`;
 close them after with `ssh -o ControlPath=~/.ssh/vos-scale-%C -O exit HOST`.
 
@@ -230,8 +227,8 @@ Copy `inventory.example.toml` to `inventory.toml` and give one
   nodes'. A slower host gets a lower weight.
 - `dir`: an absolute path on the data disk.
 - `cores`: optional, as `taskset -c` takes them, e.g. `0-11`. Use it
-  when the desktop runs two nodes, giving each its own cores, ports and
-  `dir`.
+  when one machine runs several nodes, giving each its own cores, ports
+  and `dir`.
 - `api` and `peer`: a node's two UDP ports, both needed: its API's QUIC,
   which the drivers and the coordinator reach it at, and its peers'.
 - `memory_max`: optional; it overrides `harness.memory_max` for this host.
@@ -248,7 +245,7 @@ nodes' settings (`vos node run --config`): `executors`, `queue`,
 `max_inputs`, `max_bytes`, `linger_ms`, `api_connections`,
 `api_in_flight`, `election_timeout_ms = [low, high]` and `heartbeat_ms`.
 The harness sets `operators`, `gateways` and `api_listen` itself; an
-`ingress_connections`, a setting of the node's deleted HTTP, is refused.
+`ingress_connections` is refused, as the node serves no HTTP.
 
 ## Running `check`
 
@@ -279,11 +276,10 @@ It lists four nodes and a driver as `localhost` entries, and is marked
 
 The runs' layout (`inventory.example.toml`), for a LAN of two machines:
 three nodes on one machine, each its own entry with its own ports, cores
-and `dir`, and the driver and the coordinator on the desktop, reaching
-the nodes over the real LAN. `check` sums a machine's
-caps against its memory and its nodes' disk needs against the disk they
-share, and refuses a node's machine only when a driver or the coordinator
-is on it. With every node on one host, the rerun without the slowest
+and `dir`, and the driver and the coordinator on the other, reaching the
+nodes over the real LAN. `check` sums a machine's caps against its memory
+and its nodes' disk needs against the disk they share, and refuses a
+node's machine only when a driver or the coordinator is on it. With every node on one host, the rerun without the slowest
 host cannot be made.
 
 The report's window is the drivers' span, minus a ramp at the start (one

@@ -1,4 +1,4 @@
-//! The mutation lists (`spaces-pallet.md` §10), as data for Kreivo's
+//! The mutation lists (`tools/kreivo/README.md` §6), as data for Kreivo's
 //! benchmark helper: the in-Wasm sweep's proof and statement mutants, and
 //! `format::MASKED_WRAP`'s masked fields tampered (the cases of
 //! `vos-pvm-recursion`'s `every_masked_field_tampered_is_refused`), each
@@ -323,7 +323,7 @@ pub fn lists(fx: &Fixtures) -> Lists {
 }
 
 const ABOUT: &[&str] = &[
-    "VOS's mutation lists for Kreivo's spaces pallet (docs/design/spaces-pallet.md §10, the in-Wasm sweep), generated in VOS (`just conformance`); the pallet's `#[benchmark(extra)]` runs them through submit inside the runtime, every one refused, none trapping.",
+    "VOS's mutation lists for Kreivo's spaces pallet (tools/kreivo/README.md §6, the in-Wasm sweep), generated in VOS (`just conformance`); the pallet's `#[benchmark(extra)]` runs them through submit inside the runtime, every one refused, none trapping.",
     "Each mutant patches the `valid` case of the kit's fixtures/statements.cases: proof_mutants and masked_field_mutants its proof (fixtures/wrap.proof), statement_mutants its statement (`statement`, hex), against the valid proof. A patch replaces `removed` bytes at `offset` with `inserted` (hex).",
     "code is the verdict at that case's venue state (its accepted formats, pinned program, registered space and anchored roots: in the pallet, Formats, Programs, Spaces and Anchors as G7's pre-state holds them), checked in VOS both by judge on that case and by the mock's submit at G7's pre-state: 1 a statement that does not decode, 2–6 the venue's checks, 0x100 | e the wrap verifier's error e.",
 ];

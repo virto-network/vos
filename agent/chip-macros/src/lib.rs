@@ -63,7 +63,7 @@ pub(crate) fn string_arg(meta: &syn::meta::ParseNestedMeta) -> syn::Result<Strin
 /// ingress to admit a call that would create a session only from a key
 /// its table `admitted` holds, and only requests the gateway received on
 /// its onion service (`light-node.md` §3.3): its program's schema says so,
-/// and its install records the instance whose table ingress reads. An
+/// and its install records the instance whose table ingress reads. A
 /// chip asking `known_keys` holds `admitted: Table<[u8; 32], V>`.
 #[proc_macro_attribute]
 pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {

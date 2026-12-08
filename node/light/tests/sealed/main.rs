@@ -1,6 +1,6 @@
 //! Sealed sync (`light-node.md` §3.6) against `Personal` in a home: paired
 //! phones' local chips syncing through sealed envelopes, each pushed
-//! under the confirmed epoch and read by its cursor; and the §8 scenarios
+//! under the confirmed epoch and read by its cursor; and the doc's scenarios
 //! naming it: a push resealed only after `StaleEpoch` (A8, A10), retries
 //! deduplicated (A10), forged and replayed envelopes (B5), archives pushed
 //! at confirmed epochs, chunked and merged, and archives that disagree

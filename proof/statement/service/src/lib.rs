@@ -1,5 +1,5 @@
-//! The JAM statements service (`proving.md` §6, `spaces-pallet.md` §6.1 and
-//! §6.3): a venue on JAM, as a dedicated service.
+//! The JAM statements service (`proving.md` §6, `tools/kreivo/README.md` §4.1 and
+//! §4.3): a venue on JAM, as a dedicated service.
 //!
 //! - **Its items** ([`item`]): `Register`, `Anchor`, `Submit { statement,
 //!   proof }` and `Control`, a statement in the item's payload and its

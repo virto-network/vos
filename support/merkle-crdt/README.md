@@ -100,7 +100,7 @@ It leaves to you: who may write (any key that signs is an author: check
 authors before `ingest`); the transport; your CRDT's convergence (no
 dependence on order, nor on which of two equivocating nodes is flagged;
 never failing on a peer's content); and a history that only grows (no
-compaction yet). `cargo test -p merkle-crdt` checks this against a full
+compaction). `cargo test -p merkle-crdt` checks this against a full
 replay over random DAGs, orders and batchings, past the held bounds too;
 `cargo bench -p merkle-crdt --bench apply` times it.
 

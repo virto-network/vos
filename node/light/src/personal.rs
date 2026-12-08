@@ -291,7 +291,7 @@ pub struct Caught {
     pub passed: Vec<Passed>,
     pub heard: Vec<Heard>,
     pub waiting: Option<Waiting>,
-    /// What the reading detected (§8, B3, B4, B19, A7).
+    /// What the reading detected (§3.6, B3, B4, B19, A7).
     pub alarms: Vec<Alarm>,
 }
 
@@ -314,7 +314,7 @@ impl Caught {
     }
 }
 
-/// What a sample audit of this device's own pushes did (§8, B2).
+/// What a sample audit of this device's own pushes did (§3.6, B2).
 #[derive(Debug, Default)]
 pub struct Audited {
     /// The positions checked.
@@ -601,7 +601,7 @@ impl<'a, L: Link> SealedSync<'a, L> {
     /// stored, in one batch a page. Stops before an envelope it cannot open
     /// yet ([`Caught::waiting`]).
     ///
-    /// What the agent serves is checked as it is read (§8, B3, B4, B19,
+    /// What the agent serves is checked as it is read (§3.6, B3, B4, B19,
     /// A7): positions are dense, so one skipped is withheld; epochs never go
     /// back along a scope, so an envelope under an earlier one is a push the
     /// agent should have refused, passed over; a node's author is a device
@@ -944,7 +944,7 @@ impl<'a, L: Link> SealedSync<'a, L> {
     }
 
     /// Audit a sample of `sample` of this device's own envelopes in
-    /// `instance`'s scope (§8, B2): each fetched at its position, and one
+    /// `instance`'s scope (§3.6, B2): each fetched at its position, and one
     /// gone or replaced there pushed again, its node sealed anew under the
     /// confirmed epoch.
     pub fn audit(

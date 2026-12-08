@@ -73,7 +73,7 @@ fn a_refused_proof_reports_its_class() {
     );
 }
 
-/// Every pallet error has its outcome (`spaces-pallet.md` §9), its code
+/// Every pallet error has its outcome (`tools/kreivo/README.md` §5), its code
 /// kept, and a submit's events their outcome: `Refused { 6 }` accepted,
 /// `Refused { 5 }` again later.
 #[test]

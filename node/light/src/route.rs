@@ -52,7 +52,7 @@ pub enum Route {
 
 /// What a request is for: each purpose its own isolation group, so the
 /// gateway cannot join two of them by circuit or by SSH key
-/// (`light-node.md` §6.2, §8 H10).
+/// (`light-node.md` §6.2, H10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum Purpose {

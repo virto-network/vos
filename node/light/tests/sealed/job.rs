@@ -540,7 +540,7 @@ fn kit_removal() -> (Home, Vec<Phone>, u64) {
     (home, phones, index)
 }
 
-/// J1 (§8 B3, B4, B19): an alarm is kept from the batch that consumed its
+/// J1 (§3.6, B3, B4, B19): an alarm is kept from the batch that consumed its
 /// evidence. A pass killed before or after any of its requests, its
 /// process dead with what it found, leaves the kit's operation's alarm to
 /// the next pass, which reports it until the chrome acknowledges it.
@@ -573,7 +573,7 @@ fn an_alarm_survives_a_killed_pass() {
     assert!(after.pass.alarms.is_empty(), "{:?}", after.pass.alarms);
 }
 
-/// C3: the operators serve a stale envelope, then fail the next request.
+/// The operators serve a stale envelope, then fail the next request.
 /// The stopped pass reports the alarm the page raised, and so does the
 /// next pass, though its reading starts past the envelope.
 #[test]

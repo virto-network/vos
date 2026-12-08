@@ -40,7 +40,7 @@
 //! from the batch that consumed its evidence until the chrome, its user
 //! having seen it, acknowledges it ([`DeviceGroup::acknowledge`]): a pass
 //! killed or stopped after an alarm loses none.
-//! No push-notification token is given to any space (§8, L3).
+//! No push-notification token is given to any space (§3.10, L3).
 
 use ed25519_dalek::Signer as _;
 use vos_agent_abi::ids::{InstanceId, MethodId};

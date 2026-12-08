@@ -28,20 +28,20 @@ own handlers, and reached by messages (`call`, `send`, `request`).
   origins, guards, credentials and the threat model.
 - [`docs/design/node-api.md`](docs/design/node-api.md): the node's binary
   API, its gateways and operator requests.
-- [`docs/design/spaces-pallet.md`](docs/design/spaces-pallet.md): the
-  design of Kreivo's spaces pallet, the venue VOS anchors at on Kreivo.
 - [`docs/design/light-node.md`](docs/design/light-node.md): the light
   node on the user's devices, the personal agent and the personal space,
   one proving path for device statements, payments, and Tor.
-- [`docs/design/clerk-across-spaces.md`](docs/design/clerk-across-spaces.md):
-  the Clerk's settlement across spaces, proposed.
-- [`docs/design/open.md`](docs/design/open.md): known gaps and next work.
+- [`proof/README.md`](proof/README.md): the proving stack: its formats,
+  how a kernel's segments are proved and verified, its pins and licences.
 - [`docs/operations.md`](docs/operations.md): operating a space's nodes,
   its anchors and its onion service.
 - The security notes: [`node/SECURITY.md`](node/SECURITY.md) (the
   credential surface), [`proof/SECURITY.md`](proof/SECURITY.md)
   (what a verified proof proves) and
   [`node/light/SECURITY.md`](node/light/SECURITY.md) (the light node and its device library).
+
+The design docs describe what is built. Open work, known gaps and
+proposals live in the project's issues.
 
 ## The crates
 
@@ -126,16 +126,16 @@ CI: the hooks (`just install-hooks`) run `fmt-check` before a commit and
 | tier | runs | when |
 |---|---|---|
 | `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them, a change of a guest the testkit loads counting as the testkit's; it builds only the guests its tests run (the agent's programs, the test chips, the venues' refine programs) | after every edit, before a push; minutes, warm |
-| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks and faults, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile; the node's crash harnesses with `cargo test`), the doc tests, the suites outside the workspace (the gateway's onion and SSH ports with the demo, the light node's Tor client, the `vos.credential` facility), the reads at a cut and the slow fault runs | before a step's commit lands |
-| `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the agent's kernels proved, the leakage tests, the carrier audit), the bench's proving tests, the release binary's scan, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | at a milestone, `full` before a release; under a 12 GiB memory cap |
+| `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks and faults, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile; the node's crash harnesses with `cargo test`), the doc tests, the suites outside the workspace (the gateway's onion and SSH ports with the demo, the light node's Tor client, the `vos.credential` facility), the reads at a cut and the slow fault runs | before a merge |
+| `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the agent's kernels proved, the leakage tests, the carrier audit), the bench's proving tests, the release binary's scan, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | after `gate`, before merging a change to the prover, a circuit or a pinned guest; `full` before a release; under a 12 GiB memory cap |
 
 The tests that pin a store (`blobs.lock`, the wrap's preprocessed root,
 the formats' bit counts, the wrap verifier's layout constants, the
 conformance vectors, the leaf tables, `H_FOLD`, the kit's lock, the
 facility's release artifacts) run in `gate`, the layout constants in
 `check` too when their package changes; the golden fixtures, the known
-programs' ids and the proving gates' counts in `slow`. A milestone runs
-`gate`, then `slow`: `slow` holds the proving suites alone.
+programs' ids and the proving gates' counts in `slow`, which holds the
+proving suites alone.
 
 Beside the tiers:
 
@@ -156,7 +156,7 @@ Beside the tiers:
 
 | needed by | tool |
 |---|---|
-| every recipe | `just`; `nu` (the recipes' shell); `git`; the workspace's nightly with `rust-src` and `wasm32-unknown-unknown` (`rust-toolchain.toml`, which rustup installs); the guests' nightly with `rust-src` (`pvm/guest/rust-toolchain.toml`, 2026-03-20) |
+| every recipe | `just`; `nu` (the recipes' shell); `git`; the workspace's nightly with `rust-src` and `wasm32-unknown-unknown` (`rust-toolchain.toml`, which rustup installs; the guest workspaces name the same nightly) |
 | `check`, `gate` | `cargo-nextest` |
 | `gate` | `cargo-deny` and its advisory database (fetched); `cargo-fuzz`; `flock`; `rustup` and a network for the stable 1.94.1 toolchain and its `wasm32v1-none` target, which `check-kit` installs when absent; an unset `CARGO_TARGET_DIR` |
 | `slow` | `cargo-fuzz`; a 12 GiB memory cap (e.g. `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just slow`); an x86-64 host with AVX2 for the docs' times (`.cargo/config.toml` builds with `target-cpu=native`) |

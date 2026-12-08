@@ -1,4 +1,4 @@
-//! Kernels: an attestable method's, bound at install, derived from an
+//! Kernels: an attestable method's, bound at install, derived from a
 //! chip's ELF, and run on the arguments their witness input reads.
 
 use super::*;

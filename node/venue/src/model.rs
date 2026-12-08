@@ -1,10 +1,10 @@
 //! [`ModelVenue`], a venue modelled in memory: its spaces, their anchor
 //! keys and anchors, and the statements it accepted, judged by
-//! `vos_anchor::venue`'s rules (`spaces-pallet.md` §6.1–§6.3) and
+//! `vos_anchor::venue`'s rules (`tools/kreivo/README.md` §4.1–§4.3) and
 //! `vos_statement::judge`. A second root for one `(space, kind, w)` is kept
 //! as evidence and ends the space for good. Its anchor keys are kept by
 //! space, the founding ones first, added and removed as
-//! `spaces-pallet.md`'s controller does.
+//! the pallet's controller does.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -138,7 +138,7 @@ impl ModelVenue {
     }
 
     /// Register the space `genesis` founds under `controller`, signed by
-    /// its founding key `founder_key` (`spaces-pallet.md` §6.2): its id,
+    /// its founding key `founder_key` (`tools/kreivo/README.md` §4.2): its id,
     /// anchoring from the venue's next window, its founding keys its anchor
     /// keys.
     pub fn register(

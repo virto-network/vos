@@ -1,5 +1,5 @@
 //! Kreivo's spaces pallet as the node's client speaks it
-//! (`spaces-pallet.md` §5, §6, §8, §9): the calls by their pinned bytes,
+//! (`tools/kreivo/README.md` §4, §4.7, §5): the calls by their pinned bytes,
 //! `[90, call_index] ++ SCALE(args)`; the storage the node reads by its
 //! raw keys; the pallet's events, errors and stored values by their pinned
 //! layouts. Written apart from the mock's types, so the conformance
@@ -75,7 +75,7 @@ impl From<&Anchor> for AnchorArg {
     }
 }
 
-/// The pallet's calls at their pinned indices (§6); 5 and 6 are retired.
+/// The pallet's calls at their pinned indices (§4); 5 and 6 are retired.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Call {
     #[codec(index = 0)]
@@ -288,7 +288,7 @@ pub struct AccountInfo {
     pub flags: u128,
 }
 
-/// The pallet's events at their pinned indices (§8); 5 and 9 are retired.
+/// The pallet's events at their pinned indices (§4.7); 5 and 9 are retired.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Event {
     #[codec(index = 0)]
@@ -376,7 +376,7 @@ pub enum Event {
     },
 }
 
-/// The pallet's errors at their pinned indices (§8); 18, 23, 24, 26 and 28
+/// The pallet's errors at their pinned indices (§4.7); 18, 23, 24, 26 and 28
 /// are retired.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -506,7 +506,7 @@ pub fn read<T: Decode>(bytes: &[u8]) -> Option<T> {
     T::decode_all(&mut &bytes[..]).ok()
 }
 
-/// The raw storage keys the node reads (§5, §9):
+/// The raw storage keys the node reads (§4, §5):
 /// `twox128("Spaces") ++ twox128(item) ++` the item's hashed key.
 pub mod keys {
     use blake2::digest::consts::U16;

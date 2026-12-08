@@ -72,7 +72,7 @@ impl<const ARENA: usize> Arena<ARENA> {
     }
 }
 
-/// A heap over an arena of `ARENA` bytes, its state apart from it. An
+/// A heap over an arena of `ARENA` bytes, its state apart from it. A
 /// chip program's (`CHIP`) gives a handler or a kernel the arena's first
 /// [`vos_agent_abi::abi::INVOCATION_HEAP`] bytes alone, a workflow marked
 /// ([`whole_arena`]) all of it; any other program's, all of it.

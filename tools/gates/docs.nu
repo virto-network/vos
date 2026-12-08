@@ -1,12 +1,13 @@
 # The docs' checks (`just doc-check`), from the repository's root. Fails when
-# - a path `proof/AUDIT.md` names (in backticks, braces expanded) is no
-#   file or directory under the proving stack's directories (`stack`) or
-#   the root, nor the end of one under them (the map gives some relative
-#   to their parent's);
-# - a Rust source on a production check path (`audited`) is named by the
-#   map neither by its path, nor by a directory of its crate, nor by a name
-#   no other file under the stack has, and is no test's, vector's or
-#   harness's (`unaudited`);
+# - a path `proof/SECURITY.md` names (in backticks, braces expanded), but
+#   those in other trees (`foreign`), is no file or directory under the
+#   proving stack's directories (`stack`) or the root, nor the end of one
+#   under them (the doc gives some relative to their crate's);
+# - a Rust source on a production check path (`audited`) is named by
+#   `proof/SECURITY.md` neither by its path, nor by a directory of its
+#   crate, nor by a name no other file under the stack has, and is no
+#   test's, vector's or harness's (`unaudited`): its trust boundary places
+#   every production crate;
 # - a fuzz target of `proof/fuzz` goes unnamed in `proof/SECURITY.md`;
 # - a relative link of a tracked Markdown doc names no path;
 # - a doc gives `proof/fixtures/wrap.proof` another length than the
@@ -14,10 +15,14 @@
 # - an `olanod/stwo` revision a tracked file names is not the root
 #   manifest's pin, or `proof/SECURITY.md` records no audit at it.
 
-# The proving stack's directory, which `proof/AUDIT.md`'s paths are
+# The proving stack's directory, which `proof/SECURITY.md`'s paths are
 # relative to, and the machine's, which holds the kit's anchor and
 # Poseidon2.
 const stack = [proof pvm]
+
+# The first components of the paths `proof/SECURITY.md` names in other
+# trees: Stwo's files (its panic table) and the tests' build directory.
+const foreign = [air pcs vcs_lifted target]
 
 # The Rust sources on a production check path, from the root: the
 # verifier kit's five crates, the JAM statements service, the device
@@ -45,16 +50,16 @@ def normal [path: string]: nothing -> string {
 def audit [] {
     let under = ($stack | each {|dir| glob $"($dir)/**/*" --exclude ['**/target/**'] } | flatten
         | path relative-to $env.PWD)
-    let tokens = (open --raw proof/AUDIT.md
+    let tokens = (open --raw proof/SECURITY.md
         | parse -r '`(?P<t>[A-Za-z0-9_.{},/-]+\.(?:rs|md|toml|sh)|[A-Za-z0-9_.{},/-]+/)`'
         | get t | each {|token| expand $token } | flatten | uniq)
     # Where a token may name a path: under each of the stack's directories,
     # and from the root.
     let at = {|token| $stack ++ [.] | each {|base| normal ($base | path join $token) } }
-    let missing = ($tokens | where {|path| ($path | str contains '/') and not (
+    let missing = ($tokens | where {|path| ($path | str contains '/') and ($path | path split | first) not-in $foreign and not (
         (do $at $path | any {|candidate| $candidate | path exists })
         or ($under | any {|known| ($known | str ends-with $"/($path | str trim -r -c '/')") }))
-    } | each {|path| $"proof/AUDIT.md names ($path), which does not exist" })
+    } | each {|path| $"proof/SECURITY.md names ($path), which does not exist" })
     # A crate's directory: the nearest holding a manifest.
     let crate = {|file| mut dir = ($file | path dirname)
         while not ($dir | path join Cargo.toml | path exists) { $dir = ($dir | path dirname) }
@@ -71,7 +76,7 @@ def audit [] {
             ($file | path basename) == $path and ($under | where {|known| ($known | path basename) == $path } | length) == 1
         } }) })
     $missing ++ ($files | where {|file| $file not-in $named }
-        | each {|file| $"proof/AUDIT.md does not name ($file), on a production check path" })
+        | each {|file| $"proof/SECURITY.md does not name ($file), on a production check path" })
 }
 
 def fuzz_targets [] {
@@ -125,5 +130,5 @@ def main [] {
     let failures = (audit) ++ (fuzz_targets) ++ (links $docs) ++ (wrap_length $docs) ++ (stwo_pin)
     for failure in $failures { print -e $failure }
     if ($failures | is-not-empty) { error make --unspanned { msg: $"($failures | length) docs failures" } }
-    print "AUDIT.md's paths exist and name every production source, SECURITY.md names every fuzz target, every relative link resolves, the docs give wrap.proof its length, every copy of the Stwo pin is the root's"
+    print "SECURITY.md's paths exist and place every production crate and name every fuzz target, every relative link resolves, the docs give wrap.proof its length, every copy of the Stwo pin is the root's"
 }

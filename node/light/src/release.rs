@@ -42,7 +42,7 @@ pub use vos_pvm_device::Release;
 /// it ran on, and a device holds one of a later release than it installed
 /// until it installs that one (`light-node.md` §3.2); a later release runs
 /// every earlier one's operations as they ran, and one that cannot starts
-/// a new scope (§8, D7).
+/// a new scope (§3.2, D7).
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Package {
     pub derivation: Derivation,

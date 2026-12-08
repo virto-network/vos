@@ -63,10 +63,10 @@ searched for the secret by its `tests/leaks.rs`.
   of the chip than it installed, a run that faults here) is held and
   replayed by an install; one that is invalid (a frame no device records,
   a run that fails where its issuing device's was done) is quarantined,
-  never applied, and listed with its author for the chrome (§8, C1). So
-  no node stops the scope's sync, and garbage that opens correctly writes
-  nothing. Excising what a device wrote validly before it was found out is
-  later work: the remedy is removing the device.
+  never applied, and listed with its author for the chrome
+  (`light-node.md` §2.1, C1). So no node stops the scope's sync, and garbage
+  that opens correctly writes nothing. What a device wrote validly before
+  it was found out stays; the remedy is removing the device.
 - **Reads filter, never unapply:** an author that equivocated, and one
   the device set removed (cut off one past its node at its frontier, as
   the sealed read finds it), are filtered when a merge field is read,
@@ -94,7 +94,7 @@ searched for the secret by its `tests/leaks.rs`.
   (the naming secret and every confirmed epoch's scope keys), all in the
   store's `group` keyspace. The client wraps the directory under a key
   usable after the first unlock and keeps it out of backups
-  (`light-node.md` §3.5, §8 A11); whoever reads the store reads every
+  (`light-node.md` §3.5, A11); whoever reads the store reads every
   scope's data, past and present (no forward secrecy for history, by
   design).
 - **It holds no admin key and no sync key:** commits and votes are signed
@@ -147,7 +147,7 @@ searched for the secret by its `tests/leaks.rs`.
   most three times (`StaleHead` or `Settling` each a new prompt); once the
   log holds its commit, the call it keeps for the evidence is the one the
   log holds. What is left is withholding: a device that has not yet read
-  a veto or a void can be shown the log without it (`light-node.md` §8,
+  a veto or a void can be shown the log without it (`light-node.md` §3.5,
   B8), and a device shown a fork that hides the call it copies is the
   writers' views' case (B4).
 - **The agent's delays are the claim's:** the claim's `Configured` sets
@@ -225,7 +225,7 @@ searched for the secret by its `tests/leaks.rs`.
   ephemeral agreement, XChaCha20-Poly1305, the agent's identity bound),
   `R2` at the agent, released only to a matured restore's device. The kit
   alone opens `R1`; the operators alone hold `R2`; together they read
-  every key the recovery scope holds (§8 D3).
+  every key the recovery scope holds (`light-node.md` §3.5, D3).
 - **`R` rotates at every removal:** the device that commits a matured
   removal draws a new `R`, seals its `R1` to each of the kit's keys (no
   kit holder needed) and hands its `R2` to the agent in the commit's
@@ -338,7 +338,7 @@ searched for the secret by its `tests/leaks.rs`.
 - **The tree is kept whole from the credential chip's feed**
   (`TreeKeeper`): every write of the tree, read in order a page at a
   time, the member's path computed on the device. A feed query names the
-  keeper's place in the feed, nothing of the member's, and is signed by a
+  root the keeper holds, nothing of the member's, and is signed by a
   key drawn for it alone; the client sends it on the space's feed
   connection, which carries reads alone. So no node or gateway learns
   which leaf is the member's, and every proof is against the newest root
@@ -377,13 +377,16 @@ searched for the secret by its `tests/leaks.rs`.
   never used, as the chip places members, so about two nodes a leaf;
   and one read at most 256 pages. No path is given until a read reaches
   the feed's end.
-- **A feed query names the keeper's place:** a restored keeper's first
-  read names the place it last read from, which can link the new circuit
-  to the last when few devices read the feed; a new device reads from the
-  start soon after its claim.
+- **A feed query names the root the keeper holds:** the first read is
+  `feed(0)`, each later one `feed_after(root)`, which every member that
+  read as far holds too. A restored keeper's first read names the root it
+  kept, whose age can link the new circuit to the last when few devices
+  read the feed; a new device reads from the start soon after its claim.
+  A keeper off the real feed two reads in a row (its pages refused, or its
+  root one no change left) drops its tree and reads from the start.
 - **Kept on the device:** the tree's leaves, which every member reads
-  alike, and the feed's place; nothing in them is the member's but which
-  leaf the keeper computes paths for, which is not kept.
+  alike, the feed's place and the root; nothing in them is the member's
+  but which leaf the keeper computes paths for, which is not kept.
 
 ## Proofs and the node's checks
 
@@ -437,7 +440,7 @@ not (`light-node.md` §6.2–§6.7).
 - **The onion set's refresh is the gateway's word:** a usable set (one to
   sixteen onions, each once) read from the registrar through the pinned
   set replaces it, as unsigned as any answer the gateway relays
-  (`light-node.md` §8, H5). A gateway could steer a device to onions it
+  (`light-node.md` §6.1, H5). A gateway could steer a device to onions it
   controls; the SSH host keys come with the same answer.
 - **arti's state is the app's:** arti's state and directory cache in the
   app's private directory, made private if missing; arti checks its
@@ -450,7 +453,7 @@ not (`light-node.md` §6.2–§6.7).
   the idle timer, and refuses every request until woken.
 - **Plain bridges only:** a pasted line naming a pluggable transport is
   refused, so a network that blocks Tor by inspection blocks the
-  anonymous calls and the personal space, which wait (§8, H2).
+  anonymous calls and the personal space, which wait (`light-node.md` §6.5, H2).
 - **Rendezvous are counted** (`Client::opened`): each hour's onion
   connections by purpose, the foreground's apart from the background's,
   so a phone shows what its schedule costs (the bound: at most 30 an hour
@@ -495,10 +498,10 @@ What going over the onion changes for a device (`light-node.md` §6.7):
   the user opens the app, so the time a member's group and the personal
   agent's start together is seen by a gateway serving both (L2).
 
-## The personal space's known limits
+## The personal space's limits
 
-What the personal agent and the device's keys still leave open
-(`light-node.md` §8; the home's side is `node/SECURITY.md`'s):
+What the personal agent and the device's keys leave open, as built
+(`light-node.md` §3.4–§3.10; the home's side is `node/SECURITY.md`'s):
 
 - **After first unlock** the sync key and the MLS state work while the
   screen is locked, so a thief who keeps a stolen phone powered and runs
@@ -513,8 +516,8 @@ What the personal agent and the device's keys still leave open
   sync key loses to the kit alone (A4).
 - **The kit:** alone it opens `R1`, not `R2`; with the operators it reads
   everything, and a thief holding the kit, a phone and the biometric wins
-  (D3). A home whose onions all changed is found again only through the
-  registry of spaces, not built (D4). The kit holds keys, not data: with
+  (D3). A home whose onions all changed is not found again from the kit
+  alone (D4). The kit holds keys, not data: with
   every device lost and the home gone or withholding, the restore has
   nothing to read (D1); with every device and the kit lost, the personal
   space is gone (D2).
@@ -540,12 +543,11 @@ What the personal agent and the device's keys still leave open
 - **A local chip's new state shape** is not migrated: it starts a new
   scope and the device imports again (D7).
 - **A newly paired or restored device can be served a shortened scope**
-  without an alarm (C4; no checkpoint guards a fresh device's first
-  read): it reads each scope from its start with no position of its own
-  to hold the operators to, so they can withhold a scope's newest
-  envelopes from it; it raises `Partition` only once a later envelope's
-  `seen` position crosses the cut, and a scope no other device writes in
-  again stays short.
+  without an alarm (C4): it reads each scope from its start with no
+  position of its own to hold the operators to, so they can withhold a
+  scope's newest envelopes from it, as they can withhold any sync; it
+  raises `Partition` only once a later envelope's `seen` position crosses
+  the cut, and a scope no other device writes in again stays short.
 - **A move carries nothing**: a move or a re-pair at the new home starts
   each scope there anew; only the books, which every device writes
   again, follow. A scope's history stays at the old home, for as long as
@@ -553,6 +555,3 @@ What the personal agent and the device's keys still leave open
   it. The device's sync and admin keys are new at the new home (the
   leave in `Personal::move_home`), so only a reused kit and the scopes'
   ids link the two agents for the two homes' operators together.
-- **The lease lapses 13 months after the claim**: no device re-proves
-  the claim, so the agent enters its grace unless the home sets a longer
-  lease (`open.md`).

@@ -1,4 +1,4 @@
-//! Kreivo's spaces pallet (`docs/design/spaces-pallet.md`), as VOS's
+//! Kreivo's spaces pallet (`tools/kreivo/README.md`), as VOS's
 //! development tooling reaches it, which no node links: a venue client of
 //! it, [`KreivoVenue`], in two layers, [`calls`] (the pinned call bytes,
 //! storage keys and event decoding) and a [`Transport`] (sign and send a
@@ -7,7 +7,7 @@
 //! crate's tests), the chain the client's tests run against, and the
 //! conformance vectors G1–G17 it generates, which Kreivo's pallet must
 //! pass. The transport over a live Kreivo node is not here: it implements
-//! [`Transport`] (`spaces-pallet.md`, the node-side client).
+//! [`Transport`] (`tools/kreivo/README.md` §5).
 
 pub mod calls;
 #[cfg(any(test, feature = "kreivo-mock"))]

@@ -1,4 +1,4 @@
-//! The spaces pallet's calls (`spaces-pallet.md` §6), each dispatched
+//! The spaces pallet's calls (`tools/kreivo/README.md` §4), each dispatched
 //! on the chain transactionally.
 
 use vos_anchor::venue::{self as rules, AnchorRefusal, Anchoring, KeyRefusal, RegisterRefusal};
@@ -189,7 +189,7 @@ impl Chain {
         Ok(info)
     }
 
-    /// `spaces-pallet.md` §6.2: the venue rules' registration, then the
+    /// `tools/kreivo/README.md` §4.2: the venue rules' registration, then the
     /// sovereign account's.
     fn register(
         &mut self,
@@ -336,7 +336,7 @@ impl Chain {
         Ok(())
     }
 
-    /// `spaces-pallet.md` §6.1: the venue rules' anchor rule. A second
+    /// `tools/kreivo/README.md` §4.1: the venue rules' anchor rule. A second
     /// root at a window held is the equivocation's evidence: kept, the
     /// space ended for good and its registration deposit released.
     fn anchor(&mut self, arg: &AnchorArg, events: &mut Vec<Event>) -> Dispatched {
@@ -412,7 +412,7 @@ impl Chain {
         }
     }
 
-    /// `spaces-pallet.md` §6.3, in its order.
+    /// `tools/kreivo/README.md` §4.3, in its order.
     fn submit_statement(
         &mut self,
         who: &AccountId,
@@ -487,7 +487,7 @@ impl Chain {
         account.free += deposit;
     }
 
-    /// Steps 6–9 of `spaces-pallet.md` §6.3: the statement decoded, its format
+    /// Steps 6–9 of `tools/kreivo/README.md` §4.3: the statement decoded, its format
     /// and program active now, then `judge`. The statement and its id, or the
     /// refusal's code.
     fn judge(&self, bytes: &[u8], proof: &[u8]) -> Result<(Statement, StatementId), u32> {
@@ -547,7 +547,7 @@ impl Chain {
         Ok(())
     }
 
-    /// `spaces-pallet.md` §6.4: Root at any time; `ProgramsOrigin` only with a
+    /// `tools/kreivo/README.md` §4.4: Root at any time; `ProgramsOrigin` only with a
     /// delay. A change that only sets or shortens a stored entry's `until_ms`,
     /// the rest of it unchanged (`rest_same`), needs that `until_ms` no earlier
     /// than `now + ProgramChangeDelay`; any other, a new entry among them,
@@ -591,7 +591,7 @@ impl Chain {
         rules::anchored(&StorageVenue { chain: self }, root)
     }
 
-    /// `spaces-pallet.md` §6.5, with weight enough for every entry: anchors
+    /// `tools/kreivo/README.md` §4.5, with weight enough for every entry: anchors
     /// past `MaxRootAge` (`vos_anchor::venue::aged`) and `Seen` entries past
     /// their expiry pruned; `Spaces`, `Last` and `Equivocations` kept.
     pub fn on_idle(&mut self) {

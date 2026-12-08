@@ -1,8 +1,8 @@
-//! The model test of detection (`light-node.md` §8): two devices of one
+//! The model test of detection (`light-node.md` §3.6): two devices of one
 //! group and a hostile agent, which shows each device what it likes of the
 //! control log and of each scope, answers calls it never logs, and places
 //! envelopes it should have refused. Each scenario is detected or refused
-//! as §8 says: a rollback (B3); equivocation on commits and on operations
+//! as §3.6 says: a rollback (B3); equivocation on commits and on operations
 //! (B4); a partition (B19); a dropped veto (B8); a forged operation (B6);
 //! a stale-epoch push (A8, B8); and a backdated envelope (A7); beside the
 //! sample audit of a device's own pushes (B2).
