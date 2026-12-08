@@ -123,6 +123,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "credentials-next"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-credentials",
+]
+
+[[package]]
 name = "crypto-common"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -228,6 +236,14 @@ name = "greedy"
 version = "0.1.0"
 dependencies = [
  "vos-chip",
+]
+
+[[package]]
+name = "home"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-personal",
 ]
 
 [[package]]
@@ -509,6 +525,16 @@ dependencies = [
  "quote",
  "syn 2.0.119",
  "vos-agent-abi",
+]
+
+[[package]]
+name = "vos-credentials"
+version = "0.1.0"
+dependencies = [
+ "vos-agent-abi",
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-wire",
 ]
 
 [[package]]

@@ -22,12 +22,14 @@ e37d55f245aaa40b508743e5d4151192268780901321c13484d1634db773e627  agent/test-chi
 3cd978274cabfc9fada50fbcf772a4ad6c900adcbbb8c375d736b344b88a04c6  agent/test-chips/target/riscv64em-vos/release/chip-device.elf
 174794c78ee2caed6dfa9d6e508ee1e88c1aec59bb696ee79885d334741d00ae  agent/test-chips/target/riscv64em-vos/release/compact.elf
 c8200f4326c2003d1e5067c8e64b7c3e955072862e64bd9b030b2e5664d7756d  agent/test-chips/target/riscv64em-vos/release/counter.elf
+4985ad0ebea6ab3ba3e474022cbb5beb22edbe9dd3fd9f1b6df24ecca7c1e4c8  agent/test-chips/target/riscv64em-vos/release/credentials-next.elf
 159c40a0b40605cae4335f460572295a787c740b2d25f9521a4f195eae017910  agent/test-chips/target/riscv64em-vos/release/device.elf
 9eadcc14d152722fc45737e53c7ed55334f57039b62f38466db80435bf61f359  agent/test-chips/target/riscv64em-vos/release/device-book-next.elf
 a0245e9c719011b04866e361e219ea7cd727d4f523030e2a6521b883c991467b  agent/test-chips/target/riscv64em-vos/release/device-next.elf
 800dc6353c22eac95cd555cc3372122d09edfeac6a499e0332d46f635b170904  agent/test-chips/target/riscv64em-vos/release/door.elf
 ebff6b476893f23ea06747ccd472ababf74328801c941b17ac8803f5bb8baf06  agent/test-chips/target/riscv64em-vos/release/gated.elf
 3754ac30ff4c014fdfadbcbea3d6aac2698699284a59f4afd6f5f8acb8635564  agent/test-chips/target/riscv64em-vos/release/greedy.elf
+ed6ceead5e380099b8b1c4a2976bf199824a5210fa5acdb7255aeae15bdd2ec1  agent/test-chips/target/riscv64em-vos/release/home.elf
 3f12470fcf5c98076c6043513a61170a6eacebea34aa4118560da5b0757997ec  agent/test-chips/target/riscv64em-vos/release/huge.elf
 291e3f19d0cc0a228c23b27d887c0fc9d98d435dff19f4c5e18d93dd9f645cc2  agent/test-chips/target/riscv64em-vos/release/kernels.elf
 38d0fb976a6330a37c711344e218f17d9553263438fb8b42947cf64e9ebbb833  agent/test-chips/target/riscv64em-vos/release/lean.elf
