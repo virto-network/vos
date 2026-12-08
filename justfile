@@ -281,8 +281,8 @@ fmt-check:
 # The docs: rustdoc without a warning (a broken link, a link from a public
 # doc to a private item among them; the model venue's and Kreivo's mock
 # with their features, vraft's with its simulator, the `sim` feature), and
-# `tools/gates/docs.nu`: `proof/SECURITY.md`'s paths exist and name every
-# production source and every fuzz target, the docs' relative links
+# `tools/gates/docs.nu`: `proof/SECURITY.md`'s paths exist and place every
+# production crate and name every fuzz target, the docs' relative links
 # resolve, `wrap.proof`'s length and the Stwo pin are given as they are.
 doc-check:
     nu tools/gates/docs.nu
@@ -593,7 +593,8 @@ facility-release: build-programs
 # names, and published to the local Maven repository `out`
 # (`team.virto.vos:facility`). Each `native` method of its classes is
 # checked against the library's exports, as s4's `android-jni` checks its
-# own. Then, in s4: `just android-build-vos <out>`.
+# own. It adds the toolchain's `aarch64-linux-android` target when absent.
+# Then, in s4: `just android-build-vos <out>`.
 android-facility out="target/android/maven":
     #!/usr/bin/env nu
     let sdk = ($env.ANDROID_HOME? | default ($env.ANDROID_SDK_ROOT? | default "/opt/android-sdk"))
@@ -1045,18 +1046,19 @@ fuzz secs="60":
 # the forks it lists. A crate held in two versions fails but those the
 # file names with their reasons; yanked crates are warnings.
 # The advisory database is fetched; without a network it is the cached one.
-# Then every other workspace's graph, on its lock file: no advisory and no
-# other source there either (the root's ignores that match nothing there
-# allowed): the Wasm blob's, the fuzz targets', the kit's tool's, the
-# facility's and the gateway demo's (`just locks`), and the guest
-# workspaces' (the system chips, the test chips, the bench guests). The Wasm
-# runner's is held to its licences and sources alone: it pins wasmtime at
-# the version a Polkadot client runs the blob under, which its measurements
-# must match, and sc-allocator, whose advisories, like wasmtime's, are that
-# client's and reach no shipped code.
+# Then every other workspace's graph that keeps a lock file: no advisory
+# and no other source there either (the root's ignores that match nothing
+# there allowed): the Wasm blob's, the prover's fuzz targets', the kit's
+# tool's, the facility's and the gateway demo's (`just locks`), and the
+# guest workspaces' (the system chips, the test chips, the bench
+# guests). The Wasm runner's is held to its licences and sources alone:
+# it pins wasmtime at the version a Polkadot client runs the blob under,
+# which its measurements must match, and sc-allocator, whose advisories,
+# like wasmtime's, are that client's and reach no shipped code.
 # The verifier kit's (`proof/kit/Cargo.lock`) is no workspace's here:
 # it is the root's pruned to what the kit links (`kit-lock`), which the
-# root's check holds.
+# root's check holds. The node's fuzz targets (`node/fuzz`) keep no lock:
+# their graph resolves anew, as `cargo fuzz` builds it.
 deny:
     cargo deny check --hide-inclusion-graph
     for manifest in ([proof/wrap-verifier/wasm/blob/Cargo.toml proof/fuzz/Cargo.toml proof/kit/tool/Cargo.toml \

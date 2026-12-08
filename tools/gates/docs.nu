@@ -1,15 +1,13 @@
 # The docs' checks (`just doc-check`), from the repository's root. Fails when
-# - a path `proof/SECURITY.md` names (in backticks, braces expanded) whose
-#   first component is tracked here is no file or directory under the
+# - a path `proof/SECURITY.md` names (in backticks, braces expanded), but
+#   those in other trees (`foreign`), is no file or directory under the
 #   proving stack's directories (`stack`) or the root, nor the end of one
-#   under them (the doc gives some relative to their crate's); a path
-#   whose first component is not (Stwo's files, a build's directory) is
-#   another tree's;
+#   under them (the doc gives some relative to their crate's);
 # - a Rust source on a production check path (`audited`) is named by
 #   `proof/SECURITY.md` neither by its path, nor by a directory of its
 #   crate, nor by a name no other file under the stack has, and is no
 #   test's, vector's or harness's (`unaudited`): its trust boundary places
-#   every production source;
+#   every production crate;
 # - a fuzz target of `proof/fuzz` goes unnamed in `proof/SECURITY.md`;
 # - a relative link of a tracked Markdown doc names no path;
 # - a doc gives `proof/fixtures/wrap.proof` another length than the
@@ -21,6 +19,10 @@
 # relative to, and the machine's, which holds the kit's anchor and
 # Poseidon2.
 const stack = [proof pvm]
+
+# The first components of the paths `proof/SECURITY.md` names in other
+# trees: Stwo's files (its panic table) and the tests' build directory.
+const foreign = [air pcs vcs_lifted target]
 
 # The Rust sources on a production check path, from the root: the
 # verifier kit's five crates, the JAM statements service, the device
@@ -54,9 +56,7 @@ def audit [] {
     # Where a token may name a path: under each of the stack's directories,
     # and from the root.
     let at = {|token| $stack ++ [.] | each {|base| normal ($base | path join $token) } }
-    let ours = ((git ls-files ...$stack | lines | each {|file| $file | path split } | flatten)
-        ++ (git ls-files | lines | each {|file| $file | path split | first }) | uniq)
-    let missing = ($tokens | where {|path| ($path | str contains '/') and ($path | path split | first) in $ours and not (
+    let missing = ($tokens | where {|path| ($path | str contains '/') and ($path | path split | first) not-in $foreign and not (
         (do $at $path | any {|candidate| $candidate | path exists })
         or ($under | any {|known| ($known | str ends-with $"/($path | str trim -r -c '/')") }))
     } | each {|path| $"proof/SECURITY.md names ($path), which does not exist" })
@@ -130,5 +130,5 @@ def main [] {
     let failures = (audit) ++ (fuzz_targets) ++ (links $docs) ++ (wrap_length $docs) ++ (stwo_pin)
     for failure in $failures { print -e $failure }
     if ($failures | is-not-empty) { error make --unspanned { msg: $"($failures | length) docs failures" } }
-    print "SECURITY.md's paths exist and name every production source and every fuzz target, every relative link resolves, the docs give wrap.proof its length, every copy of the Stwo pin is the root's"
+    print "SECURITY.md's paths exist and place every production crate and name every fuzz target, every relative link resolves, the docs give wrap.proof its length, every copy of the Stwo pin is the root's"
 }
