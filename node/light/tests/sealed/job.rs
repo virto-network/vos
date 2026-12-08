@@ -540,7 +540,7 @@ fn kit_removal() -> (Home, Vec<Phone>, u64) {
     (home, phones, index)
 }
 
-/// J1 (§8 B3, B4, B19): an alarm is kept from the batch that consumed its
+/// J1 (§3.6, B3, B4, B19): an alarm is kept from the batch that consumed its
 /// evidence. A pass killed before or after any of its requests, its
 /// process dead with what it found, leaves the kit's operation's alarm to
 /// the next pass, which reports it until the chrome acknowledges it.

@@ -332,9 +332,8 @@ them (E23). What that changes for the node and its operators:
   header takes its circuit's places before it waits for the onion's, one
   waiter a circuit, and a body that falls behind its pace gives them back
   after about 5 s), the onion's global caps and the node's verification
-  budget bound them all; the members' wait grows with the attacker's
-  circuits (`light-node.md` §6.6), bounded past that by the introduction
-  rate and arti's proof of work. A flood of well-formed
+  budget bound them all, and past them the introduction rate and arti's
+  proof of work (`light-node.md` §6.6). A flood of well-formed
   junk proofs through a private Tor network was held by Tor itself to
   about fifteen a second, members' sign-ins served throughout (measured on
   chutney, not on the live network; `light-node.md` §6.6).

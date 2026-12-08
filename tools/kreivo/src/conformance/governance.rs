@@ -291,7 +291,7 @@ pub(super) fn g15(fx: &Fixtures) -> Vector {
         Expect::Err(Error::SpaceNotActive),
     );
     w.call(Origin::Status, status(b(), false), Expect::Ok);
-    // A blocked space's roots are not anchored (§13, question 11): `S`,
+    // A blocked space's roots are not anchored: `S`,
     // paid for by `B`, refused 5 while `F` is blocked.
     w.call(Origin::Status, status(F, true), Expect::Ok);
     let s = fx.statement().encode();

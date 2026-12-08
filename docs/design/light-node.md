@@ -48,7 +48,7 @@ reads none of it.
 | E20 | Virto runs a public home-only space, the app's default; anyone may run another and users may pick it. |
 | E21 | The light node runs in its own `:vos` Android process behind Binder, for crash isolation and background sync without the UI. |
 | E22 | Tor is the default for every space, with a per-space opt-out for key-signed calls behind a plain warning; anonymous calls never use the clearnet in any space; a space may declare itself onion-only; plain bridges are supported. |
-| E23 | The gateway's onion serves only SSH; the light node speaks `vos-api` over SSH over the onion, its relay set holding `Call` and `Credentialed`; the handshake is paid once per kept-open connection. |
+| E23 | The gateway's onion serves only SSH (no HTTP: an unused protocol on the anonymous side is surface with no user; it opens when a client needs it); the light node speaks `vos-api` over SSH over the onion, its relay set holding `Call` and `Credentialed`; the handshake is paid once per kept-open connection. |
 | E24 | The device set records each admin key's attestation and verified-boot state; the chrome shows an unattested key or unverified boot without changing the admin class. |
 | E28 | At a home-only space only the claiming device makes an open claim, at its claim; a joiner's own open claim may only be made by the background job after a random delay from its add, never at the pairing, so the operators cannot link the new member to the agent by time. |
 | E29 | An admin key is replaced on the kit's or another seasoned device's signature; the new key's 72 h probation stands either way. |
@@ -195,7 +195,7 @@ own chips, proves device kernels and calls the space through its gateway.
 | idle, foreground (store open, arti bootstrapped) | ≤ 96 MiB resident, arti ≤ 48 MiB | measured 32 MiB (Fairphone 6) and 27 MiB (Pixel 1) with an SSH connection open (§6.4) |
 | the facility's `.so` | arti ≤ 10 MB, `vmls` and mls-rs ≤ 2 MB | arti +13.85 MB stripped on arm64, +8.84 MB under fat LTO; mls-rs +0.86 MB (§3.4, §6.4) [measured] |
 | local chip call | ≤ 1 ms | 85 µs an invocation on the interpreter (`core-model.md` §14), the local commit's fsync dominating |
-| proving a sign-in | ≤ 1 GiB peak | 513 MiB [measured, `proving.md` §8] |
+| proving a sign-in | ≤ 1 GiB peak (target 768 MiB) | 513 MiB [measured, `proving.md` §8] |
 | background job | ≤ 30 s wall, ≤ 1 MB down with nothing new | [est]: a warm arti, one onion connection, one cursor query per scope and one for the log |
 | battery | no work while backgrounded beyond the periodic job; no persistent circuit | PG5 (§2.4) |
 
@@ -404,8 +404,9 @@ the wakes (40,000 a run, none failed, p99 about 1.2 s); missed for the
 transfers' p99 (+23% to +33%) and memory at the load's end (+98–268 KiB
 a replica). Two node fixes came from it: a drain's unsynced commits go
 before its sync (`core-model.md` §9.5), and an idle leader sleeps until
-its first due row, woken in slices when the clock jumps
-(`steps::look_again`).
+its first due row, woken in slices of 256 when the clock jumps
+(`steps::look_again`; a look took about 150–275 µs of the node's thread,
+so a slice holds it at most about 70 ms).
 
 **Reaching the agent:** a node not replicating an agent answers
 `Elsewhere { replicas }` and a gateway retries toward any upstream
@@ -813,8 +814,9 @@ not labels or data.
 
 ### 3.6 Sealed scopes: storage and sync
 
-A sync scope is **plaintext** (`core-model.md` §9.4) or **sealed**: its DAG
-nodes are ciphertext to every node; devices validate and apply; nodes
+A sync scope is **sealed** (a node-served plaintext scope, `core-model.md`
+§9.4's Merge lane on nodes, is open work): its DAG nodes are ciphertext
+to every node; devices validate and apply; nodes
 store, order and serve envelopes and enforce what they see (who may push,
 the epoch, quotas). The authorization rule runs on the devices against the
 control log: an author is valid if its sync key was in the set when its
@@ -1356,7 +1358,9 @@ whether it was paid; it is paid once". Before a payment's form, each
 pending payment is asked of the ledger by `paid` (a linearizable read on a
 fetch of its own, ten seconds at most, in the payment's session): paid,
 or not paid once its proof can no longer run (its expiry plus the node's
-300 s clock bound). Tested: `a_payment_key_pays_once` and the facility's
+300 s clock bound). "Not paid" is the answering node's word: a node that
+lies about it can lead the user to pay twice (an open issue: a
+node-signed answer). Tested: `a_payment_key_pays_once` and the facility's
 lost answer, restart and expiry, each paying once.
 
 ## 6. Tor via arti
@@ -1524,11 +1528,11 @@ and was answered in 0.57–1.16 s, the client resident at 24–33 MiB.
 |---|---|---|
 | cold bootstrap (consensus, ~8,800 microdescriptors) | 4.6 s p50, 3.9–14.8 s (desktop); 7.2 s (Fairphone 6), 6.9 s (Pixel 1) | first run, or after long offline |
 | warm bootstrap | 1.6 s (desktop); 0.80 s (Fairphone 6), 2.5 s (Pixel 1) | each app start |
-| onion connection, warm client | 3.7–4.7 s p50, p95 13.6–58 s, about 15% failing (desktop); 2.9 s / 7.6 s (Fairphone 6) | once a purpose a session; spares build it ahead |
+| onion connection, warm client | 3.7–4.7 s p50, p95 13.6–58 s, one run's worst 43–84 s, about 15% failing (desktop); 2.9 s / 7.6 s (Fairphone 6) | once a purpose a session; spares build it ahead |
 | SSH handshake | 3.5 s p50 (desktop), 3.0 s (Fairphone 6) | once a kept-open connection |
 | a request on an open connection | 0.55 s (desktop), 0.41 s (Fairphone 6) | every call |
 | 16 pipelined queries | 1.0 s, about two round trips | a group's reads |
-| a 1 MiB upload | 6.7 s p50, 0.07–0.27 MB/s (desktop); 2.4 s, about 0.4 MB/s (Fairphone 6) | every proven call (a proof about 0.8–0.9 MB) |
+| a 1 MiB upload | 6.7 s p50, 0.07–0.27 MB/s, through a bridge 26 s warm (desktop); 2.4 s, about 0.4 MB/s (Fairphone 6) | every proven call (a proof about 0.8–0.9 MB) |
 
 [measured: the desktop an Intel Core Ultra 7 155H on a home connection in
 Europe, arti-client 0.47.0, 2026-11-02, n = 3–30 a phase; the phones
@@ -1635,7 +1639,8 @@ connections open.
 Onion clients arrive without an address, so the gateway's per-address
 limits (`node-api.md` §6) no longer apply. In their place:
 - **arti's service defences:** introduction-point rate limits and the
-  service-side PoW (`hs-pow-full`, in arti's `experimental` bundle). No
+  service-side PoW (`hs-pow-full`, in arti's `experimental` bundle; the
+  gateway's `tor-pow` feature and `[onion] pow` key). No
   arti release declares its service PoW or its onion hosting ready for
   production, so PoW is turned on when a release declares it; until then
   the gateway's other limits hold alone.

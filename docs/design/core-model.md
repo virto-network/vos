@@ -132,7 +132,7 @@ impl Ledger {
   query cannot reach a mutating operation: `Query<A>` (`caller`, `me`,
   `now`, `random`, `log`, `call` to a query of the same agent);
   `Command<A>` (also `call` to any method of the same agent, `send` to any
-  agent after commit, workflow starts, `attest`); `Workflow<A>` (`call`,
+  agent after commit, `attest`); `Workflow<A>` (`call`,
   `send`, `request` to another agent, awaited, `start` and `result` of
   workflows, `sleep_until`, attests at a window's cut, sections on its
   chip's state); `MergeContext<A>` (`now`, `random`, `me`, `log`). A
@@ -213,7 +213,8 @@ agent program, which serves them; precompiles are served in place (§11.2).
   [measured, 2026-10-09].
 - **Prepared programs** are cached by hash: preparing costs 64–140 µs per
   KB, so it happens at install or first use.
-- Memory structures follow mapped pages, never the address space; dirty
+- Memory structures follow mapped pages, never the address space (one
+  sized to it cost 0.1–1 ms per machine [measured, 2026-10-08]); dirty
   pages are tracked natively (3 pages captured in 0.2–19 µs against
   350–630 µs to scan every writable page) [measured, 2026-10-09].
 - **The JIT is the default backend;** the interpreter serves tracing for
@@ -226,7 +227,8 @@ agent program, which serves them; precompiles are served in place (§11.2).
 
 Client requests (sessions, §8.4); credentialed calls (§8.6); messages from
 other agents (per-pair sequences); replies to waiting workflows; timer
-firings. The leader batches inputs into one package; a bounded queue per
+firings. The leader batches inputs into one package (by count, bytes or
+about 1–5 ms); a bounded queue per
 agent answers `Busy` past it.
 
 ### 7.2 Refine

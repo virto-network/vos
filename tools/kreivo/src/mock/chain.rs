@@ -363,7 +363,7 @@ impl Chain {
         result
     }
 
-    /// `ChargeSpaceFee`'s `validate` and `prepare` (§7): none when the
+    /// `ChargeSpaceFee`'s `validate` and `prepare` (§4.6): none when the
     /// transaction is refused as `InvalidTransaction::Payment`.
     fn charge(&mut self, who: &AccountId, call: &RuntimeCall) -> Option<Charge> {
         let fee = self.constants.fee_bound;

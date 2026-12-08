@@ -1,10 +1,12 @@
 # vos-kreivo: Kreivo's spaces pallet, from VOS's side
 
 Kreivo's spaces pallet (`pallet-spaces`, runtime name `Spaces`, pallet
-index 90) is a venue for VOS spaces: it registers a space from its
-genesis, holds one anchored root per space and window, and judges rooted
-statements with VOS's verifier. The pallet is Kreivo's code; VOS writes
-none of it. VOS ships what the pallet builds on and is held to:
+index 90) is the venue for VOS spaces on Kreivo: it registers a space from
+its genesis, holds one anchored root per space and window, and judges
+rooted statements with VOS's verifier. The pallet is Kreivo's code, to be
+built by the Kreivo team; VOS writes none of it, and this crate's mock
+and conformance vectors are its contract. VOS ships what the pallet
+builds on and is held to:
 
 - the **verifier kit** Kreivo vendors (§2), and the kit API the pallet
   calls (§3);
@@ -366,10 +368,10 @@ and 28. A module error is `DispatchError::Module { index: 90, error:
   it; another root is sent only as evidence, when the leader offered the
   anchor after reading that root;
 - the pallet's answer maps onto the leader's outcome by one table
-  (`send::outcome`): `Anchored` or 14 is taken; `Equivocated` ends the
+  (`send::outcome_of`): `Anchored` or 14 is taken; `Equivocated` ends the
   space (an alert, nothing more sent); 12, 13, 15 and 17 are never; 7 and
-  11 are unlisted, and the leader hands its leadership to a replica whose
-  key is listed; 19 is stopped; 16 waits a block (the venue's clock lags
+  11 drop the signer from the listing read until the next read, so a
+  replica whose key is listed leads; 19 is stopped; 16 waits a block (the venue's clock lags
   real time near a boundary); 20, 21, 27 and `InvalidTransaction::Payment`
   wait for the next read, with a funding alert;
 - a submit is checked against the venue's state before it is paid for:

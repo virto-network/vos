@@ -353,7 +353,7 @@ word a wire, then zero, one and `u`.
 | rows p2 / qm31 / h8 | **16,083 / 21,492 / 2,024** → 2^14 / 2^15 / 2^11, `p2` 98.2% full [measured] |
 | parameters (format 39) | blowup 32, 16 queries, PoW 26, interaction PoW 8, fold step 3, last layer 2^6, Blake2b-256, affine DEEP batching: 106 / 65 bits, floor 104 / 63 (the weakest inner format's) |
 | masking | variant (c) (`proving.md` §5): main and interaction columns committed as `f + v_H·r`, 8 salt columns a tree, claimed sums blinded on a relation of their own, an 8-column FRI mask `R` |
-| size, gas | `wrap.proof` is 103,748 bytes; the `valid` fixture's verify 61.2M gas on the JAM-only host, a statement judged 62.8M [measured, 2026-11-18] |
+| size, gas | `wrap.proof` is 103,748 bytes; the `valid` fixture's verify 60.7M gas on the JAM-only host, a statement judged 62.2M (`proof/counts.txt`) |
 | memory | a 3.6 GiB heap (format 39 at 24 queries) [measured] |
 
 **Why only the wrap is masked:** leaves and folds never leave the prover, so
@@ -417,7 +417,7 @@ completeness fix for that case.
 | R4 | the in-AIR verifier departs from the native one | differential tests on recorded transcripts; tamper tests |
 | R9 | fold step 3 or the Blake2b channel is unsound | the fork's review; tamper tests |
 | R12 | **signed multiplicities**: a yield by a first consumer | §1.1's argument; `check_wiring` on every circuit; the forgery gates (`recursion/tests/gates`): a prover that skips the static checks has its proof refused, by name, for a use carrying another value, a public use added or dropped, a yield consumed once more, a second yield (refused as another circuit, since only checked wirings are committed); likewise `p2`'s modes and chaining, `assert_one_of`, unread lanes, the leaf's boundary bytes |
-| R13 | masking costs the wrap more than variant (c)'s factor | within the design's budget (`proving.md` A.7): a 3.6 GiB heap, 61.2M gas |
+| R13 | masking costs the wrap more than variant (c)'s factor | within `proving.md` A.7's bounds (the wrap's heap ≤ 4,608 MiB, its JAM verify ≤ 125M gas): a 3.6 GiB heap, 60.7M gas |
 
 ## Appendix: the verifier cost model
 

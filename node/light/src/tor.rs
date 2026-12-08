@@ -12,7 +12,7 @@
 //!   carries the node API's frames, multiplexed. Each connection is its own
 //!   circuit (an arti isolation token drawn for it alone) under its own SSH
 //!   key (an ed25519 key drawn for it alone), so the gateway cannot join two
-//!   purposes by circuit or by key (§8, H10). A kept-open purpose's connection stays while it is
+//!   purposes by circuit or by key (§6.2, H10). A kept-open purpose's connection stays while it is
 //!   used, closed after [`Config::idle`] without a request; a proven call
 //!   and a fetch each take one of their own, closed once answered.
 //! - **A spare a one-shot purpose** ([`Client::keep_spares`]): for a proven
@@ -39,7 +39,7 @@
 //!   of its own.
 //! - **The pinned onion set** ([`Client::refresh_onions`]): the registrar's
 //!   current set, read through any onion of the pinned one, replaces it.
-//!   The answer is the gateway's word, as any answer it relays (§8, H5).
+//!   The answer is the gateway's word, as any answer it relays (§6.1, H5).
 //! - **What it opened** ([`Client::opened`]): each hour's rendezvous by
 //!   purpose, in the foreground and in the background, for the bound on
 //!   rendezvous an hour.

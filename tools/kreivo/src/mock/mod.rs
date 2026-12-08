@@ -15,7 +15,7 @@
 //!   existential deposit free.
 //! - **Fees** ([`Chain::with_fees`]): off, the pallet's own mock runtime,
 //!   with no fee pipeline; on, Kreivo's runtime with `ChargeSpaceFee`
-//!   (§7): an authority's `anchor` or `submit` of an active space paid by
+//!   (§4.6): an authority's `anchor` or `submit` of an active space paid by
 //!   its sovereign account within the window's budget, every other signed
 //!   call by its signer. The model charges every fee at `FeeBound`, the
 //!   most one can be: the vectors pin fees by sign only.

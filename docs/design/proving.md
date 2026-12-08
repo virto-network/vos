@@ -474,7 +474,8 @@ the window cadence) and the public fields a kernel declares.
   own escrow (an anchor gives no integrity, §7); no handler runs a STARK
   in `validate`.
 - **Kreivo: a general-purpose pallet, `pallet-spaces`** (`tools/kreivo/README.md`;
-  built by the Kreivo team): `submit(statement, proof)` checks the
+  to be built by the Kreivo team, the mock and its vectors its
+  contract): `submit(statement, proof)` checks the
   extrinsic's size, a strict decode and `judge`, then dispatches to the
   handler compiled in for the program. A proof's length counts as
   proof_size: about 28 statements of 103 KB fit a block [est]. VOS keeps
@@ -996,7 +997,7 @@ fails. A refusal before the proof costs no proof lookup (under 0.1M gas),
 and a proof over 140 KiB is refused before its lookup. The statements
 service's program is about 392 KB, within JAM's 4,000,000-byte code bound.
 
-**A.7 Budgets per node** [projected], beside what is measured. The tests
+**A.7 Budgets per node**, projected, beside what is measured. The tests
 hold tighter bounds: the masked wrap's heap at most 4,608 MiB and 8 GiB
 resident, its JAM verify at most 125M gas, a fixture's judgement at most
 150M; `just test-proof` runs every prover suite under one 12 GiB

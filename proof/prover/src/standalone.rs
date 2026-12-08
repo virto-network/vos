@@ -53,8 +53,8 @@ use crate::proof::{MAX_PROOF_LOG_SIZE, Proof};
 /// bound and not a completeness limit alone, and a run, its segments
 /// contiguous from ts 1, cannot cross that zone. This bound states the same
 /// for a single segment verified alone, where nothing else bounds its
-/// initial timestamp. The leaf circuit does not range-check the
-/// timestamp's bytes; it rests on the fold chain's induction instead
+/// initial timestamp. The leaf circuit range-checks the entry timestamp's
+/// bytes to a `u64` only; the bound below 2^28 rests on the fold's induction
 /// (`vos_pvm_recursion::leaf`; `proof/SECURITY.md`, "The leaf's binding").
 pub const TIMESTAMP_BOUND: u64 = 1 << 28;
 

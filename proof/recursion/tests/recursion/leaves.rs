@@ -33,8 +33,8 @@ use vos_pvm_recursion::{Context, NoValue};
 
 /// COMPARE, with the byte-range table its range checks look up: COMPARE
 /// commits no preprocessed column and a proof's preprocessed tree is never
-/// empty, so the table's one column is it (the verifier cost model,
-/// `recursion-air.md`, Appendix, counts one preprocessed column too).
+/// empty, so the table's one column is it (the shape
+/// `recursion-air.md`'s Appendix models as "verify COMPARE alone").
 const COMPARE_MASK: u32 = 1 << chip_idx::RANGE_MULTIPLICITY_256 | 1 << chip_idx::COMPARE;
 /// The model's COMPARE at 2^12 rows; the table at its own 2^8.
 const COMPARE_FLOORS: [u32; 2] = [0, 12];

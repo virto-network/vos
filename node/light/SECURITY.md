@@ -500,7 +500,7 @@ What going over the onion changes for a device (`light-node.md` §6.7):
 
 ## The personal space's limits
 
-What the personal agent and the device's keys leave open by design
+What the personal agent and the device's keys leave open, as built
 (`light-node.md` §3.4–§3.10; the home's side is `node/SECURITY.md`'s):
 
 - **After first unlock** the sync key and the MLS state work while the
