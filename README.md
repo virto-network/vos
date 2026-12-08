@@ -61,14 +61,15 @@ proposals live in the project's issues.
     records, a step's result, the messages between agents), `wire` (the
     node's formats, and the credential ring and claims its ingress and
     the agent's admission read), `chip` and `chip-macros` (`#[chip]`,
-    `#[messages]`; [`agent/chip/README.md`](agent/chip/README.md)) and
+    `#[messages]`; [`agent/chip/README.md`](agent/chip/README.md)),
     `runtime` (the agent runtime: refine, accumulate and the inner machines
-    chips run in).
+    chips run in), `testkit` (the tests' world of agents, and the reference
+    model of the default agent).
   - The guest programs, listed in [`programs.toml`](programs.toml):
     `default` (the default agent, the runtime as it comes) and
     `system-chips`, the chips most agents need, each with its wire types:
     `representative`, `credentials`, `payments`, `credential-book`,
-    `device-book`.
+    `device-book`; and `test-chips`.
 - `support/`: standalone libraries the node side builds on.
   - [`vraft`](support/vraft/README.md): Raft consensus as a protocol core
     without I/O (`no_std`), and a deterministic simulator that checks it
@@ -89,8 +90,8 @@ proposals live in the project's issues.
 The rest of VOS lands from the `vos-core` branch, one change at a time.
 The docs here name parts of it, in backticks:
 
-- the rest of the agent framework: the testkit and the test chips, the
-  personal and homes chips, and `tools/jam`;
+- the rest of the agent framework: the personal and homes chips, and
+  `tools/jam`;
 - the light node's library: `node/api`, `node/exec` and `node/light`,
   with `light-node.md` and `node-api.md`;
 - the full node: the rest of `node/`, `tools/jam-dev`, `tools/keeper` and
@@ -110,7 +111,7 @@ CI: the hooks (`just install-hooks`) run `fmt-check` before a commit and
 
 | tier | runs | when |
 |---|---|---|
-| `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them; it builds only the guests its tests run (the venues' refine programs) | after every edit, before a push; minutes, warm |
+| `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them, a change of a guest the testkit loads counting as the testkit's; it builds only the guests its tests run (the agent's programs, the test chips, the venues' refine programs) | after every edit, before a push; minutes, warm |
 | `just gate` | every check but the prover suites, on the whole tree: every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile), the doc tests | before a merge |
 | `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the leakage tests), the bench's proving tests, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | after `gate`, before merging a change to the prover, a circuit or a pinned guest; `full` before a release; under a 12 GiB memory cap |
 
@@ -142,8 +143,8 @@ Beside the tiers:
 | `slow` | `cargo-fuzz`; a 12 GiB memory cap (e.g. `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just slow`); an x86-64 host with AVX2 for the docs' times (`.cargo/config.toml` builds with `target-cpu=native`) |
 
 `gate` writes outside the checkout: `/tmp/vos-checkout` (a symbolic link
-to the checkout, from which the Wasm blob and the agent's programs are
-built so their bytes are the same from any checkout) and
+to the checkout, from which the Wasm blob, the agent's programs and the
+test chips are built so their bytes are the same from any checkout) and
 `/tmp/vos-checkout.lock`. Another user's entry there blocks the build,
 and the recipe names that user.
 
