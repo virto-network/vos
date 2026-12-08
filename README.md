@@ -23,17 +23,17 @@ origin rather than who the member is.
 
 - `pvm/`: the PVM.
   - `runtime` (interpreter and recompiler), `compiler` (RISC-V ELF to
-    PVM), `program` (the standard-program format), `codec`, `abi` (the
-    actor ABI: the host calls, the identifiers, the key layout, the
-    schema, an install's records, a step's result, the messages between
-    agents and the credential tree) and `tree` (the committed maps'
+    PVM), `program` (the standard-program format), `codec`, `abi` (what a
+    program and the tools that derive and prove it agree on: its ids, its
+    schema, its derivation's and its kernels' records, the credential tree
+    and the JAM invocation's arguments) and `tree` (the committed maps'
     Merkle tree).
   - `precompiles` (the guests' precompile shims), `poseidon2` (the
     Poseidon2-M31 permutation) and `anchor` (a space's identity, windows
     and roots, as a venue knows them).
   - `guest/`: the guest toolchain; `bench`: benches and cross-host checks.
 - `proof/`: the proving stack ([`proof/README.md`](proof/README.md)):
-  `prover` (the segment AIR, a run traced and proved, the device's chips
+  `prover` (the segment AIR, a run traced and proved, the device's AIR chips
   and the segment's native verifier),
   `recursion-air` (the recursion AIR's bodies), `recursion` (leaves,
   folds, the wrap, the masked prover), `wrap-verifier` (the wrap's
