@@ -1,0 +1,13 @@
+# The credential chip as its next release would be, for the test of the
+# stock kernels' compatibility windows: the same tables, its `auth` kernel
+# another program with the same claims.
+[package]
+name = "credentials-next"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+vos-chip = { workspace = true }
+vos-credentials = { path = "../../system-chips/credentials", features = ["next"] }

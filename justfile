@@ -15,8 +15,8 @@ default:
 # runs). Outside every tier, on purpose: the pin writers (`repin`,
 # `repin-proof`, `fixtures`, `conformance`, `blobs-lock`, `locks`,
 # `kit-lock`), the benches, what needs a PolkaJam testnet (`jam-testnet`,
-# `jam-statements-testnet`), an aarch64 toolchain (`repro-aarch64`) or a
-# release (`vendor-verifier`).
+# `jam-statements-testnet`, `e2e-chain`), an aarch64 toolchain
+# (`repro-aarch64`) or a release (`vendor-verifier`).
 
 # A guest build for the PVM: the statement's target, its standard library
 # built from source. Every guest and blob build sets `CARGO_INCREMENTAL` to
@@ -102,7 +102,7 @@ bench-segments:
 # `model-judge.elf`, built by `build-model-judge`, and `judge-wasm`'s blob),
 # one test at a time, the device format's leakage gate (47's)
 # among them. Last, the wrap files the suites wrote
-# checked to be final wraps alone.
+# checked to be final wraps alone, and the carrier audit (`test-carriers`).
 test-proof: build-test-chips build-programs build-model-judge judge-wasm build-bench-guests
     cargo test -p vos-pvm-prover --features debug-internals --lib --bins --test gates --test isa --test pool -- --test-threads=2
     cargo test -p vos-pvm-prover --test bench -- diverse_proof:: precompile_tamper:: --test-threads=1
@@ -120,6 +120,7 @@ test-proof: build-test-chips build-programs build-model-judge judge-wasm build-b
     cargo test -p vos-pvm-recursion --features heavy-gates --test circuit --test recursion -- leakage heavy --test-threads=1
     cargo test -p vos-pvm-device --features heavy-gates --test device -- leakage heavy --test-threads=1
     cargo test -p vos-pvm-recursion --test recursion wrap_files:: -- --test-threads=1
+    just test-carriers
 
 # The proving gates' counts only a proving run measures, written anew
 # (`VOS_PINS=write`) after a change that moves format 39: the masked
@@ -133,6 +134,19 @@ repin-proof: build-test-chips build-programs build-model-judge judge-wasm
     cargo test -p vos-pvm-recursion --features heavy-gates --test recursion masked::heavy::heavy_the_verify_gates_hold_over_seeds -- --exact --test-threads=1
     cargo test -p vos-kernel-tests --features debug-internals --test kernel kernel_shape::the_predicate_wraps -- --exact --test-threads=1
     git status --porcelain -- proof/counts.txt node/kernel-tests/tests/counts.txt
+
+# The carrier audit (`proving.md` §5's R7, `vos_checker::carriers`):
+# three nodes proving a read's statement with the masked prover, every
+# debug output's environment set, and every carrier of the run searched for
+# the proof's internals, the served rows, their keys, every value written
+# and their hashes, once over wide values and once over small ones; and a
+# member's credentialed calls over the node API's socket and a gateway
+# over QUIC, every carrier searched for its device secret,
+# its proofs' masks and its place in the tree. Its tests one at a time in
+# one process, which they capture whole (its logs at every level, its
+# standard error). About ten minutes and 6 GiB.
+test-carriers: build-test-chips build-programs
+    cargo test -p vos-node --features disclosing --test carriers -- audit:: credentials:: --nocapture --test-threads=1
 
 # The golden fixtures (`proof/fixtures`) judged in Wasm, by the final
 # verifier's blob built as a runtime builds it, under the PVF's semantics
@@ -520,6 +534,21 @@ jam-testnet: build-test-chips build-programs
 # In no tier, as `jam-testnet` is.
 jam-statements-testnet: build-statement-service
     bash tools/jam-dev/testnet.sh statements
+
+# The end to end on chain, on a local PolkaJam testnet it starts and stops
+# (`testnet.sh chain`): two spaces of three nodes proving with the masked
+# prover, one anchoring and submitting at the Kreivo mock, the other at the JAM
+# statements service, deployed twice; statements refused where their roots are
+# not anchored, a rootless one refused, and a replay once the testnet's clock
+# is moved past `MaxRootAge`; every carrier of the run audited; the latency,
+# gas, fees and the prover's throughput measured, written to the run's
+# `record.txt`. In no tier, as `jam-testnet` is: it needs the PolkaJam
+# binaries and a C compiler. About 25 minutes, one
+# masked proof at a time (about 6 GiB): run it under a 12 GiB limit, e.g.
+# `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just e2e-chain`.
+e2e-chain: build-test-chips build-programs build-statement-service
+    cargo test -p vos-node --features chain --test chain --no-run
+    bash tools/jam-dev/testnet.sh chain
 
 # A plain build of `vos` carries no faults: building the fault suite's
 # `vos` with the feature must not leak into it, and no workspace member
@@ -1003,8 +1032,8 @@ check base="origin/master": fmt-check
 
 # A step's gate, on the whole tree: every check but the prover suites. The
 # recipes it depends on, then every test binary of the workspace (nextest's
-# `gate` profile) but the suites that prove; the light node's crash
-# harness, which nextest cannot list; the recursion AIR's
+# `gate` profile) but the suites that prove; the node's crash harnesses,
+# each its own harness, which nextest cannot list; the recursion AIR's
 # suites that share their proofs in one process; the proof crate's library
 # tests, its native verifier's and its doc tests; the guests' heap peak;
 # the doc tests; then the suites outside the workspace's default build
@@ -1013,6 +1042,7 @@ check base="origin/master": fmt-check
 # fault runs.
 gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
     cargo nextest run --profile gate --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
+    cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash
     cargo test -p vos-pvm-recursion --test recursion --test gates -- --test-threads=4 --skip wrap_files::
     cargo nextest run --profile gate -p vos-pvm-prover --lib --test verifier
@@ -1028,8 +1058,8 @@ gate: fmt-check clippy doc-check deny check-locks check-layers check-device-veri
 # The milestone tier, after `gate` (it holds the proving suites alone),
 # under a 12 GiB memory cap on a host for proving, e.g.
 # `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just slow`:
-# the prover suites (`test-proof`), the release binary's scan and the fuzz
-# targets.
+# the prover suites and the carrier audit (`test-proof`), the release
+# binary's scan and the fuzz targets.
 # `medium`: the leakage tests at their medium N and the fuzz targets a
 # minute each; `full`, before a release: the leakage tests at their full N
 # (2,000 proofs a witness on the small circuit, 32 on the real wrap, 256 a

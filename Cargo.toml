@@ -233,6 +233,7 @@ vos-pvm-recursion-air = { path = "proof/recursion-air" }
 vos-pvm-recursion = { path = "proof/recursion", default-features = false }
 vos-pvm-device = { path = "proof/device" }
 vos-pvm-wrap-verifier = { path = "proof/wrap-verifier" }
+vos-light = { path = "node/light" }
 vmls = { path = "support/vmls" }
 vos-statement = { path = "proof/statement" }
 vos-anchor = { path = "pvm/anchor" }
