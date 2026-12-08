@@ -19,7 +19,7 @@ acquire
 across
 act
 action
-chip
+actor
 actress
 actual
 adapt
