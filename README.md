@@ -84,13 +84,14 @@ proposals live in the project's issues.
     storage in the caller's store, candidates processed on a copy and
     swapped in on confirmation, and a proposal policy; the light node's
     device group.
+- `tools/`: tooling no node links: `jam` (an agent as a JAM service, from
+  its builder's side).
 
 ## What arrives next
 
 The rest of VOS lands from the `vos-core` branch, one change at a time.
 The docs here name parts of it, in backticks:
 
-- the rest of the agent framework: `tools/jam`;
 - the light node's library: `node/api`, `node/exec` and `node/light`,
   with `light-node.md` and `node-api.md`;
 - the full node: the rest of `node/`, `tools/jam-dev`, `tools/keeper` and
