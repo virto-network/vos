@@ -11,7 +11,8 @@
 # resolves otherwise there. A package the root lacks altogether (a feature
 # only the side enables) is `deny`'s to check. The kit's tool, which links no
 # verifier, is held to the root's the same way: a consumer builds it on its
-# own lock.
+# own lock. The guest workspaces (the system chips, the test chips, the bench
+# guests) link no verifier and resolve on their own: `deny` checks them.
 
 # Each side workspace and the tools only it links, by name.
 const sides = {
@@ -19,6 +20,8 @@ const sides = {
     "proof/wrap-verifier/wasm/blob": []
     "proof/fuzz": [libfuzzer-sys arbitrary derive_arbitrary]
     "proof/kit/tool": []
+    "node/light/android": []
+    "node/gateway/demo": []
 }
 
 # The sides that link no verifier, whose graphs hold no Stwo.
@@ -28,9 +31,17 @@ const verifierless = ["proof/kit/tool"]
 # dependency]` by name: Stwo asks for `hashbrown >=0.15.2`, and the fuzz
 # targets' graph holds `indexmap`'s `hashbrown 0.17.1`, so Stwo resolves onto
 # it there (and onto its `foldhash 0.2`), where the root, the kit and the
-# Wasm blob take `0.15.5`. Bounding the requirement is the fork's.
+# Wasm blob take `0.15.5`. Bounding the requirement is the fork's. The light
+# node's graphs (the facility's, the gateway demo's) drift the same way,
+# and arti's macro crate `derive-deftly-macros`, which accepts `sha3` 0.10 to
+# 0.12 and `syn` 2 to 3, takes the newest there, where the root's lock keeps
+# `sha3 0.10.9` and `syn 2`.
 const drift = {
     "proof/fuzz": [[stwo hashbrown] [stwo-constraint-framework hashbrown] [hashbrown foldhash]]
+    "node/light/android": [[stwo hashbrown] [stwo-constraint-framework hashbrown] [hashbrown foldhash]
+        [derive-deftly-macros sha3] [derive-deftly-macros syn]]
+    "node/gateway/demo": [[stwo hashbrown] [stwo-constraint-framework hashbrown] [hashbrown foldhash]
+        [derive-deftly-macros sha3] [derive-deftly-macros syn]]
 }
 
 # Each package of `lock`, keyed `name version source`, with its
