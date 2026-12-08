@@ -942,7 +942,7 @@ PolkaJam testnet with its extrinsics and work report, both venues' anchor
 chains and the testnet's own logs and database.
 
 **The search's floor.** A needle too small to tell from chance is not
-searched: a byte
+searched (`node/checker/src/carriers/needles.rs` holds the rules): a byte
 needle needs at least 8 bytes, 4 of them distinct; a single register or a
 row's value below 2^24, a step count of at most 255 or a power of two,
 and a device secret's M31 word below 2^20 are not searched as numbers,
