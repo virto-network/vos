@@ -6,6 +6,12 @@ use alloc::vec::Vec;
 
 use crate::config::NodeId;
 
+/// The highest index an entry, or a snapshot, may take: one below the
+/// last `u64`, so every index a log holds has a successor. A replica
+/// refuses a peer's message that would place its log past it, and a log
+/// that reaches it takes no further entry.
+pub const LAST_INDEX: u64 = u64::MAX - 1;
+
 /// One log entry. `index` is 1-based and contiguous within a
 /// group; each replica compacts on its own through the lower of
 /// its commit and what it has applied durably.

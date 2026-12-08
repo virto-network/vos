@@ -53,7 +53,7 @@ pub mod sim;
 
 pub use crate::core::ActiveConfigRecord;
 pub use config::{Config, NodeId};
-pub use log_entry::{EntryKind, LogEntry};
+pub use log_entry::{EntryKind, LAST_INDEX, LogEntry};
 pub use message::{AppendResult, Message};
 pub use meta::{HardState, Meta};
 pub use role::Role;

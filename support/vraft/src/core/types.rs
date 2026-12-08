@@ -19,6 +19,9 @@ pub enum ProposeError {
     /// The replica's host stopped it (its store failed, or it shut down).
     /// The core never returns it.
     Stopped,
+    /// The log holds an entry at [`crate::LAST_INDEX`]: no entry follows
+    /// it.
+    LogFull,
 }
 
 /// Why a read index was not granted.
@@ -48,6 +51,9 @@ pub enum ChangeMembershipError {
     DuplicateMember,
     /// The replica's host stopped it. The core never returns it.
     Stopped,
+    /// The log holds an entry at [`crate::LAST_INDEX`]: no entry follows
+    /// it.
+    LogFull,
 }
 
 /// One ordered write. A host applies it atomically: truncate, then append,
@@ -151,7 +157,8 @@ pub struct SnapshotSwitch<N: NodeId> {
     pub(super) carried: bool,
 }
 
-/// What a replica recovers from its store.
+/// What a replica recovers from its store: a log the core wrote, so its
+/// snapshot and entries are at most [`crate::LAST_INDEX`].
 #[derive(Debug, Clone)]
 pub struct Recovered<N: NodeId> {
     pub meta: Meta<N>,
