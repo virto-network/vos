@@ -3,18 +3,23 @@
 # warm. `gate`, `just gate`'s: every test binary but the recursion AIR's
 # `recursion` and `gates`, whose tests share proofs made once a process
 # (`OnceLock` fixtures): `just gate` runs those with `cargo test`, about
-# 60% faster than a process a test.
+# 60% faster than a process a test. Neither runs the light node's crash
+# harness (`harness = false`: nextest cannot list it), which `just gate`
+# runs with `cargo test`.
 
 [profile.default]
 default-filter = """
 not (package(vos-pvm-recursion) & (binary(recursion) | binary(gates)))
 & not (package(vraft) & binary(simulated))
+& not (package(vos-light) & binary(sealed))
 & not (package(vos-testkit) & binary(agent))
+& not (package(vos-light) & binary(crash))
 """
 
 [profile.gate]
 default-filter = """
 not (package(vos-pvm-recursion) & (binary(recursion) | binary(gates)))
+& not (package(vos-light) & binary(crash))
 """
 
 # The masked prover's suites, four tests at a time: at every core at once
