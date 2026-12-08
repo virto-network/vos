@@ -16,7 +16,7 @@ holds is `node/light/SECURITY.md`'s, and what a verified proof proves is
 - **A space trusts its nodes.** Ingress verifies the proof and logs only
   the origin it proved and the claim, never the proof:
   `Anonymous { scope, nullifier }` for the stock auth kernel,
-  `Owner(digest)` for the stock owner kernel, `Kernel { program }` for an
+  `Owner(digest)` for the stock owner kernel, `Kernel { program }` for a
   chip's own kernel. Every replica applies the origin as logged; none
   verifies again. An operator
   can therefore log an origin it never verified, as it could run any call:

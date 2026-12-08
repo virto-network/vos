@@ -89,7 +89,7 @@ builds. Each gives its date.
 | Agent | Unit of deployment, state, ordering, replication and placement: an agent program, its state and its installed instances. |
 | Agent program | The agent's PVM code (refine and accumulate): the default agent or a custom `#[agent]`. |
 | Package | Content-addressed, vendor-signed bundle: chip and workflow programs, schema, attestable programs, metadata, license terms. |
-| Chip | An `#[chip]` struct with private state, and its impl block of methods. |
+| Chip | A `#[chip]` struct with private state, and its impl block of methods. |
 | Chip instance | An installed chip inside an agent. Its handlers run to completion within one refine. |
 | Workflow | A durable orchestration without shared state. The only code that suspends across refines. |
 | Invocation | One run of a handler or workflow step, in its own inner machine. |

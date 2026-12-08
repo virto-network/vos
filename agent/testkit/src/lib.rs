@@ -2,7 +2,7 @@
 //!
 //! - [`World`]: a test's agents, each the default agent on a VOS node's
 //!   hosts ([`node::Node`]), their chips installed, calls made by name at
-//!   the world's clock, the messages between them delivered. What an
+//!   the world's clock, the messages between them delivered. What a
 //!   chip's tests start from.
 //! - [`personal`]: a personal agent as a home's node runs it, its calls
 //!   and queries taken as ingress takes them.
