@@ -1,0 +1,5 @@
+error: the stock `auth` kernel proves a pseudonym in a scope: name it, `credential = Auth("name")`
+  --> tests/compile_fail/proven_by_stock_auth.rs:11:11
+   |
+11 |     #[msg(proven = auth)]
+   |           ^^^^^^
