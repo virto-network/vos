@@ -4,10 +4,9 @@ This directory owns the virtual machine VOS runs agents on (the Gray
 Paper's PVM), its compiler, the standard-program format, the snapshot
 codec, what a program's derivation and proofs read (`abi`: its ids, its
 schema, its records, the credential tree, the JAM invocation's arguments)
-and the committed maps' Merkle tree (`tree`), both VOS's own. No package here depends on a path
-outside this directory, on any edge, dev edges included (`just
-check-layers`). Runtime and compiler changes are reviewed and released
-with the rest of the repository.
+and the committed maps' Merkle tree (`tree`), both VOS's own. No package
+here depends on a path outside this directory, on any edge, dev edges
+included (`just check-layers`).
 
 The proving stack that proves the machine's runs is `proof/`, at the
 repository's root ([`proof/README.md`](../proof/README.md)); it builds on
@@ -37,8 +36,7 @@ must know of it is written here, and moves a program id when it changes:
 ## What it needs from outside it
 
 The Cargo rule above holds, but these read or build against the rest of
-the repository, so the directory is reviewed alone and built, pinned and
-merged with the trees around it:
+the repository:
 
 - **Committed fixtures from agent programs:**
   `compiler/tests/fixtures/roomy.elf` is the `roomy` test chip's ELF
@@ -65,9 +63,8 @@ verifier kit's, under the GPL-3.0-or-later (`LICENSE-GPL-3.0` at the root);
 `poseidon2/src/packed/` keeps Plonky3's MIT notice, under the Apache-2.0
 text in `LICENSE-APACHE-2.0`.
 
-VOS-specific evolution starts from the imported commit. This directory is the
-only place in the repository where upstream JAM/JAR terminology and
-conformance notes belong.
+This directory is the only place in the repository where upstream JAM/JAR
+terminology and conformance notes belong.
 
 ## The runtime: backends and threat model
 
@@ -106,14 +103,11 @@ bound check (against a mispredicted check), and code is never writable
 and executable at once. Nothing confines the process itself: an escape
 from compiled code reaches the whole node (its keys, other tenants'
 guest memory, its network), as with an in-process WebAssembly engine.
-The interpreter runs no guest native code. Moving the recompiler's
-execution into a confined worker process is open work
-([`docs/design/open.md`](../docs/design/open.md)).
+The interpreter runs no guest native code.
 
 ## Standard conformance
 
-The PVM is pinned to the official Gray Paper v0.8.0
-release. Its checked-in instruction and block-gas corpus, provenance, and
-regeneration command are documented in
-[`runtime/tests/VECTORS.md`](runtime/tests/VECTORS.md). It is the only
-profile.
+The PVM is pinned to the official Gray Paper v0.8.0 release
+([`SPECIFICATION.md`](SPECIFICATION.md)), its only profile. Its checked-in
+instruction and block-gas corpus, provenance and regeneration command are in
+[`runtime/tests/VECTORS.md`](runtime/tests/VECTORS.md).
