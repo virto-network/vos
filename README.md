@@ -68,8 +68,8 @@ proposals live in the project's issues.
   - The guest programs, listed in [`programs.toml`](programs.toml):
     `default` (the default agent, the runtime as it comes) and
     `system-chips`, the chips most agents need, each with its wire types:
-    `representative`, `credentials`, `payments`, `credential-book`,
-    `device-book`; and `test-chips`.
+    `representative`, `credentials`, `personal`, `payments`, `homes`,
+    `credential-book`, `device-book`; and `test-chips`.
 - `support/`: standalone libraries the node side builds on.
   - [`vraft`](support/vraft/README.md): Raft consensus as a protocol core
     without I/O (`no_std`), and a deterministic simulator that checks it
@@ -90,8 +90,7 @@ proposals live in the project's issues.
 The rest of VOS lands from the `vos-core` branch, one change at a time.
 The docs here name parts of it, in backticks:
 
-- the rest of the agent framework: the personal and homes chips, and
-  `tools/jam`;
+- the rest of the agent framework: `tools/jam`;
 - the light node's library: `node/api`, `node/exec` and `node/light`,
   with `light-node.md` and `node-api.md`;
 - the full node: the rest of `node/`, `tools/jam-dev`, `tools/keeper` and
