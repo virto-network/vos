@@ -102,7 +102,6 @@ proposals live in the project's issues.
 The rest of VOS lands from the `vos-core` branch, one change at a time.
 The docs here name parts of it, in backticks:
 
-- the light node's suites (`node/light/tests`);
 - the full node: the rest of `node/`, `tools/jam-dev`, `tools/keeper` and
   `tools/kreivo`, with `docs/operations.md`;
 - the device's apps: the `vos.credential` facility (`node/light/android`),
@@ -138,9 +137,9 @@ Beside the tiers:
   program, the harnesses' and the agent programs) rebuild to the
   hashes pinned in `blobs.lock`.
 - `just repin`: every pin store written anew after a change that moves a
-  guest or a circuit (`blobs.lock`, the fixtures, the kit's lock file); at
-  a merge, run it instead of resolving pins by hand. The pin writers are
-  in no tier.
+  guest or a circuit (`blobs.lock`, the device programs' ids, the
+  fixtures, the kit's lock file); at a merge, run it instead of resolving
+  pins by hand. The pin writers are in no tier.
 
 **What a machine needs:**
 
