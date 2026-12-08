@@ -1,8 +1,10 @@
 [workspace]
 resolver = "3"
 members = [
+    "agent/wire",
     "agent/chip",
     "agent/chip-macros",
+    "agent/runtime",
     "support/vraft",
     "support/vnet",
     "pvm/runtime",
@@ -34,8 +36,10 @@ members = [
 # enables test features of the proving crates, which a root build would
 # unify.
 default-members = [
+    "agent/wire",
     "agent/chip",
     "agent/chip-macros",
+    "agent/runtime",
     "support/vraft",
     "support/vnet",
     "pvm/runtime",
@@ -66,6 +70,9 @@ exclude = [
     # Built with `cargo fuzz` (nightly flags, panic = abort).
     "proof/fuzz",
     "pvm/bench/guests",
+    # The agent's guest programs (`programs.toml`), whose crates name it
+    # as their workspace.
+    "agent/system-chips",
     # The wrap verifier's Wasm blob and its measuring runner: each its own
     # workspace, the blob verify-only for wasm32, the runner on wasmtime.
     "proof/wrap-verifier/wasm",
@@ -162,12 +169,20 @@ vos-anchor = { path = "pvm/anchor" }
 vos-pvm = { path = "pvm/runtime" }
 vos-pvm-compiler = { path = "pvm/compiler" }
 vos-pvm-program = { path = "pvm/program" }
+vos-wire = { path = "agent/wire" }
+# The system chips, as libraries: their wire types, for host code that
+# calls them (`agent/chip/README.md`).
+vos-credentials = { path = "agent/system-chips/credentials" }
+vos-payments = { path = "agent/system-chips/payments" }
+vos-credential-book = { path = "agent/system-chips/credential-book" }
+vos-device-book = { path = "agent/system-chips/device-book" }
 vos-abi = { path = "pvm/abi" }
 vos-agent-abi = { path = "agent/abi" }
 vos-tree = { path = "pvm/tree" }
 merkle-crdt = { path = "support/merkle-crdt" }
 vos-chip = { path = "agent/chip" }
 vos-chip-macros = { path = "agent/chip-macros" }
+vos-agent-runtime = { path = "agent/runtime" }
 
 # Stwo from the fork's `vos/wrap` branch: upstream `e1286720` with dashmap
 # optional, Poseidon252 behind a feature, and upstream's `74951f79`, which

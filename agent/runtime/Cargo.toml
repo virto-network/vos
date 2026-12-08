@@ -1,0 +1,15 @@
+[package]
+name = "vos-agent-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The agent runtime: refine and accumulate, the inner machines a chip runs in, the agent's host calls, and the entry points an agent program defines with it."
+
+[dependencies]
+lz4_flex = { version = "0.13", default-features = false, features = ["checked-decode"] }
+vos-pvm-program = { workspace = true }
+vos-pvm-precompiles = { workspace = true }
+vos-chip = { workspace = true }
+vos-tree = { workspace = true }
+vos-agent-abi = { workspace = true }
+vos-wire = { workspace = true }

@@ -64,6 +64,7 @@ skip = [
     { crate = "getrandom@0.2.17", reason = "amplify 4.9, rand_core 0.6, ring 0.17 and 8 more take 0.2.17; crypto-bigint 0.7, crypto-common 0.2, jobserver 0.1 and 10 more take 0.4.3." },
     { crate = "itertools@0.12.1", reason = "stwo 2.2, stwo-constraint-framework 2.2 take 0.12.1; derive-deftly-macros 1.14, tor-basic-utils 0.48, tor-cell 0.48 and 18 more take 0.15.0." },
     { crate = "itertools@0.14.0", reason = "mls-rs 0.57, mls-rs-codec 0.7, ratatui-core 0.1 and 2 more take 0.14.0; derive-deftly-macros 1.14, tor-basic-utils 0.48, tor-cell 0.48 and 18 more take 0.15.0." },
+    { crate = "lz4_flex@0.11.6", reason = "vos-pvm-bench 0.1 takes 0.11.6; vos-agent-runtime 0.1 takes 0.13.1." },
     { crate = "rand@0.8.6", reason = "ark-std 0.4, num-bigint-dig 0.8, phf_generator 0.11 and 4 more take 0.8.6; arti-client 0.48, num-bigint 0.5, pageant 0.2 and 20 more take 0.10.3." },
     { crate = "rand_core@0.6.4", reason = "crypto-bigint 0.5, crypto-common 0.1, elliptic-curve 0.13 and 9 more take 0.6.4; chacha20 0.10, crypto-bigint 0.7, crypto-common 0.2 and 28 more take 0.10.1." },
     { crate = "spin@0.9.9", reason = "flume 0.12, heapless 0.7, lazy_static 1.5 take 0.9.9; mls-rs 0.57 takes 0.10.1." },
@@ -74,7 +75,9 @@ skip = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# The fork the workspace pins: the Stwo prover.
+# The fork and the git crate the workspace pins: the Stwo prover and
+# cipher-clerk.
 allow-git = [
     "https://github.com/olanod/stwo",
+    "https://codeberg.org/Virto/CipherClerk.git",
 ]

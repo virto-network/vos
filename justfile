@@ -125,10 +125,10 @@ judge-wasm: build-wasm-blobs
 # The wrap verifier's Wasm blob, built as a runtime builds it, from the
 # fixed path (`_at-fixed-path`), `--locked` on its lock file (`just locks`).
 build-wasm-blobs:
-    just _at-fixed-path proof/wrap-verifier/wasm/blob --release --locked
+    just _at-fixed-path proof/wrap-verifier/wasm/blob build --release --locked
 
-# `cargo build` of the workspace at `dir` (from the repository's root) as
-# if the checkout were at `/tmp/vos-checkout`, a symbolic link to it held
+# `cargo <command>` in the workspace at `dir` (from the repository's root)
+# as if the checkout were at `/tmp/vos-checkout`, a symbolic link to it held
 # under a lock for the build. Cargo hashes a package outside its
 # workspace's root by its absolute path into its symbols, whose order
 # lays out the program's code: built from the fixed path, a guest whose
@@ -144,7 +144,7 @@ build-wasm-blobs:
 # builds from it, or left it) blocks this user's builds, and the recipe
 # names that user; build inside a private mount namespace that binds the
 # checkout at the fixed path instead.
-_at-fixed-path dir +args:
+_at-fixed-path dir command +args:
     #!/usr/bin/env bash
     set -euo pipefail
     fixed=/tmp/vos-checkout
@@ -164,7 +164,7 @@ _at-fixed-path dir +args:
     ln -sfn "$here" "$fixed"
     if [ "$(stat -c %U "$fixed")" != "$me" ] || [ "$(readlink "$fixed")" != "$here" ]; then echo "$fixed is not this user's link to $here" >&2; exit 1; fi
     cd "{{dir}}"
-    CARGO_INCREMENTAL=0 cargo build --manifest-path "$fixed/{{dir}}/Cargo.toml" {{args}}
+    CARGO_INCREMENTAL=0 cargo {{command}} --manifest-path "$fixed/{{dir}}/Cargo.toml" {{args}}
 
 # The proof fixtures under `proof/fixtures` (`proving.md` A.6), written
 # anew by their generator, `proof/prover/tests/kernel/fixtures.rs`: at a format bump,
@@ -177,7 +177,8 @@ fixtures:
 # Formatting: the workspace's, and each crate's it excludes.
 fmt-check:
     cargo fmt --all -- --check
-    for manifest in ([pvm/bench/guests proof/fuzz proof/wrap-verifier/wasm proof/kit] \
+    for manifest in (((open programs.toml | get program.crate) ++ \
+        [pvm/bench/guests proof/fuzz proof/wrap-verifier/wasm proof/kit]) \
         | each {|dir| glob $'($dir)/**/Cargo.toml' --exclude ['**/target/**'] } | flatten \
         | where {|manifest| open --raw $manifest \
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
@@ -206,7 +207,35 @@ clippy:
     cargo clippy -p vos-pvm-prover --features debug-internals --all-targets --quiet -- -D warnings
 
 # Where a guest program of `programs.toml` is built, its ELF named after it.
-program_elf := "agent/programs/target/riscv64em-vos/release/"
+program_elf := "agent/system-chips/target/riscv64em-vos/release/"
+
+# The agent's guest programs (`programs.toml`), each built alone in the
+# agent's guest workspace (`agent/system-chips`) with the workspace's nightly
+# for `pvm/guest`'s target.
+build-programs:
+    for program in (open programs.toml | get program) { just build-program $program.name }
+    cd agent/system-chips; cargo fetch --locked
+    touch agent/system-chips/target/riscv64em-vos/release/.built
+
+# One of the agent's guest programs, alone (`_program`).
+build-program package:
+    if "{{package}}" not-in (open programs.toml | get program.name) { error make { msg: "{{package}} is no program of programs.toml" } }
+    just _program agent/system-chips {{package}}
+
+# Package `package` of the guest workspace `dir` built as its program, from
+# the fixed path (`_at-fixed-path`), alone, its features never unified with
+# another's: its library built as a binary, the crate `no_main` and alone
+# given `vos_program`, under which its entry is emitted (a chip's, by
+# `#[messages]`). Its ELF is named after the package.
+_program dir package:
+    just _at-fixed-path {{dir}} rustc --release -p {{package}} --lib --crate-type bin \
+        --target ../../pvm/guest/riscv64em-vos.json -- -Zcrate-attr=no_main --cfg vos_program
+    let release = "{{dir}}/target/riscv64em-vos/release"; let built = ("{{package}}" | str replace -a "-" "_"); \
+        if $built != "{{package}}" { cp $"($release)/($built).elf" $"($release)/{{package}}.elf" }
+
+# The guest programs, each with its crate and its ELF (`programs.toml`).
+programs:
+    @open programs.toml | get program | each {|program| $"($program.name)  ($program.crate)  {{program_elf}}($program.name).elf" } | str join "\n"
 
 # The JAM statements service's program, `statement-service.elf`.
 build-statement-service: (_venue-guest "vos-statement-service" "statement-service" "pvm-guest")
@@ -217,19 +246,20 @@ build-statement-service: (_venue-guest "vos-statement-service" "statement-servic
 build-model-judge: (_venue-guest "vos-statement" "model-judge" "pvm-guest")
 
 # Every guest blob `blobs.lock` pins, its hash then its path from the
-# repository's root: the venue's programs and the wrap verifier's Wasm
-# blob. Each is hashed with its symbols and
+# repository's root: the venue's programs, the agent's guest programs
+# (`programs.toml`) and the wrap verifier's Wasm blob. Each is hashed with its symbols and
 # relocations stripped (the toolchain's `rust-objcopy`): an out-of-tree
 # workspace's symbol names hash its path dependencies' absolute paths
 # (cargo's `-C metadata`), so its symbol table differs between checkouts
-# while its code does not. The Wasm blob, whose code that hash orders, is
-# built from a fixed path
+# while its code does not. The agent's programs and the Wasm blob, whose
+# code that hash orders, are built from a fixed path
 # (`_at-fixed-path`).
 _blob-hashes:
     if ($env.CARGO_TARGET_DIR? | is-not-empty) { error make { \
         msg: "the blobs are hashed where the recipes build them: unset CARGO_TARGET_DIR" } }; \
         let fixed = ["target/riscv64em-vos/release/model-judge.elf" \
-        "target/riscv64em-vos/release/statement-service.elf" "proof/wrap-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm"]; \
+        "target/riscv64em-vos/release/statement-service.elf"] ++ (open programs.toml \
+        | get program.name | each {|name| $"{{program_elf}}($name).elf" }) ++ ["proof/wrap-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm"]; \
         let sysroot = (rustc --print sysroot | str trim); \
         let objcopy = ($sysroot | path join lib rustlib (rustc -vV | lines | parse "host: {host}" \
         | get host.0) bin rust-objcopy); let stripped = (mktemp -t); \
@@ -259,7 +289,7 @@ check-blob-roles:
     print $"the pinned blobs by role: ($harnesses | length) harnesses' linking the model judge, ($deployed | length) deployed, ($pinned | length) in all"
 
 # Every guest blob `blobs.lock` pins, built as `gate` builds it.
-build-blobs: build-model-judge build-statement-service build-wasm-blobs
+build-blobs: build-model-judge build-statement-service build-programs build-wasm-blobs
 
 # `blobs.lock` written anew from the blobs as built: after a change that
 # moves one, which the lock's diff then shows.
@@ -349,11 +379,13 @@ _forbidden +gates:
         [tools "-p vos-statement-service --features pvm-guest"] \
         [venue-model "-p vos-statement-service --features pvm-guest"] \
         [seeded-masks "--workspace"] \
+        [seeded-masks "--manifest-path agent/system-chips/Cargo.toml --workspace"] \
         [seeded-masks "--manifest-path proof/fuzz/Cargo.toml --locked"] \
         [seeded-masks "--manifest-path proof/wrap-verifier/wasm/run/Cargo.toml"] \
         [seeded-masks "--manifest-path proof/wrap-verifier/wasm/blob/Cargo.toml --locked"] \
         [debug-internals "--workspace"] \
         [debug-internals "-p vos-statement-service --features pvm-guest"] \
+        [debug-internals "--manifest-path agent/system-chips/Cargo.toml --workspace"] \
         [debug-internals "--manifest-path proof/wrap-verifier/wasm/run/Cargo.toml"] \
         [debug-internals "--manifest-path proof/wrap-verifier/wasm/blob/Cargo.toml --locked"] \
         [test-device-format "--workspace"] \
@@ -627,10 +659,11 @@ fuzz secs="60":
 # the forks it lists. A crate held in two versions fails but those the
 # file names with their reasons; yanked crates are warnings.
 # The advisory database is fetched; without a network it is the cached one.
-# Then the side workspaces' graphs, on their lock files: no advisory and no
-# other source there either (the root's ignores that match nothing there
-# allowed): the Wasm blob's, the fuzz targets' and the kit's tool's (`just
-# locks`) and the bench guests'. The Wasm runner's is held to its licences and sources
+# Then every other workspace's graph that keeps a lock file: no advisory
+# and no other source there either (the root's ignores that match nothing
+# there allowed): the Wasm blob's, the prover's fuzz targets' and the kit's
+# tool's (`just locks`), and the guest workspaces' (the system chips, the
+# bench guests). The Wasm runner's is held to its licences and sources
 # alone: it pins wasmtime at the version a Polkadot client runs the blob
 # under, which its measurements must match, and sc-allocator, whose
 # advisories, like wasmtime's, are that client's and reach no shipped code.
@@ -639,7 +672,8 @@ fuzz secs="60":
 # root's check holds.
 deny:
     cargo deny check --hide-inclusion-graph
-    for manifest in ([proof/wrap-verifier/wasm/blob/Cargo.toml proof/fuzz/Cargo.toml proof/kit/tool/Cargo.toml] \
+    for manifest in ([proof/wrap-verifier/wasm/blob/Cargo.toml proof/fuzz/Cargo.toml proof/kit/tool/Cargo.toml \
+        agent/system-chips/Cargo.toml] \
         ++ (glob pvm/bench/guests/*/Cargo.toml --exclude ['**/target/**'] | path relative-to $env.PWD)) { \
         cargo deny --locked --manifest-path $manifest check --hide-inclusion-graph -A advisory-not-detected advisories \
         sources }
@@ -682,6 +716,19 @@ check-layers:
     if ($outside | is-not-empty) { error make { msg: "a package depends on a path outside its layer" } }; \
     print $"no package under pvm/ depends on a path outside it, nor one under proof/ outside pvm/ and proof/: ($edges | get package | uniq | length) packages, ($local | length) path edges"
 
+# `programs.toml` and the agent's guest workspace (`agent/system-chips`) name
+# the same programs, each at its crate.
+check-programs:
+    let listed = (open programs.toml | get program | select name crate); \
+    let built = (cargo metadata --manifest-path agent/system-chips/Cargo.toml --no-deps --offline --format-version 1 \
+        | from json | get packages | each {|p| { name: $p.name, crate: ($p.manifest_path | path dirname \
+        | path relative-to $env.PWD) } }); \
+    let failures = ($listed | where {|p| $p not-in $built } | each {|p| $"programs.toml names ($p.name) at ($p.crate), which agent/system-chips does not build there" }) \
+        ++ ($built | where {|p| $p not-in $listed } | each {|p| $"agent/system-chips builds ($p.name) at ($p.crate), which programs.toml does not name" }); \
+    for failure in $failures { print -e $failure }; \
+    if ($failures | is-not-empty) { error make { msg: "programs.toml and agent/system-chips differ" } }; \
+    print $"programs.toml names the programs agent/system-chips builds: ($listed | length)"
+
 # The inner loop: formatting, then the lints and the tests of the packages
 # that differ from `base` and of every package depending on them
 # (`tools/gates/changed.nu`), each test in nextest's `default` profile,
@@ -711,7 +758,7 @@ check base="origin/master": fmt-check
 # suites that share their proofs in one process; the proof crate's library
 # tests, its native verifier's and its doc tests; the guests' heap peak;
 # the doc tests.
-gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-no-std check-no-leaks check-kit fuzz-replay fuzz-reach test-bench
+gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-kit fuzz-replay fuzz-reach test-bench build-programs
     cargo nextest run --profile gate --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-pvm-recursion --test recursion --test gates -- --test-threads=4 --skip wrap_files::
     cargo nextest run --profile gate -p vos-pvm-prover --lib --test verifier
