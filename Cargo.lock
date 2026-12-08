@@ -455,6 +455,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cipher-clerk"
+version = "0.4.0"
+source = "git+https://codeberg.org/Virto/CipherClerk.git?tag=v0.4.0#420617c5cebfb36f995dea2f85e8b1b3b79cc9a6"
+dependencies = [
+ "blake2",
+ "curve25519-dalek",
+ "zeroize",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1321,6 +1331,9 @@ name = "lz4_flex"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ef0d4ed8669f8f8826eb00dc878084aa8f253506c4fd5e8f58f5bce72ddb97e"
+dependencies = [
+ "twox-hash",
+]
 
 [[package]]
 name = "maybe-async"
@@ -2742,6 +2755,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-credentials"
+version = "0.1.0"
+dependencies = [
+ "vos-agent-abi",
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-wire",
+]
+
+[[package]]
+name = "vos-payments"
+version = "0.1.0"
+dependencies = [
+ "cipher-clerk",
+ "vos-chip",
+ "vos-pvm-precompiles",
+]
+
+[[package]]
 name = "vos-pvm"
 version = "0.1.0"
 dependencies = [
@@ -2975,6 +3007,27 @@ dependencies = [
  "vos-pvm-program",
  "vos-pvm-prover-testkit",
  "vos-statement",
+]
+
+[[package]]
+name = "vos-testkit"
+version = "0.1.0"
+dependencies = [
+ "blake2",
+ "lz4_flex 0.13.1",
+ "proptest",
+ "tempfile",
+ "vos-agent-abi",
+ "vos-chip",
+ "vos-credentials",
+ "vos-payments",
+ "vos-pvm",
+ "vos-pvm-compiler",
+ "vos-pvm-poseidon2",
+ "vos-pvm-precompiles",
+ "vos-pvm-program",
+ "vos-tree",
+ "vos-wire",
 ]
 
 [[package]]

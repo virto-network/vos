@@ -1,0 +1,5 @@
+# The workspace's nightly (the root's `rust-toolchain.toml`): this workspace
+# builds apart, for the PVM.
+[toolchain]
+channel = "nightly-2026-03-20"
+components = ["rust-src"]

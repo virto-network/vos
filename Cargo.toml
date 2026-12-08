@@ -5,6 +5,7 @@ members = [
     "agent/chip",
     "agent/chip-macros",
     "agent/runtime",
+    "agent/testkit",
     "support/vraft",
     "support/vnet",
     "pvm/runtime",
@@ -40,6 +41,7 @@ default-members = [
     "agent/chip",
     "agent/chip-macros",
     "agent/runtime",
+    "agent/testkit",
     "support/vraft",
     "support/vnet",
     "pvm/runtime",
@@ -70,6 +72,7 @@ exclude = [
     # Built with `cargo fuzz` (nightly flags, panic = abort).
     "proof/fuzz",
     "pvm/bench/guests",
+    "agent/test-chips",
     # The agent's guest programs (`programs.toml`), whose crates name it
     # as their workspace.
     "agent/system-chips",

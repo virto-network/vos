@@ -9,6 +9,7 @@
 default-filter = """
 not (package(vos-pvm-recursion) & (binary(recursion) | binary(gates)))
 & not (package(vraft) & binary(simulated))
+& not (package(vos-testkit) & binary(agent))
 """
 
 [profile.gate]

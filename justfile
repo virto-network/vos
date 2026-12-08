@@ -178,7 +178,7 @@ fixtures:
 fmt-check:
     cargo fmt --all -- --check
     for manifest in (((open programs.toml | get program.crate) ++ \
-        [pvm/bench/guests proof/fuzz proof/wrap-verifier/wasm proof/kit]) \
+        [agent/test-chips pvm/bench/guests proof/fuzz proof/wrap-verifier/wasm proof/kit]) \
         | each {|dir| glob $'($dir)/**/Cargo.toml' --exclude ['**/target/**'] } | flatten \
         | where {|manifest| open --raw $manifest \
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
@@ -205,6 +205,21 @@ clippy:
     cargo clippy -p merkle-crdt --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p vraft --lib --quiet -- -D warnings
     cargo clippy -p vos-pvm-prover --features debug-internals --all-targets --quiet -- -D warnings
+
+# The test chips of vos-chip, built with the workspace's nightly for
+# `pvm/guest`'s target, from the fixed path: some depend on crates
+# outside their workspace. The stamp it leaves (`.built`, as
+# `build-programs`') is what the testkit holds the sources to: a test
+# refuses guests older than their sources.
+# The testkit reads the workspace's sources with `cargo metadata
+# --offline`, which needs every platform's dependencies in the cache, not
+# only the guest target's that the build downloads: both recipes fetch
+# them before they stamp.
+build-test-chips:
+    for package in (cargo metadata --manifest-path agent/test-chips/Cargo.toml --no-deps --offline --format-version 1 \
+        | from json | get packages.name) { just _program agent/test-chips $package }
+    cd agent/test-chips; cargo fetch --locked
+    touch agent/test-chips/target/riscv64em-vos/release/.built
 
 # Where a guest program of `programs.toml` is built, its ELF named after it.
 program_elf := "agent/system-chips/target/riscv64em-vos/release/"
@@ -247,12 +262,13 @@ build-model-judge: (_venue-guest "vos-statement" "model-judge" "pvm-guest")
 
 # Every guest blob `blobs.lock` pins, its hash then its path from the
 # repository's root: the venue's programs, the agent's guest programs
-# (`programs.toml`) and the wrap verifier's Wasm blob. Each is hashed with its symbols and
+# (`programs.toml`), the wrap verifier's Wasm blobs and the test chips (the packages of
+# their workspace, so an ELF another branch left in its target is none). Each is hashed with its symbols and
 # relocations stripped (the toolchain's `rust-objcopy`): an out-of-tree
 # workspace's symbol names hash its path dependencies' absolute paths
 # (cargo's `-C metadata`), so its symbol table differs between checkouts
-# while its code does not. The agent's programs and the Wasm blob, whose
-# code that hash orders, are built from a fixed path
+# while its code does not. The agent's programs, the test chips and the
+# Wasm blobs, whose code that hash orders, are built from a fixed path
 # (`_at-fixed-path`).
 _blob-hashes:
     if ($env.CARGO_TARGET_DIR? | is-not-empty) { error make { \
@@ -260,10 +276,13 @@ _blob-hashes:
         let fixed = ["target/riscv64em-vos/release/model-judge.elf" \
         "target/riscv64em-vos/release/statement-service.elf"] ++ (open programs.toml \
         | get program.name | each {|name| $"{{program_elf}}($name).elf" }) ++ ["proof/wrap-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm"]; \
+        let chips = (cargo metadata --manifest-path agent/test-chips/Cargo.toml --no-deps --format-version 1 \
+        | from json | get packages.name | sort \
+        | each {|name| $"agent/test-chips/target/riscv64em-vos/release/($name).elf" }); \
         let sysroot = (rustc --print sysroot | str trim); \
         let objcopy = ($sysroot | path join lib rustlib (rustc -vV | lines | parse "host: {host}" \
         | get host.0) bin rust-objcopy); let stripped = (mktemp -t); \
-        for path in $fixed { with-env { LD_LIBRARY_PATH: ($sysroot \
+        for path in ($fixed ++ $chips) { with-env { LD_LIBRARY_PATH: ($sysroot \
         | path join lib) } { ^$objcopy --strip-all $path $stripped }; \
         print $"(open --raw $stripped | hash sha256)  ($path)" }; rm $stripped
 
@@ -272,7 +291,7 @@ _blob-hashes:
 # (`vos-statement`'s `model-judge`, whose pinned program and state its
 # input carries); `statement-service.elf`, the one deployed, links none
 # (`_forbidden`'s `venue-model` rows); every other line of `blobs.lock` is an agent
-# program (`programs.toml`) or a test actor, on the node side. A blob that
+# program (`programs.toml`) or a test chip, on the node side. A blob that
 # joins the lock joins one of these, or fails here.
 check-blob-roles:
     let judges = {|args| cargo tree ...($args | split row ' ') -e no-dev --target all -f '{p}|{f}' --prefix none | lines | any {|line| \
@@ -284,12 +303,12 @@ check-blob-roles:
     let deployed = [target/riscv64em-vos/release/statement-service.elf]; \
     let programs = (if ('programs.toml' | path exists) { open programs.toml | get program.name | each {|name| $"{{program_elf}}($name).elf" } } else { [] }); \
     let pinned = (open --raw blobs.lock | lines | where {|line| not ($line | str starts-with '#') and $line != '' } | each {|line| $line | split row '  ' | last }); \
-    let unknown = ($pinned | where {|path| $path not-in ($harnesses ++ $deployed ++ $programs) and not ($path | str starts-with 'agent/test-actors/') }); \
+    let unknown = ($pinned | where {|path| $path not-in ($harnesses ++ $deployed ++ $programs) and not ($path | str starts-with 'agent/test-chips/') }); \
     if ($unknown | is-not-empty) { error make { msg: $"blobs.lock pins blobs of no role: ($unknown | str join ', ')" } }; \
     print $"the pinned blobs by role: ($harnesses | length) harnesses' linking the model judge, ($deployed | length) deployed, ($pinned | length) in all"
 
 # Every guest blob `blobs.lock` pins, built as `gate` builds it.
-build-blobs: build-model-judge build-statement-service build-programs build-wasm-blobs
+build-blobs: build-model-judge build-statement-service build-programs build-wasm-blobs build-test-chips
 
 # `blobs.lock` written anew from the blobs as built: after a change that
 # moves one, which the lock's diff then shows.
@@ -389,6 +408,7 @@ _forbidden +gates:
         [debug-internals "--manifest-path proof/wrap-verifier/wasm/run/Cargo.toml"] \
         [debug-internals "--manifest-path proof/wrap-verifier/wasm/blob/Cargo.toml --locked"] \
         [test-device-format "--workspace"] \
+        [light-app "-p vos-light"] \
         [heap-peak "--workspace"] \
         [heap-peak "-p vos-statement --features pvm-guest"] \
         [heap-peak "-p vos-statement-service --features pvm-guest"] \
@@ -663,17 +683,18 @@ fuzz secs="60":
 # and no other source there either (the root's ignores that match nothing
 # there allowed): the Wasm blob's, the prover's fuzz targets' and the kit's
 # tool's (`just locks`), and the guest workspaces' (the system chips, the
-# bench guests). The Wasm runner's is held to its licences and sources
-# alone: it pins wasmtime at the version a Polkadot client runs the blob
-# under, which its measurements must match, and sc-allocator, whose
-# advisories, like wasmtime's, are that client's and reach no shipped code.
+# test chips, the bench guests). The Wasm runner's is held to its licences
+# and sources alone: it pins wasmtime at the version a Polkadot client runs
+# the blob under, which its measurements must match, and sc-allocator,
+# whose advisories, like wasmtime's, are that client's and reach no
+# shipped code.
 # The verifier kit's (`proof/kit/Cargo.lock`) is no workspace's here:
 # it is the root's pruned to what the kit links (`kit-lock`), which the
 # root's check holds.
 deny:
     cargo deny check --hide-inclusion-graph
     for manifest in ([proof/wrap-verifier/wasm/blob/Cargo.toml proof/fuzz/Cargo.toml proof/kit/tool/Cargo.toml \
-        agent/system-chips/Cargo.toml] \
+        agent/system-chips/Cargo.toml agent/test-chips/Cargo.toml] \
         ++ (glob pvm/bench/guests/*/Cargo.toml --exclude ['**/target/**'] | path relative-to $env.PWD)) { \
         cargo deny --locked --manifest-path $manifest check --hide-inclusion-graph -A advisory-not-detected advisories \
         sources }
@@ -734,8 +755,10 @@ check-programs:
 # (`tools/gates/changed.nu`), each test in nextest's `default` profile,
 # which leaves the heavy binaries out. The suites that prove (the proof
 # crate's but its native verifier's, and the bench's) are left to `gate`
-# and `slow`. The venues' refine programs are built when a package that
-# runs them is tested, for the statement's crates.
+# and `slow`. The guests are built when a package that runs them is
+# tested: the venues' refine programs for the statement's crates, the test
+# chips and the agent's programs for the testkit and every package
+# depending on it.
 check base="origin/master": fmt-check
     let changed = (nu tools/gates/changed.nu {{base}} | complete); \
         if $changed.exit_code != 0 { print -e $changed.stderr; error make { msg: "check: the changed packages could not be read" } }; \
@@ -745,6 +768,9 @@ check base="origin/master": fmt-check
         let tested = ($selected | where {|p| $p not-in [vos-pvm-prover vos-pvm-bench] }); \
         if ($tested | any {|p| $p in [vos-statement vos-statement-service] }) { \
         just build-model-judge build-statement-service }; \
+        let loaders = (cargo tree --workspace -i vos-testkit -e normal,build,dev --prefix none | lines \
+        | each {|line| $line | split row ' ' | first } | uniq); \
+        if ($tested | any {|p| $p in $loaders }) { just build-test-chips build-programs }; \
         let features = ([[package feature]; [vos-anchor vectors] [vos-statement fixtures]] | where package in $tested \
         | each {|row| $"($row.package)/($row.feature)" }); \
         let flags = if ($features | is-empty) { [] } else { [--features ($features | str join ',')] }; \
@@ -758,7 +784,7 @@ check base="origin/master": fmt-check
 # suites that share their proofs in one process; the proof crate's library
 # tests, its native verifier's and its doc tests; the guests' heap peak;
 # the doc tests.
-gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-kit fuzz-replay fuzz-reach test-bench build-programs
+gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
     cargo nextest run --profile gate --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-pvm-recursion --test recursion --test gates -- --test-threads=4 --skip wrap_files::
     cargo nextest run --profile gate -p vos-pvm-prover --lib --test verifier

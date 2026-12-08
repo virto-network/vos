@@ -1,0 +1,25 @@
+# The test chips, built for the PVM with the guest toolchain: `just
+# build-test-chips`, each crate's library built as its program. A crate is
+# one chip, a library other chips use (its state, handlers, workflows and
+# message types), whose program `#[messages]` emits; or a program of another
+# crate's chip, with another heap (`vos_chip::program!`).
+[workspace]
+members = [
+    "counter", "ledger", "poll", "caller", "tracker", "shop", "rounds", "kernels", "tainted", "bounds", "wide",
+    "bulky", "greedy", "reader", "balance", "shard", "device", "big", "huge", "lean", "compact", "ample", "roomy",
+]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+vos-chip = { path = "../chip" }
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+codegen-units = 1
