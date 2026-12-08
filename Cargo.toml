@@ -176,6 +176,8 @@ vos-wire = { path = "agent/wire" }
 # The system chips, as libraries: their wire types, for host code that
 # calls them (`agent/chip/README.md`).
 vos-credentials = { path = "agent/system-chips/credentials" }
+vos-personal = { path = "agent/system-chips/personal" }
+vos-homes = { path = "agent/system-chips/homes" }
 vos-payments = { path = "agent/system-chips/payments" }
 vos-credential-book = { path = "agent/system-chips/credential-book" }
 vos-device-book = { path = "agent/system-chips/device-book" }

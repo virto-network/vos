@@ -5,8 +5,10 @@
 mod common;
 mod credentialed;
 mod credentials;
+mod homes;
 mod hosts;
 mod messages;
+mod personal;
 mod pricing;
 mod reads;
 mod representative;

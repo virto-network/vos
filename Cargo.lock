@@ -2755,6 +2755,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-credential-book"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+]
+
+[[package]]
 name = "vos-credentials"
 version = "0.1.0"
 dependencies = [
@@ -2765,12 +2772,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-device-book"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+]
+
+[[package]]
+name = "vos-homes"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-personal",
+]
+
+[[package]]
 name = "vos-payments"
 version = "0.1.0"
 dependencies = [
  "cipher-clerk",
  "vos-chip",
  "vos-pvm-precompiles",
+]
+
+[[package]]
+name = "vos-personal"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-wire",
 ]
 
 [[package]]
@@ -3014,13 +3045,18 @@ name = "vos-testkit"
 version = "0.1.0"
 dependencies = [
  "blake2",
+ "ed25519-dalek",
  "lz4_flex 0.13.1",
  "proptest",
  "tempfile",
  "vos-agent-abi",
  "vos-chip",
+ "vos-credential-book",
  "vos-credentials",
+ "vos-device-book",
+ "vos-homes",
  "vos-payments",
+ "vos-personal",
  "vos-pvm",
  "vos-pvm-compiler",
  "vos-pvm-poseidon2",
