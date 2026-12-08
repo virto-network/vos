@@ -204,6 +204,7 @@ clippy:
     cargo clippy -p vos-pvm-recursion --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p merkle-crdt --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p vraft --lib --quiet -- -D warnings
+    cargo clippy -p vos-light --lib --quiet -- -D warnings
     cargo clippy -p vos-pvm-prover --features debug-internals --all-targets --quiet -- -D warnings
 
 # The test chips of vos-chip, built with the workspace's nightly for
@@ -376,6 +377,13 @@ check-blobs: build-blobs check-blob-roles
         msg: "the guest blobs are not blobs.lock's: `just repin` after a change that moves them" } }; \
         print $"every pinned guest blob is blobs.lock's: ($built | length) blobs"
 
+# The light node's client over arti (`vos-light`'s `tor` feature, arti
+# pinned exactly): clippy and the Tor policy. No network.
+test-light-tor:
+    cargo clippy -p vos-light --features tor --all-targets --quiet -- -D warnings
+    cargo clippy -p vos-light --features testing --all-targets --quiet -- -D warnings
+    cargo test -p vos-light --features tor --lib -- tor:: route::
+
 # The gates' table: by gate, each build `cargo tree <args>` resolves (its
 # normal and build edges, for every target). What a gate refuses in its
 # builds is read from the manifests, beside what it names: a package's
@@ -398,6 +406,7 @@ _forbidden +gates:
         [tools "-p vos-statement-service --features pvm-guest"] \
         [venue-model "-p vos-statement-service --features pvm-guest"] \
         [seeded-masks "--workspace"] \
+        [seeded-masks "-p vos-light"] \
         [seeded-masks "--manifest-path agent/system-chips/Cargo.toml --workspace"] \
         [seeded-masks "--manifest-path proof/fuzz/Cargo.toml --locked"] \
         [seeded-masks "--manifest-path proof/wrap-verifier/wasm/run/Cargo.toml"] \
@@ -449,11 +458,13 @@ _seeded-masks-unimplied:
 # the table's: the model venue (`venue-model`: `vos-statement`'s
 # `model-judge` in no build of the JAM statements service's program,
 # which the development tools' harnesses link),
+# the light node's app (`light-app`: the light library's own build holds
+# no `vos-testkit`),
 # and the guests' heap peak
 # (`heap-peak`: `vos-statement`'s and the JAM statements service's, a
 # measurement build's, in no workspace member's nor the venues' guests'
 # builds).
-check-no-leaks: (_forbidden "tools" "venue-model" "seeded-masks" "debug-internals" "test-device-format" "heap-peak") _seeded-masks-unimplied
+check-no-leaks: (_forbidden "tools" "venue-model" "seeded-masks" "debug-internals" "test-device-format" "light-app" "heap-peak") _seeded-masks-unimplied
     print "no test seam, debug output, test device format, heap peak, model venue or development tool in a production build"
 
 # The builds without std, for an embedded target on core and alloc
@@ -783,7 +794,8 @@ check base="origin/master": fmt-check
 # `gate` profile) but the suites that prove; the recursion AIR's
 # suites that share their proofs in one process; the proof crate's library
 # tests, its native verifier's and its doc tests; the guests' heap peak;
-# the doc tests.
+# the doc tests; then the light node's Tor client, outside the workspace's
+# default build.
 gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
     cargo nextest run --profile gate --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-pvm-recursion --test recursion --test gates -- --test-threads=4 --skip wrap_files::
@@ -791,6 +803,7 @@ gate: fmt-check clippy doc-check deny check-locks check-layers check-device-veri
     cargo test -p vos-pvm-prover --doc
     cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
     cargo test --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --features vos-anchor/vectors,vos-statement/fixtures --doc
+    just test-light-tor
 
 # The milestone tier, after `gate` (it holds the proving suites alone),
 # under a 12 GiB memory cap on a host for proving, e.g.
