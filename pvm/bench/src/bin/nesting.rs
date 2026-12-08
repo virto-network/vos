@@ -1,4 +1,4 @@
-//! Invocation overhead: the ledger chip hosted by the agent program as a
+//! Invocation overhead: the ledger chip hosted by the `agent` guest as a
 //! JAM inner machine (nested path) versus driven by the node directly
 //! (fast path), on the interpreter and the JIT, with a machine built per
 //! request (fresh), lent from the machine pool per request (pooled), or
@@ -193,7 +193,7 @@ fn native_batch(
     (batch, started.elapsed())
 }
 
-// ── Nested: the agent program hosts the chip ───────────────
+// ── Nested: the `agent` guest hosts the chip ───────────────
 
 fn read_u64(machine: &Machine, address: u64) -> u64 {
     let mut bytes = [0u8; 8];

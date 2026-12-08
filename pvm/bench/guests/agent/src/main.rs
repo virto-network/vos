@@ -1,4 +1,5 @@
-//! An agent program hosting the ledger chip as a JAM inner machine.
+//! A program hosting the ledger chip as a JAM inner machine, as the agent
+//! kernel hosts a chip.
 //!
 //! The first argument byte selects the run:
 //! - `N warm`: refine. Take inputs until exhausted, run each through the

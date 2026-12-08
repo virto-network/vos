@@ -38,7 +38,7 @@ must know of it is written here, and moves a program id when it changes:
 The Cargo rule above holds, but these read or build against the rest of
 the repository:
 
-- **Committed fixtures from agent programs:**
+- **Committed fixtures from chip programs:**
   `compiler/tests/fixtures/roomy.elf` is the `roomy` test chip's ELF
   (`agent/test-chips`, on the node side), built there and committed here;
   the directory's tests read the committed file alone.

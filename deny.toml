@@ -74,7 +74,9 @@ skip = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# The fork the workspace pins: the Stwo prover.
+# The fork and the git crate the workspace pins: the Stwo prover and
+# cipher-clerk.
 allow-git = [
     "https://github.com/olanod/stwo",
+    "https://codeberg.org/Virto/CipherClerk.git",
 ]

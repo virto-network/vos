@@ -1,7 +1,7 @@
 //! Standard-PVM program loading for the executor.
 //!
 //! Portable byte parsing and memory layout live in `vos-pvm-program`, shared
-//! with the compiler and guest agent runtimes. This module adds executor
+//! with the compiler and the agent kernel. This module adds executor
 //! opcode validation and the static host-call scan of a standard program.
 
 use alloc::vec::Vec;

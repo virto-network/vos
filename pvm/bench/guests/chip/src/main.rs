@@ -1,7 +1,7 @@
 //! A ledger chip for measuring invocation overhead.
 //!
 //! Runs as an inner machine. Its state calls exit to whoever hosts it: the
-//! agent program (nested path) or the node directly (fast path). It has no
+//! `agent` guest (nested path) or the node directly (fast path). It has no
 //! allocator, so a machine can be re-invoked from its entry after it halts.
 //!
 //! Request (32 bytes): op, 7 bytes padding, then three little-endian u64s.

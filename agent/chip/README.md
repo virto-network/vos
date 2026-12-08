@@ -55,10 +55,10 @@ also an ordinary library:
   without `std`. The host crates' path dependency carries the chip's
   dependencies into the host build, where they build as they do for the
   guest.
-- **Shared types stay below the chips:** what the agent runtime or a
+- **Shared types stay below the chips:** what the agent kernel or a
   node's ingress reads (the credential ring and the device kernels'
   claims, `vos_wire::credentials`) lives in `vos-wire`, which every side
-  depends on, never in a chip crate the runtime would depend on.
+  depends on, never in a chip crate the agent kernel would depend on.
 
 A host crate's lockfile pins the chip crate's dependencies for the host,
 the guest workspace's own lockfile pins them for the program.

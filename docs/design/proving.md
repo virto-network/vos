@@ -488,7 +488,7 @@ the window cadence) and the public fields a kernel declares.
   checking signers through `vos_anchor::venue`. Accepted program ids are
   constants changed by redeploy. A statement rides in its `Submit` item's
   payload and its proof as the item's extrinsic, since JAM-NP's CE 133
-  bounds a package at 204,802 bytes. A chip in the default agent cannot
+  bounds a package at 204,802 bytes. A chip in an agent cannot
   host it (`MAX_HANDLER_GAS` 100M, 512 KiB programs, 2 KiB messages, no
   preimage access).
 - **Chain clients are development tooling:** the JAM RPC and `jamt`

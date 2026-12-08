@@ -25,14 +25,14 @@ callsites) needs `core::sync::atomic`, which a width of 0 removes; with
 64 and no `a` extension LLVM lowers each atomic to a libcall, and the
 venue guests' runtime (`proof/statement/src/bin/guest/runtime.rs`)
 defines each as its plain counterpart, a PVM invocation being
-single-threaded. An agent program needs no atomics, and this target keeps
-them out of it. A guest
-outside the repository copies the first three files and builds with `cargo
-build --release --target riscv64em-vos.json`. The ELF becomes a standard
+single-threaded. The agent's guest programs need no atomics, and this
+target keeps atomics out of them. A guest outside the repository copies
+the first three files and builds with `cargo build --release --target
+riscv64em-vos.json`. The ELF becomes a standard
 program through `vos_pvm_compiler::link_elf_spi`.
 
 A guest whose bytes are pinned (`blobs.lock`, a program id) builds the
-same in every checkout: the agent programs trim their source paths
+same in every checkout: the agent's guest programs trim their source paths
 (`trim-paths`), the venue guests remap theirs, and a workspace whose path
 dependencies lie outside its root builds from a fixed path, the
 justfile's `_at-fixed-path` (`proof/README.md`, "Pins, and

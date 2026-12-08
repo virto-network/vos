@@ -92,7 +92,7 @@ last:
 
 | Pin | Holds | Written by | Checked by | Tier |
 |---|---|---|---|---|
-| `blobs.lock` | every guest blob's SHA-256, stripped: the JAM statements service's program (`statement-service.elf`, deployed), the harnesses' programs (`model-judge.elf` and the wrap verifier's Wasm blob, deployed nowhere) and, on the node side, the agent programs and the test chips | `just blobs-lock` | `just check-blobs` | `gate` |
+| `blobs.lock` | every guest blob's SHA-256, stripped: the JAM statements service's program (`statement-service.elf`, deployed), the harnesses' programs (`model-judge.elf` and the wrap verifier's Wasm blob, deployed nowhere) and, on the node side, the agent's guest programs and the test chips | `just blobs-lock` | `just check-blobs` | `gate` |
 | `proof/recursion/src/constants.rs` | the fold circuit's hash, `H_FOLD` | `VOS_PINS=write` on `vos-pvm-recursion`'s `recursion` test's `constants::` | the same test, and `vos-kernel-tests`' `constants::` under both of the prover's feature sets | `gate`; `slow` (`test-proof`) |
 | `node/kernel-tests/src/constants.rs` | the known programs' ids, of the test chips' kernels | `VOS_PINS=write` on `vos-kernel-tests`' `constants::`, from the test chips | the same test | `slow` (`test-proof`), on the node side |
 | `proof/fixtures` | the golden fixtures: segment proofs and their patches, the wrap's proofs, the statements' cases | `just fixtures` | `the_fixtures_are_the_generators`: every file the generator's bytes, and no file it does not make | `slow` (`test-proof`) |
@@ -174,10 +174,10 @@ Two things a pin depends on that are not in the source:
 - **The checkout's path.** Cargo hashes a package outside its workspace's
   root by its absolute path into its symbols, whose order lays out a
   program's code. The guests whose path dependencies lie outside their
-  workspace (the agent programs, the test chips, the Wasm blob) are
+  workspace (the agent's guest programs, the test chips, the Wasm blob) are
   built through the justfile's `_at-fixed-path`, as if the checkout were
   at `/tmp/vos-checkout`; the venue guests remap their paths instead
-  (`_venue-guest`); the agent programs also trim theirs
+  (`_venue-guest`); the agent's guest programs also trim theirs
   (`trim-paths`). So a blob is the same bytes from any checkout.
 - **The shape policy** (`vos_abi::records::Shape::POLICY`): the version
   of `vos_pvm_compiler::shape`'s choice of a kernel's classes and each
