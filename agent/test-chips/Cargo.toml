@@ -6,8 +6,8 @@
 [workspace]
 members = [
     "counter", "ledger", "poll", "caller", "tracker", "shop", "rounds", "kernels", "tainted", "bounds", "wide",
-    "bulky", "greedy", "window", "reader", "accounts", "balance", "shard", "device", "device-next", "chip-device",
-    "personal-next", "big", "huge", "lean", "compact", "ample", "roomy", "notes", "device-book-next",
+    "bulky", "greedy", "window", "reader", "accounts", "balance", "shard", "device", "device-next", "chip-device", "gated",
+    "personal-next", "door", "big", "huge", "lean", "compact", "ample", "roomy", "notes", "device-book-next",
 ]
 resolver = "3"
 

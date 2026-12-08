@@ -1,0 +1,10 @@
+[package]
+name = "door"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+gated = { path = "../gated" }
+vos-chip = { workspace = true }

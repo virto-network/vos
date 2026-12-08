@@ -2,9 +2,9 @@ set shell := ["nu", "-c"]
 
 # The pinning tests write their pins under `VOS_PINS=write` and hold them
 # otherwise. No recipe inherits it: the recipes that write pins (`repin`,
-# `repin-proof`, `fixtures`, each in no tier) set it on their own lines, so
-# a `VOS_PINS=write` left in the caller's environment cannot turn a gate's
-# check into a rewrite.
+# `repin-proof`, `fixtures`, `conformance`, each in no tier) set it on
+# their own lines, so a `VOS_PINS=write` left in the caller's environment
+# cannot turn a gate's check into a rewrite.
 unexport VOS_PINS
 
 default:
@@ -13,8 +13,8 @@ default:
 # The gates are three tiers, `check`, `gate` and `slow`, each named for
 # when it runs (README.md, "Build and test"; each recipe says what it
 # runs). Outside every tier, on purpose: the pin writers (`repin`,
-# `repin-proof`, `fixtures`, `blobs-lock`, `locks`, `kit-lock`), the
-# benches or a release (`vendor-verifier`).
+# `repin-proof`, `fixtures`, `conformance`, `blobs-lock`, `locks`,
+# `kit-lock`), the benches or a release (`vendor-verifier`).
 
 # A guest build for the PVM: the statement's target, its standard library
 # built from source. Every guest and blob build sets `CARGO_INCREMENTAL` to
@@ -196,6 +196,14 @@ _at-fixed-path dir command +args:
 fixtures:
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-prover --test kernel fixtures::the_fixtures_are_the_generators }
 
+# The conformance vectors of Kreivo's spaces pallet and the mutation lists
+# (`tools/kreivo/conformance`, `tools/kreivo/README.md` §6), written anew by the
+# reference mock (`tools/kreivo`) over the golden fixtures: after a
+# change of the design, the mock or the fixtures. `gate` refuses vectors
+# the mock does not write.
+conformance:
+    with-env { VOS_PINS: "write" } { cargo test -p vos-kreivo conformance::the_vectors_are_the_generators }
+
 # The tests run on mimalloc as the node's binary does, and as it does with
 # transparent huge pages off.
 export MIMALLOC_ALLOW_THP := "0"
@@ -210,22 +218,22 @@ fmt-check:
         | str contains '[package]' }) { cargo fmt --manifest-path $manifest -- --check }
 
 # The docs: rustdoc without a warning (a broken link, a link from a public
-# doc to a private item among them; the model venue's with its feature,
-# vraft's with its simulator, the `sim` feature), and
+# doc to a private item among them; the model venue's and Kreivo's mock
+# with their features, vraft's with its simulator, the `sim` feature), and
 # `tools/gates/docs.nu`: `proof/SECURITY.md`'s paths exist and place every
 # production crate and name every fuzz target, the docs' relative links
 # resolve, `wrap.proof`'s length and the Stwo pin are given as they are.
 doc-check:
     nu tools/gates/docs.nu
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc --workspace --no-deps --quiet }
-    with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vos-venue --features model --no-deps --quiet }
+    with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vos-venue -p vos-kreivo --features vos-venue/model,vos-kreivo/kreivo-mock --no-deps --quiet }
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vraft --features sim --no-deps --quiet }
 
 # The lints of every feature set the gates build: the workspace's, the
-# proof crate's debug outputs, the model venue, and the libraries alone
-# where their tests turn features on. The venue crates' own rules
-# (`clippy.toml` in `proof/statement` and `node/venue`) ban the calls that
-# restate an anchor
+# proof crate's debug outputs, the model venue and Kreivo's mock, and the
+# libraries alone where their tests turn features on. The venue crates'
+# own rules (`clippy.toml` in `proof/statement`, `node/venue` and
+# `tools/kreivo`) ban the calls that restate an anchor
 # rule.
 clippy:
     cargo clippy --workspace --all-targets --quiet -- -D warnings
@@ -237,6 +245,7 @@ clippy:
     cargo clippy -p vos-light --lib --quiet -- -D warnings
     cargo clippy -p vos-pvm-prover --features debug-internals --all-targets --quiet -- -D warnings
     cargo clippy -p vos-venue --features model --all-targets --quiet -- -D warnings
+    cargo clippy -p vos-kreivo --features kreivo-mock --all-targets --quiet -- -D warnings
     just clippy-prover
 
 # The node with the masked prover (`prover`): it builds and lints clean.
@@ -374,10 +383,10 @@ blobs-lock: build-blobs
 #    (the heavy gates' counts and the node's,
 #    `node/kernel-tests/tests/counts.txt`, are a proving run's: `just
 #    repin-proof`);
-# 5. the lock `check-kit` builds the kit on, `proof/kit/Cargo.lock`
+# 5. the conformance vectors over them, `tools/kreivo/conformance`
+#    (`conformance`);
+# 6. the lock `check-kit` builds the kit on, `proof/kit/Cargo.lock`
 #    (`kit-lock`).
-# The conformance vectors the kit carries (`tools/kreivo/conformance`)
-# are written on the node side, by the reference mock.
 # Before them, the side workspaces' lock files (`locks`), which the Wasm
 # blob is built on.
 # The pinning tests write under `VOS_PINS=write` what moved, and are run
@@ -399,10 +408,11 @@ repin: locks blobs-lock
     with-env { VOS_PINS: "write" } { cargo test -p vos-statement --features fixtures --test fixtures every_fixture_is_judged_on_the_jam_only_host_as_recorded -- --exact }
     with-env { VOS_PINS: "write" } { cargo test -p vos-statement-service --test service a_140_kib_extrinsic_is_read_as_the_proof -- --exact }
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion masked::the_masked_wrap_verifies_on_the_jam_only_host -- --exact }
+    just conformance
     just kit-lock
     let moved = (git status --porcelain -- blobs.lock node/light/tests/device.pins \
         proof/recursion/src/constants.rs node/kernel-tests/src/constants.rs proof/fixtures \
-        proof/counts.txt \
+        proof/counts.txt tools/kreivo/conformance \
         proof/kit/Cargo.lock proof/wrap-verifier/wasm/blob/Cargo.lock proof/fuzz/Cargo.lock proof/kit/tool/Cargo.lock \
         node/kernel-tests/tests/counts.txt | lines); \
         if ($moved | is-empty) { print "repin: every pin store is this tree's already" } else { print "repin: moved"; \
@@ -424,6 +434,14 @@ check-blobs: build-blobs check-blob-roles
         msg: "the guest blobs are not blobs.lock's: `just repin` after a change that moves them" } }; \
         print $"every pinned guest blob is blobs.lock's: ($built | length) blobs"
 
+# The onion's ports and the SSH relay's caps on the `tor` feature (arti,
+# pinned exactly): clippy, and the
+# gateway's tests, the flood of junk proven calls held to the caps among
+# them. No network: the onion's streams are made in process.
+test-gateway-onion: build-test-chips build-programs
+    cargo clippy -p vos-gateway --features tor --all-targets --quiet -- -D warnings
+    cargo test -p vos-gateway --features tor
+
 # The light node's client over arti (`vos-light`'s `tor` feature, arti
 # pinned exactly): clippy, the
 # Tor policy, and the client against an in-process gateway, its capture
@@ -434,6 +452,13 @@ test-light-tor:
     cargo clippy -p vos-light --features testing --all-targets --quiet -- -D warnings
     cargo test -p vos-light --features testing --test space
     cargo test -p vos-light --features tor --lib -- tor:: route::
+
+# The gateway's SSH port and its `vos-api` subsystem (`vos-gateway`'s
+# `ssh` feature), on s4-server, a dependency built apart from the default
+# workspace build.
+test-gateway-ssh: build-test-chips build-programs
+    cargo clippy -p vos-gateway --features ssh --all-targets --quiet -- -D warnings
+    cargo test -p vos-gateway --features ssh
 
 # The gates' table: by gate, each build `cargo tree <args>` resolves (its
 # normal and build edges, for every target). What a gate refuses in its
@@ -514,8 +539,9 @@ _seeded-masks-unimplied:
     if (open proof/prover/Cargo.toml | get features.debug-internals | any {|feature| $feature | str contains 'seeded-masks' }) { error make { msg: "debug-internals implies seeded masks" } }
 
 # Every `check-no-*` gate below, each build resolved once, and more of
-# the table's: the model venue (`venue-mock`: `vos-venue`'s `model` on no
-# normal or build edge of any workspace member; `venue-model`: that and
+# the table's: the model venue (`venue-mock`: `vos-venue`'s `model` and
+# Kreivo's mock, `kreivo-mock`, on no normal or build edge of any
+# workspace member; `venue-model`: those and
 # `vos-statement`'s `model-judge` in neither the node nor the JAM
 # statements service's program, which the development tools' harnesses
 # link), the light node's app (`light-app`: the light library's own build
@@ -878,8 +904,9 @@ check base="origin/master": fmt-check
 # harness, which nextest cannot list; the recursion AIR's
 # suites that share their proofs in one process; the proof crate's library
 # tests, its native verifier's and its doc tests; the guests' heap peak;
-# the doc tests; then the light node's Tor client, outside the workspace's
-# default build, and the reads at a cut.
+# the doc tests; then the suites outside the workspace's default build
+# (the gateway's onion and SSH ports, the light node's Tor
+# client) and the reads at a cut.
 gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
     cargo nextest run --profile gate --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-light --test crash
@@ -888,7 +915,9 @@ gate: fmt-check clippy doc-check deny check-locks check-layers check-device-veri
     cargo test -p vos-pvm-prover --doc
     cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
     cargo test --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures --doc
+    just test-gateway-onion
     just test-light-tor
+    just test-gateway-ssh
     just test-reads
 
 # The milestone tier, after `gate` (it holds the proving suites alone),

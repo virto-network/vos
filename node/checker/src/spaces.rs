@@ -1,0 +1,174 @@
+//! Spaces of nodes in one process, the free ports a space's nodes, in
+//! one process or not, take, and the hold on a port while its node is
+//! down.
+
+use std::collections::BTreeSet;
+use std::net::{SocketAddr, UdpSocket};
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use vos_node::{Config, Node, Space, SpaceNode};
+use vos_wire::peer::NodeNumber;
+
+use crate::Random;
+
+/// How long a test of nodes in one process waits for them to settle: a
+/// loaded host's leader may take most of 20 s to take calls.
+pub const IN_PROCESS_WAIT: Duration = Duration::from_secs(30);
+
+/// Wait until `done`, as long as a test of nodes in one process waits for
+/// them to settle.
+#[track_caller]
+pub fn wait_in_process(what: &str, done: impl FnMut() -> bool) {
+    crate::wait_until(what, IN_PROCESS_WAIT, done);
+}
+
+/// The key a node's first open at `dir` makes.
+fn node_key(dir: &Path, agent: &[u8]) -> [u8; 32] {
+    let node = Node::open(dir, Config::new(agent.to_vec())).unwrap();
+    let key = node.id().0;
+    node.shutdown();
+    key
+}
+
+/// The space of the nodes whose data directories are `dirs`, numbered
+/// from 1: each node's key is the one a first open of its directory makes,
+/// its peer address a free UDP port, and its contact the one `contact`
+/// names.
+pub fn space<P: AsRef<Path>>(
+    agent: &[u8],
+    dirs: &[P],
+    contact: impl Fn(NodeNumber) -> String,
+) -> Space {
+    let nodes = dirs
+        .iter()
+        .zip(1..)
+        .map(|(dir, number)| SpaceNode {
+            number,
+            key: node_key(dir.as_ref(), agent),
+            peer: SocketAddr::from(([127, 0, 0, 1], free_udp_port())),
+            contact: contact(number),
+        })
+        .collect();
+    Space::new(nodes).unwrap()
+}
+
+/// Node `number` opened at `dir`, on a config `config` makes for each try:
+/// a restarted node binds its peer address again once its last run has
+/// let it go.
+pub fn open_node(number: NodeNumber, dir: &Path, mut config: impl FnMut() -> Config) -> Node {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        match Node::open(dir, config()) {
+            Ok(node) => return node,
+            Err(vos_node::Error::Data(error))
+                if Instant::now() < until && error.contains("in use") =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("node {number}: {error:?}"),
+        }
+    }
+}
+
+/// A free local UDP port, below the range the system gives out for
+/// outgoing connections: a node restarted takes its ports again, and a
+/// connection made meanwhile must not have taken one.
+pub fn free_udp_port() -> u16 {
+    free_port(
+        |port| UdpSocket::bind(("127.0.0.1", port)).is_ok(),
+        || UdpSocket::bind("127.0.0.1:0").unwrap().local_addr(),
+    )
+}
+
+/// A port below the outgoing range that `free` says is free, or else the
+/// one `any` takes; never one this process handed out before, which a
+/// node down may be about to take again.
+fn free_port(free: impl Fn(u16) -> bool, any: impl Fn() -> std::io::Result<SocketAddr>) -> u16 {
+    // The generator's state, shared by the threads of this process.
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    static HANDED_OUT: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+    let claim = |port: u16| HANDED_OUT.lock().unwrap().insert(port);
+    let lowest_ephemeral = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range")
+        .ok()
+        .and_then(|range| range.split_whitespace().next()?.parse::<u16>().ok())
+        .unwrap_or(32_768);
+    // Never a privileged port.
+    let (low, high) = ((lowest_ephemeral / 2).max(1024), lowest_ephemeral);
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |since| since.as_nanos() as u64)
+        ^ u64::from(std::process::id()) << 32;
+    for _ in 0..if high > low { 1000 } else { 0 } {
+        // One step of the generator, taken whole: no two threads draw the
+        // same port.
+        let mut drawn = 0;
+        STATE
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |state| {
+                let mut random = Random(if state == 0 { seed | 1 } else { state });
+                drawn = random.draw();
+                Some(drawn)
+            })
+            .expect("a step");
+        let port = low + (drawn % u64::from(high - low)) as u16;
+        if claim(port) && free(port) {
+            return port;
+        }
+    }
+    // No room below that range: any port the system gives.
+    (0..1000)
+        .map(|_| any().unwrap().port())
+        .find(|port| claim(*port))
+        .expect("a port not handed out before")
+}
+
+/// A local port held while the node that binds it is down, so that no
+/// other socket, of this process or another, takes it before the node
+/// comes back. Dropping it lets the port go, as a node's start does just
+/// before the node binds it.
+pub struct HeldPort {
+    _socket: UdpSocket,
+}
+
+impl HeldPort {
+    /// UDP `address`, held by a socket bound to it that never reads: what
+    /// arrives is lost, as at a node that is down. It is taken once a
+    /// moment's bind elsewhere, such as another process's probe for a free
+    /// port, lets it go.
+    #[track_caller]
+    pub fn udp(address: SocketAddr) -> Self {
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            match UdpSocket::bind(address) {
+                Ok(socket) => return Self { _socket: socket },
+                Err(_) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+                Err(error) => panic!("{address} could not be held: {error}"),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_port_is_handed_out_twice() {
+        let ports: Vec<u16> = (0..200).map(|_| free_udp_port()).collect();
+        let distinct: BTreeSet<u16> = ports.iter().copied().collect();
+        assert_eq!(distinct.len(), ports.len());
+    }
+
+    /// While held, a UDP port takes no other socket; let go of, it is held
+    /// again, through another process's moment's probe of it.
+    #[test]
+    fn a_held_udp_port_takes_no_other_socket() {
+        let address = SocketAddr::from(([127, 0, 0, 1], free_udp_port()));
+        let held = HeldPort::udp(address);
+        assert!(UdpSocket::bind(address).is_err());
+        drop(held);
+        drop(HeldPort::udp(address));
+    }
+}
