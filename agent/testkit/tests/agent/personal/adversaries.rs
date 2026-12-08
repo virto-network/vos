@@ -1,5 +1,5 @@
 //! The device set's rules property-tested against the adversaries of
-//! `light-node.md` §8 (A3, A4, A14, D3), each a strategy over the calls it
+//! `light-node.md` §3.5 (A3, A4, A14, D3), each a strategy over the calls it
 //! may send, in any order and at any batch time, on a test home's policy
 //! (a day a minute):
 //! - one holding an active device and its biometric, who may also pair

@@ -438,7 +438,7 @@ credential guards the methods of the agent its chip lives in.
     of the caller's person (`NotYours` otherwise), its own included;
   - no query answers a person; the registrar and the space's operators,
     who read the rows and the calls' digests, link a person's devices
-    (`light-node.md` §8.8 L7). A re-founding's `enroll_many` re-seeds
+    (`light-node.md` §3.8, L7). A re-founding's `enroll_many` re-seeds
     members, not persons.
 - **Queries,** any caller: `feed(from)` and `feed_after(root)` → a page of
   the tree's writes (at most 48 KiB) and the feed's length, from the

@@ -1,6 +1,6 @@
 # vos-scale: the scale test's harness
 
-`vos-scale` runs the scale test (`docs/design/core-model.md` §14, "The
+`vos-scale` runs the scale test (`docs/design/core-model.md` §14.1, "The
 scale test", which defines its targets T1–T6) on a LAN's machines. It
 runs on one machine, the coordinator, and reaches every other host over
 ssh. An `inventory.toml` drives it, with one `[[host]]` entry for each

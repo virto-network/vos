@@ -1,6 +1,6 @@
 //! The device group (`light-node.md` §3.4) against `Personal` in a home:
 //! phones paired and confirming one group, their keys and scope ids the
-//! same; and the gate's adversaries, each a `light-node.md` §8 scenario:
+//! same; and the gate's adversaries, each a `light-node.md` scenario:
 //! a committer encrypting garbage to an awake device (A16) and to a
 //! sleeping one, a commit that is no admin call (A23), operations and
 //! commits without valid evidence (B6), two attackers removed by one

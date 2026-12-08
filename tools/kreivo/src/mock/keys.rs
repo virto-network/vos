@@ -1,4 +1,4 @@
-//! The pallet's raw storage keys (`spaces-pallet.md` §5, §9):
+//! The pallet's raw storage keys (`tools/kreivo/README.md` §4, §5):
 //! `twox128("Spaces") ++ twox128(item) ++` each key part under its pinned
 //! hasher, the part SCALE-encoded.
 

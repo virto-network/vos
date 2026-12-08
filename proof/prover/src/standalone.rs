@@ -55,7 +55,7 @@ use crate::proof::{MAX_PROOF_LOG_SIZE, Proof};
 /// for a single segment verified alone, where nothing else bounds its
 /// initial timestamp. The leaf circuit does not range-check the
 /// timestamp's bytes; it rests on the fold chain's induction instead
-/// (`vos_pvm_recursion::leaf`, `docs/design/open.md`).
+/// (`vos_pvm_recursion::leaf`; `proof/SECURITY.md`, "The leaf's binding").
 pub const TIMESTAMP_BOUND: u64 = 1 << 28;
 
 /// Verify a segment proof against its program's preprocessed root,

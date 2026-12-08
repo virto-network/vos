@@ -13,7 +13,7 @@
 //! The client does not judge an anchor: the pallet does, by the venue
 //! rules (`vos_anchor::venue`), and the client maps its answer onto the
 //! leader's [`AnchorOutcome`] by one table (`send::outcome`,
-//! `spaces-pallet.md` §9). It answers an anchor from its last read: not
+//! `tools/kreivo/README.md` §5). It answers an anchor from its last read: not
 //! yet while it has not read the space, the space is not registered or
 //! anchors are paused; stopped while the space is not active; unlisted
 //! while the space does not list the signer; never for a window the venue
@@ -59,7 +59,7 @@ pub struct Options {
     pub block_ms: u64,
     /// The most one submit takes of the paying space's sovereign account:
     /// `SubmitDeposit` and a fee's bound, 1.5 UNIT at the design's
-    /// suggested values (`spaces-pallet.md` §4).
+    /// suggested values (`tools/kreivo/README.md` §4).
     pub per_submit: Balance,
     /// The funding alert: the sovereign account's free balance below this
     /// many submits.

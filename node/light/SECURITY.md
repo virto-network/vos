@@ -64,7 +64,7 @@ searched for the secret by its `tests/leaks.rs`.
   replayed by an install; one that is invalid (a frame no device records,
   a run that fails where its issuing device's was done) is quarantined,
   never applied, and listed with its author for the chrome
-  (`light-node.md` §8, C1). So no node stops the scope's sync, and garbage
+  (`light-node.md` §2.1, C1). So no node stops the scope's sync, and garbage
   that opens correctly writes nothing. What a device wrote validly before
   it was found out stays; the remedy is removing the device.
 - **Reads filter, never unapply:** an author that equivocated, and one
@@ -94,7 +94,7 @@ searched for the secret by its `tests/leaks.rs`.
   (the naming secret and every confirmed epoch's scope keys), all in the
   store's `group` keyspace. The client wraps the directory under a key
   usable after the first unlock and keeps it out of backups
-  (`light-node.md` §3.5, §8 A11); whoever reads the store reads every
+  (`light-node.md` §3.5, A11); whoever reads the store reads every
   scope's data, past and present (no forward secrecy for history, by
   design).
 - **It holds no admin key and no sync key:** commits and votes are signed
@@ -147,7 +147,7 @@ searched for the secret by its `tests/leaks.rs`.
   most three times (`StaleHead` or `Settling` each a new prompt); once the
   log holds its commit, the call it keeps for the evidence is the one the
   log holds. What is left is withholding: a device that has not yet read
-  a veto or a void can be shown the log without it (`light-node.md` §8,
+  a veto or a void can be shown the log without it (`light-node.md` §3.5,
   B8), and a device shown a fork that hides the call it copies is the
   writers' views' case (B4).
 - **The agent's delays are the claim's:** the claim's `Configured` sets
@@ -225,7 +225,7 @@ searched for the secret by its `tests/leaks.rs`.
   ephemeral agreement, XChaCha20-Poly1305, the agent's identity bound),
   `R2` at the agent, released only to a matured restore's device. The kit
   alone opens `R1`; the operators alone hold `R2`; together they read
-  every key the recovery scope holds (`light-node.md` §8, D3).
+  every key the recovery scope holds (`light-node.md` §3.5, D3).
 - **`R` rotates at every removal:** the device that commits a matured
   removal draws a new `R`, seals its `R1` to each of the kit's keys (no
   kit holder needed) and hands its `R2` to the agent in the commit's
@@ -338,7 +338,7 @@ searched for the secret by its `tests/leaks.rs`.
 - **The tree is kept whole from the credential chip's feed**
   (`TreeKeeper`): every write of the tree, read in order a page at a
   time, the member's path computed on the device. A feed query names the
-  keeper's place in the feed, nothing of the member's, and is signed by a
+  root the keeper holds, nothing of the member's, and is signed by a
   key drawn for it alone; the client sends it on the space's feed
   connection, which carries reads alone. So no node or gateway learns
   which leaf is the member's, and every proof is against the newest root
@@ -440,7 +440,7 @@ not (`light-node.md` §6.2–§6.7).
 - **The onion set's refresh is the gateway's word:** a usable set (one to
   sixteen onions, each once) read from the registrar through the pinned
   set replaces it, as unsigned as any answer the gateway relays
-  (`light-node.md` §8, H5). A gateway could steer a device to onions it
+  (`light-node.md` §6.1, H5). A gateway could steer a device to onions it
   controls; the SSH host keys come with the same answer.
 - **arti's state is the app's:** arti's state and directory cache in the
   app's private directory, made private if missing; arti checks its
@@ -453,7 +453,7 @@ not (`light-node.md` §6.2–§6.7).
   the idle timer, and refuses every request until woken.
 - **Plain bridges only:** a pasted line naming a pluggable transport is
   refused, so a network that blocks Tor by inspection blocks the
-  anonymous calls and the personal space, which wait (`light-node.md` §8, H2).
+  anonymous calls and the personal space, which wait (`light-node.md` §6.5, H2).
 - **Rendezvous are counted** (`Client::opened`): each hour's onion
   connections by purpose, the foreground's apart from the background's,
   so a phone shows what its schedule costs (the bound: at most 30 an hour
@@ -501,7 +501,7 @@ What going over the onion changes for a device (`light-node.md` §6.7):
 ## The personal space's limits
 
 What the personal agent and the device's keys leave open by design
-(`light-node.md` §8; the home's side is `node/SECURITY.md`'s):
+(`light-node.md` §3.4–§3.10; the home's side is `node/SECURITY.md`'s):
 
 - **After first unlock** the sync key and the MLS state work while the
   screen is locked, so a thief who keeps a stolen phone powered and runs

@@ -1,4 +1,4 @@
-//! A plain-Rust model of Kreivo's spaces pallet (`spaces-pallet.md` §4–§8),
+//! A plain-Rust model of Kreivo's spaces pallet (`tools/kreivo/README.md` §4),
 //! not a FRAME pallet: the reference the conformance vectors are generated
 //! from, and the chain the Kreivo client is tested against.
 //!

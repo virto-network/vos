@@ -1,5 +1,5 @@
-//! The pallet's types as SCALE encodes them (`spaces-pallet.md` §5, §6,
-//! §8): each derived, its variants and fields in the design's order and at
+//! The pallet's types as SCALE encodes them (`tools/kreivo/README.md` §4,
+//! §4.7): each derived, its variants and fields in the design's order and at
 //! its pinned indices, so its bytes are FRAME's.
 
 use parity_scale_codec::{Decode, Encode};

@@ -5,7 +5,7 @@
 //! lapsed agent's grace, the reads only admitted keys get, the layout read
 //! back after the next version's install, and a push's and a read's cost;
 //! the device set's operations, and the adversaries its rules are
-//! property-tested against. Each `light-node.md` §8 scenario a test
+//! property-tested against. Each `light-node.md` scenario a test
 //! answers is named in its doc.
 
 mod adversaries;

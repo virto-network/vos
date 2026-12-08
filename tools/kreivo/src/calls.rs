@@ -1,5 +1,5 @@
 //! Kreivo's spaces pallet as the node's client speaks it
-//! (`spaces-pallet.md` §5, §6, §8, §9): the calls by their pinned bytes,
+//! (`tools/kreivo/README.md` §4, §4.7, §5): the calls by their pinned bytes,
 //! `[90, call_index] ++ SCALE(args)`; the storage the node reads by its
 //! raw keys; the pallet's events, errors and stored values by their pinned
 //! layouts. Written apart from the mock's types, so the conformance

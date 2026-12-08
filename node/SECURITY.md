@@ -341,7 +341,7 @@ them (E23). What that changes for the node and its operators:
 - **The onion's key is the gateway's identity,** self-authenticating: a
   gateway that holds it is the space's onion, and the registrar serves the
   space's onion set unsigned (`set_onions`, `onions`), as any answer a
-  gateway relays (`light-node.md` §8, H5). A client pins the set and each
+  gateway relays (`light-node.md` §6.1, H5). A client pins the set and each
   onion's SSH host key at enrollment and refuses a host key it did not
   pin. s4 (on Android, with the facility) refuses its own clearnet
   connection to a gateway presenting a key a space pinned to its onion,
@@ -371,8 +371,7 @@ A home is a space whose agent holds the credential chip and `Homes` in
 front of a pool of personal agents (`light-node.md` §3.3); each agent runs
 `Personal`, holds a user's ciphertext and a small log of rare operations,
 and takes requests only through the onion, only from the keys its log
-admitted. What its operators are trusted with (`light-node.md` §8.2,
-§8.8):
+admitted. What its operators are trusted with (`light-node.md` §3.10):
 
 - **Trusted for availability, order and time, not for contents:** the
   operators can withhold or delay sync (devices work offline as full

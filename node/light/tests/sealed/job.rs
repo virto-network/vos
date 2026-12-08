@@ -573,7 +573,7 @@ fn an_alarm_survives_a_killed_pass() {
     assert!(after.pass.alarms.is_empty(), "{:?}", after.pass.alarms);
 }
 
-/// C3: the operators serve a stale envelope, then fail the next request.
+/// The operators serve a stale envelope, then fail the next request.
 /// The stopped pass reports the alarm the page raised, and so does the
 /// next pass, though its reading starts past the envelope.
 #[test]

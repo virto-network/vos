@@ -297,7 +297,7 @@ mod tests {
     }
 
     // Each vector form the build compiles, whichever serves `permute_x16`.
-    // NEON's runs only on an aarch64 build (`docs/design/open.md`).
+    // NEON's runs only on an aarch64 build.
     #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
     #[test]
     fn the_avx2_form_equals_the_reference_permutation() {

@@ -10,8 +10,8 @@ Numbers carry their tag: [measured] (a run, with its hardware), [model]
 [World]: the facility's flows in process over `vos_light::testing`'s
 `Delays::ONION` (a new connection 4 s to its stream, a round trip 0.5 s,
 prompts answered at once; `node/light/android/tests/flows.rs`). Edge
-cases carry the labels the tests name (A1–A25 devices and keys, B1–B20
-the home and its operators, C1–C12 data, D1–D11 recovery, F1–F4
+cases carry the labels the tests name (A1–A25 devices and keys, B1–B19
+the home and its operators, C1, C2 and C4–C12 data, D1–D11 recovery, F1–F4
 cryptography, G1–G6 proving and payments, H1–H11 the network, L1–L11
 linkability), each in the section that handles it.
 
@@ -1302,7 +1302,7 @@ record's `Installed::previous`), and ingress at most two device formats.
   name (`an_app_one_release_behind_signs_in_until_its_window_closes`).
 - **Pins:** the binding names the program id, so a proof of one kernel
   authorizes nothing under another. No venue pins device ids (device proofs
-  are not folded, `proving.md` §11).
+  are not folded, `proving.md` §3).
 
 **The cost.** Format 47 holds both levers, the per-program CPU and
 word-level memory, as one AIR change and one re-pin: on the stock auth

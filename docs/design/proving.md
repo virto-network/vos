@@ -282,7 +282,7 @@ pub struct Statement {
   `RootRead` to what it verified against,** so admitting a program id is
   admitting an audit of that kernel: it states the roots it verified,
   carries a nonce where statements can repeat, and salts low-entropy
-  fields (`proof/SECURITY.md`, "program intent"). Anything in `output` or
+  fields (`proof/SECURITY.md`, "What a verified proof does not guarantee", Program intent). Anything in `output` or
   `public_args` derived from private data is a nullifier or a salted
   commitment.
 - **A venue judges rooted statements alone:** only a root binds the
@@ -473,7 +473,7 @@ the window cadence) and the public fields a kernel declares.
   Every value-moving handler is two-sided or spends the submitting space's
   own escrow (an anchor gives no integrity, §7); no handler runs a STARK
   in `validate`.
-- **Kreivo: a general-purpose pallet, `pallet-spaces`** (`spaces-pallet.md`;
+- **Kreivo: a general-purpose pallet, `pallet-spaces`** (`tools/kreivo/README.md`;
   built by the Kreivo team): `submit(statement, proof)` checks the
   extrinsic's size, a strict decode and `judge`, then dispatches to the
   handler compiled in for the program. A proof's length counts as

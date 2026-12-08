@@ -1,4 +1,4 @@
-//! A venue's rules, written once (`spaces-pallet.md` §6.1–§6.3): the
+//! A venue's rules, written once (`tools/kreivo/README.md` §4.1–§4.3): the
 //! registration, the anchor rule, what is anchored, a `Seen` entry's expiry
 //! and a root's freshness, as pure functions over the venue's state
 //! ([`Roots`], [`VenueState`]). Every venue calls them: VOS's model venue,
