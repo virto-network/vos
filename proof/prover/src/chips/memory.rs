@@ -79,7 +79,7 @@ pub enum Column {
     /// AdvHiH·(hi_diff−1)`, a SELF-CONTAINED non-negativity range-check (no
     /// Range256 lookup — the consumer pass runs with an immutable `&SideNote`).
     /// 28 bits covers twice every timestamp admitted by the canonical
-    /// 100M-gas actor-proof budget plus the 16-bit half diffs. `2^28 < p/4`, so a
+    /// 100M-gas program-proof budget plus the 16-bit half diffs. `2^28 < p/4`, so a
     /// field-wrapped negative cannot alias a valid small positive.
     #[size = 28]
     OrderBits,

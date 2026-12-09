@@ -1,6 +1,6 @@
 /* Gray Paper standard-program layout: read-only data at Z_Z, read-write data
  * (including .bss, then the heap's arena) from 2*Z_Z + zone_round(|ro|), set
- * explicitly. An actor
+ * explicitly. A chip
  * program's schema comes first in the read-only data, a section of its own
  * (.vos_schema) where the agent looks for it and the ELF describes itself,
  * then the table of its attestable methods' entries (.vos_attest), the

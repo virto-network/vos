@@ -3,20 +3,19 @@ name = "vos-abi"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The actor ABI: the host calls, the identifiers, the key layout, the schema, the records of an install, a step's result, the messages between agents, the rows a read at a cut is served, the storage-backed types' merges, the credential tree, and the JAM invocation's arguments."
+description = "What a PVM program and the tools that derive and prove it agree on: its identifiers, its schema, the bounds its memory is laid out by, the records of its derivation and its kernels' shapes, the credential tree, and the JAM invocation's arguments."
 
 [dependencies]
 scale = { package = "vos-pvm-codec", path = "../codec", default-features = false, features = ["anchor"] }
-# The space an agent belongs to, and the clock that numbers its windows.
-vos-anchor = { path = "../anchor" }
 # The Gray Paper's naturals, which the JAM invocation's arguments are in,
-# and the standard program an install's record is read from.
+# and the standard program a kernel's record is read from.
 vos-pvm-program = { workspace = true }
-# The key transforms every table's rows are keyed by.
-vos-tree = { workspace = true }
-# BLAKE2b-256 of a whole buffer: pages' and, on JAM, work results' hashes;
-# the Poseidon2-M31 compression the credential tree hashes with.
+# BLAKE2b-256 of a whole buffer: programs' and, on JAM, work results'
+# hashes; the Poseidon2-M31 compression the credential tree hashes with.
 vos-pvm-precompiles = { workspace = true }
-
-[dev-dependencies]
-vos-pvm = { workspace = true }
+# Not read here. The JAM statements service links this crate, and cargo
+# hashes a crate's dependencies into the symbols that lay out a program's
+# code: the service's blob, which `blobs.lock` pins and a deployed venue
+# runs, is these dependencies' too.
+vos-anchor = { path = "../anchor" }
+vos-tree = { workspace = true }

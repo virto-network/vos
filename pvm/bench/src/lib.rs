@@ -114,7 +114,7 @@ pub fn parse_standard_program(spi: &[u8]) -> Spi {
 }
 
 /// A standard program created and laid out as an inner machine.
-pub struct LoadedActor {
+pub struct LoadedChip {
     pub id: u32,
     pub stack_top: u64,
     pub args_base: u64,
@@ -125,7 +125,7 @@ pub struct LoadedActor {
 /// Create `spi` as an inner machine and lay out its memory as standard
 /// program initialization would: read-only data, read-write data and heap,
 /// stack, and one argument page.
-pub fn load_actor(inner: &mut vos_pvm::inner::InnerMachines, spi: &Spi) -> LoadedActor {
+pub fn load_chip(inner: &mut vos_pvm::inner::InnerMachines, spi: &Spi) -> LoadedChip {
     use vos_pvm::inner::PageMode;
 
     let id = inner.create(&spi.code, 0).expect("create");
@@ -159,7 +159,7 @@ pub fn load_actor(inner: &mut vos_pvm::inner::InnerMachines, spi: &Spi) -> Loade
     );
     let args_base = (1 << 32) - ZONE - INPUT;
     pages(inner, args_base, PAGE, PageMode::AllocateReadWrite);
-    LoadedActor {
+    LoadedChip {
         id,
         stack_top,
         args_base,

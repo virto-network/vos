@@ -8,7 +8,7 @@ description = "RISC-V ELF to VOS PVM compiler"
 [dependencies]
 vos-pvm = { path = "../runtime" }
 vos-pvm-program = { path = "../program" }
-# The heap a handler's or a kernel's program holds, which the SDK's
+# The heap a handler's or a kernel's program holds, which vos-chip's
 # allocator gives it.
 vos-abi = { workspace = true }
 thiserror = "2"

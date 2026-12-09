@@ -8,7 +8,7 @@
 //! (`device-golden.proof`, its io-hash first) and `device_verify_mutate`
 //! with no mutation; `derive_elf` with the compiler's test ELF and the
 //! venue guests built in this checkout (`target/riscv64em-vos/release`),
-//! `program_blob` with the device kernel, the actor and kernels derived from
+//! `program_blob` with the device kernel, the chip and kernels derived from
 //! that ELF and a Gray Paper service program (the PVM's accumulate vector),
 //! `service_item` with each fixture's statement and its proof, and a
 //! registration, an anchor and a control of each golden vector; and
@@ -234,7 +234,7 @@ fn main() {
     write("program_blob", "device-kernel", &device_program::kernel());
     write("program_blob", "service", &service_program());
     let derived = vos_pvm_compiler::derive(&elf).expect("the test ELF derives");
-    write("program_blob", "roomy-actor", &derived.actor);
+    write("program_blob", "roomy-chip", &derived.chip);
     for (method, kernel) in &derived.kernels {
         write("program_blob", &format!("roomy-kernel-{method}"), kernel);
     }

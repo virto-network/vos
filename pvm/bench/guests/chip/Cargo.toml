@@ -1,14 +1,14 @@
 [workspace]
 
 [package]
-name = "bench-actor"
+name = "bench-chip"
 version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false
 
 [[bin]]
-name = "bench-actor"
+name = "bench-chip"
 path = "src/main.rs"
 test = false
 bench = false

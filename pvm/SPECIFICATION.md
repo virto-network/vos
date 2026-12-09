@@ -11,7 +11,7 @@ inner-machine calls are consensus-facing contracts. Updating the pin requires:
 - proof-format review and, when semantics change, a proof-format bump;
 - rebuilding every canonical PVM artifact.
 
-VOS-specific actor behavior belongs above this boundary. It must not add host
+VOS-specific chip behavior belongs above this boundary. It must not add host
 instructions or change standard PVM execution.
 
 Where the literal text lets a guest make a host do work its gas does not

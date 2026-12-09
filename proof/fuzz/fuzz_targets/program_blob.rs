@@ -2,7 +2,7 @@
 //! `vos_pvm::spi` parser, the layout, the code's decode), run with no
 //! arguments for a bounded gas on the interpreter and, where the host has
 //! it (x86-64 Linux), on the recompiler. Seeded with the device target's
-//! kernel, the kernels and actor the compiler derives from its test ELF,
+//! kernel, the kernels and chip the compiler derives from its test ELF,
 //! and a Gray Paper service program (`cargo run --example seed`).
 //!
 //! Properties: **no panic, no abort**, and **one machine:** both backends

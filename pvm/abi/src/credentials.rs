@@ -3,7 +3,7 @@
 //! positional sparse Merkle tree.
 //!
 //! **The hash** is Poseidon2-M31's compression `C(l, r)`, the `0x402`
-//! precompile ([`crate::abi::precompile::POSEIDON2`]): the first eight
+//! precompile (`vos_agent_abi::abi::precompile::POSEIDON2`): the first eight
 //! words of the width-16 permutation of `l ‖ r`. A digest is eight M31
 //! words, its bytes the words as little-endian `u32`s; a word at or above p
 //! is no digest.

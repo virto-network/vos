@@ -257,7 +257,7 @@ fn ledgers_accept_timestamp_deltas_above_the_retired_24_bit_ceiling() {
     let register_chip = RegisterMemoryChip;
     let register_trace = register_chip.generate_component_trace_immut(&registers);
     check_chip(&register_chip, &register_trace, &registers)
-        .expect("28-bit register-ledger ordering must cover the actor-proof budget");
+        .expect("28-bit register-ledger ordering must cover the program-proof budget");
 
     let mut memory = memory_side_note();
     for (offset, step) in memory.steps.iter_mut().enumerate() {
@@ -269,5 +269,5 @@ fn ledgers_accept_timestamp_deltas_above_the_retired_24_bit_ceiling() {
     let memory_chip = MemoryChip;
     let memory_trace = memory_chip.generate_component_trace_immut(&memory);
     check_chip(&memory_chip, &memory_trace, &memory)
-        .expect("28-bit RAM-ledger ordering must cover the actor-proof budget");
+        .expect("28-bit RAM-ledger ordering must cover the program-proof budget");
 }

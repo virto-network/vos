@@ -1,4 +1,4 @@
-//! A ledger actor for measuring invocation overhead.
+//! A ledger chip for measuring invocation overhead.
 //!
 //! Runs as an inner machine. Its state calls exit to whoever hosts it: the
 //! agent program (nested path) or the node directly (fast path). It has no
@@ -20,7 +20,7 @@ global_asm!(
     ".type _start, @function",
     "_start:",
     "mv s0, ra",
-    "jal ra, actor_main",
+    "jal ra, chip_main",
     "mv ra, s0",
     "ret",
 );
@@ -96,7 +96,7 @@ fn word(request: &[u8], index: usize) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn actor_main(request: *const u8, len: u64) -> Output {
+extern "C" fn chip_main(request: *const u8, len: u64) -> Output {
     // SAFETY: the host maps the request at (a0, a1).
     let request = unsafe { core::slice::from_raw_parts(request, len as usize) };
     let reply = match request.first() {

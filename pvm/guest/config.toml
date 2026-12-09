@@ -14,7 +14,7 @@ rustflags = [
 ]
 
 # One codegen unit: a kernel's code then moves less with unrelated changes
-# to its actor, so its hash does too.
+# to its chip, so its hash does too.
 [profile.release]
 codegen-units = 1
 

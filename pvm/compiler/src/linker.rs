@@ -82,7 +82,7 @@ pub(crate) struct LinkedElf {
     /// The first relocation type the linker does not follow, in a section
     /// the program loads, branches and jumps aside.
     pub(crate) unknown_relocation: Option<u32>,
-    /// The `.vos_schema` section's bytes, an actor program's schema.
+    /// The `.vos_schema` section's bytes, a chip program's schema.
     pub(crate) schema: Option<Vec<u8>>,
     /// The `.vos_heap` section, the heap's arena: its address and size.
     pub(crate) heap: Option<(u64, u64)>,
