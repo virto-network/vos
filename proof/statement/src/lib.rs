@@ -362,7 +362,7 @@ impl Admitted {
 /// `program` is the id the venue pinned for the kernel whose handler acts
 /// on the statement, never what the caller supplies (the crate's docs).
 ///
-/// In order (`spaces-pallet.md` §6.3): the format, accepted by the venue
+/// In order (`tools/kreivo/README.md` §4.3): the format, accepted by the venue
 /// and linked in this build; the statement's program against the pinned
 /// one; the space, not [`SpaceId::NONE`], with at least one root, every
 /// root's equal to it; every root anchored; the io-hash recomputed from the

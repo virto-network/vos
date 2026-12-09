@@ -4,7 +4,7 @@
 //! - **COMPARE's leaf:** a chip-isolated COMPARE proof of
 //!   `format::SEGMENT`, verified natively and in a circuit, the circuit
 //!   proved and verified; its rows against the verifier cost model's
-//!   (`recursion-air.md`, Appendix) "verify COMPARE alone"; a tampered OODS
+//!   (`recursion-air.md`, the Appendix's totals) "verify COMPARE alone"; a tampered OODS
 //!   sample, queried value, Merkle sibling, FRI value and nonce each refused
 //!   by its check.
 //! - **The window kernel's class-1 leaf topology,** built without values:
@@ -33,13 +33,13 @@ use vos_pvm_recursion::{Context, NoValue};
 
 /// COMPARE, with the byte-range table its range checks look up: COMPARE
 /// commits no preprocessed column and a proof's preprocessed tree is never
-/// empty, so the table's one column is it (the verifier cost model,
-/// `recursion-air.md`, Appendix, counts one preprocessed column too).
+/// empty, so the table's one column is it (the shape
+/// `recursion-air.md`'s Appendix models as "verify COMPARE alone").
 const COMPARE_MASK: u32 = 1 << chip_idx::RANGE_MULTIPLICITY_256 | 1 << chip_idx::COMPARE;
 /// The model's COMPARE at 2^12 rows; the table at its own 2^8.
 const COMPARE_FLOORS: [u32; 2] = [0, 12];
 
-/// The verifier cost model's (`recursion-air.md`, Appendix) "verify
+/// The verifier cost model's (`recursion-air.md`, the Appendix's totals) "verify
 /// COMPARE alone" at 40 queries: the verifier's rows, without a leaf's own
 /// work (the boundary terms and digests, which a chip-isolated proof has
 /// none of).
