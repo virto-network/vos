@@ -9,6 +9,12 @@ Kreivo's spaces pallet). Members act through credentials: a phone proves
 it holds a member's secret, and the space learns a scoped, anonymous
 origin rather than who the member is.
 
+A **chip** is a portable, executable program that holds state, operations
+and workflows, extending what an agent can do: an agent runs the chips
+installed in it. A chip's instances follow the actor model, with the agent
+as their runtime: an instance's state is private to it, changed only by its
+own handlers, and reached by messages (`call`, `send`, `request`).
+
 ## Design
 
 - [`docs/design/proving.md`](docs/design/proving.md): the proof layers,
@@ -45,6 +51,11 @@ proposals live in the project's issues.
   and the JAM statements service), `device` (a member's device proofs),
   the golden fixtures, the verifier kit (`kit`), the fuzz targets and
   their corpora, and the stack's test helpers (`testkit`).
+- `agent/`: the agent side.
+  - `abi` (the chip ABI: the host calls, the key layout, an install's
+    records, a step's result, the messages between agents), `chip` and
+    `chip-macros` (`#[chip]`, `#[messages]`;
+    [`agent/chip/README.md`](agent/chip/README.md)).
 - `support/`: standalone libraries the node side builds on.
   - [`vraft`](support/vraft/README.md): Raft consensus as a protocol core
     without I/O (`no_std`), and a deterministic simulator that checks it
@@ -65,7 +76,8 @@ proposals live in the project's issues.
 The rest of VOS lands from the `vos-core` branch, one change at a time.
 The docs here name parts of it, in backticks:
 
-- the agent framework: `agent/`, `tools/jam` and `programs.toml`, with the
+- the rest of the agent framework: the agent runtime, the system chips and
+  their testkit (`agent/`, `programs.toml`) and `tools/jam`, with the
   design docs `core-model.md` and `identity-and-authority.md`;
 - the light node's library: `node/api`, `node/exec` and `node/light`,
   with `light-node.md` and `node-api.md`;

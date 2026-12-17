@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
+    "agent/chip",
+    "agent/chip-macros",
     "support/vraft",
     "support/vnet",
     "pvm/runtime",
@@ -10,6 +12,7 @@ members = [
     "pvm/codec-derive",
     "pvm/tree",
     "pvm/abi",
+    "agent/abi",
     "pvm/anchor",
     "pvm/precompiles",
     "pvm/poseidon2",
@@ -31,6 +34,8 @@ members = [
 # enables test features of the proving crates, which a root build would
 # unify.
 default-members = [
+    "agent/chip",
+    "agent/chip-macros",
     "support/vraft",
     "support/vnet",
     "pvm/runtime",
@@ -40,6 +45,7 @@ default-members = [
     "pvm/codec-derive",
     "pvm/tree",
     "pvm/abi",
+    "agent/abi",
     "pvm/anchor",
     "pvm/precompiles",
     "pvm/poseidon2",
@@ -157,8 +163,11 @@ vos-pvm = { path = "pvm/runtime" }
 vos-pvm-compiler = { path = "pvm/compiler" }
 vos-pvm-program = { path = "pvm/program" }
 vos-abi = { path = "pvm/abi" }
+vos-agent-abi = { path = "agent/abi" }
 vos-tree = { path = "pvm/tree" }
 merkle-crdt = { path = "support/merkle-crdt" }
+vos-chip = { path = "agent/chip" }
+vos-chip-macros = { path = "agent/chip-macros" }
 
 # Stwo from the fork's `vos/wrap` branch: upstream `e1286720` with dashmap
 # optional, Poseidon252 behind a feature, and upstream's `74951f79`, which

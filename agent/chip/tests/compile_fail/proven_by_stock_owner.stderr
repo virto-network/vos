@@ -1,0 +1,5 @@
+error: the stock `owner` kernel's guard is `credential = Owner`
+  --> tests/compile_fail/proven_by_stock_owner.rs:11:11
+   |
+11 |     #[msg(proven = owner)]
+   |           ^^^^^^
