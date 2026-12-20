@@ -1,0 +1,25 @@
+# The agent kernel, the one agent program, built for the PVM with the
+# guest toolchain: `just build-programs`.
+[package]
+name = "vos-agent"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "The agent kernel: refine and accumulate, the inner machines a chip runs in, and the agent's host calls."
+workspace = "../system-chips"
+
+[dependencies]
+lz4_flex = { version = "0.13", default-features = false, features = ["checked-decode"] }
+vos-pvm-program = { path = "../../pvm/program" }
+vos-pvm-precompiles = { path = "../../pvm/precompiles" }
+vos-chip = { path = "../chip" }
+vos-tree = { path = "../../pvm/tree" }
+vos-agent-abi = { path = "../abi" }
+vos-wire = { path = "../wire" }
+
+# The guest build gives the crate built as the program `vos_program`
+# (`just _program`), under which its entry is emitted; a host build gives
+# it to none.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(vos_program)"] }

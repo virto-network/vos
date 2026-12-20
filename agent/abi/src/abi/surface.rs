@@ -22,7 +22,7 @@ pub const STATE_SCAN: u64 = 0x482;
 /// lost.
 pub const LOST: u64 = 0x483;
 
-/// What a JAM node does with an agent program's call.
+/// What a JAM node does with the agent kernel's call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnJam {
     /// A Gray Paper call, which a JAM node serves (`log` it may ignore).
@@ -39,7 +39,7 @@ pub enum OnJam {
     NoResult,
 }
 
-/// An agent program's call (refine and accumulate share its code):
+/// The agent kernel's call (refine and accumulate share its code):
 /// `None` when it is outside the surface.
 pub fn agent(id: u64) -> Option<OnJam> {
     match id {

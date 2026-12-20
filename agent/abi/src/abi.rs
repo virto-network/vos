@@ -429,7 +429,7 @@ pub const fn workflow_may_use(section: bool, op: Op) -> bool {
 /// operation's price, then [`price::PER_BYTE`] for every byte copied either
 /// way, and [`price::KEY_BYTE`] for every byte of a key a row operation
 /// transforms or a scan returns.
-/// Each covers what the default agent measurably spends serving it, so a
+/// Each covers what the agent kernel measurably spends serving it, so a
 /// handler's gas limit bounds the agent's work too.
 ///
 /// The testkit's `every_operation_pays_for_its_serving` prints each charge
@@ -566,7 +566,7 @@ pub mod precompile {
 }
 
 /// The host calls each kind of program may make, and what a JAM node does
-/// with each. CI lists every `ecalli` in the default agent and the test
+/// with each. CI lists every `ecalli` in the agent kernel and the test
 /// programs and checks them against these.
 ///
 /// A VOS node serves every call here, with one exception: its refine host

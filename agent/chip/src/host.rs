@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use vos_agent_abi::abi::{Op, Rows, cap, code};
 
 /// An `ecalli` of host call `$id`, a constant, with φ7 to φ12 from `$a`,
-/// an array of six: φ7 and φ8 after it. The default agent makes its own
+/// an array of six: φ7 and φ8 after it. The agent kernel makes its own
 /// host calls with it.
 #[cfg(target_arch = "riscv64")]
 #[macro_export]

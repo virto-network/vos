@@ -2968,6 +2968,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-wire"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "vos-agent-abi",
+ "vos-pvm",
+ "vos-pvm-codec",
+ "vos-pvm-precompiles",
+ "vos-tree",
+]
+
+[[package]]
 name = "vraft"
 version = "0.1.0"
 dependencies = [
