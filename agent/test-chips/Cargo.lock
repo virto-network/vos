@@ -166,6 +166,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ef0d4ed8669f8f8826eb00dc878084aa8f253506c4fd5e8f58f5bce72ddb97e"
 
 [[package]]
+name = "personal-next"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-personal",
+]
+
+[[package]]
 name = "poll"
 version = "0.1.0"
 dependencies = [
@@ -371,6 +379,15 @@ dependencies = [
  "quote",
  "syn 2.0.119",
  "vos-agent-abi",
+]
+
+[[package]]
+name = "vos-personal"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+ "vos-pvm-precompiles",
+ "vos-wire",
 ]
 
 [[package]]
