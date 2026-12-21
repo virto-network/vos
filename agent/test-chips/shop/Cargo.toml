@@ -1,0 +1,13 @@
+[package]
+name = "shop"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+caller = { path = "../caller" }
+counter = { path = "../counter" }
+ledger = { path = "../ledger" }
+vos-pvm-precompiles = { path = "../../../pvm/precompiles" }
+vos-chip = { workspace = true }
