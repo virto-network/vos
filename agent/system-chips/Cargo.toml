@@ -8,7 +8,7 @@
 [workspace]
 resolver = "3"
 members = [
-    "../kernel", "representative", "credentials", "payments",
+    "../kernel", "representative", "credentials", "personal", "payments", "homes",
     "credential-book", "device-book",
 ]
 

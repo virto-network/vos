@@ -20,8 +20,16 @@ name = "vos-credentials"
 crate = "agent/system-chips/credentials"
 
 [[program]]
+name = "vos-personal"
+crate = "agent/system-chips/personal"
+
+[[program]]
 name = "vos-payments"
 crate = "agent/system-chips/payments"
+
+[[program]]
+name = "vos-homes"
+crate = "agent/system-chips/homes"
 
 [[program]]
 name = "vos-credential-book"
