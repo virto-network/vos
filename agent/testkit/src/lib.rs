@@ -1,8 +1,9 @@
 //! The test harness of VOS chips.
 //!
-//! - [`node`]: the agent kernel as a VOS node runs it: one agent's refine
-//!   and accumulate hosts, a chip's install, the sessions and messages of
-//!   its callers, and the node shadowed by the reference model.
+//! - [`World`]: a test's agents, each running the agent kernel on a VOS
+//!   node's hosts ([`node::Node`]), their chips installed, calls made by
+//!   name at the world's clock, the messages between them delivered. What a
+//!   chip's tests start from.
 //! - [`programs`]: the guest programs the repository builds, by name.
 //! - [`model`]: the reference model of the agent kernel, a second
 //!   implementation the differential tests hold the agent to.
@@ -16,6 +17,9 @@ pub mod model;
 pub mod node;
 pub mod programs;
 pub mod served;
+pub mod world;
+
+pub use world::{World, answer};
 
 /// A small seeded generator, so a failing run can be run again.
 pub struct Random(pub u64);

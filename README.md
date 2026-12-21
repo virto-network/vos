@@ -62,8 +62,8 @@ proposals live in the project's issues.
     node's formats, and the credential ring and claims its ingress and
     the agent's admission read), `chip` and `chip-macros` (`#[chip]`,
     `#[messages]`; [`agent/chip/README.md`](agent/chip/README.md)),
-    `testkit` (the harness of the agent kernel's tests, and its reference
-    model).
+    `testkit` (the harness of the agent kernel's tests, its reference
+    model, and the tests' world of agents).
   - The guest programs, listed in [`programs.toml`](programs.toml):
     `kernel` (the agent kernel, the one agent program: refine, accumulate
     and the inner machines chips run in) and `system-chips`, the chips
