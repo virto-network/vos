@@ -1,0 +1,10 @@
+[package]
+name = "huge"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish.workspace = true
+
+[dependencies]
+shop = { path = "../shop" }
+vos-chip = { workspace = true }
