@@ -189,7 +189,8 @@ fmt-check:
 # the host), and
 # `tools/gates/docs.nu`: `proof/SECURITY.md`'s paths exist and place every
 # production crate and name every fuzz target, the docs' relative links
-# resolve, `wrap.proof`'s length and the Stwo pin are given as they are.
+# resolve, every system chip has a README, `wrap.proof`'s length and the
+# Stwo pin are given as they are.
 doc-check:
     nu tools/gates/docs.nu
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc --workspace --no-deps --quiet }
