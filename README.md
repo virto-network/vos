@@ -74,10 +74,14 @@ proposals live in the project's issues.
     `kernel` (the agent kernel, the one agent program: refine, accumulate
     and the inner machines chips run in) and `system-chips`, the chips
     most agents need, each with its wire types:
-    `representative`, `credentials`,
-    [`personal`](agent/system-chips/personal/README.md), `payments`,
+    [`representative`](agent/system-chips/representative/README.md),
+    [`credentials`](agent/system-chips/credentials/README.md),
+    [`personal`](agent/system-chips/personal/README.md),
+    [`payments`](agent/system-chips/payments/README.md),
     [`homes`](agent/system-chips/homes/README.md),
-    `credential-book`, `device-book`; and `test-chips`.
+    [`credential-book`](agent/system-chips/credential-book/README.md),
+    [`device-book`](agent/system-chips/device-book/README.md);
+    and `test-chips`.
 - `node/`: the light node.
   - `exec` (the agent program's runs, which the node and the light node
     share), `light` (the light node: local chips over its own store, and
