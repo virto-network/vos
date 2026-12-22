@@ -236,7 +236,11 @@ impl Driver {
             writes.push_back((raft::RECOVERED, last_index));
             reports.recovered(cut.refetch);
         }
+        // The core announces only a commit past the one its store held: what
+        // had committed and not applied is applied from here, whether or not
+        // the group commits again.
         shared.update(|state| {
+            state.commit = recovered;
             state.written = written;
             state.applied = applied;
             state.recovered = recovered;

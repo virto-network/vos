@@ -301,6 +301,32 @@ fn a_restarted_follower_recovers_its_group() {
     assert_eq!(cluster.value(follower, agent), 5);
 }
 
+/// A follower stopped between an entry's commit and its apply applies the
+/// entry once it is back, though the group commits nothing more.
+#[test]
+fn a_restarted_follower_applies_what_had_committed_before_it_stopped() {
+    let (mut cluster, holds) = Cluster::with_hooks::<HeldApplies>(3);
+    let agent = cluster.counter_agent(&[1, 2, 3]);
+    let (leader, follower) = cluster.leader_and_follower(agent);
+    cluster.converged(agent);
+    let held = &holds[usize::from(follower) - 1];
+    held.hold(Some(agent));
+    assert_eq!(done(cluster.increment_at_leader(agent, 1, 2)), 2);
+    let committed = cluster.node(leader).applied(agent).unwrap();
+    wait_until("the follower stores the commit", || {
+        let rows = cluster.node(follower).probes().store().raft(agent).unwrap();
+        rows.hard.commit >= committed
+    });
+    assert!(cluster.node(follower).applied(agent) < Some(committed));
+    cluster.stop(follower);
+    held.hold(None);
+    cluster.start(follower);
+    cluster.converged(agent);
+    assert_eq!(cluster.value(follower, agent), 2);
+    let status = cluster.node(follower).replica(agent).unwrap();
+    assert!(status.commit >= committed, "{status:?}");
+}
+
 #[test]
 fn a_record_reaches_a_node_that_was_down_from_a_replica() {
     let mut cluster = Cluster::new(3);

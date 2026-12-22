@@ -110,7 +110,8 @@ pub enum Action<N: NodeId> {
         message: Message<N>,
     },
     LoadEntries(Load),
-    /// Entries through `index` may be applied.
+    /// Entries through `index` may be applied. A core just recovered says so
+    /// only for a commit past the one its store held, which its host knows.
     Committed {
         index: u64,
     },
