@@ -5,6 +5,8 @@
 mod common;
 mod credentialed;
 mod hosts;
+mod jam;
+mod limits;
 mod messages;
 mod pricing;
 mod reads;
