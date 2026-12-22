@@ -2,10 +2,14 @@
 //! in an agent on the agent kernel, held to their own rules: the
 //! credential chip's tree, slots, ring, feed and open claims, and its
 //! persons' devices; the ledger, `Payments`, paid from by its owners'
-//! proofs. The tests fail, not skip, when the programs are missing.
+//! proofs; `Personal`, the personal agent's chip, call by call; and
+//! `Homes`, the home's chip, with its pool's personal agents. The tests
+//! fail, not skip, when the programs are missing.
 
 mod credentials;
+mod homes;
 mod payments;
+mod personal;
 mod persons;
 
 use vos_agent_abi::abi::Failure;
