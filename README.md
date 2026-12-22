@@ -74,10 +74,14 @@ proposals live in the project's issues.
     `kernel` (the agent kernel, the one agent program: refine, accumulate
     and the inner machines chips run in) and `system-chips`, the chips
     most agents need, each with its wire types:
-    `representative`, `credentials`,
-    [`personal`](agent/system-chips/personal/README.md), `payments`,
+    [`representative`](agent/system-chips/representative/README.md),
+    [`credentials`](agent/system-chips/credentials/README.md),
+    [`personal`](agent/system-chips/personal/README.md),
+    [`payments`](agent/system-chips/payments/README.md),
     [`homes`](agent/system-chips/homes/README.md),
-    `credential-book`, `device-book`; and `test-chips`.
+    [`credential-book`](agent/system-chips/credential-book/README.md),
+    [`device-book`](agent/system-chips/device-book/README.md);
+    and `test-chips`.
 - `node/`: the light node.
   - `exec` (the agent program's runs, which the node and the light node
     share), `light` (the light node: local chips over its own store, and
@@ -104,7 +108,6 @@ proposals live in the project's issues.
 The rest of VOS lands from the `vos-core` branch, one change at a time.
 The docs here name parts of it, in backticks:
 
-- the light node's suites (`node/light/tests`);
 - the full node: the rest of `node/`, `tools/jam-dev`, `tools/keeper` and
   `tools/kreivo`, with `docs/operations.md`;
 - the device's apps: the `vos.credential` facility (`node/light/android`),
@@ -140,9 +143,9 @@ Beside the tiers:
   program, the harnesses' and the agent's guest programs) rebuild to the
   hashes pinned in `blobs.lock`.
 - `just repin`: every pin store written anew after a change that moves a
-  guest or a circuit (`blobs.lock`, the fixtures, the kit's lock file); at
-  a merge, run it instead of resolving pins by hand. The pin writers are
-  in no tier.
+  guest or a circuit (`blobs.lock`, the device programs' ids, the
+  fixtures, the kit's lock file); at a merge, run it instead of resolving
+  pins by hand. The pin writers are in no tier.
 
 **What a machine needs:**
 

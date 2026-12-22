@@ -101,6 +101,7 @@ vos-testkit = { path = "../../agent/testkit", optional = true }
 hmac = { version = "0.12", optional = true }
 
 [dev-dependencies]
+vos-device-book = { workspace = true }
 # The release build, as the tests compute the artifacts.
 vos-light = { path = ".", features = ["release"] }
 # The guest programs' ELFs, and their methods by name; the crash rounds.
@@ -110,6 +111,29 @@ tempfile = "3"
 hex = "0.4"
 # The client over arti's tests: a runtime, as the facility's.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+# The merge fields' convergence, on their native model.
+proptest = "1"
+# The device group's adversaries: a committer running other code over a
+# device's MLS state.
+mls-rs = { version = "=0.57.0", default-features = false, features = ["private_message"] }
+mls-rs-core = { version = "=0.27.0", default-features = false }
+mls-rs-crypto-rustcrypto = { version = "=0.24.0", default-features = false }
+
+[[test]]
+name = "crash"
+harness = false
+
+[[test]]
+name = "tor"
+required-features = ["testing"]
+
+[[test]]
+name = "tor_state"
+required-features = ["tor"]
+
+[[test]]
+name = "space"
+required-features = ["testing"]
 
 [[example]]
 name = "onion"

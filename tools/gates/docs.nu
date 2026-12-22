@@ -10,6 +10,7 @@
 #   every production crate;
 # - a fuzz target of `proof/fuzz` goes unnamed in `proof/SECURITY.md`;
 # - a relative link of a tracked Markdown doc names no path;
+# - a system chip (`agent/system-chips`) has no README of its own;
 # - a doc gives `proof/fixtures/wrap.proof` another length than the
 #   file's, or no doc says "`wrap.proof` is N bytes";
 # - an `olanod/stwo` revision a tracked file names is not the root
@@ -102,6 +103,13 @@ def links [docs: list<string>] {
     } | flatten
 }
 
+# A newcomer reads what a system chip is for in its README.
+def chip_readmes [] {
+    let tracked = (git ls-files agent/system-chips | lines)
+    let chips = ($tracked | parse -r '^(?P<dir>agent/system-chips/[^/]+)/Cargo\.toml$' | get dir)
+    $chips | where {|dir| $"($dir)/README.md" not-in $tracked } | each {|dir| $"($dir) has no README.md" }
+}
+
 def wrap_length [docs: list<string>] {
     let length = (ls proof/fixtures/wrap.proof | get size.0 | into int)
     let said = ($docs | each {|doc| open --raw $doc
@@ -127,8 +135,8 @@ def stwo_pin [] {
 
 def main [] {
     let docs = (git ls-files '*.md' | lines)
-    let failures = (audit) ++ (fuzz_targets) ++ (links $docs) ++ (wrap_length $docs) ++ (stwo_pin)
+    let failures = (audit) ++ (fuzz_targets) ++ (links $docs) ++ (chip_readmes) ++ (wrap_length $docs) ++ (stwo_pin)
     for failure in $failures { print -e $failure }
     if ($failures | is-not-empty) { error make --unspanned { msg: $"($failures | length) docs failures" } }
-    print "SECURITY.md's paths exist and place every production crate and name every fuzz target, every relative link resolves, the docs give wrap.proof its length, every copy of the Stwo pin is the root's"
+    print "SECURITY.md's paths exist and place every production crate and name every fuzz target, every relative link resolves, every system chip has a README, the docs give wrap.proof its length, every copy of the Stwo pin is the root's"
 }
