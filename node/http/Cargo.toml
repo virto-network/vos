@@ -22,3 +22,10 @@ vos-api = { workspace = true }
 vnet = { workspace = true }
 vos-agent-abi = { workspace = true }
 vos-wire = { workspace = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[[test]]
+name = "server"
+required-features = ["server"]
