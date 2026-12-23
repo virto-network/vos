@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use ed25519_dalek::SigningKey;
-use merkle_crdt::{Author, Node};
+use merkle_crdt::Node;
 use vos_agent_abi::Decode;
 use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
 use vos_agent_abi::result::Outcome;
@@ -108,9 +108,9 @@ impl Device {
     /// The local nodes not yet pushed, marked pushed.
     pub fn push(&self) -> Vec<Vec<u8>> {
         let outbox = self.light.outbox(self.instance).unwrap();
-        let pushed: Vec<(Author, u64)> =
-            outbox.iter().map(|node| (node.author, node.seq)).collect();
-        self.light.pushed(self.instance, &pushed).unwrap();
+        if let Some(last) = outbox.last() {
+            self.light.sent(self.instance, last.seq).unwrap();
+        }
         outbox.into_iter().map(|node| node.bytes).collect()
     }
 }

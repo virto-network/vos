@@ -280,7 +280,7 @@ fn the_operations_held_run_again_when_the_space_opens() {
         let key = keys::held(DEVICE_BOOK, &kept.cid.0, kept.origin.index);
         (key, Some(kept.row()))
     });
-    light.store().write_changes(rows.collect()).unwrap();
+    light.store().write_changes(rows).unwrap();
     assert_eq!(light.held(DEVICE_BOOK).unwrap().len(), 2);
     drop(light);
     let open = || Personal::open(directory.path(), &artifacts, Nowhere).unwrap();

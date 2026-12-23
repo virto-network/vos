@@ -30,7 +30,7 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_credentials::wire::{CredentialError, ENROLL_MANY, Path};
 use vos_light::release::Release;
-use vos_light::{Call, DEVICE_FORMAT, DeviceProgram, Prover, ProverConfig, Threads};
+use vos_light::{Call, DEVICE_FORMAT, DeviceProgram, Prover, Threads};
 use vos_node::client::{self, Client};
 use vos_node::net;
 use vos_node_testkit::exactly_once::Nodes;
@@ -129,11 +129,7 @@ impl Founded {
             nonce: AtomicU64::new(0),
             auth: program("auth"),
             owner: program("owner"),
-            prover: Prover::new(ProverConfig {
-                threads: Threads::Count(4),
-                ..ProverConfig::default()
-            })
-            .unwrap(),
+            prover: Prover::new(Threads::Count(4)).unwrap(),
         };
         founded.write(CREDENTIALS, "found", HANDLE);
         founded
@@ -1102,11 +1098,7 @@ fn the_device_librarys_proofs_are_admitted() {
     let secret = vos_light::derive_secret(&[0x5e; 32], &[0x42; 32]);
     let member = vos_light::member(&secret).to_bytes();
     founded.write(CREDENTIALS, "enroll", member);
-    let prover = vos_light::Prover::new(vos_light::ProverConfig {
-        threads: vos_light::Threads::Count(4),
-        ..vos_light::ProverConfig::default()
-    })
-    .unwrap();
+    let prover = vos_light::Prover::new(vos_light::Threads::Count(4)).unwrap();
     let time = || client::time(founded.cluster.target(at)).unwrap();
     let identity = founded.operator.lock().unwrap().identity(agent).unwrap();
 
@@ -2076,11 +2068,7 @@ fn a_proof_from_the_tree_kept_from_its_feed_is_admitted() {
     let root: RootEntry = founded.read(CREDENTIALS, "root", ());
     assert_eq!(keeper.root(), root);
 
-    let prover = vos_light::Prover::new(vos_light::ProverConfig {
-        threads: vos_light::Threads::Count(4),
-        ..vos_light::ProverConfig::default()
-    })
-    .unwrap();
+    let prover = vos_light::Prover::new(vos_light::Threads::Count(4)).unwrap();
     let login = || {
         vos_light::Call::new(
             founded.space.0,

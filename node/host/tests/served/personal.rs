@@ -27,7 +27,7 @@ use vos_light::kit::KitSecret;
 use vos_light::memberships;
 use vos_light::pairing::{Code, Hello, Joined, Joiner, Membership, Offer, Opened, Opener, Put};
 use vos_light::wire::{self, Answer};
-use vos_light::{Call, Config, DeviceProgram, Light, Prover, ProverConfig, Threads};
+use vos_light::{Call, Config, DeviceProgram, Light, Prover, Threads};
 use vos_node::client::Client;
 use vos_personal::wire::{
     AdminClass, Attached, Attestation, Body, Candidacy, Entry, InboxItem, NewDevice, Overview,
@@ -568,11 +568,7 @@ fn a_personal_space_is_claimed_paired_and_its_first_phone_retired() {
         &vos_light::release::device(&credentials, "owner").expect("the stock kernel"),
     )
     .unwrap();
-    let prover = Prover::new(ProverConfig {
-        threads: Threads::Count(4),
-        ..ProverConfig::default()
-    })
-    .unwrap();
+    let prover = Prover::new(Threads::Count(4)).unwrap();
     let expires = |sockets: &mut Sockets| sockets.time() + 60_000;
 
     // The first phone joins the home-only space by its open claim, then

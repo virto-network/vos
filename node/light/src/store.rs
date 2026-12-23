@@ -24,7 +24,7 @@ use std::ops::Bound;
 use std::path::Path;
 use std::sync::Arc;
 
-use fjall::{Database, Keyspace, KeyspaceCreateOptions, PersistMode, Readable};
+use fjall::{Database, Keyspace, KeyspaceCreateOptions, PersistMode, Readable, UserKey, UserValue};
 use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::{Decode, Encode};
 use vos_exec::{ProgramStore, StateReader, value_window};
@@ -60,6 +60,22 @@ pub type Row = (Vec<u8>, Vec<u8>);
 
 /// A row's change: its key and its new value, `None` deleting it.
 pub type Change = (Vec<u8>, Option<Vec<u8>>);
+
+/// Write `changes`, each a keyspace's row and its new value or (`None`) its
+/// deletion, in one synced batch: all of them or none.
+fn write<'k, K: Into<UserKey>, V: Into<UserValue>>(
+    db: &Database,
+    changes: impl IntoIterator<Item = (&'k Keyspace, K, Option<V>)>,
+) -> Result<(), fjall::Error> {
+    let mut batch = db.batch();
+    for (keyspace, key, value) in changes {
+        match value {
+            Some(value) => batch.insert(keyspace, key, value),
+            None => batch.remove(keyspace, key),
+        }
+    }
+    batch.durability(Some(PersistMode::SyncAll)).commit()
+}
 
 /// Why the store cannot be used.
 #[derive(Debug)]
@@ -125,14 +141,10 @@ impl vmls::Store for GroupStore {
     }
 
     fn commit(&self, writes: vmls::Writes) -> Result<(), fjall::Error> {
-        let mut batch = self.db.batch();
-        for (key, value) in &writes {
-            match value {
-                Some(value) => batch.insert(&self.keyspace, key, value),
-                None => batch.remove(&self.keyspace, key),
-            }
-        }
-        batch.durability(Some(PersistMode::SyncAll)).commit()
+        let changes = writes
+            .into_iter()
+            .map(|(key, value)| (&self.keyspace, key, value));
+        write(&self.db, changes)
     }
 }
 
@@ -190,12 +202,12 @@ impl Store {
                 let mut seed = zeroize::Zeroizing::new([0u8; 32]);
                 getrandom::getrandom(&mut seed[..]).map_err(|_| StoreError::Randomness)?;
                 let archive = Archive::fresh().ok_or(StoreError::Randomness)?;
-                let mut batch = db.batch();
-                batch.insert(meta, AUTHOR_ROW, &seed[..]);
-                batch.insert(group, ARCHIVE_ROW, archive.encode());
-                batch.insert(meta, LAYOUT_ROW, LAYOUT.to_be_bytes());
-                batch.durability(Some(PersistMode::SyncAll)).commit()?;
-                Ok(())
+                let first = [
+                    (meta, AUTHOR_ROW, Some(UserValue::from(&seed[..]))),
+                    (group, ARCHIVE_ROW, Some(archive.encode().into())),
+                    (meta, LAYOUT_ROW, Some(LAYOUT.to_be_bytes().into())),
+                ];
+                Ok(write(db, first)?)
             }
             None => Err(StoreError::Layout(None)),
         }
@@ -249,9 +261,7 @@ impl Store {
     pub(crate) fn scope_id(&self, name: &[u8]) -> Result<[u8; 16], StoreError> {
         let id = self.archive()?.scope(name);
         if !self.scoped()? {
-            let mut batch = self.0.db.batch();
-            batch.insert(&self.0.group, SCOPED_ROW, []);
-            batch.durability(Some(PersistMode::SyncAll)).commit()?;
+            self.write_group_rows([(SCOPED_ROW.to_vec(), Some(Vec::new()))])?;
         }
         Ok(id)
     }
@@ -263,9 +273,7 @@ impl Store {
         if self.scoped()? {
             return Ok(false);
         }
-        let mut batch = self.0.db.batch();
-        batch.insert(&self.0.group, ARCHIVE_ROW, archive.encode());
-        batch.durability(Some(PersistMode::SyncAll)).commit()?;
+        self.write_group_rows([(ARCHIVE_ROW.to_vec(), Some(archive.encode()))])?;
         Ok(true)
     }
 
@@ -292,15 +300,14 @@ impl Store {
     }
 
     /// Write `rows` of the group keyspace, synced: `None` deletes.
-    pub(crate) fn write_group_rows(&self, rows: Vec<Change>) -> Result<(), StoreError> {
-        let mut batch = self.0.db.batch();
-        for (key, value) in rows {
-            match value {
-                Some(value) => batch.insert(&self.0.group, key, value),
-                None => batch.remove(&self.0.group, key),
-            }
-        }
-        Ok(batch.durability(Some(PersistMode::SyncAll)).commit()?)
+    pub(crate) fn write_group_rows(
+        &self,
+        rows: impl IntoIterator<Item = Change>,
+    ) -> Result<(), StoreError> {
+        let changes = rows
+            .into_iter()
+            .map(|(key, value)| (&self.0.group, key, value));
+        Ok(write(&self.0.db, changes)?)
     }
 
     /// The push queue's key for `instance`'s node `seq`, in the meta
@@ -326,22 +333,17 @@ impl Store {
         Ok(queued)
     }
 
-    /// Write `instance`'s queue rows, synced: each node's sealed envelope,
-    /// or (`None`) its deletion.
+    /// Write `instance`'s queue rows, synced: each node's sealed envelope.
     pub(crate) fn write_queue(
         &self,
         instance: InstanceId,
-        rows: impl IntoIterator<Item = (u64, Option<Vec<u8>>)>,
+        rows: impl IntoIterator<Item = (u64, Vec<u8>)>,
     ) -> Result<(), StoreError> {
-        let mut batch = self.0.db.batch();
-        for (seq, value) in rows {
+        let changes = rows.into_iter().map(|(seq, value)| {
             let (meta, key) = self.queue_key(instance, seq);
-            match value {
-                Some(value) => batch.insert(meta, key, value),
-                None => batch.remove(meta, key),
-            }
-        }
-        Ok(batch.durability(Some(PersistMode::SyncAll)).commit()?)
+            (meta, key, Some(value))
+        });
+        Ok(write(&self.0.db, changes)?)
     }
 
     /// The local agent's rows' keyspace, a scope's rows too.
@@ -364,25 +366,12 @@ impl Store {
     /// Write `changes` to the local agent's rows, synced: `None` deletes.
     pub(crate) fn write_changes(
         &self,
-        changes: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+        changes: impl IntoIterator<Item = Change>,
     ) -> Result<(), StoreError> {
-        let mut batch = self.0.db.batch();
-        for (key, value) in changes {
-            match value {
-                Some(value) => batch.insert(&self.0.rows, key, value),
-                None => batch.remove(&self.0.rows, key),
-            }
-        }
-        Ok(batch.durability(Some(PersistMode::SyncAll)).commit()?)
-    }
-
-    /// Write `rows` of the local agent's, synced.
-    pub(crate) fn write_rows(&self, rows: Vec<(Vec<u8>, Vec<u8>)>) -> Result<(), StoreError> {
-        let mut batch = self.0.db.batch();
-        for (key, value) in rows {
-            batch.insert(&self.0.rows, key, value);
-        }
-        Ok(batch.durability(Some(PersistMode::SyncAll)).commit()?)
+        let changes = changes
+            .into_iter()
+            .map(|(key, value)| (&self.0.rows, key, value));
+        Ok(write(&self.0.db, changes)?)
     }
 
     /// A view of the store as it stands, which later commits do not move.
@@ -404,28 +393,20 @@ impl Store {
         Ok(programs)
     }
 
-    /// Commit `operation`, synced: all of it, or, on an error, none.
+    /// Commit `operation`, synced: all of it or none.
     pub(crate) fn commit(&self, operation: Operation) -> Result<(), StoreError> {
         let Keyspaces {
-            db,
-            rows,
-            programs,
-            meta,
-            ..
+            db, rows, programs, ..
         } = &*self.0;
-        let mut batch = db.batch();
-        for (key, value) in operation.rows {
-            match value {
-                Some(value) => batch.insert(rows, key, value),
-                None => batch.remove(rows, key),
-            }
-        }
-        for (hash, program) in operation.programs {
-            batch.insert(programs, hash, program);
-        }
-        let (_, key, last) = self.last_row(operation.time, &operation.seed);
-        batch.insert(meta, key, last);
-        Ok(batch.durability(Some(PersistMode::SyncAll)).commit()?)
+        let changed = operation
+            .rows
+            .into_iter()
+            .map(|(key, value)| (rows, key, value));
+        let installed = operation.programs.into_iter();
+        let installed = installed.map(|(hash, program)| (programs, hash.to_vec(), Some(program)));
+        let (meta, key, last) = self.last_row(operation.time, &operation.seed);
+        let last = (meta, key.to_vec(), Some(last));
+        Ok(write(db, changed.chain(installed).chain([last]))?)
     }
 
     /// Every row of the local agent, in key order: for a test's look at

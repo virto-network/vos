@@ -89,7 +89,7 @@ pub use light::{
     Config, Disk, Error, Ingest, LOCAL, Light, MAX_ARGUMENTS, Queued, RESERVE_BYTES, Replayed,
     ScopeError,
 };
-pub use prover::{PEAK_BYTES, Proven, Prover, ProverConfig, STACK_BYTES, Threads, verify};
+pub use prover::{Proven, Prover, STACK_BYTES, Threads, verify};
 pub use secret::{DeviceSecret, derive_secret, member, owner, source_input};
 pub use store::{Store, StoreError};
 pub use threads::thread_pool;
@@ -152,11 +152,8 @@ impl AuthWitness {
 /// or shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceError {
-    /// The prover's configuration, or a call or scope name outside its
-    /// bounds.
+    /// The prover's threads, or a call or scope name outside its bounds.
     Config,
-    /// The configuration's memory is below what a proof takes.
-    Memory,
     /// The witness does not satisfy the statement: a path to another root,
     /// a member not its secret's.
     Witness,
@@ -189,8 +186,7 @@ pub enum DeviceError {
 impl core::fmt::Display for DeviceError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
-            DeviceError::Config => "the configuration or the call is out of bounds",
-            DeviceError::Memory => "the memory allowed is below a proof's",
+            DeviceError::Config => "the threads or the call are out of bounds",
             DeviceError::Witness => "the witness does not satisfy the statement",
             DeviceError::Prove | DeviceError::Program(_) => "the prover failed",
             DeviceError::Decode => "the answer does not decode",

@@ -1,7 +1,7 @@
 //! The device library: the derivation from a source's output, the scope
 //! and the binding, the stock kernels' proofs verified against their calls
 //! and refused against others, the witness checked before proving, the
-//! prover's configuration, the wire's requests and answers, a
+//! prover's threads, the wire's requests and answers, a
 //! `RootUnknown` answer proving anew at the new root, and the stock
 //! kernels' programs from their release artifacts.
 
@@ -20,8 +20,8 @@ use vos_api::Kind;
 use vos_credentials::wire::Feed;
 use vos_light::wire::{self, Answer};
 use vos_light::{
-    AuthWitness, Call, DEVICE_FORMAT, DeviceError, DeviceProgram, Digest, PEAK_BYTES, Proven,
-    Prover, ProverConfig, Threads, derive_secret, member, owner, scope, source_input, verify,
+    AuthWitness, Call, DEVICE_FORMAT, DeviceError, DeviceProgram, Digest, Proven, Prover, Threads,
+    derive_secret, member, owner, scope, source_input, verify,
 };
 use vos_wire::credentials::{AuthClaim, OwnerClaim, RING, Ring, RootRefusal};
 use vos_wire::ingress::{
@@ -77,11 +77,7 @@ fn owner_program() -> &'static DeviceProgram {
 }
 
 fn prover() -> Prover {
-    Prover::new(ProverConfig {
-        threads: Threads::Count(4),
-        ..ProverConfig::default()
-    })
-    .unwrap()
+    Prover::new(Threads::Count(4)).unwrap()
 }
 
 /// A tree holding `secret`'s member at `slot` and others beside it.
@@ -398,35 +394,20 @@ fn a_bad_witness_is_refused_before_proving() {
     );
 }
 
-/// The configuration: a memory allowance below a proof's refused; no
-/// threads refused; `Auto` at most one thread a core; pinned cores prove.
+/// A prover's threads: none refused; `Auto` at most one thread a core;
+/// pinned cores prove.
 #[test]
-fn the_configuration_is_checked() {
-    let refused = Prover::new(ProverConfig {
-        max_memory: PEAK_BYTES - 1,
-        ..ProverConfig::default()
-    });
-    assert_eq!(refused.err(), Some(DeviceError::Memory));
-    let none = Prover::new(ProverConfig {
-        threads: Threads::Count(0),
-        ..ProverConfig::default()
-    });
+fn the_threads_are_checked() {
+    let none = Prover::new(Threads::Count(0));
     assert_eq!(none.err(), Some(DeviceError::Config));
-    let empty = Prover::new(ProverConfig {
-        threads: Threads::Cores(Vec::new()),
-        ..ProverConfig::default()
-    });
+    let empty = Prover::new(Threads::Cores(Vec::new()));
     assert_eq!(empty.err(), Some(DeviceError::Config));
-    let auto = Prover::new(ProverConfig::default()).unwrap();
+    let auto = Prover::new(Threads::Auto).unwrap();
     assert!(
         (1..=std::thread::available_parallelism().unwrap().get()).contains(&auto.threads()),
         "at most a thread a core"
     );
-    let pinned = Prover::new(ProverConfig {
-        threads: Threads::Cores(vec![0, 1]),
-        ..ProverConfig::default()
-    })
-    .unwrap();
+    let pinned = Prover::new(Threads::Cores(vec![0, 1])).unwrap();
     assert_eq!(pinned.threads(), 2);
     let secret = secret(3);
     let proof = pinned

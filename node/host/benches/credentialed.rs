@@ -47,7 +47,7 @@ use rayon::prelude::*;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Encode, SpaceId, WindowClock};
-use vos_light::{Call, DeviceProgram, Prover, ProverConfig, Threads};
+use vos_light::{Call, DeviceProgram, Prover, Threads};
 use vos_node::client::{self, Client, ClientError, Operator, Target};
 use vos_node::{Config, Node};
 use vos_node_testkit::calls::installed;
@@ -225,13 +225,7 @@ impl Reached {
         (0..count)
             .into_par_iter()
             .map_init(
-                || {
-                    Prover::new(ProverConfig {
-                        threads: Threads::Count(1),
-                        ..ProverConfig::default()
-                    })
-                    .expect("a prover")
-                },
+                || Prover::new(Threads::Count(1)).expect("a prover"),
                 |prover, index| {
                     let agent = self.agents[index % self.agents.len()];
                     let mut nonce = [0u8; 16];

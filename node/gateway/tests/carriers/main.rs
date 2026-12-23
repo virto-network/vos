@@ -44,8 +44,7 @@ use vos_light::route::{Purpose, Routes};
 use vos_light::tor::{Circuit, Client, Config, Dial, Dialing, Registrar, Stream, Target};
 use vos_light::wire::{self, Answer};
 use vos_light::{
-    AuthWitness, Call, DEVICE_FORMAT, DeviceProgram, Proven, Prover, ProverConfig, Threads,
-    TreeKeeper,
+    AuthWitness, Call, DEVICE_FORMAT, DeviceProgram, Proven, Prover, Threads, TreeKeeper,
 };
 use vos_pvm_recursion::masked::{MaskRng, drawn_in};
 use vos_wire::credentials::AuthClaim;
@@ -312,11 +311,7 @@ fn no_carrier_through_the_onion_holds_a_members_device_secret_or_its_place() {
     );
     let mut device_values = vec![format!("{witness:?} {:?}", keeper.root())];
 
-    let prover = Prover::new(ProverConfig {
-        threads: Threads::Count(4),
-        ..ProverConfig::default()
-    })
-    .unwrap();
+    let prover = Prover::new(Threads::Count(4)).unwrap();
     let elf = std::fs::read(vos_testkit::programs::program_elf("vos-credentials")).unwrap();
     let stock = |kernel| vos_light::release::device(&elf, kernel).unwrap();
     let (auth, owner_kernel) = (stock("auth"), stock("owner"));
