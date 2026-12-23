@@ -18,9 +18,9 @@ use vos_wire::ingress::CallMessage;
 
 use super::link::{AgentLink, Key, Signer, answer};
 use super::prompts::entered_kit;
-use super::set::{Device, call_placed, post_evidence};
+use super::set::{Device, call_placed, post_logged};
 use super::state::KitCall;
-use super::{Error, Host, Kept, Personal, Posted, Prompts, answered, logged};
+use super::{Error, Host, Kept, Personal, Posted, Prompts, answered, evidenced, logged};
 use crate::group::Evidence;
 use crate::job::{Kind, Notice};
 use crate::kit::KitSecret;
@@ -144,9 +144,9 @@ impl<H: Host> Personal<H> {
             }
             let sign = |message: &[u8]| Ok(signing.sign(message).to_bytes());
             let mut signer = Signer::new(origin);
-            // Each signature kept: one signed again after a refusal the
-            // route made up may be the log's, and the next kit call posts
-            // its evidence, or drops it once the log does not hold it.
+            // Each signature kept, refused or not: a refusal may be the
+            // route's, and the next kit call posts the evidence of the one
+            // the log holds and drops the others.
             let mut hold = |message: &[u8], signature: &[u8; 64]| {
                 self.keep_kit_call(identity, None, Some((message, signature)))
                     .map_err(|error| error.to_string())
@@ -165,20 +165,16 @@ impl<H: Host> Personal<H> {
                 },
                 &mut hold,
             )?;
-            let recorded = match answer::<Recorded>(&called.outcome).map_err(super::failed)? {
-                Ok(recorded) => recorded,
-                Err(error) => {
-                    self.keep_kit_call(identity, Some(called.message), None)?;
-                    return Err(Error::AgentRefused(error));
-                }
-            };
+            let recorded = answer::<Recorded>(&called.outcome)
+                .map_err(super::failed)?
+                .map_err(Error::AgentRefused)?;
             let evidence = Evidence {
                 index: recorded.index,
                 message: called.message.clone(),
                 signature: called.signature,
                 attached: Attached::default(),
             };
-            post_evidence(link, evidence)?;
+            post_logged(link, evidence)?;
             self.keep_kit_call(identity, Some(called.message), None)?;
             Ok(Posted {
                 index: recorded.index,
@@ -189,7 +185,7 @@ impl<H: Host> Personal<H> {
 
     /// The evidence of each call the kit's key `origin` made at the agent
     /// `identity` that the log `entries` hold open without it, posted; each
-    /// kept no more once posted, refused, settled or not in the log: the
+    /// kept until the log holds it, or the call settled or not at all: the
     /// call of `method` with `arguments` among them, answered while open.
     fn post_kept(
         &self,
@@ -235,34 +231,28 @@ impl<H: Host> Personal<H> {
                 )
             });
             if let Some((index, entry)) = open {
-                let evidenced = entries.iter().any(|(_, other)| {
-                    matches!(&other.body, Body::Evidence { index: of, .. } if of == index)
-                });
-                let posted = match evidenced {
-                    true => Ok(()),
-                    false => post_evidence(
-                        link,
-                        Evidence {
-                            index: *index,
-                            message: call.message.clone(),
-                            signature: call.signature,
-                            attached: Attached::default(),
-                        },
-                    ),
-                };
-                match posted {
-                    // Refused for good: kept no more, the rest go on.
-                    Ok(()) | Err(Error::AgentRefused(_)) => {}
-                    Err(error) => return Err(error),
-                }
-                if signed.method == method
+                let asked = signed.method == method
                     && Place::split(&signed.arguments)
-                        .is_some_and(|(_, signed)| signed == arguments)
-                {
+                        .is_some_and(|(_, signed)| signed == arguments);
+                if asked {
                     answered = Some(Posted {
                         index: *index,
                         at: entry.at,
                     });
+                }
+                if !evidenced(entries, *index) {
+                    let evidence = Evidence {
+                        index: *index,
+                        message: call.message.clone(),
+                        signature: call.signature,
+                        attached: Attached::default(),
+                    };
+                    match post_logged(link, evidence) {
+                        Ok(_) => {}
+                        // Another call's, refused: the rest go on.
+                        Err(Error::AgentRefused(_)) if !asked => continue,
+                        Err(error) => return Err(error),
+                    }
                 }
             }
             self.keep_kit_call(identity, Some(call.message), None)?;
@@ -339,7 +329,7 @@ impl<H: Host> Personal<H> {
 
 /// The head of the log `entries` read from its start: where a call made
 /// now takes its place.
-fn head(entries: &[(u64, Entry)]) -> Place {
+pub(super) fn head(entries: &[(u64, Entry)]) -> Place {
     entries.last().map_or(
         Place {
             next: 0,
@@ -353,7 +343,7 @@ fn head(entries: &[(u64, Entry)]) -> Place {
 }
 
 /// The log's head as the agent's overview answers it.
-pub(super) fn overview_head<H: Host>(link: &mut AgentLink<'_, H>) -> Result<Place, Error> {
+fn overview_head<H: Host>(link: &mut AgentLink<'_, H>) -> Result<Place, Error> {
     let overview: Overview = answered(link.query(method::OVERVIEW, ()))?;
     Ok(Place {
         next: overview.next,

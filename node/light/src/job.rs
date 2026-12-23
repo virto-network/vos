@@ -250,6 +250,8 @@ pub struct Pass {
     /// The log entries read, and the posts made.
     pub entries: usize,
     pub posts: usize,
+    /// The calls whose evidence was refused, by their log index.
+    pub(crate) refused: Vec<u64>,
     /// Whether it posted `alive`: a restore is pending.
     pub alive: bool,
     /// The restore it answered with `alive`, by its log index, if it
@@ -588,6 +590,8 @@ fn follow<L: Control>(
                         Vote::Nack => Post::Nack { epoch, signature },
                     }
                 }
+                // One refused already waits for the next pass.
+                Event::Evidence(evidence) if pass.refused.contains(&evidence.index) => continue,
                 Event::Evidence(evidence) => Post::Evidence(evidence),
                 Event::Alive => {
                     pass.alive = true;
@@ -617,8 +621,8 @@ fn follow<L: Control>(
             }
             // Taken before (a kill between the post and its answer), or its
             // candidate decided meanwhile: the log says which, read on. An
-            // evidence the agent refuses is posted no more, and the pass
-            // goes on: the operation it is of is cancelled at its due time.
+            // evidence refused does not stop the pass: each posts it until
+            // the log holds it, or holds its operation cancelled.
             match (post_settled(link, &post), &post) {
                 (Ok(Some(at)), _) => {
                     group.called(at);
@@ -626,7 +630,8 @@ fn follow<L: Control>(
                 }
                 (Ok(None), _) => {}
                 (Err(SyncError::Refused(_)), Post::Evidence(evidence)) => {
-                    group.evidence_refused(evidence.index)?;
+                    pass.refused.push(evidence.index);
+                    continue;
                 }
                 (Err(error), _) => return Err(error),
             }

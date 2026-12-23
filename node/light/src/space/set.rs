@@ -392,7 +392,7 @@ impl<H: Host> Personal<H> {
         let kept = held.state.home.clone().ok_or(Error::NoSpace)?;
         let agent = held.state.agent.ok_or(Error::NoSpace)?;
         drop(held);
-        // The kit's call, kept as signed until its evidence is posted.
+        // The kit's call, kept as signed until the log holds its evidence.
         let posted = self.kit_call(
             &kit,
             kept,
@@ -587,8 +587,8 @@ impl<H: Host> Personal<H> {
         let recorded = self.with_link(held, Purpose::Personal, |link, held| {
             let group = held.group.as_mut().ok_or(Error::NoSpace)?;
             let read = read_to_head(link, group)?;
-            // The same call made before and taken, its answer lost: its
-            // evidence posted, never signed again at another place.
+            // The same call made before and taken, its evidence not in the
+            // log: posted, never signed again at another place.
             if let Some((at, evidence)) = group.taken(method, &arguments) {
                 let index = evidence.index;
                 post_held(link, evidence)?;
@@ -601,15 +601,9 @@ impl<H: Host> Personal<H> {
                 Some(place) => Ok(place),
                 None => read_to_head(link, &mut group.borrow_mut()),
             };
-            // A call signed again replaces the one before, which the agent
-            // did not take.
-            let mut previous: Option<Vec<u8>> = None;
             let mut hold = |message: &[u8], signature: &[u8; 64]| {
-                let mut group = group.borrow_mut();
-                if let Some(previous) = previous.replace(message.to_vec()) {
-                    group.unsent(&previous).map_err(|error| error.to_string())?;
-                }
                 group
+                    .borrow_mut()
                     .sending(message.to_vec(), *signature, r2)
                     .map_err(|error| error.to_string())
             };
@@ -621,15 +615,11 @@ impl<H: Host> Personal<H> {
                 &mut head,
                 &mut hold,
             )?;
-            let group = group.into_inner();
-            let recorded = match answer::<Recorded>(&called.outcome).map_err(failed)? {
-                Ok(recorded) => recorded,
-                Err(error) => {
-                    group.unsent(&called.message).map_err(failed)?;
-                    return Err(Error::AgentRefused(error));
-                }
-            };
+            let recorded = answer::<Recorded>(&called.outcome)
+                .map_err(failed)?
+                .map_err(Error::AgentRefused)?;
             group
+                .into_inner()
                 .made(recorded.index, &called.message)
                 .map_err(failed)?;
             let evidence = Evidence {
@@ -708,11 +698,14 @@ impl<H: Host> Personal<H> {
                     Ok(candidacy)
                 }
                 Err(error) => {
-                    // A commit the log holds already is decided by its
-                    // verdict, which deletes it: the refusal is a route's.
-                    match group.abandon() {
-                        Ok(()) | Err(GroupError::Pending) => {}
-                        Err(other) => return Err(failed(other)),
+                    // A commit the log holds is decided by its verdict,
+                    // which deletes it: the refusal is a route's. One kept
+                    // as the log is out of reach waits for `drop_unsent`.
+                    if read_to_head(link, group).is_ok() {
+                        match group.abandon() {
+                            Ok(()) | Err(GroupError::Pending) => {}
+                            Err(other) => return Err(failed(other)),
+                        }
                     }
                     Err(Error::AgentRefused(error))
                 }
@@ -781,10 +774,10 @@ fn read_to_head<H: Host>(
     Ok(Place { next, chain })
 }
 
-/// The evidence of a call the group holds: one that does not get through
-/// is no failure, since the group gives it to the next pass. A refusal is
-/// the flow's error, and the next pass posts it once more, giving it up
-/// when it is refused again: no refusal is signed.
+/// The evidence of a call the group holds, posted before the log is read
+/// again. One that does not get through is no failure, since the group
+/// gives it to the next pass; a refusal is the flow's error, the agent not
+/// holding the call where it answered.
 fn post_held<H: Host>(link: &mut AgentLink<'_, H>, evidence: Evidence) -> Result<(), Error> {
     match post_evidence(link, evidence) {
         Err(Error::Unreachable(_)) => Ok(()),
@@ -792,12 +785,26 @@ fn post_held<H: Host>(link: &mut AgentLink<'_, H>, evidence: Evidence) -> Result
     }
 }
 
-/// The evidence of an admin call, posted under the link's key as a pass
-/// posts it ([`post_settled`]): done if the agent holds it already.
-pub(super) fn post_evidence<H: Host>(
+/// `evidence` posted, and the log read from its call on, which must hold
+/// it: a kit's, whose key no pass has to post it again. Those entries.
+pub(super) fn post_logged<H: Host>(
     link: &mut AgentLink<'_, H>,
     evidence: Evidence,
-) -> Result<(), Error> {
+) -> Result<Vec<(u64, vos_personal::wire::Entry)>, Error> {
+    let index = evidence.index;
+    post_evidence(link, evidence)?;
+    let entries = logged(link, index)?;
+    if !super::evidenced(&entries, index) {
+        return Err(Error::Unreachable(
+            "the agent's log does not hold the call's evidence".into(),
+        ));
+    }
+    Ok(entries)
+}
+
+/// The evidence of an admin call, posted under the link's key as a pass
+/// posts it ([`post_settled`]): done if the agent holds it already.
+fn post_evidence<H: Host>(link: &mut AgentLink<'_, H>, evidence: Evidence) -> Result<(), Error> {
     match post_settled(link, &Post::Evidence(evidence)) {
         Ok(_) => Ok(()),
         Err(error) => Err(synced(error)),

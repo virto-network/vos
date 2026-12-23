@@ -16,7 +16,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use vos_light::group::Alarm;
-use vos_light::personal::WAKES;
 use vos_light::space::{Claim, Enrolled, Error, Host, Owed, Paired, Personal, Phase};
 use vos_light::testing::{Death, Phone, Reach, Step, World, artifacts, policy};
 use vos_personal::wire::method;
@@ -347,36 +346,199 @@ fn a_lost_evidence_post_is_made_again_by_the_next_pass() {
     assert!(first.pass().notices.is_empty(), "nothing owed");
 }
 
-/// An evidence refused, by a refusal the route made up, fails its flow and
-/// is held still: the next pass posts it, so the removal matures and the
-/// commit that carries it is confirmed.
+/// An evidence refused, by refusals the route made up, fails its flow and
+/// is held: each pass posts it until the log holds it, so the removal
+/// matures and the commit that carries it is confirmed.
 #[test]
-fn a_refused_evidence_is_posted_by_the_next_pass() {
+fn an_evidence_refused_is_posted_until_the_log_holds_it() {
     let world = world();
     let home = world.home(HOME, 2, 1);
     let first = device(&world, 0x4d);
     first.claim(&world, home);
     let id = first.pair(&device(&world, 0x4e));
-    let refused = |error: Error| {
-        assert_eq!(error, Error::AgentRefused(PersonalError::Mismatch));
-    };
-    let refuse = |times| {
-        let evidence = Step::call(method::EVIDENCE);
-        world.refuse(0x4d, evidence, PersonalError::Mismatch, times);
-    };
-    refuse(1);
+    let evidence = Step::call(method::EVIDENCE);
+    let refuse = |times| world.refuse(0x4d, evidence, PersonalError::Mismatch, times);
+    let refused = |error| assert_eq!(error, Error::AgentRefused(PersonalError::Mismatch));
+    // The removal's own post and a pass's.
+    refuse(2);
     refused(first.space.remove(&first.phone, id).unwrap_err());
     first.pass();
+    first.pass();
     after(suite().operation_delay_ms);
-    refuse(1);
+    refuse(2);
     refused(first.space.update(&first.phone).unwrap_err());
+    first.pass();
     first.pass();
     assert_eq!(first.standing(id), Some(Standing::Removed));
     assert!(first.pass().notices.is_empty(), "nothing owed");
 }
 
-/// A commit whose evidence does not get through, the agent settling past
-/// every wake, is finished by its own flow, whose follow posts it.
+/// A call answered as logged at another place than the log holds it at, an
+/// answer nobody signs, has its evidence posted where the log holds it, and
+/// made again it answers that place.
+#[test]
+fn a_call_is_evidenced_where_the_log_holds_it() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x51);
+    first.claim(&world, home);
+    let id = first.pair(&device(&world, 0x52));
+    world.misplace(0x51, Step::call(method::REMOVE));
+    first.space.remove(&first.phone, id).unwrap_err();
+    let removal = first.space.remove(&first.phone, id).unwrap();
+    let operations = first.space.operations().unwrap();
+    assert!(
+        matches!(
+            operations[..],
+            [vos_light::job::Notice::Operation { index, .. }] if index == removal.index
+        ),
+        "{operations:?}"
+    );
+}
+
+/// So does a commit: the next pass posts its evidence there, by which the
+/// other phone confirms it, so another is made.
+#[test]
+fn a_commit_is_evidenced_where_the_log_holds_it() {
+    let world = world_of(Policy {
+        probation_ms: 1_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x58);
+    first.claim(&world, home);
+    let second = device(&world, 0x59);
+    first.pair(&second);
+    after(1_000);
+    second.pass();
+    world.misplace(0x58, Step::call(method::COMMIT));
+    first.space.update(&first.phone).unwrap_err();
+    first.pass();
+    second.pass();
+    first.space.update(&first.phone).unwrap();
+}
+
+/// A veto answered as logged at another place holds its operation back no
+/// longer than the log says: nothing was dropped.
+#[test]
+fn a_veto_answered_at_another_place_is_not_dropped() {
+    let world = world_of(Policy {
+        probation_ms: 1_000,
+        operation_delay_ms: 30_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x5c);
+    first.claim(&world, home);
+    let second = device(&world, 0x5d);
+    let id = first.pair(&second);
+    after(1_000);
+    let removal = first.space.remove(&first.phone, id).unwrap();
+    world.misplace(0x5d, Step::call(method::VETO));
+    second.space.veto(&second.phone, removal.index).unwrap_err();
+    let passed = second.pass();
+    // The entry where it was answered.
+    first.space.update(&first.phone).unwrap();
+    for alarms in [passed.alarms, second.pass().alarms] {
+        assert!(alarms.is_empty(), "{alarms:?}");
+    }
+}
+
+/// A call the agent took, answered with a refusal the route made up, is
+/// owed its evidence all the same: a pass posts it, and the removal is
+/// carried.
+#[test]
+fn a_call_taken_and_answered_refused_is_evidenced() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x5e);
+    first.claim(&world, home);
+    let id = first.pair(&device(&world, 0x5f));
+    let refusal = PersonalError::NotAdmitted;
+    world.deny(0x5e, Step::call(method::REMOVE), refusal);
+    let error = first.space.remove(&first.phone, id).unwrap_err();
+    assert_eq!(error, Error::AgentRefused(refusal));
+    first.pass();
+    after(suite().operation_delay_ms);
+    assert_eq!(first.space.update(&first.phone).unwrap(), [id]);
+}
+
+/// So is a commit, which is not made again: the other phone confirms it.
+#[test]
+fn a_commit_taken_and_answered_refused_is_evidenced() {
+    let world = world_of(Policy {
+        probation_ms: 1_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x60);
+    first.claim(&world, home);
+    let second = device(&world, 0x61);
+    first.pair(&second);
+    let third = first.pair(&device(&world, 0x66));
+    after(1_000);
+    second.pass();
+    first.space.remove(&first.phone, third).unwrap();
+    after(suite().operation_delay_ms);
+    let refusal = PersonalError::EpochTaken;
+    world.deny(0x60, Step::call(method::COMMIT), refusal);
+    let error = first.space.update(&first.phone).unwrap_err();
+    assert_eq!(error, Error::AgentRefused(refusal));
+    first.pass();
+    second.pass();
+    first.pass();
+    assert_eq!(first.standing(third), Some(Standing::Removed));
+    assert_eq!(first.space.update(&first.phone).unwrap(), [0; 0], "carried");
+}
+
+/// A commit answered as taken and never logged holds back no other: it is
+/// dropped once the log, read to its head, does not hold it.
+#[test]
+fn a_commit_the_log_never_holds_is_dropped() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x62);
+    first.claim(&world, home);
+    world.forge(0x62, Step::call(method::COMMIT));
+    first.space.update(&first.phone).unwrap_err();
+    // Its session is left at the next: the agent never counted the call
+    // made up.
+    first.space.update(&first.phone).unwrap_err();
+    first.space.update(&first.phone).unwrap();
+}
+
+/// A call answered as taken and never logged has no evidence posted for it
+/// by any pass: there is no place to post it at.
+#[test]
+fn a_call_the_log_never_holds_is_not_evidenced() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x56);
+    first.claim(&world, home);
+    let id = first.pair(&device(&world, 0x57));
+    let evidence = Step::call(method::EVIDENCE);
+    let posted = || {
+        world
+            .trace(0x56)
+            .iter()
+            .filter(|step| **step == evidence)
+            .count()
+    };
+    world.forge(0x56, Step::call(method::REMOVE));
+    first.space.remove(&first.phone, id).unwrap_err();
+    let before = posted();
+    first.pass();
+    first.pass();
+    assert_eq!(posted(), before);
+    // Made again it is taken, once its session is left: the agent never
+    // counted the call made up.
+    first.space.remove(&first.phone, id).unwrap_err();
+    first.space.remove(&first.phone, id).unwrap();
+    assert_eq!(posted(), before + 1);
+}
+
+/// A commit whose evidence does not get through is finished by its own
+/// flow, whose follow posts it.
 #[test]
 fn a_commits_evidence_that_does_not_get_through_is_posted_by_its_follow() {
     let world = world();
@@ -387,7 +549,9 @@ fn a_commits_evidence_that_does_not_get_through_is_posted_by_its_follow() {
     first.space.remove(&first.phone, id).unwrap();
     after(suite().operation_delay_ms);
     let evidence = Step::call(method::EVIDENCE);
-    world.refuse(0x4f, evidence, PersonalError::Settling, WAKES + 1);
+    // Each made up, so the wake between them is refused for its session:
+    // the first goes again in another, the second fails the post.
+    world.refuse(0x4f, evidence, PersonalError::Settling, 2);
     assert_eq!(first.space.update(&first.phone).unwrap(), [id]);
     assert_eq!(first.standing(id), Some(Standing::Removed));
 }
@@ -682,6 +846,92 @@ fn a_removal_maturing_before_the_commit_call_is_read_again() {
     );
     first.space.update(&first.phone).unwrap();
     assert_eq!(first.standing(id), Some(Standing::Removed));
+}
+
+/// The evidence of the kit's removal is owed until the log holds it,
+/// whatever the route answers: asked again, the kit posts it and answers
+/// the call made.
+#[test]
+fn the_kits_evidence_is_posted_until_the_log_holds_it() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x53);
+    let words = first.claim_phrase(&world, home);
+    let id = first.pair(&device(&world, 0x54));
+    let fresh = device(&world, 0x55);
+    fresh.phone.will_enter(words);
+    let evidence = Step::call(method::EVIDENCE);
+    let remove = || {
+        let home = world.home_of(home);
+        let kind = KitKind::Phrase;
+        fresh.space.remove_by_kit(&fresh.phone, home, kind, id)
+    };
+    // Its own post, then the one of the call kept, refused; then one
+    // answered as posted before.
+    world.refuse(0x55, evidence, PersonalError::Mismatch, 2);
+    remove().unwrap_err();
+    remove().unwrap_err();
+    world.refuse(0x55, evidence, PersonalError::Evidenced, 1);
+    remove().unwrap_err();
+    let removal = remove().unwrap();
+    first.pass();
+    let [vos_light::job::Notice::Operation { index, .. }] = first.space.operations().unwrap()[..]
+    else {
+        panic!("the removal, its evidence read");
+    };
+    assert_eq!(index, removal.index);
+}
+
+/// A kit's call the agent took, answered `StaleHead` by the route, is
+/// signed again and refused: called again, it posts the evidence of the one
+/// the log holds.
+#[test]
+fn a_kits_call_taken_and_answered_stale_is_evidenced() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x63);
+    let words = first.claim_phrase(&world, home);
+    let id = first.pair(&device(&world, 0x64));
+    let fresh = device(&world, 0x65);
+    fresh.phone.will_enter(words);
+    let remove = || {
+        let home = world.home_of(home);
+        let kind = KitKind::Phrase;
+        fresh.space.remove_by_kit(&fresh.phone, home, kind, id)
+    };
+    world.deny(0x65, Step::call(method::REMOVE), PersonalError::StaleHead);
+    remove().unwrap_err();
+    remove().unwrap();
+    first.pass();
+    assert_eq!(first.space.operations().unwrap().len(), 1);
+}
+
+/// So is a restore's, which a route answers is there already.
+#[test]
+fn a_restores_evidence_is_posted_until_the_log_holds_it() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let words = device(&world, 0x5a).claim_phrase(&world, home);
+    let fresh = device(&world, 0x5b);
+    fresh.phone.will_enter(words);
+    let evidence = Step::call(method::EVIDENCE);
+    let restore = || {
+        let claim = Claim {
+            home: world.home_of(home),
+            kit: KitKind::Phrase,
+            label: "fresh".into(),
+        };
+        fresh.space.restore(&fresh.phone, claim, KitKind::Phrase)
+    };
+    // Taken, and answered as if the log had moved on: not signed again.
+    world.deny(0x5b, Step::call(method::RESTORE), PersonalError::StaleHead);
+    restore().unwrap_err();
+    world.refuse(0x5b, evidence, PersonalError::Evidenced, 1);
+    restore().unwrap_err();
+    restore().unwrap();
+    after(suite().kit_delay_ms);
+    fresh.space.restored(&fresh.phone, KitKind::Phrase).unwrap();
+    assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
 }
 
 /// A restore on a phone whose clock runs a minute ahead of the home's, at a

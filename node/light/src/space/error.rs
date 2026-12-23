@@ -249,11 +249,19 @@ pub(crate) fn logged(
     crate::job::log(link, from).map_err(synced)
 }
 
+/// Whether the log's `entries` hold the evidence of the call at `index`.
+pub(crate) fn evidenced(entries: &[(u64, vos_personal::wire::Entry)], index: u64) -> bool {
+    use vos_personal::wire::Body;
+    let mut bodies = entries.iter().map(|(_, entry)| &entry.body);
+    bodies.any(|body| matches!(body, Body::Evidence { index: of, .. } if *of == index))
+}
+
 /// What stopped a pass's read or post as a flow names it: the agent's
 /// refusal, or the link's failure.
 pub(crate) fn synced(error: crate::personal::SyncError<String>) -> Error {
     match error {
         crate::personal::SyncError::Refused(error) => Error::AgentRefused(error),
+        crate::personal::SyncError::Link(error) => Error::Unreachable(error),
         error => unreached(error),
     }
 }

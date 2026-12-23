@@ -37,7 +37,8 @@ pub(super) struct State {
     /// it is put in the slot, until it is.
     pub(super) acked: Option<Acked>,
     /// The kit's calls on the device set as signed, kept before they leave
-    /// until their evidence is posted.
+    /// until the log holds their evidence, or settled them or passed them
+    /// by.
     pub(super) kit_calls: Vec<KitCall>,
     /// The home's onion set's last read from its registrar.
     pub(super) onions: Option<Refreshed>,
@@ -68,7 +69,7 @@ pub(super) struct KitCall {
 
 /// A restore opened at the agent of `home`: the next kit's key and its
 /// `R`'s hash; the call's arguments (this device, the kit split for it);
-/// the `R2` its evidence carries, until it is posted; and the kit-signed
+/// the `R2` its evidence carries, until the log holds it; and the kit-signed
 /// call as signed, before it was sent.
 #[derive(Clone, Encode, Decode)]
 pub(super) struct Restoring {
@@ -159,7 +160,7 @@ const LABEL: &[u8] = b"p/label";
 const RESTORING: &[u8] = b"p/restoring";
 /// A joiner's acknowledgement, until it is put in its slot.
 const ACKED: &[u8] = b"p/acked";
-/// The kit's calls as signed, until their evidence is posted.
+/// The kit's calls as signed, until the log holds their evidence.
 const KIT_CALLS: &[u8] = b"p/kit-calls";
 /// The home's onion set's last read from its registrar.
 const ONIONS: &[u8] = b"p/onions";

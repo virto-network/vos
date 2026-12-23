@@ -1073,11 +1073,13 @@ impl DeviceGroup {
     }
 
     /// This device's admin call signed as `message` with `signature`,
-    /// held before it leaves, with the `R2` its evidence carries: from the
-    /// agent's answer ([`DeviceGroup::made`]) or the call found in the log,
-    /// [`DeviceGroup::follow`] gives its evidence to post until the log
-    /// holds it, so an evidence post lost to a kill or the network is made
-    /// again (an operation due without it is cancelled).
+    /// held before it leaves, with the `R2` its evidence carries: once the
+    /// log is read to hold the call, [`DeviceGroup::follow`] gives its
+    /// evidence to post until the log holds that too, so a post refused, or
+    /// lost to a kill or the network, is made again (an operation due
+    /// without it is cancelled). An answer decides nothing, a refusal
+    /// among them: a call is held until the log passed its place without
+    /// it, where the agent takes it no more.
     pub fn sending(
         &mut self,
         message: Vec<u8>,
@@ -1104,23 +1106,9 @@ impl DeviceGroup {
         Ok(())
     }
 
-    /// The agent refused this device's admin call signed as `message`: it
-    /// is held no more, unless the log holds it (a refusal the route made
-    /// up), whose evidence is posted still.
-    pub fn unsent(&mut self, message: &[u8]) -> Result<(), GroupError> {
-        let before = self.state.sent.len();
-        self.state
-            .sent
-            .retain(|sent| sent.message != message || sent.index.is_some());
-        if self.state.sent.len() < before {
-            self.mls.write(rows(&self.state, None))?;
-        }
-        Ok(())
-    }
-
     /// This device's admin call of `method` with `arguments` (its place
-    /// aside) that the log holds open with its evidence still to post: one
-    /// whose answer was lost. Its batch time, and that evidence.
+    /// aside) that the log holds open with its evidence still to post. Its
+    /// batch time, and that evidence.
     pub fn taken(&self, method: MethodId, arguments: &[u8]) -> Option<(u64, Evidence)> {
         self.state.sent.iter().find_map(|sent| {
             let evidence = sent.evidence()?;
@@ -1129,20 +1117,6 @@ impl DeviceGroup {
             let call = self.state.call_at(evidence.index)?;
             (signed.method == method && unplaced == arguments).then_some((call.at, evidence))
         })
-    }
-
-    /// The agent refused the evidence posted for the call at `index`, past
-    /// any retry: neither a held call's nor the held commit's is posted
-    /// again.
-    pub fn evidence_refused(&mut self, index: u64) -> Result<(), GroupError> {
-        self.state.sent.retain(|sent| sent.index != Some(index));
-        if let Some(own) = self.state.own.as_mut()
-            && own.index == Some(index)
-        {
-            own.evidenced = true;
-        }
-        self.mls.write(rows(&self.state, None))?;
-        Ok(())
     }
 
     /// Whether a commit is owed that re-seals the kit under a new `R`: the
@@ -1160,23 +1134,13 @@ impl DeviceGroup {
 
     /// The agent took this device's admin call, signed as `message`, at
     /// log index `index`: the log must hold that call there, and a veto in
-    /// it holds its operation back until it does ([`Alarm::Dropped`]); the
-    /// call held ([`DeviceGroup::sending`]) has its evidence posted there.
+    /// it holds its operation back until it does ([`Alarm::Dropped`]).
     /// Given before the device follows the log past `index`.
     pub fn made(&mut self, index: u64, message: &[u8]) -> Result<(), GroupError> {
         let Some(signed) = CallMessage::parse(message) else {
             return Ok(());
         };
-        if let Some(sent) = self
-            .state
-            .sent
-            .iter_mut()
-            .find(|sent| sent.message == message)
-        {
-            sent.index = Some(index);
-        }
         if index < self.state.next {
-            self.mls.write(rows(&self.state, None))?;
             return Ok(());
         }
         let made = &mut self.state.made;
@@ -1419,7 +1383,7 @@ impl DeviceGroup {
     /// removal; an update with neither. Held, with the record of it, before
     /// this returns: then make the admin call with
     /// [`Prepared::arguments`] placed at the log's head, and give its log
-    /// index and signed message to [`DeviceGroup::called_commit`], or
+    /// index to [`DeviceGroup::called_commit`], or
     /// [`DeviceGroup::abandon`] it if the agent refused it.
     pub fn commit(
         &mut self,
@@ -1547,21 +1511,20 @@ impl DeviceGroup {
         Ok(())
     }
 
-    /// The agent took this device's signed commit call at log index
-    /// `index`: the evidence to post, which [`DeviceGroup::follow`] gives
-    /// again until the log holds it (and finds by itself in the log after
-    /// a crash).
-    pub fn called_commit(&mut self, index: u64) -> Result<Evidence, GroupError> {
-        let own = self.state.own.as_mut().ok_or(GroupError::NoCommit)?;
-        let evidence = own.evidence(index).ok_or(GroupError::NoCommit)?;
-        own.index = Some(index);
-        self.mls.write(rows(&self.state, None))?;
-        Ok(evidence)
+    /// The agent answered that it took this device's signed commit call at
+    /// log index `index`: the evidence to post at once, which
+    /// [`DeviceGroup::follow`] gives again, once the log is read to hold
+    /// the call, until it holds the evidence too.
+    pub fn called_commit(&self, index: u64) -> Result<Evidence, GroupError> {
+        let own = self.state.own.as_ref().ok_or(GroupError::NoCommit)?;
+        let index = own.index.unwrap_or(index);
+        own.evidence(index).ok_or(GroupError::NoCommit)
     }
 
-    /// The agent refused this device's held commit's call (`EpochTaken`,
-    /// `EpochGap`, a quota): the held commit is deleted; the device rereads
-    /// the log and commits again if its intent still holds.
+    /// This device's held commit is deleted, the agent having refused its
+    /// call (`EpochTaken`, `EpochGap`, a quota) or never been asked: the
+    /// device commits again if its intent still holds. One the log was read
+    /// to hold is not, so the log is read to its head first.
     pub fn abandon(&mut self) -> Result<(), GroupError> {
         if self
             .state
