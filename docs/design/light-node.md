@@ -877,7 +877,7 @@ others to commit.
   its other spaces, reads the kit, finds the agent and posts `restore`
   carrying the next kit. After 7 days with no veto and no `alive`, the
   previous `R2` is released to it; it opens the recovery envelopes
-  (`personal::recover`), removes every old device, starts a group alone
+  (`sealed_sync::recover`), removes every old device, starts a group alone
   (`DeviceGroup::restore`), keeps the old naming secret beside a new one
   (`DeviceGroup::inherit`), and the kit is rotated with it. P1 accounts
   return by `rekey`. Every device reading an open restore posts `alive` and
@@ -967,7 +967,7 @@ seen      = [(scope, position)]             (the highest position the writer had
   key never arrives, which the operators can plant as they can withhold
   (B1).
 
-**Detection** (`vos_light::group`, `vos_light::personal`; the model test
+**Detection** (`vos_light::group`, `vos_light::sealed_sync`; the model test
 of two devices and a hostile agent, `node/light/tests/sealed/detection.rs`):
 - **One key:** a light node's author key is its sync key
   (`Light::sync_key`), so every author is checked against the set.

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use vos_light::group::Alarm;
-use vos_light::space::{Claim, Enrolled, Error, Host, Owed, Paired, Personal, Phase};
+use vos_light::space::{ClaimRequest, Enrolled, Error, Host, Owed, Paired, Personal, Phase};
 use vos_light_testkit::spaces::CREDENTIALS;
 use vos_light_testkit::{Death, Phone, Reach, Step, World, artifacts, policy};
 use vos_personal::wire::method;
@@ -64,7 +64,7 @@ impl Device {
             .space
             .claim(
                 &self.phone,
-                Claim {
+                ClaimRequest {
                     home: world.home_of(home),
                     kit: KitKind::SecurityKey,
                     label: format!("phone {}", self.phone.source[0]),
@@ -130,7 +130,7 @@ impl Device {
         self.space
             .claim(
                 &self.phone,
-                Claim {
+                ClaimRequest {
                     home: world.home_of(home),
                     kit: KitKind::Phrase,
                     label: "claimer".into(),
@@ -163,7 +163,7 @@ fn a_space_is_claimed_and_paired_through_the_light_node() {
     assert_eq!(first.phone.cards.lock().unwrap()[0].handle, HOME);
     let again = first.space.claim(
         &first.phone,
-        Claim {
+        ClaimRequest {
             home: world.home_of(home),
             kit: KitKind::Phrase,
             label: "again".into(),
@@ -232,7 +232,7 @@ fn a_move_to_a_home_that_holds_the_nullifier_spent_is_refused_first() {
     let phone = device(&world, 0x27);
     first.pair(&phone);
     phone.space.leave(&phone.phone).unwrap();
-    let request = |at: u32| Claim {
+    let request = |at: u32| ClaimRequest {
         home: world.home_of(at),
         kit: KitKind::Phrase,
         label: "phone".into(),
@@ -942,7 +942,7 @@ fn a_restores_evidence_is_posted_until_the_log_holds_it() {
     fresh.phone.will_enter(words);
     let evidence = Step::call(method::EVIDENCE);
     let restore = || {
-        let claim = Claim {
+        let claim = ClaimRequest {
             home: world.home_of(home),
             kit: KitKind::Phrase,
             label: "fresh".into(),
@@ -981,7 +981,7 @@ fn a_restore_follows_the_homes_policy_and_time() {
         .space
         .restore(
             &restoring.phone,
-            Claim {
+            ClaimRequest {
                 home: world.home_of(home),
                 kit: KitKind::Phrase,
                 label: "restored".into(),
@@ -1017,7 +1017,7 @@ fn the_kit_removes_a_lost_phone_and_the_restore_completes() {
     let words = lost.claim_phrase(&world, home);
     let fresh = device(&world, 0x82);
     fresh.phone.will_enter(words);
-    let restore = Claim {
+    let restore = ClaimRequest {
         home: world.home_of(home),
         kit: KitKind::Phrase,
         label: "fresh".into(),
@@ -1116,7 +1116,7 @@ fn a_phone_the_kit_removed_while_off_reads_its_removal() {
     let words = lost.claim_phrase(&world, home);
     let fresh = device(&world, 0x84);
     fresh.phone.will_enter(words);
-    let restore = Claim {
+    let restore = ClaimRequest {
         home: world.home_of(home),
         kit: KitKind::Phrase,
         label: "fresh".into(),
@@ -1375,7 +1375,7 @@ fn a_pass_reads_the_homes_onions_again_and_keeps_them() {
     space
         .claim(
             &phone,
-            Claim {
+            ClaimRequest {
                 home: world.home_of(home),
                 kit: KitKind::SecurityKey,
                 label: "phone".into(),
@@ -1526,7 +1526,7 @@ fn a_removed_phone_opens_a_restore_with_the_kit() {
     assert_eq!(removed.space.status().unwrap().phase, Phase::Removed);
 
     removed.phone.will_enter(words);
-    let restore = Claim {
+    let restore = ClaimRequest {
         home: world.home_of(home),
         kit: KitKind::Phrase,
         label: "back".into(),

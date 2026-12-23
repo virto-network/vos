@@ -33,8 +33,8 @@ use std::time::Instant;
 
 use super::Host;
 use crate::job::{Control, Post, Read};
-use crate::personal::{Answer, Frontier, Link, WAKES};
 use crate::route::{Purpose, Route};
+use crate::sealed_sync::{AgentAnswer, Frontier, Link, WAKES};
 use crate::sync::Blake2b256;
 use crate::wire;
 use ed25519_dalek::{Signer as _, SigningKey};
@@ -355,7 +355,11 @@ impl<'a, H: Host> AgentLink<'a, H> {
 
     /// The sync key's call of `method`, sent again after a `wake` while the
     /// agent answers `Settling`, at most `WAKES` times.
-    pub fn call<T: Decode>(&mut self, method: MethodId, arguments: Vec<u8>) -> Answer<T, String> {
+    pub fn call<T: Decode>(
+        &mut self,
+        method: MethodId,
+        arguments: Vec<u8>,
+    ) -> AgentAnswer<T, String> {
         for woken in 0..=WAKES {
             let (key, arguments) = (&mut Key::Sync, arguments.clone());
             let called = self.signed(key, method, arguments, &mut |_, _| Ok(()))?;
@@ -369,7 +373,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
     }
 
     /// What fell due settled at the agent, through a bounded number of wakes.
-    pub fn settle(&mut self) -> Answer<(), String> {
+    pub fn settle(&mut self) -> AgentAnswer<(), String> {
         for _ in 0..WAKES {
             match self.wake()? {
                 Ok(woken) if !woken.settled => {}
@@ -385,7 +389,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
         &mut self,
         method: MethodId,
         arguments: impl Encode,
-    ) -> Answer<T, String> {
+    ) -> AgentAnswer<T, String> {
         let arguments = arguments.encode();
         let kept = self
             .ahead
@@ -465,16 +469,16 @@ impl<H: Host> Link for AgentLink<'_, H> {
         Ok(answers)
     }
 
-    fn since(&mut self, scope: Scope, position: u64) -> Answer<Vec<Envelope>, String> {
+    fn since(&mut self, scope: Scope, position: u64) -> AgentAnswer<Vec<Envelope>, String> {
         self.query(method::SINCE, (scope, position))
     }
 
-    fn wake(&mut self) -> Answer<Woken, String> {
+    fn wake(&mut self) -> AgentAnswer<Woken, String> {
         let called = self.signed(&mut Key::Sync, method::WAKE, Vec::new(), &mut |_, _| Ok(()))?;
         answer(&called.outcome)
     }
 
-    fn frontier(&mut self, device: u32) -> Answer<Frontier, String> {
+    fn frontier(&mut self, device: u32) -> AgentAnswer<Frontier, String> {
         self.query(method::FRONTIER, device)
     }
 }
@@ -523,21 +527,21 @@ impl<H: Host> Control for AgentLink<'_, H> {
         }
     }
 
-    fn log(&mut self, from: u64) -> Answer<Vec<(u64, Entry)>, String> {
+    fn log(&mut self, from: u64) -> AgentAnswer<Vec<(u64, Entry)>, String> {
         self.query(method::LOG, from)
     }
 
-    fn overview(&mut self) -> Answer<Overview, String> {
+    fn overview(&mut self) -> AgentAnswer<Overview, String> {
         self.query(method::OVERVIEW, ())
     }
 
-    fn devices(&mut self) -> Answer<Vec<DeviceView>, String> {
+    fn devices(&mut self) -> AgentAnswer<Vec<DeviceView>, String> {
         self.query(method::DEVICES, ())
     }
 
     /// Sent once: [`crate::job`] wakes the agent and posts again while it
     /// answers `Settling`.
-    fn post(&mut self, post: &Post) -> Answer<u64, String> {
+    fn post(&mut self, post: &Post) -> AgentAnswer<u64, String> {
         let called = self.signed(
             &mut Key::Sync,
             post.method(),
@@ -848,7 +852,7 @@ mod tests {
         );
         assert!(matches!(
             crate::job::post_settled(&mut link, &Post::Alive),
-            Err(crate::personal::SyncError::Settling)
+            Err(crate::sealed_sync::SyncError::Settling)
         ));
         assert_eq!(host.ran(method::PUT), WAKES + 1);
         assert_eq!(host.ran(method::ALIVE), 1 + WAKES + 1);

@@ -17,13 +17,13 @@ use super::prompts::{entered_kit, new_kit, secret};
 use super::set::{call_placed, post_logged};
 use super::state::Restoring;
 use super::{
-    Claim, Claimed, Error, Held, Host, PERSONAL, Personal, Posted, Prompts, answered, evidenced,
-    failed, logged,
+    ClaimRequest, Claimed, Error, Host, Locked, PERSONAL, Personal, Posted, Prompts, answered,
+    evidenced, failed, logged,
 };
 use crate::group::{Agent as GroupAgent, DeviceGroup, Evidence, Restored};
 use crate::job::{Control as _, Read};
-use crate::personal::{Link as _, recover};
 use crate::route::Purpose;
+use crate::sealed_sync::{Link as _, recover};
 
 impl<H: Host> Personal<H> {
     /// A fresh device's restore from the kit of `old` at the request's
@@ -36,7 +36,7 @@ impl<H: Host> Personal<H> {
     pub fn restore(
         &self,
         prompts: &dyn Prompts,
-        request: Claim,
+        request: ClaimRequest,
         old: KitKind,
     ) -> Result<Posted, Error> {
         let mut held = self.held();
@@ -333,7 +333,7 @@ impl<H: Host> Personal<H> {
 }
 
 /// This device's keys as the agent's set holds them.
-fn device_of(held: &Held, devices: &[DeviceView]) -> Result<NewDevice, Error> {
+fn device_of(held: &Locked, devices: &[DeviceView]) -> Result<NewDevice, Error> {
     let sync = held.light.sync_key().verifying_key().to_bytes();
     devices
         .iter()

@@ -2,7 +2,7 @@
 //! ([`Personal::status`]), so a screen branches on the state rather than
 //! on a flow failing.
 
-use super::{Held, Host, Kept, Personal, failed, store_failed};
+use super::{Host, KnownHome, Locked, Personal, failed, store_failed};
 use crate::group::Course;
 use crate::memberships;
 
@@ -31,7 +31,7 @@ pub enum Phase {
 pub struct Status {
     pub phase: Phase,
     /// The home the device's agent is at.
-    pub home: Option<Kept>,
+    pub home: Option<KnownHome>,
     /// The agent there, and its identity.
     pub agent: Option<(u32, [u8; 32])>,
     /// The device's id in the set, once added.
@@ -69,7 +69,7 @@ impl<H: Host> Personal<H> {
     }
 }
 
-pub(super) fn read(held: &Held) -> Result<Status, super::Error> {
+pub(super) fn read(held: &Locked) -> Result<Status, super::Error> {
     let phase = phase(held)?;
     let store = held.light.store();
     let owed = memberships::enrollments(store).map_err(store_failed)?.len()
@@ -94,7 +94,7 @@ pub(super) fn read(held: &Held) -> Result<Status, super::Error> {
     })
 }
 
-fn phase(held: &Held) -> Result<Phase, super::Error> {
+fn phase(held: &Locked) -> Result<Phase, super::Error> {
     // A restore stands until `restored` clears it, its group made or not.
     if let Some(restoring) = &held.state.restoring {
         return Ok(Phase::Restoring {

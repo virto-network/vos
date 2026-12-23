@@ -25,11 +25,12 @@ use ed25519_dalek::SigningKey;
 use vos_agent_abi::ids::{InstanceId, MethodId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
-use vos_light::personal::{
-    Answer, Frontier, Link, SealedSync, SyncError, Unusable, Waiting, open_recovery, recovery_key,
-};
 use vos_light::route::Route;
 use vos_light::sealed::{self, OpenError};
+use vos_light::sealed_sync::{
+    AgentAnswer, Frontier, Link, SealedSync, SyncError, Unusable, Waiting, open_recovery,
+    recovery_key,
+};
 use vos_light::{Error, Light, MAX_ARGUMENTS};
 use vos_personal::wire::{Envelope, PersonalError, Policy, Pushed, RECOVERY, Scope, Woken};
 
@@ -167,7 +168,7 @@ impl Link for HomeLink<'_> {
         Ok(self.home.call(&self.sync, "wake", ().encode()).answer())
     }
 
-    fn frontier(&mut self, device: u32) -> Answer<Frontier, Broken> {
+    fn frontier(&mut self, device: u32) -> AgentAnswer<Frontier, Broken> {
         self.requests += 1;
         let key = self.sync.verifying_key().to_bytes();
         Ok(self.home.query(key, "frontier", device.encode()))

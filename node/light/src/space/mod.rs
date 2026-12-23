@@ -104,16 +104,16 @@ pub struct Artifacts {
 
 /// A home as kept: where it is, and its onions.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
-pub struct Kept {
+pub struct KnownHome {
     pub home: Home,
     pub onions: Vec<Onion>,
 }
 
-impl Kept {
+impl KnownHome {
     /// A home known by its handle and onions alone, as a pairing code
     /// names it: the rest comes in the opener's offer.
     fn reached(handle: [u8; 32], onions: Vec<Onion>) -> Self {
-        Kept {
+        KnownHome {
             home: Home {
                 space: [0; 32],
                 handle,
@@ -138,8 +138,8 @@ impl Kept {
 /// A claim at `home` with a new kit of `kit`, this device named `label` to
 /// the user's other devices: what a restore and a move home take too.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Claim {
-    pub home: Kept,
+pub struct ClaimRequest {
+    pub home: KnownHome,
     pub kit: KitKind,
     pub label: String,
 }
@@ -167,9 +167,10 @@ pub struct Posted {
     pub at: u64,
 }
 
-/// What a flow holds while it runs: the light node, its device group, the
-/// keys' sessions, and a pairing under way.
-struct Held {
+/// What [`Personal`] holds under its lock, which a flow takes while it
+/// runs: the light node, its device group, the keys' sessions, and a
+/// pairing under way.
+struct Locked {
     light: Light,
     group: Option<DeviceGroup>,
     state: State,
@@ -221,7 +222,7 @@ const EXPIRY_MS: u64 = 60_000;
 /// The device's personal space, its flows run over `H`.
 pub struct Personal<H: Host> {
     host: H,
-    held: Mutex<Held>,
+    held: Mutex<Locked>,
     waiting: Waiting,
     /// How long a flow waits for the agent (ms): [`WAIT_MS`] unless set.
     wait: AtomicU64,
@@ -236,7 +237,7 @@ pub struct Personal<H: Host> {
     /// them while a flow holds the rest.
     owed: (Mutex<crate::Store>, Mutex<Option<Vec<u8>>>),
     /// The home kept, as an enrollment asks it while a flow holds the rest.
-    home: Mutex<Option<(Kept, OnionSet)>>,
+    home: Mutex<Option<(KnownHome, OnionSet)>>,
     /// When the home's onion set was last asked for, read or not.
     onions_tried: AtomicU64,
     /// The personal space's directory, and the artifacts a store made anew
@@ -287,7 +288,7 @@ impl<H: Host> Personal<H> {
         let home = Mutex::new(state.homed());
         let space = Self {
             host,
-            held: Mutex::new(Held {
+            held: Mutex::new(Locked {
                 light,
                 group,
                 state,
@@ -318,7 +319,7 @@ impl<H: Host> Personal<H> {
         Ok(space)
     }
 
-    fn held(&self) -> MutexGuard<'_, Held> {
+    fn held(&self) -> MutexGuard<'_, Locked> {
         self.held.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -338,7 +339,7 @@ impl<H: Host> Personal<H> {
     }
 
     /// `next` the device's state, its rows written in a flow's batch.
-    fn adopt(&self, held: &mut Held, next: State) {
+    fn adopt(&self, held: &mut Locked, next: State) {
         self.mirror(&next);
         held.state = next;
     }
@@ -364,7 +365,7 @@ impl<H: Host> Personal<H> {
     /// space, as at a fresh install: it claims, or pairs, with new sync and
     /// admin keys. Cut short before the new store is named, the old space
     /// stands; after, the old directory goes at the next open.
-    fn forget(&self, held: &mut Held) -> Result<(), Error> {
+    fn forget(&self, held: &mut Locked) -> Result<(), Error> {
         let generation = held.generation + 1;
         let state = State {
             source: held.state.source.clone(),
@@ -430,7 +431,7 @@ impl<H: Host> Personal<H> {
         if let Err(error) = self.acknowledge(&mut held) {
             failures.push(format!("the pairing's acknowledgement: {error}"));
         }
-        let Held {
+        let Locked {
             light,
             group,
             state,
@@ -508,11 +509,11 @@ impl<H: Host> Personal<H> {
 
     /// The home the device's agent is at, as kept: its handle and its
     /// onion set. Read while a flow holds the rest.
-    pub fn home(&self) -> Option<Kept> {
+    pub fn home(&self) -> Option<KnownHome> {
         self.homed().map(|(kept, _)| kept)
     }
 
-    fn homed(&self) -> Option<(Kept, OnionSet)> {
+    fn homed(&self) -> Option<(KnownHome, OnionSet)> {
         self.home.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
@@ -528,7 +529,7 @@ impl<H: Host> Personal<H> {
 
     /// The device's secret source's key: the one kept, or one made now and
     /// kept at once, so a flow cut short proves with it again.
-    fn source(&self, prompts: &dyn Prompts, held: &mut Held) -> Result<Vec<u8>, Error> {
+    fn source(&self, prompts: &dyn Prompts, held: &mut Locked) -> Result<Vec<u8>, Error> {
         if let Some(source) = &held.state.source {
             return Ok(source.clone());
         }
@@ -562,9 +563,9 @@ impl<H: Host> Personal<H> {
     /// A link to the agent the device's group is at.
     fn with_link<T>(
         &self,
-        held: &mut Held,
+        held: &mut Locked,
         purpose: Purpose,
-        f: impl FnOnce(&mut AgentLink<'_, H>, &mut Held) -> Result<T, Error>,
+        f: impl FnOnce(&mut AgentLink<'_, H>, &mut Locked) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let (Some(kept), Some(agent)) = (held.state.home.clone(), held.state.agent) else {
             return Err(Error::NoSpace);
@@ -585,7 +586,7 @@ impl<H: Host> Personal<H> {
     /// ([`link::Clocks`]).
     fn link<'a>(
         &'a self,
-        home: &Kept,
+        home: &KnownHome,
         purpose: Purpose,
         agent: (u32, [u8; 32]),
         sync: &'a SigningKey,
@@ -611,10 +612,10 @@ impl<H: Host> Personal<H> {
     /// pushed and read. Whether it left the device with nothing a flow
     /// waits for ([`crate::job::complete`]). A pass that reads this
     /// device's own leave through forgets the space (`Personal::forget`).
-    fn follow(&self, held: &mut Held) -> Result<bool, Error> {
+    fn follow(&self, held: &mut Locked) -> Result<bool, Error> {
         let now = self.host.now();
         let (complete, left) = self.with_link(held, Purpose::Personal, |link, held| {
-            let Held { light, group, .. } = held;
+            let Locked { light, group, .. } = held;
             let group = group.as_mut().ok_or(Error::NoSpace)?;
             let instances = light.instances().map_err(store_failed)?;
             crate::job::run(light, group, link, &instances, now)
@@ -632,7 +633,7 @@ impl<H: Host> Personal<H> {
 
     /// Up to `follows` follows, until one leaves the device complete
     /// ([`crate::job::complete`]): the follows made.
-    fn follow_until_complete(&self, held: &mut Held, follows: usize) -> Result<usize, Error> {
+    fn follow_until_complete(&self, held: &mut Locked, follows: usize) -> Result<usize, Error> {
         for made in 1..=follows {
             if self.follow(held)? {
                 return Ok(made);
@@ -644,7 +645,7 @@ impl<H: Host> Personal<H> {
     /// `follows` left for after the flow holding `held` returns
     /// ([`Personal::follow_behind`]), and the state it leaves kept for the
     /// status read while they run.
-    fn leave_behind(&self, held: &Held, follows: usize) {
+    fn leave_behind(&self, held: &Locked, follows: usize) {
         if let Ok(status) = status::read(held) {
             *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(status);
         }
@@ -690,7 +691,7 @@ impl<H: Host> Personal<H> {
     /// unless kept), its "home" nullifier from `secret`, its label.
     fn device(
         &self,
-        held: &mut Held,
+        held: &mut Locked,
         prompts: &dyn Prompts,
         home: &Home,
         secret: &crate::DeviceSecret,

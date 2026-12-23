@@ -54,7 +54,8 @@ use crate::sync::Quarantined;
 pub use alarm::{Alarm, Remedy, Why, clock};
 pub use state::Course;
 pub(crate) use state::{
-    Act, Call, Check, Claim, Known, Made, Named, Own, Passing, Pending, Sent, Set, State, Support,
+    Act, Call, Check, Known, Made, Maturity, Named, Own, Passing, Pending, Sent, Set, State,
+    Support,
 };
 
 /// The confirmation hash's domain.
@@ -844,9 +845,9 @@ impl DeviceGroup {
     /// evidence has not supported: one waiting for evidence never posted,
     /// or refused for want of it. Not a removal pending its delay.
     pub fn removal_unsupported(&self, device: DeviceId) -> bool {
-        self.state.set.claims.iter().any(|claim| {
-            matches!(claim.support, Support::Waiting | Support::Refused)
-                && (claim.every || claim.removes.contains(&device))
+        self.state.set.maturities.iter().any(|maturity| {
+            matches!(maturity.support, Support::Waiting | Support::Refused)
+                && (maturity.every || maturity.removes.contains(&device))
         })
     }
 

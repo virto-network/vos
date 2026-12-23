@@ -128,7 +128,7 @@ impl Link for JobLink<'_> {
         })
     }
 
-    fn since(&mut self, scope: Scope, position: u64) -> Answer<Vec<Envelope>, Killed> {
+    fn since(&mut self, scope: Scope, position: u64) -> AgentAnswer<Vec<Envelope>, Killed> {
         let key = self.key();
         let mut answer = self.request(|home, _| {
             home.query::<Vec<Envelope>>(key, "since", (scope, position).encode())
@@ -144,33 +144,33 @@ impl Link for JobLink<'_> {
         Ok(answer)
     }
 
-    fn wake(&mut self) -> Answer<Woken, Killed> {
+    fn wake(&mut self) -> AgentAnswer<Woken, Killed> {
         self.request(|home, sync| home.call(sync, "wake", ().encode()).answer())
     }
 
-    fn frontier(&mut self, device: u32) -> Answer<Frontier, Killed> {
+    fn frontier(&mut self, device: u32) -> AgentAnswer<Frontier, Killed> {
         let key = self.key();
         self.request(|home, _| home.query(key, "frontier", device.encode()))
     }
 }
 
 impl Control for JobLink<'_> {
-    fn log(&mut self, from: u64) -> Answer<Vec<(u64, Entry)>, Killed> {
+    fn log(&mut self, from: u64) -> AgentAnswer<Vec<(u64, Entry)>, Killed> {
         let key = self.key();
         self.request(|home, _| home.query(key, "log", from.encode()))
     }
 
-    fn overview(&mut self) -> Answer<Overview, Killed> {
+    fn overview(&mut self) -> AgentAnswer<Overview, Killed> {
         let key = self.key();
         self.request(|home, _| home.query(key, "overview", ().encode()))
     }
 
-    fn devices(&mut self) -> Answer<Vec<DeviceView>, Killed> {
+    fn devices(&mut self) -> AgentAnswer<Vec<DeviceView>, Killed> {
         let key = self.key();
         self.request(|home, _| home.query(key, "devices", ().encode()))
     }
 
-    fn post(&mut self, post: &Post) -> Answer<u64, Killed> {
+    fn post(&mut self, post: &Post) -> AgentAnswer<u64, Killed> {
         self.request(|home, sync| {
             let reply = home.call(sync, named(post.method()), post.arguments());
             match &reply.outcome {
@@ -463,7 +463,7 @@ fn a_killed_pass_leaves_the_store_consistent() {
                 matches!(
                     &killed,
                     Err(job::Stopped {
-                        error: vos_light::personal::SyncError::Link(Killed),
+                        error: vos_light::sealed_sync::SyncError::Link(Killed),
                         ..
                     })
                 ),
@@ -526,7 +526,7 @@ fn a_pass_over_the_clearnet_sends_nothing() {
     let stopped = job::run(light, group.as_mut().unwrap(), &mut link, &[NOTES], now).unwrap_err();
     assert!(matches!(
         stopped.error,
-        vos_light::personal::SyncError::Clearnet
+        vos_light::sealed_sync::SyncError::Clearnet
     ));
     assert_eq!(link.requests, 0);
 }

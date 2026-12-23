@@ -121,7 +121,7 @@ fn raise(alarms: &mut Vec<Alarm>, alarm: Alarm) {
 }
 
 /// A round trip's answer: the agent's, or the link's failure.
-pub type Answer<T, E> = Result<Result<T, PersonalError>, E>;
+pub type AgentAnswer<T, E> = Result<Result<T, PersonalError>, E>;
 
 /// A device's last position in each scope it pushed to.
 pub type Frontier = Vec<(Scope, u64)>;
@@ -156,7 +156,7 @@ pub trait Link {
 
     /// `frontier(device)`: the device's last position in each scope it
     /// pushed to, its frontier once its removal matured.
-    fn frontier(&mut self, device: DeviceId) -> Answer<Frontier, Self::Error>;
+    fn frontier(&mut self, device: DeviceId) -> AgentAnswer<Frontier, Self::Error>;
 }
 
 /// Why sealed sync stopped.
@@ -330,7 +330,7 @@ pub struct Audited {
 
 /// What reading and pushing the archive, or the recovery envelopes, did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Kept {
+pub struct Archived {
     /// The archives merged, or the recovery envelopes found, at the
     /// confirmed epoch.
     pub found: usize,
@@ -1049,21 +1049,21 @@ impl<'a, L: Link> SealedSync<'a, L> {
 
     /// Push `envelopes` at the confirmed epoch: how many the agent took,
     /// or the later epoch it answered `StaleEpoch` for.
-    fn push_kept(&mut self, envelopes: &[Vec<u8>]) -> Result<Kept, SyncError<L::Error>> {
-        let mut kept = Kept::default();
+    fn push_archived(&mut self, envelopes: &[Vec<u8>]) -> Result<Archived, SyncError<L::Error>> {
+        let mut archived = Archived::default();
         for answer in self.send(envelopes)? {
             match answer {
-                Ok(_) => kept.pushed += 1,
+                Ok(_) => archived.pushed += 1,
                 Err(PersonalError::StaleEpoch { confirmed })
                     if confirmed > self.group.confirmed() =>
                 {
-                    kept.stale = Some(confirmed);
-                    return Ok(kept);
+                    archived.stale = Some(confirmed);
+                    return Ok(archived);
                 }
                 Err(error) => return Err(SyncError::Refused(error)),
             }
         }
-        Ok(kept)
+        Ok(archived)
     }
 
     /// Read `scope` after `cursor`, each envelope that opens under `key`
@@ -1157,13 +1157,13 @@ impl<'a, L: Link> SealedSync<'a, L> {
     /// confirmed, and any device's that holds keys the archives there lack,
     /// are one rule. Archives of earlier epochs are passed over: their keys
     /// are this device's no longer, and a later archive holds theirs.
-    pub fn archive(&mut self) -> Result<Kept, SyncError<L::Error>> {
+    pub fn archive(&mut self) -> Result<Archived, SyncError<L::Error>> {
         let scope = self.group.archive().scope(ARCHIVE_NAME);
         let agent = self.group.agent().identity;
         let epoch = self.group.confirmed();
         let key = Zeroizing::new(self.group.archive_key()?);
         let mut reading: Reading = self.row(ARCHIVE_ROW)?;
-        let mut kept = Kept::default();
+        let mut archived = Archived::default();
         let (archives, cursor) = self.read_archives(scope, &key, reading.cursor, Some(epoch))?;
         reading.cursor = cursor;
         if reading.epoch != Some(epoch) {
@@ -1174,7 +1174,7 @@ impl<'a, L: Link> SealedSync<'a, L> {
         for (digest, archive) in archives {
             self.group.merge_read(&archive)?;
             held.push(digest);
-            kept.found += 1;
+            archived.found += 1;
         }
         // `R` travels only while this device may let it: never under an
         // epoch a device whose removal is owed is still in.
@@ -1188,15 +1188,15 @@ impl<'a, L: Link> SealedSync<'a, L> {
             reading.held = digest;
         } else {
             let (digest, envelopes) = chunks(&mine, &key, &agent, scope, epoch);
-            let pushed = self.push_kept(&envelopes)?;
-            kept.pushed = pushed.pushed;
-            kept.stale = pushed.stale;
+            let pushed = self.push_archived(&envelopes)?;
+            archived.pushed = pushed.pushed;
+            archived.stale = pushed.stale;
             if pushed.stale.is_none() {
                 reading.held = digest;
             }
         }
         self.store_row(ARCHIVE_ROW, &reading)?;
-        Ok(kept)
+        Ok(archived)
     }
 
     /// Read the recovery scope from its cursor for what the agent holds
@@ -1206,9 +1206,9 @@ impl<'a, L: Link> SealedSync<'a, L> {
     /// and nothing while the log names an `R` this device does not hold
     /// yet: a removed device may hold the one before; a new `R` reads the
     /// scope again from its start and pushes the whole archive under it.
-    pub fn recovery(&mut self) -> Result<Kept, SyncError<L::Error>> {
+    pub fn recovery(&mut self) -> Result<Archived, SyncError<L::Error>> {
         if !self.group.holds_recovery() {
-            return Ok(Kept::default());
+            return Ok(Archived::default());
         }
         let Some((since, key)) = self
             .group
@@ -1217,7 +1217,7 @@ impl<'a, L: Link> SealedSync<'a, L> {
             .as_ref()
             .map(|recovery| (recovery.since, recovery_key(&recovery.r)))
         else {
-            return Ok(Kept::default());
+            return Ok(Archived::default());
         };
         let agent = self.group.agent().identity;
         let epoch = self.group.confirmed();
@@ -1229,11 +1229,11 @@ impl<'a, L: Link> SealedSync<'a, L> {
                 held: None,
             };
         }
-        let mut kept = Kept::default();
+        let mut archived = Archived::default();
         let (archives, cursor) = self.read_archives(RECOVERY, &key, reading.cursor, None)?;
         reading.cursor = cursor;
         for (_, archive) in archives {
-            kept.found += 1;
+            archived.found += 1;
             match &mut reading.held {
                 Some(held) => held.merge(&archive),
                 None => reading.held = Some(archive),
@@ -1246,9 +1246,9 @@ impl<'a, L: Link> SealedSync<'a, L> {
         };
         if !lacking.is_empty() || reading.held.is_none() {
             let (_, envelopes) = chunks(&lacking, &key, &agent, RECOVERY, epoch);
-            let pushed = self.push_kept(&envelopes)?;
-            kept.pushed = pushed.pushed;
-            kept.stale = pushed.stale;
+            let pushed = self.push_archived(&envelopes)?;
+            archived.pushed = pushed.pushed;
+            archived.stale = pushed.stale;
             if pushed.stale.is_none() {
                 match &mut reading.held {
                     Some(held) => held.merge(&lacking),
@@ -1257,7 +1257,7 @@ impl<'a, L: Link> SealedSync<'a, L> {
             }
         }
         self.store_row(RECOVERY_ROW, &reading)?;
-        Ok(kept)
+        Ok(archived)
     }
 }
 

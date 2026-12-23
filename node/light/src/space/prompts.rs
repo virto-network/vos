@@ -5,7 +5,7 @@
 use vos_personal::wire::KitKind;
 use zeroize::Zeroizing;
 
-use super::{Error, Kept, Prompts, failed};
+use super::{Error, KnownHome, Prompts, failed};
 use crate::kit::{KitSecret, SecurityKey};
 
 /// The secret for the space whose handle is `handle`, from `source` at its
@@ -42,7 +42,7 @@ impl SecurityKey for Touched<'_> {
 pub(super) fn new_kit(
     prompts: &dyn Prompts,
     kind: KitKind,
-    kept: &Kept,
+    kept: &KnownHome,
     void: Option<&str>,
 ) -> Result<KitSecret, Error> {
     match kind {

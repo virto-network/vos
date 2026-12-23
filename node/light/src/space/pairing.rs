@@ -11,8 +11,8 @@ use super::link::Signer;
 use super::prompts::secret;
 use super::state::Acked;
 use super::{
-    CREDENTIAL_BOOK, Error, Held, Host, Kept, POLL, Paired, Personal, Prompts, answered, failed,
-    unreached,
+    CREDENTIAL_BOOK, Error, Host, KnownHome, Locked, POLL, Paired, Personal, Prompts, answered,
+    failed, unreached,
 };
 use crate::group::{Course, DeviceGroup, Prepared};
 use crate::memberships;
@@ -181,7 +181,7 @@ impl<H: Host> Personal<H> {
     /// commit made at the hello is in `prepared` until its call.
     fn handshake(
         &self,
-        held: &mut Held,
+        held: &mut Locked,
         prompts: &dyn Prompts,
         opener: &mut Opener,
         offer: &Offer,
@@ -267,7 +267,7 @@ impl<H: Host> Personal<H> {
     }
 
     /// The slot `opener` opened, closed: the next offer starts anew.
-    fn close_slot(&self, held: &mut Held, opener: &Opener) -> Result<(), Error> {
+    fn close_slot(&self, held: &mut Locked, opener: &Opener) -> Result<(), Error> {
         let slot = opener.slot();
         self.with_link(held, Purpose::Personal, |link, _| {
             answered(link.call::<u64>(method::CLOSE_SLOT, slot.encode())).map(drop)
@@ -278,7 +278,7 @@ impl<H: Host> Personal<H> {
     /// dropped: it is made for the epoch after the last one decided, so one
     /// made past another device's commit this device has not read yet would
     /// be refused as `EpochTaken`, its Welcome never sent.
-    fn caught_up(&self, held: &mut Held, until: u64) -> Result<bool, Error> {
+    fn caught_up(&self, held: &mut Locked, until: u64) -> Result<bool, Error> {
         self.decided(held, until, Self::drop_unsent)
     }
 
@@ -286,9 +286,9 @@ impl<H: Host> Personal<H> {
     /// pending, by `until` (ms): whether it got there.
     fn decided(
         &self,
-        held: &mut Held,
+        held: &mut Locked,
         until: u64,
-        then: impl Fn(&Self, &mut Held) -> Result<(), Error>,
+        then: impl Fn(&Self, &mut Locked) -> Result<(), Error>,
     ) -> Result<bool, Error> {
         loop {
             self.follow(held)?;
@@ -308,7 +308,7 @@ impl<H: Host> Personal<H> {
     /// and no candidate at the agent, a commit still held was not taken,
     /// and nothing else commits while it is held. One the log holds is
     /// kept (`DeviceGroup::abandon` refuses it).
-    pub(super) fn drop_unsent(&self, held: &mut Held) -> Result<(), Error> {
+    pub(super) fn drop_unsent(&self, held: &mut Locked) -> Result<(), Error> {
         if !held.group.as_ref().is_some_and(DeviceGroup::pending) {
             return Ok(());
         }
@@ -325,7 +325,7 @@ impl<H: Host> Personal<H> {
     }
 
     /// An item put in the pairing slot under the sync key.
-    fn put(&self, held: &mut Held, arguments: &[u8]) -> Result<(), Error> {
+    fn put(&self, held: &mut Locked, arguments: &[u8]) -> Result<(), Error> {
         self.with_link(held, Purpose::Personal, |link, _| {
             answered(link.call::<u64>(method::PUT, arguments.to_vec())).map(drop)
         })
@@ -362,7 +362,7 @@ impl<H: Host> Personal<H> {
         // evidence never posted): while in the set it is refused, whatever
         // a refusal says, a removal pending its delay too. Out, it leaves
         // at the offer.
-        let in_set = |held: &Held| {
+        let in_set = |held: &Locked| {
             held.group.as_ref().is_some_and(|group| {
                 group.agent().identity == code.identity
                     && group.id().is_some_and(|me| {
@@ -378,7 +378,7 @@ impl<H: Host> Personal<H> {
             }
         }
         // The rest of the home comes in the offer.
-        let kept = Kept::reached(code.handle, code.onions.clone());
+        let kept = KnownHome::reached(code.handle, code.onions.clone());
         self.pin(&kept);
         let slot = code.slot_key();
         let mut slot_signer = Signer::new(slot.verifying_key().to_bytes());
@@ -476,7 +476,7 @@ impl<H: Host> Personal<H> {
         // home and agent, the confirmations it owes, the acknowledgement
         // itself, which a pass puts in the slot if this process dies before
         // it leaves; after it, the opener commits the add.
-        let kept = Kept {
+        let kept = KnownHome {
             home: offer.home.clone(),
             onions: code.onions.clone(),
         };
@@ -520,7 +520,7 @@ impl<H: Host> Personal<H> {
     /// two more follows at most after the one that found it added; two
     /// more left for after the pairing returns
     /// ([`Personal::follow_behind`]).
-    fn joined(&self, held: &mut Held) -> Result<(), Error> {
+    fn joined(&self, held: &mut Locked) -> Result<(), Error> {
         let until = std::time::Instant::now() + self.wait();
         loop {
             let followed = self.follow(held);
@@ -545,7 +545,7 @@ impl<H: Host> Personal<H> {
     /// was put in its slot, put there now while the slot lives and the
     /// device holds the group it joined; one the agent refuses is the
     /// pairing's end, as is a slot past its expiry.
-    pub(super) fn acknowledge(&self, held: &mut Held) -> Result<(), Error> {
+    pub(super) fn acknowledge(&self, held: &mut Locked) -> Result<(), Error> {
         let Some(acked) = held.state.acked.clone() else {
             return Ok(());
         };
@@ -556,7 +556,7 @@ impl<H: Host> Personal<H> {
         let put = if !joined || self.host.now() > acked.expires {
             Ok(())
         } else {
-            let kept = Kept::reached(acked.handle, acked.onions.clone());
+            let kept = KnownHome::reached(acked.handle, acked.onions.clone());
             let slot = ed25519_dalek::SigningKey::from_bytes(&acked.slot);
             let mut signer = Signer::new(slot.verifying_key().to_bytes());
             let mut link = self.link(&kept, Purpose::Personal, acked.agent, &slot, &mut signer);

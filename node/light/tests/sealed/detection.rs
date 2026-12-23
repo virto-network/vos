@@ -11,9 +11,9 @@ use ed25519_dalek::SigningKey;
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::InstanceId;
 use vos_light::group::{Alarm, DeviceGroup, Event};
-use vos_light::personal::{Answer, Frontier, Link, SealedSync, Unusable, Waiting};
 use vos_light::route::Route;
 use vos_light::sealed::{self, Body as Sealed, View};
+use vos_light::sealed_sync::{AgentAnswer, Frontier, Link, SealedSync, Unusable, Waiting};
 use vos_light::sync::{self, Blake2b256, Ops, Quarantine};
 use vos_personal::wire::{
     AdminCall, Attached, Body, Entry, Op, OpState, Overview, PersonalError, Place, Pushed,
@@ -69,7 +69,7 @@ impl Link for Shown<'_> {
         self.link.wake()
     }
 
-    fn frontier(&mut self, device: u32) -> Answer<Frontier, Broken> {
+    fn frontier(&mut self, device: u32) -> AgentAnswer<Frontier, Broken> {
         self.link.frontier(device)
     }
 }

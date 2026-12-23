@@ -8,7 +8,7 @@ use vos_credential_book::wire::{DeviceHandle, Enrolled as BookEntry, method as c
 use vos_credentials::wire::CredentialError;
 
 use super::prompts::secret;
-use super::{CREDENTIAL_BOOK, EXPIRY_MS, Enrolled, Error, Held, Host, Personal, Prompts, Proof};
+use super::{CREDENTIAL_BOOK, EXPIRY_MS, Enrolled, Error, Host, Locked, Personal, Prompts, Proof};
 use super::{To, failed, store_failed};
 use crate::memberships::Enrollment;
 use crate::pairing::Membership as Offered;
@@ -50,7 +50,7 @@ impl Membership {
 
 /// The enrollments owed, each with its device: one removed from the set
 /// since is owed none, its rows dropped.
-pub(super) fn enrollments_owed(held: &Held) -> Result<Vec<(u32, Enrollment)>, Error> {
+pub(super) fn enrollments_owed(held: &Locked) -> Result<Vec<(u32, Enrollment)>, Error> {
     let Some(group) = &held.group else {
         return Ok(Vec::new());
     };
