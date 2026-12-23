@@ -38,10 +38,12 @@ use crate::{
 mod answer;
 mod clock;
 mod pay;
+mod refresher;
 
 use answer::root_refused;
 pub(crate) use answer::update_refused;
 use clock::{CLOCK_SPREAD, CLOCK_TICK, SessionClock};
+use refresher::Refresher;
 
 const EXPIRY_MS: u64 = 60_000;
 const _: () = assert!(EXPIRY_MS < vos_wire::defaults::CREDENTIAL_HORIZON_MS);
@@ -199,9 +201,8 @@ struct Tree {
     /// The last payment proved, sent again as it is for the same form
     /// while it may still run.
     payment: Mutex<Option<pay::Payment>>,
-    refresher: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    /// The sessions holding it: its refresher stops with the last.
-    sessions: AtomicUsize,
+    /// It stops with the last session holding the tree.
+    refresher: Refresher,
     /// The feed's reads made: a sign-in whose root was refused waits for
     /// the next.
     reads: AtomicUsize,
@@ -219,18 +220,6 @@ impl Tree {
     fn unknown(&self, keeper: &mut TreeKeeper) {
         keeper.unknown(now_ms());
         *self.witness.lock().expect("witness poisoned") = keeper.witness();
-    }
-
-    fn stop(&self) {
-        if let Some(refresher) = self.refresher.lock().expect("refresher poisoned").take() {
-            refresher.abort();
-        }
-    }
-}
-
-impl Drop for Tree {
-    fn drop(&mut self) {
-        self.stop();
     }
 }
 
@@ -754,8 +743,7 @@ impl Inner {
                 unknown_at: Mutex::new(None),
                 last_refresh: Mutex::new(None),
                 payment: Mutex::new(None),
-                refresher: Mutex::new(None),
-                sessions: AtomicUsize::new(0),
+                refresher: Refresher::default(),
                 reads: AtomicUsize::new(0),
                 listed: Mutex::new(None),
                 witness,
@@ -828,13 +816,12 @@ impl Drop for Session {
             return;
         };
         self.inner.net.drop_spare(tree.space, self.id);
-        if tree.sessions.fetch_sub(1, Ordering::SeqCst) == 1 {
-            tree.stop();
+        tree.refresher.release(|| {
             self.inner
                 .net
                 .client()
                 .close_kept(tree.space, Purpose::Feed);
-        }
+        });
     }
 }
 
@@ -1577,23 +1564,19 @@ impl Session {
         {
             let mut held = self.held.lock().expect("held poisoned");
             if held.is_none() {
-                tree.sessions.fetch_add(1, Ordering::SeqCst);
+                tree.refresher.hold();
                 *held = Some(Arc::clone(&tree));
             }
         }
         self.inner.net.keep_spare(enrollment.routes(), self.id);
         self.keep_clock(&runtime, enrollment.routes());
-        let mut refresher = tree.refresher.lock().expect("refresher poisoned");
-        if refresher.as_ref().is_some_and(|task| !task.is_finished()) {
-            return;
-        }
         let (weak, facility, tick, net) = (
             Arc::downgrade(&tree),
             Arc::downgrade(&self.inner),
             self.inner.tick,
             Arc::clone(&self.inner.net),
         );
-        *refresher = Some(runtime.spawn(async move {
+        let refreshing = async move {
             // The first read at a drawn delay, not at the grant.
             tokio::time::sleep(below(tick)).await;
             let mut window_due = Instant::now();
@@ -1616,7 +1599,8 @@ impl Session {
                 drop(tree);
                 tokio::time::sleep(wait).await;
             }
-        }));
+        };
+        tree.refresher.run(|| runtime.spawn(refreshing));
     }
 
     /// The session's clock read at a drawn delay after its grant, and again

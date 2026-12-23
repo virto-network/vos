@@ -10,8 +10,10 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use common::*;
-use vos_facility::job::{Passed, Personal, RUNS};
+use vos_facility::job::{Job, Passed, Personal, RUNS};
 use vos_facility::node::{Device, Node, Prompts};
 use vos_facility::{Enroll, Notice, Pending, Seen};
 use vos_light::group::Alarm;
@@ -78,6 +80,8 @@ fn a_run_with_nothing_new_reads_nothing() {
 struct Scripted {
     passes: Mutex<VecDeque<Result<Passed, String>>>,
     acknowledged: Mutex<Vec<Vec<Alarm>>>,
+    /// The device leaves the space with the script's last pass.
+    leaves: AtomicBool,
 }
 
 impl Scripted {
@@ -90,6 +94,10 @@ impl Scripted {
 }
 
 impl Personal for Scripted {
+    fn held(&self) -> bool {
+        !(self.leaves.load(Ordering::SeqCst) && self.passes.lock().unwrap().is_empty())
+    }
+
     fn pass(&self, _now: u64) -> Result<Passed, String> {
         self.passes
             .lock()
@@ -248,6 +256,65 @@ fn an_alarm_stands_after_the_pass_that_raised_it() {
         [(Pending::Alarm, false)]
     );
     assert_eq!(personal.acknowledged.lock().unwrap().len(), 1);
+}
+
+/// A device that left its space, at any time after the pass that raised
+/// its notices: a pass finds nothing and is no failure, and nothing of the
+/// space stands. A pass that ends with the space left says nothing of what
+/// it found.
+#[test]
+fn a_space_left_raises_nothing_more() {
+    let directory = tempfile::tempdir().unwrap();
+    let (node, _world) = enrolled(directory.path());
+    let raised = || {
+        Ok(Passed {
+            notices: vec![removal()],
+            ..Passed::default()
+        })
+    };
+    let personal = Arc::new(Scripted::new([raised(), raised()]));
+    node.attach(personal.clone());
+    assert_eq!(node.sync_personal().unwrap().notices.len(), 1);
+    // It leaves within the next pass, which found its removal.
+    personal.leaves.store(true, Ordering::SeqCst);
+    let leaving = node.sync_personal().unwrap();
+    assert_eq!((leaving.synced, leaving.failed), (1, 0));
+    assert!(leaving.notices.is_empty(), "{:?}", leaving.notices);
+    let after = node.sync_personal().unwrap();
+    assert_eq!((after.enrollments, after.synced, after.failed), (0, 0, 0));
+    assert!(after.notices.is_empty() && after.failures.is_empty());
+}
+
+/// The follows a flow left failing are told by the first personal pass
+/// after them that fails too, once; the spaces' job, which finishes
+/// nothing of them, does not; a pass run to its end withdraws it.
+#[test]
+fn follows_that_failed_are_told_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let (node, _world) = enrolled(directory.path());
+    let stopped = Passed {
+        stopped: Some("the agent did not answer".into()),
+        ..Passed::default()
+    };
+    node.attach(Arc::new(Scripted::new([
+        Ok(stopped),
+        Err("the agent did not answer".into()),
+        Ok(Passed::default()),
+    ])));
+    Job::new(directory.path()).unfinished(vos_facility::job::now_ms());
+    let told = |synced: vos_facility::Synced| {
+        synced
+            .notices
+            .into_iter()
+            .map(|notice| (notice.pending, notice.fresh))
+            .collect::<Vec<_>>()
+    };
+    let unfinished = |fresh| [(Pending::Unfinished, fresh)];
+    assert_eq!(told(node.sync().unwrap()), unfinished(false));
+    assert_eq!(told(node.sync_personal().unwrap()), unfinished(true));
+    assert_eq!(told(node.sync().unwrap()), unfinished(false));
+    assert_eq!(told(node.sync_personal().unwrap()), unfinished(false));
+    assert!(told(node.sync_personal().unwrap()).is_empty());
 }
 
 /// The runs kept are the latest [`RUNS`].
