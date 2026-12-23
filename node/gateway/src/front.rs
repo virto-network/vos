@@ -56,6 +56,8 @@ pub async fn serve(
             install: cap::MAX_ELF + ENVELOPE,
             credentialed: vos_api::CREDENTIALED_HTTP,
             idle: Duration::from_secs(30),
+            request: Duration::from_secs(60),
+            answer: Duration::from_secs(60),
             connections: http.connections,
             large: vos_http::LARGE,
             credentialed_large: vos_http::CREDENTIALED_LARGE,

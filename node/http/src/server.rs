@@ -1,18 +1,29 @@
-//! A small HTTP/1.1 server on tokio: requests with `Content-Length` bodies
-//! over keep-alive connections, plain or in TLS.
+//! The HTTP/1.1 server: requests with `Content-Length` bodies over
+//! keep-alive connections, plain or in TLS. `hyper` reads the requests and
+//! frames the answers; what a connection, a request and a body may take,
+//! and what is answered from a head alone, is decided here.
+
+mod timed;
 
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use http_body_util::{BodyExt, Full};
+use hyper::StatusCode;
+use hyper::body::{Body, Bytes, Incoming};
+use hyper::header::{CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, HeaderValue};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
-use crate::request::{Large, MAX_HEAD, Request, Response, Slot, content_length};
+use self::timed::Timed;
+use crate::request::{Large, MAX_HEAD, Request, Response, Slot};
 
 /// What one connection may take.
 #[derive(Clone)]
@@ -28,6 +39,12 @@ pub struct Limits {
     pub credentialed: usize,
     /// How long a connection may wait for its next bytes.
     pub idle: Duration,
+    /// How long one request may take to arrive, head and body, from its
+    /// first byte: a client that trickles bytes cannot hold a connection.
+    pub request: Duration,
+    /// How long an answer may take to leave: a client that takes it slowly
+    /// cannot hold a connection either.
+    pub answer: Duration,
     /// The most connections at once; more are closed on accept.
     pub connections: usize,
     /// The most install bodies past `body` held at once, from every
@@ -134,7 +151,8 @@ async fn accept(
                 None => connection(stream, peer, &shared).await,
             };
             if let Err(error) = served {
-                tracing::debug!("an HTTP connection ended: {error}");
+                // With its cause, which `hyper`'s own text leaves out.
+                tracing::debug!("an HTTP connection ended: {error:?}");
             }
         }));
     }
@@ -150,318 +168,134 @@ struct Shared {
     credentialed: Arc<AtomicUsize>,
 }
 
-/// How long one request may take to arrive, head and body, from its first
-/// byte: a client that trickles bytes cannot hold a connection.
-pub const REQUEST_DEADLINE: Duration = Duration::from_secs(60);
+/// The most header lines a request may hold.
+const MAX_HEADERS: usize = 32;
 
+/// Answer each request on a connection, until the client or an answer
+/// closes it. `hyper` itself refuses what is not HTTP/1 (400, or nothing
+/// to HTTP/2) and a head past its limits (431).
 async fn connection(
-    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    stream: impl AsyncRead + AsyncWrite + Unpin,
     peer: SocketAddr,
     shared: &Shared,
 ) -> std::io::Result<()> {
-    let mut buffer = Vec::with_capacity(4096);
-    loop {
-        let (response, next) = match read_request(&mut stream, &mut buffer, peer, shared).await? {
-            Read::Request(request, used) => {
-                let close = closes(&request);
-                // The request's bytes leave the buffer before the handler
-                // runs: a large body is held once, by the request, and its
-                // place is held until the handler drops it or answers.
-                buffer.drain(..used);
-                buffer.shrink_to(4096);
-                let response = (shared.handler)(request).await;
-                (response, (!close).then_some(0))
-            }
-            Read::Answered(response, next) => (response, next),
-            Read::Closed => return Ok(()),
-        };
-        // With no next request to read, say why before closing: the rest
-        // of this one may be unread.
-        write_response(&mut stream, &response, next.is_none()).await?;
-        match next {
-            Some(used) => drop(buffer.drain(..used)),
-            None => return Ok(()),
-        }
-    }
+    let arrived = AtomicBool::new(false);
+    let stream = Timed::new(stream, &shared.limits, &arrived);
+    let service = service_fn(|request| answer(request, peer, shared, &arrived));
+    http1::Builder::new()
+        // A client that shuts its side after a request is answered.
+        .half_close(true)
+        .auto_date_header(false)
+        .max_headers(MAX_HEADERS)
+        .max_header_size(MAX_HEAD)
+        .serve_connection(stream, service)
+        .await
+        .map_err(std::io::Error::other)
 }
 
-/// Whether the client asks the connection to close after this request.
-fn closes(request: &Request) -> bool {
-    request
-        .header("connection")
-        .is_some_and(|value| value.eq_ignore_ascii_case(b"close"))
-}
-
-fn invalid(message: &str) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidData, message.to_string())
-}
-
-/// Read what the client sends next, or fail once it has been idle too long
-/// or its request is past its deadline.
-async fn read(
-    stream: &mut (impl AsyncRead + Unpin),
-    chunk: &mut [u8],
-    idle: Duration,
-    deadline: Option<Instant>,
-) -> std::io::Result<usize> {
-    let wait = match deadline {
-        Some(deadline) => idle.min(deadline.saturating_duration_since(Instant::now())),
-        None => idle,
+/// A request's answer. One decided from its head leaves a large body
+/// unread, or one the client waits to be asked for, and the connection
+/// closes with it. `arrived` is set once the request has arrived whole.
+async fn answer(
+    request: hyper::Request<Incoming>,
+    peer: SocketAddr,
+    shared: &Shared,
+    arrived: &AtomicBool,
+) -> hyper::Result<Answer> {
+    let (head, body) = request.into_parts();
+    // Bodies come with a length: chunked ones are not read.
+    let Some(length) = body.size_hint().exact() else {
+        return Ok(refusal(411));
     };
-    timeout(wait, stream.read(chunk)).await.unwrap_or_else(|_| {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "an idle or slow connection",
-        ))
-    })
-}
-
-enum Read {
-    /// A request, and the bytes of the buffer it used.
-    Request(Request, usize),
-    /// A request answered without the handler: the answer, and the bytes
-    /// of the buffer it used if the connection goes on, `None` to close.
-    Answered(Response, Option<usize>),
-    /// The client closed between requests.
-    Closed,
-}
-
-/// A refusal with no body, after which the connection closes.
-fn refuse(status: u16) -> Read {
-    Read::Answered(Response::new(status, Vec::new()), None)
-}
-
-/// Read into `buffer` until it holds `end` bytes.
-async fn fill(
-    stream: &mut (impl AsyncRead + Unpin),
-    buffer: &mut Vec<u8>,
-    end: usize,
-    idle: Duration,
-    deadline: Option<Instant>,
-) -> std::io::Result<()> {
-    let mut chunk = [0u8; 8192];
-    while buffer.len() < end {
-        let read = read(stream, &mut chunk, idle, deadline).await?;
-        if read == 0 {
-            return Err(invalid("the body ended early"));
-        }
-        buffer.extend_from_slice(&chunk[..read]);
-    }
-    Ok(())
-}
-
-/// The next request on the connection, or its answer from its head.
-async fn read_request(
-    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
-    buffer: &mut Vec<u8>,
-    peer: SocketAddr,
-    shared: &Shared,
-) -> std::io::Result<Read> {
+    let continues = head
+        .headers
+        .get(EXPECT)
+        .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"100-continue"));
+    let mut request = Request {
+        method: head.method.to_string(),
+        path: head.uri.to_string(),
+        headers: head
+            .headers
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()))
+            .collect(),
+        body: Vec::new(),
+        peer: Some(peer),
+        large: None,
+    };
     let limits = &shared.limits;
-    let mut chunk = [0u8; 8192];
-    let mut deadline = (!buffer.is_empty()).then(|| Instant::now() + REQUEST_DEADLINE);
-    loop {
-        let mut headers = [httparse::EMPTY_HEADER; 32];
-        let mut parsed = httparse::Request::new(&mut headers);
-        match parsed.parse(buffer) {
-            // A head past the limit is refused, the read that completes it
-            // too.
-            Ok(httparse::Status::Complete(head)) if head > MAX_HEAD => return Ok(refuse(431)),
-            Ok(httparse::Status::Complete(head)) => {
-                let mut request = Request {
-                    method: parsed.method.unwrap_or_default().to_string(),
-                    path: parsed.path.unwrap_or_default().to_string(),
-                    headers: parsed
-                        .headers
-                        .iter()
-                        .map(|header| (header.name.to_string(), header.value.to_vec()))
-                        .collect(),
-                    body: Vec::new(),
-                    peer: Some(peer),
-                    large: None,
-                };
-                // Bodies come with a length: chunked ones are not read.
-                if request.header("transfer-encoding").is_some() {
-                    return Ok(refuse(411));
-                }
-                let length = match request.header("content-length").map(content_length) {
-                    Some(Some(length)) => length,
-                    Some(None) => return Ok(refuse(400)),
-                    None => 0,
-                };
-                let post = |end: &str| request.method == "POST" && request.path.ends_with(end);
-                let (limit, pool) = if post("/install") {
-                    (limits.install, Some((&shared.large, limits.large)))
-                } else if post("/credentialed") {
-                    let pool = (&shared.credentialed, limits.credentialed_large);
-                    (limits.credentialed, Some(pool))
-                } else {
-                    (limits.body, None)
-                };
-                let large = length > limits.body;
-                if length > limit {
-                    return Ok(refuse(413));
-                }
-                let end = head + length;
-                let pending = buffer.len() < end;
-                let continues = request
-                    .header("expect")
-                    .is_some_and(|value| value.eq_ignore_ascii_case(b"100-continue"));
-                if let Some(answer) = shared.head.as_ref().and_then(|head| head(&request)) {
-                    // A large body, or one the client waits to be asked
-                    // for, is never read: the connection closes instead.
-                    if pending && (large || continues) {
-                        return Ok(Read::Answered(answer, None));
-                    }
-                    fill(stream, buffer, end, limits.idle, deadline).await?;
-                    let next = (!closes(&request)).then_some(end);
-                    return Ok(Read::Answered(answer, next));
-                }
-                request.large = match pool.filter(|_| large) {
-                    Some((held, most)) => match Slot::take(held, most) {
-                        Some(place) => Some(Large { _place: place }),
-                        None => return Ok(refuse(503)),
-                    },
-                    None => None,
-                };
-                if pending && continues {
-                    stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
-                    stream.flush().await?;
-                }
-                fill(stream, buffer, end, limits.idle, deadline).await?;
-                request.body = buffer[head..end].to_vec();
-                return Ok(Read::Request(request, end));
-            }
-            Ok(httparse::Status::Partial) => {
-                if buffer.len() > MAX_HEAD {
-                    return Ok(refuse(431));
-                }
-                let read = read(stream, &mut chunk, limits.idle, deadline).await?;
-                if read == 0 {
-                    return if buffer.is_empty() {
-                        Ok(Read::Closed)
-                    } else {
-                        Err(invalid("the head ended early"))
-                    };
-                }
-                deadline.get_or_insert_with(|| Instant::now() + REQUEST_DEADLINE);
-                buffer.extend_from_slice(&chunk[..read]);
-            }
-            // More header lines than it parses: a head too large, as one
-            // past its bytes.
-            Err(httparse::Error::TooManyHeaders) => return Ok(refuse(431)),
-            Err(_) => return Ok(refuse(400)),
+    let post = |end: &str| request.method == "POST" && request.path.ends_with(end);
+    let (limit, pool) = if post("/install") {
+        (limits.install, Some((&shared.large, limits.large)))
+    } else if post("/credentialed") {
+        let pool = (&shared.credentialed, limits.credentialed_large);
+        (limits.credentialed, Some(pool))
+    } else {
+        (limits.body, None)
+    };
+    if length > limit as u64 {
+        return Ok(refusal(413));
+    }
+    let large = length > limits.body as u64;
+    if let Some(answer) = shared.head.as_ref().and_then(|head| head(&request)) {
+        if length > 0 && (large || continues) {
+            return Ok(last(answer));
+        }
+        read(body).await?;
+        arrived.store(true, Ordering::Relaxed);
+        return Ok(sent(answer));
+    }
+    request.large = match pool.filter(|_| large) {
+        Some((held, most)) => match Slot::take(held, most) {
+            Some(place) => Some(Large { _place: place }),
+            None => return Ok(refusal(503)),
+        },
+        None => None,
+    };
+    request.body = read(body).await?;
+    arrived.store(true, Ordering::Relaxed);
+    Ok(sent((shared.handler)(request).await))
+}
+
+/// A body, whole. A client that waits to be asked for it is told to go on.
+async fn read(mut body: Incoming) -> hyper::Result<Vec<u8>> {
+    let mut whole = Vec::new();
+    while let Some(frame) = body.frame().await {
+        if let Ok(data) = frame?.into_data() {
+            whole.extend_from_slice(&data);
         }
     }
+    Ok(whole)
 }
 
-fn reason(status: u16) -> &'static str {
-    match status {
-        200 => "OK",
-        202 => "Accepted",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        403 => "Forbidden",
-        404 => "Not Found",
-        409 => "Conflict",
-        410 => "Gone",
-        411 => "Length Required",
-        413 => "Content Too Large",
-        421 => "Misdirected Request",
-        429 => "Too Many Requests",
-        431 => "Request Header Fields Too Large",
-        500 => "Internal Server Error",
-        502 => "Bad Gateway",
-        503 => "Service Unavailable",
-        504 => "Gateway Timeout",
-        _ => "Status",
-    }
-}
+type Answer = hyper::Response<Full<Bytes>>;
 
-async fn write_response(
-    stream: &mut (impl AsyncWrite + Unpin),
-    response: &Response,
-    close: bool,
-) -> std::io::Result<()> {
-    let head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n{}\r\n",
-        response.status,
-        reason(response.status),
-        response.body.len(),
-        if close { "Connection: close\r\n" } else { "" },
+/// An answer as it is sent, its length said to a `HEAD` too.
+fn sent(response: Response) -> Answer {
+    let length = response.body.len();
+    let mut answer = Answer::new(Full::new(Bytes::from(response.body)));
+    *answer.status_mut() =
+        StatusCode::from_u16(response.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let headers = answer.headers_mut();
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(length));
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
     );
-    // One write: the head and its body leave together.
-    let mut answer = Vec::with_capacity(head.len() + response.body.len());
-    answer.extend_from_slice(head.as_bytes());
-    answer.extend_from_slice(&response.body);
-    stream.write_all(&answer).await?;
-    stream.flush().await
+    answer
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// An answer after which the connection closes.
+fn last(response: Response) -> Answer {
+    let mut answer = sent(response);
+    answer
+        .headers_mut()
+        .insert(CONNECTION, HeaderValue::from_static("close"));
+    answer
+}
 
-    /// The status `bytes`, a client's whole sending, is answered from its
-    /// head, if it is.
-    fn answered(bytes: Vec<u8>) -> Option<u16> {
-        let shared = Shared {
-            handler: Arc::new(|_| Box::pin(async { Response::not_found() })),
-            head: None,
-            limits: Limits {
-                body: 1 << 10,
-                install: 1 << 10,
-                credentialed: 1 << 10,
-                idle: Duration::from_secs(5),
-                connections: 1,
-                large: LARGE,
-                credentialed_large: CREDENTIALED_LARGE,
-            },
-            large: Arc::new(AtomicUsize::new(0)),
-            credentialed: Arc::new(AtomicUsize::new(0)),
-        };
-        let mut stream = std::io::Cursor::new(bytes);
-        let peer = SocketAddr::from(([127, 0, 0, 1], 1));
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .expect("a runtime");
-        let read = runtime.block_on(read_request(&mut stream, &mut Vec::new(), peer, &shared));
-        match read.expect("a read") {
-            Read::Answered(response, None) => Some(response.status),
-            _ => None,
-        }
-    }
-
-    fn head(lines: &[String], end: bool) -> Vec<u8> {
-        let mut head = String::from("GET / HTTP/1.1\r\n");
-        for line in lines {
-            head.push_str(line);
-            head.push_str("\r\n");
-        }
-        if end {
-            head.push_str("\r\n");
-        }
-        head.into_bytes()
-    }
-
-    #[test]
-    fn a_head_completed_past_the_limit_is_431() {
-        let long = format!("x: {}", "a".repeat(MAX_HEAD));
-        assert_eq!(answered(head(&[long], true)), Some(431));
-    }
-
-    #[test]
-    fn a_head_still_partial_past_the_limit_is_431() {
-        let long = format!("x: {}", "a".repeat(MAX_HEAD + 8192));
-        assert_eq!(answered(head(&[long], false)), Some(431));
-    }
-
-    #[test]
-    fn more_header_lines_than_are_parsed_is_431() {
-        let lines: Vec<String> = (0..40).map(|i| format!("x{i}: 1")).collect();
-        assert_eq!(answered(head(&lines, true)), Some(431));
-        let few: Vec<String> = (0..4).map(|i| format!("x{i}: 1")).collect();
-        assert_eq!(answered(head(&few, true)), None, "a request read");
-    }
+/// A refusal with no body, after which the connection closes: the
+/// request's is left unread.
+fn refusal(status: u16) -> Answer {
+    last(Response::new(status, Vec::new()))
 }

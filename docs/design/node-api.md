@@ -252,18 +252,19 @@ pub struct Operated {
   cancelled request leaves no partial frame) and over QUIC; shared by the
   node, the gateway and clients. `vos-http` (`node/http`): request types,
   public TLS, the route table and its inverse, and the HTTP/1.1 server on
-  tokio behind `server`. `vos-gateway` (`node/gateway`): the library and
+  `hyper` and tokio behind `server`. `vos-gateway` (`node/gateway`): the library and
   binary, depending on `vos-api`, `vos-http`, `vos-wire`, vnet's TLS
   builders and `s4-server`, never on the node. Why: the node never depends
   on tokio, russh or s4.
 - **Runtime:** one multi-threaded tokio runtime serving HTTP and dialing
   nodes with quinn's tokio runtime.
 - **HTTP:** `Content-Length` bodies only (411 on chunked), 16 KiB heads,
-  30 s idle, 60 s a request, plain on loopback or TLS 1.3 (a certificate
-  for the gateway's key, which clients pin, or PEM files). A body past its
-  limit is 413; at most four install-sized bodies are held at once
-  (`Limits::large`, past them 503); an operator route with no plausible
-  envelope is answered from its head (401, or 421), its body unread.
+  30 s idle, 60 s a request (an idle wait more for one sent along with the
+  one before it) and 60 s an answer, plain on loopback or TLS 1.3 (a
+  certificate for the gateway's key, which clients pin, or PEM files). A body past its limit is 413; at most four install-sized bodies
+  are held at once (`Limits::large`, past them 503); an operator route with
+  no plausible envelope is answered from its head (401, or 421), its body
+  unread.
 - **Operator routes** keep their methods, paths and bodies; the envelope's
   fields ride in `Authorization: Operated <base64 of node ‖ key ‖ nonce ‖
   expires_ms ‖ signature>` (152 bytes), and the gateway composes the
