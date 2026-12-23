@@ -16,6 +16,7 @@ use super::{
     Act, Alarm, CONFIRM, Check, Course, DeviceGroup, Event, GroupError, Known, Named, Passing,
     Pending, Processed, Remedy, Why,
 };
+use crate::store::StoreError;
 use vos_personal::wire::method;
 
 /// A commit call's arguments after its place: its epoch, effect,
@@ -175,7 +176,7 @@ impl DeviceGroup {
         } else {
             self.store
                 .group_row(&super::chain_key(place.next))?
-                .map(|read| <[u8; 32]>::try_from(&read[..]).map_err(|_| GroupError::Corrupt))
+                .map(|read| <[u8; 32]>::try_from(&read[..]).map_err(|_| StoreError::Corrupt))
                 .transpose()?
         };
         Ok(read.is_none_or(|read| read == place.chain))
@@ -750,7 +751,7 @@ impl DeviceGroup {
         if candidate.epoch() != epoch || !self.roster_holds(pending, &candidate, !restart) {
             return Ok(Processed::Refused);
         }
-        let authenticator = candidate.authenticator()?.ok_or(GroupError::Corrupt)?;
+        let authenticator = candidate.authenticator()?.ok_or(GroupError::Out)?;
         let h = super::confirmation(
             CONFIRM,
             &self.state.agent.identity,
@@ -881,10 +882,8 @@ impl DeviceGroup {
                     });
                 self.apply(&pending);
                 for scope in self.archive.scopes.clone() {
-                    let key = candidate
-                        .export(super::archive::SCOPE_LABEL, &scope, 32)?
-                        .and_then(|key| <[u8; 32]>::try_from(key).ok())
-                        .ok_or(GroupError::Corrupt)?;
+                    let key = candidate.export(super::archive::SCOPE_LABEL, &scope, 32)?;
+                    let key = super::exported(key.ok_or(GroupError::Out)?);
                     self.archive.record(pending.epoch, scope, key);
                 }
                 self.note(events);

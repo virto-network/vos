@@ -113,7 +113,6 @@ pub enum ClaimError {
     Unassigned,
     Store(StoreError),
     Group(GroupError),
-    Corrupt,
 }
 
 impl From<StoreError> for ClaimError {
@@ -138,7 +137,6 @@ impl std::fmt::Display for ClaimError {
             }
             ClaimError::Store(error) => error.fmt(f),
             ClaimError::Group(error) => error.fmt(f),
-            ClaimError::Corrupt => f.write_str("the claim's row does not read"),
         }
     }
 }
@@ -227,7 +225,7 @@ impl Claim {
         let Some(mut row) = store.group_row(CLAIM_ROW)? else {
             return Ok(None);
         };
-        let held = Held::decode_exact(&row).ok_or(ClaimError::Corrupt);
+        let held = Held::decode_exact(&row).ok_or(StoreError::Corrupt);
         row.zeroize();
         Ok(Some(Claim(held?)))
     }

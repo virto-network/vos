@@ -119,7 +119,7 @@ reads none of it.
   refused.
 - **Sync:** each local instance is one scope, a DAG whose nodes the
   device's sync key signs. A call, its rows, its DAG node and its time and
-  seed are one synced batch (`sync::ScopeStore`); a peer's nodes are
+  seed are one synced batch (`store::ScopeStore`); a peer's nodes are
   ingested in one batch, each operation run through the same merge entry.
   Reads filter equivocating authors and removed ones (`Light::cut_off`,
   §3.6).
@@ -1790,7 +1790,7 @@ full vanguards on, PoW when a release declares it.
 | `vos-pvm-recursion` | the leaves, folds and wrap behind a `recursion` feature, on by default; the masking (`context`, `circuit`, `trace`) stays. Under fat LTO the feature saves a facility-shaped cdylib only 46 KB (0.5%) [measured, arm64, 2026-11-02]: the linker drops most of the recursion prover anyway; the feature mainly builds the device's crates faster |
 | `vos-chip`, `vos-chip-macros` | `#[attestable(device, reference, headroom)]`; `#[msg(proven = kernel)]`; in-place kernel arguments; `vos_chip::p2`; `crdt::{GSet, Set, Map}` and `#[msg(merge)]` |
 | `vos-wire`, `vos-api` | `Credentialed.claim`; `Principal::Kernel { program }` (index 7); the frame's transport mark (`node-api.md` §2) |
-| `merkle-crdt` (`support/merkle-crdt`) | incremental apply; the author, sequence and signature in the payload; a caller-implemented `Store` (the light node's `sync::ScopeStore`); `no_std` with a `std` feature; sans I/O (`Replica::wanted`, `have`, `cursor` say what to fetch, `ingest` takes it) |
+| `merkle-crdt` (`support/merkle-crdt`) | incremental apply; the author, sequence and signature in the payload; a caller-implemented `Store` (the light node's `store::ScopeStore`); `no_std` with a `std` feature; sans I/O (`Replica::wanted`, `have`, `cursor` say what to fetch, `ingest` takes it) |
 | `vos-credentials` | the stock `auth` and `owner` kernels and their references; each guard's window; the open claim, person records, `enroll_device`, `confirm_device`, `revoke_device` (§3.3, §3.8); the feed (§6.7) |
 | `vos-gateway` | the onion service behind `tor`, serving only SSH (§6.1); the `vos-api` relay set with `Call` and `Credentialed`, capped (§6.6); the transport mark on every relayed request |
 | system chips | `Homes` (`agent/system-chips/homes`), `Personal` (`agent/system-chips/personal`), `Payments` (`agent/system-chips/payments`) |

@@ -12,8 +12,7 @@
 //!   keeps of the control log, and the key archive, whose naming secret is
 //!   drawn with the store and names every scope;
 //!
-//! and each scope's keyspaces, its DAG's (`crate::sync::ScopeStore`),
-//! named after it.
+//! and each scope's keyspaces, its DAG's ([`ScopeStore`]), named after it.
 //!
 //! An operation's every change, its rows, its programs, its time, and a
 //! scope's nodes and their rows, is one batch, synced: a process killed at
@@ -26,11 +25,16 @@ use std::sync::Arc;
 
 use fjall::{Database, Keyspace, KeyspaceCreateOptions, PersistMode, Readable, UserKey, UserValue};
 use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::records::unstored;
 use vos_agent_abi::{Decode, Encode};
 use vos_exec::{ProgramStore, StateReader, value_window};
 use vos_wire::apply::State;
 
 use crate::group::Archive;
+
+mod scope;
+
+pub use scope::ScopeStore;
 
 /// The number of the store's layout: where its rows live, and how the
 /// personal space's rows encode (`crate::space`). A store written in
@@ -77,7 +81,7 @@ fn write<'k, K: Into<UserKey>, V: Into<UserValue>>(
     batch.durability(Some(PersistMode::SyncAll)).commit()
 }
 
-/// Why the store cannot be used.
+/// Why the store did not open, or a read or write of it failed.
 #[derive(Debug)]
 pub enum StoreError {
     /// fjall failed.
@@ -85,6 +89,8 @@ pub enum StoreError {
     /// The store names another layout, `None` for one that holds rows and
     /// names none, or whose layout row does not read.
     Layout(Option<u32>),
+    /// A row is missing or does not read as the store wrote it.
+    Corrupt,
     /// The operating system had no randomness for a new store's author
     /// key or naming secret.
     Randomness,
@@ -111,7 +117,17 @@ impl std::fmt::Display for StoreError {
                 "the store is laid out as layout {layout}, and this build reads layout {LAYOUT}"
             ),
             StoreError::Layout(None) => f.write_str("the store names no layout it can read"),
+            StoreError::Corrupt => f.write_str("a stored row does not read as written"),
             StoreError::Randomness => f.write_str("no randomness for a new store's secrets"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            StoreError::Fjall(error) => Some(error),
+            _ => None,
         }
     }
 }
@@ -216,18 +232,16 @@ impl Store {
     /// The store's author key: the seed of the ed25519 key its scopes'
     /// nodes are signed with, drawn when the store was made.
     pub(crate) fn author(&self) -> Result<zeroize::Zeroizing<[u8; 32]>, StoreError> {
-        let bytes = self
-            .0
-            .meta
-            .get(AUTHOR_ROW)?
-            .ok_or(StoreError::Layout(None))?;
-        let seed = <[u8; 32]>::try_from(&bytes[..]).map_err(|_| StoreError::Layout(None))?;
+        let bytes = self.0.meta.get(AUTHOR_ROW)?.ok_or(StoreError::Corrupt)?;
+        let seed = <[u8; 32]>::try_from(&bytes[..]).map_err(|_| StoreError::Corrupt)?;
         Ok(zeroize::Zeroizing::new(seed))
     }
 
-    /// The database, which each scope's keyspaces are in.
-    pub(crate) fn database(&self) -> &Database {
-        &self.0.db
+    /// The store of `instance`'s scope, what an operation stages in it the
+    /// meta keyspace's.
+    pub(crate) fn scope(&self, instance: InstanceId) -> Result<ScopeStore, StoreError> {
+        let Keyspaces { db, rows, meta, .. } = &*self.0;
+        ScopeStore::open(db, instance, rows.clone(), meta.clone())
     }
 
     /// The device group's keyspace, as vmls stores in it.
@@ -245,10 +259,8 @@ impl Store {
 
     /// The key archive.
     pub fn archive(&self) -> Result<Archive, StoreError> {
-        let bytes = self
-            .group_row(ARCHIVE_ROW)?
-            .ok_or(StoreError::Layout(None))?;
-        Archive::decode_exact(&bytes).ok_or(StoreError::Layout(None))
+        let bytes = self.group_row(ARCHIVE_ROW)?.ok_or(StoreError::Corrupt)?;
+        Archive::decode_exact(&bytes).ok_or(StoreError::Corrupt)
     }
 
     /// Whether a scope's id was derived from the archive's naming secret.
@@ -312,22 +324,21 @@ impl Store {
 
     /// The push queue's key for `instance`'s node `seq`, in the meta
     /// keyspace.
-    pub(crate) fn queue_key(&self, instance: InstanceId, seq: u64) -> (&Keyspace, Vec<u8>) {
+    pub(crate) fn queue_key(instance: InstanceId, seq: u64) -> Vec<u8> {
         let mut key = QUEUE.to_vec();
         key.extend_from_slice(&instance.0.to_be_bytes());
         key.extend_from_slice(&seq.to_be_bytes());
-        (&self.0.meta, key)
+        key
     }
 
     /// `instance`'s queued envelopes, by their nodes' sequence numbers.
     pub(crate) fn queued(&self, instance: InstanceId) -> Result<Vec<(u64, Vec<u8>)>, StoreError> {
-        let (_, prefix) = self.queue_key(instance, 0);
+        let prefix = Self::queue_key(instance, 0);
         let prefix = &prefix[..QUEUE.len() + 4];
         let mut queued = Vec::new();
         for row in self.0.meta.prefix(prefix) {
             let (key, value) = row.into_inner()?;
-            let seq =
-                <[u8; 8]>::try_from(&key[prefix.len()..]).map_err(|_| StoreError::Layout(None))?;
+            let seq = <[u8; 8]>::try_from(&key[prefix.len()..]).map_err(|_| StoreError::Corrupt)?;
             queued.push((u64::from_be_bytes(seq), value.to_vec()));
         }
         Ok(queued)
@@ -339,28 +350,18 @@ impl Store {
         instance: InstanceId,
         rows: impl IntoIterator<Item = (u64, Vec<u8>)>,
     ) -> Result<(), StoreError> {
-        let changes = rows.into_iter().map(|(seq, value)| {
-            let (meta, key) = self.queue_key(instance, seq);
-            (meta, key, Some(value))
-        });
+        let changes = rows
+            .into_iter()
+            .map(|(seq, value)| (&self.0.meta, Self::queue_key(instance, seq), Some(value)));
         Ok(write(&self.0.db, changes)?)
     }
 
-    /// The local agent's rows' keyspace, a scope's rows too.
-    pub(crate) fn rows_keyspace(&self) -> &Keyspace {
-        &self.0.rows
-    }
-
-    /// The meta keyspace, and the row of a local operation's time and
-    /// seed in it, as an operation stages it.
-    pub(crate) fn last_row(
-        &self,
-        time: u64,
-        seed: &[u8; 32],
-    ) -> (&Keyspace, &'static [u8], Vec<u8>) {
+    /// The change of the meta keyspace's row of a local operation's time
+    /// and seed.
+    pub(crate) fn last_row(time: u64, seed: &[u8; 32]) -> Change {
         let mut last = time.to_le_bytes().to_vec();
         last.extend_from_slice(seed);
-        (&self.0.meta, LAST_ROW, last)
+        (LAST_ROW.to_vec(), Some(last))
     }
 
     /// Write `changes` to the local agent's rows, synced: `None` deletes.
@@ -387,7 +388,7 @@ impl Store {
         let mut programs = Vec::new();
         for row in self.0.programs.iter() {
             let (hash, bytes) = row.into_inner()?;
-            let hash = <[u8; 32]>::try_from(&hash[..]).map_err(|_| StoreError::Layout(None))?;
+            let hash = <[u8; 32]>::try_from(&hash[..]).map_err(|_| StoreError::Corrupt)?;
             programs.push((hash, bytes.to_vec()));
         }
         Ok(programs)
@@ -396,7 +397,11 @@ impl Store {
     /// Commit `operation`, synced: all of it or none.
     pub(crate) fn commit(&self, operation: Operation) -> Result<(), StoreError> {
         let Keyspaces {
-            db, rows, programs, ..
+            db,
+            rows,
+            programs,
+            meta,
+            ..
         } = &*self.0;
         let changed = operation
             .rows
@@ -404,8 +409,8 @@ impl Store {
             .map(|(key, value)| (rows, key, value));
         let installed = operation.programs.into_iter();
         let installed = installed.map(|(hash, program)| (programs, hash.to_vec(), Some(program)));
-        let (meta, key, last) = self.last_row(operation.time, &operation.seed);
-        let last = (meta, key.to_vec(), Some(last));
+        let (key, last) = Self::last_row(operation.time, &operation.seed);
+        let last = (meta, key, last);
         Ok(write(db, changed.chain(installed).chain([last]))?)
     }
 
@@ -462,6 +467,15 @@ impl Snapshot {
             .map(|value| value.to_vec()))
     }
 
+    /// The record of the local agent's row `key`, as an apply stored it.
+    pub(crate) fn record<T: Decode>(&self, key: &[u8]) -> Result<Option<T>, StoreError> {
+        let Some(bytes) = self.get(key)? else {
+            return Ok(None);
+        };
+        let record = unstored(&bytes).and_then(T::decode_exact);
+        record.map(Some).ok_or(StoreError::Corrupt)
+    }
+
     /// The local agent's rows whose key starts with `prefix`, in key order,
     /// after `after` when given, each with its value. A read that fails
     /// panics, as [`StateReader`]'s do.
@@ -486,10 +500,8 @@ impl Snapshot {
         let Some(bytes) = self.snapshot.get(&self.store.0.meta, LAST_ROW)? else {
             return Ok(None);
         };
-        let (time, seed) = bytes
-            .split_first_chunk::<8>()
-            .ok_or(StoreError::Layout(None))?;
-        let seed = <[u8; 32]>::try_from(seed).map_err(|_| StoreError::Layout(None))?;
+        let (time, seed) = bytes.split_first_chunk::<8>().ok_or(StoreError::Corrupt)?;
+        let seed = <[u8; 32]>::try_from(seed).map_err(|_| StoreError::Corrupt)?;
         Ok(Some((u64::from_le_bytes(*time), seed)))
     }
 }
@@ -531,5 +543,26 @@ impl State for Applying<'_> {
 
     fn write(&mut self, key: &[u8], value: Option<&[u8]>) {
         self.written.insert(key.to_vec(), value.map(<[u8]>::to_vec));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A damaged key archive is a row that does not read; the store's
+    /// layout is still the one this build reads.
+    #[test]
+    fn a_damaged_archive_is_no_other_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || Store::open(dir.path(), CACHE_BYTES).unwrap();
+        let store = open();
+        let mut archive = store.archive().unwrap().encode();
+        archive.pop();
+        store
+            .write_group_rows([(ARCHIVE_ROW.to_vec(), Some(archive))])
+            .unwrap();
+        drop(store);
+        assert!(matches!(open().archive(), Err(StoreError::Corrupt)));
     }
 }

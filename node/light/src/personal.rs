@@ -54,6 +54,7 @@ use crate::group::{Alarm, Archive, DeviceGroup, GroupError};
 use crate::light::{Error, Ingest, Light, Queued};
 use crate::route::Route;
 use crate::sealed::{self, Body, OpenError, View};
+use crate::store::StoreError;
 use crate::sync::{Blake2b256, Held, Quarantined};
 use merkle_crdt::Hasher as _;
 
@@ -193,8 +194,8 @@ impl<E> From<Error> for SyncError<E> {
     }
 }
 
-impl<E> From<crate::store::StoreError> for SyncError<E> {
-    fn from(error: crate::store::StoreError) -> Self {
+impl<E> From<StoreError> for SyncError<E> {
+    fn from(error: StoreError) -> Self {
         SyncError::Light(Error::Store(error))
     }
 }
@@ -839,8 +840,7 @@ impl<'a, L: Link> SealedSync<'a, L> {
             Entry::Occupied(held) => held.into_mut(),
             Entry::Vacant(vacant) => {
                 let kept = match self.light.store().group_row(&row)? {
-                    Some(bytes) => Frontier::decode_exact(&bytes)
-                        .ok_or(SyncError::Group(GroupError::Corrupt))?,
+                    Some(bytes) => Frontier::decode_exact(&bytes).ok_or(StoreError::Corrupt)?,
                     None => {
                         let asked = self
                             .link()?
@@ -888,8 +888,7 @@ impl<'a, L: Link> SealedSync<'a, L> {
                 .group_row(&scope_key(AT, &scope, Some(last)))?
             {
                 Some(cid) => {
-                    let cid = <[u8; 32]>::try_from(&cid[..])
-                        .map_err(|_| SyncError::Group(GroupError::Corrupt))?;
+                    let cid = <[u8; 32]>::try_from(&cid[..]).map_err(|_| StoreError::Corrupt)?;
                     match self
                         .light
                         .node(instance, &merkle_crdt::Cid(cid))?
@@ -964,9 +963,9 @@ impl<'a, L: Link> SealedSync<'a, L> {
         own.truncate(sample);
         let mut audited = Audited::default();
         for (key, value) in own {
-            let position = position_of(&key).ok_or(SyncError::Group(GroupError::Corrupt))?;
-            let (id, cid) = <([u8; 32], [u8; 32])>::decode_exact(&value)
-                .ok_or(SyncError::Group(GroupError::Corrupt))?;
+            let position = position_of(&key).ok_or(StoreError::Corrupt)?;
+            let (id, cid) =
+                <([u8; 32], [u8; 32])>::decode_exact(&value).ok_or(StoreError::Corrupt)?;
             audited.checked.push(position);
             let page = self.since(scope, position - 1)?;
             if page.first().is_some_and(|envelope| {
@@ -1034,7 +1033,7 @@ impl<'a, L: Link> SealedSync<'a, L> {
 
     fn row<T: Decode + Default>(&self, row: &[u8]) -> Result<T, SyncError<L::Error>> {
         match self.light.store().group_row(row)? {
-            Some(bytes) => T::decode_exact(&bytes).ok_or(SyncError::Group(GroupError::Corrupt)),
+            Some(bytes) => Ok(T::decode_exact(&bytes).ok_or(StoreError::Corrupt)?),
             None => Ok(T::default()),
         }
     }
