@@ -7,7 +7,8 @@
 //! `R` rotated at a removal, so the removed device opens nothing the
 //! recovery scope holds after it (§3.6, D3).
 
-use vos_light::group::{Alarm, Archive, DeviceGroup, Event, Restored};
+use vos_light::archive::Archive;
+use vos_light::group::{Alarm, DeviceGroup, Event, Restored};
 use vos_light::job::{Commit, owed_commit};
 use vos_light::kit::{self, KitKey, KitSecret, Split};
 use vos_light::personal::recover;

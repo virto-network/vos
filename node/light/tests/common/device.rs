@@ -8,7 +8,7 @@ use merkle_crdt::Node;
 use vos_agent_abi::Decode;
 use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
 use vos_agent_abi::result::Outcome;
-use vos_light::group::{Archive, archive};
+use vos_light::archive::{self, Archive};
 use vos_light::release::Package;
 use vos_light::sync::{self, Blake2b256, Cid, Ops};
 use vos_light::{Config, Error, Light};

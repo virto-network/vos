@@ -6,7 +6,7 @@
 //!   artifacts ([`release`]).
 //! - **Sync** ([`mod@sync`]): each local instance one merkle-crdt scope.
 //! - **The device group** ([`group`]): the user's devices as one MLS group,
-//!   and the key archive.
+//!   and the key archive ([`archive`]).
 //! - **Sealed sync** ([`personal`]): each scope's nodes sealed ([`sealed`])
 //!   and read at the personal agent, over the onion alone.
 //! - **The personal space's flows** ([`space`]) and **the background pass**
@@ -57,6 +57,7 @@
 //! production build enables). `SECURITY.md` states what the secret is
 //! exposed to.
 
+pub mod archive;
 mod call;
 pub mod group;
 pub mod home;
@@ -86,13 +87,12 @@ pub mod wire;
 pub use call::{Call, NAME_BYTES, method_id, scope, transfer_arguments};
 pub use kernel::{DEVICE_FORMAT, DeviceProgram, DeviceProof, choose, claim_io};
 pub use light::{
-    Config, Disk, Error, Ingest, LOCAL, Light, MAX_ARGUMENTS, Queued, RESERVE_BYTES, Replayed,
-    ScopeError,
+    Config, Disk, Error, Ingest, Light, MAX_ARGUMENTS, Queued, RESERVE_BYTES, Replayed, ScopeError,
 };
-pub use prover::{Proven, Prover, STACK_BYTES, Threads, verify};
+pub use prover::{Proven, Prover, verify};
 pub use secret::{DeviceSecret, derive_secret, member, owner, source_input};
-pub use store::{Store, StoreError};
-pub use threads::thread_pool;
+pub use store::{LOCAL, Store, StoreError};
+pub use threads::{STACK_BYTES, Threads, thread_pool};
 pub use tree::{Synced, TreeKeeper};
 pub use vos_pvm_device::Error as ProgramError;
 

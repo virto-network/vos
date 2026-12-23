@@ -7,7 +7,7 @@ use vos_agent_abi::{Decode, Encode};
 use vos_personal::wire::{Envelope, RECOVERY, RecoveryView, Scope};
 use zeroize::Zeroizing;
 
-use crate::group::Archive;
+use crate::archive::Archive;
 use crate::kit::{self, KitSecret};
 use crate::sealed::{self, MAX_BODY};
 

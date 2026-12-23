@@ -28,7 +28,7 @@ use vos_agent_abi::records::unstored;
 use vos_agent_abi::{Decode, Encode};
 use vos_exec::{ProgramStore, StateReader, value_window};
 
-use crate::group::Archive;
+use crate::archive::Archive;
 
 mod overlay;
 mod scope;
@@ -41,6 +41,10 @@ pub use scope::ScopeStore;
 /// another is refused at open. Numbered apart from the node's store's
 /// layouts.
 pub const LAYOUT: u32 = 13;
+
+/// The local agent, whose rows the store holds: its id as the agent
+/// program sees it.
+pub const LOCAL: AgentId = AgentId(1);
 
 /// The block cache the store keeps by default: a phone's.
 pub const CACHE_BYTES: u64 = 16 << 20;
@@ -438,7 +442,7 @@ impl ProgramStore for Store {
     }
 
     fn pinned_by(&self, hash: &[u8; 32], agent: AgentId) -> bool {
-        debug_assert_eq!(agent, crate::LOCAL);
+        debug_assert_eq!(agent, LOCAL);
         self.0.programs.contains_key(hash).expect("a program read")
     }
 }

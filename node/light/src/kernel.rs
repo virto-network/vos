@@ -6,8 +6,8 @@
 use vos_agent_abi::ids::MethodId;
 use vos_wire::ingress::DeviceWindow;
 
+use crate::DeviceError;
 use crate::release::Release;
-use crate::{DeviceError, Prover};
 
 /// A device kernel's program under a device format (the device format, or
 /// another this build proves, `vos_pvm_device::FORMATS`): the chips its
@@ -87,29 +87,6 @@ impl DeviceProof {
         program
             .verify(&self.io, &self.proof)
             .map_err(|_| DeviceError::Verify)
-    }
-}
-
-impl Prover {
-    /// `program`'s kernel run on `arguments`, through its witness input,
-    /// proved under the program's format in this prover's pool. A run that
-    /// does not halt, or needs more rows than the program's shape, is
-    /// [`DeviceError::Program`], its cause the device profile's.
-    pub fn prove_kernel(
-        &self,
-        program: &DeviceProgram,
-        arguments: &[u8],
-    ) -> Result<DeviceProof, DeviceError> {
-        self.pool.install(|| {
-            let (proof, _) = program
-                .prove(arguments, self.masks)
-                .map_err(DeviceError::Program)?;
-            Ok(DeviceProof {
-                format: program.format().number,
-                io: proof.io,
-                proof: program.encode(&proof.proof).ok_or(DeviceError::Prove)?,
-            })
-        })
     }
 }
 

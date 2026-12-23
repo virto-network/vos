@@ -874,7 +874,7 @@ impl DeviceGroup {
                     });
                 self.apply(&pending);
                 for scope in self.archive.scopes.clone() {
-                    let key = candidate.export(super::archive::SCOPE_LABEL, &scope, 32)?;
+                    let key = candidate.export(crate::archive::SCOPE_LABEL, &scope, 32)?;
                     let key = super::exported(key.ok_or(GroupError::Out)?);
                     self.archive.record(pending.epoch, scope, key);
                 }

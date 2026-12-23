@@ -214,7 +214,7 @@ impl<W: Copy + vos_agent_abi::Encode + vos_agent_abi::Decode> Kept<W> {
 
 /// The name of local instance `instance`'s scope, from which its id
 /// derives with the key archive's naming secret
-/// ([`crate::group::archive::scope_id`]): devices sharing the archive sync
+/// ([`crate::archive::scope_id`]): devices sharing the archive sync
 /// an instance's scope with each other.
 pub fn scope_name(instance: InstanceId) -> [u8; 4] {
     instance.0.to_be_bytes()

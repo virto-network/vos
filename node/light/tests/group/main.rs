@@ -142,9 +142,9 @@ fn paired_phones_confirm_one_group() {
         assert_eq!(archive.keys(3, &NOTES), &[second]);
         let key = phone.group().archive_key().unwrap();
         let sealed = archive.seal(&key, &[3; 24], b"agent");
-        let opened = vos_light::group::Archive::open(&key, &[3; 24], b"agent", &sealed).unwrap();
+        let opened = vos_light::archive::Archive::open(&key, &[3; 24], b"agent", &sealed).unwrap();
         assert_eq!(opened, archive);
-        assert!(vos_light::group::Archive::open(&key, &[3; 24], b"other", &sealed).is_none());
+        assert!(vos_light::archive::Archive::open(&key, &[3; 24], b"other", &sealed).is_none());
     }
     assert_eq!(overview(&home, &phones[0]).confirmed, 3);
 }
