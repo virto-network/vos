@@ -45,10 +45,12 @@ use vos_wire::batch::{Admin, Batch, Input, Merge, Query, Work};
 use vos_wire::defaults;
 
 use crate::release::Package;
-use crate::store::{Applying, CACHE_BYTES, Operation, ScopeStore, Snapshot, Store, StoreError};
+use crate::store::{
+    CACHE_BYTES, Operation, Overlay, ScopeStore, Snapshot, Store, StoreError, Written,
+};
 use crate::sync::{self, Blake2b256, Call, CorruptRow, Held, Kept, Op, Ops, Quarantined};
 
-use merge::{Installing, Merging};
+use merge::{Halt, Installing, Local, Peers};
 
 /// The local agent, the light node's one: its id as the agent program
 /// sees it.
@@ -140,9 +142,6 @@ fn available(dir: &Path) -> std::io::Result<u64> {
 fn available(_: &Path) -> std::io::Result<u64> {
     Ok(u64::MAX)
 }
-
-/// Rows an operation writes (`Some`) or deletes (`None`).
-type Written = BTreeMap<Vec<u8>, Option<Vec<u8>>>;
 
 /// A scope's replica, its nodes in the light node's store.
 type Scope = Replica<Blake2b256, Ops, ScopeStore>;
@@ -248,35 +247,15 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// A scope's failure as the light node's, the CRDT's error its own.
-fn scope_error(error: merkle_crdt::Error<StoreError, Halt>) -> Halt {
+fn scope_error<E: From<Error>>(error: merkle_crdt::Error<StoreError, E>) -> E {
     let error = match error {
-        merkle_crdt::Error::Apply(halt) => return halt,
+        merkle_crdt::Error::Apply(error) => return error,
         merkle_crdt::Error::Store(error) => ScopeError::Store(error),
         merkle_crdt::Error::Corrupt => ScopeError::Corrupt,
         merkle_crdt::Error::Row => ScopeError::Row,
         merkle_crdt::Error::Unencodable => ScopeError::Unencodable,
     };
-    Halt::Error(error.into())
-}
-
-/// Why applying a node stopped: a local operation its handler declined,
-/// whose outcome the caller gets with nothing written, or an error.
-#[derive(Debug)]
-enum Halt {
-    Declined(Outcome),
-    Error(Error),
-}
-
-impl From<Error> for Halt {
-    fn from(error: Error) -> Self {
-        Halt::Error(error)
-    }
-}
-
-impl From<CorruptRow> for Halt {
-    fn from(error: CorruptRow) -> Self {
-        Halt::Error(error.into())
-    }
+    Error::from(error).into()
 }
 
 /// The light node: its store, the agent program's machines, its author
@@ -447,7 +426,7 @@ impl Light {
         };
         let snapshot = Arc::new(snapshot);
         let output = self.refine(&machines, Arc::clone(&snapshot) as _, &work)?;
-        let (outcome, rows) = self.applied(&snapshot, &output)?;
+        let (outcome, rows) = self.applied(snapshot, &output)?;
         let mut operation = Operation {
             rows,
             programs: Vec::new(),
@@ -505,11 +484,11 @@ impl Light {
         })];
         let scope = self.scope(&mut writing, instance)?;
         scope.store_mut().stage(Store::last_row(time, &seed));
-        let mut merging = Merging::new(self, instance, snapshot, true)?;
-        let recorded = scope.record(&self.key, ops, &mut merging);
+        let mut local = Local::new(self, instance, snapshot);
+        let recorded = scope.record(&self.key, ops, &mut local);
         scope.store_mut().unstage();
         match recorded.map_err(scope_error) {
-            Ok(_) => Ok(merging.outcome.unwrap_or(Outcome::Done(Vec::new()))),
+            Ok(_) => Ok(local.outcome),
             Err(Halt::Declined(outcome)) => Ok(outcome),
             Err(Halt::Error(error)) => Err(error),
         }
@@ -534,20 +513,16 @@ impl Light {
         let mut writing = self.writing();
         let scope = self.scope(&mut writing, instance)?;
         self.room()?;
-        let snapshot = self.store.snapshot();
-        let mut merging = Merging::new(self, instance, snapshot, false)?;
-        match scope
-            .ingest(nodes, cursor, &mut merging)
-            .map_err(scope_error)
-        {
-            Ok(nodes) => Ok(Ingest {
-                nodes,
-                held: merging.held,
-                quarantined: merging.quarantined,
-            }),
-            Err(Halt::Declined(_)) => unreachable!("a peer's operation is never declined"),
-            Err(Halt::Error(error)) => Err(error),
-        }
+        let snapshot = Arc::new(self.store.snapshot());
+        let mut peers = Peers::new(self, instance, snapshot)?;
+        let nodes = scope
+            .ingest(nodes, cursor, &mut peers)
+            .map_err(scope_error)?;
+        Ok(Ingest {
+            nodes,
+            held: peers.held,
+            quarantined: peers.quarantined,
+        })
     }
 
     /// Run `instance`'s held operations this device can run now, in one
@@ -604,35 +579,22 @@ impl Light {
         }
         self.room()?;
         let waiting: Vec<_> = held.iter().map(|kept| kept.why).collect();
-        let snapshot = self.store.snapshot();
-        let mut merging = Merging::new(self, instance, snapshot, false)?;
-        let snapshot = Arc::clone(&merging.snapshot);
-        let mut changes = Written::new();
+        let snapshot = Arc::new(self.store.snapshot());
+        let mut peers = Peers::new(self, instance, Arc::clone(&snapshot))?;
+        let mut rows = Overlay::new(snapshot);
         for kept in held {
-            let mut rows = Applying {
-                snapshot: &snapshot,
-                written: &mut changes,
-            };
             rows.write(&keys::held(instance, &kept.cid.0, kept.origin.index), None);
-            let (held, quarantined) = (merging.held.len(), merging.quarantined.len());
-            merging
-                .run(&kept.cid, &kept.origin, &kept.op, &mut rows)
-                .map_err(|halt| match halt {
-                    Halt::Error(error) => error,
-                    Halt::Declined(_) => unreachable!("a peer's operation is never declined"),
-                })?;
-            if merging.held.len() > held {
-                replayed.held += 1;
-            } else if merging.quarantined.len() == quarantined {
+            if peers.apply_op(&kept.cid, &kept.origin, &kept.op, &mut rows)? {
                 replayed.applied.push(kept);
             }
         }
+        replayed.held = peers.held.len();
         // Every one held again as it was: nothing to write.
-        if merging.held.iter().map(|kept| kept.why).eq(waiting) {
+        if peers.held.iter().map(|kept| kept.why).eq(waiting) {
             return Ok(replayed);
         }
-        replayed.quarantined = std::mem::take(&mut merging.quarantined);
-        self.store.write_changes(changes)?;
+        replayed.quarantined = peers.quarantined;
+        self.store.write_changes(rows.into_written())?;
         Ok(replayed)
     }
 
@@ -819,26 +781,22 @@ impl Light {
     /// An install's refine output applied over `snapshot` as a node's
     /// accumulate applies it: its one step's outcome, and the rows the
     /// operation writes.
-    fn applied(&self, snapshot: &Snapshot, output: &[u8]) -> Result<(Outcome, Written), Error> {
+    fn applied(&self, snapshot: Arc<Snapshot>, output: &[u8]) -> Result<(Outcome, Written), Error> {
         let (result, pages) = split_output(output).ok_or_else(unexpected)?;
         let outcome = match result.steps.as_slice() {
             [Step::Ran(run)] => run.outcome.clone(),
             [Step::Refused { .. }] => return Err(Error::Refused),
             _ => return Err(unexpected()),
         };
-        let mut written = Written::new();
-        let mut applying = Applying {
-            snapshot,
-            written: &mut written,
-        };
+        let mut rows = Overlay::new(snapshot);
         let applied = catch_unwind(AssertUnwindSafe(|| {
-            apply(&mut applying, &result, Host::Vos { pages: &pages })
+            apply(&mut rows, &result, Host::Vos { pages: &pages })
         }))
         .map_err(|panic| Fault::Infrastructure(format!("panicked: {}", panic_message(&*panic))))?;
         if !applied {
             return Err(Error::NotApplied);
         }
-        Ok((outcome, written))
+        Ok((outcome, rows.into_written()))
     }
 
     /// An operation of `instance`'s scope, `call` as `origin`, run on the
