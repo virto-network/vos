@@ -2,6 +2,8 @@
 //! ([`Personal::status`]), so a screen branches on the state rather than
 //! on a flow failing.
 
+use vos_personal::wire::KitKind;
+
 use super::{Host, KnownHome, Locked, Personal, failed, store_failed};
 use crate::group::Course;
 use crate::memberships;
@@ -17,9 +19,9 @@ pub enum Phase {
     Joining,
     /// The device holds the group and follows it.
     Held,
-    /// A restore opened: it matures at `matures` (0 before the agent's log
-    /// showed it), then `restored`.
-    Restoring { matures: u64 },
+    /// A restore opened with a kit of kind `kit`, which ends it: it matures
+    /// at `matures` (0 before the agent's log showed it), then `restored`.
+    Restoring { matures: u64, kit: KitKind },
     /// The device is out of its group: it pairs again, or claims.
     Removed,
     /// The device cannot follow its group: it pairs again, or regroups.
@@ -40,7 +42,7 @@ pub struct Status {
     pub owed: u32,
     /// The kind of the kit the device set holds, as this device verified
     /// it: what a kit's call from this install enters.
-    pub kit: Option<vos_personal::wire::KitKind>,
+    pub kit: Option<KitKind>,
     /// This device's admin key, once made, is a delayed admin's (not kept
     /// in hardware): it opens no pairing.
     pub delayed: bool,
@@ -99,6 +101,7 @@ fn phase(held: &Locked) -> Result<Phase, super::Error> {
     if let Some(restoring) = &held.state.restoring {
         return Ok(Phase::Restoring {
             matures: restoring.matures,
+            kit: restoring.kit,
         });
     }
     if let Some(group) = &held.group {

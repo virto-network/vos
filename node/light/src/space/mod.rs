@@ -223,6 +223,9 @@ const EXPIRY_MS: u64 = 60_000;
 pub struct Personal<H: Host> {
     host: H,
     held: Mutex<Locked>,
+    /// Held through a flow of the kit's calls ([`kit`]), taken before
+    /// `held`.
+    kit: Mutex<()>,
     waiting: Waiting,
     /// How long a flow waits for the agent (ms): [`WAIT_MS`] unless set.
     wait: AtomicU64,
@@ -288,6 +291,7 @@ impl<H: Host> Personal<H> {
         let home = Mutex::new(state.homed());
         let space = Self {
             host,
+            kit: Mutex::new(()),
             held: Mutex::new(Locked {
                 light,
                 group,

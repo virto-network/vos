@@ -3,27 +3,23 @@
 //! device of the set answers `alive`; then the archive recovered and the
 //! group started from what the agent holds.
 
-use ed25519_dalek::Signer as _;
-use vos_agent_abi::Encode;
-use vos_homes::wire as homes;
 use vos_personal::wire::{
-    Attached, Body, DeviceView, Entry, KitKind, NewDevice, OpState, Overview, Place, RECOVERY,
-    Recorded, RecoveryView, method,
+    DeviceView, KitKind, NewDevice, Overview, PersonalError, RECOVERY, RecoveryView, method,
 };
 
-use super::kit::head;
-use super::link::{Key, Signer, answer};
+use super::kit::Asked;
+use super::link::Signer;
 use super::prompts::{entered_kit, new_kit, secret};
-use super::set::{call_placed, post_logged};
 use super::state::Restoring;
 use super::{
-    ClaimRequest, Claimed, Error, Host, Locked, PERSONAL, Personal, Posted, Prompts, answered,
-    evidenced, failed, logged,
+    ClaimRequest, Claimed, Error, Host, KnownHome, Locked, PERSONAL, Personal, Posted, Prompts,
+    answered, failed, logged,
 };
-use crate::group::{Agent as GroupAgent, DeviceGroup, Evidence, Restored};
+use crate::group::{Agent as GroupAgent, DeviceGroup, Restored};
 use crate::job::{Control as _, Read};
+use crate::kit::KitSecret;
 use crate::route::Purpose;
-use crate::sealed_sync::{Link as _, recover};
+use crate::sealed_sync::recover;
 
 impl<H: Host> Personal<H> {
     /// A fresh device's restore from the kit of `old` at the request's
@@ -52,187 +48,149 @@ impl<H: Host> Personal<H> {
         }
         let kept = request.home.clone();
         self.pin(&kept);
-        let home = kept.home.clone();
         let kit = entered_kit(prompts, old)?;
         if out == Some(true) {
             self.forget(&mut held)?;
         }
-        let signing = kit.signing();
-        let mut session = Signer::new(signing.verifying_key().to_bytes());
-        let mut resumed = match (&held.state.restoring, &held.state.home, held.state.agent) {
-            (Some(_), Some(at), Some(agent)) if at.home.handle == home.handle => Some(agent),
-            _ => None,
-        };
-        // A restore kept from before is resumed while the agent holds it
-        // open; one cancelled since (an `alive`, a veto, no evidence) is
-        // dropped, and a new one opened.
-        let mut entries = Vec::new();
-        if let Some(agent) = resumed
-            && let Some(restoring) = held.state.restoring.clone()
-            && restoring.signed.is_some()
-        {
-            let mut link = self.link(&kept, Purpose::Personal, agent, &signing, &mut session);
-            entries = logged(&mut link, 0)?;
-            if restore_cancelled(&entries, &restoring.arguments) {
-                held.state.restoring = None;
-                held.state.home = None;
-                held.state.agent = None;
-                self.keep(&held.light, &held.state)?;
-                resumed = None;
-                entries.clear();
-            }
+        drop(held);
+        // A restore kept from before is resumed unless it was cancelled;
+        // then a new one is opened.
+        if let Some(posted) = self.open_restore(&kit, &kept)? {
+            return Ok(posted);
         }
-        let agent = match resumed {
-            Some(agent) => agent,
-            None => {
-                // A claim under way holds the home and agent it claims.
-                if crate::home::Claim::pending(held.light.store())
-                    .map_err(failed)?
-                    .is_some()
-                {
-                    let home = held
-                        .state
-                        .home
-                        .as_ref()
-                        .map_or([0; 32], |at| at.home.handle);
-                    return Err(Error::ClaimElsewhere { home });
-                }
-                let found: Option<u32> = self.home_query(
-                    &home,
-                    Purpose::Personal,
-                    home.homes.0,
-                    homes::method::FIND,
-                    kit.index().encode(),
-                )?;
-                let agent = found.ok_or(Error::NoAgentForKit)?;
-                let agent = (agent, self.identity(&home, agent)?);
-                // Every prompt that can refuse before the new kit is shown.
-                let source = self.source(prompts, &mut held)?;
-                let secret = secret(prompts, &source, &home.handle)?;
-                let device = self.device(&mut held, prompts, &home, &secret, &request.label)?;
-                let kit = new_kit(prompts, request.kit, &kept, None)?;
-                // The home, the agent and the restore are the device's in
-                // the split's batch.
-                let mut next = held.state.clone();
-                next.home = Some(kept.clone());
-                next.agent = Some(agent);
-                next.label = request.label;
-                crate::group::restoring(
-                    held.light.store(),
-                    &[kit.key()],
-                    &GroupAgent {
-                        identity: agent.1,
-                        instance: PERSONAL,
-                    },
-                    |split| {
-                        next.restoring =
-                            Some(Restoring::new(&device, &split.kit, kit.key(), *split.r2()));
-                        next.rows()
-                    },
-                )
-                .map_err(failed)?;
-                self.adopt(&mut held, next);
-                agent
-            }
-        };
-        let mut link = self.link(&kept, Purpose::Personal, agent, &signing, &mut session);
-        let restoring = held.state.restoring.clone().ok_or(Error::NoSpace)?;
-        if entries.is_empty() && restoring.signed.is_some() {
-            entries = logged(&mut link, 0)?;
-        }
-        let taken = opened(&entries, &restoring.arguments);
-        let (posted, message, signature) = match (taken, &restoring.signed) {
-            (Some(posted), Some((message, signature))) => (posted, message.clone(), *signature),
-            _ => {
-                let sign = |message: &[u8]| Ok(signing.sign(message).to_bytes());
-                let mut kit_signer = Signer::new(signing.verifying_key().to_bytes());
-                // The call as signed is kept before it leaves, so a
-                // restart finds it in the log and posts its evidence.
-                let mut hold = |message: &[u8], signature: &[u8; 64]| {
-                    if let Some(restoring) = held.state.restoring.as_mut() {
-                        restoring.signed = Some((message.to_vec(), *signature));
-                    }
-                    self.keep(&held.light, &held.state)
-                        .map_err(|error| error.to_string())
-                };
-                // Placed at the head of a log that does not hold it: a
-                // signature takes the last one's place, which a refusal the
-                // route made up may have been the log's.
-                let called = call_placed(
-                    &mut link,
-                    &mut Key::Lent(&mut kit_signer, &sign),
-                    method::RESTORE,
-                    &restoring.arguments,
-                    &mut |link| {
-                        let entries = logged(link, 0)?;
-                        if opened(&entries, &restoring.arguments).is_some() {
-                            return Err(Error::Unreachable(
-                                "the agent's log holds the restore it refused".into(),
-                            ));
-                        }
-                        Ok(head(&entries))
-                    },
-                    &mut hold,
-                )?;
-                let recorded = answer::<Recorded>(&called.outcome)
-                    .map_err(failed)?
-                    .map_err(Error::AgentRefused)?;
-                let posted = Posted {
-                    index: recorded.index,
-                    at: recorded.at,
-                };
-                (posted, called.message, called.signature)
-            }
-        };
-        // `R2` is kept until the log holds it.
-        if !evidenced(&entries, posted.index) {
-            let evidence = Evidence {
-                index: posted.index,
-                message,
-                signature,
-                attached: Attached {
-                    welcome: None,
-                    r2: restoring.r2,
-                },
-            };
-            entries = post_logged(&mut link, evidence)?;
-        }
-        // When it matures, as the log took it.
-        let matures = entries.iter().find_map(|(index, entry)| match &entry.body {
-            Body::Operation { matures, .. } if *index == posted.index => Some(*matures),
-            _ => None,
-        });
-        if let Some(restoring) = held.state.restoring.as_mut() {
-            restoring.r2 = None;
-            restoring.matures = matures.unwrap_or(0);
-        }
-        self.keep(&held.light, &held.state)?;
-        Ok(posted)
+        self.split_restore(prompts, request, old, &kit)?;
+        self.open_restore(&kit, &kept)?
+            .ok_or_else(|| Error::Unreachable("the restore just made was cancelled".into()))
     }
 
-    /// The restore matured: the kit entered again opens `R1`, the archive
-    /// recovered from the recovery scope, the device's group started from
-    /// what the agent holds, the personal space read back. Called again
-    /// after a process killed between its writes, it finishes from the
-    /// group already made.
-    pub fn restored(&self, prompts: &dyn Prompts, kind: KitKind) -> Result<Claimed, Error> {
+    /// A new restore for the request's home, from `kit` of kind `old`: the
+    /// agent the kit's index names, this device and a new kit split for it,
+    /// kept in the split's batch.
+    fn split_restore(
+        &self,
+        prompts: &dyn Prompts,
+        request: ClaimRequest,
+        old: KitKind,
+        kit: &KitSecret,
+    ) -> Result<(), Error> {
+        let mut held = self.held();
+        if held.group.is_some() {
+            return Err(Error::AlreadyHeld);
+        }
+        // Another flow made one while the space was let go.
+        if held.state.restoring_at(&request.home.home.handle).is_some() {
+            return Ok(());
+        }
+        // A claim under way holds the home and agent it claims.
+        if crate::home::Claim::pending(held.light.store())
+            .map_err(failed)?
+            .is_some()
+        {
+            let home = held
+                .state
+                .home
+                .as_ref()
+                .map_or([0; 32], |at| at.home.handle);
+            return Err(Error::ClaimElsewhere { home });
+        }
+        let kept = request.home;
+        let agent = self.agent_of(&kept.home, kit)?;
+        // Every prompt that can refuse before the new kit is shown.
+        let source = self.source(prompts, &mut held)?;
+        let secret = secret(prompts, &source, &kept.home.handle)?;
+        let device = self.device(&mut held, prompts, &kept.home, &secret, &request.label)?;
+        let kit = new_kit(prompts, request.kit, &kept, None)?;
+        // The home, the agent and the restore are the device's in the
+        // split's batch.
+        let mut next = held.state.clone();
+        next.home = Some(kept);
+        next.agent = Some(agent);
+        next.label = request.label;
+        crate::group::restoring(
+            held.light.store(),
+            &[kit.key()],
+            &GroupAgent {
+                identity: agent.1,
+                instance: PERSONAL,
+            },
+            |split| {
+                let (new, r2) = (&split.kit, *split.r2());
+                next.restoring = Some(Restoring::new(old, &device, new, kit.key(), r2));
+                next.rows()
+            },
+        )
+        .map_err(failed)?;
+        self.adopt(&mut held, next);
+        Ok(())
+    }
+
+    /// The restore kept for `home`, called by `kit` unless the log holds
+    /// it: `None` with none kept, or one cancelled since (an `alive`, a
+    /// veto, no evidence), which is kept no more.
+    fn open_restore(&self, kit: &KitSecret, home: &KnownHome) -> Result<Option<Posted>, Error> {
+        let (arguments, agent) = match self.held().state.restoring_at(&home.home.handle) {
+            Some((restoring, agent)) => (restoring.arguments.clone(), agent),
+            None => return Ok(None),
+        };
+        // Nothing due is settled before the log is read: a restore matured
+        // replaces this kit, whose key the agent admits no more.
+        let logged = self.with_kit(home, kit, Some(agent), |link, identity| {
+            let restore = method::RESTORE;
+            let (entries, made) = self.made_by_kit(link, kit, identity, restore, &arguments)?;
+            match made {
+                Asked::Logged(logged) => Ok(Some(logged)),
+                Asked::Cancelled => Ok(None),
+                Asked::New => self
+                    .sign_by_kit(link, kit, identity, &entries, restore, &arguments)
+                    .map(Some),
+            }
+        })?;
+        let mut held = self.held();
+        let restoring = held.state.restoring.as_mut();
+        // Unless the device keeps another by now, or none.
+        if let Some(restoring) = restoring.filter(|kept| kept.arguments == arguments) {
+            match logged {
+                Some(logged) => restoring.matures = logged.matures.unwrap_or(0),
+                None => {
+                    held.state.restoring = None;
+                    held.state.home = None;
+                    held.state.agent = None;
+                }
+            }
+            self.keep(&held.light, &held.state)?;
+        }
+        Ok(logged.map(|logged| logged.posted))
+    }
+
+    /// The restore matured: the kit it began with entered again opens `R1`,
+    /// the archive recovered from the recovery scope, the device's group
+    /// started from what the agent holds, the personal space read back.
+    /// Called again, whatever cut it short, it finishes, from the group
+    /// already made if it was.
+    pub fn restored(&self, prompts: &dyn Prompts) -> Result<Claimed, Error> {
         let mut held = self.held();
         let (kept, agent) = (
             held.state.home.clone().ok_or(Error::NoSpace)?,
             held.state.agent.ok_or(Error::NoSpace)?,
         );
-        let (next, r_hash) = held
+        let (old, next, r_hash) = held
             .state
             .restoring
             .as_ref()
-            .map(|restoring| (restoring.next, restoring.r_hash))
+            .map(|restoring| (restoring.kit, restoring.next, restoring.r_hash))
             .ok_or(Error::NoRestore)?;
-        let kit = entered_kit(prompts, kind)?;
+        let kit = entered_kit(prompts, old)?;
         let signing = kit.signing();
         let mut kit_signer = Signer::new(signing.verifying_key().to_bytes());
         {
             let mut link = self.link(&kept, Purpose::Personal, agent, &signing, &mut kit_signer);
-            answered(link.wake())?;
+            match answered(link.settle()) {
+                // Matured, by this call or one before it, the restore has
+                // replaced this kit, whose key the agent admits no more;
+                // the device's own, below, it admits only then.
+                Ok(()) | Err(Error::AgentRefused(PersonalError::NotAdmitted)) => {}
+                Err(error) => return Err(error),
+            }
         }
         let key = held.light.sync_key().clone();
         let (view, envelopes, overview, devices, policy) = {
@@ -340,34 +298,4 @@ fn device_of(held: &Locked, devices: &[DeviceView]) -> Result<NewDevice, Error> 
         .find(|view| view.device.keys.sync == sync)
         .map(|view| view.device.keys.clone())
         .ok_or(Error::NotInAgentSet)
-}
-
-/// Whether the restore whose arguments are `arguments` was cancelled, as
-/// the log `entries` show it.
-fn restore_cancelled(entries: &[(u64, Entry)], arguments: &[u8]) -> bool {
-    opened(entries, arguments).is_some_and(|restore| {
-        entries.iter().any(|(_, entry)| {
-            matches!(
-                &entry.body,
-                Body::Settled { op, state: OpState::Cancelled { .. } } if *op == restore.index
-            )
-        })
-    })
-}
-
-/// The restore whose arguments, after its place, are `arguments`, as the
-/// log `entries` hold it.
-fn opened(entries: &[(u64, Entry)], arguments: &[u8]) -> Option<Posted> {
-    entries.iter().find_map(|(index, entry)| match &entry.body {
-        Body::Operation { call, .. }
-            if call.method == method::RESTORE.0
-                && Place::split(&call.arguments).is_some_and(|(_, held)| held == arguments) =>
-        {
-            Some(Posted {
-                index: *index,
-                at: entry.at,
-            })
-        }
-        _ => None,
-    })
 }

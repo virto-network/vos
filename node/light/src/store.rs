@@ -40,7 +40,7 @@ pub use scope::ScopeStore;
 /// personal space's rows encode (`crate::space`). A store written in
 /// another is refused at open. Numbered apart from the node's store's
 /// layouts.
-pub const LAYOUT: u32 = 13;
+pub const LAYOUT: u32 = 14;
 
 /// The local agent, whose rows the store holds: its id as the agent
 /// program sees it.
