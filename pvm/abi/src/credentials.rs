@@ -15,8 +15,6 @@
 //! siblings from level 0 up; bit `l` of the slot is 1 when the level-`l`
 //! node is a right child.
 
-use alloc::vec::Vec;
-
 use scale::{Decode, Encode};
 
 /// A digest's bytes: eight M31 words as little-endian `u32`s.

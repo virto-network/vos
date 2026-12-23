@@ -1,5 +1,3 @@
-use alloc::vec::Vec;
-
 use scale::{Decode, Encode};
 
 use super::price;

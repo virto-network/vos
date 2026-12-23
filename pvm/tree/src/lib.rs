@@ -106,8 +106,6 @@
 
 extern crate alloc;
 
-use alloc::vec::Vec;
-
 mod build;
 mod encoded;
 mod hash;

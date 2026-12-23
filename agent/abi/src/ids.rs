@@ -1,6 +1,5 @@
 //! Identifiers.
 
-use alloc::vec::Vec;
 use scale::{Decode, Encode};
 
 use crate::keys::Transform;

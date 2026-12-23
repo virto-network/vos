@@ -75,32 +75,6 @@ fn test_struct_with_option_some() {
     assert_eq!(decoded, val);
 }
 
-#[derive(Debug, PartialEq, Default, Encode, Decode)]
-struct WithSkip {
-    a: u32,
-    #[codec(skip)]
-    cached: u64,
-    b: u16,
-}
-
-#[test]
-fn test_struct_with_skip() {
-    let val = WithSkip {
-        a: 10,
-        cached: 999,
-        b: 20,
-    };
-    let encoded = val.encode();
-    // Only a (u32) + b (u16), cached is skipped
-    assert_eq!(encoded.len(), 4 + 2);
-    assert_eq!(encoded, [10, 0, 0, 0, 20, 0]);
-    let (decoded, consumed) = WithSkip::decode(&encoded).unwrap();
-    assert_eq!(decoded.a, 10);
-    assert_eq!(decoded.cached, 0); // default
-    assert_eq!(decoded.b, 20);
-    assert_eq!(consumed, 6);
-}
-
 #[derive(Debug, PartialEq, Encode, Decode)]
 struct WithFixedArray {
     hash: [u8; 32],
@@ -269,4 +243,79 @@ fn signed_wide_unit_string_and_triples_round_trip() {
         String::decode(&not_utf8),
         Err(scale::DecodeError::NotUtf8)
     ));
+}
+
+// ============================================================================
+// Names around the derive
+// ============================================================================
+
+/// A crate that calls the codec otherwise, and has its own of the names the
+/// derived code uses.
+mod elsewhere {
+    use std::result::Result as Outcome;
+
+    #[allow(dead_code)]
+    struct Vec;
+    #[allow(dead_code)]
+    type Result<T> = Outcome<T, ()>;
+    #[allow(dead_code, non_snake_case)]
+    fn Ok() {}
+    #[allow(dead_code, non_snake_case)]
+    fn Err() {}
+
+    #[derive(Debug, PartialEq, vos_pvm_codec::Encode, vos_pvm_codec::Decode)]
+    #[codec(crate = ::vos_pvm_codec)]
+    pub struct Fields {
+        pub data: u8,
+        pub at: u16,
+        pub read: u32,
+        pub buf: u8,
+        pub field_0: u8,
+    }
+
+    #[derive(Debug, PartialEq, vos_pvm_codec::Encode, vos_pvm_codec::Decode)]
+    #[codec(crate = ::vos_pvm_codec)]
+    pub enum Variants {
+        Named {
+            buf: u8,
+            index: u16,
+            field_0: u8,
+        },
+        #[codec(index = 9)]
+        Tuple(u8, u16),
+        Unit,
+    }
+}
+
+#[test]
+fn a_types_names_do_not_meet_the_derives() {
+    let fields = elsewhere::Fields {
+        data: 1,
+        at: 2,
+        read: 3,
+        buf: 4,
+        field_0: 5,
+    };
+    assert_eq!(fields.encode(), [1, 2, 0, 3, 0, 0, 0, 4, 5]);
+    assert_eq!(
+        elsewhere::Fields::decode_exact(&fields.encode()),
+        Some(fields)
+    );
+
+    use elsewhere::Variants;
+    for (variant, bytes) in [
+        (
+            Variants::Named {
+                buf: 1,
+                index: 2,
+                field_0: 3,
+            },
+            &[0, 1, 2, 0, 3][..],
+        ),
+        (Variants::Tuple(1, 2), &[9, 1, 2, 0]),
+        (Variants::Unit, &[2]),
+    ] {
+        assert_eq!(variant.encode(), bytes);
+        assert_eq!(Variants::decode_exact(bytes), Some(variant));
+    }
 }

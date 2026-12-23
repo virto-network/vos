@@ -4,7 +4,7 @@
 //! machine. This crate is its side of the chip ABI ([`vos_agent_abi::abi`]).
 //!
 //! A chip crate starts with `use vos_chip::prelude::*;`: the derived
-//! encodings name `scale` and `Vec`, which the prelude brings into scope.
+//! encodings name `scale`, which the prelude brings into scope.
 
 #![no_std]
 

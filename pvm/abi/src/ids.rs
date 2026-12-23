@@ -1,7 +1,5 @@
 //! A program's identifiers.
 
-use alloc::vec::Vec;
-
 use scale::{Decode, Encode};
 
 /// A method of a program, numbered by its schema.
