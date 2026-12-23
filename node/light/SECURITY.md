@@ -62,12 +62,13 @@ ABI and every freed heap block are searched for the secret by its
 - **What a device does not run, it keeps:** a peer's operation this
   device cannot run yet (a kind its build does not know, a later release
   of the chip than it installed, a run that faults here) is held and
-  replayed by an install; one that is invalid (a frame no device records,
-  a run that fails where its issuing device's was done) is quarantined,
-  never applied, and listed with its author for the chrome
-  (`light-node.md` §2.1, C1). So no node stops the scope's sync, and garbage
-  that opens correctly writes nothing. What a device wrote validly before
-  it was found out stays; the remedy is removing the device.
+  replayed by an install and at each open; one that is invalid (a frame no
+  device records, a run that fails where its issuing device's was done) is
+  quarantined, never applied, and its author named to the user
+  (`Alarm::Garbage`, `light-node.md` §2.1, C1). So no node stops the
+  scope's sync, and garbage that opens correctly writes nothing. What a
+  device wrote validly before it was found out stays; the remedy is
+  removing the device.
 - **Reads filter, never unapply:** an author that equivocated, and one
   the device set removed (cut off one past its node at its frontier, as
   the sealed read finds it), are filtered when a merge field is read,

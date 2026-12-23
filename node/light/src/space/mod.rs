@@ -461,6 +461,27 @@ fn install(light: &Light, books: &[(InstanceId, Vec<u8>)]) -> Result<bool, Error
     Ok(changed)
 }
 
+/// The operations `light` holds for the chips in `books` run again, and
+/// the devices whose operations are quarantined named to `group`'s user:
+/// those an install or a replay found invalid, and those a process was
+/// killed before naming. What a replay cannot run, or a store that fails
+/// it, leaves held for the next open.
+fn replay(
+    light: &Light,
+    books: &[(InstanceId, Vec<u8>)],
+    mut group: Option<&mut DeviceGroup>,
+) -> Result<(), Error> {
+    for (instance, _) in books {
+        let _ = light.replay(*instance);
+        if let Some(group) = &mut group {
+            let quarantined = light.quarantined(*instance).unwrap_or_default();
+            let alarms = group.garbage(&quarantined).map_err(store_failed)?;
+            group.keep(&alarms).map_err(store_failed)?;
+        }
+    }
+    Ok(())
+}
+
 /// What a flow holds while it runs: the light node, its device group, the
 /// keys' sessions, and a pairing under way.
 struct Held {
@@ -552,7 +573,8 @@ pub struct Passed {
 
 impl<H: Host> Personal<H> {
     /// The personal space under `directory`, its light node opened from
-    /// `artifacts`, its local chips installed or upgraded, what a flow
+    /// `artifacts`, its local chips installed or upgraded and the
+    /// operations held for them run again ([`Light::replay`]), what a flow
     /// left done in the store made the device's, its homes' routes told to
     /// the host. A store this build does not read, or a row of it, is
     /// refused as in need of repair, and left as it is.
@@ -561,8 +583,9 @@ impl<H: Host> Personal<H> {
         drop_stores(directory, generation);
         let mut state = State::read(light.store())?;
         install(&light, &artifacts.books)?;
-        let group = DeviceGroup::open(light.store())
+        let mut group = DeviceGroup::open(light.store())
             .map_err(|error| Error::NeedsRepair(format!("its device group: {error}")))?;
+        replay(&light, &artifacts.books, group.as_mut())?;
         let expired = state
             .acked
             .as_ref()

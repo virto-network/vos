@@ -225,6 +225,88 @@ fn a_local_chip_is_upgraded_in_place() {
     assert!(!install(&light, &artifacts.books).unwrap());
 }
 
+/// A device's operations held for a run that faulted: opening the personal
+/// space runs them again, the one that runs applied and the garbage beside
+/// it quarantined, its device named until the user acknowledges it and
+/// never again.
+#[test]
+fn the_operations_held_run_again_when_the_space_opens() {
+    use crate::sync::{Call, Held as Waiting, Hold, Op, Quarantine};
+    use vos_agent_abi::{keys, merge::Origin};
+    let directory = tempfile::tempdir().unwrap();
+    let artifacts = artifacts();
+    let (_, light) = store(directory.path(), &artifacts).unwrap();
+    let me = NewDevice {
+        sync: [41; 32],
+        admin: [42; 32],
+        class: AdminClass::Strong,
+        attestation: Attestation {
+            hardware: true,
+            verified_boot: true,
+        },
+        nullifier: [44; 32],
+        label: b"phone".to_vec(),
+    };
+    let agent = crate::group::Agent {
+        identity: [45; 32],
+        instance: PERSONAL,
+    };
+    DeviceGroup::create(light.store(), agent, me, Vec::new(), 1).unwrap();
+    install(&light, &artifacts.books).unwrap();
+    let package = crate::release::Package::decode_exact(&artifacts.books[1].1).unwrap();
+    let label = vos_testkit::programs::method(&package.programs[0], "label");
+    let held = |index: u32, arguments: Vec<u8>| Waiting {
+        cid: merkle_crdt::Cid([40; 32]),
+        origin: Origin {
+            author: [41; 32],
+            seq: 0,
+            lamport: 1,
+            index,
+        },
+        op: Op::Call(Call {
+            release: 1,
+            method: label,
+            arguments,
+            time: 42,
+            seed: [43; 32],
+        }),
+        why: Hold::Fault,
+    };
+    let waiting = [
+        held(0, (1u32, "phone".to_string()).encode()),
+        held(1, vec![0xff; 3]),
+    ];
+    let rows = waiting.iter().map(|kept| {
+        let key = keys::held(DEVICE_BOOK, &kept.cid.0, kept.origin.index);
+        (key, Some(kept.row()))
+    });
+    light.store().write_changes(rows.collect()).unwrap();
+    assert_eq!(light.held(DEVICE_BOOK).unwrap().len(), 2);
+    drop(light);
+    let open = || Personal::open(directory.path(), &artifacts, Nowhere).unwrap();
+    let alarms = |space: &Personal<Nowhere>| {
+        let held = space.held();
+        held.group.as_ref().unwrap().alarms().unwrap()
+    };
+    let named = [Alarm::Garbage { device: 0 }];
+    let space = open();
+    {
+        let held = space.held();
+        assert!(held.light.held(DEVICE_BOOK).unwrap().is_empty());
+        let invalid = held.light.quarantined(DEVICE_BOOK).unwrap();
+        assert_eq!(invalid.len(), 1);
+        assert_eq!(invalid[0].origin.index, 1);
+        assert!(matches!(invalid[0].why, Quarantine::Failed(_)));
+    }
+    assert_eq!(alarms(&space), named);
+    drop(space);
+    let space = open();
+    assert_eq!(alarms(&space), named, "kept until acknowledged");
+    space.acknowledge_alarms(&named).unwrap();
+    drop(space);
+    assert_eq!(alarms(&open()), []);
+}
+
 /// The light node's artifacts from this tree's guests: the agent kernel
 /// and the two books' packages.
 fn artifacts() -> Artifacts {

@@ -125,11 +125,12 @@ reads none of it.
   §3.6).
 - **Held and quarantined:** an operation the device cannot run yet is held
   (`Hold::Kind`, an unknown kind; `Hold::Release`, a later release;
-  `Hold::Fault`, a faulted run) and replayed at install (`Light::replay`);
-  an invalid one is quarantined, never applied (`Quarantine::Invalid`,
-  `Failed`, `CutOff`), and listed with its author (`Light::held`,
-  `Light::quarantined`). A device writing garbage that opens correctly is
-  quarantined and named; the remedy is removing it (C1).
+  `Hold::Fault`, a faulted run) and replayed at install and each time the
+  personal space opens (`Light::replay`); an invalid one is quarantined,
+  never applied (`Quarantine::Invalid`, `Failed`, `CutOff`), and listed with
+  its author (`Light::held`, `Light::quarantined`). A device writing garbage
+  that opens correctly is quarantined and named to the user
+  (`Alarm::Garbage`); the remedy is removing it (C1).
 - **Disk room:** an install, call, ingest or replay is refused below 64 MiB
   free (`RESERVE_BYTES`, `Error::Full`), nothing written; sync pauses until
   room is freed. Cutoffs, the push queue and the group's writes are exempt,

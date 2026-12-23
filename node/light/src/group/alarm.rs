@@ -112,6 +112,12 @@ pub enum Alarm {
     /// the claim's configuration sets them (`light-node.md` §3.5).
     #[codec(index = 19)]
     Policy { index: u64 },
+    /// `device` wrote operations that no device records, or whose run fails
+    /// where the device that writes one records it only once it is done:
+    /// quarantined, never applied ([`crate::sync::Quarantine`]). The remedy
+    /// is removing it (`light-node.md` §2.1, C1).
+    #[codec(index = 20)]
+    Garbage { device: DeviceId },
 }
 
 /// What a device that cannot follow does.
