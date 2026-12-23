@@ -230,19 +230,27 @@ fn a_move_to_a_home_that_holds_the_nullifier_spent_is_refused_first() {
     let first = device(&world, 0x26);
     first.claim(&world, home);
     let phone = device(&world, 0x27);
+    assert_eq!(
+        phone
+            .space
+            .move_home(&phone.phone, world.home_of(elsewhere), KitKind::Phrase)
+            .unwrap_err(),
+        Error::NoSpace,
+        "nothing to move"
+    );
     first.pair(&phone);
     phone.space.leave(&phone.phone).unwrap();
-    let request = |at: u32| ClaimRequest {
-        home: world.home_of(at),
+    let claim = ClaimRequest {
+        home: world.home_of(elsewhere),
         kit: KitKind::Phrase,
-        label: "phone".into(),
+        label: "kitchen tablet".into(),
     };
-    phone.space.claim(&phone.phone, request(elsewhere)).unwrap();
+    phone.space.claim(&phone.phone, claim).unwrap();
     let shown = phone.phone.phrases.lock().unwrap().len();
     assert_eq!(
         phone
             .space
-            .move_home(&phone.phone, request(home))
+            .move_home(&phone.phone, world.home_of(home), KitKind::Phrase)
             .unwrap_err(),
         Error::HomeRefused(vos_homes::wire::HomesError::Spent)
     );
@@ -250,7 +258,13 @@ fn a_move_to_a_home_that_holds_the_nullifier_spent_is_refused_first() {
     assert_eq!(phone.phone.phrases.lock().unwrap().len(), shown, "no kit");
     world.pass(operation_delay_ms);
     let phone = phone.restarted(&world);
-    phone.space.move_home(&phone.phone, request(home)).unwrap();
+    phone
+        .space
+        .move_home(&phone.phone, world.home_of(home), KitKind::Phrase)
+        .unwrap();
+    let devices = phone.space.devices().unwrap();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].label, "kitchen tablet", "its label kept");
 }
 
 /// A phone whose removal is pending its delay is in the set still: its
@@ -1439,8 +1453,9 @@ fn a_phone_leaves_and_the_other_commits_its_removal() {
     assert_eq!(leaving.space.status().unwrap().phase, Phase::None);
     assert!(leaving.space.home().is_none());
     assert_eq!(
-        leaving.space.pass(vos_light_testkit::wall()),
-        Err(Error::NoSpace)
+        leaving.pass(),
+        vos_light::space::Passed::default(),
+        "nothing to find"
     );
 
     assert_eq!(staying.standing(id), Some(Standing::Removed));
@@ -1467,8 +1482,9 @@ fn a_phone_leaves_and_the_other_commits_its_removal() {
 /// An active phone leaves while the other phone's removal of it is open,
 /// its evidence post dying on the way: the leave answers that it is not
 /// read through and the space stays held; the next passes post the
-/// evidence, read the leave through and forget the space. The removal of
-/// it ends with the leave, and the other phone's commit carries it.
+/// evidence, read the leave through and forget the space, saying nothing of
+/// a removal. The removal of it ends with the leave, and the other phone's
+/// commit carries it.
 #[test]
 fn a_leave_cut_short_is_finished_by_a_pass() {
     let world = world_of(Policy {
@@ -1495,7 +1511,11 @@ fn a_leave_cut_short_is_finished_by_a_pass() {
     while leaving.space.grouped() {
         passes += 1;
         assert!(passes <= 2, "read through within two passes");
-        leaving.pass();
+        let passed = leaving.pass();
+        assert!(
+            !passed.notices.contains(&vos_light::job::Notice::Removed),
+            "{passed:?}"
+        );
     }
     assert_eq!(leaving.space.status().unwrap().phase, Phase::None);
     assert_eq!(staying.standing(id), Some(Standing::Removed));

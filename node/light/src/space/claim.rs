@@ -11,7 +11,7 @@ use vos_agent_abi::result::Outcome;
 use vos_credentials::wire::{CredentialError, Open};
 use vos_homes::wire as homes;
 use vos_homes::wire::HomesError;
-use vos_personal::wire::{Body, Entry};
+use vos_personal::wire::{Body, Entry, KitKind};
 
 use super::link::Signer;
 use super::prompts::{new_kit, secret};
@@ -638,18 +638,29 @@ impl<H: Host> Personal<H> {
         }
     }
 
-    /// The personal space moved to another home, carrying nothing: once
-    /// that home answers with an agent to give, this device leaves the
-    /// space it holds, with no call to its old home (`Personal::forget`),
-    /// and claims an agent there with a new kit, as a first claim does; the
-    /// other devices leave and pair again from this one. Called again after
-    /// a claim cut short, it finishes that claim.
+    /// The personal space moved to another home with a new kit of `kit`,
+    /// carrying nothing but the device's label: once that home answers with
+    /// an agent to give, this device leaves the space it holds, with no call
+    /// to its old home (`Personal::forget`), and claims an agent there with
+    /// a new kit, as a first claim does; the other devices leave and pair
+    /// again from this one. Called again after a claim cut short, it
+    /// finishes that claim.
     pub fn move_home(
         &self,
         prompts: &dyn Prompts,
-        request: ClaimRequest,
+        home: KnownHome,
+        kit: KitKind,
     ) -> Result<Claimed, Error> {
         let mut held = self.held();
+        // The label outlives a leave: with neither, it never held a space.
+        if held.group.is_none() && held.state.label.is_empty() {
+            return Err(Error::NoSpace);
+        }
+        let request = ClaimRequest {
+            home,
+            kit,
+            label: held.state.label.clone(),
+        };
         let kept = request.home.clone();
         if held.group.is_some()
             && held
