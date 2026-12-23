@@ -1,0 +1,40 @@
+error[E0599]: the method `get` exists for struct `vos_chip::table::Table<Account, u64>`, but its trait bounds were not satisfied
+  --> tests/compile_fail/key_that_is_no_key.rs:16:23
+   |
+ 4 | pub struct Account(pub u32);
+   | ------------------ doesn't satisfy `Account: TableKey`
+...
+16 |         self.balances.get(&of)
+   |                       ^^^ method cannot be called on `vos_chip::table::Table<Account, u64>` due to unsatisfied trait bounds
+   |
+   = note: the following trait bounds were not satisfied:
+           `Account: TableKey`
+note: the trait `TableKey` must be implemented
+  --> src/table.rs
+   |
+   | pub trait TableKey: Sized {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0277]: `Account` is not a table's key
+ --> tests/compile_fail/key_that_is_no_key.rs:9:15
+  |
+9 |     balances: Table<Account, u64>,
+  |               ^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+  |
+help: the trait `TableKey` is not implemented for `Account`
+ --> tests/compile_fail/key_that_is_no_key.rs:4:1
+  |
+4 | pub struct Account(pub u32);
+  | ^^^^^^^^^^^^^^^^^^
+  = note: a key is an unsigned integer, `[u8; N]`, `String`, `Vec<u8>`, or a pair of keys whose first has one length; or it implements `TableKey`
+  = help: the following other types implement trait `TableKey`:
+            (A, B)
+            String
+            Vec<u8>
+            [u8; N]
+            u128
+            u16
+            u32
+            u64
+            u8
+  = note: required for `vos_chip::table::Table<Account, u64>` to implement `Bind`

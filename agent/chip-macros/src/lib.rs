@@ -1,7 +1,7 @@
 //! The VOS chip library's macros.
 //!
-//! - `#[chip]` on the state struct: its encoding, which skips `Table` and
-//!   `CommittedMap` fields, and each one's tag.
+//! - `#[chip]` on the state struct: each field, a handle on rows, bound to
+//!   the tag its name derives.
 //! - `#[messages]` on the impl block: a message type per handler, the
 //!   dispatcher, which routes to handlers and workflows alike, and the
 //!   program's schema; and for each `#[attestable]` method, the entry its
@@ -16,6 +16,7 @@ mod names;
 mod outside;
 
 use proc_macro::TokenStream;
+use syn::parse::Parser;
 use syn::{DeriveInput, Error, Ident, Item, ItemStruct, LitStr, Type, parse_macro_input};
 
 use chip::chip_impl;
@@ -91,11 +92,12 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
         *mark = true;
         Ok(())
     });
-    parse_macro_input!(attr with parser);
+    let mut refused = chip::Refused::default();
+    parser
+        .parse(attr)
+        .unwrap_or_else(|error| refused.add(error));
     let input = parse_macro_input!(item as ItemStruct);
-    chip_impl(input, marks)
-        .unwrap_or_else(Error::into_compile_error)
-        .into()
+    chip_impl(input, marks, refused).into()
 }
 
 // ===== #[messages] =====
@@ -208,6 +210,34 @@ pub fn messages(attr: TokenStream, item: TokenStream) -> TokenStream {
         )),
     };
     made.unwrap_or_else(Error::into_compile_error).into()
+}
+
+/// Marks a handler, in a `#[messages]` impl, where its options are read.
+#[proc_macro_attribute]
+pub fn msg(_: TokenStream, item: TokenStream) -> TokenStream {
+    misplaced("#[msg]", item)
+}
+
+/// Marks a workflow, in a `#[messages]` impl, where its options are read.
+#[proc_macro_attribute]
+pub fn workflow(_: TokenStream, item: TokenStream) -> TokenStream {
+    misplaced("#[workflow]", item)
+}
+
+/// Marks an attestable method, in a `#[messages]` impl, where its options
+/// are read.
+#[proc_macro_attribute]
+pub fn attestable(_: TokenStream, item: TokenStream) -> TokenStream {
+    misplaced("#[attestable]", item)
+}
+
+/// `#[messages]` takes the marks of the methods in it, so one that is
+/// expanded by itself marks nothing.
+fn misplaced(mark: &str, item: TokenStream) -> TokenStream {
+    let refused =
+        format!("{mark} marks a method in a chip's `#[messages]` impl, and none elsewhere");
+    let error = Error::new(proc_macro2::Span::call_site(), refused).into_compile_error();
+    [error.into(), item].into_iter().collect()
 }
 
 // ===== #[derive(InPlace)] =====

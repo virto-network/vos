@@ -1,0 +1,23 @@
+error: #[msg] marks a method in a chip's `#[messages]` impl, and none elsewhere
+  --> tests/compile_fail/handler_outside_messages.rs:10:5
+   |
+10 |     #[msg]
+   |     ^^^^^^
+   |
+   = note: this error originates in the attribute macro `msg` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: #[workflow] marks a method in a chip's `#[messages]` impl, and none elsewhere
+  --> tests/compile_fail/handler_outside_messages.rs:15:5
+   |
+15 |     #[workflow]
+   |     ^^^^^^^^^^^
+   |
+   = note: this error originates in the attribute macro `workflow` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: #[attestable] marks a method in a chip's `#[messages]` impl, and none elsewhere
+  --> tests/compile_fail/handler_outside_messages.rs:20:5
+   |
+20 |     #[attestable]
+   |     ^^^^^^^^^^^^^
+   |
+   = note: this error originates in the attribute macro `attestable` (in Nightly builds, run with -Z macro-backtrace for more info)

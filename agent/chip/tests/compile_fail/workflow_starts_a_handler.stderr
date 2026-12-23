@@ -1,4 +1,4 @@
-error[E0277]: the trait bound `Count: WorkflowMethod` is not satisfied
+error[E0277]: `Count` is not a #[workflow], and only a workflow is started
   --> tests/compile_fail/workflow_starts_a_handler.rs:20:41
    |
 20 |         match ctx.start(AgentId(2), to, msg::Count {}).await {
@@ -11,6 +11,7 @@ help: the trait `WorkflowMethod` is not implemented for `Count`
    |
  8 | #[messages]
    | ^^^^^^^^^^^
+   = note: a handler of another agent's instance is asked with `Workflow::request`
 help: the trait `WorkflowMethod` is implemented for `Delegate`
   --> tests/compile_fail/workflow_starts_a_handler.rs:8:1
    |

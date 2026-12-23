@@ -32,15 +32,29 @@ pub trait Message: Encode {
 }
 
 /// A handler of a chip, as a message another chip can send.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a handler another chip calls or sends to",
+    note = "a workflow is started (`Workflow::start`), an #[attestable] method attested, and a \
+            #[msg(merge)] handler runs on its devices' own operations"
+)]
 pub trait Method: Message {
     type Reply: Decode;
     type Error: Decode;
 }
 
 /// A `&self` handler: callable from queries too.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a query, and a query calls no other handler",
+    note = "a query is a `&self` #[msg] handler: call another kind from a `&mut self` handler"
+)]
 pub trait QueryMethod: Method {}
 
 /// An `#[attestable]` method, run as its kernel.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not an #[attestable] method a node attests by its arguments alone",
+    note = "one that takes `&self` is attested at a window's cut (`Workflow::attest_at_cut`), \
+            and a device kernel is proved by the device"
+)]
 pub trait AttestableMethod: Message {
     type Output: Decode;
 }
@@ -48,6 +62,10 @@ pub trait AttestableMethod: Message {
 /// An `#[attestable]` `&self` method: run as its kernel at a window's cut,
 /// on its instance's committed rows as they stood there
 /// ([`Workflow::attest_at_cut`]).
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not an #[attestable] method that takes `&self`",
+    note = "one that reads no state is attested by its arguments alone (`attest`)"
+)]
 pub trait AtCutMethod: Message {
     type Output: Decode;
 }
@@ -55,6 +73,10 @@ pub trait AtCutMethod: Message {
 /// A `#[workflow]` method, routed in its chip's program and run as a
 /// workflow: a request naming it starts one, answered with its id, and its
 /// result is read by that id.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a #[workflow], and only a workflow is started",
+    note = "a handler of another agent's instance is asked with `Workflow::request`"
+)]
 pub trait WorkflowMethod: Message {
     type Output: Decode;
     type Error: Decode;

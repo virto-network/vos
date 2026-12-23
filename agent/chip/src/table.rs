@@ -55,6 +55,11 @@ pub type DefaultTransform = Hashed;
 
 /// A key encoding. It preserves order: the encodings of two keys compare
 /// as the keys do, so an ordered table scans in key order.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a table's key",
+    note = "a key is an unsigned integer, `[u8; N]`, `String`, `Vec<u8>`, or a pair of keys \
+            whose first has one length; or it implements `TableKey`"
+)]
 pub trait TableKey: Sized {
     fn encode_key(&self, out: &mut Vec<u8>);
     /// Decode from the whole of `bytes`.
@@ -106,6 +111,11 @@ impl TableKey for alloc::string::String {
 }
 
 /// A fixed-width part followed by any part.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not the first part of a table's key",
+    note = "it is an unsigned integer or `[u8; N]`, whose length says where the next part \
+            starts; or it implements `FixedKey`"
+)]
 pub trait FixedKey: TableKey {
     const WIDTH: usize;
 }
@@ -143,6 +153,11 @@ pub struct Tag(pub u32);
 
 /// A handle's binding to its tag: `#[chip]` binds each field of the
 /// chip's struct when it loads the state.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is no handle on rows",
+    note = "a chip's field is a `Table`, a `Cell`, a `CommittedMap` or a merge field \
+            (`crdt::...`), whose rows `#[table(name = \"...\")]` names"
+)]
 pub trait Bind {
     fn bound(tag: Tag) -> Self;
 }
@@ -164,7 +179,7 @@ macro_rules! rows_handle {
             }
         }
 
-        impl<K, V, T: KeyTransform> Bind for $name<K, V, T> {
+        impl<K: TableKey, V: Encode + Decode, T: KeyTransform> Bind for $name<K, V, T> {
             fn bound(tag: Tag) -> Self {
                 Self::new(tag)
             }
@@ -277,7 +292,7 @@ impl<T> Default for Cell<T> {
     }
 }
 
-impl<T> Bind for Cell<T> {
+impl<T: Encode + Decode> Bind for Cell<T> {
     fn bound(tag: Tag) -> Self {
         Self {
             table: Table::new(tag),

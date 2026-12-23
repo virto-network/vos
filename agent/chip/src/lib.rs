@@ -26,7 +26,7 @@ pub mod table;
 pub use alloc::vec::Vec;
 pub use vos_agent_abi::vos_anchor::VenueId;
 pub use vos_agent_abi::{Decode, Encode, abi, credentials, ids, keys, scale, schema, served};
-pub use vos_chip_macros::{chip, messages};
+pub use vos_chip_macros::{attestable, chip, messages, msg, workflow};
 
 /// What a chip crate needs in scope: the macros, the contexts, tables,
 /// cells and committed maps, the names the derived encodings use, and the
@@ -45,7 +45,7 @@ pub mod prelude {
     };
     pub use crate::crdt;
     pub use crate::table::{Cell, CommittedMap, Hashed, Ordered, Table};
-    pub use crate::{Decode, Encode, chip, messages, scale};
+    pub use crate::{Decode, Encode, attestable, chip, messages, msg, scale, workflow};
     pub use vos_agent_abi::abi::AttestError;
     pub use vos_agent_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};
     pub use vos_agent_abi::vos_anchor::VenueId;

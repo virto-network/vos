@@ -1,4 +1,4 @@
-error[E0277]: the trait bound `Bump: QueryMethod` is not satisfied
+error[E0277]: `Bump` is not a query, and a query calls no other handler
   --> tests/compile_fail/query_calls_command.rs:19:54
    |
 19 |         ctx.call(Ref::<Counter>::new(InstanceId(1)), msg::Bump {})
@@ -11,6 +11,7 @@ help: the trait `QueryMethod` is not implemented for `Bump`
    |
  8 | #[messages]
    | ^^^^^^^^^^^
+   = note: a query is a `&self` #[msg] handler: call another kind from a `&mut self` handler
 help: the trait `QueryMethod` is implemented for `Sneaky`
   --> tests/compile_fail/query_calls_command.rs:8:1
    |
@@ -23,7 +24,7 @@ note: required by a bound in `vos_chip::context::Query::<A>::call`
    |                          ^^^^^^^^^^^ required by this bound in `Query::<A>::call`
    = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: the trait bound `Bump: QueryMethod` is not satisfied
+error[E0277]: `Bump` is not a query, and a query calls no other handler
   --> tests/compile_fail/query_calls_command.rs:19:9
    |
 19 |         ctx.call(Ref::<Counter>::new(InstanceId(1)), msg::Bump {})
@@ -34,6 +35,7 @@ help: the trait `QueryMethod` is not implemented for `Bump`
    |
  8 | #[messages]
    | ^^^^^^^^^^^
+   = note: a query is a `&self` #[msg] handler: call another kind from a `&mut self` handler
 help: the trait `QueryMethod` is implemented for `Sneaky`
   --> tests/compile_fail/query_calls_command.rs:8:1
    |
@@ -46,7 +48,7 @@ note: required by a bound in `vos_chip::context::Query::<A>::call`
    |                          ^^^^^^^^^^^ required by this bound in `Query::<A>::call`
    = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: the trait bound `Bump: QueryMethod` is not satisfied
+error[E0277]: `Bump` is not a query, and a query calls no other handler
   --> tests/compile_fail/query_calls_command.rs:20:14
    |
 20 |             .await
@@ -57,6 +59,7 @@ help: the trait `QueryMethod` is not implemented for `Bump`
    |
  8 | #[messages]
    | ^^^^^^^^^^^
+   = note: a query is a `&self` #[msg] handler: call another kind from a `&mut self` handler
 help: the trait `QueryMethod` is implemented for `Sneaky`
   --> tests/compile_fail/query_calls_command.rs:8:1
    |

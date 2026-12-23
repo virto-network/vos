@@ -56,6 +56,11 @@ pub struct Path {
 /// Its `Encode` and `Decode`, where it has them, are its bytes
 /// ([`encode_in_place`], [`decode_in_place`]): a client encodes a device
 /// kernel's message by value and the kernel reads the same bytes in place.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not read in place",
+    note = "in place are an unsigned integer, a `Digest`, a `Path`, an array of these and a \
+            `#[derive(InPlace)]` struct of them"
+)]
 pub unsafe trait InPlace: Copy + 'static {}
 
 // SAFETY: plain integers and arrays of in-place values, with no padding.

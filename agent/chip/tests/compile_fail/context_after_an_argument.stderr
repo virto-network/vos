@@ -1,0 +1,5 @@
+error: a method's context comes before its arguments
+  --> tests/compile_fail/context_after_an_argument.rs:12:47
+   |
+12 |     pub async fn add(&mut self, by: u64, ctx: &mut Command<Self>) {
+   |                                               ^^^^^^^^^^^^^^^^^^

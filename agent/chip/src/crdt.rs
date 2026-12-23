@@ -41,7 +41,7 @@ const fn rows<T: KeyTransform>(tag: Tag, keep: Keep) -> u64 {
 }
 
 macro_rules! merge_field {
-    ($(#[$meta:meta])* $name:ident<$($param:ident),*>) => {
+    ($(#[$meta:meta])* $name:ident<$($param:ident),*> where $($bounds:tt)*) => {
         $(#[$meta])*
         pub struct $name<$($param,)* X = DefaultTransform> {
             tag: Tag,
@@ -52,11 +52,17 @@ macro_rules! merge_field {
         /// A field's initial value in `new()`.
         impl<$($param,)* X: KeyTransform> Default for $name<$($param,)* X> {
             fn default() -> Self {
-                Self::bound(Tag(0))
+                Self {
+                    tag: Tag(0),
+                    _rows: PhantomData,
+                }
             }
         }
 
-        impl<$($param,)* X: KeyTransform> Bind for $name<$($param,)* X> {
+        impl<$($param,)* X: KeyTransform> Bind for $name<$($param,)* X>
+        where
+            $($bounds)*
+        {
             fn bound(tag: Tag) -> Self {
                 Self {
                     tag,
@@ -69,19 +75,19 @@ macro_rules! merge_field {
 
 merge_field!(
     /// A grow-only set of `T`: elements are added, never removed.
-    GSet<T>
+    GSet<T> where T: TableKey
 );
 
 merge_field!(
     /// An add/remove set of `T`: an element's latest admitted add or
     /// removal decides.
-    Set<T>
+    Set<T> where T: TableKey
 );
 
 merge_field!(
     /// A map of `K` to `V`, last-writer-wins per key: a key's latest
     /// admitted write decides.
-    Map<K, V>
+    Map<K, V> where K: TableKey, V: Encode + Decode
 );
 
 /// The elements of a set, in its transform's order.

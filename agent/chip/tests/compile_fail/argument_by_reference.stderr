@@ -1,0 +1,5 @@
+error: a `&mut self` handler takes its arguments by value, `String` for `&str`, and its context by its type's own name, `&mut Command<Self>`
+  --> tests/compile_fail/argument_by_reference.rs:12:41
+   |
+12 |     pub async fn greet(&mut self, name: &str) {
+   |                                         ^^^^
