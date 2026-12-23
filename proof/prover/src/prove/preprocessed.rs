@@ -41,10 +41,10 @@ where
 {
     let twiddles = twiddles_for(components, log_sizes, &config);
     let mut scheme = CommitmentSchemeProver::<SimdBackend, MC>::new(config, &twiddles);
-    let mut tree_builder = scheme.tree_builder();
-    for (component, &log_size) in components.iter().zip(log_sizes) {
-        tree_builder.extend_evals(component.generate_preprocessed_trace(log_size, side_note));
-    }
-    tree_builder.commit(&mut MC::C::default());
+    let columns = components
+        .iter()
+        .zip(log_sizes)
+        .map(|(chip, &log_size)| chip.generate_preprocessed_trace(log_size, side_note));
+    super::commit_tree(&mut scheme, &mut MC::C::default(), columns);
     scheme.roots()[0]
 }

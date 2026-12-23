@@ -10,7 +10,7 @@ use crate::format::{Format, Status};
 use crate::pcs::{FsChannel, PcsStack};
 
 use crate::trace::{
-    component::{ComponentTrace, InteractionTrace},
+    component::{ComponentTrace, Evaluations},
     eval::{ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX},
 };
 
@@ -682,20 +682,18 @@ where
     commitment_scheme.set_store_polynomials_coefficients();
 
     let t = Instant::now();
-    commit_trees(
+    commit_tree(
         &mut commitment_scheme,
         prover_channel,
-        &traces,
-        PREPROCESSED_TRACE_IDX,
+        columns_of(&traces, PREPROCESSED_TRACE_IDX),
     );
     let preprocess_commit = t.elapsed();
 
     let t = Instant::now();
-    let total_main_columns = commit_trees(
+    let total_main_columns = commit_tree(
         &mut commitment_scheme,
         prover_channel,
-        &traces,
-        ORIGINAL_TRACE_IDX,
+        columns_of(&traces, ORIGINAL_TRACE_IDX),
     );
     let main_commit = t.elapsed();
 
@@ -721,57 +719,31 @@ where
     prover_channel.mix_u64(interaction_pow);
 
     let mut lookup_elements = AllLookupElements::default();
-    components.iter().for_each(|c| {
-        c.draw_lookup_elements(&mut lookup_elements, prover_channel.as_ref_channel())
-    });
-
-    // Interaction trace — parallelize per-chip generation across rayon
-    // threads.  Each `generate_interaction_trace` call only borrows
-    // `&SideNote` and `&AllLookupElements` immutably and consumes its
-    // own owned `ComponentTrace`, so the bodies are independent.  Only
-    // `tree_builder.extend_evals` is mutating, so we do that
-    // sequentially after the parallel pass.
-    let t = Instant::now();
-    let interaction_results: Vec<InteractionTrace> = {
-        use rayon::prelude::*;
-        components
-            .par_iter()
-            .zip(traces.into_par_iter())
-            .map(|(c, component_trace)| {
-                c.generate_interaction_trace(&component_trace, side_note, &lookup_elements)
-            })
-            .collect()
-    };
-    let mut tree_builder = commitment_scheme.tree_builder();
-    let mut total_interaction_columns = 0;
-    let mut claimed_sums: Vec<SecureField> = Vec::with_capacity(interaction_results.len());
-    for (interaction_trace, claimed_sum) in interaction_results {
-        total_interaction_columns += interaction_trace.len();
-        tree_builder.extend_evals(interaction_trace);
-        claimed_sums.push(claimed_sum);
+    for chip in components {
+        chip.draw_lookup_elements(&mut lookup_elements, prover_channel.as_ref_channel());
     }
+
+    let t = Instant::now();
+    let (fractions, claimed_sums) = fractions_of(components, traces, side_note, &lookup_elements);
     let interaction_gen = t.elapsed();
 
     let t = Instant::now();
     prover_channel.mix_felts(&claimed_sums);
-    tree_builder.commit(prover_channel);
+    let total_interaction_columns = commit_tree(&mut commitment_scheme, prover_channel, fractions);
     let interaction_commit = t.elapsed();
 
+    let t = Instant::now();
     let allocator = &mut TraceLocationAllocator::default();
-    let components: Vec<Box<dyn ComponentProver<SimdBackend>>> = components
+    let claims = log_sizes.iter().zip(&claimed_sums);
+    let chips: Vec<_> = components
         .iter()
-        .zip(&log_sizes)
-        .zip(&claimed_sums)
-        .map(|((chip, &log_size), &claimed_sum)| {
+        .zip(claims)
+        .map(|(chip, (&log_size, &claimed_sum))| {
             chip.to_component_prover(allocator, &lookup_elements, log_size, claimed_sum)
         })
         .collect();
-    let components_ref: Vec<&dyn ComponentProver<SimdBackend>> =
-        components.iter().map(AsRef::as_ref).collect();
-
-    let t = Instant::now();
-    let proof =
-        stwo::prover::prove::<SimdBackend, MC>(&components_ref, prover_channel, commitment_scheme)?;
+    let chips: Vec<&dyn ComponentProver<SimdBackend>> = chips.iter().map(AsRef::as_ref).collect();
+    let proof = stwo::prover::prove::<SimdBackend, MC>(&chips, prover_channel, commitment_scheme)?;
     let stark_prove = t.elapsed();
 
     let num_components = components.len();
@@ -874,26 +846,47 @@ fn traced_sizes(
     Ok(log_sizes)
 }
 
-/// Commit the traces' columns of tree `tree`, in the components' order:
-/// how many there are.
-fn commit_trees<MC: PcsStack>(
+/// Each trace's columns of tree `tree`, made as they are committed.
+fn columns_of(traces: &[ComponentTrace], tree: usize) -> impl Iterator<Item = Evaluations> {
+    traces
+        .iter()
+        .map(move |trace| trace.to_circle_evaluation(tree))
+}
+
+/// Every chip's fractions over the drawn relations, and their sums: the
+/// chips side by side, each giving its traces up when it is done.
+fn fractions_of(
+    components: &[&dyn crate::framework::MachineProverComponent],
+    traces: Vec<ComponentTrace>,
+    side_note: &SideNote,
+    lookup_elements: &AllLookupElements,
+) -> (Vec<Evaluations>, Vec<SecureField>) {
+    use rayon::prelude::*;
+    components
+        .par_iter()
+        .zip(traces)
+        .map(|(chip, trace)| chip.generate_interaction_trace(&trace, side_note, lookup_elements))
+        .unzip()
+}
+
+/// Commit the scheme's next tree, the chips' columns in their order: how
+/// many there are.
+fn commit_tree<MC: PcsStack>(
     commitment_scheme: &mut CommitmentSchemeProver<'_, SimdBackend, MC>,
     channel: &mut MC::C,
-    traces: &[ComponentTrace],
-    tree: usize,
+    chips: impl IntoIterator<Item = Evaluations>,
 ) -> usize
 where
     SimdBackend: BackendForChannel<MC>,
 {
-    let mut tree_builder = commitment_scheme.tree_builder();
-    let mut columns = 0;
-    for component_trace in traces {
-        let evals = component_trace.to_circle_evaluation(tree);
-        columns += evals.len();
-        tree_builder.extend_evals(evals);
+    let mut tree = commitment_scheme.tree_builder();
+    let mut committed = 0;
+    for columns in chips {
+        committed += columns.len();
+        tree.extend_evals(columns);
     }
-    tree_builder.commit(channel);
-    columns
+    tree.commit(channel);
+    committed
 }
 
 #[cfg(test)]

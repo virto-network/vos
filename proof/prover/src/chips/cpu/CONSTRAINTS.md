@@ -67,8 +67,8 @@ emission **order** (so pairing matches).
 
 A mismatch usually surfaces as `ConstraintsNotSatisfied` while the claimed
 sums still balance. `debug_assert_constraints_explicit` (`debug-internals`)
-names the first failing row and constraint; a "claimed logup sum is not
-zero" refusal is a lookup imbalance instead.
+names the first failing row and constraint; a "claimed sums do not cancel"
+refusal is a lookup imbalance instead.
 
 ## 4. Multiplicity registration on producer chips
 

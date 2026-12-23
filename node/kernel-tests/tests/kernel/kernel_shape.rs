@@ -319,7 +319,7 @@ fn a_run_needing_a_dropped_chip_does_not_verify() {
         Ok(proof) => {
             let error = verify_standalone(proof.clone(), proof.preprocessed_commitment().unwrap())
                 .unwrap_err();
-            assert!(error.to_string().contains("logup sum"), "{error}");
+            assert!(error.to_string().contains("sums do not cancel"), "{error}");
         }
         Err(error) => panic!("the forgery proves, and is refused at verify: {error}"),
     }
