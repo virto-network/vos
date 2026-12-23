@@ -3,21 +3,24 @@
 //! `homes` granted to the home's agent, whose `Homes` claims it; each call
 //! and query taken as ingress
 //! takes it, its signature checked over the agent's identity, each call
-//! alone in a batch at the caller's clock or a millisecond past the last,
+//! alone in a batch at the caller's clock or a millisecond past the last
+//! (one whose sequence its session ran before answered as that one was),
 //! each query at the last batch's time, as a node serves it: a home with
 //! no calls reads at the time of its last.
 //! The light node's tests and the facility's reach their homes' agents
 //! through it.
 
+use std::collections::HashMap;
+
 use ed25519_dalek::{Signer as _, SigningKey, Verifier as _};
 use vos_agent_abi::ids::{AgentId, MethodId, Principal, Session};
 use vos_agent_abi::message::Body;
 use vos_agent_abi::records::Derivation;
-use vos_agent_abi::result::Outcome;
+use vos_agent_abi::result::{Outcome, Step};
 use vos_agent_abi::{Decode, SpaceId};
 use vos_personal::wire::{Kit, NewDevice, PersonalError, Policy};
 use vos_wire::batch::{Input, Query, Request, Work};
-use vos_wire::ingress::{self, QueryCall};
+use vos_wire::ingress::{self, QueryCall, Rejection, Response};
 
 use crate::world::World;
 
@@ -36,7 +39,13 @@ pub struct Agent {
     pub identity: [u8; 32],
     /// The last batch's time, which queries read at.
     last: u64,
+    /// Each client session's replies, by its key and name: its first
+    /// sequence's first.
+    replies: HashMap<([u8; 32], [u8; 16]), Vec<Reply>>,
 }
+
+/// A call's outcome and its batch time.
+type Reply = (Outcome, u64);
 
 fn verified(key: &[u8; 32], message: &[u8], signature: &[u8; 64], what: &str) {
     ed25519_dalek::VerifyingKey::from_bytes(key)
@@ -75,6 +84,7 @@ impl Agent {
             homes,
             identity,
             last,
+            replies: HashMap::new(),
         }
     }
 
@@ -122,8 +132,10 @@ impl Agent {
 
     /// A client's call as ingress takes it: its signature checked, then run
     /// alone in a batch at `now` (or a millisecond past the last): its
-    /// outcome and its batch time.
-    pub fn call(&mut self, now: u64, call: ingress::Call) -> (Outcome, u64) {
+    /// outcome and its batch time, or the refusal answered. A sequence the
+    /// session ran is answered as it was, whatever call comes under it, and
+    /// one past the next is a gap.
+    pub fn call(&mut self, now: u64, call: ingress::Call) -> Result<Reply, Response> {
         verified(
             &call.session.key,
             &call.message(&self.identity),
@@ -131,18 +143,35 @@ impl Agent {
             "call",
         );
         assert_eq!(call.instance, PERSONAL, "a call of `Personal`");
+        let session = (call.session.key, call.session.name);
+        let replies = self.replies.entry(session).or_default();
+        let expected = replies.len() as u64 + 1;
+        if (1..expected).contains(&call.sequence) {
+            return Ok(replies[call.sequence as usize - 1].clone());
+        }
+        if call.sequence != expected {
+            return Err(Response::Rejected(Rejection::Gap { expected }));
+        }
         self.world.now = self.world.now.max(now);
         let at = self.world.now;
-        let run = self.world.agent(self.agent).step(Input::Request(Request {
+        let input = Input::Request(Request {
             session: call.session,
             sequence: call.sequence,
             caller: Principal::Client(call.session.key),
             instance: call.instance,
             method: call.method,
             arguments: call.arguments,
-        }));
+        });
+        let step = self.world.agent(self.agent).batch(vec![input]).remove(0);
         self.last = at;
-        (run.outcome, at)
+        match step {
+            Step::Ran(run) => {
+                replies.push((run.outcome.clone(), at));
+                Ok((run.outcome, at))
+            }
+            Step::Refused { code, .. } => Err(Response::Refused(code)),
+            Step::Swept { .. } => panic!("a call is no sweep"),
+        }
     }
 
     /// A query as ingress takes it: its signature checked, then run at
@@ -194,7 +223,7 @@ impl Agent {
             arguments,
             signature: key.sign(&message).to_bytes(),
         };
-        self.call(now, call)
+        self.call(now, call).expect("the agent runs it")
     }
 
     /// The home's re-proof of the agent's lease at `now`, as `Homes`

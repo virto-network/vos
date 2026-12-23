@@ -13,6 +13,11 @@ fn calls_follow_their_session_sequence() {
         5,
         "a duplicate, from the window"
     );
+    assert_eq!(
+        done(served.increment(&client, 1, 7)),
+        5,
+        "another call under its sequence, answered as the first and not run"
+    );
     assert_eq!(served.value(&client), 5, "applied once");
     assert_eq!(
         served.increment(&client, 3, 1),

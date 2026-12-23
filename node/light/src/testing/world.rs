@@ -943,8 +943,11 @@ impl World {
             }
             Some(Kind::Call) => {
                 let (agent, call) = <(AgentId, ingress::Call)>::decode_exact(body).expect("a call");
-                let outcome = state.call(agent.0, call, now);
-                Response::Ran { outcome, at: 1 }.encode()
+                match state.call(agent.0, call, now) {
+                    Ok(outcome) => Response::Ran { outcome, at: 1 },
+                    Err(refused) => refused,
+                }
+                .encode()
             }
             Some(Kind::Credentialed) => {
                 let (agent, request) =
@@ -1210,9 +1213,9 @@ impl State {
         panic!("no such query")
     }
 
-    fn call(&mut self, agent: u32, call: ingress::Call, now: u64) -> Outcome {
+    fn call(&mut self, agent: u32, call: ingress::Call, now: u64) -> Result<Outcome, Response> {
         if let Some(host) = self.personal.get_mut(&agent) {
-            return host.call(now, call).0;
+            return host.call(now, call).map(|(outcome, _)| outcome);
         }
         let space = self.spaces.get_mut(&agent).expect("a space's agent");
         verified(
@@ -1226,7 +1229,7 @@ impl State {
             &vos_credentials::wire::open_work(&space.handle, &member, &[3; 32], nonce),
             2
         ));
-        done(space.tree.enroll(&member, now))
+        Ok(done(space.tree.enroll(&member, now)))
     }
 
     fn credentialed(
