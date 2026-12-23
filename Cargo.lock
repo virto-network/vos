@@ -8640,8 +8640,12 @@ dependencies = [
  "vos-agent-abi",
  "vos-api",
  "vos-checker",
+ "vos-credentials",
  "vos-http",
+ "vos-light",
  "vos-node",
+ "vos-pvm-device",
+ "vos-pvm-recursion",
  "vos-wire",
 ]
 

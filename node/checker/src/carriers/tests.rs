@@ -481,7 +481,7 @@ fn prover_needles(steps: u64, registers: u64) -> Needles {
     needles
 }
 
-/// The node's, the testnet's and the demo's audits, as their runs log
+/// The node's, the testnet's and the onion's audits, as their runs log
 /// their carriers' sizes, each with the needles of its kinds: a prover
 /// run's step counts, registers and rows; a member's secret and place.
 /// Each audit's chance of a finding by chance alone is at most [`RATE`],
@@ -582,25 +582,25 @@ fn an_audits_chance_of_a_finding_by_chance_is_under_its_rate() {
         ],
     );
 
-    let mut demo = Audit {
+    let mut onion = Audit {
         needles: member,
         ..Audit::default()
     };
     sized(
-        &mut demo,
+        &mut onion,
         Reach::Leaves,
         &[
-            2_754, 2_578, 2_854, 3_242, 785_902, 2_618, 789_006, 2_570, 752_698, 2_586, 793_898,
-            2_618, 785_926, 2_570, 2, 8, 3_889_525, 114, 10_650_536, 3_296, 37,
+            2_754, 2_578, 2_854, 3_242, 794_226, 2_618, 783_214, 2_570, 751_090, 2_586, 791_338,
+            2_618, 794_250, 2_570, 2, 8, 3_896_136, 114, 10_669_129, 3_294, 37,
         ],
     );
-    sized(&mut demo, Reach::Role, &[34_791, 288_262, 85_587]);
+    sized(&mut onion, Reach::Role, &[34_790, 284_869, 85_585]);
 
     for (name, audit) in [
         ("node", node),
         ("testnet", testnet),
         ("credentials", credentials),
-        ("demo", demo),
+        ("onion", onion),
     ] {
         let every: f64 = audit
             .carriers

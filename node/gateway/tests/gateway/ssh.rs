@@ -1007,14 +1007,14 @@ fn text(bytes: &[u8]) -> String {
 
 /// s4's screens over the onion: a stream on a circuit, handed to the
 /// onion's SSH server with its circuit's address, serves the gateway's own
-/// screen (its file names no demo) on a terminal and, on the same connection, the `vos-api` subsystem marking
-/// onion, which the onion-only gated agent answers. Each circuit holds its
-/// own channels and their requests (two places here: past them a request
-/// is answered `Unavailable`, a further connection's channel on the same
-/// circuit is closed at once, and another circuit's is served) and its own
-/// streams (two: a third on the circuit is closed as it arrives); every
-/// place, the streams' and the channels', is given back once its
-/// connection ends.
+/// screen on a terminal and, on the same connection, the `vos-api`
+/// subsystem marking onion, which the onion-only gated agent answers. Each
+/// circuit holds its own channels and their requests (two places here: past
+/// them a request is answered `Unavailable`, a further connection's channel
+/// on the same circuit is closed at once, and another circuit's is served)
+/// and its own streams (two: a third on the circuit is closed as it
+/// arrives); every place, the streams' and the channels', is given back
+/// once its connection ends.
 #[cfg(feature = "tor")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_onions_ssh_serves_the_screens_marked_onion_and_limited_per_circuit() {

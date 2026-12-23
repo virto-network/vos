@@ -67,9 +67,9 @@
 //! them of 2 KiB or less: at 2^-21 that would be 2^-8.8. The carriers
 //! tests' needle sets and carriers, as their runs log them, give 2^-17.1
 //! for the node's prover run, 2^-14.8 for the testnet's, 2^-13.6 and
-//! 2^-15.5 for a member's secret through the node and through the demo's
-//! onion; searching every single form in every carrier, 2^-5.7, 2^-1.5,
-//! 2^-1.5 and 2^-2.4 ([`Audit::chance`] logs a run's own).
+//! 2^-15.5 for a member's secret through the node and through the
+//! gateway's onion; searching every single form in every carrier, 2^-5.7,
+//! 2^-1.5, 2^-1.5 and 2^-2.4 ([`Audit::chance`] logs a run's own).
 //!
 //! [`Audit::chance`]: super::Audit::chance
 //! [`Audit::assert_clean`]: super::Audit::assert_clean
