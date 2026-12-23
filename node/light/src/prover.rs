@@ -6,6 +6,7 @@
 
 use scale::Encode;
 use vos_agent_abi::abi::cap;
+use vos_chip::context::Message;
 use vos_homes::wire as homes;
 use vos_wire::credentials::{AuthClaim, OwnerClaim, claim_binding};
 use zeroize::Zeroize;
@@ -90,7 +91,7 @@ impl Prover {
         call: &Call,
         program: &DeviceProgram,
     ) -> Result<Proven, DeviceError> {
-        if call.method != homes::method::CLAIM.0 {
+        if call.method != vos_homes::msg::Claim::ID.0 {
             return Err(DeviceError::Reserved);
         }
         self.prove_in_scope(secret, witness, homes::SCOPE, call, program)

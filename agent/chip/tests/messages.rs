@@ -142,7 +142,10 @@ fn a_method_is_known_by_the_name_it_is_given() {
 
     let _: fn(u32) = dispatch;
     assert_eq!(PlaceOrder::NAME, "order");
-    assert_eq!(PlaceOrder::ID.0, vos_chip::method_id!("order"));
+    assert_eq!(
+        PlaceOrder::ID.0,
+        vos_chip::ids::derive_id("vos/method/", "order")
+    );
     assert_eq!(Return::NAME, "return");
     assert_eq!(Shipping::NAME, "ship");
 
@@ -199,7 +202,9 @@ mod peer {
         async fn limit(&self, ctx: &Query<Self>, limit: super::Limit) -> super::bank::Held;
 
         #[workflow(name = "short")]
-        async fn overdraw(first: (super::bank::Transfer, u8)) -> Result<(), u8>;
+        async fn overdraw(
+            first: (super::bank::Transfer, u8),
+        ) -> Result<Vec<super::bank::Held>, super::bank::Short>;
     }
 }
 
@@ -209,7 +214,7 @@ fn a_declared_peers_messages_are_its_chips() {
 
     let _ = Ref::<peer::Bank>::new(InstanceId(1));
     answers::<_, bank::Held, _>(&msg::Limit { limit: Limit(3) });
-    starts::<_, (), u8>(&msg::Overdraw {
+    starts::<_, Vec<bank::Held>, bank::Short>(&msg::Overdraw {
         first: (transfer(), 0),
     });
     for method in msg::METHODS {
@@ -218,5 +223,13 @@ fn a_declared_peers_messages_are_its_chips() {
     assert_eq!(
         msg::Limit { limit: Limit(3) }.encode(),
         messages::Limit { limit: Limit(3) }.encode()
+    );
+    let first = (transfer(), 0);
+    assert_eq!(
+        msg::Overdraw {
+            first: first.clone()
+        }
+        .encode(),
+        messages::Short { first }.encode()
     );
 }

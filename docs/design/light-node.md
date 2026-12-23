@@ -435,8 +435,8 @@ registrar learns only that someone joined.
   add and the restored device's at maturity (`record`, refused for one
   another agent holds), each removed device's at maturity (`forget`, so a
   stolen phone renews nothing), and the kit's keys after a rotation or
-  restore (`rekey`); by handler id (`vos_chip::method_id!`), since `Homes`
-  depends on `Personal`'s crate.
+  restore (`rekey`); `Personal` declares these handlers by a trait, since
+  `Homes` depends on its crate.
 - **Spent nullifiers** [E43]: every `forget` holds the nullifier spent for
   the removal delay (72 h). **Why:** a leave matures at its own evidence,
   so without the hold one leaf could claim, add a made-up device, leave and

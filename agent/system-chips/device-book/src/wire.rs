@@ -4,19 +4,6 @@
 
 use vos_chip::prelude::*;
 
-/// The device book's handlers.
-pub mod method {
-    vos_chip::methods! {
-        LABEL = "label";
-        UNLABEL = "unlabel";
-        SET = "set";
-        UNSET = "unset";
-        LABEL_OF = "label_of";
-        LABELS = "labels";
-        SETTINGS = "settings";
-    }
-}
-
 /// The most bytes a device's label takes.
 pub const LABEL_BYTES: usize = 64;
 

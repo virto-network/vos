@@ -3,13 +3,13 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use vos_chip::context::Message;
 
 use vos_agent_abi::Decode;
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::MethodId;
 use vos_agent_abi::result::Outcome;
 use vos_credentials::wire::{CredentialError, Open};
-use vos_homes::wire as homes;
 use vos_homes::wire::HomesError;
 use vos_personal::wire::{Body, Entry, KitKind};
 
@@ -143,7 +143,7 @@ impl<H: Host> Personal<H> {
             home,
             Purpose::Member,
             home.credentials.0,
-            vos_credentials::wire::method::OPENING,
+            vos_credentials::msg::Opening::ID,
             Vec::new(),
         )?;
         terms.ok_or(Error::NoOpenClaim)
@@ -376,7 +376,7 @@ impl<H: Host> Personal<H> {
             home,
             Purpose::Personal,
             home.homes.0,
-            homes::method::POOLED,
+            vos_homes::msg::Pooled::ID,
             Vec::new(),
         )?;
         let agent = pooled.ok_or(Error::NoAgentToGive)?;
@@ -391,7 +391,7 @@ impl<H: Host> Personal<H> {
             home,
             Purpose::Personal,
             home.homes.0,
-            homes::method::SPENT,
+            vos_homes::msg::Spent::ID,
             nullifier.encode(),
         )?;
         match lapse {
@@ -690,7 +690,7 @@ impl<H: Host> Personal<H> {
                 home,
                 Purpose::Personal,
                 home.homes.0,
-                homes::method::AGENT,
+                vos_homes::msg::Agent::ID,
                 home.nullifier(&secret).encode(),
             )?;
             if holding.is_some() {

@@ -30,6 +30,7 @@
 //! caller is the one that retries.
 
 use std::time::Instant;
+use vos_chip::context::Message;
 
 use super::Host;
 use crate::job::{Control, Post, Read};
@@ -44,8 +45,9 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_api::Kind;
+use vos_personal::msg;
 use vos_personal::wire::{
-    DeviceView, Entry, Envelope, Overview, PersonalError, Pushed, Scope, Woken, method,
+    DeviceView, Entry, Envelope, Overview, PersonalError, Pushed, Scope, Woken,
 };
 use vos_wire::defaults::SESSION_EXPIRY_MS;
 use vos_wire::ingress::{self, Consistency, Rejection, Response};
@@ -296,7 +298,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
         let agent = self.agent;
         let signer = key.signer(self.signer);
         let digest = Blake2b256::hash(&[&method.encode()[..], &arguments].concat());
-        let timely = method == method::WAKE || method == method::ALIVE;
+        let timely = method == msg::Wake::ID || method == msg::Alive::ID;
         let stale = signer.agent != agent.agent
             || signer
                 .unanswered
@@ -421,7 +423,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
     /// may change, dropped before it leaves: a push's every one but the
     /// other scopes' pages; any other call's every one.
     fn spent(&mut self, method: MethodId, arguments: &[u8]) {
-        let pushed = (method == method::PUSH)
+        let pushed = (method == msg::Push::ID)
             .then(|| Vec::<u8>::decode_exact(arguments))
             .flatten()
             .and_then(|envelope| crate::sealed::header_of(&envelope).ok())
@@ -452,7 +454,7 @@ impl<H: Host> Link for AgentLink<'_, H> {
         for envelope in envelopes {
             let called = self.signed(
                 &mut Key::Sync,
-                method::PUSH,
+                msg::Push::ID,
                 envelope.encode(),
                 &mut |_, _| Ok(()),
             )?;
@@ -467,16 +469,21 @@ impl<H: Host> Link for AgentLink<'_, H> {
     }
 
     fn since(&mut self, scope: Scope, position: u64) -> AgentAnswer<Vec<Envelope>, String> {
-        self.query(method::SINCE, (scope, position))
+        self.query(msg::Since::ID, (scope, position))
     }
 
     fn wake(&mut self) -> AgentAnswer<Woken, String> {
-        let called = self.signed(&mut Key::Sync, method::WAKE, Vec::new(), &mut |_, _| Ok(()))?;
+        let called = self.signed(
+            &mut Key::Sync,
+            msg::Wake::ID,
+            Vec::new(),
+            &mut |_, _| Ok(()),
+        )?;
         answer(&called.outcome)
     }
 
     fn frontier(&mut self, device: u32) -> AgentAnswer<Frontier, String> {
-        self.query(method::FRONTIER, device)
+        self.query(msg::Frontier::ID, device)
     }
 }
 
@@ -485,12 +492,12 @@ impl<H: Host> Control for AgentLink<'_, H> {
         let mut asked = Vec::with_capacity(reads.len());
         for read in reads {
             let (method, arguments, scope) = match read {
-                Read::Log(from) => (method::LOG, from.encode(), None),
-                Read::Overview => (method::OVERVIEW, ().encode(), None),
-                Read::Devices => (method::DEVICES, ().encode(), None),
-                Read::Recovery => (method::RECOVERY, ().encode(), None),
+                Read::Log(from) => (msg::Log::ID, from.encode(), None),
+                Read::Overview => (msg::Overview::ID, ().encode(), None),
+                Read::Devices => (msg::Devices::ID, ().encode(), None),
+                Read::Recovery => (msg::Recovery::ID, ().encode(), None),
                 Read::Since(scope, position) => {
-                    (method::SINCE, (*scope, *position).encode(), Some(*scope))
+                    (msg::Since::ID, (*scope, *position).encode(), Some(*scope))
                 }
             };
             let kept = self
@@ -525,15 +532,15 @@ impl<H: Host> Control for AgentLink<'_, H> {
     }
 
     fn log(&mut self, from: u64) -> AgentAnswer<Vec<(u64, Entry)>, String> {
-        self.query(method::LOG, from)
+        self.query(msg::Log::ID, from)
     }
 
     fn overview(&mut self) -> AgentAnswer<Overview, String> {
-        self.query(method::OVERVIEW, ())
+        self.query(msg::Overview::ID, ())
     }
 
     fn devices(&mut self) -> AgentAnswer<Vec<DeviceView>, String> {
-        self.query(method::DEVICES, ())
+        self.query(msg::Devices::ID, ())
     }
 
     /// Sent once: [`crate::job`] wakes the agent and posts again while it
@@ -624,14 +631,14 @@ mod tests {
             }
             let before = calls.iter().filter(|(_, _, ran, _)| *ran == call.method);
             let settled = before.count() >= self.settling;
-            let outcome = if call.method == method::WAKE {
+            let outcome = if call.method == msg::Wake::ID {
                 let (at, settled) = (0, true);
                 Outcome::Done(Woken { at, settled }.encode())
             } else if !settled {
                 failed(PersonalError::Settling)
-            } else if call.method == method::ALIVE {
+            } else if call.method == msg::Alive::ID {
                 Outcome::Done(vos_personal::wire::Recorded { at: 0, index: 0 }.encode())
-            } else if call.method == method::PUSH {
+            } else if call.method == msg::Push::ID {
                 let envelope = Vec::<u8>::decode_exact(&call.arguments).expect("an envelope");
                 let (at, position, id) = (0, mark, envelope_id(&envelope));
                 Outcome::Done(Pushed { at, position, id }.encode())
@@ -717,11 +724,11 @@ mod tests {
         let mut signer = Signer::new(sync.verifying_key().to_bytes());
         let mut link = link(&host, &sync, &mut signer);
         link.wake().unwrap().unwrap();
-        let put: u64 = link.call(method::PUT, Vec::new()).unwrap().unwrap();
+        let put: u64 = link.call(msg::Put::ID, Vec::new()).unwrap().unwrap();
         assert_eq!(put, 0);
         link.wake().unwrap().unwrap();
         assert_eq!(signer.next, 6);
-        assert_eq!(host.ran(method::PUT), 2);
+        assert_eq!(host.ran(msg::Put::ID), 2);
         assert_eq!(*host.repeated.lock().unwrap(), 0);
     }
 
@@ -742,16 +749,16 @@ mod tests {
         host.fault(Fault::Lost);
         push(&envelopes[0]).unwrap_err();
         assert_eq!(push(&envelopes[0]), Ok(envelope_id(&envelopes[0])));
-        assert_eq!(host.ran(method::PUSH), 1);
+        assert_eq!(host.ran(msg::Push::ID), 1);
         host.fault(Fault::Lost);
         push(&envelopes[1]).unwrap_err();
         assert_eq!(push(&envelopes[2]), Ok(envelope_id(&envelopes[2])));
-        assert_eq!(host.ran(method::PUSH), 3);
+        assert_eq!(host.ran(msg::Push::ID), 3);
         // A wake after a lost one wakes the agent again.
         host.fault(Fault::Lost);
         link.wake().unwrap_err();
         link.wake().unwrap().unwrap();
-        assert_eq!(host.ran(method::WAKE), 2);
+        assert_eq!(host.ran(msg::Wake::ID), 2);
         assert_eq!(*host.repeated.lock().unwrap(), 1);
     }
 
@@ -769,7 +776,7 @@ mod tests {
         assert_eq!(link.wake().unwrap(), Err(PersonalError::NotAdmitted));
         link.wake().unwrap().unwrap();
         link.wake().unwrap().unwrap();
-        assert_eq!(host.ran(method::WAKE), 3);
+        assert_eq!(host.ran(msg::Wake::ID), 3);
         // Once a link: the next session refused, its call fails.
         host.fault(Fault::MadeUp);
         assert_eq!(link.wake().unwrap(), Err(PersonalError::NotAdmitted));
@@ -797,19 +804,19 @@ mod tests {
         let mut lent = Signer::new(admin.verifying_key().to_bytes());
         let mut put = |arguments: &[u8]| {
             let key = &mut Key::Lent(&mut lent, &sign);
-            let called = link.signed(key, method::PUT, arguments.to_vec(), &mut |_, _| Ok(()))?;
+            let called = link.signed(key, msg::Put::ID, arguments.to_vec(), &mut |_, _| Ok(()))?;
             Ok::<_, String>(called.outcome)
         };
         host.fault(Fault::MadeUp);
         put(&[1]).unwrap();
-        assert_eq!(host.ran(method::PUT), 0);
+        assert_eq!(host.ran(msg::Put::ID), 0);
         put(&[1]).unwrap_err();
-        assert_eq!((host.ran(method::PUT), signed.get()), (0, 2));
+        assert_eq!((host.ran(msg::Put::ID), signed.get()), (0, 2));
         put(&[1]).unwrap();
         host.fault(Fault::Lost);
         put(&[2]).unwrap_err();
         put(&[3]).unwrap();
-        assert_eq!((host.ran(method::PUT), signed.get()), (3, 5));
+        assert_eq!((host.ran(msg::Put::ID), signed.get()), (3, 5));
         assert_eq!(*host.repeated.lock().unwrap(), 0);
     }
 
@@ -824,12 +831,12 @@ mod tests {
         let mut link = link(&host, &sync, &mut signer);
         link.ahead(&[Read::Log(3), Read::Overview, Read::Log(3)]);
         assert_eq!(host.queries.lock().unwrap().len(), 2);
-        let first: u64 = link.query(method::LOG, 3u64).unwrap().unwrap();
+        let first: u64 = link.query(msg::Log::ID, 3u64).unwrap().unwrap();
         assert_eq!(first, 1);
-        let again: u64 = link.query(method::LOG, 3u64).unwrap().unwrap();
+        let again: u64 = link.query(msg::Log::ID, 3u64).unwrap().unwrap();
         assert_eq!(again, 3, "taken once, then asked anew");
         link.wake().unwrap().unwrap();
-        let overview: u64 = link.query(method::OVERVIEW, ()).unwrap().unwrap();
+        let overview: u64 = link.query(msg::Overview::ID, ()).unwrap().unwrap();
         assert_eq!(overview, 4, "a call dropped the overview asked ahead");
     }
 
@@ -841,7 +848,7 @@ mod tests {
         let sync = SigningKey::from_bytes(&[7; 32]);
         let mut signer = Signer::new(sync.verifying_key().to_bytes());
         let mut link = link(&host, &sync, &mut signer);
-        let put = link.call::<u64>(method::PUT, Vec::new());
+        let put = link.call::<u64>(msg::Put::ID, Vec::new());
         assert_eq!(put, Err("the agent is still settling".into()));
         assert_eq!(
             Control::post(&mut link, &Post::Alive),
@@ -851,9 +858,9 @@ mod tests {
             crate::job::post_settled(&mut link, &Post::Alive),
             Err(crate::sealed_sync::SyncError::Settling)
         ));
-        assert_eq!(host.ran(method::PUT), WAKES + 1);
-        assert_eq!(host.ran(method::ALIVE), 1 + WAKES + 1);
-        assert_eq!(host.ran(method::WAKE), 2 * WAKES);
+        assert_eq!(host.ran(msg::Put::ID), WAKES + 1);
+        assert_eq!(host.ran(msg::Alive::ID), 1 + WAKES + 1);
+        assert_eq!(host.ran(msg::Wake::ID), 2 * WAKES);
         assert_eq!(*host.repeated.lock().unwrap(), 0);
     }
 }

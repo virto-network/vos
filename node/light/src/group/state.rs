@@ -1,7 +1,10 @@
 //! What a device group keeps of the log: the devices it knows, the calls
 //! and admin calls it holds, the device set, and its state as stored.
 
+use vos_agent_abi::ids::MethodId;
 use vos_agent_abi::{Decode, Encode};
+use vos_chip::context::Message;
+use vos_personal::msg;
 use vos_personal::wire::{
     AdminCall, AdminClass, Attached, DeviceId, Effect, KitEntry, NewDevice, Op, Place, Policy,
     Signer, Vote,
@@ -265,7 +268,7 @@ impl Made {
 
     /// Whether it is a veto.
     pub(super) fn vetoes_any(&self) -> bool {
-        self.method == vos_personal::wire::method::VETO.0
+        self.method == vos_personal::msg::Veto::ID.0
     }
 }
 
@@ -316,10 +319,10 @@ impl Sent {
     /// Whether it is the operation at `op`, or a veto, cosign or
     /// resolution of it: cancelled, its evidence decides nothing more.
     pub(crate) fn about(&self, op: u64) -> bool {
-        use vos_personal::wire::method::{COSIGN, RESOLVE, VETO};
+        const ABOUT: [MethodId; 3] = [msg::Veto::ID, msg::Cosign::ID, msg::Resolve::ID];
         self.index == Some(op)
             || CallMessage::parse(&self.message).is_some_and(|signed| {
-                [VETO, COSIGN, RESOLVE].contains(&signed.method)
+                ABOUT.contains(&signed.method)
                     && Place::split(&signed.arguments)
                         .is_some_and(|(_, named)| named.starts_with(&op.encode()))
             })

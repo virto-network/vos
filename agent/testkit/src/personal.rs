@@ -9,6 +9,7 @@ use vos_agent_abi::message::Body;
 use vos_agent_abi::records::Derivation;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, SpaceId};
+use vos_chip::context::Message;
 use vos_personal::wire::{Kit, NewDevice, PersonalError, Policy};
 use vos_wire::ingress::{self, QueryCall, Response};
 
@@ -185,7 +186,7 @@ pub fn claimed(world: &World, homes: AgentId) -> Result<(), PersonalError> {
     else {
         panic!("a call: {sent:?}")
     };
-    if *method == vos_homes::wire::method::ASSIGNED {
+    if *method == vos_homes::msg::Assigned::ID {
         Ok(())
     } else {
         Err(PersonalError::decode_exact(arguments).expect("a refusal"))

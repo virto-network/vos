@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
+use vos_chip::context::Message;
 
 use russh::keys::ssh_key;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -20,9 +21,9 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_api::Kind;
+use vos_credentials::msg as credentials;
 use vos_credentials::wire::Onion;
-use vos_credentials::wire::method as credentials;
-use vos_personal::wire::method as personal;
+use vos_personal::msg as personal;
 
 use crate::held::Held;
 use crate::spaces::{CREDENTIALS, HOMES, Space, Spaces};
@@ -824,7 +825,7 @@ impl World {
             Some(Kind::Query) => {
                 let (agent, query) = <(AgentId, QueryCall)>::decode_exact(body).expect("a query");
                 if query.instance == CREDENTIALS
-                    && [credentials::FEED, credentials::FEED_AFTER].contains(&query.method)
+                    && [credentials::Feed::ID, credentials::FeedAfter::ID].contains(&query.method)
                 {
                     state.feed_reads += 1;
                 }
@@ -881,7 +882,7 @@ impl World {
             return None;
         }
         let (agent, query) = <(AgentId, QueryCall)>::decode_exact(body)?;
-        if query.method != personal::LOG && query.method != personal::OVERVIEW {
+        if query.method != personal::Log::ID && query.method != personal::Overview::ID {
             return None;
         }
         // Read as the phone reads it, its signature checked.
@@ -893,7 +894,7 @@ impl World {
             let from = log.last().map_or(0, |(index, _)| index + 1);
             let page = state
                 .spaces
-                .read(agent.0, query.key, personal::LOG, from.encode());
+                .read(agent.0, query.key, personal::Log::ID, from.encode());
             let Outcome::Done(page) = page else {
                 panic!("the log");
             };
@@ -974,7 +975,7 @@ impl World {
             ));
         }
         let (next_at, head) = log.last().cloned().expect("a log");
-        let outcome = if query.method == personal::LOG {
+        let outcome = if query.method == personal::Log::ID {
             let from = u64::decode_exact(&query.arguments).expect("a log read");
             let page: Vec<(u64, Entry)> = log
                 .into_iter()
@@ -996,14 +997,14 @@ impl World {
         let now = self.now();
         let state = self.state.lock().unwrap();
         let (agent, call) = <(AgentId, ingress::Call)>::decode_exact(body).expect("a call");
-        let (key, method) = (call.session.key, personal::OVERVIEW);
+        let (key, method) = (call.session.key, personal::Overview::ID);
         let Outcome::Done(overview) = state.spaces.read(agent.0, key, method, ().encode()) else {
             panic!("the agent's overview");
         };
         let next = vos_personal::wire::Overview::decode_exact(&overview)
             .expect("an overview")
             .next;
-        let outcome = if call.method == personal::COMMIT {
+        let outcome = if call.method == personal::Commit::ID {
             done(vos_personal::wire::Candidacy {
                 at: now,
                 index: next,

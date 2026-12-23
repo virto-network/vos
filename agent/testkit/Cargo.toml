@@ -10,6 +10,7 @@ publish = false
 test-package = ["light-app"]
 
 [dependencies]
+vos-chip = { workspace = true }
 vos-homes = { workspace = true }
 vos-personal = { workspace = true }
 blake2 = "0.10"
@@ -28,9 +29,6 @@ ed25519-dalek = "3"
 tempfile = "3"
 
 [dev-dependencies]
-vos-chip = { workspace = true }
-vos-device-book = { workspace = true }
-vos-credential-book = { workspace = true }
 vos-payments = { workspace = true }
 vos-credentials = { workspace = true }
 lz4_flex = "0.13"

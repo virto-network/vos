@@ -5,9 +5,11 @@
 use ed25519_dalek::Signer as _;
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::MethodId;
+use vos_chip::context::Message;
+use vos_personal::msg;
 use vos_personal::wire::{
     AdminClass, Attached, Attestation, Candidacy, DeviceView, NewAdmin, Overview, PersonalError,
-    Place, Recorded, Standing, Status, method,
+    Place, Recorded, Standing, Status,
 };
 
 use super::link::{AgentLink, Called, Hold, Key, Signer, answer};
@@ -142,7 +144,7 @@ impl<H: Host> Personal<H> {
             .is_some_and(|group| group.course() == crate::group::Course::Out);
         let now = self.host.now();
         let overview: Overview = self.with_link(&mut held, Purpose::Personal, |link, _| {
-            answered(link.query(method::OVERVIEW, ()))
+            answered(link.query(msg::Overview::ID, ()))
         })?;
         if overview.at.saturating_add(crate::job::STALE_MS) < now {
             self.wake(&mut held)?;
@@ -176,7 +178,7 @@ impl<H: Host> Personal<H> {
     /// The device set as the agent shows it.
     fn views(&self, held: &mut Locked) -> Result<Vec<DeviceView>, Error> {
         self.with_link(held, Purpose::Personal, |link, _| {
-            answered(link.query(method::DEVICES, ()))
+            answered(link.query(msg::Devices::ID, ()))
         })
     }
 
@@ -238,7 +240,7 @@ impl<H: Host> Personal<H> {
         self.operate(
             &mut self.held(),
             prompts,
-            method::REMOVE,
+            msg::Remove::ID,
             device.encode(),
             None,
         )
@@ -286,7 +288,7 @@ impl<H: Host> Personal<H> {
         if adding? {
             return Err(Error::AwaitsVotes);
         }
-        if let Err(error) = self.operate(&mut held, prompts, method::REMOVE, me.encode(), None) {
+        if let Err(error) = self.operate(&mut held, prompts, msg::Remove::ID, me.encode(), None) {
             // Read out by its own leave, maybe in an earlier sitting.
             if out(&held) {
                 return self.forget(&mut held);
@@ -315,7 +317,7 @@ impl<H: Host> Personal<H> {
         self.operate(
             &mut self.held(),
             prompts,
-            method::VETO,
+            msg::Veto::ID,
             index.encode(),
             None,
         )
@@ -326,7 +328,7 @@ impl<H: Host> Personal<H> {
         self.operate(
             &mut self.held(),
             prompts,
-            method::COSIGN,
+            msg::Cosign::ID,
             index.encode(),
             None,
         )
@@ -342,7 +344,7 @@ impl<H: Host> Personal<H> {
         self.operate(
             &mut self.held(),
             prompts,
-            method::RESOLVE,
+            msg::Resolve::ID,
             (index, upheld).encode(),
             None,
         )
@@ -363,7 +365,7 @@ impl<H: Host> Personal<H> {
         self.operate(
             &mut held,
             prompts,
-            method::ROTATE,
+            msg::Rotate::ID,
             split.kit.encode(),
             Some(*split.r2()),
         )
@@ -397,7 +399,7 @@ impl<H: Host> Personal<H> {
             &kit,
             kept,
             Some(agent),
-            method::REPLACE,
+            msg::Replace::ID,
             (me, admin).encode(),
         )?;
         self.posted(
@@ -496,7 +498,7 @@ impl<H: Host> Personal<H> {
         self.operate(
             &mut self.held(),
             prompts,
-            method::REPLACE,
+            msg::Replace::ID,
             (offer.device, admin).encode(),
             None,
         )
@@ -517,7 +519,7 @@ impl<H: Host> Personal<H> {
             .filter(|view| view.id != me && view.device.status == Status::Live)
             .map(|view| view.id)
             .collect();
-        self.operate(&mut held, prompts, method::REGROUP, remove.encode(), None)
+        self.operate(&mut held, prompts, msg::Regroup::ID, remove.encode(), None)
     }
 
     /// A commit now, carrying every matured removal and this device's leaf
@@ -683,7 +685,7 @@ impl<H: Host> Personal<H> {
             let called = call_placed(
                 link,
                 &mut Key::Lent(&mut signer, &group_sign),
-                method::COMMIT,
+                msg::Commit::ID,
                 &prepared.arguments(),
                 &mut head,
                 &mut hold,

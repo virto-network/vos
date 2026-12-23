@@ -4,7 +4,9 @@
 
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
-use vos_credential_book::wire::{DeviceHandle, Enrolled as BookEntry, method as credential_book};
+use vos_chip::context::Message;
+use vos_credential_book::msg as credential_book;
+use vos_credential_book::wire::{DeviceHandle, Enrolled as BookEntry};
 use vos_credentials::wire::CredentialError;
 
 use super::prompts::secret;
@@ -112,7 +114,7 @@ impl<H: Host> Personal<H> {
             };
             let join = light.call(
                 CREDENTIAL_BOOK,
-                credential_book::JOIN,
+                credential_book::Join::ID,
                 (enrollment.space, entry).encode(),
             );
             if join.is_ok() {

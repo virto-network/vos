@@ -305,7 +305,7 @@ impl<W: Borrow<World>> Home<W> {
     /// `arguments` of `name` as `caller` signs them: placed at the log's
     /// head first for an admin call.
     pub fn placed(&self, caller: Principal, name: &str, arguments: &[u8]) -> Vec<u8> {
-        if vos_personal::wire::method::PLACED.contains(&self.method(name)) {
+        if vos_personal::wire::PLACED.contains(&self.method(name)) {
             self.head(caller).arguments(arguments)
         } else {
             arguments.to_vec()

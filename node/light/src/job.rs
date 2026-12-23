@@ -45,9 +45,10 @@
 use ed25519_dalek::Signer as _;
 use vos_agent_abi::ids::{InstanceId, MethodId};
 use vos_agent_abi::{Decode, Encode};
+use vos_chip::context::Message;
+use vos_personal::msg;
 use vos_personal::wire::{
     Body, DeviceId, DeviceView, Entry, Op, Overview, PersonalError, Recorded, Signer, Vote, Voted,
-    method,
 };
 
 use crate::group::{self, Alarm, DeviceGroup, Event, Evidence, Open};
@@ -92,10 +93,10 @@ impl Post {
     /// The method.
     pub fn method(&self) -> MethodId {
         match self {
-            Post::Confirm { .. } => method::CONFIRM,
-            Post::Nack { .. } => method::NACK,
-            Post::Evidence(_) => method::EVIDENCE,
-            Post::Alive => method::ALIVE,
+            Post::Confirm { .. } => msg::Confirm::ID,
+            Post::Nack { .. } => msg::Nack::ID,
+            Post::Evidence(_) => msg::Evidence::ID,
+            Post::Alive => msg::Alive::ID,
         }
     }
 

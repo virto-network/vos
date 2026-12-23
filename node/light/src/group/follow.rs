@@ -6,6 +6,7 @@
 use ed25519_dalek::{Signature, VerifyingKey};
 use vmls::{Expected, Kind};
 use vos_agent_abi::Decode;
+use vos_chip::context::Message;
 use vos_personal::wire::{
     AdminCall, Body, DeviceId, Effect, Entry, Op, OpState, Place, Policy, Signer, Verdict, Void,
     Vote, chain, vote_message, welcome_hash,
@@ -17,7 +18,7 @@ use super::{
     Pending, Processed, Remedy, Sent, Why,
 };
 use crate::store::StoreError;
-use vos_personal::wire::method;
+use vos_personal::msg;
 
 /// A commit call's arguments after its place: its epoch, effect,
 /// handshake and Welcome's hash.
@@ -308,7 +309,7 @@ impl DeviceGroup {
         }
         let decoded = Place::split(&call.arguments)
             .and_then(|(_, arguments)| CommitArguments::decode_exact(arguments))
-            .filter(|((named, _), _)| *named == epoch && call.method == method::COMMIT.0);
+            .filter(|((named, _), _)| *named == epoch && call.method == msg::Commit::ID.0);
         let fresh = self.state.set.fresh;
         let regroup = fresh.is_some() && fresh == self.state.id && fresh == Some(by);
         if matches!(self.state.course, Course::Stuck { .. }) && !regroup {
@@ -439,7 +440,7 @@ impl DeviceGroup {
             signed.identity == agent.identity
                 && signed.session.key == pending.origin
                 && signed.instance == agent.instance
-                && signed.method == method::COMMIT
+                && signed.method == msg::Commit::ID
                 && signed.arguments == pending.arguments
         }) && verifies(&pending.origin, message, signature)
             && welcome.as_deref().map(welcome_hash) == pending.welcome_hash;

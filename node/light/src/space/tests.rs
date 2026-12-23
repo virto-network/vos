@@ -4,8 +4,10 @@ use super::state::{Acked, KitCall, Refreshed, Restoring};
 use super::*;
 use crate::Config;
 use crate::kit::KitKey;
+use vos_chip::context::Message;
+use vos_personal::msg;
 use vos_personal::wire::{
-    AdminCall, AdminClass, Attestation, Body, Cancel, Entry, NewKit, OpState, method,
+    AdminCall, AdminClass, Attestation, Body, Cancel, Entry, NewKit, OpState,
 };
 
 /// A state with each field set, its values fixed.
@@ -411,7 +413,7 @@ fn entry(body: Body) -> Entry {
 fn resolved(index: u64, op: u64) -> [Entry; 2] {
     let call = AdminCall {
         origin: [1; 32],
-        method: method::RESOLVE.0,
+        method: msg::Resolve::ID.0,
         arguments: Vec::new(),
     };
     let (by, upheld) = (vos_personal::wire::Signer::Kit(0), true);

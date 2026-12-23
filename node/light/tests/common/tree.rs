@@ -1,10 +1,12 @@
 //! The reference credential tree and its feed.
 
 use std::collections::BTreeMap;
+use vos_chip::context::Message;
 
 use vos_agent_abi::credentials::{self, DEPTH, EMPTY, Words, compress};
 use vos_agent_abi::{Decode, Encode};
-use vos_credentials::wire::{Change, Feed, method};
+use vos_credentials::msg;
+use vos_credentials::wire::{Change, Feed};
 use vos_light::{AuthWitness, Digest};
 use vos_wire::credentials::RootEntry;
 use vos_wire::ingress::QueryCall;
@@ -114,10 +116,10 @@ pub fn serve_feed(changes: &[Change], query: &QueryCall, per_page: usize) -> Opt
         changes: changes[from.min(length)..(from.min(length) + per_page).min(length)].to_vec(),
         length: length as u64,
     };
-    if query.method == method::FEED {
+    if query.method == msg::Feed::ID {
         let from = u64::decode_exact(&query.arguments).expect("a place");
         Some(page(from as usize).encode())
-    } else if query.method == method::FEED_AFTER {
+    } else if query.method == msg::FeedAfter::ID {
         let root = <[u8; 32]>::decode_exact(&query.arguments).expect("a root");
         let after = changes
             .iter()

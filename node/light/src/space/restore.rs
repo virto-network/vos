@@ -3,8 +3,10 @@
 //! device of the set answers `alive`; then the archive recovered and the
 //! group started from what the agent holds.
 
+use vos_chip::context::Message;
+use vos_personal::msg;
 use vos_personal::wire::{
-    DeviceView, KitKind, NewDevice, Overview, PersonalError, RECOVERY, RecoveryView, method,
+    DeviceView, KitKind, NewDevice, Overview, PersonalError, RECOVERY, RecoveryView,
 };
 
 use super::kit::Asked;
@@ -135,7 +137,7 @@ impl<H: Host> Personal<H> {
         // Nothing due is settled before the log is read: a restore matured
         // replaces this kit, whose key the agent admits no more.
         let logged = self.with_kit(home, kit, Some(agent), |link, identity| {
-            let restore = method::RESTORE;
+            let restore = msg::Restore::ID;
             let (entries, made) = self.made_by_kit(link, kit, identity, restore, &arguments)?;
             match made {
                 Asked::Logged(logged) => Ok(Some(logged)),
@@ -207,7 +209,7 @@ impl<H: Host> Personal<H> {
                 Read::Devices,
                 Read::Log(0),
             ]);
-            let view: RecoveryView = answered(link.query(method::RECOVERY, ()))?;
+            let view: RecoveryView = answered(link.query(msg::Recovery::ID, ()))?;
             let mut envelopes = Vec::new();
             loop {
                 let after = envelopes
@@ -216,14 +218,14 @@ impl<H: Host> Personal<H> {
                         envelope.position
                     });
                 let page: Vec<vos_personal::wire::Envelope> =
-                    answered(link.query(method::SINCE, (RECOVERY, after)))?;
+                    answered(link.query(msg::Since::ID, (RECOVERY, after)))?;
                 if page.is_empty() {
                     break;
                 }
                 envelopes.extend(page);
             }
-            let overview: Overview = answered(link.query(method::OVERVIEW, ()))?;
-            let devices: Vec<DeviceView> = answered(link.query(method::DEVICES, ()))?;
+            let overview: Overview = answered(link.query(msg::Overview::ID, ()))?;
+            let devices: Vec<DeviceView> = answered(link.query(msg::Devices::ID, ()))?;
             // The log's policy, as every device of the set follows it.
             let entries = logged(&mut link, 0)?;
             let read: Vec<_> = entries

@@ -33,6 +33,7 @@ tor = [
 ]
 
 [dependencies]
+vos-chip = { workspace = true }
 vos-credential-book = { workspace = true }
 vos-payments = { workspace = true }
 vos-homes = { workspace = true }

@@ -10,10 +10,11 @@
 use ed25519_dalek::Signer as _;
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::MethodId;
-use vos_homes::wire as homes;
+use vos_chip::context::Message;
+use vos_personal::msg;
 use vos_personal::wire::{
     AdminClass, Body, DeviceView, Entry, KitKind, OpState, Operation, Overview, Place, Recorded,
-    Standing, method,
+    Standing,
 };
 use vos_wire::ingress::CallMessage;
 
@@ -52,9 +53,9 @@ impl<H: Host> Personal<H> {
         let kit = entered_kit(prompts, kind)?;
         self.with_kit(&home, &kit, None, |link, _| {
             answered(link.settle())?;
-            let views: Vec<DeviceView> = answered(link.query(method::DEVICES, ()))?;
+            let views: Vec<DeviceView> = answered(link.query(msg::Devices::ID, ()))?;
             let open: Vec<(u64, Operation)> =
-                answered(link.query(method::OPERATIONS, Option::<u64>::None))?;
+                answered(link.query(msg::Operations::ID, Option::<u64>::None))?;
             Ok(KitView {
                 devices: views.into_iter().map(device).collect(),
                 operations: open
@@ -87,7 +88,7 @@ impl<H: Host> Personal<H> {
         kind: KitKind,
         device: u32,
     ) -> Result<Posted, Error> {
-        self.by_kit(prompts, home, kind, method::REMOVE, device.encode())
+        self.by_kit(prompts, home, kind, msg::Remove::ID, device.encode())
     }
 
     /// The contest of the operation at `index` resolved by the kit of
@@ -106,7 +107,7 @@ impl<H: Host> Personal<H> {
             prompts,
             home,
             kind,
-            method::RESOLVE,
+            msg::Resolve::ID,
             (index, upheld).encode(),
         )
     }
@@ -324,7 +325,7 @@ impl<H: Host> Personal<H> {
             home,
             Purpose::Personal,
             home.homes.0,
-            homes::method::FIND,
+            vos_homes::msg::Find::ID,
             kit.index().encode(),
         )?;
         let agent = found.ok_or(Error::NoAgentForKit)?;
@@ -475,7 +476,7 @@ fn head(entries: &[(u64, Entry)]) -> Place {
 
 /// The log's head as the agent's overview answers it.
 fn overview_head<H: Host>(link: &mut AgentLink<'_, H>) -> Result<Place, Error> {
-    let overview: Overview = answered(link.query(method::OVERVIEW, ()))?;
+    let overview: Overview = answered(link.query(msg::Overview::ID, ()))?;
     Ok(Place {
         next: overview.next,
         chain: overview.chain,

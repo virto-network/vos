@@ -1,7 +1,7 @@
 //! The home's `Homes` (`agent/system-chips/homes`), as `Personal` messages
 //! it. `Homes` depends on this crate for the messages it sends here, so its
-//! own are declared; the testkit's `methods` test holds them to its
-//! handlers.
+//! own are declared; the testkit's `peers` test holds each to the message
+//! `Homes` takes.
 
 use vos_chip::prelude::*;
 

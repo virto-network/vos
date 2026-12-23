@@ -179,7 +179,7 @@ impl Home {
     /// for a call now, not yet sent: an admin call placed at the log's
     /// head first.
     pub fn sign(&mut self, key: &SigningKey, name: &str, arguments: Vec<u8>) -> Signed {
-        let arguments = if vos_personal::wire::method::PLACED.contains(&self.method(name)) {
+        let arguments = if vos_personal::wire::PLACED.contains(&self.method(name)) {
             self.head(key.verifying_key().to_bytes())
                 .arguments(&arguments)
         } else {
