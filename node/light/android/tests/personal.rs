@@ -18,8 +18,8 @@ use std::collections::HashSet;
 
 use common::phone::*;
 use common::*;
-use vos_facility::Enroll;
-use vos_facility::personal::{Claim, KitKind, Owed, Stage, Why};
+use vos_facility::personal::{Claim, KitKind, Owed, Phase, Stage, Why};
+use vos_facility::{Enroll, Pending};
 use vos_light::tor::Target;
 
 /// The path the brief names: a claim with a security-key kit, a pairing
@@ -399,6 +399,15 @@ fn the_device_sets_operations_are_signed_by_the_admin_key() {
         .unwrap()
         .resolve(&*first.hand, removal.index, false)
         .unwrap();
+    // The second's status names the device the removal is of: the notice
+    // stands as its pass kept it, the name is the device set's.
+    second.node.sync_personal().unwrap();
+    let standing = second.node.status().unwrap().standing;
+    let notice = standing
+        .iter()
+        .find(|notice| (notice.pending, notice.index) == (Pending::Remove, removal.index))
+        .unwrap_or_else(|| panic!("the removal stands: {standing:?}"));
+    assert!(notice.targeted && notice.target == 2, "{notice:?}");
     second
         .node
         .personal()
@@ -498,6 +507,76 @@ fn the_device_sets_operations_are_signed_by_the_admin_key() {
         .regroup(&*first.hand)
         .unwrap();
     assert!(regroup.index > rotation.index);
+}
+
+/// A phone leaves its personal space while the other's removal of it
+/// stands, the leave cut short and finished by the background job: the
+/// status says nothing of the space it left, no notice says the phone was
+/// removed, and the passes after are no failures.
+#[test]
+fn a_phone_that_left_says_nothing_of_the_space() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let staying = phone(&world, 0x35);
+    let leaving = phone(&world, 0x36);
+    staying.claim(&world, home, KitKind::Phrase, "staying");
+    staying.pair(&leaving, "leaving");
+    after(policy().probation_ms);
+    let personal = staying.node.personal().unwrap();
+    personal.remove(&*staying.hand, 1).unwrap();
+    drop(personal);
+    leaving.node.sync_personal().unwrap();
+    assert!(!leaving.node.status().unwrap().standing.is_empty());
+    let evidence = common::world::Step::call(vos_personal::wire::method::EVIDENCE);
+    world.kill(leaving.tag, evidence, 1, common::world::Death::Before);
+    let cut = leaving.node.personal().unwrap().leave(&*leaving.hand);
+    assert!(cut.is_err() && leaving.node.space().unwrap().grouped());
+    let leaving = leaving.restart(&world);
+    let mut passes = 0;
+    while leaving.node.space().unwrap().grouped() {
+        passes += 1;
+        assert!(passes <= 2, "read through within two passes");
+        let passed = leaving.node.sync_personal().unwrap();
+        let removed = |notice: &vos_facility::Notice| notice.pending == Pending::Removed;
+        assert!(!passed.notices.iter().any(removed), "{passed:?}");
+    }
+    for _ in 0..2 {
+        let status = leaving.node.status().unwrap();
+        assert_eq!(status.phase, Phase::None);
+        assert!(status.standing.is_empty(), "{:?}", status.standing);
+        assert_eq!(status.failed, "");
+        assert_eq!(leaving.node.sync_personal().unwrap().failed, 0);
+    }
+}
+
+/// A phone moves to another home while a removal of it stands at the old
+/// one: nothing of the space it left stands against the one it claimed.
+#[test]
+fn a_phone_that_moved_says_nothing_of_the_space_it_left() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home(ELSEWHERE, 3, 1);
+    let staying = phone(&world, 0x37);
+    let moving = phone(&world, 0x38);
+    staying.claim(&world, home, KitKind::Phrase, "staying");
+    staying.pair(&moving, "moving");
+    after(policy().probation_ms);
+    let personal = staying.node.personal().unwrap();
+    personal.remove(&*staying.hand, 1).unwrap();
+    drop(personal);
+    moving.node.sync_personal().unwrap();
+    assert!(!moving.node.status().unwrap().standing.is_empty());
+    let request = Claim {
+        home: home_of(&world, elsewhere),
+        kit: KitKind::Phrase,
+        label: "moving".into(),
+    };
+    let personal = moving.node.personal().unwrap();
+    personal.move_home(&*moving.hand, request).unwrap();
+    drop(personal);
+    let status = moving.node.status().unwrap();
+    assert_eq!(status.phase, Phase::Held);
+    assert!(status.standing.is_empty(), "{:?}", status.standing);
 }
 
 /// A restore from the kit: a fresh phone enters the phrase the first was

@@ -2,6 +2,6 @@
 <!-- SPDX-FileCopyrightText: 2026 Virto -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
-    <!-- The personal space's screens wait on CompletableFuture: Android 7 (API 24) and later. -->
+    <!-- The personal space signs with an admin key made in hardware: Android 13 (API 33) and later. -->
     <bool name="vos_personal_screens">false</bool>
 </resources>

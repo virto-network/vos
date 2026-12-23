@@ -1501,6 +1501,10 @@ impl Space {
 }
 
 impl Personal for Space {
+    fn held(&self) -> bool {
+        self.grouped()
+    }
+
     fn pass(&self, now: u64) -> Result<Passed, String> {
         let passed = self.personal.pass(now).map_err(|error| error.to_string())?;
         Ok(Passed {

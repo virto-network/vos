@@ -42,8 +42,8 @@ use crate::net::{Arti, Net};
 use crate::personal::{Artifacts, PersonalStatus, Phase, Refused, Space, Stage, Why};
 use crate::source::{BoxFuture, Kind, Output, Reference, Source, SourceError};
 use crate::{
-    Answer, Carriage, Code, Enroll, Enrolled, EnrolledSpace, Facility, Form, Gateway, JobRun, Paid,
-    Pay, Refusal, Session, SignIn, SignedIn, StreamTarget, Synced, Warming, refused,
+    Answer, Carriage, Code, Enroll, Enrolled, EnrolledSpace, Facility, Form, Gateway, JobRun,
+    Notice, Paid, Pay, Refusal, Session, SignIn, SignedIn, StreamTarget, Synced, Warming, refused,
 };
 use s4_credential_contract::KeyAnswer;
 
@@ -298,9 +298,7 @@ impl Node {
         if let Some(Ok(space)) = &personal {
             let paired: Arc<dyn crate::session::PersonalLink> = Arc::clone(space) as _;
             facility.lend_personal(Arc::downgrade(&paired));
-            if space.grouped() {
-                job.attach(Arc::clone(space) as Arc<dyn crate::job::Personal>);
-            }
+            job.attach(Arc::clone(space) as Arc<dyn crate::job::Personal>);
         }
         {
             let _entered = runtime.enter();
@@ -641,7 +639,7 @@ impl Node {
         let (tor, tor_why) = self.facility.net().tor();
         // The facility's database not read is the facility in need of
         // repair, whatever the personal space is.
-        let (standing, mut repair) = match self.job.standing() {
+        let (mut standing, mut repair) = match self.job.standing() {
             Ok(standing) => (standing, None),
             Err(refusal) => (Vec::new(), Some(refusal.message)),
         };
@@ -649,7 +647,11 @@ impl Node {
             repair.get_or_insert(why);
         }
         let mut status = match &self.personal {
-            Some(Ok(space)) => space.status()?,
+            Some(Ok(space)) => {
+                let status = space.status()?;
+                name(&mut standing, space);
+                status
+            }
             Some(Err(refused)) if refused.why == Why::NeedsRepair => PersonalStatus {
                 phase: Phase::NeedsRepair,
                 repair: refused.detail.clone(),
@@ -668,13 +670,13 @@ impl Node {
 
     /// The personal space for one flow, called on it directly
     /// (`node.personal()?.claim(..)`): its client awake while the flow
-    /// runs, the job attached once the device holds a group.
+    /// runs, the notices that apply no more gone after it.
     pub fn personal(&self) -> Result<Personal<'_>, Refused> {
         let space = self.space()?;
         Ok(Personal {
             space,
             job: &self.job,
-            phase: phase(space),
+            before: at(space),
             _awake: self.wake(),
         })
     }
@@ -701,7 +703,10 @@ impl Node {
         *running = Some(std::thread::spawn(move || {
             {
                 let _entered = runtime.enter();
-                match space.follow_behind() {
+                let followed = space.follow_behind();
+                match followed {
+                    // Left by a flow that went first, or by these follows.
+                    _ if !space.grouped() => job.left(),
                     Ok(()) => job.finished(),
                     Err(_) => job.unfinished(crate::job::now_ms()),
                 }
@@ -716,17 +721,39 @@ impl Node {
     }
 }
 
-/// The device's phase, if it reads.
-fn phase(space: &Space) -> Option<Phase> {
-    space.status().ok().map(|status| status.phase)
+/// Each notice of an operation in `standing` says whom it is about, as the
+/// device set of `space` has the operation: the notices kept say only what
+/// they are of. While the follows a flow left hold the space they stay
+/// unnamed, so a status does not wait for them.
+fn name(standing: &mut [Notice], space: &Space) {
+    if standing.is_empty() || space.behind() {
+        return;
+    }
+    for open in space.operations().unwrap_or_default() {
+        for notice in standing.iter_mut() {
+            if (notice.pending, notice.index) == (open.pending, open.index) {
+                notice.target = open.target;
+                notice.targeted = open.targeted;
+                notice.cannot_resolve = open.cannot_resolve;
+                notice.kit_only = open.kit_only;
+            }
+        }
+    }
+}
+
+/// The device's phase and the space it is of, by its home's handle and its
+/// agent there (0 with none), if they read.
+fn at(space: &Space) -> Option<(Phase, ([u8; 32], u32))> {
+    let status = space.status().ok()?;
+    Some((status.phase, (status.home.handle, status.agent)))
 }
 
 /// The personal space lent to one flow ([`Node::personal`]).
 pub struct Personal<'a> {
     space: &'a Arc<Space>,
     job: &'a Arc<Job>,
-    /// The device's phase before the flow.
-    phase: Option<Phase>,
+    /// The device's phase and its space before the flow.
+    before: Option<(Phase, ([u8; 32], u32))>,
     _awake: Awake<'a>,
 }
 
@@ -741,13 +768,14 @@ impl std::ops::Deref for Personal<'_> {
 impl Drop for Personal<'_> {
     fn drop(&mut self) {
         // Its notices of being out of the group go once it follows it; of
-        // the kit's operations before, once its own restore finished.
-        if phase(self.space) == Some(Phase::Held) {
-            self.job.following(self.phase == Some(Phase::Restoring));
-        }
-        if self.space.grouped() {
-            self.job
-                .attach(Arc::clone(self.space) as Arc<dyn crate::job::Personal>);
+        // the kit's operations before, once its own restore finished; every
+        // one, once it left the space they are of, for another or none.
+        let (was, held) = self.before.unwrap_or_default();
+        match at(self.space) {
+            Some((Phase::None, _)) => self.job.left(),
+            Some((_, now)) if held.1 != 0 && held != now => self.job.left(),
+            Some((Phase::Held, _)) => self.job.following(was == Phase::Restoring),
+            _ => {}
         }
         self._awake.node.follow_behind(self.space);
     }

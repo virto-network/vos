@@ -22,7 +22,9 @@
 //!   from. The device's last sync is the latest finished run's.
 //! - **What it raises** ([`Notice`]): each a local notification the job
 //!   posts, `fresh` when no earlier run raised it, so a notice alerts once
-//!   while it stands and again if it comes back. An operation stands while
+//!   while it stands and again if it comes back; one a flow raised between
+//!   two runs ([`Job::unfinished`]) is fresh at the first personal run that
+//!   carries it. An operation stands while
 //!   a pass reads it open; a restore stopped and an alarm, which a pass
 //!   raises once, stand for [`STANDS_MS`] after it, unless they are of an
 //!   operation (the restore, the kit's signature on one) a later pass
@@ -66,6 +68,10 @@ const FAILED_ROW: &[u8] = b"runs/personal-failed";
 
 /// The device's personal space, as a pass syncs it.
 pub trait Personal: Send + Sync {
+    /// Whether the device holds a space: one another device removed holds
+    /// it still, one that left it holds none.
+    fn held(&self) -> bool;
+
     /// One pass at the device's time `now` (milliseconds), called beside
     /// the facility's runtime, never on it: what it found, or why it
     /// reached nothing.
@@ -326,8 +332,8 @@ fn operation_of(notice: &Notice) -> Option<u64> {
     }
 }
 
-/// The background job: its runs, the personal space once the device holds
-/// one, and one pass at a time.
+/// The background job: its runs, the personal space, and one pass at a
+/// time.
 pub struct Job {
     runs: Runs,
     personal: Mutex<Option<Arc<dyn Personal>>>,
@@ -343,7 +349,8 @@ impl Job {
         }
     }
 
-    /// The personal space each pass syncs from now on.
+    /// The personal space each pass syncs from now on, while the device
+    /// holds one.
     pub fn attach(&self, personal: Arc<dyn Personal>) {
         *crate::lock(&self.personal) = Some(personal);
     }
@@ -421,6 +428,23 @@ impl Job {
         let _ = self.runs.write(&state);
     }
 
+    /// The device holds no personal space: what stood was of one it left.
+    /// Read first without the pass's lock, which is taken only to write.
+    pub fn left(&self) {
+        let stood = self.runs.read().is_ok_and(|state| !state.raised.is_empty())
+            || self.failed().is_ok_and(|why| !why.is_empty());
+        if !stood {
+            return;
+        }
+        let _one = crate::lock(&self.running);
+        let Ok(mut state) = self.runs.read() else {
+            return;
+        };
+        state.raised.clear();
+        let _ = self.runs.write(&state);
+        let _ = self.runs.write_failed("");
+    }
+
     /// The notices standing after the last pass.
     pub fn standing(&self) -> Result<Vec<Notice>, Refusal> {
         let state = self.runs.read().map_err(job_error)?;
@@ -474,33 +498,46 @@ impl Job {
             }
             Part::Personal => {
                 let personal = crate::lock(&self.personal).clone();
-                if let Some(personal) = personal {
-                    synced.enrollments = 1;
-                    match personal.pass(now) {
-                        Ok(passed) => {
-                            match passed.stopped {
-                                None => synced.synced = 1,
-                                // Stopped: what it found is the device
-                                // group's own state (its operations, its
-                                // course) and the alarms raised so far.
-                                Some(why) => {
-                                    synced.failed = 1;
-                                    synced.failures = why;
-                                }
+                let held = || personal.clone().filter(|personal| personal.held());
+                let passed = held().map(|personal| personal.pass(now));
+                synced.enrollments = u32::from(passed.is_some());
+                match (held(), passed) {
+                    (Some(personal), Some(Ok(passed))) => {
+                        match passed.stopped {
+                            None => synced.synced = 1,
+                            // Stopped: what it found is the device
+                            // group's own state (its operations, its
+                            // course) and the alarms raised so far.
+                            Some(why) => {
+                                synced.failed = 1;
+                                synced.failures = why;
                             }
-                            synced.seen = passed.seen;
-                            found = Some(passed.notices);
-                            alarms = passed.alarms;
-                            acknowledging = Some(personal);
                         }
-                        Err(why) => {
-                            synced.failed = 1;
-                            synced.failures = why;
-                        }
+                        synced.seen = passed.seen;
+                        found = Some(passed.notices);
+                        alarms = passed.alarms;
+                        acknowledging = Some(personal);
+                    }
+                    (Some(_), Some(Err(why))) => {
+                        synced.failed = 1;
+                        synced.failures = why;
+                    }
+                    // No space held, or none any more: this device left it,
+                    // in this pass or beside it, and what stood was the
+                    // space's.
+                    _ => {
+                        synced.synced = synced.enrollments;
+                        state.raised.clear();
                     }
                 }
             }
         }
+        // An `Unfinished` notice stays fresh in its row until a personal
+        // run tells it.
+        let untold = state
+            .raised
+            .iter()
+            .any(|raised| raised.notice.pending == Pending::Unfinished && raised.notice.fresh);
         state.raised = standing(std::mem::take(&mut state.raised), found, now);
         // A personal pass run to its end finishes what a flow's follows
         // left.
@@ -511,8 +548,15 @@ impl Job {
         }
         synced.notices = state
             .raised
-            .iter()
-            .map(|raised| raised.notice.clone())
+            .iter_mut()
+            .map(|raised| {
+                let mut notice = raised.notice.clone();
+                if untold && notice.pending == Pending::Unfinished {
+                    let told = part == Part::Personal;
+                    (notice.fresh, raised.notice.fresh) = (told, !told);
+                }
+                notice
+            })
             .collect();
         let (after_down, after_up) = count.bytes();
         (synced.bytes_down, synced.bytes_up) = (after_down - down, after_up - up);
