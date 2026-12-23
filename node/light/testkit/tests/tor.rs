@@ -601,6 +601,140 @@ async fn an_anonymous_call_is_refused_on_a_clearnet_only_path() {
     );
 }
 
+/// A connection prepared for a one-shot purpose is opened at once, in the
+/// background as in the foreground, and carries that purpose's next request
+/// to its space alone, one that takes no spare among them, before any
+/// spare.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_prepared_connection_carries_the_next_request_before_a_spare() {
+    let gateway = Gateway::new();
+    let client = client(&gateway, config());
+    let (a, b) = (space(1), space(2));
+    for (space, onion) in [(a, 1), (b, 2)] {
+        client.set_space(space, Routes::onions(vec![gateway.onion(onion)]));
+    }
+    client.set_foreground(false);
+    client.prepare(a, Purpose::Proven).await.unwrap();
+    assert_eq!(gateway.dials(), 1);
+    // Neither another space's request nor another purpose's takes it.
+    client.request(b, Purpose::Proven, &proven()).await.unwrap();
+    client
+        .request(a, Purpose::Fetch, &wire::time_request())
+        .await
+        .unwrap();
+    assert_eq!(gateway.dials(), 3);
+    assert!(gateway.seen()[0].requests.is_empty());
+    client
+        .request_with(a, Purpose::Proven, &proven(), None)
+        .await
+        .unwrap();
+    assert_eq!(gateway.dials(), 3, "carried by the one prepared");
+    assert_eq!(gateway.seen()[0].kinds(), [Kind::Credentialed as u16]);
+    until(|| gateway.seen()[0].ended).await;
+    // Beside a spare, the one prepared goes first and the spare stays.
+    client.set_foreground(true);
+    client.keep_spares(Some(a), &[Purpose::Proven]);
+    until(|| client.spare_ready(Purpose::Proven)).await;
+    client.prepare(a, Purpose::Proven).await.unwrap();
+    assert_eq!(gateway.dials(), 5);
+    client.request(a, Purpose::Proven, &proven()).await.unwrap();
+    assert!(client.spare_ready(Purpose::Proven));
+    let seen = gateway.seen();
+    assert_eq!(seen.len(), 5);
+    assert!(seen[3].requests.is_empty());
+    assert_eq!(seen[4].kinds(), [Kind::Credentialed as u16]);
+    assert_isolated(&seen);
+}
+
+/// A request that comes while its connection is being prepared waits for
+/// it rather than opening another; one prepared and left unused past its
+/// life is closed, and none is opened in its place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_waits_for_the_connection_prepared_for_it() {
+    let gateway = Gateway::new();
+    let client = client(
+        &gateway,
+        Config {
+            spare_idle: Duration::from_millis(400),
+            ..config()
+        },
+    );
+    let a = space(1);
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    let preparing = {
+        let client = client.clone();
+        tokio::spawn(async move { client.prepare(a, Purpose::Proven).await })
+    };
+    until(|| gateway.dials() == 1).await;
+    client.request(a, Purpose::Proven, &proven()).await.unwrap();
+    preparing.await.unwrap().unwrap();
+    assert_eq!(gateway.dials(), 1);
+    assert_eq!(gateway.seen()[0].kinds(), [Kind::Credentialed as u16]);
+    client.prepare(a, Purpose::Proven).await.unwrap();
+    // Its life is 200 to 600 ms.
+    until(|| gateway.seen()[1].ended).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(gateway.dials(), 2, "none in its place");
+    client.request(a, Purpose::Proven, &proven()).await.unwrap();
+    assert_eq!(gateway.dials(), 3);
+    assert_isolated(&gateway.seen());
+}
+
+/// A keeper's requests take its own spares alone: those built for the
+/// keeper before it are closed, and what that one still asks opens a
+/// connection of its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_spare_serves_its_keeper_alone() {
+    let gateway = Gateway::new();
+    let client = client(&gateway, config());
+    let a = space(1);
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    let first = client.keep_spares(Some(a), &[Purpose::Proven]);
+    until(|| client.spare_ready(Purpose::Proven)).await;
+    let second = client.keep_spares(Some(a), &[Purpose::Proven]);
+    assert_ne!(first, second);
+    assert!(!client.spare_ready(Purpose::Proven));
+    until(|| gateway.seen()[0].ended).await;
+    until(|| client.spare_ready(Purpose::Proven)).await;
+    assert_eq!(gateway.dials(), 2);
+    client
+        .request_with(a, Purpose::Proven, &proven(), Some(first))
+        .await
+        .unwrap();
+    assert_eq!(gateway.dials(), 3);
+    assert!(gateway.seen()[1].requests.is_empty());
+    assert!(client.spare_ready(Purpose::Proven));
+    client
+        .request_with(a, Purpose::Proven, &proven(), Some(second))
+        .await
+        .unwrap();
+    assert_eq!(gateway.seen()[1].kinds(), [Kind::Credentialed as u16]);
+    assert_isolated(&gateway.seen());
+}
+
+/// A kept-open connection closed by its keeper: the next request opens
+/// another, on a circuit and key of its own; the other purposes' stay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_kept_connection_closed_is_opened_anew() {
+    let gateway = Gateway::new();
+    let client = client(&gateway, config());
+    let a = space(1);
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    for purpose in [Purpose::Member, Purpose::Personal] {
+        client.request(a, purpose, &query()).await.unwrap();
+    }
+    client.close_kept(a, Purpose::Member);
+    until(|| gateway.seen()[0].ended).await;
+    for purpose in [Purpose::Personal, Purpose::Member] {
+        client.request(a, purpose, &query()).await.unwrap();
+    }
+    let seen = gateway.seen();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(seen[1].kinds().len(), 2);
+    assert!(!seen[1].ended);
+    assert_isolated(&seen);
+}
+
 /// Dormant: every connection, the spare and the screens closed, arti told,
 /// nothing dialed or sent; woken, the spare is built again and a request
 /// opens a new connection on a new circuit and key.
