@@ -1,126 +1,117 @@
-//! The dyn-safe prover trait, `MachineProverComponent`, and its blanket impl
-//! over every `BuiltInProverComponent`.
+//! The same for the prover: a chip's traces, implemented once for every
+//! [`BuiltInProverComponent`].
 
-use super::super::builtin::BuiltInProverComponent;
 use super::*;
+use stwo::prover::{ComponentProver, backend::simd::SimdBackend};
+
+use crate::framework::traits::builtin::BuiltInProverComponent;
 use crate::side_note::SideNote;
-use crate::trace::component::ComponentTrace;
-use stwo::{
-    core::{ColumnVec, fields::m31::BaseField, poly::circle::CanonicCoset},
-    prover::{
-        ComponentProver,
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
+use crate::trace::{
+    builder::FinalizedTrace,
+    component::{ComponentTrace, Evaluations, InteractionTrace, evaluations},
 };
 
-/// Prover-side dyn-safe wrapper, extending `MachineComponent` with the
-/// trace-materialisation methods.  Behind the `prover` feature gate.
-/// Trait upcasting (`&dyn MachineProverComponent` → `&dyn MachineComponent`)
-/// lets prover-only consumers iterate one component list and verifier
-/// consumers reach the same list via the parent trait.
+/// A chip of any type, as the prover sees it; `&dyn MachineProverComponent`
+/// is a `&dyn MachineComponent` too.
 pub trait MachineProverComponent: MachineComponent {
-    fn generate_preprocessed_trace(
-        &self,
-        log_size: u32,
-        side_note: &SideNote,
-    ) -> ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>;
+    /// The chip's preprocessed columns at `2^log_size` rows.
+    fn generate_preprocessed_trace(&self, log_size: u32, side_note: &SideNote) -> Evaluations;
 
-    /// Whether this chip mutates `side_note` during trace generation.
-    /// Drives the producer/consumer split in `prove_on`.
+    /// Whether the chip writes the side note as it fills its trace
+    /// ([`BuiltInProverComponent::IS_PRODUCER`]).
     fn is_producer(&self) -> bool;
 
-    fn generate_component_trace(&self, side_note: &mut SideNote) -> ComponentTrace;
-
-    /// Trace-gen path that doesn't mutate `side_note`.  Only valid for
-    /// `is_producer() == false` chips; producers panic via the default in
-    /// `BuiltInProverComponent::generate_main_trace_immut_min`.  Used by the
-    /// parallel consumer pass in `prove_on`.
-    fn generate_component_trace_immut(&self, side_note: &SideNote) -> ComponentTrace;
-
-    /// Canonical-shape variant of `generate_component_trace` threading a
-    /// per-chip `min_log_size` floor (see
-    /// `BuiltInProverComponent::generate_main_trace_min`).  The
-    /// preprocessed trace is built at the (possibly forced) main `log_size`,
-    /// so a forcing-set chip's preprocessed columns track the canonical
-    /// height.
+    /// The chip's traces, of `2^min_log_size` rows at least
+    /// ([`BuiltInProverComponent::generate_main_trace_min`]): the
+    /// preprocessed one is made at the main one's height, forced or not.
     fn generate_component_trace_min(
         &self,
         side_note: &mut SideNote,
         min_log_size: u32,
     ) -> ComponentTrace;
 
-    /// Canonical-shape variant of `generate_component_trace_immut`.
+    /// [`generate_component_trace_min`] of a chip that writes nothing to the
+    /// side note, so that many fill at once; a producer's panics.
+    ///
+    /// [`generate_component_trace_min`]: Self::generate_component_trace_min
     fn generate_component_trace_immut_min(
         &self,
         side_note: &SideNote,
         min_log_size: u32,
     ) -> ComponentTrace;
 
+    /// The chip's traces at their natural height.
+    fn generate_component_trace(&self, side_note: &mut SideNote) -> ComponentTrace {
+        self.generate_component_trace_min(side_note, 0)
+    }
+
+    /// [`generate_component_trace`] of a chip that writes nothing to the
+    /// side note.
+    ///
+    /// [`generate_component_trace`]: Self::generate_component_trace
+    fn generate_component_trace_immut(&self, side_note: &SideNote) -> ComponentTrace {
+        self.generate_component_trace_immut_min(side_note, 0)
+    }
+
+    /// The columns of the chip's fractions, and their sum.
     fn generate_interaction_trace(
         &self,
         component_trace: &ComponentTrace,
         side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    );
+    ) -> InteractionTrace;
 
+    /// The component Stwo proves.
     fn to_component_prover<'a>(
         &'a self,
-        tree_span_provider: &mut TraceLocationAllocator,
+        allocator: &mut TraceLocationAllocator,
         lookup_elements: &AllLookupElements,
         log_size: u32,
         claimed_sum: SecureField,
     ) -> Box<dyn ComponentProver<SimdBackend> + 'a>;
 
-    /// Debug: pinpoint failing constraint by row + constraint #.
-    /// Drives Stwo's `AssertEvaluator` over this chip's main + interaction
-    /// trace.  When prove fails with `ConstraintsNotSatisfied` and the
-    /// `CPU_DUMP` diagnostic isn't enough to localise the bug, this helper
-    /// panics with `row: #X, constraint #Y` — much faster than a wave-by-
-    /// wave bisection.
+    /// Evaluates the chip's constraints row after row and panics at the
+    /// first that does not hold, naming its row and its number. With
+    /// `CPU_EXPR_DUMP` set, every constraint's expression is printed first,
+    /// by number, after the columns' names.
     #[cfg(feature = "debug-internals")]
     fn debug_assert_constraints(
         &self,
         component_trace: &ComponentTrace,
-        interaction_trace: &[CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>],
+        interaction_trace: &Evaluations,
         lookup_elements: &AllLookupElements,
         claimed_sum: SecureField,
     );
 }
 
-impl<C: BuiltInProverComponent> MachineProverComponent for C
+/// `chip`'s traces, `main` filled.
+fn component_trace<C: BuiltInProverComponent>(
+    chip: &C,
+    main: FinalizedTrace,
+    side_note: &SideNote,
+) -> ComponentTrace {
+    let log_size = main.log_size;
+    let preprocessed =
+        BuiltInProverComponent::generate_preprocessed_trace(chip, log_size, side_note);
+    ComponentTrace {
+        log_size,
+        preprocessed_trace: preprocessed.cols,
+        original_trace: main.cols,
+    }
+}
+
+impl<C> MachineProverComponent for C
 where
-    C: 'static + Sync,
+    C: BuiltInProverComponent + Sync + 'static,
     C::LookupElements: Sync + 'static,
 {
-    fn generate_preprocessed_trace(
-        &self,
-        log_size: u32,
-        side_note: &SideNote,
-    ) -> ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>> {
-        let preprocessed_columns =
-            <C as BuiltInProverComponent>::generate_preprocessed_trace(self, log_size, side_note);
-        let domain = CanonicCoset::new(log_size).circle_domain();
-        preprocessed_columns
-            .cols
-            .into_iter()
-            .map(|col| CircleEvaluation::new(domain, col))
-            .collect()
+    fn generate_preprocessed_trace(&self, log_size: u32, side_note: &SideNote) -> Evaluations {
+        let trace = BuiltInProverComponent::generate_preprocessed_trace(self, log_size, side_note);
+        evaluations(log_size, trace.cols)
     }
 
     fn is_producer(&self) -> bool {
-        <C as BuiltInProverComponent>::IS_PRODUCER
-    }
-
-    fn generate_component_trace(&self, side_note: &mut SideNote) -> ComponentTrace {
-        self.generate_component_trace_min(side_note, 0)
-    }
-
-    fn generate_component_trace_immut(&self, side_note: &SideNote) -> ComponentTrace {
-        self.generate_component_trace_immut_min(side_note, 0)
+        C::IS_PRODUCER
     }
 
     fn generate_component_trace_min(
@@ -128,16 +119,8 @@ where
         side_note: &mut SideNote,
         min_log_size: u32,
     ) -> ComponentTrace {
-        let original_trace =
-            <C as BuiltInProverComponent>::generate_main_trace_min(self, side_note, min_log_size);
-        let log_size = original_trace.log_size;
-        let preprocessed_trace =
-            <C as BuiltInProverComponent>::generate_preprocessed_trace(self, log_size, side_note);
-        ComponentTrace {
-            log_size,
-            preprocessed_trace: preprocessed_trace.cols,
-            original_trace: original_trace.cols,
-        }
+        let main = self.generate_main_trace_min(side_note, min_log_size);
+        component_trace(self, main, side_note)
     }
 
     fn generate_component_trace_immut_min(
@@ -145,140 +128,84 @@ where
         side_note: &SideNote,
         min_log_size: u32,
     ) -> ComponentTrace {
-        let original_trace = <C as BuiltInProverComponent>::generate_main_trace_immut_min(
-            self,
-            side_note,
-            min_log_size,
-        );
-        let log_size = original_trace.log_size;
-        let preprocessed_trace =
-            <C as BuiltInProverComponent>::generate_preprocessed_trace(self, log_size, side_note);
-        ComponentTrace {
-            log_size,
-            preprocessed_trace: preprocessed_trace.cols,
-            original_trace: original_trace.cols,
-        }
+        let main = self.generate_main_trace_immut_min(side_note, min_log_size);
+        component_trace(self, main, side_note)
     }
 
     fn generate_interaction_trace(
         &self,
-        component_trace: &ComponentTrace,
+        trace: &ComponentTrace,
         side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
-        <C as BuiltInProverComponent>::generate_interaction_trace(
-            self,
-            component_trace,
-            side_note,
-            lookup_elements,
-        )
+        drawn: &AllLookupElements,
+    ) -> InteractionTrace {
+        BuiltInProverComponent::generate_interaction_trace(self, trace, side_note, drawn)
     }
 
     fn to_component_prover<'a>(
         &'a self,
-        tree_span_provider: &mut TraceLocationAllocator,
-        lookup_elements: &AllLookupElements,
+        allocator: &mut TraceLocationAllocator,
+        drawn: &AllLookupElements,
         log_size: u32,
         claimed_sum: SecureField,
     ) -> Box<dyn ComponentProver<SimdBackend> + 'a> {
-        let lookup_elements = C::LookupElements::get(lookup_elements);
-        Box::new(FrameworkComponent::new(
-            tree_span_provider,
-            BuiltInComponentEval::<C> {
-                component: self,
-                log_size,
-                lookup_elements,
-            },
-            claimed_sum,
-        ))
+        let chip = BuiltInComponentEval::new(self, log_size, drawn);
+        Box::new(chip.component(allocator, claimed_sum))
     }
 
     #[cfg(feature = "debug-internals")]
     fn debug_assert_constraints(
         &self,
-        component_trace: &ComponentTrace,
-        interaction_trace: &[CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>],
-        lookup_elements: &AllLookupElements,
+        trace: &ComponentTrace,
+        interaction_trace: &Evaluations,
+        drawn: &AllLookupElements,
         claimed_sum: SecureField,
     ) {
-        use stwo_constraint_framework::assert_constraints_on_polys;
-        let log_size = component_trace.log_size;
-        let preprocessed_polys: Vec<_> = component_trace
-            .preprocessed_trace
-            .iter()
-            .map(|col| {
-                let domain = CanonicCoset::new(log_size).circle_domain();
-                CircleEvaluation::<SimdBackend, BaseField, BitReversedOrder>::new(
-                    domain,
-                    col.clone(),
-                )
-                .interpolate()
-            })
-            .collect();
-        let original_polys: Vec<_> = component_trace
-            .original_trace
-            .iter()
-            .map(|col| {
-                let domain = CanonicCoset::new(log_size).circle_domain();
-                CircleEvaluation::<SimdBackend, BaseField, BitReversedOrder>::new(
-                    domain,
-                    col.clone(),
-                )
-                .interpolate()
-            })
-            .collect();
-        let interaction_polys: Vec<_> = interaction_trace
-            .iter()
-            .map(|eval| eval.clone().interpolate())
-            .collect();
-        let trace_polys = TreeVec::new(vec![preprocessed_polys, original_polys, interaction_polys]);
-        let lookup_elements_ce = C::LookupElements::get(lookup_elements);
-        let component_eval = BuiltInComponentEval::<C> {
-            component: self,
-            log_size,
-            lookup_elements: lookup_elements_ce,
+        use stwo::core::poly::circle::CanonicCoset;
+        use stwo_constraint_framework::{
+            ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX, assert_constraints_on_polys,
         };
 
-        // Optional symbolic dump of all constraint expressions: when the
-        // env var `CPU_EXPR_DUMP` is set, run an `ExprEvaluator` pass and
-        // print every constraint's symbolic form indexed by counter.
-        // Lets us identify constraint #N when AssertEvaluator panics with
-        // `row #X, constraint #N`.
-        if std::env::var("CPU_EXPR_DUMP").is_ok() {
-            let expr_eval = stwo_constraint_framework::expr::ExprEvaluator::default();
-            let component_eval_for_expr = BuiltInComponentEval::<C> {
-                component: self,
-                log_size,
-                lookup_elements: C::LookupElements::get(lookup_elements),
-            };
-            let result = component_eval_for_expr.evaluate(expr_eval);
-            // Column offset → variant name table (helps decode trace_1_column_NNN).
-            for v in <C::MainColumn as crate::air_column::AirColumn>::ALL_VARIANTS {
-                let off = v.offset();
-                let sz = v.size();
-                if sz == 1 {
-                    eprintln!("col_{off:>3} = {v:?}");
-                } else {
-                    for k in 0..sz {
-                        eprintln!("col_{:>3} = {v:?}[{k}]", off + k);
-                    }
-                }
-            }
-            for (i, c) in result.constraints.iter().enumerate() {
-                eprintln!("constraint #{i} = {}", c.simplify_and_format());
-            }
+        let log_size = trace.log_size;
+        let chip = BuiltInComponentEval::new(self, log_size, drawn);
+        if std::env::var_os("CPU_EXPR_DUMP").is_some() {
+            print_constraints(&chip);
         }
-
+        let trees = [
+            trace.to_circle_evaluation(PREPROCESSED_TRACE_IDX),
+            trace.to_circle_evaluation(ORIGINAL_TRACE_IDX),
+            interaction_trace.clone(),
+        ];
+        let polynomials = trees.map(|tree| {
+            let columns = tree.into_iter();
+            columns
+                .map(|column| column.interpolate())
+                .collect::<Vec<_>>()
+        });
         assert_constraints_on_polys(
-            &trace_polys,
+            &TreeVec::new(polynomials.into()),
             CanonicCoset::new(log_size),
-            |assert_eval| {
-                let _ = component_eval.evaluate(assert_eval);
+            |row| {
+                chip.evaluate(row);
             },
             claimed_sum,
+        );
+    }
+}
+
+/// `chip`'s main columns by place, then its constraints by number, on
+/// stderr.
+#[cfg(feature = "debug-internals")]
+fn print_constraints<C: BuiltInComponent>(chip: &BuiltInComponentEval<'_, C>) {
+    for column in C::MainColumn::ALL_VARIANTS {
+        for part in 0..column.size() {
+            eprintln!("col_{:>3} = {column:?}[{part}]", column.offset() + part);
+        }
+    }
+    let expressions = chip.evaluate(stwo_constraint_framework::expr::ExprEvaluator::default());
+    for (number, constraint) in expressions.constraints.iter().enumerate() {
+        eprintln!(
+            "constraint #{number} = {}",
+            constraint.simplify_and_format()
         );
     }
 }

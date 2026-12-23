@@ -186,7 +186,6 @@ pub fn drive_chip_oods<E: stwo_constraint_framework::EvalAtRow>(
 ) -> E {
     use crate::framework::BuiltInComponent;
     use crate::framework::eval::BuiltInComponentEval;
-    use crate::lookups::ComponentLookupElements;
     use stwo_constraint_framework::FrameworkEval;
 
     struct Drive<'a, E> {
@@ -203,12 +202,7 @@ pub fn drive_chip_oods<E: stwo_constraint_framework::EvalAtRow>(
             C: BuiltInComponent + Copy + Sync + 'static,
             C::LookupElements: Sync + 'static,
         {
-            let ce = BuiltInComponentEval::<C> {
-                component: chip,
-                log_size: self.log_size,
-                lookup_elements: <C as BuiltInComponent>::LookupElements::get(self.lookup),
-            };
-            FrameworkEval::evaluate(&ce, self.eval)
+            BuiltInComponentEval::new(chip, self.log_size, self.lookup).evaluate(self.eval)
         }
     }
 

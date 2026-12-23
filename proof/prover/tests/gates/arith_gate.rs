@@ -14,15 +14,12 @@
 use crate::common;
 use common::*;
 
-use stwo::core::ColumnVec;
 use stwo::core::air::Component;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::TreeVec;
 use stwo::prover::ComponentProver;
 use stwo::prover::backend::simd::SimdBackend;
-use stwo::prover::poly::BitReversedOrder;
-use stwo::prover::poly::circle::CircleEvaluation;
 use stwo_constraint_framework::TraceLocationAllocator;
 
 use crate::forge::*;
@@ -34,7 +31,7 @@ use vos_pvm_prover::chips::mul::{self, Column as Mul};
 use vos_pvm_prover::framework_access::AllLookupElements;
 use vos_pvm_prover::harness::{MachineComponent, MachineProverComponent};
 use vos_pvm_prover::pcs::ChannelRef;
-use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::trace::component::{ComponentTrace, Evaluations, InteractionTrace};
 use vos_pvm_prover::{AirColumn, SideNote};
 
 // ── A chip whose trace the adversary rewrites ────────────────────────────
@@ -103,25 +100,11 @@ impl MachineComponent for Forged {
 }
 
 impl MachineProverComponent for Forged {
-    fn generate_preprocessed_trace(
-        &self,
-        log_size: u32,
-        side_note: &SideNote,
-    ) -> ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>> {
+    fn generate_preprocessed_trace(&self, log_size: u32, side_note: &SideNote) -> Evaluations {
         self.inner.generate_preprocessed_trace(log_size, side_note)
     }
     fn is_producer(&self) -> bool {
         self.inner.is_producer()
-    }
-    fn generate_component_trace(&self, side_note: &mut SideNote) -> ComponentTrace {
-        let trace = self.inner.generate_component_trace(side_note);
-        self.apply(trace, side_note)
-    }
-    fn generate_component_trace_immut(&self, side_note: &SideNote) -> ComponentTrace {
-        self.apply_immut(
-            self.inner.generate_component_trace_immut(side_note),
-            side_note,
-        )
     }
     fn generate_component_trace_min(
         &self,
@@ -148,10 +131,7 @@ impl MachineProverComponent for Forged {
         component_trace: &ComponentTrace,
         side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         self.inner
             .generate_interaction_trace(component_trace, side_note, lookup_elements)
     }
@@ -169,7 +149,7 @@ impl MachineProverComponent for Forged {
     fn debug_assert_constraints(
         &self,
         component_trace: &ComponentTrace,
-        interaction_trace: &[CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>],
+        interaction_trace: &Evaluations,
         lookup_elements: &AllLookupElements,
         claimed_sum: SecureField,
     ) {
