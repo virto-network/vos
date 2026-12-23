@@ -18,7 +18,6 @@ use vos_api::Kind;
 use vos_credentials::wire::{Feed, method};
 use vos_wire::ingress::{
     self, AgentInfo, Consistency, CredentialRefusal, Credentialed, QueryCall, Rejection, Response,
-    query_message,
 };
 use zeroize::Zeroize;
 
@@ -189,27 +188,37 @@ pub fn query_request_at(
     getrandom::getrandom(&mut seed).map_err(|_| DeviceError::Prove)?;
     let key = SigningKey::from_bytes(&seed);
     seed.zeroize();
+    let query = (InstanceId(instance), method, arguments);
+    Ok(signed_query(
+        &key,
+        agent,
+        identity,
+        query,
+        not_after,
+        consistency,
+    ))
+}
+
+/// The same, signed by `key`: a query a client makes as itself.
+pub(crate) fn signed_query(
+    key: &SigningKey,
+    agent: u32,
+    identity: &[u8; 32],
+    (instance, method, arguments): (InstanceId, MethodId, Vec<u8>),
+    not_after: u64,
+    consistency: Consistency,
+) -> Vec<u8> {
     let mut query = QueryCall {
         key: key.verifying_key().to_bytes(),
         not_after,
         consistency,
-        instance: InstanceId(instance),
+        instance,
         method,
         arguments,
         signature: [0; 64],
     };
-    query.signature = key
-        .sign(&query_message(
-            identity,
-            &query.key,
-            query.not_after,
-            query.consistency,
-            query.instance,
-            query.method,
-            &query.arguments,
-        ))
-        .to_bytes();
-    Ok(request(Kind::Query as u16, (AgentId(agent), query)))
+    query.signature = key.sign(&query.message(identity)).to_bytes();
+    request(Kind::Query as u16, (AgentId(agent), query))
 }
 
 /// A query of the credential chip's `feed(from)`, the tree's changes from
