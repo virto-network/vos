@@ -670,7 +670,7 @@ a gateway encodes a proven call; `node/light/SECURITY.md` states its
 guarantees. `prove_auth` checks its witness before proving, and every
 stock proof is checked to state its claim's io-hash. `TreeKeeper` keeps
 the whole tree from the feed and computes the member's path locally
-(`light-node.md` §6.7); `feed_query` signs with a key drawn for that query
+(`light-node.md` §6.7); `Registrar` signs with a key drawn for that query
 alone, so a read links to no client key.
 `Threads::Auto` pins one thread to each core of the fastest core classes
 (on the phone the four big cores; unpinned ×1.20 slower, all eight ×1.3

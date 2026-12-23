@@ -25,7 +25,8 @@ use vos_agent_abi::credentials::{self, DEPTH, EMPTY, Words};
 use vos_credentials::wire::{ENROLL_MANY, FEED_BYTES, Feed};
 use vos_wire::credentials::RootEntry;
 
-use crate::{AuthWitness, DeviceError, Digest, wire};
+use crate::wire::{self, Registrar};
+use crate::{AuthWitness, DeviceError, Digest};
 
 /// The tree as the feed built it, the member's slot in it, and when to
 /// read the feed again.
@@ -184,25 +185,18 @@ impl TreeKeeper {
         .encode()
     }
 
-    /// The query of the feed's next page at `instance` of `agent`, the
-    /// credential chip, signed by a fresh key over the agent's
-    /// `identity`: `feed(0)` from the feed's start, else `feed_after` the
+    /// The query of the feed's next page from `registrar` at `now`, the
+    /// node's time: `feed(0)` from the feed's start, else `feed_after` the
     /// root the keeper holds. It names nothing of the member's, and no
     /// place of the keeper's own: a root is every member's that read the
     /// feed as far, and one a gateway forged fails the next proof, where
     /// the place a gateway's answers left (its padding, say) would be this
     /// device's alone in every query after.
-    pub fn request(
-        &self,
-        agent: u32,
-        identity: &[u8; 32],
-        instance: u32,
-        not_after: u64,
-    ) -> Result<Vec<u8>, DeviceError> {
+    pub fn request(&self, registrar: &Registrar, now: u64) -> Result<Vec<u8>, DeviceError> {
         if self.start {
-            wire::feed_query(agent, identity, instance, 0, not_after)
+            registrar.feed(0, now)
         } else {
-            wire::feed_after_query(agent, identity, instance, &self.root.root, not_after)
+            registrar.feed_after(&self.root.root, now)
         }
     }
 

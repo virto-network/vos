@@ -31,10 +31,8 @@ use super::dial::{Circuit, Dial, Target, Unpublished};
 use super::tally::{self, Dialed, Hour, Tally};
 use super::{Config, SSH_PORT, onion_address};
 use crate::route::{OnionSet, Purpose, Refused, Route, Routes};
+use crate::wire::Registrar;
 use crate::{DeviceError, TreeKeeper, wire};
-
-/// How long a feed query is good for, by the node's clock.
-const FEED_TIME: Duration = Duration::from_secs(60);
 
 /// The most pages one [`Client::read_tree`] reads, about 12 MiB: the
 /// feed's length is the gateway's word, so a read ends however long it
@@ -44,16 +42,6 @@ pub const FEED_PAGES: usize = 256;
 /// The key a space's or a home's routes are kept under
 /// ([`crate::route::space`], [`crate::route::home`]).
 pub type RouteKey = [u8; 32];
-
-/// The space's credential chip, whose registrar serves its onion set and
-/// whose feed serves its tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Registrar {
-    pub agent: u32,
-    pub instance: u32,
-    /// The agent's identity, which a query's signature covers.
-    pub identity: [u8; 32],
-}
 
 /// Why a request got no answer.
 #[derive(Debug)]
@@ -755,17 +743,7 @@ impl Client {
         now: u64,
     ) -> Result<OnionSet, Error> {
         let (_, answer) = self
-            .fetch_timed(space, |now| {
-                wire::query_request(
-                    registrar.agent,
-                    &registrar.identity,
-                    registrar.instance,
-                    vos_credentials::wire::method::ONIONS,
-                    Vec::new(),
-                    now + 60_000,
-                )
-                .map_err(Error::Answer)
-            })
+            .fetch_timed(space, |now| registrar.onions(now).map_err(Error::Answer))
             .await?;
         let onions: Vec<Onion> = wire::query_answer(&answer).map_err(Error::Answer)?;
         let set = held.read(onions, now).ok_or(Error::Onions)?;
@@ -780,7 +758,7 @@ impl Client {
     }
 
     /// Read `space`'s credential tree into `keeper` from the feed of its
-    /// credential chip (`credentials`), on the space's feed connection:
+    /// credential chip (`registrar`), on the space's feed connection:
     /// the node's time, for the queries' life, then each page from the
     /// keeper's place until the feed holds no more, or [`FEED_PAGES`] pages
     /// (the keeper then due at once), the time read again for a page past
@@ -792,15 +770,16 @@ impl Client {
     pub async fn read_tree(
         &self,
         space: RouteKey,
-        credentials: &Registrar,
+        registrar: &Registrar,
         keeper: &mut TreeKeeper,
         now_ms: impl Fn() -> u64,
     ) -> Result<u64, Error> {
         let mut applied = 0;
         let mut time: Option<(u64, Instant)> = None;
+        let life = Duration::from_millis(wire::QUERY_MS);
         for _ in 0..FEED_PAGES {
             let node = match time {
-                Some((node, at)) if at.elapsed() < FEED_TIME / 2 => node,
+                Some((node, at)) if at.elapsed() < life / 2 => node,
                 _ => {
                     let (_, answer) = self
                         .request(space, Purpose::Feed, &wire::time_request())
@@ -810,14 +789,7 @@ impl Client {
                     node
                 }
             };
-            let query = keeper
-                .request(
-                    credentials.agent,
-                    &credentials.identity,
-                    credentials.instance,
-                    node + FEED_TIME.as_millis() as u64,
-                )
-                .map_err(Error::Answer)?;
+            let query = keeper.request(registrar, node).map_err(Error::Answer)?;
             let (_, answer) = self.request(space, Purpose::Feed, &query).await?;
             let read = keeper.ingest(&answer, now_ms()).map_err(Error::Answer)?;
             applied += read.applied;

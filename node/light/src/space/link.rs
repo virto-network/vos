@@ -50,9 +50,6 @@ use vos_personal::wire::{
 use vos_wire::defaults::SESSION_EXPIRY_MS;
 use vos_wire::ingress::{self, Consistency, Rejection, Response};
 
-/// How long a query is good for, by the node's clock.
-const QUERY_MS: u64 = 60_000;
-
 /// A signature over a call's message by a key the link does not hold: the
 /// admin key's, made in the UI process.
 pub type Sign<'a> = &'a dyn Fn(&[u8]) -> Result<[u8; 64], String>;
@@ -142,7 +139,7 @@ pub fn answer<T: Decode>(outcome: &Outcome) -> Result<Result<T, PersonalError>, 
 
 /// The node's time as each kept-open purpose's connection to a routes'
 /// key last read it, and when: every link of that purpose there counts on
-/// it while it is young (half a query's 60 s life), so a flow reads the
+/// it while it is young (half of [`wire::QUERY_MS`]), so a flow reads the
 /// node's time once, however many links it makes. A one-shot purpose's
 /// reading is its own connection's alone, and is never kept here.
 #[derive(Default)]
@@ -171,7 +168,7 @@ impl Clocks {
 
 /// Whether a reading made `at` is still counted on.
 fn young(at: &Instant) -> bool {
-    at.elapsed().as_millis() < u128::from(QUERY_MS / 2)
+    at.elapsed().as_millis() < u128::from(wire::QUERY_MS / 2)
 }
 
 /// A link to the personal agent at the home `space`.
@@ -406,9 +403,9 @@ impl<'a, H: Host> AgentLink<'a, H> {
     }
 
     /// The request of the sync key's query of `method` with `arguments`,
-    /// good for [`QUERY_MS`] by the node's clock.
+    /// good for [`wire::QUERY_MS`] by the node's clock.
     fn query_request(&mut self, method: MethodId, arguments: Vec<u8>) -> Result<Vec<u8>, String> {
-        let not_after = self.now()? + QUERY_MS;
+        let not_after = self.now()? + wire::QUERY_MS;
         let agent = self.agent;
         Ok(wire::signed_query(
             self.sync,

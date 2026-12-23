@@ -221,45 +221,54 @@ pub(crate) fn signed_query(
     request(Kind::Query as u16, (AgentId(agent), query))
 }
 
-/// A query of the credential chip's `feed(from)`, the tree's changes from
-/// the `from`th on, at `instance` of `agent`, signed by a fresh key over
-/// the agent's `identity`: it names no member.
-pub fn feed_query(
-    agent: u32,
-    identity: &[u8; 32],
-    instance: u32,
-    from: u64,
-    not_after: u64,
-) -> Result<Vec<u8>, DeviceError> {
-    query_request(
-        agent,
-        identity,
-        instance,
-        method::FEED,
-        from.encode(),
-        not_after,
-    )
+/// How long a query is good for, by the node's clock.
+pub const QUERY_MS: u64 = 60_000;
+
+/// A space's credential chip, whose registrar serves its onion set and
+/// whose feed serves its tree. Each query is signed by a fresh key, names
+/// no member, and is good for [`QUERY_MS`] from `now`, the node's time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Registrar {
+    pub agent: u32,
+    pub instance: u32,
+    /// The agent's identity, which a query's signature covers.
+    pub identity: [u8; 32],
 }
 
-/// A query of the credential chip's `feed_after(root)`, the tree's
-/// changes after the last that left `root`, at `instance` of `agent`,
-/// signed by a fresh key over the agent's `identity`: it names the root,
-/// which every member that read the feed as far holds, and no place.
-pub fn feed_after_query(
-    agent: u32,
-    identity: &[u8; 32],
-    instance: u32,
-    root: &[u8; 32],
-    not_after: u64,
-) -> Result<Vec<u8>, DeviceError> {
-    query_request(
-        agent,
-        identity,
-        instance,
-        method::FEED_AFTER,
-        root.encode(),
-        not_after,
-    )
+impl Registrar {
+    /// A query of `feed(from)`, the tree's changes from the `from`th on.
+    pub fn feed(&self, from: u64, now: u64) -> Result<Vec<u8>, DeviceError> {
+        self.query(method::FEED, from.encode(), now)
+    }
+
+    /// A query of `feed_after(root)`, the tree's changes after the last
+    /// that left `root`: it names the root, which every member that read
+    /// the feed as far holds, and no place.
+    pub fn feed_after(&self, root: &[u8; 32], now: u64) -> Result<Vec<u8>, DeviceError> {
+        self.query(method::FEED_AFTER, root.encode(), now)
+    }
+
+    /// A query of `onions`, the space's onion set.
+    pub fn onions(&self, now: u64) -> Result<Vec<u8>, DeviceError> {
+        self.query(method::ONIONS, Vec::new(), now)
+    }
+
+    fn query(
+        &self,
+        method: MethodId,
+        arguments: Vec<u8>,
+        now: u64,
+    ) -> Result<Vec<u8>, DeviceError> {
+        let not_after = now.saturating_add(QUERY_MS);
+        query_request(
+            self.agent,
+            &self.identity,
+            self.instance,
+            method,
+            arguments,
+            not_after,
+        )
+    }
 }
 
 /// The page from a `feed` query's answer.

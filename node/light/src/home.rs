@@ -36,6 +36,7 @@ pub use vos_homes::wire::SCOPE;
 use crate::group::{Agent, DeviceGroup, GroupError};
 use crate::kit::{KitKey, Split};
 use crate::store::{Change, Store, StoreError};
+use crate::wire::Registrar;
 use crate::{Call, DeviceError, DeviceSecret};
 use crate::{call, secret};
 
@@ -58,6 +59,15 @@ pub struct Home {
 }
 
 impl Home {
+    /// Its credential chip, as a query reaches it.
+    pub fn registrar(&self) -> Registrar {
+        Registrar {
+            agent: self.agent,
+            instance: self.credentials.0,
+            identity: self.identity,
+        }
+    }
+
     /// The nullifier of the device whose secret in this home is `secret`.
     pub fn nullifier(&self, secret: &DeviceSecret) -> [u8; 32] {
         nullifier(secret, &self.space, self.agent, self.homes.0)

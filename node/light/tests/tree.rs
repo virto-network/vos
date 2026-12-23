@@ -14,7 +14,8 @@ use vos_agent_abi::credentials::{self, EMPTY, P, Words, leaf};
 use vos_agent_abi::ids::{AgentId, MethodId};
 use vos_agent_abi::result::Outcome;
 use vos_credentials::wire::Feed;
-use vos_light::{DeviceError, Digest, Synced, TreeKeeper, derive_secret, member, wire};
+use vos_light::wire::{self, Registrar};
+use vos_light::{DeviceError, Digest, Synced, TreeKeeper, derive_secret, member};
 use vos_wire::ingress::QueryCall;
 use vos_wire::ingress::Response;
 
@@ -32,10 +33,17 @@ fn serve(writes: &Writes, request: &[u8]) -> Vec<u8> {
     .encode()
 }
 
+/// The credential chip the keepers ask.
+const REGISTRAR: Registrar = Registrar {
+    agent: 4,
+    instance: 2,
+    identity: [0x1d; 32],
+};
+
 /// `keeper`'s next query, as the gateway reads it: its method and
 /// arguments (the key that signs it is drawn for it alone).
 fn query_of(keeper: &TreeKeeper) -> (MethodId, Vec<u8>) {
-    let request = keeper.request(4, &[0x1d; 32], 2, 900).unwrap();
+    let request = keeper.request(&REGISTRAR, 900).unwrap();
     let (_, query) = <(AgentId, QueryCall)>::decode_exact(&request[2..]).unwrap();
     (query.method, query.arguments)
 }
@@ -363,7 +371,7 @@ fn a_padded_feed_leaves_no_mark_in_the_next_query() {
     assert_eq!(query_of(&marked), query_of(&honest));
 
     let read = marked.ingest(
-        &serve(&writes, &marked.request(4, &[0x1d; 32], 2, 900).unwrap()),
+        &serve(&writes, &marked.request(&REGISTRAR, 900).unwrap()),
         0,
     );
     assert_eq!(read.unwrap().applied, 0);
@@ -395,7 +403,7 @@ fn a_keeper_off_the_feed_starts_over() {
         assert_eq!(keeper.cursor(), 10);
         let mut reset = false;
         for _ in 0..12 {
-            let request = keeper.request(4, &[0x1d; 32], 2, 900).unwrap();
+            let request = keeper.request(&REGISTRAR, 900).unwrap();
             if let Ok(read) = keeper.ingest(&serve(&real, &request), 0) {
                 reset |= read.reset;
             }
@@ -433,7 +441,7 @@ fn a_feed_held_back_meets_the_grace_and_one_read_proves_again() {
     for read in 1..200u64 {
         let now = read * longest;
         assert!(honest.due(now), "read {read} later than the longest gap");
-        let request = honest.request(4, &[0x1d; 32], 2, 900).unwrap();
+        let request = honest.request(&REGISTRAR, 900).unwrap();
         assert_eq!(
             honest
                 .ingest(&serve(&quiet, &request), now)
@@ -474,7 +482,7 @@ fn a_feed_held_back_meets_the_grace_and_one_read_proves_again() {
     // The proof's `RootStale`: the feed due within the spread, then read.
     keeper.unknown(now);
     assert!(keeper.due(now + TreeKeeper::UNKNOWN_SPREAD_MS));
-    let request = keeper.request(4, &[0x1d; 32], 2, 900).unwrap();
+    let request = keeper.request(&REGISTRAR, 900).unwrap();
     let read = keeper
         .ingest(
             &serve(&writes, &request),
