@@ -17,8 +17,10 @@ use vos_personal::wire::{
 use vos_wire::ingress::CallMessage;
 
 use super::link::{AgentLink, Key, Signer, answer};
+use super::prompts::entered_kit;
 use super::set::{Device, call_placed, evidence};
-use super::{Error, Host, Kept, KitCall, Personal, Posted, Prompts, answered, entered_kit, logged};
+use super::state::KitCall;
+use super::{Error, Host, Kept, Personal, Posted, Prompts, answered, logged};
 use crate::job::{Kind, Notice};
 use crate::kit::KitSecret;
 use crate::route::Purpose;

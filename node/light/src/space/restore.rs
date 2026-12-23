@@ -12,10 +12,12 @@ use vos_personal::wire::{
 };
 
 use super::link::{Key, Signer, answer};
+use super::prompts::{entered_kit, new_kit, secret};
 use super::set::{call_placed, evidence};
+use super::state::Restoring;
 use super::{
-    Claim, Claimed, Error, Held, Host, PERSONAL, Personal, Posted, Prompts, Restoring, answered,
-    entered_kit, failed, logged, new_kit, secret,
+    Claim, Claimed, Error, Held, Host, PERSONAL, Personal, Posted, Prompts, answered, failed,
+    logged,
 };
 use crate::group::{Agent as GroupAgent, DeviceGroup, Restored};
 use crate::job::{Control as _, Read};
