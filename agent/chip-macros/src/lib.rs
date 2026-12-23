@@ -16,6 +16,7 @@ mod chip;
 mod in_place;
 mod messages;
 mod names;
+mod outside;
 
 use proc_macro::TokenStream;
 use syn::{DeriveInput, Error, ItemImpl, ItemStruct, LitStr, Type, parse_macro_input};
@@ -108,10 +109,9 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   handler's arguments as fields, in a module named after the chip in
 ///   snake case, or as `#[messages(module = "...")]` names it;
 ///   `#[attestable]` and `#[workflow]` methods likewise.
-/// - **The module** imports its parent's names, so argument types resolve
-///   as they do beside the impl. A message type shadows a parent type of
-///   the same name, so a handler must not be named after an argument type
-///   (a `balance` handler beside a `Balance` argument).
+/// - **The module** imports its parent's names, and a handler's types
+///   resolve as they do beside the impl: a `balance` handler replies with
+///   the chip's `Balance`, though its message is a `Balance` too.
 /// - **Workflows** are routed in the chip's program as handlers are. A
 ///   `#[workflow]` takes no `self`: `ctx: &mut Workflow<Self>` if it uses
 ///   one, then its arguments.

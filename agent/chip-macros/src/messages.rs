@@ -13,6 +13,7 @@ use vos_agent_abi::ids::MethodId;
 use vos_agent_abi::schema::{CredentialGuard, MAX_GUARD_NAME, MethodSchema, Schema};
 
 use crate::names::{Ids, snake, upper_camel};
+use crate::outside::Outside;
 use crate::{is_named, last_segment, string_arg};
 
 mod emit;
@@ -445,6 +446,13 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
         handler.options.credential = Some((guard, span));
     }
 
+    let outside = Outside {
+        chip: &chip,
+        own: handlers
+            .iter()
+            .map(|handler| upper_camel(&handler.name))
+            .collect(),
+    };
     let mut generated = Generated {
         types: Vec::new(),
         arms: Vec::new(),
@@ -460,7 +468,7 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
         },
     };
     for handler in &handlers {
-        generated.add(handler, &chip, &view, &module);
+        generated.add(handler, &outside, &view, &module);
     }
     let Generated {
         types,
@@ -587,10 +595,11 @@ struct Generated {
 impl Generated {
     /// `handler`'s message type, its schema entry, and its dispatcher arm
     /// or its attestable entry.
-    fn add(&mut self, handler: &Handler, chip: &Ident, view: &Ident, module: &Ident) {
+    fn add(&mut self, handler: &Handler, outside: &Outside, view: &Ident, module: &Ident) {
+        let chip = outside.chip;
         let message = format_ident!("{}", upper_camel(&handler.name));
         let id = handler.id;
-        let reply = &handler.reply;
+        let reply = outside.named(&handler.reply);
         let venue = handler
             .options
             .venue_bound
@@ -603,7 +612,7 @@ impl Generated {
                     .iter()
                     .enumerate()
                     .map(|(at, (name, ty))| {
-                        let ty = in_place(ty).unwrap_or(ty);
+                        let ty = outside.named(in_place(ty).unwrap_or(ty));
                         match handler.claimed && at == 0 {
                             true => quote!(pub #name: ::vos_chip::device::Claim<#ty>),
                             false => quote!(pub #name: #ty),
@@ -629,10 +638,10 @@ impl Generated {
                 #(#fields,)*
             }
         });
-        let error = handler
-            .error
-            .clone()
-            .unwrap_or_else(|| syn::parse_quote!(::vos_chip::context::Never));
+        let error = match &handler.error {
+            Some(error) => outside.named(error),
+            None => quote!(::vos_chip::context::Never),
+        };
         match handler.kind {
             Kind::Device => {
                 // No `AttestableMethod`: no node attests a device kernel's
