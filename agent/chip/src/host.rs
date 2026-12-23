@@ -13,6 +13,7 @@ use vos_agent_abi::abi::{Op, Rows, cap, code};
 /// an array of six: φ7 and φ8 after it. The agent kernel makes its own
 /// host calls with it.
 #[cfg(target_arch = "riscv64")]
+#[doc(hidden)]
 #[macro_export]
 macro_rules! ecalli {
     ($id:expr, $a:expr) => {{

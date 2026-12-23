@@ -27,6 +27,7 @@ use crate::runtime::Output;
 /// call (a call per part and an outlined end cost a kernel hundreds of
 /// steps), and vos-chip's own code, which node kernels reach, is laid out
 /// as without it.
+#[doc(hidden)]
 pub struct DeviceReturn {
     bytes: Vec<u8>,
     /// Where the output's room starts, once [`Self::output`] began it.

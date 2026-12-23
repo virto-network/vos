@@ -28,6 +28,7 @@ pub fn arguments<T: crate::Decode>() -> T {
 /// handler, a trap. The entry macros include it. With `chip`, a chip
 /// program's: a handler or a kernel is given the arena's first
 /// [`vos_agent_abi::abi::INVOCATION_HEAP`] bytes alone.
+#[doc(hidden)]
 #[macro_export]
 macro_rules! program_runtime {
     (@heap $arena:expr, $chip:literal) => {
@@ -254,6 +255,7 @@ pub const HEADROOM_SHIFT: u32 = 40;
 /// another depends on adds no entry to it. A crate that builds another
 /// crate's chip as its own program, with another heap, invokes it itself.
 /// One a program: `VOS_ATTEST`, `_start` and `vos_entry` are unmangled.
+#[doc(hidden)]
 #[macro_export]
 macro_rules! program {
     ($($module:ident)::+) => {

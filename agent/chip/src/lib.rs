@@ -15,17 +15,29 @@ extern crate self as vos_chip;
 pub mod context;
 pub mod crdt;
 pub mod device;
-pub mod heap;
-pub mod host;
-pub mod mem;
 pub mod p2;
-pub mod runtime;
-pub mod state;
 pub mod table;
 
+// What the macros' code names, and a chip's does not: the calls an agent
+// answers, the program's entry and allocator, and how its state is loaded.
+#[doc(hidden)]
+pub mod heap;
+#[doc(hidden)]
+pub mod host;
+#[doc(hidden)]
+pub mod mem;
+#[doc(hidden)]
+pub mod runtime;
+#[doc(hidden)]
+pub mod state;
+#[doc(hidden)]
 pub use alloc::vec::Vec;
+#[doc(hidden)]
+pub use vos_agent_abi::{abi, keys, schema, served};
+
+pub use vos_agent_abi::abi::cap;
 pub use vos_agent_abi::vos_anchor::VenueId;
-pub use vos_agent_abi::{Decode, Encode, abi, credentials, ids, keys, scale, schema, served};
+pub use vos_agent_abi::{Decode, Encode, credentials, ids, scale};
 pub use vos_chip_macros::{attestable, chip, messages, msg, workflow};
 
 /// What a chip crate needs in scope: the macros, the contexts, tables,

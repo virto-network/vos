@@ -37,4 +37,4 @@ help: the trait `TableKey` is not implemented for `Account`
             u32
             u64
             u8
-  = note: required for `vos_chip::table::Table<Account, u64>` to implement `Bind`
+  = note: required for `vos_chip::table::Table<Account, u64>` to implement `vos_chip::table::Bind`

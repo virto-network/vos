@@ -32,8 +32,7 @@ program's entry (`vos_chip::program!`) under the `vos_program` cfg, which
 the guest build gives the crate it builds as the program and no other:
 `just _program <workspace> <package>` builds the library as a binary with
 `no_main`, and the guest workspace's `.cargo/config.toml` makes every crate
-`no_std`. `#[chip(heap = N)]` sets the program's heap; the default is
-`vos_chip::runtime::PROGRAM_HEAP`.
+`no_std`. `#[chip(heap = N)]` sets the program's heap, 512 KiB by default.
 
 ## Its messages
 
