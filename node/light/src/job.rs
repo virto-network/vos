@@ -279,9 +279,6 @@ pub struct Pass {
     pub pushed: usize,
     pub envelopes: usize,
     pub bytes: usize,
-    /// The operations read that are held or quarantined.
-    pub held: usize,
-    pub quarantined: usize,
     /// A scope's reading still waiting when the pass ended.
     pub waiting: Vec<(InstanceId, Waiting)>,
     /// Each device's last call the agent took, by its batch time (0 before
@@ -736,8 +733,6 @@ fn scope<L: Control>(
         let caught = SealedSync::new(light, group, link, instances.to_vec())?.catch_up(instance)?;
         pass.envelopes += caught.envelopes;
         pass.bytes += caught.bytes;
-        pass.held += caught.held.len();
-        pass.quarantined += caught.quarantined.len();
         for alarm in caught.alarms {
             pass.raise(alarm);
         }

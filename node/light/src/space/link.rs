@@ -599,7 +599,7 @@ mod tests {
             Ok(Response::Ran { outcome, at: 0 }.encode())
         }
 
-        fn pin(&self, _: &[u8; 32], _: &[Onion]) {}
+        fn pin(&self, _: &[u8; 32], _: &[Onion], _: &[Onion]) {}
 
         fn route(&self, _: &[u8; 32], _: Purpose) -> Route {
             Route::Onion

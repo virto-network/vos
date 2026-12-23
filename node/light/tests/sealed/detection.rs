@@ -14,7 +14,7 @@ use vos_light::group::{Alarm, DeviceGroup, Event};
 use vos_light::personal::{Answer, Frontier, Link, SealedSync, Unusable, Waiting};
 use vos_light::route::Route;
 use vos_light::sealed::{self, Body as Sealed, View};
-use vos_light::sync::Quarantine;
+use vos_light::sync::{self, Blake2b256, Ops, Quarantine};
 use vos_personal::wire::{
     AdminCall, Attached, Body, Entry, Op, OpState, Overview, PersonalError, Place, Pushed,
     Recorded, Scope, Signer, Woken, chain,
@@ -23,8 +23,8 @@ use vos_personal::wire::{
 use super::home::{self, Home};
 use super::phone::{Phone, kit_key};
 use super::{
-    Broken, HomeLink, MIN, NOTES, OTHER, count, household, install, policy, scope_of, set, settle,
-    stored, with,
+    Broken, HomeLink, MIN, NOTES, OTHER, count, household, install, method, policy, scope_of, set,
+    settle, stored, with,
 };
 
 /// The link to a hostile agent: what `serve` makes of each scope's
@@ -1244,6 +1244,48 @@ fn a_backdated_envelope_past_its_frontier_is_refused() {
     assert_eq!(ingested.quarantined.len(), 1);
     assert_eq!(ingested.quarantined[0].why, Quarantine::CutOff);
     assert_eq!(count(&a.light, NOTES, 98), None);
+}
+
+/// A device of the set signs and pushes a node whose one operation no
+/// handler takes: the reader applies nothing of it and names the device to
+/// its user, until the chrome acknowledges it.
+#[test]
+fn a_device_writing_garbage_is_named() {
+    let (mut home, mut phones) = household(2);
+    let scope = scope_of(&phones[0], NOTES);
+    let (a, b) = phones.split_at_mut(1);
+    let (a, b) = (&mut a[0], &mut b[0]);
+    let garbage = sync::Call {
+        release: 1,
+        method: method("set"),
+        arguments: vec![0xff; 3],
+        time: home.now(),
+        seed: [7; 32],
+    };
+    let node = merkle_crdt::Node::<Blake2b256, Ops>::sign(
+        b.light.sync_key(),
+        &merkle_crdt::Scope(scope),
+        0,
+        vec![sync::Op::Call(garbage)],
+        Default::default(),
+    );
+    let epoch = b.group().confirmed();
+    let key = b.group().key(scope).unwrap();
+    let envelope = seal_node(b, NOTES, &key, epoch, node.to_bytes());
+    let caught = shown(&mut home, a, &[NOTES], placed(scope, envelope), |sync| {
+        sync.catch_up(NOTES)
+    })
+    .unwrap();
+    assert_eq!(caught.passed, []);
+    assert_eq!(caught.quarantined.len(), 1);
+    let named = Alarm::Garbage {
+        device: b.group().id().unwrap(),
+    };
+    assert_eq!(caught.alarms, [named]);
+    let group = a.group.as_mut().unwrap();
+    assert_eq!(group.alarms().unwrap(), [named]);
+    group.acknowledge(&[named]).unwrap();
+    assert_eq!(group.alarms().unwrap(), []);
 }
 
 /// A removed device's envelope at its frontier carries a node at the last

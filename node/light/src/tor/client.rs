@@ -21,7 +21,7 @@ use super::connection::{Connection, OpenError};
 use super::dial::{Circuit, Dial, Target, Unpublished};
 use super::tally::{self, Dialed, Hour, Tally};
 use super::{Config, SSH_PORT, onion_address};
-use crate::route::{Purpose, Refused, Route, Routes};
+use crate::route::{OnionSet, Purpose, Refused, Route, Routes};
 use crate::{DeviceError, TreeKeeper, wire};
 
 /// How long a feed query is good for, by the node's clock.
@@ -61,7 +61,7 @@ pub enum Error {
     Malformed,
     /// A descriptor handed over could not be used.
     Local(String),
-    /// The registrar's answer to the onion set's refresh.
+    /// An answer that does not read, or a refusal.
     Answer(DeviceError),
     /// A timed fetch's query could not be made.
     Query(String),
@@ -86,7 +86,7 @@ impl std::fmt::Display for Error {
             Error::Lost => f.write_str("the connection was lost"),
             Error::Malformed => f.write_str("not a node-API request"),
             Error::Local(why) => write!(f, "the descriptor: {why}"),
-            Error::Answer(error) => write!(f, "the onion set: {error}"),
+            Error::Answer(error) => write!(f, "the answer: {error}"),
             Error::Query(why) => write!(f, "the query: {why}"),
             Error::Onions => f.write_str("the registrar served no usable onion set"),
         }
@@ -168,8 +168,8 @@ struct State {
     waiting: bool,
     /// The task closing idle connections.
     reaper: Option<JoinHandle<()>>,
-    /// s4's screen session's space and carrying task.
-    screens: Option<(SpaceId, JoinHandle<()>)>,
+    /// Where s4's screen session goes, and its carrying task.
+    screens: Option<(Gateway, JoinHandle<()>)>,
     dormant: bool,
     /// The app is in the foreground: spares are built only then.
     foreground: bool,
@@ -179,7 +179,7 @@ struct State {
 
 impl State {
     /// Close every connection of `space`, or of every space, its spare and
-    /// its screens.
+    /// its screens; a first contact's screens only with every space's.
     fn close(&mut self, space: Option<SpaceId>) {
         let of = |other: &SpaceId| space.is_none_or(|space| space == *other);
         self.live.retain(|(other, connection)| {
@@ -201,7 +201,11 @@ impl State {
         if self.spare_for.is_some_and(|spare| of(&spare)) {
             self.drop_spares();
         }
-        if self.screens.as_ref().is_some_and(|(other, _)| of(other)) {
+        let screens = |to: &Gateway| match to {
+            Gateway::Space(other) => of(other),
+            Gateway::Onion { .. } => space.is_none(),
+        };
+        if self.screens.as_ref().is_some_and(|(to, _)| screens(to)) {
             let (_, task) = self.screens.take().expect("the screens");
             task.abort();
         }
@@ -282,10 +286,22 @@ impl Drop for Inner {
     }
 }
 
+/// The gateway s4's screens are carried to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gateway {
+    /// A space's, over the routes the client holds for it.
+    Space(SpaceId),
+    /// The onion service whose key is `key`, at `port`: a first contact,
+    /// where no space pins it.
+    Onion { key: [u8; 32], port: u16 },
+}
+
 /// s4's screen session, carried.
 pub struct Screens {
-    /// The SSH host key the gateway's port presents, for s4 to pin.
-    pub ssh_host_key: [u8; 32],
+    /// The SSH host keys pinned for the gateway's port, the space's latest
+    /// first, for s4 to hold it to; none at a first contact, where s4's
+    /// known hosts decide.
+    pub ssh_host_keys: Vec<[u8; 32]>,
     /// The route it took.
     pub route: Route,
     /// The onion service it reached the gateway at (`….onion`), on the
@@ -649,17 +665,40 @@ impl Client {
         }
     }
 
-    /// Carry s4's screen session between `stream` and `space`'s gateway,
-    /// on a circuit of its own (one session at a time: a new one ends the
-    /// last). s4 speaks SSH over it itself, pinning the host key returned.
-    pub async fn screens<S>(&self, space: SpaceId, stream: S) -> Result<Screens, Error>
+    /// Carry s4's screen session between `stream` and the gateway `to`
+    /// names, on a circuit of its own (one session at a time: a new one
+    /// ends the last), until either side ends it, the space's routes change
+    /// or the client goes dormant. s4 speaks SSH over it itself, holding
+    /// the gateway to the host keys returned.
+    pub async fn screens<S>(&self, to: Gateway, stream: S) -> Result<Screens, Error>
     where
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
-        let (routes, route, version) = self.current(space, Purpose::Screens)?;
-        let (mut gateway, ssh_host_key, target) = self.connect(&routes, route).await?;
+        let (mut gateway, ssh_host_keys, target, version) = match to {
+            Gateway::Space(space) => {
+                let (routes, route, version) = self.current(space, Purpose::Screens)?;
+                let (gateway, host_keys, target) = self
+                    .connect(|turn, last| Self::target(&routes, route, turn, last))
+                    .await?;
+                (gateway, host_keys, target, version)
+            }
+            Gateway::Onion { key, port } => {
+                let (version, host_keys) = self.first_contact(&key)?;
+                let onion = Target::Onion {
+                    address: onion_address(&key),
+                    port,
+                };
+                let (gateway, host_keys, target) = self
+                    .connect(|_, _| Ok((onion.clone(), host_keys.clone())))
+                    .await?;
+                (gateway, host_keys, target, version)
+            }
+        };
         let mut state = self.state();
-        Self::still(&state, space, version)?;
+        match to {
+            Gateway::Space(space) => Self::still(&state, space, version)?,
+            Gateway::Onion { .. } => Self::still_awake(&state, version)?,
+        }
         // Either side's end, the gateway's close or a circuit lost, ends
         // the other's: a socket pair has no way to say which, and s4's SSH
         // tells them apart (a server's own end closes its channel first).
@@ -667,16 +706,17 @@ impl Client {
             let mut stream = stream;
             let _ = tokio::io::copy_bidirectional(&mut stream, &mut gateway).await;
         });
-        if let Some((_, last)) = state.screens.replace((space, task)) {
+        if let Some((_, last)) = state.screens.replace((to, task)) {
             last.abort();
         }
+        let (route, onion) = match target {
+            Target::Onion { address, .. } => (Route::Onion, Some(address)),
+            Target::Clearnet { .. } => (Route::Clearnet, None),
+        };
         Ok(Screens {
-            ssh_host_key,
+            ssh_host_keys,
             route,
-            onion: match target {
-                Target::Onion { address, .. } => Some(address),
-                Target::Clearnet { .. } => None,
-            },
+            onion,
         })
     }
 
@@ -685,7 +725,7 @@ impl Client {
     #[cfg(unix)]
     pub async fn screens_fd(
         &self,
-        space: SpaceId,
+        to: Gateway,
         descriptor: std::os::fd::OwnedFd,
     ) -> Result<Screens, Error> {
         let stream = std::os::unix::net::UnixStream::from(descriptor);
@@ -694,7 +734,7 @@ impl Client {
             .map_err(|error| Error::Local(error.to_string()))?;
         let stream = tokio::net::UnixStream::from_std(stream)
             .map_err(|error| Error::Local(error.to_string()))?;
-        self.screens(space, stream).await
+        self.screens(to, stream).await
     }
 
     /// Whether s4's screen session is being carried.
@@ -706,13 +746,17 @@ impl Client {
     }
 
     /// Read `space`'s onion set from its registrar, through the pinned set,
-    /// as fetches of their own, no spare among them; a usable set replaces
-    /// the pinned one and is returned, for the app to keep.
+    /// as fetches of their own, no spare among them; `held`, the space's
+    /// onions as the app keeps them, takes a usable set
+    /// ([`OnionSet::read`]), is pinned as it then is at `now` (this device's
+    /// clock, in milliseconds), and is returned, for the app to keep.
     pub async fn refresh_onions(
         &self,
         space: SpaceId,
         registrar: &Registrar,
-    ) -> Result<Vec<Onion>, Error> {
+        held: &OnionSet,
+        now: u64,
+    ) -> Result<OnionSet, Error> {
         let (_, answer) = self
             .fetch_timed(space, |now| {
                 wire::query_request(
@@ -727,15 +771,15 @@ impl Client {
             })
             .await?;
         let onions: Vec<Onion> = wire::query_answer(&answer).map_err(Error::Answer)?;
-        if !crate::route::usable_onions(&onions) {
-            return Err(Error::Onions);
-        }
+        let set = held.read(onions, now).ok_or(Error::Onions)?;
         if !self.state().spaces.contains_key(&space) {
             return Err(Refused::UnknownSpace.into());
         }
-        let fresh = onions.clone();
-        self.replace_routes(space, move |routes| routes.onions = fresh);
-        Ok(onions)
+        self.replace_routes(space, |routes| {
+            routes.onions = set.named.clone();
+            routes.dropped = set.still_pinned(now).to_vec();
+        });
+        Ok(set)
     }
 
     /// Read `space`'s credential tree into `keeper` from the feed of its
@@ -806,14 +850,40 @@ impl Client {
         ))
     }
 
-    /// Whether `version` is still `space`'s: refused when the client went
-    /// dormant, or the routes changed, since.
-    fn still(state: &State, space: SpaceId, version: Version) -> Result<(), Error> {
+    /// The version a connection to the onion whose key is `key` is made
+    /// under, apart from any space's routes, and the host keys a space pins
+    /// for it all the same: none at a first contact.
+    fn first_contact(&self, key: &[u8; 32]) -> Result<(Version, Vec<[u8; 32]>), Error> {
+        let state = self.state();
         if state.dormant {
             return Err(Error::Dormant);
         }
+        let version = Version {
+            awake: state.awake,
+            routes: 0,
+        };
+        let pinned = state.spaces.values();
+        let host_keys = pinned.flat_map(|(routes, _)| routes.host_keys(key));
+        Ok((version, host_keys.collect()))
+    }
+
+    /// Whether `version` is still `space`'s: refused when the client went
+    /// dormant, or the routes changed, since.
+    fn still(state: &State, space: SpaceId, version: Version) -> Result<(), Error> {
+        Self::still_awake(state, version)?;
         let routes = state.spaces.get(&space).map(|(_, version)| *version);
-        if state.awake != version.awake || routes != Some(version.routes) {
+        if routes != Some(version.routes) {
+            return Err(Error::Lost);
+        }
+        Ok(())
+    }
+
+    /// The same for the client alone: refused when it went dormant since.
+    fn still_awake(state: &State, version: Version) -> Result<(), Error> {
+        if state.dormant {
+            return Err(Error::Dormant);
+        }
+        if state.awake != version.awake {
             return Err(Error::Lost);
         }
         Ok(())
@@ -1055,8 +1125,8 @@ impl Client {
 
     /// A new connection to `space` on `route` under `version`, its
     /// `vos-api` channel open; each failed attempt retried on a new
-    /// circuit, through the next pinned onion. Refused, and closed, if the
-    /// version is no longer the space's once it opened.
+    /// circuit, through the next onion ([`Routes::onion`]). Refused, and
+    /// closed, if the version is no longer the space's once it opened.
     async fn open(
         &self,
         space: SpaceId,
@@ -1084,7 +1154,9 @@ impl Client {
                     return Err(Error::Dormant);
                 }
             }
-            let (target, host_key) = Self::target(routes, route, turn.wrapping_add(attempt))?;
+            let last_of_several = attempt > 0 && attempt + 1 == attempts;
+            let turn = turn.wrapping_add(attempt);
+            let (target, host_keys) = Self::target(routes, route, turn, last_of_several)?;
             let circuit = Circuit::new();
             let opened = async {
                 let stream =
@@ -1092,7 +1164,7 @@ impl Client {
                         .await
                         .map_err(|_| ("the connection's deadline passed".to_string(), false))?
                         .map_err(|error| (error.to_string(), Unpublished::is(&error)))?;
-                tokio::time::timeout(config.handshake, Connection::open(stream, host_key))
+                tokio::time::timeout(config.handshake, Connection::open(stream, host_keys))
                     .await
                     .map_err(|_| "the SSH handshake's deadline passed".to_string())
                     .and_then(|opened| {
@@ -1124,14 +1196,14 @@ impl Client {
         Err(Error::Unreachable(last))
     }
 
-    /// A raw stream to the space on `route`, for s4's own SSH, retried on
-    /// a new circuit as [`Client::open`]'s: the stream and the host key
-    /// to pin.
+    /// A raw stream for s4's own SSH to where `next` says each attempt
+    /// goes, by its turn and whether it is the last of several, retried on
+    /// a new circuit as [`Client::open`]'s: the stream, the host keys
+    /// pinned there, and where it went.
     async fn connect(
         &self,
-        routes: &Routes,
-        route: Route,
-    ) -> Result<(super::Stream, [u8; 32], Target), Error> {
+        next: impl Fn(u64, bool) -> Result<(Target, Vec<[u8; 32]>), Error>,
+    ) -> Result<(super::Stream, Vec<[u8; 32]>, Target), Error> {
         let config = self.inner.config;
         let mut last = io::Error::other("no attempt");
         let mut unpublished = true;
@@ -1149,7 +1221,8 @@ impl Client {
             if self.is_dormant() {
                 return Err(Error::Dormant);
             }
-            let (target, host_key) = Self::target(routes, route, turn.wrapping_add(attempt))?;
+            let last_of_several = attempt > 0 && attempt + 1 == attempts;
+            let (target, host_keys) = next(turn.wrapping_add(attempt), last_of_several)?;
             let dialed = tokio::time::timeout(
                 config.connect,
                 self.inner.dial.dial(&target, Circuit::new()),
@@ -1157,7 +1230,7 @@ impl Client {
             .await;
             self.dialed(&target, Purpose::Screens, !matches!(dialed, Ok(Ok(_))));
             match dialed {
-                Ok(Ok(stream)) => return Ok((stream, host_key, target)),
+                Ok(Ok(stream)) => return Ok((stream, host_keys, target)),
                 Ok(Err(error)) => {
                     unpublished &= Unpublished::is(&error);
                     last = error;
@@ -1171,22 +1244,23 @@ impl Client {
         Err(Error::Unreachable(last.to_string()))
     }
 
-    /// Where the `turn`th connection goes: the pinned set's onion that
-    /// turn names, so each attempt takes the next; or the clearnet port.
-    fn target(routes: &Routes, route: Route, turn: u64) -> Result<(Target, [u8; 32]), Error> {
+    /// Where an attempt goes, and the host keys pinned there: the onion
+    /// its turn names ([`Routes::onion`]), or the clearnet port.
+    fn target(
+        routes: &Routes,
+        route: Route,
+        turn: u64,
+        last: bool,
+    ) -> Result<(Target, Vec<[u8; 32]>), Error> {
         match route {
             Route::Onion => {
-                let count = routes.onions.len() as u64;
-                if count == 0 {
-                    return Err(Refused::NoOnion.into());
-                }
-                let onion = routes.onions[(turn % count) as usize];
+                let onion = routes.onion(turn, last).ok_or(Refused::NoOnion)?;
                 Ok((
                     Target::Onion {
                         address: onion_address(&onion.key),
                         port: SSH_PORT,
                     },
-                    onion.ssh_host_key,
+                    routes.host_keys(&onion.key),
                 ))
             }
             Route::Clearnet => {
@@ -1196,7 +1270,7 @@ impl Client {
                         host: clearnet.host.clone(),
                         port: clearnet.port,
                     },
-                    clearnet.ssh_host_key,
+                    vec![clearnet.ssh_host_key],
                 ))
             }
         }

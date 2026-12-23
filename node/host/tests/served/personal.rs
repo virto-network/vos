@@ -723,7 +723,12 @@ fn a_personal_space_is_claimed_paired_and_its_first_phone_retired() {
     let now = sockets.time();
     let (prepared, pairing) = first
         .group()
-        .pair(heard.device.clone(), heard.key_package.clone(), now)
+        .pair(
+            heard.device.clone(),
+            heard.key_package.clone(),
+            now,
+            memberships::owed(&enrollments),
+        )
         .unwrap();
     for put in opener.hand_over(&pairing).unwrap() {
         leave(&mut sockets, personal, &mut first.sync, &put);
@@ -752,12 +757,13 @@ fn a_personal_space_is_claimed_paired_and_its_first_phone_retired() {
         Opened::Received
     ));
     first.commit(&mut sockets, personal, &prepared);
-    memberships::hold(first.light.store(), &enrollments).unwrap();
     for _ in 0..3 {
         first.read(&mut sockets, personal);
         second.read(&mut sockets, personal);
     }
     assert_eq!(second.group().id(), Some(1), "its add confirmed");
+    let owed = memberships::enrollments(first.light.store()).unwrap();
+    assert_eq!(owed, enrollments, "owed since");
 
     // Its nullifier is recorded at `Homes` as its add is confirmed.
     wait("the second phone's nullifier recorded", || {
@@ -772,7 +778,7 @@ fn a_personal_space_is_claimed_paired_and_its_first_phone_retired() {
         .prove_owner(&first.secret(&CLUB_HANDLE), &call, &owner_kernel)
         .unwrap();
     answer::<u32, CredentialError>(&sockets.credentialed(&call, &proof)).unwrap();
-    memberships::done(first.light.store(), &membership).unwrap();
+    memberships::done(first.light.store(), &enrollments[0]).unwrap();
     let club_identity = membership.identity;
     assert!(
         second

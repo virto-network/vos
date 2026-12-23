@@ -124,10 +124,11 @@ impl Host for Reach {
         });
     }
 
-    fn pin(&self, home: &[u8; 32], onions: &[Onion]) {
+    fn pin(&self, home: &[u8; 32], onions: &[Onion], dropped: &[Onion]) {
         let _entered = self.runtime.enter();
-        self.client
-            .set_space(*home, Routes::new(onions.to_vec(), None, true));
+        let mut routes = Routes::new(onions.to_vec(), None, true);
+        routes.dropped = dropped.to_vec();
+        self.client.set_space(*home, routes);
     }
 
     fn route(&self, space: &[u8; 32], purpose: Purpose) -> Route {

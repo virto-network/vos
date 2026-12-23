@@ -10,7 +10,7 @@ use zeroize::Zeroizing;
 use super::link::Signer;
 use super::{
     Acked, CREDENTIAL_BOOK, Error, Held, Host, Kept, POLL, Paired, Personal, Prompts, answered,
-    failed, secret, store_failed, unreached,
+    failed, secret, unreached,
 };
 use crate::group::{Course, DeviceGroup, Prepared};
 use crate::memberships;
@@ -165,13 +165,10 @@ impl<H: Host> Personal<H> {
             .author(&heard.device.sync)
             .map(|(id, _)| id)
             .ok_or(Error::CommitVoid)?;
-        let owed = memberships::enrollments(held.light.store()).map_err(store_failed)?;
-        for (space, handle) in &heard.handles {
-            let _ = memberships::record(&held.light, CREDENTIAL_BOOK, *space, device, *handle);
-        }
+        let owed = super::members::enrollments_owed(&held)?;
         Ok(Paired {
             device,
-            memberships: owed.len() as u32,
+            memberships: owed.iter().filter(|(of, _)| *of == device).count() as u32,
         })
     }
 
@@ -233,8 +230,12 @@ impl<H: Host> Personal<H> {
                     }
                     let now = self.host.now();
                     let group = held.group.as_mut().ok_or(Error::NoSpace)?;
+                    // The enrollments it is owed ride in the commit: owed
+                    // once it is confirmed, by whichever process of this
+                    // device's reads that.
+                    let owed = memberships::owed(&memberships::plan(&offer.memberships, &heard));
                     let (made, pairing) = group
-                        .pair(heard.device.clone(), heard.key_package.clone(), now)
+                        .pair(heard.device.clone(), heard.key_package.clone(), now, owed)
                         .map_err(failed)?;
                     *prepared = Some(made);
                     for put in opener.hand_over(&pairing).map_err(failed)? {
@@ -255,13 +256,7 @@ impl<H: Host> Personal<H> {
                             }
                             error => error,
                         })?;
-                    let heard = hello.take().ok_or_else(|| failed("no hello"))?;
-                    memberships::hold(
-                        held.light.store(),
-                        &memberships::plan(&offer.memberships, &heard),
-                    )
-                    .map_err(store_failed)?;
-                    return Ok(heard);
+                    return hello.take().ok_or_else(|| failed("no hello"));
                 }
             }
         }

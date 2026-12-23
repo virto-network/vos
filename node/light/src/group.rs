@@ -74,6 +74,7 @@ use zeroize::Zeroize;
 
 use crate::kit::{KitKey, Split};
 use crate::store::{Change, Store, StoreError};
+use crate::sync::Quarantined;
 
 pub use alarm::{Alarm, Remedy, Why, clock};
 pub use archive::Archive;
@@ -121,6 +122,8 @@ const CHAINS: &[u8] = b"g/chain/";
 /// The alarms raised and not yet acknowledged, and how many are kept.
 const ALARMS: &[u8] = b"g/alarms";
 const KEPT_ALARMS: usize = 64;
+/// The devices named for their garbage in an alarm acknowledged.
+const NAMED: &[u8] = b"g/named";
 
 fn chain_key(next: u64) -> Vec<u8> {
     [CHAINS, &next.to_be_bytes()[..]].concat()
@@ -1285,6 +1288,26 @@ impl DeviceGroup {
             .map(|(id, known)| (*id, known.matured.is_some() || known.out))
     }
 
+    /// The devices of the set that wrote the `quarantined` operations, each
+    /// named until the chrome acknowledges it, and once: not one removed
+    /// since, whose later operations are cut off.
+    pub(crate) fn garbage(&self, quarantined: &[Quarantined]) -> Result<Vec<Alarm>, GroupError> {
+        let mut alarms = Vec::new();
+        if quarantined.is_empty() {
+            return Ok(alarms);
+        }
+        let named = named(&self.store)?;
+        for kept in quarantined {
+            if let Some((device, false)) = self.author(&kept.origin.author) {
+                let alarm = Alarm::Garbage { device };
+                if !named.contains(&device) && !alarms.contains(&alarm) {
+                    alarms.push(alarm);
+                }
+            }
+        }
+        Ok(alarms)
+    }
+
     /// The sync keys of the set's devices, removed ones' included.
     pub fn sync_keys(&self) -> Vec<(DeviceId, [u8; 32])> {
         self.state
@@ -1349,6 +1372,7 @@ impl DeviceGroup {
         &mut self,
         effect: Effect,
         r2: Option<[u8; 32]>,
+        owed: Vec<Change>,
         make: impl FnOnce(
             &mut Mls,
             &mut dyn FnMut(&vmls::Commit) -> vmls::Writes,
@@ -1356,6 +1380,7 @@ impl DeviceGroup {
     ) -> Result<Prepared, GroupError> {
         let mut state = self.state.clone();
         let epoch = state.confirmed + 1;
+        let mut owed = Some(owed);
         let mut rows_of = |commit: &vmls::Commit| {
             state.own = Some(Own {
                 epoch,
@@ -1371,6 +1396,7 @@ impl DeviceGroup {
                 r2,
                 index: None,
                 evidenced: false,
+                owed: owed.take().unwrap_or_default(),
             });
             rows(&state, Some(&self.archive))
         };
@@ -1396,6 +1422,15 @@ impl DeviceGroup {
         add: Option<(NewDevice, Vec<u8>)>,
         now: u64,
     ) -> Result<Prepared, GroupError> {
+        self.prepare(add, now, Vec::new())
+    }
+
+    fn prepare(
+        &mut self,
+        add: Option<(NewDevice, Vec<u8>)>,
+        now: u64,
+        owed: Vec<Change>,
+    ) -> Result<Prepared, GroupError> {
         self.ready()?;
         if self.state.set.fresh.is_some() {
             return Err(GroupError::Regroup);
@@ -1420,7 +1455,7 @@ impl DeviceGroup {
             rekey,
         };
         let renewal = self.state.id.and_then(|me| self.renewal_of(me));
-        self.hold(effect, r2, |mls, rows| match &renewal {
+        self.hold(effect, r2, owed, |mls, rows| match &renewal {
             Some(credential) => mls.renew(credential, &packages, &removes, now / 1000, rows),
             None => mls.commit(&packages, &removes, now / 1000, rows),
         })
@@ -1453,18 +1488,23 @@ impl DeviceGroup {
             remove,
             rekey,
         };
-        self.hold(effect, r2, |mls, rows| mls.restart(now / 1000, rows))
+        self.hold(effect, r2, Vec::new(), |mls, rows| {
+            mls.restart(now / 1000, rows)
+        })
     }
 
     /// Pair `device` at `now`: the commit adding it, and what the new
-    /// device needs over the pairing channel.
+    /// device needs over the pairing channel. `owed` is written in the batch
+    /// that confirms the add, whichever process follows the log to it, and
+    /// never for a commit abandoned or void.
     pub fn pair(
         &mut self,
         device: NewDevice,
         key_package: Vec<u8>,
         now: u64,
+        owed: Vec<Change>,
     ) -> Result<(Prepared, Pairing), GroupError> {
-        let prepared = self.commit(Some((device, key_package)), now)?;
+        let prepared = self.prepare(Some((device, key_package)), now, owed)?;
         let pairing = Pairing {
             agent: self.state.agent,
             next: self.state.next,
@@ -1586,15 +1626,29 @@ impl DeviceGroup {
     }
 
     /// The chrome showed `alarms` to the user: they are kept no more. One
-    /// raised again after is kept again.
+    /// raised again after is kept again, but for a device named for its
+    /// garbage, which is named once.
     pub fn acknowledge(&mut self, alarms: &[Alarm]) -> Result<(), GroupError> {
-        let mut kept = stored_alarms(&self.store)?;
-        let before = kept.len();
-        kept.retain(|alarm| !alarms.contains(alarm));
-        if kept.len() != before {
-            self.store
-                .write_group_rows(vec![(ALARMS.to_vec(), Some(kept.encode()))])?;
+        let (shown, kept): (Vec<Alarm>, Vec<Alarm>) = stored_alarms(&self.store)?
+            .into_iter()
+            .partition(|alarm| alarms.contains(alarm));
+        if shown.is_empty() {
+            return Ok(());
         }
+        let mut rows = vec![(ALARMS.to_vec(), Some(kept.encode()))];
+        let garblers: Vec<DeviceId> = shown
+            .iter()
+            .filter_map(|alarm| match alarm {
+                Alarm::Garbage { device } => Some(*device),
+                _ => None,
+            })
+            .collect();
+        if !garblers.is_empty() {
+            let mut named = named(&self.store)?;
+            named.extend(garblers);
+            rows.push((NAMED.to_vec(), Some(named.encode())));
+        }
+        self.store.write_group_rows(rows)?;
         Ok(())
     }
 }
@@ -1607,6 +1661,14 @@ fn stored_alarms(store: &Store) -> Result<Vec<Alarm>, StoreError> {
     Ok(store
         .group_row(ALARMS)?
         .and_then(|bytes| Vec::<Alarm>::decode_exact(&bytes))
+        .unwrap_or_default())
+}
+
+/// The devices [`NAMED`] holds.
+fn named(store: &Store) -> Result<Vec<DeviceId>, StoreError> {
+    Ok(store
+        .group_row(NAMED)?
+        .and_then(|bytes| Vec::<DeviceId>::decode_exact(&bytes))
         .unwrap_or_default())
 }
 

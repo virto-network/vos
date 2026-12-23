@@ -557,8 +557,10 @@ impl Light {
     /// Run `instance`'s held operations this device can run now, in one
     /// batch: each that runs applied as it would have been at its ingest,
     /// each found invalid, or whose author was cut off since, quarantined,
-    /// and the rest held still. An install replays its instance's; a
-    /// fault's operations wait for the next replay.
+    /// and the rest held still. An install replays its instance's; what
+    /// waits for a build that knows its kind, or for a run that does not
+    /// fault, waits for the next replay: the personal space's, each time it
+    /// opens ([`crate::space::Personal::open`]).
     pub fn replay(&self, instance: InstanceId) -> Result<Replayed, Error> {
         let mut writing = self.writing();
         self.replay_held(&mut writing, instance)
@@ -612,6 +614,7 @@ impl Light {
             return Ok(replayed);
         }
         self.room()?;
+        let waiting: Vec<_> = held.iter().map(|kept| kept.why).collect();
         let snapshot = self.store.snapshot();
         let mut merging = Merging::new(self, instance, snapshot, false)?;
         let snapshot = Arc::clone(&merging.snapshot);
@@ -635,8 +638,10 @@ impl Light {
                 replayed.applied.push(kept);
             }
         }
-        // Held again, each rewrote its row: not news.
-        merging.held.clear();
+        // Every one held again as it was: nothing to write.
+        if merging.held.iter().map(|kept| kept.why).eq(waiting) {
+            return Ok(replayed);
+        }
         replayed.quarantined = std::mem::take(&mut merging.quarantined);
         self.store.write_changes(changes)?;
         Ok(replayed)

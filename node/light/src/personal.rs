@@ -699,7 +699,11 @@ impl<'a, L: Link> SealedSync<'a, L> {
                     &caught.alarms,
                 )?);
                 self.light.store().write_group_rows(at)?;
-                caught.absorb(self.light.ingest(instance, nodes, Some(to))?);
+                let ingest = self.light.ingest(instance, nodes, Some(to))?;
+                for alarm in self.group.garbage(&ingest.quarantined)? {
+                    raise(&mut caught.alarms, alarm);
+                }
+                caught.absorb(ingest);
             }
             self.store_watches(&scan, &caught.alarms)?;
             if caught.waiting.is_some() {

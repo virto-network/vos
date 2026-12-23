@@ -201,7 +201,12 @@ fn pair_in(
     let enrollments = memberships::plan(&offer.memberships, &heard);
     let (prepared, pairing) = opener
         .group()
-        .pair(heard.device.clone(), heard.key_package.clone(), home.now())
+        .pair(
+            heard.device.clone(),
+            heard.key_package.clone(),
+            home.now(),
+            memberships::owed(&enrollments),
+        )
         .unwrap();
     let puts = side.hand_over(&pairing).unwrap();
     assert_eq!(
@@ -229,7 +234,6 @@ fn pair_in(
         Opened::Received
     ));
     opener.send(home, &prepared).unwrap();
-    memberships::hold(&opener.store, &enrollments).unwrap();
     (code, enrollments)
 }
 
@@ -313,6 +317,13 @@ fn a_phone_is_paired_through_the_slot_and_reads_at_once() {
     // confirmation owed there.
     assert_eq!(enrollments.len(), 1);
     assert_eq!(enrollments[0].device, handle_of(2, &club()));
+    assert_eq!(enrollments[0].sync, phones[1].keys.sync);
+    let row = memberships::owed(&enrollments).remove(0);
+    let (space, handle) = (club().space, club().handle);
+    let member = handle_of(2, &club()).member;
+    let key = [&b"m/enroll/"[..], &space, &handle, &member];
+    let value = (club(), handle_of(2, &club()), phones[1].keys.sync);
+    assert_eq!(row, (key.concat(), Some(value.encode())), "a stored row");
     assert_eq!(
         memberships::enrollments(&phones[0].store).unwrap(),
         enrollments
@@ -323,7 +334,7 @@ fn a_phone_is_paired_through_the_slot_and_reads_at_once() {
         (handle_of(2, &club()).member, handle_of(2, &club()).owner).encode()
     );
     assert_eq!(call.method, vos_credentials::wire::method::ENROLL_DEVICE.0);
-    memberships::done(&phones[0].store, &club()).unwrap();
+    memberships::done(&phones[0].store, &enrollments[0]).unwrap();
     assert!(
         memberships::enrollments(&phones[0].store)
             .unwrap()
@@ -543,7 +554,12 @@ fn a_pairing_cut_short_is_abandoned_and_paired_again() {
     assert_eq!(enrollments.len(), 1);
     let (_, pairing) = phones[0]
         .group()
-        .pair(heard.device, heard.key_package, home.now())
+        .pair(
+            heard.device,
+            heard.key_package,
+            home.now(),
+            memberships::owed(&enrollments),
+        )
         .unwrap();
     for put in side.hand_over(&pairing).unwrap() {
         leave(&mut home, &phones[0].sync, &put);

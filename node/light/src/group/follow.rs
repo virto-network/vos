@@ -370,8 +370,7 @@ impl DeviceGroup {
         if let Some(own) = &mut self.state.own
             && Some(by) == self.state.id
             && own.index.is_none()
-            && Place::split(&call.arguments)
-                .is_some_and(|(_, arguments)| arguments == own.arguments)
+            && own.made(&call.arguments)
         {
             own.index = Some(index);
         }
@@ -871,16 +870,15 @@ impl DeviceGroup {
                     self.state.rekeyed = Some((pending.epoch, rekey.r_hash));
                     self.state.reseal = false;
                 }
-                // Its epoch is decided: any commit of this device's for it
-                // is void, the swap deleting the held one.
-                if self
+                // Its epoch is decided: this device's commit for it is the
+                // one confirmed or void, the swap deleting the held one.
+                let own = self
                     .state
                     .own
-                    .as_ref()
-                    .is_some_and(|own| own.epoch <= pending.epoch)
-                {
-                    self.state.own = None;
-                }
+                    .take_if(|own| own.epoch <= pending.epoch)
+                    .filter(|own| {
+                        self.state.id == Some(pending.by) && own.made(&pending.arguments)
+                    });
                 self.apply(&pending);
                 for scope in self.archive.scopes.clone() {
                     let key = candidate
@@ -890,7 +888,8 @@ impl DeviceGroup {
                     self.archive.record(pending.epoch, scope, key);
                 }
                 self.note(events);
-                let writes = self.writes(true)?;
+                let mut writes = self.writes(true)?;
+                writes.extend(own.into_iter().flat_map(|own| own.owed));
                 self.mls.swap(*candidate, writes)?;
                 events.push(Event::Confirmed {
                     epoch: pending.epoch,

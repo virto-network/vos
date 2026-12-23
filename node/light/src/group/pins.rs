@@ -160,6 +160,7 @@ fn state() -> State {
             r2: Some([86; 32]),
             index: Some(87),
             evidenced: true,
+            owed: vec![(vec![122], Some(vec![123]))],
         }),
         decided: Some((88, true)),
         course: Course::Stuck {
@@ -235,5 +236,5 @@ fn the_group_state_and_the_pairing_handover_are_pinned() {
     );
 }
 
-const STATE: &str = "f6f57dd723a2f7f6916c3ea24dea0265e0d849dd251a482949f3864567e73099";
+const STATE: &str = "c6834caef3f927a65a15d666cc8992b4811df066e257ba558a16f5ae193a18b0";
 const PAIRING: &str = "4a1b65ce6569747f2db1d319ca93bb70a438f1ef705fc2b09a771760544e40fb";

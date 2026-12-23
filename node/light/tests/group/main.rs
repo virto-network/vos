@@ -19,6 +19,7 @@ use mls_rs::{ExtensionList, ProtocolVersion};
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::InstanceId;
 use vos_light::group::{Alarm, Course, DeviceGroup, Event, Remedy, Why};
+use vos_light::memberships;
 use vos_personal::wire::{
     Attached, Body, Effect, Entry, Overview, PersonalError, Policy, Recorded, Scope, Vote, chain,
     vote_message,
@@ -115,7 +116,7 @@ fn paired_phones_confirm_one_group() {
     let package = DeviceGroup::key_package(&stranger.store, &stranger.keys, home.now()).unwrap();
     let (_, pairing) = phones[0]
         .group()
-        .pair(stranger.keys.clone(), package, home.now())
+        .pair(stranger.keys.clone(), package, home.now(), Vec::new())
         .unwrap();
     assert!(matches!(
         DeviceGroup::join(&stranger.store, stranger.keys.clone(), pairing, Vec::new()),
@@ -505,6 +506,49 @@ fn a_commit_that_is_not_an_admin_call_is_refused() {
             "{events:?}"
         );
     }
+}
+
+/// What a pairing owes the new device is written with its add's
+/// confirmation, never for a commit that voids: one whose evidence never
+/// comes owes nothing, also once another commit is confirmed at its epoch.
+#[test]
+fn a_voided_pairing_owes_nothing() {
+    let (mut home, mut phones) = household(2);
+    let space = [0xc1; 32];
+    let membership = vos_light::pairing::Membership {
+        space,
+        handle: [0xc2; 32],
+        agent: 1,
+        identity: [0xc3; 32],
+        credentials: InstanceId(6),
+    };
+    let rows = memberships::expected(std::slice::from_ref(&membership));
+    let owed = |phone: &Phone| memberships::confirmations(&phone.store).unwrap();
+    let prepared = phones[0].adding(&home, &mut Phone::new(3), rows.clone());
+    let reply = home.call(&phones[0].admin, "commit", prepared.arguments());
+    reply.answer::<vos_personal::wire::Candidacy>().unwrap();
+    settle(&mut home, &mut all(&mut phones));
+    home.pass(policy().confirm_window_ms);
+    phones[1].alive(&mut home);
+    let events = settle(&mut home, &mut all(&mut phones));
+    assert!(events[0].contains(&Event::Voided {
+        epoch: 2,
+        committer: 0,
+        why: Why::Timeout
+    }));
+    assert_eq!(owed(&phones[0]), []);
+    phones[0].update(&mut home).unwrap();
+    settle(&mut home, &mut all(&mut phones));
+    assert_eq!(phones[0].group().confirmed(), 2);
+    assert_eq!(owed(&phones[0]), []);
+
+    let mut third = Phone::new(4);
+    let prepared = phones[0].adding(&home, &mut third, rows);
+    phones[0].send(&mut home, &prepared).unwrap();
+    assert_eq!(owed(&phones[0]), []);
+    phones.push(third);
+    settle(&mut home, &mut all(&mut phones));
+    assert_eq!(owed(&phones[0]), [membership]);
 }
 
 /// B6, the gate: an operation or a commit without valid evidence moves no

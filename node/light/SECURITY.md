@@ -62,12 +62,13 @@ ABI and every freed heap block are searched for the secret by its
 - **What a device does not run, it keeps:** a peer's operation this
   device cannot run yet (a kind its build does not know, a later release
   of the chip than it installed, a run that faults here) is held and
-  replayed by an install; one that is invalid (a frame no device records,
-  a run that fails where its issuing device's was done) is quarantined,
-  never applied, and listed with its author for the chrome
-  (`light-node.md` §2.1, C1). So no node stops the scope's sync, and garbage
-  that opens correctly writes nothing. What a device wrote validly before
-  it was found out stays; the remedy is removing the device.
+  replayed by an install and at each open; one that is invalid (a frame no
+  device records, a run that fails where its issuing device's was done) is
+  quarantined, never applied, and its author named to the user
+  (`Alarm::Garbage`, `light-node.md` §2.1, C1). So no node stops the
+  scope's sync, and garbage that opens correctly writes nothing. What a
+  device wrote validly before it was found out stays; the remedy is
+  removing the device.
 - **Reads filter, never unapply:** an author that equivocated, and one
   the device set removed (cut off one past its node at its frontier, as
   the sealed read finds it), are filtered when a merge field is read,
@@ -442,7 +443,12 @@ not (`light-node.md` §6.2–§6.7).
   sixteen onions, each once) read from the registrar through the pinned
   set replaces it, as unsigned as any answer the gateway relays
   (`light-node.md` §6.1, H5). A gateway could steer a device to onions it
-  controls; the SSH host keys come with the same answer.
+  controls; the SSH host keys come with the same answer. The onions a
+  read no longer names, an onion named with another host key among them,
+  stay pinned beside the new ones for 7 days (`route::OnionSet`), the
+  home's and an enrolled space's alike, so one forged answer does not cut
+  a device off: a connection's last attempt goes to one of them, and an
+  onion pinned with two host keys is accepted under either.
 - **arti's state is the app's:** arti's state and directory cache in the
   app's private directory, made private if missing; arti checks its
   permissions and refuses a directory others may write, and

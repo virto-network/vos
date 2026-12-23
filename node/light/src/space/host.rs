@@ -63,8 +63,9 @@ pub trait Host: Send + Sync + 'static {
     fn prepare(&self, _space: &[u8; 32], _purpose: Purpose) {}
 
     /// The routes of a home, kept under its key `home`
-    /// ([`crate::route::home`]): its `onions`, onion only.
-    fn pin(&self, home: &[u8; 32], onions: &[Onion]);
+    /// ([`crate::route::home`]): its `onions`, and those it named before
+    /// and `dropped` ([`crate::route::Routes::dropped`]), onion only.
+    fn pin(&self, home: &[u8; 32], onions: &[Onion], dropped: &[Onion]);
 
     /// The route a request of `purpose` over the routes kept under `space`
     /// takes now.

@@ -23,11 +23,11 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_api::{Framing, Kind, frame};
 use vos_credentials::wire::{Change, Onion};
-use vos_light::route::{Clearnet, Purpose, Refused, Route, Routes};
+use vos_light::route::{Clearnet, ONIONS_KEPT_MS, OnionSet, Purpose, Refused, Route, Routes};
 use vos_light::testing::ssh::{self, Answer};
 use vos_light::testing::{Held, Seen};
 use vos_light::tor::{
-    Circuit, Client, Config, Dial, Dialing, Error, Registrar, SSH_PORT, Stream, Target,
+    self, Circuit, Client, Config, Dial, Dialing, Error, Registrar, SSH_PORT, Stream, Target,
     onion_address,
 };
 use vos_light::{DeviceError, TreeKeeper, wire};
@@ -497,6 +497,59 @@ async fn a_gateway_whose_host_key_is_not_pinned_is_refused() {
     );
 }
 
+/// After a gateway's host key changes, an onion is pinned with both, the
+/// one a read named and the one it had: its first connection opens
+/// whichever the gateway presents. An onion no longer named takes only the
+/// last of a connection's attempts, and a first contact with one a space
+/// pins is held to its host key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_dropped_onion_never_costs_a_connection_an_attempt() {
+    let gateway = Gateway::new();
+    let client = client(&gateway, config());
+    let mut other = gateway.onion(1);
+    other.ssh_host_key[0] ^= 1;
+    for (at, (named, dropped)) in [(other, gateway.onion(1)), (gateway.onion(1), other)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut routes = Routes::onions(vec![named]);
+        routes.dropped = vec![dropped];
+        client.set_space(space(1), routes);
+        client
+            .request(space(1), Purpose::Member, &query())
+            .await
+            .unwrap();
+        assert_eq!(gateway.dials(), at + 1);
+    }
+
+    let mut routes = Routes::onions(vec![gateway.onion(2), gateway.onion(3)]);
+    routes.dropped = vec![gateway.onion(4)];
+    client.set_space(space(2), routes);
+    gateway.fault(&[Fault::Fail, Fault::Fail]);
+    client
+        .request(space(2), Purpose::Member, &query())
+        .await
+        .unwrap();
+    let dialed = |byte: u8| {
+        let address = onion_address(&[byte; 32]);
+        let to = |seen: &&Seen| matches!(&seen.target, Target::Onion { address: at, .. } if *at == address);
+        gateway.seen().iter().filter(to).count()
+    };
+    assert_eq!([2, 3, 4].map(dialed), [1, 1, 1]);
+    let Target::Onion { address, .. } = &gateway.seen()[4].target else {
+        panic!("a clearnet dial");
+    };
+    assert_eq!(*address, onion_address(&[4; 32]), "the last attempt");
+
+    let (_ours, theirs) = tokio::io::duplex(1024);
+    let to = tor::Gateway::Onion {
+        key: [4; 32],
+        port: 22,
+    };
+    let screens = client.screens(to, theirs).await.unwrap();
+    assert_eq!(screens.ssh_host_keys, [gateway.host_key()]);
+}
+
 /// The gate's refusal: on a clearnet-only path (the space pins no onion,
 /// the user opted it out of Tor), a proven call, a fetch, the feed and the
 /// personal agent's traffic are refused by the client with nothing
@@ -573,7 +626,10 @@ async fn dormant_holds_no_connection_and_sends_nothing() {
         ));
     }
     let (ours, _theirs) = tokio::io::duplex(64);
-    assert!(matches!(client.screens(a, ours).await, Err(Error::Dormant)));
+    assert!(matches!(
+        client.screens(tor::Gateway::Space(a), ours).await,
+        Err(Error::Dormant)
+    ));
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(gateway.dials(), 2);
     assert!(!client.spare_ready(Purpose::Proven));
@@ -634,8 +690,9 @@ async fn s4s_screens_are_carried_over_a_circuit_of_their_own() {
     client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
     client.request(a, Purpose::Member, &query()).await.unwrap();
     let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-    let screens = client.screens_fd(a, theirs.into()).await.unwrap();
-    assert_eq!(screens.ssh_host_key, gateway.host_key());
+    let to = tor::Gateway::Space(a);
+    let screens = client.screens_fd(to, theirs.into()).await.unwrap();
+    assert_eq!(screens.ssh_host_keys, [gateway.host_key()]);
     assert_eq!(screens.route, Route::Onion);
     assert_eq!(screens.onion, Some(onion_address(&gateway.onion(1).key)));
     assert!(client.screens_open());
@@ -690,10 +747,52 @@ async fn s4s_screens_are_carried_over_a_circuit_of_their_own() {
     until(|| gateway.seen()[1].ended).await;
 }
 
+/// A first contact's screens, to an onion no space pins, are the client's
+/// like any other's: over Tor on a circuit of their own, tried again,
+/// counted, no host key pinned; a space's routes changing leaves them, and
+/// going dormant ends them, and refuses the next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_first_contacts_screens_end_when_the_client_goes_dormant() {
+    let gateway = Gateway::new();
+    let client = client(&gateway, config());
+    gateway.faults.lock().unwrap().push_back(Fault::Fail);
+    let key = gateway.onion(5).key;
+    let to = tor::Gateway::Onion { key, port: 2222 };
+    let (_ours, theirs) = tokio::io::duplex(1024);
+    let screens = client.screens(to, theirs).await.unwrap();
+    assert_eq!(screens.ssh_host_keys, [[0; 32]; 0]);
+    assert_eq!(screens.route, Route::Onion);
+    assert_eq!(screens.onion, Some(onion_address(&key)));
+    let seen = gateway.seen();
+    let target = Target::Onion {
+        address: onion_address(&key),
+        port: 2222,
+    };
+    assert_eq!(seen.len(), 2, "the first attempt failed");
+    assert!(seen.iter().all(|seen| seen.target == target));
+    assert_ne!(seen[0].circuit, seen[1].circuit);
+    let hours = client.opened();
+    let last = hours.last().unwrap();
+    let rendezvous = last.foreground.rendezvous() + last.background.rendezvous();
+    assert_eq!(rendezvous, 2);
+    client.set_space(space(1), Routes::onions(vec![gateway.onion(1)]));
+    assert!(client.screens_open());
+    client.set_dormant(true);
+    assert!(!client.screens_open());
+    until(|| gateway.seen()[1].ended).await;
+    let (_ours, theirs) = tokio::io::duplex(1024);
+    assert!(matches!(
+        client.screens(to, theirs).await,
+        Err(Error::Dormant)
+    ));
+    assert_eq!(gateway.dials(), 2);
+}
+
 /// The pinned set is refreshed from the registrar through a fetch of its
-/// own: a usable set replaces it, and the next connection goes to an onion
-/// of the new set; an empty set or one naming an onion twice is refused
-/// and the pinned set kept.
+/// own: a usable set replaces it, the onions it no longer names pinned
+/// beside it their time, and the next connection goes to an onion of the
+/// new pins; an empty set or one naming an onion twice is refused and the
+/// pinned set kept.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_pinned_onion_set_is_refreshed_from_the_registrar() {
     let gateway = Gateway::new();
@@ -704,12 +803,21 @@ async fn the_pinned_onion_set_is_refreshed_from_the_registrar() {
         instance: 1,
         identity: [5; 32],
     };
-    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    let held = OnionSet::new(vec![gateway.onion(1)]);
+    client.set_space(a, Routes::onions(held.named.clone()));
     client.request(a, Purpose::Member, &query()).await.unwrap();
-    let fresh = vec![gateway.onion(7), gateway.onion(8)];
-    *gateway.onions.lock().unwrap() = fresh.clone();
-    assert_eq!(client.refresh_onions(a, &registrar).await.unwrap(), fresh);
-    assert_eq!(client.routes(&a).unwrap().onions, fresh);
+    let named = vec![gateway.onion(7), gateway.onion(8)];
+    *gateway.onions.lock().unwrap() = named.clone();
+    let held = client
+        .refresh_onions(a, &registrar, &held, 1)
+        .await
+        .unwrap();
+    assert_eq!((&held.named, held.until), (&named, 1 + ONIONS_KEPT_MS));
+    let pinned = || {
+        let routes = client.routes(&a).unwrap();
+        (routes.onions, routes.dropped)
+    };
+    assert_eq!(pinned(), (named.clone(), vec![gateway.onion(1)]));
     // The time and the query on one fetch of their own; the member's
     // connection closed with the set it was made from.
     let seen = gateway.seen();
@@ -717,7 +825,7 @@ async fn the_pinned_onion_set_is_refreshed_from_the_registrar() {
     assert_eq!(seen[1].kinds(), [Kind::Time as u16, Kind::Query as u16]);
     until(|| gateway.seen()[0].ended).await;
     client.request(a, Purpose::Member, &query()).await.unwrap();
-    let addresses: Vec<String> = fresh
+    let addresses: Vec<String> = named
         .iter()
         .map(|onion| onion_address(&onion.key))
         .collect();
@@ -728,11 +836,19 @@ async fn the_pinned_onion_set_is_refreshed_from_the_registrar() {
     for bad in [Vec::new(), vec![gateway.onion(9), gateway.onion(9)]] {
         *gateway.onions.lock().unwrap() = bad;
         assert!(matches!(
-            client.refresh_onions(a, &registrar).await,
+            client.refresh_onions(a, &registrar, &held, 2).await,
             Err(Error::Onions)
         ));
-        assert_eq!(client.routes(&a).unwrap().onions, fresh);
+        assert_eq!(pinned(), (named.clone(), vec![gateway.onion(1)]));
     }
+    // Their time over, the next read of the same set leaves them out.
+    *gateway.onions.lock().unwrap() = named.clone();
+    let held = client
+        .refresh_onions(a, &registrar, &held, held.until)
+        .await
+        .unwrap();
+    assert_eq!(held, OnionSet::new(named.clone()));
+    assert_eq!(pinned(), (named, Vec::new()));
     assert_isolated(&gateway.seen());
 }
 
@@ -814,9 +930,12 @@ async fn a_new_screen_session_ends_the_last() {
     let a = space(1);
     client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
     let (first, _first) = tokio::io::duplex(1 << 16);
-    client.screens(a, first).await.unwrap();
+    client.screens(tor::Gateway::Space(a), first).await.unwrap();
     let (second, _second) = tokio::io::duplex(1 << 16);
-    client.screens(a, second).await.unwrap();
+    client
+        .screens(tor::Gateway::Space(a), second)
+        .await
+        .unwrap();
     until(|| gateway.seen()[0].ended).await;
     let seen = gateway.seen();
     assert_eq!(seen.len(), 2);

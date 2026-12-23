@@ -14,8 +14,9 @@
 //! - **held** ([`Hold`]) while this device cannot run it yet: a kind this
 //!   build does not know, a later release of its chip than the one
 //!   installed, or a run that faulted here. A held operation runs at the
-//!   next replay that can run it (an install replays its instance's), so
-//!   devices on different releases converge once they update;
+//!   next replay that can run it (an install replays its instance's, and
+//!   the personal space its chips' each time it opens), so devices on
+//!   different releases converge once they update;
 //! - **quarantined** ([`Quarantine`]) when it is invalid, never applied
 //!   and reported with its author: a frame no device records, a run that
 //!   fails where the issuing device's was done, or an author the device
@@ -204,7 +205,8 @@ impl<W: Copy + vos_agent_abi::Encode + vos_agent_abi::Decode> Kept<W> {
         })
     }
 
-    fn row(&self) -> Vec<u8> {
+    /// Its row's value.
+    pub(crate) fn row(&self) -> Vec<u8> {
         stored(&vos_agent_abi::Encode::encode(&(
             self.origin,
             self.op.encode(),

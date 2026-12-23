@@ -125,11 +125,12 @@ reads none of it.
   §3.6).
 - **Held and quarantined:** an operation the device cannot run yet is held
   (`Hold::Kind`, an unknown kind; `Hold::Release`, a later release;
-  `Hold::Fault`, a faulted run) and replayed at install (`Light::replay`);
-  an invalid one is quarantined, never applied (`Quarantine::Invalid`,
-  `Failed`, `CutOff`), and listed with its author (`Light::held`,
-  `Light::quarantined`). A device writing garbage that opens correctly is
-  quarantined and named; the remedy is removing it (C1).
+  `Hold::Fault`, a faulted run) and replayed at install and each time the
+  personal space opens (`Light::replay`); an invalid one is quarantined,
+  never applied (`Quarantine::Invalid`, `Failed`, `CutOff`), and listed with
+  its author (`Light::held`, `Light::quarantined`). A device writing garbage
+  that opens correctly is quarantined and named to the user
+  (`Alarm::Garbage`); the remedy is removing it (C1).
 - **Disk room:** an install, call, ingest or replay is refused below 64 MiB
   free (`RESERVE_BYTES`, `Error::Full`), nothing written; sync pauses until
   room is freed. Cutoffs, the push queue and the group's writes are exempt,
@@ -1023,9 +1024,9 @@ the offer; the agent identity a claim's kit is sealed to is the answering
 node's word, so the device asks a second node.
 
 **Memberships elsewhere** (`vos_light::memberships`; E2):
-- **In every space but the home, at once:** once the agent took the commit
-  adding B, A holds an `Enrollment` a membership until made or dropped (the
-  user may defer any), and calls each registrar's
+- **In every space but the home, at once:** from the confirmation of the
+  commit adding B, A holds an `Enrollment` a membership until made, dropped
+  or B is removed (the user may defer any), and calls each registrar's
   `enroll_device(member(s_B), owner(s_B))` under `#[msg(credential =
   Owner)]` (one prompt a space), batched over Tor; B then calls
   `confirm_device(member)` under its own owner proof. Those registrars
@@ -1481,7 +1482,9 @@ sign-ins, within 30; each further open session adds its own clock reads.
 
 **The onion set's refresh** is a timed fetch (`Client::fetch_timed`): a
 `Time` and the one `onions` query whose expiry it sets, on one connection.
-A set of one to sixteen distinct onions replaces the pinned one.
+A set of one to sixteen distinct onions replaces the pinned one, the onions
+it no longer names pinned beside it for 7 days (`route::OnionSet`, the
+home's and every enrolled space's).
 
 **Dormant and awake:** awake in the foreground or during a job; dormant
 otherwise (`set_dormant`: every connection closed, arti's
@@ -1491,10 +1494,11 @@ otherwise (`set_dormant`: every connection closed, arti's
 **s4's screens** are carried as bytes between a socketpair's end s4 hands
 over (`screens_fd`, `IVosNode.screens`) and the onion's port 22, on a
 circuit of their own; s4 speaks SSH under a key drawn for the session,
-forwarding no agent, and pins the host key returned; its address bar marks
-"Tor". s4 hands its end over for a gateway a space was enrolled through
-(an opted-out space takes its clearnet port with the enrolled host key); an
-onion no space pins is carried at first contact.
+forwarding no agent, and accepts only a host key returned; its address bar
+marks "Tor". s4 hands its end over for a gateway a space was enrolled
+through (an opted-out space takes its clearnet port with the enrolled host
+key); an onion no space pins is carried at first contact, no host key
+returned (`tor::Gateway::Onion`). Going dormant ends either.
 - A sign-in or payment is proved only for a session `:vos` carries or one
   to an opted-out space (`Gateway.carried`); on the session s4 made to
   enroll, both are refused before any prompt ("reconnect").
