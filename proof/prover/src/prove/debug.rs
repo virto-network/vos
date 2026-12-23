@@ -11,15 +11,16 @@ use crate::side_note::SideNote;
 /// Panics at the first row of `components`' traces that breaks a
 /// constraint, naming both (`row #X, constraint #Y`): what a prove refused
 /// with `ConstraintsNotSatisfied` calls for. The relations are drawn from
-/// an empty transcript, and the claimed sums are printed, not checked.
+/// an empty transcript. Each chip's claimed sum is held to its own rows and
+/// printed; whether the sums cancel is not checked.
 pub fn debug_assert_constraints_explicit(
     side_note: &mut SideNote,
     components: &[&dyn MachineProverComponent],
 ) {
     let mut channel = Blake2sM31Channel::default();
     let mut relations = AllLookupElements::default();
-    // Every trace before any fraction: a table's multiplicities count the
-    // rows of the chips before it.
+    // In the chips' order: a table counts the lookups of the traces made
+    // before its own.
     let mut traces = Vec::with_capacity(components.len());
     for chip in components {
         chip.draw_lookup_elements(&mut relations, channel.as_ref_channel());

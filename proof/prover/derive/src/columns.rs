@@ -125,17 +125,17 @@ fn text(meta: &Meta) -> Result<String> {
     }
 }
 
-/// The positive number in `name = number`.
+/// The number of columns in `name = number`, a byte's.
 fn count(meta: &Meta) -> Result<usize> {
-    let refused = || Error::new_spanned(meta, "takes how many columns, one at least");
+    let refused = || Error::new_spanned(meta, "takes how many columns, 1 to 255");
     let Meta::NameValue(given) = meta else {
         return Err(refused());
     };
     let Lit::Int(number) = &given.lit else {
         return Err(refused());
     };
-    match number.base10_parse::<u8>()? {
-        0 => Err(refused()),
-        number => Ok(number.into()),
+    match number.base10_parse() {
+        Ok(number @ 1u8..) => Ok(number.into()),
+        _ => Err(refused()),
     }
 }

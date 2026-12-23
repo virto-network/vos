@@ -164,3 +164,19 @@ pub fn proof_format(proof: &Proof) -> Result<&'static Format, Malformed> {
 mod query_replay_tests;
 #[cfg(test)]
 mod transcript_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claimed_sums_that_do_not_cancel_are_refused() {
+        let sum = |value| SecureField::from_u32_unchecked(value, 3, 5, 7);
+        assert!(check_balance(&[]).is_ok());
+        assert!(check_balance(&[sum(1), sum(2), -(sum(1) + sum(2))]).is_ok());
+        for sums in [&[sum(1)][..], &[sum(1), sum(1)], &[sum(2), -sum(1)]] {
+            let refusal = check_balance(sums).unwrap_err().to_string();
+            assert!(refusal.contains("do not cancel"), "{refusal}");
+        }
+    }
+}
