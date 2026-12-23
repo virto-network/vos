@@ -135,7 +135,7 @@ pub fn kit(tree: &Tree) -> Result<BTreeMap<String, Vec<u8>>, KitError> {
         "# The VOS verifier kit: the crates a venue links to judge VOS".to_string(),
         "# statements, the golden fixtures and the conformance vectors, vendored".to_string(),
         "# by `vos-kit vendor`. Every file here is generated: change it in VOS".to_string(),
-        "# and vendor again. VOS's `vos-sync.sh <this directory> <tag>` checks".to_string(),
+        "# and vendor again. VOS's `vos-sync.nu <this directory> <tag>` checks".to_string(),
         "# it against the commit below.".to_string(),
         "#".to_string(),
         "# Licence: the GPL-3.0-or-later (`LICENSE-GPL-3.0`) covers the five".to_string(),

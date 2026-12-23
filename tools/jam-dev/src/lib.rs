@@ -8,7 +8,7 @@
 //! with extrinsics, and a JAM statements service's client. [`JamVenue`] is
 //! that service as a node's venue (`vos_venue::VenueClient`), which the
 //! end to end on chain anchors and submits at. The `vos-jam-dev` binary
-//! runs the recipes' testnets (`testnet.sh`).
+//! runs the recipes' testnets (`testnet.nu`).
 
 pub mod live;
 pub mod venue;

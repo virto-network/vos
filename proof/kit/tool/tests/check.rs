@@ -2,7 +2,8 @@
 //! The sync check's own test (`just check-kit`), on a scratch clone of VOS
 //! with a test tag at `VOS_KIT_REV` (default `HEAD`):
 //! - a kit vendored at the tag syncs, by `vos-kit` and by the consumer's
-//!   bootstrap `vos-sync.sh` given the tag it expects; a kit vendored at
+//!   bootstrap `vos-sync.nu` given the tag it expects, its paths absolute
+//!   or relative to the consumer's directory; a kit vendored at
 //!   another tag syncs by `vos-kit` and is refused by the bootstrap given
 //!   the first;
 //! - a fixture the conformance vectors do not describe (a byte of the wrap
@@ -89,15 +90,21 @@ impl Check {
     }
 
     fn bootstrap(&self, kit: &Path, expected: &str) -> Output {
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vos-sync.sh");
-        Command::new("bash")
+        self.bootstrap_in(Path::new("."), kit, expected, &self.clone)
+    }
+
+    /// The bootstrap run in `dir`.
+    fn bootstrap_in(&self, dir: &Path, kit: &Path, expected: &str, clone: &Path) -> Output {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vos-sync.nu");
+        Command::new("nu")
+            .current_dir(dir)
             .arg(script)
             .arg(kit)
             .arg(expected)
-            .arg(&self.clone)
+            .arg(clone)
             .env("VOS_SYNC_SCRATCH", self.scratch.join("work"))
             .output()
-            .expect("bash")
+            .expect("nu")
     }
 
     fn copy(&self, kit: &Path) -> PathBuf {
@@ -220,6 +227,11 @@ fn the_sync_refuses_every_kit_but_the_tags() {
     accepted(
         &check.bootstrap(&kit, TAG),
         "a kit vendored at a tag, by the bootstrap",
+    );
+    let relative = |path: &Path| PathBuf::from(path.file_name().unwrap());
+    accepted(
+        &check.bootstrap_in(&scratch, &relative(&kit), TAG, &relative(&clone)),
+        "a kit vendored at a tag, by the bootstrap from its directory",
     );
 
     // A kit of another tag is VOS's there, and not the tag the consumer

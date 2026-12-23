@@ -85,13 +85,13 @@ it; its file list is `proof/kit/tool/src/kit.rs`.
   differs from its commit; no sync accepts such a kit, nor one naming no
   tag.
 - **The sync check never trusts the kit's own tool,** which a change to
-  the kit could replace. The consumer copies `proof/kit/vos-sync.sh` from
+  the kit could replace. The consumer copies `proof/kit/vos-sync.nu` from
   the tag into its own tree outside the kit, under its own review (e.g.
-  `scripts/vos-sync.sh`), beside the tag it expects (e.g.
-  `scripts/vos-verifier.tag`), and runs it in CI:
+  `scripts/vos-sync.nu`), beside the tag it expects (e.g.
+  `scripts/vos-verifier.tag`), and runs it in CI, which needs nu:
 
   ```
-  scripts/vos-sync.sh vendor/vos-verifier "$(cat scripts/vos-verifier.tag)" [<a local VOS clone>]
+  nu scripts/vos-sync.nu vendor/vos-verifier "$(cat scripts/vos-verifier.tag)" [<a local VOS clone>]
   ```
 
   The script pins VOS's canonical repository, clones it bare without blobs

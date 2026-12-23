@@ -1,5 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env nu
 # Formatting before each commit. Skip in emergencies with `git commit --no-verify`.
 # Install with `just install-hooks`.
-set -e
-just fmt-check
+^just fmt-check

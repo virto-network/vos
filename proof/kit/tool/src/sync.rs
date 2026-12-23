@@ -119,7 +119,7 @@ fn vendor_at(
     // build by its path relative to itself, so in a shared one a binary
     // built from other sources (a kit's own tool) can pass as this one,
     // fresh. `VOS_KIT_TARGET_DIR` names one the caller keeps for this
-    // commit's tool alone (`vos-sync.sh`'s, VOS's own test's).
+    // commit's tool alone (`vos-sync.nu`'s, VOS's own test's).
     let target = std::env::var_os("VOS_KIT_TARGET_DIR")
         .map_or_else(|| scratch.join("target"), PathBuf::from);
     command
