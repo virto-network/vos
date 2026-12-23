@@ -664,14 +664,6 @@ impl Light {
         scope.outbox().map_err(Error::Scope)
     }
 
-    /// Mark local nodes of `instance`'s scope pushed: each `(author, seq)`
-    /// and its author's earlier nodes.
-    pub fn pushed(&self, instance: InstanceId, nodes: &[(Author, u64)]) -> Result<(), Error> {
-        let mut writing = self.writing();
-        let scope = self.scope(&mut writing, instance)?;
-        Ok(scope.pushed(nodes)?)
-    }
-
     /// The position of the agent's feed `instance`'s scope was read to:
     /// none before its first page.
     pub fn cursor(&self, instance: InstanceId) -> Result<Option<u64>, Error> {
@@ -689,40 +681,28 @@ impl Light {
             .collect()
     }
 
-    /// Queue each `(seq, queued)` for `instance`'s local node `seq`, in one
-    /// synced batch: written before they are sent, so a retry after a crash
-    /// sends the same bytes.
+    /// Queue each `(seq, queued)` for `instance`'s local node `seq`, which
+    /// its outbox must hold, in one synced batch: written before they are
+    /// sent, so a retry after a crash sends the same bytes.
     pub fn enqueue(&self, instance: InstanceId, queued: &[(u64, Queued)]) -> Result<(), Error> {
         let _writing = self.writing();
-        let rows = queued
-            .iter()
-            .map(|(seq, queued)| (*seq, Some(queued.encode())));
+        let rows = queued.iter().map(|(seq, queued)| (*seq, queued.encode()));
         Ok(self.store.write_queue(instance, rows)?)
     }
 
-    /// The agent took `instance`'s local nodes `seqs`: they and their
-    /// author's earlier nodes are pushed, and their queued envelopes
-    /// deleted, in one batch. A node no longer in the outbox only leaves
-    /// the queue.
-    pub fn sent(&self, instance: InstanceId, seqs: &[u64]) -> Result<(), Error> {
-        let Some(last) = seqs.iter().max().copied() else {
-            return Ok(());
-        };
+    /// The agent took `instance`'s local nodes up to `last`: they leave the
+    /// outbox, and their envelopes the queue, in one batch, so what
+    /// [`Light::enqueue`] queued has its node in the outbox while it is
+    /// queued.
+    pub fn sent(&self, instance: InstanceId, last: u64) -> Result<(), Error> {
         let mut writing = self.writing();
         let author = self.author();
         let scope = self.scope(&mut writing, instance)?;
-        let outgoing = scope
-            .outbox()
-            .map_err(Error::Scope)?
-            .iter()
-            .any(|node| node.author == author && node.seq <= last);
-        if !outgoing {
-            return Ok(self
-                .store
-                .write_queue(instance, seqs.iter().map(|seq| (*seq, None)))?);
-        }
-        for seq in seqs {
-            let (meta, key) = self.store.queue_key(instance, *seq);
+        for (seq, _) in self.store.queued(instance)? {
+            if seq > last {
+                break;
+            }
+            let (meta, key) = self.store.queue_key(instance, seq);
             scope.store_mut().stage(meta, &key, None);
         }
         let pushed = scope.pushed(&[(author, last)]);

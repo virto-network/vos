@@ -495,16 +495,7 @@ impl<'a, L: Link> SealedSync<'a, L> {
             .filter(|node| node.author == author)
             .map(|node| (node.seq, node.bytes))
             .collect();
-        let mut queued: BTreeMap<u64, Queued> = BTreeMap::new();
-        let mut leftover = Vec::new();
-        for (seq, entry) in self.light.queued(instance)? {
-            if nodes.contains_key(&seq) {
-                queued.insert(seq, entry);
-            } else {
-                leftover.push(seq);
-            }
-        }
-        self.light.sent(instance, &leftover)?;
+        let mut queued: BTreeMap<u64, Queued> = self.light.queued(instance)?.into_iter().collect();
         // A node no envelope holds stays local, and so do the nodes after
         // it: those before it are pushed, then the error.
         let mut fresh = Vec::new();
@@ -549,7 +540,9 @@ impl<'a, L: Link> SealedSync<'a, L> {
                 }
             }
             self.record_own(scope, &own, None)?;
-            self.light.sent(instance, &taken)?;
+            if let Some(last) = taken.last() {
+                self.light.sent(instance, *last)?;
+            }
             at += taken.len();
             match stop {
                 None => {}

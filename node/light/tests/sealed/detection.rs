@@ -244,10 +244,7 @@ pub(super) fn sealed_by(
 ) -> Vec<u8> {
     set(&phone.light, instance, 99, value);
     let node = phone.light.outbox(instance).unwrap().pop().unwrap();
-    phone
-        .light
-        .pushed(instance, &[(node.author, node.seq)])
-        .unwrap();
+    phone.light.sent(instance, node.seq).unwrap();
     let mut node = node.bytes;
     edit(&mut node);
     seal_node(phone, instance, key, epoch, node)

@@ -15,7 +15,7 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_light::release::{self, Package};
 use vos_light::sync::{Call, Hold, Op};
-use vos_light::{Config, Error, Light};
+use vos_light::{Config, Error, Light, Queued};
 use vos_testkit::programs;
 
 use common::device::{Device, cid, node, open};
@@ -229,6 +229,41 @@ fn two_devices_exchange_nodes_and_converge() {
     let state = state(&phone);
     assert!(!state.items.contains(&4));
     assert!(state.titles.contains(&(2, "settled".into())));
+}
+
+/// What the agent took leaves the outbox and the push queue together, with
+/// everything before it, whatever is queued; both are as they were after the
+/// store opens again.
+#[test]
+fn what_the_agent_took_leaves_the_outbox_and_the_queue() {
+    let (agent, notes) = (common::agent(), common::notes());
+    let mut device = Device::new(agent, NOTES, notes);
+    for item in 0..4u64 {
+        device.done("add", item.encode());
+    }
+    let waiting = |device: &Device| {
+        let outbox = device.light.outbox(NOTES).unwrap();
+        let queued = device.light.queued(NOTES).unwrap();
+        (
+            outbox.iter().map(|node| node.seq).collect::<Vec<_>>(),
+            queued.into_iter().map(|(seq, _)| seq).collect::<Vec<_>>(),
+        )
+    };
+    let (all, none) = waiting(&device);
+    assert_eq!((all.len(), none.len()), (4, 0));
+    let sealed = |seq: &u64| {
+        let envelope = vec![*seq as u8];
+        (*seq, Queued { epoch: 1, envelope })
+    };
+    let first: Vec<_> = all[..3].iter().map(sealed).collect();
+    device.light.enqueue(NOTES, &first).unwrap();
+    device.light.sent(NOTES, all[1]).unwrap();
+    let left = (all[2..].to_vec(), all[2..3].to_vec());
+    assert_eq!(waiting(&device), left);
+    device = device.reopen(agent, Config::default());
+    assert_eq!(waiting(&device), left);
+    device.light.sent(NOTES, all[3]).unwrap();
+    assert_eq!(waiting(&device), (Vec::new(), Vec::new()));
 }
 
 /// Operations delivered to three devices in different orders, each a few

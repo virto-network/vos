@@ -326,20 +326,16 @@ impl Store {
         Ok(queued)
     }
 
-    /// Write `instance`'s queue rows, synced: each node's sealed envelope,
-    /// or (`None`) its deletion.
+    /// Write `instance`'s queue rows, synced: each node's sealed envelope.
     pub(crate) fn write_queue(
         &self,
         instance: InstanceId,
-        rows: impl IntoIterator<Item = (u64, Option<Vec<u8>>)>,
+        rows: impl IntoIterator<Item = (u64, Vec<u8>)>,
     ) -> Result<(), StoreError> {
         let mut batch = self.0.db.batch();
         for (seq, value) in rows {
             let (meta, key) = self.queue_key(instance, seq);
-            match value {
-                Some(value) => batch.insert(meta, key, value),
-                None => batch.remove(meta, key),
-            }
+            batch.insert(meta, key, value);
         }
         Ok(batch.durability(Some(PersistMode::SyncAll)).commit()?)
     }
