@@ -522,42 +522,26 @@ impl DeviceGroup {
         ungrouped(store)?;
         let archive = store.archive()?;
         let state = State {
-            agent,
-            me: me.clone(),
             id: Some(0),
-            next: 0,
-            chain: [0; 32],
-            floor: 0,
-            time: 0,
             calls: vec![now],
-            confirmed: 0,
-            offset: 0,
-            policy: Policy::DEFAULT,
             devices: vec![(0, Known::new(me.clone(), now))],
             set: Set {
                 kit,
                 ..Set::default()
             },
-            pending: None,
-            passing: None,
-            own: None,
-            decided: None,
-            course: Course::Following,
-            recovery: None,
-            rekeyed: None,
-            made: Vec::new(),
-            sent: Vec::new(),
-            reseal: false,
-            views: Vec::new(),
-            ahead: None,
-            assigned: None,
-            leaving: false,
+            ..State::new(agent, me)
         };
-        let mut mls = Mls::open(mls_namespace(store), &credential(&me))?;
-        mls.create(now / 1000, rows(&state, None))?;
+        let mut group = Self::over(store, state, archive)?;
+        group.mls.create(now / 1000, rows(&group.state, None))?;
+        Ok(group)
+    }
+
+    /// The group `state` is of, over `store`'s MLS state and with its
+    /// `archive`.
+    fn over(store: &Store, state: State, archive: Archive) -> Result<Self, GroupError> {
         Ok(Self {
             store: store.clone(),
-            mls,
+            mls: Mls::open(mls_namespace(store), &credential(&state.me))?,
             state,
             archive,
             processed: None,
@@ -616,47 +600,24 @@ impl DeviceGroup {
             archive,
         } = pairing;
         let state = State {
-            agent,
-            me: me.clone(),
-            id: None,
             next,
             chain,
             floor,
             time,
-            calls: Vec::new(),
             confirmed,
             offset,
             policy,
             devices,
             set,
-            pending: None,
-            passing: None,
-            own: None,
-            decided: None,
-            course: Course::Following,
             recovery,
-            rekeyed: None,
-            made: Vec::new(),
-            sent: Vec::new(),
-            reseal: false,
-            views: Vec::new(),
-            ahead: None,
             assigned,
-            leaving: false,
+            ..State::new(agent, me)
         };
-        let mut mls = Mls::open(mls_namespace(store), &credential(&me))?;
-        let mut writes = rows(&state, Some(&archive));
+        let mut group = Self::over(store, state, archive)?;
+        let mut writes = rows(&group.state, Some(&group.archive));
         writes.extend(extra);
-        mls.write(writes)?;
-        Ok(Self {
-            store: store.clone(),
-            mls,
-            state,
-            archive,
-            processed: None,
-            chains: Vec::new(),
-            raised: Vec::new(),
-        })
+        group.mls.write(writes)?;
+        Ok(group)
     }
 
     /// The group of the device a matured restore added alone, from what it
@@ -704,8 +665,6 @@ impl DeviceGroup {
             devices.push((view.id, known));
         }
         let state = State {
-            agent,
-            me: me.clone(),
             id: Some(id),
             next: read.next,
             chain: read.chain,
@@ -721,36 +680,18 @@ impl DeviceGroup {
                 owed,
                 ..Set::default()
             },
-            pending: None,
-            passing: None,
-            own: None,
-            decided: None,
-            course: Course::Following,
             recovery: Some(Named {
                 since,
                 hash: read.r_hash,
                 by_kit: false,
             }),
-            rekeyed: None,
-            made: Vec::new(),
-            sent: Vec::new(),
-            reseal: false,
-            views: Vec::new(),
-            ahead: None,
             assigned: Some(0),
-            leaving: false,
+            ..State::new(agent, me)
         };
-        let mut mls = Mls::open(mls_namespace(store), &credential(&me))?;
-        mls.create(read.time / 1000, rows(&state, Some(&archive)))?;
-        Ok(Self {
-            store: store.clone(),
-            mls,
-            state,
-            archive,
-            processed: None,
-            chains: Vec::new(),
-            raised: Vec::new(),
-        })
+        let mut group = Self::over(store, state, archive)?;
+        let writes = rows(&group.state, Some(&group.archive));
+        group.mls.create(read.time / 1000, writes)?;
+        Ok(group)
     }
 
     /// The store's device group, if it has one.
@@ -759,16 +700,7 @@ impl DeviceGroup {
             return Ok(None);
         };
         let state = State::decode_exact(&bytes).ok_or(StoreError::Corrupt)?;
-        let mls = Mls::open(mls_namespace(store), &credential(&state.me))?;
-        Ok(Some(Self {
-            store: store.clone(),
-            mls,
-            archive: store.archive()?,
-            state,
-            processed: None,
-            chains: Vec::new(),
-            raised: Vec::new(),
-        }))
+        Self::over(store, state, store.archive()?).map(Some)
     }
 
     /// The device's number in the device set, once its add is confirmed.

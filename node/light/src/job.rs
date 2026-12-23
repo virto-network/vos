@@ -352,8 +352,17 @@ pub fn run<L: Control>(
     instances: &[InstanceId],
     now: u64,
 ) -> Result<Pass, Stopped<L::Error>> {
-    let mut pass = Pass::default();
-    let done = passing(light, group, link, instances, now, &mut pass);
+    let mut running = Running {
+        light,
+        group,
+        link,
+        instances,
+        pass: Pass::default(),
+    };
+    let done = running.run(now);
+    let Running {
+        group, mut pass, ..
+    } = running;
     pass.course = group.course();
     pass.operations = group.operations();
     pass.commit = owed_commit(group);
@@ -411,77 +420,268 @@ pub fn owed_commit(group: &DeviceGroup) -> Option<Commit> {
     }
 }
 
-fn passing<L: Control>(
-    light: &Light,
-    group: &mut DeviceGroup,
-    link: &mut L,
-    instances: &[InstanceId],
-    now: u64,
-    pass: &mut Pass,
-) -> Result<(), SyncError<L::Error>> {
-    onion(link)?;
-    // The reads that follow the log's when it asks for no post, asked
-    // with it: a device out or stuck reads the log alone first.
-    if group.course() == group::Course::Following {
-        link.ahead(&[Read::Log(group.cursor()), Read::Overview, Read::Devices]);
-    }
-    follow(light, group, link, pass)?;
-    if group.course() == group::Course::Out {
-        return Ok(());
-    }
-    let mut overview = head(group, link)?;
-    if pass.posts == 0 && due(group, &overview, now) {
-        // A quiet home's reads are at its last batch's time, and what fell
-        // due since is settled by a call alone: a wake, then the log again
-        // for what it settled.
-        wake(link)?;
-        follow(light, group, link, pass)?;
-        if group.course() == group::Course::Out {
-            return Ok(());
-        }
-        overview = head(group, link)?;
-    }
-    for alarm in group.head(overview.next, overview.chain)? {
-        pass.raise(alarm);
-    }
-    if group.cursor() < overview.next && group.course() != group::Course::Out {
-        // A head past what was read: read on, and the head again must be
-        // reached ([`Alarm::Unserved`]).
-        follow(light, group, link, pass)?;
-        if group.course() == group::Course::Out {
-            return Ok(());
-        }
-        overview = head(group, link)?;
-        for alarm in group.head(overview.next, overview.chain)? {
-            pass.raise(alarm);
-        }
-    }
-    pass.at = overview.at;
-    if let Some(alarm) = group::clock(now, overview.at) {
-        pass.raise(alarm);
-    }
-    if group.course() == group::Course::Following {
-        sealed(light, group, link, instances, pass)?;
-    }
-    pass.seen = answer(link.devices())?
-        .into_iter()
-        .map(|view| (view.id, view.seen))
-        .collect();
-    Ok(())
+/// A pass under way, and what it found so far.
+struct Running<'a, L> {
+    light: &'a Light,
+    group: &'a mut DeviceGroup,
+    link: &'a mut L,
+    instances: &'a [InstanceId],
+    pass: Pass,
 }
 
-/// The agent's overview, read again once if it names a head short of the
-/// log this device read: an overview asked beside a log page may be
-/// answered from before that page's last entry, which is no rollback; one
-/// read after the log is the agent's word.
-fn head<L: Control>(group: &DeviceGroup, link: &mut L) -> Result<Overview, SyncError<L::Error>> {
-    onion(link)?;
-    let overview = answer(link.overview())?;
-    if overview.next >= group.cursor() {
-        return Ok(overview);
+impl<L: Control> Running<'_, L> {
+    fn run(&mut self, now: u64) -> Result<(), SyncError<L::Error>> {
+        onion(self.link)?;
+        // The reads that follow the log's when it asks for no post, asked
+        // with it: a device out or stuck reads the log alone first.
+        if self.group.course() == group::Course::Following {
+            let log = Read::Log(self.group.cursor());
+            self.link.ahead(&[log, Read::Overview, Read::Devices]);
+        }
+        self.follow()?;
+        if self.out() {
+            return Ok(());
+        }
+        let mut overview = self.head()?;
+        if self.pass.posts == 0 && due(self.group, &overview, now) {
+            // A quiet home's reads are at its last batch's time, and what
+            // fell due since is settled by a call alone: a wake, then the
+            // log again for what it settled.
+            wake(self.link)?;
+            self.follow()?;
+            if self.out() {
+                return Ok(());
+            }
+            overview = self.head()?;
+        }
+        self.check(&overview)?;
+        if self.group.cursor() < overview.next && !self.out() {
+            // A head past what was read: read on, and the head again must
+            // be reached ([`Alarm::Unserved`]).
+            self.follow()?;
+            if self.out() {
+                return Ok(());
+            }
+            overview = self.head()?;
+            self.check(&overview)?;
+        }
+        self.pass.at = overview.at;
+        if let Some(alarm) = group::clock(now, overview.at) {
+            self.pass.raise(alarm);
+        }
+        if self.group.course() == group::Course::Following {
+            self.sealed()?;
+        }
+        let views = answer(self.link.devices())?;
+        self.pass.seen = views.into_iter().map(|view| (view.id, view.seen)).collect();
+        Ok(())
     }
-    onion(link)?;
-    answer(link.overview())
+
+    /// Whether the device is out of the group.
+    fn out(&self) -> bool {
+        self.group.course() == group::Course::Out
+    }
+
+    /// The agent's overview, read again once if it names a head short of
+    /// the log this device read: an overview asked beside a log page may be
+    /// answered from before that page's last entry, which is no rollback;
+    /// one read after the log is the agent's word.
+    fn head(&mut self) -> Result<Overview, SyncError<L::Error>> {
+        onion(self.link)?;
+        let overview = answer(self.link.overview())?;
+        if overview.next >= self.group.cursor() {
+            return Ok(overview);
+        }
+        onion(self.link)?;
+        answer(self.link.overview())
+    }
+
+    /// The head `overview` names, held to the log this device read.
+    fn check(&mut self, overview: &Overview) -> Result<(), SyncError<L::Error>> {
+        for alarm in self.group.head(overview.next, overview.chain)? {
+            self.pass.raise(alarm);
+        }
+        Ok(())
+    }
+
+    /// The sealed sync of the pass's instances.
+    fn sync(&mut self) -> Result<SealedSync<'_, L>, SyncError<L::Error>> {
+        SealedSync::new(self.light, self.group, self.link, self.instances.to_vec())
+    }
+
+    /// The scopes pushed and read, the archive and the recovery envelopes
+    /// kept, and one own push audited.
+    fn sealed(&mut self) -> Result<(), SyncError<L::Error>> {
+        // Every scope's first page asked at once: a push drops its own
+        // scope's alone, so the others' are taken in their turn.
+        let pages = self.sync()?.first_pages()?;
+        let reads: Vec<Read> = pages
+            .into_iter()
+            .map(|(scope, position)| Read::Since(scope, position))
+            .collect();
+        self.link.ahead(&reads);
+        for instance in self.instances {
+            self.scope(*instance)?;
+        }
+        self.keep()?;
+        for instance in self.instances {
+            let audited = self.sync()?.audit(*instance, AUDIT_SAMPLE)?;
+            for alarm in audited.alarms {
+                self.pass.raise(alarm);
+            }
+        }
+        Ok(())
+    }
+
+    /// Read the log from the cursor to its head and act on it, posting what
+    /// it asks for until it asks for nothing.
+    fn follow(&mut self) -> Result<(), SyncError<L::Error>> {
+        for _ in 0..ROUNDS {
+            let entries = log(self.link, self.group.cursor())?;
+            self.pass.entries += entries.len();
+            for (index, entry) in &entries {
+                if matches!(entry.body, Body::Operation { .. }) {
+                    self.pass.taken.retain(|(taken, _)| taken != index);
+                    self.pass.taken.push((*index, entry.at));
+                }
+            }
+            let mut posted = false;
+            let mut events = self.group.follow(entries)?;
+            // `alive` first: a later post refused stops the pass.
+            events.sort_by_key(|event| *event != Event::Alive);
+            for event in events {
+                let Some(post) = self.act(event) else {
+                    continue;
+                };
+                // A device out has no voice: what it read is kept, and its
+                // removal's refusals are not asked for.
+                if self.out() {
+                    continue;
+                }
+                // Taken before (a kill between the post and its answer), or
+                // its candidate decided meanwhile: the log says which, read
+                // on. An evidence refused does not stop the pass: each posts
+                // it until the log holds it, or holds its operation
+                // cancelled.
+                match (post_settled(self.link, &post), &post) {
+                    (Ok(Some(at)), _) => {
+                        self.group.called(at);
+                        self.pass.posts += 1;
+                    }
+                    (Ok(None), _) => {}
+                    (Err(SyncError::Refused(_)), Post::Evidence(evidence)) => {
+                        self.pass.refused.push(evidence.index);
+                        continue;
+                    }
+                    (Err(error), _) => return Err(error),
+                }
+                posted = true;
+            }
+            if !posted || self.out() {
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    /// What `event` has the device post, or nothing once the pass holds it.
+    fn act(&mut self, event: Event) -> Option<Post> {
+        Some(match event {
+            Event::Vote {
+                epoch,
+                vote,
+                message,
+            } => {
+                let signature = self.light.sync_key().sign(&message).to_bytes();
+                match vote {
+                    Vote::Confirm(h) => Post::Confirm {
+                        epoch,
+                        h,
+                        signature,
+                    },
+                    Vote::Nack => Post::Nack { epoch, signature },
+                }
+            }
+            // One refused already waits for the next pass.
+            Event::Evidence(evidence) if self.pass.refused.contains(&evidence.index) => {
+                return None;
+            }
+            Event::Evidence(evidence) => Post::Evidence(evidence),
+            Event::Alive => {
+                self.pass.alive = true;
+                let open = self.group.operations();
+                let restore = open
+                    .iter()
+                    .find(|open| matches!(open.op, Op::Restore { .. }));
+                self.pass.restore = restore.map(|open| open.index).or(self.pass.restore);
+                Post::Alive
+            }
+            Event::Alarm(alarm) => {
+                self.pass.raise(alarm);
+                return None;
+            }
+            other => {
+                if !self.pass.events.contains(&other) {
+                    self.pass.events.push(other);
+                }
+                return None;
+            }
+        })
+    }
+
+    /// Push `instance`'s scope and read it by its cursor, following the log
+    /// or reading the archive where either waits for it.
+    fn scope(&mut self, instance: InstanceId) -> Result<(), SyncError<L::Error>> {
+        let pushing = self.sync()?.push(instance)?;
+        self.pass.pushed += pushing.pushed.len();
+        if pushing.stale.is_some() {
+            self.follow()?;
+            let again = self.sync()?.push(instance)?;
+            self.pass.pushed += again.pushed.len();
+        }
+        let mut waiting = None;
+        let mut withheld = false;
+        for _ in 0..READINGS {
+            let caught = self.sync()?.catch_up(instance)?;
+            self.pass.envelopes += caught.envelopes;
+            self.pass.bytes += caught.bytes;
+            for alarm in caught.alarms {
+                self.pass.raise(alarm);
+            }
+            waiting = caught.waiting;
+            match waiting {
+                None => break,
+                Some(Waiting::Epoch(_)) => self.follow()?,
+                Some(Waiting::Key(_)) => {
+                    self.sync()?.archive()?;
+                }
+                // Read again once: a page withheld twice waits for the next
+                // pass.
+                Some(Waiting::Withheld(_)) if withheld => break,
+                Some(Waiting::Withheld(_)) => withheld = true,
+            }
+        }
+        if let Some(waiting) = waiting {
+            self.pass.waiting.push((instance, waiting));
+        }
+        Ok(())
+    }
+
+    /// Keep the archive and the recovery envelopes, following the log where
+    /// a push of either is stale.
+    fn keep(&mut self) -> Result<(), SyncError<L::Error>> {
+        for _ in 0..2 {
+            let mut sync = self.sync()?;
+            let archive = sync.archive()?;
+            let recovery = sync.recovery()?;
+            if archive.stale.is_none() && recovery.stale.is_none() {
+                self.pass.kept = true;
+                return Ok(());
+            }
+            self.follow()?;
+        }
+        Ok(())
+    }
 }
 
 /// Whether a pass that posted nothing wakes the agent: its batch time is
@@ -510,37 +710,6 @@ fn wake<L: Link>(link: &mut L) -> Result<(), SyncError<L::Error>> {
     Err(SyncError::Settling)
 }
 
-/// The scopes pushed and read, the archive and the recovery envelopes
-/// kept, and one own push audited.
-fn sealed<L: Control>(
-    light: &Light,
-    group: &mut DeviceGroup,
-    link: &mut L,
-    instances: &[InstanceId],
-    pass: &mut Pass,
-) -> Result<(), SyncError<L::Error>> {
-    // Every scope's first page asked at once: a push drops its own
-    // scope's alone, so the others' are taken in their turn.
-    let pages = SealedSync::new(light, group, link, instances.to_vec())?.first_pages()?;
-    let reads: Vec<Read> = pages
-        .into_iter()
-        .map(|(scope, position)| Read::Since(scope, position))
-        .collect();
-    link.ahead(&reads);
-    for instance in instances {
-        scope(light, group, link, instances, *instance, pass)?;
-    }
-    keep(light, group, link, instances, pass)?;
-    for instance in instances {
-        let audited = SealedSync::new(light, group, link, instances.to_vec())?
-            .audit(*instance, AUDIT_SAMPLE)?;
-        for alarm in audited.alarms {
-            pass.raise(alarm);
-        }
-    }
-    Ok(())
-}
-
 fn onion<L: Link>(link: &L) -> Result<(), SyncError<L::Error>> {
     if link.route() != Route::Onion {
         return Err(SyncError::Clearnet);
@@ -550,98 +719,6 @@ fn onion<L: Link>(link: &L) -> Result<(), SyncError<L::Error>> {
 
 fn answer<T, E>(answer: Answer<T, E>) -> Result<T, SyncError<E>> {
     answer.map_err(SyncError::Link)?.map_err(SyncError::Refused)
-}
-
-/// Read the log from the cursor to its head and act on it, posting what it
-/// asks for until it asks for nothing.
-fn follow<L: Control>(
-    light: &Light,
-    group: &mut DeviceGroup,
-    link: &mut L,
-    pass: &mut Pass,
-) -> Result<(), SyncError<L::Error>> {
-    for _ in 0..ROUNDS {
-        let entries = log(link, group.cursor())?;
-        pass.entries += entries.len();
-        for (index, entry) in &entries {
-            if matches!(entry.body, Body::Operation { .. }) {
-                pass.taken.retain(|(taken, _)| taken != index);
-                pass.taken.push((*index, entry.at));
-            }
-        }
-        let mut posted = false;
-        let mut events = group.follow(entries)?;
-        // `alive` first: a later post refused stops the pass.
-        events.sort_by_key(|event| *event != Event::Alive);
-        for event in events {
-            let post = match event {
-                Event::Vote {
-                    epoch,
-                    vote,
-                    message,
-                } => {
-                    let signature = light.sync_key().sign(&message).to_bytes();
-                    match vote {
-                        Vote::Confirm(h) => Post::Confirm {
-                            epoch,
-                            h,
-                            signature,
-                        },
-                        Vote::Nack => Post::Nack { epoch, signature },
-                    }
-                }
-                // One refused already waits for the next pass.
-                Event::Evidence(evidence) if pass.refused.contains(&evidence.index) => continue,
-                Event::Evidence(evidence) => Post::Evidence(evidence),
-                Event::Alive => {
-                    pass.alive = true;
-                    pass.restore = group
-                        .operations()
-                        .iter()
-                        .find(|open| matches!(open.op, Op::Restore { .. }))
-                        .map(|open| open.index)
-                        .or(pass.restore);
-                    Post::Alive
-                }
-                Event::Alarm(alarm) => {
-                    pass.raise(alarm);
-                    continue;
-                }
-                other => {
-                    if !pass.events.contains(&other) {
-                        pass.events.push(other);
-                    }
-                    continue;
-                }
-            };
-            // A device out has no voice: what it read is kept, and its
-            // removal's refusals are not asked for.
-            if group.course() == group::Course::Out {
-                continue;
-            }
-            // Taken before (a kill between the post and its answer), or its
-            // candidate decided meanwhile: the log says which, read on. An
-            // evidence refused does not stop the pass: each posts it until
-            // the log holds it, or holds its operation cancelled.
-            match (post_settled(link, &post), &post) {
-                (Ok(Some(at)), _) => {
-                    group.called(at);
-                    pass.posts += 1;
-                }
-                (Ok(None), _) => {}
-                (Err(SyncError::Refused(_)), Post::Evidence(evidence)) => {
-                    pass.refused.push(evidence.index);
-                    continue;
-                }
-                (Err(error), _) => return Err(error),
-            }
-            posted = true;
-        }
-        if !posted || group.course() == group::Course::Out {
-            return Ok(());
-        }
-    }
-    Ok(())
 }
 
 /// The log from `from` to its head, page by page, each page read through
@@ -693,70 +770,4 @@ pub(crate) fn post_settled<L: Control>(
         }
     }
     Err(SyncError::Settling)
-}
-
-/// Push `instance`'s scope and read it by its cursor, following the log or
-/// reading the archive where either waits for it.
-fn scope<L: Control>(
-    light: &Light,
-    group: &mut DeviceGroup,
-    link: &mut L,
-    instances: &[InstanceId],
-    instance: InstanceId,
-    pass: &mut Pass,
-) -> Result<(), SyncError<L::Error>> {
-    let pushing = SealedSync::new(light, group, link, instances.to_vec())?.push(instance)?;
-    pass.pushed += pushing.pushed.len();
-    if pushing.stale.is_some() {
-        follow(light, group, link, pass)?;
-        let again = SealedSync::new(light, group, link, instances.to_vec())?.push(instance)?;
-        pass.pushed += again.pushed.len();
-    }
-    let mut waiting = None;
-    let mut withheld = false;
-    for _ in 0..READINGS {
-        let caught = SealedSync::new(light, group, link, instances.to_vec())?.catch_up(instance)?;
-        pass.envelopes += caught.envelopes;
-        pass.bytes += caught.bytes;
-        for alarm in caught.alarms {
-            pass.raise(alarm);
-        }
-        waiting = caught.waiting;
-        match waiting {
-            None => break,
-            Some(Waiting::Epoch(_)) => follow(light, group, link, pass)?,
-            Some(Waiting::Key(_)) => {
-                SealedSync::new(light, group, link, instances.to_vec())?.archive()?;
-            }
-            // Read again once: a page withheld twice waits for the next pass.
-            Some(Waiting::Withheld(_)) if withheld => break,
-            Some(Waiting::Withheld(_)) => withheld = true,
-        }
-    }
-    if let Some(waiting) = waiting {
-        pass.waiting.push((instance, waiting));
-    }
-    Ok(())
-}
-
-/// Keep the archive and the recovery envelopes, following the log where a
-/// push of either is stale.
-fn keep<L: Control>(
-    light: &Light,
-    group: &mut DeviceGroup,
-    link: &mut L,
-    instances: &[InstanceId],
-    pass: &mut Pass,
-) -> Result<(), SyncError<L::Error>> {
-    for _ in 0..2 {
-        let mut sync = SealedSync::new(light, group, link, instances.to_vec())?;
-        let archive = sync.archive()?;
-        let recovery = sync.recovery()?;
-        if archive.stale.is_none() && recovery.stale.is_none() {
-            pass.kept = true;
-            return Ok(());
-        }
-        follow(light, group, link, pass)?;
-    }
-    Ok(())
 }
