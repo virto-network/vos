@@ -1,54 +1,29 @@
 //! The device group (`light-node.md` §3.4–§3.5): the user's devices as one
-//! MLS group over vmls, its commits ordered by the personal agent.
+//! MLS group over vmls, its commits ordered by the personal agent's log and
+//! checked here, by each device for itself.
 //!
-//! - **Commits are admin calls** ([`DeviceGroup::commit`]): a device's commit
-//!   names its effect (the device it adds, every matured removal) and is
-//!   held before the call that posts it; its signed message is posted as
-//!   the call's evidence, with the Welcome, until the log holds it.
-//! - **The log decides, each device checks:** [`DeviceGroup::follow`] reads
-//!   the control log in order, its chain checked. A candidate is acted on
-//!   only once its evidence verifies against the committer's admin key, its
-//!   removals each a matured operation whose evidence verifies; it is
-//!   processed on a copy at the log's batch time under its logged effect,
-//!   and the device votes: `confirm(h)` signed by its sync key, or `nack`.
-//!   Each vote of the logged confirming set is verified, against the
-//!   candidate's place in this device's log; one `h` from every voice of
-//!   the set confirms the epoch and the copy is swapped in, a nack, a
-//!   second `h` or the window's end voids it.
-//! - **The device set's operations are honoured behind their evidence:**
-//!   each operation, veto, second signature and resolution is checked
-//!   against its signer, and a maturity the log asserts takes effect only
-//!   once the evidence supports it (its delay passed unvetoed, or a
-//!   verified second signature or resolution), else [`Alarm::Unsigned`].
-//!   A commit carries every removal this device honours; a matured
-//!   regroup's first commit is its regrouper's new group of it alone
-//!   ([`DeviceGroup::regroup`]), every other device removed and pairing
-//!   again; a restore's device starts its own ([`DeviceGroup::restore`]).
-//! - **Sleepers are deferred:** a device outside the set processes the
-//!   confirmed candidate when it reads it; one it cannot process, or whose
-//!   `h` is not the confirmed one, raises [`Alarm::CannotFollow`] naming the
-//!   committer, and stops: it re-pairs, or regroups with no device to pair
-//!   from.
-//! - **Keys:** data keys are exported at the confirmed epoch alone
-//!   ([`DeviceGroup::key`]), scope ids derive from the archive's naming
-//!   secret, and the archive ([`archive`]) records every scope key of every
-//!   confirmed epoch.
-//! - **`R` rotates at every removal:** a commit carrying a removal draws a
-//!   new `R`, its `R1` sealed to each of the kit's keys and its `R2` in the
-//!   evidence ([`Effect::rekey`]); a kit rotation ([`DeviceGroup::rotate`])
-//!   and a restore draw one too. The device that drew it holds it aside
-//!   until the log makes it the kit's (the commit's verdict, the
-//!   operation's verified maturity), then the other devices take it from
-//!   an archive sealed under an epoch the removed device is not in, only
-//!   when its hash is the one the admin call named.
-//! - **A replaced admin key** takes the device's leaf with the device's
-//!   next commit, which renews its credential; a call the new key signs
-//!   while the replacement's evidence is still to come waits for it.
-//!
-//! Sans I/O: the caller makes the calls (the admin key signs commits behind
-//! the owner's prompt, the sync key votes and evidence), reads the log and
+//! Sans I/O: the caller makes the calls (the admin key signs behind the
+//! owner's prompt, the sync key signs votes and evidence), reads the log and
 //! hands its entries over. A call `Personal` refuses with `Settling` (more
 //! fell due than one call settles) is made again after a `wake`.
+//!
+//! - **The log is followed** ([`DeviceGroup::follow`]): each entry's chain
+//!   and evidence checked, a candidate processed on a copy and voted on, an
+//!   epoch confirmed by this device's own count, a maturity honoured only
+//!   behind its evidence. It gives what to post and what to show the user
+//!   ([`Event`], [`Alarm`]).
+//! - **An admin call is held before it is sent**
+//!   ([`DeviceGroup::sending`]; a commit, [`DeviceGroup::signed_commit`]),
+//!   its evidence posted until the log has it. A commit
+//!   ([`DeviceGroup::commit`], [`DeviceGroup::pair`]) carries every removal
+//!   this device honours, and the device it adds.
+//! - **A group starts** as a claim's ([`DeviceGroup::create`]), a
+//!   pairing's ([`DeviceGroup::join`]), a restore's
+//!   ([`DeviceGroup::restore`]) or a regroup's ([`DeviceGroup::regroup`]).
+//! - **Keys** come from the confirmed epoch alone ([`DeviceGroup::key`]);
+//!   every one is kept in the archive ([`archive`]), and so is the recovery
+//!   key `R`, which a removal or a kit rotation draws anew
+//!   ([`DeviceGroup::rotate`]).
 
 mod alarm;
 mod follow;

@@ -5,15 +5,89 @@ that keeps the user's devices in step; one proving path for every device
 statement; payments on cipher-clerk as the showcase of attestable Rust;
 and clients reaching a space over Tor.
 
+## In short
+
+A member's phone runs VOS: a **light node**, which keeps the user's private
+data, proves facts about the user's secrets, and reaches spaces over Tor.
+To a space it is a client; it serves nobody and holds no authority.
+
+```text
+ the user's devices                 over Tor       the user's home
+┌─────────────────────────┐                       ┌─────────────────────────┐
+│ light node              │  sealed data,         │ personal agent          │
+│   local chips, a store  │  device changes       │   orders device changes │
+│   the user's keys       │ ────────────────────► │   keeps ciphertext      │
+│   the prover            │                       └─────────────────────────┘
+│   the Tor client        │  proofs: a sign-in,   ┌─────────────────────────┐
+│                         │  a payment            │ any space of the user's │
+│                         │ ────────────────────► │   checks the proof      │
+└─────────────────────────┘                       └─────────────────────────┘
+```
+
+**What it does:**
+- **Keeps one private space on all the user's devices** (§3). Each device
+  holds the whole of it and works offline. The devices meet through a
+  personal agent, an agent of some space that stores what they send it and
+  cannot read it.
+- **Signs in without saying who** (§4). A proof made on the phone shows
+  that its holder is a member, under a pseudonym that differs from one
+  guard to the next.
+- **Pays** (§5), with the same kind of proof, from an account held under a
+  pseudonym. The space's operators see the payment, and can freeze the
+  account or move it to a new secret.
+- **Hides where the user is** (§6). A gateway is reached as an onion
+  service by default, so no node learns a network address. A user may opt a
+  space out for the calls they sign, never for a proof.
+
+**A user's life with it:**
+- **The first phone** claims a personal agent at a home, by default a space
+  where nobody knows whose it is, and its user writes down a recovery kit
+  (§3.3, §3.8).
+- **A second phone** scans a code the first shows; once both show the same
+  six digits, it is let in and reads everything (§3.8).
+- **A lost phone** is removed by another device, after a delay in which a
+  wrong removal can be vetoed (§3.5).
+- **Every phone lost:** the kit restores the personal space from the copy
+  its home keeps, after a longer delay in which any device still alive stops
+  it (§3.5).
+- **A home gone or gone bad:** one device claims an agent at another home,
+  and the others pair with it again; what the old home held stays there
+  (§3.9).
+
+**The words:**
+
+| word | what it is |
+|---|---|
+| space | a group's own network of nodes, run by its operators |
+| agent | a replicated program with its own state and log, run by a space's nodes |
+| chip | one program installed in an agent |
+| gateway | the server through which clients reach a space's nodes |
+| guard | what a method demands of its caller, under a name (`identity-and-authority.md` §5) |
+| home | the space whose nodes run the user's personal agent (§3.3) |
+| personal agent | an agent of the home that runs one chip, `Personal`, for one user (§3.1) |
+| control log | the personal agent's log of device changes, which every device reads and checks for itself (§3.4) |
+| device group | the user's devices as one MLS group; each commit to it, a change of its members or not, starts an **epoch** with new keys (§3.4) |
+| admin call | a change of the device set or of the group, signed at a prompt by a device's admin key or the kit's (§3.5) |
+| evidence | that signature, posted after the call: no device acts on a call without it (§3.5) |
+| member secret, admin key, sync key | what a device proves with, what it signs device changes with, and what it signs its data with (§3.5) |
+| recovery kit | 24 words or a security key, for when every device is lost (§3.5) |
+| `R` | the key of the recovery copy of the data's keys, split between the kit and the personal agent (§3.5) |
+| sync scope | one local chip's data, synced as one graph of operations (§3.6) |
+| envelope | one node of that graph, sealed, as the personal agent stores it (§3.6) |
+| nullifier | the pseudonym a proof shows in place of the member: one for each guard and each of the member's devices, the same each time, unlinkable to the member's others (`identity-and-authority.md` §7) |
+| feed | every change of a space's tree of members, read whole, so that no query says which member a device is (§6.7) |
+
+The rest gives the design in full. The attacks and failures it answers are
+labelled (A4, B8, …) where they are met; §8 lists them. What the phone
+keeps, whose word it takes and what it shows others is
+[`node/light/SECURITY.md`](../../node/light/SECURITY.md); the code is
+`node/light` (§7.1).
+
 Numbers carry their tag: [measured] (a run, with its hardware), [model]
 (the cell model, `proving.md` §8), [est] (arithmetic, unmeasured), and
 [World]: the facility's flows in process over `vos_light_testkit`'s
 `Delays::ONION` (a new connection 4 s to its stream, a round trip 0.5 s,
-prompts answered at once; the facility's `tests/flows.rs`). Edge
-cases carry the labels the tests name (A1–A25 devices and keys, B1–B19
-the home and its operators, C1, C2 and C4–C12 data, D1–D11 recovery, F1–F4
-cryptography, G1–G6 proving and payments, H1–H11 the network, L1–L11
-linkability), each in the section that handles it.
+prompts answered at once; the facility's `tests/flows.rs`).
 
 ## 1. Goals
 
@@ -158,8 +232,8 @@ own chips, proves device kernels and calls the space through its gateway.
   repository's `android-apps` branch, with the code and tests this document
   calls the facility's. The facility, `vos.credential`, runs in s4's app as
   `android:process=":vos"` and serves s4's `IVosNode` and VOS's own
-  `IVosPersonal` (the personal space's screens) over Binder. VOS depends on s4 one way, at one git
-  revision; s4 depends on nothing of VOS.
+  `IVosPersonal` (the personal space's screens) over Binder. VOS depends on
+  s4 one way, at one git revision; s4 depends on nothing of VOS.
 - **What s4 knows of VOS** is its credential contract: `IVosNode` (a
   session's `enroll`, `sign_in`, `pay`, `refresh`, the carriage of s4's
   screens), `IVosPrompts` (forms and the secrets' and admin key's prompts),
@@ -578,7 +652,7 @@ a state a new version cannot read means re-pairing (F4).
   it unless the copy's members are the set after it; votes, verifies votes
   and decides by its own count. A commit's signed call is written before it
   is sent, so its evidence is re-posted after a crash. A call refused
-  `Settling` is made again after a `wake`, at most nine times (`WAKES`).
+  `Settling` is made again after a `wake`, at most eight times (`WAKES`).
 - **Regroup and restore:** a matured regroup voids the pending candidate
   and its next commit starts a group of the regrouper alone
   (`DeviceGroup::regroup`); a restored device starts alone from the
@@ -589,9 +663,10 @@ a state a new version cannot read means re-pairing (F4).
   `confirm_window_ms`); a paired device takes its pairing device's. A later
   `Configured` is the operators' word: a device keeps each delay at the
   higher of the two (`Policy::over`) and raises `Alarm::Policy` for a
-  lowered one. **Why:** a lowered delay would mature an operation inside
-  the devices' veto window (B8). A raised delay is a withholding B8
-  concedes.
+  lowered one; an operation asserted matured inside the kept delay is
+  `Unsigned`. `Personal` lowers none once assigned either. **Why:** a
+  lowered delay would mature an operation inside the devices' veto window
+  (B8). A raised delay is a withholding B8 concedes.
 
 **Measured** [mls-rs 0.57, 2026-11-02/06]: the facility's `.so` grows 0.86
 MB (arm64, stripped), within PG5's 2 MB; a candidate on a copy takes
@@ -658,17 +733,20 @@ unwrapped the sync key with the phone locked.
 - **The place** [E39, E44]: every admin call names first the log's head
   its signer read before the prompt, `Place { next, chain }`, taken by the
   agent and every device only at or after their floor (the entry after the
-  last admin call) and at or before its own entry, its chain the log's;
-  else the agent refuses `StaleHead` and a device raises `Alarm::Log` and
-  reads no further. So a route cannot log a vetoed removal or a voided
+  last admin call; a paired device starts at its pairing device's) and at
+  or before its own entry, its chain the log's; else the agent refuses
+  `StaleHead` and a device raises `Alarm::Log` and reads no further. The
+  signer reads the log to its head just before each prompt and signs at
+  most three times (`PLACINGS`). So a route cannot log a vetoed removal or a voided
   commit a second time (B5). The cost: a withheld signed call stays
   takeable until the next admin call. **Why not a time window or
   remembered messages:** the evidence is a later entry a route can
   withhold, so a device may never have seen the message a copy would be
   recognized by. What is left is withholding: a device that has not read a
-  veto can be shown the operation without it (B7, B8).
+  veto can be shown the operation without it (B8).
 - **Time:** delays run on the agent's batch time; a device whose clock
-  disagrees by over an hour raises an alarm and acts as the log says (A15).
+  disagrees by over an hour raises an alarm and acts as the log says
+  (A15, B7).
 
 **The device set** (a table in `Personal`): each device's sync key, admin
 key and attestation, admin class, "home" nullifier, sealed label and
@@ -739,7 +817,7 @@ the delay of its first move.
 
 **The removal frontier:** at maturity the agent records, per scope, the
 removed device's last accepted envelope; later ones are invalid. It is the
-agent's word (B8).
+agent's word (B8), and a device keeps the first it was given.
 
 **Replacing an admin key** (a biometric change invalidates it, A12):
 another seasoned device or the kit signs `admin(d, new key)`; the device
@@ -752,7 +830,10 @@ once the user compares the check both show.
 device to re-pair from, A24): an active seasoned device runs the restore
 flow under its admin key instead of the kit, pending 72 h and contestable,
 or immediate with two seasoned devices or the kit; at maturity every other
-device is removed and pairs again from the regrouper's new group.
+device is removed and pairs again from the regrouper's new group. It names
+every other live device, else it is refused; one added while it is open is
+removed with them. A regrouper removed before it starts its group frees the
+others to commit.
 
 **The recovery kit** [E16]:
 - **Two kinds,** each a recovery entry in the set, never an MLS leaf: **a
@@ -782,9 +863,13 @@ device is removed and pairs again from the regrouper's new group.
   biometric wins (D3).
 - **`R` rotates at every removal:** the commit carrying a matured removal
   draws a new `R`, re-seals `R1` to each kit entry and stores the new `R2`
-  (`Effect::rekey`, else refused `Rekey`), so a removed device, even with
-  the operators, reads nothing pushed to the recovery scope after its
-  removal. A new `R` is held aside by its drawer until the log makes it the
+  (`Effect::rekey`, else refused `Rekey`), which the agent takes at the
+  commit's confirmation, the kit reading the recovery scope from there on;
+  the whole archive is pushed again under the new `R`, so the kit loses no
+  history. So a removed device, even with the operators, reads nothing pushed to the
+  recovery scope after its removal. While a removal a device honours waits
+  for its commit, it lets no `R` travel, the removed device being in that
+  epoch still. A new `R` is held aside by its drawer until the log makes it the
   kit's, and a device takes another's `R` only when the log named it last
   (`r_hash`); a `Void` the operators log over the devices' own count leaves
   no `R` to push under, and the `Verdict` alarm asks for a new commit.
@@ -801,13 +886,11 @@ device is removed and pairs again from the regrouper's new group.
   kit lost the personal space is gone (D2).
 - **Kit rotation:** a new kit and `R`, the old `R2` deleted, the envelopes
   re-sealed; at once with two seasoned devices, else pending 72 h.
-- **On the phone** [E32] (`personal::Sitting`): typed words are checked
-  against the list with the keyboard's suggestions and learning off. The
-  restore screen holds the kit in `:vos` alone, never written or logged,
-  zeroized when the screen closes, the app is backgrounded, the UI dies,
-  or ten minutes after entry; a flow past those deadlines ends at its next
-  prompt (`Why::KitLapsed`, `Why::SittingClosed`); a new kit not written
-  down ends the flow (`Why::KitNotWritten`). Java copies are not zeroized.
+- **On the phone** [E32] (`personal::Sitting`): the restore screen holds
+  the kit in `:vos` for one sitting, whose ends, and what is wiped at them,
+  are `node/light/SECURITY.md`'s ("The recovery kit and `R`"); a flow past
+  them ends at its next prompt (`Why::KitLapsed`, `Why::SittingClosed`). A
+  new kit not written down ends the flow (`Why::KitNotWritten`).
 
 **What the control log shows the operators:** the device count and
 changes, public keys and admin classes, the times of device changes,
@@ -913,7 +996,8 @@ of two devices and a hostile agent, `node/light/tests/sealed/detection.rs`):
   not proof (B4).
 - **Known limits:** every device reads each scope from its start, so a newly
   paired or restored device can be served a shortened scope without an
-  alarm until a later `seen` crosses the cut (C4, C12); the frontier and
+  alarm until a later `seen` crosses the cut, and a scope no other device
+  writes in again stays short (C4, C12); the frontier and
   set a restore reads are the agent's word; a device that cannot follow
   takes devices added meanwhile by the agent's word.
 
@@ -999,14 +1083,18 @@ last 10 minutes and are single-use (C7).
    draws its sync key and a KeyPackage, and runs
    `Noise_XXpsk3_25519_ChaChaPoly_BLAKE2b` with A through the slot's inbox
    items, the pre-shared key `BLAKE2b-256("vos/personal/pairing/psk" ‖
-   code ‖ slot ‖ agent)`.
+   code ‖ slot ‖ agent)`. **Why:** the operators serve the slot's items but
+   never see the code, so they can neither read the channel nor stand in for
+   either side.
 3. **The check, before anything is handed over:** A's last handshake
    message carries nothing; then both show a six-digit check from the
    handshake's hash, and A's user confirms B shows the same before A sends
    its offer. **Why:** someone who photographed the QR and answered first
    holds a handshake of its own, which A's last message ends, so B shows no
-   check. A decline goes over the channel; a refused slot read
-   (`NotAdmitted`, unsigned) does not end B's pairing [E42].
+   check. A's last message is written after the one it answers, so no answer
+   can be ground until its check matches one B shows. A decline goes over the
+   channel; a refused slot read (`NotAdmitted`, unsigned) does not end B's
+   pairing [E42].
 4. **Over the channel:** A's offer (the home, the memberships to enrol),
    B's hello (its keys, attestation, "home" nullifier, KeyPackage, its
    handle in each offered space), A's handover (the archive with the naming
@@ -1019,8 +1107,9 @@ last 10 minutes and are single-use (C7).
 
 The opener settles what fell due first, so a device pairs after a kit
 rotation, admin replacement or regroup. *Known limits:* the pre-shared key
-enters at the third message, so a joiner holding another code fails only at
-the offer; the agent identity a claim's kit is sealed to is the answering
+enters at the third message, so a joiner holding another code fails there
+and shows no check, while the opener shows one and hears no more until the
+slot expires; the agent identity a claim's kit is sealed to is the answering
 node's word, so the device asks a second node.
 
 **Memberships elsewhere** (`vos_light::memberships`; E2):
@@ -1243,25 +1332,8 @@ arguments in SCALE, in a device format the node admits (§4.4).
 
 ### 4.4 The program-id model, and the cost
 
-**The device program** (`proving.md` §8) is computed from the installed
-kernel alone: its chips (what its code reaches), each chip's log size from
-a reference run, and the preprocessed root over its code, data, regions,
-permissions and entry registers; its id is the BLAKE2b-256 of a domain, the
-format, the chips, the sizes and the root.
-- **The reference:** `#[attestable(device, reference = path, headroom =
-  k)]` names a function returning a public, valid witness (the credential
-  kernels': `vos_chip::p2::reference`, a fixed public secret's member at
-  slot 0 of the empty tree); the derivation links it as a reference program
-  (`Derivation::references`) and refuses a device kernel without one. The
-  install computes each program (`vos_pvm_device::Program::from_kernel`:
-  the reference run, then the kernel's on its output), refusing the
-  install if either fails.
-- **Sizes:** every chip is padded to the program's sizes, so a proof's
-  shape never depends on the witness; a witness needing more rows fails to
-  prove on the device. A branching kernel declares `headroom = k` (each
-  size raised by `k` powers of two, `k ≤ 4`); random witnesses are run
-  against the references' sizes (`random_witnesses_fit_the_reference_
-  programs`).
+**The device program** a proof is verified against is computed from the
+installed kernel alone, its sizes from a reference run (`proving.md` §8.3).
 - **Computed at release, never on the phone:** the release build computes
   each program from the package's ELF as an install does
   (`vos_light::release::devices`); "reproducible"
@@ -1403,13 +1475,12 @@ drawn for it (§6.2).
 **Several gateways, several onions:** an onion address is
 self-authenticating, so it needs no TLS certificate; the SSH host key stays
 pinned. arti offers no load-balanced onion, so enrollment pins the set and
-the registrar serves the current one (`set_onions`, `onions`). A device
-refreshes its set through any onion of it once a day; onions a read no
-longer names stay pinned 7 days, so one forged answer cannot cut it off. A
-home's routes are kept under a key of their own (`route::home`), apart
-from enrolled spaces' (`route::space`). *Known limit:* a gateway could
-serve a forged set, as any answer it relays, since answers are unsigned
-(H5); the kit carries the set current at the claim (D4).
+the registrar serves the current one (`set_onions`, `onions`), which a
+device reads once a day (§6.2). A home's routes are kept under a key of
+their own (`route::home`), apart from enrolled spaces' (`route::space`).
+*Known limit:* a gateway could serve a forged set, as any answer it relays,
+since answers are unsigned (H5); the kit carries the set current at the
+claim (D4).
 
 ### 6.2 The client embedding arti
 
@@ -1447,8 +1518,9 @@ circuit or connection:
 - `Screens`: s4's screen session.
 
 A kept-open connection closes after five idle minutes. A fresh connection
-gets three attempts on new circuits through the pinned onions, and one more
-after five seconds when all found the service unpublished or unreachable (a
+gets three attempts on new circuits through the pinned onions, and two more,
+after five seconds and then ten, while all find the service unpublished or
+unreachable (a
 service just launched has no descriptor yet [measured, phones against the
 demo gateway, 2026-11-19: three of five first contacts failed so, retries
 seconds later succeeded]). A change of the space's routes or of the awake
@@ -1466,11 +1538,11 @@ confirm. **What the gateway learns from them:** that a device keeps spares
 session's grant by seconds, a join the session's server has anyway. Spares
 are one session's alone (the facility's `Net::keep_spare` and
 `Net::request_for`), so a payment's session (which names the account) and a
-sign-in's share no connection. The feed's connection is shared by sessions open at once and
-closed with the last (`Client::close_kept`), so only concurrent sessions
-are joined through it. **The expiry** (the node's time plus 60 s, in clear)
-could carry a gateway's mark from a time answer into a proof, so each
-session reads the clock on its own fetch and shares it with its own calls
+sign-in's share no connection. The feed's connection is shared by sessions
+open at once and closed with the last (`Client::close_kept`), so only
+concurrent sessions are joined through it. **The expiry** (the node's time
+plus 60 s, in clear) could carry a gateway's mark from a time answer into a
+proof, so each session reads the clock on its own fetch and shares it with its own calls
 alone (the facility's test
 `a_proofs_expiry_carries_its_own_sessions_reading_alone`). **What
 is left:** a small gateway can join one session's connections by timing; a
@@ -1479,12 +1551,16 @@ seconds; a reconnect s4 makes by itself is joinable with the session it
 replaces, as any immediate reconnect [E35]. **Rendezvous (PG5):** a
 foreground hour with one session costs about 19 idle and 26 with twelve
 sign-ins, within 30; each further open session adds its own clock reads.
+`Client::opened` counts them by the hour and purpose, the foreground's apart
+from the background's.
 
-**The onion set's refresh** is a timed fetch (`Client::fetch_timed`): a
-`Time` and the one `onions` query whose expiry it sets, on one connection.
-A set of one to sixteen distinct onions replaces the pinned one, the onions
-it no longer names pinned beside it for 7 days (`route::OnionSet`, the
-home's and every enrolled space's).
+**The onion set's refresh,** once a day through any onion of the set, is a
+timed fetch (`Client::fetch_timed`): a `Time` and the one `onions` query
+whose expiry it sets, on one connection. A set of one to sixteen distinct
+onions replaces the pinned one, a home's as an enrolled space's. The onions
+it no longer names, one named with another host key among them, stay pinned
+beside it for 7 days (`route::OnionSet`), and a connection's third attempt
+goes to one of them, so one forged answer cuts no device off.
 
 **Dormant and awake:** awake in the foreground or during a job; dormant
 otherwise (`set_dormant`: every connection closed, arti's
@@ -1524,7 +1600,8 @@ purpose (`Credentialed` only as `Proven`).
 gateway records each connection's token, SSH key and kinds: none shared,
 every kind under its purpose, an anonymous call on a clearnet-only path
 dials nothing. arti keys an onion's descriptor state by isolation and
-keeps each record 48 h: the memory price of a circuit a connection. Over
+keeps each record 48 h: the memory price of a circuit a connection, and a
+retry does not learn which introduction point failed. Over
 the live network [measured, 2026-11-08] every proven call took its spare
 and was answered in 0.57–1.16 s, the client resident at 24–33 MiB.
 
@@ -1628,8 +1705,9 @@ connections open.
   (one naming a transport refused) defeats networks that block Tor by its
   public relay list. Bridges kept that do not read at the next start hold
   Tor back (the facility's `Arti::hold`, its test
-  `held_tor_dials_and_bootstraps_nothing`): no dial until the user sets bridges again, so the app never reaches the
-  public relays where bridges were wanted.
+  `held_tor_dials_and_bootstraps_nothing`): no dial until the user sets
+  bridges again, so the app never reaches the public relays where bridges
+  were wanted.
 - **Behind a network that blocks Tor by inspection:** key-signed calls
   fall back to the clearnet where allowed and opted out; anonymous calls
   and the personal space wait, the app saying "this network blocks Tor"
@@ -1697,11 +1775,13 @@ address's feed), which keeps only the feed's circuit; and the personal
 agent's view, pushes and fetches with no address behind them.
 
 **Does not fix:** **timing** (a gateway sees when reads and proofs arrive;
-the feed's timer keeps reads apart from proofs but for a first sign-in and
-a claim, each about once a device's life); **the `map_root` fingerprint**
+the feed's timer keeps reads apart from proofs, with the exceptions below);
+**the `map_root` fingerprint**
 within a timer period of a tree change (below); **small anonymity sets** (a
 tree of fifty is a set of fifty); **a global observer** correlating both
-ends, and identifiers a client volunteers; **Tor's own maturity:** arti's
+ends; **what a request carries** (a member's signed call names its key, the
+personal agent's calls the device's sync key, an `alive` or a veto its
+time); **Tor's own maturity:** arti's
 hosting has vanguards, congestion control and CGO stable since 2.5.0, but
 its service PoW is not declared ready and the Tor Project has not
 recommended it for high-risk onion services; its library crates take
@@ -1724,27 +1804,40 @@ against the workspace's nightly (H3).
   pages a read, no path until a read reaches the feed's end.
 - **The query names no place of the device's:** the first read is
   `feed(0)`, every later one `feed_after` the root held, which every member
-  that read as far holds. A forged root fails the next proof
+  that read as far holds. **Why not its place:** a gateway could pad its
+  answers with changes that undo each other, and know the device by where it
+  reads on from. A forged root fails the next proof
   (`RootUnknown`). *Known limit:* a gateway can end its answers early at a
   root of its choosing; one the ring holds is one of 64 recent roots, a
   mark of a few bits lasting only the root's grace, after which proofs meet
   `RootStale` and the keeper reads again; the gateway still sees the
   refused proofs it relays while it withholds (L8).
 - **Read on one long-lived circuit** (`Purpose::Feed`) on a jittered 30 s
-  timer (`FEED_PERIOD_MS`, each read 15–45 s after the last), **never
-  because a proof is about to be made**, since that would join proofs
-  through the feed's circuit; `RootUnknown` or `RootStale` makes the feed
-  due at once. Two refused pages, a root no change left, or two such proof
-  refusals with no change between drop the tree and read from `feed(0)`
-  (`Synced::reset`, `TreeKeeper::unknown`): a cost a gateway can force, not
-  a mark.
+  timer (`FEED_PERIOD_MS`, each read 15–45 s after the last), **not because
+  a proof is about to be made,** since that would join proofs through the
+  feed's circuit. The exceptions:
+  - a first sign-in waiting for its leaf [E37] reads at once, then every 5 s
+    for up to a minute, and proves on the read that lists it; never on a
+    session that named the device, and at most once in the ten minutes after
+    the last wait ended, however often a server asks;
+  - a personal agent's claim reads its home's tree while the kit is written
+    down (§3.8), and again just before its proof when that reading is over
+    45 s old or does not hold the member's leaf yet;
+  - a proof refused `RootUnknown` or `RootStale` makes the feed due at a
+    time drawn within 10 s, and halves the timer's period, to a second at
+    least; it doubles back at each read that finds nothing new.
+- **Off the real feed,** a keeper drops its tree and reads from `feed(0)`
+  (`Synced::reset`, `TreeKeeper::unknown`): two reads in a row refused or
+  answered that no change left its root, or two proofs refused so with no
+  change read between. It is a cost a gateway can force, not a mark.
 - **The root's grace** (`defaults::ROOT_GRACE_MS`): ingress and refine
   accept a superseded root for 90 s after the batch that superseded it,
-  while the ring holds it. **Why 90 s:** two of the timer's longest gaps,
-  the keeper not yet having read a change and a proof made just before that
-  read. Ingress judges against the node's clock, apply against the earlier
-  of the batch time and the call's expiry less `CREDENTIAL_HORIZON_MS`
-  (120 s); ingress refuses an expiry more than the horizon ahead and apply
+  while the ring of the last 64 holds it: a space that changes its tree 64
+  times within one period answers `RootUnknown`. **Why 90 s:** two of the
+  timer's longest gaps, the keeper not yet having read a change and a proof
+  made just before that read. Ingress judges against the node's clock, apply
+  against the earlier of the batch time and the call's expiry less
+  `CREDENTIAL_HORIZON_MS` (120 s); ingress refuses an expiry more than the horizon ahead and apply
   one before the batch time, so no replica refuses at apply what an ingress
   admitted on the grace, and a revoked root binds every replica within 3.5
   minutes of its successor's batch. The 45 s margin covers an honest
@@ -1865,11 +1958,138 @@ builds nothing of VOS.
 
 - `#[attestable(device)]` methods take references to fixed-size argument
   types, decoded in place, first among the arguments (§4.2), and declare
-  `reference = path` and `headroom = k` (§4.4); the macro and the
-  derivation refuse a device kernel without a reference.
+  `reference = path` and `headroom = k` (`proving.md` §8.3); the macro and
+  the derivation refuse a device kernel without a reference.
 - `#[msg(proven = k)]` names a device kernel of the chip or of the agent's
   credential chip; the method's first argument is the kernel's claim type,
   checked at compile time.
 - A local chip is an ordinary package; `#[chip]` needs no new mode.
 - `Homes` and `Personal` are written with vos-chip as any chip is: the
   showcase's other half, how far plain chips carry a system feature.
+
+## 8. The attacks and failures considered
+
+Each has a label, which the text and the tests cite, and the sections that
+handle it. No C3 is used. E1–E44 are the decisions of §1.1.
+
+| devices and keys | | |
+|---|---|---|
+| A1 | two devices commit at once | §3.4 |
+| A2 | a stolen phone, powered and unlocked once since | §3.5 |
+| A3 | malware in the app's process, or a thief with the sync key alone | §3.5 |
+| A4 | a thief who passes the owner's strong biometric | §3.5 |
+| A5 | a device asleep through several commits | §3.4 |
+| A6 | a device hundreds of commits behind | §3.4 |
+| A7 | what a device removed later wrote, or left in an archive | §3.6 |
+| A8 | an offline write, its reader removed meanwhile | §3.6 |
+| A9 | a commit acted on before the devices confirmed it | §3.4 |
+| A10 | a push whose answer is lost, sent again in the next epoch | §3.6 |
+| A11 | a device cloned from a backup | §3.4, §3.5 |
+| A12 | an admin key the phone drops when its biometrics change | §3.5 |
+| A13 | an app reinstalled, its old device left in the set | §3.8 |
+| A14 | a device added to outvote a removal | §3.5 |
+| A15 | clocks that disagree | §3.2, §3.5 |
+| A16 | a commit that is garbage to one device alone | §3.4 |
+| A17 | a commit that does more than add and remove | §3.4 |
+| A18 | a phone with no hardware admin key | §3.5 |
+| A19 | a PIN seen over the shoulder | §3.5 |
+| A20 | two attackers refusing each other's removal | §3.4 |
+| A21 | a device refusing every commit | §3.4 |
+| A22 | a phone retired, or stolen | §3.8 |
+| A23 | a commit under a sync key alone | §3.4 |
+| A24 | a device that cannot follow, with none to pair from | §3.4, §3.5 |
+| A25 | a device leaving by itself | §3.5 |
+
+| the home and its operators | | |
+|---|---|---|
+| B1 | a home that withholds, or is gone | §3.6 |
+| B2 | an envelope deleted or replaced | §3.6 |
+| B3 | a log rolled back | §3.6 |
+| B4 | two devices shown two logs | §3.4, §3.6 |
+| B5 | a call or an envelope replayed, or out of its place | §3.5, §3.6 |
+| B6 | an operation, a node or a refusal made up | §3.5, §3.6 |
+| B7 | the agent's clock moved forward | §3.5, §3.10 |
+| B8 | operators in league with a thief or a removed device | §3.4, §3.5, §3.6, §3.10 |
+| B9 | a home without its quorum | §3.10 |
+| B10 | a home that keeps one replica | §3.3 |
+| B11 | claims made in bulk | §3.3 |
+| B12 | one agent claimed twice, or two agents by one device | §3.3 |
+| B13 | one person claiming agent after agent | §3.8 |
+| B14 | a lapsed lease | §3.3 |
+| B15 | a stolen phone, once the lease lapsed | §3.3 |
+| B16 | leaving a home | §3.9 |
+| B17 | the disk ten thousand agents take | §3.3 |
+| B18 | `Personal` upgraded over agents in use | §3.3 |
+| B19 | a scope shown shorter to one device than to another | §3.6 |
+
+| data | | |
+|---|---|---|
+| C1 | garbage a device sealed correctly | §2.1 |
+| C2 | data that grows without end | §3.6 |
+| C4 | a new device served a shortened scope | §3.6 |
+| C5 | a quota filled to block a removal | §3.6 |
+| C6 | an object larger than an envelope | §3.6 |
+| C7 | items left in the inbox, and pairing slots reused | §3.7 |
+| C8 | what sizes, counts and times show | §3.6 |
+| C9 | key archives that disagree | §3.4 |
+| C10 | what a read on demand would show | §3.6 |
+| C11 | a full disk | §2.1 |
+| C12 | a restored device's first reading, on the agent's word | §3.6 |
+
+| recovery and upgrades | | |
+|---|---|---|
+| D1 | every device lost | §3.5 |
+| D2 | every device and the kit lost | §3.1, §3.5 |
+| D3 | a leaked kit | §3.5 |
+| D4 | a kit whose home changed all its onions | §6.1 |
+| D5 | a background job that never runs | §3.6 |
+| D6 | a process killed at any write | §2.2 |
+| D7 | a chip's release that changes the shape of its state | §3.2 |
+| D8 | the app and a space upgraded on different days | §4.4 |
+| D9 | devices on different releases | §3.2 |
+| D10 | a kit lost while devices live | §3.5 |
+| D11 | the app's screens closed during a proof or a sync | §2.2 |
+
+| cryptography | | |
+|---|---|---|
+| F1 | traffic recorded now for a quantum computer later | §3.4 |
+| F2 | a change of ciphersuite | §3.4 |
+| F3 | history without forward secrecy | §3.4 |
+| F4 | a group state a new version cannot read | §3.4 |
+
+| proving and payments | | |
+|---|---|---|
+| G1 | junk proofs at ingress | §4.3 |
+| G2 | a kernel that would publish the secret | §4.4 |
+| G3 | a kernel replaced between two releases of the app | §4.4 |
+| G4 | paying from another device's account | §5.1 |
+| G5 | a developer's kernel and the user's keys | §4.4 |
+| G6 | a sign-in's proof slower than its target | §4.4 |
+
+| the network | | |
+|---|---|---|
+| H1 | a flood through the onion | §6.6 |
+| H2 | a network that blocks Tor by inspection | §6.5 |
+| H3 | the maturity of arti | §6.7 |
+| H4 | a background job cut short | §3.6 |
+| H5 | a forged set of onions | §6.1 |
+| H6 | an agent on a node the gateway did not ask first | §3.3 |
+| H7 | a flood under unknown keys | §3.3, §6.6 |
+| H8 | the feed's reads joined to other traffic | §6.2 |
+| H9 | a start of Tor that fails, and a wrong clock | §6.2, §6.5 |
+| H10 | two purposes joined by circuit or by key | §6.2 |
+| H11 | a space opted out of Tor | §6.5 |
+
+| linkability | | |
+|---|---|---|
+| L1 | a personal agent linked to a person | §3.10 |
+| L2 | the agent's traffic linked to a sign-in | §3.10 |
+| L3 | push notifications | §3.10 |
+| L4 | transfers between the user's own devices | §5.1 |
+| L5 | a personal agent at a space the user belongs to | §3.10 |
+| L6 | a guard that admits a member once, and several devices | §3.8 |
+| L7 | one member's devices, to the registrar | §3.8 |
+| L8 | a device marked by what the feed answers | §6.7 |
+| L9 | the pseudonym at the home, used elsewhere | §3.3 |
+| L10 | a stranger's reads of a personal agent | §3.3 |
+| L11 | one member of a home reaching another's agent | §3.3 |

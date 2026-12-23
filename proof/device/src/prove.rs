@@ -119,8 +119,8 @@ impl Program {
 
     /// Whether the kernel's run on `arguments` fits the program's shape: it
     /// runs to its halt, and needs no chip past its log size. A witness
-    /// that does not fit fails to prove ([`Error::Fit`], `light-node.md`
-    /// §4.4).
+    /// that does not fit fails to prove ([`Error::Fit`], `proving.md`
+    /// §8.3).
     pub fn fits(&self, arguments: &[u8]) -> Result<(), Error> {
         let mut run = trace(&self.kernel, arguments, GAS, Error::Fit)?;
         let (active, needed) =

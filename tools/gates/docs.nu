@@ -14,7 +14,9 @@
 # - a doc gives `proof/fixtures/wrap.proof` another length than the
 #   file's, or no doc says "`wrap.proof` is N bytes";
 # - an `olanod/stwo` revision a tracked file names is not the root
-#   manifest's pin, or `proof/SECURITY.md` records no audit at it.
+#   manifest's pin, or `proof/SECURITY.md` records no audit at it;
+# - a label of `docs/design/light-node.md` (an attack or a failure it
+#   answers: A4, B8) is not listed in its §8 with the sections that name it.
 
 # The proving stack's directory, which `proof/SECURITY.md`'s paths are
 # relative to, and the machine's, which holds the kit's anchor and
@@ -133,10 +135,26 @@ def stwo_pin [] {
         [$"proof/SECURITY.md records no audit of Stwo's verify path at the pin ($pin | str substring 0..7)"] } else { [] })
 }
 
+def labels [] {
+    let doc = 'docs/design/light-node.md'
+    let sections = (open --raw $doc | split row --regex '\n#{2,3} ' | each {|text|
+        let number = ($text | parse -r '^(?P<n>\d+(?:\.\d+)?)\.? ' | get n)
+        if ($number | is-empty) { null } else { { number: $number.0, text: $text } } })
+    let named = ($sections | where number != '8' | each {|section| $section.text
+        | parse -r '(?:^|[^A-Za-z0-9′])(?P<label>[ABCDFGHL][1-9][0-9]?)(?![A-Za-z0-9])' | get label | uniq
+        | each {|label| $"($label) in §($section.number)" } } | flatten)
+    let listed = ($sections | where number == '8' | get text | str join | lines
+        | parse -r '^\| (?P<label>[A-Z]\d+) \| [^|]+ \| (?P<at>[^|]+) \|$'
+        | each {|row| $row.at | split row ', ' | each {|at| $"($row.label) in ($at)" } } | flatten)
+    if ($listed | is-empty) { return [$"($doc): §8 lists no label"] }
+    (($named | where {|at| $at not-in $listed } | each {|at| $"($doc): names ($at), which §8 does not list" })
+        ++ ($listed | where {|at| $at not-in $named } | each {|at| $"($doc): §8 lists ($at), which does not name it" }))
+}
+
 def main [] {
     let docs = (git ls-files '*.md' | lines)
-    let failures = (audit) ++ (fuzz_targets) ++ (links $docs) ++ (chip_readmes) ++ (wrap_length $docs) ++ (stwo_pin)
+    let failures = (audit) ++ (fuzz_targets) ++ (links $docs) ++ (chip_readmes) ++ (wrap_length $docs) ++ (stwo_pin) ++ (labels)
     for failure in $failures { print -e $failure }
     if ($failures | is-not-empty) { error make --unspanned { msg: $"($failures | length) docs failures" } }
-    print "SECURITY.md's paths exist and place every production crate and name every fuzz target, every relative link resolves, every system chip has a README, the docs give wrap.proof its length, every copy of the Stwo pin is the root's"
+    print "SECURITY.md's paths exist and place every production crate and name every fuzz target, every relative link resolves, every system chip has a README, the docs give wrap.proof its length, every copy of the Stwo pin is the root's, the light node's labels are listed where they are named"
 }

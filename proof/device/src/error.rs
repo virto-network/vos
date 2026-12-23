@@ -50,7 +50,7 @@ pub enum Error {
     /// The format's masking does not fit the chips.
     Masking,
     /// A run past the program's shape: a witness that does not fit it
-    /// (`light-node.md` §4.4). Which chip, and by how much, depends on the
+    /// (`proving.md` §8.3). Which chip, and by how much, depends on the
     /// witness, and is not said.
     Fit,
     /// The run's trace breaks a constraint of the device AIR: a kernel the

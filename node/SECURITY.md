@@ -163,17 +163,11 @@ one, and no role is ever granted to a proven call's origin.
 from other members, not from the operators of the nodes and gateways that
 serve its requests:
 
-- **No path leak from the tree's feed.** The device library keeps the
-  credential chip's whole tree from its feed (`TreeKeeper`), read a page
-  at a time on the space's feed connection: the first query is
-  `feed(0)`, each later one `feed_after(root)`, naming the root the device
-  holds, which every member that read as far holds too, and nothing of
-  the member's; each is signed by a key drawn for it alone. The member's
-  path is computed on the device, so no node or gateway learns which leaf
-  is online. The feed is read on a jittered timer (30 s, between 15 s and
-  45 s), not because a proof is about to be made, but for a first sign-in
-  waiting for its leaf (every 5 s, up to a minute) and a personal agent's
-  claim (`light-node.md` §6.2, §3.8).
+- **No path leak from the tree's feed.** A device reads the credential
+  chip's whole tree and computes its member's path itself; its queries name
+  a root every member that read as far holds, and nothing of the member's.
+  So no node or gateway learns which leaf is online. When it reads, and the
+  few reads that precede a proof, are `light-node.md` §6.7's.
 - **A re-read after `RootUnknown`** precedes the proof that retries the
   call, at a time drawn below 10 s after the refusal, so that read's time
   links to that proof's. It happens only when the replica's ring does not
@@ -301,22 +295,11 @@ gateway's SSH (s4's screens and the `vos-api` subsystem, whose relay set
 holds `Call` and `Credentialed`), any other port refused, port 80 among
 them (E23). What that changes for the node and its operators:
 
-- **What Tor fixes:** no node or gateway learns a Tor client's network
-  address, so a proof's nullifier, a feed read and a personal agent's
-  traffic arrive with no address behind them, each on a circuit of its
-  own (one a purpose, `node/light/SECURITY.md`); a gateway that marks a
-  feed with a root of its own loses the address it would have linked the
-  proof to, and keeps only the circuit.
-- **What Tor does not fix:** the timing of a feed read and a proof, which
-  a gateway sees on two circuits it may correlate by time; the `map_root`
-  a proof names, which within a timer period of a tree change sets apart
-  the members who have not read the change; small anonymity sets (a tree
-  of fifty is fifty however the bytes travel); a global observer
-  correlating both ends of Tor; what a request carries itself (a member's
-  signed call names its key, a personal agent's call its sync key); and
-  Tor's own maturity: arti's onion-service hosting is not declared
-  production-ready, and its service-side proof of work is behind the
-  `tor-pow` feature, off by default.
+- **What Tor fixes, and what it does not,** is `light-node.md` §6.7's. No
+  node or gateway learns a Tor client's network address, and each purpose's
+  requests come on a circuit of their own (`node/light/SECURITY.md`); a
+  gateway still sees when they come, what each carries and the root a proof
+  names.
 - **The transport mark.** The gateway marks every frame with the transport
   it took (`Mark::Onion` for the onion's ports, `Clearnet` otherwise),
   whatever the client marked; the node's ingress may refuse anonymous calls

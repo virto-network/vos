@@ -1,37 +1,17 @@
-//! Pairing (`light-node.md` §3.8): a device of the group (the opener) and a
-//! new device (the joiner) meet through a pairing slot's inbox at the
-//! personal agent, over `Noise_XXpsk3_25519_ChaChaPoly_BLAKE2b`.
+//! Pairing (`light-node.md` §3.8): a device of the group (the opener) lets a
+//! new one (the joiner) in, over a pairing slot's inbox at the personal
+//! agent. The opener shows a QR code; both run a Noise handshake bound to
+//! it, show the same check ([`check`]), and once the opener's user confirms
+//! it, hand each other what the pairing takes.
 //!
-//! - **The code** ([`Code`]): the opener opens a slot under its sync key
-//!   ([`Opener::open`]: a random slot id and a slot key the agent admits
-//!   for that slot alone) and shows a QR code of the home's handle and
-//!   onions, the personal agent, the slot, its key and expiry, the opener's
-//!   ephemeral key (the handshake's first message) and a 128-bit code. The
-//!   code, the slot and the agent derive the handshake's pre-shared key,
-//!   so the operators, who serve the slot's items and never see the QR,
-//!   neither read the channel nor stand in for either side.
-//! - **The handshake:** the joiner scans the code ([`Joiner::scan`]) and
-//!   leaves the second message in the slot under the slot key; the opener
-//!   answers with the third, which carries nothing.
-//! - **The check:** both sides derive a six-digit check from the whole
-//!   handshake's hash ([`check`]), the joiner showing it, the opener asking
-//!   its user to confirm the joiner shows the same before it sends anything
-//!   more ([`Opener::offer`]). Someone who photographed the QR and answered
-//!   first holds a handshake of its own, which the third message ends: the
-//!   user's new phone cannot read that message and shows no check, and the
-//!   third is written after the second it answers, so no second is ground
-//!   to a check the new phone shows.
-//! - **The offer:** the opener's first message over the channel, its
-//!   [`Offer`]: the home, which the joiner's "home" nullifier is of, and
-//!   the user's other memberships, which it is enrolled in.
-//! - **Over the channel:** the joiner sends its [`Hello`] (its keys, its
-//!   nullifier, its key package, its handles in the offered spaces); the
-//!   opener pairs it ([`crate::group::DeviceGroup::pair`]) and hands over
-//!   the [`crate::group::Pairing`] (the log as it verified it, and the key
-//!   archive with the naming secret and `R`), in as many items as it
-//!   takes; the joiner acknowledges it by
-//!   its hash. Only then does the opener make the commit adding the joiner,
-//!   which closes the slot and deletes its items.
+//! | | the opener ([`Opener`]) | the joiner ([`Joiner`]) |
+//! |---|---|---|
+//! | the code | draws the slot and shows its [`Code`] ([`Opener::open`], [`Opener::code`]) | [`Joiner::scan`] |
+//! | the check | [`Opened::Check`], which its user confirms | [`Joined::Check`], which it shows |
+//! | the offer | [`Opener::offer`], or [`Opener::decline`] | [`Joined::Offer`], or [`Joined::Declined`] |
+//! | the joiner's keys | [`Opened::Hello`] | [`Joiner::hello`] |
+//! | the group | [`Opener::hand_over`] | [`Joined::Handover`], and its acknowledgement |
+//! | the add | [`Opened::Received`]: only now is the commit sent | |
 //!
 //! Sans I/O: each side's caller puts the items it is given
 //! ([`Put::arguments`], `Personal::put` to the slot, the opener under its
@@ -45,13 +25,6 @@
 //! there, the one end of a pairing a joiner takes), and once it paired the joiner,
 //! abandons the commit adding it ([`crate::group::DeviceGroup::abandon`]),
 //! never sending it.
-//!
-//! *Known limits:* the pre-shared key enters at the third message, so a
-//! joiner holding another code fails at the third message and the opener hears
-//! nothing until the slot expires; a delayed admin's pairing (its add an
-//! operation, its commit after the delay, past the slot's life) is not
-//! built here: [`crate::group::DeviceGroup::pair`] makes a strong admin's
-//! inline add.
 
 use blake2::Blake2b;
 use blake2::digest::Digest as _;
