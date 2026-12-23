@@ -246,7 +246,8 @@ public final class Words {
     return "";
   }
 
-  /** An alarm's words, {@code at} its place (a log index, an epoch, a position, a skew in s). */
+  /** An alarm's words, {@code at} its place (a log index, an epoch, a position, a skew in s, a
+   * device). */
   public static String alarm(byte alarm, long at) {
     switch (alarm) {
       case Alarm.LOG:
@@ -288,6 +289,8 @@ public final class Words {
         return "The agent named its log's head at " + at + " and served less of it";
       case Alarm.POLICY:
         return "Log entry " + at + " lowers the device set's delays: refused";
+      case Alarm.GARBAGE:
+        return "Device " + at + " wrote what cannot be read: remove it";
       default:
         return "An alarm (" + alarm + ")";
     }

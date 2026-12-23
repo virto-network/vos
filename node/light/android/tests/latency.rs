@@ -170,6 +170,10 @@ async fn a_payment_and_a_sign_in_wait_for_one_send_after_the_confirm() {
         AGENT,
         &<[u8; 32]>::try_from(bytes(field(&enrolled, "member"))).unwrap(),
     );
+    ledger(
+        &world,
+        &bytes(field(&enrolled, "owner")).try_into().unwrap(),
+    );
     drop(named);
 
     // From here every stream takes Tor's delays, and each session is open

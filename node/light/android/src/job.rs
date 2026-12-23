@@ -744,7 +744,7 @@ pub(crate) fn notice(raised: vos_light::job::Notice) -> Notice {
 }
 
 /// An alarm's kind, its place (a log index, an epoch, a position, a skew
-/// in seconds) and its remedy: each kind its own, so one this build does
+/// in seconds, a device) and its remedy: each kind its own, so one this build does
 /// not name fails to build.
 fn alarm(
     alarm: &Alarm,
@@ -782,6 +782,7 @@ fn alarm(
         Alarm::Deleted { position, .. } => (Kind::Deleted, position, none),
         Alarm::Unserved { next } => (Kind::Unserved, next, none),
         Alarm::Policy { index } => (Kind::Policy, index, none),
+        Alarm::Garbage { device } => (Kind::Garbage, device.into(), none),
     }
 }
 

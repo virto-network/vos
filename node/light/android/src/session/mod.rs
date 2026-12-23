@@ -16,8 +16,8 @@ use vos_light::route::{Clearnet, Purpose};
 use vos_light::tor::Registrar;
 use vos_light::wire;
 use vos_light::{
-    AuthWitness, Call, DeviceError, DeviceProgram, DeviceSecret, Digest, PEAK_BYTES, Proven,
-    Prover, ProverConfig, TreeKeeper,
+    AuthWitness, Call, DeviceError, DeviceProgram, DeviceSecret, Digest, Proven, Prover, Threads,
+    TreeKeeper,
 };
 use vos_wire::ingress::DeviceWindow;
 
@@ -233,6 +233,7 @@ fn host(name: &str) -> String {
 pub(crate) fn pinned(enrollment: &Enrollment) -> Pinned {
     Pinned {
         onions: enrollment.onions.clone(),
+        dropped: Vec::new(),
         // A session over an onion names no clearnet: its host would go to
         // the system's resolver.
         clearnet: enrollment
@@ -410,7 +411,7 @@ impl Facility {
 
     /// The space whose routes pin the onion service `host` names, if one
     /// does: s4's screens to it are that space's, with the key it pinned.
-    pub fn onion_space(&self, host: &str) -> Result<Option<crate::net::SpaceId>, Refusal> {
+    pub fn onion_space(&self, host: &str) -> Result<Option<crate::net::RouteKey>, Refusal> {
         let Some(key) = vos_light::tor::onion_key(host.trim_end_matches('.')) else {
             return Ok(None);
         };
@@ -433,7 +434,7 @@ impl Facility {
     /// one the user opted out to its clearnet port, before one whose
     /// routes take neither (which its routes then refuse). `NotEnrolled`
     /// only when no space was enrolled through it.
-    pub fn screens_space(&self, gateway: &StreamTarget) -> Result<crate::net::SpaceId, Refusal> {
+    pub fn screens_space(&self, gateway: &StreamTarget) -> Result<crate::net::RouteKey, Refusal> {
         let net = &self.inner.net;
         let (mut opted_out, mut unrouted) = (None, None);
         for enrollment in self.inner.store.all().map_err(store_error)? {
@@ -675,10 +676,7 @@ impl Inner {
         if let Some(prover) = &*prover {
             return Ok(Arc::clone(prover));
         }
-        let made = Arc::new(Prover::new(ProverConfig {
-            max_memory: PEAK_BYTES,
-            ..ProverConfig::default()
-        })?);
+        let made = Arc::new(Prover::new(Threads::Auto)?);
         *prover = Some(Arc::clone(&made));
         Ok(made)
     }

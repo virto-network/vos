@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use vos_agent_abi::credentials::{DEPTH, EMPTY, member_root};
 use vos_light::release::device;
-use vos_light::{AuthWitness, Call, Digest, Prover, ProverConfig, Threads, claim_io};
+use vos_light::{AuthWitness, Call, Digest, Prover, Threads, claim_io};
 use vos_light::{derive_secret, member};
 use vos_pvm_device::{FORMAT, Program, decode, encode};
 
@@ -64,11 +64,7 @@ fn main() {
         nonce: [0x4e; 16],
         expires_ms: 1_800_000_000_000,
     };
-    let prover = Prover::new(ProverConfig {
-        threads: Threads::Auto,
-        ..ProverConfig::default()
-    })
-    .expect("a prover");
+    let prover = Prover::new(Threads::Auto).expect("a prover");
     let proven = prover
         .prove_auth(&secret, &witness, b"login", &call, &program)
         .expect("the kernel proves");

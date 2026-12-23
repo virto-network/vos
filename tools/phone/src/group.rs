@@ -141,7 +141,8 @@ fn round(
         next: script.entries.len() as u64,
         chain: script.chain,
     };
-    let arguments = place.arguments(&prepared.arguments());
+    let call = prepared.call();
+    let arguments = call.at(place);
     let committer_admin = devices[committer].admin.verifying_key().to_bytes();
     let members: Vec<DeviceId> = devices
         .iter()
@@ -155,7 +156,7 @@ fn round(
     let index = script.append(Body::Candidate {
         call: AdminCall {
             origin: committer_admin,
-            method: vos_personal::wire::method::COMMIT.0,
+            method: call.method.0,
             arguments: arguments.clone(),
         },
         by: committer as DeviceId,
@@ -173,7 +174,7 @@ fn round(
         &session,
         index,
         INSTANCE,
-        vos_personal::wire::method::COMMIT,
+        call.method,
         &arguments,
     );
     let signature = devices[committer].admin.sign(&message).to_bytes();
@@ -259,7 +260,7 @@ pub(crate) fn household(root: &Path, size: usize) -> (Vec<Device>, Script) {
         let package = DeviceGroup::key_package(light.store(), &device, script.now).unwrap();
         let (prepared, pairing) = devices[0]
             .group
-            .pair(device.clone(), package, script.now)
+            .pair(device.clone(), package, script.now, Vec::new())
             .unwrap();
         let group = DeviceGroup::join(light.store(), device, pairing, Vec::new()).unwrap();
         devices.push(Device {

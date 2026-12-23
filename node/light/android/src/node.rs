@@ -571,41 +571,33 @@ impl Node {
             Ok(space) => space,
             Err(refusal) if refusal.code == Code::NotEnrolled && onion(&gateway.host) => {
                 if let Some(space) = self.facility.onion_space(&gateway.host)? {
-                    return self.carried(space, end);
+                    return self.carried(vos_light::tor::Gateway::Space(space), end);
                 }
                 let host = gateway.host.trim_end_matches('.');
-                let stream = self
-                    .awake(|| {
-                        self.runtime
-                            .block_on(self.facility.net().onion_stream(host, gateway.port))
-                    })
-                    .map_err(|error| refused(Code::Api, error.to_string()))?;
-                crate::stream::carry(end, Box::new(stream))
-                    .map_err(|error| refused(Code::Failed, error.to_string()))?;
-                return Ok(Carriage {
-                    ssh_host_key: None,
-                    onion: host.to_ascii_lowercase(),
-                });
+                let key = vos_light::tor::onion_key(host)
+                    .ok_or_else(|| refused(Code::Api, "not an onion service's address"))?;
+                let port = gateway.port;
+                return self.carried(vos_light::tor::Gateway::Onion { key, port }, end);
             }
             Err(refusal) => return Err(refusal),
         };
-        self.carried(space, end)
+        self.carried(vos_light::tor::Gateway::Space(space), end)
     }
 
-    /// s4's screens carried over `space`'s routes: the key it pinned, and
-    /// the onion it took.
+    /// s4's screens carried to the gateway `to` names: the latest key its
+    /// space pinned, none at a first contact, and the onion it took.
     fn carried(
         &self,
-        space: crate::net::SpaceId,
+        to: vos_light::tor::Gateway,
         end: std::os::fd::OwnedFd,
     ) -> Result<Carriage, Refusal> {
         let screens = self.awake(|| {
             self.runtime
-                .block_on(self.facility.net().client().screens_fd(space, end))
+                .block_on(self.facility.net().client().screens_fd(to, end))
         });
         screens
             .map(|screens| Carriage {
-                ssh_host_key: Some(screens.ssh_host_key),
+                ssh_host_key: screens.ssh_host_keys.first().copied(),
                 onion: screens.onion.unwrap_or_default(),
             })
             .map_err(|error| refused(Code::Api, error.to_string()))

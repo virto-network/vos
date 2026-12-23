@@ -188,10 +188,13 @@ final class OverviewScreen extends Screen {
     }
     if (owed) {
       boolean revoking = removals;
-      into.addView(
-          button(
-              revoking ? "Commit now, and revoke it in your other spaces" : "Commit now",
-              v -> commit(revoking)));
+      if (revoking) {
+        into.addView(
+            text(
+                "A device removed on its own is then revoked in your other spaces too. After a"
+                    + " regroup none is: they pair again."));
+      }
+      into.addView(button("Commit now", v -> commit(revoking)));
     }
     into.addView(button("Devices, changes and keys", v -> app.open(new DevicesScreen(app))));
     if (status.delayed) {
@@ -246,7 +249,8 @@ final class OverviewScreen extends Screen {
 
   /**
    * The commit a notice asks for, behind the biometric; for a matured removal, the device it
-   * carries out revoked in your other spaces in the same flow, one prompt a signature.
+   * carries out revoked in your other spaces in the same flow, one prompt a signature. After a
+   * regroup none is: those devices pair again.
    */
   private void commit(boolean revoking) {
     if (!revoking) {
@@ -260,7 +264,7 @@ final class OverviewScreen extends Screen {
       return;
     }
     app.run(
-        "Committing, then revoking the removed device in your other spaces…",
+        "Committing…",
         (personal, prompts, refused) -> {
           int revoked = personal.commitRemovals(prompts, refused);
           return refused.why == Why.NONE ? revoked : null;

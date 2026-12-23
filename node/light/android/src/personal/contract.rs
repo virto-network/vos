@@ -201,6 +201,8 @@ byte_enum! {
         Unserved = 18 as UNSERVED,
         /// An entry lowering the policy's delays: refused.
         Policy = 19 as POLICY,
+        /// A device of the set wrote what cannot be read: remove it.
+        Garbage = 20 as GARBAGE,
     }
 }
 
@@ -452,8 +454,8 @@ parcel! {
     }
 
     /// `claim`: a personal agent at `home` with a kit of `kit`, this device
-    /// named `label` to the user's other devices. `restore` and `move_home`
-    /// take the same: the home, the new kit.
+    /// named `label` to the user's other devices. `restore` takes the same:
+    /// the home, the new kit.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Claim as ClaimRequest {
         pub home: Home => Home,
@@ -486,7 +488,8 @@ parcel! {
     }
 
     /// A membership in a space other than the home: the space, its handle,
-    /// its credential chip's agent and instance, what is owed there, and,
+    /// its credential chip's agent and instance, what is owed there and,
+    /// for an enrollment, the `device` of the set it is of, and,
     /// once this device is enrolled there (`enrolled`), the space's name
     /// as its gateway gave it at the enrollment (its application, else its
     /// host): none before.
@@ -497,6 +500,7 @@ parcel! {
         pub agent: u32 => long,
         pub instance: u32 => long,
         pub owed: Owed => enum Owed,
+        pub device: u32 => long,
         pub enrolled: bool => boolean,
         pub name: String => String,
     }

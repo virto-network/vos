@@ -140,8 +140,8 @@ const SEED: u8 = 0x6b;
 
 fn output() -> [u8; 32] {
     let alias = format!("vos.device.{}", SEED.wrapping_mul(16).wrapping_add(1));
-    let key = vos_light::testing::hmac(&[SEED; 32], alias.as_bytes());
-    vos_light::testing::hmac(&key, &vos_light::source_input(&HANDLE))
+    let key = vos_light_testkit::hmac(&[SEED; 32], alias.as_bytes());
+    vos_light_testkit::hmac(&key, &vos_light::source_input(&HANDLE))
 }
 
 /// An answer's bytes as the server is answered: the outcome's CBOR, or the
@@ -312,7 +312,7 @@ fn nothing_the_facility_shows_or_keeps_carries_a_secret() {
     let enrolled = node
         .enroll(session, Enroll::read(&enrollment()).unwrap(), prompts())
         .unwrap();
-    let member = enrolled.member;
+    let (member, owner) = (enrolled.member, enrolled.owner);
     answers.push((
         "the enrollment's answer",
         carried(&Ok(Outcome::Enrolled(enrolled))),
@@ -323,6 +323,7 @@ fn nothing_the_facility_shows_or_keeps_carries_a_secret() {
         "the secret searched for is the facility's"
     );
     world.enroll(AGENT, &member);
+    ledger(&world, &owner);
     node.granted(session).unwrap();
     // Sign-ins on a session of their own: the enrolling one showed the
     // digests, and pays.

@@ -410,12 +410,11 @@ final class RestoreScreen extends Screen {
   }
 
   private void finish() {
-    byte kit = old;
     Home home = known();
     app.run(
         "Reading your personal space back over Tor (several seconds), then your biometric is"
             + " asked…",
-        (personal, prompts, refused) -> personal.restored(kit, prompts, refused),
+        (personal, prompts, refused) -> personal.restored(prompts, refused),
         (Claimed claimed) -> {
           app.home();
           app.say("Restored. This phone is device " + claimed.device + " of your personal space.");

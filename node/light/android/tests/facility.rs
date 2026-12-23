@@ -42,8 +42,8 @@ async fn enroll_sign_in_and_pay_as_the_chrome_confirmed() {
     );
     // The phone's first keystore key, the enrollment's source.
     let alias = format!("vos.device.{}", 9u8 * 16 + 1);
-    let output = vos_light::testing::hmac(
-        &vos_light::testing::hmac(&[9; 32], alias.as_bytes()),
+    let output = vos_light_testkit::hmac(
+        &vos_light_testkit::hmac(&[9; 32], alias.as_bytes()),
         &vos_light::source_input(&HANDLE),
     );
     let secret = vos_light::derive_secret(&output, &HANDLE);
@@ -56,6 +56,7 @@ async fn enroll_sign_in_and_pay_as_the_chrome_confirmed() {
     // The digests as a code for the operator's camera, its six-digit
     // check, and whole.
     let owner = vos_light::owner(&secret).to_bytes();
+    ledger(&world, &owner);
     assert_eq!(
         digests.rows[0],
         (
@@ -421,6 +422,8 @@ fn a_first_contact_with_an_onion_goes_over_tor() {
     let world = world();
     let directory = tempfile::tempdir().unwrap();
     let node = node(&world, directory.path(), Arc::new(Phone::new(9)));
+    // The app in the foreground: a dormant client closes the screens.
+    node.foreground(true);
     let (mut ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
     let pinned = node
         .screens(
@@ -961,6 +964,48 @@ async fn a_window_without_this_apps_programs_is_refused_before_proving() {
     );
 }
 
+/// An onion the registrar names no more stays pinned beside the one it
+/// names now, across a reopen, and its host key is still the space's: s4's
+/// own connection to it is refused as one to the new onion is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_onion_no_longer_named_stays_pinned() {
+    let world = world();
+    let directory = tempfile::tempdir().unwrap();
+    let space = vos_light::route::space(&HANDLE);
+    let registrar = vos_light::wire::Registrar {
+        agent: AGENT,
+        instance: CREDENTIALS,
+        identity: IDENTITY,
+    };
+    let (was, is) = (
+        world.onion(1),
+        vos_credentials::wire::Onion {
+            ssh_host_key: [0x77; 32],
+            ..world.onion(2)
+        },
+    );
+    let enrolled = vos_facility::net::Pinned {
+        onions: vec![was],
+        dropped: Vec::new(),
+        clearnet: None,
+        onion_only: true,
+    };
+    world.registrar::<()>(AGENT, "set_onions", vec![is]);
+    {
+        let net = net(&world, directory.path());
+        net.pin(space, enrolled.clone());
+        let named = net.refresh_onions(space, &registrar).await.unwrap();
+        assert_eq!(named, [is]);
+    }
+    let net = net(&world, directory.path());
+    net.pin(space, enrolled);
+    let routes = net.client().routes(&space).unwrap();
+    assert_eq!((routes.onions, routes.dropped), (vec![is], vec![was]));
+    for host_key in [[0x77; 32], was.ssh_host_key] {
+        assert_eq!(net.onion_pinned(&host_key), Some(space));
+    }
+}
+
 /// The gateway's SSH version line on `ours`, s4's own sent first as s4
 /// sends it: over Tor, the gateway's line leaves once the client's arrives.
 fn gateways_banner(ours: &mut std::os::unix::net::UnixStream) {
@@ -998,6 +1043,10 @@ async fn a_proofs_expiry_carries_its_own_sessions_reading_alone() {
     world.enroll(
         AGENT,
         &<[u8; 32]>::try_from(bytes(field(&enrolled, "member"))).unwrap(),
+    );
+    ledger(
+        &world,
+        &bytes(field(&enrolled, "owner")).try_into().unwrap(),
     );
     world.skew_times(SKEW_MS);
 

@@ -69,7 +69,7 @@ use vos_agent_abi::Decode;
 use vos_agent_abi::credentials::member_root;
 use vos_light::release::Release;
 use vos_light::{
-    AuthWitness, Call, DEVICE_FORMAT, DeviceProgram, Digest, Proven, Prover, ProverConfig, Threads,
+    AuthWitness, Call, DEVICE_FORMAT, DeviceProgram, Digest, Proven, Prover, Threads,
     derive_secret, member, verify,
 };
 
@@ -258,11 +258,7 @@ fn prove(prover: &Prover, cell: &str, program: &DeviceProgram) -> (Vec<u8>, Dura
 /// Times `cell`'s proofs, `options.reps` after two warm-ups, and prints its
 /// line: run in a child process, so its peak is its own.
 fn cell(cell: &str, options: &Options) {
-    let prover = Prover::new(ProverConfig {
-        threads: threads(options),
-        ..ProverConfig::default()
-    })
-    .expect("a prover");
+    let prover = Prover::new(threads(options)).expect("a prover");
     #[cfg(feature = "seeded")]
     let prover = prover.seeded(SEED);
     let program = program(cell);
@@ -452,11 +448,7 @@ fn device_cell(name: &str, args: &[String]) {
 
 /// Verifies the proofs `run --out` wrote in `dir` against their calls.
 fn verify_dir(dir: &str) {
-    let probe = Prover::new(ProverConfig {
-        threads: Threads::Count(1),
-        ..ProverConfig::default()
-    })
-    .expect("a prover");
+    let probe = Prover::new(Threads::Count(1)).expect("a prover");
     for cell in CELLS {
         let Ok(bytes) = std::fs::read(PathBuf::from(dir).join(cell)) else {
             continue;
@@ -505,11 +497,7 @@ fn kernel(args: &[String]) {
     }
     let (device, input) = (device.expect("--device"), input.expect("--input"));
     let out = out.expect("--out");
-    let prover = Prover::new(ProverConfig {
-        threads,
-        ..ProverConfig::default()
-    })
-    .expect("a prover");
+    let prover = Prover::new(threads).expect("a prover");
     let started = Instant::now();
     let program = vos_light::DeviceProgram::from_release(&device).expect("the kernel's program");
     let install = started.elapsed();

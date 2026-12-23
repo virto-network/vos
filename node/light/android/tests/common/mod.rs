@@ -16,8 +16,9 @@ pub use hmac::{Hmac, Mac as _};
 pub use russh::keys::ssh_key;
 pub use s4_protocol::{Integer, Value};
 pub use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+pub use vos_agent_abi::SpaceId;
 pub use vos_agent_abi::credentials as tree;
-pub use vos_agent_abi::ids::AgentId;
+pub use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
 pub use vos_agent_abi::result::Outcome;
 pub use vos_agent_abi::{Decode, Encode};
 pub use vos_api::Kind as ApiKind;
@@ -111,9 +112,9 @@ pub fn confirm(values: &[&str]) -> Answer {
 }
 
 pub mod phone;
-/// The world the facility's client reaches: `vos_light::testing`'s.
+/// The world the facility's client reaches: `vos_light_testkit`'s.
 pub mod world {
-    pub use vos_light::testing::world::*;
+    pub use vos_light_testkit::world::*;
 }
 
 pub use vos_facility::testing::Phone;
@@ -151,11 +152,70 @@ pub fn home_of(world: &World, agent: u32) -> vos_facility::personal::Home {
 }
 
 /// The world with the tests' one space: its agent [`AGENT`], identity
-/// [`IDENTITY`], handle [`HANDLE`] and id [`SPACE`], through onion 1.
+/// [`IDENTITY`], handle [`HANDLE`] and id [`SPACE`], through onion 1, with
+/// the test poll at [`POLL`].
 pub fn world() -> Arc<World> {
     let world = bare_world();
     world.space_at(AGENT, IDENTITY, HANDLE, SPACE, 1);
     world
+        .state
+        .lock()
+        .unwrap()
+        .spaces
+        .agents
+        .agent(AgentId(AGENT))
+        .install_in(
+            SpaceId(SPACE),
+            InstanceId(POLL),
+            &vos_testkit::programs::derived("poll"),
+            &[],
+        );
+    world
+}
+
+/// The ledger's operator.
+const OPERATOR: Principal = Principal::Client([0x0b; 32]);
+
+/// The space's ledger at [`PAYMENTS`]: `owner`'s account holding 1,000, and
+/// an empty one named `shop`.
+pub fn ledger(world: &World, owner: &[u8; 32]) {
+    let payments = InstanceId(PAYMENTS);
+    let mut state = world.state.lock().unwrap();
+    let mut agent = state.spaces.agents.agent(AgentId(AGENT));
+    agent
+        .install_in(
+            SpaceId(SPACE),
+            payments,
+            &vos_testkit::programs::program_derived("vos-payments"),
+            &[("operator", 1)],
+        )
+        .grant(OPERATOR, 1);
+    let done = |run: vos_agent_abi::result::Run| {
+        assert!(matches!(run.outcome, Outcome::Done(_)), "{:?}", run.outcome);
+    };
+    for (name, owner) in [(b"payer".to_vec(), *owner), (b"shop".to_vec(), [1; 32])] {
+        done(agent.call(
+            OPERATOR,
+            payments,
+            "invite",
+            (name.clone(), owner, u64::MAX),
+        ));
+        done(agent.call(OPERATOR, payments, "open", (name, owner)));
+    }
+    done(agent.call(OPERATOR, payments, "mint", (b"payer".to_vec(), 1_000u64)));
+}
+
+/// `instance`'s answer to `name` at the agent `agent`, as anyone reads it.
+pub fn read<T: Decode>(
+    world: &World,
+    agent: u32,
+    instance: u32,
+    name: &str,
+    arguments: impl Encode,
+) -> T {
+    let state = world.state.lock().unwrap();
+    let agents = &state.spaces.agents;
+    agents.read(AgentId(agent), InstanceId(instance), name, arguments)
 }
 
 /// The client every request of a facility under `directory` goes through,

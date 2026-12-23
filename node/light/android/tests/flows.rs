@@ -98,9 +98,9 @@ fn named(step: world::Step) -> String {
         return kind.into();
     }
     let modules: [(&str, &[(&str, vos_agent_abi::ids::MethodId)]); 3] = [
-        ("p", vos_personal::wire::method::ALL),
-        ("c", vos_credentials::wire::method::ALL),
-        ("h", vos_homes::wire::method::ALL),
+        ("p", vos_personal::msg::METHODS),
+        ("c", vos_credentials::msg::METHODS),
+        ("h", vos_homes::msg::METHODS),
     ];
     let names: Vec<String> = modules
         .iter()
@@ -610,12 +610,7 @@ fn restore_from_the_kit_and_move() {
     after(policy().kit_delay_ms);
     fresh.hand.will_enter(words);
     let meter = Meter::start(&world, &[&stamped]);
-    fresh
-        .node
-        .personal()
-        .unwrap()
-        .restored(&*stamped, KitKind::Phrase)
-        .unwrap();
+    fresh.node.personal().unwrap().restored(&*stamped).unwrap();
     meter.print(&world, "restore: finished after the kit's delay");
     println!(
         "flow: restore: the kit entered {} times in the sitting (once mistyped)",
@@ -630,7 +625,7 @@ fn restore_from_the_kit_and_move() {
         .node
         .personal()
         .unwrap()
-        .move_home(&*stamped, claim_at(&world, elsewhere, "new"))
+        .move_home(&*stamped, home_of(&world, elsewhere), KitKind::Phrase)
         .unwrap();
     meter.print(&world, "move: leave and claim at another home");
 }

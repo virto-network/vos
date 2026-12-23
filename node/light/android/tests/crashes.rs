@@ -20,7 +20,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use common::phone::*;
 use common::world::{Death, Step};
 use common::*;
-use vos_facility::personal::{Claim, KitKind, Why};
+use vos_chip::context::Message;
+use vos_facility::personal::{Claim, KitKind, Phase, Why};
 use vos_personal::wire::Policy;
 
 /// The deaths tried in `trace`: at each call (by its occurrence) and each
@@ -60,16 +61,6 @@ fn claim(world: &World, home: u32) -> Claim {
         kit: KitKind::Phrase,
         label: "phone".into(),
     }
-}
-
-/// The agents `home`'s `Homes` has yet to give.
-fn pool(world: &World, home: u32) -> usize {
-    world.state.lock().unwrap().spaces[&home]
-        .homes
-        .as_ref()
-        .unwrap()
-        .pool
-        .len()
 }
 
 /// Whether `phone` holds the personal space and reads itself in its set.
@@ -261,12 +252,7 @@ fn a_pairing_whose_opener_dies_at_its_commit_ends_paired() {
         let second = phone(&world, 2);
         first.claim(&world, home, KitKind::Phrase, "first");
         second.node.space().unwrap().set_wait(15_000);
-        let corpse = first.kill(
-            &world,
-            Step::call(vos_personal::wire::method::COMMIT),
-            1,
-            death,
-        );
+        let corpse = first.kill(&world, Step::call(vos_personal::msg::Commit::ID), 1, death);
         let code = first
             .node
             .personal()
@@ -382,11 +368,59 @@ fn a_restore_killed_at_any_step_matures_once_resumed() {
             .node
             .personal()
             .unwrap()
-            .restored(&*fresh.hand, KitKind::Phrase)
+            .restored(&*fresh.hand)
             .unwrap_or_else(|refusal| panic!("{at}: restored: {refusal:?}"));
         assert_eq!(restored.agent, agent, "{at}");
         assert!(holds(&fresh), "{at}");
         assert_eq!(fresh.hand.admin_keys(), 1, "{at}: one admin key");
+    });
+}
+
+/// A restore's finish killed anywhere: finished again, the device reads the
+/// space back, alone in it, though the agent replaced the kit it began with.
+#[test]
+fn a_restore_killed_as_it_finishes_is_finished_again() {
+    let opened = |killed: Option<(Step, usize, Death)>| {
+        let world = world_with_kit_delay();
+        let home = world.home(HOME, 2, 1);
+        let lost = phone(&world, 1);
+        let agent = lost
+            .claim(&world, home, KitKind::Phrase, "lost phone")
+            .agent;
+        let words = lost.hand.phrase();
+        drop(lost);
+        let fresh = phone(&world, 2);
+        fresh.hand.will_enter(words);
+        let request = claim(&world, home);
+        let personal = fresh.node.personal().unwrap();
+        personal
+            .restore(&*fresh.hand, request, KitKind::Phrase)
+            .unwrap();
+        after(KIT_DELAY_MS);
+        world.trace_from_now(2);
+        let corpse = killed.map(|(step, nth, death)| fresh.kill(&world, step, nth, death));
+        let finished = personal.restored(&*fresh.hand);
+        drop(personal);
+        (world, fresh, corpse, finished, agent)
+    };
+    let (world, _fresh, _, finished, _) = opened(None);
+    finished.unwrap();
+    each(&deaths(&world.trace(2)), |step, nth, death| {
+        let at = format!("{step:?} #{nth} {death:?}");
+        let (world, fresh, corpse, cut, agent) = opened(Some((step, nth, death)));
+        assert!(world.died(2), "{at}: not reached: {cut:?}");
+        let fresh = fresh.reborn(&world, corpse.unwrap());
+        let phase = || fresh.node.status().unwrap().phase;
+        if phase() == Phase::Restoring {
+            let restored = fresh.node.personal().unwrap().restored(&*fresh.hand);
+            let restored =
+                restored.unwrap_or_else(|refusal| panic!("{at}: finished again: {refusal:?}"));
+            assert_eq!(restored.agent, agent, "{at}");
+        }
+        assert_eq!(phase(), Phase::Held, "{at}");
+        let devices = fresh.node.personal().unwrap().devices().unwrap();
+        let standing = devices.iter().filter(|device| !device.removed).count();
+        assert_eq!(standing, 1, "{at}: alone");
     });
 }
 
@@ -396,11 +430,6 @@ fn a_restore_killed_at_any_step_matures_once_resumed() {
 /// claim, never with a new kit).
 #[test]
 fn a_move_killed_at_any_step_ends_at_one_agent_with_one_kit() {
-    let moving = |world: &World, home: u32| Claim {
-        home: home_of(world, home),
-        kit: KitKind::Phrase,
-        label: "phone".into(),
-    };
     let trace = {
         let world = world();
         let home = world.home(HOME, 2, 1);
@@ -412,7 +441,7 @@ fn a_move_killed_at_any_step_ends_at_one_agent_with_one_kit() {
             .node
             .personal()
             .unwrap()
-            .move_home(&*phone.hand, moving(&world, elsewhere))
+            .move_home(&*phone.hand, home_of(&world, elsewhere), KitKind::Phrase)
             .unwrap();
         world.trace(1)
     };
@@ -425,20 +454,19 @@ fn a_move_killed_at_any_step_ends_at_one_agent_with_one_kit() {
         phone.claim(&world, home, KitKind::Phrase, "phone");
         phone.node.space().unwrap().set_wait(3_000);
         let corpse = phone.kill(&world, step, nth, death);
-        let cut = phone
-            .node
-            .personal()
-            .unwrap()
-            .move_home(&*phone.hand, moving(&world, elsewhere));
+        let cut = phone.node.personal().unwrap().move_home(
+            &*phone.hand,
+            home_of(&world, elsewhere),
+            KitKind::Phrase,
+        );
         assert!(world.died(1), "{at}: not reached: {cut:?}");
         let phone = phone.reborn(&world, corpse);
         let _ = phone.node.sync_personal();
-        match phone
-            .node
-            .personal()
-            .unwrap()
-            .move_home(&*phone.hand, moving(&world, elsewhere))
-        {
+        match phone.node.personal().unwrap().move_home(
+            &*phone.hand,
+            home_of(&world, elsewhere),
+            KitKind::Phrase,
+        ) {
             Ok(_) => {}
             Err(refusal) if refusal.why == Why::AtThatHome => {}
             Err(refusal) => panic!("{at}: the move again: {refusal:?}"),

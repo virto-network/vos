@@ -125,6 +125,7 @@ fn every_type_crosses_its_parcelable_unchanged() {
                     agent: 5,
                     instance: 9,
                     owed: *owed,
+                    device: 3,
                     enrolled: *owed == Owed::Enroll,
                     name: "club.example".into(),
                 },
@@ -223,6 +224,7 @@ fn every_type_crosses_its_parcelable_unchanged() {
             agent: 5,
             instance: 9,
             owed: Owed::Enroll,
+            device: 1,
             enrolled: false,
             name: String::new(),
         }

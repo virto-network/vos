@@ -113,8 +113,9 @@ final class DevicesScreen extends Screen {
                 app.ask(
                     "Regroup",
                     "Every other device is removed and this phone starts a new group alone. Once"
-                        + " it matures, tap Commit now here; then pair each other device again"
-                        + " from this phone.",
+                        + " it matures, tap Commit now; then pair each other device again from"
+                        + " this phone. A device you lost is not coming back: revoke it in"
+                        + " your other spaces from here.",
                     "Regroup",
                     this::regroup)));
   }
@@ -190,7 +191,10 @@ final class DevicesScreen extends Screen {
         continue;
       }
       into.addView(
-          text((enroll ? "Enroll your new device in " : "Confirm this phone in ") + space));
+          text(
+              (enroll ? "Enroll " + Words.named(membership.device, devices) : "Confirm this phone")
+                  + " in "
+                  + space));
       into.addView(
           buttons(
               button(

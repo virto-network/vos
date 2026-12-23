@@ -51,16 +51,41 @@ async fn enrolled(world: &Arc<World>, facility: &Facility, chrome: &Scripted) ->
     chrome.will(confirm(&[]));
     chrome.will(confirm(&[]));
     let enrolled = session.ask("enroll", &enrollment(), chrome).await.unwrap();
-    world.enroll(
-        AGENT,
-        &<[u8; 32]>::try_from(bytes(field(&enrolled, "member"))).unwrap(),
-    );
+    let digest = |name| <[u8; 32]>::try_from(bytes(field(&enrolled, name))).unwrap();
+    world.enroll(AGENT, &digest("member"));
+    ledger(world, &digest("owner"));
     session.granted();
     session
 }
 
+/// The payments the ledger made: the transfers it was sent, one for each
+/// key, that it says are paid.
 fn paid(world: &World) -> usize {
-    world.state.lock().unwrap().paid.len()
+    let (owner, _) = read::<Option<vos_payments::wire::Holding>>(
+        world,
+        AGENT,
+        PAYMENTS,
+        "account",
+        b"payer".to_vec(),
+    )
+    .map(|held| (held.owner, held.balance))
+    .expect("the payer's account");
+    let sent = world.state.lock().unwrap().credentialed.clone();
+    let keys: std::collections::HashSet<[u8; 32]> = sent
+        .iter()
+        .filter(|(_, request)| request.instance.0 == PAYMENTS)
+        .map(|(_, request)| {
+            <(Vec<u8>, u64, [u8; 32])>::decode_exact(&request.arguments)
+                .expect("a transfer")
+                .2
+        })
+        .collect();
+    keys.into_iter()
+        .filter(|key| {
+            let external = vos_payments::wire::external_id(&owner, key);
+            read(world, AGENT, PAYMENTS, "paid", external)
+        })
+        .count()
 }
 
 fn origin() -> Origin {

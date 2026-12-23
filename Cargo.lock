@@ -9027,7 +9027,7 @@ dependencies = [
  "stwo",
  "tempfile",
  "vos-agent-abi",
- "vos-checker",
+ "vos-carrier-audit",
  "vos-credentials",
  "vos-light",
  "vos-personal",
