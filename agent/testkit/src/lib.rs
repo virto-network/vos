@@ -4,8 +4,10 @@
 //!   node's hosts ([`node::Node`]), their chips installed, calls made by
 //!   name at the world's clock, the messages between them delivered. What a
 //!   chip's tests start from.
-//! - [`personal`]: a personal agent as a home's node runs it, its calls
-//!   and queries taken as ingress takes them.
+//! - [`ingress`]: a client's calls and queries of an agent, taken as its
+//!   node's ingress takes them.
+//! - [`personal`]: a personal agent behind its ingress, as a home's node
+//!   runs it.
 //! - [`programs`]: the guest programs the repository builds, by name.
 //! - [`model`]: the reference model of the agent kernel, a second
 //!   implementation the differential tests hold the agent to.
@@ -15,6 +17,7 @@
 //!   devices and persons.
 
 pub mod crash;
+pub mod ingress;
 pub mod model;
 pub mod node;
 pub mod personal;

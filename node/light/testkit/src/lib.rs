@@ -4,9 +4,10 @@
 //! - [`Phone`]: the user and their phone's keys, the [`Prompts`] every
 //!   flow asks, each key reference honoured (an alias never made, no key);
 //! - [`World`]: the spaces a phone reaches, in process, behind a gateway
-//!   serving `vos-api` over SSH on each stream the Tor client dials, the
-//!   homes' personal agents [`vos_testkit::personal::Agent`]s, every proof
-//!   checked as ingress checks it, a phone's process killed at any request;
+//!   serving `vos-api` over SSH on each stream the Tor client dials, every
+//!   proof checked as ingress checks it, a phone's process killed at any
+//!   request;
+//! - [`spaces`]: those spaces' agents, running the system chips;
 //! - [`Reach`]: a phone's [`Host`] over that world;
 //! - [`ssh`]: the gateway's SSH server on an in-memory stream, each
 //!   connection recorded, which the world and the Tor client's tests
@@ -18,6 +19,7 @@
 mod held;
 mod phone;
 mod reach;
+pub mod spaces;
 pub mod ssh;
 pub mod world;
 

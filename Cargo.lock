@@ -8875,7 +8875,6 @@ dependencies = [
  "vos-credentials",
  "vos-homes",
  "vos-light",
- "vos-payments",
  "vos-personal",
  "vos-pvm",
  "vos-testkit",

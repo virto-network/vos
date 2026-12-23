@@ -21,7 +21,6 @@ vos-agent-abi = { workspace = true }
 vos-api = { workspace = true }
 vos-credentials = { workspace = true }
 vos-homes = { workspace = true }
-vos-payments = { workspace = true }
 vos-personal = { workspace = true }
 vos-pvm = { workspace = true }
 vos-wire = { workspace = true }
@@ -38,9 +37,3 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 # The circuit isolation each dial is given.
 arti-client = { version = "=0.48.0", default-features = false }
 tempfile = "3"
-
-[[test]]
-name = "space"
-
-[[test]]
-name = "tor"

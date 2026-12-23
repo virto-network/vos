@@ -526,6 +526,7 @@ test-light-tor: build-programs
     cargo test -p vos-light --features tor --test tor_state
     cargo test -p vos-light --features tor --lib -- tor:: route::
     cargo clippy -p vos-light-testkit --all-targets --quiet -- -D warnings
+    with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vos-light-testkit --no-deps --quiet }
     cargo test -p vos-light-testkit
 
 # The gateway's SSH port and its `vos-api` subsystem (`vos-gateway`'s

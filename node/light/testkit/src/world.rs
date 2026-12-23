@@ -4,14 +4,9 @@
 //! SSH server of its own, which records the connection's target, circuit,
 //! SSH key and every request it carried.
 //!
-//! - **A space** ([`World::space`]): its agent, its credential chip (the
-//!   tree served from its feed (`feed`, `feed_after`), an open claim's work and `enroll_device`
-//!   placing a leaf, `revoke_device` clearing one), its onions; a home's
-//!   `Homes` too ([`World::home`]): a pool of personal agents, each one a
-//!   personal agent running `Personal` ([`vos_testkit::personal::Agent`]),
-//!   claimed by a proof in the scope "home",
-//!   which `Homes` here answers by `Personal`'s `claim` (`Agent::claim`),
-//!   as a home's `Homes` sends it.
+//! - **A space** ([`World::space`]): its agent running the credential
+//!   chip; a home's ([`World::home`]) `Homes` too, and a pool of agents
+//!   running `Personal` ([`Spaces`]).
 //! - **Every proof is checked** as ingress's stateless checks do, under
 //!   the stock kernels' programs ([`Kernels`]), and recorded.
 
@@ -21,24 +16,22 @@ use std::sync::{Arc, Mutex};
 
 use russh::keys::ssh_key;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use vos_agent_abi::credentials as tree;
-use vos_agent_abi::credentials::{DEPTH, EMPTY, Words};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_api::Kind;
+use vos_credentials::wire::Onion;
 use vos_credentials::wire::method as credentials;
 use vos_personal::wire::method as personal;
-use vos_testkit::personal::Agent;
 
 use crate::held::Held;
+use crate::spaces::{CREDENTIALS, HOMES, Space, Spaces};
 pub use crate::ssh::Seen;
 use crate::ssh::{self, Answer};
-use vos_credentials::wire::{Change, Feed, Onion, Open};
 use vos_light::release::{Package, Release};
 use vos_light::space::Kept;
 use vos_light::tor::{Circuit, Dial, Dialing, Stream, Target, onion_address};
-use vos_personal::wire::{Kit, NewDevice, Policy};
+use vos_personal::wire::Policy;
 use vos_wire::credentials::RootEntry;
 use vos_wire::ingress::{self, AgentInfo, Credentialed, QueryCall, Response};
 use vos_wire::peer::CreationRecord;
@@ -181,136 +174,10 @@ pub fn wall() -> u64 {
         .as_millis() as u64
 }
 
-/// A credential chip's tree, kept as the feed serves it.
-#[derive(Default)]
-pub struct Tree {
-    leaves: Vec<Words>,
-    changes: Vec<Change>,
-}
-
-impl Tree {
-    fn root(&self) -> Words {
-        fn of(leaves: &[Words], level: usize, index: usize) -> Words {
-            let first = index << level;
-            if first >= leaves.len() {
-                return EMPTY[level];
-            }
-            if level == 0 {
-                return leaves[index];
-            }
-            tree::compress(
-                &of(leaves, level - 1, 2 * index),
-                &of(leaves, level - 1, 2 * index + 1),
-            )
-        }
-        of(&self.leaves, DEPTH, 0)
-    }
-
-    /// `member` placed at the lowest free slot: its slot.
-    pub fn enroll(&mut self, member: &[u8; 32], now: u64) -> u32 {
-        let leaf = tree::leaf(&tree::words(member).expect("a digest"));
-        if let Some(slot) = self.leaves.iter().position(|held| *held == leaf) {
-            return slot as u32;
-        }
-        let slot = self
-            .leaves
-            .iter()
-            .position(|held| *held == EMPTY[0])
-            .unwrap_or(self.leaves.len());
-        if slot == self.leaves.len() {
-            self.leaves.push(leaf);
-        } else {
-            self.leaves[slot] = leaf;
-        }
-        self.change(slot as u32, now);
-        slot as u32
-    }
-
-    /// `member`'s leaf cleared.
-    pub fn revoke(&mut self, member: &[u8; 32], now: u64) {
-        let leaf = tree::leaf(&tree::words(member).expect("a digest"));
-        if let Some(slot) = self.leaves.iter().position(|held| *held == leaf) {
-            self.leaves[slot] = EMPTY[0];
-            self.change(slot as u32, now);
-        }
-    }
-
-    /// The members the tree holds.
-    pub fn members(&self) -> usize {
-        self.leaves.iter().filter(|leaf| **leaf != EMPTY[0]).count()
-    }
-
-    pub fn holds(&self, member: &[u8; 32]) -> bool {
-        let leaf = tree::leaf(&tree::words(member).expect("a digest"));
-        self.leaves.contains(&leaf)
-    }
-
-    fn change(&mut self, slot: u32, now: u64) {
-        let since = self
-            .changes
-            .last()
-            .map_or(now, |last| last.root.since.max(now));
-        self.changes.push(Change {
-            leaves: vec![(slot, tree::digest(&self.leaves[slot as usize]))],
-            root: RootEntry {
-                root: tree::digest(&self.root()),
-                since,
-            },
-        });
-    }
-
-    /// The feed after the last change that left `root`, as
-    /// `feed_after(root)` serves it: none for a root no change left.
-    fn after(&self, root: &[u8; 32]) -> Option<Feed> {
-        let last = self
-            .changes
-            .iter()
-            .rposition(|change| change.root.root == *root)?;
-        Some(self.page(last as u64 + 1))
-    }
-
-    fn page(&self, from: u64) -> Feed {
-        let start = (from as usize).min(self.changes.len());
-        let end = (start + 8).min(self.changes.len());
-        Feed {
-            from,
-            changes: self.changes[start..end].to_vec(),
-            length: self.changes.len() as u64,
-        }
-    }
-}
-
-/// A home's `Homes`: its pool of personal agents, and what its claims
-/// recorded.
-pub struct Homes {
-    pub instance: u32,
-    pub pool: Vec<u32>,
-    pub kits: HashMap<[u8; 32], u32>,
-    /// The agent each claiming device's nullifier holds.
-    pub nullifiers: HashMap<[u8; 32], u32>,
-    /// Each spent nullifier's lapse, as a test sets it: its claims are
-    /// `Spent` before then.
-    pub spent: HashMap<[u8; 32], u64>,
-}
-
-/// A space's agent: its identity, its credential chip and its tree, its
-/// `Homes` if it is a home.
-pub struct Space {
-    pub space: [u8; 32],
-    pub handle: [u8; 32],
-    pub agent: u32,
-    pub identity: [u8; 32],
-    pub credentials: u32,
-    pub tree: Tree,
-    pub homes: Option<Homes>,
-    pub onions: Vec<Onion>,
-}
-
 /// What the world holds.
 #[derive(Default)]
 pub struct State {
-    pub spaces: HashMap<u32, Space>,
-    pub personal: HashMap<u32, Agent>,
+    pub spaces: Spaces,
     pub records: HashMap<u32, CreationRecord>,
     pub seen: Vec<Seen>,
     pub credentialed: Vec<(AgentId, Credentialed)>,
@@ -321,12 +188,8 @@ pub struct State {
     /// space's tree enrolls as it answers, if any: a root superseded.
     pub refusing: std::collections::VecDeque<(Response, Option<[u8; 32]>)>,
     pub feed_reads: usize,
-    /// The ledger's transfers made, by their external id (the payer's
-    /// digest and key, `vos_payments::wire::external_id`): a second under
-    /// one id is refused `Paid`, as `Payments` refuses it.
-    pub paid: std::collections::HashMap<[u8; 32], (Vec<u8>, u64)>,
-    /// The policy each personal agent is configured with at its claim,
-    /// [`policy`] unless set.
+    /// The policy the homes made from now on configure each personal agent
+    /// with at its claim, [`policy`] unless set.
     pub policy: Option<Policy>,
     /// The device window every space answers, its stock kernels' programs
     /// in their format unless set.
@@ -510,22 +373,6 @@ pub fn artifacts() -> &'static vos_light::space::Artifacts {
     })
 }
 
-/// A personal agent of `Personal`'s package at `agent`, its identity
-/// `identity`, its role `homes` the home's agent `homes`'.
-fn personal_agent(agent: u32, identity: [u8; 32], homes: u32, now: u64) -> Agent {
-    let package = personal_package();
-    let checked = package.checked().expect("a checked package");
-    let programs: Vec<&[u8]> = checked.iter().map(|(_, program)| *program).collect();
-    Agent::new(
-        AgentId(agent),
-        identity,
-        package.derivation.clone(),
-        &programs,
-        AgentId(homes),
-        now,
-    )
-}
-
 /// The world, and the gateway in front of it.
 pub struct World {
     host_key: ssh_key::PrivateKey,
@@ -616,73 +463,71 @@ impl World {
         onion: u8,
     ) {
         let onions = vec![self.onion(onion)];
-        self.state.lock().unwrap().spaces.insert(
-            agent,
-            Space {
-                space,
-                handle,
-                agent,
-                identity,
-                credentials: 9,
-                tree: Tree::default(),
-                homes: None,
-                onions,
-            },
-        );
-    }
-
-    /// `member` enrolled in the space at `agent`, as its operator invites
-    /// and the registrar places it.
-    pub fn enroll(&self, agent: u32, member: &[u8; 32]) {
-        let now = self.now();
+        let space = Space {
+            space,
+            handle,
+            identity,
+        };
         self.state
             .lock()
             .unwrap()
             .spaces
-            .get_mut(&agent)
-            .unwrap()
-            .tree
-            .enroll(member, now);
+            .found(agent, space, onions, self.now());
+    }
+
+    /// The space at `agent`.
+    pub fn space_of(&self, agent: u32) -> Space {
+        self.state.lock().unwrap().spaces.space(agent)
+    }
+
+    /// The registrar's call of the credential chip's `name` in the space at
+    /// `agent`: its answer.
+    pub fn registrar<T: Decode>(&self, agent: u32, name: &str, arguments: impl Encode) -> T {
+        let mut state = self.state.lock().unwrap();
+        state.spaces.registrar(agent, name, arguments, self.now())
+    }
+
+    /// `member` enrolled in the space at `agent` by its registrar.
+    pub fn enroll(&self, agent: u32, member: &[u8; 32]) {
+        self.registrar::<u32>(agent, "enroll", *member);
+    }
+
+    /// The members the space at `agent` holds.
+    pub fn members(&self, agent: u32) -> u64 {
+        self.credential(agent, "count")
+    }
+
+    /// The credential chip's answer to `name` in the space at `agent`.
+    fn credential<T: Decode>(&self, agent: u32, name: &str) -> T {
+        let state = self.state.lock().unwrap();
+        let agents = &state.spaces.agents;
+        agents.read(AgentId(agent), CREDENTIALS, name, ())
     }
 
     /// A home-only space whose handle is `handle`: its agent holding the
     /// credential chip and `Homes`, and a pool of `pool` personal agents.
     pub fn home(&self, handle: [u8; 32], onion: u8, pool: usize) -> u32 {
         let agent = self.space(handle, onion);
-        let now = self.now();
         let mut state = self.state.lock().unwrap();
-        let mut agents = Vec::new();
-        for _ in 0..pool {
-            let (id, identity) = Self::agent(&mut state);
-            state
-                .personal
-                .insert(id, personal_agent(id, identity, agent, now));
-            agents.push(id);
-        }
-        state.spaces.get_mut(&agent).unwrap().homes = Some(Homes {
-            instance: 3,
-            pool: agents,
-            kits: HashMap::new(),
-            nullifiers: HashMap::new(),
-            spent: HashMap::new(),
-        });
+        let pool: Vec<_> = (0..pool).map(|_| Self::agent(&mut state)).collect();
+        let policy = state.policy.unwrap_or_else(policy);
+        state.spaces.home(agent, policy, &pool);
         agent
     }
 
     /// The home at `agent`, as a claim names it.
     pub fn home_of(&self, agent: u32) -> Kept {
-        let state = self.state.lock().unwrap();
-        let space = &state.spaces[&agent];
+        let space = self.space_of(agent);
         Kept {
             home: vos_light::home::Home {
                 space: space.space,
                 handle: space.handle,
                 agent,
                 identity: space.identity,
-                homes: vos_agent_abi::ids::InstanceId(space.homes.as_ref().unwrap().instance),
-                credentials: vos_agent_abi::ids::InstanceId(space.credentials),
+                homes: HOMES,
+                credentials: CREDENTIALS,
             },
-            onions: space.onions.clone(),
+            onions: self.credential(agent, "onions"),
         }
     }
 
@@ -698,8 +543,8 @@ impl World {
     }
 
     /// The root of the tree of the space at `agent`.
-    pub fn root(&self, agent: u32) -> tree::Digest {
-        tree::digest(&self.state.lock().unwrap().spaces[&agent].tree.root())
+    pub fn root(&self, agent: u32) -> [u8; 32] {
+        self.credential::<RootEntry>(agent, "root").root
     }
 
     /// The gateway on a loopback port as well, for a facility in another
@@ -978,16 +823,17 @@ impl World {
             }
             Some(Kind::Query) => {
                 let (agent, query) = <(AgentId, QueryCall)>::decode_exact(body).expect("a query");
-                let outcome = state.query(agent.0, &query);
-                Response::Ran { outcome, at: 1 }.encode()
+                if query.instance == CREDENTIALS
+                    && [credentials::FEED, credentials::FEED_AFTER].contains(&query.method)
+                {
+                    state.feed_reads += 1;
+                }
+                ran(state.spaces.query(agent.0, &query))
             }
             Some(Kind::Call) => {
                 let (agent, call) = <(AgentId, ingress::Call)>::decode_exact(body).expect("a call");
-                match state.call(agent.0, call, now) {
-                    Ok(outcome) => Response::Ran { outcome, at: 1 },
-                    Err(refused) => refused,
-                }
-                .encode()
+                let reply = state.spaces.call(agent.0, call, now);
+                reply.map_or_else(|refused| refused.encode(), ran)
             }
             Some(Kind::Credentialed) => {
                 let (agent, request) =
@@ -996,17 +842,14 @@ impl World {
                     if let Some(member) = member {
                         state
                             .spaces
-                            .get_mut(&agent.0)
-                            .unwrap()
-                            .tree
-                            .enroll(&member, now);
+                            .registrar::<u32>(agent.0, "enroll", member, now);
                     }
                     state.credentialed.push((agent, request));
                     return refused.encode();
                 }
-                let outcome = state.credentialed(&self.stock, agent.0, &request, now);
-                state.credentialed.push((agent, request));
-                Response::Ran { outcome, at: 1 }.encode()
+                state.credentialed.push((agent, request.clone()));
+                let reply = state.spaces.proven(&self.stock, agent.0, request, now);
+                reply.map_or_else(|refused| refused.encode(), ran)
             }
             other => panic!("the gateway relays no {other:?}"),
         }
@@ -1024,9 +867,7 @@ impl World {
         }
         state.renewing.remove(&tag);
         let (agent, _) = <(AgentId, ingress::Call)>::decode_exact(body).expect("a call");
-        if let Some(host) = state.personal.get_mut(&agent.0) {
-            host.renew(now);
-        }
+        state.spaces.renew(agent.0, now);
     }
 
     /// The answer to a read of the control log or the overview by the
@@ -1040,18 +881,20 @@ impl World {
             return None;
         }
         let (agent, query) = <(AgentId, QueryCall)>::decode_exact(body)?;
-        let host = state.personal.get(&agent.0)?;
         if query.method != personal::LOG && query.method != personal::OVERVIEW {
             return None;
         }
         // Read as the phone reads it, its signature checked.
-        let Outcome::Done(answered) = host.query(&query) else {
+        let Outcome::Done(answered) = state.spaces.query(agent.0, &query) else {
             return None;
         };
         let mut log: Vec<(u64, Entry)> = Vec::new();
         loop {
             let from = log.last().map_or(0, |(index, _)| index + 1);
-            let Outcome::Done(page) = host.read(query.key, personal::LOG, from.encode()) else {
+            let page = state
+                .spaces
+                .read(agent.0, query.key, personal::LOG, from.encode());
+            let Outcome::Done(page) = page else {
                 panic!("the log");
             };
             let page = Vec::<(u64, Entry)>::decode_exact(&page).expect("a page");
@@ -1144,7 +987,7 @@ impl World {
             overview.chain = head.chain;
             done(overview)
         };
-        Some(Response::Ran { outcome, at: 1 }.encode())
+        Some(ran(outcome))
     }
 
     /// A call answered as the agent's next log entry, at the world's time,
@@ -1153,9 +996,8 @@ impl World {
         let now = self.now();
         let state = self.state.lock().unwrap();
         let (agent, call) = <(AgentId, ingress::Call)>::decode_exact(body).expect("a call");
-        let host = state.personal.get(&agent.0).expect("a personal agent");
-        let Outcome::Done(overview) = host.read(call.session.key, personal::OVERVIEW, ().encode())
-        else {
+        let (key, method) = (call.session.key, personal::OVERVIEW);
+        let Outcome::Done(overview) = state.spaces.read(agent.0, key, method, ().encode()) else {
             panic!("the agent's overview");
         };
         let next = vos_personal::wire::Overview::decode_exact(&overview)
@@ -1173,7 +1015,7 @@ impl World {
                 index: next,
             })
         };
-        Response::Ran { outcome, at: 1 }.encode()
+        ran(outcome)
     }
 }
 
@@ -1194,218 +1036,18 @@ fn misplaced(answer: &[u8]) -> Vec<u8> {
 
 /// The answer of an agent that refused a call with `refusal`.
 fn refused(refusal: vos_personal::wire::PersonalError) -> Vec<u8> {
-    Response::Ran {
-        outcome: Outcome::Failed {
-            code: vos_agent_abi::abi::Failure::Handler,
-            detail: refusal.encode(),
-        },
-        at: 1,
-    }
-    .encode()
+    ran(Outcome::Failed {
+        code: vos_agent_abi::abi::Failure::Handler,
+        detail: refusal.encode(),
+    })
+}
+
+fn ran(outcome: Outcome) -> Vec<u8> {
+    Response::Ran { outcome, at: 1 }.encode()
 }
 
 fn done(reply: impl Encode) -> Outcome {
     Outcome::Done(reply.encode())
-}
-
-fn verified(query_key: &[u8; 32], message: &[u8], signature: &[u8; 64]) {
-    use ed25519_dalek::Verifier as _;
-    ed25519_dalek::VerifyingKey::from_bytes(query_key)
-        .unwrap()
-        .verify(message, &ed25519_dalek::Signature::from_bytes(signature))
-        .expect("ingress verifies the signature");
-}
-
-impl State {
-    fn query(&mut self, agent: u32, query: &QueryCall) -> Outcome {
-        if let Some(host) = self.personal.get(&agent) {
-            return host.query(query);
-        }
-        let space = self.spaces.get_mut(&agent).expect("a space's agent");
-        verified(
-            &query.key,
-            &query.message(&space.identity),
-            &query.signature,
-        );
-        let named = |id: MethodId| query.method == id;
-        if query.instance.0 != space.credentials && query.method.0 == vos_light::method_id("paid") {
-            let external = <[u8; 32]>::decode_exact(&query.arguments).unwrap();
-            return done(self.paid.contains_key(&external));
-        }
-        if query.instance.0 == space.credentials {
-            if named(credentials::FEED) {
-                self.feed_reads += 1;
-                let space = self.spaces.get_mut(&agent).unwrap();
-                return done(
-                    space
-                        .tree
-                        .page(u64::decode_exact(&query.arguments).unwrap()),
-                );
-            }
-            if named(credentials::FEED_AFTER) {
-                self.feed_reads += 1;
-                let space = self.spaces.get_mut(&agent).unwrap();
-                return done(
-                    space
-                        .tree
-                        .after(&<[u8; 32]>::decode_exact(&query.arguments).unwrap()),
-                );
-            }
-            if named(credentials::OPENING) {
-                return done(Some(Open {
-                    salt: [3; 32],
-                    difficulty: 2,
-                    period_ms: 86_400_000,
-                    cap: 16,
-                    left: 16,
-                }));
-            }
-            if named(credentials::ONIONS) {
-                return done(space.onions.clone());
-            }
-        }
-        let homes = space.homes.as_ref().expect("a home's `Homes`");
-        assert_eq!(query.instance.0, homes.instance);
-        if named(vos_homes::wire::method::POOLED) {
-            return done(homes.pool.first().copied());
-        }
-        if named(vos_homes::wire::method::FIND) {
-            let index = <[u8; 32]>::decode_exact(&query.arguments).unwrap();
-            return done(homes.kits.get(&index).copied());
-        }
-        if named(vos_homes::wire::method::AGENT) {
-            let nullifier = <[u8; 32]>::decode_exact(&query.arguments).unwrap();
-            return done(homes.nullifiers.get(&nullifier).copied());
-        }
-        if named(vos_homes::wire::method::SPENT) {
-            let nullifier = <[u8; 32]>::decode_exact(&query.arguments).unwrap();
-            return done(homes.spent.get(&nullifier).copied());
-        }
-        panic!("no such query")
-    }
-
-    fn call(&mut self, agent: u32, call: ingress::Call, now: u64) -> Result<Outcome, Response> {
-        if let Some(host) = self.personal.get_mut(&agent) {
-            return host.call(now, call).map(|(outcome, _)| outcome);
-        }
-        let space = self.spaces.get_mut(&agent).expect("a space's agent");
-        verified(
-            &call.session.key,
-            &call.message(&space.identity),
-            &call.signature,
-        );
-        assert_eq!(call.method, credentials::CLAIM_OPEN);
-        let (member, nonce) = <([u8; 32], u64)>::decode_exact(&call.arguments).unwrap();
-        assert!(vos_credentials::wire::meets(
-            &vos_credentials::wire::open_work(&space.handle, &member, &[3; 32], nonce),
-            2
-        ));
-        Ok(done(space.tree.enroll(&member, now)))
-    }
-
-    fn credentialed(
-        &mut self,
-        stock: &Kernels,
-        agent: u32,
-        request: &Credentialed,
-        now: u64,
-    ) -> Outcome {
-        let space = self.spaces.get_mut(&agent).expect("a space's agent");
-        let proof = vos_light::Proven {
-            format: request.format,
-            claim: request.claim.clone(),
-            proof: request.proof.clone(),
-        };
-        let call = vos_light::Call {
-            space: space.space,
-            agent,
-            instance: request.instance.0,
-            method: request.method.0,
-            arguments: request.arguments.clone(),
-            nonce: request.nonce,
-            expires_ms: request.expires_ms,
-        };
-        let named = |id: MethodId| request.method == id;
-        let homes = space.homes.as_ref().map(|homes| homes.instance) == Some(request.instance.0);
-        let (kernel, scope): (&[u8], Option<&[u8]>) = if homes {
-            (&stock.auth, Some(b"home"))
-        } else if named(credentials::ENROLL_DEVICE)
-            || named(credentials::CONFIRM_DEVICE)
-            || named(credentials::REVOKE_DEVICE)
-            || request.method.0 == vos_light::method_id("transfer")
-        {
-            (&stock.owner, None)
-        } else {
-            (&stock.auth, None)
-        };
-        if let Some(scope) = scope {
-            vos_light::verify(&proof, &call, &program(kernel), Some(scope))
-                .expect("the proof verifies against its call");
-        } else if kernel == stock.owner.as_slice() {
-            vos_light::verify(&proof, &call, &program(kernel), None)
-                .expect("the proof verifies against its call");
-        }
-        if homes && named(vos_homes::wire::method::CLAIM) {
-            let (device, kit, chosen) =
-                <(NewDevice, Kit, u32)>::decode_exact(&request.arguments).unwrap();
-            let homes = space.homes.as_mut().unwrap();
-            if homes
-                .spent
-                .get(&device.nullifier)
-                .is_some_and(|lapse| *lapse > now)
-            {
-                return Outcome::Failed {
-                    code: vos_agent_abi::abi::Failure::Handler,
-                    detail: vos_homes::wire::HomesError::Spent.encode(),
-                };
-            }
-            let Some(at) = homes.pool.iter().position(|agent| *agent == chosen) else {
-                return Outcome::Failed {
-                    code: vos_agent_abi::abi::Failure::Handler,
-                    detail: vos_homes::wire::HomesError::Claimed.encode(),
-                };
-            };
-            homes.pool.remove(at);
-            homes.nullifiers.insert(device.nullifier, chosen);
-            for entry in &kit.entries {
-                homes
-                    .kits
-                    .insert(vos_light::kit::index(&entry.signing), chosen);
-            }
-            let policy = self.policy.unwrap_or_else(policy);
-            let host = self.personal.get_mut(&chosen).unwrap();
-            host.claim(now, device, kit, policy)
-                .expect("the claim taken");
-            return done(chosen);
-        }
-        if request.method.0 == vos_light::method_id("transfer") {
-            let (to, amount, key) =
-                <(Vec<u8>, u64, [u8; 32])>::decode_exact(&request.arguments).unwrap();
-            let owner = vos_wire::credentials::OwnerClaim::decode_exact(&request.claim)
-                .unwrap()
-                .owner;
-            let external = vos_payments::wire::external_id(&owner, &key);
-            if self.paid.contains_key(&external) {
-                return Outcome::Failed {
-                    code: vos_agent_abi::abi::Failure::Handler,
-                    detail: vos_payments::wire::PaymentError::Paid.encode(),
-                };
-            }
-            self.paid.insert(external, (to, amount));
-            return done(());
-        }
-        if named(credentials::ENROLL_DEVICE) {
-            let (member, _owner) =
-                <([u8; 32], [u8; 32])>::decode_exact(&request.arguments).unwrap();
-            return done(space.tree.enroll(&member, now));
-        }
-        if named(credentials::REVOKE_DEVICE) {
-            let member = <[u8; 32]>::decode_exact(&request.arguments).unwrap();
-            space.tree.revoke(&member, now);
-            return done(());
-        }
-        done(())
-    }
 }
 
 /// The gateway's dial: each stream an SSH server of its own; the phone's
