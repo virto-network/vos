@@ -86,21 +86,18 @@ impl Kernels {
         values: Vec<u64>,
     ) -> (Vec<u8>, u64, u64) {
         let digest = ctx
-            .attest(kernels::Digest {
+            .attest(msg::Digest {
                 values: values.clone(),
             })
             .await
             .unwrap_or_default();
         let named = ctx
-            .attest(kernels::Named {
+            .attest(msg::Named {
                 index: values.len() as u32,
             })
             .await
             .unwrap_or(0);
-        let areas = ctx
-            .attest(kernels::Areas { sides: values })
-            .await
-            .unwrap_or(0);
+        let areas = ctx.attest(msg::Areas { sides: values }).await.unwrap_or(0);
         self.checks.set(&(self.checks.get_or_default() + 1));
         (digest, named, areas)
     }

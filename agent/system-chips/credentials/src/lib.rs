@@ -176,9 +176,9 @@ mod reference {
 
     use super::*;
 
-    pub fn auth() -> credentials::Auth {
+    pub fn auth() -> msg::Auth {
         let member = Tag::Member.hash(&SECRET);
-        credentials::Auth {
+        msg::Auth {
             path: PATH,
             secret: SECRET,
             claim: AuthClaim {
@@ -190,8 +190,8 @@ mod reference {
         }
     }
 
-    pub fn owner() -> credentials::Owner {
-        credentials::Owner {
+    pub fn owner() -> msg::Owner {
+        msg::Owner {
             secret: SECRET,
             claim: OwnerClaim {
                 owner: Tag::Owner.hash(&SECRET),

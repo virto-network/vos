@@ -49,7 +49,7 @@ impl Reader {
     #[workflow]
     pub async fn sum_at_cut(ctx: &mut Workflow<Self>, keys: Vec<u64>) -> Result<u64, AttestError> {
         let reads = keys.clone();
-        ctx.attest_at_cut(reader::SumEntries { keys })
+        ctx.attest_at_cut(msg::SumEntries { keys })
             .reads(|reader: &Reader| entries(reader, &reads))
             .await
     }
@@ -62,7 +62,7 @@ impl Reader {
         keys: Vec<u64>,
         reads: Vec<u64>,
     ) -> Result<u64, AttestError> {
-        ctx.attest_at_cut(reader::SumEntries { keys })
+        ctx.attest_at_cut(msg::SumEntries { keys })
             .reads(|reader: &Reader| entries(reader, &reads))
             .await
     }
@@ -78,7 +78,7 @@ impl Reader {
         keys: Vec<u64>,
     ) -> Result<(Option<Vec<u8>>, u64), AttestError> {
         let reads = keys.clone();
-        ctx.attest_at_cut(reader::Named {
+        ctx.attest_at_cut(msg::Named {
             venue,
             nonce,
             key,
@@ -101,11 +101,11 @@ impl Reader {
     ) -> Result<(u64, u64), AttestError> {
         let reads = keys.clone();
         let first = ctx
-            .attest_at_cut(reader::SumEntries { keys: keys.clone() })
+            .attest_at_cut(msg::SumEntries { keys: keys.clone() })
             .reads(|reader: &Reader| entries(reader, &reads))
             .await?;
         let second = ctx
-            .attest_at_cut(reader::SumEntries { keys })
+            .attest_at_cut(msg::SumEntries { keys })
             .reads(|reader: &Reader| entries(reader, &reads))
             .await?;
         Ok((first, second))
@@ -122,12 +122,12 @@ impl Reader {
     ) -> Result<(u64, u32), AttestError> {
         let reads = keys.clone();
         let sum = ctx
-            .attest_at_cut(reader::SumEntries { keys })
+            .attest_at_cut(msg::SumEntries { keys })
             .reads(|reader: &Reader| entries(reader, &reads))
             .await?;
         let (_, me) = ctx.me();
         let made = ctx
-            .call(Ref::<Reader>::new(me), reader::AttestMany { count })
+            .call(Ref::<Reader>::new(me), msg::AttestMany { count })
             .await
             .unwrap_or_default();
         Ok((sum, made))
@@ -137,7 +137,7 @@ impl Reader {
     #[msg(gas = 100_000_000)]
     pub async fn attest_many(&mut self, ctx: &mut Command<Self>, count: u32) -> u32 {
         for index in 0..count {
-            ctx.attest(reader::Ordered {
+            ctx.attest(msg::Ordered {
                 a: 1,
                 b: 2,
                 c: index,
@@ -155,7 +155,7 @@ impl Reader {
     pub async fn sum_noted(ctx: &mut Workflow<Self>, tag: u64, keys: Vec<u64>) -> u32 {
         let reads = keys.clone();
         let read = ctx
-            .attest_at_cut(reader::SumEntries { keys })
+            .attest_at_cut(msg::SumEntries { keys })
             .reads(|reader: &Reader| entries(reader, &reads))
             .await;
         let code = read.map_or_else(|error| error.code(), |_| 0);
@@ -170,7 +170,7 @@ impl Reader {
         key: u64,
         rounds: u64,
     ) -> Result<u64, AttestError> {
-        ctx.attest_at_cut(reader::Spin { key, rounds })
+        ctx.attest_at_cut(msg::Spin { key, rounds })
             .reads(|reader: &Reader| vec![reader.entries.read(&key)])
             .await
     }
@@ -179,7 +179,7 @@ impl Reader {
     #[msg(gas = 100_000_000)]
     pub async fn attest_padded(&mut self, ctx: &mut Command<Self>, count: u32, len: u32) -> u32 {
         for index in 0..count {
-            ctx.attest(reader::Padded {
+            ctx.attest(msg::Padded {
                 tag: index as u8,
                 len,
             })
@@ -203,7 +203,7 @@ impl Reader {
         c: u32,
     ) -> (u64, u32) {
         let stamped = ctx
-            .attest(reader::Stamped {
+            .attest(msg::Stamped {
                 venue,
                 nonce,
                 secret,
@@ -211,7 +211,7 @@ impl Reader {
             .await
             .unwrap_or_default();
         let ordered = ctx
-            .attest(reader::Ordered { a, b, c })
+            .attest(msg::Ordered { a, b, c })
             .await
             .unwrap_or_default();
         self.statements.set(&(self.statements.get_or_default() + 1));

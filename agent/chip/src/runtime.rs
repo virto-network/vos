@@ -236,12 +236,12 @@ pub const REFERENCE: u64 = 1 << 34;
 /// [`vos_agent_abi::records::MAX_HEADROOM`].
 pub const HEADROOM_SHIFT: u32 = 40;
 
-/// A chip program: `program!(crate_name::module)`, naming the
-/// module `#[messages]` generates, with a heap of [`PROGRAM_HEAP`] or
+/// A chip program: `program!(crate_name)`, naming the module the chip's
+/// `#[messages]` stands in, with a heap of [`PROGRAM_HEAP`] or
 /// `heap = N` bytes, its workflows' too. It places the schema first in the
 /// program's read-only data, then the table of its attestable methods'
 /// entries, `VOS_ATTEST`, and defines the entry point: instruction 0
-/// calls the module's `dispatch` with the method in φ7 and returns to the
+/// calls the chip's dispatcher with the method in φ7 and returns to the
 /// halt address the agent left in φ0. φ8 holds the kind and φ9 the
 /// arguments' length, which the agent enforces and `input` reports.
 ///
@@ -264,13 +264,13 @@ macro_rules! program {
 
         #[used]
         #[unsafe(link_section = ".vos_schema")]
-        static VOS_SCHEMA: [u8; $($module)::+::SCHEMA.len()] = $($module)::+::SCHEMA;
+        static VOS_SCHEMA: [u8; $($module)::+::__vos::SCHEMA.len()] = $($module)::+::__vos::SCHEMA;
 
         #[used]
         #[unsafe(no_mangle)]
         #[unsafe(link_section = ".vos_attest")]
-        static VOS_ATTEST: [$crate::runtime::Attestable; $($module)::+::ATTESTABLES.len()] =
-            $($module)::+::ATTESTABLES;
+        static VOS_ATTEST: [$crate::runtime::Attestable;
+            $($module)::+::__vos::ATTESTABLES.len()] = $($module)::+::__vos::ATTESTABLES;
 
         #[cfg(target_arch = "riscv64")]
         ::core::arch::global_asm!(
@@ -286,7 +286,7 @@ macro_rules! program {
         #[cfg(target_arch = "riscv64")]
         #[unsafe(no_mangle)]
         extern "C" fn vos_entry(method: u64) {
-            $($module)::+::dispatch(method as u32);
+            $($module)::+::__vos::dispatch(method as u32);
         }
     };
 }

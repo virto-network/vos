@@ -21,8 +21,8 @@ impl Kernels {
     }
 }
 
-fn reference() -> kernels::Member {
-    kernels::Member {
+fn reference() -> msg::Member {
+    msg::Member {
         path: Path {
             siblings: [Digest::default(); vos_chip::p2::DEPTH],
             slot: 0,
@@ -37,7 +37,7 @@ fn reference() -> kernels::Member {
 }
 
 fn main() {
-    let message = kernels::Member {
+    let message = msg::Member {
         path: Path {
             siblings: [Digest::default(); vos_chip::p2::DEPTH],
             slot: 0,

@@ -10,7 +10,7 @@ impl Counter {
     /// A `&self` method reads at a window's cut alone, from a workflow.
     #[msg]
     pub async fn check(&mut self, ctx: &mut Command<Self>, key: u32) -> u64 {
-        ctx.attest(counter::Entry { key }).await.unwrap_or(0)
+        ctx.attest(msg::Entry { key }).await.unwrap_or(0)
     }
 
     #[attestable]

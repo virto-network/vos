@@ -263,7 +263,12 @@ pub(super) fn parts_body(
 
 /// A workflow's arm of the dispatcher: its arguments decoded, its context
 /// made when it takes one, and its outcome passed to the agent.
-pub(super) fn workflow_arm(handler: &Handler, chip: &Ident, message: &Ident) -> Tokens {
+pub(super) fn workflow_arm(
+    handler: &Handler,
+    chip: &Ident,
+    module: &Ident,
+    message: &Ident,
+) -> Tokens {
     let method = &handler.method.sig.ident;
     let id = handler.id;
     let names = handler.names();
@@ -282,7 +287,7 @@ pub(super) fn workflow_arm(handler: &Handler, chip: &Ident, message: &Ident) -> 
     quote! {
         #id => {
             ::vos_chip::heap::whole_arena();
-            let #message { #(#names),* } = ::vos_chip::runtime::arguments::<#message>();
+            let super::#module::#message { #(#names),* } = ::vos_chip::runtime::arguments();
             #context
             #outcome
         }
@@ -291,7 +296,12 @@ pub(super) fn workflow_arm(handler: &Handler, chip: &Ident, message: &Ident) -> 
 
 /// A handler's arm of the dispatcher: its message decoded, its instance's
 /// handles bound, its outcome passed to the agent.
-pub(super) fn handler_arm(handler: &Handler, chip: &Ident, message: &Ident) -> Tokens {
+pub(super) fn handler_arm(
+    handler: &Handler,
+    chip: &Ident,
+    module: &Ident,
+    message: &Ident,
+) -> Tokens {
     let method = &handler.method.sig.ident;
     let id = handler.id;
     let names = handler.names();
@@ -318,7 +328,7 @@ pub(super) fn handler_arm(handler: &Handler, chip: &Ident, message: &Ident) -> T
     let outcome = outcome(handler, quote!(state.#method(#context #(#arguments),*)));
     quote! {
         #id => {
-            let message = ::vos_chip::runtime::arguments::<#message>();
+            let message = ::vos_chip::runtime::arguments::<super::#module::#message>();
             #state
             #outcome
         }

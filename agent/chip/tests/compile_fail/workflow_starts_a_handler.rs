@@ -17,7 +17,7 @@ impl Shop {
     #[workflow]
     pub async fn delegate(ctx: &mut Workflow<Self>) -> u64 {
         let to = Ref::<Shop>::new(InstanceId(1));
-        match ctx.start(AgentId(2), to, shop::Count {}).await {
+        match ctx.start(AgentId(2), to, msg::Count {}).await {
             Ok(_) => 1,
             Err(_) => 0,
         }

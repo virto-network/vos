@@ -19,7 +19,7 @@ impl Shop {
     pub async fn checkout(ctx: &mut Workflow<Self>, amount: u64) -> u64 {
         ctx.update(|shop: &mut Shop| {
             let me = Ref::<Shop>::new(InstanceId(1));
-            let _ = ctx.call(me, shop::Sell { amount });
+            let _ = ctx.call(me, msg::Sell { amount });
             shop.sales.get_or_default()
         })
     }

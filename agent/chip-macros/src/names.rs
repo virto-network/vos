@@ -60,36 +60,3 @@ pub(crate) fn upper_camel(name: &str) -> String {
         })
         .collect()
 }
-
-/// `Ledger` → `ledger`, `HttpServer` and `HTTPServer` → `http_server`.
-pub(crate) fn snake(name: &str) -> String {
-    let chars: Vec<char> = name.chars().collect();
-    let mut out = String::new();
-    for (index, &c) in chars.iter().enumerate() {
-        if c.is_ascii_uppercase() && index > 0 {
-            let previous = chars[index - 1];
-            let next_lower = chars.get(index + 1).is_some_and(char::is_ascii_lowercase);
-            if previous.is_ascii_lowercase()
-                || previous.is_ascii_digit()
-                || (previous.is_ascii_uppercase() && next_lower)
-            {
-                out.push('_');
-            }
-        }
-        out.push(c.to_ascii_lowercase());
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::snake;
-
-    #[test]
-    fn snake_case_keeps_acronyms_together() {
-        assert_eq!(snake("Ledger"), "ledger");
-        assert_eq!(snake("HttpServer"), "http_server");
-        assert_eq!(snake("HTTPServer"), "http_server");
-        assert_eq!(snake("Erc20Token"), "erc20_token");
-    }
-}

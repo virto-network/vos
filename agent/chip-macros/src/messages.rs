@@ -15,7 +15,7 @@ use vos_agent_abi::abi::Kind;
 use vos_agent_abi::ids::MethodId;
 use vos_agent_abi::schema::{CredentialGuard, MAX_GUARD_NAME, MethodSchema, Schema};
 
-use crate::names::{Ids, snake, upper_camel};
+use crate::names::{Ids, upper_camel};
 use crate::outside::Outside;
 use crate::{is_named, last_segment, string_arg};
 
@@ -383,7 +383,7 @@ fn arguments<'a>(
     })
 }
 
-pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn::Result<Tokens> {
+pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::Result<Tokens> {
     let chip = match &*input.self_ty {
         Type::Path(path) if path.qself.is_none() => path
             .path
@@ -393,7 +393,7 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
             .ok_or_else(|| Error::new(input.self_ty.span(), "expected the chip's type"))?,
         other => return Err(Error::new(other.span(), "expected the chip's type")),
     };
-    let module = format_ident!("{}", module.unwrap_or_else(|| snake(&chip.to_string())));
+    let module = module.unwrap_or_else(|| format_ident!("msg"));
 
     let view = format_ident!("{}View", chip);
     let mut ids = Ids::new("method");
@@ -538,17 +538,6 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
             #(#entries)*
         }
 
-        // The program's entry, when this crate is built as the program
-        // (`vos_chip::program!`). A host build knows no `vos_program`.
-        #[allow(unexpected_cfgs)]
-        mod __vos_program {
-            #[cfg(vos_program)]
-            ::vos_chip::program!(
-                super::#module,
-                heap = <super::#chip as ::vos_chip::state::Marked>::HEAP
-            );
-        }
-
         /// Messages to this chip, one per handler.
         pub mod #module {
             use super::*;
@@ -557,6 +546,21 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
 
             /// Every method's name and id.
             pub const METHODS: &[(&str, ::vos_chip::ids::MethodId)] = &[#(#listed),*];
+        }
+
+        /// What `vos_chip::program!` makes the chip's program of.
+        #[doc(hidden)]
+        pub mod __vos {
+            // The program's entry, when this crate is built as the program.
+            // A host build knows no `vos_program`.
+            #[allow(unexpected_cfgs)]
+            mod program {
+                #[cfg(vos_program)]
+                ::vos_chip::program!(
+                    super::super,
+                    heap = <super::super::#chip as ::vos_chip::state::Marked>::HEAP
+                );
+            }
 
             /// Run the handler or the workflow `method` names on the
             /// invocation's arguments: the body of the program's entry
@@ -716,11 +720,12 @@ impl Generated {
                         type Error = #error;
                     }
                 });
-                self.arms.push(workflow_arm(handler, chip, &message));
+                self.arms
+                    .push(workflow_arm(handler, chip, module, &message));
             }
             // No `Method`: no handler calls or sends to a merge handler,
             // which runs on the merge entry alone.
-            Kind::Merge => self.arms.push(handler_arm(handler, chip, &message)),
+            Kind::Merge => self.arms.push(handler_arm(handler, chip, module, &message)),
             Kind::Command | Kind::Query => {
                 self.types.push(quote! {
                     impl ::vos_chip::context::Method for #message {
@@ -733,7 +738,7 @@ impl Generated {
                         impl ::vos_chip::context::QueryMethod for #message {}
                     });
                 }
-                self.arms.push(handler_arm(handler, chip, &message));
+                self.arms.push(handler_arm(handler, chip, module, &message));
             }
         }
     }

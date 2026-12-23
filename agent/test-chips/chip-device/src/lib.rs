@@ -18,14 +18,14 @@ mod reference {
 
     use super::*;
 
-    pub fn owner_lean() -> chip_device::OwnerLean {
+    pub fn owner_lean() -> msg::OwnerLean {
         let owner = [
             SECRET.encode(),
             Tag::Owner.hash(&SECRET).encode(),
             BINDING.encode(),
         ];
         let bytes: &'static [u8] = Vec::leak(owner.concat());
-        chip_device::OwnerLean::decode(bytes)
+        msg::OwnerLean::decode(bytes)
             .expect("owner's arguments are owner_lean's")
             .0
     }

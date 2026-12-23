@@ -80,7 +80,7 @@ fn transfer() -> bank::Transfer {
 
 #[test]
 fn a_messages_types_are_those_its_handler_names() {
-    let _: fn(u32) = messages::dispatch;
+    let _: fn(u32) = bank::__vos::dispatch;
     answers::<_, bank::Held, bank::Short>(&messages::Transfer {
         all: vec![transfer()],
     });
@@ -99,7 +99,7 @@ mod shop {
         orders: Cell<u64>,
     }
 
-    #[messages(module = "messages")]
+    #[messages]
     impl Shop {
         #[msg(name = "order")]
         pub fn place_order(&mut self) {}
@@ -126,8 +126,8 @@ mod shop {
         pub fn r#return(&mut self) {}
     }
 
-    fn reference() -> messages::ProvenAge {
-        messages::ProvenAge { age: 18 }
+    fn reference() -> msg::ProvenAge {
+        msg::ProvenAge { age: 18 }
     }
 }
 
@@ -135,9 +135,8 @@ mod shop {
 /// is named after its function.
 #[test]
 fn a_method_is_known_by_the_name_it_is_given() {
-    use shop::messages::{
-        ATTESTABLES, METHODS, PlaceOrder, ProvenAge, Return, SCHEMA, Shipping, Total, dispatch,
-    };
+    use shop::__vos::{ATTESTABLES, SCHEMA, dispatch};
+    use shop::msg::{METHODS, PlaceOrder, ProvenAge, Return, Shipping, Total};
     use vos_chip::abi::Kind;
     use vos_chip::schema::{CredentialGuard, Schema};
 

@@ -32,7 +32,7 @@ impl Accounts {
         threshold: u64,
         id: [u8; 16],
     ) -> Result<bool, AttestError> {
-        ctx.attest_at_cut(accounts::Holds { threshold, id })
+        ctx.attest_at_cut(msg::Holds { threshold, id })
             .reads(|accounts: &Accounts| vec![accounts.accounts.read(&id)])
             .await
     }
@@ -44,7 +44,7 @@ impl Accounts {
         ids: Vec<[u8; 16]>,
     ) -> Result<(u32, i64), AttestError> {
         let reads = ids.clone();
-        ctx.attest_at_cut(accounts::Window { ids })
+        ctx.attest_at_cut(msg::Window { ids })
             .reads(|accounts: &Accounts| {
                 reads.iter().map(|id| accounts.accounts.read(id)).collect()
             })
@@ -61,7 +61,7 @@ impl Accounts {
         lookups: bool,
     ) -> Result<(u32, i64), AttestError> {
         let reads = ids.clone();
-        ctx.attest_at_cut(accounts::Probe { ids, lookups })
+        ctx.attest_at_cut(msg::Probe { ids, lookups })
             .reads(|accounts: &Accounts| {
                 reads.iter().map(|id| accounts.accounts.read(id)).collect()
             })

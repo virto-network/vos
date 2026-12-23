@@ -2,7 +2,7 @@
 //! another agent's message admits a key to the gated chip.
 
 use ::gated::Gated;
-use ::gated::gated::Admit;
+use ::gated::msg::Admit;
 use vos_chip::prelude::*;
 
 #[chip]

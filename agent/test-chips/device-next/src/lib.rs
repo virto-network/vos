@@ -25,9 +25,9 @@ mod reference {
 
     use super::*;
 
-    pub fn auth() -> device_next::Auth {
+    pub fn auth() -> msg::Auth {
         let member = Tag::Member.hash(&SECRET);
-        device_next::Auth {
+        msg::Auth {
             siblings: Siblings(PATH.siblings),
             secret: SECRET,
             slot: 0,

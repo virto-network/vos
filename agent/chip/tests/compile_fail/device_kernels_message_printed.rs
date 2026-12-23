@@ -14,8 +14,8 @@ impl Poll {
     }
 }
 
-fn reference() -> poll::Proof {
-    poll::Proof {
+fn reference() -> msg::Proof {
+    msg::Proof {
         root: [0; 32],
         secret: [0; 32],
     }

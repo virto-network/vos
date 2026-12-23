@@ -19,7 +19,7 @@ mod names;
 mod outside;
 
 use proc_macro::TokenStream;
-use syn::{DeriveInput, Error, ItemImpl, ItemStruct, LitStr, Type, parse_macro_input};
+use syn::{DeriveInput, Error, Ident, ItemImpl, ItemStruct, LitStr, Type, parse_macro_input};
 
 use chip::chip_impl;
 use in_place::in_place_impl;
@@ -106,8 +106,8 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// The handlers of a chip.
 ///
 /// - **Messages:** each `#[msg]` method becomes a message type, with the
-///   handler's arguments as fields and its documentation, in a module named after the chip in
-///   snake case, or as `#[messages(module = "...")]` names it;
+///   handler's arguments as fields and its documentation, in the module `msg`, or
+///   as `#[messages(module = "...")]` names it;
 ///   `#[attestable]` and `#[workflow]` methods likewise.
 /// - **A message** carries its method's id and name (`Message`), and is
 ///   cloned, compared and printed as a plain value; so the types of its
@@ -177,7 +177,7 @@ pub fn messages(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut module = None;
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("module") {
-            module = Some(string_arg(&meta)?);
+            module = Some(meta.value()?.parse::<LitStr>()?.parse::<Ident>()?);
             Ok(())
         } else {
             Err(meta.error("expected `module = \"...\"`"))
