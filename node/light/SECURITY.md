@@ -442,7 +442,12 @@ not (`light-node.md` §6.2–§6.7).
   sixteen onions, each once) read from the registrar through the pinned
   set replaces it, as unsigned as any answer the gateway relays
   (`light-node.md` §6.1, H5). A gateway could steer a device to onions it
-  controls; the SSH host keys come with the same answer.
+  controls; the SSH host keys come with the same answer. The onions a
+  read no longer names, an onion named with another host key among them,
+  stay pinned beside the new ones for 7 days (`route::OnionSet`), the
+  home's and an enrolled space's alike, so one forged answer does not cut
+  a device off: a connection's last attempt goes to one of them, and an
+  onion pinned with two host keys is accepted under either.
 - **arti's state is the app's:** arti's state and directory cache in the
   app's private directory, made private if missing; arti checks its
   permissions and refuses a directory others may write, and

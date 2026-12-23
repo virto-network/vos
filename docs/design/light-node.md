@@ -1481,7 +1481,9 @@ sign-ins, within 30; each further open session adds its own clock reads.
 
 **The onion set's refresh** is a timed fetch (`Client::fetch_timed`): a
 `Time` and the one `onions` query whose expiry it sets, on one connection.
-A set of one to sixteen distinct onions replaces the pinned one.
+A set of one to sixteen distinct onions replaces the pinned one, the onions
+it no longer names pinned beside it for 7 days (`route::OnionSet`, the
+home's and every enrolled space's).
 
 **Dormant and awake:** awake in the foreground or during a job; dormant
 otherwise (`set_dormant`: every connection closed, arti's
@@ -1491,10 +1493,11 @@ otherwise (`set_dormant`: every connection closed, arti's
 **s4's screens** are carried as bytes between a socketpair's end s4 hands
 over (`screens_fd`, `IVosNode.screens`) and the onion's port 22, on a
 circuit of their own; s4 speaks SSH under a key drawn for the session,
-forwarding no agent, and pins the host key returned; its address bar marks
-"Tor". s4 hands its end over for a gateway a space was enrolled through
-(an opted-out space takes its clearnet port with the enrolled host key); an
-onion no space pins is carried at first contact.
+forwarding no agent, and accepts only a host key returned; its address bar
+marks "Tor". s4 hands its end over for a gateway a space was enrolled
+through (an opted-out space takes its clearnet port with the enrolled host
+key); an onion no space pins is carried at first contact, no host key
+returned (`tor::Gateway::Onion`). Going dormant ends either.
 - A sign-in or payment is proved only for a session `:vos` carries or one
   to an opted-out space (`Gateway.carried`); on the session s4 made to
   enroll, both are refused before any prompt ("reconnect").

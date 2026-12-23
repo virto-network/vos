@@ -518,10 +518,10 @@ test-gateway-onion: build-test-chips build-programs
     cargo test -p vos-gateway --features tor
 
 # The light node's client over arti (`vos-light`'s `tor` feature, arti
-# pinned exactly): clippy, the
-# Tor policy, and the client against an in-process gateway, its capture
-# checking each connection's circuit and SSH key. No network.
-test-light-tor:
+# pinned exactly): clippy, the Tor policy, the client against an
+# in-process gateway, its capture checking each connection's circuit and
+# SSH key, and the personal space's flows over it. No network.
+test-light-tor: build-programs
     cargo clippy -p vos-light --features tor --all-targets --quiet -- -D warnings
     cargo test -p vos-light --features tor,testing --test tor --test tor_state
     cargo clippy -p vos-light --features testing --all-targets --quiet -- -D warnings

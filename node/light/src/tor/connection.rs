@@ -23,9 +23,9 @@ pub const SUBSYSTEM: &str = "vos-api";
 /// The SSH user: the gateway admits any key as no one in particular.
 const USER: &str = "vos";
 
-/// Accepts only the pinned host key.
+/// Accepts only a pinned host key.
 pub(crate) struct Pinned {
-    host_key: [u8; 32],
+    host_keys: Vec<[u8; 32]>,
 }
 
 impl client::Handler for Pinned {
@@ -37,7 +37,7 @@ impl client::Handler for Pinned {
         key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
         Ok(matches!(key, PublicKeyOrCertificate::PublicKey { key, .. }
-            if key.key_data().ed25519().is_some_and(|key| key.0 == self.host_key)))
+            if key.key_data().ed25519().is_some_and(|key| self.host_keys.contains(&key.0))))
     }
 }
 
@@ -126,9 +126,9 @@ impl Drop for Connection {
 }
 
 impl Connection {
-    /// SSH over `stream`, the gateway's host key `host_key`, under a key
-    /// drawn now, and its `vos-api` channel.
-    pub async fn open(stream: Stream, host_key: [u8; 32]) -> Result<Self, OpenError> {
+    /// SSH over `stream`, the gateway's host key one of `host_keys`, under
+    /// a key drawn now, and its `vos-api` channel.
+    pub async fn open(stream: Stream, host_keys: Vec<[u8; 32]>) -> Result<Self, OpenError> {
         let config = Arc::new(client::Config {
             // The client's deadlines end a connection, not russh's timers.
             inactivity_timeout: None,
@@ -138,7 +138,7 @@ impl Connection {
             stream,
             unflushed: None,
         };
-        let mut handle = client::connect_stream(config, stream, Pinned { host_key })
+        let mut handle = client::connect_stream(config, stream, Pinned { host_keys })
             .await
             .map_err(OpenError::Ssh)?;
         let mut seed = [0u8; 32];

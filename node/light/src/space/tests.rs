@@ -248,7 +248,7 @@ impl Host for Nowhere {
         Err("nowhere".into())
     }
 
-    fn pin(&self, _: &[u8; 32], _: &[Onion]) {}
+    fn pin(&self, _: &[u8; 32], _: &[Onion], _: &[Onion]) {}
 
     fn route(&self, _: &[u8; 32], _: Purpose) -> crate::route::Route {
         crate::route::Route::Onion

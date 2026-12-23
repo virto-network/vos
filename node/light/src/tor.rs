@@ -35,11 +35,13 @@
 //!   an anonymous request with no onion to take is refused.
 //! - **s4's screens over the same Tor** ([`Client::screens`]): s4's own SSH
 //!   session carried as bytes between a stream it hands over (a socketpair's
-//!   descriptor, [`Client::screens_fd`]) and the space's onion, on a circuit
-//!   of its own.
+//!   descriptor, [`Client::screens_fd`]) and the space's onion, or one no
+//!   space pins at a first contact ([`Gateway`]), on a circuit of its own.
 //! - **The pinned onion set** ([`Client::refresh_onions`]): the registrar's
-//!   current set, read through any onion of the pinned one, replaces it.
-//!   The answer is the gateway's word, as any answer it relays (§6.1, H5).
+//!   current set, read through any onion of the pinned one, replaces it,
+//!   the onions it no longer names pinned beside it their time
+//!   ([`crate::route::OnionSet`]). The answer is the gateway's word, as any
+//!   answer it relays (§6.1, H5).
 //! - **What it opened** ([`Client::opened`]): each hour's rendezvous by
 //!   purpose, in the foreground and in the background, for the bound on
 //!   rendezvous an hour.
@@ -54,7 +56,7 @@ mod dial;
 mod tally;
 
 pub use arti::{BootstrapError, BridgeError, Tor, TorConfig, bridge, onion_address, onion_key};
-pub use client::{Client, Error, FEED_PAGES, Registrar, Screens, SpaceId};
+pub use client::{Client, Error, FEED_PAGES, Gateway, Registrar, Screens, SpaceId};
 pub use dial::{Circuit, Dial, Dialing, Io, Stream, Target, Unpublished};
 pub use tally::{HOURS, Hour, Opened};
 

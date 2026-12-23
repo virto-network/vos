@@ -71,7 +71,7 @@ use zeroize::Zeroizing;
 use crate::group::{Alarm, DeviceGroup};
 use crate::home::Home;
 use crate::kit::{KitKey, KitSecret, SecurityKey};
-use crate::route::Purpose;
+use crate::route::{OnionSet, Purpose};
 use crate::{Config, Light, memberships, wire};
 use files::create_private;
 use link::{Agent, AgentLink, Signer};
@@ -114,14 +114,19 @@ pub struct Kept {
 }
 
 impl State {
-    /// The onions of the home whose handle is `handle` that its last read
-    /// no longer named, while they stay pinned at `now`.
-    fn previous(&self, handle: &[u8; 32], now: u64) -> Vec<Onion> {
-        self.onions
+    /// The kept home, and its onions as its reads left them.
+    fn homed(&self) -> Option<(Kept, OnionSet)> {
+        let kept = self.home.clone()?;
+        let mut set = OnionSet::new(kept.onions.clone());
+        let read = self
+            .onions
             .as_ref()
-            .filter(|refreshed| refreshed.handle == *handle && now < refreshed.until)
-            .map(|refreshed| refreshed.previous.clone())
-            .unwrap_or_default()
+            .filter(|read| read.handle == kept.home.handle);
+        if let Some(read) = read {
+            set.dropped = read.previous.clone();
+            set.until = read.until;
+        }
+        Some((kept, set))
     }
 }
 
@@ -220,8 +225,8 @@ struct State {
 
 /// The home's onion set as last read from its registrar (the current set
 /// is the kept home's): when, and the onions it no longer named, still
-/// pinned beside it until `until`, so one forged answer cannot leave the
-/// device without a way home. Of the home whose handle it names alone.
+/// pinned beside it until `until` ([`OnionSet`]). Of the home whose handle
+/// it names alone.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Encode, Decode)]
 struct Refreshed {
     handle: [u8; 32],
@@ -233,15 +238,8 @@ struct Refreshed {
 /// How often the home's onion set is read again, as an enrolled space's
 /// is: once a day.
 pub const ONIONS_EVERY_MS: u64 = 24 * 60 * 60 * 1000;
-/// How long the onions a read no longer names stay pinned.
-pub const ONIONS_KEPT_MS: u64 = 7 * ONIONS_EVERY_MS;
 /// How soon a read of the home's onion set that failed is tried again.
 const ONIONS_RETRY_MS: u64 = 60 * 60 * 1000;
-
-/// Whether two onion sets name the same onions, in any order.
-fn same_onions(a: &[Onion], b: &[Onion]) -> bool {
-    a.len() == b.len() && a.iter().all(|onion| b.contains(onion))
-}
 
 /// A kit's call on the device set at the agent `identity`, as signed.
 #[derive(Clone, Encode, Decode)]
@@ -532,7 +530,7 @@ pub struct Personal<H: Host> {
     /// them while a flow holds the rest.
     owed: (Mutex<crate::Store>, Mutex<Option<Vec<u8>>>),
     /// The home kept, as an enrollment asks it while a flow holds the rest.
-    home: Mutex<Option<Kept>>,
+    home: Mutex<Option<(Kept, OnionSet)>>,
     /// When the home's onion set was last asked for, read or not.
     onions_tried: AtomicU64,
     /// The personal space's directory, and the artifacts a store made anew
@@ -578,7 +576,7 @@ impl<H: Host> Personal<H> {
             Mutex::new(light.store().clone()),
             Mutex::new(state.source.clone()),
         );
-        let home = Mutex::new(state.home.clone());
+        let home = Mutex::new(state.homed());
         let space = Self {
             host,
             held: Mutex::new(Held {
@@ -606,10 +604,7 @@ impl<H: Host> Personal<H> {
             space.keep(&held.light, &held.state)?;
         }
         if let Some(kept) = &held.state.home {
-            space.pin_with(
-                kept,
-                &held.state.previous(&kept.home.handle, space.host.now()),
-            );
+            space.pin(kept);
         }
         drop(held);
         Ok(space)
@@ -627,35 +622,28 @@ impl<H: Host> Personal<H> {
     /// A home's routes: its onions, onion-only (E17), under the home's
     /// own key ([`crate::route::home`]).
     /// A card's or a code's set for the device's own home joins the set
-    /// it holds, refreshed, so a kit call or a pairing never narrows it.
+    /// it holds, the onions a read no longer names beside it, so a kit call
+    /// or a pairing never narrows it.
     fn pin(&self, kept: &Kept) {
-        let held = self
-            .home()
-            .filter(|mine| mine.home.handle == kept.home.handle)
-            .map(|mine| mine.onions)
+        let set = self
+            .homed()
+            .filter(|(mine, _)| mine.home.handle == kept.home.handle)
+            .map(|(_, set)| set)
             .unwrap_or_default();
-        self.pin_with(kept, &held);
-    }
-
-    /// The same, the onions a read no longer names beside them.
-    fn pin_with(&self, kept: &Kept, previous: &[Onion]) {
-        let mut onions = kept.onions.clone();
-        for onion in previous {
-            if !onions.iter().any(|kept| kept.key == onion.key) {
-                onions.push(*onion);
-            }
-        }
-        self.host
-            .pin(&crate::route::home(&kept.home.handle), &onions);
+        let onions = crate::route::joined(&kept.onions, &set.named);
+        self.host.pin(
+            &crate::route::home(&kept.home.handle),
+            &onions,
+            set.still_pinned(self.host.now()),
+        );
     }
 
     /// The home's onion set read again from its registrar, once a day
-    /// ([`ONIONS_EVERY_MS`]), through the set pinned: a usable set (1 to
-    /// [`vos_credentials::wire::MAX_ONIONS`] distinct onions) becomes the
-    /// kept home's, the onions it no longer names pinned beside it for
-    /// [`ONIONS_KEPT_MS`]. The answer is the gateway's word.
+    /// ([`ONIONS_EVERY_MS`]), through the set pinned: a usable set becomes
+    /// the kept home's, the onions it no longer names pinned beside it
+    /// their time ([`OnionSet::read`]). The answer is the gateway's word.
     fn refresh_onions(&self, held: &mut Held, now: u64) -> Result<(), Error> {
-        let Some(kept) = held.state.home.clone() else {
+        let Some((kept, set)) = held.state.homed() else {
             return Ok(());
         };
         let handle = kept.home.handle;
@@ -688,44 +676,22 @@ impl<H: Host> Personal<H> {
             })
             .map_err(Error::Unreachable)?;
         let onions: Vec<Onion> = wire::query_answer(&answer).map_err(failed)?;
-        if !crate::route::usable_onions(&onions) {
-            return Err(failed("the home's registrar served an unusable onion set"));
-        }
-        let mut previous: Vec<Onion> = Vec::new();
-        for onion in held
-            .state
-            .previous(&handle, now)
-            .into_iter()
-            .chain(kept.onions.iter().copied())
-        {
-            let known = previous
-                .iter()
-                .chain(&onions)
-                .any(|seen| seen.key == onion.key);
-            if !known {
-                previous.push(onion);
-            }
-        }
-        previous.truncate(vos_credentials::wire::MAX_ONIONS);
-        let until = match previous.is_empty() {
-            true => 0,
-            false if same_onions(&onions, &kept.onions) => held
-                .state
-                .onions
-                .as_ref()
-                .map_or(0, |refreshed| refreshed.until),
-            false => now.saturating_add(ONIONS_KEPT_MS),
+        let set = set
+            .read(onions, now)
+            .ok_or_else(|| failed("the home's registrar served an unusable onion set"))?;
+        let kept = Kept {
+            onions: set.named,
+            ..kept
         };
-        let kept = Kept { onions, ..kept };
         held.state.home = Some(kept.clone());
         held.state.onions = Some(Refreshed {
             handle,
             at: now,
-            previous: previous.clone(),
-            until,
+            previous: set.dropped,
+            until: set.until,
         });
         self.keep(&held.light, &held.state)?;
-        self.pin_with(&kept, &previous);
+        self.pin(&kept);
         Ok(())
     }
 
@@ -749,7 +715,7 @@ impl<H: Host> Personal<H> {
     /// keeps it.
     fn mirror(&self, state: &State) {
         *self.owed.1.lock().unwrap_or_else(|e| e.into_inner()) = state.source.clone();
-        *self.home.lock().unwrap_or_else(|e| e.into_inner()) = state.home.clone();
+        *self.home.lock().unwrap_or_else(|e| e.into_inner()) = state.homed();
     }
 
     /// Whether the device holds a personal space's group.
@@ -911,6 +877,10 @@ impl<H: Host> Personal<H> {
     /// The home the device's agent is at, as kept: its handle and its
     /// onion set. Read while a flow holds the rest.
     pub fn home(&self) -> Option<Kept> {
+        self.homed().map(|(kept, _)| kept)
+    }
+
+    fn homed(&self) -> Option<(Kept, OnionSet)> {
         self.home.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 

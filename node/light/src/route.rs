@@ -18,6 +18,7 @@
 //!   carries nothing else, so a credentialed call never rides a key-signed
 //!   connection that may be on the clearnet.
 
+use vos_agent_abi::{Decode, Encode};
 use vos_api::Kind;
 use vos_credentials::wire::Onion;
 
@@ -153,9 +154,84 @@ pub const OPT_OUT_WARNING: &str = "Without Tor, this space's operators see this 
      sign-ins and payments asked there came from this device. Proofs still travel over Tor, \
      and your personal space stays on Tor.";
 
+/// How long the onions a read no longer names stay pinned.
+pub const ONIONS_KEPT_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+
+/// A space's onions as a device keeps them: the set its registrar last
+/// named, and the onions it named before, pinned beside it for
+/// [`ONIONS_KEPT_MS`], so one forged answer, which nobody signs, cannot
+/// leave the device without a way to the space. An onion is its address
+/// and its host key: named with another host key, it is another.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Encode, Decode)]
+pub struct OnionSet {
+    /// The set last named: by the card, code or enrollment the space came
+    /// with, then by its registrar.
+    pub named: Vec<Onion>,
+    /// The onions named before and no longer, at most
+    /// [`MAX_ONIONS`](vos_credentials::wire::MAX_ONIONS), the longest
+    /// dropped first.
+    pub dropped: Vec<Onion>,
+    /// When they are no longer pinned, on the device's clock, in
+    /// milliseconds.
+    pub until: u64,
+}
+
+impl OnionSet {
+    /// The set a card, a code or an enrollment names.
+    pub fn new(named: Vec<Onion>) -> Self {
+        Self {
+            named,
+            ..Self::default()
+        }
+    }
+
+    /// The onions no longer named and still pinned at `now`: a space's
+    /// [`Routes::dropped`].
+    pub fn still_pinned(&self, now: u64) -> &[Onion] {
+        if now < self.until { &self.dropped } else { &[] }
+    }
+
+    /// The set once the registrar named `named` at `now`; `None` if that is
+    /// no usable set (1 to
+    /// [`MAX_ONIONS`](vos_credentials::wire::MAX_ONIONS) onions, no key
+    /// twice), this one then kept.
+    pub fn read(&self, named: Vec<Onion>, now: u64) -> Option<Self> {
+        if !usable_onions(&named) {
+            return None;
+        }
+        let mut dropped = joined(self.still_pinned(now), &self.named);
+        dropped.retain(|onion| !named.contains(onion));
+        dropped.truncate(vos_credentials::wire::MAX_ONIONS);
+        // The time runs from the last read that changed the set.
+        let same =
+            named.len() == self.named.len() && named.iter().all(|onion| self.named.contains(onion));
+        let until = match (dropped.is_empty(), same) {
+            (true, _) => 0,
+            (false, true) => self.until,
+            (false, false) => now.saturating_add(ONIONS_KEPT_MS),
+        };
+        Some(Self {
+            named,
+            dropped,
+            until,
+        })
+    }
+}
+
+/// `onions`, and those of `beside` it does not name.
+pub(crate) fn joined(onions: &[Onion], beside: &[Onion]) -> Vec<Onion> {
+    let mut all = onions.to_vec();
+    for onion in beside {
+        if !all.contains(onion) {
+            all.push(*onion);
+        }
+    }
+    all
+}
+
 /// A registrar's onion set is usable: 1 to
 /// [`MAX_ONIONS`](vos_credentials::wire::MAX_ONIONS) onions, no key twice.
-pub(crate) fn usable_onions(onions: &[Onion]) -> bool {
+fn usable_onions(onions: &[Onion]) -> bool {
     let repeated = onions
         .iter()
         .enumerate()
@@ -170,6 +246,9 @@ pub struct Routes {
     /// The space's onion set, as enrollment pinned it and a refresh keeps
     /// it.
     pub onions: Vec<Onion>,
+    /// The onions the set named before and no longer does, still pinned
+    /// ([`OnionSet::still_pinned`]): a connection's last attempt takes one.
+    pub dropped: Vec<Onion>,
     /// Its gateways' clearnet SSH port, if it offers one.
     pub clearnet: Option<Clearnet>,
     /// The space declared itself onion-only, or it is the home (E17).
@@ -185,6 +264,7 @@ impl Routes {
     pub fn new(onions: Vec<Onion>, clearnet: Option<Clearnet>, onion_only: bool) -> Self {
         Self {
             onions,
+            dropped: Vec::new(),
             clearnet,
             onion_only,
             opted_out: false,
@@ -194,6 +274,28 @@ impl Routes {
     /// A space reached through `onions` alone.
     pub fn onions(onions: Vec<Onion>) -> Self {
         Self::new(onions, None, false)
+    }
+
+    /// The onion an attempt at a connection takes: the one of the set its
+    /// `turn` names, so each attempt takes the next; the `last` of several,
+    /// one the set no longer names, if any is still pinned.
+    pub fn onion(&self, turn: u64, last: bool) -> Option<&Onion> {
+        let set = match last && !self.dropped.is_empty() {
+            true => &self.dropped,
+            false => &self.onions,
+        };
+        set.get((turn % set.len().max(1) as u64) as usize)
+    }
+
+    /// The SSH host keys pinned for the onion whose key is `key`, the set's
+    /// first: more than one while a read named it with another.
+    pub fn host_keys(&self, key: &[u8; 32]) -> Vec<[u8; 32]> {
+        self.onions
+            .iter()
+            .chain(&self.dropped)
+            .filter(|onion| onion.key == *key)
+            .map(|onion| onion.ssh_host_key)
+            .collect()
     }
 
     /// Opt this space's key-signed calls out of Tor, the chrome having
@@ -295,6 +397,73 @@ mod tests {
             port: 2222,
             ssh_host_key: [7; 32],
         }
+    }
+
+    /// A read's onions replace the ones named before, which stay pinned
+    /// beside them their time; a read of the same set moves nothing, a
+    /// forged one after another keeps the space's own, and an unusable one
+    /// changes nothing.
+    #[test]
+    fn an_onion_no_longer_named_stays_pinned_its_time() {
+        let set = OnionSet::new(vec![onion(1), onion(2)]);
+        assert_eq!(set.still_pinned(0), []);
+        let forged = set.read(vec![onion(8)], 10).unwrap();
+        assert_eq!(forged.named, [onion(8)]);
+        assert_eq!(forged.still_pinned(10), [onion(1), onion(2)]);
+        // The same set read later: the time still runs from the change.
+        let again = forged.read(vec![onion(8)], 20).unwrap();
+        assert_eq!(again, forged);
+        assert_eq!(again.until, 10 + ONIONS_KEPT_MS);
+        // A set as long as any: the space's own onions are kept first.
+        let long: Vec<Onion> = (20..36).map(onion).collect();
+        let forged = again.read(long.clone(), 30).unwrap();
+        assert_eq!(forged.dropped, [onion(1), onion(2), onion(8)]);
+        let twice = forged.read((40..56).map(onion).collect(), 40).unwrap();
+        assert_eq!(twice.dropped.len(), 16);
+        assert_eq!(twice.dropped[..3], [onion(1), onion(2), onion(8)]);
+        // One named with another host key is another: both are pinned.
+        let other = Onion {
+            ssh_host_key: [9; 32],
+            ..onion(1)
+        };
+        let moved = set.read(vec![other], 10).unwrap();
+        assert_eq!(moved.still_pinned(10), [onion(1), onion(2)]);
+        let mut routes = Routes::onions(moved.named.clone());
+        routes.dropped = moved.still_pinned(10).to_vec();
+        assert_eq!(
+            routes.host_keys(&onion(1).key),
+            [other.ssh_host_key, onion(1).ssh_host_key]
+        );
+        // Named again: no longer dropped.
+        let back = forged.read(vec![onion(2)], 40).unwrap();
+        assert!(!back.dropped.contains(&onion(2)));
+        // Past its time, an onion is neither pinned nor carried on.
+        let late = 30 + ONIONS_KEPT_MS;
+        assert_eq!(forged.still_pinned(late - 1).len(), 3);
+        assert_eq!(forged.still_pinned(late), []);
+        let after = forged.read(long.clone(), late).unwrap();
+        assert_eq!(after, OnionSet::new(long));
+        for bad in [
+            Vec::new(),
+            vec![onion(3), onion(3)],
+            (0..17).map(onion).collect(),
+        ] {
+            assert_eq!(set.read(bad, 50), None);
+        }
+    }
+
+    /// Each attempt takes the set's next onion, and the last of several one
+    /// the set no longer names, where one is still pinned.
+    #[test]
+    fn the_last_attempt_takes_an_onion_no_longer_named() {
+        let mut routes = Routes::onions(vec![onion(1), onion(2)]);
+        assert_eq!(routes.onion(0, false), Some(&onion(1)));
+        assert_eq!(routes.onion(1, false), Some(&onion(2)));
+        assert_eq!(routes.onion(2, true), Some(&onion(1)), "none dropped");
+        routes.dropped = vec![onion(3)];
+        assert_eq!(routes.onion(2, false), Some(&onion(1)));
+        assert_eq!(routes.onion(2, true), Some(&onion(3)));
+        assert_eq!(Routes::default().onion(5, true), None);
     }
 
     /// On a clearnet-only path (the space offers a clearnet port and pins

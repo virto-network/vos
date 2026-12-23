@@ -907,7 +907,8 @@ fn a_pass_reads_the_homes_onions_again_and_keeps_them() {
             .client()
             .routes(&vos_light::route::home(&HOME))
             .expect("the home's routes");
-        routes.onions.iter().map(|onion| onion.key[0]).collect()
+        let pinned = routes.onions.iter().chain(&routes.dropped);
+        pinned.map(|onion| onion.key[0]).collect()
     };
     assert_eq!(keys(&space), vec![2]);
     assert!(
@@ -941,7 +942,7 @@ fn a_pass_reads_the_homes_onions_again_and_keeps_them() {
     space.pass(vos_light::testing::wall() + day).unwrap();
     assert_eq!(keys(&space), vec![5, 2]);
     // Past the time a dropped onion is kept, the next read leaves it out.
-    let later = vos_light::testing::wall() + day + vos_light::space::ONIONS_KEPT_MS + day;
+    let later = vos_light::testing::wall() + day + vos_light::route::ONIONS_KEPT_MS + day;
     space.pass(later).unwrap();
     assert_eq!(keys(&space), vec![5]);
 }
