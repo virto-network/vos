@@ -63,6 +63,7 @@ codes! {
     /// Why a step failed, in [`crate::result::Outcome::Failed`], or why a
     /// call returned an error, in φ8 of [`super::Op::Call`] and
     /// [`super::Op::Attest`]. A failed step consumes its input.
+    #[non_exhaustive]
     pub enum Failure {
         /// The handler failed; the detail is its encoded error.
         Handler = 1,
@@ -165,6 +166,7 @@ codes! {
     /// ([`super::Op::AttestAt`]) returned no output: refused when it asked
     /// (`NoSpace`, `Reads`, `Unknown`, `Cap`), or failed once its rows were
     /// served, or never were.
+    #[non_exhaustive]
     pub enum AttestError {
         /// The agent belongs to no space, or its clock numbers no window
         /// yet: it runs no cuts, so its statements are rootless.

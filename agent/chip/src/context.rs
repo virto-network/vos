@@ -102,6 +102,7 @@ impl<A> Copy for Ref<A> {}
 /// Why a nested call returned an error. Any other failure of the callee
 /// fails the whole step, so the caller never sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CallError<E> {
     /// The callee's own error.
     Failed(E),
@@ -151,7 +152,9 @@ macro_rules! batch_reads {
     };
 }
 
+/// How much a log line matters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Level {
     Error = 0,
     Warn = 1,
@@ -292,6 +295,7 @@ impl<A> MergeContext<A> {
 
 /// Why an await of another agent returned an error.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RequestError<E> {
     /// The callee's own error.
     Failed(E),

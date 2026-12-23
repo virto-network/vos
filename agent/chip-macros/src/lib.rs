@@ -111,6 +111,7 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   fields derive `Clone`, `Debug`, `PartialEq` and `Eq`. A device
 ///   kernel's, which holds a device's secret, is not. `METHODS` lists
 ///   every method's name and id.
+/// - **One block:** a chip's handlers are all in one `#[messages]` impl.
 /// - **The module** imports its parent's names, and a handler's types
 ///   resolve as they do beside the impl: a `balance` handler replies with
 ///   the chip's `Balance`, though its message is a `Balance` too.
