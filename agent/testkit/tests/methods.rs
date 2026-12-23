@@ -4,7 +4,7 @@
 //! here.
 
 use vos_agent_abi::ids::MethodId;
-use vos_chip::context::Method;
+use vos_chip::context::Message;
 use vos_personal::home;
 use vos_testkit::programs::{program, schema};
 
@@ -33,11 +33,11 @@ fn every_method_id_host_code_names_is_a_handler_of_its_chip() {
     resolves(
         "vos-homes",
         &[
-            ("assigned", MethodId(<home::Assigned as Method>::ID)),
-            ("refused", MethodId(<home::Refused as Method>::ID)),
-            ("record", MethodId(<home::Record as Method>::ID)),
-            ("forget", MethodId(<home::Forget as Method>::ID)),
-            ("rekey", MethodId(<home::Rekey as Method>::ID)),
+            (home::Assigned::NAME, home::Assigned::ID),
+            (home::Refused::NAME, home::Refused::ID),
+            (home::Record::NAME, home::Record::ID),
+            (home::Forget::NAME, home::Forget::ID),
+            (home::Rekey::NAME, home::Rekey::ID),
         ],
     );
 }

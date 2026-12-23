@@ -2,30 +2,30 @@
 //! errors' types are those the handlers name, resolved where they are
 //! written.
 
-use vos_chip::context::{Method, WorkflowMethod};
+use vos_chip::context::{Message, Method, WorkflowMethod};
 use vos_chip::prelude::*;
 
-#[derive(Encode, Decode)]
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Limit(pub u64);
 
 mod bank {
     use vos_chip::prelude::*;
 
     /// What `transfer` takes, named as its message is.
-    #[derive(Encode, Decode)]
+    #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
     pub struct Transfer {
         pub to: u32,
         pub amount: u64,
     }
 
     /// What `held` replies, named as its message is.
-    #[derive(Encode, Decode)]
+    #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
     pub struct Held {
         pub amount: u64,
     }
 
     /// Why `transfer` fails, named as the message of `short` is.
-    #[derive(Encode, Decode)]
+    #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
     pub enum Short {
         #[codec(index = 0)]
         By(u64),
@@ -135,22 +135,20 @@ mod shop {
 /// is named after its function.
 #[test]
 fn a_method_is_known_by_the_name_it_is_given() {
-    use shop::messages::{ATTESTABLES, PlaceOrder, Return, SCHEMA, Shipping, Total, dispatch};
+    use shop::messages::{
+        ATTESTABLES, METHODS, PlaceOrder, ProvenAge, Return, SCHEMA, Shipping, Total, dispatch,
+    };
     use vos_chip::abi::Kind;
-    use vos_chip::context::AttestableMethod;
     use vos_chip::schema::{CredentialGuard, Schema};
 
     let _: fn(u32) = dispatch;
-    assert_eq!(<PlaceOrder as Method>::ID, vos_chip::method_id!("order"));
-    assert_eq!(<Return as Method>::ID, vos_chip::method_id!("return"));
-    assert_eq!(<Total as AttestableMethod>::ID, vos_chip::method_id!("sum"));
-    assert_eq!(
-        <Shipping as WorkflowMethod>::ID,
-        vos_chip::method_id!("ship")
-    );
+    assert_eq!(PlaceOrder::NAME, "order");
+    assert_eq!(PlaceOrder::ID.0, vos_chip::method_id!("order"));
+    assert_eq!(Return::NAME, "return");
+    assert_eq!(Shipping::NAME, "ship");
 
     let rows = ATTESTABLES.map(|row| row.method as u32);
-    let (sum, age) = (vos_chip::method_id!("sum"), vos_chip::method_id!("age"));
+    let (sum, age) = (Total::ID.0, ProvenAge::ID.0);
     assert_eq!(
         rows,
         [age, age, sum],
@@ -158,6 +156,10 @@ fn a_method_is_known_by_the_name_it_is_given() {
     );
 
     let schema = Schema::read(&SCHEMA).unwrap();
+    for (name, id) in METHODS {
+        assert_eq!(schema.method_id(name), Some(*id));
+    }
+    assert_eq!(METHODS.len(), schema.methods.len());
     let names: Vec<_> = schema
         .methods
         .iter()
@@ -177,4 +179,12 @@ fn a_method_is_known_by_the_name_it_is_given() {
         name: b"age".to_vec(),
     };
     assert_eq!(guard, Some(&age));
+}
+
+/// A message is compared and printed as any value is.
+#[test]
+fn a_message_is_a_plain_value() {
+    let limit = messages::Limit { limit: Limit(3) };
+    assert_eq!(limit.clone(), limit);
+    assert_eq!(format!("{limit:?}"), "Limit { limit: Limit(3) }");
 }

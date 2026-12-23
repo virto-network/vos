@@ -106,9 +106,14 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// The handlers of a chip.
 ///
 /// - **Messages:** each `#[msg]` method becomes a message type, with the
-///   handler's arguments as fields, in a module named after the chip in
+///   handler's arguments as fields and its documentation, in a module named after the chip in
 ///   snake case, or as `#[messages(module = "...")]` names it;
 ///   `#[attestable]` and `#[workflow]` methods likewise.
+/// - **A message** carries its method's id and name (`Message`), and is
+///   cloned, compared and printed as a plain value; so the types of its
+///   fields derive `Clone`, `Debug`, `PartialEq` and `Eq`. A device
+///   kernel's, which holds a device's secret, is not. `METHODS` lists
+///   every method's name and id.
 /// - **The module** imports its parent's names, and a handler's types
 ///   resolve as they do beside the impl: a `balance` handler replies with
 ///   the chip's `Balance`, though its message is a `Balance` too.

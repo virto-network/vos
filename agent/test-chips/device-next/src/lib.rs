@@ -42,7 +42,7 @@ mod reference {
 
 /// `auth`'s claim, its public arguments as their encoding reads: the kind
 /// byte, then the four digests.
-#[derive(Clone, Copy, Debug, Encode, Decode)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct AuthClaim {
     pub kind: u8,
     pub map_root: [u8; 32],

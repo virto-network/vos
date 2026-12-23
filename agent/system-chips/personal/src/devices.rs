@@ -277,7 +277,7 @@ impl Personal {
         let (origin, by) = self.signer(ctx.caller(), now, leaving)?;
         let call = AdminCall {
             origin,
-            method: M::ID,
+            method: M::ID.0,
             arguments: message.encode(),
         };
         Ok((now, call, by))

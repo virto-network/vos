@@ -51,7 +51,7 @@ use crate::wire::{
     Policy, Pushed, RECOVERY, Recipient, Recorded, RecoveryView, Removal, Scope, Signer, Status,
     Vote, Voted, Woken, commit_id, envelope_id, r2_hash, welcome_hash,
 };
-use vos_chip::context::Method;
+use vos_chip::context::Message;
 use vos_chip::prelude::*;
 use vos_wire::ingress::CallMessage;
 
@@ -394,7 +394,7 @@ impl Personal {
         let (origin, device) = self.admin_caller(ctx.caller(), now)?;
         let call = AdminCall {
             origin,
-            method: personal::Veto::ID,
+            method: personal::Veto::ID.0,
             arguments: personal::Veto { place, op }.encode(),
         };
         self.veto_operation(now, call, device, op)
@@ -518,7 +518,7 @@ impl Personal {
         let set = self.confirming_set(now, &effect.remove);
         let call = AdminCall {
             origin,
-            method: personal::Commit::ID,
+            method: personal::Commit::ID.0,
             arguments: personal::Commit {
                 place,
                 epoch,

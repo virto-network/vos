@@ -469,6 +469,7 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
     };
     let mut generated = Generated {
         types: Vec::new(),
+        listed: Vec::new(),
         arms: Vec::new(),
         entries: Vec::new(),
         attestables: Vec::new(),
@@ -486,6 +487,7 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
     }
     let Generated {
         types,
+        listed,
         arms,
         entries,
         attestables,
@@ -553,6 +555,9 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
 
             #(#types)*
 
+            /// Every method's name and id.
+            pub const METHODS: &[(&str, ::vos_chip::ids::MethodId)] = &[#(#listed),*];
+
             /// Run the handler or the workflow `method` names on the
             /// invocation's arguments: the body of the program's entry
             /// point.
@@ -598,6 +603,8 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
 struct Generated {
     /// The message types and their impls.
     types: Vec<Tokens>,
+    /// Each method's name and id.
+    listed: Vec<Tokens>,
     /// The dispatcher's arms.
     arms: Vec<Tokens>,
     /// The attestable methods' entries, and their rows in the table.
@@ -646,10 +653,30 @@ impl Generated {
                 .as_ref()
                 .map(|(guard, _)| Box::new(guard.clone())),
         });
+        let docs = handler
+            .method
+            .attrs
+            .iter()
+            .filter(|attribute| attribute.path().is_ident("doc"));
+        // A device kernel's message holds its witness, a device's secret:
+        // it is neither copied nor printed.
+        let plain =
+            (handler.kind != Kind::Device).then(|| quote!(#[derive(Clone, Debug, PartialEq, Eq)]));
+        let name = &handler.name;
+        self.listed
+            .push(quote!((#name, <#message as ::vos_chip::context::Message>::ID)));
         self.types.push(quote! {
+            #(#docs)*
             #[derive(::vos_chip::Encode, ::vos_chip::Decode)]
+            #plain
             pub struct #message {
                 #(#fields,)*
+            }
+
+            impl ::vos_chip::context::Message for #message {
+                type Chip = super::#chip;
+                const ID: ::vos_chip::ids::MethodId = ::vos_chip::ids::MethodId(#id);
+                const NAME: &'static str = #name;
             }
         });
         let error = match &handler.error {
@@ -675,8 +702,6 @@ impl Generated {
                 };
                 self.types.push(quote! {
                     impl ::vos_chip::context::#method for #message {
-                        type Chip = super::#chip;
-                        const ID: u32 = #id;
                         type Output = #reply;
                     }
                 });
@@ -687,8 +712,6 @@ impl Generated {
             Kind::Workflow => {
                 self.types.push(quote! {
                     impl ::vos_chip::context::WorkflowMethod for #message {
-                        type Chip = super::#chip;
-                        const ID: u32 = #id;
                         type Output = #reply;
                         type Error = #error;
                     }
@@ -701,8 +724,6 @@ impl Generated {
             Kind::Command | Kind::Query => {
                 self.types.push(quote! {
                     impl ::vos_chip::context::Method for #message {
-                        type Chip = super::#chip;
-                        const ID: u32 = #id;
                         type Reply = #reply;
                         type Error = #error;
                     }

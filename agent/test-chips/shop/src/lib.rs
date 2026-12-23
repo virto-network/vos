@@ -521,16 +521,16 @@ impl Shop {
     #[workflow]
     pub async fn misuse(ctx: &mut Workflow<Self>, how: u8) -> u8 {
         use vos_chip::abi::Rows;
-        use vos_chip::context::Method;
+        use vos_chip::context::Message;
         use vos_chip::host;
         let (_, me) = ctx.me();
         match how {
             0..=6 => {
                 host::open(me.0);
                 match how {
-                    0 => drop(host::call(me.0, shop::Sales::ID, &[])),
-                    1 => host::send(9, 1, shop::Sales::ID, &[]),
-                    2 => drop(host::request(9, 1, shop::Sales::ID, &[], 0)),
+                    0 => drop(host::call(me.0, shop::Sales::ID.0, &[])),
+                    1 => host::send(9, 1, shop::Sales::ID.0, &[]),
+                    2 => drop(host::request(9, 1, shop::Sales::ID.0, &[], 0)),
                     3 => drop(host::result(9, 1, 0)),
                     4 => host::sleep(host::now() + 1),
                     5 => host::open(me.0),

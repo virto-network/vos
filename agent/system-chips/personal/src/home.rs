@@ -8,7 +8,8 @@
 use vos_chip::prelude::*;
 
 use crate::wire::PersonalError;
-use vos_chip::context::{Method, Never};
+use vos_chip::context::{Message, Method, Never};
+use vos_chip::ids::MethodId;
 
 /// `Homes`, named only as the chip these messages go to.
 pub enum Homes {}
@@ -43,9 +44,13 @@ pub struct Rekey {
 
 macro_rules! sent {
     ($message:ident, $name:literal) => {
-        impl Method for $message {
+        impl Message for $message {
             type Chip = Homes;
-            const ID: u32 = vos_chip::method_id!($name);
+            const ID: MethodId = MethodId(vos_chip::method_id!($name));
+            const NAME: &'static str = $name;
+        }
+
+        impl Method for $message {
             type Reply = ();
             type Error = Never;
         }
