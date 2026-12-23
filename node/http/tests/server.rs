@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use vos_http::{Handler, Head, Limits, MAX_HEAD, Request, Response, Serve, serve};
+use vos_http::{Admit, Handler, Head, Limits, MAX_HEAD, Request, Response, Serve, serve};
 
 /// The most a body holds here, an install's included.
 const BODY: usize = 1 << 10;
@@ -22,19 +22,24 @@ const LARGE: usize = 64 << 20;
 /// What a loaded host may add to either before a test fails.
 const LATE: Duration = Duration::from_secs(5);
 
-/// A server on a port of its own, and how many requests its handler ran.
+/// A server on a port of its own, how many requests its handler ran, and
+/// what each of its connections holds a count of while it lasts.
 struct Server {
     address: SocketAddr,
+    open: Arc<()>,
     handled: Arc<AtomicUsize>,
     _runtime: tokio::runtime::Runtime,
 }
 
 /// The handler: `/slow` is answered past a hurried server's deadline,
-/// `/large` with [`LARGE`] bytes, any other path with itself and the
-/// body's length.
+/// `/large` with [`LARGE`] bytes, `/none` with none, any other path with
+/// itself and the body's length.
 async fn answer(request: Request) -> Response {
     if request.path == "/large" {
         return Response::new(200, vec![0; LARGE]);
+    }
+    if request.path == "/none" {
+        return Response::not_found();
     }
     if request.path == "/slow" {
         tokio::time::sleep(DEADLINE + IDLE / 4).await;
@@ -78,12 +83,18 @@ impl Server {
                 Box::pin(answer(request))
             })
         };
+        let open = Arc::new(());
+        let admit: Admit = {
+            let open = Arc::clone(&open);
+            Arc::new(move |_| Some(Box::new(Arc::clone(&open))))
+        };
         let limits = Limits {
             body: BODY,
             install: INSTALL,
             credentialed: BODY,
             idle,
             request: deadline,
+            answer: deadline,
             connections: 16,
             large: 1,
             credentialed_large: 1,
@@ -94,13 +105,14 @@ impl Server {
                 tls: None,
                 handler,
                 limits,
-                admit: None,
+                admit: Some(admit),
                 head,
             },
             std::future::pending(),
         ));
         Self {
             address,
+            open,
             handled,
             _runtime: runtime,
         }
@@ -118,6 +130,12 @@ impl Server {
         let mut stream = self.connect();
         stream.write_all(bytes).unwrap();
         closed(&mut stream)
+    }
+
+    /// The connections it has open. The server holds one count to give
+    /// each its own, and so does the test.
+    fn open(&self) -> usize {
+        Arc::strong_count(&self.open) - 2
     }
 
     fn handled(&self) -> usize {
@@ -284,6 +302,22 @@ fn a_client_that_shut_its_side_is_answered() {
     assert_eq!(answers[0].text(), "POST /slow 2");
 }
 
+/// A `HEAD` is told its answer's length, none included, and sent no body.
+#[test]
+fn a_head_request_is_told_the_length_alone() {
+    let server = Server::start();
+    for (path, length) in [("/", 8), ("/none", 0)] {
+        let mut stream = server.connect();
+        let request = head("HEAD", path, &["Connection: close"]);
+        stream.write_all(&request).unwrap();
+        let mut sent = String::new();
+        stream.read_to_string(&mut sent).unwrap();
+        let sent = sent.to_ascii_lowercase();
+        let said = format!("content-length: {length}\r\n");
+        assert!(sent.contains(&said) && sent.ends_with("\r\n\r\n"), "{sent}");
+    }
+}
+
 /// Before a request, and in the middle of one's body.
 #[test]
 fn an_idle_connection_is_closed() {
@@ -348,6 +382,28 @@ fn a_deadline_is_each_requests_and_each_answers_own() {
     assert_eq!(closed(&mut stream)[0].body.len(), LARGE);
 }
 
+/// An answer its client does not take, or takes slowly, ends at its
+/// deadline.
+#[test]
+fn an_answer_not_taken_ends_at_its_deadline() {
+    let server = Server::hurried();
+    for slowly in [false, true] {
+        let mut stream = server.connect();
+        let start = Instant::now();
+        stream.write_all(&head("GET", "/large", &[])).unwrap();
+        let mut taken = [0u8; 4096];
+        stream.read_exact(&mut taken[..1]).unwrap();
+        while server.open() > 0 {
+            assert!(start.elapsed() < DEADLINE + LATE, "still open");
+            if slowly {
+                stream.read_exact(&mut taken).unwrap();
+            }
+            std::thread::sleep(IDLE / 40);
+        }
+        assert!(start.elapsed() >= DEADLINE, "ended early");
+    }
+}
+
 #[test]
 fn a_chunked_body_is_411() {
     let server = Server::start();
@@ -367,6 +423,8 @@ fn what_is_not_http_is_400() {
         b"GET / HTTP/1.1\r\nno colon\r\n\r\n",
         b"POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n",
         b"POST / HTTP/1.1\r\nContent-Length: ten\r\n\r\n",
+        b"POST / HTTP/1.1\r\nContent-Length: +2\r\n\r\nab",
+        b"POST / HTTP/1.1\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\nabc",
     ] {
         let answers = server.exchange(request);
         assert_eq!(statuses(&answers), [400], "{request:?}");

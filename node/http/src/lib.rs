@@ -1,8 +1,8 @@
 //! VOS's HTTP front: a request and its answer ([`request`]), the route
 //! table ([`routes`]) that translates VOS's HTTP routes onto the node API
 //! and back, and public TLS ([`tls`]), which the node API's client reads;
-//! and with the `server` feature, the gateway's, a small HTTP/1.1 server on
-//! tokio (`server`).
+//! and with the `server` feature, the gateway's, an HTTP/1.1 server on
+//! `hyper` and tokio (`server`).
 
 pub mod request;
 pub mod routes;
