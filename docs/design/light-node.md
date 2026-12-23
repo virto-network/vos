@@ -7,7 +7,7 @@ and clients reaching a space over Tor.
 
 Numbers carry their tag: [measured] (a run, with its hardware), [model]
 (the cell model, `proving.md` §8), [est] (arithmetic, unmeasured), and
-[World]: the facility's flows in process over `vos_light::testing`'s
+[World]: the facility's flows in process over `vos_light_testkit`'s
 `Delays::ONION` (a new connection 4 s to its stream, a round trip 0.5 s,
 prompts answered at once; the facility's `tests/flows.rs`). Edge
 cases carry the labels the tests name (A1–A25 devices and keys, B1–B19
@@ -1858,7 +1858,7 @@ builds nothing of VOS.
   (`State.leaving`). A pairing leaves first when the device holds another
   personal space and is refused while it is in the set. A store of an
   earlier layout is cleared, and the phone claims or pairs again.
-- **One test double:** `vos_light::testing` (`Phone`, `World`, `Reach`)
+- **One test double:** `vos_light_testkit` (`Phone`, `World`, `Reach`)
   and `vos_testkit::personal::Agent`.
 
 ### 7.4 The chip macros and the derivation

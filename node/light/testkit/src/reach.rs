@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use vos_credentials::wire::Onion;
 
-use super::{World, program};
-use crate::route::{Purpose, Route, Routes};
-use crate::space::{Enrolled, Error, Host, Proof};
-use crate::tor::{Client, Config};
-use crate::{DeviceProgram, Prover, Threads, wire};
+use crate::{World, program};
+use vos_light::route::{Purpose, Route, Routes};
+use vos_light::space::{Enrolled, Error, Host, Proof};
+use vos_light::tor::{Client, Config};
+use vos_light::{DeviceProgram, Prover, Threads, wire};
 
 /// A phone's host over the world, its requests tagged with the phone's tag
 /// ([`World::dial_as`]).
@@ -109,10 +109,9 @@ impl Host for Reach {
         query: &mut dyn FnMut(u64) -> Result<Vec<u8>, String>,
     ) -> Result<Vec<u8>, String> {
         self.runtime
-            .block_on(
-                self.client
-                    .fetch_timed(*space, |now| query(now).map_err(crate::tor::Error::Query)),
-            )
+            .block_on(self.client.fetch_timed(*space, |now| {
+                query(now).map_err(vos_light::tor::Error::Query)
+            }))
             .map(|(_, body)| body)
             .map_err(|error| error.to_string())
     }
@@ -163,6 +162,6 @@ impl Host for Reach {
     }
 
     fn now(&self) -> u64 {
-        super::wall() + self.ahead.load(Ordering::Relaxed)
+        crate::wall() + self.ahead.load(Ordering::Relaxed)
     }
 }

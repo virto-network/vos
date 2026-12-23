@@ -8,6 +8,7 @@ members = [
     "node/host",
     "node/exec",
     "node/light",
+    "node/light/testkit",
     "node/api",
     "node/http",
     "node/gateway",

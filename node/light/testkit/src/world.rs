@@ -31,13 +31,13 @@ use vos_credentials::wire::method as credentials;
 use vos_personal::wire::method as personal;
 use vos_testkit::personal::Agent;
 
-use super::held::Held;
-pub use super::ssh::Seen;
-use super::ssh::{self, Answer};
-use crate::release::{Package, Release};
-use crate::space::Kept;
-use crate::tor::{Circuit, Dial, Dialing, Stream, Target, onion_address};
+use crate::held::Held;
+pub use crate::ssh::Seen;
+use crate::ssh::{self, Answer};
 use vos_credentials::wire::{Change, Feed, Onion, Open};
+use vos_light::release::{Package, Release};
+use vos_light::space::Kept;
+use vos_light::tor::{Circuit, Dial, Dialing, Stream, Target, onion_address};
 use vos_personal::wire::{Kit, NewDevice, Policy};
 use vos_wire::credentials::RootEntry;
 use vos_wire::ingress::{self, AgentInfo, Credentialed, QueryCall, Response};
@@ -458,7 +458,7 @@ impl Kernels {
         let elf = std::fs::read(vos_testkit::programs::program_elf("vos-credentials"))
             .expect("the credential chip's ELF");
         let kernel = |name| {
-            crate::release::device(&elf, name)
+            vos_light::release::device(&elf, name)
                 .expect("its kernel")
                 .encode()
         };
@@ -470,9 +470,9 @@ impl Kernels {
 }
 
 /// The program of the release artifact `artifact`.
-pub fn program(artifact: &[u8]) -> crate::DeviceProgram {
+pub fn program(artifact: &[u8]) -> vos_light::DeviceProgram {
     let device = Release::decode_exact(artifact).expect("a release artifact");
-    crate::DeviceProgram::from_release(&device).expect("its program")
+    vos_light::DeviceProgram::from_release(&device).expect("its program")
 }
 
 /// `Personal`'s package, as a release makes it from this tree's personal
@@ -482,25 +482,29 @@ pub fn personal_package() -> &'static Package {
     PACKAGE.get_or_init(|| {
         let elf = std::fs::read(vos_testkit::programs::program_elf("vos-personal"))
             .expect("the personal agent's ELF");
-        crate::release::package(&elf, 1).expect("its package")
+        vos_light::release::package(&elf, 1).expect("its package")
     })
 }
 
 /// The light node's artifacts from this tree's guests: the agent kernel
 /// and the two books' packages.
-pub fn artifacts() -> &'static crate::space::Artifacts {
-    static ARTIFACTS: std::sync::OnceLock<crate::space::Artifacts> = std::sync::OnceLock::new();
+pub fn artifacts() -> &'static vos_light::space::Artifacts {
+    static ARTIFACTS: std::sync::OnceLock<vos_light::space::Artifacts> = std::sync::OnceLock::new();
     ARTIFACTS.get_or_init(|| {
         let read = |name| std::fs::read(vos_testkit::programs::program_elf(name)).unwrap();
-        let package = |name| crate::release::package(&read(name), 1).unwrap().encode();
-        crate::space::Artifacts {
-            agent: crate::release::agent(&read("vos-agent")).unwrap(),
+        let package = |name| {
+            vos_light::release::package(&read(name), 1)
+                .unwrap()
+                .encode()
+        };
+        vos_light::space::Artifacts {
+            agent: vos_light::release::agent(&read("vos-agent")).unwrap(),
             books: vec![
                 (
-                    crate::space::CREDENTIAL_BOOK,
+                    vos_light::space::CREDENTIAL_BOOK,
                     package("vos-credential-book"),
                 ),
-                (crate::space::DEVICE_BOOK, package("vos-device-book")),
+                (vos_light::space::DEVICE_BOOK, package("vos-device-book")),
             ],
         }
     })
@@ -670,7 +674,7 @@ impl World {
         let state = self.state.lock().unwrap();
         let space = &state.spaces[&agent];
         Kept {
-            home: crate::home::Home {
+            home: vos_light::home::Home {
                 space: space.space,
                 handle: space.handle,
                 agent,
@@ -1224,7 +1228,7 @@ impl State {
             &query.signature,
         );
         let named = |id: MethodId| query.method == id;
-        if query.instance.0 != space.credentials && query.method.0 == crate::method_id("paid") {
+        if query.instance.0 != space.credentials && query.method.0 == vos_light::method_id("paid") {
             let external = <[u8; 32]>::decode_exact(&query.arguments).unwrap();
             return done(self.paid.contains_key(&external));
         }
@@ -1307,12 +1311,12 @@ impl State {
         now: u64,
     ) -> Outcome {
         let space = self.spaces.get_mut(&agent).expect("a space's agent");
-        let proof = crate::Proven {
+        let proof = vos_light::Proven {
             format: request.format,
             claim: request.claim.clone(),
             proof: request.proof.clone(),
         };
-        let call = crate::Call {
+        let call = vos_light::Call {
             space: space.space,
             agent,
             instance: request.instance.0,
@@ -1328,17 +1332,17 @@ impl State {
         } else if named(credentials::ENROLL_DEVICE)
             || named(credentials::CONFIRM_DEVICE)
             || named(credentials::REVOKE_DEVICE)
-            || request.method.0 == crate::method_id("transfer")
+            || request.method.0 == vos_light::method_id("transfer")
         {
             (&stock.owner, None)
         } else {
             (&stock.auth, None)
         };
         if let Some(scope) = scope {
-            crate::verify(&proof, &call, &program(kernel), Some(scope))
+            vos_light::verify(&proof, &call, &program(kernel), Some(scope))
                 .expect("the proof verifies against its call");
         } else if kernel == stock.owner.as_slice() {
-            crate::verify(&proof, &call, &program(kernel), None)
+            vos_light::verify(&proof, &call, &program(kernel), None)
                 .expect("the proof verifies against its call");
         }
         if homes && named(vos_homes::wire::method::CLAIM) {
@@ -1364,7 +1368,9 @@ impl State {
             homes.pool.remove(at);
             homes.nullifiers.insert(device.nullifier, chosen);
             for entry in &kit.entries {
-                homes.kits.insert(crate::kit::index(&entry.signing), chosen);
+                homes
+                    .kits
+                    .insert(vos_light::kit::index(&entry.signing), chosen);
             }
             let policy = self.policy.unwrap_or_else(policy);
             let host = self.personal.get_mut(&chosen).unwrap();
@@ -1372,7 +1378,7 @@ impl State {
                 .expect("the claim taken");
             return done(chosen);
         }
-        if request.method.0 == crate::method_id("transfer") {
+        if request.method.0 == vos_light::method_id("transfer") {
             let (to, amount, key) =
                 <(Vec<u8>, u64, [u8; 32])>::decode_exact(&request.arguments).unwrap();
             let owner = vos_wire::credentials::OwnerClaim::decode_exact(&request.claim)
@@ -1417,7 +1423,7 @@ impl Dial for Gateway {
                 && *left > 0
             {
                 *left -= 1;
-                return Err(crate::tor::Unpublished::error(
+                return Err(vos_light::tor::Unpublished::error(
                     "Onion Service not found: failed to obtain hidden service circuit",
                 ));
             }

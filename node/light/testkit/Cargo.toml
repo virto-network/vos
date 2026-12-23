@@ -1,0 +1,46 @@
+[package]
+name = "vos-light-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What the light node's tests share: a phone and its user, the homes it reaches behind an in-process gateway, and a host over them."
+publish = false
+
+[package.metadata.vos]
+test-package = ["light-app"]
+
+# The suites of the light node that need these doubles are this crate's own
+# tests, not vos-light's: a build of vos-light, or of the workspace without
+# this crate, compiles no arti (`just test-light-tor` runs them).
+[dependencies]
+# With its client over arti, and the release build of its artifacts.
+vos-light = { path = "..", features = ["tor", "release"] }
+# The homes' personal agents.
+vos-testkit = { path = "../../../agent/testkit" }
+vos-agent-abi = { workspace = true }
+vos-api = { workspace = true }
+vos-credentials = { workspace = true }
+vos-homes = { workspace = true }
+vos-payments = { workspace = true }
+vos-personal = { workspace = true }
+vos-pvm = { workspace = true }
+vos-wire = { workspace = true }
+ed25519-dalek = "3"
+# The phone's keystore keys.
+hmac = "0.12"
+sha2 = "0.10"
+zeroize = "1"
+# The gateway's SSH server, at the versions of vos-light's client.
+russh = { version = "0.65", default-features = false, features = ["ring", "flate2"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+
+[dev-dependencies]
+# The circuit isolation each dial is given.
+arti-client = { version = "=0.48.0", default-features = false }
+tempfile = "3"
+
+[[test]]
+name = "space"
+
+[[test]]
+name = "tor"

@@ -1,5 +1,5 @@
-//! The personal space's test doubles, one of each, shared by the light
-//! node's tests, the facility's and the tools (the `testing` feature):
+//! The light node's test doubles, one of each, shared by its suites that
+//! reach a home (`tests/`), the facility's and the tools:
 //!
 //! - [`Phone`]: the user and their phone's keys, the [`Prompts`] every
 //!   flow asks, each key reference honoured (an alias never made, no key);
@@ -12,8 +12,8 @@
 //!   connection recorded, which the world and the Tor client's tests
 //!   answer behind.
 //!
-//! [`Prompts`]: crate::space::Prompts
-//! [`Host`]: crate::space::Host
+//! [`Prompts`]: vos_light::space::Prompts
+//! [`Host`]: vos_light::space::Host
 
 mod held;
 mod phone;

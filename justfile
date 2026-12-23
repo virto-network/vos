@@ -285,7 +285,7 @@ fmt-check:
 # Stwo pin are given as they are.
 doc-check:
     nu tools/gates/docs.nu
-    with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc --workspace --no-deps --quiet }
+    with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc --workspace --exclude vos-light-testkit --no-deps --quiet }
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vos-venue -p vos-kreivo --features vos-venue/model,vos-kreivo/kreivo-mock --no-deps --quiet }
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vraft --features sim --no-deps --quiet }
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc --manifest-path agent/kernel/Cargo.toml --no-deps --quiet }
@@ -299,7 +299,7 @@ doc-check:
 # `tools/kreivo` and `tools/jam-dev`) ban the calls that restate an anchor
 # rule.
 clippy:
-    cargo clippy --workspace --all-targets --quiet -- -D warnings
+    cargo clippy --workspace --exclude vos-light-testkit --all-targets --quiet -- -D warnings
     cargo clippy -p vos-pvm-recursion --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p merkle-crdt --no-default-features --lib --quiet -- -D warnings
     cargo clippy -p vraft --lib --quiet -- -D warnings
@@ -523,10 +523,10 @@ test-gateway-onion: build-test-chips build-programs
 # SSH key, and the personal space's flows over it. No network.
 test-light-tor: build-programs
     cargo clippy -p vos-light --features tor --all-targets --quiet -- -D warnings
-    cargo test -p vos-light --features tor,testing --test tor --test tor_state
-    cargo clippy -p vos-light --features testing --all-targets --quiet -- -D warnings
-    cargo test -p vos-light --features testing --test space
+    cargo test -p vos-light --features tor --test tor_state
     cargo test -p vos-light --features tor --lib -- tor:: route::
+    cargo clippy -p vos-light-testkit --all-targets --quiet -- -D warnings
+    cargo test -p vos-light-testkit
 
 # The gateway's SSH port and its `vos-api` subsystem (`vos-gateway`'s
 # `ssh` feature), on s4-server, a dependency built apart from the default
@@ -1035,7 +1035,7 @@ check-programs:
 check base="origin/master": fmt-check
     let changed = (nu tools/gates/changed.nu {{base}} | complete); \
         if $changed.exit_code != 0 { print -e $changed.stderr; error make { msg: "check: the changed packages could not be read" } }; \
-        let selected = ($changed.stdout | lines); \
+        let selected = ($changed.stdout | lines | where $it != vos-light-testkit); \
         if ($selected | is-empty) { print "check: no workspace package differs from {{base}}" } else { \
         cargo clippy ...($selected | each {|p| [-p $p] } | flatten) --all-targets --quiet -- -D warnings; \
         let tested = ($selected | where {|p| $p not-in [vos-pvm-prover vos-pvm-bench vos-kernel-tests] }); \
@@ -1062,14 +1062,14 @@ check base="origin/master": fmt-check
 # client), the reads at a cut and the slow
 # fault runs.
 gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
-    cargo nextest run --profile gate --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
+    cargo nextest run --profile gate --workspace --exclude vos-light-testkit --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash
     cargo test -p vos-pvm-recursion --test recursion --test gates -- --test-threads=4 --skip wrap_files::
     cargo nextest run --profile gate -p vos-pvm-prover --lib --test verifier
     cargo test -p vos-pvm-prover --doc
     cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
-    cargo test --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures --doc
+    cargo test --workspace --exclude vos-light-testkit --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures --doc
     just test-gateway-onion
     just test-light-tor
     just test-gateway-ssh

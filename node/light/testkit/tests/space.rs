@@ -1,5 +1,5 @@
 //! The personal space's flows as `vos_light::space` runs them, over the
-//! shared doubles (`vos_light::testing`): homes behind an in-process
+//! shared doubles (`vos_light_testkit`): homes behind an in-process
 //! gateway, each phone's host a Tor client over it, its prompts the shared
 //! phone's. The same orchestration the facility's tests drive through
 //! `:vos`; here with no facility at all. A claim, a pairing, a regroup
@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use vos_light::group::Alarm;
 use vos_light::space::{Claim, Enrolled, Error, Host, Owed, Paired, Personal, Phase};
-use vos_light::testing::{Death, Phone, Reach, Step, World, artifacts, policy};
+use vos_light_testkit::{Death, Phone, Reach, Step, World, artifacts, policy};
 use vos_personal::wire::method;
 use vos_personal::wire::{KitKind, PersonalError, Policy, Standing};
 
@@ -125,7 +125,7 @@ impl Device {
 
     /// One pass of the background job.
     fn pass(&self) -> vos_light::space::Passed {
-        self.space.pass(vos_light::testing::wall()).unwrap()
+        self.space.pass(vos_light_testkit::wall()).unwrap()
     }
 }
 
@@ -763,7 +763,7 @@ fn a_vetoed_removal_logged_again_on_the_route_turns_no_phone_away() {
     world.relog(0x54, removal.index);
     after(suite().operation_delay_ms);
     for _ in 0..2 {
-        let passed = second.space.pass(vos_light::testing::wall());
+        let passed = second.space.pass(vos_light_testkit::wall());
         let passed = match passed {
             Ok(passed) => passed,
             Err(stopped) => panic!("{stopped:?}"),
@@ -1032,12 +1032,12 @@ fn the_kit_removes_a_lost_phone_and_the_restore_completes() {
         .kit_view(&fresh.phone, world.home_of(home), KitKind::Phrase)
         .unwrap();
     assert!(view.devices[0].removed, "{view:?}");
-    let _ = lost.space.pass(vos_light::testing::wall());
+    let _ = lost.space.pass(vos_light_testkit::wall());
     fresh
         .space
         .restore(&fresh.phone, restore, KitKind::Phrase)
         .unwrap();
-    let _ = lost.space.pass(vos_light::testing::wall());
+    let _ = lost.space.pass(vos_light_testkit::wall());
     after(suite().kit_delay_ms);
     fresh.space.restored(&fresh.phone, KitKind::Phrase).unwrap();
     assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
@@ -1107,7 +1107,7 @@ fn a_phone_the_kit_removed_while_off_reads_its_removal() {
     after(suite().kit_delay_ms);
     fresh.space.restored(&fresh.phone, KitKind::Phrase).unwrap();
     assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
-    let passed = lost.space.pass(vos_light::testing::wall()).unwrap();
+    let passed = lost.space.pass(vos_light_testkit::wall()).unwrap();
     assert_eq!(passed.stopped, None);
     assert!(
         passed.notices.contains(&vos_light::job::Notice::Removed),
@@ -1115,7 +1115,7 @@ fn a_phone_the_kit_removed_while_off_reads_its_removal() {
         passed.notices
     );
     assert_eq!(lost.space.status().unwrap().phase, Phase::Removed);
-    let again = lost.space.pass(vos_light::testing::wall()).unwrap();
+    let again = lost.space.pass(vos_light_testkit::wall()).unwrap();
     assert_eq!(again.stopped, None);
 }
 
@@ -1135,7 +1135,7 @@ fn a_refusal_on_the_route_turns_no_phone_away() {
         PersonalError::NotAdmitted,
         1,
     );
-    let refused = first.space.pass(vos_light::testing::wall()).unwrap();
+    let refused = first.space.pass(vos_light_testkit::wall()).unwrap();
     assert!(refused.stopped.is_some(), "{refused:?}");
     assert!(
         !refused.notices.contains(&vos_light::job::Notice::Removed),
@@ -1143,7 +1143,7 @@ fn a_refusal_on_the_route_turns_no_phone_away() {
         refused.notices
     );
     assert_eq!(first.space.status().unwrap().phase, Phase::Held);
-    let passed = first.space.pass(vos_light::testing::wall()).unwrap();
+    let passed = first.space.pass(vos_light_testkit::wall()).unwrap();
     assert_eq!(passed.stopped, None);
     assert_eq!(first.space.status().unwrap().phase, Phase::Held);
 }
@@ -1194,7 +1194,7 @@ fn a_joiner_cut_short_pairs_again_on_the_same_phone() {
         opener.join().unwrap().unwrap_err();
     });
     world.revive(0x92);
-    let _ = joiner.space.pass(vos_light::testing::wall());
+    let _ = joiner.space.pass(vos_light_testkit::wall());
     let id = first.pair(&joiner);
     assert_eq!(joiner.space.status().unwrap().device, Some(id));
     assert_eq!(first.standing(id), Some(Standing::Probation));
@@ -1378,7 +1378,7 @@ fn a_pass_reads_the_homes_onions_again_and_keeps_them() {
         .get_mut(&home)
         .unwrap()
         .onions = vec![world.onion(2), world.onion(5)];
-    space.pass(vos_light::testing::wall()).unwrap();
+    space.pass(vos_light_testkit::wall()).unwrap();
     assert_eq!(keys(&space), vec![2, 5]);
     drop(space);
     let space = Personal::open(directory.path(), artifacts(), Reach::new(&world, 0xd1)).unwrap();
@@ -1394,10 +1394,10 @@ fn a_pass_reads_the_homes_onions_again_and_keeps_them() {
         .unwrap()
         .onions = vec![world.onion(5)];
     let day = vos_light::space::ONIONS_EVERY_MS;
-    space.pass(vos_light::testing::wall() + day).unwrap();
+    space.pass(vos_light_testkit::wall() + day).unwrap();
     assert_eq!(keys(&space), vec![5, 2]);
     // Past the time a dropped onion is kept, the next read leaves it out.
-    let later = vos_light::testing::wall() + day + vos_light::route::ONIONS_KEPT_MS + day;
+    let later = vos_light_testkit::wall() + day + vos_light::route::ONIONS_KEPT_MS + day;
     space.pass(later).unwrap();
     assert_eq!(keys(&space), vec![5]);
 }
@@ -1426,7 +1426,7 @@ fn a_phone_leaves_and_the_other_commits_its_removal() {
     assert_eq!(leaving.space.status().unwrap().phase, Phase::None);
     assert!(leaving.space.home().is_none());
     assert_eq!(
-        leaving.space.pass(vos_light::testing::wall()),
+        leaving.space.pass(vos_light_testkit::wall()),
         Err(Error::NoSpace)
     );
 
