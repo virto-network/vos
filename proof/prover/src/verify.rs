@@ -100,16 +100,12 @@ fn committed_log_sizes(
     components: &[&dyn crate::framework::MachineComponent],
     log_sizes: &[u32],
 ) -> TreeVec<Vec<u32>> {
-    let sizes: Vec<TreeVec<Vec<u32>>> = components
-        .iter()
-        .zip(log_sizes)
-        .map(|(component, &log_size)| component.trace_sizes(log_size))
-        .collect();
-    let mut committed = TreeVec::concat_cols(sizes.into_iter());
-    committed[PREPROCESSED_TRACE_IDX] = components
-        .iter()
-        .zip(log_sizes)
-        .flat_map(|(component, &log_size)| component.preprocessed_trace_sizes(log_size))
+    let chips = || components.iter().zip(log_sizes);
+    let read = chips().map(|(chip, &log_size)| chip.trace_sizes(log_size));
+    let mut committed = TreeVec::concat_cols(read);
+    // Every preprocessed column is committed, read by a constraint or not.
+    committed[PREPROCESSED_TRACE_IDX] = chips()
+        .flat_map(|(chip, &log_size)| chip.preprocessed_trace_sizes(log_size))
         .collect();
     committed
 }
@@ -148,13 +144,13 @@ fn transcript_prefix<'a, MC: PcsStack>(
             lookup_elements
         },
     )?;
-    let tree_span_provider = &mut TraceLocationAllocator::default();
+    let allocator = &mut TraceLocationAllocator::default();
+    let claims = proof.log_sizes.iter().zip(&proof.claimed_sums);
     let verifier_components = components
         .iter()
-        .zip(&proof.claimed_sums)
-        .zip(&proof.log_sizes)
-        .map(|((c, claimed_sum), &log_size)| {
-            c.to_component(tree_span_provider, &lookup_elements, log_size, *claimed_sum)
+        .zip(claims)
+        .map(|(chip, (&log_size, &claimed_sum))| {
+            chip.to_component(allocator, &lookup_elements, log_size, claimed_sum)
         })
         .collect();
     Ok(TranscriptPrefix {

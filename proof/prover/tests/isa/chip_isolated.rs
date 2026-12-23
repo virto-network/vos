@@ -72,7 +72,7 @@ fn harness_smoke_bound1_only() {
 /// - `prove_with_explicit_components([&Blake2bChip], ...)` SUCCEEDS
 ///   (the chip's algebraic constraints are all degree ≤ 2).
 /// - `verify_with_explicit_components(...)` REJECTS with
-///   `claimed logup sum is not zero` because the chip emits
+///   `the claimed sums do not cancel` because the chip emits
 ///   bitwise/range/mem/blake2b_call lookup contributions with no
 ///   producer chips in scope to balance them.
 ///
@@ -130,7 +130,7 @@ fn harness_blake2b_isolated() {
     use stwo::core::verifier::VerificationError;
     match verify_result {
         Err(VerificationError::InvalidStructure(msg))
-            if msg.contains("claimed logup sum is not zero") => {}
+            if msg.contains("claimed sums do not cancel") => {}
         Err(e) => panic!("Blake2bChip harness: verify rejected for the wrong reason: {e:?}"),
         Ok(()) => panic!(
             "Blake2bChip harness: verify accepted unexpectedly — \
@@ -180,7 +180,7 @@ fn harness_blake2b_boundary_isolated() {
     use stwo::core::verifier::VerificationError;
     match verify_result {
         Err(VerificationError::InvalidStructure(msg))
-            if msg.contains("claimed logup sum is not zero") => {}
+            if msg.contains("claimed sums do not cancel") => {}
         Err(e) => {
             panic!("Blake2bBoundaryChip harness: verify rejected for the wrong reason: {e:?}")
         }

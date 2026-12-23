@@ -244,8 +244,8 @@ pub fn build_entries_from_side_note(side_note: &crate::side_note::SideNote) -> V
     // No-op for empty traces (no steps ⇒ no closing chip producers
     // ⇒ no consumers needed) and for chip-isolated harnesses that
     // didn't add the closing chip to their component slice (would
-    // emit unbalanced consumers and trip "claimed logup sum is not
-    // zero"). Otherwise `closing_ts > step.timestamp` for every real
+    // emit unbalanced consumers and trip "claimed sums do not
+    // cancel"). Otherwise `closing_ts > step.timestamp` for every real
     // step, so the synthetic entries sort strictly after every real
     // access and the prev_value chain works.
     if side_note.closing_chip_active && !side_note.steps.is_empty() {

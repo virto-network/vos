@@ -4,6 +4,7 @@
 //! can reach them without pulling in the prover stack.
 
 use alloc::vec::Vec;
+use num_traits::Zero;
 use serde::{Deserialize, Serialize};
 use stwo::core::{fields::qm31::SecureField, pcs::PcsConfig};
 
@@ -40,6 +41,19 @@ pub fn check_continuity(proofs: &[Proof]) -> Result<(), stwo::core::verifier::Ve
         )),
         None => Ok(()),
     }
+}
+
+/// Refuses claimed sums that do not cancel: some chip enters a relation
+/// more often than the others leave it.
+pub(crate) fn check_balance(
+    claimed_sums: &[SecureField],
+) -> Result<(), stwo::core::verifier::VerificationError> {
+    if claimed_sums.iter().sum::<SecureField>().is_zero() {
+        return Ok(());
+    }
+    Err(stwo::core::verifier::VerificationError::InvalidStructure(
+        "the claimed sums do not cancel".into(),
+    ))
 }
 
 /// Exact number of commitment trees in this generation of the Stwo proof:

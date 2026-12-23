@@ -70,7 +70,7 @@ pub trait BuiltInComponent {
 
     type PreprocessedColumn: PreprocessedAirColumn;
     type MainColumn: AirColumn;
-    // A crate-private trait, which `harness` makes reachable by name only.
+    // A crate-private trait: no one outside implements a chip.
     #[allow(private_bounds)]
     type LookupElements: ComponentLookupElements;
 

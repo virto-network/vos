@@ -5,7 +5,7 @@
 //! corresponding `logup.add_to_relation_with` here.  Multiplicities
 //! and tuple shapes must match the constraint side byte-for-byte —
 //! if the two diverge, the per-component logup sum is non-zero and
-//! verification fails with "claimed logup sum is not zero".
+//! verification fails with "claimed sums do not cancel".
 //!
 //! Adding a new lookup means: add the verifier-side emission in
 //! cpu/constraints/, then add the prover-side emission here, then run

@@ -134,8 +134,8 @@ fn count(meta: &Meta) -> Result<usize> {
     let Lit::Int(number) = &given.lit else {
         return Err(refused());
     };
-    match number.base10_parse()? {
+    match number.base10_parse::<u8>()? {
         0 => Err(refused()),
-        number => Ok(number),
+        number => Ok(number.into()),
     }
 }

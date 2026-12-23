@@ -18,17 +18,13 @@ pub(crate) fn twiddles_for(
     log_sizes: &[u32],
     config: &PcsConfig,
 ) -> TwiddleTree<SimdBackend> {
-    let max_constraint_log_degree_bound = components
+    let bounds = components
         .iter()
         .zip(log_sizes)
-        .map(|(component, &log_size)| component.max_constraint_log_degree_bound(log_size))
-        .max()
-        .unwrap_or(0);
-    SimdBackend::precompute_twiddles(
-        CanonicCoset::new(max_constraint_log_degree_bound + config.fri_config.log_blowup_factor)
-            .circle_domain()
-            .half_coset,
-    )
+        .map(|(chip, &log_size)| chip.max_constraint_log_degree_bound(log_size));
+    let largest = bounds.max().unwrap_or(0) + config.fri_config.log_blowup_factor;
+    let domain = CanonicCoset::new(largest).circle_domain();
+    SimdBackend::precompute_twiddles(domain.half_coset)
 }
 
 /// The root of the preprocessed trace of `components` at `log_sizes` for

@@ -3,7 +3,8 @@ use std::collections::HashMap;
 
 use crate::core::step::{CompactStep, NUM_REGS, PvmStep};
 
-/// Prover's side note used for tracking additional data for trace generation.
+/// What the chips fill their traces from: a run's steps and its program,
+/// and how often each lookup table's rows are asked for.
 ///
 /// A segment's, the one a proof fills its traces from, holds full
 /// [`PvmStep`]s. A kernel's whole run ([`crate::kernel::trace_kernel`],
@@ -101,7 +102,7 @@ pub struct SideNote<S = PvmStep> {
     /// harnesses that pass an explicit component slice without the
     /// closing chip — those would otherwise add unbalanced synthetic
     /// closing-read consumers to the register-memory ledger and fail
-    /// the "claimed logup sum is not zero" check.  Tests that *do*
+    /// the "claimed sums do not cancel" check.  Tests that *do*
     /// include the closing chip in an explicit slice should set this
     /// to `true` themselves.
     pub closing_chip_active: bool,

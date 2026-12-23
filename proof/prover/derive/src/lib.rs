@@ -1,7 +1,7 @@
 //! `AirColumn` and `PreprocessedAirColumn`, derived on the enum that names a
 //! chip's columns in one tree:
 //!
-//! ```ignore
+//! ```text
 //! #[derive(Clone, Copy, Debug, AirColumn)]
 //! #[row = "Row"]
 //! enum Column {
