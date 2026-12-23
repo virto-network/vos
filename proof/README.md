@@ -230,9 +230,9 @@ header) and the data it vendors, the golden fixtures it ships
 (`fixtures/statements.cases` and the wraps) and Kreivo's
 conformance vectors (`tools/kreivo/conformance/`), whose bytes carry no
 header; the kit's `VENDOR` file states it. Files adapted from third-party
-code keep their notices: `prover/NOTICE` (the Nexus zkVM, Stwo),
-`recursion/NOTICE` (StarkWare's proving circuits, Stwo) and
-`pvm/poseidon2/src/packed/` (Plonky3), under the Apache-2.0 text in
-`pvm/LICENSE-APACHE-2.0` and Plonky3's MIT licence.
+code keep their notices: `recursion/NOTICE` (StarkWare's proving
+circuits, Stwo) and `pvm/poseidon2/src/packed/` (Plonky3), under the
+Apache-2.0 text in `pvm/LICENSE-APACHE-2.0` and Plonky3's MIT licence.
+`prover/NOTICE` states what earlier versions of the prover contained.
 
 The proof system is built on [Stwo](https://github.com/starkware-libs/stwo).
