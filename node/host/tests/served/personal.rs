@@ -429,7 +429,7 @@ impl Phone {
         evidence: &Evidence,
     ) {
         personal
-            .call::<Recorded>(sockets, &mut self.sync, "evidence", evidence.arguments())
+            .call::<Recorded>(sockets, &mut self.sync, "evidence", evidence.encode())
             .0
             .unwrap();
     }
@@ -508,7 +508,7 @@ pub(crate) fn inbox(sockets: &mut Sockets, personal: Personal, key: &SigningKey)
 
 pub(crate) fn leave(sockets: &mut Sockets, personal: Personal, signer: &mut Signer, put: &Put) {
     personal
-        .call::<u64>(sockets, signer, "put", put.arguments())
+        .call::<u64>(sockets, signer, "put", put.encode())
         .0
         .unwrap();
 }
@@ -638,7 +638,7 @@ fn a_personal_space_is_claimed_paired_and_its_first_phone_retired() {
             &mut sockets,
             &mut first.sync,
             "open_slot",
-            drawn.slot.arguments(),
+            drawn.open.encode(),
         )
         .0
         .unwrap();

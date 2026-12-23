@@ -40,8 +40,8 @@ use vmls::{Mls, Namespace};
 use vos_agent_abi::ids::{InstanceId, MethodId};
 use vos_agent_abi::{Decode, Encode};
 use vos_personal::wire::{
-    Attached, DeviceId, DeviceView, Effect, NewDevice, Op, Place, Policy, Scope, Signer, Status,
-    Vote, welcome_hash,
+    DeviceId, DeviceView, Effect, NewDevice, Op, Place, Policy, Scope, Signer, Status, Vote,
+    welcome_hash,
 };
 use vos_wire::ingress::CallMessage;
 use zeroize::Zeroize;
@@ -58,6 +58,9 @@ pub(crate) use state::{
     Act, Call, Check, Known, Made, Maturity, Named, Own, Passing, Pending, Sent, Set, State,
     Support, signs,
 };
+/// The evidence of an admin call: what its signer posts once the agent
+/// took it.
+pub use vos_personal::msg::Evidence;
 
 /// The confirmation hash's domain.
 pub const CONFIRM: &[u8] = b"vos/personal/confirm";
@@ -224,26 +227,6 @@ pub enum Event {
     /// the space.
     Left,
     Alarm(Alarm),
-}
-
-/// The evidence of an admin call: what its signer posts once the agent
-/// took it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Evidence {
-    /// The call's log index.
-    pub index: u64,
-    /// The call as its key signed it.
-    pub message: Vec<u8>,
-    pub signature: [u8; 64],
-    pub attached: Attached,
-}
-
-impl Evidence {
-    /// The arguments of `Personal::evidence`.
-    pub fn arguments(&self) -> Vec<u8> {
-        let signed = (self.signature, self.attached.clone());
-        ((self.index, self.message.clone()), signed).encode()
-    }
 }
 
 /// A commit this device made, held: what its admin call carries; its `R2`,

@@ -8,8 +8,8 @@ use vos_agent_abi::ids::MethodId;
 use vos_chip::context::Message;
 use vos_personal::msg;
 use vos_personal::wire::{
-    AdminClass, Attached, Attestation, Candidacy, DeviceView, NewAdmin, Overview, PersonalError,
-    Place, Recorded, Standing, Status,
+    AdminClass, Attached, Attestation, Candidacy, DeviceView, NewAdmin, PersonalError, Place,
+    Recorded, Standing, Status,
 };
 
 use super::link::{AgentLink, Called, Hold, Key, Signer, answer};
@@ -143,8 +143,8 @@ impl<H: Host> Personal<H> {
             .as_ref()
             .is_some_and(|group| group.course() == crate::group::Course::Out);
         let now = self.host.now();
-        let overview: Overview = self.with_link(&mut held, Purpose::Personal, |link, _| {
-            answered(link.query(msg::Overview::ID, ()))
+        let overview = self.with_link(&mut held, Purpose::Personal, |link, _| {
+            answered(link.query(&msg::Overview {}))
         })?;
         if overview.at.saturating_add(crate::job::STALE_MS) < now {
             self.wake(&mut held)?;
@@ -178,7 +178,7 @@ impl<H: Host> Personal<H> {
     /// The device set as the agent shows it.
     fn views(&self, held: &mut Locked) -> Result<Vec<DeviceView>, Error> {
         self.with_link(held, Purpose::Personal, |link, _| {
-            answered(link.query(msg::Devices::ID, ()))
+            answered(link.query(&msg::Devices {}))
         })
     }
 

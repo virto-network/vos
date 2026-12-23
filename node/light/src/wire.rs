@@ -15,7 +15,8 @@ use vos_agent_abi::ids::Session;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 use vos_agent_abi::result::Outcome;
 use vos_api::Kind;
-use vos_chip::context::Message;
+use vos_chip::context::QueryMethod;
+use vos_credentials::Credentials;
 use vos_credentials::msg;
 use vos_credentials::wire::Feed;
 use vos_wire::ingress::{
@@ -240,25 +241,24 @@ pub struct Registrar {
 impl Registrar {
     /// A query of `feed(from)`, the tree's changes from the `from`th on.
     pub fn feed(&self, from: u64, now: u64) -> Result<Vec<u8>, DeviceError> {
-        self.query(msg::Feed::ID, from.encode(), now)
+        self.query(&msg::Feed { from }, now)
     }
 
     /// A query of `feed_after(root)`, the tree's changes after the last
     /// that left `root`: it names the root, which every member that read
     /// the feed as far holds, and no place.
     pub fn feed_after(&self, root: &[u8; 32], now: u64) -> Result<Vec<u8>, DeviceError> {
-        self.query(msg::FeedAfter::ID, root.encode(), now)
+        self.query(&msg::FeedAfter { root: *root }, now)
     }
 
     /// A query of `onions`, the space's onion set.
     pub fn onions(&self, now: u64) -> Result<Vec<u8>, DeviceError> {
-        self.query(msg::Onions::ID, Vec::new(), now)
+        self.query(&msg::Onions {}, now)
     }
 
-    fn query(
+    fn query<M: QueryMethod<Chip = Credentials>>(
         &self,
-        method: MethodId,
-        arguments: Vec<u8>,
+        message: &M,
         now: u64,
     ) -> Result<Vec<u8>, DeviceError> {
         let not_after = now.saturating_add(QUERY_MS);
@@ -266,8 +266,8 @@ impl Registrar {
             self.agent,
             &self.identity,
             self.instance,
-            method,
-            arguments,
+            M::ID,
+            message.encode(),
             not_after,
         )
     }

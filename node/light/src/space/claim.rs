@@ -3,13 +3,12 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use vos_chip::context::Message;
+use vos_chip::context::{Never, QueryMethod};
 
 use vos_agent_abi::Decode;
-use vos_agent_abi::Encode;
-use vos_agent_abi::ids::MethodId;
 use vos_agent_abi::result::Outcome;
 use vos_credentials::wire::{CredentialError, Open};
+use vos_homes::msg as homes;
 use vos_homes::wire::HomesError;
 use vos_personal::wire::{Body, Entry, KitKind};
 
@@ -95,23 +94,30 @@ fn voided(why: &str) -> String {
 const FEED_PAGES: usize = 64;
 
 impl<H: Host> Personal<H> {
-    /// A query by a key drawn for it alone, of `method` at `instance` of
-    /// the home's agent: `Homes`' and the registrar's terms.
-    pub(super) fn home_query<T: Decode>(
+    /// `Homes`' answer at `home` to the query `message`.
+    pub(super) fn homes_query<M>(&self, home: &Home, message: &M) -> Result<M::Reply, Error>
+    where
+        M: QueryMethod<Chip = vos_homes::Homes, Error = Never>,
+    {
+        self.home_query(home, Purpose::Personal, home.homes.0, message)
+    }
+
+    /// The answer to the query `message`, by a key drawn for it alone, of
+    /// its chip's `instance` at the home's agent.
+    fn home_query<M: QueryMethod<Error = Never>>(
         &self,
         home: &Home,
         purpose: Purpose,
         instance: u32,
-        method: MethodId,
-        arguments: Vec<u8>,
-    ) -> Result<T, Error> {
+        message: &M,
+    ) -> Result<M::Reply, Error> {
         let now = self.time(To::Home(home.handle), purpose)?;
         let request = wire::query_request(
             home.agent,
             &home.identity,
             instance,
-            method,
-            arguments,
+            M::ID,
+            message.encode(),
             now + wire::QUERY_MS,
         )
         .map_err(failed)?;
@@ -139,14 +145,9 @@ impl<H: Host> Personal<H> {
 
     /// The terms of the open claim the registrar at `home` serves.
     fn opening(&self, home: &Home) -> Result<Open, Error> {
-        let terms: Option<Open> = self.home_query(
-            home,
-            Purpose::Member,
-            home.credentials.0,
-            vos_credentials::msg::Opening::ID,
-            Vec::new(),
-        )?;
-        terms.ok_or(Error::NoOpenClaim)
+        let opening = vos_credentials::msg::Opening {};
+        self.home_query(home, Purpose::Member, home.credentials.0, &opening)?
+            .ok_or(Error::NoOpenClaim)
     }
 
     /// The open claim of `member` at `home` for `terms`: its work, a call
@@ -312,15 +313,15 @@ impl<H: Host> Personal<H> {
         Ok(())
     }
 
-    /// `call` of `Homes` proved in the scope "home" with `secret`, sent as
-    /// a proven call: `Homes`' answer.
-    fn prove_home<T: Decode>(
+    /// `call`, a claim, proved in the scope "home" with `secret` and sent as a
+    /// proven call: the agent `Homes` answers.
+    fn prove_home(
         &self,
         home: &Home,
         secret: Box<crate::DeviceSecret>,
         witness: AuthWitness,
         call: Call,
-    ) -> Result<Result<T, HomesError>, Error> {
+    ) -> Result<Result<u32, HomesError>, Error> {
         let request = self.host.prove(Proof::Home {
             secret,
             witness: Box::new(witness),
@@ -372,13 +373,7 @@ impl<H: Host> Personal<H> {
 
     /// The pooled agent `Homes` at `home` names, and its identity.
     fn pooled(&self, home: &Home) -> Result<(u32, [u8; 32]), Error> {
-        let pooled: Option<u32> = self.home_query(
-            home,
-            Purpose::Personal,
-            home.homes.0,
-            vos_homes::msg::Pooled::ID,
-            Vec::new(),
-        )?;
+        let pooled = self.homes_query(home, &homes::Pooled {})?;
         let agent = pooled.ok_or(Error::NoAgentToGive)?;
         Ok((agent, self.identity(home, agent)?))
     }
@@ -387,14 +382,8 @@ impl<H: Host> Personal<H> {
     /// `home` within its removal delay: asked before a kit is shown or a
     /// space left for a claim the home would refuse.
     fn unspent(&self, home: &Home, nullifier: &[u8; 32]) -> Result<(), Error> {
-        let lapse: Option<u64> = self.home_query(
-            home,
-            Purpose::Personal,
-            home.homes.0,
-            vos_homes::msg::Spent::ID,
-            nullifier.encode(),
-        )?;
-        match lapse {
+        let nullifier = *nullifier;
+        match self.homes_query(home, &homes::Spent { nullifier })? {
             Some(lapse) if lapse > self.time(To::Home(home.handle), Purpose::Personal)? => {
                 Err(Error::HomeRefused(HomesError::Spent))
             }
@@ -497,7 +486,7 @@ impl<H: Host> Personal<H> {
                 None => self.time(To::Home(home.handle), Purpose::Fetch)?,
             };
             let call = claim.call(&home, now + EXPIRY_MS).map_err(failed)?;
-            match self.prove_home::<u32>(&home, secret, witness, call)? {
+            match self.prove_home(&home, secret, witness, call)? {
                 Ok(_) | Err(HomesError::Claimed) => break (agent, claim),
                 Err(error) => {
                     let mut next = held.state.clone();
@@ -686,17 +675,12 @@ impl<H: Host> Personal<H> {
             let secret = secret(prompts, &source, &home.handle)?;
             self.open_claim(home, &crate::member(&secret).to_bytes())?;
             self.pooled(home)?;
-            let holding: Option<u32> = self.home_query(
-                home,
-                Purpose::Personal,
-                home.homes.0,
-                vos_homes::msg::Agent::ID,
-                home.nullifier(&secret).encode(),
-            )?;
+            let nullifier = home.nullifier(&secret);
+            let holding = self.homes_query(home, &homes::Agent { nullifier })?;
             if holding.is_some() {
                 return Err(Error::HoldsAgentThere);
             }
-            self.unspent(home, &home.nullifier(&secret))?;
+            self.unspent(home, &nullifier)?;
             self.forget(&mut held)?;
             ready = Some(secret);
         }

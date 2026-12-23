@@ -144,7 +144,7 @@ impl Phone {
 
     /// Post the evidence of an admin call.
     pub fn evidence(&mut self, home: &mut Home, evidence: &Evidence) {
-        let reply = home.call(&self.sync, "evidence", evidence.arguments());
+        let reply = home.call(&self.sync, "evidence", evidence.encode());
         self.group().called(reply.at);
     }
 

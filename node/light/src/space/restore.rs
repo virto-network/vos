@@ -5,9 +5,7 @@
 
 use vos_chip::context::Message;
 use vos_personal::msg;
-use vos_personal::wire::{
-    DeviceView, KitKind, NewDevice, Overview, PersonalError, RECOVERY, RecoveryView,
-};
+use vos_personal::wire::{DeviceView, KitKind, NewDevice, PersonalError, RECOVERY};
 
 use super::kit::Asked;
 use super::link::Signer;
@@ -209,23 +207,21 @@ impl<H: Host> Personal<H> {
                 Read::Devices,
                 Read::Log(0),
             ]);
-            let view: RecoveryView = answered(link.query(msg::Recovery::ID, ()))?;
-            let mut envelopes = Vec::new();
+            let view = answered(link.query(&msg::Recovery {}))?;
+            let mut envelopes: Vec<vos_personal::wire::Envelope> = Vec::new();
             loop {
-                let after = envelopes
-                    .last()
-                    .map_or(0, |envelope: &vos_personal::wire::Envelope| {
-                        envelope.position
-                    });
-                let page: Vec<vos_personal::wire::Envelope> =
-                    answered(link.query(msg::Since::ID, (RECOVERY, after)))?;
+                let since = msg::Since {
+                    scope: RECOVERY,
+                    position: envelopes.last().map_or(0, |last| last.position),
+                };
+                let page = answered(link.query(&since))?;
                 if page.is_empty() {
                     break;
                 }
                 envelopes.extend(page);
             }
-            let overview: Overview = answered(link.query(msg::Overview::ID, ()))?;
-            let devices: Vec<DeviceView> = answered(link.query(msg::Devices::ID, ()))?;
+            let overview = answered(link.query(&msg::Overview {}))?;
+            let devices = answered(link.query(&msg::Devices {}))?;
             // The log's policy, as every device of the set follows it.
             let entries = logged(&mut link, 0)?;
             let read: Vec<_> = entries

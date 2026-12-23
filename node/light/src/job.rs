@@ -43,12 +43,10 @@
 //! No push-notification token is given to any space (§3.10, L3).
 
 use ed25519_dalek::Signer as _;
-use vos_agent_abi::ids::{InstanceId, MethodId};
-use vos_agent_abi::{Decode, Encode};
-use vos_chip::context::Message;
+use vos_agent_abi::ids::InstanceId;
 use vos_personal::msg;
 use vos_personal::wire::{
-    Body, DeviceId, DeviceView, Entry, Op, Overview, PersonalError, Recorded, Signer, Vote, Voted,
+    Body, DeviceId, DeviceView, Entry, Op, Overview, PersonalError, Signer, Vote,
 };
 
 use crate::group::{self, Alarm, DeviceGroup, Event, Evidence, Open};
@@ -72,59 +70,13 @@ const AUDIT_SAMPLE: usize = 1;
 pub const STALE_MS: u64 = 30 * 60 * 1000;
 
 /// What a device posts to its agent under its sync key while following
-/// the log, each a named call of `Personal`.
+/// the log, each a message of `Personal`'s.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Post {
-    /// `confirm(epoch, h, signature)`.
-    Confirm {
-        epoch: u64,
-        h: [u8; 32],
-        signature: [u8; 64],
-    },
-    /// `nack(epoch, signature)`.
-    Nack { epoch: u64, signature: [u8; 64] },
-    /// `evidence((index, message), (signature, attached))`.
+    Confirm(msg::Confirm),
+    Nack(msg::Nack),
     Evidence(Evidence),
-    /// `alive()`.
     Alive,
-}
-
-impl Post {
-    /// The method.
-    pub fn method(&self) -> MethodId {
-        match self {
-            Post::Confirm { .. } => msg::Confirm::ID,
-            Post::Nack { .. } => msg::Nack::ID,
-            Post::Evidence(_) => msg::Evidence::ID,
-            Post::Alive => msg::Alive::ID,
-        }
-    }
-
-    /// Its arguments, encoded.
-    pub fn arguments(&self) -> Vec<u8> {
-        match self {
-            Post::Confirm {
-                epoch,
-                h,
-                signature,
-            } => (*epoch, *h, *signature).encode(),
-            Post::Nack { epoch, signature } => (*epoch, *signature).encode(),
-            Post::Evidence(evidence) => evidence.arguments(),
-            Post::Alive => ().encode(),
-        }
-    }
-
-    /// The batch time its reply names, from the reply's bytes.
-    pub fn at(&self, reply: &[u8]) -> Option<u64> {
-        match self {
-            Post::Confirm { .. } | Post::Nack { .. } => {
-                Voted::decode_exact(reply).map(|voted| voted.at)
-            }
-            Post::Evidence(_) | Post::Alive => {
-                Recorded::decode_exact(reply).map(|recorded| recorded.at)
-            }
-        }
-    }
 }
 
 /// A read a pass may ask ahead of its turn ([`Control::ahead`]).
@@ -595,12 +547,12 @@ impl<L: Control> Running<'_, L> {
             } => {
                 let signature = self.light.sync_key().sign(&message).to_bytes();
                 match vote {
-                    Vote::Confirm(h) => Post::Confirm {
+                    Vote::Confirm(h) => Post::Confirm(msg::Confirm {
                         epoch,
                         h,
                         signature,
-                    },
-                    Vote::Nack => Post::Nack { epoch, signature },
+                    }),
+                    Vote::Nack => Post::Nack(msg::Nack { epoch, signature }),
                 }
             }
             // One refused already waits for the next pass.

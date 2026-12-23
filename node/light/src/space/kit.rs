@@ -13,8 +13,7 @@ use vos_agent_abi::ids::MethodId;
 use vos_chip::context::Message;
 use vos_personal::msg;
 use vos_personal::wire::{
-    AdminClass, Body, DeviceView, Entry, KitKind, OpState, Operation, Overview, Place, Recorded,
-    Standing,
+    AdminClass, Body, DeviceView, Entry, KitKind, OpState, Place, Recorded, Standing,
 };
 use vos_wire::ingress::CallMessage;
 
@@ -53,9 +52,8 @@ impl<H: Host> Personal<H> {
         let kit = entered_kit(prompts, kind)?;
         self.with_kit(&home, &kit, None, |link, _| {
             answered(link.settle())?;
-            let views: Vec<DeviceView> = answered(link.query(msg::Devices::ID, ()))?;
-            let open: Vec<(u64, Operation)> =
-                answered(link.query(msg::Operations::ID, Option::<u64>::None))?;
+            let views = answered(link.query(&msg::Devices {}))?;
+            let open = answered(link.query(&msg::Operations { after: None }))?;
             Ok(KitView {
                 devices: views.into_iter().map(device).collect(),
                 operations: open
@@ -321,13 +319,8 @@ impl<H: Host> Personal<H> {
 
     /// The agent `home`'s `Homes` names for `kit`, and its identity.
     pub(super) fn agent_of(&self, home: &Home, kit: &KitSecret) -> Result<(u32, [u8; 32]), Error> {
-        let found: Option<u32> = self.home_query(
-            home,
-            Purpose::Personal,
-            home.homes.0,
-            vos_homes::msg::Find::ID,
-            kit.index().encode(),
-        )?;
+        let index = kit.index();
+        let found = self.homes_query(home, &vos_homes::msg::Find { index })?;
         let agent = found.ok_or(Error::NoAgentForKit)?;
         Ok((agent, self.identity(home, agent)?))
     }
@@ -476,7 +469,7 @@ fn head(entries: &[(u64, Entry)]) -> Place {
 
 /// The log's head as the agent's overview answers it.
 fn overview_head<H: Host>(link: &mut AgentLink<'_, H>) -> Result<Place, Error> {
-    let overview: Overview = answered(link.query(msg::Overview::ID, ()))?;
+    let overview = answered(link.query(&msg::Overview {}))?;
     Ok(Place {
         next: overview.next,
         chain: overview.chain,

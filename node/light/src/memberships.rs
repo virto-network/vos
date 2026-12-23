@@ -27,12 +27,14 @@
 //! it enrolls the member; from then on the person's devices enroll and
 //! revoke one another.
 
-use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
+use vos_agent_abi::ids::{InstanceId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
-use vos_chip::context::Message;
+use vos_chip::context::{Message, Never, QueryMethod};
+use vos_credential_book::CredentialBook;
 use vos_credential_book::msg as credential_book;
 use vos_credential_book::wire::{DeviceHandle, Enrolled, Space};
+use vos_credentials::{Credentials, msg as credentials};
 
 use crate::pairing::{Hello, Membership};
 use crate::store::{Change, Store, StoreError};
@@ -50,18 +52,18 @@ fn key(prefix: &[u8], space: &Space, handle: &[u8; 32]) -> Vec<u8> {
 }
 
 impl Membership {
-    fn call(
+    /// `message` to the space's credential chip.
+    fn call<M: Message<Chip = Credentials>>(
         &self,
-        method: MethodId,
-        arguments: Vec<u8>,
+        message: &M,
         expires_ms: u64,
     ) -> Result<Call, DeviceError> {
         Call::new(
             self.space,
             self.agent,
             self.credentials.0,
-            method.0,
-            arguments,
+            M::ID.0,
+            message.encode(),
             expires_ms,
         )
     }
@@ -88,12 +90,9 @@ impl Enrollment {
     /// The registrar's `enroll_device(member, owner)`, to prove under this
     /// device's owner secret in the space ([`crate::Prover::prove_owner`]).
     pub fn call(&self, expires_ms: u64) -> Result<Call, DeviceError> {
-        let arguments = (self.device.member, self.device.owner).encode();
-        self.membership.call(
-            vos_credentials::msg::EnrollDevice::ID,
-            arguments,
-            expires_ms,
-        )
+        let DeviceHandle { member, owner, .. } = self.device;
+        let enroll = credentials::EnrollDevice { member, owner };
+        self.membership.call(&enroll, expires_ms)
     }
 }
 
@@ -167,11 +166,8 @@ pub fn confirm_call(
     member: &[u8; 32],
     expires_ms: u64,
 ) -> Result<Call, DeviceError> {
-    membership.call(
-        vos_credentials::msg::ConfirmDevice::ID,
-        member.encode(),
-        expires_ms,
-    )
+    let member = *member;
+    membership.call(&credentials::ConfirmDevice { member }, expires_ms)
 }
 
 /// The confirmation in `membership` made: no longer owed.
@@ -188,11 +184,8 @@ pub fn revoke_call(
     member: &[u8; 32],
     expires_ms: u64,
 ) -> Result<Call, DeviceError> {
-    membership.call(
-        vos_credentials::msg::RevokeDevice::ID,
-        member.encode(),
-        expires_ms,
-    )
+    let member = *member;
+    membership.call(&credentials::RevokeDevice { member }, expires_ms)
 }
 
 fn rows<T: Decode>(store: &Store, prefix: &[u8]) -> Result<Vec<T>, StoreError> {
@@ -218,21 +211,19 @@ impl From<Error> for ReadError {
     }
 }
 
-/// `method` of the credential book at `book` as `light` answers it.
-fn read<T: Decode>(
-    light: &Light,
-    book: InstanceId,
-    method: MethodId,
-    arguments: Vec<u8>,
-) -> Result<T, ReadError> {
+/// The answer of the credential book at `book` in `light` to `message`.
+fn read<M>(light: &Light, book: InstanceId, message: &M) -> Result<M::Reply, ReadError>
+where
+    M: QueryMethod<Chip = CredentialBook, Error = Never>,
+{
     let outcome = light.query(
         Principal::Client(light.sync_key().verifying_key().to_bytes()),
         book,
-        method,
-        arguments,
+        M::ID,
+        message.encode(),
     )?;
     match &outcome {
-        Outcome::Done(bytes) => T::decode_exact(bytes).ok_or(ReadError::Answer(outcome)),
+        Outcome::Done(bytes) => M::Reply::decode_exact(bytes).ok_or(ReadError::Answer(outcome)),
         _ => Err(ReadError::Answer(outcome)),
     }
 }
@@ -263,12 +254,9 @@ pub fn handles_of(
     book: InstanceId,
     device: u32,
 ) -> Result<Vec<(Membership, DeviceHandle)>, ReadError> {
-    let spaces: Vec<(Space, Enrolled)> =
-        read(light, book, credential_book::Spaces::ID, Vec::new())?;
     let mut held = Vec::new();
-    for (space, enrolled) in spaces {
-        let handles: Vec<(u32, DeviceHandle)> =
-            read(light, book, credential_book::Handles::ID, space.encode())?;
+    for (space, enrolled) in read(light, book, &credential_book::Spaces {})? {
+        let handles = read(light, book, &credential_book::Handles { space })?;
         if let Some((_, handle)) = handles.into_iter().find(|(id, _)| *id == device)
             && let Some(membership) = membership_of(space, &enrolled, handle.handle)
         {
@@ -288,9 +276,10 @@ pub fn record(
     device: u32,
     handle: DeviceHandle,
 ) -> Result<Outcome, Error> {
-    light.call(
-        book,
-        credential_book::Handle::ID,
-        (space, device, handle).encode(),
-    )
+    let handle = credential_book::Handle {
+        space,
+        device,
+        handle,
+    };
+    light.call(book, credential_book::Handle::ID, handle.encode())
 }
