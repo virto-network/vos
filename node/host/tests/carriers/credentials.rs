@@ -49,8 +49,8 @@ use vos_carrier_audit::{self as carriers, Audit, Kind, Logs, Reach};
 use vos_credentials::wire::{Path, Siblings};
 use vos_light::wire::{self, Answer};
 use vos_light::{
-    AuthWitness, Call, DEVICE_FORMAT, DeviceError, DeviceProgram, Proven, Prover, ProverConfig,
-    Threads, TreeKeeper,
+    AuthWitness, Call, DEVICE_FORMAT, DeviceError, DeviceProgram, Proven, Prover, Threads,
+    TreeKeeper,
 };
 use vos_node::client::{self, Client, Target};
 use vos_node::store::EntryKind;
@@ -380,11 +380,7 @@ fn no_carrier_holds_a_members_device_secret_or_its_place() {
         "the path's lowest siblings are occupied"
     );
 
-    let prover = Prover::new(ProverConfig {
-        threads: Threads::Count(4),
-        ..ProverConfig::default()
-    })
-    .unwrap();
+    let prover = Prover::new(Threads::Count(4)).unwrap();
     let credentials_elf = std::fs::read(program_elf("vos-credentials")).unwrap();
     let stock = |kernel| vos_light::release::device(&credentials_elf, kernel).unwrap();
     let (auth, owner_kernel) = (stock("auth"), stock("owner"));
@@ -681,7 +677,6 @@ fn no_carrier_holds_a_members_device_secret_or_its_place() {
     }
     for error in [
         DeviceError::Config,
-        DeviceError::Memory,
         DeviceError::Witness,
         DeviceError::Prove,
         DeviceError::Program(vos_pvm_device::Error::Fit),
@@ -710,7 +705,6 @@ fn no_carrier_holds_a_members_device_secret_or_its_place() {
     for error in refusals {
         device_values.push(format!("{error} {error:?}"));
     }
-    device_values.push(format!("{:?}", ProverConfig::default()));
 
     // What leaves the device.
     calls.carriers(&mut audit, "the calls' connection");

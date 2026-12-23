@@ -21,7 +21,7 @@ use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_credentials::wire::{CredentialError, Open, Path};
 use vos_homes::wire::{AgentsPage, Counts, HomesError, Standing, Terms};
 use vos_keeper::{Home, Keeper, KeeperError};
-use vos_light::{Call, DeviceError, DeviceProgram, Prover, ProverConfig, Threads, method_id};
+use vos_light::{Call, DeviceError, DeviceProgram, Prover, Threads, method_id};
 use vos_node::client::{self, Client, Operator};
 use vos_node_testkit::exactly_once::Nodes;
 use vos_personal::wire::{AdminClass, Attestation, Kit, KitEntry, KitKind, NewDevice, Policy};
@@ -317,11 +317,7 @@ fn a_pool_of_200_is_made_by_the_keeper_and_claimed() {
     std::thread::scope(|scope| {
         for _ in 0..PROVERS {
             scope.spawn(|| {
-                let prover = Prover::new(ProverConfig {
-                    threads: Threads::Count(3),
-                    ..ProverConfig::default()
-                })
-                .unwrap();
+                let prover = Prover::new(Threads::Count(3)).unwrap();
                 loop {
                     let n = next.fetch_add(1, Ordering::Relaxed);
                     if n >= POOL {
@@ -367,11 +363,7 @@ fn a_pool_of_200_is_made_by_the_keeper_and_claimed() {
     let joined: Path = home
         .read::<Option<Path>>(CREDENTIALS, "path", joining)
         .unwrap();
-    let prover = Prover::new(ProverConfig {
-        threads: Threads::Count(4),
-        ..ProverConfig::default()
-    })
-    .unwrap();
+    let prover = Prover::new(Threads::Count(4)).unwrap();
     let next: Option<u32> = home.read(HOMES, "pooled", ());
     let agent = home
         .claim(&prover, POOL, &joined, kit(POOL), next.expect("topped up"))

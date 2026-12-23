@@ -12,7 +12,7 @@ use super::{World, program};
 use crate::route::{Purpose, Route, Routes};
 use crate::space::{Enrolled, Error, Host, Proof};
 use crate::tor::{Client, Config};
-use crate::{DeviceProgram, Prover, ProverConfig, wire};
+use crate::{DeviceProgram, Prover, Threads, wire};
 
 /// A phone's host over the world, its requests tagged with the phone's tag
 /// ([`World::dial_as`]).
@@ -59,7 +59,7 @@ impl Reach {
 
     fn prover(&self) -> &Prover {
         self.prover
-            .get_or_init(|| Prover::new(ProverConfig::default()).expect("a prover"))
+            .get_or_init(|| Prover::new(Threads::Auto).expect("a prover"))
     }
 
     /// The stock kernels' programs: auth's, owner's.

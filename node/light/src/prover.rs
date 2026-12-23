@@ -16,11 +16,6 @@ use crate::{AuthWitness, Call, DeviceError, scope};
 
 use vos_pvm_device::MaskRng;
 
-/// The most memory a device kernel's proof takes, in bytes: the device
-/// budget, above the stock auth kernel's peak resident size measured on
-/// the gate phone (0.70 GiB). A configuration allowing less is refused.
-pub const PEAK_BYTES: u64 = 1 << 30;
-
 /// A pool thread's stack, in bytes: the prover's nested joins overflowed
 /// rayon's default 2 MiB on a device kernel's proof at blowup 8 on 8
 /// threads, about once in 18 proofs, and never in 24 at this size.
@@ -48,24 +43,6 @@ pub enum Threads {
     Cores(Vec<usize>),
 }
 
-/// A prover's threads and its memory allowance. Its masks are the
-/// operating system's.
-#[derive(Clone, Debug)]
-pub struct ProverConfig {
-    pub threads: Threads,
-    /// The memory a proof may take, in bytes: at least [`PEAK_BYTES`].
-    pub max_memory: u64,
-}
-
-impl Default for ProverConfig {
-    fn default() -> Self {
-        Self {
-            threads: Threads::Auto,
-            max_memory: PEAK_BYTES,
-        }
-    }
-}
-
 /// A proven call's proof: its device format, the kernel's claim (its
 /// public arguments, the call's binding last) and the proof's bytes, what a
 /// `Credentialed` request carries.
@@ -76,22 +53,17 @@ pub struct Proven {
     pub proof: Vec<u8>,
 }
 
-/// The prover: its thread pool, its masks' source and its memory
-/// allowance.
+/// The prover: its thread pool and its masks' source.
 pub struct Prover {
     pub(crate) pool: rayon::ThreadPool,
     pub(crate) masks: MaskRng,
 }
 
 impl Prover {
-    /// A prover as `config` says: its pool built, its memory allowance at
-    /// least [`PEAK_BYTES`].
-    pub fn new(config: ProverConfig) -> Result<Self, DeviceError> {
-        if config.max_memory < PEAK_BYTES {
-            return Err(DeviceError::Memory);
-        }
+    /// A prover on `threads`, its masks the operating system's.
+    pub fn new(threads: Threads) -> Result<Self, DeviceError> {
         Ok(Self {
-            pool: thread_pool(&config.threads)?,
+            pool: thread_pool(&threads)?,
             masks: MaskRng::Os,
         })
     }
