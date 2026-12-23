@@ -15,9 +15,9 @@ use vos_agent_abi::abi::Failure;
 use vos_agent_abi::ids::derive_id;
 use vos_agent_abi::schema::Schema;
 use vos_api::{Framing, Kind, Mark, marked};
-use vos_checker::programs::package;
 use vos_node::client::{signed_call, signed_query};
 use vos_node::{CallError, Reply};
+use vos_testkit::programs::package;
 use vos_wire::ingress::{AdmissionRefusal, Credentialed};
 
 use super::api::{connect, receive};

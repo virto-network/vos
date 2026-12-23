@@ -135,7 +135,7 @@ repin-proof: build-test-chips build-programs build-model-judge judge-wasm
     cargo test -p vos-kernel-tests --features debug-internals --test kernel kernel_shape::the_predicate_wraps -- --exact --test-threads=1
     git status --porcelain -- proof/counts.txt node/kernel-tests/tests/counts.txt
 
-# The carrier audit (`proving.md` §5's R7, `vos_checker::carriers`):
+# The carrier audit (`proving.md` §5's R7, `node/carrier-audit`):
 # three nodes proving a read's statement with the masked prover, every
 # debug output's environment set, and every carrier of the run searched for
 # the proof's internals, the served rows, their keys, every value written

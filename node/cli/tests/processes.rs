@@ -16,12 +16,14 @@ use ed25519_dalek::SigningKey;
 use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, keys};
-use vos_checker::calls::{Total, call, increment, query_at, served_method};
-use vos_checker::processes::{Options, PROCESS_WAIT, Processes};
-use vos_checker::programs::package;
-use vos_checker::rounds::{ASKED, ROUNDS, Rounds, TOLD, Tour};
-use vos_checker::{COUNTER, INBOX, mark, wait_until};
 use vos_node::client::Client;
+use vos_node_testkit::calls::{Total, call, increment, query_at, served_method};
+use vos_node_testkit::exactly_once::rounds::{ASKED, ROUNDS, Rounds, TOLD, Tour};
+use vos_node_testkit::exactly_once::{COUNTER, INBOX};
+use vos_node_testkit::processes::{Options, PROCESS_WAIT, Processes};
+use vos_node_testkit::rows::mark;
+use vos_node_testkit::waits::wait_until;
+use vos_testkit::programs::package;
 use vos_wire::ingress::{Consistency, Response, WorkflowStatus};
 
 /// Three nodes, their clients on the API's sockets.

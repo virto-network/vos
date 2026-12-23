@@ -15,10 +15,10 @@ use vos_agent_abi::result::{Attest, InputRef, Outcome, Step, WorkResult};
 use vos_agent_abi::served::{representative_asks_of, representative_row};
 use vos_agent_abi::vos_anchor::{MAX_LENGTH_MS, RootKind, RootRead, VenueId};
 use vos_agent_abi::{Decode, Encode, WindowClock};
-use vos_checker::programs::{chip, method, package, table_tag};
 use vos_node::roots::{self, AgentStore};
 use vos_node::store::EntryKind;
 use vos_node::{Config, Node, Reply};
+use vos_testkit::programs::{chip, method, package, table_tag};
 use vos_tree::{Hash, NodeStore};
 use vos_venue::vos_statement::{Refusal, Statement};
 use vos_venue::{ModelVenue, SubmitOutcome, VenueClient};
@@ -37,12 +37,12 @@ pub(crate) fn clock() -> WindowClock {
 
 /// The cuts `node` holds of `agent`: each window's version.
 pub(crate) fn cuts(node: &Node, agent: AgentId) -> BTreeMap<u64, u64> {
-    vos_checker::cuts(&node.probes().store().snapshot(), agent)
+    vos_node_testkit::rows::cuts(&node.probes().store().snapshot(), agent)
 }
 
 /// `agent`'s state version on `node`.
 pub(crate) fn version(node: &Node, agent: AgentId) -> u64 {
-    vos_checker::applied(node.probes().store(), agent, &keys::version()).unwrap_or(0)
+    vos_node_testkit::rows::applied(node.probes().store(), agent, &keys::version()).unwrap_or(0)
 }
 
 /// `agent`'s applied index as `node`'s store holds it: the index written
@@ -274,7 +274,7 @@ pub(crate) fn ask_in(
 /// applied index, from one store snapshot.
 pub(crate) fn replicated(node: &Node, agent: AgentId) -> (Option<u64>, Rows) {
     let snapshot = node.probes().store().snapshot();
-    let rows = vos_checker::replicated(&snapshot, agent);
+    let rows = vos_node_testkit::rows::replicated(&snapshot, agent);
     (snapshot.applied(agent).unwrap(), rows)
 }
 
@@ -357,7 +357,7 @@ pub(crate) fn delay(clock: &WindowClock) -> u64 {
 
 /// Whether `node`'s replica of the representative has closed `window`.
 pub(crate) fn closed_on(node: &Node, representative: AgentId, window: u64) -> bool {
-    vos_checker::applied::<(u64, Option<AgentId>)>(
+    vos_node_testkit::rows::applied::<(u64, Option<AgentId>)>(
         node.probes().store(),
         representative,
         &keys::close_mark(),
@@ -435,7 +435,7 @@ pub(crate) fn ended(cluster: &Cluster, agent: AgentId, id: RequestId) -> Outcome
             .running()
             .filter(|(_, node)| node.applied(agent).is_some())
             .find_map(|(_, node)| {
-                let record: Workflow = vos_checker::applied(
+                let record: Workflow = vos_node_testkit::rows::applied(
                     node.probes().store(),
                     agent,
                     &keys::workflow(id.workflow),

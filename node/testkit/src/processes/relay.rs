@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::Random;
+use vos_testkit::Random;
 
 /// The largest datagram taken: QUIC may probe large ones on loopback.
 const DATAGRAM: usize = 64 * 1024;

@@ -9,8 +9,9 @@ use vos_wire::peer::NodeNumber;
 
 use super::{PROCESS_WAIT, Processes};
 use crate::calls::install_of;
-use crate::programs::package;
-use crate::{Methods, wait_until};
+use crate::exactly_once::Methods;
+use crate::waits::wait_until;
+use vos_testkit::programs::package;
 
 impl Processes {
     /// An operator's command, at whichever running node takes it: its

@@ -23,10 +23,10 @@ use std::sync::Arc;
 use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::keys;
 use vos_agent_abi::result::Write;
-use vos_checker::crash::{Round, Rounds, journal, slot_key};
 use vos_node::NoHooks;
 use vos_node::storage::{Change, StorageThread};
 use vos_node::store::{Fjall, HardState, LogEntry};
+use vos_testkit::crash::{Round, Rounds, journal, slot_key};
 
 const AGENT: AgentId = AgentId(1);
 const WRITES: u64 = 50;

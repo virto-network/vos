@@ -170,7 +170,7 @@ fn two_copies_at_once_run_once() {
 /// synced before it ran.
 #[test]
 fn a_command_replayed_after_a_restart_is_refused() {
-    let programs = vos_checker::programs::Programs::load();
+    let programs = vos_testkit::programs::Programs::load();
     let dir = tempfile::tempdir().unwrap();
     let config = || {
         let mut config = Config::new(programs.agent.clone());
@@ -215,7 +215,7 @@ fn a_command_replayed_after_a_restart_is_refused() {
 #[test]
 fn a_replayed_install_is_refused_before_its_package_is_decoded() {
     let served = Served::plain();
-    let programs = vos_checker::programs::Programs::load();
+    let programs = vos_testkit::programs::Programs::load();
     let decoded = || {
         served
             .node

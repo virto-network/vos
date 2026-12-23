@@ -95,9 +95,11 @@ proposals live in the project's issues.
     statements), `cli` (the `vos` command).
   - `http` and `gateway`: the HTTP front and the gateway, which hold no
     authority.
-  - `checker`: the exactly-once checker and the shared test harness;
-    `kernel-tests`: the agent's kernels proved against its reference
-    model; `fuzz`: the node API's and ingress's fuzz targets.
+  - `testkit`: what the node's tests share, the exactly-once model among
+    it; `carrier-audit`: every byte a run gives out, searched for what
+    must never leave the prover or a member's device; `kernel-tests`: the
+    agent's kernels proved against its reference model; `fuzz`: the node
+    API's and ingress's fuzz targets.
 - `support/`: standalone libraries the node side builds on.
   - [`vraft`](support/vraft/README.md): Raft consensus as a protocol core
     without I/O (`no_std`), and a deterministic simulator that checks it

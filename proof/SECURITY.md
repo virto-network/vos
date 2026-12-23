@@ -926,7 +926,7 @@ Only a statement and its masked final proof leave the space's prover role
 (`docs/design/proving.md` A.5): segment, leaf and fold proofs, the served
 rows, the witness, step counts, memory roots and registers past φ9..φ12
 stay with the agent's replicas. The carrier audit checks it on a run
-(`just test-carriers`, `vos_checker::carriers`): three nodes prove a read's
+(`just test-carriers`, `node/carrier-audit`): three nodes prove a read's
 statement with the masked prover beside a fourth that replicates nothing
 of it, every debug output's environment set, and every carrier's bytes
 are searched for the run's own internals, above the floor below: in their
@@ -942,7 +942,7 @@ PolkaJam testnet with its extrinsics and work report, both venues' anchor
 chains and the testnet's own logs and database.
 
 **The search's floor.** A needle too small to tell from chance is not
-searched (`node/checker/src/carriers/needles.rs` holds the rules): a byte
+searched (`node/carrier-audit/src/needles.rs` holds the rules): a byte
 needle needs at least 8 bytes, 4 of them distinct; a single register or a
 row's value below 2^24, a step count of at most 255 or a power of two,
 and a device secret's M31 word below 2^20 are not searched as numbers,

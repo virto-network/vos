@@ -1,0 +1,29 @@
+[package]
+name = "vos-node-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What the node's tests and benches share: spaces of nodes in one process or as processes, their network and faults, calls, waits, and the exactly-once model."
+publish = false
+
+# vos-node's integration tests depend on this crate, which depends on
+# vos-node: cargo allows it, as integration tests link the same library.
+# vos-node's own unit tests must never use it, being a second instance.
+[dependencies]
+# With a test's look inside a node (`Node::probes`), whose store's rows
+# `rows` reads.
+vos-node = { path = "../host", features = ["dump"] }
+vos-testkit = { path = "../../agent/testkit" }
+vos-agent-abi = { workspace = true }
+vos-api = { workspace = true }
+vos-wire = { workspace = true }
+vnet = { workspace = true }
+# The end-to-end suites through a gateway in front of the nodes' sockets.
+vos-gateway = { path = "../gateway" }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync"] }
+ed25519-dalek = "3"
+hex = "0.4"
+libc = "0.2"
+smol = "2"
+socket2 = "0.6"
+tempfile = "3"

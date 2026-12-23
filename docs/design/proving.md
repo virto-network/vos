@@ -945,8 +945,8 @@ rows' encoding), which a prover's re-run is served; `public_args` and
 `Input::Proven { window, id, proof }`; the proof is a blob held until its
 job finishes.
 
-**The carrier audit** (`vos_checker::carriers`; `just test-carriers` on
-the model venue, `just e2e-chain` on both venues) searches every byte a
+**The carrier audit** (`node/carrier-audit`; `just test-carriers` on the
+model venue, `just e2e-chain` on both venues) searches every byte a
 run produced for what never leaves the role, each needle in its bytes,
 hex, `Debug` form and, for a number, its digits and byte orders. The
 needles: every inner proof's roots, encoding and digests; segment steps

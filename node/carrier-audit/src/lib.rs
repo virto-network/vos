@@ -12,12 +12,13 @@
 //! it [`Reach`]es: out of the role (a venue's call, a log line, a client's
 //! answer, a node that does not replicate the agent), a venue's own record
 //! of what it was sent (a chain's logs and database), or within the
-//! agent's replicas (its log, its blobs, the frames between them). Every needle is searched in every form in each
-//! carrier that leaves; every needle in its full forms alone in a venue's
-//! record (see [`Reach::Recorded`]); the proofs, memory roots, register
-//! files, the masks' randomness and a device secret, which no carrier may
-//! hold, in their full forms in those that stay too; in each carrier only
-//! the forms too long for chance alone to put there ([`needles::searched`]).
+//! agent's replicas (its log, its blobs, the frames between them). Every
+//! needle is searched in every form in each carrier that leaves; every
+//! needle in its full forms alone in a venue's record (see
+//! [`Reach::Recorded`]); the proofs, memory roots, register files, the
+//! masks' randomness and a device secret, which no carrier may hold, in
+//! their full forms in those that stay too; in each carrier only the forms
+//! too long for chance alone to put there ([`needles::searched`]).
 //!
 //! - [`needles`]: the needles and the forms each is searched in;
 //! - [`credential`]: a member's device secret and place as needles;
@@ -33,8 +34,8 @@ pub mod needles;
 
 pub use audit::{Audit, Carrier, Finding};
 pub use capture::{
-    Canary, DEBUG_ENVIRONMENT, Frames, Logs, Stderr, Tapped, anchor_carriers, debug_environment_on,
-    directory, finish_logs, node_carriers, store, submission_carriers, tap_frames,
+    Canary, DEBUG_ENVIRONMENT, Logs, Stderr, Tapped, anchor_carriers, debug_environment_on,
+    directory, finish_logs, node_carriers, store, submission_carriers,
 };
 pub use needles::{
     BOUND, DEBUG_OUTPUTS, DISTINCT, Needle, Needles, RATE, ROW_FLOOR, SHORTEST, SMALL_FLOOR,

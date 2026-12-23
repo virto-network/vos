@@ -12,13 +12,13 @@ use vnet::{Arrivals, Class, Network};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, WindowClock};
-use vos_checker::calls::{done, install_at_leader};
-use vos_checker::hub::Numbered;
-use vos_checker::programs::Programs;
-pub use vos_checker::spaces::wait_in_process as wait_until;
-use vos_checker::spaces::{HeldPort, IN_PROCESS_WAIT, open_node, space};
-use vos_checker::watch::{self, Watched, waiting};
 use vos_node::{CallError, Config, Hooks, Node, Peers, ReplaceError, Reply, Space};
+use vos_node_testkit::calls::{done, install_at_leader};
+use vos_node_testkit::hub::Numbered;
+pub use vos_node_testkit::spaces::wait_in_process as wait_until;
+use vos_node_testkit::spaces::{HeldPort, IN_PROCESS_WAIT, open_node, space};
+use vos_node_testkit::watch::{self, Watched, waiting};
+use vos_testkit::programs::Programs;
 use vos_wire::batch::Request;
 use vos_wire::ingress::Unplaced;
 use vos_wire::peer::{NodeNumber, PeerMessage};
@@ -405,7 +405,7 @@ impl Cluster {
         self.install_package(
             agent,
             vos_agent_abi::served::REPRESENTATIVE,
-            &vos_checker::programs::program_package("vos-representative"),
+            &vos_testkit::programs::program_package("vos-representative"),
         );
         agent
     }
@@ -779,7 +779,10 @@ pub fn rows(node: &Node, agent: AgentId) -> Rows {
 pub fn applied_rows(node: &Node, agent: AgentId) -> (Option<u64>, Rows) {
     let snapshot = node.probes().store().snapshot();
     let applied = snapshot.applied(agent).unwrap();
-    (applied, vos_checker::state_rows(&snapshot, agent))
+    (
+        applied,
+        vos_node_testkit::rows::state_rows(&snapshot, agent),
+    )
 }
 
 /// Where `agent`'s log on `node` starts: the index it was compacted
@@ -795,7 +798,7 @@ pub fn log_start(node: &Node, agent: AgentId) -> u64 {
 #[track_caller]
 pub fn old_epochs_dropped(node: &Node, agent: AgentId) {
     let mut stale = Vec::new();
-    let dropped = vos_checker::poll(STAGED_IDLE, || {
+    let dropped = vos_node_testkit::waits::poll(STAGED_IDLE, || {
         stale = node.probes().store().stale_epochs(agent).unwrap();
         stale.is_empty()
     });

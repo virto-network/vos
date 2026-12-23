@@ -20,8 +20,8 @@ use vos_wire::defaults::SESSION_SKEW_MS;
 use vos_wire::ingress::{Rejection, Response};
 use vos_wire::peer::NodeNumber;
 
-use crate::model::{ANSWERED, ATTEMPT, COUNTER, INBOX, Methods, Mode, Nodes, SECOND};
-use crate::rounds;
+use crate::exactly_once::model::{ANSWERED, ATTEMPT, COUNTER, INBOX, Methods, Mode, Nodes, SECOND};
+use crate::exactly_once::rounds;
 
 /// The longest a client takes to pause once asked: its request answered,
 /// and the tour it started ended.

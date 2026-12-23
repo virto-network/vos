@@ -226,7 +226,7 @@ fn an_agent_that_misses_the_close_ends_not_closed() {
     // The replica read applies the close once it replicates there.
     let mut closed: Option<ClosedRow> = None;
     wait_until("the on-time agent's close", || {
-        closed = vos_checker::applied(
+        closed = vos_node_testkit::rows::applied(
             replica(&cluster, on_time).probes().store(),
             on_time,
             &keys::closed(0),
@@ -247,8 +247,8 @@ fn an_agent_that_misses_the_close_ends_not_closed() {
         rows: proof.rows.clone(),
         rows_proof: proof.rows_proof.clone(),
     };
-    let derived = vos_checker::programs::derived("reader");
-    let method = vos_checker::programs::method(&derived.chip, "sum_entries");
+    let derived = vos_testkit::programs::derived("reader");
+    let method = vos_testkit::programs::method(&derived.chip, "sum_entries");
     let kernel = derived
         .kernels
         .iter()
@@ -370,7 +370,7 @@ fn a_representative_leader_change_before_the_close_sends_it_once() {
     let attests = attests(node, agent, read);
     assert_eq!(attests.len(), 1, "resumed once");
     assert_eq!(attests[0].roots, [root]);
-    let sent: Option<u64> = vos_checker::applied(
+    let sent: Option<u64> = vos_node_testkit::rows::applied(
         replica(&cluster, representative).probes().store(),
         representative,
         &keys::pair_out(agent),

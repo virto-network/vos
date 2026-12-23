@@ -6,7 +6,7 @@
 //! admitted runs.
 
 use vos_agent_abi::ids::derive_id;
-use vos_checker::programs::package;
+use vos_testkit::programs::package;
 use vos_wire::ingress::AdmissionRefusal;
 
 use super::*;

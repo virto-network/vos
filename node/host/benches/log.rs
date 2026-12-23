@@ -32,8 +32,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use vos_agent_abi::ids::AgentId;
-use vos_checker::{Random, percentiles};
 use vos_node::store::{Fjall, LogEntry, PersistMode};
+use vos_node_testkit::samples::percentiles;
+use vos_testkit::Random;
 
 mod support;
 

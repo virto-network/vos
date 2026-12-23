@@ -8490,32 +8490,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "vos-checker"
+name = "vos-carrier-audit"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
  "blake2 0.10.6",
  "blake3",
- "ed25519-dalek",
  "hex",
  "libc",
  "postcard",
- "smol",
- "socket2",
- "tempfile",
- "tokio",
  "tracing",
  "tracing-subscriber",
- "vnet",
  "vos-agent-abi",
- "vos-api",
  "vos-credentials",
- "vos-gateway",
  "vos-kreivo",
  "vos-node",
  "vos-node-prover",
  "vos-statement-service",
- "vos-testkit",
  "vos-venue",
  "vos-wire",
 ]
@@ -8558,12 +8549,13 @@ dependencies = [
  "tracing-subscriber",
  "vos-agent-abi",
  "vos-api",
- "vos-checker",
  "vos-jam",
  "vos-node",
  "vos-node-prover",
+ "vos-node-testkit",
  "vos-pvm",
  "vos-pvm-compiler",
+ "vos-testkit",
  "vos-wire",
 ]
 
@@ -8639,13 +8631,15 @@ dependencies = [
  "vnet",
  "vos-agent-abi",
  "vos-api",
- "vos-checker",
+ "vos-carrier-audit",
  "vos-credentials",
  "vos-http",
  "vos-light",
  "vos-node",
+ "vos-node-testkit",
  "vos-pvm-device",
  "vos-pvm-recursion",
+ "vos-testkit",
  "vos-wire",
 ]
 
@@ -8848,7 +8842,7 @@ dependencies = [
  "vnet",
  "vos-agent-abi",
  "vos-api",
- "vos-checker",
+ "vos-carrier-audit",
  "vos-credential-book",
  "vos-credentials",
  "vos-exec",
@@ -8860,6 +8854,7 @@ dependencies = [
  "vos-kreivo",
  "vos-light",
  "vos-node-prover",
+ "vos-node-testkit",
  "vos-personal",
  "vos-pvm",
  "vos-pvm-compiler",
@@ -8888,6 +8883,26 @@ dependencies = [
  "vos-pvm-recursion",
  "vos-testkit",
  "vos-venue",
+ "vos-wire",
+]
+
+[[package]]
+name = "vos-node-testkit"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "hex",
+ "libc",
+ "smol",
+ "socket2",
+ "tempfile",
+ "tokio",
+ "vnet",
+ "vos-agent-abi",
+ "vos-api",
+ "vos-gateway",
+ "vos-node",
+ "vos-testkit",
  "vos-wire",
 ]
 
@@ -9138,11 +9153,11 @@ dependencies = [
  "vnet",
  "vos-agent-abi",
  "vos-api",
- "vos-checker",
  "vos-gateway",
  "vos-node",
  "vos-personal",
  "vos-pvm",
+ "vos-testkit",
  "vos-wire",
 ]
 

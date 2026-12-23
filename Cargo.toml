@@ -12,7 +12,8 @@ members = [
     "node/http",
     "node/gateway",
     "node/cli",
-    "node/checker",
+    "node/testkit",
+    "node/carrier-audit",
     "node/venue",
     "node/prover",
     "node/kernel-tests",
@@ -49,9 +50,9 @@ members = [
     "tools/keeper",
 ]
 # A plain `cargo build` builds what ships: the development crates (the
-# checker, the kernel tests, the JAM tooling, Kreivo's client, the scale
-# harness) enable test features of the node's crates, which a root build
-# would unify into `vos`.
+# nodes' testkit, the carrier audit, the kernel tests, the JAM tooling,
+# Kreivo's client, the scale harness) enable test features of the node's
+# crates, which a root build would unify into `vos`.
 default-members = [
     "agent/wire",
     "agent/chip",

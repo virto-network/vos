@@ -88,7 +88,7 @@ pub fn send(target: &Target, kind: Kind, body: &[u8]) -> Result<(u16, Vec<u8>), 
 /// own: the answer. Each read and write, the connection's included, must
 /// be done within `within`, a positive deadline. For a caller that keeps
 /// its own deadlines and tries another node when one is slow, as a
-/// checker does.
+/// test's model of its clients does.
 pub fn send_within(
     target: &Target,
     kind: Kind,

@@ -48,7 +48,8 @@ libc = { version = "0.2", optional = true }
 smol = "2"
 # The node API's frames, which the processes bench's driver sends.
 vos-api = { workspace = true }
-vos-checker = { path = "../checker" }
+vos-node-testkit = { path = "../testkit" }
+vos-testkit = { path = "../../agent/testkit" }
 # The agent-as-JAM-service builder's derivation, which an install's must
 # equal.
 vos-jam = { workspace = true }

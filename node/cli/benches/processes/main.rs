@@ -52,8 +52,8 @@ use ed25519_dalek::SigningKey;
 use vos_agent_abi::Decode;
 use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::result::Outcome;
-use vos_checker::calls::signed_query;
-use vos_checker::programs::package;
+use vos_node_testkit::calls::signed_query;
+use vos_testkit::programs::package;
 use vos_wire::ingress::{Consistency, Response};
 
 use load::{

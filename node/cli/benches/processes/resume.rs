@@ -15,13 +15,13 @@ use vos_agent_abi::message::{Answer, Await, Body};
 use vos_agent_abi::records::{Workflow, WorkflowState};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Encode, keys};
-use vos_checker::calls::installed;
-use vos_checker::percentiles;
-use vos_checker::processes::{Running, space_file};
-use vos_checker::programs;
-use vos_checker::rounds::{ROUNDS, Rounds, Tour};
-use vos_checker::spaces::free_udp_port;
 use vos_node::{Config, Node, Reply, Space};
+use vos_node_testkit::calls::installed;
+use vos_node_testkit::exactly_once::rounds::{ROUNDS, Rounds, Tour};
+use vos_node_testkit::processes::{Running, space_file};
+use vos_node_testkit::samples::percentiles;
+use vos_node_testkit::spaces::free_udp_port;
+use vos_testkit::programs;
 use vos_wire::batch::{Message, Request};
 use vos_wire::ingress::Stats;
 
@@ -102,7 +102,7 @@ pub fn measure(cpus: &[String], pinned: bool) {
     let mut keys = vec![hex::encode(first.id().0)];
     first.shutdown();
     keys.extend((2..=NODES).map(|number| {
-        vos_checker::processes::first_run(&crate::nodes::vos(), &data(number), &log(number))
+        vos_node_testkit::processes::first_run(&crate::nodes::vos(), &data(number), &log(number))
     }));
     let peers: Vec<u16> = (0..NODES).map(|_| free_udp_port()).collect();
     let urls: Vec<String> = (1..=NODES)
@@ -216,7 +216,7 @@ fn touring(node: &Node, replicas: &[u8], rounds: &Rounds) -> AgentId {
 
 /// Workflow `id`'s state, as `node` applied it.
 fn state(node: &Node, agent: AgentId, id: WorkflowId) -> WorkflowState {
-    vos_checker::applied::<Workflow>(node.probes().store(), agent, &keys::workflow(id))
+    vos_node_testkit::rows::applied::<Workflow>(node.probes().store(), agent, &keys::workflow(id))
         .expect("the workflow's record")
         .state
 }

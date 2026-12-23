@@ -7,7 +7,7 @@ use vnet::Network;
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::result::Outcome;
-use vos_checker::carriers::{self, Audit, Canary, Kind, Logs, Reach};
+use vos_carrier_audit::{self as carriers, Audit, Canary, Kind, Logs, Reach};
 use vos_node::net;
 use vos_node::{Config, Hooks};
 use vos_node_prover::Prover;
@@ -131,7 +131,7 @@ fn run(values: Values) {
             },
         )
     };
-    let frames = carriers::tap_frames(&cluster.hub);
+    let frames = cluster.hub.frames();
 
     // A read at window 0's cut, served, stated and proved.
     anchoring.register(&cluster);
@@ -149,7 +149,7 @@ fn run(values: Values) {
     let answer = ended(&cluster, reader, read);
     assert!(matches!(answer, Outcome::Done(_)), "{answer:?}");
     let attest = attests(replica(&cluster, reader), reader, read)[0].clone();
-    vos_checker::wait_until(
+    vos_node_testkit::waits::wait_until(
         "the venue accepts the statement",
         Duration::from_secs(900),
         || !venue.accepted.lock().unwrap().is_empty(),

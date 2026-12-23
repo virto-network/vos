@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
-use vos_checker::calls::done;
-use vos_checker::hooks::Holds;
 use vos_node::blobs::Blobs;
 use vos_node::net;
 use vos_node::store::{BlobRef, EntryKind, Fjall, LARGE_RESULT};
 use vos_node::{CallError, Hooks, Node, Reply};
+use vos_node_testkit::calls::done;
+use vos_node_testkit::hooks::Holds;
 use vos_wire::batch::Request;
 use vos_wire::peer::NodeNumber;
 

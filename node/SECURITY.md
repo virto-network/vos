@@ -225,9 +225,9 @@ bodies above, framed by the same codec as the socket's. No carrier of a
 proven call holds where its member sits (its digest, its leaf, its
 occupied siblings); only the feed's connection does, which carries the
 whole tree to every member, not the member's digest. A slot is searched
-for as a number only from 2^20 up (`carriers::SMALL_FLOOR`), since a
-smaller one's digits are in any log by chance; below it, through its
-digest, leaf and siblings alone.
+for as a number only from 2^20 up (`vos_carrier_audit::SMALL_FLOOR`),
+since a smaller one's digits are in any log by chance; below it, through
+its digest, leaf and siblings alone.
 
 ## The gateway's SSH surface
 

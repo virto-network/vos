@@ -16,7 +16,7 @@ use vos_node::{CallError, Node, Reply};
 use vos_wire::ingress::{Consistency, Install, Response};
 
 use crate::processes::PROCESS_WAIT;
-use crate::wait_until;
+use crate::waits::wait_until;
 
 /// A call's answer, which carries the counter's total once the call ran
 /// to completion: a node's reply, or its ingress's answer.

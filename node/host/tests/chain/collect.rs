@@ -19,7 +19,7 @@
 
 use vos_agent_abi::result::digest;
 use vos_agent_abi::vos_anchor::MAX_ROOT_AGE_MS;
-use vos_checker::carriers::{self, Audit, Kind, Reach};
+use vos_carrier_audit::{self as carriers, Audit, Kind, Reach};
 use vos_statement_service::accumulate::BUCKET_MS;
 use vos_statement_service::item::Item;
 use vos_wire::package::SLOT_MS;

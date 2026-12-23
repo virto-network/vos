@@ -9,12 +9,12 @@ use std::time::Duration;
 use vos_agent_abi::abi::Refusal;
 use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::{Encode, SpaceId, WindowClock, keys};
-use vos_checker::calls::done;
-use vos_checker::hooks::carries;
-use vos_checker::programs::chip;
 use vos_node::peer::Refusal as PeerRefusal;
 use vos_node::store::EntryKind;
 use vos_node::{CallError, Hooks, Node, Reply, Space};
+use vos_node_testkit::calls::done;
+use vos_node_testkit::hooks::carries;
+use vos_testkit::programs::chip;
 use vos_wire::batch::Batch;
 use vos_wire::ingress::{Call, Contact, NodeId, Response};
 use vos_wire::peer::{NodeNumber, PeerMessage, Raft};
@@ -36,14 +36,14 @@ fn an_agent_belongs_to_its_nodes_space() {
         let record = records.iter().find(|record| record.agent == agent).unwrap();
         assert_eq!(record.space, space, "node {number}");
         wait_until("the install applied", || {
-            vos_checker::applied::<SpaceId>(store, agent, &keys::space()).is_some()
+            vos_node_testkit::rows::applied::<SpaceId>(store, agent, &keys::space()).is_some()
         });
         assert_eq!(
-            vos_checker::applied::<SpaceId>(store, agent, &keys::space()),
+            vos_node_testkit::rows::applied::<SpaceId>(store, agent, &keys::space()),
             Some(space)
         );
         assert_eq!(
-            vos_checker::applied::<WindowClock>(store, agent, &keys::clock()),
+            vos_node_testkit::rows::applied::<WindowClock>(store, agent, &keys::clock()),
             Some(cluster.space.clock())
         );
     }

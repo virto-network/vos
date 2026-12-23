@@ -18,14 +18,14 @@ use vos_agent_abi::credentials::Digest;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
-use vos_checker::Nodes;
-use vos_checker::programs::{chip_elf, program_elf};
 use vos_credentials::wire::{CredentialError, Open, Path};
 use vos_homes::wire::{AgentsPage, Counts, HomesError, Standing, Terms};
 use vos_keeper::{Home, Keeper, KeeperError};
 use vos_light::{Call, DeviceError, DeviceProgram, Prover, ProverConfig, Threads, method_id};
 use vos_node::client::{self, Client, Operator};
+use vos_node_testkit::exactly_once::Nodes;
 use vos_personal::wire::{AdminClass, Attestation, Kit, KitEntry, KitKind, NewDevice, Policy};
+use vos_testkit::programs::{chip_elf, program_elf};
 use vos_wire::ingress::{Credentialed, NodeId, Response};
 
 use crate::harness::{Cluster, NODES, OPERATOR_SEED, done, witness};
@@ -343,7 +343,7 @@ fn a_pool_of_200_is_made_by_the_keeper_and_claimed() {
     claimed.sort();
     claimed.dedup();
     assert_eq!(claimed.len(), POOL as usize, "one agent a claim");
-    vos_checker::wait_until("every claim assigned", Duration::from_secs(60), || {
+    vos_node_testkit::waits::wait_until("every claim assigned", Duration::from_secs(60), || {
         keeper.tally().unwrap()
             == Counts {
                 pooled: 0,
@@ -376,7 +376,7 @@ fn a_pool_of_200_is_made_by_the_keeper_and_claimed() {
     let agent = home
         .claim(&prover, POOL, &joined, kit(POOL), next.expect("topped up"))
         .unwrap();
-    vos_checker::wait_until(
+    vos_node_testkit::waits::wait_until(
         "the open member's claim assigned",
         Duration::from_secs(60),
         || home.read::<Option<Standing>>(HOMES, "standing_of", agent) == Some(Standing::Assigned),

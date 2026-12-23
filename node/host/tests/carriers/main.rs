@@ -2,7 +2,7 @@
 //! masked prover: a read at window 0's cut served, its statement proved,
 //! recorded on every replica and accepted once `S_0` is anchored; then
 //! every carrier the run produced, searched for what the prover built the
-//! proof from ([`vos_checker::carriers`]).
+//! proof from ([`vos_carrier_audit`]).
 //!
 //! Carriers that leave the prover role: what the venue was sent (each
 //! anchor and submission, as the model venue took it, and as Kreivo's
@@ -50,5 +50,5 @@ fn debug_environment() {
     static SET: std::sync::Once = std::sync::Once::new();
     // SAFETY: once, before the process's first run starts any thread that
     // reads the environment; its tests run one at a time.
-    SET.call_once(|| unsafe { vos_checker::carriers::debug_environment_on() });
+    SET.call_once(|| unsafe { vos_carrier_audit::debug_environment_on() });
 }

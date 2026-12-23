@@ -16,12 +16,12 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::message::Body;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, keys};
-use vos_checker::calls::{done, installed};
-use vos_checker::hooks::{Gate, carries};
-use vos_checker::programs::Programs;
-use vos_checker::spaces::wait_in_process as wait_until;
 use vos_node::store::EntryKind;
 use vos_node::{CallError, Config, Hooks, Node, Reply};
+use vos_node_testkit::calls::{done, installed};
+use vos_node_testkit::hooks::{Gate, carries};
+use vos_node_testkit::spaces::wait_in_process as wait_until;
+use vos_testkit::programs::Programs;
 use vos_wire::batch::{Batch, Message, Request};
 use vos_wire::defaults;
 
@@ -119,9 +119,10 @@ fn results(node: &Node, agent: AgentId) -> usize {
 
 /// `agent` has no unacknowledged message to `to`, and acknowledged `sent`.
 fn outbox_cleared(node: &Node, agent: AgentId, to: AgentId, sent: u64) -> bool {
-    vos_checker::applied::<u64>(node.probes().store(), agent, &keys::acked(to)) == Some(sent)
+    vos_node_testkit::rows::applied::<u64>(node.probes().store(), agent, &keys::acked(to))
+        == Some(sent)
         && (1..=sent).all(|sequence| {
-            vos_checker::applied::<Vec<u8>>(
+            vos_node_testkit::rows::applied::<Vec<u8>>(
                 node.probes().store(),
                 agent,
                 &keys::outbox(to, sequence),
@@ -406,7 +407,11 @@ fn agents_exchange_messages_and_acks_clear_outboxes() {
         outbox_cleared(&node, sender, target, 2)
     });
     assert_eq!(
-        vos_checker::applied::<u64>(node.probes().store(), target, &keys::pair_in(sender)),
+        vos_node_testkit::rows::applied::<u64>(
+            node.probes().store(),
+            target,
+            &keys::pair_in(sender)
+        ),
         Some(2)
     );
 }
@@ -552,7 +557,11 @@ fn redelivery_while_the_sender_sends_more_applies_each_once() {
         outbox_cleared(&node, SENDER, TARGET, 4)
     });
     assert_eq!(
-        vos_checker::applied::<u64>(node.probes().store(), TARGET, &keys::pair_in(SENDER)),
+        vos_node_testkit::rows::applied::<u64>(
+            node.probes().store(),
+            TARGET,
+            &keys::pair_in(SENDER)
+        ),
         Some(4)
     );
 }
@@ -594,7 +603,8 @@ fn a_gap_is_dropped_unacknowledged_until_it_fills() {
         value(&node, &programs, target) == 21
     });
     wait_until("and are acknowledged", || {
-        vos_checker::applied::<u64>(node.probes().store(), sender, &keys::acked(target)).is_some()
+        vos_node_testkit::rows::applied::<u64>(node.probes().store(), sender, &keys::acked(target))
+            .is_some()
             || applied(&node, sender) > leading
     });
 }

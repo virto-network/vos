@@ -10,7 +10,7 @@
 //! watched, an owner's payment by the stock `owner` kernel, a proof cut by
 //! a byte). Then every carrier the run produced is searched for the
 //! member's device secret, its proofs' masks and where it sits in the tree
-//! ([`vos_checker::carriers`]).
+//! ([`vos_carrier_audit`]).
 //!
 //! Carriers that leave the device: each circuit's bytes each way (SSH's),
 //! what the device's client sent and read over each purpose's connection,
@@ -38,7 +38,7 @@ use vos_agent_abi::credentials as tree;
 use vos_agent_abi::credentials::Tag;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
-use vos_checker::carriers::{self, Audit, Kind, Logs, Reach};
+use vos_carrier_audit::{self as carriers, Audit, Kind, Logs, Reach};
 use vos_credentials::wire::{Path, Siblings};
 use vos_light::route::{Purpose, Routes};
 use vos_light::tor::{Circuit, Client, Config, Dial, Dialing, Registrar, Stream, Target};
@@ -317,7 +317,7 @@ fn no_carrier_through_the_onion_holds_a_members_device_secret_or_its_place() {
         ..ProverConfig::default()
     })
     .unwrap();
-    let elf = std::fs::read(vos_checker::programs::program_elf("vos-credentials")).unwrap();
+    let elf = std::fs::read(vos_testkit::programs::program_elf("vos-credentials")).unwrap();
     let stock = |kernel| vos_light::release::device(&elf, kernel).unwrap();
     let (auth, owner_kernel) = (stock("auth"), stock("owner"));
     let auth_program = DeviceProgram::from_release(&auth).unwrap();

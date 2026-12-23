@@ -14,7 +14,7 @@ impl Cluster {
         let programs = Programs::load();
         let dirs: Vec<tempfile::TempDir> =
             (0..count).map(|_| tempfile::tempdir().unwrap()).collect();
-        let space = vos_checker::spaces::space(&programs.agent, &dirs, ingress);
+        let space = vos_node_testkit::spaces::space(&programs.agent, &dirs, ingress);
         let hub = vnet::memory::Hub::new(7, vos_node::net::classes(vos_node::net::HEARTBEAT));
         let clock = Arc::new(AtomicU64::new(vos_node::wall_clock()));
         let nodes: Vec<Node> = dirs
@@ -204,7 +204,7 @@ fn a_client_pinning_the_gateway_follows_a_421_through_it() {
     let answer = client
         .call(agent, COUNTER, increment, &5u64.encode())
         .unwrap();
-    assert_eq!(vos_checker::calls::done(answer), 5);
+    assert_eq!(vos_node_testkit::calls::done(answer), 5);
     assert!(
         second.gateway.sent() >= 1,
         "asked first, it passed the 421 on"
@@ -323,6 +323,6 @@ fn a_client_pinning_the_gateway_calls_through_it() {
         let answer = client
             .call(served.agent, COUNTER, served.increment, &by.encode())
             .unwrap();
-        assert_eq!(vos_checker::calls::done(answer), total);
+        assert_eq!(vos_node_testkit::calls::done(answer), total);
     }
 }

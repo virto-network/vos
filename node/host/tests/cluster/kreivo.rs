@@ -16,13 +16,13 @@ use std::time::{Duration, Instant};
 use parity_scale_codec::Decode;
 use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::vos_anchor::{Anchor, VenueId, WindowClock};
-use vos_checker::stays;
 use vos_kreivo::calls::{Call, RuntimeCall};
 use vos_kreivo::mock::transport::MockChain;
 use vos_kreivo::mock::types::{AuthorityInfo, SpaceInfo, SpaceStatus};
 use vos_kreivo::mock::{Account, Chain, Constants, Origin, keys};
 use vos_kreivo::{KreivoVenue, Options};
 use vos_node::Config;
+use vos_node_testkit::waits::stays;
 use vos_venue::{AnchorOutcome, Status, VenueClient};
 use vos_wire::peer::NodeNumber;
 
