@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::{ClientError, Target};
 use crate::lock;
-use vos_http::{MAX_HEAD, content_length};
+use vos_http::MAX_HEAD;
 
 /// A connection is used again only if it was idle less than this long,
 /// well within the node's idle limit.
@@ -26,7 +26,8 @@ impl<T: Read + Write + Send> Stream for T {}
 
 struct Connection {
     stream: Box<dyn Stream>,
-    /// Bytes read past the last answer.
+    /// What was read of the answer under way: none is left over on a
+    /// connection kept.
     buffer: Vec<u8>,
     used: Instant,
 }
@@ -197,7 +198,8 @@ fn exchange(
 }
 
 /// The next answer on `connection`: its status, its body, and whether the
-/// node closes the connection after it.
+/// connection ends with it, as the node closes it or sent more than the
+/// answer.
 fn read_answer(connection: &mut Connection) -> std::io::Result<(u16, Vec<u8>, bool)> {
     let invalid = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, why.to_string());
     let mut chunk = [0u8; 8192];
@@ -207,21 +209,13 @@ fn read_answer(connection: &mut Connection) -> std::io::Result<(u16, Vec<u8>, bo
         match answer.parse(&connection.buffer) {
             Ok(httparse::Status::Complete(head)) => {
                 let status = answer.code.unwrap_or(0);
-                let header = |name: &str| {
-                    answer
-                        .headers
-                        .iter()
-                        .find(|header| header.name.eq_ignore_ascii_case(name))
-                        .map(|header| header.value)
-                };
-                let length = header("content-length")
-                    .and_then(content_length)
-                    .ok_or_else(|| invalid("an answer without a length"))?;
+                let length =
+                    length(answer.headers).ok_or_else(|| invalid("an answer without a length"))?;
                 if length > MAX_ANSWER {
                     return Err(invalid("an answer larger than any the node gives"));
                 }
-                let close =
-                    header("connection").is_some_and(|value| value.eq_ignore_ascii_case(b"close"));
+                let close = named(answer.headers, "connection")
+                    .any(|value| value.eq_ignore_ascii_case(b"close"));
                 while connection.buffer.len() < head + length {
                     let read = connection.stream.read(&mut chunk)?;
                     if read == 0 {
@@ -231,7 +225,7 @@ fn read_answer(connection: &mut Connection) -> std::io::Result<(u16, Vec<u8>, bo
                 }
                 let body = connection.buffer[head..head + length].to_vec();
                 connection.buffer.drain(..head + length);
-                return Ok((status, body, close));
+                return Ok((status, body, close || !connection.buffer.is_empty()));
             }
             Ok(httparse::Status::Partial) => {
                 if connection.buffer.len() > MAX_HEAD {
@@ -244,6 +238,90 @@ fn read_answer(connection: &mut Connection) -> std::io::Result<(u16, Vec<u8>, bo
                 connection.buffer.extend_from_slice(&chunk[..read]);
             }
             Err(_) => return Err(invalid("an answer that is not HTTP")),
+        }
+    }
+}
+
+/// The values of the headers called `name`.
+fn named<'a>(headers: &'a [httparse::Header], name: &'a str) -> impl Iterator<Item = &'a [u8]> {
+    headers
+        .iter()
+        .filter(move |header| header.name.eq_ignore_ascii_case(name))
+        .map(|header| header.value)
+}
+
+/// A body's length as its head says it: in digits alone, and the same each
+/// time it is said.
+fn length(headers: &[httparse::Header]) -> Option<usize> {
+    let mut said = named(headers, "content-length");
+    let first = said.next()?;
+    if !first.iter().all(u8::is_ascii_digit) || said.any(|again| again != first) {
+        return None;
+    }
+    std::str::from_utf8(first).ok()?.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A node that has sent `0`, and takes what it is sent.
+    struct Sent(std::io::Cursor<Vec<u8>>);
+
+    impl Read for Sent {
+        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+            self.0.read(into)
+        }
+    }
+
+    impl Write for Sent {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn answer(sent: &str) -> std::io::Result<(u16, Vec<u8>, bool)> {
+        read_answer(&mut Connection {
+            stream: Box::new(Sent(std::io::Cursor::new(sent.into()))),
+            buffer: Vec::new(),
+            used: Instant::now(),
+        })
+    }
+
+    #[test]
+    fn a_connection_with_more_than_the_answer_is_not_kept() {
+        let head = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n";
+        let body = || b"ab".to_vec();
+        assert_eq!(
+            answer(&format!("{head}\r\nab")).unwrap(),
+            (200, body(), false)
+        );
+        assert_eq!(
+            answer(&format!("{head}\r\nabHTTP")).unwrap(),
+            (200, body(), true)
+        );
+        assert_eq!(
+            answer(&format!("{head}Connection: close\r\n\r\nab")).unwrap(),
+            (200, body(), true)
+        );
+    }
+
+    #[test]
+    fn an_answers_length_is_said_once_in_digits() {
+        let said = |lengths: &[&str]| {
+            let lines: String = lengths
+                .iter()
+                .map(|length| format!("Content-Length: {length}\r\n"))
+                .collect();
+            answer(&format!("HTTP/1.1 200 OK\r\n{lines}\r\nab")).ok()
+        };
+        assert!(said(&["2"]).is_some() && said(&["2", "2"]).is_some());
+        for refused in [&[][..], &[""], &["+2"], &["-2"], &["2, 2"], &["2", "1"]] {
+            assert_eq!(said(refused), None, "{refused:?}");
         }
     }
 }

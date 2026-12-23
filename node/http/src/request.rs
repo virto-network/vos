@@ -52,11 +52,6 @@ impl Response {
     }
 }
 
-/// A `Content-Length` header's value, if it is a length.
-pub fn content_length(value: &[u8]) -> Option<usize> {
-    std::str::from_utf8(value).ok()?.trim().parse().ok()
-}
-
 /// A place among those counted (connections, or large bodies), given back
 /// when its holder ends, however it ends: a handler's panic, or a cancel,
 /// too.
