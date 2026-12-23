@@ -33,11 +33,11 @@ fn every_method_id_host_code_names_is_a_handler_of_its_chip() {
     resolves(
         "vos-homes",
         &[
-            (home::Assigned::NAME, home::Assigned::ID),
-            (home::Refused::NAME, home::Refused::ID),
-            (home::Record::NAME, home::Record::ID),
-            (home::Forget::NAME, home::Forget::ID),
-            (home::Rekey::NAME, home::Rekey::ID),
+            (home::msg::Assigned::NAME, home::msg::Assigned::ID),
+            (home::msg::Refused::NAME, home::msg::Refused::ID),
+            (home::msg::Record::NAME, home::msg::Record::ID),
+            (home::msg::Forget::NAME, home::msg::Forget::ID),
+            (home::msg::Rekey::NAME, home::msg::Rekey::ID),
         ],
     );
 }

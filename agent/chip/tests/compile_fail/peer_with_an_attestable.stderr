@@ -1,0 +1,5 @@
+error: a peer chip's trait declares its #[msg] handlers and its #[workflow]s, with no body
+ --> tests/compile_fail/peer_with_an_attestable.rs:7:5
+  |
+7 |     fn total(of: Vec<u64>) -> u64;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

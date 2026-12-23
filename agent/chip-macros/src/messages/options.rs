@@ -248,6 +248,12 @@ pub(super) fn resolve(
     }
 }
 
+/// Whether an attribute marks a chip's method: `#[msg]`, `#[attestable]` or
+/// `#[workflow]`.
+pub(super) fn marks(attribute: &Attribute) -> bool {
+    attribute.path().is_ident("msg") || mark(attribute).is_some()
+}
+
 /// The kind an attribute marks a method to run as, apart from a handler:
 /// `#[attestable]` or `#[workflow]`.
 pub(super) fn mark(attribute: &Attribute) -> Option<Kind> {

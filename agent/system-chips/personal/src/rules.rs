@@ -475,7 +475,7 @@ impl Personal {
                     self.carried(index, candidate.epoch);
                 }
                 if let Some(device) = candidate.added.and_then(|added| self.devices.get(&added)) {
-                    self.tell_home(home::Record {
+                    self.tell_home(home::msg::Record {
                         nullifier: device.keys.nullifier,
                     });
                 }

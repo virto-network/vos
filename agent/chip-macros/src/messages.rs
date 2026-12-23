@@ -16,14 +16,17 @@ use vos_agent_abi::ids::MethodId;
 use vos_agent_abi::schema::{CredentialGuard, MAX_GUARD_NAME, MethodSchema, Schema};
 
 use crate::names::{Ids, upper_camel};
-use crate::outside::Outside;
 use crate::{is_named, last_segment, string_arg};
 
 mod emit;
+mod module;
 mod options;
+mod peer;
 
 use emit::*;
+use module::messages_module;
 use options::*;
+pub(crate) use peer::peer_impl;
 
 struct Handler {
     method: ImplItemFn,
@@ -244,9 +247,7 @@ fn handler(
         kind => kind,
     };
     let id = ids.take("vos/method/", &name, method.sig.ident.span())?;
-    method
-        .attrs
-        .retain(|attribute| !attribute.path().is_ident("msg") && mark(attribute).is_none());
+    method.attrs.retain(|attribute| !marks(attribute));
     for input in &mut method.sig.inputs {
         if let FnArg::Typed(typed) = input {
             typed
@@ -393,7 +394,7 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
             .ok_or_else(|| Error::new(input.self_ty.span(), "expected the chip's type"))?,
         other => return Err(Error::new(other.span(), "expected the chip's type")),
     };
-    let module = module.unwrap_or_else(|| format_ident!("msg"));
+    let module = module.unwrap_or_else(module_name);
 
     let view = format_ident!("{}View", chip);
     let mut ids = Ids::new("method");
@@ -416,7 +417,7 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
         let marker = method
             .attrs
             .iter()
-            .find(|attribute| attribute.path().is_ident("msg") || mark(attribute).is_some())
+            .find(|attribute| marks(attribute))
             .cloned();
         match marker {
             Some(attribute) => {
@@ -460,16 +461,8 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
         handler.options.credential = Some((guard, span));
     }
 
-    let outside = Outside {
-        chip: &chip,
-        own: handlers
-            .iter()
-            .map(|handler| handler.message().to_string())
-            .collect(),
-    };
+    let messages = messages_module(&syn::parse_quote!(pub), &module, &chip, &handlers);
     let mut generated = Generated {
-        types: Vec::new(),
-        listed: Vec::new(),
         arms: Vec::new(),
         entries: Vec::new(),
         attestables: Vec::new(),
@@ -483,11 +476,9 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
         },
     };
     for handler in &handlers {
-        generated.add(handler, &outside, &view, &module);
+        generated.add(handler, &chip, &view, &module);
     }
     let Generated {
-        types,
-        listed,
         arms,
         entries,
         attestables,
@@ -538,15 +529,7 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
             #(#entries)*
         }
 
-        /// Messages to this chip, one per handler.
-        pub mod #module {
-            use super::*;
-
-            #(#types)*
-
-            /// Every method's name and id.
-            pub const METHODS: &[(&str, ::vos_chip::ids::MethodId)] = &[#(#listed),*];
-        }
+        #messages
 
         /// What `vos_chip::program!` makes the chip's program of.
         #[doc(hidden)]
@@ -605,10 +588,6 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
 
 /// The code `#[messages]` makes of its handlers, in their order.
 struct Generated {
-    /// The message types and their impls.
-    types: Vec<Tokens>,
-    /// Each method's name and id.
-    listed: Vec<Tokens>,
     /// The dispatcher's arms.
     arms: Vec<Tokens>,
     /// The attestable methods' entries, and their rows in the table.
@@ -618,128 +597,46 @@ struct Generated {
 }
 
 impl Generated {
-    /// `handler`'s message type, its schema entry, and its dispatcher arm
-    /// or its attestable entry.
-    fn add(&mut self, handler: &Handler, outside: &Outside, view: &Ident, module: &Ident) {
-        let chip = outside.chip;
-        let message = handler.message();
-        let id = handler.id;
-        let reply = outside.named(&handler.reply);
-        let venue = handler
-            .options
-            .venue_bound
-            .map(|_| quote!(pub venue: ::vos_chip::VenueId));
-        let fields = venue
-            .into_iter()
-            .chain(
-                handler
-                    .arguments
-                    .iter()
-                    .enumerate()
-                    .map(|(at, (name, ty))| {
-                        let ty = outside.named(in_place(ty).unwrap_or(ty));
-                        match handler.claimed && at == 0 {
-                            true => quote!(pub #name: ::vos_chip::device::Claim<#ty>),
-                            false => quote!(pub #name: #ty),
-                        }
-                    }),
-            );
+    /// `handler`'s schema entry, and its dispatcher arm or its attestable
+    /// entry.
+    fn add(&mut self, handler: &Handler, chip: &Ident, view: &Ident, module: &Ident) {
+        let options = &handler.options;
         self.schema.methods.push(MethodSchema {
-            id: MethodId(id),
+            id: MethodId(handler.id),
             name: handler.name.clone().into_bytes(),
             kind: handler.kind,
-            role: handler.options.role.clone().map(String::into_bytes),
-            gas: handler.options.gas,
-            linearizable: handler.options.linearizable.is_some(),
-            credential: handler
-                .options
+            role: options.role.clone().map(String::into_bytes),
+            gas: options.gas,
+            linearizable: options.linearizable.is_some(),
+            credential: options
                 .credential
                 .as_ref()
                 .map(|(guard, _)| Box::new(guard.clone())),
         });
-        let docs = handler
-            .method
-            .attrs
-            .iter()
-            .filter(|attribute| attribute.path().is_ident("doc"));
-        // A device kernel's message holds its witness, a device's secret:
-        // it is neither copied nor printed.
-        let plain =
-            (handler.kind != Kind::Device).then(|| quote!(#[derive(Clone, Debug, PartialEq, Eq)]));
-        let name = &handler.name;
-        self.listed
-            .push(quote!((#name, <#message as ::vos_chip::context::Message>::ID)));
-        self.types.push(quote! {
-            #(#docs)*
-            #[derive(::vos_chip::Encode, ::vos_chip::Decode)]
-            #plain
-            pub struct #message {
-                #(#fields,)*
-            }
-
-            impl ::vos_chip::context::Message for #message {
-                type Chip = super::#chip;
-                const ID: ::vos_chip::ids::MethodId = ::vos_chip::ids::MethodId(#id);
-                const NAME: &'static str = #name;
-            }
-        });
-        let error = match &handler.error {
-            Some(error) => outside.named(error),
-            None => quote!(::vos_chip::context::Never),
-        };
+        let message = handler.message();
         match handler.kind {
-            Kind::Device => {
-                // No `AttestableMethod`: no node attests a device kernel's
-                // method, so a workflow's attest of one does not compile.
-                let (entry, attestable) = attestable_entry(handler, chip, view, module, &message);
-                self.entries.push(entry);
-                self.attestables.push(attestable);
-                let (entry, reference) = reference_entry(handler, chip, module, &message);
-                self.entries.push(entry);
-                self.attestables.push(reference);
-            }
-            Kind::Attestable | Kind::Stating | Kind::Reading => {
-                let method = if handler.kind == Kind::Reading {
-                    quote!(AtCutMethod)
-                } else {
-                    quote!(AttestableMethod)
-                };
-                self.types.push(quote! {
-                    impl ::vos_chip::context::#method for #message {
-                        type Output = #reply;
-                    }
-                });
+            Kind::Attestable | Kind::Stating | Kind::Reading | Kind::Device => {
                 let (entry, attestable) = attestable_entry(handler, chip, view, module, &message);
                 self.entries.push(entry);
                 self.attestables.push(attestable);
             }
-            Kind::Workflow => {
-                self.types.push(quote! {
-                    impl ::vos_chip::context::WorkflowMethod for #message {
-                        type Output = #reply;
-                        type Error = #error;
-                    }
-                });
-                self.arms
-                    .push(workflow_arm(handler, chip, module, &message));
-            }
-            // No `Method`: no handler calls or sends to a merge handler,
-            // which runs on the merge entry alone.
-            Kind::Merge => self.arms.push(handler_arm(handler, chip, module, &message)),
-            Kind::Command | Kind::Query => {
-                self.types.push(quote! {
-                    impl ::vos_chip::context::Method for #message {
-                        type Reply = #reply;
-                        type Error = #error;
-                    }
-                });
-                if handler.kind == Kind::Query {
-                    self.types.push(quote! {
-                        impl ::vos_chip::context::QueryMethod for #message {}
-                    });
-                }
+            Kind::Workflow => self
+                .arms
+                .push(workflow_arm(handler, chip, module, &message)),
+            Kind::Command | Kind::Query | Kind::Merge => {
                 self.arms.push(handler_arm(handler, chip, module, &message));
             }
         }
+        if handler.kind == Kind::Device {
+            let (entry, reference) = reference_entry(handler, chip, module, &message);
+            self.entries.push(entry);
+            self.attestables.push(reference);
+        }
     }
+}
+
+/// The messages' module's name, unless `#[messages(module = "...")]` gives
+/// one.
+fn module_name() -> Ident {
+    format_ident!("msg")
 }

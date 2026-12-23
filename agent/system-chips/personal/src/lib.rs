@@ -207,7 +207,7 @@ impl Personal {
                 .get(&0)
                 .is_some_and(|first| first.keys == device);
         if again {
-            ctx.send(agent, to, home::Assigned {});
+            ctx.send(agent, to, home::msg::Assigned {});
             return Ok(());
         }
         let previous = self.policy.get();
@@ -216,14 +216,14 @@ impl Personal {
             Ok(_) => {
                 self.append(ctx.now(), Body::Configured(policy));
                 self.home.set(&(agent.0, homes));
-                ctx.send(agent, to, home::Assigned {});
+                ctx.send(agent, to, home::msg::Assigned {});
             }
             Err(error) => {
                 match previous {
                     Some(previous) => self.policy.set(&previous),
                     None => self.policy.clear(),
                 }
-                ctx.send(agent, to, home::Refused { error });
+                ctx.send(agent, to, home::msg::Refused { error });
             }
         }
         Ok(())

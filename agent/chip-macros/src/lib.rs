@@ -19,11 +19,11 @@ mod names;
 mod outside;
 
 use proc_macro::TokenStream;
-use syn::{DeriveInput, Error, Ident, ItemImpl, ItemStruct, LitStr, Type, parse_macro_input};
+use syn::{DeriveInput, Error, Ident, Item, ItemStruct, LitStr, Type, parse_macro_input};
 
 use chip::chip_impl;
 use in_place::in_place_impl;
-use messages::messages_impl;
+use messages::{messages_impl, peer_impl};
 
 pub(crate) fn last_segment(ty: &Type) -> Option<&syn::PathSegment> {
     match ty {
@@ -172,6 +172,23 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   Owner)]` the callers proving an owner digest's
 ///   secret, which `ctx.owner()` gives. Only a `&mut self` handler takes
 ///   a guard, with no role and not `linearizable`.
+/// - **A peer chip**, one whose crate this one does not depend on (it may
+///   depend on this one), is declared by a trait: the signatures of the
+///   methods sent to it, each marked `#[msg]` or `#[workflow]`, with a
+///   `name` if it has one and no other option. The trait's name becomes
+///   the chip's type, for a `Ref`, and its messages are made as a chip's
+///   are. The declaration is taken as it is, so a test in a crate that
+///   knows both holds it to the chip's own messages:
+///
+///   ```text
+///   #[messages(module = "home")]
+///   pub trait Home {
+///       #[msg]
+///       async fn arrived(&mut self, who: u32) -> bool;
+///   }
+///
+///   ctx.send(agent, Ref::<Home>::new(instance), home::Arrived { who });
+///   ```
 #[proc_macro_attribute]
 pub fn messages(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut module = None;
@@ -184,10 +201,15 @@ pub fn messages(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
     });
     parse_macro_input!(attr with parser);
-    let input = parse_macro_input!(item as ItemImpl);
-    messages_impl(input, module)
-        .unwrap_or_else(Error::into_compile_error)
-        .into()
+    let made = match parse_macro_input!(item as Item) {
+        Item::Impl(input) => messages_impl(input, module),
+        Item::Trait(input) => peer_impl(input, module),
+        other => Err(Error::new_spanned(
+            other,
+            "#[messages] goes on a chip's impl block, or on a trait declaring a peer chip's",
+        )),
+    };
+    made.unwrap_or_else(Error::into_compile_error).into()
 }
 
 // ===== #[derive(InPlace)] =====

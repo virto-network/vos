@@ -187,3 +187,36 @@ fn a_message_is_a_plain_value() {
     assert_eq!(limit.clone(), limit);
     assert_eq!(format!("{limit:?}"), "Limit { limit: Limit(3) }");
 }
+
+/// `bank`, as a crate that cannot depend on it declares it: signatures
+/// alone, a context among them as its handler has it.
+mod peer {
+    use vos_chip::prelude::*;
+
+    #[messages]
+    pub trait Bank {
+        #[msg]
+        async fn limit(&self, ctx: &Query<Self>, limit: super::Limit) -> super::bank::Held;
+
+        #[workflow(name = "short")]
+        async fn overdraw(first: (super::bank::Transfer, u8)) -> Result<(), u8>;
+    }
+}
+
+#[test]
+fn a_declared_peers_messages_are_its_chips() {
+    use peer::msg;
+
+    let _ = Ref::<peer::Bank>::new(InstanceId(1));
+    answers::<_, bank::Held, _>(&msg::Limit { limit: Limit(3) });
+    starts::<_, (), u8>(&msg::Overdraw {
+        first: (transfer(), 0),
+    });
+    for method in msg::METHODS {
+        assert!(messages::METHODS.contains(method), "{method:?}");
+    }
+    assert_eq!(
+        msg::Limit { limit: Limit(3) }.encode(),
+        messages::Limit { limit: Limit(3) }.encode()
+    );
+}

@@ -1,0 +1,5 @@
+error: a peer chip's method takes `name = "..."` alone: its other options are its chip's to say
+ --> tests/compile_fail/peer_with_a_role.rs:6:11
+  |
+6 |     #[msg(role = "Teller")]
+  |           ^^^^
