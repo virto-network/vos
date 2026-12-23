@@ -227,15 +227,27 @@ impl Phone {
     /// adding it and its evidence posted, and `new`'s group from the
     /// pairing. The commit is the candidate; nothing is confirmed yet.
     pub fn pair(&mut self, home: &mut Home, new: &mut Phone) -> Candidacy {
+        let prepared = self.adding(home, new, Vec::new());
+        self.send(home, &prepared).unwrap()
+    }
+
+    /// The commit pairing `new`, its confirmation's batch carrying `owed`:
+    /// not sent, `new` holding its group.
+    pub fn adding(
+        &mut self,
+        home: &Home,
+        new: &mut Phone,
+        owed: Vec<(Vec<u8>, Option<Vec<u8>>)>,
+    ) -> Prepared {
         let package = DeviceGroup::key_package(&new.store, &new.keys, home.now()).unwrap();
         let (prepared, pairing) = self
             .group()
-            .pair(new.keys.clone(), package, home.now())
+            .pair(new.keys.clone(), package, home.now(), owed)
             .unwrap();
         let pairing = Pairing::from_bytes(&pairing.to_bytes()).unwrap();
         new.group =
             Some(DeviceGroup::join(&new.store, new.keys.clone(), pairing, Vec::new()).unwrap());
-        self.send(home, &prepared).unwrap()
+        prepared
     }
 }
 

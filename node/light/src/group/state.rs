@@ -9,6 +9,7 @@ use vos_wire::ingress::CallMessage;
 
 use super::Agent;
 use crate::kit::KitKey;
+use crate::store::Change;
 
 /// A device the group knows: its keys at its add, its admin key as
 /// replaced and the one its leaf carries, and whether it has a voice.
@@ -198,6 +199,17 @@ pub(crate) struct Own {
     pub(crate) index: Option<u64>,
     /// The log holds its evidence.
     pub(crate) evidenced: bool,
+    /// The rows its confirmation writes: what the device owes the one it
+    /// adds, gone with a commit abandoned or void.
+    pub(crate) owed: Vec<Change>,
+}
+
+impl Own {
+    /// Whether `arguments`, a logged commit call's, are its own call's,
+    /// wherever the call was placed.
+    pub(crate) fn made(&self, arguments: &[u8]) -> bool {
+        Place::split(arguments).is_some_and(|(_, arguments)| arguments == self.arguments)
+    }
 }
 
 impl std::fmt::Debug for Own {

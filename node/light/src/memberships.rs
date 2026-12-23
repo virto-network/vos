@@ -7,10 +7,11 @@
 //!   offers its memberships over the pairing channel, the joiner answers
 //!   its handle in each (its member and owner digests there), and the
 //!   opener calls each registrar's `enroll_device(member, owner)` under its
-//!   own owner proof, one prompt a space. The enrollments are held in the
-//!   store ([`hold`]) once the agent took the commit adding the joiner,
-//!   never for a pairing cut short, each until it is made or dropped, so
-//!   the chrome may defer any space to a later prompt.
+//!   own owner proof, one prompt a space. The enrollments are in the
+//!   commit adding the joiner ([`owed`], [`crate::group::DeviceGroup::pair`])
+//!   and owed once it is confirmed, never for a pairing cut short, each
+//!   until it is made or dropped, so the chrome may defer any space to a
+//!   later prompt.
 //! - **Confirmed by the joiner** ([`expect`]): once its
 //!   leaf is in a space's tree, the joiner calls `confirm_device(member)`
 //!   under its own owner proof there, naming its own member digest, so its
@@ -18,9 +19,7 @@
 //! - **The credential book:** each device's handle in each space, as the
 //!   registrar's person record holds it ([`handles_of`] reads what the
 //!   opener offers and what a retired device's revocations name,
-//!   [`record`] writes the new device's once its add is confirmed; a
-//!   device that finds a device of the set with no handle in a space it
-//!   enrolled records it again).
+//!   [`record`] writes a new device's as it is enrolled there).
 //! - **Revoked at retirement** ([`revoke_call`]): `revoke_device(member)`
 //!   under another device's owner proof, each space at once.
 //!
@@ -37,7 +36,8 @@ use crate::pairing::{Hello, Membership};
 use crate::store::{Change, Store, StoreError};
 use crate::{Call, DeviceError, Error, Light};
 
-/// The rows of the enrollments held and the confirmations owed, by space.
+/// The rows of the enrollments owed, by space and device, and of the
+/// confirmations owed, by space.
 const ENROLL: &[u8] = b"m/enroll/";
 const CONFIRM: &[u8] = b"m/confirm/";
 
@@ -66,14 +66,23 @@ impl Membership {
 }
 
 /// An enrollment of another device of the person in a space: the space,
-/// and the device's handle there.
+/// the device's handle there, and its sync key, which the device group
+/// knows it by.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Enrollment {
     pub membership: Membership,
     pub device: DeviceHandle,
+    pub sync: [u8; 32],
 }
 
 impl Enrollment {
+    /// Its row: several devices may be owed the same membership.
+    fn key(&self) -> Vec<u8> {
+        let mut key = key(ENROLL, &self.membership.space, &self.membership.handle);
+        key.extend(self.device.member);
+        key
+    }
+
     /// The registrar's `enroll_device(member, owner)`, to prove under this
     /// device's owner secret in the space ([`crate::Prover::prove_owner`]).
     pub fn call(&self, expires_ms: u64) -> Result<Call, DeviceError> {
@@ -87,8 +96,8 @@ impl Enrollment {
 }
 
 /// The enrollments of the joiner whose hello is `hello`, in each of the
-/// `offered` memberships it answered a handle for; held only once the
-/// agent took the commit adding it ([`hold`]).
+/// `offered` memberships it answered a handle for; owed only once the
+/// commit adding it is confirmed ([`owed`]).
 pub fn plan(offered: &[Membership], hello: &Hello) -> Vec<Enrollment> {
     offered
         .iter()
@@ -99,36 +108,30 @@ pub fn plan(offered: &[Membership], hello: &Hello) -> Vec<Enrollment> {
             Some(Enrollment {
                 membership: membership.clone(),
                 device: *device,
+                sync: hello.device.sync,
             })
         })
         .collect()
 }
 
-/// Hold `enrollments` in `store` once the agent took the commit adding
-/// their device, each until [`done`] drops it.
-pub fn hold(store: &Store, enrollments: &[Enrollment]) -> Result<(), StoreError> {
-    store.write_group_rows(
-        enrollments
-            .iter()
-            .map(|enrollment| {
-                let membership = &enrollment.membership;
-                let key = key(ENROLL, &membership.space, &membership.handle);
-                (key, Some(enrollment.encode()))
-            })
-            .collect(),
-    )
+/// The rows that owe `enrollments`, for the commit adding their device
+/// ([`crate::group::DeviceGroup::pair`]): each held until [`done`] drops it.
+pub fn owed(enrollments: &[Enrollment]) -> Vec<Change> {
+    enrollments
+        .iter()
+        .map(|enrollment| (enrollment.key(), Some(enrollment.encode())))
+        .collect()
 }
 
-/// The enrollments held: made later on their prompts, or dropped.
+/// The enrollments owed: made later on their prompts, or dropped.
 pub fn enrollments(store: &Store) -> Result<Vec<Enrollment>, StoreError> {
     rows(store, ENROLL)
 }
 
-/// The enrollment in `membership` made (its slot answered, or the
-/// registrar refused it for good): no longer held.
-pub fn done(store: &Store, membership: &Membership) -> Result<(), StoreError> {
-    let key = key(ENROLL, &membership.space, &membership.handle);
-    store.write_group_rows(vec![(key, None)])
+/// `enrollment` made (its slot answered, or the registrar refused it for
+/// good), or given up: no longer owed.
+pub fn done(store: &Store, enrollment: &Enrollment) -> Result<(), StoreError> {
+    store.write_group_rows(vec![(enrollment.key(), None)])
 }
 
 /// The confirmations of the joiner offered `memberships`, held in `store`
@@ -272,9 +275,9 @@ pub fn handles_of(
     Ok(held)
 }
 
-/// Record in the credential book at `book` the handle of the device
-/// `device` in `space`, as its enrollment made it: synced to every device,
-/// which names it to revoke it.
+/// Record in the credential book at `book` the handle the device `device`
+/// is enrolled by in `space`: synced to every device, which names it to
+/// revoke it.
 pub fn record(
     light: &Light,
     book: InstanceId,

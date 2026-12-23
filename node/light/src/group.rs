@@ -1349,6 +1349,7 @@ impl DeviceGroup {
         &mut self,
         effect: Effect,
         r2: Option<[u8; 32]>,
+        owed: Vec<Change>,
         make: impl FnOnce(
             &mut Mls,
             &mut dyn FnMut(&vmls::Commit) -> vmls::Writes,
@@ -1356,6 +1357,7 @@ impl DeviceGroup {
     ) -> Result<Prepared, GroupError> {
         let mut state = self.state.clone();
         let epoch = state.confirmed + 1;
+        let mut owed = Some(owed);
         let mut rows_of = |commit: &vmls::Commit| {
             state.own = Some(Own {
                 epoch,
@@ -1371,6 +1373,7 @@ impl DeviceGroup {
                 r2,
                 index: None,
                 evidenced: false,
+                owed: owed.take().unwrap_or_default(),
             });
             rows(&state, Some(&self.archive))
         };
@@ -1396,6 +1399,15 @@ impl DeviceGroup {
         add: Option<(NewDevice, Vec<u8>)>,
         now: u64,
     ) -> Result<Prepared, GroupError> {
+        self.prepare(add, now, Vec::new())
+    }
+
+    fn prepare(
+        &mut self,
+        add: Option<(NewDevice, Vec<u8>)>,
+        now: u64,
+        owed: Vec<Change>,
+    ) -> Result<Prepared, GroupError> {
         self.ready()?;
         if self.state.set.fresh.is_some() {
             return Err(GroupError::Regroup);
@@ -1420,7 +1432,7 @@ impl DeviceGroup {
             rekey,
         };
         let renewal = self.state.id.and_then(|me| self.renewal_of(me));
-        self.hold(effect, r2, |mls, rows| match &renewal {
+        self.hold(effect, r2, owed, |mls, rows| match &renewal {
             Some(credential) => mls.renew(credential, &packages, &removes, now / 1000, rows),
             None => mls.commit(&packages, &removes, now / 1000, rows),
         })
@@ -1453,18 +1465,23 @@ impl DeviceGroup {
             remove,
             rekey,
         };
-        self.hold(effect, r2, |mls, rows| mls.restart(now / 1000, rows))
+        self.hold(effect, r2, Vec::new(), |mls, rows| {
+            mls.restart(now / 1000, rows)
+        })
     }
 
     /// Pair `device` at `now`: the commit adding it, and what the new
-    /// device needs over the pairing channel.
+    /// device needs over the pairing channel. `owed` is written in the batch
+    /// that confirms the add, whichever process follows the log to it, and
+    /// never for a commit abandoned or void.
     pub fn pair(
         &mut self,
         device: NewDevice,
         key_package: Vec<u8>,
         now: u64,
+        owed: Vec<Change>,
     ) -> Result<(Prepared, Pairing), GroupError> {
-        let prepared = self.commit(Some((device, key_package)), now)?;
+        let prepared = self.prepare(Some((device, key_package)), now, owed)?;
         let pairing = Pairing {
             agent: self.state.agent,
             next: self.state.next,

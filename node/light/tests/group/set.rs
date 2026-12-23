@@ -637,7 +637,7 @@ fn a_delayed_admins_add_waits_its_delay() {
         let package = DeviceGroup::key_package(&new.store, &new.keys, home.now()).unwrap();
         let (prepared, _) = delayed
             .group()
-            .pair(new.keys.clone(), package, home.now())
+            .pair(new.keys.clone(), package, home.now(), Vec::new())
             .unwrap();
         delayed.send(home, &prepared)
     };

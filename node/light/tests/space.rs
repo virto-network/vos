@@ -9,13 +9,14 @@
 //! veto seen, a removal maturing between the reading and the commit, a
 //! restore on a phone whose clock runs ahead at a home of its own policy,
 //! the kit removing a lost phone left powered and the restore after it,
-//! and a joiner cut short pairing again on the same phone.
+//! and a joiner cut short pairing again on the same phone; and a paired
+//! phone's enrollments in other spaces, owed, made, given up and revoked.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use vos_light::group::Alarm;
-use vos_light::space::{Claim, Error, Personal, Phase};
+use vos_light::space::{Claim, Enrolled, Error, Host, Owed, Paired, Personal, Phase};
 use vos_light::testing::{Death, Phone, Reach, Step, World, artifacts, policy};
 use vos_personal::wire::method;
 use vos_personal::wire::{KitKind, PersonalError, Policy, Standing};
@@ -59,13 +60,18 @@ impl Device {
     /// `joiner` paired from this device: the code shown here, scanned
     /// there. Its id in the set.
     fn pair(&self, joiner: &Device) -> u32 {
+        self.paired(joiner).device
+    }
+
+    /// The same: what the opener is told.
+    fn paired(&self, joiner: &Device) -> Paired {
         let code = self.space.pair_offer().unwrap();
         std::thread::scope(|scope| {
             let opener = scope.spawn(|| self.space.pair_await(&self.phone));
             let joined = joiner.space.pair_join(&joiner.phone, &code.code, "joiner");
             let opened = opener.join().unwrap().unwrap();
             assert_eq!(opened.device, joined.unwrap().device);
-            opened.device
+            opened
         })
     }
 
@@ -338,6 +344,159 @@ fn a_lost_evidence_post_is_made_again_by_the_next_pass() {
     first.space.update(&first.phone).unwrap();
     assert_eq!(first.standing(id), Some(Standing::Removed));
     assert!(first.pass().notices.is_empty(), "nothing owed");
+}
+
+/// A phone's enrollment in another space, `seed`'s.
+fn enrolled(phone: &Phone, seed: u8) -> Enrolled {
+    Enrolled {
+        space: [seed; 32],
+        handle: [seed + 1; 32],
+        member: [seed + 2; 32],
+        owner: [seed + 3; 32],
+        source: phone.aliases.lock().unwrap().iter().next().unwrap().clone(),
+        credentials: (7, 1),
+        agents: vec![(7, [seed + 4; 32])],
+    }
+}
+
+/// An opener killed as it posts its commit's evidence, enrolled in another
+/// space: its next process posts it, the new phone is added, and the new
+/// phone's enrollment in that space is owed still.
+#[test]
+fn a_pairing_killed_at_its_evidence_owes_its_enrollments_still() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x43);
+    first.claim(&world, home);
+    let elsewhere = enrolled(&first.phone, 0xc0);
+    *first.space.host().enrollments.lock().unwrap() = vec![elsewhere.clone()];
+    let second = device(&world, 0x44);
+    let code = first.space.pair_offer().unwrap();
+    world.kill(0x43, Step::call(method::EVIDENCE), 1, Death::Before);
+    let first = std::thread::scope(|scope| {
+        let joiner = scope.spawn(|| {
+            second
+                .space
+                .pair_join(&second.phone, &code.code, "joiner")
+                .unwrap()
+        });
+        first.space.pair_await(&first.phone).unwrap_err();
+        let Device {
+            space,
+            phone,
+            _directory: directory,
+        } = first;
+        drop(space);
+        world.revive(0x43);
+        let space =
+            Personal::open(directory.path(), artifacts(), Reach::new(&world, 0x43)).unwrap();
+        assert!(space.memberships().unwrap().is_empty(), "not added yet");
+        let first = Device {
+            space,
+            phone,
+            _directory: directory,
+        };
+        while !joiner.is_finished() {
+            first.pass();
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert_eq!(joiner.join().unwrap().device, 1);
+        first
+    });
+    first.pass();
+    let owed = first.space.memberships().unwrap();
+    assert_eq!(owed.len(), 1, "{owed:?}");
+    assert_eq!(owed[0].space, elsewhere.space);
+    assert_eq!(owed[0].owed, Owed::Enroll { device: 1 });
+}
+
+/// Two phones paired one after the other, their enrollments in another
+/// space deferred: each is owed its own, given up by itself, and one
+/// removed since is owed none.
+#[test]
+fn a_second_pairing_leaves_the_firsts_enrollments_owed() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x45);
+    first.claim(&world, home);
+    *first.space.host().enrollments.lock().unwrap() = vec![enrolled(&first.phone, 0xc0)];
+    let owed = || -> Vec<Owed> {
+        let owed = first.space.memberships().unwrap();
+        owed.iter().map(|membership| membership.owed).collect()
+    };
+    for (tag, id) in [(0x46, 1), (0x47, 2), (0x48, 3)] {
+        let paired = first.paired(&device(&world, tag));
+        assert_eq!((paired.device, paired.memberships), (id, 1));
+    }
+    for device in 1..=3 {
+        assert!(owed().contains(&Owed::Enroll { device }), "{:?}", owed());
+    }
+    let second = Owed::Enroll { device: 2 };
+    let memberships = first.space.memberships().unwrap();
+    let given_up = memberships.iter().find(|owed| owed.owed == second).unwrap();
+    first.space.drop_enrollment(*given_up).unwrap();
+    assert_eq!(owed().len(), 2);
+    assert!(!owed().contains(&second));
+    first.space.remove(&first.phone, 1).unwrap();
+    after(suite().operation_delay_ms);
+    first.space.update(&first.phone).unwrap();
+    assert_eq!(owed(), [Owed::Enroll { device: 3 }]);
+}
+
+/// A paired phone enrolled in another space by a call whose answer is
+/// lost: its handle is recorded all the same, once; the enrollment, owed
+/// still, is made again, and once the phone is removed its leaf is revoked
+/// there. What the user gives up is dropped, a confirmation too.
+#[test]
+fn a_phone_enrolled_in_another_space_is_revoked_there_once_removed() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x49);
+    first.claim(&world, home);
+    let club = [0xd1; 32];
+    let agent = world.space(club, 9);
+    let mut mine = enrolled(&first.phone, 0xd0);
+    (mine.space, mine.agents) = {
+        let state = world.state.lock().unwrap();
+        let space = &state.spaces[&agent];
+        mine.credentials = (agent, space.credentials);
+        (space.space, vec![(agent, space.identity)])
+    };
+    let host = first.space.host();
+    host.pin(&vos_light::route::space(&club), &[world.onion(9)], &[]);
+    *host.enrollments.lock().unwrap() = vec![mine];
+    let second = device(&world, 0x4a);
+    assert_eq!(first.paired(&second).memberships, 1);
+    assert_eq!(first.space.recorded(1), 0, "not enrolled there yet");
+
+    let owed = first.space.memberships().unwrap()[0];
+    let enroll = Step::proven(vos_credentials::wire::method::ENROLL_DEVICE);
+    world.kill(0x49, enroll, 1, Death::After);
+    let lost = first.space.enroll_device(&first.phone, owed).unwrap_err();
+    assert!(matches!(lost, Error::Unreachable(_)), "{lost:?}");
+    world.revive(0x49);
+    let members = || world.state.lock().unwrap().spaces[&agent].tree.members();
+    assert_eq!((members(), first.space.recorded(1)), (1, 1));
+    assert_eq!(first.space.memberships().unwrap(), [owed]);
+    first.space.enroll_device(&first.phone, owed).unwrap();
+    assert_eq!((members(), first.space.recorded(1)), (1, 1));
+    assert_eq!(first.space.memberships().unwrap(), []);
+    assert_eq!(
+        first.space.enroll_device(&first.phone, owed).unwrap_err(),
+        Error::NothingOwed
+    );
+
+    let confirm = second.space.memberships().unwrap();
+    assert_eq!(confirm.len(), 1);
+    assert_eq!(confirm[0].owed, Owed::Confirm);
+    second.space.drop_enrollment(confirm[0]).unwrap();
+    assert_eq!(second.space.memberships().unwrap(), []);
+
+    first.space.remove(&first.phone, 1).unwrap();
+    after(suite().operation_delay_ms);
+    first.space.update(&first.phone).unwrap();
+    assert_eq!(first.space.revoke(&first.phone, 1).unwrap(), 1);
+    assert_eq!(members(), 0);
 }
 
 /// A veto the operators answer and never log is this device's to see: it

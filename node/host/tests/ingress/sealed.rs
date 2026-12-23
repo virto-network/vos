@@ -236,7 +236,7 @@ fn household(agent: &[u8]) -> (Personal, Phone, Phone) {
         DeviceGroup::key_package(second.light.store(), &second.keys.device(), now).unwrap();
     let (prepared, pairing) = first
         .group()
-        .pair(second.keys.device(), package, now)
+        .pair(second.keys.device(), package, now, Vec::new())
         .unwrap();
     second.group = Some(
         DeviceGroup::join(

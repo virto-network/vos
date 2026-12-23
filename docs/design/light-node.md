@@ -1023,9 +1023,9 @@ the offer; the agent identity a claim's kit is sealed to is the answering
 node's word, so the device asks a second node.
 
 **Memberships elsewhere** (`vos_light::memberships`; E2):
-- **In every space but the home, at once:** once the agent took the commit
-  adding B, A holds an `Enrollment` a membership until made or dropped (the
-  user may defer any), and calls each registrar's
+- **In every space but the home, at once:** from the confirmation of the
+  commit adding B, A holds an `Enrollment` a membership until made, dropped
+  or B is removed (the user may defer any), and calls each registrar's
   `enroll_device(member(s_B), owner(s_B))` under `#[msg(credential =
   Owner)]` (one prompt a space), batched over Tor; B then calls
   `confirm_device(member)` under its own owner proof. Those registrars
