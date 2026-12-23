@@ -9,7 +9,7 @@ Numbers carry their tag: [measured] (a run, with its hardware), [model]
 (the cell model, `proving.md` §8), [est] (arithmetic, unmeasured), and
 [World]: the facility's flows in process over `vos_light::testing`'s
 `Delays::ONION` (a new connection 4 s to its stream, a round trip 0.5 s,
-prompts answered at once; `node/light/android/tests/flows.rs`). Edge
+prompts answered at once; the facility's `tests/flows.rs`). Edge
 cases carry the labels the tests name (A1–A25 devices and keys, B1–B19
 the home and its operators, C1, C2 and C4–C12 data, D1–D11 recovery, F1–F4
 cryptography, G1–G6 proving and payments, H1–H11 the network, L1–L11
@@ -153,18 +153,19 @@ own chips, proves device kernels and calls the space through its gateway.
 ### 2.2 Process model on Android
 
 - **Its own process** [E21]: `vos-light` is linked by the facility's
-  cdylib, `vos-facility` (`node/light/android`, outside the workspace). The
-  facility, `vos.credential`, runs in s4's app as `android:process=":vos"`
-  and serves s4's `IVosNode` and VOS's own `IVosPersonal` (the personal
-  space's screens) over Binder. VOS depends on s4 one way, at one git
-  revision (`just pin-s4`); s4 depends on nothing of VOS.
+  cdylib, `vos-facility`, which is kept apart from this tree, on the
+  repository's `android-apps` branch, with the code and tests this document
+  calls the facility's. The facility, `vos.credential`, runs in s4's app as
+  `android:process=":vos"` and serves s4's `IVosNode` and VOS's own
+  `IVosPersonal` (the personal space's screens) over Binder. VOS depends on s4 one way, at one git
+  revision; s4 depends on nothing of VOS.
 - **What s4 knows of VOS** is its credential contract: `IVosNode` (a
   session's `enroll`, `sign_in`, `pay`, `refresh`, the carriage of s4's
   screens), `IVosPrompts` (forms and the secrets' and admin key's prompts),
   their parcelables, the prompt bridges (`KeySources`, `AdminKeyBridge`)
   and `parcel!`. The personal space's interface and types
   (`vos_facility::personal::contract`, package `team.virto.vos.personal`)
-  are VOS's, in its Android library (`just android-facility`).
+  are VOS's, in the facility's Android library.
 - **Why its own process:** the prover's 1 GiB peak, the unwrapped sync key
   and archive, and arti's circuits stay out of the UI process; either can
   die without the other, so a proof or sync survives the UI being swiped
@@ -962,7 +963,7 @@ next (H4). After 7 days without the agent the chrome offers to move home
   nullifier). A device whose removal the log asserts without evidence
   stays and pairs again (`DeviceGroup::removal_unsupported`).
 - **A pass killed anywhere** leaves the store consistent (every change one
-  synced batch, every request idempotent); the flows' suite (`crashes.rs`)
+  synced batch, every request idempotent); the facility's `crashes.rs`
   kills the process as Android does and restarts from the files.
 - **s4's jobs:** periodic (15 minutes, network up), in `:vos` alone, two
   parts (`job::Part`): each enrollment's tree, and the personal pass in its
@@ -1079,7 +1080,7 @@ own ghost, which never confirms and so blocks nothing (A13).
 
 **Moving home** (the home vanishes, turns hostile, its lease lapses, or
 the user wants out, B16): devices are full replicas, so nothing is lost
-but the agent. As built (`node/light/android`'s `move_home`; tested in its
+but the agent. As built (the facility's `move_home`; tested in its
 `tests/personal.rs` and `crashes.rs`), nothing is carried:
 - The mover checks the new home has an agent to give (`pooled`), leaves
   its personal space with no call to the old home (`Space::leave`, §7.3:
@@ -1262,7 +1263,7 @@ format, the chips, the sizes and the root.
   programs`).
 - **Computed at release, never on the phone:** the release build computes
   each program from the package's ELF as an install does
-  (`vos_light::release::devices`, `just facility-release`); "reproducible"
+  (`vos_light::release::devices`); "reproducible"
   reduces to the app and the space taking the same ELF by hash (the guest
   blobs are path-independent, `blobs.lock`).
 - **Which kernels see a secret:** the light node puts a member secret only
@@ -1462,14 +1463,15 @@ window at its grant, so a sign-in or payment sends one request after the
 confirm. **What the gateway learns from them:** that a device keeps spares
 (open times are drawn, never scheduled); a spare's open follows the
 session's grant by seconds, a join the session's server has anyway. Spares
-are one session's alone (`Net::keep_spare`, `Net::request_for`), so a
-payment's session (which names the account) and a sign-in's share no
-connection. The feed's connection is shared by sessions open at once and
+are one session's alone (the facility's `Net::keep_spare` and
+`Net::request_for`), so a payment's session (which names the account) and a
+sign-in's share no connection. The feed's connection is shared by sessions open at once and
 closed with the last (`Client::close_kept`), so only concurrent sessions
 are joined through it. **The expiry** (the node's time plus 60 s, in clear)
 could carry a gateway's mark from a time answer into a proof, so each
 session reads the clock on its own fetch and shares it with its own calls
-alone (`a_proofs_expiry_carries_its_own_sessions_reading_alone`). **What
+alone (the facility's test
+`a_proofs_expiry_carries_its_own_sessions_reading_alone`). **What
 is left:** a small gateway can join one session's connections by timing; a
 first sign-in waits for its leaf [E37] and follows the leaf's root by
 seconds; a reconnect s4 makes by itself is joinable with the session it
@@ -1502,9 +1504,9 @@ onion no space pins is carried at first contact.
   reconnect s4 makes by itself keeps the grant for the same host, port,
   host key and application, in memory, for at most eight reconnects and an
   hour; the new facility session starts knowing nothing
-  (`Learned::Nothing`), and every call still asks its own confirmation.
+  (its `Learned::Nothing`), and every call still asks its own confirmation.
 - **Enrollment codes:** the digests show as a code (`VOSENROLL1:`) and a
-  six-digit check the operator's tool shows too
+  six-digit check for the operator's tool to show too
   (`vos_api::enrollment_check`), which catches a misread code and proves
   nothing of who chose the digests.
 
@@ -1621,8 +1623,8 @@ connections open.
 - **Plain bridges** [E22]: arti's bridge client with pasted bridge lines
   (one naming a transport refused) defeats networks that block Tor by its
   public relay list. Bridges kept that do not read at the next start hold
-  Tor back (`Arti::hold`; `held_tor_dials_and_bootstraps_nothing`): no
-  dial until the user sets bridges again, so the app never reaches the
+  Tor back (the facility's `Arti::hold`, its test
+  `held_tor_dials_and_bootstraps_nothing`): no dial until the user sets bridges again, so the app never reaches the
   public relays where bridges were wanted.
 - **Behind a network that blocks Tor by inspection:** key-signed calls
   fall back to the clearnet where allowed and opted out; anonymous calls
@@ -1777,7 +1779,7 @@ full vanguards on, PoW when a release declares it.
 | crate | what it holds of this design |
 |---|---|
 | `vos-light` (`node/light`) | merge and query dispatch over its store, the embedded release artifacts, the device prover path, the node-API client, sealed sync, the device group through `vmls`, the personal space's flows (`space`), arti's client behind a feature; its device library (secrets, wire, the tree keeper) |
-| `vos-facility` (`node/light/android`, outside the workspace) | the `vos.credential` facility's cdylib and the `:vos` service: the Binder interfaces, Tor, the jobs, the personal space's screens (§2.2, §7.3) |
+| `vos-facility` (on the `android-apps` branch, §2.2) | the `vos.credential` facility's cdylib and the `:vos` service: the Binder interfaces, Tor, the jobs, the personal space's screens (§2.2, §7.3) |
 | `vmls` (`support/vmls`) | one MLS layer over mls-rs [E12] (§3.4) |
 | `vos-exec` (`node/exec`) | the executor's host-call layer, linked by `vos-node` and `vos-light` |
 | `vos-node` (`node/host`) | admission for an agent that asks (known keys, the onion mark, §3.3); the device-format window (§4.4) |
@@ -1806,7 +1808,7 @@ full vanguards on, PoW when a release declares it.
 
 ### 7.3 s4
 
-**The facility** `vos.credential` (`node/light/android`): `enroll`,
+**The facility** `vos.credential` (§2.2): `enroll`,
 `sign_in` and `pay` (the trusted chrome, the pins, the two prompts,
 `identity-and-authority.md` §7), and the personal space on its own screens
 over `IVosPersonal`: `claim`, pairing, retiring a phone, the devices

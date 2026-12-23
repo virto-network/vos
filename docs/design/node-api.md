@@ -315,7 +315,7 @@ pub struct Operated {
     asked. The clearnet's ports cap no calls: addresses bound them.
   - At most 16 requests in flight a channel; each frame takes a token of
     its address's rate (past it, the channel closes).
-- **An s4 application** (`ssh::App`, e.g. `node/gateway/demo`) hands its
+- **An s4 application** (`ssh::App`) hands its
   screens to the SSH port, which keeps its host key, limits and `vos-api`
   subsystem.
 - **The onion service** (`[onion]`, the `tor` feature): arti in process

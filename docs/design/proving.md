@@ -17,8 +17,8 @@ Intel Core Ultra 7 155H x86 laptop, as a `cargo test` binary (`opt-level =
 (`vos_pvm::refine_host::RefineContext::try_run_jam`, Gray Paper v0.8.0's
 refine tariff); the deterministic counts are pinned in `proof/counts.txt`
 (`just repin`). "The phone" is a Fairphone 6 (Snapdragon 7s Gen 3: four
-Cortex-A720-class and four A520 cores), measured by the phone bench
-(`tools/phone`).
+Cortex-A720-class and four A520 cores), measured by the phone bench,
+kept on the repository's `android-apps` branch.
 
 ## 1. Requirements
 
@@ -954,7 +954,8 @@ and leftover gas; boundary memory roots and registers φ0..φ8; served rows,
 keys, salts, written values, the cut's paths, private arguments and their
 hashes; the masked wrap's randomness (shown by the prover's `watch` seam,
 a dev edge only); and for proven calls
-(`node/host/tests/carriers/credentials.rs`) the device secret in every
+(`node/host/tests/carriers/credentials.rs`, and over the onion
+`node/gateway/tests/carriers`) the device secret in every
 derived form, a device kernel's arguments, a proof's masks and the
 member's place in the tree. Everything that leaves the role (venue calls,
 JAM packages and reports, logs at every level, standard error, client

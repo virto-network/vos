@@ -518,7 +518,7 @@ evaluated once a use after the user's consent:
   just before a proof, and computes the member's path, so no query names
   the member (`light-node.md` §6.7; `node/light/SECURITY.md`, "The tree, and what reading it shows").
 - **The `vos.credential` facility:** a client facility of s4's Android
-  client (VOS's `node/light/android`), called by a server's document and
+  client (`light-node.md` §2.2), called by a server's document and
   gated by the client's grant, implemented in Rust over `vos-light`,
   unsupported below Android 11. `enroll` shows the space, its handle,
   agents, guarded methods and scope names in the client's trusted chrome
@@ -528,7 +528,7 @@ evaluated once a use after the user's consent:
   `pay` makes an owner proof of `transfer(from, to, amount)` from the
   facility's own chrome form, which the server only pre-fills, so the
   binding covers what the member saw. What a server can steer through it
-  is `node/SECURITY.md`'s ("The demo's SSH surface").
+  is `node/SECURITY.md`'s ("The gateway's SSH surface").
 
 **The threat model,** in brief (the node's side is `node/SECURITY.md`,
 the device's `node/light/SECURITY.md`):

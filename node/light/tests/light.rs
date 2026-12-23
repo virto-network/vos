@@ -71,7 +71,7 @@ fn the_agent_program_is_held_to_the_service_code_bound() {
 #[test]
 fn a_local_chip_installed_from_release_artifacts_is_called() {
     let (agent, notes) = (common::agent(), common::notes());
-    // As `vos-phone`'s build script encodes a package: its derivation, its
+    // As an app's build script encodes a package: its derivation, its
     // programs, then its release.
     let bytes = (notes.derivation.clone(), notes.programs.clone(), 1u32).encode();
     assert_eq!(bytes, notes.encode());

@@ -89,7 +89,8 @@ proposals live in the project's issues.
   - `host` (storage, the leader loops, the API), `exec` (the agent
     program's runs, which the node and the light node share), `light` (the
     light node: local chips over its own store, and the device library,
-    a member's proven calls), `api` (the binary API), `prover` (the
+    a member's proven calls; the Android facility that links it is kept on
+    the `android-apps` branch), `api` (the binary API), `prover` (the
     leader's prover worker), `venue` (anchoring and submitting
     statements), `cli` (the `vos` command).
   - `http` and `gateway`: the HTTP front and the gateway, which hold no
