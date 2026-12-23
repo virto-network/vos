@@ -45,6 +45,8 @@ enum Fault {
     Fail,
     /// Never answer, as a rendezvous that hangs.
     Hang,
+    /// Answer with a stream that says nothing, as a gateway that stalls.
+    Mute,
     /// Fail at once, the onion service not found: not yet published.
     Unpublished,
 }
@@ -55,6 +57,10 @@ struct Gateway {
     faults: Mutex<VecDeque<Fault>>,
     /// Answer no request.
     silent: AtomicBool,
+    /// Hold each answer until it is released, five seconds at most.
+    holding: AtomicBool,
+    /// Cut each connection at its next request.
+    cutting: AtomicBool,
     /// What `onions` answers.
     onions: Mutex<Vec<Onion>>,
     /// What the client told the dialer of its dormancy, in order.
@@ -78,6 +84,8 @@ impl Gateway {
             seen: Mutex::new(Vec::new()),
             faults: Mutex::new(VecDeque::new()),
             silent: AtomicBool::new(false),
+            holding: AtomicBool::new(false),
+            cutting: AtomicBool::new(false),
             onions: Mutex::new(Vec::new()),
             dormant: Mutex::new(Vec::new()),
             feed: Mutex::new(Vec::new()),
@@ -139,6 +147,15 @@ impl Dial for Dialer {
                     ));
                 }
                 Some(Fault::Hang) => std::future::pending::<()>().await,
+                Some(Fault::Mute) => {
+                    let (ours, mut theirs) = tokio::io::duplex(1 << 10);
+                    tokio::spawn(async move {
+                        // Read to its end: the client's, for good.
+                        let _ = theirs.read_to_end(&mut Vec::new()).await;
+                        gateway.seen.lock().unwrap()[index].ended = true;
+                    });
+                    return Ok(Box::new(ours) as Stream);
+                }
                 Some(Fault::Unpublished) => {
                     return Err(vos_light::tor::Unpublished::error(
                         "Onion Service not found: failed to obtain hidden service circuit",
@@ -176,6 +193,15 @@ impl ssh::Connection for Connection {
         self.seen(|seen| seen.carried(kind, body));
         if self.gateway.silent.load(Ordering::SeqCst) {
             return Answer::Silent;
+        }
+        if self.gateway.cutting.load(Ordering::SeqCst) {
+            return Answer::Cut;
+        }
+        for _ in 0..1_000 {
+            if !self.gateway.holding.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
         Answer::Body(match Kind::from_u16(kind) {
             Some(Kind::Time) => 42u64.encode(),
@@ -735,6 +761,238 @@ async fn a_kept_connection_closed_is_opened_anew() {
     assert_isolated(&seen);
 }
 
+/// A kept-open connection its gateway ends is left at once, with nothing
+/// run for it any more, and the next request opens another.
+#[test]
+fn a_kept_connection_its_gateway_ends_is_left() {
+    let (done, ended) = std::sync::mpsc::channel();
+    // One thread for every task, so one that never yields stops the test.
+    std::thread::spawn(move || {
+        let mut runtime = tokio::runtime::Builder::new_current_thread();
+        runtime.enable_all().build().unwrap().block_on(async {
+            let gateway = Gateway::new();
+            let client = client(&gateway, config());
+            let a = space(1);
+            client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+            client.request(a, Purpose::Member, &query()).await.unwrap();
+            gateway.cutting.store(true, Ordering::SeqCst);
+            assert!(matches!(
+                client.request(a, Purpose::Member, &query()).await,
+                Err(Error::Lost)
+            ));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            gateway.cutting.store(false, Ordering::SeqCst);
+            client.request(a, Purpose::Member, &query()).await.unwrap();
+            assert_eq!(gateway.dials(), 2);
+            assert_isolated(&gateway.seen());
+        });
+        done.send(()).unwrap();
+    });
+    ended
+        .recv_timeout(Duration::from_secs(10))
+        .expect("every task yields");
+}
+
+/// A spare taken is its request's: a new keeper, or leaving the
+/// foreground, ends the spares unused and not the one that carries it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_spare_taken_is_its_requests() {
+    let gateway = Gateway::new();
+    let client = client(
+        &gateway,
+        Config {
+            // Seldom drawn so short that the next is built meanwhile.
+            spare_gap: Duration::from_secs(2),
+            ..config()
+        },
+    );
+    let a = space(1);
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    client.keep_spares(Some(a), &[Purpose::Proven]);
+    until(|| client.spare_ready(Purpose::Proven)).await;
+    gateway.holding.store(true, Ordering::SeqCst);
+    let request = {
+        let client = client.clone();
+        tokio::spawn(async move { client.request(a, Purpose::Proven, &proven()).await })
+    };
+    until(|| !gateway.seen()[0].requests.is_empty()).await;
+    client.keep_spares(None, &[]);
+    client.set_foreground(false);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!request.is_finished());
+    gateway.holding.store(false, Ordering::SeqCst);
+    request.await.unwrap().unwrap();
+}
+
+/// A spare is built after a drawn wait, drawn anew once a client that
+/// slept through it wakes, and one at a time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spares_are_built_one_at_a_time_after_a_drawn_wait() {
+    let gateway = Gateway::new();
+    let slow = Config {
+        // Never drawn within the test, but once in 10,000 runs.
+        spare_gap: Duration::from_secs(3_600),
+        ..config()
+    };
+    let client = client(&gateway, slow);
+    let a = space(1);
+    let both = [Purpose::Proven, Purpose::Fetch];
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    client.keep_spares(Some(a), &both);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    client.set_dormant(true);
+    client.set_dormant(false);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(gateway.dials(), 0);
+
+    let gateway = Gateway::new();
+    let client = self::client(
+        &gateway,
+        Config {
+            connect: Duration::from_secs(60),
+            ..config()
+        },
+    );
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    gateway.fault(&[Fault::Hang]);
+    client.keep_spares(Some(a), &both);
+    until(|| gateway.dials() == 1).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(gateway.dials(), 1, "the second waits for the first");
+}
+
+/// A spare being built ends with its keeper, and with the foreground, whose
+/// it is counted as all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_spare_being_built_ends_with_its_keeper_and_the_foreground() {
+    let gateway = Gateway::new();
+    let client = client(
+        &gateway,
+        Config {
+            connect: Duration::from_secs(60),
+            ..config()
+        },
+    );
+    let a = space(1);
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    let failed = || -> u32 {
+        let hours = client.opened();
+        hours.iter().map(|hour| hour.foreground.failed).sum()
+    };
+    gateway.fault(&[Fault::Hang; 2]);
+    client.keep_spares(Some(a), &[Purpose::Proven]);
+    until(|| gateway.dials() == 1).await;
+    client.keep_spares(Some(a), &[Purpose::Proven]);
+    until(|| gateway.dials() == 2 && failed() == 1).await;
+    client.set_foreground(false);
+    until(|| failed() == 2).await;
+    assert!(!client.spare_ready(Purpose::Proven));
+    client.set_foreground(true);
+    until(|| client.spare_ready(Purpose::Proven)).await;
+    assert_eq!(gateway.dials(), 3);
+}
+
+/// A connection opened ahead, prepared or a spare, is closed by a change of
+/// its space's routes and by a dormancy: the next request opens over the
+/// routes as they are.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_connection_opened_ahead_ends_with_the_routes_and_the_day() {
+    let gateway = Gateway::new();
+    let client = client(&gateway, config());
+    let a = space(1);
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    let ended = |count| {
+        let seen = gateway.seen();
+        seen.iter().filter(|seen| seen.ended).count() == count
+    };
+    let ahead = async || {
+        client.keep_spares(Some(a), &[Purpose::Proven]);
+        until(|| client.spare_ready(Purpose::Proven)).await;
+        client.prepare(a, Purpose::Proven).await.unwrap();
+        client.keep_spares(None, &[]);
+    };
+    ahead().await;
+    // Its spare closed by its keeper; the one prepared by the routes.
+    until(|| ended(1)).await;
+    client.set_space(a, Routes::onions(vec![gateway.onion(2)]));
+    until(|| ended(2)).await;
+    ahead().await;
+    until(|| ended(3)).await;
+    client.set_dormant(true);
+    until(|| ended(4)).await;
+    client.set_dormant(false);
+    client.request(a, Purpose::Proven, &proven()).await.unwrap();
+    let seen = gateway.seen();
+    assert_eq!(seen.len(), 5);
+    assert_eq!(seen[4].target, seen[3].target);
+    assert_ne!(seen[4].target, seen[0].target);
+    // A spare too.
+    client.keep_spares(Some(a), &[Purpose::Proven]);
+    until(|| client.spare_ready(Purpose::Proven)).await;
+    client.set_space(a, Routes::onions(vec![gateway.onion(3)]));
+    until(|| gateway.seen()[5].ended && client.spare_ready(Purpose::Proven)).await;
+    assert_ne!(gateway.seen()[6].target, seen[4].target);
+}
+
+/// A request that waits for another's opening, ended by a change of routes,
+/// opens over the new ones; a request dropped while it opens is counted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_waiting_on_an_opening_that_was_ended_opens_its_own() {
+    let gateway = Gateway::new();
+    let client = client(
+        &gateway,
+        Config {
+            connect: Duration::from_secs(60),
+            ..config()
+        },
+    );
+    let a = space(1);
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    let request = || {
+        let client = client.clone();
+        tokio::spawn(async move { client.request(a, Purpose::Member, &query()).await })
+    };
+    gateway.fault(&[Fault::Hang]);
+    let first = request();
+    until(|| gateway.dials() == 1).await;
+    let second = request();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    client.set_space(a, Routes::onions(vec![gateway.onion(2)]));
+    assert!(matches!(first.await.unwrap(), Err(Error::Lost)));
+    second.await.unwrap().unwrap();
+    assert_eq!(gateway.dials(), 2);
+    gateway.fault(&[Fault::Hang]);
+    client.close_kept(a, Purpose::Member);
+    let dropped = request();
+    until(|| gateway.dials() == 3).await;
+    dropped.abort();
+    let failed = || client.opened()[0].foreground.failed;
+    until(|| failed() == 2).await;
+}
+
+/// A gateway that says nothing costs an attempt its handshake's deadline,
+/// and its stream is let go.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_gateway_that_stalls_is_let_go() {
+    let gateway = Gateway::new();
+    let client = client(
+        &gateway,
+        Config {
+            handshake: Duration::from_millis(200),
+            ..config()
+        },
+    );
+    let a = space(1);
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    gateway.fault(&[Fault::Mute; 3]);
+    assert!(matches!(
+        client.request(a, Purpose::Member, &query()).await,
+        Err(Error::Unreachable(_))
+    ));
+    assert_eq!(gateway.dials(), 3);
+    until(|| gateway.seen().iter().all(|seen| seen.ended)).await;
+}
+
 /// Dormant: every connection, the spare and the screens closed, arti told,
 /// nothing dialed or sent; woken, the spare is built again and a request
 /// opens a new connection on a new circuit and key.
@@ -1057,6 +1315,107 @@ async fn a_route_change_or_a_dormancy_ends_what_the_old_route_carried() {
     assert!(matches!(waiting.await.unwrap(), Err(Error::Lost)));
     assert!(started.elapsed() < Duration::from_secs(2));
     until(|| gateway.seen()[1].ended).await;
+}
+
+/// A dormancy or a change of routes ends a connection being opened at once,
+/// whatever its deadline: the request fails, the rendezvous it asked for is
+/// counted as failed, and the next request opens over the routes as they
+/// are.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_ends_a_connection_ends_its_opening() {
+    let gateway = Gateway::new();
+    let client = client(
+        &gateway,
+        Config {
+            connect: Duration::from_secs(60),
+            ..config()
+        },
+    );
+    let a = space(1);
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    let opening = || {
+        gateway.fault(&[Fault::Hang]);
+        let client = client.clone();
+        tokio::spawn(async move { client.request(a, Purpose::Member, &query()).await })
+    };
+    let ended = async |request: tokio::task::JoinHandle<_>| {
+        let ended = tokio::time::timeout(Duration::from_secs(2), request);
+        ended.await.expect("at once").unwrap()
+    };
+    let request = opening();
+    until(|| gateway.dials() == 1).await;
+    client.set_dormant(true);
+    assert!(matches!(ended(request).await, Err(Error::Dormant)));
+    client.set_dormant(false);
+    let request = opening();
+    until(|| gateway.dials() == 2).await;
+    client.set_space(a, Routes::onions(vec![gateway.onion(2)]));
+    assert!(matches!(ended(request).await, Err(Error::Lost)));
+    client.request(a, Purpose::Member, &query()).await.unwrap();
+    let seen = gateway.seen();
+    assert_eq!(seen.len(), 3);
+    assert_ne!(seen[2].target, seen[1].target);
+    let hours = client.opened();
+    let counted =
+        |f: fn(&tor::Opened) -> u32| -> u32 { hours.iter().map(|hour| f(&hour.foreground)).sum() };
+    assert_eq!(counted(tor::Opened::rendezvous), 3);
+    assert_eq!(counted(|opened| opened.failed), 2);
+}
+
+/// A spare being built when its space's routes change is built over the new
+/// ones; one that did not open is built later, with nothing asked
+/// meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_spare_that_did_not_open_is_built_again() {
+    let gateway = Gateway::new();
+    let client = client(
+        &gateway,
+        Config {
+            connect: Duration::from_secs(60),
+            idle: Duration::from_millis(800),
+            ..config()
+        },
+    );
+    let a = space(1);
+    gateway.fault(&[Fault::Hang]);
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    client.keep_spares(Some(a), &[Purpose::Proven]);
+    until(|| gateway.dials() == 1).await;
+    client.set_space(a, Routes::onions(vec![gateway.onion(2)]));
+    until(|| client.spare_ready(Purpose::Proven)).await;
+    let seen = gateway.seen();
+    assert_eq!(seen.len(), 2);
+    assert_ne!(seen[0].target, seen[1].target);
+    // Every attempt of the next one fails.
+    gateway.fault(&[Fault::Fail; 3]);
+    client.request(a, Purpose::Proven, &proven()).await.unwrap();
+    until(|| gateway.dials() == 5).await;
+    assert!(!client.spare_ready(Purpose::Proven));
+    until(|| client.spare_ready(Purpose::Proven)).await;
+    assert_eq!(gateway.dials(), 6);
+    assert_isolated(&gateway.seen());
+}
+
+/// What is asked of a client while a spare fails to open does not have it
+/// try again at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_spare_that_fails_to_open_waits_its_turn() {
+    let gateway = Gateway::new();
+    let client = client(&gateway, config());
+    let a = space(1);
+    client.set_space(a, Routes::onions(vec![gateway.onion(1)]));
+    // The first attempt misses its deadline of half a second.
+    gateway.fault(&[Fault::Hang, Fault::Fail, Fault::Fail]);
+    client.keep_spares(Some(a), &[Purpose::Proven]);
+    until(|| gateway.dials() == 1).await;
+    client.set_foreground(true);
+    until(|| gateway.dials() == 3).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(gateway.dials(), 3);
+    // Asked after it failed, it is built.
+    client.set_foreground(true);
+    until(|| client.spare_ready(Purpose::Proven)).await;
+    assert_eq!(gateway.dials(), 4);
 }
 
 /// A new screen session ends the last, each on a circuit of its own.

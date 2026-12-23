@@ -1,6 +1,6 @@
 //! The connections the client opens, an hour at a time, in the foreground
 //! and in the background, for the bound on rendezvous (at most 30 an
-//! hour in the foreground, `light-node.md` §6.7).
+//! hour in the foreground, `light-node.md` §6.2).
 //!
 //! Each onion connection is one rendezvous: its stream goes under an
 //! isolation token of its own, so arti builds it circuits of its own, a
@@ -26,7 +26,7 @@ pub struct Opened {
     /// Onion connections asked of Tor, each a rendezvous, by purpose
     /// ([`Purpose`] as its index).
     pub rendezvous: [u32; Purpose::ALL.len()],
-    /// Of them, those that failed or missed their deadline.
+    /// Of them, those that failed, missed their deadline or were given up.
     pub failed: u32,
     /// Clearnet connections, which take no circuit.
     pub clearnet: u32,
@@ -146,20 +146,15 @@ pub(crate) enum Dialed {
     Clearnet,
 }
 
-/// The hours, and whether the app is in the foreground now.
+/// The hours.
 #[derive(Default)]
 pub(crate) struct Tally {
     hours: VecDeque<Hour>,
-    foreground: bool,
 }
 
 impl Tally {
-    pub(crate) fn set_foreground(&mut self, foreground: bool) {
-        self.foreground = foreground;
-    }
-
-    /// Count `dialed` in hour `hour`.
-    pub(crate) fn record(&mut self, hour: u64, dialed: Dialed) {
+    /// Count `dialed` in hour `hour`, the app in the `foreground` or not.
+    pub(crate) fn record(&mut self, hour: u64, foreground: bool, dialed: Dialed) {
         if self.hours.back().is_none_or(|last| last.hour != hour) {
             if self.hours.len() == HOURS {
                 self.hours.pop_front();
@@ -170,7 +165,7 @@ impl Tally {
             });
         }
         let last = self.hours.back_mut().expect("the hour pushed");
-        let opened = match self.foreground {
+        let opened = match foreground {
             true => &mut last.foreground,
             false => &mut last.background,
         };
@@ -220,9 +215,9 @@ mod tests {
     #[test]
     fn each_hour_counts_the_foregrounds_and_the_backgrounds_apart() {
         let mut tally = Tally::default();
-        tally.set_foreground(true);
         tally.record(
             10,
+            true,
             Dialed::Onion {
                 purpose: Purpose::Feed,
                 failed: false,
@@ -230,20 +225,21 @@ mod tests {
         );
         tally.record(
             10,
+            true,
             Dialed::Onion {
                 purpose: Purpose::Proven,
                 failed: true,
             },
         );
-        tally.set_foreground(false);
         tally.record(
             10,
+            false,
             Dialed::Onion {
                 purpose: Purpose::Background,
                 failed: false,
             },
         );
-        tally.record(11, Dialed::Clearnet);
+        tally.record(11, false, Dialed::Clearnet);
         let hours = tally.hours();
         assert_eq!(hours.len(), 2);
         assert_eq!(hours[0].foreground.rendezvous(), 2);
@@ -256,14 +252,14 @@ mod tests {
              feed 1), 0 clearnet; background 1 rendezvous (0 failed; background 1), 0 clearnet"
         );
         for hour in 12..12 + HOURS as u64 {
-            tally.record(hour, Dialed::Clearnet);
+            tally.record(hour, false, Dialed::Clearnet);
         }
         let hours = tally.hours();
         assert_eq!(hours.len(), HOURS);
         assert_eq!(hours[0].hour, 12);
         // A restart's tally takes the last one's in, its own counts beside.
         let mut restarted = Tally::default();
-        restarted.record(12 + HOURS as u64 - 1, Dialed::Clearnet);
+        restarted.record(12 + HOURS as u64 - 1, false, Dialed::Clearnet);
         let kept = Vec::<Hour>::decode_exact(&hours.encode()).unwrap();
         restarted.restore(&kept);
         let hours = restarted.hours();

@@ -6,14 +6,15 @@ use std::io;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, ready};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use russh::client;
 use russh::keys::{PublicKeyOrCertificate, ssh_key};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::task::JoinHandle;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use vos_api::client::{Answer, Multiplexed};
+use vos_api::{Kind, Mark};
 use zeroize::Zeroize;
 
 use super::dial::Stream;
@@ -51,10 +52,33 @@ impl client::Handler for Pinned {
 /// took across polls, so it must be polled again with the same bytes until
 /// it is ready, never dropped for another write: the bytes left already,
 /// and another write's would be counted as theirs.
+///
+/// Once `closed` it fails whatever is asked of it: russh ends a session when
+/// its handle is dropped, but not before a key exchange or a write under way
+/// is done, which a gateway can stall for good.
 struct Flushed<S = Stream> {
     stream: S,
     /// The bytes of a write taken but not yet flushed.
     unflushed: Option<usize>,
+    closed: Pin<Box<WaitForCancellationFutureOwned>>,
+}
+
+impl<S> Flushed<S> {
+    fn new(stream: S, closed: CancellationToken) -> Self {
+        Self {
+            stream,
+            unflushed: None,
+            closed: Box::pin(closed.cancelled_owned()),
+        }
+    }
+
+    /// Fails once the connection is closed, `cx` woken when it is.
+    fn open(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
+        match self.closed.as_mut().poll(cx) {
+            Poll::Ready(()) => Err(io::ErrorKind::ConnectionAborted.into()),
+            Poll::Pending => Ok(()),
+        }
+    }
 }
 
 impl<S: AsyncRead + Unpin> AsyncRead for Flushed<S> {
@@ -63,6 +87,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for Flushed<S> {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        self.open(cx)?;
         Pin::new(&mut self.stream).poll_read(cx, buf)
     }
 }
@@ -73,6 +98,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Flushed<S> {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
+        self.open(cx)?;
         let written = match self.unflushed {
             Some(written) => written,
             None => {
@@ -89,10 +115,12 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Flushed<S> {
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.open(cx)?;
         Pin::new(&mut self.stream).poll_flush(cx)
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.open(cx)?;
         Pin::new(&mut self.stream).poll_shutdown(cx)
     }
 }
@@ -107,37 +135,38 @@ pub(crate) enum OpenError {
     Randomness,
 }
 
-/// An open connection.
+/// An open connection, closed once dropped.
 pub(crate) struct Connection {
     api: Multiplexed,
-    _handle: client::Handle<Pinned>,
     /// When its last request was made or answered.
     last: Mutex<Instant>,
-    /// The `vos-api` channel's reading and writing.
-    task: JoinHandle<()>,
-    /// Set once the client closes it: requests in flight end at once.
-    closed: tokio::sync::watch::Sender<bool>,
+    /// Cancelled once it is closed, by the client or by its stream's end:
+    /// nothing more is written or read, and every request in flight ends.
+    closed: CancellationToken,
 }
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        self.task.abort();
+        self.close();
     }
 }
 
 impl Connection {
     /// SSH over `stream`, the gateway's host key one of `host_keys`, under
-    /// a key drawn now, and its `vos-api` channel.
-    pub async fn open(stream: Stream, host_keys: Vec<[u8; 32]>) -> Result<Self, OpenError> {
+    /// a key drawn now, and its `vos-api` channel; closed with `closed`,
+    /// its own, which an opening that fails or is dropped cancels.
+    pub async fn open(
+        stream: Stream,
+        host_keys: Vec<[u8; 32]>,
+        closed: CancellationToken,
+    ) -> Result<Self, OpenError> {
         let config = Arc::new(client::Config {
             // The client's deadlines end a connection, not russh's timers.
             inactivity_timeout: None,
             ..client::Config::default()
         });
-        let stream = Flushed {
-            stream,
-            unflushed: None,
-        };
+        let opening = closed.clone().drop_guard();
+        let stream = Flushed::new(stream, closed.clone());
         let mut handle = client::connect_stream(config, stream, Pinned { host_keys })
             .await
             .map_err(OpenError::Ssh)?;
@@ -170,53 +199,82 @@ impl Connection {
             }
         }
         let (reader, writer) = tokio::io::split(channel.into_stream());
-        let (api, task) = vos_api::client::multiplexed(reader.compat(), writer.compat_write());
+        let (api, carrying) = vos_api::client::multiplexed(reader.compat(), writer.compat_write());
+        let ended = closed.clone();
+        tokio::spawn(async move {
+            ended.run_until_cancelled(carrying).await;
+            ended.cancel();
+            drop(handle);
+        });
+        opening.disarm();
         Ok(Self {
             api,
-            _handle: handle,
             last: Mutex::new(Instant::now()),
-            task: tokio::spawn(task),
-            closed: tokio::sync::watch::Sender::new(false),
+            closed,
         })
     }
 
-    /// Send a request of `kind` holding `body`: its answer, or `Closed`
-    /// once the stream ends or the client closes the connection.
-    pub async fn request(&self, kind: u16, body: &[u8]) -> Result<Answer, vos_api::client::Closed> {
+    /// Send a request of `kind` holding `body`: its answer, or none once
+    /// `deadline` passes, the stream ends or the client closes the
+    /// connection.
+    pub async fn request(&self, kind: Kind, body: &[u8], deadline: Duration) -> Option<Answer> {
         self.touch();
-        let mut closed = self.closed.subscribe();
-        let answer = tokio::select! {
-            answer = self.api.request(kind, vos_api::Mark::Unmarked, body) => answer,
-            _ = closed.wait_for(|closed| *closed) => Err(vos_api::client::Closed::Ended),
-        };
+        let request = self.api.request(kind as u16, Mark::Unmarked, body);
+        let request = self.closed.run_until_cancelled(request);
+        let answer = tokio::time::timeout(deadline, request).await;
         self.touch();
-        answer
+        answer.ok()??.ok()
     }
 
-    fn touch(&self) {
-        *self.last.lock().expect("the last request's time") = Instant::now();
+    /// Count it as used now: false if it is closed.
+    pub fn touch(&self) -> bool {
+        let mut last = self.last.lock().expect("the last request's time");
+        *last = Instant::now();
+        !self.is_closed()
     }
 
-    /// Close it: nothing more is written or read, and every request in
-    /// flight ends.
     pub fn close(&self) {
-        self.closed.send_replace(true);
-        self.task.abort();
+        self.closed.cancel();
     }
 
-    /// Whether it can carry no request: its stream ended, or it was closed.
     pub fn is_closed(&self) -> bool {
-        *self.closed.borrow() || self.api.is_closed() || self.task.is_finished()
+        self.closed.is_cancelled()
     }
 
-    /// When its last request was made or answered.
-    pub fn last(&self) -> Instant {
-        *self.last.lock().expect("the last request's time")
+    /// The token cancelled once it is closed.
+    pub fn closed(&self) -> CancellationToken {
+        self.closed.clone()
+    }
+
+    /// Close it once it has gone `idle` without a request.
+    pub fn close_idle(self: &Arc<Self>, idle: Duration) {
+        let (closed, connection) = (self.closed(), Arc::downgrade(self));
+        tokio::spawn(async move {
+            while let Some(connection) = connection.upgrade() {
+                let left = {
+                    // Closed under the lock, so a request that counts it as
+                    // used knows whether it was in time.
+                    let last = connection.last.lock().expect("the last request's time");
+                    let left = idle.saturating_sub(last.elapsed());
+                    if left.is_zero() {
+                        return connection.close();
+                    }
+                    left
+                };
+                drop(connection);
+                let slept = closed.run_until_cancelled(tokio::time::sleep(left));
+                if slept.await.is_none() {
+                    return;
+                }
+            }
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::AsyncWriteExt;
+
     use super::*;
 
     /// A writer whose first `pending` flushes are pending, holding what it
@@ -264,13 +322,11 @@ mod tests {
     /// is done, and its bytes are taken once.
     #[test]
     fn a_pending_flush_counts_its_write_once() {
-        let mut flushed = Flushed {
-            stream: Slow {
-                pending: 1,
-                ..Slow::default()
-            },
-            unflushed: None,
+        let slow = Slow {
+            pending: 1,
+            ..Slow::default()
         };
+        let mut flushed = Flushed::new(slow, CancellationToken::new());
         assert!(write(&mut flushed, b"SSH-2.0-vos\r\n").is_pending());
         let Poll::Ready(Ok(written)) = write(&mut flushed, b"SSH-2.0-vos\r\n") else {
             panic!("the flush is done");
@@ -283,13 +339,11 @@ mod tests {
     /// A flush that fails ends its write: the next write is taken anew.
     #[test]
     fn a_failed_flush_ends_its_write() {
-        let mut flushed = Flushed {
-            stream: Slow {
-                fail: true,
-                ..Slow::default()
-            },
-            unflushed: None,
+        let slow = Slow {
+            fail: true,
+            ..Slow::default()
         };
+        let mut flushed = Flushed::new(slow, CancellationToken::new());
         assert!(matches!(write(&mut flushed, b"one"), Poll::Ready(Err(_))));
         assert_eq!(flushed.unflushed, None);
         let Poll::Ready(Ok(written)) = write(&mut flushed, b"other") else {
@@ -297,5 +351,22 @@ mod tests {
         };
         assert_eq!(written, 5);
         assert_eq!(flushed.stream.taken, b"oneother");
+    }
+
+    /// A gateway that stalls holds no session once its connection is
+    /// closed: the write waiting on it is woken, and fails.
+    #[tokio::test]
+    async fn a_closed_connection_ends_a_stalled_write() {
+        let closed = CancellationToken::new();
+        // Nothing reads the other end, whose buffer is full.
+        let (stream, _gateway) = tokio::io::duplex(1);
+        let mut flushed = Flushed::new(stream, closed.clone());
+        flushed.write_all(b"S").await.unwrap();
+        let stalled = tokio::spawn(async move { flushed.write_all(b"SH").await });
+        tokio::task::yield_now().await;
+        assert!(!stalled.is_finished());
+        closed.cancel();
+        let ended = tokio::time::timeout(Duration::from_secs(5), stalled).await;
+        ended.expect("at once").unwrap().unwrap_err();
     }
 }

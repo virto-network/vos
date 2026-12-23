@@ -1,18 +1,27 @@
-//! The client: spaces, their routes, a connection a purpose, the spares,
-//! dormancy, s4's screens and the onion set's refresh.
+//! The client: spaces, their routes, a connection a purpose, those opened
+//! ahead, dormancy, s4's screens and the onion set's refresh.
 //!
-//! Every connection is made under a [`Version`]: the space's routes as
-//! they were and the awake period it opened in. A connection is used only
-//! under the version it was made in, and a change of the space's routes or
-//! a dormancy closes every connection of the old one, requests in flight
-//! included, so none outlives the route it was chosen for.
+//! **What ends a connection is a token** ([`CancellationToken`]), a child
+//! of what it was opened for: the client's time awake, then the space's
+//! routes as they were, then its place. A change of the space's routes
+//! cancels theirs and a dormancy cancels every one, which closes the
+//! connections and ends the requests and the openings in flight on them, so
+//! none outlives the route it was chosen for.
+//!
+//! **A connection opened ahead** ([`Ahead`]) carries one request, the next
+//! of its purpose to its space, and is closed unused at the end of a drawn
+//! life. It is opened in one of two ways: prepared by a flow, at once, for
+//! whichever request comes ([`Client::prepare`]); or built as a keeper's
+//! spare, for that keeper's requests alone ([`Client::keep_spares`]), in the
+//! foreground and over the onion only, one at a time, each after a drawn
+//! wait.
 
 use std::collections::HashMap;
-use std::io;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use tokio::task::JoinHandle;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 use vos_api::Kind;
 use vos_api::client::Answer;
 use vos_credentials::wire::Onion;
@@ -55,7 +64,8 @@ pub enum Error {
     /// No connection opened within its attempts: the last one's failure.
     Unreachable(String),
     /// The connection was lost, missed the request's deadline, or was
-    /// closed by a change of the space's routes, before the answer.
+    /// closed before the answer, or before it opened: by a change of the
+    /// space's routes, or by the group's keeper ([`Client::close_kept`]).
     Lost,
     /// The request is not a node-API request: no kind leads it.
     Malformed,
@@ -95,171 +105,193 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// The routes and the awake period a connection was made under.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Version {
-    awake: u64,
-    routes: u64,
+/// A space's routes, and the token of what is opened over them: cancelled
+/// when they change or the client goes dormant, which ends it all.
+struct Space {
+    routes: Routes,
+    token: CancellationToken,
 }
 
-/// A connection, and the version it was made under.
-struct Held {
-    version: Version,
-    connection: Arc<Connection>,
+/// Where a connection goes, and the host keys pinned there.
+type Place = (Target, Vec<[u8; 32]>);
+
+/// The route a purpose takes to a space, and the token of what it opens
+/// there.
+struct Way {
+    routes: Routes,
+    route: Route,
+    token: CancellationToken,
 }
 
-/// A spare, and when it is closed unused.
-struct Spare {
-    held: Held,
-    until: Instant,
-}
-
-impl Spare {
-    /// Open, and not past its life.
-    fn usable(&self, now: Instant) -> bool {
-        !self.held.connection.is_closed() && now < self.until
+impl Way {
+    /// Where an attempt goes, and the host keys pinned there: the onion
+    /// its turn names ([`Routes::onion`]), or the clearnet port.
+    fn target(&self, turn: u64, last: bool) -> Result<Place, Error> {
+        match self.route {
+            Route::Onion => {
+                let onion = self.routes.onion(turn, last).ok_or(Refused::NoOnion)?;
+                let address = onion_address(&onion.key);
+                let host_keys = self.routes.host_keys(&onion.key);
+                Ok((
+                    Target::Onion {
+                        address,
+                        port: SSH_PORT,
+                    },
+                    host_keys,
+                ))
+            }
+            Route::Clearnet => {
+                let clearnet = self.routes.clearnet.as_ref().ok_or(Refused::NoClearnet)?;
+                Ok((
+                    Target::Clearnet {
+                        host: clearnet.host.clone(),
+                        port: clearnet.port,
+                    },
+                    vec![clearnet.ssh_host_key],
+                ))
+            }
+        }
     }
+}
+
+/// A kept-open purpose's connection in a space, or a one-shot purpose's
+/// being prepared.
+type Group = (Purpose, SpaceId);
+
+/// A group's place, held while its connection opens, so a group opens one
+/// at a time; its token ends the opening and the connection.
+#[derive(Clone)]
+struct Slot {
+    token: CancellationToken,
+    kept: Arc<tokio::sync::Mutex<Kept>>,
 }
 
 /// A kept-open group's connection, and when its last open failed.
 #[derive(Default)]
 struct Kept {
-    held: Option<Held>,
+    connection: Option<Arc<Connection>>,
     failed: Option<Instant>,
 }
 
-/// A kept-open purpose's connection in a space.
-type Group = (Purpose, SpaceId);
+/// A connection opened ahead, for one request of `purpose` to `space`.
+struct Ahead {
+    space: SpaceId,
+    purpose: Purpose,
+    /// Whose requests take it: a keeper's, by its number, as its spare; or
+    /// any, for one prepared.
+    keeper: Option<u64>,
+    connection: Arc<Connection>,
+}
 
-/// A slot for a group's connection, held while it opens, so a group opens
-/// one at a time.
-type Slot = Arc<tokio::sync::Mutex<Kept>>;
+/// Who spares are kept for ([`Client::keep_spares`]).
+#[derive(Default)]
+struct Keeper {
+    /// Moved with each keeper: a spare serves the one it was built for.
+    number: u64,
+    space: Option<SpaceId>,
+    purposes: Vec<Purpose>,
+}
+
+/// A spare to build: its keeper's number, its space and its purpose.
+type Wanted = (u64, SpaceId, Purpose);
 
 /// What the client holds.
 #[derive(Default)]
 struct State {
-    /// Each space's routes and their version.
-    spaces: HashMap<SpaceId, (Routes, u64)>,
-    /// The last routes' version given.
-    versions: u64,
+    /// The parent of every token, of the time since the client last woke:
+    /// cancelled while it is dormant.
+    awake: CancellationToken,
+    spaces: HashMap<SpaceId, Space>,
     groups: HashMap<Group, Slot>,
-    /// Every open connection, by its space, closed when its routes change
-    /// or the client goes dormant.
-    live: Vec<(SpaceId, Weak<Connection>)>,
-    /// The space spares are kept for, and the purposes kept one.
-    spare_for: Option<SpaceId>,
-    spare_purposes: Vec<Purpose>,
-    /// Each purpose's spare once built.
-    spares: HashMap<Purpose, Spare>,
-    /// Connections a caller opened ahead for a one-shot purpose's next
-    /// request to a space ([`Client::prepare`]).
-    prepared: HashMap<(SpaceId, Purpose), Spare>,
-    /// Held while such a connection opens: the request it is for waits
-    /// for it rather than opening another.
-    preparing: HashMap<(SpaceId, Purpose), Arc<tokio::sync::Mutex<()>>>,
-    /// Moved each time spares are kept anew: a spare is kept, and taken,
-    /// only under the keeping it was built for.
-    spare_epoch: u64,
-    /// The task building the spares, one at a time, and closing each at
-    /// its life's end.
-    building: Option<JoinHandle<()>>,
-    /// That task waits for a life's end alone: a spare wanted meanwhile
-    /// starts it anew.
-    waiting: bool,
-    /// The task closing idle connections.
-    reaper: Option<JoinHandle<()>>,
-    /// Where s4's screen session goes, and its carrying task.
-    screens: Option<(Gateway, JoinHandle<()>)>,
-    dormant: bool,
+    /// The connections opened ahead, each until a request takes it or its
+    /// life ends.
+    ahead: Vec<Ahead>,
+    keeper: Keeper,
+    /// The spare being built.
+    building: CancellationToken,
+    /// s4's screen session.
+    screens: Option<CancellationToken>,
     /// The app is in the foreground: spares are built only then.
     foreground: bool,
-    /// Moved at each dormancy and each waking.
-    awake: u64,
 }
 
 impl State {
-    /// Close every connection of `space`, or of every space, its spare and
-    /// its screens; a first contact's screens only with every space's.
-    fn close(&mut self, space: Option<SpaceId>) {
-        let of = |other: &SpaceId| space.is_none_or(|space| space == *other);
-        self.live.retain(|(other, connection)| {
-            if !of(other) {
-                return connection.strong_count() > 0;
-            }
-            if let Some(connection) = connection.upgrade() {
-                connection.close();
-            }
-            false
-        });
-        self.groups.retain(|(_, other), _| !of(other));
-        self.prepared.retain(|(other, _), prepared| {
-            if of(other) {
-                prepared.held.connection.close();
-            }
-            !of(other)
-        });
-        if self.spare_for.is_some_and(|spare| of(&spare)) {
-            self.drop_spares();
+    /// The way `purpose` takes to `space` now.
+    fn way(&self, space: SpaceId, purpose: Purpose) -> Result<Way, Error> {
+        if self.awake.is_cancelled() {
+            return Err(Error::Dormant);
         }
-        let screens = |to: &Gateway| match to {
-            Gateway::Space(other) => of(other),
-            Gateway::Onion { .. } => space.is_none(),
+        let space = self.spaces.get(&space).ok_or(Refused::UnknownSpace)?;
+        Ok(Way {
+            route: space.routes.route(purpose)?,
+            routes: space.routes.clone(),
+            token: space.token.clone(),
+        })
+    }
+
+    /// The place of `purpose` in `space`, under `token`, the space's.
+    fn slot(&mut self, space: SpaceId, purpose: Purpose, token: &CancellationToken) -> Slot {
+        let new = || Slot {
+            token: token.child_token(),
+            kept: Arc::default(),
         };
-        if self.screens.as_ref().is_some_and(|(to, _)| screens(to)) {
-            let (_, task) = self.screens.take().expect("the screens");
-            task.abort();
+        let group = self.groups.entry((purpose, space));
+        group.or_insert_with(new).clone()
+    }
+
+    /// The connection opened ahead for a request of `purpose` to `space`
+    /// that may take `keeper`'s spare: one prepared, or else the spare.
+    /// Taken, so it carries this request alone.
+    fn take(
+        &mut self,
+        space: SpaceId,
+        purpose: Purpose,
+        keeper: Option<u64>,
+    ) -> Option<Arc<Connection>> {
+        self.ahead.retain(|ahead| !ahead.connection.is_closed());
+        let of = |keeper| {
+            let wanted = (space, purpose, keeper);
+            let mut ahead = self.ahead.iter();
+            ahead.position(|ahead| (ahead.space, ahead.purpose, ahead.keeper) == wanted)
+        };
+        let at = of(None).or_else(|| of(Some(keeper?)))?;
+        Some(self.ahead.swap_remove(at).connection)
+    }
+
+    /// Close the connections opened ahead that `which` names.
+    fn close_ahead(&mut self, which: impl Fn(&Ahead) -> bool) {
+        for ahead in self.ahead.extract_if(.., |ahead| which(ahead)) {
+            ahead.connection.close();
         }
     }
 
-    /// Close every spare.
-    fn drop_spares(&mut self) {
-        for (_, spare) in self.spares.drain() {
-            spare.held.connection.close();
-        }
+    /// Close every spare, and the one being built.
+    fn close_spares(&mut self) {
+        self.building.cancel();
+        self.close_ahead(|ahead| ahead.keeper.is_some());
     }
 
-    /// Close every spare, and stop the one being built.
-    fn stop_spares(&mut self) {
-        self.drop_spares();
-        if let Some(task) = self.building.take() {
-            task.abort();
-        }
+    /// Whether spares are kept now: for a keeper, awake and in the
+    /// foreground.
+    fn keeps(&self) -> bool {
+        self.keeper.space.is_some() && self.foreground && !self.awake.is_cancelled()
     }
 
-    /// Close every connection, and stop the spare being built and the
-    /// reaper.
-    fn stop(&mut self) {
-        self.close(None);
-        for task in [self.building.take(), self.reaper.take()]
-            .into_iter()
-            .flatten()
-        {
-            task.abort();
-        }
+    /// Whether the keeper's spare for `purpose` is built and open.
+    fn built(&self, purpose: Purpose) -> bool {
+        self.ahead.iter().any(|ahead| {
+            ahead.keeper == Some(self.keeper.number)
+                && ahead.purpose == purpose
+                && !ahead.connection.is_closed()
+        })
     }
 
-    /// The space and the purpose the next spare is built for, if one is
-    /// wanted: none while dormant or in the background.
-    fn wanted(&self) -> Option<(SpaceId, Purpose)> {
-        let space = self.spare_for?;
-        self.spare_purposes
-            .iter()
-            .copied()
-            .find(|purpose| self.wants(space, *purpose))
-            .map(|purpose| (space, purpose))
-    }
-
-    /// Whether a spare for `purpose` to `space` is wanted: kept for them,
-    /// awake and in the foreground, and none built and usable.
-    fn wants(&self, space: SpaceId, purpose: Purpose) -> bool {
-        !self.dormant
-            && self.foreground
-            && self.spare_for == Some(space)
-            && self.spare_purposes.contains(&purpose)
-            && !self
-                .spares
-                .get(&purpose)
-                .is_some_and(|spare| spare.usable(Instant::now()))
+    /// The next spare to build, if one is wanted that has a way to take.
+    fn wanted(&self) -> Option<Wanted> {
+        let space = self.keeper.space.filter(|_| self.keeps())?;
+        let mut purposes = self.keeper.purposes.iter().copied();
+        let wanted = |purpose: &_| !self.built(*purpose) && self.way(space, *purpose).is_ok();
+        Some((self.keeper.number, space, purposes.find(wanted)?))
     }
 }
 
@@ -276,13 +308,15 @@ struct Inner {
     state: Mutex<State>,
     /// What it opened, each hour.
     tally: Mutex<Tally>,
-    /// The runtime it was made on, which its own tasks run on.
-    runtime: tokio::runtime::Handle,
+    /// Wakes the task that builds the spares ([`build_spares`]), which ends
+    /// with it.
+    changed: mpsc::Sender<()>,
 }
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        self.state.get_mut().expect("the client's state").stop();
+        let state = self.state.get_mut().expect("the client's state");
+        state.awake.cancel();
     }
 }
 
@@ -313,21 +347,26 @@ impl Client {
     /// A client dialing through `dial` (the process's [`super::Tor`]),
     /// awake.
     pub fn new(dial: Arc<dyn Dial>, config: Config) -> Self {
-        let client = Self {
-            inner: Arc::new(Inner {
-                dial,
-                config,
-                state: Mutex::new(State::default()),
-                tally: Mutex::new(Tally::default()),
-                runtime: tokio::runtime::Handle::current(),
-            }),
-        };
-        client.start_reaper();
-        client
+        let (changed, changes) = mpsc::channel(1);
+        let inner = Arc::new(Inner {
+            dial,
+            config,
+            state: Mutex::new(State::default()),
+            tally: Mutex::new(Tally::default()),
+            changed,
+        });
+        tokio::spawn(build_spares(Arc::downgrade(&inner), config, changes));
+        Self { inner }
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.inner.state.lock().expect("the client's state")
+    }
+
+    /// Have the spares wanted now built.
+    fn changed(&self) {
+        // Told already, if the channel is full.
+        let _ = self.inner.changed.try_send(());
     }
 
     /// Set `space`'s routes; if they changed, its connections, spare and
@@ -340,104 +379,91 @@ impl Client {
     /// none), closing what the old ones opened if they changed.
     fn replace_routes(&self, space: SpaceId, change: impl FnOnce(&mut Routes)) {
         let mut state = self.state();
-        let mut routes = state
-            .spaces
-            .get(&space)
-            .map(|(routes, _)| routes.clone())
-            .unwrap_or_default();
-        let before = state.spaces.contains_key(&space).then(|| routes.clone());
+        let held = state.spaces.get(&space).map(|space| &space.routes);
+        let mut routes = held.cloned().unwrap_or_default();
         change(&mut routes);
-        if before.as_ref() == Some(&routes) {
+        if held == Some(&routes) {
             return;
         }
-        state.versions += 1;
-        let version = state.versions;
-        state.spaces.insert(space, (routes, version));
-        state.close(Some(space));
+        let token = state.awake.child_token();
+        if let Some(old) = state.spaces.insert(space, Space { routes, token }) {
+            old.token.cancel();
+        }
+        state.groups.retain(|(_, of), _| *of != space);
         drop(state);
-        self.refill();
+        self.changed();
     }
 
     /// `space`'s routes.
     pub fn routes(&self, space: &SpaceId) -> Option<Routes> {
-        self.state()
-            .spaces
-            .get(space)
-            .map(|(routes, _)| routes.clone())
+        let state = self.state();
+        state.spaces.get(space).map(|space| space.routes.clone())
     }
 
     /// Keep a spare connection built ahead to `space` for the next request
     /// of each of the one-shot `purposes`, or none, for a new keeper: the
-    /// spares kept before, and any being built, are closed. The keeping's
+    /// spares kept before, and any being built, are closed. The keeper's
     /// number, which [`Client::request_with`] takes a spare under.
     pub fn keep_spares(&self, space: Option<SpaceId>, purposes: &[Purpose]) -> u64 {
         let mut state = self.state();
-        state.stop_spares();
-        state.spare_epoch += 1;
-        state.spare_for = space;
-        state.spare_purposes = match space {
-            Some(_) => purposes
-                .iter()
-                .copied()
-                .filter(|purpose| purpose.one_shot())
-                .collect(),
-            None => Vec::new(),
+        state.close_spares();
+        let one_shot = purposes.iter().filter(|purpose| purpose.one_shot());
+        let number = state.keeper.number + 1;
+        state.keeper = Keeper {
+            number,
+            space,
+            purposes: one_shot.copied().collect(),
         };
-        let epoch = state.spare_epoch;
         drop(state);
-        self.refill();
-        epoch
+        self.changed();
+        number
     }
 
     /// Whether `purpose`'s spare is built and open.
     pub fn spare_ready(&self, purpose: Purpose) -> bool {
-        self.state()
-            .spares
-            .get(&purpose)
-            .is_some_and(|spare| spare.usable(Instant::now()))
+        self.state().built(purpose)
     }
 
     /// Dormant, or awake: dormant closes every connection (requests in
     /// flight end), the spares and the screens, stops every timer and tells
-    /// arti; awake starts them again and builds the spares.
+    /// arti; awake builds the spares again.
     pub fn set_dormant(&self, dormant: bool) {
         let mut state = self.state();
-        if state.dormant == dormant {
+        if state.awake.is_cancelled() == dormant {
             return;
         }
-        state.dormant = dormant;
-        state.awake += 1;
         if dormant {
-            state.stop();
+            state.awake.cancel();
+            state.groups.clear();
+            state.ahead.clear();
+        } else {
+            let State { awake, spaces, .. } = &mut *state;
+            *awake = CancellationToken::new();
+            for space in spaces.values_mut() {
+                space.token = awake.child_token();
+            }
         }
         drop(state);
         self.inner.dial.set_dormant(dormant);
-        if !dormant {
-            self.start_reaper();
-            self.refill();
-        }
+        self.changed();
     }
 
     /// Whether the client is dormant.
     pub fn is_dormant(&self) -> bool {
-        self.state().dormant
+        self.state().awake.is_cancelled()
     }
 
     /// The app came to the foreground, or left it: what the client opens
     /// from now on is counted as the foreground's, or the background's.
     /// Spares are built only in the foreground: leaving it closes them.
     pub fn set_foreground(&self, foreground: bool) {
-        self.tally().set_foreground(foreground);
         let mut state = self.state();
-        if state.foreground == foreground {
-            return;
-        }
         state.foreground = foreground;
         if !foreground {
-            state.stop_spares();
+            state.close_spares();
         }
         drop(state);
-        self.refill();
+        self.changed();
     }
 
     /// Whether the app is in the foreground, as last told.
@@ -461,15 +487,6 @@ impl Client {
         self.inner.tally.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Count a connection to `target` for `purpose`, opened or failed.
-    fn dialed(&self, target: &Target, purpose: Purpose, failed: bool) {
-        let dialed = match target {
-            Target::Onion { .. } => Dialed::Onion { purpose, failed },
-            Target::Clearnet { .. } => Dialed::Clearnet,
-        };
-        self.tally().record(tally::now(), dialed);
-    }
-
     /// Send `request` (its kind's two little-endian bytes, then its body,
     /// as [`crate::wire`] makes them) to `space` under `purpose`: its
     /// answer's kind and body. The policy decides first; a one-shot
@@ -481,13 +498,13 @@ impl Client {
         purpose: Purpose,
         request: &[u8],
     ) -> Result<Answer, Error> {
-        let epoch = self.state().spare_epoch;
-        self.request_with(space, purpose, request, Some(epoch))
+        let keeper = self.state().keeper.number;
+        self.request_with(space, purpose, request, Some(keeper))
             .await
     }
 
-    /// [`Client::request`], a spare taken only if one is kept under the
-    /// keeping `spare` ([`Client::keep_spares`]'s number): a caller's
+    /// [`Client::request`], a spare taken only if it was built for the
+    /// keeper `spare` ([`Client::keep_spares`]'s number): a caller's
     /// requests take its own spares alone.
     pub async fn request_with(
         &self,
@@ -508,34 +525,38 @@ impl Client {
             self.inner.config.request
         };
         let connection = if purpose.one_shot() {
-            let preparing = self.state().preparing.get(&(space, purpose)).cloned();
-            if let Some(preparing) = preparing {
-                drop(preparing.lock().await);
-            }
-            let (routes, route, version) = self.current(space, purpose)?;
-            let spare = self.take_prepared(space, purpose, version).or_else(|| {
-                spare.and_then(|epoch| self.take_spare(space, purpose, version, epoch))
-            });
-            self.refill();
-            match spare {
-                Some(spare) => spare,
-                None => self.open(space, purpose, &routes, route, version).await?,
-            }
+            self.opened_for(space, purpose, spare).await?
         } else {
-            self.kept((purpose, space)).await?
+            self.kept(space, purpose).await?
         };
-        let answered = tokio::time::timeout(deadline, connection.request(kind as u16, body)).await;
-        match answered {
-            Ok(Ok(answer)) => {
-                if purpose.one_shot() {
-                    connection.close();
-                }
-                Ok(answer)
-            }
-            _ => {
-                connection.close();
-                Err(Error::Lost)
-            }
+        let answer = connection.request(kind, body, deadline).await;
+        if purpose.one_shot() || answer.is_none() {
+            connection.close();
+        }
+        answer.ok_or(Error::Lost)
+    }
+
+    /// The connection a one-shot purpose's request goes on: the one opened
+    /// ahead for it, waited for while it is being prepared, or a new one.
+    async fn opened_for(
+        &self,
+        space: SpaceId,
+        purpose: Purpose,
+        spare: Option<u64>,
+    ) -> Result<Arc<Connection>, Error> {
+        let preparing = self.state().groups.get(&(purpose, space)).cloned();
+        if let Some(slot) = preparing {
+            drop(slot.kept.lock().await);
+        }
+        let (way, ahead) = {
+            let mut state = self.state();
+            let way = state.way(space, purpose)?;
+            (way, state.take(space, purpose, spare))
+        };
+        self.changed();
+        match ahead {
+            Some(connection) => Ok(connection),
+            None => self.open(purpose, &way).await,
         }
     }
 
@@ -575,93 +596,73 @@ impl Client {
         query: impl FnOnce(u64) -> Result<Vec<u8>, Error>,
     ) -> Result<Answer, Error> {
         let purpose = Purpose::Fetch;
-        let (routes, route, version) = self.current(space, purpose)?;
-        let connection = self.open(space, purpose, &routes, route, version).await?;
+        let way = self.state().way(space, purpose)?;
+        let connection = self.open(purpose, &way).await?;
         let deadline = self.inner.config.request;
         let asked = async {
-            let (_, time) =
-                tokio::time::timeout(deadline, connection.request(Kind::Time as u16, &[]))
-                    .await
-                    .map_err(|_| Error::Lost)?
-                    .map_err(|_| Error::Lost)?;
+            let time = connection.request(Kind::Time, &[], deadline).await;
+            let (_, time) = time.ok_or(Error::Lost)?;
             let now = wire::time_answer(&time).map_err(Error::Answer)?;
             let request = query(now)?;
             let (kind, body) = request.split_at_checked(2).ok_or(Error::Malformed)?;
             if u16::from_le_bytes([kind[0], kind[1]]) != Kind::Query as u16 {
                 return Err(Refused::Kind.into());
             }
-            tokio::time::timeout(deadline, connection.request(Kind::Query as u16, body))
-                .await
-                .map_err(|_| Error::Lost)?
-                .map_err(|_| Error::Lost)
+            let answer = connection.request(Kind::Query, body, deadline).await;
+            answer.ok_or(Error::Lost)
         }
         .await;
         connection.close();
         asked
     }
 
-    /// The kept-open connection of `purpose` to `space` closed: its slot
-    /// is let go at once, so the next request of that purpose opens another
-    /// under its own key and circuit, whatever holds the old one; that one
-    /// closes now, or once the connection being opened in it is.
+    /// The kept-open connection of `purpose` to `space` closed, or its
+    /// opening ended: the next request of that purpose opens another under
+    /// its own key and circuit.
     pub fn close_kept(&self, space: SpaceId, purpose: Purpose) {
-        let Some(slot) = self.state().groups.remove(&(purpose, space)) else {
-            return;
-        };
-        let close = |kept: &mut Kept| {
-            if let Some(held) = kept.held.take() {
-                held.connection.close();
-            }
-        };
-        if let Ok(mut kept) = slot.try_lock() {
-            close(&mut kept);
-            return;
+        if let Some(slot) = self.state().groups.remove(&(purpose, space)) {
+            slot.token.cancel();
         }
-        self.inner
-            .runtime
-            .spawn(async move { close(&mut *slot.lock().await) });
     }
 
-    /// A kept-open group's connection, open under the space's current
-    /// routes: the one held, or a new one. A request that waited while
-    /// another's open failed fails with it, rather than trying again.
-    async fn kept(&self, group: Group) -> Result<Arc<Connection>, Error> {
-        let (purpose, space) = group;
-        let slot = {
-            let mut state = self.state();
-            if state.dormant {
-                return Err(Error::Dormant);
+    /// A kept-open purpose's connection to `space`: the one held, or a new
+    /// one, closed after [`Config::idle`] without a request. A request that
+    /// waited while another's open failed fails with it, rather than trying
+    /// again; one that waited for an open that was ended starts over, by the
+    /// routes as they then are.
+    async fn kept(&self, space: SpaceId, purpose: Purpose) -> Result<Arc<Connection>, Error> {
+        loop {
+            let (way, slot) = {
+                let mut state = self.state();
+                let way = state.way(space, purpose)?;
+                let slot = state.slot(space, purpose, &way.token);
+                let token = slot.token.clone();
+                (Way { token, ..way }, slot)
+            };
+            let waited = Instant::now();
+            let mut kept = slot.kept.lock().await;
+            if slot.token.is_cancelled() {
+                continue;
             }
-            Arc::clone(state.groups.entry(group).or_default())
-        };
-        let waited = Instant::now();
-        let mut kept = slot.lock().await;
-        // The routes as they are now, after the wait.
-        let (routes, route, version) = self.current(space, purpose)?;
-        if let Some(held) = &kept.held
-            && held.version == version
-            && !held.connection.is_closed()
-        {
-            return Ok(Arc::clone(&held.connection));
-        }
-        if kept.failed.is_some_and(|failed| failed > waited) {
-            return Err(Error::Unreachable(
-                "the connection another request opened failed".into(),
-            ));
-        }
-        match self.open(space, purpose, &routes, route, version).await {
-            Ok(connection) => {
-                kept.held = Some(Held {
-                    version,
-                    connection: Arc::clone(&connection),
-                });
-                kept.failed = None;
-                Ok(connection)
+            if let Some(connection) = &kept.connection
+                && connection.touch()
+            {
+                return Ok(Arc::clone(connection));
             }
-            Err(error) => {
-                kept.failed = Some(Instant::now());
-                Err(error)
+            if kept.failed.is_some_and(|failed| failed > waited) {
+                return Err(Error::Unreachable(
+                    "the connection another request opened failed".into(),
+                ));
             }
+            let opened = self.open(purpose, &way).await;
+            match &opened {
+                Ok(connection) => {
+                    connection.close_idle(self.inner.config.idle);
+                    kept.connection = Some(Arc::clone(connection));
+                }
+                Err(_) => kept.failed = Some(Instant::now()),
+            }
+            return opened;
         }
     }
 
@@ -670,45 +671,41 @@ impl Client {
     /// ends the last), until either side ends it, the space's routes change
     /// or the client goes dormant. s4 speaks SSH over it itself, holding
     /// the gateway to the host keys returned.
-    pub async fn screens<S>(&self, to: Gateway, stream: S) -> Result<Screens, Error>
+    pub async fn screens<S>(&self, to: Gateway, mut stream: S) -> Result<Screens, Error>
     where
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
-        let (mut gateway, ssh_host_keys, target, version) = match to {
+        let purpose = Purpose::Screens;
+        let raw = |stream, _| std::future::ready(Ok::<super::Stream, _>(stream));
+        let (token, carried) = match to {
             Gateway::Space(space) => {
-                let (routes, route, version) = self.current(space, Purpose::Screens)?;
-                let (gateway, host_keys, target) = self
-                    .connect(|turn, last| Self::target(&routes, route, turn, last))
-                    .await?;
-                (gateway, host_keys, target, version)
+                let way = self.state().way(space, purpose)?;
+                let next = |turn, last| way.target(turn, last);
+                let carried = self.connect(purpose, &way.token, next, raw).await?;
+                (way.token, carried)
             }
             Gateway::Onion { key, port } => {
-                let (version, host_keys) = self.first_contact(&key)?;
-                let onion = Target::Onion {
-                    address: onion_address(&key),
-                    port,
-                };
-                let (gateway, host_keys, target) = self
-                    .connect(|_, _| Ok((onion.clone(), host_keys.clone())))
-                    .await?;
-                (gateway, host_keys, target, version)
+                let (token, host_keys) = self.first_contact(&key)?;
+                let address = onion_address(&key);
+                let onion = (Target::Onion { address, port }, host_keys);
+                let next = |_, _| Ok(onion.clone());
+                let carried = self.connect(purpose, &token, next, raw).await?;
+                (token, carried)
             }
         };
-        let mut state = self.state();
-        match to {
-            Gateway::Space(space) => Self::still(&state, space, version)?,
-            Gateway::Onion { .. } => Self::still_awake(&state, version)?,
+        let (mut gateway, (target, ssh_host_keys)) = carried;
+        let token = token.child_token();
+        if let Some(last) = self.state().screens.replace(token.clone()) {
+            last.cancel();
         }
         // Either side's end, the gateway's close or a circuit lost, ends
         // the other's: a socket pair has no way to say which, and s4's SSH
         // tells them apart (a server's own end closes its channel first).
-        let task = tokio::spawn(async move {
-            let mut stream = stream;
-            let _ = tokio::io::copy_bidirectional(&mut stream, &mut gateway).await;
+        tokio::spawn(async move {
+            let carrying = tokio::io::copy_bidirectional(&mut stream, &mut gateway);
+            token.run_until_cancelled(carrying).await;
+            token.cancel();
         });
-        if let Some((_, last)) = state.screens.replace((to, task)) {
-            last.abort();
-        }
         let (route, onion) = match target {
             Target::Onion { address, .. } => (Route::Onion, Some(address)),
             Target::Clearnet { .. } => (Route::Clearnet, None),
@@ -739,10 +736,9 @@ impl Client {
 
     /// Whether s4's screen session is being carried.
     pub fn screens_open(&self) -> bool {
-        self.state()
-            .screens
-            .as_ref()
-            .is_some_and(|(_, task)| !task.is_finished())
+        let state = self.state();
+        let screens = state.screens.as_ref();
+        screens.is_some_and(|screens| !screens.is_cancelled())
     }
 
     /// Read `space`'s onion set from its registrar, through the pinned set,
@@ -791,7 +787,7 @@ impl Client {
     /// (`now_ms`, milliseconds). The changes applied; a page refused leaves
     /// the tree as the pages before it left it. The caller reads it when
     /// [`TreeKeeper::due`] says, but for a first sign-in waiting for its
-    /// leaf and a claim (`light-node.md` §6.2, §3.8).
+    /// leaf and a claim (`light-node.md` §6.7).
     pub async fn read_tree(
         &self,
         space: SpaceId,
@@ -831,310 +827,176 @@ impl Client {
         Ok(applied)
     }
 
-    /// `space`'s routes, the route `purpose` takes there, and the version
-    /// a connection for it is made under.
-    fn current(&self, space: SpaceId, purpose: Purpose) -> Result<(Routes, Route, Version), Error> {
+    /// The token of a connection to the onion whose key is `key`, apart
+    /// from any space's routes, and the host keys a space pins for it all
+    /// the same: none at a first contact.
+    fn first_contact(&self, key: &[u8; 32]) -> Result<(CancellationToken, Vec<[u8; 32]>), Error> {
         let state = self.state();
-        if state.dormant {
+        if state.awake.is_cancelled() {
             return Err(Error::Dormant);
         }
-        let (routes, version) = state.spaces.get(&space).ok_or(Refused::UnknownSpace)?;
-        let route = routes.route(purpose)?;
-        Ok((
-            routes.clone(),
-            route,
-            Version {
-                awake: state.awake,
-                routes: *version,
-            },
-        ))
-    }
-
-    /// The version a connection to the onion whose key is `key` is made
-    /// under, apart from any space's routes, and the host keys a space pins
-    /// for it all the same: none at a first contact.
-    fn first_contact(&self, key: &[u8; 32]) -> Result<(Version, Vec<[u8; 32]>), Error> {
-        let state = self.state();
-        if state.dormant {
-            return Err(Error::Dormant);
-        }
-        let version = Version {
-            awake: state.awake,
-            routes: 0,
-        };
         let pinned = state.spaces.values();
-        let host_keys = pinned.flat_map(|(routes, _)| routes.host_keys(key));
-        Ok((version, host_keys.collect()))
-    }
-
-    /// Whether `version` is still `space`'s: refused when the client went
-    /// dormant, or the routes changed, since.
-    fn still(state: &State, space: SpaceId, version: Version) -> Result<(), Error> {
-        Self::still_awake(state, version)?;
-        let routes = state.spaces.get(&space).map(|(_, version)| *version);
-        if routes != Some(version.routes) {
-            return Err(Error::Lost);
-        }
-        Ok(())
-    }
-
-    /// The same for the client alone: refused when it went dormant since.
-    fn still_awake(state: &State, version: Version) -> Result<(), Error> {
-        if state.dormant {
-            return Err(Error::Dormant);
-        }
-        if state.awake != version.awake {
-            return Err(Error::Lost);
-        }
-        Ok(())
+        let host_keys = pinned.flat_map(|space| space.routes.host_keys(key));
+        Ok((state.awake.clone(), host_keys.collect()))
     }
 
     /// A connection of the one-shot `purpose` to `space` opened now and
     /// held for that purpose's next request there, which takes it before
     /// any spare: a flow opens the connection its proof goes on while the
-    /// user reads, as a spare is built, apart from every session's spares.
+    /// user reads, as a spare is built, apart from every keeper's spares.
     /// Closed unused at a life drawn around [`Config::spare_idle`], or with
     /// the space's other connections.
     pub async fn prepare(&self, space: SpaceId, purpose: Purpose) -> Result<(), Error> {
         if !purpose.one_shot() {
             return Ok(());
         }
-        let (routes, route, version) = self.current(space, purpose)?;
-        let opening = Arc::new(tokio::sync::Mutex::new(()));
-        let _opening = Arc::clone(&opening).lock_owned().await;
-        self.state()
-            .preparing
-            .insert((space, purpose), Arc::clone(&opening));
-        let opened = self.open(space, purpose, &routes, route, version).await;
-        self.state()
-            .preparing
-            .retain(|_, held| !Arc::ptr_eq(held, &opening));
-        let connection = opened?;
-        let until =
-            Instant::now() + self.inner.config.spare_idle / 2 + below(self.inner.config.spare_idle);
-        let held = Spare {
-            held: Held {
-                version,
+        let (way, slot, opening) = {
+            let mut state = self.state();
+            let way = state.way(space, purpose)?;
+            let slot = state.slot(space, purpose, &way.token);
+            // Held before a request can find it, which waits for it.
+            let opening = Arc::clone(&slot.kept).try_lock_owned();
+            (way, slot, opening)
+        };
+        let _opening = match opening {
+            Ok(opening) => opening,
+            Err(_) => slot.kept.lock_owned().await,
+        };
+        let connection = self.open(purpose, &way).await?;
+        let mut state = self.state();
+        state.close_ahead(|ahead| {
+            (ahead.space, ahead.purpose, ahead.keeper) == (space, purpose, None)
+        });
+        self.hold(
+            &mut state,
+            Ahead {
+                space,
+                purpose,
+                keeper: None,
                 connection,
             },
-            until,
-        };
-        let kept = Arc::downgrade(&held.held.connection);
-        if let Some(old) = self.state().prepared.insert((space, purpose), held) {
-            old.held.connection.close();
-        }
-        // Closed at its life's end unless a request took it.
-        let client = Arc::downgrade(&self.inner);
-        tokio::spawn(async move {
-            tokio::time::sleep_until(until.into()).await;
-            let (Some(inner), Some(connection)) = (client.upgrade(), kept.upgrade()) else {
-                return;
-            };
-            let mut state = inner.state.lock().expect("the client's state");
-            let unused = state
-                .prepared
-                .get(&(space, purpose))
-                .is_some_and(|prepared| Arc::ptr_eq(&prepared.held.connection, &connection));
-            if unused {
-                state.prepared.remove(&(space, purpose));
-                connection.close();
-            }
-        });
+        );
         Ok(())
     }
 
-    /// The connection prepared for `purpose`'s next request to `space`
-    /// under `version`, if it is still open: taken.
-    fn take_prepared(
-        &self,
-        space: SpaceId,
-        purpose: Purpose,
-        version: Version,
-    ) -> Option<Arc<Connection>> {
-        let prepared = self.state().prepared.remove(&(space, purpose))?;
-        if prepared.held.version == version && prepared.usable(Instant::now()) {
-            return Some(prepared.held.connection);
-        }
-        prepared.held.connection.close();
-        None
-    }
-
-    /// `purpose`'s spare, for a request to `space` under `version` by the
-    /// keeping `epoch`, if it is built and still open: taken, so it carries
-    /// this request alone.
-    fn take_spare(
-        &self,
-        space: SpaceId,
-        purpose: Purpose,
-        version: Version,
-        epoch: u64,
-    ) -> Option<Arc<Connection>> {
+    /// `spare` built, if it is wanted still: false if it did not open, or
+    /// did not stay so.
+    async fn build(&self, spare: Wanted) -> bool {
+        let (number, space, purpose) = spare;
+        let way = {
+            let mut state = self.state();
+            let way = state.way(space, purpose).ok();
+            let Some(way) = way.filter(|_| state.wanted() == Some(spare)) else {
+                return true;
+            };
+            let token = way.token.child_token();
+            state.building = token.clone();
+            Way { token, ..way }
+        };
+        let Ok(connection) = self.open(purpose, &way).await else {
+            return false;
+        };
         let mut state = self.state();
-        if state.spare_for != Some(space) || state.spare_epoch != epoch {
-            return None;
-        }
-        let spare = state.spares.remove(&purpose)?;
-        if spare.held.version == version && spare.usable(Instant::now()) {
-            return Some(spare.held.connection);
-        }
-        spare.held.connection.close();
-        None
-    }
-
-    /// Keep the spares: build each wanted, one at a time, each after a
-    /// delay drawn below [`Config::spare_gap`]; close each at the end of its
-    /// own drawn life, and build it anew. Unless a builder runs.
-    fn refill(&self) {
-        let mut state = self.state();
-        let building = state
-            .building
-            .as_ref()
-            .is_some_and(|task| !task.is_finished());
-        let wanted = state.wanted().is_some();
-        if building && !(state.waiting && wanted) {
-            return;
-        }
-        if let Some(task) = state.building.take() {
-            task.abort();
-        }
-        state.waiting = false;
-        if !wanted && state.spares.is_empty() {
-            return;
-        }
-        let (client, config) = (Arc::downgrade(&self.inner), self.inner.config);
-        state.building = Some(tokio::spawn(async move {
-            loop {
-                let next = {
-                    let Some(inner) = client.upgrade() else {
-                        return;
-                    };
-                    let mut state = inner.state.lock().expect("the client's state");
-                    let next = match state.wanted() {
-                        Some(wanted) => Ok(wanted),
-                        None => Err(state.spares.values().map(|spare| spare.until).min()),
-                    };
-                    state.waiting = next.is_err();
-                    next
-                };
-                let (space, purpose) = match next {
-                    Ok(wanted) => wanted,
-                    Err(None) => return,
-                    Err(Some(until)) => {
-                        // The next spare's life ends: closed then, at its
-                        // own drawn time, and built anew.
-                        tokio::time::sleep_until(until.into()).await;
-                        let Some(inner) = client.upgrade() else {
-                            return;
-                        };
-                        let mut state = inner.state.lock().expect("the client's state");
-                        let now = Instant::now();
-                        state.spares.retain(|_, spare| {
-                            let usable = spare.usable(now);
-                            if !usable {
-                                spare.held.connection.close();
-                            }
-                            usable
-                        });
-                        continue;
-                    }
-                };
-                tokio::time::sleep(below(config.spare_gap)).await;
-                let Some(inner) = client.upgrade() else {
-                    return;
-                };
-                let client = Client { inner };
-                let (wanted, epoch) = {
-                    let state = client.state();
-                    (state.wanted(), state.spare_epoch)
-                };
-                if wanted != Some((space, purpose)) {
-                    continue;
-                }
-                let Ok((routes, Route::Onion, version)) = client.current(space, purpose) else {
-                    return;
-                };
-                let Ok(connection) = client
-                    .open(space, purpose, &routes, Route::Onion, version)
-                    .await
-                else {
-                    return;
-                };
-                let mut state = client.state();
-                // Kept for whom it was opened for alone: not for a keeper
-                // that came since. Another purpose's spare taken meanwhile
-                // is built after this one, which stays.
-                let wanted = state.wants(space, purpose)
-                    && state.spare_epoch == epoch
-                    && Self::still(&state, space, version).is_ok();
-                if !wanted {
-                    connection.close();
-                    continue;
-                }
-                let life = config.spare_idle / 2 + below(config.spare_idle);
-                state.spares.insert(
+        // Closed by now if its keeper changed, or the app left the
+        // foreground.
+        let open = !connection.is_closed();
+        if open {
+            // Built: what ends the next one ends no request this one
+            // carries.
+            state.building = CancellationToken::new();
+            let keeper = Some(number);
+            self.hold(
+                &mut state,
+                Ahead {
+                    space,
                     purpose,
-                    Spare {
-                        held: Held {
-                            version,
-                            connection,
-                        },
-                        until: Instant::now() + life,
-                    },
-                );
-            }
-        }));
+                    keeper,
+                    connection,
+                },
+            );
+        }
+        open
     }
 
-    /// Close kept-open connections idle past their time, each half of it;
-    /// a spare whose build failed is tried again then.
-    fn start_reaper(&self) {
-        let client = Arc::downgrade(&self.inner);
-        let idle = self.inner.config.idle;
-        let task = tokio::spawn(async move {
-            loop {
-                tokio::time::sleep((idle / 2).max(Duration::from_millis(100))).await;
-                let Some(inner) = client.upgrade() else {
-                    return;
-                };
-                Client {
-                    inner: Arc::clone(&inner),
-                }
-                .refill();
-                let slots: Vec<Slot> = {
-                    let state = inner.state.lock().expect("the client's state");
-                    state.groups.values().cloned().collect()
-                };
-                for slot in slots {
-                    // A slot held is in use, or opening.
-                    let Ok(mut kept) = slot.try_lock() else {
-                        continue;
-                    };
-                    let stale = kept.held.as_ref().is_some_and(|held| {
-                        held.connection.is_closed() || held.connection.last().elapsed() >= idle
-                    });
-                    if stale && let Some(held) = kept.held.take() {
-                        held.connection.close();
-                    }
+    /// Hold `ahead` until a request takes it: closed at the end of a life
+    /// drawn between half and one and a half of [`Config::spare_idle`], and
+    /// built anew if it is a spare.
+    fn hold(&self, state: &mut State, ahead: Ahead) {
+        let spare_idle = self.inner.config.spare_idle;
+        let life = spare_idle / 2 + below(spare_idle);
+        let (client, held) = (Arc::downgrade(&self.inner), ahead.connection.closed());
+        let connection = Arc::downgrade(&ahead.connection);
+        state.ahead.push(ahead);
+        tokio::spawn(async move {
+            let lived = held.run_until_cancelled(tokio::time::sleep(life)).await;
+            if let Some(inner) = client.upgrade() {
+                let client = Client { inner };
+                let it = |ahead: &Ahead| Arc::as_ptr(&ahead.connection) == connection.as_ptr();
+                client.state().close_ahead(it);
+                if lived.is_some() {
+                    client.changed();
                 }
             }
         });
-        if let Some(last) = self.state().reaper.replace(task) {
-            last.abort();
+    }
+
+    /// Why what a cancelled token stood for ended.
+    fn ended(&self) -> Error {
+        if self.is_dormant() {
+            Error::Dormant
+        } else {
+            Error::Lost
         }
     }
 
-    /// A new connection to `space` on `route` under `version`, its
-    /// `vos-api` channel open; each failed attempt retried on a new
-    /// circuit, through the next onion ([`Routes::onion`]). Refused, and
-    /// closed, if the version is no longer the space's once it opened.
-    async fn open(
+    /// A new connection for `purpose` by `way`, its `vos-api` channel open,
+    /// closed when the way's token ends.
+    async fn open(&self, purpose: Purpose, way: &Way) -> Result<Arc<Connection>, Error> {
+        let handshake = self.inner.config.handshake;
+        let next = |turn, last| way.target(turn, last);
+        let session = |stream, host_keys| async move {
+            let opening = Connection::open(stream, host_keys, way.token.child_token());
+            match tokio::time::timeout(handshake, opening).await {
+                Ok(Ok(connection)) => Ok(Arc::new(connection)),
+                Ok(Err(OpenError::Ssh(error))) => Err(error.to_string()),
+                Ok(Err(OpenError::Refused)) => Err("the gateway refused the SSH session".into()),
+                Ok(Err(OpenError::Randomness)) => Err("no randomness".into()),
+                Err(_) => Err("the SSH handshake's deadline passed".into()),
+            }
+        };
+        let (connection, _) = self.connect(purpose, &way.token, next, session).await?;
+        Ok(connection)
+    }
+
+    /// An attempt for `purpose` at `target` begun, to be counted.
+    fn attempt(&self, target: &Target, purpose: Purpose) -> Attempt<'_> {
+        Attempt {
+            tally: &self.inner.tally,
+            route: match target {
+                Target::Onion { .. } => Route::Onion,
+                Target::Clearnet { .. } => Route::Clearnet,
+            },
+            purpose,
+            foreground: self.is_foreground(),
+            failed: true,
+        }
+    }
+
+    /// What `made` makes of a stream to where `next` says an attempt goes,
+    /// by its turn and whether it is the last of several, and where that
+    /// was: each failed attempt retried on a new circuit, and when every
+    /// one found the service unpublished, more made, after a longer pause
+    /// each time. Ended when `token` is.
+    async fn connect<T, F>(
         &self,
-        space: SpaceId,
         purpose: Purpose,
-        routes: &Routes,
-        route: Route,
-        version: Version,
-    ) -> Result<Arc<Connection>, Error> {
+        token: &CancellationToken,
+        next: impl Fn(u64, bool) -> Result<Place, Error>,
+        made: impl Fn(super::Stream, Vec<[u8; 32]>) -> F,
+    ) -> Result<(T, Place), Error>
+    where
+        F: Future<Output = Result<T, String>>,
+    {
         let config = self.inner.config;
         let mut last = String::from("no attempt");
         let mut unpublished = true;
@@ -1144,50 +1006,36 @@ impl Client {
         let turn = rand_u64();
         for attempt in 0..attempts + config.agains as u64 {
             if attempt >= attempts {
-                // Every attempt found the service unpublished: once more,
-                // after a longer pause each time.
                 if !unpublished {
                     break;
                 }
-                tokio::time::sleep(config.again * (attempt - attempts + 1) as u32).await;
-                if self.is_dormant() {
-                    return Err(Error::Dormant);
-                }
+                let pause = config.again * (attempt - attempts + 1) as u32;
+                token.run_until_cancelled(tokio::time::sleep(pause)).await;
+            }
+            if token.is_cancelled() {
+                return Err(self.ended());
             }
             let last_of_several = attempt > 0 && attempt + 1 == attempts;
-            let turn = turn.wrapping_add(attempt);
-            let (target, host_keys) = Self::target(routes, route, turn, last_of_several)?;
-            let circuit = Circuit::new();
-            let opened = async {
-                let stream =
-                    tokio::time::timeout(config.connect, self.inner.dial.dial(&target, circuit))
-                        .await
-                        .map_err(|_| ("the connection's deadline passed".to_string(), false))?
-                        .map_err(|error| (error.to_string(), Unpublished::is(&error)))?;
-                tokio::time::timeout(config.handshake, Connection::open(stream, host_keys))
+            let (target, host_keys) = next(turn.wrapping_add(attempt), last_of_several)?;
+            let attempted = async {
+                let dialing = self.inner.dial.dial(&target, Circuit::new());
+                let stream = tokio::time::timeout(config.connect, dialing)
                     .await
-                    .map_err(|_| "the SSH handshake's deadline passed".to_string())
-                    .and_then(|opened| {
-                        opened.map_err(|error| match error {
-                            OpenError::Ssh(error) => error.to_string(),
-                            OpenError::Refused => "the gateway refused the SSH session".into(),
-                            OpenError::Randomness => "no randomness".into(),
-                        })
-                    })
-                    .map_err(|why| (why, false))
+                    .map_err(|_| ("the connection's deadline passed".to_string(), false))?
+                    .map_err(|error| (error.to_string(), Unpublished::is(&error)))?;
+                let made = made(stream, host_keys.clone()).await;
+                made.map_err(|why| (why, false))
             };
-            let opened = opened.await;
-            self.dialed(&target, purpose, opened.is_err());
-            let mut state = self.state();
-            Self::still(&state, space, version)?;
+            let mut attempt = self.attempt(&target, purpose);
+            let opened = token.run_until_cancelled(attempted).await;
+            attempt.failed = !matches!(opened, Some(Ok(_)));
+            drop(attempt);
             match opened {
-                Ok(connection) => {
-                    let connection = Arc::new(connection);
-                    state.live.retain(|(_, live)| live.strong_count() > 0);
-                    state.live.push((space, Arc::downgrade(&connection)));
-                    return Ok(connection);
+                Some(Ok(made)) if !token.is_cancelled() => {
+                    return Ok((made, (target, host_keys)));
                 }
-                Err((why, was)) => {
+                None | Some(Ok(_)) => return Err(self.ended()),
+                Some(Err((why, was))) => {
                     last = why;
                     unpublished &= was;
                 }
@@ -1195,84 +1043,74 @@ impl Client {
         }
         Err(Error::Unreachable(last))
     }
+}
 
-    /// A raw stream for s4's own SSH to where `next` says each attempt
-    /// goes, by its turn and whether it is the last of several, retried on
-    /// a new circuit as [`Client::open`]'s: the stream, the host keys
-    /// pinned there, and where it went.
-    async fn connect(
-        &self,
-        next: impl Fn(u64, bool) -> Result<(Target, Vec<[u8; 32]>), Error>,
-    ) -> Result<(super::Stream, Vec<[u8; 32]>, Target), Error> {
-        let config = self.inner.config;
-        let mut last = io::Error::other("no attempt");
-        let mut unpublished = true;
-        let attempts = config.attempts.max(1) as u64;
-        // The first onion drawn for each connection, so no onion of a set of
-        // two or four carries every connection of the device.
-        let turn = rand_u64();
-        for attempt in 0..attempts + config.agains as u64 {
-            if attempt >= attempts {
-                if !unpublished {
-                    break;
-                }
-                tokio::time::sleep(config.again * (attempt - attempts + 1) as u32).await;
+/// An attempt to open a connection, counted once it ends, however it does:
+/// a request dropped meanwhile asked for its circuit all the same.
+struct Attempt<'a> {
+    tally: &'a Mutex<Tally>,
+    /// What it was to open, and whether the app was in the foreground then.
+    route: Route,
+    purpose: Purpose,
+    foreground: bool,
+    /// It opened nothing, until it is known to have.
+    failed: bool,
+}
+
+impl Drop for Attempt<'_> {
+    fn drop(&mut self) {
+        let dialed = match self.route {
+            Route::Onion => Dialed::Onion {
+                purpose: self.purpose,
+                failed: self.failed,
+            },
+            Route::Clearnet => Dialed::Clearnet,
+        };
+        let mut tally = self.tally.lock().unwrap_or_else(|e| e.into_inner());
+        tally.record(tally::now(), self.foreground, dialed);
+    }
+}
+
+/// Build the spares wanted of `client`, one at a time, each after a delay
+/// drawn below [`Config::spare_gap`], until it is dropped: at each change
+/// told, and while spares are kept every half of [`Config::idle`] too, for
+/// one that failed to open or that its gateway closed.
+async fn build_spares(client: Weak<Inner>, config: Config, mut changes: mpsc::Receiver<()>) {
+    let client = || client.upgrade().map(|inner| Client { inner });
+    loop {
+        let Some((awake, wanted, keeps)) = client().map(|client| {
+            let state = client.state();
+            (state.awake.clone(), state.wanted(), state.keeps())
+        }) else {
+            return;
+        };
+        if let Some(spare) = wanted {
+            let gap = tokio::time::sleep(below(config.spare_gap));
+            // Awake again, it waits anew.
+            if awake.run_until_cancelled(gap).await.is_none() {
+                continue;
             }
-            if self.is_dormant() {
-                return Err(Error::Dormant);
+            let Some(client) = client() else {
+                return;
+            };
+            if client.build(spare).await {
+                continue;
             }
-            let last_of_several = attempt > 0 && attempt + 1 == attempts;
-            let (target, host_keys) = next(turn.wrapping_add(attempt), last_of_several)?;
-            let dialed = tokio::time::timeout(
-                config.connect,
-                self.inner.dial.dial(&target, Circuit::new()),
-            )
-            .await;
-            self.dialed(&target, Purpose::Screens, !matches!(dialed, Ok(Ok(_))));
-            match dialed {
-                Ok(Ok(stream)) => return Ok((stream, host_keys, target)),
-                Ok(Err(error)) => {
-                    unpublished &= Unpublished::is(&error);
-                    last = error;
-                }
-                Err(_) => {
-                    unpublished = false;
-                    last = io::Error::other("the connection's deadline passed");
-                }
+            // A request made while it failed is no reason to try again at
+            // once; what ended it is.
+            let _ = changes.try_recv();
+            if client.state().building.is_cancelled() {
+                continue;
             }
         }
-        Err(Error::Unreachable(last.to_string()))
-    }
-
-    /// Where an attempt goes, and the host keys pinned there: the onion
-    /// its turn names ([`Routes::onion`]), or the clearnet port.
-    fn target(
-        routes: &Routes,
-        route: Route,
-        turn: u64,
-        last: bool,
-    ) -> Result<(Target, Vec<[u8; 32]>), Error> {
-        match route {
-            Route::Onion => {
-                let onion = routes.onion(turn, last).ok_or(Refused::NoOnion)?;
-                Ok((
-                    Target::Onion {
-                        address: onion_address(&onion.key),
-                        port: SSH_PORT,
-                    },
-                    routes.host_keys(&onion.key),
-                ))
-            }
-            Route::Clearnet => {
-                let clearnet = routes.clearnet.as_ref().ok_or(Refused::NoClearnet)?;
-                Ok((
-                    Target::Clearnet {
-                        host: clearnet.host.clone(),
-                        port: clearnet.port,
-                    },
-                    vec![clearnet.ssh_host_key],
-                ))
-            }
+        let told = if keeps {
+            let told = tokio::time::timeout(config.idle / 2, changes.recv());
+            told.await.unwrap_or(Some(()))
+        } else {
+            changes.recv().await
+        };
+        if told.is_none() {
+            return;
         }
     }
 }

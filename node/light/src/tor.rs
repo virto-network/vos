@@ -1,53 +1,29 @@
-//! The client over arti (`light-node.md` §6.2–§6.5, E22, E23): how the
-//! light node reaches a space's gateways.
+//! The client over arti: how the light node reaches a space's gateways.
+//! What each rule is for is `light-node.md` §6.2–§6.5's (E22, E23).
 //!
-//! - **One `TorClient` a process** ([`Tor`]): its state and cache in the
-//!   app's private directory, checked by arti whatever the environment
-//!   says; plain bridges pasted in the chrome ([`bridge`]); a bootstrap
-//!   bounded, and its failure named: a wrong clock, a bridge that does not
-//!   answer, a network that blocks Tor ([`BootstrapError`]).
-//! - **`vos-api` over SSH over the onion** ([`Client`]): each request goes
-//!   under its [`Purpose`](crate::route::Purpose), on that purpose's
-//!   connection to the space, an SSH connection whose `vos-api` subsystem
-//!   carries the node API's frames, multiplexed. Each connection is its own
-//!   circuit (an arti isolation token drawn for it alone) under its own SSH
-//!   key (an ed25519 key drawn for it alone), so the gateway cannot join two
-//!   purposes by circuit or by key (§6.2, H10). A kept-open purpose's connection stays while it is
-//!   used, closed after [`Config::idle`] without a request; a proven call
-//!   and a fetch each take one of their own, closed once answered.
-//! - **A spare a one-shot purpose** ([`Client::keep_spares`]): for a proven
-//!   call and for a fetch, one connection built ahead to the space, its SSH
-//!   handshake and subsystem done, which the purpose's next request takes,
-//!   used once. Spares are built one at a time, each after a delay drawn
-//!   below [`Config::spare_gap`], only while the app is in the foreground
-//!   ([`Client::set_foreground`]); one left unused past a time drawn around
-//!   [`Config::spare_idle`] is closed and built anew.
-//! - **A fresh connection that fails is retried on a new circuit**, up to
-//!   [`Config::attempts`], through the next onion of the pinned set (§6.4).
-//!   When every attempt found the onion service unpublished or unreachable
-//!   ([`Unpublished`], a service just relaunched), one more is made after
-//!   [`Config::again`]. Every step has
-//!   its deadline ([`Config`]), as nothing in arti or SSH ends on its own;
-//!   a request that misses one loses its connection.
-//! - **Dormant** ([`Client::set_dormant`]): no connection, no spare, no
-//!   timer, arti told so; nothing is sent until the client is woken.
-//! - **The Tor policy** ([`crate::route`]): decided before a byte leaves;
-//!   an anonymous request with no onion to take is refused.
-//! - **s4's screens over the same Tor** ([`Client::screens`]): s4's own SSH
-//!   session carried as bytes between a stream it hands over (a socketpair's
-//!   descriptor, [`Client::screens_fd`]) and the space's onion, or one no
-//!   space pins at a first contact ([`Gateway`]), on a circuit of its own.
-//! - **The pinned onion set** ([`Client::refresh_onions`]): the registrar's
-//!   current set, read through any onion of the pinned one, replaces it,
-//!   the onions it no longer names pinned beside it their time
-//!   ([`crate::route::OnionSet`]). The answer is the gateway's word, as any
-//!   answer it relays (§6.1, H5).
-//! - **What it opened** ([`Client::opened`]): each hour's rendezvous by
-//!   purpose, in the foreground and in the background, for the bound on
-//!   rendezvous an hour.
-//! - **The credential tree's feed** ([`Client::read_tree`]): each page on
-//!   the space's one feed connection, which carries reads alone and names
-//!   nothing of the member's; the tree kept by a [`crate::TreeKeeper`].
+//! - **One [`Tor`] a process:** arti's client, its state and cache in the
+//!   app's private directory, plain bridges ([`bridge`]), and a bootstrap
+//!   with a deadline, whose failure is named ([`BootstrapError`]).
+//! - **[`Client`]** sends `vos-api` requests over SSH over a space's onion,
+//!   each under its [`Purpose`](crate::route::Purpose), by the route the
+//!   Tor policy gives it ([`crate::route`]). Each connection is its own
+//!   circuit under its own SSH key. A kept-open purpose's closes once idle
+//!   ([`Config::idle`]); a proven call and a fetch each take one of their
+//!   own.
+//! - **Spares** ([`Client::keep_spares`]): connections built ahead for a
+//!   proven call and a fetch, in the foreground alone
+//!   ([`Client::set_foreground`]).
+//! - **Deadlines and retries** are [`Config`]'s: nothing in arti or SSH
+//!   ends on its own.
+//! - **Dormant** ([`Client::set_dormant`]): no connection and no timer,
+//!   nothing sent until the client is woken.
+//! - **s4's screens** ([`Client::screens`], [`Client::screens_fd`]): s4's
+//!   own SSH session, carried as bytes to a space's onion or to one no
+//!   space pins ([`Gateway`]).
+//! - **What a space publishes:** its onion set ([`Client::refresh_onions`])
+//!   and its credential tree's feed ([`Client::read_tree`]).
+//! - **What was opened** ([`Client::opened`]): each hour's rendezvous by
+//!   purpose, for the bound on them.
 
 mod arti;
 mod client;
