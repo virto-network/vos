@@ -246,10 +246,16 @@ pub(crate) fn logged(
     link: &mut impl crate::job::Control<Error = String>,
     from: u64,
 ) -> Result<Vec<(u64, vos_personal::wire::Entry)>, Error> {
-    crate::job::log(link, from).map_err(|error| match error {
+    crate::job::log(link, from).map_err(synced)
+}
+
+/// What stopped a pass's read or post as a flow names it: the agent's
+/// refusal, or the link's failure.
+pub(crate) fn synced(error: crate::personal::SyncError<String>) -> Error {
+    match error {
         crate::personal::SyncError::Refused(error) => Error::AgentRefused(error),
         error => unreached(error),
-    })
+    }
 }
 
 pub(crate) fn store_failed(error: impl std::fmt::Display) -> Error {

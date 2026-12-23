@@ -3,11 +3,12 @@
 
 use vos_agent_abi::{Decode, Encode};
 use vos_personal::wire::{
-    AdminCall, AdminClass, DeviceId, Effect, KitEntry, NewDevice, Op, Place, Policy, Signer, Vote,
+    AdminCall, AdminClass, Attached, DeviceId, Effect, KitEntry, NewDevice, Op, Place, Policy,
+    Signer, Vote,
 };
 use vos_wire::ingress::CallMessage;
 
-use super::Agent;
+use super::{Agent, Evidence};
 use crate::kit::KitKey;
 use crate::store::Change;
 
@@ -210,6 +211,21 @@ impl Own {
     pub(crate) fn made(&self, arguments: &[u8]) -> bool {
         Place::split(arguments).is_some_and(|(_, arguments)| arguments == self.arguments)
     }
+
+    /// Its call's evidence, the log holding the call at `index`: `None`
+    /// before it is signed.
+    pub(crate) fn evidence(&self, index: u64) -> Option<Evidence> {
+        let (message, signature) = self.signed.clone()?;
+        Some(Evidence {
+            index,
+            message,
+            signature,
+            attached: Attached {
+                welcome: self.welcome.clone(),
+                r2: self.r2,
+            },
+        })
+    }
 }
 
 impl std::fmt::Debug for Own {
@@ -260,6 +276,19 @@ pub(crate) struct Sent {
 }
 
 impl Sent {
+    /// Its evidence, once its log index is known.
+    pub(crate) fn evidence(&self) -> Option<Evidence> {
+        Some(Evidence {
+            index: self.index?,
+            message: self.message.clone(),
+            signature: self.signature,
+            attached: Attached {
+                welcome: None,
+                r2: self.r2,
+            },
+        })
+    }
+
     /// Whether `call` is this one's, as the log holds it.
     pub(crate) fn is(&self, call: &AdminCall) -> bool {
         CallMessage::parse(&self.message).is_some_and(|signed| {

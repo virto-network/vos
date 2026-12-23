@@ -728,12 +728,7 @@ fn read_voided(home: &mut Home, phone: &mut Phone, epoch: u64) -> bool {
                 vote,
                 message,
             } => phone.vote(home, epoch, vote, &message),
-            Event::Evidence {
-                index,
-                message,
-                signature,
-                attached,
-            } => phone.evidence(home, index, message, signature, attached),
+            Event::Evidence(evidence) => phone.evidence(home, &evidence),
             _ => {}
         }
     }
@@ -806,16 +801,8 @@ fn a_rotation_maturing_before_a_removals_commit_reaches_no_removed_device() {
         .send(signed)
         .answer::<vos_personal::wire::Candidacy>()
         .unwrap();
-    let Event::Evidence {
-        index,
-        message,
-        signature,
-        attached,
-    } = phones[0].group().called_commit(candidacy.index).unwrap()
-    else {
-        unreachable!()
-    };
-    phones[0].evidence(&mut home, index, message, signature, attached);
+    let evidence = phones[0].group().called_commit(candidacy.index).unwrap();
+    phones[0].evidence(&mut home, &evidence);
 
     home.pass(policy().operation_delay_ms);
     for phone in &mut phones[..2] {

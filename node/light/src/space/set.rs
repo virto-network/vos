@@ -14,9 +14,10 @@ use super::link::{AgentLink, Called, Hold, Key, Signer, answer};
 use super::prompts::{admin_sign, entered_kit, new_kit};
 use super::{
     AdminKey, Approval, Error, Held, Host, Personal, Posted, Prompts, answered, failed, logged,
-    unreached,
+    synced, unreached,
 };
-use crate::group::{Event, GroupError, Prepared};
+use crate::group::{Evidence, GroupError, Prepared};
+use crate::job::{Post, post_settled};
 use crate::route::Purpose;
 
 /// The most signatures one admin call takes, each signed at the log's head
@@ -588,8 +589,9 @@ impl<H: Host> Personal<H> {
             let read = read_to_head(link, group)?;
             // The same call made before and taken, its answer lost: its
             // evidence posted, never signed again at another place.
-            if let Some((index, at, message, signature)) = group.taken(method, &arguments) {
-                post_evidence(link, group, index, (&message, &signature), r2)?;
+            if let Some((at, evidence)) = group.taken(method, &arguments) {
+                let index = evidence.index;
+                post_held(link, evidence)?;
                 return Ok(Recorded { at, index });
             }
             let group = std::cell::RefCell::new(group);
@@ -630,13 +632,13 @@ impl<H: Host> Personal<H> {
             group
                 .made(recorded.index, &called.message)
                 .map_err(failed)?;
-            post_evidence(
-                link,
-                group,
-                recorded.index,
-                (&called.message, &called.signature),
-                r2,
-            )?;
+            let evidence = Evidence {
+                index: recorded.index,
+                message: called.message,
+                signature: called.signature,
+                attached: Attached { welcome: None, r2 },
+            };
+            post_held(link, evidence)?;
             Ok(recorded)
         });
         held.admin = signer;
@@ -698,18 +700,11 @@ impl<H: Host> Personal<H> {
                     // The evidence is the call the log holds: the one
                     // signed again after a refusal the route made up of a
                     // commit the agent took is answered as that one.
-                    let Event::Evidence {
-                        index,
-                        message,
-                        signature,
-                        attached,
-                    } = group.called_commit(candidacy.index).map_err(failed)?
-                    else {
-                        return Err(failed("a commit's evidence"));
-                    };
-                    group.made(index, &message).map_err(failed)?;
-                    let arguments = ((index, message), (signature, attached)).encode();
-                    answered(link.call::<Recorded>(method::EVIDENCE, arguments))?;
+                    let evidence = group.called_commit(candidacy.index).map_err(failed)?;
+                    group
+                        .made(evidence.index, &evidence.message)
+                        .map_err(failed)?;
+                    post_held(link, evidence)?;
                     Ok(candidacy)
                 }
                 Err(error) => {
@@ -786,25 +781,26 @@ fn read_to_head<H: Host>(
     Ok(Place { next, chain })
 }
 
-/// The evidence of this device's admin call at `index`, signed as
-/// `signed`, posted with `r2` beside it: held for the next pass when it
-/// does not get through, given up when the agent refuses it.
-fn post_evidence<H: Host>(
+/// The evidence of a call the group holds: one that does not get through
+/// is no failure, since the group gives it to the next pass. A refusal is
+/// the flow's error, and the next pass posts it once more, giving it up
+/// when it is refused again: no refusal is signed.
+fn post_held<H: Host>(link: &mut AgentLink<'_, H>, evidence: Evidence) -> Result<(), Error> {
+    match post_evidence(link, evidence) {
+        Err(Error::Unreachable(_)) => Ok(()),
+        done => done,
+    }
+}
+
+/// The evidence of an admin call, posted under the link's key as a pass
+/// posts it ([`post_settled`]): done if the agent holds it already.
+pub(super) fn post_evidence<H: Host>(
     link: &mut AgentLink<'_, H>,
-    group: &mut crate::group::DeviceGroup,
-    index: u64,
-    signed: (&[u8], &[u8; 64]),
-    r2: Option<[u8; 32]>,
+    evidence: Evidence,
 ) -> Result<(), Error> {
-    match evidence(link, index, signed, Attached { welcome: None, r2 }) {
-        // Held: the next pass posts it.
-        Ok(())
-        | Err(Error::Unreachable(_))
-        | Err(Error::AgentRefused(PersonalError::Settling | PersonalError::Evidenced)) => Ok(()),
-        Err(error) => {
-            group.evidence_refused(index).map_err(failed)?;
-            Err(error)
-        }
+    match post_settled(link, &Post::Evidence(evidence)) {
+        Ok(_) => Ok(()),
+        Err(error) => Err(synced(error)),
     }
 }
 
@@ -818,16 +814,4 @@ fn new_admin(key: AdminKey) -> NewAdmin {
             verified_boot: key.verified_boot,
         },
     }
-}
-
-/// The evidence of the admin call at `index`, as signed (`message`,
-/// `signature`), posted under the link's key.
-pub(super) fn evidence<H: Host>(
-    link: &mut AgentLink<'_, H>,
-    index: u64,
-    (message, signature): (&[u8], &[u8; 64]),
-    attached: Attached,
-) -> Result<(), Error> {
-    let arguments = ((index, message.to_vec()), (*signature, attached)).encode();
-    answered(link.call::<Recorded>(method::EVIDENCE, arguments)).map(drop)
 }

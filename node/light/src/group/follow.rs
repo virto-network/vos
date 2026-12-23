@@ -7,14 +7,14 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use vmls::{Expected, Kind};
 use vos_agent_abi::Decode;
 use vos_personal::wire::{
-    AdminCall, Attached, Body, DeviceId, Effect, Entry, Op, OpState, Place, Policy, Signer,
-    Verdict, Void, Vote, chain, vote_message, welcome_hash,
+    AdminCall, Body, DeviceId, Effect, Entry, Op, OpState, Place, Policy, Signer, Verdict, Void,
+    Vote, chain, vote_message, welcome_hash,
 };
 use vos_wire::ingress::CallMessage;
 
 use super::{
     Act, Alarm, CONFIRM, Check, Course, DeviceGroup, Event, GroupError, Known, Named, Passing,
-    Pending, Processed, Remedy, Why,
+    Pending, Processed, Remedy, Sent, Why,
 };
 use crate::store::StoreError;
 use vos_personal::wire::method;
@@ -1061,33 +1061,10 @@ impl DeviceGroup {
                 ),
             });
         }
-        if let Some(own) = &self.state.own
-            && let (Some(index), Some((message, signature))) = (own.index, &own.signed)
-            && !own.evidenced
-        {
-            events.push(Event::Evidence {
-                index,
-                message: message.clone(),
-                signature: *signature,
-                attached: Attached {
-                    welcome: own.welcome.clone(),
-                    r2: own.r2,
-                },
-            });
-        }
-        for sent in &self.state.sent {
-            if let Some(index) = sent.index {
-                events.push(Event::Evidence {
-                    index,
-                    message: sent.message.clone(),
-                    signature: sent.signature,
-                    attached: Attached {
-                        welcome: None,
-                        r2: sent.r2,
-                    },
-                });
-            }
-        }
+        let own = self.state.own.as_ref().filter(|own| !own.evidenced);
+        let commit = own.and_then(|own| own.evidence(own.index?));
+        let calls = self.state.sent.iter().filter_map(Sent::evidence);
+        events.extend(commit.into_iter().chain(calls).map(Event::Evidence));
     }
 
     /// The log made the `R` named `hash` the kit's at `since`: this

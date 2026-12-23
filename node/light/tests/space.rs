@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use vos_light::group::Alarm;
+use vos_light::personal::WAKES;
 use vos_light::space::{Claim, Enrolled, Error, Host, Owed, Paired, Personal, Phase};
 use vos_light::testing::{Death, Phone, Reach, Step, World, artifacts, policy};
 use vos_personal::wire::method;
@@ -344,6 +345,51 @@ fn a_lost_evidence_post_is_made_again_by_the_next_pass() {
     first.space.update(&first.phone).unwrap();
     assert_eq!(first.standing(id), Some(Standing::Removed));
     assert!(first.pass().notices.is_empty(), "nothing owed");
+}
+
+/// An evidence refused, by a refusal the route made up, fails its flow and
+/// is held still: the next pass posts it, so the removal matures and the
+/// commit that carries it is confirmed.
+#[test]
+fn a_refused_evidence_is_posted_by_the_next_pass() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x4d);
+    first.claim(&world, home);
+    let id = first.pair(&device(&world, 0x4e));
+    let refused = |error: Error| {
+        assert_eq!(error, Error::AgentRefused(PersonalError::Mismatch));
+    };
+    let refuse = |times| {
+        let evidence = Step::call(method::EVIDENCE);
+        world.refuse(0x4d, evidence, PersonalError::Mismatch, times);
+    };
+    refuse(1);
+    refused(first.space.remove(&first.phone, id).unwrap_err());
+    first.pass();
+    after(suite().operation_delay_ms);
+    refuse(1);
+    refused(first.space.update(&first.phone).unwrap_err());
+    first.pass();
+    assert_eq!(first.standing(id), Some(Standing::Removed));
+    assert!(first.pass().notices.is_empty(), "nothing owed");
+}
+
+/// A commit whose evidence does not get through, the agent settling past
+/// every wake, is finished by its own flow, whose follow posts it.
+#[test]
+fn a_commits_evidence_that_does_not_get_through_is_posted_by_its_follow() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x4f);
+    first.claim(&world, home);
+    let id = first.pair(&device(&world, 0x50));
+    first.space.remove(&first.phone, id).unwrap();
+    after(suite().operation_delay_ms);
+    let evidence = Step::call(method::EVIDENCE);
+    world.refuse(0x4f, evidence, PersonalError::Settling, WAKES + 1);
+    assert_eq!(first.space.update(&first.phone).unwrap(), [id]);
+    assert_eq!(first.standing(id), Some(Standing::Removed));
 }
 
 /// A phone's enrollment in another space, `seed`'s.

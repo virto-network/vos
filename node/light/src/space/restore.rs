@@ -13,13 +13,13 @@ use vos_personal::wire::{
 
 use super::link::{Key, Signer, answer};
 use super::prompts::{entered_kit, new_kit, secret};
-use super::set::{call_placed, evidence};
+use super::set::{call_placed, post_evidence};
 use super::state::Restoring;
 use super::{
     Claim, Claimed, Error, Held, Host, PERSONAL, Personal, Posted, Prompts, answered, failed,
     logged,
 };
-use crate::group::{Agent as GroupAgent, DeviceGroup, Restored};
+use crate::group::{Agent as GroupAgent, DeviceGroup, Evidence, Restored};
 use crate::job::{Control as _, Read};
 use crate::personal::{Link as _, recover};
 use crate::route::Purpose;
@@ -193,15 +193,16 @@ impl<H: Host> Personal<H> {
             matches!(&entry.body, Body::Evidence { index, .. } if *index == posted.index)
         });
         if let (false, Some(r2)) = (evidenced, restoring.r2) {
-            evidence(
-                &mut link,
-                posted.index,
-                (&message, &signature),
-                Attached {
+            let evidence = Evidence {
+                index: posted.index,
+                message,
+                signature,
+                attached: Attached {
                     welcome: None,
                     r2: Some(r2),
                 },
-            )?;
+            };
+            post_evidence(&mut link, evidence)?;
         }
         // When it matures, as the log took it.
         let matures = match matures {

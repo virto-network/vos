@@ -18,9 +18,10 @@ use vos_wire::ingress::CallMessage;
 
 use super::link::{AgentLink, Key, Signer, answer};
 use super::prompts::entered_kit;
-use super::set::{Device, call_placed, evidence};
+use super::set::{Device, call_placed, post_evidence};
 use super::state::KitCall;
 use super::{Error, Host, Kept, Personal, Posted, Prompts, answered, logged};
+use crate::group::Evidence;
 use crate::job::{Kind, Notice};
 use crate::kit::KitSecret;
 use crate::route::Purpose;
@@ -171,15 +172,13 @@ impl<H: Host> Personal<H> {
                     return Err(Error::AgentRefused(error));
                 }
             };
-            evidence(
-                link,
-                recorded.index,
-                (&called.message, &called.signature),
-                Attached {
-                    welcome: None,
-                    r2: None,
-                },
-            )?;
+            let evidence = Evidence {
+                index: recorded.index,
+                message: called.message.clone(),
+                signature: called.signature,
+                attached: Attached::default(),
+            };
+            post_evidence(link, evidence)?;
             self.keep_kit_call(identity, Some(called.message), None)?;
             Ok(Posted {
                 index: recorded.index,
@@ -241,13 +240,13 @@ impl<H: Host> Personal<H> {
                 });
                 let posted = match evidenced {
                     true => Ok(()),
-                    false => evidence(
+                    false => post_evidence(
                         link,
-                        *index,
-                        (&call.message, &call.signature),
-                        Attached {
-                            welcome: None,
-                            r2: None,
+                        Evidence {
+                            index: *index,
+                            message: call.message.clone(),
+                            signature: call.signature,
+                            attached: Attached::default(),
                         },
                     ),
                 };

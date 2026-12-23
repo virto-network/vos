@@ -46,11 +46,11 @@ use ed25519_dalek::Signer as _;
 use vos_agent_abi::ids::{InstanceId, MethodId};
 use vos_agent_abi::{Decode, Encode};
 use vos_personal::wire::{
-    Attached, Body, DeviceId, DeviceView, Entry, Op, Overview, PersonalError, Recorded, Signer,
-    Vote, Voted, method,
+    Body, DeviceId, DeviceView, Entry, Op, Overview, PersonalError, Recorded, Signer, Vote, Voted,
+    method,
 };
 
-use crate::group::{self, Alarm, DeviceGroup, Event, Open};
+use crate::group::{self, Alarm, DeviceGroup, Event, Evidence, Open};
 use crate::light::Light;
 use crate::personal::{Answer, Link, SealedSync, SyncError, WAKES, Waiting};
 use crate::route::Route;
@@ -83,12 +83,7 @@ pub enum Post {
     /// `nack(epoch, signature)`.
     Nack { epoch: u64, signature: [u8; 64] },
     /// `evidence((index, message), (signature, attached))`.
-    Evidence {
-        index: u64,
-        message: Vec<u8>,
-        signature: [u8; 64],
-        attached: Attached,
-    },
+    Evidence(Evidence),
     /// `alive()`.
     Alive,
 }
@@ -99,7 +94,7 @@ impl Post {
         match self {
             Post::Confirm { .. } => method::CONFIRM,
             Post::Nack { .. } => method::NACK,
-            Post::Evidence { .. } => method::EVIDENCE,
+            Post::Evidence(_) => method::EVIDENCE,
             Post::Alive => method::ALIVE,
         }
     }
@@ -113,12 +108,7 @@ impl Post {
                 signature,
             } => (*epoch, *h, *signature).encode(),
             Post::Nack { epoch, signature } => (*epoch, *signature).encode(),
-            Post::Evidence {
-                index,
-                message,
-                signature,
-                attached,
-            } => ((*index, message.clone()), (*signature, attached.clone())).encode(),
+            Post::Evidence(evidence) => evidence.arguments(),
             Post::Alive => ().encode(),
         }
     }
@@ -129,7 +119,7 @@ impl Post {
             Post::Confirm { .. } | Post::Nack { .. } => {
                 Voted::decode_exact(reply).map(|voted| voted.at)
             }
-            Post::Evidence { .. } | Post::Alive => {
+            Post::Evidence(_) | Post::Alive => {
                 Recorded::decode_exact(reply).map(|recorded| recorded.at)
             }
         }
@@ -598,17 +588,7 @@ fn follow<L: Control>(
                         Vote::Nack => Post::Nack { epoch, signature },
                     }
                 }
-                Event::Evidence {
-                    index,
-                    message,
-                    signature,
-                    attached,
-                } => Post::Evidence {
-                    index,
-                    message,
-                    signature,
-                    attached,
-                },
+                Event::Evidence(evidence) => Post::Evidence(evidence),
                 Event::Alive => {
                     pass.alive = true;
                     pass.restore = group
@@ -645,8 +625,8 @@ fn follow<L: Control>(
                     pass.posts += 1;
                 }
                 (Ok(None), _) => {}
-                (Err(SyncError::Refused(_)), Post::Evidence { index, .. }) => {
-                    group.evidence_refused(*index)?;
+                (Err(SyncError::Refused(_)), Post::Evidence(evidence)) => {
+                    group.evidence_refused(evidence.index)?;
                 }
                 (Err(error), _) => return Err(error),
             }

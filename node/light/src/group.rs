@@ -225,15 +225,9 @@ pub enum Event {
         vote: Vote,
         message: Vec<u8>,
     },
-    /// Post the evidence of this device's admin call at `index`, under its
-    /// sync key, with what rides beside it. Given again until the log holds
-    /// it.
-    Evidence {
-        index: u64,
-        message: Vec<u8>,
-        signature: [u8; 64],
-        attached: Attached,
-    },
+    /// Post the evidence of an admin call of this device's, under its sync
+    /// key. Given again until the log holds it.
+    Evidence(Evidence),
     /// Post `alive` under the sync key: a restore is pending, which
     /// asserts every device lost. Given again until the log cancels it.
     Alive,
@@ -254,6 +248,26 @@ pub enum Event {
     /// the space.
     Left,
     Alarm(Alarm),
+}
+
+/// The evidence of an admin call: what its signer posts once the agent
+/// took it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Evidence {
+    /// The call's log index.
+    pub index: u64,
+    /// The call as its key signed it.
+    pub message: Vec<u8>,
+    pub signature: [u8; 64],
+    pub attached: Attached,
+}
+
+impl Evidence {
+    /// The arguments of `Personal::evidence`.
+    pub fn arguments(&self) -> Vec<u8> {
+        let signed = (self.signature, self.attached.clone());
+        ((self.index, self.message.clone()), signed).encode()
+    }
 }
 
 /// A commit this device made, held: what its admin call carries; its `R2`,
@@ -1106,20 +1120,14 @@ impl DeviceGroup {
 
     /// This device's admin call of `method` with `arguments` (its place
     /// aside) that the log holds open with its evidence still to post: one
-    /// whose answer was lost. Its log index, its batch time, and the
-    /// message and signature its evidence carries.
-    pub fn taken(
-        &self,
-        method: MethodId,
-        arguments: &[u8],
-    ) -> Option<(u64, u64, Vec<u8>, [u8; 64])> {
+    /// whose answer was lost. Its batch time, and that evidence.
+    pub fn taken(&self, method: MethodId, arguments: &[u8]) -> Option<(u64, Evidence)> {
         self.state.sent.iter().find_map(|sent| {
-            let index = sent.index?;
+            let evidence = sent.evidence()?;
             let signed = CallMessage::parse(&sent.message)?;
             let (_, unplaced) = Place::split(&signed.arguments)?;
-            let call = self.state.call_at(index)?;
-            (signed.method == method && unplaced == arguments)
-                .then(|| (index, call.at, sent.message.clone(), sent.signature))
+            let call = self.state.call_at(evidence.index)?;
+            (signed.method == method && unplaced == arguments).then_some((call.at, evidence))
         })
     }
 
@@ -1543,21 +1551,12 @@ impl DeviceGroup {
     /// `index`: the evidence to post, which [`DeviceGroup::follow`] gives
     /// again until the log holds it (and finds by itself in the log after
     /// a crash).
-    pub fn called_commit(&mut self, index: u64) -> Result<Event, GroupError> {
+    pub fn called_commit(&mut self, index: u64) -> Result<Evidence, GroupError> {
         let own = self.state.own.as_mut().ok_or(GroupError::NoCommit)?;
-        let (message, signature) = own.signed.clone().ok_or(GroupError::NoCommit)?;
+        let evidence = own.evidence(index).ok_or(GroupError::NoCommit)?;
         own.index = Some(index);
-        let attached = Attached {
-            welcome: own.welcome.clone(),
-            r2: own.r2,
-        };
         self.mls.write(rows(&self.state, None))?;
-        Ok(Event::Evidence {
-            index,
-            message,
-            signature,
-            attached,
-        })
+        Ok(evidence)
     }
 
     /// The agent refused this device's held commit's call (`EpochTaken`,
