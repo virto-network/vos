@@ -1,12 +1,15 @@
 //! `#[messages]`: a message type per handler, the dispatcher, the schema
 //! and the attestable methods' entries.
 
+use std::collections::BTreeMap;
+
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::{format_ident, quote};
+use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{
-    Attribute, Error, Expr, ExprLit, FnArg, Ident, ImplItem, ImplItemFn, ItemImpl, Lit, Meta, Pat,
-    PathArguments, ReturnType, Type,
+    Attribute, Error, Expr, ExprLit, FnArg, Ident, ImplItem, ImplItemFn, ItemImpl, Lit, LitStr,
+    Meta, Pat, PathArguments, ReturnType, Type,
 };
 use vos_agent_abi::abi::Kind;
 use vos_agent_abi::ids::MethodId;
@@ -24,6 +27,8 @@ use options::*;
 
 struct Handler {
     method: ImplItemFn,
+    /// Its name in the schema, which its id and its entries derive from:
+    /// its function's, or the one `name = "..."` gives.
     name: String,
     id: u32,
     kind: Kind,
@@ -40,6 +45,16 @@ struct Handler {
 }
 
 impl Handler {
+    /// Its function's name.
+    fn function(&self) -> String {
+        self.method.sig.ident.unraw().to_string()
+    }
+
+    /// Its message type's name, after its function's.
+    fn message(&self) -> Ident {
+        format_ident!("{}", upper_camel(&self.function()))
+    }
+
     /// Its arguments' names.
     fn names(&self) -> Vec<&Ident> {
         self.arguments.iter().map(|(name, _)| name).collect()
@@ -79,15 +94,15 @@ fn handler(
     marked: Option<Kind>,
     ids: &mut Ids,
 ) -> syn::Result<Handler> {
-    let name = method.sig.ident.to_string();
     let mut options = msg_options(attribute)?;
+    let function = method.sig.ident.unraw().to_string();
+    let name = options.name.take().unwrap_or(function);
     if marked == Some(Kind::Attestable)
         && (options.role.is_some() || options.linearizable.is_some())
     {
         return Err(Error::new(
             attribute.span(),
-            "an #[attestable] method takes `gas = N`, `venue_bound` and `device` alone: it has \
-             no caller",
+            "an #[attestable] method takes no `role` and is not `linearizable`: it has no caller",
         ));
     }
     if let (Some(span), Some(_)) = (options.device_kernel, options.venue_bound) {
@@ -420,12 +435,11 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
     input.items = items;
     // A `proven = k` guard names this chip's device kernel `k`, or a stock
     // kernel; its handler takes the kernel's claim first.
-    let devices: Vec<String> = handlers
+    let devices: BTreeMap<String, String> = handlers
         .iter()
         .filter(|handler| handler.kind == Kind::Device)
-        .map(|handler| handler.name.clone())
+        .map(|handler| (handler.function(), handler.name.clone()))
         .collect();
-    let devices: Vec<&str> = devices.iter().map(String::as_str).collect();
     for handler in &mut handlers {
         let Some((kernel, span)) = handler.options.proven.take() else {
             continue;
@@ -450,7 +464,7 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<String>) -> syn:
         chip: &chip,
         own: handlers
             .iter()
-            .map(|handler| upper_camel(&handler.name))
+            .map(|handler| handler.message().to_string())
             .collect(),
     };
     let mut generated = Generated {
@@ -597,7 +611,7 @@ impl Generated {
     /// or its attestable entry.
     fn add(&mut self, handler: &Handler, outside: &Outside, view: &Ident, module: &Ident) {
         let chip = outside.chip;
-        let message = format_ident!("{}", upper_camel(&handler.name));
+        let message = handler.message();
         let id = handler.id;
         let reply = outside.named(&handler.reply);
         let venue = handler

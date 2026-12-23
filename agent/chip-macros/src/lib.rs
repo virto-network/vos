@@ -112,6 +112,10 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// - **The module** imports its parent's names, and a handler's types
 ///   resolve as they do beside the impl: a `balance` handler replies with
 ///   the chip's `Balance`, though its message is a `Balance` too.
+/// - **Names:** a method's id, its schema entry and its kernel's symbol
+///   derive from its function's name, or from `name = "..."`, which
+///   `#[msg]`, `#[workflow]` and `#[attestable]` all take: a function is
+///   renamed, and callers still name the method as they did.
 /// - **Workflows** are routed in the chip's program as handlers are. A
 ///   `#[workflow]` takes no `self`: `ctx: &mut Workflow<Self>` if it uses
 ///   one, then its arguments.

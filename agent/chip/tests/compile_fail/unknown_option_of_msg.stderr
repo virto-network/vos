@@ -1,0 +1,5 @@
+error: expected `name = "..."`, `role = "..."`, `gas = N`, `linearizable`, `merge`, `credential = ...`, `once` or `proven = k`
+  --> tests/compile_fail/unknown_option_of_msg.rs:10:11
+   |
+10 |     #[msg(rolle = "Member")]
+   |           ^^^^^

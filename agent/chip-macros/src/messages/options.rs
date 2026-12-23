@@ -5,9 +5,12 @@ use super::*;
 /// A handler's options, from `#[msg(role = "...", gas = N, linearizable)]`
 /// or `#[msg(merge, gas = N)]`,
 /// or an attestable method's, from `#[attestable(gas = N, venue_bound,
-/// device, reference = path, headroom = k)]`.
+/// device, reference = path, headroom = k)]`; and any method's
+/// `name = "..."`.
 #[derive(Default)]
 pub(super) struct Options {
+    /// Its name in the schema, when not its function's.
+    pub(super) name: Option<String>,
     pub(super) role: Option<String>,
     pub(super) gas: Option<u64>,
     /// A query that always reads after a read index.
@@ -33,6 +36,21 @@ pub(super) struct Options {
     pub(super) once: Option<Span>,
     /// A merge handler, `merge`.
     pub(super) merge: Option<Span>,
+}
+
+/// The options each attribute takes.
+fn taken(attribute: &Attribute) -> &'static str {
+    match mark(attribute) {
+        Some(Kind::Attestable) => {
+            "expected `name = \"...\"`, `gas = N`, `venue_bound`, `device`, `reference = path` \
+             or `headroom = k`"
+        }
+        Some(_) => "expected `name = \"...\"`, `role = \"...\"` or `gas = N`",
+        None => {
+            "expected `name = \"...\"`, `role = \"...\"`, `gas = N`, `linearizable`, `merge`, \
+             `credential = ...`, `once` or `proven = k`"
+        }
+    }
 }
 
 /// `Auth("name")` or `Owner`, a guard's value.
@@ -70,7 +88,21 @@ pub(super) fn msg_options(attribute: &Attribute) -> syn::Result<Options> {
     let mut options = Options::default();
     if let Meta::List(_) = attribute.meta {
         attribute.parse_nested_meta(|meta| {
-            if meta.path.is_ident("role") {
+            if meta.path.is_ident("name") {
+                if options.name.is_some() {
+                    return Err(meta.error("`name = \"...\"` given twice"));
+                }
+                let name = meta.value()?.parse::<LitStr>()?;
+                // A function's name, which is a keyword's without its `r#`.
+                let function = name.parse_with(Ident::parse_any);
+                if !function.is_ok_and(|function| function.unraw() == name.value()) {
+                    return Err(Error::new(
+                        name.span(),
+                        "a method's name is an identifier, as a function's",
+                    ));
+                }
+                options.name = Some(name.value());
+            } else if meta.path.is_ident("role") {
                 options.role = Some(string_arg(&meta)?);
             } else if meta.path.is_ident("linearizable") {
                 options.linearizable = Some(meta.path.span());
@@ -130,11 +162,7 @@ pub(super) fn msg_options(attribute: &Attribute) -> syn::Result<Options> {
                 };
                 options.gas = Some(value.base10_parse()?);
             } else {
-                return Err(meta.error(
-                    "expected `role = \"...\"`, `gas = N`, `linearizable`, `merge`, \
-                     `venue_bound`, `device`, `reference = path`, `headroom = k`, \
-                     `credential = ...`, `proven = k` or `once`",
-                ));
+                return Err(meta.error(taken(attribute)));
             }
             Ok(())
         })?;
@@ -187,12 +215,17 @@ pub(super) fn guard(options: &mut Options, kind: Kind) -> syn::Result<()> {
 }
 
 /// The guard `proven = kernel` names, given `devices`, this chip's device
-/// kernels by name: this chip's kernel of that name. A stock kernel's
-/// guard is `credential = Auth("name")` or `credential = Owner`.
-pub(super) fn resolve(kernel: &str, span: Span, devices: &[&str]) -> syn::Result<CredentialGuard> {
-    if devices.contains(&kernel) {
+/// kernels' names by their functions': this chip's kernel of that
+/// function. A stock kernel's guard is `credential = Auth("name")` or
+/// `credential = Owner`.
+pub(super) fn resolve(
+    kernel: &str,
+    span: Span,
+    devices: &BTreeMap<String, String>,
+) -> syn::Result<CredentialGuard> {
+    if let Some(name) = devices.get(kernel) {
         return Ok(CredentialGuard::Kernel {
-            name: kernel.as_bytes().to_vec(),
+            name: name.as_bytes().to_vec(),
         });
     }
     match kernel {
@@ -224,5 +257,26 @@ pub(super) fn mark(attribute: &Attribute) -> Option<Kind> {
         Some(Kind::Workflow)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_methods_name_is_one_a_function_could_have() {
+        let named = |name: &str| {
+            let attribute = syn::parse_quote!(#[msg(name = #name)]);
+            msg_options(&attribute).map(|options| options.name)
+        };
+        for name in ["order", "place_order", "return"] {
+            assert_eq!(named(name).expect(name).as_deref(), Some(name));
+        }
+        for name in ["", " order", "order ", "place-order", "r#return", "1st"] {
+            assert!(named(name).is_err(), "{name:?}");
+        }
+        let twice = syn::parse_quote!(#[msg(name = "a", name = "b")]);
+        assert!(msg_options(&twice).is_err());
     }
 }

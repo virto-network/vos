@@ -26,16 +26,22 @@ impl Ids {
             return Err(Error::new(
                 span,
                 format!(
-                    "{} `{name}` derives the reserved id 0; name it explicitly",
+                    "{} `{name}` derives the reserved id 0: name it `name = \"...\"`",
                     self.what
                 ),
             ));
         }
         if let Some(other) = self.seen.insert(id, name.to_owned()) {
+            if other == name {
+                return Err(Error::new(
+                    span,
+                    format!("two {}s of the name `{name}`", self.what),
+                ));
+            }
             return Err(Error::new(
                 span,
                 format!(
-                    "{} `{name}` derives the same id as `{other}`; name one explicitly",
+                    "{} `{name}` derives the same id as `{other}`: name one `name = \"...\"`",
                     self.what
                 ),
             ));

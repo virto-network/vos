@@ -90,3 +90,91 @@ fn a_messages_types_are_those_its_handler_names() {
         first: (transfer(), 0),
     });
 }
+
+mod shop {
+    use vos_chip::prelude::*;
+
+    #[chip]
+    pub struct Shop {
+        orders: Cell<u64>,
+    }
+
+    #[messages(module = "messages")]
+    impl Shop {
+        #[msg(name = "order")]
+        pub fn place_order(&mut self) {}
+
+        #[msg(proven = proven_age, name = "buy_restricted")]
+        pub fn buy(&mut self, age: u32) {
+            let _ = age;
+        }
+
+        #[attestable(device, reference = reference, name = "age")]
+        pub fn proven_age(#[public] age: u32) {
+            let _ = age;
+        }
+
+        #[attestable(name = "sum")]
+        pub fn total(of: Vec<u64>) -> u64 {
+            of.iter().sum()
+        }
+
+        #[workflow(name = "ship")]
+        pub async fn shipping() {}
+
+        #[msg]
+        pub fn r#return(&mut self) {}
+    }
+
+    fn reference() -> messages::ProvenAge {
+        messages::ProvenAge { age: 18 }
+    }
+}
+
+/// A method's name is its id's, its schema's and its guard's; its message
+/// is named after its function.
+#[test]
+fn a_method_is_known_by_the_name_it_is_given() {
+    use shop::messages::{ATTESTABLES, PlaceOrder, Return, SCHEMA, Shipping, Total, dispatch};
+    use vos_chip::abi::Kind;
+    use vos_chip::context::AttestableMethod;
+    use vos_chip::schema::{CredentialGuard, Schema};
+
+    let _: fn(u32) = dispatch;
+    assert_eq!(<PlaceOrder as Method>::ID, vos_chip::method_id!("order"));
+    assert_eq!(<Return as Method>::ID, vos_chip::method_id!("return"));
+    assert_eq!(<Total as AttestableMethod>::ID, vos_chip::method_id!("sum"));
+    assert_eq!(
+        <Shipping as WorkflowMethod>::ID,
+        vos_chip::method_id!("ship")
+    );
+
+    let rows = ATTESTABLES.map(|row| row.method as u32);
+    let (sum, age) = (vos_chip::method_id!("sum"), vos_chip::method_id!("age"));
+    assert_eq!(
+        rows,
+        [age, age, sum],
+        "a device kernel's reference follows it"
+    );
+
+    let schema = Schema::read(&SCHEMA).unwrap();
+    let names: Vec<_> = schema
+        .methods
+        .iter()
+        .map(|method| (core::str::from_utf8(&method.name).unwrap(), method.kind))
+        .collect();
+    let listed = [
+        ("order", Kind::Command),
+        ("buy_restricted", Kind::Command),
+        ("age", Kind::Device),
+        ("sum", Kind::Attestable),
+        ("ship", Kind::Workflow),
+        ("return", Kind::Command),
+    ];
+    assert_eq!(names, listed);
+    let guard = schema.methods[1].credential.as_deref();
+    let age = CredentialGuard::Kernel {
+        name: b"age".to_vec(),
+    };
+    assert_eq!(guard, Some(&age));
+}
