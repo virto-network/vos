@@ -294,8 +294,9 @@ fn a_phone_whose_removal_is_pending_pairs_no_more_than_a_live_one() {
 /// the removals the light node voices, which the agent takes only when
 /// they are exactly its live set's (`check_removals`). A device still on
 /// probation when the regroup opens and one paired while it is open are
-/// both out once it matures; the regrouper's commit takes, and it alone
-/// stays in the set.
+/// both out once it matures; the regrouper's commit takes, naming neither
+/// as one to revoke elsewhere (they pair again), and it alone stays in the
+/// set.
 #[test]
 fn a_regroup_removes_what_the_agent_removes() {
     let world = world();
@@ -313,7 +314,7 @@ fn a_regroup_removes_what_the_agent_removes() {
     let added = first.pair(&late);
     assert_ne!(added, on_probation);
     after(suite().operation_delay_ms);
-    first.space.update(&first.phone).unwrap();
+    assert_eq!(first.space.update(&first.phone).unwrap(), [0; 0]);
     let devices = first.space.devices().unwrap();
     for device in &devices {
         if device.me {
