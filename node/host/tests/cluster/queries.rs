@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use vos_api::Kind;
-use vos_checker::calls::{Total, done, signed_query};
-use vos_checker::hooks::Gate;
 use vos_node::client::{Target, agent_info, naming, send_within};
+use vos_node_testkit::calls::{Total, done, signed_query};
+use vos_node_testkit::hooks::Gate;
 use vos_wire::ingress::{Consistency, Response};
 
 use crate::common::{COUNTER, Cluster};

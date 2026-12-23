@@ -22,8 +22,8 @@ use vos_agent_abi::keys;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::vos_anchor::MAX_LENGTH_MS;
 use vos_agent_abi::{Decode, Encode, WindowClock};
-use vos_checker::stays;
 use vos_node::roots::{self, CutProof, ReadRow};
+use vos_node_testkit::waits::stays;
 use vos_tree::{Blake2b, Hash};
 use vos_venue::VenueClient;
 
@@ -209,7 +209,7 @@ fn a_leaders_clock_jumping_ahead_cuts_every_window_it_passes_at_one_version() {
         });
     }
     let mark: u64 =
-        vos_checker::applied(node.probes().store(), agent, &keys::batch_time()).unwrap();
+        vos_node_testkit::rows::applied(node.probes().store(), agent, &keys::batch_time()).unwrap();
     assert!(mark >= ahead, "the mark at the leader's clock");
     cluster.offsets[usize::from(leader) - 1].store(0, Ordering::SeqCst);
     stays("nothing more", Duration::from_secs(1), || {
@@ -217,7 +217,7 @@ fn a_leaders_clock_jumping_ahead_cuts_every_window_it_passes_at_one_version() {
     });
     for number in 1..=3 {
         assert_eq!(cuts(cluster.node(number), agent), jumped, "nothing more");
-        let held: u64 = vos_checker::applied(
+        let held: u64 = vos_node_testkit::rows::applied(
             cluster.node(number).probes().store(),
             agent,
             &keys::batch_time(),
@@ -431,8 +431,11 @@ fn a_read_at_a_cut_is_served_by_its_leader() {
     let node = cluster.node(leader);
     let mut ended = None;
     wait_until("the read is served and its workflow ends", || {
-        let record: Option<vos_agent_abi::records::Workflow> =
-            vos_checker::applied(node.probes().store(), agent, &keys::workflow(id.workflow));
+        let record: Option<vos_agent_abi::records::Workflow> = vos_node_testkit::rows::applied(
+            node.probes().store(),
+            agent,
+            &keys::workflow(id.workflow),
+        );
         ended = record.and_then(|record| match record.state {
             vos_agent_abi::records::WorkflowState::Ended(outcome) => Some(outcome),
             _ => None,

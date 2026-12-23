@@ -18,7 +18,6 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_api::{Framing, Kind, Mark, marked};
-use vos_checker::programs::program_elf;
 use vos_credential_book::wire::DeviceHandle;
 use vos_credentials::wire::{CredentialError, Open, Path};
 use vos_homes::wire::HomesError;
@@ -34,6 +33,7 @@ use vos_personal::wire::{
     AdminClass, Attached, Attestation, Body, Candidacy, Entry, InboxItem, NewDevice, Overview,
     PersonalError, Place, Policy, Recorded, Vote,
 };
+use vos_testkit::programs::program_elf;
 use vos_wire::ingress::{Call as Signed, Response};
 
 use crate::harness::{NODES, OPERATOR_SEED, answer, assert_done, witness};
@@ -532,7 +532,7 @@ pub(crate) fn leave(sockets: &mut Sockets, personal: Personal, signer: &mut Sign
 
 /// Wait until `done`, a second at most between tries, for a minute.
 pub(crate) fn wait(what: &str, mut done: impl FnMut() -> bool) {
-    vos_checker::wait_until(what, Duration::from_secs(60), || {
+    vos_node_testkit::waits::wait_until(what, Duration::from_secs(60), || {
         let ok = done();
         if !ok {
             std::thread::sleep(Duration::from_millis(200));

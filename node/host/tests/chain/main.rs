@@ -17,7 +17,7 @@
 //!   service (`0x4`): a venue judges rooted statements alone. Then the
 //!   chain's clock moves past `MaxRootAge` and the first statement,
 //!   replayed, is refused as unanchored (`0x5`).
-//! - **The carrier audit** (`vos_checker::carriers`) over the whole run:
+//! - **The carrier audit** (`vos_carrier_audit`) over the whole run:
 //!   what each venue's client was asked to send, every work package the
 //!   JAM clients sent with its extrinsics and work report, the mock's
 //!   signed extrinsics, both venues' anchor chains, the testnet's log and

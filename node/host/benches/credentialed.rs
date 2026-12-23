@@ -47,11 +47,11 @@ use rayon::prelude::*;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Encode, SpaceId, WindowClock};
-use vos_checker::calls::installed;
-use vos_checker::programs::{Programs, chip, method, package, program, program_elf};
 use vos_light::{Call, DeviceProgram, Prover, ProverConfig, Threads};
 use vos_node::client::{self, Client, ClientError, Operator, Target};
 use vos_node::{Config, Node};
+use vos_node_testkit::calls::installed;
+use vos_testkit::programs::{Programs, chip, method, package, program, program_elf};
 use vos_wire::ingress::{CredentialRefusal, Credentialed, Rejection, Response, Stage};
 
 const PAYMENTS: InstanceId = InstanceId(2);
@@ -95,7 +95,8 @@ fn start(executors: usize) -> Served {
     let programs = Programs::load();
     let dir = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
     let contact = "http://node-1".to_string();
-    let space = vos_checker::spaces::space(&programs.agent, &[dir.path()], |_| contact.clone());
+    let space =
+        vos_node_testkit::spaces::space(&programs.agent, &[dir.path()], |_| contact.clone());
     let genesis = space
         .found(WindowClock::DEFAULT, vos_node::wall_clock(), [3; 16])
         .unwrap();
@@ -103,7 +104,7 @@ fn start(executors: usize) -> Served {
     let id = space.id();
     let key = SigningKey::from_bytes(&OPERATOR);
     let operator_key = key.verifying_key().to_bytes();
-    let node = vos_checker::spaces::open_node(1, dir.path(), || {
+    let node = vos_node_testkit::spaces::open_node(1, dir.path(), || {
         let mut config = Config::new(programs.agent.clone());
         config.executors = executors;
         config.space = Some(space.clone());
@@ -124,7 +125,7 @@ fn start(executors: usize) -> Served {
         installed(smol::block_on(node.install(
             agent,
             CREDENTIALS,
-            &std::fs::read(vos_checker::programs::program_elf("vos-credentials")).unwrap(),
+            &std::fs::read(vos_testkit::programs::program_elf("vos-credentials")).unwrap(),
             vec![(b"registrar".to_vec(), 1)],
         )));
         installed(smol::block_on(node.install(
@@ -217,7 +218,7 @@ impl Reached {
 
     fn made(&self, count: usize, expires_ms: u64) -> Vec<(AgentId, Credentialed)> {
         let transfer = method(&program("vos-payments"), "transfer");
-        let elf = std::fs::read(vos_checker::programs::program_elf("vos-credentials")).unwrap();
+        let elf = std::fs::read(vos_testkit::programs::program_elf("vos-credentials")).unwrap();
         let owner = vos_light::release::device(&elf, "owner").expect("the stock owner kernel");
         let program = DeviceProgram::from_release(&owner).expect("its program");
         let secret = secret();

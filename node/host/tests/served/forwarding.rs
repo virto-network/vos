@@ -11,10 +11,11 @@ use vos_agent_abi::ids::{AgentId, MethodId, Session};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, keys};
 use vos_api::Kind;
-use vos_checker::calls::{Total, install_at_leader, signed_query};
-use vos_checker::programs::{chip, method, package};
-use vos_checker::{ANSWERED, COUNTER, Nodes, wait_until};
 use vos_node::client::{Client, naming, send_within, signed_call};
+use vos_node_testkit::calls::{Total, install_at_leader, signed_query};
+use vos_node_testkit::exactly_once::{ANSWERED, COUNTER, Nodes};
+use vos_node_testkit::waits::wait_until;
+use vos_testkit::programs::{chip, method, package};
 use vos_wire::ingress::{Call, Consistency, Rejection, Response};
 use vos_wire::peer::NodeNumber;
 
@@ -159,7 +160,8 @@ fn a_leader_whose_clock_trails_times_its_batches_at_the_agents() {
         .with_routes(cluster.routes());
     let batch_time = || {
         let node = cluster.node(leader).unwrap();
-        vos_checker::applied::<u64>(node.probes().store(), agent, &keys::batch_time()).unwrap()
+        vos_node_testkit::rows::applied::<u64>(node.probes().store(), agent, &keys::batch_time())
+            .unwrap()
     };
     let offset = &cluster.slot(leader).offset;
     offset.store(30_000, Ordering::SeqCst);

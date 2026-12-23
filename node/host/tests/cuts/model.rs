@@ -317,7 +317,7 @@ pub fn scan(snapshot: &Snapshot, prefix: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
 
 /// The cuts the agent recorded: each window's cut version.
 pub fn cuts(snapshot: &Snapshot) -> BTreeMap<u64, u64> {
-    vos_checker::cuts(snapshot, AGENT)
+    vos_node_testkit::rows::cuts(snapshot, AGENT)
 }
 
 /// The pending requests the agent holds: each request's window and read.
@@ -348,7 +348,7 @@ pub fn undos(snapshot: &Snapshot) -> BTreeMap<(u64, Vec<u8>), Vec<u8>> {
 
 /// The agent's replicated rows ([`keys::is_replicated`]).
 pub fn replicated(snapshot: &Snapshot) -> Vec<(Vec<u8>, Vec<u8>)> {
-    vos_checker::replicated(snapshot, AGENT)
+    vos_node_testkit::rows::replicated(snapshot, AGENT)
 }
 
 /// Version `version`'s committed writes: `count` of them over `keys` keys

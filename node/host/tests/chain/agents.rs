@@ -18,7 +18,7 @@ use vos_agent_abi::Encode;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, RequestId, Session};
 use vos_agent_abi::result::{Attest, Outcome, Step};
 use vos_agent_abi::vos_anchor::VenueId;
-use vos_checker::programs::{chip, method};
+use vos_testkit::programs::{chip, method};
 use vos_tree::{Blake2b, Hasher};
 use vos_wire::batch::Request;
 use vos_wire::peer::NodeNumber;

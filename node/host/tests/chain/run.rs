@@ -14,11 +14,12 @@ use vos_agent_abi::result::{Attest, Outcome};
 use vos_agent_abi::vos_anchor::{
     MAX_ROOT_AGE_MS, MIN_LENGTH_MS, RootKind, SpaceId, WindowClock, blake2b_256,
 };
-use vos_checker::carriers::{self, Canary, Frames, Logs, Tapped};
+use vos_carrier_audit::{self as carriers, Canary, Logs, Tapped};
 use vos_jam_dev::JamVenue;
 use vos_kreivo::KreivoVenue;
 use vos_node::{Config, Hooks};
 use vos_node_prover::Prover;
+use vos_node_testkit::hub::Frames;
 use vos_statement_service::item::Item;
 use vos_statement_service::state::{Outcome as Judged, keys as jam_keys};
 use vos_venue::vos_statement::{Refusal, Statement};
@@ -242,7 +243,7 @@ impl Run {
         register_at_jam(&jam_a, &at_jam, &mut record);
 
         let space = |venue, cluster: Cluster| {
-            let frames = carriers::tap_frames(&cluster.hub);
+            let frames = cluster.hub.frames();
             let id = cluster.space.id();
             let agents = Agents::install(&cluster);
             Space {
@@ -327,7 +328,7 @@ impl Run {
             .iter()
             .map(|(venue, asked)| self.stated(*venue, asked))
             .collect();
-        vos_checker::wait_until("every statement accepted", ACCEPTED_WITHIN, || {
+        vos_node_testkit::waits::wait_until("every statement accepted", ACCEPTED_WITHIN, || {
             let (kreivo, jam) = (self.kreivo_judged(), self.jam_a.recorded.judged());
             stated.iter().all(|stated| {
                 let judged = match stated.venue {
@@ -355,7 +356,7 @@ impl Run {
     fn stated(&self, venue: Venue, asked: &Asked) -> Stated {
         let cluster = &self.space(venue).cluster;
         let mut ended = None;
-        vos_checker::wait_until(
+        vos_node_testkit::waits::wait_until(
             &format!("{}'s read in window {} ends", asked.what, asked.window),
             READ_ENDS,
             || {
@@ -363,7 +364,7 @@ impl Run {
                     .running()
                     .filter(|(_, node)| node.applied(asked.agent).is_some())
                     .find_map(|(_, node)| {
-                        let record: Workflow = vos_checker::applied(
+                        let record: Workflow = vos_node_testkit::rows::applied(
                             node.probes().store(),
                             asked.agent,
                             &keys::workflow(asked.read.workflow),
@@ -510,7 +511,7 @@ impl Run {
         let statements = &self.jam_a.venue.statements;
         let latest = statements.now().unwrap();
         self.testnet.shift(PAST_MAX_ROOT_AGE);
-        vos_checker::wait_until(
+        vos_node_testkit::waits::wait_until(
             "the chain's clock past MaxRootAge",
             Duration::from_secs(120),
             || {
@@ -522,7 +523,7 @@ impl Run {
         // The chain skipped a day of epochs: its guarantors take packages
         // again once finality has caught up with it, a few slots on.
         let jumped = statements.now().unwrap();
-        vos_checker::wait_until(
+        vos_node_testkit::waits::wait_until(
             "five slots finalized past the clock's move",
             Duration::from_secs(180),
             || {
@@ -622,7 +623,7 @@ fn register_at_jam(jam: &Jam, cluster: &Cluster, record: &mut Record) {
     let start = jam.space(&id).unwrap().expect("registered").start;
     // The client reads the space on its own thread, as Kreivo's does:
     // its nodes replicate the representative once it lists their keys.
-    vos_checker::wait_until(
+    vos_node_testkit::waits::wait_until(
         "JAM a's client reads the registration",
         Duration::from_secs(60),
         || jam.status(&id) == Status::Active,

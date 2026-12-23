@@ -8,7 +8,7 @@ use vos_wire::ingress::{Rejection, Response};
 /// connection, its requests' answers each the node's.
 #[test]
 fn a_pool_over_quic_reaches_the_nodes_api() {
-    let programs = vos_checker::programs::Programs::load();
+    let programs = vos_testkit::programs::Programs::load();
     let dir = tempfile::tempdir().unwrap();
     let driver = [17u8; 32];
     let node =

@@ -1,11 +1,10 @@
 //! What takes a run's carriers: a venue's client ([`Tapped`]) and each
 //! venue's layout of what it is sent, the process's logs ([`Logs`]) and
-//! standard error ([`Stderr`]), the frames between the nodes
-//! ([`tap_frames`]), a node's files ([`directory`]), its store's rows
-//! ([`store`]) and what else it holds ([`node_carriers`]); and the run's
-//! [`Canary`] in its nodes' threads.
+//! standard error ([`Stderr`]), a node's files ([`directory`]), its
+//! store's rows ([`store`]) and what else it holds ([`node_carriers`]); and
+//! the run's [`Canary`] in its nodes' threads. The frames between the nodes
+//! are the network's to show: `vos_node_testkit::hub::Numbered::frames`.
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -22,7 +21,6 @@ use vos_venue::{AnchorOutcome, SubmitOutcome, VenueClient};
 use vos_wire::peer::NodeNumber;
 
 use super::{Audit, Reach, lock};
-use crate::hub::Numbered;
 
 /// A venue's client, every anchor and submission it is sent kept: the
 /// carriers a node sends its venue.
@@ -323,25 +321,6 @@ impl Hooks for Canary {
             tracing::trace!(canary = self.canary, "a node's thread");
         }
     }
-}
-
-/// Every frame between the nodes, by its destination and class.
-pub type Frames = Arc<Mutex<BTreeMap<(NodeNumber, String), Vec<u8>>>>;
-
-/// Every frame sent through `hub` from now on, kept by its destination and
-/// class.
-pub fn tap_frames(hub: &Numbered) -> Frames {
-    let frames = Frames::default();
-    let framed = Arc::clone(&frames);
-    hub.tap(Arc::new(move |_, to, class, frame| {
-        framed
-            .lock()
-            .unwrap()
-            .entry((to, vos_node::net::name(class).to_owned()))
-            .or_default()
-            .extend_from_slice(frame);
-    }));
-    frames
 }
 
 /// What node `number` holds, each a carrier that `reach`es: each of

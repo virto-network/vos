@@ -9,8 +9,8 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use vos_checker::programs::program_elf;
 use vos_pvm::perf_map;
+use vos_testkit::programs::program_elf;
 
 /// The agent kernel, linked, and its functions.
 fn agent() -> (Vec<u8>, Vec<(u32, String)>) {

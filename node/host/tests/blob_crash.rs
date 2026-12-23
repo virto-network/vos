@@ -28,13 +28,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use vos_agent_abi::ids::AgentId;
-use vos_checker::Random;
-use vos_checker::crash::{Round, Rounds, tear};
 use vos_node::NoHooks;
 use vos_node::blobs::{Blobs, Horizons, Keep, blob_ref};
 use vos_node::raft::recovery_cut;
 use vos_node::storage::{Change, StorageThread};
 use vos_node::store::{Fjall, LogEntry};
+use vos_testkit::Random;
+use vos_testkit::crash::{Round, Rounds, tear};
 
 const AGENT: AgentId = AgentId(1);
 /// Twelve rounds, the last six tearing a tail before reopening.

@@ -14,12 +14,12 @@ use ed25519_dalek::{Signature, Verifier};
 use vos_agent_abi::abi::Failure;
 use vos_agent_abi::ids::{Principal, derive_id};
 use vos_api::{Framing, Kind, Mark, marked};
-use vos_checker::programs::{package, program_package};
 use vos_node::client::{signed_call, signed_query};
 use vos_personal::wire::{
     AdminClass, Attached, Attestation, Body, Candidacy, Effect, Entry, Envelope, Header, Kit,
     KitEntry, KitKind, NewDevice, Overview, PersonalError, Place, Policy, Pushed, Recorded, Voted,
 };
+use vos_testkit::programs::{package, program_package};
 use vos_wire::ingress::{AdmissionRefusal, CallMessage, Rejection as Rejected};
 
 use super::api::{connect, receive};

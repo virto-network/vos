@@ -11,12 +11,12 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
 use vos_agent_abi::records::{Workflow, WorkflowState};
 use vos_agent_abi::result::{InputRef, Outcome, Run, Step, WorkResult, Write};
 use vos_agent_abi::{Decode, Encode, keys};
-use vos_checker::calls::{Ran, installed};
-use vos_checker::hooks::Holds;
-use vos_checker::programs::{derived, method, package};
 use vos_node::store::{EntryKind, PersistMode};
 use vos_node::{Node, Reply};
+use vos_node_testkit::calls::{Ran, installed};
+use vos_node_testkit::hooks::Holds;
 use vos_pvm::pool::CodeHash;
+use vos_testkit::programs::{derived, method, package};
 
 use crate::common::{ALICE, Cluster, compacting, log_start, retired, wait_until};
 
@@ -87,7 +87,7 @@ impl Shop {
 
 /// A workflow's record on `node`.
 fn record(node: &Node, agent: AgentId, workflow: WorkflowId) -> Option<Workflow> {
-    vos_checker::applied(node.probes().store(), agent, &keys::workflow(workflow))
+    vos_node_testkit::rows::applied(node.probes().store(), agent, &keys::workflow(workflow))
 }
 
 /// How long a workflow may take to end: its computations are long runs
@@ -97,7 +97,7 @@ const COMPUTING: Duration = Duration::from_secs(60);
 /// Wait until every replica holds `workflow` ended: its outcome.
 fn ended(cluster: &Cluster, agent: AgentId, workflow: WorkflowId) -> Outcome {
     let mut outcome = None;
-    vos_checker::wait_until("the workflow ends on every replica", COMPUTING, || {
+    vos_node_testkit::waits::wait_until("the workflow ends on every replica", COMPUTING, || {
         let ends: Vec<Option<Outcome>> = cluster
             .running()
             .map(|(_, node)| match record(node, agent, workflow)?.state {
@@ -215,7 +215,7 @@ fn a_workflow_awaits_another_agent_and_pins_its_program_while_it_lives() {
     );
     // The ended saga released its pin: the living nap's alone holds it.
     let leader = cluster.node(cluster.leader(agent));
-    let pins = vos_checker::applied::<u64>(
+    let pins = vos_node_testkit::rows::applied::<u64>(
         leader.probes().store(),
         agent,
         &keys::workflow_pins(&program),
@@ -314,7 +314,7 @@ fn a_snapshot_carries_a_living_workflows_pin() {
     shop.upgrade(&cluster, agent);
     let program = record(cluster.node(leader), agent, nap).unwrap().program.0;
     for sequence in 2..=40 {
-        let added = vos_checker::calls::done(cluster.increment_at_leader(agent, sequence, 1));
+        let added = vos_node_testkit::calls::done(cluster.increment_at_leader(agent, sequence, 1));
         assert_eq!(added, sequence - 1);
     }
     cluster.compacted_past(agent, 20);

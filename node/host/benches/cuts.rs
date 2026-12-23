@@ -22,8 +22,8 @@
 use std::time::{Duration, Instant};
 
 use vos_agent_abi::Encode;
-use vos_checker::Random;
 use vos_node::roots;
+use vos_testkit::Random;
 
 #[path = "../tests/cuts/model.rs"]
 mod model;

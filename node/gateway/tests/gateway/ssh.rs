@@ -18,13 +18,13 @@ use russh::{ChannelMsg, client};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 use vos_agent_abi::{Decode, Encode};
 use vos_api::{FRAME_ERROR, FrameError, Framing, Kind, frame};
-use vos_checker::programs::Programs;
 use vos_gateway::Gateway;
 use vos_gateway::limits::{Limits, PerAddress};
 use vos_gateway::ssh::Port;
 use vos_gateway::upstream::{Address, Upstream};
 use vos_node::Node;
 use vos_node::client::{Client, Operator, Target, signed_query};
+use vos_testkit::programs::Programs;
 use vos_wire::ingress::{Consistency, Rejection, Response};
 
 use super::{COUNTER, GATEWAY, OPERATOR, config};
@@ -77,11 +77,11 @@ impl Served {
             let Ok(Response::Created(agent)) = operator.create_agent(Vec::new()) else {
                 panic!("an agent")
             };
-            vos_checker::calls::installed(
+            vos_node_testkit::calls::installed(
                 operator
                     .install(
                         agent,
-                        &vos_checker::calls::install_of(COUNTER, &programs.counter_elf),
+                        &vos_node_testkit::calls::install_of(COUNTER, &programs.counter_elf),
                     )
                     .unwrap(),
             );
@@ -366,10 +366,10 @@ async fn the_relay_marks_each_frame_with_its_port() {
         let Ok(Response::Created(agent)) = operator.create_agent(Vec::new()) else {
             panic!("an agent")
         };
-        let elf = vos_checker::programs::package("gated");
-        vos_checker::calls::installed(
+        let elf = vos_testkit::programs::package("gated");
+        vos_node_testkit::calls::installed(
             operator
-                .install(agent, &vos_checker::calls::install_of(GATED, &elf))
+                .install(agent, &vos_node_testkit::calls::install_of(GATED, &elf))
                 .unwrap(),
         );
         let identity = Client::new(&target, SigningKey::from_bytes(&[1; 32]))
@@ -1026,10 +1026,10 @@ async fn the_onions_ssh_serves_the_screens_marked_onion_and_limited_per_circuit(
         let Ok(Response::Created(agent)) = operator.create_agent(Vec::new()) else {
             panic!("an agent")
         };
-        let elf = vos_checker::programs::package("gated");
-        vos_checker::calls::installed(
+        let elf = vos_testkit::programs::package("gated");
+        vos_node_testkit::calls::installed(
             operator
-                .install(agent, &vos_checker::calls::install_of(GATED, &elf))
+                .install(agent, &vos_node_testkit::calls::install_of(GATED, &elf))
                 .unwrap(),
         );
         let identity = Client::new(&target, SigningKey::from_bytes(&[1; 32]))

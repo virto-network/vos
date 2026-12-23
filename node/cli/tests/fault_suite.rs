@@ -1,7 +1,7 @@
 //! Exactly once across processes, through faults: five `vos node run`
 //! processes, six agents each on three of them and a few hundred idle
-//! ones, and two clients at each agent on the checker's model
-//! (`vos-checker`), while a seed picks the faults:
+//! ones, and two clients at each agent on the shared model
+//! (`vos_node_testkit::exactly_once`), while a seed picks the faults:
 //! - a node killed, often a leader, and restarted; a node paused;
 //! - a connection cut, a link cut, a node cut off, a link losing or
 //!   delaying datagrams;
@@ -35,13 +35,16 @@ use std::time::Duration;
 
 use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::keys;
-use vos_checker::processes::relay::Link;
-use vos_checker::processes::{Options, PROCESS_WAIT, Processes};
-use vos_checker::programs::package;
-use vos_checker::{
-    ANSWERED, COUNTER, Client, INBOX, Mode, Nodes, PAUSING, Random, SECOND, mark, wait_until,
-};
 use vos_node::store::Fjall;
+use vos_node_testkit::exactly_once::{
+    ANSWERED, COUNTER, Client, INBOX, Mode, Nodes, PAUSING, SECOND,
+};
+use vos_node_testkit::processes::relay::Link;
+use vos_node_testkit::processes::{Options, PROCESS_WAIT, Processes};
+use vos_node_testkit::rows::mark;
+use vos_node_testkit::waits::wait_until;
+use vos_testkit::Random;
+use vos_testkit::programs::package;
 use vos_wire::defaults;
 use vos_wire::ingress::{Consistency, Response, Unplaced};
 use vos_wire::peer::NodeNumber;
@@ -515,7 +518,7 @@ fn stores_agree(stores: &[(usize, &Fjall)], agent: AgentId, settled: u64) {
             (
                 *node,
                 raft.applied,
-                vos_checker::state_rows(&snapshot, agent),
+                vos_node_testkit::rows::state_rows(&snapshot, agent),
             )
         })
         .collect();
@@ -602,9 +605,13 @@ fn five_processes_apply_once_through_faults() {
         .collect();
     // At each agent, one client forwarding to the next agent's inbox and a
     // second incrementing a counter of its own.
-    let clients = vos_checker::clients(&agents, 2 * AGENTS as u8, methods, None, |bound| {
-        run.below(bound)
-    });
+    let clients = vos_node_testkit::exactly_once::clients(
+        &agents,
+        2 * AGENTS as u8,
+        methods,
+        None,
+        |bound| run.below(bound),
+    );
     let forwarding = &clients[..AGENTS];
     let done = AtomicBool::new(false);
     let sent: Vec<u64> = std::thread::scope(|scope| {

@@ -1,4 +1,4 @@
-//! The checker's exactly-once run with window cuts: windows of eight
+//! The exactly-once run with window cuts: windows of eight
 //! seconds, so a run crosses boundary after boundary through its
 //! failures (leaders stopped, nodes cut off, clocks jumping, snapshots
 //! installed), and a read's two windows to be served outlast what a
@@ -18,7 +18,7 @@
 //! against the representative's root at its cut, none refused by its
 //! kernel, and no request or proof is left on any replica.
 //!
-//! `CUTS_FULL` adds the workflows' tours, the checker loop's run;
+//! `CUTS_FULL` adds the workflows' tours, as a loop over seeds runs it;
 //! `EXACTLY_ONCE_SEED` picks the seed.
 
 use std::collections::BTreeMap;
@@ -32,17 +32,19 @@ use vos_agent_abi::keys::{self, Transform};
 use vos_agent_abi::records::unstored;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, WindowClock};
-use vos_checker::calls::install_at_leader;
-use vos_checker::programs::{chip, method, package, table_tag};
-use vos_checker::{ANSWERED, Mode, cuts, replicated, wait_until};
 use vos_node::roots;
 use vos_node::store::Snapshot;
 use vos_node::{Node, Reply};
+use vos_node_testkit::calls::install_at_leader;
+use vos_node_testkit::exactly_once::{ANSWERED, Mode};
+use vos_node_testkit::rows::{cuts, replicated};
+use vos_node_testkit::waits::wait_until;
+use vos_testkit::programs::{chip, method, package, table_tag};
 use vos_wire::batch::Request;
 
 use crate::exactly_once::{Alongside, exactly_once};
 use crate::harness::{Cluster, NODES};
-use vos_checker::rounds::Rounds;
+use vos_node_testkit::exactly_once::rounds::Rounds;
 
 /// Windows of eight seconds: no venue registers them, and none is asked to.
 const CLOCK: WindowClock = WindowClock {
@@ -261,7 +263,7 @@ impl Alongside for Cuts {
             || cluster.leading(representative),
             representative,
             vos_agent_abi::served::REPRESENTATIVE,
-            &vos_checker::programs::program_package("vos-representative"),
+            &vos_testkit::programs::program_package("vos-representative"),
         );
         *self.representative.lock().unwrap() = Some(representative);
     }
@@ -525,7 +527,7 @@ fn noted(snapshot: &Snapshot, agent: AgentId, tag: u64) -> Option<u32> {
 
 /// The exactly-once run with window cuts, its replicas' states equal
 /// though each holds its own undo rows. With `CUTS_FULL` set, the run
-/// tours workflows as well, as the checker loop runs it.
+/// tours workflows as well.
 #[test]
 fn cuts_apply_once_and_replicas_agree_through_failures() {
     let cuts = Cuts {

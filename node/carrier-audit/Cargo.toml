@@ -1,0 +1,41 @@
+[package]
+name = "vos-carrier-audit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The carrier audit: every byte a run gives out, searched for what must never leave the prover's role or a member's device."
+publish = false
+
+# vos-node's integration tests depend on this crate as on the nodes'
+# testkit, and under the same rule: never its own unit tests.
+[dependencies]
+# The nodes whose logs, results and stores it reads, the store's every row
+# among them.
+vos-node = { path = "../host", features = ["dump"] }
+# The prover's internals, which it searches for.
+vos-node-prover = { workspace = true }
+# The members' tree, for where a member sits in it.
+vos-credentials = { workspace = true }
+# The venues' encodings of what a node sends them: Kreivo's calls and the
+# JAM statements service's items.
+vos-venue = { workspace = true }
+vos-kreivo = { workspace = true }
+vos-statement-service = { workspace = true }
+vos-agent-abi = { workspace = true }
+vos-wire = { workspace = true }
+# The search: every needle in one pass over a carrier.
+aho-corasick = "1"
+# The hashes of private arguments: BLAKE3 beside the BLAKE2b-256 vos-wire
+# computes.
+blake3 = "1"
+# A member's device secret, derived apart from the device library.
+blake2 = "0.10"
+hex = "0.4"
+# The capture of standard error, and of every log line.
+libc = "0.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+
+[dev-dependencies]
+# A root laid out as postcard lays it out.
+postcard = { version = "1", features = ["alloc"] }

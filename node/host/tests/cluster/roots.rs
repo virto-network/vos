@@ -11,11 +11,11 @@ use vos_agent_abi::ids::{AgentId, MapId};
 use vos_agent_abi::keys;
 use vos_agent_abi::records::{unstored, unversioned};
 use vos_agent_abi::result::Write;
-use vos_checker::calls::done;
-use vos_checker::programs::table_tag;
 use vos_node::Node;
 use vos_node::roots::{self, AgentStore};
 use vos_node::store::PersistMode;
+use vos_node_testkit::calls::done;
+use vos_testkit::programs::table_tag;
 use vos_tree::{Blake2b, Hash, value_hash};
 use vos_wire::batch::Request;
 use vos_wire::peer::NodeNumber;
@@ -70,7 +70,7 @@ fn write(cluster: &Cluster, agent: AgentId, sequences: std::ops::RangeInclusive<
 
 /// The agent's state version on `node`.
 fn version(node: &Node, agent: AgentId) -> u64 {
-    vos_checker::applied(node.probes().store(), agent, &keys::version()).unwrap_or(0)
+    vos_node_testkit::rows::applied(node.probes().store(), agent, &keys::version()).unwrap_or(0)
 }
 
 /// The map's root on `node`, once built at the agent's version with no key

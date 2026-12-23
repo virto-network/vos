@@ -5,7 +5,7 @@ use std::process::Command;
 use std::sync::atomic::Ordering;
 
 use super::{PROCESS_WAIT, Processes, Running, read_log};
-use crate::wait_until;
+use crate::waits::wait_until;
 
 impl Processes {
     /// Pause node `number` (SIGSTOP).

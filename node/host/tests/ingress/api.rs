@@ -290,7 +290,7 @@ fn a_stale_socket_is_replaced_and_a_twin_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("twin.sock");
     served.node.serve_socket(&path, 0o600).unwrap();
-    let programs = vos_checker::programs::Programs::load();
+    let programs = vos_testkit::programs::Programs::load();
     let other_dir = tempfile::tempdir().unwrap();
     let other = Node::open(other_dir.path(), Config::new(programs.agent.clone())).unwrap();
     assert!(other.serve_socket(&path, 0o600).is_err(), "a twin");

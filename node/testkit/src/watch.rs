@@ -7,8 +7,8 @@
 //! each thread's state and, where `gdb` can attach, every thread's stack,
 //! then aborts the process, so a hang fails fast and says where it is.
 //!
-//! `VOS_CHECKER_WATCH=off` turns the watch off (a test held in a debugger
-//! waits as long as it is held), and `VOS_CHECKER_WATCH=nostacks` leaves
+//! `VOS_NODE_TESTKIT_WATCH=off` turns the watch off (a test held in a debugger
+//! waits as long as it is held), and `VOS_NODE_TESTKIT_WATCH=nostacks` leaves
 //! out the stacks.
 
 use std::collections::BTreeMap;
@@ -30,7 +30,7 @@ const EVERY: Duration = Duration::from_secs(1);
 /// bounds only a `gdb` that never attaches.
 const DUMP: Duration = Duration::from_secs(60);
 
-/// What `VOS_CHECKER_WATCH` asks of the watch, read once.
+/// What `VOS_NODE_TESTKIT_WATCH` asks of the watch, read once.
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     On,
@@ -40,11 +40,13 @@ enum Mode {
 
 fn mode() -> Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
-    *MODE.get_or_init(|| match std::env::var("VOS_CHECKER_WATCH").as_deref() {
-        Ok("off") => Mode::Off,
-        Ok("nostacks") => Mode::NoStacks,
-        _ => Mode::On,
-    })
+    *MODE.get_or_init(
+        || match std::env::var("VOS_NODE_TESTKIT_WATCH").as_deref() {
+            Ok("off") => Mode::Off,
+            Ok("nostacks") => Mode::NoStacks,
+            _ => Mode::On,
+        },
+    )
 }
 
 /// A wait in progress: the thread making it, what it waits for, since
@@ -87,7 +89,7 @@ fn start() {
     static WATCH: OnceLock<()> = OnceLock::new();
     WATCH.get_or_init(|| {
         std::thread::Builder::new()
-            .name("vos-checker-watch".into())
+            .name("testkit-watch".into())
             .spawn(watch)
             .expect("the watch starts");
     });
@@ -301,7 +303,7 @@ mod tests {
     use super::*;
 
     /// Set in the test binary run again as one hanging test alone.
-    const CHILD: &str = "VOS_CHECKER_WATCH_CHILD";
+    const CHILD: &str = "VOS_NODE_TESTKIT_WATCH_CHILD";
 
     /// Whether this run is the hanging one.
     fn hanging() -> bool {
@@ -314,7 +316,7 @@ mod tests {
         let child = Command::new(std::env::current_exe().unwrap())
             .args([test, "--exact", "--nocapture", "--test-threads=1"])
             .env(CHILD, "1")
-            .env("VOS_CHECKER_WATCH", "nostacks")
+            .env("VOS_NODE_TESTKIT_WATCH", "nostacks")
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()

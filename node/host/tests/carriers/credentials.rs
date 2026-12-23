@@ -8,7 +8,7 @@
 //! and a gateway relaying HTTP onto the API over QUIC. Then every carrier the run produced is searched for
 //! the member's secret, which only the device holds, and for where the
 //! member sits, which a proven call never carries
-//! ([`vos_checker::carriers`]).
+//! ([`vos_carrier_audit`]).
 //!
 //! The calls: auth sign-ins by the stock `auth` kernel, a replay
 //! (`Replayed`), a `once` vote and a second (`Once`), a proof cut by a
@@ -45,10 +45,7 @@ use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::result::{InputRef, Outcome, Step, WorkResult};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_api::{Event, FRAME_ERROR, Frame, FrameError, Framing, Kind as ApiKind, Reader};
-use vos_checker::Nodes;
-use vos_checker::carriers::{self, Audit, Kind, Logs, Reach};
-use vos_checker::processes::Front;
-use vos_checker::programs::{chip, chip_elf, method, program, program_elf};
+use vos_carrier_audit::{self as carriers, Audit, Kind, Logs, Reach};
 use vos_credentials::wire::{Path, Siblings};
 use vos_light::wire::{self, Answer};
 use vos_light::{
@@ -57,7 +54,10 @@ use vos_light::{
 };
 use vos_node::client::{self, Client, Target};
 use vos_node::store::EntryKind;
+use vos_node_testkit::exactly_once::Nodes;
+use vos_node_testkit::processes::Front;
 use vos_pvm_recursion::masked::{MaskRng, drawn_in};
+use vos_testkit::programs::{chip, chip_elf, method, program, program_elf};
 use vos_wire::credentials::{AuthClaim, scope};
 use vos_wire::ingress::{CredentialRefusal, Credentialed, Response};
 use vos_wire::peer::NodeNumber;
@@ -311,7 +311,7 @@ fn no_carrier_holds_a_members_device_secret_or_its_place() {
     let stderr = carriers::Stderr::capture(std::path::Path::new(env!("CARGO_TARGET_TMPDIR")));
     let logs = Logs::install();
     let founded = Founded::new();
-    let frames = carriers::tap_frames(&founded.cluster.hub);
+    let frames = founded.cluster.hub.frames();
     let agent = founded.agent;
     let leader = founded.cluster.leader(agent).unwrap();
     let at = leader % NODES + 1;
@@ -356,7 +356,7 @@ fn no_carrier_holds_a_members_device_secret_or_its_place() {
     // The follower answers from what it has applied: its feed read again
     // until its tree is at the leader's root.
     let mut keeper = TreeKeeper::new(member);
-    vos_checker::wait_until(
+    vos_node_testkit::waits::wait_until(
         "the follower's tree is at the leader's root",
         Duration::from_secs(60),
         || {
@@ -730,7 +730,7 @@ fn no_carrier_holds_a_members_device_secret_or_its_place() {
     assert!(applied >= 7, "the calls run, {applied} logged");
     for number in 1..=NODES {
         let node = founded.cluster.node(number).unwrap();
-        vos_checker::wait_until(
+        vos_node_testkit::waits::wait_until(
             "every replica applied the calls",
             Duration::from_secs(60),
             || credentialed_steps(&node, agent).len() >= applied,

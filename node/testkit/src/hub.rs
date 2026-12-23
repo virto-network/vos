@@ -1,7 +1,8 @@
 //! A space's nodes on one in-process hub, by node number: the hub names
 //! each endpoint by its key, and the space maps each number to its key.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use vnet::memory::{Endpoint, Hub};
@@ -13,6 +14,9 @@ use vos_wire::peer::NodeNumber;
 /// number: from (none for a key the space does not hold), to, its class
 /// and its bytes.
 pub type Tap = Arc<dyn Fn(Option<NodeNumber>, NodeNumber, Class, &[u8]) + Send + Sync>;
+
+/// Every frame between the nodes, by its destination and its class's name.
+pub type Frames = Arc<Mutex<BTreeMap<(NodeNumber, String), Vec<u8>>>>;
 
 /// A hub between a space's nodes, each named by its number.
 #[derive(Clone)]
@@ -114,8 +118,25 @@ impl Numbered {
         self.hub.set_classes(classes);
     }
 
+    /// Every frame sent from now on to the space's nodes, lost or not, kept
+    /// by its destination and class. It takes the hub's one
+    /// [tap](Self::tap): a later one ends it.
+    pub fn frames(&self) -> Frames {
+        let frames = Frames::default();
+        let framed = Arc::clone(&frames);
+        self.tap(Arc::new(move |_, to, class, frame| {
+            framed
+                .lock()
+                .unwrap()
+                .entry((to, vos_node::net::name(class).to_owned()))
+                .or_default()
+                .extend_from_slice(frame);
+        }));
+        frames
+    }
+
     /// Show every frame sent from now on to the space's nodes to `tap`,
-    /// lost or not.
+    /// lost or not, in place of the tap before it.
     pub fn tap(&self, tap: Tap) {
         let keys = self.keys.clone();
         let number = move |key: &NodeKey| {

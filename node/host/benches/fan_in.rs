@@ -41,12 +41,12 @@ use support::{count, cpu_ticks};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Encode, keys};
-use vos_checker::calls::installed;
-use vos_checker::programs::{Programs, method};
-use vos_checker::spaces::{open_node, space};
 use vos_node::net;
 use vos_node::peer::Refusal;
 use vos_node::{CallError, Config, Node, Peers, Reply};
+use vos_node_testkit::calls::installed;
+use vos_node_testkit::spaces::{open_node, space};
+use vos_testkit::programs::{Programs, method};
 use vos_wire::batch::Request;
 use vos_wire::ingress::Stats;
 use vos_wire::peer::NodeNumber;
@@ -101,7 +101,7 @@ struct Pair {
 
 /// A `u64` of `agent`'s applied state on `node`, 0 when absent.
 fn mark(node: &Node, agent: AgentId, key: &[u8]) -> u64 {
-    vos_checker::mark(node.probes().store(), agent, key)
+    vos_node_testkit::rows::mark(node.probes().store(), agent, key)
 }
 
 /// The messages `pair` sent, those its receiver applied, and those its

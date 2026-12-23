@@ -20,9 +20,9 @@ prover = ["vos-node-prover/prove"]
 # test-carriers`). No production build enables it.
 disclosing = ["prover", "vos-node-prover/disclosing"]
 # The tests' look inside a node: every row of the store
-# (`store::Fjall::dump`), for the carrier audit (`vos-checker`, a dev edge),
-# and the node's counters, storage and blobs (`Node::probes`). No production
-# build enables it (`just check-no-leaks`).
+# (`store::Fjall::dump`), for the carrier audit (`vos-carrier-audit`, a dev
+# edge), and the node's counters, storage and blobs (`Node::probes`). No
+# production build enables it (`just check-no-leaks`).
 dump = []
 # The end to end on chain (`just e2e-chain`): its test alone, against the
 # PolkaJam testnet the recipe starts. No production build enables it.
@@ -72,8 +72,9 @@ vos-homes = { workspace = true }
 vos-personal = { workspace = true }
 vos-credentials = { workspace = true }
 # Its integration tests only: never its unit tests, which build a second
-# vos-node the checker's types do not unify with.
-vos-checker = { path = "../checker" }
+# vos-node these crates' types do not unify with.
+vos-node-testkit = { path = "../testkit" }
+vos-carrier-audit = { path = "../carrier-audit" }
 # The home's keeper, making and upgrading a pool on the served cluster.
 vos-keeper = { path = "../../tools/keeper" }
 # The device library's requests and proofs, admitted by ingress end to end,

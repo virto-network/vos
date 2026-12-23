@@ -27,11 +27,11 @@ use vos_agent_abi::message::{Answer, Await, Body};
 use vos_agent_abi::records::{Workflow, WorkflowState};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Encode, keys};
-use vos_checker::calls::{done, installed};
-use vos_checker::percentiles;
-use vos_checker::programs::{Programs, method};
-use vos_checker::rounds::{ROUNDS, Rounds, Tour};
 use vos_node::{Config, Hooks, Node, Reply};
+use vos_node_testkit::calls::{done, installed};
+use vos_node_testkit::exactly_once::rounds::{ROUNDS, Rounds, Tour};
+use vos_node_testkit::samples::percentiles;
+use vos_testkit::programs::{Programs, method};
 use vos_wire::batch::{Batch, Message, Request};
 use vos_wire::ingress::Stats;
 
@@ -79,7 +79,7 @@ fn request(
 
 /// Workflow `id`'s state, as `node` applied it.
 fn state(node: &Node, agent: AgentId, id: WorkflowId) -> WorkflowState {
-    vos_checker::applied::<Workflow>(node.probes().store(), agent, &keys::workflow(id))
+    vos_node_testkit::rows::applied::<Workflow>(node.probes().store(), agent, &keys::workflow(id))
         .expect("the workflow's record")
         .state
 }

@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 use vos_agent_abi::ids::{AgentId, InstanceId, SessionId};
 use vos_agent_abi::keys;
 use vos_agent_abi::result::Write;
-use vos_checker::Random;
 use vos_node::store::{Fjall, HardState, LogEntry, PersistMode, Tuning};
+use vos_testkit::Random;
 use vos_wire::defaults::REPLY_WINDOW;
 
 mod support;

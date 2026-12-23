@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 use vnet::{ClassSpec, Classes};
 use vos_agent_abi::ids::AgentId;
-use vos_checker::calls::{Ran, done};
-use vos_checker::hooks::{FailNextSync, Gate};
 use vos_node::{CallError, net};
+use vos_node_testkit::calls::{Ran, done};
+use vos_node_testkit::hooks::{FailNextSync, Gate};
 use vos_wire::peer::NodeNumber;
 
 use crate::common::{COUNTER, Cluster, wait_until};

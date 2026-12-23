@@ -13,7 +13,7 @@ use vos_wire::peer::NodeNumber;
 
 use super::{Client, post};
 use crate::calls;
-use crate::model::{INBOX, Nodes};
+use crate::exactly_once::model::{INBOX, Nodes};
 
 impl Client {
     /// Read the counter until `done`, at every node in turn, by read index

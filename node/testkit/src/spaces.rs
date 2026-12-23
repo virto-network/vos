@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use vos_node::{Config, Node, Space, SpaceNode};
 use vos_wire::peer::NodeNumber;
 
-use crate::Random;
+use vos_testkit::Random;
 
 /// How long a test of nodes in one process waits for them to settle: a
 /// loaded host's leader may take most of 20 s to take calls.
@@ -22,7 +22,7 @@ pub const IN_PROCESS_WAIT: Duration = Duration::from_secs(30);
 /// them to settle.
 #[track_caller]
 pub fn wait_in_process(what: &str, done: impl FnMut() -> bool) {
-    crate::wait_until(what, IN_PROCESS_WAIT, done);
+    crate::waits::wait_until(what, IN_PROCESS_WAIT, done);
 }
 
 /// The key a node's first open at `dir` makes.

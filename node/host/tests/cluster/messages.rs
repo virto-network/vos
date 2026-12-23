@@ -16,11 +16,11 @@ use vos_agent_abi::keys;
 use vos_agent_abi::message::{Answer, Await, Body};
 use vos_agent_abi::result::{InputRef, Outcome, Run, Step, WorkResult};
 use vos_agent_abi::{Decode, Encode};
-use vos_checker::hooks::{Holds, carries};
 use vos_node::net;
 use vos_node::peer::Refusal;
 use vos_node::store::EntryKind;
 use vos_node::{CallError, Hooks, Reply};
+use vos_node_testkit::hooks::{Holds, carries};
 use vos_wire::batch::{Batch, Message};
 use vos_wire::peer::{NodeNumber, PeerMessage};
 
@@ -65,7 +65,7 @@ impl Cluster {
 
     /// A value of `agent`'s applied state at node `at`.
     fn read<T: Decode>(&self, at: NodeNumber, agent: AgentId, key: &[u8]) -> Option<T> {
-        vos_checker::applied(self.node(at).probes().store(), agent, key)
+        vos_node_testkit::rows::applied(self.node(at).probes().store(), agent, key)
     }
 
     /// The runs of the steps `agent` applied at node `at` for `input`: its

@@ -11,9 +11,11 @@ use vos_agent_abi::keys::Due;
 use vos_agent_abi::records::{Workflow, WorkflowState, unstored};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, keys};
-use vos_checker::rounds::ROUNDS;
-use vos_checker::{ANSWERED, ATTEMPT, Client, PAUSING, Random, Touring, wait_until};
 use vos_node::Node;
+use vos_node_testkit::exactly_once::rounds::ROUNDS;
+use vos_node_testkit::exactly_once::{ANSWERED, ATTEMPT, Client, PAUSING, Touring};
+use vos_node_testkit::waits::wait_until;
+use vos_testkit::Random;
 use vos_wire::defaults;
 use vos_wire::peer::NodeNumber;
 
@@ -49,7 +51,7 @@ fn follower_down_past_compaction(cluster: &Cluster, agent: AgentId) {
     };
     // Bounded as a request is: a loaded host may take as long to elect.
     let mut found = None;
-    if !vos_checker::poll(ANSWERED, || {
+    if !vos_node_testkit::waits::poll(ANSWERED, || {
         found = follower();
         found.is_some()
     }) {
@@ -66,7 +68,7 @@ fn follower_down_past_compaction(cluster: &Cluster, agent: AgentId) {
     let last = running().map(|status| status.last_index).max().unwrap_or(0);
     // Each running replica's own log, not only the leader's: one that
     // still held the follower's next entry could lead and send it.
-    if !vos_checker::poll(Duration::from_secs(180), || {
+    if !vos_node_testkit::waits::poll(Duration::from_secs(180), || {
         running().all(|status| status.log_start > last)
     }) {
         cluster.saw("fault: a follower down past compaction, the minutes run out");
@@ -74,7 +76,7 @@ fn follower_down_past_compaction(cluster: &Cluster, agent: AgentId) {
     cluster.start(number);
     // Bounded as a request is: the stream goes on while clients load the
     // leader.
-    let installed = vos_checker::poll(ANSWERED, || {
+    let installed = vos_node_testkit::waits::poll(ANSWERED, || {
         cluster
             .node(number)
             .is_some_and(|node| node.probes().snapshots_installed() > 0)
@@ -192,7 +194,7 @@ pub(crate) fn faults(cluster: &Cluster, clients: &[Client], random: &mut Random)
             // A loaded host may take long to reach a session timed before
             // the jump, which the run checks one met: the next faults
             // wait for it.
-            vos_checker::poll(PAUSING, || {
+            vos_node_testkit::waits::poll(PAUSING, || {
                 cluster.log.seen().contains_key("session timed again")
             });
             continue;

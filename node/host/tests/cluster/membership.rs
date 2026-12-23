@@ -4,9 +4,9 @@
 
 use std::time::{Duration, Instant};
 
-use vos_checker::calls::done;
-use vos_checker::programs::chip;
 use vos_node::store::{Fjall, PersistMode};
+use vos_node_testkit::calls::done;
+use vos_testkit::programs::chip;
 use vos_wire::ingress::Unplaced;
 use vos_wire::peer::{NodeNumber, PeerMessage};
 
@@ -363,7 +363,7 @@ fn overlapping_replacements_by_a_silent_node_hold_nothing_else_up() {
             loop {
                 match cluster.node(at).replace(agent, removed, 4) {
                     Err(vos_node::ReplaceError::Call(vos_node::CallError::NotLeader(_)))
-                        if started.elapsed() < vos_checker::spaces::IN_PROCESS_WAIT =>
+                        if started.elapsed() < vos_node_testkit::spaces::IN_PROCESS_WAIT =>
                     {
                         std::thread::sleep(Duration::from_millis(100));
                         at = cluster.leader(agent);

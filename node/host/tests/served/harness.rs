@@ -15,16 +15,16 @@ use vos_agent_abi::keys;
 use vos_agent_abi::records::{SessionMark, unstored};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, WindowClock};
-use vos_checker::calls::installed;
-use vos_checker::hooks::Gate;
-use vos_checker::hub::Numbered;
-use vos_checker::programs::agent;
-use vos_checker::spaces::space;
-use vos_checker::{Log, Nodes};
 use vos_credentials::wire::Path;
 use vos_light::AuthWitness;
 use vos_node::client::{Client, Target};
 use vos_node::{CallError, Config, Hooks, Node, Peers, Space};
+use vos_node_testkit::calls::installed;
+use vos_node_testkit::exactly_once::{Log, Nodes};
+use vos_node_testkit::hooks::Gate;
+use vos_node_testkit::hub::Numbered;
+use vos_node_testkit::spaces::space;
+use vos_testkit::programs::agent;
 use vos_wire::ingress::Response;
 use vos_wire::peer::NodeNumber;
 
@@ -278,7 +278,7 @@ impl Cluster {
     #[track_caller]
     pub fn leading(&self, agent: AgentId) -> Arc<Node> {
         let mut leading = None;
-        vos_checker::spaces::wait_in_process("a leader", || {
+        vos_node_testkit::spaces::wait_in_process("a leader", || {
             leading = self.leader(agent).and_then(|number| self.node(number));
             leading.is_some()
         });
@@ -338,7 +338,7 @@ impl Cluster {
         elf: &[u8],
         roles: Vec<(Vec<u8>, u8)>,
     ) {
-        vos_checker::spaces::wait_in_process("an install", || {
+        vos_node_testkit::spaces::wait_in_process("an install", || {
             match smol::block_on(
                 self.leading(agent)
                     .install(agent, instance, elf, roles.clone()),

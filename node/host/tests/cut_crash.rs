@@ -1,5 +1,5 @@
-//! Window cuts killed mid-way, on the checker's crash rounds: a crash
-//! between a cut and its proofs loses neither.
+//! Window cuts killed mid-way, on `vos-testkit`'s crash rounds: a
+//! crash between a cut and its proofs loses neither.
 //!
 //! A child process applies work results as the node does (the agent's
 //! apply, and the node's undo rows beside its writes, in one commit), a
@@ -33,8 +33,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use vos_agent_abi::keys;
-use vos_checker::crash::{Round, Rounds, journal};
 use vos_node::roots;
+use vos_testkit::crash::{Round, Rounds, journal};
 
 use model::{AGENT, Entry, History, MAPS, Replica, check_proof, cuts, row, undos, workload};
 

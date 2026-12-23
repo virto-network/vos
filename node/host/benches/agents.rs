@@ -33,12 +33,12 @@ use support::{count, cpu_ticks};
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::result::Outcome;
-use vos_checker::calls::install_at_leader;
-use vos_checker::percentiles;
-use vos_checker::programs::{Programs, method};
-use vos_checker::spaces::{open_node, space};
 use vos_node::store::EntryKind;
 use vos_node::{CallError, Config, Hooks, Node, Peers, Reply, Space};
+use vos_node_testkit::calls::install_at_leader;
+use vos_node_testkit::samples::percentiles;
+use vos_node_testkit::spaces::{open_node, space};
+use vos_testkit::programs::{Programs, method};
 use vos_wire::batch::Request;
 use vos_wire::peer::NodeNumber;
 

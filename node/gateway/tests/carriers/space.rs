@@ -10,13 +10,13 @@ use ed25519_dalek::SigningKey;
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, WindowClock};
-use vos_checker::calls::installed;
-use vos_checker::programs::{agent, chip, chip_elf, method, program, program_elf};
 use vos_credentials::wire::Onion;
 use vos_gateway::served::{self, Front};
 use vos_gateway::ssh::Placeholder;
 use vos_node::client::{self, Client, Operator, Target};
 use vos_node::{Config, Node, SpaceNode};
+use vos_node_testkit::calls::installed;
+use vos_testkit::programs::{agent, chip, chip_elf, method, program, program_elf};
 use vos_wire::ingress::{Install, Response};
 
 /// The instances the agent holds.

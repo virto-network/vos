@@ -5,8 +5,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use vos_checker::calls::done;
 use vos_node::{Hooks, Node};
+use vos_node_testkit::calls::done;
 use vos_wire::peer::NodeNumber;
 
 use crate::common::{
@@ -249,7 +249,7 @@ fn a_snapshot_cut_short_is_sent_again() {
     assert_eq!(cluster.value(follower, agent), total);
     // A stream cut short is dropped once idle for 30 s, if no other
     // replaces it first.
-    vos_checker::wait_until("no staged rows are left", STAGED_IDLE, || {
+    vos_node_testkit::waits::wait_until("no staged rows are left", STAGED_IDLE, || {
         cluster.running().all(|(_, node)| {
             node.probes()
                 .store()

@@ -1,4 +1,4 @@
-//! The checker's exactly-once model over HTTP, on three nodes in one
+//! The exactly-once model over HTTP, on three nodes in one
 //! process, two clients at each agent, through the failures of
 //! [`crate::faults`]. Beside the model's checks, a node must hold a
 //! request applied before it answers it.
@@ -17,14 +17,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, WindowClock, keys};
-use vos_checker::calls::install_at_leader;
-use vos_checker::programs::{chip, package, schema};
-use vos_checker::rounds::{ASKED, ROUNDS, Rounds, TOLD};
-use vos_checker::{
-    ANSWERED, ATTEMPT, COUNTER, Client, INBOX, Methods, Mode, Random, SECOND, Touring,
-    check_tallies, wait_until,
-};
 use vos_node::Node;
+use vos_node_testkit::calls::install_at_leader;
+use vos_node_testkit::exactly_once::rounds::{ASKED, ROUNDS, Rounds, TOLD};
+use vos_node_testkit::exactly_once::{
+    ANSWERED, ATTEMPT, COUNTER, Client, INBOX, Methods, Mode, SECOND, Touring, check_tallies,
+};
+use vos_node_testkit::waits::wait_until;
+use vos_testkit::Random;
+use vos_testkit::programs::{chip, package, schema};
 
 use crate::faults::faults;
 use crate::harness::{Cluster, NODES, query};
@@ -107,7 +108,10 @@ pub(crate) fn exactly_once(
     // sessions, new and held. With workflows, a third tours the next agent.
     let tours = rounds.as_ref().map(|rounds| rounds.methods);
     let count = if tours.is_some() { 9 } else { 6 };
-    let clients = vos_checker::clients(&agents, count, methods, tours, |bound| random.below(bound));
+    let clients =
+        vos_node_testkit::exactly_once::clients(&agents, count, methods, tours, |bound| {
+            random.below(bound)
+        });
     let at_each = agents.len();
     let forwarding = &clients[..at_each];
     let done = AtomicBool::new(false);
@@ -199,7 +203,7 @@ pub(crate) fn exactly_once(
             .sum()
     };
     // A switch is counted a moment after its state shows.
-    let switched = vos_checker::poll(ATTEMPT, || installed() > 0);
+    let switched = vos_node_testkit::waits::poll(ATTEMPT, || installed() > 0);
     println!("snapshots installed: {}", installed());
     assert!(switched, "no node caught up by a snapshot");
     assert!(across > 0, "no message crossed nodes");
@@ -272,7 +276,8 @@ fn check_tours(
         let forwards = forwarded[at] / 5;
         for number in 1..=NODES {
             let node = cluster.node(number).unwrap();
-            let mark = |agent, key: &[u8]| vos_checker::mark(node.probes().store(), agent, key);
+            let mark =
+                |agent, key: &[u8]| vos_node_testkit::rows::mark(node.probes().store(), agent, key);
             let mut checked = Err(String::new());
             wait_until("every replica holds every tour's effects", ANSWERED, || {
                 checked = (|| {
@@ -341,7 +346,8 @@ fn check_forwards(
         let messages = sent[at] / 5 + toured[at];
         for number in 1..=NODES {
             let node = cluster.node(number).unwrap();
-            let mark = |agent, key: &[u8]| vos_checker::mark(node.probes().store(), agent, key);
+            let mark =
+                |agent, key: &[u8]| vos_node_testkit::rows::mark(node.probes().store(), agent, key);
             let counted = |agent, instance| query(&node, agent, instance, value);
             let want = (
                 Ok(Outcome::Done(total.encode())),
@@ -351,7 +357,7 @@ fn check_forwards(
                 0,
             );
             let mut seen = None;
-            let converged = vos_checker::poll(ANSWERED, || {
+            let converged = vos_node_testkit::waits::poll(ANSWERED, || {
                 let now = (
                     counted(client.agent, COUNTER),
                     counted(next_agent, INBOX),

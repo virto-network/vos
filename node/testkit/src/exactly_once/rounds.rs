@@ -1,4 +1,4 @@
-//! The rounds chip's tours, as the checker starts them, and their
+//! The rounds chip's tours, as the model's clients start them, and their
 //! owners' signed reads. Each round asks the next agent's rounds to tally
 //! its amount and awaits their total, tallies it here, tells the next
 //! agent's other rounds to tally it, as a message, then sleeps and
@@ -28,7 +28,7 @@ pub const TOLD: InstanceId = InstanceId(6);
 /// A tour's rounds.
 pub(crate) const ROUNDS_A_TOUR: u64 = 3;
 
-/// The rounds chip's methods a checker calls.
+/// The rounds chip's methods a tour calls.
 #[derive(Clone, Copy, Debug)]
 pub struct TourMethods {
     pub tour: MethodId,
@@ -62,10 +62,10 @@ pub struct Rounds {
 
 impl Rounds {
     pub fn load() -> Self {
-        let program = crate::programs::chip("rounds");
+        let program = vos_testkit::programs::chip("rounds");
         Self {
-            elf: crate::programs::package("rounds"),
-            methods: TourMethods::of(&crate::programs::schema(&program)),
+            elf: vos_testkit::programs::package("rounds"),
+            methods: TourMethods::of(&vos_testkit::programs::schema(&program)),
         }
     }
 

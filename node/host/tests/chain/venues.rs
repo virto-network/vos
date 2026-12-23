@@ -132,7 +132,7 @@ pub struct Sent {
 impl Sent {
     /// Its work report, once read: none past `within`.
     pub fn report(&self, within: Duration) -> Option<Vec<u8>> {
-        vos_checker::poll(within, || self.report.get().is_some());
+        vos_node_testkit::waits::poll(within, || self.report.get().is_some());
         self.report.get().cloned()
     }
 }
@@ -173,7 +173,7 @@ impl Wire {
                 });
                 let (node, package) = (node.clone(), package.to_vec());
                 std::thread::spawn(move || {
-                    vos_checker::poll(REPORTED, || match node.work_report(&package) {
+                    vos_node_testkit::waits::poll(REPORTED, || match node.work_report(&package) {
                         Ok(Some(bytes)) => report.set(bytes).is_ok(),
                         _ => false,
                     });

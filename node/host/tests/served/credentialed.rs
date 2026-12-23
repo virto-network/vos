@@ -28,13 +28,13 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 use vos_agent_abi::records::RETIREMENT_MS;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
-use vos_checker::Nodes;
-use vos_checker::programs::{chip, chip_elf, method, program_elf};
 use vos_credentials::wire::{CredentialError, ENROLL_MANY, Path};
 use vos_light::release::Release;
 use vos_light::{Call, DEVICE_FORMAT, DeviceProgram, Prover, ProverConfig, Threads};
 use vos_node::client::{self, Client};
 use vos_node::net;
+use vos_node_testkit::exactly_once::Nodes;
+use vos_testkit::programs::{chip, chip_elf, method, program_elf};
 use vos_wire::credentials::{AuthClaim, Bound, RING, RootEntry, binding, scope};
 use vos_wire::defaults::ROOT_GRACE_MS;
 use vos_wire::ingress::{
@@ -123,9 +123,9 @@ impl Founded {
             agent,
             space,
             operator: Mutex::new(operator),
-            credentials: vos_checker::programs::program("vos-credentials"),
+            credentials: vos_testkit::programs::program("vos-credentials"),
             poll: chip("poll"),
-            payments: vos_checker::programs::program("vos-payments"),
+            payments: vos_testkit::programs::program("vos-payments"),
             nonce: AtomicU64::new(0),
             auth: program("auth"),
             owner: program("owner"),
@@ -402,7 +402,7 @@ fn every_ingress_refusal_comes_in_its_check_order() {
     // `ingress::api`).
     let key = founded.cluster.node(at).unwrap().id().0;
     let socket = founded.cluster.dir(at).join("api.sock");
-    let front = vos_checker::processes::Front::serve(
+    let front = vos_node_testkit::processes::Front::serve(
         vec![(key, format!("unix:{}", socket.display()))],
         [0x9a; 32],
     );
@@ -441,7 +441,7 @@ fn every_ingress_refusal_comes_in_its_check_order() {
         .unwrap();
     // The target answers `NoAgent` until it learns the new agent's placement.
     let mut unfounded = Response::NoAgent;
-    vos_checker::wait_until("the bare agent placed", Duration::from_secs(30), || {
+    vos_node_testkit::waits::wait_until("the bare agent placed", Duration::from_secs(30), || {
         unfounded = client::credentialed(&target, bare, &fresh).unwrap();
         unfounded != Response::NoAgent
     });
@@ -603,9 +603,11 @@ fn a_replay_and_a_once_race_past_ingress_are_refused_at_apply() {
         let founded = &founded;
         let answers = std::thread::scope(|scope| {
             let a = scope.spawn(move || founded.send(leader, one));
-            vos_checker::wait_until("the first held at refine", Duration::from_secs(30), || {
-                gate.reached() > reached
-            });
+            vos_node_testkit::waits::wait_until(
+                "the first held at refine",
+                Duration::from_secs(30),
+                || gate.reached() > reached,
+            );
             let b = scope.spawn(move || founded.send(follower, other));
             // Through the follower's ingress and queued at the leader.
             std::thread::sleep(Duration::from_millis(500));
@@ -662,9 +664,11 @@ fn a_forwarded_call_whose_answer_is_lost_is_answered_its_run() {
     let founded = &founded;
     let answer = std::thread::scope(|scope| {
         let answer = scope.spawn(|| founded.send(follower, &call));
-        vos_checker::wait_until("the leader's answer lost", Duration::from_secs(30), || {
-            lost.load(Ordering::SeqCst)
-        });
+        vos_node_testkit::waits::wait_until(
+            "the leader's answer lost",
+            Duration::from_secs(30),
+            || lost.load(Ordering::SeqCst),
+        );
         hub.heal();
         answer.join().unwrap()
     });
@@ -708,9 +712,11 @@ fn a_forwarded_call_run_before_its_expiry_is_answered_its_run_after_it() {
     let founded = &founded;
     let answer = std::thread::scope(|scope| {
         let answer = scope.spawn(|| founded.send(follower, &call));
-        vos_checker::wait_until("the leader's answer lost", Duration::from_secs(30), || {
-            lost.load(Ordering::SeqCst)
-        });
+        vos_node_testkit::waits::wait_until(
+            "the leader's answer lost",
+            Duration::from_secs(30),
+            || lost.load(Ordering::SeqCst),
+        );
         founded.later(61_000);
         hub.heal();
         answer.join().unwrap()
@@ -747,7 +753,7 @@ fn a_leader_deposed_after_proposing_answers_the_run_its_successor_committed() {
     let founded = &founded;
     let answer = std::thread::scope(|scope| {
         let answer = scope.spawn(|| founded.send(leader, &call));
-        vos_checker::wait_until("the call at refine", Duration::from_secs(30), || {
+        vos_node_testkit::waits::wait_until("the call at refine", Duration::from_secs(30), || {
             gate.reached() > reached
         });
         for other in &others {
@@ -755,16 +761,20 @@ fn a_leader_deposed_after_proposing_answers_the_run_its_successor_committed() {
         }
         drop(closed);
         let mut proposed = 0;
-        vos_checker::wait_until("the call proposed", Duration::from_secs(30), || {
+        vos_node_testkit::waits::wait_until("the call proposed", Duration::from_secs(30), || {
             proposed = replica(leader).last_index;
             proposed > first.last_index
         });
-        vos_checker::wait_until("a successor applied it", Duration::from_secs(60), || {
-            others.iter().any(|other| {
-                let status = replica(*other);
-                status.leads && status.term > first.term && status.applied >= proposed
-            })
-        });
+        vos_node_testkit::waits::wait_until(
+            "a successor applied it",
+            Duration::from_secs(60),
+            || {
+                others.iter().any(|other| {
+                    let status = replica(*other);
+                    status.leads && status.term > first.term && status.applied >= proposed
+                })
+            },
+        );
         assert!(
             replica(leader).commit < proposed,
             "not committed at the leader"
@@ -811,16 +821,20 @@ fn a_verified_call_holds_no_large_place_while_it_waits_to_apply() {
     };
     let answers = std::thread::scope(|scope| {
         let a = scope.spawn(move || founded.send(leader, &here));
-        vos_checker::wait_until("the call held at refine", Duration::from_secs(30), || {
-            gate.reached() > reached
-        });
+        vos_node_testkit::waits::wait_until(
+            "the call held at refine",
+            Duration::from_secs(30),
+            || gate.reached() > reached,
+        );
         assert!(free(leader), "the leader's place given back before apply");
         let before = verified(follower);
         let b = scope.spawn(move || founded.send(follower, &forwarded));
-        vos_checker::wait_until("the follower verified", Duration::from_secs(30), || {
-            verified(follower) > before
-        });
-        vos_checker::wait_until(
+        vos_node_testkit::waits::wait_until(
+            "the follower verified",
+            Duration::from_secs(30),
+            || verified(follower) > before,
+        );
+        vos_node_testkit::waits::wait_until(
             "the follower's place given back",
             Duration::from_secs(5),
             || free(follower),
@@ -1111,7 +1125,7 @@ fn the_device_librarys_proofs_are_admitted() {
     };
     // The follower answers from its applied state, which the enrollment
     // reaches once it replicates.
-    vos_checker::wait_until(
+    vos_node_testkit::waits::wait_until(
         "the follower's feed holds the member",
         Duration::from_secs(30),
         || {
@@ -1425,7 +1439,7 @@ fn an_chip_kernels_proof_is_checked_by_its_handler_at_apply() {
     let two = vos_light::release::device(&elf("device-next"), "auth").unwrap();
     assert_ne!(one.id, two.id);
     founded.install(DEVICE, &elf("device-next"), "operator");
-    vos_checker::spaces::wait_in_process("the upgrade applied", || {
+    vos_node_testkit::spaces::wait_in_process("the upgrade applied", || {
         window(&founded, at, DEVICE).kernels[0].programs.len() == 2
     });
     let next = DeviceProgram::from_release(&two).unwrap();
@@ -1548,7 +1562,7 @@ fn an_app_one_release_behind_signs_in_until_its_window_closes() {
     let upgraded = time();
     founded.install(CREDENTIALS, &release_two, "registrar");
     let applied = |first: [u8; 32]| {
-        vos_checker::spaces::wait_in_process("the install applied", || {
+        vos_node_testkit::spaces::wait_in_process("the install applied", || {
             programs(&window(&founded, at, CREDENTIALS))[0].0 == first
         });
     };
@@ -1610,7 +1624,7 @@ fn an_app_one_release_behind_signs_in_until_its_window_closes() {
         retired,
         vos_node::Reply::Ran(Outcome::Done(ref kept)) if Option::<u64>::decode_exact(kept) == Some(None)
     ));
-    vos_checker::spaces::wait_in_process("the retirement applied", || {
+    vos_node_testkit::spaces::wait_in_process("the retirement applied", || {
         programs(&window(&founded, at, CREDENTIALS)) == [(two.id, None)]
     });
     match sign_in(&old_app) {
@@ -1789,7 +1803,7 @@ fn the_previous_device_format_is_admitted_until_it_is_retired() {
         founded.cluster.stop(at);
         *founded.cluster.slot(at).device_formats.lock().unwrap() = Some(admitted);
         founded.cluster.start(at);
-        vos_checker::spaces::wait_in_process("the node caught up", || {
+        vos_node_testkit::spaces::wait_in_process("the node caught up", || {
             founded
                 .cluster
                 .node(at)
@@ -1915,7 +1929,7 @@ fn a_format_the_release_does_not_admit_is_refused_at_apply() {
     *founded.cluster.slot(at).device_formats.lock().unwrap() =
         Some(vec![(DEVICE_FORMAT, None), (previous, None)]);
     founded.cluster.start(at);
-    vos_checker::spaces::wait_in_process("the node caught up", || {
+    vos_node_testkit::spaces::wait_in_process("the node caught up", || {
         founded
             .cluster
             .node(at)
@@ -1961,7 +1975,7 @@ fn a_retired_release_is_refused_at_apply_behind_a_lagging_replica() {
     let path = founded.path(&secret);
     founded.install(CREDENTIALS, &elf(chip_elf("credentials-next")), "registrar");
     let leading = founded.cluster.leading(agent).applied(agent);
-    vos_checker::spaces::wait_in_process("the install applied", || {
+    vos_node_testkit::spaces::wait_in_process("the install applied", || {
         founded
             .cluster
             .node(at)
@@ -2047,7 +2061,7 @@ fn a_proof_from_the_tree_kept_from_its_feed_is_admitted() {
             }
         }
     };
-    vos_checker::wait_until(
+    vos_node_testkit::waits::wait_until(
         "the follower's feed holds the member",
         Duration::from_secs(30),
         || {
@@ -2107,7 +2121,7 @@ fn a_proof_from_the_tree_kept_from_its_feed_is_admitted() {
 
     founded.write(CREDENTIALS, "enroll", Secret::new(9_999).member());
     founded.write(CREDENTIALS, "revoke", Secret::new(3).member());
-    vos_checker::wait_until(
+    vos_node_testkit::waits::wait_until(
         "the follower's feed holds the revocation",
         Duration::from_secs(30),
         || {

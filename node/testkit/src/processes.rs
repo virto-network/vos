@@ -23,10 +23,11 @@ use vos_node::client::{Operator, Target};
 use vos_wire::ingress::{ReplicaStatus, Response};
 use vos_wire::peer::NodeNumber;
 
-use crate::programs::program_elf;
+use crate::exactly_once::{Log, Nodes};
 use crate::spaces::{HeldPort, free_udp_port};
-use crate::{Log, Nodes, wait_until};
+use crate::waits::wait_until;
 use relay::Relay;
+use vos_testkit::programs::program_elf;
 
 /// How long the harness waits for what it waits on: a node to listen or
 /// to take its faults, a leader, an operator's command, a call's answer.

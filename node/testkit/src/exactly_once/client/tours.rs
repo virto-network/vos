@@ -14,8 +14,8 @@ use vos_node::client::{naming, send_within, workflow_read_not_after};
 use vos_wire::ingress::{Consistency, Rejection, Response, WorkflowStatus};
 
 use super::Client;
-use crate::model::Nodes;
-use crate::rounds::{ROUNDS_A_TOUR, TourMethods, signed_read, tour};
+use crate::exactly_once::model::Nodes;
+use crate::exactly_once::rounds::{ROUNDS_A_TOUR, TourMethods, signed_read, tour};
 
 /// How long a tour may take to end once started, through every failure.
 pub(crate) const TOUR_ENDS: Duration = Duration::from_secs(120);
@@ -197,7 +197,7 @@ impl Client {
                 nodes.target(at),
                 Kind::Workflow,
                 &body,
-                crate::ATTEMPT + READ_WAIT,
+                crate::exactly_once::ATTEMPT + READ_WAIT,
             ) {
                 Ok(Response::Workflow {
                     status: WorkflowStatus::Ended(outcome),

@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
 
-use vos_checker::processes::{Running, Started, read_log, run};
-use vos_checker::programs::{agent, chip_elf, program_elf};
-use vos_checker::wait_until;
+use vos_node_testkit::processes::{Running, Started, read_log, run};
+use vos_node_testkit::waits::wait_until;
+use vos_testkit::programs::{agent, chip_elf, program_elf};
 
 const VOS: &str = env!("CARGO_BIN_EXE_vos");
 
@@ -231,7 +231,7 @@ fn the_founding_node_creates_the_representative_once() {
     let dir = tempfile::tempdir().unwrap();
     let (mut first, data, url) = single_node(dir.path());
     first.running.kill();
-    let peer = vos_checker::spaces::free_udp_port();
+    let peer = vos_node_testkit::spaces::free_udp_port();
     let space = dir.path().join("space");
     let space = space.to_str().unwrap();
     std::fs::write(
@@ -459,7 +459,7 @@ fn a_client_and_an_operator_reach_a_node_through_a_gateway() {
     let (node, data, _) = single_node(dir.path());
     let mut key = [0u8; 32];
     hex::decode_to_slice(&node.key, &mut key).unwrap();
-    let front = vos_checker::processes::Front::serve(vec![(key, node.url())], [0x9a; 32]);
+    let front = vos_node_testkit::processes::Front::serve(vec![(key, node.url())], [0x9a; 32]);
     let url = format!("http://{}", front.target().authority());
     assert_eq!(vos(["node", "info", "--node", &url]), node.key);
     let created = vos(["agent", "create", "--node", &url, "--data", &data]);
@@ -477,7 +477,7 @@ fn an_operator_reaches_a_node_over_quic_by_its_key() {
     let data = data.to_str().unwrap();
     let api_key = dir.path().join("api.key").to_str().unwrap().to_string();
     let listed = vos(["key", "new", "--out", &api_key]);
-    let port = vos_checker::spaces::free_udp_port();
+    let port = vos_node_testkit::spaces::free_udp_port();
     let config = dir.path().join("node.toml");
     std::fs::write(
         &config,
@@ -629,7 +629,8 @@ fn a_pending_call_whose_session_was_collected_is_lost() {
     let (node, url) = open();
     let id = vos_agent_abi::ids::AgentId(agent.parse().unwrap());
     wait_until("the session is collected", Duration::from_secs(20), || {
-        vos_checker::applied::<u64>(node.probes().store(), id, &keys::live_sessions()) == Some(0)
+        vos_node_testkit::rows::applied::<u64>(node.probes().store(), id, &keys::live_sessions())
+            == Some(0)
     });
     let lost = vos_fails(client(&url, "call", "increment", "0200000000000000"));
     assert!(lost.contains("lost"), "{lost}");

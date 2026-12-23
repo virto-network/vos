@@ -81,7 +81,9 @@ tor-rtcompat = { version = "=0.48.0", features = ["tokio", "rustls"], optional =
 futures = "0.3"
 # The tests run real nodes behind the gateway: dev edges only.
 vos-node = { path = "../host" }
-vos-checker = { path = "../checker" }
+vos-node-testkit = { path = "../testkit" }
+vos-carrier-audit = { path = "../carrier-audit" }
+vos-testkit = { path = "../../agent/testkit" }
 tempfile = "3"
 # A CA and the certificate it signs, for a client trusting the CA.
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }

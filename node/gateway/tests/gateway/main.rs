@@ -20,9 +20,6 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session, WorkflowId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_api::{Kind, Mark};
-use vos_checker::calls::{install_of, installed};
-use vos_checker::programs::Programs;
-use vos_checker::spaces::wait_in_process as wait_until;
 use vos_gateway::Gateway;
 use vos_gateway::front::{self, Http};
 use vos_gateway::limits::{Limits, PerAddress};
@@ -30,6 +27,9 @@ use vos_gateway::upstream::{Address, Upstream};
 use vos_http::routes::operated_header;
 use vos_node::client::{Client, Operator, Target, signed_call, signed_operated, signed_query};
 use vos_node::{Config, Node, Peers};
+use vos_node_testkit::calls::{install_of, installed};
+use vos_node_testkit::spaces::wait_in_process as wait_until;
+use vos_testkit::programs::Programs;
 use vos_wire::ingress::{
     Consistency, Contact, NodeId, OperatorRefusal, Rejection, Response, WorkflowRead,
 };

@@ -44,7 +44,7 @@ fn a_window_closing_after_the_load_is_not_an_error() {
 #[test]
 fn agents_are_read_over_the_api() {
     use crate::agents::Placed;
-    let programs = vos_checker::programs::Programs::load();
+    let programs = vos_testkit::programs::Programs::load();
     let dir = tempfile::tempdir().unwrap();
     let node =
         vos_node::Node::open(dir.path(), vos_node::Config::new(programs.agent.clone())).unwrap();

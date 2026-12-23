@@ -42,4 +42,4 @@ vos-wire = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
-vos-checker = { path = "../../node/checker" }
+vos-testkit = { path = "../../agent/testkit" }
