@@ -60,7 +60,7 @@
 //! prints a kit's tree hash.
 //!
 //! A consumer never runs the kit's own copy of this tool, which the kit's
-//! changes could replace: `vos-sync.sh`, kept outside the kit, takes the
+//! changes could replace: `vos-sync.nu`, kept outside the kit, takes the
 //! tool from the tag in VOS's canonical repository and runs that, and
 //! refuses a kit whose `VENDOR` names another tag than the one the consumer
 //! expects. The tags are not signed: push access to the canonical

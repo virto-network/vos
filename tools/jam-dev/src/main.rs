@@ -1,5 +1,5 @@
 //! `vos-jam-dev`: JAM as VOS's development and test recipes drive it
-//! (`testnet.sh`): a program linked as a JAM service's blob, the agent
+//! (`testnet.nu`): a program linked as a JAM service's blob, the agent
 //! kernel run as a service on a PolkaJam testnet, and the JAM statements
 //! service deployed and driven there. No VOS node runs it.
 

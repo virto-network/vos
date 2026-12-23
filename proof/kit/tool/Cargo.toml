@@ -8,7 +8,7 @@ description = "VOS's verifier kit: the crates a venue links to judge VOS stateme
 publish = false
 
 # Its own workspace: a consumer builds it from a VOS tag alone
-# (`vos-sync.sh`), `--locked` on its lock, which `just check-locks` holds to
+# (`vos-sync.nu`), `--locked` on its lock, which `just check-locks` holds to
 # VOS's.
 [workspace]
 

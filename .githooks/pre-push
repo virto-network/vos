@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env -S nu --stdin
 # `just check` on the commit being pushed. Opt-in: it runs only once
 # `just install-hooks` points `core.hooksPath` here, and
 # `git push --no-verify` skips it in an emergency.
@@ -8,19 +8,27 @@
 # with uncommitted changes to tracked files or untracked sources a build
 # could pick up, is refused, never tested as something else. `just gate`
 # and `just slow` are run by hand, before a step lands and at a milestone.
-set -e
-zero=0000000000000000000000000000000000000000
-head=$(git rev-parse HEAD)
-while read -r local_ref local_sha remote_ref remote_sha; do
-    [ "$local_sha" = "$zero" ] && continue
-    if [ "$(git rev-parse "$local_sha^{commit}")" != "$head" ]; then
-        echo "pre-push: $local_ref ($local_sha) is not HEAD: push HEAD, or --no-verify" >&2
-        exit 1
-    fi
-done
-if [ -n "$(git status --porcelain --untracked-files=no)" ] \
-    || [ -n "$(git ls-files --others --exclude-standard -- '*.rs' '*Cargo.toml' '*Cargo.lock' '*.json')" ]; then
-    echo "pre-push: the working tree is not HEAD: commit or set aside its changes, or --no-verify" >&2
+
+def refuse [why: string] {
+    print --stderr $"pre-push: ($why), or --no-verify"
     exit 1
-fi
-just check
+}
+
+# git gives the remote's name and URL, and on standard input a line for
+# each ref pushed: its local name and commit, its remote name and commit.
+def main [remote?: string, url?: string] {
+    let pushed = ($in | default "" | lines | split column " " local commit)
+    let head = (^git rev-parse HEAD)
+    # A ref deleted is all zeros.
+    for ref in ($pushed | where commit !~ '^0+$') {
+        if (^git rev-parse $"($ref.commit)^{commit}") != $head {
+            refuse $"($ref.local) \(($ref.commit)\) is not HEAD: push HEAD"
+        }
+    }
+    let changed = (^git status --porcelain --untracked-files=no | lines)
+    let sources = (^git ls-files --others --exclude-standard -- '*.rs' '*Cargo.toml' '*Cargo.lock' '*.json' | lines)
+    if ($changed ++ $sources | is-not-empty) {
+        refuse "the working tree is not HEAD: commit or set aside its changes"
+    }
+    ^just check
+}

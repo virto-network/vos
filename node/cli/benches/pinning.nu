@@ -1,4 +1,4 @@
-# The bench's pinning (`machine.sh`): whole physical cores among the
+# The bench's pinning (`machine.nu`): whole physical cores among the
 # allowed CPUs, by NUMA node, socket and core; on a hybrid CPU, only its
 # performance cores for the nodes. Each node takes K cores, one thread of
 # each, within one NUMA node where it fits; with too few cores for three a

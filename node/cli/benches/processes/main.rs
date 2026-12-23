@@ -36,7 +36,7 @@
 //! - `VOS_BIN` another `vos` to run the nodes, to compare two builds;
 //! - `LOGS` a directory to keep the nodes' logs in.
 //!
-//! `machine.sh`, beside this bench's directory, runs the rows on a machine
+//! `machine.nu`, beside this bench's directory, runs the rows on a machine
 //! of its own, each node on cores of its own.
 
 mod catch_up;

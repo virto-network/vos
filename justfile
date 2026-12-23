@@ -186,26 +186,32 @@ build-wasm-blobs:
 # names that user; build inside a private mount namespace that binds the
 # checkout at the fixed path instead.
 _at-fixed-path dir command +args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    fixed=/tmp/vos-checkout
-    me=$(id -un)
-    here=$(pwd -P)
-    if [ "$(stat -c %U /tmp)" != root ] || [ ! -k /tmp ]; then echo "/tmp is not root's and sticky: another user could replace $fixed" >&2; exit 1; fi
-    if [ "$(cat /proc/sys/fs/protected_symlinks)" != 1 ]; then echo "fs.protected_symlinks is off: another user's link could redirect $fixed.lock" >&2; exit 1; fi
-    for entry in "$fixed.lock" "$fixed"; do
-        if [ -e "$entry" ] || [ -L "$entry" ]; then
-            owner=$(stat -c %U "$entry")
-            if [ "$owner" != "$me" ]; then echo "$entry is $owner's, not $me's: another user builds from the fixed path on this host" >&2; exit 1; fi
-        fi
-    done
-    exec 9>>"$fixed.lock"
-    flock 9
-    if [ -e "$fixed" ] && [ ! -L "$fixed" ]; then echo "$fixed is not a symbolic link" >&2; exit 1; fi
-    ln -sfn "$here" "$fixed"
-    if [ "$(stat -c %U "$fixed")" != "$me" ] || [ "$(readlink "$fixed")" != "$here" ]; then echo "$fixed is not this user's link to $here" >&2; exit 1; fi
-    cd "{{dir}}"
-    CARGO_INCREMENTAL=0 cargo {{command}} --manifest-path "$fixed/{{dir}}/Cargo.toml" {{args}}
+    #!/usr/bin/env nu
+    let fixed = "/tmp/vos-checkout"
+    let me = (^id -un | str trim)
+    let tmp = (^stat -c "%U %A" /tmp | str trim)
+    if $tmp !~ '^root .*[tT]$' { error make --unspanned { msg: $"/tmp is not root's and sticky: another user could replace ($fixed)" } }
+    if (open --raw /proc/sys/fs/protected_symlinks | str trim) != "1" { error make --unspanned { msg: $"fs.protected_symlinks is off: another user's link could redirect ($fixed).lock" } }
+    for entry in [$"($fixed).lock" $fixed] {
+        if ($entry | path type) != null {
+            let owner = (^stat -c %U $entry | str trim)
+            if $owner != $me { error make --unspanned { msg: $"($entry) is ($owner)'s, not ($me)'s: another user builds from the fixed path on this host" } }
+        }
+    }
+    ^flock $"($fixed).lock" just _linked-at $fixed {{dir}} {{command}} {{args}}
+
+# `_at-fixed-path`'s build, its lock held: the link made this checkout's,
+# then cargo through it.
+_linked-at fixed dir command +args:
+    #!/usr/bin/env nu
+    let here = (^pwd -P | str trim)
+    if ("{{fixed}}" | path type) not-in [null symlink] { error make --unspanned { msg: "{{fixed}} is not a symbolic link" } }
+    ^ln -sfn $here {{fixed}}
+    if (^stat -c %U {{fixed}} | str trim) != (^id -un | str trim) or (^readlink {{fixed}} | str trim) != $here {
+        error make --unspanned { msg: $"{{fixed}} is not this user's link to ($here)" }
+    }
+    cd {{dir}}
+    with-env { CARGO_INCREMENTAL: "0" } { ^cargo {{command}} --manifest-path {{fixed}}/{{dir}}/Cargo.toml {{args}} }
 
 # The proof fixtures under `proof/fixtures` (`proving.md` A.6), written
 # anew by their generator, `proof/prover/tests/kernel/fixtures.rs`: at a format bump,
@@ -532,21 +538,21 @@ test-gateway-ssh: build-test-chips build-programs
 # The agent kernel as a service on a local PolkaJam testnet, which it
 # starts and stops: a workflow suspended in one work package and resumed in
 # later ones, every read witnessed. In no tier: it needs the PolkaJam
-# binaries, in POLKAJAM or the directory `testnet.sh` names by default.
+# binaries, in POLKAJAM or the directory `testnet.nu` names by default.
 jam-testnet: build-test-chips build-programs
-    bash tools/jam-dev/testnet.sh
+    nu tools/jam-dev/testnet.nu
 
 # The JAM statements service on a local PolkaJam testnet, which it starts
 # and stops: deployed, a space registered and a window anchored, the golden
 # fixtures' masked statements submitted with their proofs as extrinsics,
 # each outcome read back, every refine's gas against the JAM-only host's.
-# `bash tools/jam-dev/testnet.sh both` deploys it beside the agent kernel.
+# `nu tools/jam-dev/testnet.nu both` deploys it beside the agent kernel.
 # In no tier, as `jam-testnet` is.
 jam-statements-testnet: build-statement-service
-    bash tools/jam-dev/testnet.sh statements
+    nu tools/jam-dev/testnet.nu statements
 
 # The end to end on chain, on a local PolkaJam testnet it starts and stops
-# (`testnet.sh chain`): two spaces of three nodes proving with the masked
+# (`testnet.nu chain`): two spaces of three nodes proving with the masked
 # prover, one anchoring and submitting at the Kreivo mock, the other at the JAM
 # statements service, deployed twice; statements refused where their roots are
 # not anchored, a rootless one refused, and a replay once the testnet's clock
@@ -558,7 +564,7 @@ jam-statements-testnet: build-statement-service
 # `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just e2e-chain`.
 e2e-chain: build-test-chips build-programs build-statement-service
     cargo test -p vos-node --features chain --test chain --no-run
-    bash tools/jam-dev/testnet.sh chain
+    nu tools/jam-dev/testnet.nu chain
 
 # A plain build of `vos` carries no faults: building the fault suite's
 # `vos` with the feature must not leak into it, and no workspace member
@@ -755,10 +761,10 @@ vendor-verifier dir rev="":
 # hash, then the kit vendored anew from that commit by that commit's own
 # tool, the fixtures and the conformance vectors with it, every file
 # compared; here against this checkout, a kit vendored at a commit
-# accepted. A consumer runs `proof/kit/vos-sync.sh`, copied outside its
+# accepted. A consumer runs `proof/kit/vos-sync.nu`, copied outside its
 # kit, which pins VOS's repository, refuses a kit of another tag than the
 # one it expects and builds and runs the tag's tool, never the kit's own:
-# `scripts/vos-sync.sh vendor/vos-verifier <tag>` (`tools/kreivo/README.md`
+# `scripts/vos-sync.nu vendor/vos-verifier <tag>` (`tools/kreivo/README.md`
 # §2).
 vos-sync dir:
     {{_kit}} sync {{dir}} --vos . --allow-untagged --scratch target/kit/scratch
@@ -809,6 +815,11 @@ locks:
 # one version everywhere it is built.
 check-locks:
     nu tools/gates/locks.nu
+
+# The repository's tooling is Rust or nu: no tracked file is a script of
+# another language, nor is a recipe here (`tools/gates/scripts.nu`).
+check-scripts:
+    nu tools/gates/scripts.nu
 
 _kit-workspace:
     if not ((do { rustup target list --installed --toolchain 1.94.1 } | complete).stdout | lines \
@@ -1050,7 +1061,7 @@ check base="origin/master": fmt-check
 # (the gateway's onion and SSH ports, the light node's Tor
 # client), the reads at a cut and the slow
 # fault runs.
-gate: fmt-check clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
+gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
     cargo nextest run --profile gate --workspace --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash
