@@ -430,10 +430,13 @@ credential guards the methods of the agent its chip lives in.
     another's owner digest, public in a ledger's log. An owner digest
     awaits confirmation for `CONFIRM_MS` (a day); past it another
     enrollment may name it, so a person that names another member's digest
-    holds it from that member a day at most, spending an enrollment;
+    holds it from that member a day at most, spending an enrollment. The
+    same enrollment again, its owner digest named by no other person since,
+    answers its slot, whatever the limit, and counts once: the answer over
+    Tor may be lost;
   - `confirm_device(member)`, under `#[msg(credential = Owner)]`: the added
     device's own proof confirms its owner digest beside its own member
-    digest;
+    digest; again, it is done already;
   - `revoke_device(member)`, under `#[msg(credential = Owner)]`: any device
     of the caller's person (`NotYours` otherwise), its own included;
   - no query answers a person; the registrar and the space's operators,

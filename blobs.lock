@@ -5,7 +5,7 @@
 ea9d653a8698a8cc02a7c8f6f038d8f986785b38cee79bd590b95a16aa508d2a  target/riscv64em-vos/release/statement-service.elf
 c09955aab7b68fc73849edd96e7edde6f43713ef79bf2e950cf372d879ea5d63  agent/system-chips/target/riscv64em-vos/release/vos-agent.elf
 f1559c07f69836da67285d169b0ab5a0c4dc048b8ee45b66eed46d6e6dfe875a  agent/system-chips/target/riscv64em-vos/release/vos-representative.elf
-38a28a816842823c446df06b0322f865fa8605fd1c86d7f298bc51c83439e643  agent/system-chips/target/riscv64em-vos/release/vos-credentials.elf
+83813f5fa608449311b9652d29780560e75626c22a16efb0b5e2797ecda73b31  agent/system-chips/target/riscv64em-vos/release/vos-credentials.elf
 2c2df1ad07b08f1d2e8d0647b23023602735bea86a75d77e8ed239a8140b5264  agent/system-chips/target/riscv64em-vos/release/vos-personal.elf
 1031195276819332b6c4ac1526c6220280dd07a2fca89409025d5324f6e9c539  agent/system-chips/target/riscv64em-vos/release/vos-payments.elf
 594011618b4d65a8b1d8ecf590764692f4a5df66de54a367b093f1f1baae7d84  agent/system-chips/target/riscv64em-vos/release/vos-homes.elf
@@ -22,7 +22,7 @@ e37d55f245aaa40b508743e5d4151192268780901321c13484d1634db773e627  agent/test-chi
 3cd978274cabfc9fada50fbcf772a4ad6c900adcbbb8c375d736b344b88a04c6  agent/test-chips/target/riscv64em-vos/release/chip-device.elf
 174794c78ee2caed6dfa9d6e508ee1e88c1aec59bb696ee79885d334741d00ae  agent/test-chips/target/riscv64em-vos/release/compact.elf
 c8200f4326c2003d1e5067c8e64b7c3e955072862e64bd9b030b2e5664d7756d  agent/test-chips/target/riscv64em-vos/release/counter.elf
-4985ad0ebea6ab3ba3e474022cbb5beb22edbe9dd3fd9f1b6df24ecca7c1e4c8  agent/test-chips/target/riscv64em-vos/release/credentials-next.elf
+73a21c3dc17a1fb700ec96960b65de11ef1f0549c8fd9bbb62659a51d8dd0295  agent/test-chips/target/riscv64em-vos/release/credentials-next.elf
 159c40a0b40605cae4335f460572295a787c740b2d25f9521a4f195eae017910  agent/test-chips/target/riscv64em-vos/release/device.elf
 9eadcc14d152722fc45737e53c7ed55334f57039b62f38466db80435bf61f359  agent/test-chips/target/riscv64em-vos/release/device-book-next.elf
 a0245e9c719011b04866e361e219ea7cd727d4f523030e2a6521b883c991467b  agent/test-chips/target/riscv64em-vos/release/device-next.elf

@@ -261,7 +261,8 @@ pub enum CredentialError {
     #[codec(index = 14)]
     Held = 14,
     /// The caller's owner digest is no person's confirmed device, or, to
-    /// `confirm_device`, awaits no confirmation.
+    /// `confirm_device`, neither that nor awaiting confirmation beside the
+    /// member named.
     #[codec(index = 15)]
     NoPerson = 15,
     /// The person holds as many devices as its limit.
