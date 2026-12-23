@@ -1,14 +1,6 @@
 use stwo::{
-    core::{
-        ColumnVec,
-        channel::Channel,
-        fields::{m31::BaseField, qm31::SecureField},
-    },
-    prover::{
-        CommitmentSchemeProver, ComponentProver,
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
+    core::{channel::Channel, fields::qm31::SecureField},
+    prover::{CommitmentSchemeProver, ComponentProver, backend::simd::SimdBackend},
 };
 use stwo_constraint_framework::TraceLocationAllocator;
 
@@ -18,7 +10,7 @@ use crate::format::{Format, Status};
 use crate::pcs::{FsChannel, PcsStack};
 
 use crate::trace::{
-    component::ComponentTrace,
+    component::{ComponentTrace, InteractionTrace},
     eval::{ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX},
 };
 
@@ -740,11 +732,7 @@ where
     // `tree_builder.extend_evals` is mutating, so we do that
     // sequentially after the parallel pass.
     let t = Instant::now();
-    #[allow(clippy::type_complexity)]
-    let interaction_results: Vec<(
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    )> = {
+    let interaction_results: Vec<InteractionTrace> = {
         use rayon::prelude::*;
         components
             .par_iter()
@@ -769,22 +757,17 @@ where
     tree_builder.commit(prover_channel);
     let interaction_commit = t.elapsed();
 
-    let tree_span_provider = &mut TraceLocationAllocator::default();
+    let allocator = &mut TraceLocationAllocator::default();
     let components: Vec<Box<dyn ComponentProver<SimdBackend>>> = components
         .iter()
         .zip(&log_sizes)
         .zip(&claimed_sums)
-        .map(|((c, log_size), claimed_sum)| {
-            c.to_component_prover(
-                tree_span_provider,
-                &lookup_elements,
-                *log_size,
-                *claimed_sum,
-            )
+        .map(|((chip, &log_size), &claimed_sum)| {
+            chip.to_component_prover(allocator, &lookup_elements, log_size, claimed_sum)
         })
         .collect();
     let components_ref: Vec<&dyn ComponentProver<SimdBackend>> =
-        components.iter().map(|c| &**c).collect();
+        components.iter().map(AsRef::as_ref).collect();
 
     let t = Instant::now();
     let proof =

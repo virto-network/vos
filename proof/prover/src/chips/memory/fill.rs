@@ -6,15 +6,9 @@ use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
 use crate::trace::{
     builder::{FinalizedTrace, TraceBuilder},
-    component::ComponentTrace,
+    component::{ComponentTrace, InteractionTrace},
 };
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::{SimdBackend, m31::LOG_N_LANES},
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
-};
+use stwo::prover::backend::simd::m31::LOG_N_LANES;
 
 /// The ledger's write entries for a witness-input call's bytes, one a byte
 /// from its address on, at `timestamp`.
@@ -281,10 +275,7 @@ impl BuiltInProverComponent for MemoryChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         let log_size = component_trace.log_size();
         let mut logup = LogupTraceBuilder::new(log_size);
 

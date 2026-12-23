@@ -7,14 +7,7 @@ use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
 use crate::trace::{
     builder::{FinalizedTrace, TraceBuilder},
-    component::ComponentTrace,
-};
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
+    component::{ComponentTrace, InteractionTrace},
 };
 
 impl BuiltInProverComponent for DeviceBoundaryChip {
@@ -44,10 +37,7 @@ impl BuiltInProverComponent for DeviceBoundaryChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         use crate::trace::component::FinalizedColumn;
         let mut logup = LogupTraceBuilder::new(component_trace.log_size());
         let registers: &RegisterMemoryLookupElements = lookup_elements.as_ref();
@@ -59,7 +49,7 @@ impl BuiltInProverComponent for DeviceBoundaryChip {
             let offset = column.offset();
             component_trace.preprocessed_trace[offset..offset + column.size()]
                 .iter()
-                .map(Into::into)
+                .map(FinalizedColumn::Column)
                 .collect()
         };
         let is_register = pre(PreprocessedColumn::IsRegister);
@@ -130,10 +120,7 @@ impl BuiltInProverComponent for DeviceIoChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         let mut logup = LogupTraceBuilder::new(component_trace.log_size());
         let io: &IoHashLookupElements = lookup_elements.as_ref();
         let value = crate::trace::original_base_column!(component_trace, IoColumn::Value);

@@ -6,16 +6,9 @@ use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
 use crate::trace::{
     builder::{FinalizedTrace, TraceBuilder},
-    component::ComponentTrace,
+    component::{ComponentTrace, InteractionTrace},
 };
 use stwo::core::fields::m31::BaseField;
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
-};
 
 const RANGE_LOG_SIZE: u32 = 8; // 256 rows, one per byte value
 
@@ -60,10 +53,7 @@ impl BuiltInProverComponent for RangeMultiplicity256 {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         let log_size = component_trace.log_size();
         let mut logup = LogupTraceBuilder::new(log_size);
 
@@ -72,15 +62,11 @@ impl BuiltInProverComponent for RangeMultiplicity256 {
             crate::trace::preprocessed_base_column!(component_trace, PreprocessedColumn::Value);
         let mult = crate::trace::original_base_column!(component_trace, Column::Multiplicity);
 
-        // Negative contribution: this is the "receiver" side
+        // The table takes back what the chips add.
         logup.add_to_relation_with(
             range256,
             [mult[0].clone()],
-            |[m]| {
-                // Negate: the multiplicity chip provides the values, so it subtracts
-                let neg: stwo::prover::backend::simd::qm31::PackedSecureField = (-m).into();
-                neg
-            },
+            |[m]| (-m).into(),
             &[value[0].clone()],
         );
 

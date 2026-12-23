@@ -1,51 +1,77 @@
-use std::rc::Rc;
+//! A chip's finalized traces, and the columns of them its fractions read.
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
-use stwo::{
-    core::{ColumnVec, fields::m31::BaseField, poly::circle::CanonicCoset},
-    prover::{
-        backend::simd::{SimdBackend, column::BaseColumn, m31::PackedBaseField},
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
+use stwo::core::{
+    ColumnVec,
+    fields::{m31::BaseField, qm31::SecureField},
+    poly::circle::CanonicCoset,
+};
+use stwo::prover::{
+    backend::simd::{SimdBackend, column::BaseColumn, m31::PackedBaseField},
+    poly::{BitReversedOrder, circle::CircleEvaluation},
 };
 use stwo_constraint_framework::{ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX};
 
-/// Reference to a finalized column in a SIMD representation, or a constant.
-#[derive(Debug, Clone)]
+use crate::air_column::{AirColumn, PreprocessedAirColumn};
+
+/// Columns of one tree as Stwo commits them.
+pub type Evaluations = ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>;
+
+/// The columns of a chip's fractions, and the fractions' sum over the rows.
+pub type InteractionTrace = (Evaluations, SecureField);
+
+/// What a fraction reads at a row: a part of a finalized column, or one
+/// value on every row.
+#[derive(Clone, Debug)]
 pub enum FinalizedColumn<'a> {
     Constant(BaseField),
     Column(&'a BaseColumn),
-    Virtual(Rc<BaseColumn>),
-}
-
-impl From<BaseField> for FinalizedColumn<'_> {
-    fn from(value: BaseField) -> Self {
-        Self::Constant(value)
-    }
-}
-
-impl<'a> From<&'a BaseColumn> for FinalizedColumn<'a> {
-    fn from(col: &'a BaseColumn) -> Self {
-        Self::Column(col)
-    }
 }
 
 impl FinalizedColumn<'_> {
-    pub fn at(&self, index: usize) -> PackedBaseField {
+    /// The values at the rows of SIMD vector `vec_row`.
+    pub fn at(&self, vec_row: usize) -> PackedBaseField {
         match self {
-            Self::Constant(c) => (*c).into(),
-            Self::Column(col) => col.data[index],
-            Self::Virtual(col) => col.data[index],
+            Self::Constant(value) => PackedBaseField::broadcast(*value),
+            Self::Column(column) => column.data[vec_row],
         }
-    }
-
-    pub fn new_virtual(column: BaseColumn) -> Self {
-        Self::Virtual(Rc::new(column))
     }
 }
 
-/// Intermediate representation of the component trace.
-#[derive(Debug, Clone)]
+/// The evaluations of `columns`, finalized at `2^log_size` rows, that a tree
+/// commits.
+pub(crate) fn evaluations(
+    log_size: u32,
+    columns: impl IntoIterator<Item = BaseColumn>,
+) -> Evaluations {
+    let domain = CanonicCoset::new(log_size).circle_domain();
+    columns
+        .into_iter()
+        .map(|column| CircleEvaluation::new(domain, column))
+        .collect()
+}
+
+/// The parts of `column` among `columns`, a chip's in one tree.
+fn parts<C: AirColumn>(
+    columns: &[BaseColumn],
+    column: C,
+) -> impl ExactSizeIterator<Item = FinalizedColumn<'_>> {
+    columns[column.offset()..][..column.size()]
+        .iter()
+        .map(FinalizedColumn::Column)
+}
+
+/// [`parts`], as many as the caller names.
+fn exact_parts<const N: usize, C: AirColumn>(
+    columns: &[BaseColumn],
+    column: C,
+) -> [FinalizedColumn<'_>; N] {
+    let mut parts = parts(columns, column);
+    assert_eq!(parts.len(), N, "the parts of {column:?}");
+    core::array::from_fn(|_| parts.next().expect("counted above"))
+}
+
+/// A chip's two traces before its interaction trace is made from them.
+#[derive(Clone, Debug)]
 pub struct ComponentTrace {
     pub log_size: u32,
     pub preprocessed_trace: Vec<BaseColumn>,
@@ -57,65 +83,62 @@ impl ComponentTrace {
         self.log_size
     }
 
-    pub fn to_circle_evaluation(
-        &self,
-        trace_idx: usize,
-    ) -> ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>> {
-        let domain = CanonicCoset::new(self.log_size).circle_domain();
-        let trace = match trace_idx {
+    /// The evaluations committed in the tree `trace_idx`, the preprocessed
+    /// or the main one.
+    pub fn to_circle_evaluation(&self, trace_idx: usize) -> Evaluations {
+        let columns = match trace_idx {
             PREPROCESSED_TRACE_IDX => &self.preprocessed_trace,
             ORIGINAL_TRACE_IDX => &self.original_trace,
-            _ => panic!("invalid trace index"),
+            other => panic!("tree {other} is not a component trace's"),
         };
-        trace
-            .iter()
-            .map(|col| CircleEvaluation::new(domain, col.clone()))
-            .collect()
+        evaluations(self.log_size, columns.iter().cloned())
     }
 
-    pub fn original_base_column<'a, const N: usize, C: AirColumn>(
-        &'a self,
-        col: C,
-    ) -> [FinalizedColumn<'a>; N] {
-        assert_eq!(col.size(), N, "column size mismatch");
-        let offset = col.offset();
-        std::array::from_fn(|i| (&self.original_trace[i + offset]).into())
-    }
-
-    /// The finalized parts of `col`, its size read at run time.
+    /// The parts of the main column `column`, its size read at run time.
     pub fn original_columns<C: AirColumn>(
         &self,
-        col: C,
+        column: C,
     ) -> impl Iterator<Item = FinalizedColumn<'_>> {
-        let offset = col.offset();
-        self.original_trace[offset..offset + col.size()]
-            .iter()
-            .map(Into::into)
+        parts(&self.original_trace, column)
     }
 
-    pub fn preprocessed_base_column<'a, const N: usize, P: PreprocessedAirColumn>(
-        &'a self,
-        col: P,
-    ) -> [FinalizedColumn<'a>; N] {
-        assert_eq!(
-            self.preprocessed_trace.len(),
-            P::COLUMNS_NUM,
-            "preprocessed trace length mismatch"
-        );
-        assert_eq!(col.size(), N, "column size mismatch");
-        let offset = col.offset();
-        std::array::from_fn(|i| (&self.preprocessed_trace[i + offset]).into())
+    /// The `N` parts of the main column `column`: [`original_base_column!`]
+    /// names `N`.
+    ///
+    /// [`original_base_column!`]: crate::original_base_column
+    pub fn original_base_column<const N: usize, C: AirColumn>(
+        &self,
+        column: C,
+    ) -> [FinalizedColumn<'_>; N] {
+        exact_parts(&self.original_trace, column)
+    }
+
+    /// The `N` parts of the preprocessed column `column`:
+    /// [`preprocessed_base_column!`] names `N`.
+    ///
+    /// [`preprocessed_base_column!`]: crate::preprocessed_base_column
+    pub fn preprocessed_base_column<const N: usize, P: PreprocessedAirColumn>(
+        &self,
+        column: P,
+    ) -> [FinalizedColumn<'_>; N] {
+        let committed = self.preprocessed_trace.len();
+        assert_eq!(committed, P::COLUMNS_NUM, "another chip's trace");
+        exact_parts(&self.preprocessed_trace, column)
     }
 }
 
-/// Returns an array of references to finalized column parts from original trace.
+/// The parts of a main column, an array of its size.
 #[macro_export]
 macro_rules! original_base_column {
-    ($component_trace:expr, $col:expr) => {{ $component_trace.original_base_column::<{ $col.const_size() }, _>($col) }};
+    ($trace:expr, $column:expr) => {
+        $trace.original_base_column::<{ $column.const_size() }, _>($column)
+    };
 }
 
-/// Returns an array of references to finalized preprocessed column parts.
+/// The parts of a preprocessed column, an array of its size.
 #[macro_export]
 macro_rules! preprocessed_base_column {
-    ($component_trace:expr, $col:expr) => {{ $component_trace.preprocessed_base_column::<{ $col.const_size() }, _>($col) }};
+    ($trace:expr, $column:expr) => {
+        $trace.preprocessed_base_column::<{ $column.const_size() }, _>($column)
+    };
 }

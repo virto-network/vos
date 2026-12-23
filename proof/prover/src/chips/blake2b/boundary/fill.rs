@@ -7,20 +7,14 @@ use super::super::compression::{
 use super::*;
 use crate::trace::{
     builder::{FinalizedTrace, TraceBuilder},
-    component::ComponentTrace,
+    component::{ComponentTrace, InteractionTrace},
 };
 use crate::{
     framework::BuiltInProverComponent,
     lookups::{AllLookupElements, LogupTraceBuilder},
     side_note::SideNote,
 };
-use stwo::{
-    core::{ColumnVec, fields::m31::BaseField, fields::qm31::SecureField},
-    prover::{
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
-};
+use stwo::core::fields::m31::BaseField;
 
 impl BuiltInProverComponent for Blake2bBoundaryChip {
     const IS_PRODUCER: bool = true;
@@ -69,10 +63,7 @@ impl BuiltInProverComponent for Blake2bBoundaryChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         let log_size = component_trace.log_size();
         let mut logup = LogupTraceBuilder::new(log_size);
 

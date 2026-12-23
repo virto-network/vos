@@ -7,14 +7,7 @@ use crate::memory_layout::Permission;
 use crate::side_note::SideNote;
 use crate::trace::{
     builder::{FinalizedTrace, TraceBuilder},
-    component::ComponentTrace,
-};
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
+    component::{ComponentTrace, InteractionTrace},
 };
 
 /// The bits of a page index, and of a page's distance to its region's ends.
@@ -119,10 +112,7 @@ impl BuiltInProverComponent for MemoryPageChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         use stwo::prover::backend::simd::m31::PackedBaseField;
 
         let log_size = component_trace.log_size();

@@ -6,14 +6,7 @@ use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::{MulEntry, SideNote};
 use crate::trace::{
     builder::{FinalizedTrace, TraceBuilder},
-    component::ComponentTrace,
-};
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
+    component::{ComponentTrace, InteractionTrace},
 };
 
 /// The Range256 values a row emits, as a multiset.
@@ -150,10 +143,7 @@ impl BuiltInProverComponent for MulChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         let log_size = component_trace.log_size();
         let mut logup = LogupTraceBuilder::new(log_size);
 

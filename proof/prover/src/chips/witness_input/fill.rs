@@ -7,16 +7,10 @@ use crate::{
     side_note::SideNote,
     trace::{
         builder::{FinalizedTrace, TraceBuilder},
-        component::ComponentTrace,
+        component::{ComponentTrace, InteractionTrace},
     },
 };
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::{SimdBackend, m31::LOG_N_LANES},
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
-};
+use stwo::prover::backend::simd::m31::LOG_N_LANES;
 
 /// One row: a byte a call writes, and where it lies in its call.
 struct ByteRow {
@@ -95,10 +89,7 @@ impl BuiltInProverComponent for WitnessInputChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         use crate::trace::component::FinalizedColumn;
         let log_size = component_trace.log_size();
         let mut logup = LogupTraceBuilder::new(log_size);

@@ -3,13 +3,6 @@
 use alloc::vec::Vec;
 use num_traits::One;
 use stwo::core::fields::m31::BaseField;
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
-};
 
 use super::{Column, DivRemChip};
 use crate::core::step::WORD_SIZE;
@@ -20,7 +13,7 @@ use crate::lookups::{
 use crate::side_note::SideNote;
 use crate::trace::{
     builder::{FinalizedTrace, TraceBuilder},
-    component::ComponentTrace,
+    component::{ComponentTrace, InteractionTrace},
 };
 
 impl BuiltInProverComponent for DivRemChip {
@@ -132,10 +125,7 @@ impl BuiltInProverComponent for DivRemChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         use stwo::prover::backend::simd::m31::PackedBaseField;
 
         let log_size = component_trace.log_size();
