@@ -750,13 +750,13 @@ impl Light {
                 None => None,
             };
             if stored_cutoff.is_none_or(|cutoff| from < cutoff.0) {
-                rows.push((key, stored(&Cutoff(from).encode())));
+                rows.push((key, Some(stored(&Cutoff(from).encode()))));
             }
         }
         if rows.is_empty() {
             return Ok(());
         }
-        Ok(self.store.write_rows(rows)?)
+        Ok(self.store.write_changes(rows)?)
     }
 
     /// Query `instance`'s `method` with `arguments`, as `caller`, on the
