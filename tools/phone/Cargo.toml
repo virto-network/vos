@@ -52,7 +52,7 @@ vos-agent-abi = { workspace = true }
 vos-credentials = { workspace = true }
 # Its outputs searched for the member's secret (`tests/outputs.rs`): dev
 # edges only.
-vos-checker = { path = "../../node/checker" }
+vos-carrier-audit = { path = "../../node/carrier-audit" }
 # The release build of a device kernel's artifact, which `kernel` reads.
 vos-light = { workspace = true, features = ["release"] }
 vos-testkit = { path = "../../agent/testkit" }

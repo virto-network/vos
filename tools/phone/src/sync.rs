@@ -23,9 +23,9 @@ use std::time::Instant;
 use vos_agent_abi::ids::{InstanceId, MethodId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
-use vos_light::personal::{Answer, Frontier, Link, SealedSync};
 use vos_light::release::Package;
 use vos_light::route::Route;
+use vos_light::sealed_sync::{AgentAnswer, Frontier, Link, SealedSync};
 use vos_personal::wire::{
     ANSWER_BYTES, Envelope, Header, MAX_ENVELOPE, PersonalError, Pushed, Scope, Woken, envelope_id,
 };
@@ -133,7 +133,7 @@ impl Link for Local<'_> {
     }
 
     /// No device is removed in the bench.
-    fn frontier(&mut self, _: u32) -> Answer<Frontier, Self::Error> {
+    fn frontier(&mut self, _: u32) -> AgentAnswer<Frontier, Self::Error> {
         Ok(Ok(Vec::new()))
     }
 }

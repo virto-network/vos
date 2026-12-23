@@ -52,7 +52,7 @@ vos-facility = { path = "../../light/android", features = ["testing"] }
 s4-credential-contract = { git = "https://codeberg.org/Virto/s4", rev = "4735ed5edb37fe2ab2b48a6e1b68788bb567d201" }
 # The carrier audit's search over what the onion carried, and the tests'
 # waits.
-vos-checker = { path = "../../checker" }
+vos-node-testkit = { path = "../../testkit" }
 # The carrier audit's watch of a sign-in's masks.
 vos-pvm-recursion = { path = "../../../proof/recursion", default-features = false, features = ["watch"] }
 # A sign-in's device proof made and encoded outside the facility.

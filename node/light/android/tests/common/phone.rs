@@ -15,6 +15,8 @@ use vos_facility::chrome::Field;
 use vos_facility::node::{Device, Node, Prompts};
 use vos_facility::personal::{Claim, KitKind};
 
+use vos_light_testkit::spaces::HOMES;
+
 use super::*;
 
 /// The first home's handle, and the second's.
@@ -161,6 +163,19 @@ impl Held {
     /// Enrolled in the world's one space (the club) by its s4 session:
     /// its member.
     pub fn enroll(&self) -> [u8; 32] {
+        self.enrolled().member
+    }
+
+    /// [`Held::enroll`], and the club's registrar enrolls it and records it
+    /// as the first of its person's two devices.
+    pub fn joins(&self, world: &World) -> [u8; 32] {
+        let enrolled = self.enrolled();
+        world.enroll(AGENT, &enrolled.member);
+        world.registrar::<()>(AGENT, "register", ((enrolled.member, enrolled.owner), 2u8));
+        enrolled.member
+    }
+
+    fn enrolled(&self) -> vos_facility::Enrolled {
         let session = self.node.open_session(gateway());
         let enrolled = self
             .node
@@ -171,7 +186,7 @@ impl Held {
             )
             .unwrap();
         self.node.close(session);
-        enrolled.member
+        enrolled
     }
 
     pub fn claim(
@@ -228,9 +243,8 @@ impl Held {
 
 /// The club's tree holds `member`.
 pub fn in_club(world: &World, member: &[u8; 32]) -> bool {
-    world.state.lock().unwrap().spaces[&AGENT]
-        .tree
-        .holds(member)
+    read::<Option<vos_credentials::wire::Path>>(world, AGENT, CREDENTIALS, "path", *member)
+        .is_some()
 }
 
 /// Every connection so far: what it reached, on which circuit, under which
@@ -239,16 +253,19 @@ pub fn seen(world: &World) -> Vec<world::Seen> {
     world.state.lock().unwrap().seen.clone()
 }
 
-/// The personal agents' ids.
-pub fn personal_agents(world: &World) -> HashSet<u32> {
-    world
-        .state
-        .lock()
-        .unwrap()
-        .personal
-        .keys()
-        .copied()
-        .collect()
+/// The personal agents `homes` hold, by their ids.
+pub fn personal_agents(world: &World, homes: &[u32]) -> HashSet<u32> {
+    let held = |home: &u32| {
+        let page: vos_homes::wire::AgentsPage = read(world, *home, HOMES.0, "agents", None::<u32>);
+        assert!(!page.more, "one page");
+        page.agents.into_iter().map(|(agent, _)| agent)
+    };
+    homes.iter().flat_map(held).collect()
+}
+
+/// The agents `home` has yet to give.
+pub fn pool(world: &World, home: u32) -> u32 {
+    read::<vos_homes::wire::Counts>(world, home, HOMES.0, "tally", ()).pooled
 }
 
 pub fn after(ms: u64) {

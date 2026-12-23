@@ -7,7 +7,7 @@ import team.virto.vos.personal.Home;
 import team.virto.vos.personal.KitKind;
 
 /**
- * `claim` (and `moveHome`, `restore`): a personal agent at the home with a kit of the kind, this
+ * `claim` (and `restore`): a personal agent at the home with a kit of the kind, this
  * device named `label` to the person's other devices.
  */
 parcelable ClaimRequest {

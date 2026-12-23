@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Virto
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The shared phone double (`vos_light::testing::Phone`) as the facility's
+//! The shared phone double (`vos_light_testkit::Phone`) as the facility's
 //! client lends it (the `testing` feature): its device's sources, its
 //! secret source, and its prompts behind the chrome's forms, each form read
 //! back into the prompt it shows.
 
 use vos_credentials::wire::Onion;
 use vos_light::space::{Approval, Card, Prompts as _};
-pub use vos_light::testing::Phone;
-use vos_light::testing::hmac;
+pub use vos_light_testkit::Phone;
+use vos_light_testkit::hmac;
 use zeroize::Zeroizing;
 
 use crate::node::{Device, Prompts};

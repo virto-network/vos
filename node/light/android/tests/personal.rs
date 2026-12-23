@@ -18,6 +18,7 @@ use std::collections::HashSet;
 
 use common::phone::*;
 use common::*;
+use vos_chip::context::Message;
 use vos_facility::personal::{Claim, KitKind, Owed, Phase, Stage, Why};
 use vos_facility::{Enroll, Pending};
 use vos_light::tor::Target;
@@ -39,8 +40,7 @@ fn a_personal_space_is_claimed_paired_retired_and_moved() {
     let second = phone(&world, 0x22);
 
     // The first phone is in the club, then claims its personal space.
-    let member = first.enroll();
-    world.enroll(AGENT, &member);
+    let member = first.joins(&world);
     let claimed = first.claim(&world, home, KitKind::SecurityKey, "first phone");
     assert_eq!(claimed.device, 0);
     assert!(
@@ -221,14 +221,7 @@ fn a_personal_space_is_claimed_paired_retired_and_moved() {
         .node
         .personal()
         .unwrap()
-        .move_home(
-            &*second.hand,
-            Claim {
-                home: home_of(&world, elsewhere),
-                kit: KitKind::Phrase,
-                label: "second phone".into(),
-            },
-        )
+        .move_home(&*second.hand, home_of(&world, elsewhere), KitKind::Phrase)
         .unwrap();
     assert_ne!(moved.agent, claimed.agent);
     assert_eq!(second.hand.phrase().split(' ').count(), 24);
@@ -245,7 +238,7 @@ fn a_personal_space_is_claimed_paired_retired_and_moved() {
     // Nothing anonymous or personal on the clearnet (E17, E22): every
     // connection an onion's; the personal agents' never carried a proof,
     // and each proof went alone on its connection.
-    let personal = personal_agents(&world);
+    let personal = personal_agents(&world, &[home, elsewhere]);
     let credentialed = ApiKind::Credentialed as u16;
     let all = seen(&world);
     assert!(
@@ -527,7 +520,7 @@ fn a_phone_that_left_says_nothing_of_the_space() {
     drop(personal);
     leaving.node.sync_personal().unwrap();
     assert!(!leaving.node.status().unwrap().standing.is_empty());
-    let evidence = common::world::Step::call(vos_personal::wire::method::EVIDENCE);
+    let evidence = common::world::Step::call(vos_personal::msg::Evidence::ID);
     world.kill(leaving.tag, evidence, 1, common::world::Death::Before);
     let cut = leaving.node.personal().unwrap().leave(&*leaving.hand);
     assert!(cut.is_err() && leaving.node.space().unwrap().grouped());
@@ -566,13 +559,12 @@ fn a_phone_that_moved_says_nothing_of_the_space_it_left() {
     drop(personal);
     moving.node.sync_personal().unwrap();
     assert!(!moving.node.status().unwrap().standing.is_empty());
-    let request = Claim {
-        home: home_of(&world, elsewhere),
-        kit: KitKind::Phrase,
-        label: "moving".into(),
-    };
     let personal = moving.node.personal().unwrap();
-    personal.move_home(&*moving.hand, request).unwrap();
+    personal
+        .move_home(&*moving.hand, home_of(&world, elsewhere), KitKind::Phrase)
+        .unwrap();
+    let devices = personal.devices().unwrap();
+    assert_eq!(devices[0].label, "moving", "its label kept");
     drop(personal);
     let status = moving.node.status().unwrap();
     assert_eq!(status.phase, Phase::Held);
@@ -610,7 +602,7 @@ fn a_personal_space_is_restored_from_its_phrase() {
             .node
             .personal()
             .unwrap()
-            .restored(&*fresh.hand, KitKind::Phrase)
+            .restored(&*fresh.hand)
             .is_err(),
         "not matured yet"
     );
@@ -619,7 +611,7 @@ fn a_personal_space_is_restored_from_its_phrase() {
         .node
         .personal()
         .unwrap()
-        .restored(&*fresh.hand, KitKind::Phrase)
+        .restored(&*fresh.hand)
         .unwrap();
     assert_eq!(restored.agent, claimed.agent);
     let devices = fresh.node.personal().unwrap().devices().unwrap();
@@ -1118,8 +1110,7 @@ fn a_space_enrolled_after_the_claim_is_offered_and_revoked() {
     let first = phone(&world, 0xd1);
     let second = phone(&world, 0xd2);
     first.claim(&world, home, KitKind::Phrase, "first");
-    let member = first.enroll();
-    world.enroll(AGENT, &member);
+    let member = first.joins(&world);
     let (opened, joined) = first.pair(&second, "second");
     assert_eq!(
         (opened.memberships, joined.memberships),
@@ -1395,7 +1386,7 @@ fn a_restore_cancelled_by_alive_is_opened_anew() {
             .node
             .personal()
             .unwrap()
-            .restored(&*fresh.hand, KitKind::Phrase)
+            .restored(&*fresh.hand)
             .is_err()
     );
     let second = fresh
@@ -1410,7 +1401,7 @@ fn a_restore_cancelled_by_alive_is_opened_anew() {
         .node
         .personal()
         .unwrap()
-        .restored(&*fresh.hand, KitKind::Phrase)
+        .restored(&*fresh.hand)
         .unwrap();
     assert_eq!(restored.agent, claimed.agent);
 }
@@ -1421,25 +1412,21 @@ fn a_restore_cancelled_by_alive_is_opened_anew() {
 /// space is at its new home.
 #[test]
 fn a_move_cut_short_after_its_leave_claims_again() {
-    let claim = common::world::Step::proven(vos_homes::wire::method::CLAIM);
+    let claim = common::world::Step::proven(vos_homes::msg::Claim::ID);
     let world = world();
     let home = world.home(HOME, 2, 1);
     let elsewhere = world.home(ELSEWHERE, 3, 2);
     let phone = phone(&world, 0xf1);
     phone.claim(&world, home, KitKind::Phrase, "phone");
     phone.node.space().unwrap().set_wait(3_000);
-    let moving = Claim {
-        home: home_of(&world, elsewhere),
-        kit: KitKind::Phrase,
-        label: "phone".into(),
-    };
+    let to = home_of(&world, elsewhere);
     world.trace_from_now(phone.tag);
     world.kill(phone.tag, claim, 1, common::world::Death::Before);
     let cut = phone
         .node
         .personal()
         .unwrap()
-        .move_home(&*phone.hand, moving.clone());
+        .move_home(&*phone.hand, to.clone(), KitKind::Phrase);
     assert!(world.died(phone.tag), "{cut:?}");
     let phone = phone.restart(&world);
     assert!(!phone.node.space().unwrap().grouped(), "the old space left");
@@ -1447,29 +1434,23 @@ fn a_move_cut_short_after_its_leave_claims_again() {
         .node
         .personal()
         .unwrap()
-        .move_home(&*phone.hand, moving.clone())
+        .move_home(&*phone.hand, to.clone(), KitKind::Phrase)
         .unwrap();
     let again = phone
         .node
         .personal()
         .unwrap()
-        .move_home(&*phone.hand, moving)
+        .move_home(&*phone.hand, to, KitKind::Phrase)
         .unwrap_err();
     assert_eq!(again.why, Why::AtThatHome, "{again:?}");
-    let pool = world.state.lock().unwrap().spaces[&elsewhere]
-        .homes
-        .as_ref()
-        .unwrap()
-        .pool
-        .len();
-    assert_eq!(pool, 1, "one agent given");
+    assert_eq!(pool(&world, elsewhere), 1, "one agent given");
     assert!(!world.carrying(moved.agent).is_empty());
 }
 
 /// A device a move left behind pairs again at the new home: it leaves the
 /// space it held at the old home and joins the moved set with new keys
-/// beside the device that moved, nothing carried; each device's book rows
-/// are written again there, and each reads the other's.
+/// beside the device that moved, nothing carried; the first's book rows are
+/// written again there, the second's once enrolled, and each reads both.
 #[test]
 fn a_device_a_move_left_pairs_again_at_the_new_home() {
     let world = world();
@@ -1477,8 +1458,7 @@ fn a_device_a_move_left_pairs_again_at_the_new_home() {
     let elsewhere = world.home(ELSEWHERE, 3, 1);
     let first = phone(&world, 0x51);
     let second = phone(&world, 0x52);
-    let member = first.enroll();
-    world.enroll(AGENT, &member);
+    first.joins(&world);
     first.claim(&world, home, KitKind::Phrase, "first phone");
     first.pair(&second, "second phone");
     for phone in [&first, &second] {
@@ -1493,14 +1473,7 @@ fn a_device_a_move_left_pairs_again_at_the_new_home() {
         .node
         .personal()
         .unwrap()
-        .move_home(
-            &*first.hand,
-            Claim {
-                home: home_of(&world, elsewhere),
-                kit: KitKind::Phrase,
-                label: "first phone".into(),
-            },
-        )
+        .move_home(&*first.hand, home_of(&world, elsewhere), KitKind::Phrase)
         .unwrap();
     assert_eq!(moved.device, 0);
     let alone = first.node.personal().unwrap().devices().unwrap();
@@ -1522,6 +1495,12 @@ fn a_device_a_move_left_pairs_again_at_the_new_home() {
         "{devices:?}"
     );
     assert!(devices.iter().any(|device| device.me && !device.removed));
+    let owed = first.node.space().unwrap().memberships().unwrap();
+    let personal = first.node.personal().unwrap();
+    personal
+        .enroll_device(&*first.hand, owed[0].clone())
+        .unwrap();
+    drop(personal);
     for phone in [&first, &second, &first, &second] {
         phone.node.sync_personal().unwrap();
     }
@@ -1576,8 +1555,8 @@ fn an_enrollment_naming_the_home_takes_none_of_its_routes() {
     assert!(!seen.is_empty());
     for seen in &seen {
         assert_eq!(
-            vos_light::testing::onion_of(&seen.target),
-            Some(vos_light::testing::address(&world, 2)),
+            vos_light_testkit::onion_of(&seen.target),
+            Some(vos_light_testkit::address(&world, 2)),
             "the home's onion alone: {seen:?}"
         );
     }
@@ -1599,8 +1578,8 @@ fn an_enrollment_naming_the_home_takes_none_of_its_routes() {
     phone.node.sync_personal().unwrap();
     for seen in &world.state.lock().unwrap().seen[before..] {
         assert_eq!(
-            vos_light::testing::onion_of(&seen.target),
-            Some(vos_light::testing::address(&world, 2)),
+            vos_light_testkit::onion_of(&seen.target),
+            Some(vos_light_testkit::address(&world, 2)),
             "the home's onion alone: {seen:?}"
         );
     }

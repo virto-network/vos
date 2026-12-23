@@ -742,16 +742,16 @@ natives! {
         made(env, &posted)
     }
 
-    personal fn nativeRestored(kind: jbyte, lent: JObject<'l>) -> JObject<'l>, |env, node| {
+    personal fn nativeRestored(lent: JObject<'l>) -> JObject<'l>, |env, node| {
         let lent = prompts(env, &lent)?;
-        let claimed = node.personal()?.restored(&*lent, kit(kind)?)?;
+        let claimed = node.personal()?.restored(&*lent)?;
         made(env, &claimed)
     }
 
-    personal fn nativeMoveHome(request: JObject<'l>, lent: JObject<'l>) -> JObject<'l>, |env, node| {
-        let request = Claim::from_java(env, &request)?;
+    personal fn nativeMoveHome(home: JObject<'l>, kind: jbyte, lent: JObject<'l>) -> JObject<'l>, |env, node| {
+        let home = Home::from_java(env, &home)?;
         let lent = prompts(env, &lent)?;
-        let claimed = node.personal()?.move_home(&*lent, request)?;
+        let claimed = node.personal()?.move_home(&*lent, home, kit(kind)?)?;
         made(env, &claimed)
     }
 

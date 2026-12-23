@@ -23,7 +23,6 @@ use vos_credentials::wire::Onion;
 use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::job::{Passed, Personal};
-use crate::kept::Kept;
 use crate::net::Pinned;
 use crate::node::Prompts;
 use crate::session::{Inner, Kernel};
@@ -103,11 +102,12 @@ impl Host for Reach {
         });
     }
 
-    fn pin(&self, home: &[u8; 32], onions: &[Onion]) {
+    fn pin(&self, home: &[u8; 32], onions: &[Onion], dropped: &[Onion]) {
         self.facility.net().pin(
             *home,
             Pinned {
                 onions: onions.to_vec(),
+                dropped: dropped.to_vec(),
                 clearnet: None,
                 onion_only: true,
             },
@@ -195,10 +195,6 @@ pub const CHECK_PHRASE: &str = "Check your recovery phrase";
 /// How long a restore's sitting holds the kit entered, at most, from its
 /// entry (`light-node.md` §3.5).
 pub const KIT_LIFE_MS: u64 = 10 * 60_000;
-
-/// The facility's database row naming the kind of kit a restore under way
-/// was opened with, which its finish enters again: not a secret.
-const RESTORE_KIT: &[u8] = b"personal/restore-kit";
 
 /// A kit entered: a phrase's words, or a security key's `hmac-secret` of
 /// the kit's salt. Zeroized on drop; no `Clone`, no `Debug`.
@@ -933,9 +929,9 @@ impl From<vos_personal::wire::KitKind> for KitKind {
 }
 
 /// A claim as the chrome makes it, checked, as the personal space takes it.
-fn claim(request: Claim) -> Result<space::Claim, Refused> {
+fn claim(request: Claim) -> Result<space::ClaimRequest, Refused> {
     let request = request.check()?;
-    Ok(space::Claim {
+    Ok(space::ClaimRequest {
         home: request.home.into(),
         kit: request.kit.into(),
         label: request.label,
@@ -944,7 +940,7 @@ fn claim(request: Claim) -> Result<space::Claim, Refused> {
 
 /// A home as the chrome names it, checked ([`Home::check`]): as the
 /// personal space reaches it.
-impl From<Home> for space::Kept {
+impl From<Home> for space::KnownHome {
     fn from(home: Home) -> Self {
         Self {
             home: vos_light::home::Home {
@@ -961,8 +957,8 @@ impl From<Home> for space::Kept {
 }
 
 /// A kept home as the chrome names it.
-impl From<space::Kept> for Home {
-    fn from(kept: space::Kept) -> Self {
+impl From<space::KnownHome> for Home {
+    fn from(kept: space::KnownHome) -> Self {
         Self {
             space: kept.home.space,
             handle: kept.home.handle,
@@ -1032,8 +1028,12 @@ impl From<space::Membership> for Membership {
             agent: membership.agent,
             instance: membership.instance,
             owed: match membership.owed {
-                space::Owed::Enroll => Owed::Enroll,
+                space::Owed::Enroll { .. } => Owed::Enroll,
                 space::Owed::Confirm => Owed::Confirm,
+            },
+            device: match membership.owed {
+                space::Owed::Enroll { device } => device,
+                space::Owed::Confirm => 0,
             },
             enrolled: false,
             name: String::new(),
@@ -1049,22 +1049,20 @@ impl From<Membership> for space::Membership {
             agent: membership.agent,
             instance: membership.instance,
             owed: match membership.owed {
-                Owed::Enroll => space::Owed::Enroll,
+                Owed::Enroll => space::Owed::Enroll {
+                    device: membership.device,
+                },
                 Owed::Confirm => space::Owed::Confirm,
             },
         }
     }
 }
 
-/// The device's personal space, as the facility serves it: its flows, the
-/// restore screen's sitting, and the facility's database for the kind of
-/// kit a restore under way was opened with.
+/// The device's personal space, as the facility serves it: its flows, and
+/// the restore screen's sitting.
 pub struct Space {
     personal: space::Personal<Reach>,
     sitting: Arc<Sitting>,
-    /// The facility's directory, whose database is opened at each use:
-    /// held open, it would outlive the facility that opened it.
-    directory: std::path::PathBuf,
 }
 
 /// The prompts a flow is lent.
@@ -1085,7 +1083,6 @@ impl Space {
         Ok(Space {
             personal,
             sitting: Arc::default(),
-            directory: directory.to_path_buf(),
         })
     }
 
@@ -1170,13 +1167,16 @@ impl Space {
             space::Phase::Claiming => (Phase::Claiming, 0),
             space::Phase::Joining => (Phase::Joining, 0),
             space::Phase::Held => (Phase::Held, 0),
-            space::Phase::Restoring { matures } => (Phase::Restoring, matures),
+            space::Phase::Restoring { matures, .. } => (Phase::Restoring, matures),
             space::Phase::Removed => (Phase::Removed, 0),
             space::Phase::Stuck => (Phase::Stuck, 0),
         };
         let home = status.home.map_or_else(Home::default, Home::from);
-        let restoring = matches!(phase, Phase::Restoring).then(|| self.restore_kit());
-        let known = restoring.unwrap_or_else(|| status.kit.map(KitKind::from));
+        let known = match status.phase {
+            space::Phase::Restoring { kit, .. } => Some(kit),
+            _ => status.kit,
+        }
+        .map(KitKind::from);
         let (kit, kit_known) = (known.unwrap_or_default(), known.is_some());
         Ok(PersonalStatus {
             phase,
@@ -1437,8 +1437,8 @@ impl Space {
     }
 
     /// The commit a matured removal's notice asks for, then each device it
-    /// carried out revoked in every space its handles name: how many
-    /// revokes. A revoke refused leaves the commit made, and the device
+    /// carried out revoked in every space its handles name, none after a
+    /// regroup: how many revokes. A revoke refused leaves the commit made, and the device
     /// listed removed, its revoke the Devices screen's.
     pub fn commit_removals(&self, prompts: Lent<'_>) -> Result<u32, Refused> {
         let carried = self.personal.update(&Asked::new(prompts))?;
@@ -1462,40 +1462,31 @@ impl Space {
         // The kit taken from the sitting has half its life left, at
         // least, for the new kit's words to be written down within it.
         let asked = Asked::within_reserving(prompts, &self.sitting);
-        let posted = self.with_kit(asked, |asked| {
-            self.personal.restore(asked, request, old.into())
-        })?;
-        // The finish enters the same kit: its kind is named to the screen,
-        // which the device holds nowhere else while it restores.
-        // Not kept, the finish shows the kit's choice again: the restore
-        // stands at the home whatever this row is.
-        if let Ok(kept) = Kept::open(&self.directory) {
-            let _ = kept.put(RESTORE_KIT, &(old as u8));
-        }
-        Ok(posted.into())
+        Ok(self
+            .with_kit(asked, |asked| {
+                self.personal.restore(asked, request, old.into())
+            })?
+            .into())
     }
 
-    pub fn restored(&self, prompts: Lent<'_>, kind: KitKind) -> Result<Claimed, Refused> {
-        let claimed = self.with_kit(Asked::within(prompts, &self.sitting), |asked| {
-            self.personal.restored(asked, kind.into())
-        })?;
-        if let Ok(kept) = Kept::open(&self.directory) {
-            let _ = kept.remove(RESTORE_KIT);
-        }
-        Ok(claimed.into())
+    pub fn restored(&self, prompts: Lent<'_>) -> Result<Claimed, Refused> {
+        Ok(self
+            .with_kit(Asked::within(prompts, &self.sitting), |asked| {
+                self.personal.restored(asked)
+            })?
+            .into())
     }
 
-    /// The kind of kit the restore under way was opened with.
-    fn restore_kit(&self) -> Option<KitKind> {
-        let byte: u8 = Kept::open(&self.directory).ok()?.get(RESTORE_KIT).ok()??;
-        KitKind::from_byte(byte)
-    }
-
-    pub fn move_home(&self, prompts: Lent<'_>, request: Claim) -> Result<Claimed, Refused> {
-        let request = claim(request)?;
+    pub fn move_home(
+        &self,
+        prompts: Lent<'_>,
+        home: Home,
+        kit: KitKind,
+    ) -> Result<Claimed, Refused> {
+        let home = home.check()?;
         Ok(self
             .personal
-            .move_home(&Asked::new(prompts), request)?
+            .move_home(&Asked::new(prompts), home.into(), kit.into())?
             .into())
     }
 }
@@ -1510,11 +1501,7 @@ impl Personal for Space {
         Ok(Passed {
             notices: passed.notices.into_iter().map(crate::job::notice).collect(),
             alarms: passed.alarms,
-            seen: passed
-                .seen
-                .into_iter()
-                .map(|(device, at)| Seen { device, at })
-                .collect(),
+            seen: Vec::new(),
             stopped: passed.stopped,
         })
     }

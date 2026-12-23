@@ -43,7 +43,7 @@ use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use vos_agent_abi::{Decode, Encode};
 use vos_credentials::wire::Onion;
-use vos_light::route::{Clearnet, Purpose, Refused, Routes};
+use vos_light::route::{Clearnet, OnionSet, Purpose, Refused, Routes};
 use vos_light::tor::{BootstrapError, Circuit, Client, Config, Dial, Dialing, Registrar, Target};
 use vos_light::tor::{Hour, Tor, TorConfig};
 
@@ -51,7 +51,7 @@ use crate::enrollment::write_private;
 use crate::kept::Kept;
 
 pub use vos_light::route::OPT_OUT_WARNING;
-pub use vos_light::tor::SpaceId;
+pub use vos_light::tor::RouteKey;
 
 /// Each space's routes' row: this prefix, then the space's id.
 pub const ROUTES: &[u8] = b"routes/";
@@ -65,10 +65,11 @@ pub const RENDEZVOUS: &str = "rendezvous.txt";
 /// The same hours encoded, counted in again when the process starts anew.
 const RENDEZVOUS_KEPT: &str = "rendezvous.state";
 
-/// A space's routes as kept: its onion set, and the user's opt-out.
+/// A space's routes as kept: the onions its registrar named, with those it
+/// named before that are pinned still, and the user's opt-out.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Encode, Decode)]
 struct Route {
-    onions: Vec<Onion>,
+    onions: OnionSet,
     opted_out: bool,
     /// When the registrar's set was last read, by the device's clock.
     onions_ms: u64,
@@ -80,11 +81,11 @@ pub const ONIONS_EVERY_MS: u64 = 24 * 60 * 60 * 1000;
 /// What the routes' rows hold, read at the start: by the space's id.
 #[derive(Debug, Default)]
 struct State {
-    spaces: BTreeMap<SpaceId, Route>,
+    spaces: BTreeMap<RouteKey, Route>,
     bridges: Vec<String>,
 }
 
-fn route_key(space: &SpaceId) -> Vec<u8> {
+fn route_key(space: &RouteKey) -> Vec<u8> {
     [ROUTES, space.as_slice()].concat()
 }
 
@@ -92,7 +93,7 @@ fn route_key(space: &SpaceId) -> Vec<u8> {
 fn read(kept: &Kept) -> Result<State, String> {
     let mut spaces = BTreeMap::new();
     for (key, route) in kept.under::<Route>(ROUTES)? {
-        let space = SpaceId::try_from(&key[ROUTES.len()..])
+        let space = RouteKey::try_from(&key[ROUTES.len()..])
             .map_err(|_| "the facility's database needs repair: a route's key is not a space's")?;
         spaces.insert(space, route);
     }
@@ -105,6 +106,8 @@ fn read(kept: &Kept) -> Result<State, String> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pinned {
     pub onions: Vec<Onion>,
+    /// Those named before, pinned still ([`Routes::dropped`]).
+    pub dropped: Vec<Onion>,
     pub clearnet: Option<Clearnet>,
     pub onion_only: bool,
 }
@@ -310,18 +313,13 @@ impl Dial for Arti {
     }
 }
 
-/// How long a first contact's onion stream may take to open.
-const ONION_STREAM_WITHIN: std::time::Duration = std::time::Duration::from_secs(120);
-
 /// The facility's client of its spaces, and what it keeps of their routes.
 pub struct Net {
     client: Client,
-    /// What the client dials through, for a stream of the client's own.
-    dial: Arc<dyn Dial>,
     /// The space spare connections are kept for, the session (a facility
     /// session's number) they are kept for, and the client's number for
     /// that keeping.
-    spare: Mutex<Option<(SpaceId, u64, u64)>>,
+    spare: Mutex<Option<(RouteKey, u64, u64)>>,
     count: Count,
     directory: PathBuf,
     /// The facility's database, and the routes read from it; or why it
@@ -330,7 +328,7 @@ pub struct Net {
     state: Mutex<State>,
     arti: Option<Arc<Arti>>,
     /// Every space whose routes were pinned.
-    pinned: Mutex<std::collections::BTreeSet<SpaceId>>,
+    pinned: Mutex<std::collections::BTreeSet<RouteKey>>,
 }
 
 /// Why a request got no answer, as the chrome is told.
@@ -358,14 +356,13 @@ impl Net {
             Ok((state, kept)) => (Ok(kept), state),
             Err(error) => (Err(error), State::default()),
         };
-        let client = Client::new(Arc::clone(&counted) as Arc<dyn Dial>, Config::default());
+        let client = Client::new(counted, Config::default());
         let opened = std::fs::read(directory.join(RENDEZVOUS_KEPT)).ok();
         if let Some(hours) = opened.and_then(|bytes| Vec::<Hour>::decode_exact(&bytes)) {
             client.restore_opened(&hours);
         }
         Self {
             client,
-            dial: counted,
             spare: Mutex::new(None),
             count,
             directory: directory.to_path_buf(),
@@ -388,33 +385,12 @@ impl Net {
     }
 
     /// `space`'s routes as `state` holds them, kept.
-    fn keep(&self, state: &State, space: &SpaceId) -> Result<(), NetError> {
+    fn keep(&self, state: &State, space: &RouteKey) -> Result<(), NetError> {
         let kept = self.kept.as_ref().map_err(Clone::clone)?;
         match state.spaces.get(space) {
             Some(route) => kept.put(&route_key(space), route),
             None => kept.remove(&route_key(space)),
         }
-    }
-
-    /// A stream to the onion service at `address`, `port`, on a circuit of
-    /// its own: the s4 session's, to a gateway's onion; refused past
-    /// [`ONION_STREAM_WITHIN`], so a rendezvous that hangs holds no Binder
-    /// call for good.
-    pub async fn onion_stream(
-        &self,
-        address: &str,
-        port: u16,
-    ) -> io::Result<vos_light::tor::Stream> {
-        if vos_light::tor::onion_key(address).is_none() {
-            return Err(io::Error::other("not an onion service's address"));
-        }
-        let target = Target::Onion {
-            address: address.to_ascii_lowercase(),
-            port,
-        };
-        tokio::time::timeout(ONION_STREAM_WITHIN, self.dial.dial(&target, Circuit::new()))
-            .await
-            .map_err(|_| io::Error::other("the onion service did not answer in time"))?
     }
 
     /// The client, for the requests the light node's flows make.
@@ -428,12 +404,14 @@ impl Net {
 
     /// `space`'s routes from what it pins, the onion set a refresh kept in
     /// place of the pinned one, and the user's opt-out re-applied.
-    pub fn pin(&self, space: SpaceId, pinned: Pinned) {
+    pub fn pin(&self, space: RouteKey, pinned: Pinned) {
         let kept = self.state().spaces.get(&space).cloned();
         let mut routes = Routes::new(pinned.onions, pinned.clearnet, pinned.onion_only);
+        routes.dropped = pinned.dropped;
         if let Some(kept) = kept {
-            if !kept.onions.is_empty() {
-                routes.onions = kept.onions;
+            if !kept.onions.named.is_empty() {
+                routes.dropped = kept.onions.still_pinned(crate::job::now_ms()).to_vec();
+                routes.onions = kept.onions.named;
             }
             if kept.opted_out {
                 // Refused for an onion-only space or one with no clearnet
@@ -450,7 +428,7 @@ impl Net {
     /// enrolled through: s4's own connection to a gateway presenting that
     /// key, however its name or port is spelled, would carry over the
     /// clearnet what the space's routes keep on Tor.
-    pub fn onion_pinned(&self, host_key: &[u8; 32]) -> Option<SpaceId> {
+    pub fn onion_pinned(&self, host_key: &[u8; 32]) -> Option<RouteKey> {
         let pinned = crate::lock(&self.pinned).clone();
         pinned.into_iter().find(|space| {
             self.client.routes(space).is_some_and(|routes| {
@@ -459,6 +437,7 @@ impl Net {
                     && (routes
                         .onions
                         .iter()
+                        .chain(&routes.dropped)
                         .any(|onion| onion.ssh_host_key == *host_key)
                         || routes
                             .clearnet
@@ -488,7 +467,7 @@ impl Net {
     /// spare carries it.
     pub async fn request(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         purpose: Purpose,
         request: &[u8],
     ) -> Result<Vec<u8>, NetError> {
@@ -499,7 +478,7 @@ impl Net {
     /// kept-open purpose's all in flight at once. No spare carries them.
     pub async fn requests(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         purpose: Purpose,
         requests: &[Vec<u8>],
     ) -> Vec<Result<Vec<u8>, NetError>> {
@@ -519,7 +498,7 @@ impl Net {
     /// and only those, may carry it.
     pub async fn request_for(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         purpose: Purpose,
         request: &[u8],
         session: Option<u64>,
@@ -541,7 +520,7 @@ impl Net {
     /// Opt `space`'s key-signed calls out of Tor, the chrome having shown
     /// [`OPT_OUT_WARNING`]; or back on Tor. Kept: a write that fails is
     /// refused, so a kept opt-out never returns at the next start unsaid.
-    pub fn opt_out(&self, space: SpaceId, out: bool) -> Result<(), String> {
+    pub fn opt_out(&self, space: RouteKey, out: bool) -> Result<(), String> {
         let mut routes = self
             .client
             .routes(&space)
@@ -560,36 +539,42 @@ impl Net {
     }
 
     /// Whether the user opted `space` out of Tor.
-    pub fn opted_out(&self, space: &SpaceId) -> bool {
+    pub fn opted_out(&self, space: &RouteKey) -> bool {
         self.client
             .routes(space)
             .is_some_and(|routes| routes.opted_out())
     }
 
     /// The registrar's current onion set for `space`, read through its
-    /// pinned set, kept in place of the pinned one.
+    /// pinned set and kept, with those it no longer names.
     pub async fn refresh_onions(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         registrar: &Registrar,
     ) -> Result<Vec<Onion>, NetError> {
+        let now = crate::job::now_ms();
+        let kept = self.state().spaces.get(&space).cloned();
+        let held = match kept {
+            Some(kept) if !kept.onions.named.is_empty() => kept.onions,
+            _ => OnionSet::new(self.client.routes(&space).unwrap_or_default().onions),
+        };
         let onions = self
             .client
-            .refresh_onions(space, registrar)
+            .refresh_onions(space, registrar, &held, now)
             .await
             .map_err(|error| error.to_string())?;
+        let named = onions.named.clone();
         let mut state = self.state();
         let kept = state.spaces.entry(space).or_default();
-        kept.onions = onions.clone();
-        kept.onions_ms = crate::job::now_ms();
+        (kept.onions, kept.onions_ms) = (onions, now);
         self.keep(&state, &space)?;
-        Ok(onions)
+        Ok(named)
     }
 
     /// The same once a day: whether it was read.
     pub async fn refresh_onions_due(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         registrar: &Registrar,
         now_ms: u64,
     ) -> Result<bool, NetError> {
@@ -613,7 +598,7 @@ impl Net {
     /// fetch, for the session `session` alone: the spares another session
     /// was kept are closed, so no connection opened in one session's time
     /// carries another's request (`light-node.md` §6.2).
-    pub fn keep_spare(&self, space: SpaceId, session: u64) {
+    pub fn keep_spare(&self, space: RouteKey, session: u64) {
         let mut spare = crate::lock(&self.spare);
         if spare.is_some_and(|(kept, by, _)| (kept, by) == (space, session)) {
             return;
@@ -626,7 +611,7 @@ impl Net {
 
     /// No spares for `session` any more: it closed. Spares kept for
     /// another session stay.
-    pub fn drop_spare(&self, space: SpaceId, session: u64) {
+    pub fn drop_spare(&self, space: RouteKey, session: u64) {
         let mut spare = crate::lock(&self.spare);
         if spare.is_some_and(|(kept, by, _)| (kept, by) == (space, session)) {
             *spare = None;

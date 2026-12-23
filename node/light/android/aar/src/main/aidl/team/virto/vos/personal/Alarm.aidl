@@ -26,4 +26,5 @@ enum Alarm {
     DELETED = 17,
     UNSERVED = 18,
     POLICY = 19,
+    GARBAGE = 20,
 }

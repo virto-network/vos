@@ -178,7 +178,7 @@ fn a_phone_claims_at_the_demos_home_and_pairs_a_second_over_the_onion() {
         1,
         "the kit's phrase shown"
     );
-    vos_checker::wait_until(
+    vos_node_testkit::waits::wait_until(
         "the claim assigned",
         std::time::Duration::from_secs(60),
         || space.tally(&home).unwrap().assigned == 1,

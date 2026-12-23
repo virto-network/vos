@@ -2,7 +2,7 @@
 //! `kernel` commands, run as a phone runs them, their standard output (the
 //! JSON lines), standard error and the proofs they write searched for the
 //! member's secret, the device kernel's arguments and the member's place
-//! (`vos_checker::carriers`).
+//! (`vos_carrier_audit`).
 
 use std::path::Path;
 use std::process::Command;
@@ -11,7 +11,7 @@ use vos_agent_abi::credentials as tree;
 use vos_agent_abi::credentials::{Tag, member_root};
 use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::{Encode, SpaceId};
-use vos_checker::carriers::{Audit, Kind, Reach};
+use vos_carrier_audit::{Audit, Kind, Reach};
 use vos_credentials::wire::Siblings;
 use vos_wire::credentials::{AuthClaim, binding, scope};
 

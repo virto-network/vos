@@ -53,8 +53,8 @@ android = ["jni", "tokio/rt-multi-thread"]
 # facility-contract`), on s4's contract's harness.
 jvm = ["jni", "s4-credential-contract/jvm"]
 # The shared phone double as the facility's client lends it
-# (`vos_light::testing`): the tests' and the tools'.
-testing = ["vos-light/testing"]
+# (`vos_light_testkit`): the tests' and the tools'.
+testing = ["dep:vos-light-testkit"]
 
 [dependencies]
 # The facility's protocol and its Binder contract: s4's, by git revision,
@@ -64,6 +64,7 @@ s4-credential-contract = { git = "https://codeberg.org/Virto/s4", rev = "4735ed5
 # The light node, with its device library: the secret's derivation, the
 # proofs, the node-API requests and the path kept apart from proofs.
 vos-light = { path = "..", features = ["tor"] }
+vos-light-testkit = { path = "../testkit", optional = true }
 vos-api = { path = "../../api" }
 vos-agent-abi = { path = "../../../agent/abi" }
 vos-wire = { path = "../../../agent/wire" }
@@ -91,9 +92,12 @@ jni = { version = "0.22", optional = true }
 [dev-dependencies]
 # The release artifacts computed from this tree's guests, which the
 # embedded ones must be; the personal agent's package the tests run.
-vos-light = { path = "..", features = ["release", "tor", "testing"] }
+vos-light = { path = "..", features = ["release", "tor"] }
+vos-light-testkit = { path = "../testkit" }
 vos-testkit = { path = "../../../agent/testkit" }
 vos-homes = { path = "../../../agent/system-chips/homes" }
+# A chip's message names its method (`vos_chip::context::Message`).
+vos-chip = { path = "../../../agent/chip" }
 # The personal agent run in process, as a node runs it: the agent kernel
 # over the interpreter, its work applied as accumulate applies it.
 vos-exec = { path = "../../exec" }

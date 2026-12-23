@@ -715,21 +715,21 @@ public final class VosNode {
     }
 
     @Override
-    public Claimed restored(byte kit, IVosPrompts prompts, Refused refused) {
+    public Claimed restored(IVosPrompts prompts, Refused refused) {
       return flow(
           "restore finish",
           prompts,
           refused,
-          logged -> nativeRestored(kit, logged, refused));
+          logged -> nativeRestored(logged, refused));
     }
 
     @Override
-    public Claimed moveHome(ClaimRequest request, IVosPrompts prompts, Refused refused) {
+    public Claimed moveHome(Home home, byte kit, IVosPrompts prompts, Refused refused) {
       return flow(
           "move home",
           prompts,
           refused,
-          logged -> nativeMoveHome(request, logged, refused));
+          logged -> nativeMoveHome(home, kit, logged, refused));
     }
   }
 
@@ -971,10 +971,10 @@ public final class VosNode {
   private static native Posted nativeRestore(
       ClaimRequest request, byte old, IVosPrompts prompts, Refused refused);
 
-  private static native Claimed nativeRestored(byte kit, IVosPrompts prompts, Refused refused);
+  private static native Claimed nativeRestored(IVosPrompts prompts, Refused refused);
 
   private static native Claimed nativeMoveHome(
-      ClaimRequest request, IVosPrompts prompts, Refused refused);
+      Home home, byte kit, IVosPrompts prompts, Refused refused);
 
   private static native PersonalStatus nativeStatus(Refused refused);
 }

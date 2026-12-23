@@ -152,9 +152,10 @@ interface IVosPersonal {
 
     /**
      * The commit a matured removal's notice asks for, then each device it removed revoked in every
-     * space its handles name (one admin or owner prompt a signature, as each call alone): how many
-     * spaces it was revoked in. Refused as the first call that fails; a revoke refused leaves the
-     * commit made, the device listed removed for its revoke from the Devices screen.
+     * space its handles name (one admin or owner prompt a signature, as each call alone), none
+     * after a regroup, whose devices pair again: how many spaces it was revoked in. Refused as the
+     * first call that fails; a revoke refused leaves the commit made, the device listed removed for
+     * its revoke from the Devices screen.
      */
     int commitRemovals(IVosPrompts prompts, out Refused refused);
 
@@ -201,12 +202,13 @@ interface IVosPersonal {
      */
     void watch(IVosWatcher watcher);
 
-    /** The restore matured: the kit entered again, the personal space read back. */
-    Claimed restored(KitKind kit, IVosPrompts prompts, out Refused refused);
+    /** The restore matured: the kit it began with entered again, the personal space read back. */
+    Claimed restored(IVosPrompts prompts, out Refused refused);
 
     /**
      * Move to another home, carrying nothing: this device leaves the personal space it holds and
-     * claims an agent there with a new kit of the kind asked; the other devices pair again.
+     * claims an agent there with a new kit of the kind asked, under the name it has; the other
+     * devices pair again.
      */
-    Claimed moveHome(in ClaimRequest request, IVosPrompts prompts, out Refused refused);
+    Claimed moveHome(in Home home, KitKind kit, IVosPrompts prompts, out Refused refused);
 }

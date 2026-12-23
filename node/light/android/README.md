@@ -33,8 +33,7 @@ names, which the binding names too. The artifacts (`release/*.device`) are
 built from this tree's credential chip and embedded in the crate (`Stock`);
 a server never sends a kernel, so the secret enters only the stock kernels.
 `just facility-release` writes them anew, and `tests/release.rs` fails while
-they are not this tree's guests'. A proof is allowed the device budget,
-`vos_light::PEAK_BYTES` (1 GiB).
+they are not this tree's guests'.
 
 A stock kernel's program is computed once and kept while an enrollment's
 guard proves with it: in the background, at a low priority, when the

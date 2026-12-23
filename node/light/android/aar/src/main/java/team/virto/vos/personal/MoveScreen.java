@@ -3,7 +3,6 @@
 
 package team.virto.vos.personal;
 
-import android.os.Build;
 import android.widget.LinearLayout;
 
 /**
@@ -51,14 +50,9 @@ final class MoveScreen extends Screen {
   }
 
   private void move(Home home) {
-    ClaimRequest request = new ClaimRequest();
-    request.home = home;
-    request.kit = kit;
-    // The device keeps the name it has; the request's is only checked.
-    request.label = Words.label(Build.MODEL);
     app.run(
         "Moving your personal space: the open claim's work takes about a minute…",
-        (personal, prompts, refused) -> personal.moveHome(request, prompts, refused),
+        (personal, prompts, refused) -> personal.moveHome(home, kit, prompts, refused),
         (Claimed claimed) -> {
           app.home();
           app.say("Moved. On each of your other devices, pair again from this phone.");
