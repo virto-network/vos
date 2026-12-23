@@ -40,10 +40,9 @@ proves is `proof/SECURITY.md`'s.
   transport's admission and no authority. Its operator commands are
   signed by a key it lists in `operators`, each for that node, with a
   nonce and an expiry; no bearer token admits one. This holds of
-  `vos-gateway`, a process apart from the node; the SSH demo's binary
-  (`node/gateway/demo`) runs a node, its gateway and its operator in one
-  process, so there the gateway's process holds the node's keys and the
-  operator's: the demo's arrangement, not a deployment's.
+  `vos-gateway`, a process apart from the node: a program that runs a
+  node, its gateway and its operator in one process holds the node's keys
+  and the operator's in the gateway's.
 - **The node's clock** (`Time`) is unsigned. A relay that lies about it
   makes the client pick an expiry the node refuses, which costs a new
   proof; it cannot extend a proof's life, since ingress judges the expiry
@@ -230,12 +229,12 @@ for as a number only from 2^20 up (`carriers::SMALL_FLOOR`), since a
 smaller one's digits are in any log by chance; below it, through its
 digest, leaf and siblings alone.
 
-## The demo's SSH surface
+## The gateway's SSH surface
 
-The gateway's SSH port serves s4's screens and the `vos-api` subsystem to
-a member's phone, for the demo (`node/gateway/demo`): enroll, sign in and
-pay, the proofs made on the phone by s4's `vos.credential` facility
-(`identity-and-authority.md` §7):
+The gateway's SSH port serves an s4 application's screens and the
+`vos-api` subsystem to a member's phone. Where the screens enroll a
+member, sign it in and take its payments, the proofs are made on the
+phone by the `vos.credential` facility (`identity-and-authority.md` §7):
 
 - **No one in particular.** The port takes any public key as an identity
   for its connection alone: no session is parked or resumed, and no
@@ -271,15 +270,17 @@ pay, the proofs made on the phone by s4's `vos.credential` facility
   hides the run. What a hostile kernel still steers is whether its run fits
   its program's shape, so whether the device answers a proof or an error,
   and how long the refusal takes: a few bits a sign-in.
-- **What the gateway relays.** It forwards a facility's `Credentialed`
-  request as it is, after checking it names the demo's agent and the
-  screen's instance and method; any other is refused before a node sees
-  it. It holds no credential bytes, builds none, and its app key sends only
-  the claims (`claim(member)`, `open`) the operator's invitations name.
+- **What the gateway relays.** The subsystem forwards a facility's
+  `Credentialed` request as it is; a kind outside its relay set is refused
+  before a node sees it (`node-api.md` §6). The gateway holds no
+  credential bytes and builds none. A call an application makes of its own
+  carries only the authority it signs or proves with, which the node
+  checks as any other's.
 - **The enrollment's digests** are shown in the client's chrome, never in
   the gateway's screen, as a code a camera reads (`VOSENROLL1:`) and a
-  six-digit check; the operator scans or pastes the code into its tool,
-  which shows the same check, and invites them only once the two match.
+  six-digit check. The operator's tool is to show the same check of the
+  code it is given (`vos_api::enrollment_check`), and the operator to invite
+  the digests only once the two match.
   The check catches a misread code or the wrong screen; it proves nothing
   about who chose the digests. So a gateway's screen cannot have its own
   digests invited in the member's place.
@@ -348,7 +349,7 @@ them (E23). What that changes for the node and its operators:
   gateway, not a hostile one. The check comes at the key exchange, so the
   gateway has seen the device's address by then, and a gateway presenting
   another key on its clearnet port is not caught.
-- **Audited** (`just test-carriers`, `node/gateway/demo/tests/carriers.rs`):
+- **Audited** (`just test-carriers`, `node/gateway/tests/carriers`):
   a member's sign-ins by the stock auth kernel (one proved with its masks'
   randomness watched), a cut proof and an owner's payment, each made by
   the light node's Tor client and carried by the gateway's onion in
@@ -443,7 +444,7 @@ admitted. What its operators are trusted with (`light-node.md` §3.10):
   proof. A device proof of the stock auth kernel (about 870 KB), medians
   and 95th percentiles of 200 runs on one thread of an x86 development
   desktop (Intel Core Ultra 7 155H) under a load average of 7–21 from
-  other builds, 2026-11-06 (`cargo run --release -p vos-phone --example
+  other builds, 2026-11-06 (`cargo run --release -p vos-light --example
   verify_cost`):
   - verified in 16–48 ms by the load (11.7 ms on a quiet machine,
     2026-11-01);

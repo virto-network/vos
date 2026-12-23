@@ -16,7 +16,7 @@ default:
 # `repin-proof`, `fixtures`, `conformance`, `blobs-lock`, `locks`,
 # `kit-lock`), the benches, what needs a PolkaJam testnet (`jam-testnet`,
 # `jam-statements-testnet`, `e2e-chain`), an aarch64 toolchain
-# (`repro-aarch64`) or a release (`vendor-verifier`).
+# (`repro-aarch64`) or a release (`release`, `vendor-verifier`).
 
 # A guest build for the PVM: the statement's target, its standard library
 # built from source. Every guest and blob build sets `CARGO_INCREMENTAL` to
@@ -144,9 +144,12 @@ repin-proof: build-test-chips build-programs build-model-judge judge-wasm
 # over QUIC, every carrier searched for its device secret,
 # its proofs' masks and its place in the tree. Its tests one at a time in
 # one process, which they capture whole (its logs at every level, its
-# standard error). About ten minutes and 6 GiB.
+# standard error). Then a member's calls made by the light node's Tor
+# client and carried by the gateway's onion in process, every carrier
+# searched again. About ten minutes and 6 GiB.
 test-carriers: build-test-chips build-programs
     cargo test -p vos-node --features disclosing --test carriers -- audit:: credentials:: --nocapture --test-threads=1
+    cargo test -p vos-gateway --features carriers --test carriers -- --nocapture
 
 # The golden fixtures (`proof/fixtures`) judged in Wasm, by the final
 # verifier's blob built as a runtime builds it, under the PVF's semantics
@@ -499,11 +502,13 @@ test-faults: build-test-chips build-programs
     cargo test -p vos-cli --features faults --test fault_suite
 
 # The onion's ports and the SSH relay's caps on the `tor` feature (arti,
-# pinned exactly): clippy, and the
-# gateway's tests, the flood of junk proven calls held to the caps among
-# them. No network: the onion's streams are made in process.
+# pinned exactly): clippy, of the onion's carrier audit too, which
+# `test-carriers` runs, and the gateway's tests, the flood of junk proven
+# calls held to the caps among them. No network: the onion's streams are
+# made in process.
 test-gateway-onion: build-test-chips build-programs
     cargo clippy -p vos-gateway --features tor --all-targets --quiet -- -D warnings
+    cargo clippy -p vos-gateway --features carriers --test carriers --quiet -- -D warnings
     cargo test -p vos-gateway --features tor
 
 # The light node's client over arti (`vos-light`'s `tor` feature, arti
@@ -1076,6 +1081,15 @@ slow mode="medium":
     if "{{mode}}" == "full" { with-env { LEAKAGE_N: "2000", LEAKAGE_WRAP_N: "32", LEAKAGE_SEGMENT_N: "256" } { just test-proof } } else { just test-proof }
     just check-release-names
     just fuzz (if "{{mode}}" == "full" { 300 } else { 60 })
+
+# The static x86-64 builds the scale test deploys (`tools/scale`): `vos`
+# and `vos-scale` for musl, from the lock file, each built alone so the
+# harness's dependencies never unify into the node's. Not incremental: the
+# release profile's code, as shipped.
+release:
+    with-env { CARGO_INCREMENTAL: "0" } { cargo build --release --locked --target x86_64-unknown-linux-musl -p vos-cli }
+    with-env { CARGO_INCREMENTAL: "0" } { cargo build --release --locked --target x86_64-unknown-linux-musl -p vos-scale }
+    just _names-absent target/x86_64-unknown-linux-musl/release/vos
 
 # Use the repository's hooks, which run only once this sets them:
 # `fmt-check` before a commit, `check` before a push of HEAD from a tree

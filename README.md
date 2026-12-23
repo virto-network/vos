@@ -89,7 +89,8 @@ proposals live in the project's issues.
   - `host` (storage, the leader loops, the API), `exec` (the agent
     program's runs, which the node and the light node share), `light` (the
     light node: local chips over its own store, and the device library,
-    a member's proven calls), `api` (the binary API), `prover` (the
+    a member's proven calls; the Android facility that links it is kept on
+    the `android-apps` branch), `api` (the binary API), `prover` (the
     leader's prover worker), `venue` (anchoring and submitting
     statements), `cli` (the `vos` command).
   - `http` and `gateway`: the HTTP front and the gateway, which hold no
@@ -114,16 +115,8 @@ proposals live in the project's issues.
 - `tools/`: tooling no node links: `jam` (an agent as a JAM service, from
   its builder's side), `jam-dev` (a PolkaJam testnet's driver), `kreivo`
   (a client of Kreivo's spaces pallet, its mock and the conformance
-  vectors) and `keeper` (an operator's tool topping up a home's pool).
-
-## What arrives next
-
-The rest of VOS lands from the `vos-core` branch, one change at a time.
-The docs here name parts of it, in backticks:
-
-- the device's apps: the `vos.credential` facility (`node/light/android`),
-  the s4 demo (`node/gateway/demo`) and the phone bench (`tools/phone`);
-- the scale test's harness, `tools/scale`.
+  vectors), `scale` (the scale test's harness) and `keeper` (an operator's
+  tool topping up a home's pool).
 
 ## Build and test
 

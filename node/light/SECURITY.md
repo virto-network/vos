@@ -9,12 +9,13 @@ derivation, the statements, the library) and
 threat model); what a verified proof proves is `proof/SECURITY.md`'s,
 and what a node does with one is `node/SECURITY.md`'s.
 
-The client that links it here is the `vos.credential` facility
-(`android/`, `libvos_facility.so` in s4's app's `:vos` process, behind s4's
-credential contract): the bridges below that evaluate a source and sign
-with the admin key are s4's UI process's, which the contract lends each
-operation, and the facility's C ABI and every freed heap block are
-searched for the secret by its `tests/leaks.rs`.
+The client that links it is the `vos.credential` facility
+(`libvos_facility.so` in s4's app's `:vos` process, behind s4's credential
+contract; kept apart from this tree, `light-node.md` §2.2): the bridges
+below that evaluate a source and sign with the admin key are s4's UI
+process's, which the contract lends each operation, and the facility's C
+ABI and every freed heap block are searched for the secret by its
+`tests/leaks.rs`.
 
 ## The local agent
 
@@ -309,9 +310,9 @@ searched for the secret by its `tests/leaks.rs`.
   failed and carries no value: no secret, path, word or proof byte.
 - **No seeded masks in a production build:** a proof's masks are the
   operating system's, and no configuration chooses otherwise. The one
-  seam is the library's `seeded-masks` feature (`Prover::seeded`), which
-  the phone bench's seeded build turns on so its proofs' bytes can be
-  compared with x86's; `just check-no-leaks` refuses it in the
+  seam is the library's `seeded-masks` feature (`Prover::seeded`), for a
+  measurement build whose proofs' bytes are compared with another
+  machine's; `just check-no-leaks` refuses it in the
   library's default build and in every production build.
 - **`AuthWitness`'s `Debug` shows nothing** of its root, slot or
   siblings, which place the member's leaf.

@@ -6,8 +6,8 @@
 //! alone in a batch at the caller's clock or a millisecond past the last,
 //! each query at the last batch's time, as a node serves it: a home with
 //! no calls reads at the time of its last.
-//! The light node's tests, the facility's and `tools/phone` reach their
-//! homes' agents through it.
+//! The light node's tests and the facility's reach their homes' agents
+//! through it.
 
 use ed25519_dalek::{Signer as _, SigningKey, Verifier as _};
 use vos_agent_abi::ids::{AgentId, MethodId, Principal, Session};

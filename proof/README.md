@@ -107,8 +107,7 @@ last:
 | `proof/fuzz/reach.txt` | the verdicts each of the prover's replay corpora reaches, its accepted goldens among them | from `just fuzz-reach`'s output after `just fuzz-refresh` | `just fuzz-reach` | `gate` |
 
 The node side keeps pins of its own beside these, which its `just repin`
-writes with them: the facility's release artifacts (`node/light/android/release`),
-the stock kernels' device program ids (`node/light/tests/device.pins`),
+writes with them: the stock kernels' device program ids (`node/light/tests/device.pins`),
 the node's fuzz corpora (`node/fuzz/replay`) and Kreivo's conformance
 vectors over the fixtures (`tools/kreivo/conformance`, written by the
 reference mock, `just conformance`), which the verifier kit carries.

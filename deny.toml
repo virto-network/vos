@@ -138,7 +138,7 @@ skip = [
     { crate = "synstructure@0.13.2", reason = "asn1-rs-derive 0.6 takes 0.13.2; yoke-derive 0.8, zerofrom-derive 0.1 take 0.14.0." },
     { crate = "thiserror@1.0.69", reason = "filedescriptor 0.8, postage 0.5, ratatui-image 11.1 and 3 more take 1.0.69; arti-client 0.48, asn1-rs 0.7, cobs 0.3 and 53 more take 2.0.18." },
     { crate = "thiserror-impl@1.0.69", reason = "thiserror 1.0 takes 1.0.69; thiserror 2.0 takes 2.0.18." },
-    { crate = "toml@0.8.23", reason = "figment 0.10 takes 0.8.23; tor-config 0.48, trybuild 1.0, vos-cli 0.1 and 1 more take 1.2.3+spec-1.1.0." },
+    { crate = "toml@0.8.23", reason = "figment 0.10 takes 0.8.23; tor-config 0.48, trybuild 1.0, vos-cli 0.1 and 2 more take 1.2.3+spec-1.1.0." },
     { crate = "toml_datetime@0.6.11", reason = "toml 0.8, toml_edit 0.22 take 0.6.11; toml 1.2, toml_edit 0.25 take 1.1.3+spec-1.1.0." },
     { crate = "toml_edit@0.22.27", reason = "toml 0.8 takes 0.22.27; proc-macro-crate 3.5 takes 0.25.12+spec-1.1.0." },
     { crate = "universal-hash@0.5.1", reason = "poly1305 0.8 takes 0.5.1; poly1305 0.9, polyval 0.7, russh 0.65 take 0.6.1." },

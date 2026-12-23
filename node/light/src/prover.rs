@@ -97,7 +97,7 @@ impl Prover {
     }
 
     /// This prover with every proof's masks from `seed`, so a proof's
-    /// bytes are any machine's: the phone bench's seeded build. A test seam
+    /// bytes are any machine's, for a build that compares them. A test seam
     /// (`seeded-masks`), refused in every production build by `just
     /// check-no-leaks`.
     #[cfg(feature = "seeded-masks")]

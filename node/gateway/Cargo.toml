@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "VOS's gateway: VOS's HTTP routes, public TLS, limits per address and leader-aware routing in front of nodes' binary APIs, holding no authority; s4's SSH port with the vos-api subsystem, serving an application's screens; and its onion, serving the SSH port."
 
+[package.metadata.vos]
+# Features only tests turn on, each with the gates (`just check-no-leaks`)
+# that refuse it in a production build.
+test-features = { carriers = ["debug-internals"] }
+
 [[bin]]
 name = "vos-gateway"
 path = "src/main.rs"
@@ -34,6 +39,10 @@ tor = [
 # arti's service-side proof of work, which no release has declared ready
 # (its `experimental` bundle, with LGPL dependencies): the file's `pow`.
 tor-pow = ["tor", "arti-client/hs-pow-full", "tor-hsservice/hs-pow-full"]
+# The carrier audit over the onion: its test alone (`just test-carriers`).
+# Beside the onion, features of dev edges only: the light node's client
+# over arti, and the watch on a proof's masks.
+carriers = ["tor", "vos-light/tor", "vos-pvm-recursion/watch"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -76,3 +85,14 @@ vos-checker = { path = "../checker" }
 tempfile = "3"
 # A CA and the certificate it signs, for a client trusting the CA.
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+# The carrier audit over the onion: a member's calls as its device makes
+# them, the stock kernels' release artifacts, and a proof made with its
+# masks watched.
+vos-light = { workspace = true, features = ["release"] }
+vos-credentials = { workspace = true }
+vos-pvm-device = { workspace = true }
+vos-pvm-recursion = { workspace = true }
+
+[[test]]
+name = "carriers"
+required-features = ["carriers"]

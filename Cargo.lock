@@ -8640,8 +8640,12 @@ dependencies = [
  "vos-agent-abi",
  "vos-api",
  "vos-checker",
+ "vos-credentials",
  "vos-http",
+ "vos-light",
  "vos-node",
+ "vos-pvm-device",
+ "vos-pvm-recursion",
  "vos-wire",
 ]
 
@@ -9113,6 +9117,33 @@ dependencies = [
  "serde",
  "stwo",
  "vos-pvm-recursion-air",
+]
+
+[[package]]
+name = "vos-scale"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ed25519-dalek",
+ "hex",
+ "libc",
+ "mimalloc",
+ "quinn",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "vnet",
+ "vos-agent-abi",
+ "vos-api",
+ "vos-checker",
+ "vos-gateway",
+ "vos-node",
+ "vos-personal",
+ "vos-pvm",
+ "vos-wire",
 ]
 
 [[package]]
