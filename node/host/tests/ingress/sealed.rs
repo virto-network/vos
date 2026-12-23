@@ -237,7 +237,7 @@ fn household(agent: &[u8]) -> (Personal, Phone, Phone) {
         )
         .unwrap(),
     );
-    let arguments = personal.placed(&first.keys.sync, &prepared.arguments());
+    let arguments = personal.placed(&first.keys.sync, &prepared.call().arguments);
     let (call, answer) = personal.call(&mut first.admin, "commit", arguments);
     first
         .group()

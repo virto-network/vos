@@ -793,7 +793,7 @@ fn a_rotation_maturing_before_a_removals_commit_reaches_no_removed_device() {
     settle(&mut home, &mut phones[..2]);
     let removed_key = phones[2].group().archive_key().unwrap();
     let prepared = phones[0].group().commit(None, home.now()).unwrap();
-    let signed = home.sign(&phones[0].admin, "commit", prepared.arguments());
+    let signed = home.sign(&phones[0].admin, "commit", prepared.call().arguments);
     phones[0]
         .group()
         .signed_commit(signed.message.clone(), signed.signature)

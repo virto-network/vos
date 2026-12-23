@@ -157,7 +157,7 @@ impl Phone {
         prepared: &Prepared,
     ) -> Result<Candidacy, PersonalError> {
         let reply = loop {
-            let signed = home.sign(&self.admin, "commit", prepared.arguments());
+            let signed = home.sign(&self.admin, "commit", prepared.call().arguments);
             self.group()
                 .signed_commit(signed.message.clone(), signed.signature)
                 .unwrap();

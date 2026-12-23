@@ -413,7 +413,11 @@ fn two_commits_for_one_epoch_raise_the_split_log_alarm() {
         panic!("a candidate")
     };
     let (place, _) = Place::split(&call.arguments).unwrap();
-    let signed = home.sign_as(&b.admin, "commit", place.arguments(&prepared.arguments()));
+    let signed = home.sign_as(
+        &b.admin,
+        "commit",
+        place.arguments(&prepared.call().arguments),
+    );
     b.group()
         .signed_commit(signed.message.clone(), signed.signature)
         .unwrap();

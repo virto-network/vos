@@ -5,15 +5,15 @@
 //! encoding is the store's layout's ([`crate::store::LAYOUT`]): a store of
 //! another layout is refused whole, and a change to a row is a new layout.
 
-use vos_agent_abi::ids::MethodId;
 use vos_agent_abi::{Decode, Encode};
 use vos_chip::context::Message;
 use vos_credentials::wire::Onion;
 use vos_personal::msg as personal;
-use vos_personal::wire::{Attached, KitKind, NewDevice, NewKit};
+use vos_personal::wire::{Attached, KitKind, NewDevice, NewKit, Op};
 use vos_wire::ingress::CallMessage;
 
 use super::{AdminKey, Error, KnownHome};
+use crate::group::Unplaced;
 use crate::kit::KitKey;
 use crate::route::OnionSet;
 use crate::store::{Change, Store};
@@ -108,13 +108,30 @@ impl Restoring {
         next: KitKey,
         r2: [u8; 32],
     ) -> Self {
+        let asked = Op::Restore {
+            device: device.clone(),
+            kit: kit.clone(),
+        };
         Self {
             kit: old,
             next,
             r_hash: kit.r_hash,
-            arguments: (device.clone(), kit.clone()).encode(),
+            arguments: Unplaced::from(asked).arguments,
             r2,
             matures: 0,
+        }
+    }
+
+    /// Whether `call` is its admin call.
+    pub(super) fn is(&self, call: &Unplaced) -> bool {
+        call.method == personal::Restore::ID && call.arguments == self.arguments
+    }
+
+    /// Its admin call.
+    pub(super) fn call(&self) -> Unplaced {
+        Unplaced {
+            method: personal::Restore::ID,
+            arguments: self.arguments.clone(),
         }
     }
 }
@@ -133,12 +150,13 @@ pub(super) struct Acked {
 }
 
 impl State {
-    /// What the evidence of the kit's call of `method` with `arguments`
-    /// carries beside it: a restore's `R2`.
-    pub(super) fn attached(&self, method: MethodId, arguments: &[u8]) -> Attached {
-        let restore = self.restoring.as_ref().filter(|restoring| {
-            method == personal::Restore::ID && restoring.arguments == arguments
-        });
+    /// What the evidence of the kit's `call` carries beside it: a restore's
+    /// `R2`.
+    pub(super) fn attached(&self, call: &Unplaced) -> Attached {
+        let restore = self
+            .restoring
+            .as_ref()
+            .filter(|restoring| restoring.is(call));
         Attached {
             welcome: None,
             r2: restore.map(|restoring| restoring.r2),

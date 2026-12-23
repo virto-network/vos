@@ -451,7 +451,7 @@ impl Phone {
                 next: overview.next,
                 chain: overview.chain,
             };
-            let arguments = place.arguments(&prepared.arguments());
+            let arguments = place.arguments(&prepared.call().arguments);
             let (call, message) = personal.sign(sockets, &mut self.admin, "commit", arguments);
             self.group().signed_commit(message, call.signature).unwrap();
             let outcome = personal.submit(sockets, &mut self.admin, &call);

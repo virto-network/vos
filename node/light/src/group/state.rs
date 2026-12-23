@@ -263,12 +263,12 @@ impl Made {
     /// Whether it is a veto of the operation at `op`.
     pub(crate) fn vetoes(&self, op: u64) -> bool {
         self.vetoes_any()
-            && Place::split(&self.arguments).is_some_and(|(_, vetoed)| vetoed == op.encode())
+            && msg::Veto::decode_exact(&self.arguments).is_some_and(|veto| veto.op == op)
     }
 
     /// Whether it is a veto.
     pub(super) fn vetoes_any(&self) -> bool {
-        self.method == vos_personal::msg::Veto::ID.0
+        self.method == msg::Veto::ID.0
     }
 }
 

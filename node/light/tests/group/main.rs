@@ -158,7 +158,7 @@ fn a_commit_signed_again_once_taken_posts_the_call_the_log_holds() {
     let (mut home, mut phones) = household(2);
     let epoch = phones[0].group().confirmed() + 1;
     let prepared = phones[0].group().commit(None, home.now()).unwrap();
-    let first = home.sign(&phones[0].admin, "commit", prepared.arguments());
+    let first = home.sign(&phones[0].admin, "commit", prepared.call().arguments);
     let logged = first.message.clone();
     phones[0]
         .group()
@@ -171,7 +171,7 @@ fn a_commit_signed_again_once_taken_posts_the_call_the_log_holds() {
     let cursor = phones[0].group().cursor();
     let entries = home.log(phones[0].sync_key(), cursor).unwrap();
     phones[0].group().follow(entries).unwrap();
-    let again = home.sign(&phones[0].admin, "commit", prepared.arguments());
+    let again = home.sign(&phones[0].admin, "commit", prepared.call().arguments);
     assert_ne!(again.message, logged, "signed at a later place");
     phones[0]
         .group()
@@ -465,7 +465,7 @@ fn garbage_to_a_sleeping_device_alarms_on_its_return_and_it_re_pairs() {
 fn a_commit_that_is_not_an_admin_call_is_refused() {
     let (mut home, mut phones) = household(2);
     let prepared = phones[1].group().commit(None, home.now()).unwrap();
-    let reply = home.call(&phones[1].sync, "commit", prepared.arguments());
+    let reply = home.call(&phones[1].sync, "commit", prepared.call().arguments);
     assert_eq!(
         reply.answer::<vos_personal::wire::Candidacy>(),
         Err(PersonalError::SyncKey)
@@ -517,7 +517,7 @@ fn a_voided_pairing_owes_nothing() {
     let rows = memberships::expected(std::slice::from_ref(&membership));
     let owed = |phone: &Phone| memberships::confirmations(&phone.store).unwrap();
     let prepared = phones[0].adding(&home, &mut Phone::new(3), rows.clone());
-    let reply = home.call(&phones[0].admin, "commit", prepared.arguments());
+    let reply = home.call(&phones[0].admin, "commit", prepared.call().arguments);
     reply.answer::<vos_personal::wire::Candidacy>().unwrap();
     settle(&mut home, &mut all(&mut phones));
     home.pass(policy().confirm_window_ms);
@@ -553,7 +553,7 @@ fn a_voided_pairing_owes_nothing() {
 fn without_valid_evidence_no_device_moves() {
     let (mut home, mut phones) = household(3);
     let prepared = phones[0].group().commit(None, home.now()).unwrap();
-    let reply = home.call(&phones[0].admin, "commit", prepared.arguments());
+    let reply = home.call(&phones[0].admin, "commit", prepared.call().arguments);
     reply.answer::<vos_personal::wire::Candidacy>().unwrap();
     let (_, others) = phones.split_at_mut(1);
     let events = settle(&mut home, &mut all(others));
@@ -588,7 +588,7 @@ fn without_valid_evidence_no_device_moves() {
 
     // Evidence that does not verify: its signature forged.
     let prepared = phones[0].group().commit(None, home.now()).unwrap();
-    let reply = home.call(&phones[0].admin, "commit", prepared.arguments());
+    let reply = home.call(&phones[0].admin, "commit", prepared.call().arguments);
     let index = reply
         .answer::<vos_personal::wire::Candidacy>()
         .unwrap()

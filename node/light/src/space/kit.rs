@@ -8,12 +8,10 @@
 //! evidence was lost has it posted when the kit calls again.
 
 use ed25519_dalek::Signer as _;
-use vos_agent_abi::Encode;
 use vos_agent_abi::ids::MethodId;
-use vos_chip::context::Message;
 use vos_personal::msg;
 use vos_personal::wire::{
-    AdminClass, Body, DeviceView, Entry, KitKind, OpState, Place, Recorded, Standing,
+    AdminClass, Body, DeviceView, Entry, KitKind, Op, OpState, Place, Recorded, Standing,
 };
 use vos_wire::ingress::CallMessage;
 
@@ -22,7 +20,7 @@ use super::prompts::entered_kit;
 use super::set::{Device, call_placed, post_logged};
 use super::state::KitCall;
 use super::{Error, Host, KnownHome, Personal, Posted, Prompts, answered, evidenced, logged};
-use crate::group::{Evidence, admin_call, signs};
+use crate::group::{Evidence, Unplaced, admin_call, signs};
 use crate::home::Home;
 use crate::job::{Kind, Notice};
 use crate::kit::KitSecret;
@@ -86,7 +84,8 @@ impl<H: Host> Personal<H> {
         kind: KitKind,
         device: u32,
     ) -> Result<Posted, Error> {
-        self.by_kit(prompts, home, kind, msg::Remove::ID, device.encode())
+        let remove = Op::Remove(device).into();
+        self.by_kit(prompts, home, kind, &remove)
     }
 
     /// The contest of the operation at `index` resolved by the kit of
@@ -101,27 +100,24 @@ impl<H: Host> Personal<H> {
         index: u64,
         upheld: bool,
     ) -> Result<Posted, Error> {
-        self.by_kit(
-            prompts,
-            home,
-            kind,
-            msg::Resolve::ID,
-            (index, upheld).encode(),
-        )
+        let resolve = Unplaced::of(|place| msg::Resolve {
+            place,
+            op: index,
+            upheld,
+        });
+        self.by_kit(prompts, home, kind, &resolve)
     }
 
-    /// The kit's call of `method` with `arguments`
-    /// ([`Personal::kit_call`]), the kit of `kind` entered.
+    /// The kit's `call` ([`Personal::kit_call`]), the kit of `kind` entered.
     fn by_kit(
         &self,
         prompts: &dyn Prompts,
         home: KnownHome,
         kind: KitKind,
-        method: MethodId,
-        arguments: Vec<u8>,
+        call: &Unplaced,
     ) -> Result<Posted, Error> {
         let kit = entered_kit(prompts, kind)?;
-        self.kit_call(&kit, home, None, method, arguments)
+        self.kit_call(&kit, home, None, call)
     }
 
     /// [`Personal::by_kit`] with the kit entered already, at `agent` when
@@ -132,16 +128,15 @@ impl<H: Host> Personal<H> {
         kit: &KitSecret,
         home: KnownHome,
         agent: Option<(u32, [u8; 32])>,
-        method: MethodId,
-        arguments: Vec<u8>,
+        call: &Unplaced,
     ) -> Result<Posted, Error> {
         self.with_kit(&home, kit, agent, |link, identity| {
             answered(link.settle())?;
-            let (entries, made) = self.made_by_kit(link, kit, identity, method, &arguments)?;
+            let (entries, made) = self.made_by_kit(link, kit, identity, call)?;
             let logged = match made {
                 Asked::Logged(logged) => logged,
                 Asked::New | Asked::Cancelled => {
-                    self.sign_by_kit(link, kit, identity, &entries, method, &arguments)?
+                    self.sign_by_kit(link, kit, identity, &entries, call)?
                 }
             };
             Ok(logged.posted)
@@ -149,22 +144,21 @@ impl<H: Host> Personal<H> {
     }
 
     /// The log of the agent `identity`, and what became there of `kit`'s
-    /// last call of `method` with `arguments`: read once the evidence it
-    /// lacked of the kit's calls kept is posted, which the agent may answer
-    /// by cancelling a call it came too late for.
+    /// last `call`: read once the evidence it lacked of the kit's calls kept
+    /// is posted, which the agent may answer by cancelling a call it came
+    /// too late for.
     pub(super) fn made_by_kit(
         &self,
         link: &mut AgentLink<'_, H>,
         kit: &KitSecret,
         identity: [u8; 32],
-        method: MethodId,
-        arguments: &[u8],
+        call: &Unplaced,
     ) -> Result<(Vec<(u64, Entry)>, Asked), Error> {
         let origin = kit.signing().verifying_key().to_bytes();
         let mut entries = logged(link, 0)?;
-        let asked = last_call(&entries, &origin, method, arguments).map(|(index, _)| *index);
+        let asked = last_call(&entries, &origin, call).map(|(index, _)| *index);
         self.post_kept(link, identity, &mut entries, origin, asked)?;
-        let made = match last_call(&entries, &origin, method, arguments) {
+        let made = match last_call(&entries, &origin, call) {
             Some((index, _)) if cancelled(&entries, *index) => Asked::Cancelled,
             Some((index, entry)) if took(&entries, *index, &entry.body) => {
                 Asked::Logged(Logged::at(*index, entry))
@@ -174,17 +168,16 @@ impl<H: Host> Personal<H> {
         Ok((entries, made))
     }
 
-    /// `kit`'s call of `method` with `arguments` at the agent `identity`,
-    /// whose log is `entries`, signed and kept before it leaves, and its
-    /// evidence posted: the call as the log holds it.
+    /// `kit`'s `call` at the agent `identity`, whose log is `entries`,
+    /// signed and kept before it leaves, and its evidence posted: the call
+    /// as the log holds it.
     pub(super) fn sign_by_kit(
         &self,
         link: &mut AgentLink<'_, H>,
         kit: &KitSecret,
         identity: [u8; 32],
         entries: &[(u64, Entry)],
-        method: MethodId,
-        arguments: &[u8],
+        call: &Unplaced,
     ) -> Result<Logged, Error> {
         let signing = kit.signing();
         let sign = |message: &[u8]| Ok(signing.sign(message).to_bytes());
@@ -202,8 +195,7 @@ impl<H: Host> Personal<H> {
         let called = call_placed(
             link,
             &mut Key::Lent(&mut signer, &sign),
-            method,
-            arguments,
+            call,
             &mut |link| match read.take() {
                 Some(place) => Ok(place),
                 None => overview_head(link),
@@ -217,7 +209,7 @@ impl<H: Host> Personal<H> {
             index,
             message: called.message.clone(),
             signature: called.signature,
-            attached: self.held().state.attached(method, arguments),
+            attached: self.held().state.attached(call),
         };
         let entries = post_logged(link, evidence)?;
         self.keep_kit_call(identity, Some(called.message), None)?;
@@ -252,7 +244,7 @@ impl<H: Host> Personal<H> {
             else {
                 continue;
             };
-            let Some((place, arguments)) = Place::split(&signed.arguments) else {
+            let Some((place, unplaced)) = Unplaced::split(signed.method, &signed.arguments) else {
                 continue;
             };
             // As it was signed, its place included: another with the same
@@ -268,7 +260,7 @@ impl<H: Host> Personal<H> {
                         index,
                         message: call.message.clone(),
                         signature: call.signature,
-                        attached: self.held().state.attached(signed.method, arguments),
+                        attached: self.held().state.attached(&unplaced),
                     };
                     match post_logged(link, evidence) {
                         Ok(read) => {
@@ -389,19 +381,16 @@ pub(super) enum Asked {
     Logged(Logged),
 }
 
-/// The last call of `method` with `arguments`, wherever it was placed, that
-/// `origin` made, as the log `entries` hold it.
+/// The last `call`, wherever it was placed, that `origin` made, as the log
+/// `entries` hold it.
 fn last_call<'a>(
     entries: &'a [(u64, Entry)],
     origin: &[u8; 32],
-    method: MethodId,
-    arguments: &[u8],
+    call: &Unplaced,
 ) -> Option<&'a (u64, Entry)> {
     entries.iter().rev().find(|(_, entry)| {
-        admin_call(&entry.body).is_some_and(|call| {
-            call.origin == *origin
-                && call.method == method.0
-                && Place::split(&call.arguments).is_some_and(|(_, held)| held == arguments)
+        admin_call(&entry.body).is_some_and(|logged| {
+            logged.origin == *origin && call.is(MethodId(logged.method), &logged.arguments)
         })
     })
 }

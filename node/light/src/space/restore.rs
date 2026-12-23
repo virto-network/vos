@@ -3,7 +3,6 @@
 //! device of the set answers `alive`; then the archive recovered and the
 //! group started from what the agent holds.
 
-use vos_chip::context::Message;
 use vos_personal::msg;
 use vos_personal::wire::{DeviceView, KitKind, NewDevice, PersonalError, RECOVERY};
 
@@ -128,27 +127,26 @@ impl<H: Host> Personal<H> {
     /// it: `None` with none kept, or one cancelled since (an `alive`, a
     /// veto, no evidence), which is kept no more.
     fn open_restore(&self, kit: &KitSecret, home: &KnownHome) -> Result<Option<Posted>, Error> {
-        let (arguments, agent) = match self.held().state.restoring_at(&home.home.handle) {
-            Some((restoring, agent)) => (restoring.arguments.clone(), agent),
+        let (restore, agent) = match self.held().state.restoring_at(&home.home.handle) {
+            Some((restoring, agent)) => (restoring.call(), agent),
             None => return Ok(None),
         };
         // Nothing due is settled before the log is read: a restore matured
         // replaces this kit, whose key the agent admits no more.
         let logged = self.with_kit(home, kit, Some(agent), |link, identity| {
-            let restore = msg::Restore::ID;
-            let (entries, made) = self.made_by_kit(link, kit, identity, restore, &arguments)?;
+            let (entries, made) = self.made_by_kit(link, kit, identity, &restore)?;
             match made {
                 Asked::Logged(logged) => Ok(Some(logged)),
                 Asked::Cancelled => Ok(None),
                 Asked::New => self
-                    .sign_by_kit(link, kit, identity, &entries, restore, &arguments)
+                    .sign_by_kit(link, kit, identity, &entries, &restore)
                     .map(Some),
             }
         })?;
         let mut held = self.held();
         let restoring = held.state.restoring.as_mut();
         // Unless the device keeps another by now, or none.
-        if let Some(restoring) = restoring.filter(|kept| kept.arguments == arguments) {
+        if let Some(restoring) = restoring.filter(|kept| kept.is(&restore)) {
             match logged {
                 Some(logged) => restoring.matures = logged.matures.unwrap_or(0),
                 None => {
