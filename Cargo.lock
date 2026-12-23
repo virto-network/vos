@@ -9076,7 +9076,6 @@ dependencies = [
 name = "vos-pvm-prover"
 version = "0.1.0"
 dependencies = [
- "impl-trait-for-tuples",
  "libc",
  "num-traits",
  "postcard",

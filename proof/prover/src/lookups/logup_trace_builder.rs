@@ -1,35 +1,27 @@
+//! A chip's interaction trace: the fractions its rows add to the relations,
+//! batched into columns as its [`Logup`](crate::framework::Logup) says.
+
 use num_traits::{One, Zero};
-use stwo::{
-    core::fields::{m31::BaseField, qm31::SecureField},
-    prover::{
-        backend::simd::{
-            SimdBackend,
-            m31::{LOG_N_LANES, PackedBaseField},
-            qm31::PackedSecureField,
-        },
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
+use stwo::core::Fraction;
+use stwo::prover::backend::simd::{
+    m31::{LOG_N_LANES, PackedBaseField},
+    qm31::PackedSecureField,
 };
 use stwo_constraint_framework::{LogupTraceGenerator, Relation};
 
-use super::RegisteredLookupBound;
-use crate::trace::component::FinalizedColumn;
+use crate::trace::component::{FinalizedColumn, InteractionTrace};
 
-type LogUpFrac = (PackedSecureField, PackedSecureField);
+/// One relation's fractions at a SIMD vector of rows.
+type PackedFraction = Fraction<PackedSecureField, PackedSecureField>;
 
+/// Makes the interaction trace, a relation's fractions at a time, in the
+/// order the chip's constraints add them.
 pub struct LogupTraceBuilder {
-    pub log_size: u32,
-    pub logup_trace_gen: LogupTraceGenerator,
-    pub pending_logup: Vec<LogUpFrac>,
-    /// When set (production default), rows whose batched numerator is entirely
-    /// zero skip the `relation.combine()` and store the neutral denominator
-    /// `1` instead.  A dead emission's denominator cancels in the finalized
-    /// fraction value (`finalize_col` stores `numerator / denominator`), so the
-    /// interaction columns are BIT-IDENTICAL to the always-combine path — the
-    /// gated blake2b lookups (~1-in-96 live rows) skip the wide combine on the
-    /// dead majority.  The reference (always-combine) path is kept for the
-    /// bit-identity test.
-    skip_dead_rows: bool,
+    log_size: u32,
+    columns: LogupTraceGenerator,
+    /// The fractions of the last relation while they wait for the next
+    /// one's, to share a column; empty when none wait.
+    unpaired: Vec<PackedFraction>,
     /// How many of the next fractions take a column each, never paired:
     /// the first `singles` for `Logup::SingleThenPairs`, none otherwise.
     singles: usize,
@@ -38,23 +30,38 @@ pub struct LogupTraceBuilder {
     kept: u128,
     /// The index of the next fraction.
     next: usize,
+    /// Whether rows of multiplicity zero store the denominator 1 and are
+    /// not combined: always, but for the test that holds the columns to
+    /// those of a builder that combines every row. The column holds
+    /// `multiplicity / denominator`, zero either way, and most rows of the
+    /// wide relations are such.
+    skip_dead_rows: bool,
 }
 
 impl LogupTraceBuilder {
+    /// A builder that pairs the fractions, for a trace of `2^log_size` rows.
     pub fn new(log_size: u32) -> Self {
-        Self::with_dead_row_skip(log_size, true)
-    }
-
-    fn with_dead_row_skip(log_size: u32, skip_dead_rows: bool) -> Self {
-        assert!(log_size >= LOG_N_LANES);
+        assert!(
+            log_size >= LOG_N_LANES,
+            "2^{log_size} rows do not fill a SIMD vector"
+        );
         Self {
             log_size,
-            logup_trace_gen: LogupTraceGenerator::new(log_size),
-            pending_logup: Vec::with_capacity(1 << (log_size - LOG_N_LANES)),
-            skip_dead_rows,
+            columns: LogupTraceGenerator::new(log_size),
+            unpaired: Vec::new(),
             singles: 0,
             kept: u128::MAX,
             next: 0,
+            skip_dead_rows: true,
+        }
+    }
+
+    /// A builder that gives each of the first `singles` fractions its own
+    /// column and pairs the rest: a `Logup::SingleThenPairs` chip's.
+    pub fn single_then_pairs(log_size: u32, singles: usize) -> Self {
+        Self {
+            singles,
+            ..Self::new(log_size)
         }
     }
 
@@ -79,75 +86,25 @@ impl LogupTraceBuilder {
         }
     }
 
-    /// A builder that gives each of the first `singles` fractions its own
-    /// column and pairs the rest: a `Logup::SingleThenPairs` chip's.
-    pub fn single_then_pairs(log_size: u32, singles: usize) -> Self {
-        Self {
-            singles,
-            ..Self::new(log_size)
-        }
-    }
-}
-
-impl LogupTraceBuilder {
-    fn iter_logup_fractions<'a, const N: usize, R, F>(
-        log_size: u32,
-        skip_dead_rows: bool,
-        relation: &'a R,
-        mult_columns: &'a [FinalizedColumn<'a>; N],
-        mult_expr: F,
-        tuple: &'a [FinalizedColumn<'a>],
-    ) -> impl Iterator<Item = LogUpFrac> + 'a
-    where
-        R: RegisteredLookupBound,
-        F: Fn([PackedBaseField; N]) -> PackedSecureField + 'a,
-    {
-        (0..1 << (log_size - LOG_N_LANES)).map(move |vec_idx| {
-            let mult_vals = mult_columns.clone().map(|col| col.at(vec_idx));
-            let p0 = mult_expr(mult_vals);
-
-            // Dead row: every batched numerator lane is zero, so this fraction
-            // contributes `0/denominator = 0` no matter the denominator.  Skip
-            // the combine and store the neutral `1` — bit-identical after
-            // `finalize_col` divides.
-            if skip_dead_rows && p0.is_zero() {
-                return (p0, PackedSecureField::one());
-            }
-
-            let tuple: Vec<PackedBaseField> = tuple.iter().map(|col| col.at(vec_idx)).collect();
-            let p1: PackedSecureField = relation.as_relation_ref().combine(&tuple);
-
-            (p0, p1)
-        })
-    }
-
-    pub fn add_to_relation_with<'a, const N: usize, R, F>(
+    /// Adds `tuple`'s values to `relation` on every row, as many times as
+    /// `mult_expr` makes of the values of `mult_columns`.
+    pub fn add_to_relation_with<const N: usize, R, F>(
         &mut self,
         relation: &R,
-        mult_columns: [FinalizedColumn<'a>; N],
+        mult_columns: [FinalizedColumn<'_>; N],
         mult_expr: F,
-        tuple: &'a [FinalizedColumn<'a>],
+        tuple: &[FinalizedColumn<'_>],
     ) where
-        R: RegisteredLookupBound,
+        R: Relation<PackedBaseField, PackedSecureField>,
         F: Fn([PackedBaseField; N]) -> PackedSecureField,
     {
-        if !self.take() {
-            return;
-        }
-        let frac_iter = Self::iter_logup_fractions(
-            self.log_size,
-            self.skip_dead_rows,
-            relation,
-            &mult_columns,
-            mult_expr,
-            tuple,
-        );
-
-        self.push_fractions(frac_iter);
+        let tuple_expr = |row| tuple.iter().map(|column| column.at(row)).collect();
+        self.add_to_relation_computed(relation, mult_columns, mult_expr, tuple.len(), tuple_expr);
     }
 
-    /// Like `add_to_relation_with`, but the tuple values are computed per-row
-    /// from a closure instead of read directly from columns.
+    /// [`add_to_relation_with`](Self::add_to_relation_with), the tuple's
+    /// `tuple_len` values at a SIMD vector of rows computed by `tuple_expr`,
+    /// which is not asked for rows of multiplicity zero.
     pub fn add_to_relation_computed<const N: usize, R, F, G>(
         &mut self,
         relation: &R,
@@ -156,74 +113,56 @@ impl LogupTraceBuilder {
         tuple_len: usize,
         tuple_expr: G,
     ) where
-        R: RegisteredLookupBound,
+        R: Relation<PackedBaseField, PackedSecureField>,
         F: Fn([PackedBaseField; N]) -> PackedSecureField,
         G: Fn(usize) -> Vec<PackedBaseField>,
     {
         if !self.take() {
             return;
         }
-        let num_vecs = 1 << (self.log_size - LOG_N_LANES);
         let skip_dead_rows = self.skip_dead_rows;
-        let frac_iter = (0..num_vecs).map(|vec_idx| {
-            let mult_vals = mult_columns.clone().map(|col| col.at(vec_idx));
-            let p0 = mult_expr(mult_vals);
-            // Dead row: skip both the tuple build and the combine (see
-            // `iter_logup_fractions`).
-            if skip_dead_rows && p0.is_zero() {
-                return (p0, PackedSecureField::one());
+        self.push((0..1 << (self.log_size - LOG_N_LANES)).map(|row| {
+            let multiplicity = mult_expr(mult_columns.each_ref().map(|column| column.at(row)));
+            if skip_dead_rows && multiplicity.is_zero() {
+                return Fraction::new(multiplicity, PackedSecureField::one());
             }
-            let tuple = tuple_expr(vec_idx);
+            let tuple = tuple_expr(row);
             debug_assert_eq!(tuple.len(), tuple_len);
-            let p1: PackedSecureField = relation.as_relation_ref().combine(&tuple);
-            (p0, p1)
-        });
-
-        self.push_fractions(frac_iter);
+            Fraction::new(multiplicity, relation.combine(&tuple))
+        }));
     }
 
     /// One relation's fractions: a column of their own while `singles`
-    /// lasts, otherwise held until the next relation's and paired with them in one
-    /// column.
-    fn push_fractions(&mut self, fractions: impl Iterator<Item = LogUpFrac>) {
+    /// lasts, otherwise held until the next relation's and added to them.
+    fn push(&mut self, fractions: impl ExactSizeIterator<Item = PackedFraction>) {
         if self.singles > 0 {
             self.singles -= 1;
             self.write_column(fractions);
-        } else if self.pending_logup.is_empty() {
-            self.pending_logup.extend(fractions);
+        } else if self.unpaired.is_empty() {
+            self.unpaired.extend(fractions);
         } else {
-            let mut pending = core::mem::take(&mut self.pending_logup);
-            self.write_column(
-                fractions
-                    .zip(&pending)
-                    .map(|((a, b), &(c, d))| (a * d + b * c, b * d)),
-            );
-            pending.clear();
-            self.pending_logup = pending;
+            // Emptied, not dropped: the next pair fills it again.
+            let mut unpaired = core::mem::take(&mut self.unpaired);
+            let pairs = fractions.zip(&unpaired);
+            self.write_column(pairs.map(|(second, &first)| second + first));
+            unpaired.clear();
+            self.unpaired = unpaired;
         }
     }
 
-    /// One interaction column of `fractions`, a packed row each.
-    fn write_column(&mut self, fractions: impl IntoIterator<Item = LogUpFrac>) {
-        let mut logup_col_gen = self.logup_trace_gen.new_col();
-        for (vec_row, (a, b)) in fractions.into_iter().enumerate() {
-            logup_col_gen.write_frac(vec_row, a, b);
-        }
-        logup_col_gen.finalize_col();
+    fn write_column(&mut self, fractions: impl ExactSizeIterator<Item = PackedFraction>) {
+        let fractions = fractions.map(|fraction| (fraction.numerator, fraction.denominator));
+        self.columns.col_from_iter(fractions);
     }
 
-    pub fn finalize(
-        mut self,
-    ) -> (
-        Vec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
-        if !self.pending_logup.is_empty() {
-            let pending = core::mem::take(&mut self.pending_logup);
-            self.write_column(pending);
+    /// The columns, and the sum of every fraction over the trace: the last
+    /// relation's in a column of its own when their number is odd.
+    pub fn finalize(mut self) -> InteractionTrace {
+        let unpaired = core::mem::take(&mut self.unpaired);
+        if !unpaired.is_empty() {
+            self.write_column(unpaired.into_iter());
         }
-
-        self.logup_trace_gen.finalize_last()
+        self.columns.finalize_last()
     }
 }
 
@@ -274,10 +213,7 @@ mod tests {
         trace: &ComponentTrace,
         lookups: &AllLookupElements,
         skip: bool,
-    ) -> (
-        Vec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         let range256: &Range256LookupElements = lookups.as_ref();
         let bitwise: &BitwiseAndByteLookupElements = lookups.as_ref();
         let is_real = crate::trace::original_base_column!(trace, BoundaryColumn::IsReal);
@@ -318,7 +254,10 @@ mod tests {
             );
         };
 
-        let mut logup = LogupTraceBuilder::with_dead_row_skip(trace.log_size(), skip);
+        let mut logup = LogupTraceBuilder {
+            skip_dead_rows: skip,
+            ..LogupTraceBuilder::new(trace.log_size())
+        };
         producer(&mut logup);
         dense_and(&mut logup, 0);
         dense_and(&mut logup, 1);

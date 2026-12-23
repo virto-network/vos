@@ -45,8 +45,6 @@ macro_rules! lookups {
             $(pub $field: $relation,)*
         }
 
-        impl crate::lookups::private::Sealed for Lookups {}
-
         impl ComponentLookupElements for Lookups {
             fn dummy() -> Self {
                 Self { $($field: <$relation as ComponentLookupElements>::dummy(),)* }

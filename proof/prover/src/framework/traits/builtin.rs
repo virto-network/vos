@@ -70,11 +70,7 @@ pub trait BuiltInComponent {
 
     type PreprocessedColumn: PreprocessedAirColumn;
     type MainColumn: AirColumn;
-    // `ComponentLookupElements` is `pub(crate)` (sealed); harmless when
-    // `BuiltInComponent` itself stays `pub(crate)`-reachable, but the
-    // chip-isolated prove harness re-exports `MachineComponent` through which
-    // this bound becomes lexically reachable at `pub`.  Suppress the warning;
-    // sealing remains effective since callers can't impl it.
+    // A crate-private trait, which `harness` makes reachable by name only.
     #[allow(private_bounds)]
     type LookupElements: ComponentLookupElements;
 

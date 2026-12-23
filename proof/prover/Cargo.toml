@@ -75,7 +75,6 @@ stwo-constraint-framework = { workspace = true }
 # native prover builds.
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 num-traits = { version = "0.2", default-features = false }
-impl-trait-for-tuples = { workspace = true }
 # A kernel's entry, its registers as the loader lays it out, and its hash.
 vos-pvm-program = { workspace = true }
 vos-pvm-precompiles = { workspace = true }
