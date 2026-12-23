@@ -6,32 +6,36 @@
 #
 #   nu node/cli/benches/machine.nu --plan
 #
-# Builds the agent, the test chips and the benches, then runs: the
-# in-process bench (one node: refine and dry run an input); one agent and
-# the quiet, query (applied and linearizable) and idle rows, then a
-# failover of the idle agents; one agent with its sessions spread over
-# the nodes; the 64 agents, closed and open, and their knee, then a
-# failover under them. Everything
-# goes into `bench-<host>-<time>/` in the directory it is run from, with
-# the machine's description and a summary, and into a `.tar.gz` of it to
-# send back. It takes about an hour, more with `--data`, and longer the
-# first time, which builds everything.
+# Builds the agent's programs, the test chips and the benches, then runs:
+# the in-process bench (one node: under load, one request alone, a query, a
+# workflow's resume); one agent and the quiet, query (applied and
+# linearizable) and idle rows, then a failover of the idle agents; one agent
+# with its sessions spread over the nodes; the 64 agents, closed and open,
+# and their knee, then a failover under them. Everything goes into
+# `bench-<host>-<time>/` in the directory it is run from, with the machine's
+# description and a summary, which names the runs that failed, and into a
+# `.tar.gz` of it to send back. It takes about ten minutes, five more with
+# `--data`, a quarter of an hour more with `--soak`, and longer the first
+# time, which builds everything.
 #
 # On a machine with another service, list the cores left to the bench, and
 # pin that service to the others (for a systemd service, `CPUAffinity=`):
 # leaving its CPUs out does not keep it off the bench's. Keep `--data` off
 # another service's database disk: the rows sync it constantly.
 #
-# Ctrl-C stops it, the stores of a run cut short removed. Killed, it leaves
-# them, those on tmpfs in memory: remove `/dev/shm/vos-bench`.
+# Ctrl-C stops it, the stores of a run cut short removed. Killed, or its SSH
+# session closed, it may leave its nodes running and leaves their stores,
+# those on tmpfs in memory: `systemctl --user stop 'vos-bench-*.scope'`, then
+# remove `/dev/shm/vos-bench`, and `vos-bench` in `--data`.
 #
 # Needs: Linux 6.7 or later (the JIT's write tracking), `rustup` (the
-# toolchains are pinned in the checkout), `just`, `taskset`, `lscpu`.
+# toolchains are pinned in the checkout), `nu` on the PATH, `just`, `taskset`,
+# `lscpu`, and systemd for the memory cap.
 
 const ROOT = path self ../../..
 const SHM = "/dev/shm/vos-bench"
 # The rows' lines, among what a run prints, that the summary holds.
-const RESULTS = '^(agent, |64 agents|quiet node|query|idle node|failover|soak|every agent|under load|  of which|  (the )?stages|  stalls|one request|pinned:)'
+const RESULTS = '^(agent, |64 agents|quiet node|query|idle node|failover|soak|every agent|under load|a workflow|  of which|  (the )?stages|  stalls|one request|pinned:)'
 const FACTS = '^\s*(Model name|CPU\(s\)|Thread|Core|Socket|NUMA node\(s\)|== cpu_)'
 
 def refuse [why: string] {
@@ -48,7 +52,7 @@ def main [
 ] {
     let name = $"bench-(^uname -n | str trim)-(date now | format date '%Y%m%d-%H%M%S')"
     let out = ($env.PWD | path join $name)
-    for tool in [cargo rustup just taskset lscpu] {
+    for tool in [cargo rustup nu just taskset lscpu] {
         if (which $tool | is-empty) { refuse $"($tool) is missing" }
     }
     let kernel = (^uname -r | parse --regex '^(?<major>\d+)\.(?<minor>\d+)' | into int major minor | first)
@@ -77,19 +81,24 @@ def main [
         return
     }
 
+    # The driver keeps a connection open for each session, 1,024 of them over
+    # the 64 agents: as many files as a common soft limit allows in all.
+    ulimit --soft --file-descriptor-count hard
     let bench = { out: $out, memory: $memory, allowed: $allowed, pinning: $pinning, unit: $"vos-bench-($nu.pid)" }
     mkdir $SHM
-    try {
+    let failed = try {
         build $bench
         run-rows $bench $disk $soak
     } finally { clean $bench $disk }
+    let failed = if $failed == [] { [] } else { [$"failed: ($failed | str join ', ')"] }
 
     let logs = (glob ($out | path join "*.log") | sort | where {|log| ($log | path basename) != build.log })
-    ["== machine"] ++ $facts ++ [$"pinning: ($pinning) \(($notes)\)"] ++ ($logs | each {|log|
+    ["== machine"] ++ $facts ++ [$"pinning: ($pinning) \(($notes)\)"] ++ $failed ++ ($logs | each {|log|
         [$"== ($log | path parse | get stem)"] ++ (open --raw $log | lines | where {|line| $line =~ $RESULTS })
     } | flatten) | str join "\n" | save --raw ($out | path join summary.txt)
     ^tar czf $"($out).tar.gz" -C ($out | path dirname) $name
     note $out $"done: ($out)/summary.txt, and ($out).tar.gz to send back"
+    if $failed != [] { refuse $failed.0 }
 }
 
 def note [out: path, what: string] {
@@ -162,7 +171,7 @@ def build [bench: record] {
     note $bench.out "building (the first build installs the pinned toolchains and takes a while)"
     let log = ($bench.out | path join build.log)
     for command in [
-        [just build-program vos-agent]
+        [just build-programs]
         [just build-test-chips]
         [cargo bench -p vos-cli --bench processes --no-run]
         [cargo bench -p vos-node --bench acceptance --no-run]
@@ -174,23 +183,28 @@ def build [bench: record] {
     }
 }
 
-# One run, its output in a log of its name; a run that fails leaves the
-# others theirs, and one the user interrupts (its signal the exit code,
-# negated) ends the bench.
-def measure [bench: record, name: string, cpus: string, command: list<string>, settings: record] {
+# One run, its output in a log of its name: whether it passed. A run that
+# fails leaves the others theirs, and one the user interrupts (its signal
+# the exit code, negated) ends the bench.
+def measure [bench: record, name: string, cpus: string, command: list<string>, settings: record]: nothing -> bool {
     note $bench.out $"running ($name)"
     let log = ($bench.out | path join $"($name).log")
     with-env $settings {
-        try { run-external ...(confined $bench $cpus $command) o+e> $log } catch {|error|
+        try {
+            run-external ...(confined $bench $cpus $command) o+e> $log
+            true
+        } catch {|error|
             if $error.exit_code? == -2 { error make --unspanned { msg: $"interrupted during ($name)" } }
             note $bench.out $"($name) failed: see ($log)"
+            false
         }
     }
 }
 
-def run-rows [bench: record, disk: any, soak: bool] {
+# Every run, in turn: the names of those that failed.
+def run-rows [bench: record, disk: any, soak: bool]: nothing -> list<string> {
     # The in-process bench, on node 1's CPUs.
-    measure $bench in-process ($bench.pinning | split row "/" | first) [cargo bench -q -p vos-node --bench acceptance] {}
+    let alone = (measure $bench in-process ($bench.pinning | split row "/" | first) [cargo bench -q -p vos-node --bench acceptance] {})
     let rows = ([
         { name: tmpfs-agent, DATA: $SHM, ROWS: "agent,quiet,query,linearizable,idle,failover-idle" }
         { name: tmpfs-agent-spread, DATA: $SHM, ROWS: agent, SPREAD: "1" }
@@ -201,10 +215,11 @@ def run-rows [bench: record, disk: any, soak: bool] {
     ] }) ++ (if $soak { [
         { name: tmpfs-soak, DATA: $SHM, ROWS: soak, SOAK_SECONDS: "900", SOAK_WARMUP: "100" }
     ] } else { [] }))
-    for row in $rows {
+    let failed = ($rows | where {|row|
         let settings = ($row | reject name | insert CPUS $bench.pinning)
-        measure $bench $row.name $bench.allowed [cargo bench -q -p vos-cli --bench processes] $settings
-    }
+        not (measure $bench $row.name $bench.allowed [cargo bench -q -p vos-cli --bench processes] $settings)
+    } | get name)
+    if $alone { $failed } else { [in-process] ++ $failed }
 }
 
 # A run cut short leaves its stores behind, those on tmpfs in memory, and
