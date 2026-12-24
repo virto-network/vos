@@ -66,11 +66,6 @@ public final class KitWords {
     return trimmed.isEmpty() ? new String[0] : trimmed.split("\\s+");
   }
 
-  /** {@code text} as the facility takes it: its words, lower case, one space between. */
-  public static String normalized(String text) {
-    return String.join(" ", words(text));
-  }
-
   /** Whether {@code word} is one of the kit's. */
   public static boolean known(String word) {
     return Arrays.binarySearch(LIST, word) >= 0;

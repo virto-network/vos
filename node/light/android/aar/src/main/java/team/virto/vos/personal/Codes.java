@@ -3,7 +3,6 @@
 
 package team.virto.vos.personal;
 
-import java.io.ByteArrayOutputStream;
 import java.util.Locale;
 import team.virto.s4.vos.Onion;
 
@@ -31,23 +30,6 @@ public final class Codes {
   private static final int KEY = 32;
 
   private Codes() {}
-
-  /** The home's code. */
-  public static String home(Home home) {
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    out.write(home.space, 0, KEY);
-    out.write(home.handle, 0, KEY);
-    u32(out, home.agent);
-    out.write(home.identity, 0, KEY);
-    u32(out, home.homes);
-    u32(out, home.credentials);
-    out.write(home.onions.length);
-    for (Onion onion : home.onions) {
-      out.write(onion.key, 0, KEY);
-      out.write(onion.sshHostKey, 0, KEY);
-    }
-    return HOME + hex(out.toByteArray());
-  }
 
   /** The home a code names; null for anything else. */
   public static Home home(String text) {
@@ -156,12 +138,6 @@ public final class Codes {
     byte[] out = new byte[length];
     System.arraycopy(bytes, at, out, 0, length);
     return out;
-  }
-
-  private static void u32(ByteArrayOutputStream out, long value) {
-    for (int shift = 24; shift >= 0; shift -= 8) {
-      out.write((int) (value >>> shift) & 0xff);
-    }
   }
 
   private static long u32(byte[] bytes, int at) {
