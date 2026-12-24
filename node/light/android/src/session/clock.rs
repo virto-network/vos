@@ -3,15 +3,17 @@
 
 //! A session's reading of the node's clock.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use vos_light::route::Purpose;
 use vos_light::wire;
 
-use super::jittered;
+use super::{RETRY, Session, below, jittered};
+use crate::enrollment::Enrollment;
 use crate::job::now_ms;
 use crate::net::Net;
+use crate::{Code, Refusal, refused};
 
 /// The furthest the node's time may be from the device's: past it, a relay
 /// that lies about the time could keep a confirmed proof for later.
@@ -163,4 +165,76 @@ pub(super) async fn read_clock(net: &Net, space: [u8; 32], session: u64) -> Resu
         at,
         renew: jittered(CLOCK_EVERY),
     })
+}
+
+impl Session {
+    /// The node's time now, by this session's reading of its clock, or
+    /// read now on a fetch of its own.
+    pub(super) async fn node_now(&self, enrollment: &Enrollment) -> Result<u64, Refusal> {
+        self.clock
+            .now(&self.inner.net, enrollment.routes(), self.id)
+            .await
+            .map_err(|error| refused(Code::Api, error))
+    }
+
+    /// The node's clock read while the user reads the form, if this
+    /// session holds no reading: the call after the confirm then waits for
+    /// that read, not a new one.
+    pub(super) fn read_clock_meanwhile(&self, enrollment: &Enrollment) {
+        if self.clock.current().is_some() {
+            return;
+        }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let (clock, net, space, id) = (
+            Arc::clone(&self.clock),
+            Arc::clone(&self.inner.net),
+            enrollment.routes(),
+            self.id,
+        );
+        let task = runtime.spawn({
+            let clock = Arc::clone(&clock);
+            async move {
+                let _ = clock.renew(&net, space, id).await;
+            }
+        });
+        if let Some(last) = clock
+            .meanwhile
+            .lock()
+            .expect("clock poisoned")
+            .replace(task)
+        {
+            last.abort();
+        }
+    }
+
+    /// The session's clock read at a drawn delay after its grant, and again
+    /// as each reading falls due, while the app is in the foreground: the
+    /// reads are fetches, each its own connection (its fetch spare's when
+    /// one is built).
+    pub(super) fn keep_clock(&self, runtime: &tokio::runtime::Handle, space: [u8; 32]) {
+        let mut task = self.clock.task.lock().expect("clock poisoned");
+        if task.as_ref().is_some_and(|task| !task.is_finished()) {
+            return;
+        }
+        let (clock, net, id) = (
+            Arc::clone(&self.clock),
+            Arc::clone(&self.inner.net),
+            self.id,
+        );
+        *task = Some(runtime.spawn(async move {
+            tokio::time::sleep(below(CLOCK_SPREAD)).await;
+            loop {
+                let wait = match net.foreground() {
+                    false => CLOCK_TICK,
+                    true => match clock.renew(&net, space, id).await {
+                        Ok(()) => jittered(CLOCK_TICK),
+                        Err(_) => RETRY,
+                    },
+                };
+                tokio::time::sleep(wait).await;
+            }
+        }));
+    }
 }

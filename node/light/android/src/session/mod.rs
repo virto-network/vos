@@ -1,105 +1,70 @@
 // SPDX-FileCopyrightText: 2026 Virto
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The facility, one connection's use of it, and each enrollment's
-//! credential tree, kept for the process apart from every connection that
-//! proves.
+//! The facility, and one connection's use of it ([`Session`]).
+//!
+//! | file | holds |
+//! |---|---|
+//! | `space.rs` | a space the device is enrolled in, kept for the process apart from every connection that proves |
+//! | `refresher.rs` | the task that keeps it read while a session holds it |
+//! | `clock.rs` | a session's reading of the node's clock |
+//! | `enroll.rs`, `sign_in.rs`, `pay.rs` | the operations |
+//! | `answer.rs` | what a node's refusal of a proof means |
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use vos_light::release::Release;
-use vos_light::route::{Clearnet, Purpose};
-use vos_light::tor::Registrar;
+use vos_light::route::Purpose;
 use vos_light::wire;
-use vos_light::{
-    AuthWitness, Call, DeviceError, DeviceProgram, DeviceSecret, Digest, Proven, Prover, Threads,
-    TreeKeeper,
-};
+use vos_light::{Call, DeviceError, DeviceProgram, DeviceSecret, Proven, Prover, Threads};
 use vos_wire::ingress::DeviceWindow;
 
-use crate::chrome::{Answer, Chrome, Form, short};
-use crate::enrollment::{Agent, Enrollment, Guard, Method, Origin, Store, write_private};
+use crate::chrome::Chrome;
+use crate::enrollment::{Enrollment, Guard, Method, Origin, Store};
 use crate::job::now_ms;
-use crate::net::{Net, Pinned};
-use crate::source::{Kind, Reference, Source, SourceError};
+use crate::net::Net;
+use crate::source::{Reference, Source, SourceError};
 use crate::warm::{self, Programs, Warming};
 use crate::{
-    Code, Enroll, Enrolled, EnrolledSpace, Gateway, Operation, Outcome, Refusal, SignIn, SignedIn,
-    StreamTarget, Synced, refused,
+    Code, EnrolledSpace, Gateway, Operation, Outcome, Refusal, StreamTarget, Synced, refused,
 };
+
+mod answer;
+mod clock;
+mod enroll;
+mod pay;
+mod refresher;
+mod sign_in;
+mod space;
+
+use answer::root_refused;
+pub(crate) use answer::update_refused;
+use clock::SessionClock;
+pub use sign_in::WAITING_FOR_LIST;
+use sign_in::{LISTED_AGAIN, LISTED_EVERY, LISTED_WAIT};
+use space::{TICK, Tree, WindowKey, host, pinned, read_once, registrar};
 
 /// How far past the node's time a proof's expiry is set: within VOS's
 /// `CREDENTIAL_HORIZON_MS`, which ingress allows, room for the proof and
 /// the trip.
-mod answer;
-mod clock;
-mod pay;
-mod refresher;
-
-use answer::root_refused;
-pub(crate) use answer::update_refused;
-use clock::{CLOCK_SPREAD, CLOCK_TICK, SessionClock};
-use refresher::Refresher;
-
 const EXPIRY_MS: u64 = 60_000;
 const _: () = assert!(EXPIRY_MS < vos_wire::defaults::CREDENTIAL_HORIZON_MS);
-/// How often a refresher asks its keeper whether the feed is due: the
-/// keeper's own jittered timer decides.
-const TICK: Duration = Duration::from_secs(1);
 /// The wait after a failed read before the next.
 const RETRY: Duration = Duration::from_secs(5);
-/// How long a sign-in whose root the node refused waits for the keeper's
-/// next read before it answers that refusal: the read falls due within
-/// `TreeKeeper::UNKNOWN_SPREAD_MS`, and takes a page or two over Tor.
-const ROOT_RETRY: Duration = Duration::from_secs(30);
-/// How often that wait looks at the keeper.
-const ROOT_POLL: Duration = Duration::from_millis(250);
-/// The spread of the wait after that read before the proof is made again
-/// (`TreeKeeper::UNKNOWN_SPREAD_MS`'s).
-const ROOT_SPREAD: Duration = Duration::from_millis(TreeKeeper::UNKNOWN_SPREAD_MS);
 /// A space that no longer admits the device format this app proves in.
 const UPDATE: &str = "the space no longer admits this app's proofs: update the app";
-/// A space whose window admits none of this app's programs: the app or the
-/// space is behind the other.
-const WINDOW: &str =
-    "the space admits none of this app's programs: the app or the space must update";
-/// A window a space's node could not compute whole yet.
-const UNAVAILABLE: &str = "the space's node cannot read its device window yet: try again";
 /// The stages of a sign-in or a payment the chrome shows, after its form
 /// and its key: the proof made on the device, then sent over Tor.
 const PROVING: &str = "Proving…";
 const SENDING: &str = "Sending…";
-/// A space's handle, an agent and an instance there: whose device window.
-type WindowKey = ([u8; 32], u32, u32);
-/// How long a space's device window is taken as read.
-const WINDOW_TTL: Duration = Duration::from_secs(600);
-/// A window this old is read again by the tree's refresher, so a sign-in
-/// or a payment never waits for it.
-const WINDOW_RENEW: Duration = Duration::from_secs(400);
 /// Each session's number, which its spares are kept under.
 static SESSIONS: AtomicU64 = AtomicU64::new(1);
 /// The least time between two `refresh` requests the facility honours, and
 /// the spread of the read one schedules.
 const REFRESH_EVERY: Duration = Duration::from_secs(30);
-/// How long a sign-in with no path waits for the space to list the
-/// member (the operator's invitation), and how often it reads the feed
-/// meanwhile.
-const LISTED_WAIT: Duration = Duration::from_secs(60);
-const LISTED_EVERY: Duration = Duration::from_secs(5);
-/// The least time between the end of one such wait at a space and the
-/// start of the next.
-const LISTED_AGAIN: Duration = Duration::from_secs(10 * 60);
-/// What a sign-in says while it waits for the space to list the device.
-pub const WAITING_FOR_LIST: &str =
-    "Waiting for the space to list your device (the operator's invitation)…";
-/// Why a sign-in found no leaf of the member's after its wait.
-const NOT_INVITED: &str = "Your device is enrolled, and the space does not list it: the operator \
-                           has not invited it yet, or your other devices ended its membership \
-                           (a phone that left your personal space).";
 const REFRESH_SPREAD: Duration = Duration::from_secs(5);
 
 /// The release artifacts of VOS's stock kernels, each an encoded
@@ -185,81 +150,6 @@ pub(crate) trait PersonalLink: Send + Sync {
     /// The home the device's agent is at: its handle, its space and its
     /// onion set.
     fn home(&self) -> Option<([u8; 32], [u8; 32], Vec<vos_credentials::wire::Onion>)>;
-}
-
-/// One enrollment's credential tree, its refresher while a session holds
-/// it, and its last payment.
-struct Tree {
-    /// The key its space's routes are kept under in the client.
-    space: [u8; 32],
-    keeper: tokio::sync::Mutex<TreeKeeper>,
-    /// Where the keeper is kept, beside the enrollment.
-    file: PathBuf,
-    /// When a `refresh` request makes the feed due, at a drawn delay.
-    unknown_at: Mutex<Option<Instant>>,
-    last_refresh: Mutex<Option<Instant>>,
-    /// The last payment proved, sent again as it is for the same form
-    /// while it may still run.
-    payment: Mutex<Option<pay::Payment>>,
-    /// It stops with the last session holding the tree.
-    refresher: Refresher,
-    /// The feed's reads made: a sign-in whose root was refused waits for
-    /// the next.
-    reads: AtomicUsize,
-    /// When a sign-in last began to wait for the member's leaf.
-    listed: Mutex<Option<Instant>>,
-    /// The member's path at the newest root the keeper holds, as its last
-    /// read left it: a sign-in takes it without waiting for a read in
-    /// flight.
-    witness: Mutex<Option<AuthWitness>>,
-}
-
-impl Tree {
-    /// The keeper told its root is unknown to the node, and the witness
-    /// kept as the keeper now has it.
-    fn unknown(&self, keeper: &mut TreeKeeper) {
-        keeper.unknown(now_ms());
-        *self.witness.lock().expect("witness poisoned") = keeper.witness();
-    }
-}
-
-/// A gateway's host as two spellings of one name compare: lowercase, no
-/// trailing dot.
-fn host(name: &str) -> String {
-    name.trim_end_matches('.').to_ascii_lowercase()
-}
-
-/// What `enrollment` pins of its space's routes.
-pub(crate) fn pinned(enrollment: &Enrollment) -> Pinned {
-    Pinned {
-        onions: enrollment.onions.clone(),
-        dropped: Vec::new(),
-        // A session over an onion names no clearnet: its host would go to
-        // the system's resolver.
-        clearnet: enrollment
-            .host_key
-            .filter(|_| !host(&enrollment.host).ends_with(".onion"))
-            .map(|key| Clearnet {
-                host: enrollment.host.clone(),
-                port: enrollment.port,
-                ssh_host_key: key,
-            }),
-        onion_only: enrollment.onion_only,
-    }
-}
-
-/// `enrollment`'s credential chip, whose feed serves its tree.
-fn registrar(enrollment: &Enrollment) -> Result<Registrar, String> {
-    let location = enrollment.credentials;
-    let identity = enrollment
-        .agent(location.agent)
-        .ok_or("the credential chip's agent was not pinned")?
-        .identity;
-    Ok(Registrar {
-        agent: location.agent,
-        instance: location.instance,
-        identity,
-    })
 }
 
 impl Facility {
@@ -556,92 +446,6 @@ impl Inner {
         })
     }
 
-    /// Whether the space admits the stock `kernel`'s program, as the device
-    /// window of `enrollment`'s credential chip, whose method a stock
-    /// kernel is, says (`light-node.md` §4.4): read before anything is
-    /// asked or proved, so a space behind the app, or ahead of it, is
-    /// refused with the window's words and not a proof's.
-    pub(crate) async fn admits(
-        &self,
-        enrollment: &Enrollment,
-        kernel: Kernel,
-    ) -> Result<(), Refusal> {
-        let shipped = <Release as vos_agent_abi::Decode>::decode_exact(self.stock.artifact(kernel))
-            .ok_or_else(|| refused(Code::Prove, "a stock kernel's artifact does not decode"))?;
-        let window = self.window(enrollment, WINDOW_TTL).await?;
-        // A window that admits none of them is read again next time: the
-        // space, or the app, may have moved meanwhile.
-        let chosen = vos_light::choose(std::slice::from_ref(&shipped), &window, shipped.method);
-        if chosen.is_err() {
-            self.forget_window(enrollment);
-        }
-        match chosen {
-            Ok(_) => Ok(()),
-            Err(DeviceError::Unavailable) => Err(refused(Code::Api, UNAVAILABLE)),
-            Err(_) => Err(refused(Code::Refused, WINDOW)),
-        }
-    }
-
-    /// `enrollment`'s device window, as read within `fresh`, or read now on
-    /// the space's feed connection: the window names nothing of the member's
-    /// and enters no request's bytes (it only gates which program is
-    /// proved), so the connection every member reads the same feed on
-    /// carries it, and it costs no rendezvous.
-    async fn window(
-        &self,
-        enrollment: &Enrollment,
-        fresh: Duration,
-    ) -> Result<DeviceWindow, Refusal> {
-        let chip = enrollment.credentials;
-        let key = (enrollment.handle, chip.agent, chip.instance);
-        let held = || {
-            self.windows
-                .lock()
-                .expect("windows poisoned")
-                .get(&key)
-                .filter(|(at, _)| at.elapsed() < fresh)
-                .map(|(_, window)| window.clone())
-        };
-        if let Some(window) = held() {
-            return Ok(window);
-        }
-        let lock = Arc::clone(
-            self.window_reads
-                .lock()
-                .expect("windows poisoned")
-                .entry(key)
-                .or_default(),
-        );
-        let _reading = lock.lock().await;
-        if let Some(window) = held() {
-            return Ok(window);
-        }
-        let answer = self
-            .net
-            .request(
-                enrollment.routes(),
-                Purpose::Feed,
-                &wire::devices_request(chip.agent, chip.instance),
-            )
-            .await
-            .map_err(|error| refused(Code::Api, format!("the space's device window: {error}")))?;
-        let window = wire::devices_answer(&answer)
-            .map_err(|error| refused(Code::Api, format!("the space's device window: {error}")))?
-            .ok_or_else(|| refused(Code::Refused, "the space holds no such instance"))?;
-        self.windows
-            .lock()
-            .expect("windows poisoned")
-            .insert(key, (Instant::now(), window.clone()));
-        Ok(window)
-    }
-
-    /// `enrollment`'s window read again at the next call.
-    fn forget_window(&self, enrollment: &Enrollment) {
-        let chip = enrollment.credentials;
-        let key = (enrollment.handle, chip.agent, chip.instance);
-        self.windows.lock().expect("windows poisoned").remove(&key);
-    }
-
     /// Every enrolled kernel, the programs of others dropped.
     fn enrolled_kernels(&self) -> Vec<Vec<u8>> {
         let Ok(all) = self.store.all() else {
@@ -715,38 +519,6 @@ impl Inner {
             DeviceError::Window => refused(Code::Refused, UPDATE),
             error => refused(Code::Prove, error.to_string()),
         })
-    }
-
-    /// The tree kept for `enrollment`, restored from its file if one is
-    /// kept; `None` for a member digest that is none.
-    fn tree_of(&self, enrollment: &Enrollment) -> Option<Arc<Tree>> {
-        let member = Digest::from_bytes(&enrollment.member)?;
-        let origin = Origin {
-            host: enrollment.fingerprint.clone(),
-            application: enrollment.application.clone(),
-        };
-        let mut all = self.trees.lock().expect("trees poisoned");
-        let key = (origin.host.clone(), origin.application.clone());
-        Some(Arc::clone(all.entry(key).or_insert_with(|| {
-            let file = self.store.tree_path(&origin);
-            let keeper = std::fs::read(&file)
-                .ok()
-                .and_then(|bytes| TreeKeeper::restore(member, &bytes).ok())
-                .unwrap_or_else(|| TreeKeeper::new(member));
-            let witness = Mutex::new(keeper.witness());
-            Arc::new(Tree {
-                space: enrollment.routes(),
-                keeper: tokio::sync::Mutex::new(keeper),
-                file,
-                unknown_at: Mutex::new(None),
-                last_refresh: Mutex::new(None),
-                payment: Mutex::new(None),
-                refresher: Refresher::default(),
-                reads: AtomicUsize::new(0),
-                listed: Mutex::new(None),
-                witness,
-            })
-        })))
     }
 
     /// `kernels`' programs computed on a thread of their own.
@@ -1007,181 +779,6 @@ impl Session {
             ),
         }
     }
-    /// `enroll`: this device enrolled in the request's space, the digests
-    /// shown in the chrome and answered.
-    pub async fn enroll(&self, request: Enroll, chrome: &dyn Chrome) -> Result<Enrolled, Refusal> {
-        self.apart(Learned::Named)?;
-        let store = &self.inner.store;
-        let existing = store.get(&self.origin).map_err(store_error)?;
-        if existing
-            .as_ref()
-            .is_some_and(|existing| !existing.pins(&request))
-        {
-            return Err(refused(
-                Code::NotPinned,
-                "this device is enrolled here for another space, agents or methods",
-            ));
-        }
-        // Another server asking for a space this device is enrolled in
-        // elsewhere could relay its proofs: refused.
-        let elsewhere = store.others(&self.origin).map_err(store_error)?;
-        if elsewhere
-            .iter()
-            .any(|other| other.handle == request.handle || other.space == request.space)
-        {
-            return Err(refused(
-                Code::NotPinned,
-                "this space is enrolled on this device through another server",
-            ));
-        }
-        // A server naming this device's home could take the personal
-        // agent's traffic, were their routes one: they are apart, and an
-        // enrollment naming the home is refused unless it names the home's
-        // own onion set (a home in a space the user belongs to).
-        if let Some((handle, space, home_onions)) = self.inner.personal().and_then(|p| p.home()) {
-            let named = crate::enrollment::onions(&request.onions);
-            let same = |a: &[vos_credentials::wire::Onion], b: &[vos_credentials::wire::Onion]| {
-                a.iter().all(|onion| b.contains(onion)) && b.iter().all(|onion| a.contains(onion))
-            };
-            if (request.handle == handle || request.space == space) && !same(&named, &home_onions) {
-                return Err(refused(
-                    Code::NotPinned,
-                    "this server names this device's home, through onions other than the home's",
-                ));
-            }
-        }
-        let kinds = self.inner.source.kinds();
-        // A handle a pairing gave this device here is enrolled already, by
-        // the device that paired it: this device enrolls with the source
-        // it derived that handle from, not a new key.
-        let paired = match &existing {
-            Some(_) => None,
-            None => self.inner.owed_source(request.handle).await?,
-        };
-        let mut rows = vec![
-            ("Space handle".to_owned(), short(&request.handle)),
-            ("Space".to_owned(), short(&request.space)),
-        ];
-        rows.extend(
-            request
-                .agents
-                .iter()
-                .map(|agent| (format!("Agent {}", agent.agent), short(&agent.identity))),
-        );
-        rows.extend(
-            request
-                .methods
-                .iter()
-                .map(Method::from)
-                .map(|method| describe(&method)),
-        );
-        rows.push((
-            "Onions".to_owned(),
-            format!(
-                "{}{}",
-                request.onions.len(),
-                if request.onion_only {
-                    ", onion-only"
-                } else {
-                    ""
-                }
-            ),
-        ));
-        let form = Form {
-            title: if existing.is_some() {
-                "Show this device's digests".into()
-            } else {
-                "Enroll this device".into()
-            },
-            detail: format!(
-                "{} to enroll this device in a space, for these methods only. \
-                 Check the space with its operator before you confirm.",
-                self.origin_line()
-            ),
-            rows,
-            fields: Vec::new(),
-            notice: None,
-            choices: match (&existing, &paired) {
-                (Some(_), _) => vec!["Show".into()],
-                (None, Some(paired)) => vec![choice(paired.kind()).into()],
-                (None, None) => kinds.iter().map(|kind| choice(*kind).into()).collect(),
-            },
-            code: None,
-        };
-        let Answer::Confirmed { choice, .. } = chrome.confirm(form).await else {
-            return Err(declined());
-        };
-        let reference = match (&existing, paired) {
-            (Some(existing), _) => existing.source.clone(),
-            (None, Some(paired)) => paired,
-            (None, None) => {
-                let kind = *kinds.get(choice).ok_or_else(declined)?;
-                self.inner.source.create(kind).await.map_err(source_error)?
-            }
-        };
-        let output = self
-            .inner
-            .source
-            .evaluate(&reference, vos_light::source_input(&request.handle))
-            .await
-            .map_err(source_error)?;
-        let (member, owner) = digests(&output, &request.handle);
-        drop(output);
-        let enrollment = Enrollment {
-            handle: request.handle,
-            space: request.space,
-            agents: request.agents.iter().map(Agent::from).collect(),
-            methods: request.methods.iter().map(Method::from).collect(),
-            credentials: request.credentials.into(),
-            source: reference,
-            member: member.to_bytes(),
-            owner: owner.to_bytes(),
-            host: self.gateway.host.clone(),
-            port: self.gateway.port,
-            fingerprint: self.origin.host.clone(),
-            application: self.origin.application.clone(),
-            host_key: self.gateway.host_key,
-            onions: crate::enrollment::onions(&request.onions),
-            onion_only: request.onion_only,
-        };
-        if existing
-            .as_ref()
-            .is_some_and(|existing| existing.member != enrollment.member)
-        {
-            return Err(refused(
-                Code::Source,
-                "the source no longer gives this device's secret: revoke and enroll again",
-            ));
-        }
-        store.put(&self.origin, &enrollment).map_err(store_error)?;
-        self.keep(enrollment);
-        self.inner.enrolled();
-        // Its sign-in is near: its kernels' programs made meanwhile.
-        drop(self.warm());
-        // The digests the operator invites, shown here: a server's document
-        // could show its own in their place.
-        let (member, owner) = (member.to_bytes(), owner.to_bytes());
-        chrome
-            .confirm(Form {
-                title: "This device's digests".into(),
-                detail: "Let the space's operator scan this code from this screen, never \
-                         from the server's, so no one else's are invited in their place; \
-                         then compare the check: the operator's tool shows the same six \
-                         digits."
-                    .into(),
-                rows: vec![
-                    ("Check".into(), vos_api::enrollment_check(&member, &owner)),
-                    ("Member".into(), hex::encode(member)),
-                    ("Owner".into(), hex::encode(owner)),
-                ],
-                fields: Vec::new(),
-                notice: None,
-                choices: vec!["Done".into()],
-                code: Some(vos_api::enrollment_code(&member, &owner)),
-            })
-            .await;
-        Ok(Enrolled { member, owner })
-    }
 
     /// The pinned method `name`, which `wanted` accepts.
     fn pinned<'a>(
@@ -1200,296 +797,6 @@ impl Session {
                     format!("`{name}` at agent {agent}, instance {instance} was not pinned here"),
                 )
             })
-    }
-
-    /// The member's path at the newest root its tree holds, as its last
-    /// read left it.
-    fn witness(&self) -> Option<AuthWitness> {
-        self.tree()?
-            .witness
-            .lock()
-            .expect("witness poisoned")
-            .clone()
-    }
-
-    /// The node's time now, by this session's reading of its clock, or
-    /// read now on a fetch of its own.
-    async fn node_now(&self, enrollment: &Enrollment) -> Result<u64, Refusal> {
-        self.clock
-            .now(&self.inner.net, enrollment.routes(), self.id)
-            .await
-            .map_err(|error| refused(Code::Api, error))
-    }
-
-    /// The node's clock read while the user reads the form, if this
-    /// session holds no reading: the call after the confirm then waits for
-    /// that read, not a new one.
-    fn read_clock_meanwhile(&self, enrollment: &Enrollment) {
-        if self.clock.current().is_some() {
-            return;
-        }
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
-        let (clock, net, space, id) = (
-            Arc::clone(&self.clock),
-            Arc::clone(&self.inner.net),
-            enrollment.routes(),
-            self.id,
-        );
-        let task = runtime.spawn({
-            let clock = Arc::clone(&clock);
-            async move {
-                let _ = clock.renew(&net, space, id).await;
-            }
-        });
-        if let Some(last) = clock
-            .meanwhile
-            .lock()
-            .expect("clock poisoned")
-            .replace(task)
-        {
-            last.abort();
-        }
-    }
-
-    /// The member's path once the space lists it: a sign-in with none
-    /// yet (its invitation not claimed when the tree was read, or the
-    /// tree not read to its end) says it waits and reads the feed now and
-    /// every [`LISTED_EVERY`] for up to [`LISTED_WAIT`]
-    /// (a read that has a path makes none), so the user need not tap
-    /// again; at most once in [`LISTED_AGAIN`] at a space, and never for a
-    /// session that named the device (refused before). Past the wait,
-    /// why there is none: the tree read to the feed's end holds no leaf of
-    /// the member's, or is not read to its end yet. The gateway can join a
-    /// sign-in made seconds after the first root holding a new leaf to the
-    /// newest member, as it can a sign-in tapped again (`light-node.md`
-    /// §6.2).
-    async fn listed(
-        &self,
-        enrollment: &Enrollment,
-        chrome: &dyn Chrome,
-    ) -> Result<AuthWitness, Refusal> {
-        if let Some(witness) = self.witness() {
-            return Ok(witness);
-        }
-        let Some(tree) = self.inner.tree_of(enrollment) else {
-            return Err(self.pathless().await);
-        };
-        // Entered once in [`LISTED_AGAIN`] after the last wait's end: a
-        // server that asks again, or brings the witness back to none, does
-        // not time this member's reads by asking.
-        let (wait, every, again) = self.inner.listed;
-        let due = {
-            let mut last = tree.listed.lock().expect("listed poisoned");
-            let due = last.is_none_or(|last| last.elapsed() >= wait + again);
-            if due {
-                *last = Some(Instant::now());
-            }
-            due
-        };
-        if !due {
-            return Err(self.pathless().await);
-        }
-        chrome.stage(WAITING_FOR_LIST);
-        let until = Instant::now() + wait;
-        loop {
-            // The read fails, is cut at the wait's end, or is due again at
-            // the next turn alike.
-            let left = until.saturating_duration_since(Instant::now());
-            let _ = tokio::time::timeout(left, read_now(&self.inner.net, &tree, enrollment)).await;
-            if let Some(witness) = self.witness() {
-                return Ok(witness);
-            }
-            if Instant::now() + every > until {
-                break;
-            }
-            tokio::time::sleep(every).await;
-        }
-        Err(self.pathless().await)
-    }
-
-    /// Why the member has no path after the wait: its tree read to the
-    /// feed's end holds no leaf of its (the operator has not invited the
-    /// device yet); or the tree is not read to its end yet.
-    async fn pathless(&self) -> Refusal {
-        let leafless = match self.tree() {
-            Some(tree) => {
-                let keeper = tree.keeper.lock().await;
-                keeper.caught_up() && keeper.slot().is_none()
-            }
-            None => false,
-        };
-        if leafless {
-            refused(Code::Unclaimed, NOT_INVITED)
-        } else {
-            refused(
-                Code::NoPath,
-                "the device is still reading its space's tree: try again in a few seconds",
-            )
-        }
-    }
-
-    /// `sign_in`: a pinned auth-guarded call, proved.
-    pub async fn sign_in(&self, request: SignIn, chrome: &dyn Chrome) -> Result<SignedIn, Refusal> {
-        let enrollment = self.enrolled()?;
-        let method = Self::pinned(
-            &enrollment,
-            request.agent,
-            request.instance,
-            &request.method,
-            |method| matches!(method.guard, Guard::Auth { .. }),
-        )?;
-        self.carried(&enrollment)?;
-        let Guard::Auth { scope, once } = &method.guard else {
-            unreachable!("an auth guard, filtered above")
-        };
-        // What a `once` call spends its admission on must be what the user
-        // sees: until the chrome reads a method's arguments from its schema,
-        // a `once` call takes none.
-        if *once && !request.arguments.is_empty() {
-            return Err(refused(
-                Code::Arguments,
-                "a once-guarded call is proved with no arguments the chrome cannot show",
-            ));
-        }
-        self.would_join(Learned::SignedIn)?;
-        self.inner.admits(&enrollment, Kernel::Auth).await?;
-        let witness = self.listed(&enrollment, chrome).await?;
-        self.apart(Learned::SignedIn)?;
-        self.read_clock_meanwhile(&enrollment);
-        let form = Form {
-            title: if *once {
-                format!("Spend your one {}?", method.name)
-            } else {
-                format!("Prove membership: {}", method.name)
-            },
-            detail: format!(
-                "{} this device to prove it is a member, without saying which.",
-                self.origin_line()
-            ),
-            rows: vec![
-                ("Space handle".into(), short(&enrollment.handle)),
-                ("Method".into(), describe(method).1),
-                ("Agent".into(), method.agent.to_string()),
-                (
-                    "Arguments".into(),
-                    if request.arguments.is_empty() {
-                        "none".into()
-                    } else {
-                        format!(
-                            "{} bytes: {}",
-                            request.arguments.len(),
-                            hex::encode(&request.arguments[..request.arguments.len().min(32)])
-                        )
-                    },
-                ),
-            ],
-            fields: Vec::new(),
-            notice: once.then(|| {
-                format!(
-                    "This call spends your one admission in the scope “{scope}”: \
-                     the space admits each member there once, for good."
-                )
-            }),
-            choices: vec![if *once {
-                "Spend it".into()
-            } else {
-                "Prove".into()
-            }],
-            code: None,
-        };
-        if !matches!(chrome.confirm(form).await, Answer::Confirmed { .. }) {
-            return Err(declined());
-        }
-        // The secret is held until the node took a proof or refused it
-        // for good: a root it no longer judges current is proved against
-        // again, once, with no second prompt. The call is made before the
-        // source is asked, so a node out of reach asks nothing.
-        let arguments = request.arguments;
-        let call = self
-            .call_for(&enrollment, method, arguments.clone())
-            .await?;
-        let refused_root = witness.root;
-        let secret = self.secret(&enrollment).await?;
-        chrome.stage(PROVING);
-        let started = Instant::now();
-        let request = self.prove_sign_in(call, scope, &secret, witness).await?;
-        let mut proving_ms = started.elapsed().as_millis() as u64;
-        chrome.stage(SENDING);
-        let mut answer = self.send(&enrollment, &request).await?;
-        let again = match root_refused(&answer) {
-            Some(stale) => self.next_witness(&enrollment, refused_root, stale).await,
-            None => None,
-        };
-        if let Some(again) = again {
-            let call = self.call_for(&enrollment, method, arguments).await?;
-            chrome.stage(PROVING);
-            let started = Instant::now();
-            let request = self.prove_sign_in(call, scope, &secret, again).await?;
-            proving_ms += started.elapsed().as_millis() as u64;
-            drop(secret);
-            chrome.stage(SENDING);
-            answer = self.send(&enrollment, &request).await?;
-        }
-        Ok(SignedIn { answer, proving_ms })
-    }
-
-    /// `call` proved under `secret` on `witness`'s path in `scope`: the
-    /// credentialed request.
-    async fn prove_sign_in(
-        &self,
-        call: Call,
-        scope: &str,
-        secret: &Arc<DeviceSecret>,
-        witness: AuthWitness,
-    ) -> Result<Vec<u8>, Refusal> {
-        let (secret, name) = (Arc::clone(secret), scope.to_owned());
-        Inner::prove(
-            &self.inner,
-            Kernel::Auth,
-            call,
-            move |prover, program, call| {
-                // The stock kernel's program, as the space's ingress
-                // computes it from the installed kernel: the warm-up's if
-                // it made it, waited for if it is making it.
-                let proof = prover.prove_auth(&secret, &witness, name.as_bytes(), call, program);
-                drop(secret);
-                proof
-            },
-        )
-        .await
-    }
-
-    /// After a proof on `refused`, a root, was answered as one the node
-    /// does not hold (or, `stale`, as one superseded past its grace): the
-    /// member's path to prove on again, once the keeper's next read is
-    /// made on its own timer (the read that answer made due, at a drawn
-    /// delay, never at once), and a further drawn delay has passed, so
-    /// the proof does not follow the feed's read by a fixed time. `None`
-    /// when no read is made in [`ROOT_RETRY`], the keeper holds no path
-    /// after it, or a stale root is still the one it holds.
-    async fn next_witness(
-        &self,
-        enrollment: &Enrollment,
-        refused: Digest,
-        stale: bool,
-    ) -> Option<AuthWitness> {
-        let tree = self.inner.tree_of(enrollment)?;
-        let read = tree.reads.load(Ordering::Acquire);
-        let deadline = Instant::now() + ROOT_RETRY;
-        while tree.reads.load(Ordering::Acquire) == read {
-            if Instant::now() >= deadline {
-                return None;
-            }
-            tokio::time::sleep(ROOT_POLL).await;
-        }
-        tokio::time::sleep(below(ROOT_SPREAD)).await;
-        tree.keeper
-            .lock()
-            .await
-            .witness()
-            .filter(|witness| !stale || witness.root != refused)
     }
 
     /// A proved request sent over Tor as a proven call, the spare's if one
@@ -1547,136 +854,6 @@ impl Session {
         )
         .map_err(|error| refused(Code::Prove, error.to_string()))
     }
-
-    /// Hold `enrollment`'s tree for this session, its refresher started
-    /// if none runs, the session's clock kept read, and spares kept for its
-    /// proofs and fetches.
-    fn keep(&self, enrollment: Enrollment) {
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
-        let Some(tree) = self.inner.tree_of(&enrollment) else {
-            return;
-        };
-        self.inner.net.pin(enrollment.routes(), pinned(&enrollment));
-        {
-            let mut held = self.held.lock().expect("held poisoned");
-            if held.is_none() {
-                tree.refresher.hold();
-                *held = Some(Arc::clone(&tree));
-            }
-        }
-        self.inner.net.keep_spare(enrollment.routes(), self.id);
-        self.keep_clock(&runtime, enrollment.routes());
-        let (weak, facility, tick, net) = (
-            Arc::downgrade(&tree),
-            Arc::downgrade(&self.inner),
-            self.inner.tick,
-            Arc::clone(&self.inner.net),
-        );
-        let refreshing = async move {
-            // The first read at a drawn delay, not at the grant.
-            tokio::time::sleep(below(tick)).await;
-            let mut window_due = Instant::now();
-            loop {
-                let Some(tree) = weak.upgrade() else {
-                    return;
-                };
-                // The window read again before a call would find it old,
-                // and no more often, whatever a call made of it.
-                if Instant::now() >= window_due
-                    && let Some(facility) = facility.upgrade()
-                {
-                    let read = facility.window(&enrollment, WINDOW_RENEW).await;
-                    window_due = Instant::now() + if read.is_ok() { WINDOW_RENEW } else { RETRY };
-                }
-                let wait = match read_once(&net, &tree, &enrollment).await {
-                    Ok(()) => jittered(tick),
-                    Err(_) => RETRY,
-                };
-                drop(tree);
-                tokio::time::sleep(wait).await;
-            }
-        };
-        tree.refresher.run(|| runtime.spawn(refreshing));
-    }
-
-    /// The session's clock read at a drawn delay after its grant, and again
-    /// as each reading falls due, while the app is in the foreground: the
-    /// reads are fetches, each its own connection (its fetch spare's when
-    /// one is built).
-    fn keep_clock(&self, runtime: &tokio::runtime::Handle, space: [u8; 32]) {
-        let mut task = self.clock.task.lock().expect("clock poisoned");
-        if task.as_ref().is_some_and(|task| !task.is_finished()) {
-            return;
-        }
-        let (clock, net, id) = (
-            Arc::clone(&self.clock),
-            Arc::clone(&self.inner.net),
-            self.id,
-        );
-        *task = Some(runtime.spawn(async move {
-            tokio::time::sleep(below(CLOCK_SPREAD)).await;
-            loop {
-                let wait = match net.foreground() {
-                    false => CLOCK_TICK,
-                    true => match clock.renew(&net, space, id).await {
-                        Ok(()) => jittered(CLOCK_TICK),
-                        Err(_) => RETRY,
-                    },
-                };
-                tokio::time::sleep(wait).await;
-            }
-        }));
-    }
-}
-
-/// The feed read into `tree` now, due or not: a sign-in waiting for the
-/// space to list its member ([`Session::listed`]).
-async fn read_now(net: &Net, tree: &Tree, enrollment: &Enrollment) -> Result<(), String> {
-    read_feed(net, tree, enrollment, true).await
-}
-
-/// The feed read into `tree` if its keeper says so (`read_feed`).
-async fn read_once(net: &Net, tree: &Tree, enrollment: &Enrollment) -> Result<(), String> {
-    read_feed(net, tree, enrollment, false).await
-}
-
-/// The feed read into `tree` if its keeper says so, or `now`, on the space's feed
-/// connection, and the keeper kept if the read changed it (a change
-/// applied, or the tree dropped to start over from the feed's start); a
-/// `refresh` asked for and due makes it so first.
-async fn read_feed(
-    net: &Net,
-    tree: &Tree,
-    enrollment: &Enrollment,
-    now: bool,
-) -> Result<(), String> {
-    let registrar = registrar(enrollment)?;
-    let mut keeper = tree.keeper.lock().await;
-    {
-        let mut unknown = tree.unknown_at.lock().expect("refresh poisoned");
-        if unknown.is_some_and(|at| Instant::now() >= at) {
-            *unknown = None;
-            tree.unknown(&mut keeper);
-            *tree.last_refresh.lock().expect("refresh poisoned") = Some(Instant::now());
-        }
-    }
-    if !now && !keeper.due(now_ms()) {
-        return Ok(());
-    }
-    let before = keeper.encode();
-    net.client()
-        .read_tree(tree.space, &registrar, &mut keeper, now_ms)
-        .await
-        .map_err(|error| error.to_string())?;
-    let after = keeper.encode();
-    if after != before {
-        write_private(&tree.file, &after)?;
-    }
-    *tree.witness.lock().expect("witness poisoned") = keeper.witness();
-    tree.reads.fetch_add(1, Ordering::Release);
-    Ok(())
 }
 
 /// The member's secret of `enrollment`, from its source's output after the
@@ -1698,15 +875,6 @@ pub(crate) async fn secret_of(
     )))
 }
 
-/// The member and owner digests of the secret `output` gives for `handle`.
-/// The secret is derived and dropped here, on this call's stack: held in an
-/// async function, it would sit in its future's state, which `drop` copies
-/// out of and zeroizes only the copy of.
-fn digests(output: &[u8; 32], handle: &[u8; 32]) -> (Digest, Digest) {
-    let secret = vos_light::derive_secret(output, handle);
-    (vos_light::member(&secret), vos_light::owner(&secret))
-}
-
 /// A uniform draw below `period`.
 fn below(period: Duration) -> Duration {
     let mut bytes = [0; 8];
@@ -1720,14 +888,6 @@ fn below(period: Duration) -> Duration {
 /// `period`, moved uniformly by up to half of it either way.
 fn jittered(period: Duration) -> Duration {
     period / 2 + below(period)
-}
-
-/// The button that enrolls with `kind`.
-fn choice(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Keystore | Kind::Admin => "Use this phone's lock",
-        Kind::SecurityKey | Kind::Kit => "Use a security key",
-    }
 }
 
 /// A pinned method as the chrome lists it: its use, and its place.
@@ -1752,7 +912,7 @@ fn describe(method: &Method) -> (String, String) {
 mod tests {
     use super::*;
 
-    use crate::source::{BoxFuture, Output, Reference};
+    use crate::source::{BoxFuture, Kind, Output, Reference};
 
     struct NoSource;
 
