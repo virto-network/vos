@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use common::*;
 use vos_facility::job::{Job, Passed, Personal, RUNS};
 use vos_facility::node::{Device, Node, Prompts};
-use vos_facility::{Enroll, Notice, Pending, Seen};
+use vos_facility::{Enroll, Notice, Pending};
 use vos_light::group::Alarm;
 
 /// A node enrolled in the world's space, the member in its tree.
@@ -46,8 +46,8 @@ fn a_run_with_nothing_new_reads_nothing() {
     let first = node.sync().unwrap();
     assert_eq!((first.enrollments, first.synced, first.failed), (1, 1, 0));
     eprintln!(
-        "first run: {} bytes down, {} up, {} ms",
-        first.bytes_down, first.bytes_up, first.millis
+        "first run: {} bytes down, {} up",
+        first.bytes_down, first.bytes_up
     );
     assert!(first.bytes_down > 0 && first.bytes_down < 64 << 10);
     let before = world.state.lock().unwrap().seen.len();
@@ -59,7 +59,7 @@ fn a_run_with_nothing_new_reads_nothing() {
         "no connection"
     );
     assert_eq!((quiet.bytes_down, quiet.bytes_up), (0, 0));
-    assert!(quiet.notices.is_empty() && quiet.seen.is_empty());
+    assert!(quiet.notices.is_empty());
 
     let runs = node.runs().unwrap();
     assert_eq!(runs.len(), 2);
@@ -127,14 +127,12 @@ fn removal() -> Notice {
 /// The personal space's notices: fresh at the first run that raises
 /// them, not at the next; carried, not fresh, through a run whose pass
 /// fails; gone once a pass reads none; fresh again when they come back.
-/// Each device's last call is the pass's.
 #[test]
 fn notices_are_fresh_once_and_stand_while_a_pass_fails() {
     let directory = tempfile::tempdir().unwrap();
     let (node, _world) = enrolled(directory.path());
     let raised = Passed {
         notices: vec![removal()],
-        seen: vec![Seen { device: 1, at: 900 }],
         ..Passed::default()
     };
     let personal = Arc::new(Scripted::new([
@@ -156,7 +154,6 @@ fn notices_are_fresh_once_and_stand_while_a_pass_fails() {
     let first = node.sync_personal().unwrap();
     assert_eq!((first.enrollments, first.synced, first.failed), (1, 1, 0));
     assert_eq!(fresh(&first), [true]);
-    assert_eq!(first.seen, raised.seen);
     // The spaces' job raises them too, never fresh: it read nothing of them.
     let spaces = node.sync().unwrap();
     assert_eq!(fresh(&spaces), [false]);
@@ -210,7 +207,6 @@ fn an_alarm_stands_after_the_pass_that_raised_it() {
         Ok(Passed {
             notices,
             alarms,
-            seen: Vec::new(),
             stopped: stopped.map(Into::into),
         })
     };

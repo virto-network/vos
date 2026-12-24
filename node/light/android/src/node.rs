@@ -620,7 +620,7 @@ impl Node {
         Ok(Personal {
             node: self,
             space,
-            before: at(space),
+            before: space.place(),
             _entered: self.runtime.enter(),
             _awake: self.waking.hold(),
         })
@@ -672,18 +672,11 @@ fn name(standing: &mut [Notice], space: &Space) {
     }
 }
 
-/// The device's phase and the space it is of, by its home's handle and its
-/// agent there (0 with none), if they read.
-fn at(space: &Space) -> Option<(Phase, ([u8; 32], u32))> {
-    let status = space.status().ok()?;
-    Some((status.phase, (status.home.handle, status.agent)))
-}
-
 /// The personal space lent to one flow ([`Node::personal`]).
 pub struct Personal<'a> {
     node: &'a Node,
     space: &'a Arc<Space>,
-    /// The device's phase and its space before the flow.
+    /// The device's phase and its agent before the flow ([`Space::place`]).
     before: Option<(Phase, ([u8; 32], u32))>,
     _entered: EnterGuard<'a>,
     _awake: Awake,
@@ -704,7 +697,7 @@ impl Drop for Personal<'_> {
         // one, once it left the space they are of, for another or none.
         let (was, held) = self.before.unwrap_or_default();
         let job = &self.node.job;
-        match at(self.space) {
+        match self.space.place() {
             Some((Phase::None, _)) => job.left(),
             Some((_, now)) if held.1 != 0 && held != now => job.left(),
             Some((Phase::Held, _)) => job.following(was == Phase::Restoring),

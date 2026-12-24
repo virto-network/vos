@@ -41,13 +41,13 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use vos_agent_abi::{Decode, Encode};
 use vos_light::group::Alarm;
 
 use crate::kept::Kept;
-use crate::{Code, Facility, JobRun, Notice, Pending, Refusal, Seen, Synced, refused};
+use crate::{Code, Facility, JobRun, Notice, Pending, Refusal, Synced, refused};
 
 /// The runs kept.
 pub const RUNS: usize = 64;
@@ -92,13 +92,12 @@ pub enum Part {
 }
 
 /// What the personal space's pass found: its notices (none `fresh` yet),
-/// the device group's alarms among them, each device's last call, and the
-/// error it stopped on, if it did.
+/// the device group's alarms among them, and the error it stopped on, if it
+/// did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Passed {
     pub notices: Vec<Notice>,
     pub alarms: Vec<Alarm>,
-    pub seen: Vec<Seen>,
     pub stopped: Option<String>,
 }
 
@@ -464,7 +463,6 @@ impl Job {
         part: Part,
     ) -> Result<Synced, Refusal> {
         let _one = crate::lock(&self.running);
-        let clock = Instant::now();
         let mut state = self.runs.read().map_err(job_error)?;
         let started_ms = now_ms();
         state.runs.push(JobRun {
@@ -513,7 +511,6 @@ impl Job {
                                 synced.failures = why;
                             }
                         }
-                        synced.seen = passed.seen;
                         found = Some(passed.notices);
                         alarms = passed.alarms;
                         acknowledging = Some(personal);
@@ -560,7 +557,6 @@ impl Job {
             .collect();
         let (after_down, after_up) = count.bytes();
         (synced.bytes_down, synced.bytes_up) = (after_down - down, after_up - up);
-        synced.millis = clock.elapsed().as_millis() as u64;
         if let Some(run) = state
             .runs
             .iter_mut()

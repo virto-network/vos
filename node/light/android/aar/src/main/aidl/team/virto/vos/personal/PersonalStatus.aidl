@@ -11,19 +11,16 @@ import team.virto.vos.personal.Tor;
 
 /**
  * The personal space's state, read without a request: its phase (a restore's maturing at
- * {@code matures}), its home (none: zeros, no onion), agent and this device's id, Tor's state and
- * why it is blocked, the memberships owed, the notices standing, what needs repair, the kind of
- * kit a kit's call here enters (a restore's, else the device set's; known when {@code kitKnown}),
- * why the last personal pass failed (empty when it did not), standing until a pass changes it, and
- * whether this device's admin key, once made, is a delayed admin's (not kept in hardware: it opens
- * no pairing).
+ * {@code matures}), its home (none: zeros, no onion), Tor's state and why it is blocked, the
+ * memberships owed, the notices standing, what needs repair, the kind of kit a kit's call here
+ * enters (a restore's, else the device set's; known when {@code kitKnown}), why the last personal
+ * pass failed (empty when it did not), standing until a pass changes it, and whether this device's
+ * admin key, once made, is a delayed admin's (not kept in hardware: it opens no pairing).
  */
 parcelable PersonalStatus {
     Phase phase;
     long matures;
     Home home;
-    long agent;
-    long device;
     Tor tor;
     String torWhy;
     int owed;

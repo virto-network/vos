@@ -66,7 +66,7 @@ pub mod testing;
 mod waking;
 mod warm;
 
-pub use personal::{Notice, Pending, Seen, Synced};
+pub use personal::{Notice, Pending, Synced};
 pub use s4_credential_contract::{
     Answer, Carriage, Code, Enroll, Enrolled, EnrolledSpace, FACILITY, Field, Form, Gateway,
     JobRun, MAJOR, Onion, Operation, Outcome, Paid, Pay, Refusal, SignIn, SignedIn, StreamTarget,
