@@ -40,7 +40,7 @@ use crate::chrome::Chrome;
 use crate::enrollment::Store;
 use crate::job::{Job, Part};
 use crate::net::{Arti, Net};
-use crate::personal::{Artifacts, PersonalStatus, Phase, Refused, Space, Stage, Why};
+use crate::personal::{Artifacts, PersonalStatus, Phase, Refused, Space, Why};
 use crate::source::{BoxFuture, Kind, Output, Reference, Source, SourceError};
 use crate::waking::{Awake, Waking};
 use crate::{
@@ -63,10 +63,8 @@ pub trait Prompts: Send + Sync + 'static {
     /// The admin key's Ed25519 signature over `message`, which this process
     /// prepared, after a strong biometric at its prompt: 64 bytes.
     fn sign_key(&self, kind: Kind, key: &[u8], message: &[u8]) -> KeyAnswer;
-    /// The personal flow reached `stage`, which the app's screens say while
-    /// it runs: nothing answered, nothing of a secret in it.
-    fn step(&self, _stage: Stage) {}
-    /// Where the operation is, in words, for the client's chrome to show.
+    /// Where the operation is, in words, for the chrome or the screen that
+    /// runs it to show: no secret in them.
     fn stage(&self, _stage: &str) {}
 }
 

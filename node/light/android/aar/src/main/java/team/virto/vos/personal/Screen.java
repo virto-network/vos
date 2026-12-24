@@ -55,11 +55,6 @@ abstract class Screen {
   /** A background pass of the personal space ended: read again what it may have changed. */
   void passed() {}
 
-  /** What the flow under way is doing, at {@code stage} (a {@link Stage}). */
-  String stage(byte stage) {
-    return Words.stage(stage);
-  }
-
   final void attach(LinearLayout into) {
     this.into = into;
     into.removeAllViews();

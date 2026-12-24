@@ -35,7 +35,6 @@ import team.virto.vos.personal.Paired;
 import team.virto.vos.personal.PersonalStatus;
 import team.virto.vos.personal.Posted;
 import team.virto.vos.personal.Refused;
-import team.virto.vos.personal.Stage;
 import team.virto.vos.personal.Synced;
 
 /**
@@ -81,7 +80,7 @@ public final class VosNode {
   private final Map<Integer, IBinder> tokens = new HashMap<>();
   /** When each session was granted, by the monotonic clock: how long it was open, the logs say. */
   private final Map<Long, Long> grants = new java.util.concurrent.ConcurrentHashMap<>();
-  /** The personal space's screens, told each flow's stage and each pass's end; null: none. */
+  /** The personal space's screens, told each pass's end; null: none. */
   private volatile IVosWatcher watcher;
   /** The token of the UI whose restore screen holds the kit, watched for its death. */
   private IBinder sitting;
@@ -203,52 +202,6 @@ public final class VosNode {
       }
     }
     return synced;
-  }
-
-  /**
-   * A personal flow's stage, from the library, said to the screens' watcher ({@code prompts} are
-   * the flow's, unused: a sign-in's and a payment's stages reach s4's chrome through {@link
-   * IVosPrompts#stage}). A stage carries no secret and no value.
-   */
-  void stage(IVosPrompts prompts, byte stage) {
-    if (prompts instanceof Announced) {
-      ((Announced) prompts).mark(stageName(stage));
-    }
-    IVosWatcher watching = watcher;
-    if (watching == null) {
-      return;
-    }
-    try {
-      watching.stage(stage);
-    } catch (RemoteException gone) {
-      watcher = null;
-    }
-  }
-
-  /** A personal flow's stage, as the log names it. */
-  private static String stageName(byte stage) {
-    switch (stage) {
-      case Stage.REACHING:
-        return "reaching the home";
-      case Stage.PROVING:
-        return "proving";
-      case Stage.WRITING_KIT:
-        return "writing the kit";
-      case Stage.JOINING:
-        return "joining";
-      case Stage.SCANNED:
-        return "code scanned";
-      case Stage.CHECKED:
-        return "check confirmed";
-      case Stage.HANDING_OVER:
-        return "handing over";
-      case Stage.APPROVING:
-        return "approving";
-      case Stage.LEAVING:
-        return "leaving";
-      default:
-        return "stage " + stage;
-    }
   }
 
   /** Bootstrap Tor now: false when it refuses, {@code refused} naming why. */

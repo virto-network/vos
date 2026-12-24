@@ -79,6 +79,11 @@ final class FormDialog implements VosPrompts.Forms {
     }
   }
 
+  @Override
+  public void stage(String stage) {
+    activity.stage(stage);
+  }
+
   /** The activity is going ({@code why}): every form open declined. */
   void dismissAll(String why) {
     synchronized (open) {

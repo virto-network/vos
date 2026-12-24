@@ -165,10 +165,6 @@ impl Prompts for Phone {
         }
     }
 
-    fn step(&self, stage: crate::personal::Stage) {
-        self.stages.lock().unwrap().push(stage as u8);
-    }
-
     fn stage(&self, stage: &str) {
         self.said.lock().unwrap().push(stage.to_owned());
     }

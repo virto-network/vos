@@ -35,11 +35,6 @@ use crate::{Enroll, EnrolledSpace, JobRun, Pay, SignIn, StreamTarget, refused};
 
 static VM: OnceLock<JavaVM> = OnceLock::new();
 
-/// The process's `VosNode`, which each flow's stage is handed to
-/// (`VosNode.stage`): a sign-in's or a payment's to its announcing prompts,
-/// a personal flow's to the screens' watcher.
-static VOS_NODE: OnceLock<Global<JObject<'static>>> = OnceLock::new();
-
 fn failed(error: impl std::fmt::Display) -> Refusal {
     refused(Code::Failed, error.to_string())
 }
@@ -157,22 +152,6 @@ impl Prompts for Lent {
             key_answer(env, answer)
         })
         .unwrap_or_else(|refusal| KeyAnswer::Failed(refusal.message))
-    }
-
-    fn step(&self, stage: crate::personal::Stage) {
-        let Some(node) = VOS_NODE.get() else {
-            return;
-        };
-        let _ = attached(|env| {
-            env.call_method(
-                &**node,
-                jni_str!("stage"),
-                jni_sig!("(Lteam/virto/s4/vos/IVosPrompts;B)V"),
-                &[JValue::Object(&self.prompts), JValue::Byte(stage as i8)],
-            )
-            .map(drop)
-            .map_err(|_| java::refusal(env))
-        });
     }
 
     /// A one-way call: a client gone shows nothing, and the operation goes on.
@@ -397,7 +376,6 @@ natives! {
         let _ = VM.set(env.get_java_vm().map_err(failed)?);
         java::init(env, &loader).map_err(failed)?;
         java::load(env, &loader, contract::REGISTRY).map_err(failed)?;
-        let _ = VOS_NODE.set(env.new_global_ref(&device).map_err(failed)?);
         let device = Arc::new(JavaDevice {
             node: env.new_global_ref(&device).map_err(failed)?,
         });

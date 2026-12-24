@@ -195,8 +195,7 @@ interface IVosPersonal {
     void kitForget();
 
     /**
-     * The screens' watcher, told each flow's stage and each personal pass's end; the one set last
-     * is told (null: none).
+     * The screens' watcher, told each personal pass's end; the one set last is told (null: none).
      */
     void watch(IVosWatcher watcher);
 

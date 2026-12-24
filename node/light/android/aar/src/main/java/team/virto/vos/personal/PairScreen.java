@@ -49,11 +49,6 @@ final class PairScreen extends Screen {
   }
 
   @Override
-  String stage(byte stage) {
-    return Words.pairing(stage, opener);
-  }
-
-  @Override
   void build(LinearLayout into) {
     if (opener) {
       offered(into);
@@ -105,7 +100,7 @@ final class PairScreen extends Screen {
   private void await() {
     app.run(
         new Operation<>(
-                Words.pairing((byte) 0, true),
+                "Waiting for your new device to scan the code…",
                 (personal, prompts, refused) -> personal.pairAwait(prompts, refused),
                 this::awaited)
             .uncovered()
@@ -230,7 +225,7 @@ final class PairScreen extends Screen {
   private void joined(byte[] scanned, String name) {
     app.run(
         new Operation<>(
-                Words.pairing(Stage.SCANNED, false),
+                "Reaching your other phone…",
                 (personal, prompts, refused) -> personal.pairJoin(scanned, name, prompts, refused),
                 (Paired paired) -> {
                   app.home();
