@@ -32,6 +32,8 @@ import java.util.concurrent.TimeUnit;
 import team.virto.s4.KeySources;
 import team.virto.s4.VosClient;
 import team.virto.s4.VosPrompts;
+import team.virto.vos.personal.Operation.Call;
+import team.virto.vos.personal.Operation.Done;
 
 /**
  * The personal space's screens, over the {@code :vos} facility's own operations ({@link
@@ -99,15 +101,6 @@ public final class PersonalActivity extends Activity {
               });
         }
       };
-
-  /** One operation of the facility, its prompts lent, its refusal filled when it refuses. */
-  interface Call<T> {
-    T call(IVosPersonal personal, VosPrompts prompts, Refused refused) throws RemoteException;
-  }
-
-  interface Done<T> {
-    void done(T result);
-  }
 
   @Override
   protected void onCreate(Bundle state) {
@@ -403,42 +396,21 @@ public final class PersonalActivity extends Activity {
 
   // ----- operations -----
 
-  /**
-   * Run {@code call} off the main thread with prompts lent to it, the screen covered meanwhile
-   * by {@code doing}; {@code done} takes its result on the main thread, or the refusal is said.
-   */
+  /** Run {@code call} as an {@link Operation} with nothing told otherwise. */
   <T> void run(String doing, Call<T> call, Done<T> done) {
-    run(doing, call, done, null);
+    run(new Operation<>(doing, call, done));
   }
 
   /**
-   * As {@link #run(String, Call, Done)}, cancellable while it runs: {@code cancel} (off the main
-   * thread) asks the facility to stop, and the operation's prompts are released at once.
+   * Run {@code operation} off the main thread with prompts lent to it; its answer or its refusal
+   * is taken on the main thread.
    */
-  <T> void run(String doing, Call<T> call, Done<T> done, Call<Void> cancel) {
-    run(doing, call, done, cancel, true);
-  }
-
-  /**
-   * As {@link #run(String, Call, Done, Call)}, the screen left visible under a bar at its foot
-   * unless {@code covered}: a pairing's code stays on screen while the facility waits.
-   */
-  <T> void run(String doing, Call<T> call, Done<T> done, Call<Void> cancel, boolean covered) {
-    run(doing, call, done, cancel, covered, this::refused);
-  }
-
-  /** As the others, its refusal (a cancel's, a decline's) taken by {@code refusedThen}. */
-  <T> void run(
-      String doing,
-      Call<T> call,
-      Done<T> done,
-      Call<Void> cancel,
-      boolean covered,
-      Done<Refused> refusedThen) {
+  <T> void run(Operation<T> operation) {
     VosPrompts prompts = new VosPrompts(keys, forms);
     long formsClosed = forms.closedMark();
+    Call<Void> cancel = operation.cancel;
     busy.setLayoutParams(
-        covered
+        operation.covered
             ? new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             : new FrameLayout.LayoutParams(
@@ -446,7 +418,7 @@ public final class PersonalActivity extends Activity {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM));
     cancelling = cancel == null ? null : busyCancel::performClick;
-    busyText.setText(doing);
+    busyText.setText(operation.doing);
     busyCancel.setVisibility(cancel == null ? View.GONE : View.VISIBLE);
     busyCancel.setEnabled(true);
     busyCancel.setOnClickListener(
@@ -461,19 +433,16 @@ public final class PersonalActivity extends Activity {
     worker.execute(
         () -> {
           Refused refused = new Refused();
-          T result = null;
-          try {
-            IVosPersonal personal = binding.personal();
-            // Told again each time: a `:vos` started anew knows no watcher.
-            personal.watch(watcher);
-            result = call.call(personal, prompts, refused);
-          } catch (RemoteException | RuntimeException error) {
-            Log.w(TAG, doing + " failed", error);
-            refused.why = Why.FAILED;
-            refused.detail = "the facility stopped: " + error.getMessage();
-          } finally {
-            prompts.release();
-          }
+          T answered =
+              answer(
+                  (personal, lent, into) -> {
+                    // Told again each time: a `:vos` started anew knows no watcher.
+                    personal.watch(watcher);
+                    return operation.call.call(personal, lent, into);
+                  },
+                  prompts,
+                  refused);
+          prompts.release();
           // A decline this chrome made itself (a form unanswered in time, the app going) is said:
           // the user did not decline.
           String closedWhy = forms.closedSince(formsClosed);
@@ -485,7 +454,6 @@ public final class PersonalActivity extends Activity {
             refused.why = Why.FAILED;
             refused.detail = closedWhy;
           }
-          T answered = refused.why != Why.NONE ? null : result;
           runOnUiThread(
               () -> {
                 if (isDestroyed()) {
@@ -494,18 +462,28 @@ public final class PersonalActivity extends Activity {
                 busy.setVisibility(View.GONE);
                 cancelling = null;
                 cancelOnDestroy = null;
-                if (answered == null) {
-                  refusedThen.done(refused);
+                if (answered != null) {
+                  operation.done.done(answered);
+                } else if (operation.refused != null) {
+                  operation.refused.done(refused);
                 } else {
-                  done.done(answered);
+                  refused(refused);
                 }
               });
         });
   }
 
-  /** The facility's own interface, waited for while {@code :vos} starts; off the main thread. */
-  IVosPersonal personal() throws RemoteException {
-    return binding.personal();
+  /** What {@code call} answers; null when it refuses, {@code refused} then filled. */
+  private <T> T answer(Call<T> call, VosPrompts prompts, Refused refused) {
+    try {
+      T result = call.call(binding.personal(), prompts, refused);
+      return refused.why != Why.NONE ? null : result;
+    } catch (RemoteException | RuntimeException error) {
+      Log.w(TAG, "an operation failed", error);
+      refused.why = Why.FAILED;
+      refused.detail = "the facility stopped: " + error.getMessage();
+      return null;
+    }
   }
 
   /**
@@ -531,14 +509,7 @@ public final class PersonalActivity extends Activity {
     worker.execute(
         () -> {
           Refused refused = new Refused();
-          T result = null;
-          try {
-            result = call.call(binding.personal(), null, refused);
-          } catch (RemoteException | RuntimeException error) {
-            refused.why = Why.FAILED;
-            refused.detail = "the facility stopped: " + error.getMessage();
-          }
-          T answered = refused.why != Why.NONE ? null : result;
+          T answered = answer(call, null, refused);
           runOnUiThread(
               () -> {
                 if (isDestroyed()) {

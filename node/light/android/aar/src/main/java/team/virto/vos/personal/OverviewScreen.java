@@ -264,30 +264,32 @@ final class OverviewScreen extends Screen {
       return;
     }
     app.run(
-        "Committing…",
-        (personal, prompts, refused) -> {
-          int revoked = personal.commitRemovals(prompts, refused);
-          return refused.why == Why.NONE ? revoked : null;
-        },
-        (Integer revoked) -> {
-          app.say(
-              "Committed"
-                  + (revoked > 0 ? ", and revoked in " + revoked + " other space(s)." : "."));
-          reload();
-        },
-        null,
-        true,
-        refused -> {
-          reload();
-          if (refused.why != Why.DECLINED && refused.why != Why.CANCELLED) {
-            app.ask(
-                "Not done",
-                Words.why(refused)
-                    + ". A commit already made stays; a revoke left is done from Devices.",
-                "Open Devices",
-                () -> app.open(new DevicesScreen(app)));
-          }
-        });
+        new Operation<>(
+                "Committing…",
+                (personal, prompts, refused) -> {
+                  int revoked = personal.commitRemovals(prompts, refused);
+                  return refused.why == Why.NONE ? revoked : null;
+                },
+                (Integer revoked) -> {
+                  app.say(
+                      "Committed"
+                          + (revoked > 0
+                              ? ", and revoked in " + revoked + " other space(s)."
+                              : "."));
+                  reload();
+                })
+            .refused(
+                refused -> {
+                  reload();
+                  if (refused.why != Why.DECLINED && refused.why != Why.CANCELLED) {
+                    app.ask(
+                        "Not done",
+                        Words.why(refused)
+                            + ". A commit already made stays; a revoke left is done from Devices.",
+                        "Open Devices",
+                        () -> app.open(new DevicesScreen(app)));
+                  }
+                }));
   }
 
   /** One pass now; what it found (and why it did not finish) read back as the status. */

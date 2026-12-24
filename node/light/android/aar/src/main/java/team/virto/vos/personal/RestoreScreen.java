@@ -328,32 +328,31 @@ final class RestoreScreen extends Screen {
   private void read(Home home) {
     byte kit = old;
     app.run(
-        "Reading your devices with the kit…",
-        (personal, prompts, refused) -> personal.kitView(home, kit, prompts, refused),
-        (KitView read) -> {
-          view = read;
-          redraw();
-        },
-        null,
-        true,
-        refused -> refused(home, refused));
+        new Operation<>(
+                "Reading your devices with the kit…",
+                (personal, prompts, refused) -> personal.kitView(home, kit, prompts, refused),
+                (KitView read) -> {
+                  view = read;
+                  redraw();
+                })
+            .refused(refused -> refused(home, refused)));
   }
 
   private void remove(Home home, Device device) {
     byte kit = old;
     app.run(
-        "Removing " + device.label + " with the kit…",
-        (personal, prompts, refused) -> personal.removeByKit(home, kit, device.id, prompts, refused),
-        (Posted posted) -> {
-          app.say(
-              device.label
-                  + "'s removal is open. It matures after your kit's delay; then open the "
-                  + "restore.");
-          read(home);
-        },
-        null,
-        true,
-        refused -> refused(home, refused));
+        new Operation<>(
+                "Removing " + device.label + " with the kit…",
+                (personal, prompts, refused) ->
+                    personal.removeByKit(home, kit, device.id, prompts, refused),
+                (Posted posted) -> {
+                  app.say(
+                      device.label
+                          + "'s removal is open. It matures after your kit's delay; then open the "
+                          + "restore.");
+                  read(home);
+                })
+            .refused(refused -> refused(home, refused)));
   }
 
   /** A contest resolved by the kit, at once, once the user confirms it. */
@@ -374,16 +373,15 @@ final class RestoreScreen extends Screen {
     }
     byte kit = old;
     app.run(
-        "Resolving the contest with the kit…",
-        (personal, prompts, refused) ->
-            personal.resolveByKit(home, kit, index, upheld, prompts, refused),
-        (Posted posted) -> {
-          app.say("Resolved.");
-          read(home);
-        },
-        null,
-        true,
-        refused -> refused(home, refused));
+        new Operation<>(
+                "Resolving the contest with the kit…",
+                (personal, prompts, refused) ->
+                    personal.resolveByKit(home, kit, index, upheld, prompts, refused),
+                (Posted posted) -> {
+                  app.say("Resolved.");
+                  read(home);
+                })
+            .refused(refused -> refused(home, refused)));
   }
 
   private void open(Home home) {
@@ -393,37 +391,38 @@ final class RestoreScreen extends Screen {
     request.label = label.trim();
     byte kit = old;
     app.run(
-        "Opening the restore at the home…",
-        (personal, prompts, refused) -> personal.restore(request, kit, prompts, refused),
-        (Posted posted) -> {
-          app.say(
-              "The restore is open. It matures after your kit's delay unless one of your "
-                  + "devices answers that it is alive; then finish it here.");
-          shown();
-        },
-        null,
-        true,
-        refused -> {
-          refused(home, refused);
-          shown();
-        });
+        new Operation<>(
+                "Opening the restore at the home…",
+                (personal, prompts, refused) -> personal.restore(request, kit, prompts, refused),
+                (Posted posted) -> {
+                  app.say(
+                      "The restore is open. It matures after your kit's delay unless one of your "
+                          + "devices answers that it is alive; then finish it here.");
+                  shown();
+                })
+            .refused(
+                refused -> {
+                  refused(home, refused);
+                  shown();
+                }));
   }
 
   private void finish() {
     Home home = known();
     app.run(
-        "Reading your personal space back over Tor (several seconds), then your biometric is"
-            + " asked…",
-        (personal, prompts, refused) -> personal.restored(prompts, refused),
-        (Claimed claimed) -> {
-          app.home();
-          app.say("Restored. This phone is device " + claimed.device + " of your personal space.");
-        },
-        null,
-        true,
-        refused -> {
-          refused(home, refused);
-          shown();
-        });
+        new Operation<>(
+                "Reading your personal space back over Tor (several seconds), then your biometric"
+                    + " is asked…",
+                (personal, prompts, refused) -> personal.restored(prompts, refused),
+                (Claimed claimed) -> {
+                  app.home();
+                  app.say(
+                      "Restored. This phone is device " + claimed.device + " of your personal space.");
+                })
+            .refused(
+                refused -> {
+                  refused(home, refused);
+                  shown();
+                }));
   }
 }

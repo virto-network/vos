@@ -130,31 +130,33 @@ final class NetworkScreen extends Screen {
 
   private void bridges(String[] lines) {
     app.run(
-        lines.length == 0 ? "Connecting through the public relays…" : "Connecting through bridges…",
-        (personal, prompts, refused) -> personal.bridges(lines, refused) ? Boolean.TRUE : null,
-        done -> {
-          state = "Tor is connected: your devices sync.";
-          redraw();
-        },
-        null,
-        true,
-        this::paused);
+        new Operation<>(
+                lines.length == 0
+                    ? "Connecting through the public relays…"
+                    : "Connecting through bridges…",
+                (personal, prompts, refused) ->
+                    personal.bridges(lines, refused) ? Boolean.TRUE : null,
+                (Boolean done) -> {
+                  state = "Tor is connected: your devices sync.";
+                  redraw();
+                })
+            .refused(this::paused));
   }
 
   private void optOut(EnrolledSpace space, boolean out) {
     app.run(
-        out ? "Taking the space off Tor…" : "Putting the space back on Tor…",
-        (personal, prompts, refused) ->
-            personal.optOut(space.handle, out, refused) ? Boolean.TRUE : null,
-        done -> {
-          space.optedOut = out;
-          redraw();
-        },
-        null,
-        true,
-        refused -> {
-          app.refused(refused);
-          redraw();
-        });
+        new Operation<>(
+                out ? "Taking the space off Tor…" : "Putting the space back on Tor…",
+                (personal, prompts, refused) ->
+                    personal.optOut(space.handle, out, refused) ? Boolean.TRUE : null,
+                (Boolean done) -> {
+                  space.optedOut = out;
+                  redraw();
+                })
+            .refused(
+                refused -> {
+                  app.refused(refused);
+                  redraw();
+                }));
   }
 }
