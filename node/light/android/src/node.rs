@@ -29,7 +29,7 @@
 //!   it through [`Node::personal`], lent the client's prompts as the
 //!   others are.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -165,10 +165,6 @@ impl Chrome for Shown {
     }
 }
 
-/// The most sessions kept at once: a client that dies leaves its sessions
-/// open, and the oldest go first.
-const SESSIONS: usize = 64;
-
 /// The facility, its runtime, its sessions and its warm-ups, its personal
 /// space.
 pub struct Node {
@@ -178,7 +174,9 @@ pub struct Node {
     /// The personal space, or why it does not open: sign-in and payments
     /// run whatever it is.
     personal: Option<Result<Arc<Space>, Refused>>,
-    sessions: Mutex<Sessions>,
+    /// The sessions open, by handle: a client's close with it, as its
+    /// process dies too.
+    sessions: Mutex<HashMap<u64, Arc<Session>>>,
     warming: Mutex<Vec<Warming>>,
     /// Whether the app is in the foreground, and the operations and jobs
     /// running: the client is dormant only when neither.
@@ -186,12 +184,6 @@ pub struct Node {
     /// The thread making the follows a flow left for after it, one at a
     /// time: joined before the node goes.
     behind: Mutex<Option<std::thread::JoinHandle<()>>>,
-}
-
-#[derive(Default)]
-struct Sessions {
-    open: HashMap<u64, Arc<Session>>,
-    order: VecDeque<u64>,
 }
 
 fn no_session() -> Refusal {
@@ -305,7 +297,7 @@ impl Node {
             facility,
             job: Arc::new(job),
             personal,
-            sessions: Mutex::new(Sessions::default()),
+            sessions: Mutex::default(),
             warming: Mutex::new(Vec::new()),
             waking: Arc::new(Mutex::new((false, 0))),
             behind: Mutex::new(None),
@@ -341,27 +333,16 @@ impl Node {
             let mut bytes = [0; 8];
             getrandom::getrandom(&mut bytes).expect("the system's randomness");
             let handle = u64::from_le_bytes(bytes);
-            if handle != 0 && !sessions.open.contains_key(&handle) {
+            if handle != 0 && !sessions.contains_key(&handle) {
                 break handle;
             }
         };
-        sessions.open.insert(handle, session);
-        sessions.order.push_back(handle);
-        let mut dropped = Vec::new();
-        while sessions.order.len() > SESSIONS {
-            if let Some(oldest) = sessions.order.pop_front() {
-                dropped.extend(sessions.open.remove(&oldest));
-            }
-        }
-        drop(sessions);
-        let _entered = self.runtime.enter();
-        drop(dropped);
+        sessions.insert(handle, session);
         handle
     }
 
     fn session(&self, handle: u64) -> Result<Arc<Session>, Refusal> {
         crate::lock(&self.sessions)
-            .open
             .get(&handle)
             .cloned()
             .ok_or_else(no_session)
@@ -379,13 +360,9 @@ impl Node {
     /// Close the session: the last holding a space's tree stops its
     /// refresher.
     pub fn close(&self, handle: u64) {
-        let mut sessions = crate::lock(&self.sessions);
-        if let Some(session) = sessions.open.remove(&handle) {
-            sessions.order.retain(|open| *open != handle);
-            drop(sessions);
-            let _entered = self.runtime.enter();
-            drop(session);
-        }
+        let session = crate::lock(&self.sessions).remove(&handle);
+        let _entered = self.runtime.enter();
+        drop(session);
     }
 
     /// Close every session in `handles`: a UI process that died.
@@ -799,6 +776,6 @@ impl Drop for Node {
             warming.cancel();
         }
         let _entered = self.runtime.enter();
-        crate::lock(&self.sessions).open.clear();
+        crate::lock(&self.sessions).clear();
     }
 }
