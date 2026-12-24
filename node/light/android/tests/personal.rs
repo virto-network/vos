@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use common::phone::*;
 use common::*;
 use vos_chip::context::Message;
-use vos_facility::personal::{Claim, KitKind, Owed, Phase, Stage, Why};
+use vos_facility::personal::{Claim, KitKind, Owed, Phase, Why};
 use vos_facility::{Enroll, Pending};
 use vos_light::tor::Target;
 
@@ -69,29 +69,33 @@ fn a_personal_space_is_claimed_paired_retired_and_moved() {
 
     // The claim said its stages: the home reached, the proof, the kit
     // written, the log followed.
-    let stages = first.hand.stages.lock().unwrap().clone();
+    let stages = first.hand.said.lock().unwrap().clone();
     for stage in [
-        Stage::Reaching,
-        Stage::Proving,
-        Stage::WritingKit,
-        Stage::Joining,
+        "Reaching your home…",
+        "Proving your device…",
+        "Writing your kit…",
+        "Joining…",
     ] {
-        assert!(stages.contains(&(stage as u8)), "{stage:?} in {stages:?}");
+        assert!(
+            stages.iter().any(|said| said == stage),
+            "{stage} in {stages:?}"
+        );
     }
 
     // The second phone is paired from the first, offered the club, each
     // saying the pairing's steps.
-    first.hand.stages.lock().unwrap().clear();
+    first.hand.said.lock().unwrap().clear();
     let (opened, joined) = first.pair(&second, "second phone");
-    for phone in [&first, &second] {
-        let stages = phone.hand.stages.lock().unwrap().clone();
-        for stage in [
-            Stage::Scanned,
-            Stage::Checked,
-            Stage::HandingOver,
-            Stage::Approving,
-        ] {
-            assert!(stages.contains(&(stage as u8)), "{stage:?} in {stages:?}");
+    for (phone, approving) in [
+        (&first, "approve it with your admin key…"),
+        (&second, "approve on the other phone…"),
+    ] {
+        let stages = phone.hand.said.lock().unwrap().clone();
+        for stage in ["check…", "handing over your keys…", approving] {
+            assert!(
+                stages.iter().any(|said| said.contains(stage)),
+                "{stage} in {stages:?}"
+            );
         }
     }
     assert_eq!((opened.device, joined.device), (1, 1));

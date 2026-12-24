@@ -9,6 +9,7 @@
 //! `vos-light`'s; nothing of it is here.
 
 pub mod contract;
+mod stage;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -32,7 +33,7 @@ use s4_credential_contract::KeyAnswer;
 
 pub use contract::{
     Claim, Claimed, Device, Home, KitKind, KitView, MAX_LABEL, Membership, Notice, Owed, PairCode,
-    Paired, Pending, PersonalStatus, Phase, Posted, Refused, Stage, Synced, Tor, Why, label,
+    Paired, Pending, PersonalStatus, Phase, Posted, Refused, Synced, Tor, Why, label,
 };
 pub use vos_light::space::{AdminOffer, Artifacts, CREDENTIAL_BOOK, DEVICE_BOOK, LIGHT, PERSONAL};
 
@@ -331,6 +332,8 @@ impl Holding {
 /// within a restore's sitting, the kit it holds given for the kit entered.
 pub struct Asked<'a> {
     prompts: &'a dyn Prompts,
+    /// Whether this device shows the code of the pairing the flow is.
+    opener: bool,
     sitting: Option<&'a Sitting>,
     /// The kit this flow entered and when, for the sitting to hold once it
     /// is done, for what is left of its life from the entry.
@@ -351,12 +354,20 @@ impl<'a> Asked<'a> {
     fn new(prompts: &'a dyn Prompts) -> Self {
         Self {
             prompts,
+            opener: false,
             sitting: None,
             entered: Mutex::new(None),
             opened: 0,
             taken: Mutex::new(None),
             reserve: 0,
             cut: Mutex::new(None),
+        }
+    }
+
+    fn opener(prompts: &'a dyn Prompts) -> Self {
+        Self {
+            opener: true,
+            ..Self::new(prompts)
         }
     }
 
@@ -596,25 +607,9 @@ impl From<space::Phase> for Phase {
     }
 }
 
-impl From<space::Stage> for Stage {
-    fn from(stage: space::Stage) -> Self {
-        match stage {
-            space::Stage::Reaching => Self::Reaching,
-            space::Stage::Proving => Self::Proving,
-            space::Stage::WritingKit => Self::WritingKit,
-            space::Stage::Joining => Self::Joining,
-            space::Stage::Scanned => Self::Scanned,
-            space::Stage::Checked => Self::Checked,
-            space::Stage::HandingOver => Self::HandingOver,
-            space::Stage::Approving => Self::Approving,
-            space::Stage::Leaving => Self::Leaving,
-        }
-    }
-}
-
 impl space::Prompts for Asked<'_> {
     fn stage(&self, stage: space::Stage) {
-        self.prompts.step(stage.into());
+        self.prompts.stage(&stage::words(stage, self.opener));
     }
 
     /// The phrase shown (with why the one before is void, if one is),
@@ -1253,7 +1248,7 @@ impl Space {
     }
 
     pub fn pair_await(&self, prompts: Lent<'_>) -> Result<Paired, Refused> {
-        Ok(self.personal.pair_await(&Asked::new(prompts))?.into())
+        Ok(self.personal.pair_await(&Asked::opener(prompts))?.into())
     }
 
     pub fn pair_cancel(&self) {

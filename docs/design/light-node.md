@@ -1929,8 +1929,8 @@ builds nothing of VOS.
   open; the facility's enrollments, routes, bridges and runs are rows of
   its own database (`facility/`). `IVosPersonal.status` names the phase,
   Tor's state, memberships owed, notices and why the last pass did not
-  finish; refusals are `Refused` with a `Why`; `IVosWatcher.stage` names a
-  flow's stages, never a value or secret. "Commit now" on a matured
+  finish; refusals are `Refused` with a `Why`; a flow says its stages in
+  words through its prompts, never a value or secret. "Commit now" on a matured
   removal's notice commits and revokes the device in every space its
   handles name (`commitRemovals`). The admin key lives in the UI's Keystore
   (`IVosPrompts.signKey`).

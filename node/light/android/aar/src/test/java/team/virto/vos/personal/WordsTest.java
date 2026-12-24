@@ -63,14 +63,7 @@ public final class WordsTest {
   }
 
   @Test
-  public void aFlowSaysWhereItIs() {
-    assertEquals("Writing your kit…", Words.stage(Stage.WRITING_KIT));
-    assertEquals(
-        "scan ✓ · check ✓ · handing over your keys… · approve on the other phone · done",
-        Words.pairing(Stage.HANDING_OVER, false));
-    assertEquals(
-        "scan ✓ · check ✓ · handing over your keys ✓ · approve it with your admin key… · done",
-        Words.pairing(Stage.APPROVING, true));
+  public void aFailureIsSaid() {
     assertEquals("", Words.failed(""));
     assertEquals(
         "The last sync did not finish: not reached over Tor. It runs again later.",

@@ -77,20 +77,9 @@ public final class PersonalActivity extends Activity {
   /** Whether this phone left its personal space since the activity started. */
   private boolean left;
 
-  /** What {@code :vos} tells the screens: a stage of the flow under way, a pass ended. */
+  /** What {@code :vos} tells the screens: a pass ended. */
   private final IVosWatcher.Stub watcher =
       new IVosWatcher.Stub() {
-        @Override
-        public void stage(byte stage) {
-          runOnUiThread(
-              () -> {
-                // A stage after its flow ended is dropped.
-                if (!isDestroyed() && busy.getVisibility() == View.VISIBLE && shown != null) {
-                  busyText.setText(shown.stage(stage));
-                }
-              });
-        }
-
         @Override
         public void passed() {
           runOnUiThread(
@@ -470,6 +459,16 @@ public final class PersonalActivity extends Activity {
                   refused(refused);
                 }
               });
+        });
+  }
+
+  /** The operation under way is at {@code stage}, in words: from any thread. */
+  void stage(String stage) {
+    runOnUiThread(
+        () -> {
+          if (!isDestroyed() && busy.getVisibility() == View.VISIBLE) {
+            busyText.setText(stage);
+          }
         });
   }
 

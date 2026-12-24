@@ -76,33 +76,6 @@ byte_enum! {
 
 byte_enum! {
     package "team.virto.vos.personal";
-    /// Where a flow is, said to the screen that runs it (`IVosWatcher.stage`):
-    /// a kind alone, no secret and no value in it, in no order a flow keeps.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub enum Stage {
-        /// Reaching the home: its open claim, an agent from its pool.
-        Reaching = 1 as REACHING,
-        /// The device's proof made for its home.
-        Proving = 2 as PROVING,
-        /// The recovery kit written at the agent.
-        WritingKit = 3 as WRITING_KIT,
-        /// The device set's log followed: the group joined or caught up.
-        Joining = 4 as JOINING,
-        /// A pairing's code read by the new device.
-        Scanned = 5 as SCANNED,
-        /// A pairing's check confirmed.
-        Checked = 6 as CHECKED,
-        /// The device set's keys handed over to the new device.
-        HandingOver = 7 as HANDING_OVER,
-        /// The new device's add waiting for the opener's admin key.
-        Approving = 8 as APPROVING,
-        /// This device's leave taken by the agent: read through, the space forgotten.
-        Leaving = 9 as LEAVING,
-    }
-}
-
-byte_enum! {
-    package "team.virto.vos.personal";
     /// What a membership waits for on this device.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub enum Owed {
@@ -344,7 +317,7 @@ byte_enum! {
 
 parcel! {
     package "team.virto.vos.personal";
-    registry REGISTRY with [Pending, KitKind, Stage, Owed, Phase, Tor, Alarm, Remedy, Why];
+    registry REGISTRY with [Pending, KitKind, Owed, Phase, Tor, Alarm, Remedy, Why];
 
     /// One pass of the facility's sync, a background job's: of the
     /// enrollments kept, how many synced and how many failed (the personal
