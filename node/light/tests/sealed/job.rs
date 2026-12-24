@@ -10,7 +10,7 @@
 
 use vos_chip::context::Method;
 use vos_light::group::Alarm;
-use vos_light::job::{self, Commit, Control, Kind, Notice, Pass, Post};
+use vos_light::job::{self, Commit, Control, Kind, Notice, Pass, Post, Read};
 use vos_light::kit::KitSecret;
 use vos_personal::msg;
 use vos_personal::wire::{Cancel, DeviceView, Entry, OpState, Operation, Overview};
@@ -63,6 +63,8 @@ struct JobLink<'a> {
     /// An envelope the operators place in a scope at its position, then
     /// fail the next request.
     placed: Option<(Scope, Envelope)>,
+    /// The reads asked ahead and not asked in their turn since.
+    ahead: Vec<Read>,
 }
 
 impl<'a> JobLink<'a> {
@@ -76,7 +78,13 @@ impl<'a> JobLink<'a> {
             death: None,
             dead: false,
             placed: None,
+            ahead: Vec::new(),
         }
+    }
+
+    /// `read` asked in its turn.
+    fn taken(&mut self, read: Read) {
+        self.ahead.retain(|ahead| *ahead != read);
     }
 
     fn key(&self) -> [u8; 32] {
@@ -131,6 +139,7 @@ impl Link for JobLink<'_> {
     }
 
     fn since(&mut self, scope: Scope, position: u64) -> AgentAnswer<Vec<Envelope>, Killed> {
+        self.taken(Read::Since(scope, position));
         let key = self.key();
         let mut answer = self.request(|home, _| {
             home.query::<Vec<Envelope>>(key, "since", (scope, position).encode())
@@ -157,19 +166,20 @@ impl Link for JobLink<'_> {
 }
 
 impl Control for JobLink<'_> {
+    fn ahead(&mut self, reads: &[Read]) {
+        self.ahead.extend(reads);
+    }
+
     fn log(&mut self, from: u64) -> AgentAnswer<Vec<(u64, Entry)>, Killed> {
+        self.taken(Read::Log(from));
         let key = self.key();
         self.request(|home, _| home.query(key, "log", from.encode()))
     }
 
     fn overview(&mut self) -> AgentAnswer<Overview, Killed> {
+        self.taken(Read::Overview);
         let key = self.key();
         self.request(|home, _| home.query(key, "overview", ().encode()))
-    }
-
-    fn devices(&mut self) -> AgentAnswer<Vec<DeviceView>, Killed> {
-        let key = self.key();
-        self.request(|home, _| home.query(key, "devices", ().encode()))
     }
 
     fn post(&mut self, post: &Post) -> AgentAnswer<u64, Killed> {
@@ -182,12 +192,13 @@ impl Control for JobLink<'_> {
     }
 }
 
-/// What a pass over a fresh link did: the pass, its requests and the
-/// bytes it read.
+/// What a pass over a fresh link did: the pass, its requests, the bytes
+/// it read, and the reads it asked ahead and never asked in their turn.
 struct Run {
     pass: Pass,
     requests: usize,
     down: usize,
+    unread: Vec<Read>,
 }
 
 /// One pass of `phone`'s job over `instances`, its link dying as `death`
@@ -207,6 +218,7 @@ fn pass_with(
         pass,
         requests: link.requests,
         down: link.down,
+        unread: link.ahead,
     })
 }
 
@@ -215,9 +227,9 @@ fn pass(home: &mut Home, phone: &mut Phone) -> Run {
 }
 
 /// A pass with nothing new, each phone having passed once: no post, no
-/// push, no envelope; the log's head, the overview, the scope's empty
-/// pages and the device set. Its requests and bytes are what the background
-/// job reads on a quiet day, before the transport's framing.
+/// push, no envelope; the log's head, the overview and the scope's empty
+/// pages, each read it asks ahead read. Its requests and bytes are what the
+/// background job reads on a quiet day, before the transport's framing.
 #[test]
 fn a_pass_with_nothing_new_reads_little() {
     let (mut home, mut phones) = household(2);
@@ -243,14 +255,15 @@ fn a_pass_with_nothing_new_reads_little() {
         "quiet pass: {} requests, {} bytes of answers",
         quiet.requests, quiet.down
     );
-    assert_eq!(quiet.requests, 6);
+    assert_eq!(quiet.requests, 5);
+    assert_eq!(quiet.unread, []);
     assert!(quiet.down < 1 << 10, "{} bytes", quiet.down);
 }
 
 /// A quiet home, no call for hours: its agent reads at its last batch's
 /// time, before the removal one phone made of the other matured. The pass
 /// wakes it, which settles the removal: the commit it owes is raised on
-/// the pass after it matured, the device set read at the home's time now,
+/// the pass after it matured, the overview read at the home's time now,
 /// and no clock alarm for the hours no call moved the batch time. The next
 /// pass, a minute on, wakes nothing.
 #[test]
@@ -291,8 +304,7 @@ fn a_pass_wakes_a_quiet_home() {
 }
 
 /// A pass pushes the scope's queued operations and reads what the other
-/// phone pushed; each device's last call is read back, the pushing
-/// phone's at its push.
+/// phone pushed; the agent has the pushing phone's last call at its push.
 #[test]
 fn a_pass_pushes_and_reads_the_scopes() {
     let (mut home, mut phones) = household(2);
@@ -315,13 +327,14 @@ fn a_pass_pushes_and_reads_the_scopes() {
         .author(&writer_key)
         .expect("the writer is of the set")
         .0;
-    let seen = second
-        .pass
-        .seen
+    let views: Vec<DeviceView> = home
+        .query(phones[1].sync_key(), "devices", ().encode())
+        .unwrap();
+    let seen = views
         .iter()
-        .find(|(device, _)| *device == writer)
+        .find(|view| view.id == writer)
         .expect("the writer's last call")
-        .1;
+        .seen;
     assert!(seen >= pushed_at, "{seen} before {pushed_at}");
 }
 

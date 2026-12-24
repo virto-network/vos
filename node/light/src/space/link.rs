@@ -46,9 +46,7 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_api::Kind;
 use vos_personal::msg;
-use vos_personal::wire::{
-    DeviceView, Entry, Envelope, Overview, PersonalError, Pushed, Scope, Woken,
-};
+use vos_personal::wire::{Entry, Envelope, Overview, PersonalError, Pushed, Scope, Woken};
 use vos_wire::defaults::SESSION_EXPIRY_MS;
 use vos_wire::ingress::{self, Consistency, Rejection, Response};
 
@@ -555,10 +553,6 @@ impl<H: Host> Control for AgentLink<'_, H> {
 
     fn overview(&mut self) -> AgentAnswer<Overview, String> {
         self.query(&msg::Overview {})
-    }
-
-    fn devices(&mut self) -> AgentAnswer<Vec<DeviceView>, String> {
-        self.query(&msg::Devices {})
     }
 
     /// Sent once: [`crate::job`] wakes the agent and posts again while it

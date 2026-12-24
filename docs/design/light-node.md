@@ -958,7 +958,7 @@ seen      = [(scope, position)]             (the highest position the writer had
 - **Tor only** [E17]: `SealedSync` refuses a link whose route is not the
   onion, checked before every request.
 - **Reads asked ahead** (`job::Read`, `AgentLink`): a pass asks the
-  overview, the set and every scope's first page together on one
+  log and the overview together, then every scope's first page, on one
   connection; a quiet pass is four round trips after the node's time.
 - **A flow is done at its first complete follow** [E33] (`job::complete`);
   the rest run after it returns (`Personal::follow_behind`), a failure a
@@ -1033,9 +1033,9 @@ next (H4). After 7 days without the agent the chrome offers to move home
   generic), refused unless onion: follow the log posting every vote,
   evidence and `alive` it asks; wake a quiet home; check the head and the
   clock; push and read each scope; keep the archive and recovery
-  envelopes; audit; read the set. It leaves (`Pass::notices`) the verified
-  open operations, a pending restore, the device's removal, and every alarm
-  not yet acknowledged.
+  envelopes; audit. It leaves (`Pass::notices`) the verified open
+  operations, a pending restore, the device's removal, and every alarm not
+  yet acknowledged.
 - **Removed on the log, never on a refusal** [E41]: an agent's answer is
   signed by nobody, so a gateway could make up `NotAdmitted`; a refusal
   only stops a pass. The agent serves a removed device's key the log
@@ -1056,8 +1056,8 @@ next (H4). After 7 days without the agent the chrome offers to move home
   so a run cut short shows as unfinished. The store is in
   credential-encrypted storage, used after the first unlock without a
   prompt; the app is not direct-boot aware.
-- **First numbers** [measured, debug, 2026-11-17]: a pass with nothing new
-  is 6 requests and 372 bytes of answers, no session.
+- **First numbers** [measured, debug, 2026-12-24]: a pass with nothing new
+  is 5 requests and 82 bytes of answers, no session.
 
 ### 3.7 The inbox
 
