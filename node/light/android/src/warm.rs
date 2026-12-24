@@ -4,27 +4,19 @@
 //! What a proof pays once, paid before the sign-in: each enrolled stock
 //! kernel's program, computed once and kept while a guard proves with it.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use sha2::Digest as _;
 use vos_light::{DeviceError, DeviceProgram};
 
 use crate::lock;
+use crate::session::Kernel;
 
-/// A kernel's key: its release artifact's SHA-256.
-pub(crate) type Key = [u8; 32];
-
-pub(crate) fn key(kernel: &[u8]) -> Key {
-    sha2::Sha256::digest(kernel).into()
-}
-
-/// Computed values by key, each computed once however many ask: a caller
-/// arriving while another computes it waits for that one; a computation
-/// that unwinds leaves its key empty, for the next caller to compute.
+/// The stock kernels' programs, each computed once however many ask: a
+/// caller arriving while another computes it waits for that one; a
+/// computation that unwinds leaves it to the next caller.
 pub(crate) struct Programs<P = DeviceProgram> {
-    slots: Mutex<HashMap<Key, Slot<P>>>,
+    slots: Mutex<[Slot<P>; Kernel::ALL.len()]>,
 }
 
 type Slot<P> = Arc<OnceLock<Result<Arc<P>, DeviceError>>>;
@@ -32,36 +24,39 @@ type Slot<P> = Arc<OnceLock<Result<Arc<P>, DeviceError>>>;
 impl<P> Default for Programs<P> {
     fn default() -> Self {
         Self {
-            slots: Mutex::new(HashMap::new()),
+            slots: Mutex::default(),
         }
     }
 }
 
 impl<P> Programs<P> {
-    /// The value for `key`, `compute`d here only when no one computed it
-    /// yet and no one is computing it. A failure is kept as a value is: a
-    /// kernel's program fails the same way each time.
+    /// `kernel`'s program, `compute`d here only when no one computed it yet
+    /// and no one is computing it. A failure is kept as a program is: a
+    /// kernel's fails the same way each time.
     pub(crate) fn get(
         &self,
-        key: Key,
+        kernel: Kernel,
         compute: impl FnOnce() -> Result<P, DeviceError>,
     ) -> Result<Arc<P>, DeviceError> {
-        let slot = Arc::clone(lock(&self.slots).entry(key).or_default());
+        let slot = Arc::clone(&lock(&self.slots)[kernel as usize]);
         slot.get_or_init(|| compute().map(Arc::new)).clone()
     }
 
-    /// Only the values of `keys` kept: a kernel no longer enrolled has its
+    /// Only the programs of `kernels` kept: one no longer enrolled has its
     /// program dropped.
-    pub(crate) fn retain(&self, keys: &HashSet<Key>) {
-        lock(&self.slots).retain(|key, _| keys.contains(key));
+    pub(crate) fn retain(&self, kernels: &[Kernel]) {
+        let mut slots = lock(&self.slots);
+        for kernel in Kernel::ALL {
+            if !kernels.contains(&kernel) {
+                slots[kernel as usize] = Slot::default();
+            }
+        }
     }
 
-    /// Whether `key`'s value is computed.
+    /// Whether `kernel`'s program is computed.
     #[cfg(test)]
-    pub(crate) fn holds(&self, key: &Key) -> bool {
-        lock(&self.slots)
-            .get(key)
-            .is_some_and(|slot| slot.get().is_some())
+    pub(crate) fn holds(&self, kernel: Kernel) -> bool {
+        lock(&self.slots)[kernel as usize].get().is_some()
     }
 }
 
@@ -149,43 +144,43 @@ mod tests {
             computed.fetch_add(1, Ordering::SeqCst);
             Ok(7)
         };
-        assert!(!programs.holds(&[1; 32]));
-        assert_eq!(*programs.get([1; 32], compute).unwrap(), 7);
-        assert!(programs.holds(&[1; 32]));
-        assert_eq!(*programs.get([1; 32], || unreachable!()).unwrap(), 7);
+        assert!(!programs.holds(Kernel::Auth));
+        assert_eq!(*programs.get(Kernel::Auth, compute).unwrap(), 7);
+        assert!(programs.holds(Kernel::Auth));
+        assert_eq!(*programs.get(Kernel::Auth, || unreachable!()).unwrap(), 7);
         assert_eq!(computed.load(Ordering::SeqCst), 1);
         // Another kernel misses.
-        assert_eq!(*programs.get([2; 32], || Ok(8)).unwrap(), 8);
+        assert_eq!(*programs.get(Kernel::Owner, || Ok(8)).unwrap(), 8);
     }
 
     #[test]
     fn a_failure_is_kept_and_an_unwound_computation_left_to_the_next() {
         let programs = Programs::<u32>::default();
         assert_eq!(
-            programs.get([1; 32], || Err(DeviceError::Prove)),
+            programs.get(Kernel::Auth, || Err(DeviceError::Prove)),
             Err(DeviceError::Prove)
         );
         assert_eq!(
-            programs.get([1; 32], || unreachable!()),
+            programs.get(Kernel::Auth, || unreachable!()),
             Err(DeviceError::Prove)
         );
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            programs.get([2; 32], || panic!("the install stopped"))
+            programs.get(Kernel::Owner, || panic!("the install stopped"))
         }));
         assert!(unwound.is_err());
-        assert_eq!(*programs.get([2; 32], || Ok(9)).unwrap(), 9);
+        assert_eq!(*programs.get(Kernel::Owner, || Ok(9)).unwrap(), 9);
     }
 
     #[test]
     fn a_kernel_no_longer_enrolled_has_its_program_dropped() {
         let programs = Programs::<u32>::default();
-        programs.get([1; 32], || Ok(1)).unwrap();
-        programs.get([2; 32], || Ok(2)).unwrap();
-        programs.retain(&HashSet::from([[2; 32]]));
-        assert!(!programs.holds(&[1; 32]));
-        assert!(programs.holds(&[2; 32]));
+        programs.get(Kernel::Auth, || Ok(1)).unwrap();
+        programs.get(Kernel::Owner, || Ok(2)).unwrap();
+        programs.retain(&[Kernel::Owner]);
+        assert!(!programs.holds(Kernel::Auth));
+        assert!(programs.holds(Kernel::Owner));
         // Enrolled again, it is computed again.
-        assert_eq!(*programs.get([1; 32], || Ok(3)).unwrap(), 3);
+        assert_eq!(*programs.get(Kernel::Auth, || Ok(3)).unwrap(), 3);
     }
 
     #[test]
@@ -198,7 +193,7 @@ mod tests {
             let (programs, computed) = (Arc::clone(&programs), Arc::clone(&computed));
             std::thread::spawn(move || {
                 *programs
-                    .get([1; 32], || {
+                    .get(Kernel::Auth, || {
                         computed.fetch_add(1, Ordering::SeqCst);
                         started.send(()).unwrap();
                         finished.recv().unwrap();
@@ -212,7 +207,7 @@ mod tests {
             let (programs, computed) = (Arc::clone(&programs), Arc::clone(&computed));
             std::thread::spawn(move || {
                 *programs
-                    .get([1; 32], || {
+                    .get(Kernel::Auth, || {
                         computed.fetch_add(1, Ordering::SeqCst);
                         Ok(6)
                     })
