@@ -439,9 +439,10 @@ impl Payments {
     #[msg(role = "operator")]
     pub async fn freeze(&mut self, name: Name) -> Result<(), PaymentError> {
         let (_, account) = self.named_account(&name).ok_or(PaymentError::NoAccount)?;
-        let mut held = self.owners.get(&account.owner).expect("an owned account");
-        held.frozen = true;
-        self.owners.insert(&account.owner, &held);
+        let frozen = self
+            .owners
+            .update(&account.owner, |held| held.frozen = true);
+        frozen.expect("an owned account");
         Ok(())
     }
 }

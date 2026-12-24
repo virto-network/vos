@@ -81,7 +81,7 @@ impl Rounds {
         words: u32,
         passes: u32,
     ) -> Result<(Vec<u64>, u64), RoundsError> {
-        let (_, me) = ctx.me();
+        let me = ctx.myself();
         let other = AgentId(other);
         let mut totals = Vec::with_capacity(amounts.len());
         let mut digest = 0;
@@ -91,14 +91,13 @@ impl Rounds {
                 .request(other, Ref::<Rounds>::new(InstanceId(asked)), tally)
                 .within(DEADLINE)
                 .await?;
-            ctx.call(Ref::<Rounds>::new(me), msg::Tally { amount })
+            ctx.call(me, msg::Tally { amount })
                 .await
                 .map_err(|_| RoundsError::Untallied)?;
             let tally = msg::Tally { amount };
             ctx.send(other, Ref::<Rounds>::new(InstanceId(told)), tally);
             if nap > 0 {
-                let until = ctx.now() + nap;
-                ctx.sleep_until(until).await;
+                ctx.sleep(Duration::from_millis(nap)).await;
             }
             digest ^= churn(amount, words, passes);
             totals.push(total);

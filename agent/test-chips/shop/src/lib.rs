@@ -141,8 +141,8 @@ impl Shop {
         )
         .await
         .map_err(|_| ShopError::Funds)?;
-        let (_, me) = ctx.me();
-        ctx.call(Ref::<Shop>::new(me), msg::Sell { amount })
+        let me = ctx.myself();
+        ctx.call(me, msg::Sell { amount })
             .await
             .map_err(|_| ShopError::Funds)?;
         Ok(verdict)
@@ -156,14 +156,14 @@ impl Shop {
         risk: u32,
         steps: u32,
     ) -> Result<Vec<u64>, ShopError> {
-        let (_, me) = ctx.me();
+        let me = ctx.myself();
         let mut answers = Vec::new();
         for step in 0..steps {
             let by = u64::from(step) + 1;
             let answer = ctx
                 .request(AgentId(risk), RISK, counter::msg::Increment { by })
                 .await?;
-            ctx.call(Ref::<Shop>::new(me), msg::Sell { amount: answer })
+            ctx.call(me, msg::Sell { amount: answer })
                 .await
                 .map_err(|_| ShopError::Funds)?;
             answers.push(answer);
@@ -200,8 +200,7 @@ impl Shop {
     /// Sleep `ms` past the batch's time: the time it woke at.
     #[workflow]
     pub async fn nap(ctx: &mut Workflow<Self>, ms: u64) -> u64 {
-        let until = ctx.now() + ms;
-        ctx.sleep_until(until).await;
+        ctx.sleep(Duration::from_millis(ms)).await;
         ctx.now()
     }
 
@@ -209,17 +208,13 @@ impl Shop {
     /// it answered 1: the trapping step's sale goes, the first stays.
     #[workflow]
     pub async fn fragile(ctx: &mut Workflow<Self>, risk: u32) -> u64 {
-        let (_, me) = ctx.me();
-        let _ = ctx
-            .call(Ref::<Shop>::new(me), msg::Sell { amount: 1 })
-            .await;
+        let me = ctx.myself();
+        let _ = ctx.call(me, msg::Sell { amount: 1 }).await;
         let answer = ctx
             .request(AgentId(risk), RISK, counter::msg::Increment { by: 1 })
             .await
             .unwrap_or(0);
-        let _ = ctx
-            .call(Ref::<Shop>::new(me), msg::Sell { amount: 100 })
-            .await;
+        let _ = ctx.call(me, msg::Sell { amount: 100 }).await;
         assert!(answer != 1, "a verdict of one");
         answer
     }
@@ -359,11 +354,9 @@ impl Shop {
         for _ in 0..rounds {
             core::hint::black_box(ctx.now());
         }
-        let (_, me) = ctx.me();
+        let me = ctx.myself();
         let amount = u64::from(rounds % 100 + 1);
-        ctx.call(Ref::<Shop>::new(me), msg::Sell { amount })
-            .await
-            .unwrap_or(0)
+        ctx.call(me, msg::Sell { amount }).await.unwrap_or(0)
     }
 
     /// `times` times: read the batch's time `rounds` times, have this
@@ -372,7 +365,7 @@ impl Shop {
     /// ending the step at its await. The shop's sales after them.
     #[workflow(gas = 5_000_000)]
     pub async fn relay(ctx: &mut Workflow<Self>, rounds: u32, len: u32, times: u32) -> u64 {
-        let (_, me) = ctx.me();
+        let me = ctx.myself();
         let mut sales = 0;
         for _ in 0..times {
             for _ in 0..rounds {
@@ -386,7 +379,7 @@ impl Shop {
                 .await
                 .map_or(0, |bytes| bytes.len() as u64);
             sales = ctx
-                .call(Ref::<Shop>::new(me), msg::Sell { amount: echoed })
+                .call(me, msg::Sell { amount: echoed })
                 .await
                 .unwrap_or(0);
         }

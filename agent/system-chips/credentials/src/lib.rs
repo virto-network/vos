@@ -988,9 +988,7 @@ impl Credentials {
             root: tree::digest(&changed[&0]),
             since: time,
         };
-        let mut ring = self.ring.get_or_default();
-        ring.record(root.root, time);
-        self.ring.set(&ring);
+        self.ring.update(|ring| ring.record(root.root, time));
         let length = self.changed.get_or_default();
         self.changes.insert(&length, &Change { leaves: set, root });
         self.roots.insert(&root.root, &length);

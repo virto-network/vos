@@ -467,10 +467,9 @@ impl Personal {
             Verdict::Confirmed(_) => {
                 group.confirmed = candidate.epoch;
                 for device in &candidate.removes {
-                    if let Some(mut removal) = self.removals.get(device) {
+                    self.removals.update(device, |removal| {
                         removal.committed = Some(candidate.epoch);
-                        self.removals.insert(device, &removal);
-                    }
+                    });
                 }
                 if let Some(index) = candidate.carries {
                     self.carried(index, candidate.epoch);
@@ -617,15 +616,14 @@ impl Personal {
     fn drop_item(&mut self, key: (u64, [u8; 16]), item: &Item) {
         self.inbox.remove(&key);
         let bytes = item.bytes.len() as u64;
-        let mut usage = self.usage();
-        usage.bytes = usage.bytes.saturating_sub(bytes);
-        usage.items = usage.items.saturating_sub(1);
-        self.usage.set(&usage);
-        if let Author::Device(device) = item.from
-            && let Some(mut share) = self.shares.get(&device)
-        {
-            share.bytes = share.bytes.saturating_sub(bytes);
-            self.shares.insert(&device, &share);
+        self.usage.update(|usage| {
+            usage.bytes = usage.bytes.saturating_sub(bytes);
+            usage.items = usage.items.saturating_sub(1);
+        });
+        if let Author::Device(device) = item.from {
+            self.shares.update(&device, |share| {
+                share.bytes = share.bytes.saturating_sub(bytes);
+            });
         }
     }
 

@@ -1166,9 +1166,8 @@ impl Personal {
             self.kit.insert(&(i as u8), entry);
         }
         self.secrets.set(&r2);
-        let mut recovery = self.recovery.get_or_default();
-        recovery.from = self.scopes.get(&RECOVERY).unwrap_or(0);
-        self.recovery.set(&recovery);
+        let from = self.scopes.get(&RECOVERY).unwrap_or(0);
+        self.recovery.update(|recovery| recovery.from = from);
     }
 
     /// A regroup or a restore starts a new group: the pending candidate,
