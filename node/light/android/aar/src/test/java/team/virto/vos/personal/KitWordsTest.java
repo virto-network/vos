@@ -23,7 +23,7 @@ public final class KitWordsTest {
   public void aPhraseChecksOut() {
     assertNull(KitWords.problem(ZEROS, true));
     assertNull(KitWords.problem("  " + ZEROS.toUpperCase() + "\n", true));
-    assertEquals(ZEROS, KitWords.normalized(" " + ZEROS.replace(" ", "   ") + " "));
+    assertEquals(ZEROS, String.join(" ", KitWords.words(" " + ZEROS.replace(" ", "   ") + " ")));
   }
 
   @Test

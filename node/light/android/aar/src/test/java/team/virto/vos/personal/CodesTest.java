@@ -8,6 +8,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.nio.ByteBuffer;
 import org.junit.Test;
 import team.virto.s4.vos.Onion;
 
@@ -35,10 +36,21 @@ public final class CodesTest {
     return home;
   }
 
+  /** The home's code, as its operator publishes it. */
+  private static String code(Home home) {
+    ByteBuffer out = ByteBuffer.allocate(109 + 64 * home.onions.length);
+    out.put(home.space).put(home.handle).putInt((int) home.agent).put(home.identity);
+    out.putInt((int) home.homes).putInt((int) home.credentials).put((byte) home.onions.length);
+    for (Onion onion : home.onions) {
+      out.put(onion.key).put(onion.sshHostKey);
+    }
+    return Codes.HOME + Codes.hex(out.array());
+  }
+
   @Test
   public void aHomesCodeReadsBack() {
     Home home = home(2);
-    String code = Codes.home(home);
+    String code = code(home);
     assertTrue(code.startsWith(Codes.HOME));
     assertEquals(Codes.HOME.length() + 2 * (109 + 2 * 64), code.length());
     // Pasted with its case changed and broken over lines.
@@ -56,15 +68,15 @@ public final class CodesTest {
 
   @Test
   public void anythingElseIsNoHome() {
-    String code = Codes.home(home(1));
+    String code = code(home(1));
     assertNull(Codes.home(""));
-    assertNull(Codes.home((String) null));
+    assertNull(Codes.home(null));
     assertNull(Codes.home(code.substring(Codes.HOME.length())));
     assertNull(Codes.home(code.substring(0, code.length() - 2)));
     assertNull(Codes.home(code + "00"));
     assertNull(Codes.home(code.substring(0, code.length() - 1) + "G"));
-    assertNull(Codes.home(Codes.home(home(0))));
-    assertNull(Codes.home(Codes.home(home(Codes.MAX_ONIONS + 1))));
+    assertNull(Codes.home(code(home(0))));
+    assertNull(Codes.home(code(home(Codes.MAX_ONIONS + 1))));
     assertNull(Codes.home(Codes.pair(new byte[] {1, 2, 3})));
   }
 
@@ -74,7 +86,7 @@ public final class CodesTest {
     assertEquals("VOSPAIR1:0001ABFF", Codes.pair(code));
     assertArrayEquals(code, Codes.pair("vospair1:0001abff"));
     assertNull(Codes.pair("VOSPAIR1:"));
-    assertNull(Codes.pair(Codes.home(home(1))));
+    assertNull(Codes.pair(code(home(1))));
   }
 
   @Test
