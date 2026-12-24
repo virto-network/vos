@@ -57,7 +57,7 @@ pub mod prelude {
     pub use core::time::Duration;
 
     pub use crate::context::{
-        CallError, Command, Level, MergeContext, Query, Ref, RequestError, Workflow,
+        CallError, Command, Level, Merge, Query, Ref, RequestError, Workflow,
     };
     pub use crate::crdt;
     pub use crate::table::{Cell, CommittedMap, FixedKey, Hashed, Ordered, Table, TableKey};

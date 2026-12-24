@@ -77,7 +77,7 @@ What a method takes says how it runs, and what its context can do:
 | `#[msg] async fn f(&mut self)` | a command, one at a time in the agent's order | `&mut Command<Self>` |
 | `#[workflow] async fn f()` | over many steps: it sleeps, and waits for other agents | `&mut Workflow<Self>`, which also reaches the state (`read`, `update`) |
 | `#[attestable] fn f()`, or `f(&self)` | as a program of its own, for a proof of its answer; with `&self` it reads the chip's committed maps | none |
-| `#[msg(merge)] async fn f(&mut self)` | on each of a user's devices, in any order | `&mut MergeContext<Self>` |
+| `#[msg(merge)] async fn f(&mut self)` | on each of a user's devices, in any order | `&mut Merge<Self>` |
 
 ```rust
 /// Give back the last sale of `seller`, which a manager alone may.

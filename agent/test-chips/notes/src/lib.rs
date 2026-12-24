@@ -51,7 +51,7 @@ impl Notes {
     /// Title `key` with the operation's time and first random byte: the
     /// same on every device that applies it.
     #[msg(merge)]
-    pub async fn stamp(&mut self, ctx: &mut MergeContext<Self>, key: u64) -> String {
+    pub async fn stamp(&mut self, ctx: &mut Merge<Self>, key: u64) -> String {
         let title = format!("{}:{}", ctx.now(), ctx.random()[0]);
         self.titles.insert(&key, &title);
         title

@@ -137,7 +137,7 @@ impl Ledger {
   agent after commit, `attest`); `Workflow<A>` (`call`,
   `send`, `request` to another agent, awaited, `start` and `result` of
   workflows, `sleep`, attests at a window's cut, sections on its
-  chip's state); `MergeContext<A>` (`now`, `random`, `me`, `log`). A
+  chip's state); `Merge<A>` (`now`, `random`, `me`, `log`). A
   merge handler takes no role, and no handler calls one.
 - A call returns `CallError::Failed` (the callee's error), `Forbidden` (a
   role refusal) or `Undecodable`; any other callee failure fails the

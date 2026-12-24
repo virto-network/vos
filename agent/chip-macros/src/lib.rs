@@ -152,7 +152,7 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   and the handler's gas limit; `#[workflow(role = "...", gas = N)]`
 ///   alike, the role checked when it starts and the gas each step's.
 /// - **Merge handlers:** `#[msg(merge)]` on a `&mut self` handler, its
-///   context `&mut MergeContext<Self>` if it uses one: it runs on a
+///   context `&mut Merge<Self>` if it uses one: it runs on a
 ///   device's merge entry alone, on every device that applies its
 ///   operation, on a new instance's state with its merge fields bound
 ///   (it reads no state), and writes its merge fields alone. It takes no

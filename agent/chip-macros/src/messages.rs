@@ -116,7 +116,7 @@ impl Context {
             Kind::Query => ("a `&self` handler", "Query", false),
             Kind::Command => ("a `&mut self` handler", "Command", true),
             Kind::Workflow => ("a #[workflow]", "Workflow", true),
-            Kind::Merge => ("a #[msg(merge)] handler", "MergeContext", true),
+            Kind::Merge => ("a #[msg(merge)] handler", "Merge", true),
             Kind::Attestable | Kind::Stating | Kind::Reading | Kind::Device => return None,
         };
         Some(Self {
@@ -142,7 +142,7 @@ impl Context {
 
 /// Whether `ty` names some method's context.
 fn names_context(ty: &Type) -> bool {
-    ["Query", "Command", "Workflow", "MergeContext"]
+    ["Query", "Command", "Workflow", "Merge"]
         .iter()
         .any(|context| is_named(ty, context))
 }
