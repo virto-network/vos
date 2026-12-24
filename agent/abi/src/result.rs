@@ -295,9 +295,9 @@ pub enum InputRef {
     Close { window: u64 },
     /// A statement of the agent's at window `window`'s cut proved, of the
     /// attest whose record's digest is `attested`
-    /// (`vos_wire::batch::Input::Proven`).
+    /// (`vos_wire::batch::Input::Proof`).
     #[codec(index = 8)]
-    Proven {
+    Proof {
         window: u64,
         id: [u8; 32],
         attested: [u8; 32],

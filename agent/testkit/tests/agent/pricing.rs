@@ -8,7 +8,7 @@ use vos_agent_abi::result::{Outcome, WorkResult};
 use vos_agent_abi::schema::Schema;
 use vos_agent_abi::{Decode, Encode};
 use vos_testkit::model::Model;
-use vos_wire::defaults;
+use vos_wire::{defaults, reserves};
 
 use crate::common::{
     AGENT, ALICE, CALLER, COUNTER, GAS, Install, LEDGER, Node, counter_only, ran, ran_done,
@@ -289,10 +289,10 @@ fn the_install_reserve_and_record_price_cover_the_largest_install() {
     let first_read = sessions.request(ALICE, big_instance, MethodId(1), ());
     let reading = node.agent_gas(vec![first_read]) - empty;
     let record = node.state[&vos_agent_abi::keys::installed(big_instance)].len() as u64;
-    let taken = defaults::STEP_RESERVE + defaults::RECORD_BYTE * record;
+    let taken = reserves::STEP_RESERVE + reserves::RECORD_BYTE * record;
     println!("install {installing}, first read of {record} bytes and run {reading} of {taken}");
     assert!(
-        installing <= (defaults::INSTALL_RESERVE * 4 / 5) as i64,
+        installing <= (reserves::INSTALL_RESERVE * 4 / 5) as i64,
         "install: {installing}"
     );
     assert!(reading <= (taken * 4 / 5) as i64, "first read: {reading}");
@@ -328,9 +328,9 @@ fn the_reserves_cover_the_agents_own_work() {
         check(
             "a request's first",
             first,
-            defaults::STEP_RESERVE + defaults::RECORD_BYTE * record,
+            reserves::STEP_RESERVE + reserves::RECORD_BYTE * record,
         );
-        check("a request", each, defaults::STEP_RESERVE);
+        check("a request", each, reserves::STEP_RESERVE);
         let call = |sequence| {
             Input::Message(Message {
                 from: AgentId(5),
@@ -343,7 +343,7 @@ fn the_reserves_cover_the_agents_own_work() {
                 },
             })
         };
-        check("a message", costs(&call).1, defaults::STEP_RESERVE);
+        check("a message", costs(&call).1, reserves::STEP_RESERVE);
         // Inputs that run no handler: their cost is the refine's beyond
         // the empty one's, every step's gas being 0.
         let plain = |inputs: Vec<Input>| {
@@ -362,7 +362,7 @@ fn the_reserves_cover_the_agents_own_work() {
         check(
             "an ack",
             (plain(acks(21)) - none) / 21,
-            defaults::INPUT_RESERVE,
+            reserves::INPUT_RESERVE,
         );
         let failed = (1..=21)
             .map(|sequence| Input::Failed {
@@ -374,7 +374,7 @@ fn the_reserves_cover_the_agents_own_work() {
         check(
             "a failed message",
             (plain(failed) - none) / 21,
-            defaults::INPUT_RESERVE,
+            reserves::INPUT_RESERVE,
         );
         // Sessions created long ago, more than a sweep collects.
         let bucket = defaults::SESSION_BUCKET_MS;
@@ -401,7 +401,7 @@ fn the_reserves_cover_the_agents_own_work() {
         check(
             "a full sweep",
             (sweeping.gas_used - idle) as i64,
-            defaults::SWEEP_RESERVE,
+            reserves::SWEEP_RESERVE,
         );
         // And as many binding digests as a sweep forgets beside them.
         // Due before the sessions, so the sweep lists both its counts' worth.
@@ -426,7 +426,7 @@ fn the_reserves_cover_the_agents_own_work() {
         check(
             "a full sweep with bindings",
             (sweeping.gas_used - idle) as i64,
-            defaults::SWEEP_RESERVE,
+            reserves::SWEEP_RESERVE,
         );
     }
 }
@@ -559,7 +559,7 @@ fn the_start_reserves_cover_decoding_a_batch() {
         let (result, _) =
             WorkResult::decode(&invocation.output_bounded(cap::OUTPUT).unwrap()).unwrap();
         assert!(result.steps.is_empty(), "{name}: nothing dispatched");
-        let kept = defaults::batch_start(work.batch().unwrap(), arguments as usize);
+        let kept = reserves::batch_start(work.batch().unwrap(), arguments as usize);
         println!("{name}: {} of {kept}", invocation.gas_used);
         assert!(invocation.gas_used <= kept * 4 / 5, "{name}");
     }
@@ -599,7 +599,7 @@ fn the_workflow_reserves_cover_the_agents_own_work() {
             let writable = u64::from(record.writable);
             let held = record.snapshot.map_or(0, |snapshot| snapshot.pages.len()) as u64;
             let measure = (gas - idle - first.gas_used, writable, stored(&first), 0);
-            let started = (measure, defaults::STEP_RESERVE);
+            let started = (measure, reserves::STEP_RESERVE);
             let sweep = flows.sweeping(1);
             let (result, gas) = flows.measured(1, vec![sweep]);
             let second = run(&result.steps[1]);
@@ -609,13 +609,13 @@ fn the_workflow_reserves_cover_the_agents_own_work() {
                 stored(&second),
                 held,
             );
-            [started, (measure, defaults::SWEEP_RESERVE)]
+            [started, (measure, reserves::SWEEP_RESERVE)]
         };
         let accounted = |(_, writable, written, restored): Measure| {
-            defaults::WORKFLOW_RESERVE
-                + writable * defaults::ARM_PAGE
-                + written * defaults::WRITTEN_PAGE
-                + restored * defaults::RESTORED_PAGE
+            reserves::WORKFLOW_RESERVE
+                + writable * reserves::ARM_PAGE
+                + written * reserves::WRITTEN_PAGE
+                + restored * reserves::RESTORED_PAGE
         };
         let cases = [
             ("nap", 1u64.encode()),

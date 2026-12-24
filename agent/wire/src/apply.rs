@@ -349,7 +349,7 @@ impl Apply<'_> {
             | InputRef::Resume { .. }
             | InputRef::Report { .. }
             | InputRef::Close { .. }
-            | InputRef::Proven { .. }
+            | InputRef::Proof { .. }
             | InputRef::Credentialed { .. }
             | InputRef::Merge => {}
             InputRef::Ack { to, sequence } => {

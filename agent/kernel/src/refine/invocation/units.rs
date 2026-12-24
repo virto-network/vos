@@ -65,7 +65,7 @@ pub(crate) struct Share {
 impl Share {
     pub(crate) fn new(floor: u64, limit: u64) -> Self {
         Self {
-            floor: floor + defaults::FINISH_RESERVE,
+            floor: floor + reserves::FINISH_RESERVE,
             limit,
             allotted: limit,
             effectful: false,
@@ -277,7 +277,7 @@ impl Invocation<'_> {
             _ => return (0, 0),
         };
         let pages = machine.unwritten_in(address, len as u64);
-        (pages * defaults::WRITTEN_PAGE, serving)
+        (pages * reserves::WRITTEN_PAGE, serving)
     }
 
     /// Take the pages the agent has written in the workflow's machine since
@@ -287,7 +287,7 @@ impl Invocation<'_> {
         let written = machine.written().map_or(0, |pages| pages.len());
         let new = (written - self.pages_paid) as u64;
         self.pages_paid = written;
-        if new > 0 && !self.base.meter.take(new * defaults::WRITTEN_PAGE) {
+        if new > 0 && !self.base.meter.take(new * reserves::WRITTEN_PAGE) {
             return Err(Failure::OutOfGas);
         }
         Ok(())
@@ -303,7 +303,7 @@ fn serves(section: bool, op: Option<Op>) -> bool {
 
 /// Pay a page the machine first stores to, before it is opened.
 fn pay_page(meter: &Meter, paid: &mut usize) -> bool {
-    let taken = meter.take(defaults::WRITTEN_PAGE);
+    let taken = meter.take(reserves::WRITTEN_PAGE);
     if taken {
         *paid += 1;
     }

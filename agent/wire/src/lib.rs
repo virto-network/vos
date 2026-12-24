@@ -2,9 +2,10 @@
 //! result ([`apply`]), a work package ([`package`]), a node's ingress
 //! ([`ingress`]) and its peers' messages ([`peer`]); and the credential
 //! chip's ring of roots and the device kernels' claims ([`credentials`]),
-//! which the agent's admission and ingress read. The chip ABI they are
-//! built on is `vos-agent-abi`'s; each system chip's messages are its own
-//! crate's.
+//! which the agent's admission and ingress read. The constants they share
+//! are [`defaults`]', and the gas the agent's own work takes [`reserves`]'.
+//! The chip ABI they are built on is `vos-agent-abi`'s; each system chip's
+//! messages are its own crate's.
 //!
 //! Everything here is SCALE-coded with the workspace codec, the encoding JAM
 //! uses.
@@ -24,5 +25,5 @@ pub mod peer;
 /// bucket of their last activity, so one sweep collects many.
 pub mod expiry;
 
-/// The node's and the agent's defaults. Each is a constant, cheap to change.
 pub mod defaults;
+pub mod reserves;

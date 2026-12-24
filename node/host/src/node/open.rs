@@ -14,9 +14,9 @@ use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::ids::ProgramHash;
 use vos_pvm::PvmBackend;
 use vos_pvm::pool::{CodeHash, MachinePool, OuterMachines, PoolError};
-use vos_wire::defaults;
 use vos_wire::ingress::NodeId;
 use vos_wire::peer::{CreationRecord, NodeNumber, Placement};
+use vos_wire::reserves;
 
 use super::{Config, Counters, Directory, Error, Inner, Node, Peers, Run, Settings, Tasks};
 use crate::blobs::Blobs;
@@ -42,7 +42,7 @@ impl Node {
         // Decided once for the process and logged; the agent program's
         // machines run on it.
         vos_pvm::backend::backend_choice().map_err(Error::Backend)?;
-        if config.refine_gas < defaults::min_refine_gas(config.max_inputs.max(1)) {
+        if config.refine_gas < reserves::min_refine_gas(config.max_inputs.max(1)) {
             return Err(Error::Gas);
         }
         let devices = crate::credentialed::DevicePrograms::admitting(&config.device_formats)

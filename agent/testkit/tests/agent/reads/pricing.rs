@@ -39,7 +39,7 @@ fn serving_a_read_pays_for_itself() {
         )
     };
     let spent = at(Some(&served)) - at(None);
-    let accounted = defaults::SERVED_BYTE * bytes as u64
+    let accounted = reserves::SERVED_BYTE * bytes as u64
         + vos_agent_abi::defaults::PRECOMPILE_SERVING * ran.compressions;
     println!(
         "a read of {} rows, {bytes} bytes and {} compressions served: the agent spends {spent} \

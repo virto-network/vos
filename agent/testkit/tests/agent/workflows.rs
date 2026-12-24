@@ -17,7 +17,7 @@ use vos_agent_abi::result::{InputRef, Outcome, Outgoing, Run, Step, WorkResult, 
 use vos_testkit::model::{Model, decode};
 use vos_testkit::programs::{chip, derived, method};
 use vos_wire::batch::{Input, Work};
-use vos_wire::defaults;
+use vos_wire::{defaults, reserves};
 
 use crate::common::{
     AGENT, ALICE, COUNTER, Chips, GAS, Install, LEDGER, Node, Pairs, SHOP, Sessions, ended, follow,

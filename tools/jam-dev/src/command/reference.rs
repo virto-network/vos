@@ -16,7 +16,7 @@ use vos_pvm::inner::gp_call::HISTORICAL_LOOKUP;
 use vos_pvm::refine::{Machine, MemoryModel};
 use vos_pvm::refine_host::{RefineContext, StateReader, serve_lookup};
 use vos_wire::batch::{Batch, Work};
-use vos_wire::defaults;
+use vos_wire::reserves;
 
 use vos_jam::{Error, Runner};
 
@@ -41,7 +41,7 @@ impl Vos {
         let runner = &self.runner;
         runner.admitted()?;
         let arguments = runner.arguments(&Work::encode_batch(batch), [0; 32]);
-        let gas = batch.budget + defaults::batch_start(batch, arguments.len());
+        let gas = batch.budget + reserves::batch_start(batch, arguments.len());
         let reader: Arc<dyn StateReader> = Arc::new(self.state.clone());
         let invocation =
             RefineContext::load_prepared(&runner.program, &arguments, gas, MemoryModel::Auto)

@@ -13,7 +13,7 @@ use vos_agent_abi::records::{Installed, unstored, unversioned};
 use vos_agent_abi::result::{PAGE, PageSection};
 use vos_agent_abi::{Decode, keys};
 use vos_wire::credentials::Ring;
-use vos_wire::defaults;
+use vos_wire::reserves;
 
 use super::Overlay;
 use super::jam::Witnessed;
@@ -281,7 +281,7 @@ impl Base {
     }
 
     /// An instance's installed record. Read the first time in a refine, it
-    /// is paid first, by its length ([`defaults::RECORD_BYTE`]): out of gas
+    /// is paid first, by its length ([`reserves::RECORD_BYTE`]): out of gas
     /// when the meter cannot pay it.
     pub(crate) fn installed(&self, instance: InstanceId) -> Result<Option<Rc<Installed>>, Failure> {
         if let Some(cached) = self.installed.borrow().get(&instance) {
@@ -292,7 +292,7 @@ impl Base {
             Some(value) => value.as_ref().map_or(0, Vec::len),
             None => self.stored_len(&key).unwrap_or(0),
         };
-        if !self.meter.take(defaults::RECORD_BYTE * len as u64) {
+        if !self.meter.take(reserves::RECORD_BYTE * len as u64) {
             return Err(Failure::OutOfGas);
         }
         let installed = match self.read(&key)? {

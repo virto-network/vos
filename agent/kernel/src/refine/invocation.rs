@@ -27,7 +27,7 @@ use vos_agent_abi::records::{Installed, PendingRead};
 use vos_agent_abi::result::{Attest, Attested, InstanceGas, KernelReturn, Outcome, Outgoing};
 use vos_agent_abi::served::{ClosedRow, Served};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock, keys};
-use vos_wire::defaults;
+use vos_wire::reserves;
 
 use super::base::{Base, Corrupt, Meter, role_byte};
 use super::{Call, Overlay};
@@ -746,7 +746,7 @@ impl<'a> Invocation<'a> {
         if !self
             .base
             .meter
-            .take(defaults::SERVED_BYTE * served.len() as u64)
+            .take(reserves::SERVED_BYTE * served.len() as u64)
         {
             return (Attested::Failed(AttestError::Failed), 0);
         }

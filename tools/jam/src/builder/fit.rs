@@ -6,7 +6,7 @@
 //!   leaves past a margin for the estimate ([`MARGIN`]) and past
 //!   [`OWN_BOUND`], a bound on the package's own work: 900M of PolkaJam's
 //!   1e9. That is above the least budget a VOS node refines with,
-//!   `defaults::min_refine_gas(MAX_INPUTS)`, about 674M, the floor. A
+//!   `reserves::min_refine_gas(MAX_INPUTS)`, about 674M, the floor. A
 //!   builder refuses a chain whose refine gas gives less, as a VOS node
 //!   refuses such a config.
 //! - **A package whose own work passes the bound** has its budget lowered
@@ -71,8 +71,8 @@ use vos_agent_abi::keys::Due;
 use vos_agent_abi::records::{Workflow, WorkflowState};
 use vos_agent_abi::result::{PAGE, digest};
 use vos_wire::batch::{Admin, Batch, Input, Work};
-use vos_wire::defaults;
 use vos_wire::package::{MAX_SEGMENTS, Package, SEGMENT, result_segments};
+use vos_wire::{defaults, reserves};
 
 use super::{Builder, record};
 use crate::da::Segments;
@@ -104,7 +104,7 @@ pub(crate) const IMPORT_REF: usize = 32 + 2;
 /// thousand of its gas.
 pub const MARGIN: u64 = 50;
 /// A bound on a package's own work beyond its batch's budget: its refine's
-/// start ([`defaults::batch_start`]) and what the [`gas`] module
+/// start ([`reserves::batch_start`]) and what the [`gas`] module
 /// estimates. The builder's estimates, PolkaJam reporting no refine gas:
 /// 3.3M to 13.5M in the testnet run's packages, and at most 4.9M for a
 /// workflow's package resumed across packages in the JAM-only host's
@@ -132,7 +132,7 @@ pub const fn budget(refine_gas: u64) -> u64 {
 
 // A package on PolkaJam whose own work stays within the bound gives its
 // batch at least the budget a VOS node refines with.
-const _: () = assert!(defaults::min_refine_gas(MAX_INPUTS) <= budget(POLKAJAM_REFINE_GAS));
+const _: () = assert!(reserves::min_refine_gas(MAX_INPUTS) <= budget(POLKAJAM_REFINE_GAS));
 
 /// The refine gas of a package holding only the worst step that ends a
 /// workflow, bar its own effects: one at the largest limit a workflow may
@@ -143,8 +143,8 @@ const _: () = assert!(defaults::min_refine_gas(MAX_INPUTS) <= budget(POLKAJAM_RE
 /// page's. The step's own effects, and other inputs', are not in it: at
 /// VOS's caps they would pass what is left, which [`WORST_JAM_STEP`] does
 /// not at JAM's.
-pub const WORST_ENDING: u64 = defaults::min_refine_gas(MAX_INPUTS)
-    + defaults::refine_start(
+pub const WORST_ENDING: u64 = reserves::min_refine_gas(MAX_INPUTS)
+    + reserves::refine_start(
         MAX_INPUTS,
         gas::ENDING_PAYLOAD + cap::HELD_PAGES * gas::PAGE_PAYLOAD,
     )
@@ -162,8 +162,8 @@ const _: () = assert!(WORST_ENDING <= usable(POLKAJAM_REFINE_GAS));
 /// page its workflow may hold, storing or dropping each, ending it, and its
 /// effects at their limits ([`gas::effects`]). Its batch keeps what a VOS
 /// node refines with at the least, as [`WORST_ENDING`]'s does.
-pub const WORST_JAM_STEP: u64 = defaults::min_refine_gas(MAX_INPUTS)
-    + defaults::refine_start(
+pub const WORST_JAM_STEP: u64 = reserves::min_refine_gas(MAX_INPUTS)
+    + reserves::refine_start(
         MAX_INPUTS,
         gas::ENDING_PAYLOAD + cap::JAM.held_pages * gas::PAGE_PAYLOAD,
     )
@@ -330,7 +330,7 @@ impl Builder {
             solicit: solicit.to_vec(),
         };
         let payload = Work::encode_package(&package);
-        let start = defaults::batch_start(&package.batch, payload.len() + 64);
+        let start = reserves::batch_start(&package.batch, payload.len() + 64);
         let own = gas::own(&package, &simulation);
         Ok(Prepared {
             gas: package.batch.budget + start + own,
@@ -390,7 +390,7 @@ impl Fitting {
     fn new(refine_gas: u64) -> Self {
         Self {
             usable: usable(refine_gas),
-            floor: defaults::min_refine_gas(MAX_INPUTS),
+            floor: reserves::min_refine_gas(MAX_INPUTS),
             budget: budget(refine_gas),
             refused: None,
             retried: false,
@@ -580,7 +580,7 @@ mod tests {
     fn a_budget_keeps_its_floor_while_the_batch_can_shrink() {
         let start = budget(POLKAJAM_REFINE_GAS);
         let usable = usable(POLKAJAM_REFINE_GAS);
-        let floor = defaults::min_refine_gas(MAX_INPUTS);
+        let floor = reserves::min_refine_gas(MAX_INPUTS);
         let mut fitting = Fitting::new(POLKAJAM_REFINE_GAS);
         assert_eq!(fitting.next(true, OWN_BOUND, true), Next::Take);
         assert_eq!(fitting.next(true, 100_000_000, true), Next::Again);

@@ -28,7 +28,7 @@ use vos_agent_abi::{Decode, Encode};
 use vos_pvm::ExitReason;
 use vos_pvm::refine::{Machine, MemoryModel, PreparedProgram};
 use vos_pvm::spi::StandardLayout;
-use vos_wire::defaults;
+use vos_wire::{defaults, reserves};
 
 use super::invocation::{Call, Ended, Invocation};
 use super::memory::precompile;
@@ -106,14 +106,14 @@ impl Model {
             .snapshot
             .as_ref()
             .map_or(0, |snapshot| snapshot.pages.len()) as u64;
-        defaults::WORKFLOW_RESERVE
-            + u64::from(workflow.writable) * defaults::ARM_PAGE
-            + held * defaults::RESTORED_PAGE
+        reserves::WORKFLOW_RESERVE
+            + u64::from(workflow.writable) * reserves::ARM_PAGE
+            + held * reserves::RESTORED_PAGE
             + workflow.gas
-            + defaults::FINISH_RESERVE
-            + defaults::SWEEP_RESERVE
-            + defaults::RECORD_BYTE * (workflow.encode().len() as u64 + 1)
-            + 2 * defaults::WRITTEN_PAGE
+            + reserves::FINISH_RESERVE
+            + reserves::SWEEP_RESERVE
+            + reserves::RECORD_BYTE * (workflow.encode().len() as u64 + 1)
+            + 2 * reserves::WRITTEN_PAGE
             <= self.budget
     }
 

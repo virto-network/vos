@@ -354,12 +354,12 @@ a version it has seen (read-your-writes through followers); at most
   and a seed, read through the ABI so attestable runs stay deterministic.
   The leader can bias the seed: outputs outside parties rely on must take
   randomness from the chronos VRF instead.
-- **The start reserve is a consensus constant:** every node, the JAM
-  builder and the reference runner give a refine its budget plus
-  `defaults::batch_start` for decoding the batch (including
-  `DECODE_KERNEL`, 8,000, per kernel installs name). The agent traps a
-  refine whose gas does not cover it, so nodes reserving differently would
-  diverge.
+- **The start reserve:** a node, the JAM builder and the reference runner
+  give a refine its budget plus `reserves::batch_start` for decoding the
+  batch (including `DECODE_KERNEL`, 8,000, per kernel installs name). The
+  agent traps a refine left with less than its budget once it decoded the
+  batch: its leader retries with fewer inputs, and fails one that traps
+  alone. The other replicas only apply its result, so none diverges.
 
 ### 8.6 Proven calls and origins
 
@@ -586,7 +586,7 @@ batch switches to it.
   (`proving.md` A.5): losing a node cannot make a window unprovable.
 - **Proving is asynchronous,** by the prover built into each node
   (`node/prover`): the agent's leader proves each statement at a window's
-  cut, has the agent record the proof (`Input::Proven`), and submits it to
+  cut, has the agent record the proof (`Input::Proof`), and submits it to
   the space's venue (`VenueClient`, `proving.md` §6) once its roots are
   anchored there. A statement whose anchor would pass `MaxRootAge` first is
   dead, never proved.

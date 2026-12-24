@@ -186,7 +186,7 @@ fn the_builder_makes_a_refused_package_again() {
 fn the_builder_fits_its_budget_to_a_packages_gas() {
     assert_eq!(builder::budget(POLKAJAM_REFINE_GAS), 900_000_000);
     let below = Builder::new(Store::temporary().unwrap(), 7 * POLKAJAM_REFINE_GAS / 10);
-    let least = defaults::min_refine_gas(builder::MAX_INPUTS);
+    let least = reserves::min_refine_gas(builder::MAX_INPUTS);
     assert!(
         matches!(below, Err(Error::RefineGas { least: refused, .. }) if refused == least),
         "refused below {least}"
@@ -299,7 +299,7 @@ fn a_workflow_at_its_page_cap_runs_to_its_end_at_the_builders_budget() {
     let ending = paired.batch(time, [vec![sweep], requests.clone()].concat());
     ran_or_refused(&ending.result);
     assert!(ending.inputs <= requests.len(), "some requests wait");
-    assert!(ending.budget >= defaults::min_refine_gas(builder::MAX_INPUTS));
+    assert!(ending.budget >= reserves::min_refine_gas(builder::MAX_INPUTS));
     assert_eq!(
         paired.vos.workflow(WorkflowId(0)).state,
         WorkflowState::Ended(Outcome::Done(total.encode()))

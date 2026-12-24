@@ -12,7 +12,7 @@ use vos_agent_abi::message::Body;
 use vos_agent_abi::records::{SessionMark, Workflow};
 use vos_agent_abi::result::{InputRef, Outcome, ResultWriter, Run, Step};
 use vos_wire::batch::{Batch, Input, Message};
-use vos_wire::defaults;
+use vos_wire::{defaults, reserves};
 
 use super::Call;
 use super::admin::admin;
@@ -154,12 +154,12 @@ struct Plan {
 /// workflow it may resume is read.
 fn plan(base: &Base, pairs: &BTreeMap<AgentId, u64>, input: &Input, handler: bool) -> Option<Plan> {
     let reserve = match input {
-        _ if handler => defaults::STEP_RESERVE,
-        Input::Admin(_) => defaults::INSTALL_RESERVE,
-        Input::Sweep { .. } => defaults::SWEEP_RESERVE,
-        _ => defaults::INPUT_RESERVE,
+        _ if handler => reserves::STEP_RESERVE,
+        Input::Admin(_) => reserves::INSTALL_RESERVE,
+        Input::Sweep { .. } => reserves::SWEEP_RESERVE,
+        _ => reserves::INPUT_RESERVE,
     };
-    if !base.meter.try_keep(reserve + defaults::FINISH_RESERVE) {
+    if !base.meter.try_keep(reserve + reserves::FINISH_RESERVE) {
         return None;
     }
     let plain = |limit| {
@@ -228,7 +228,7 @@ fn resuming(
 /// the work result, its pages left in `base`'s section.
 pub(crate) fn run_batch(base: &mut Base, batch: Batch) -> ResultWriter {
     // The one reading of `gas`. A node gives a refine its batch's budget and
-    // what decoding the batch may take (`defaults::batch_start`), so the
+    // what decoding the batch may take (`reserves::batch_start`), so the
     // budget is left now; a refine given less traps rather than run out
     // partway, and nothing else depends on the reading.
     assert!(
@@ -272,7 +272,7 @@ pub(crate) fn run_batch(base: &mut Base, batch: Batch) -> ResultWriter {
         let Some(plan) = plan(base, &batched.pairs, &input, handler) else {
             break;
         };
-        let kept = plan.reserve + plan.limit + defaults::FINISH_RESERVE;
+        let kept = plan.reserve + plan.limit + reserves::FINISH_RESERVE;
         if !base.meter.try_keep(kept) {
             break;
         }
@@ -338,7 +338,7 @@ pub(crate) fn run_batch(base: &mut Base, batch: Batch) -> ResultWriter {
                 rep_root,
                 paths,
             } => Stepped::ran(closes::close(base, window, rep_root, paths)),
-            Input::Proven {
+            Input::Proof {
                 window,
                 id,
                 proof,

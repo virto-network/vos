@@ -15,7 +15,7 @@ use vos_pvm::ExitReason;
 use vos_testkit::model::{Model, decode};
 use vos_testkit::programs::{method, table_tag};
 use vos_wire::batch::Input;
-use vos_wire::defaults;
+use vos_wire::{defaults, reserves};
 
 mod kernels;
 mod scans;
@@ -385,15 +385,15 @@ fn a_step_whose_precompiles_overrun_the_budget_waits_or_fails() {
             (vec![7u8; 300], 40u32).encode(),
         )
     };
-    let record = defaults::RECORD_BYTE * node.state[&keys::installed(COUNTER)].len() as u64;
+    let record = reserves::RECORD_BYTE * node.state[&keys::installed(COUNTER)].len() as u64;
     // A budget that dispatches the hash after `before`, the counter's record
     // read once, with `calls` served precompiles' worth above its limit.
     let budget = |before: u64, calls: u64| {
         before
             + record
-            + defaults::STEP_RESERVE
+            + reserves::STEP_RESERVE
             + 50_000_000
-            + defaults::FINISH_RESERVE
+            + reserves::FINISH_RESERVE
             + calls * vos_agent_abi::defaults::PRECOMPILE_SERVING
     };
     let refine = |inputs: &[Input], budget: u64| {
@@ -409,7 +409,7 @@ fn a_step_whose_precompiles_overrun_the_budget_waits_or_fails() {
 
     let incrementing = request(ALICE, 1, COUNTER, increment, 1u64.encode());
     let alone = refine(std::slice::from_ref(&incrementing), GAS);
-    let incremented = defaults::STEP_RESERVE + ran_done(&alone.steps[0]).gas_used;
+    let incremented = reserves::STEP_RESERVE + ran_done(&alone.steps[0]).gas_used;
     let behind = [incrementing, hashing(2)];
     let waited = refine(&behind, budget(incremented, 10));
     assert_eq!(waited.steps.len(), 1, "the hash waits for the next batch");
@@ -424,7 +424,7 @@ fn a_step_whose_precompiles_overrun_the_budget_waits_or_fails() {
         },
         hashing(1),
     ];
-    let short = budget(defaults::SWEEP_RESERVE + defaults::INPUT_RESERVE, 10);
+    let short = budget(reserves::SWEEP_RESERVE + reserves::INPUT_RESERVE, 10);
     let result = refine(&sweep, short);
     assert_eq!(
         failed(&result.steps[2]),
@@ -446,7 +446,7 @@ fn a_full_batch_of_small_steps_fits_the_default_budget() {
     let inputs: Vec<Input> = (1..=256)
         .map(|sequence| request(ALICE, sequence, COUNTER, increment, 1u64.encode()))
         .collect();
-    let record = defaults::RECORD_BYTE * node.state[&keys::installed(COUNTER)].len() as u64;
+    let record = reserves::RECORD_BYTE * node.state[&keys::installed(COUNTER)].len() as u64;
     let work = node.budgeted_work(1, [0; 32], defaults::REFINE_GAS, inputs);
     let result = node.apply(&work);
     assert_eq!(result.steps.len(), 256);
@@ -454,7 +454,7 @@ fn a_full_batch_of_small_steps_fits_the_default_budget() {
         + result
             .steps
             .iter()
-            .map(|step| defaults::STEP_RESERVE + ran_done(step).gas_used)
+            .map(|step| reserves::STEP_RESERVE + ran_done(step).gas_used)
             .sum::<u64>();
     println!(
         "256 increments take {taken} of {}: {} would fit",

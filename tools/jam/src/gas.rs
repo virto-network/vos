@@ -9,8 +9,8 @@
 use vos_agent_abi::abi::cap::{self, Limits};
 use vos_agent_abi::abi::price;
 use vos_tree::Entry;
-use vos_wire::defaults;
 use vos_wire::package::{Package, SEGMENT, result_segments};
+use vos_wire::reserves;
 
 use crate::simulate::Simulation;
 
@@ -55,7 +55,7 @@ const fn rewrite(key: usize) -> u64 {
 /// What `len` bytes of a package's work result take: decoded, hashed with
 /// the rest, and exported.
 const fn result_bytes(len: usize) -> u64 {
-    defaults::DECODE_BYTE * len as u64
+    reserves::DECODE_BYTE * len as u64
         + COMPRESSION * compressions(len)
         + (EXPORT + SEGMENT as u64) * result_segments(len) as u64
 }
@@ -99,7 +99,7 @@ pub const PAGE_READ: u64 =
 /// step drops it, ending the workflow: its row deleted, and its entry in
 /// the work result, a page's workflow, index and absent hash.
 pub const PAGE_DROP: u64 =
-    written(PAGE_KEY, None) + defaults::DECODE_BYTE * 13 + (COMPRESSION * 13).div_ceil(128);
+    written(PAGE_KEY, None) + reserves::DECODE_BYTE * 13 + (COMPRESSION * 13).div_ceil(128);
 /// What each page a workflow holds adds to the payload of a package whose
 /// step restores it: its key and its opened row in the witness, its leaf
 /// and the branch over it in the proof, its import, and its index and hash
@@ -146,7 +146,7 @@ pub const ENDING: u64 = FIXED
 /// What each page a step stores adds to its package's own work: its row
 /// written, holding its hash, and its export.
 pub const PAGE_STORE: u64 =
-    written(PAGE_KEY, Some(PAGE_VALUE)) + EXPORT + SEGMENT as u64 + defaults::DECODE_BYTE * 45;
+    written(PAGE_KEY, Some(PAGE_VALUE)) + EXPORT + SEGMENT as u64 + reserves::DECODE_BYTE * 45;
 
 /// A row a step writes beside its key and value: the work result's framing
 /// of a write, and an agent's key prefix.

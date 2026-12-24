@@ -35,5 +35,6 @@ pub use vos_anchor::{self, SpaceGenesis, SpaceId, WindowClock};
 
 /// The defaults the ABI's bounds are set by: a handler's gas, the serving
 /// prices, a read at a cut's rows and windows, an await's deadline and a
-/// sweep's bindings. Each is a constant, cheap to change.
+/// sweep's bindings. The agent's program computes with them: a change is a
+/// release's.
 pub mod defaults;

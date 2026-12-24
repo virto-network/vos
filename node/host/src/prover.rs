@@ -6,7 +6,7 @@
 //!
 //! A statement proved here reaches its agent through the agent's leader:
 //! the worker hands it over ([`Unrecorded`]) and wakes the leader, whose
-//! next batch proposes `Input::Proven` for each statement the agent has
+//! next batch proposes `Input::Proof` for each statement the agent has
 //! not recorded; a node no longer leading it sends it to the leader
 //! (`PeerMessage::Proved`). The table is node-local, never replicated.
 

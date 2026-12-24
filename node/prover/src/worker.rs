@@ -61,7 +61,7 @@ pub trait Host {
     fn proof(&self, agent: AgentId, hash: &[u8; 32]) -> Option<Vec<u8>>;
     /// Have `agent`'s leader record statement `id` of window `window`'s cut
     /// proved by `proof`, of the record `attested`
-    /// (`vos_wire::batch::Input::Proven`).
+    /// (`vos_wire::batch::Input::Proof`).
     fn record(
         &self,
         agent: AgentId,

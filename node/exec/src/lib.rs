@@ -27,7 +27,7 @@ use vos_pvm::pool::{CodeHash, MachinePool, OuterMachines};
 use vos_pvm::refine::Machine;
 use vos_pvm::refine_host::{ProgramSource, RefineContext, serve_lookup};
 use vos_wire::batch::Work;
-use vos_wire::defaults;
+use vos_wire::reserves;
 
 const REFINE_ENTRY: u32 = 0;
 
@@ -125,7 +125,7 @@ pub struct Machines {
 
 impl Machines {
     /// Run the agent's refine on `work` for `agent` over `state` with
-    /// `gas`, and a batch's decoding beyond it (`defaults::batch_start`):
+    /// `gas`, and a batch's decoding beyond it (`reserves::batch_start`):
     /// its output, if it halts, and the gas the run used.
     pub fn refine(
         &self,
@@ -141,7 +141,7 @@ impl Machines {
         } = self;
         let arguments = RefineArgs::new(u64::from(agent.0), work.encode(), [0; 32]).encode();
         let gas = match work.batch() {
-            Some(batch) => gas + defaults::batch_start(batch, arguments.len()),
+            Some(batch) => gas + reserves::batch_start(batch, arguments.len()),
             None => gas,
         };
         let programs = Arc::new(AgentPrograms::new(programs, agent, work));

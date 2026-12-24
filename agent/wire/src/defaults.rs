@@ -1,3 +1,13 @@
+//! How long, how many and how much: what the agent, its nodes and its
+//! clients count on beside the formats.
+//!
+//! Every replica applies results by some of them (the sessions' limits and
+//! times, [`REPLY_WINDOW`], [`MAX_CUTS`]), and a client expects others of
+//! any node: a change is a release's, made on every node at once. Two are
+//! where a node's own configuration starts: [`REFINE_GAS`], and
+//! [`DEVICE_FORMATS`], which it may narrow. The gas of the agent's own work
+//! is [`crate::reserves`]'.
+
 /// Replies kept per (session, agent), so a pipelining client can recover
 /// any lost reply.
 pub const REPLY_WINDOW: u64 = 64;
@@ -50,126 +60,7 @@ const _: () = assert!(CLOSE_PATHS <= vos_agent_abi::abi::cap::JAM.messages);
 const _: () = assert!(SESSION_EXPIRY_MS >= 2 * SESSION_SKEW_MS);
 /// A refine's gas budget: a hundred handlers at their default limit.
 pub const REFINE_GAS: u64 = 1_000_000_000;
-/// The agent's own work on an input that may run a handler, a request
-/// or a message's call, beyond its handler's gas and the installed
-/// records it reads ([`RECORD_BYTE`]): admitting it, acquiring its top
-/// machine, through the loader on JAM, and framing its step. About
-/// 50,000 for the test chips; the rest is for larger programs, up to
-/// about 512 KiB, whose loading grows with the blob. Measured by the
-/// testkit's `the_reserves_cover_the_agents_own_work`.
-///
-/// The agent dispatches by its own accounting of the batch's budget
-/// ([`crate::batch::Batch::budget`]), never by the `gas` host call,
-/// whose readings differ between hosts: an input goes only if what the
-/// earlier steps left covers its reserve, its handler's limit and the
-/// finish, and it takes its reserve, the gas its handler used, the
-/// installed records it read first, and its served precompiles'
-/// [`PRECOMPILE_SERVING`](vos_agent_abi::defaults::PRECOMPILE_SERVING) or
-/// [`POSEIDON2_SERVING`](vos_agent_abi::defaults::POSEIDON2_SERVING). So every host
-/// dispatches the same steps.
-pub const STEP_RESERVE: u64 = 300_000;
-/// The same for an input that runs no handler: an acknowledgement, a
-/// reply, a message that failed in refine.
-pub const INPUT_RESERVE: u64 = 50_000;
-/// The same for a sweep: reading the rows of the due index it lists.
-pub const SWEEP_RESERVE: u64 = 1_000_000;
-/// The same for an install: reading, validating and encoding a schema
-/// of `schema::MAX_LEN` bytes from its program's machine, about 7.7M.
-pub const INSTALL_RESERVE: u64 = 10_000_000;
-/// Gas the agent takes per byte of an installed record it reads for the
-/// first time in a refine, before it reads it: reading and decoding the
-/// record, about 3.7M for a schema of `schema::MAX_LEN` bytes. The
-/// refine keeps it after, and so pays a record once whatever reads it.
-pub const RECORD_BYTE: u64 = 68;
-/// Gas a refine keeps to finish its result once its steps are written.
-pub const FINISH_RESERVE: u64 = 100_000;
-/// Gas a refine keeps to start: the program's entry and the batch's
-/// fixed fields. Decoding its inputs takes [`DECODE_INPUT`] more for
-/// each, and [`DECODE_BYTE`] for every byte of the refine's arguments.
-/// Measured by the testkit's `the_start_reserves_cover_decoding_a_batch`.
-pub const START_RESERVE: u64 = 100_000;
-/// Gas a refine keeps per input of its batch, for decoding it: about
-/// 7,500 for a request.
-pub const DECODE_INPUT: u64 = 7_000;
-/// Gas a refine keeps per byte of its arguments, for decoding them.
-pub const DECODE_BYTE: u64 = 20;
 
-/// Gas a refine keeps per kernel an install of its batch names, for
-/// decoding the kernel's record, its shape among it, past its bytes'
-/// [`DECODE_BYTE`]. Measured by the testkit's
-/// `the_start_reserves_cover_decoding_a_batch`.
-pub const DECODE_KERNEL: u64 = 8_000;
-
-/// Gas a refine keeps per row of the due index a sweep of its batch lists,
-/// for decoding it, past its bytes' [`DECODE_BYTE`]. Measured by the
-/// testkit's `the_start_reserves_cover_decoding_a_batch`.
-pub const DECODE_DUE: u64 = 2_000;
-
-/// What decoding a batch of `inputs` may take, from refine arguments of
-/// `len` bytes, when its installs name no kernel, and so a bound for a
-/// batch without installs: the gas a node gives a refine beyond its
-/// batch's budget, which its steps alone take from, is [`batch_start`].
-pub const fn refine_start(inputs: usize, len: usize) -> u64 {
-    START_RESERVE + DECODE_INPUT * inputs as u64 + DECODE_BYTE * len as u64
-}
-
-/// What decoding `batch` may take, from refine arguments of `len` bytes:
-/// [`refine_start`], [`DECODE_KERNEL`] for each kernel its installs name,
-/// and [`DECODE_DUE`] for each row its sweeps list. The gas a node gives a
-/// refine beyond its batch's budget, which its steps alone take from. The agent checks that the budget is left
-/// once it has decoded the batch, and traps otherwise.
-pub fn batch_start(batch: &crate::batch::Batch, len: usize) -> u64 {
-    use crate::batch::{Admin, Input};
-    let (kernels, due) = batch
-        .inputs
-        .iter()
-        .map(|input| match input {
-            Input::Admin(Admin::Install { derivation, .. }) => (derivation.kernels.len(), 0),
-            Input::Sweep { due } => (0, due.len()),
-            _ => (0, 0),
-        })
-        .fold((0, 0), |(k, d), (kernels, due)| (k + kernels, d + due));
-    refine_start(batch.inputs.len(), len) + DECODE_KERNEL * kernels as u64 + DECODE_DUE * due as u64
-}
-
-/// The least budget of a batch of at most `max_inputs` that dispatches
-/// any input that runs a handler, whatever runs before it: a sweep and
-/// the rest of the batch's plain inputs, then the input's own reserve,
-/// its record at the most an install writes, and the most a handler may
-/// request; or an install; or a workflow's step, restoring the most
-/// pages a snapshot holds, its record at its largest, with room for a
-/// page past what a sweep leaves inputs; and the finish. A node refines
-/// with no less, so every batch makes progress, and every workflow's
-/// step can run.
-pub const fn min_refine_gas(max_inputs: usize) -> u64 {
-    use vos_agent_abi::abi::cap;
-    let handler = STEP_RESERVE + RECORD_BYTE * cap::STEP_WRITES as u64;
-    let workflow = WORKFLOW_RESERVE
-        + ARM_PAGE * cap::WORKFLOW_PAGES as u64
-        + RESTORED_PAGE * cap::HELD_PAGES as u64
-        + RECORD_BYTE * cap::WORKFLOW_ROWS as u64
-        + 2 * WRITTEN_PAGE;
-    let mut first = INSTALL_RESERVE;
-    if handler > first {
-        first = handler;
-    }
-    if workflow > first {
-        first = workflow;
-    }
-    SWEEP_RESERVE
-        + INPUT_RESERVE * max_inputs.saturating_sub(1) as u64
-        + first
-        + vos_agent_abi::defaults::MAX_HANDLER_GAS
-        + FINISH_RESERVE
-}
-
-/// The agent's own work on each byte of the rows a read at a window's cut
-/// is served ([`crate::batch::Input::Resume`]), beyond decoding its batch:
-/// decoding and checking them against its request, and handing them to
-/// the kernel. It is the batch's, taken from its budget as a precompile's
-/// serving is, never the workflow's gas. Measured by the testkit's
-/// `serving_a_read_pays_for_itself`.
-pub const SERVED_BYTE: u64 = 64;
 /// The most outbox entries one acknowledgement clears, bounding an ack
 /// step's accumulate work, far inside its gas; the node acks again for
 /// the rest.
@@ -187,10 +78,11 @@ pub const FEED_PERIOD_MS: u64 = 30_000;
 /// [`crate::credentials::judged_at`]): two of the feed timer's longest
 /// gaps (`light-node.md` §6.7), one for a keeper that has not yet read the
 /// change, one for the proof it made just before, proved and carried to
-/// the node, with the read's own trip, a replica's lag and clock skew. So a revocation binds every replica within it and
-/// [`CREDENTIAL_HORIZON_MS`], and a gateway that ends a device's feed
-/// answers early at a root the ring holds marks the device's proofs for
-/// no longer; unless the ring's 64 later roots push the root out first.
+/// the node, with the read's own trip, a replica's lag and clock skew. So a
+/// revocation binds every replica within it and [`CREDENTIAL_HORIZON_MS`],
+/// and a gateway that ends a device's feed answers early at a root the ring
+/// holds marks the device's proofs for no longer; unless the ring's 64 later
+/// roots push the root out first.
 /// Not the venues' `MaxRootAge`.
 pub const ROOT_GRACE_MS: u64 = 2 * (FEED_PERIOD_MS + FEED_PERIOD_MS / 2);
 
@@ -219,26 +111,4 @@ pub const MAX_WORKFLOWS: u64 = 1 << 16;
 /// in milliseconds of batch time: as long as an idle session lives.
 pub const WORKFLOW_KEPT_MS: u64 = SESSION_EXPIRY_MS;
 // A node's default batch restores any workflow's snapshot.
-const _: () = assert!(min_refine_gas(256) <= REFINE_GAS);
-
-/// The agent's own work on a workflow's step beyond its handler's
-/// gas and its pages: reading its record and its program's header,
-/// acquiring its machine at its counter, and writing its record and
-/// rows back. Measured by the testkit's
-/// `the_workflow_reserves_cover_the_agents_own_work`. What a step takes
-/// of its batch's budget in all: [`vos_agent_abi::abi::cap::STEP_PAGES`].
-pub const WORKFLOW_RESERVE: u64 = 400_000;
-/// The same per page its program may write, which every step arms
-/// read-only and a pool prices a machine by.
-pub const ARM_PAGE: u64 = 200;
-/// The same per page a step writes, taken before it opens: the exit
-/// and repair of its first store, then its capture, compared with its
-/// base, hashed, in software on JAM, and compressed. About 340,000 on
-/// a VOS node and 830,000 on JAM for a page of random bytes, which
-/// compress the slowest. How many a step writes:
-/// [`vos_agent_abi::abi::cap::STEP_PAGES`].
-pub const WRITTEN_PAGE: u64 = 1_100_000;
-/// The same per page a step restores: read, decompressed, hashed, in
-/// software on JAM, and written back. About 230,000 on a VOS node and
-/// 710,000 on JAM for a page of random bytes.
-pub const RESTORED_PAGE: u64 = 950_000;
+const _: () = assert!(crate::reserves::min_refine_gas(256) <= REFINE_GAS);

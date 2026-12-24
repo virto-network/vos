@@ -1,6 +1,6 @@
 //! The prover worker on three nodes: the leader of an agent whose read at
 //! a window's cut is served proves its statement, has the agent record it
-//! (`Input::Proven`) on every replica, and submits it once the space's
+//! (`Input::Proof`) on every replica, and submits it once the space's
 //! root is anchored; a leader stopped after recording its proof and before
 //! submitting it leaves a new leader that proves it again, the proof gone
 //! with the old, and the venue holds it accepted once, however late the
@@ -328,7 +328,7 @@ fn a_leader_change_submits_a_recorded_statement_once() {
 }
 
 /// The followers' workers read no record until the leader's proof is
-/// recorded, so they read the statement's record only after its `Proven`
+/// recorded, so they read the statement's record only after its `Proof`
 /// applies. The leader then stops, its proof with it; the new leader proves
 /// the statement again from the record, which every replica keeps with its
 /// witness, and the venue holds it accepted once.

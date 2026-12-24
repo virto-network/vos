@@ -301,7 +301,7 @@ impl Node {
     pub fn run_refine(&self, work: &Work, gas: u64) -> Invocation {
         let arguments = self.arguments(work);
         let gas = match work.batch() {
-            Some(batch) => gas + vos_wire::defaults::batch_start(batch, arguments.len()),
+            Some(batch) => gas + vos_wire::reserves::batch_start(batch, arguments.len()),
             None => gas,
         };
         let mut context =
@@ -776,7 +776,7 @@ pub fn follow(model: &mut Model, batch: &Batch, result: &WorkResult) {
                     rep_root,
                     paths,
                 } => model.close(*window, *rep_root, paths.clone()),
-                Input::Proven {
+                Input::Proof {
                     window, id, proof, ..
                 } => model.proven(*window, *id, *proof),
                 Input::Admin(_) => {

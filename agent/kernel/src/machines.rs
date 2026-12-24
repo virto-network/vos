@@ -190,7 +190,7 @@ impl Machine {
     /// read-write data ([`Machine::map_heap`]), read-only. False when
     /// `pages` refuses them. A workflow's step takes the arming and each
     /// page's repair from the batch's budget, by the pages
-    /// (`defaults::ARM_PAGE`, `defaults::WRITTEN_PAGE`).
+    /// (`reserves::ARM_PAGE`, `reserves::WRITTEN_PAGE`).
     pub fn track(&mut self, header: &StandardHeader, heap: u64) -> bool {
         let Some([_, rw, stack]) = header.regions() else {
             return false;

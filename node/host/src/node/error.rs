@@ -62,7 +62,7 @@ pub enum Error {
     ServiceTooBig,
     /// The refine gas cannot fit the largest handler, or a workflow's
     /// largest step, with the agent's reserves behind a full batch's other
-    /// inputs (`defaults::min_refine_gas`): some input or step could never
+    /// inputs (`reserves::min_refine_gas`): some input or step could never
     /// be dispatched.
     Gas,
     /// The device formats configured are none, not ones this binary

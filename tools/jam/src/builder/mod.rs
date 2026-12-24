@@ -26,8 +26,8 @@ use vos_agent_abi::records::{Workflow, unstored};
 use vos_agent_abi::result::{Page, Step, WorkResult};
 use vos_agent_abi::{Decode, keys};
 use vos_wire::batch::Input;
-use vos_wire::defaults;
 use vos_wire::package::Exports;
+use vos_wire::{defaults, reserves};
 
 use crate::Error;
 use crate::chain::{Chain, Landed};
@@ -88,7 +88,7 @@ impl Builder {
     /// `refine_gas`: refused, `Error::RefineGas`, when that gives a batch
     /// less than the least budget a VOS node refines with.
     pub fn new(store: Store, refine_gas: u64) -> Result<Self, Error> {
-        let least = defaults::min_refine_gas(MAX_INPUTS);
+        let least = reserves::min_refine_gas(MAX_INPUTS);
         if budget(refine_gas) < least {
             return Err(Error::RefineGas { refine_gas, least });
         }

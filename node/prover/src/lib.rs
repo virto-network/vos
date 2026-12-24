@@ -32,7 +32,7 @@
 //! refuses a run whose output or io-hash is not the record's, and proves
 //! it: segments, leaves, folds and the masked wrap. The proof is kept in
 //! the node's blob store, held there until its job finishes, and the agent
-//! records it (`Input::Proven`, through its leader).
+//! records it (`Input::Proof`, through its leader).
 //! Once recorded and once the venue holds its roots anchored, it is
 //! submitted through the space's [`VenueClient`](vos_venue::VenueClient); a
 //! venue's repeat counts as accepted, and a submission whose answer was

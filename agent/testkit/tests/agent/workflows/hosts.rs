@@ -60,13 +60,13 @@ fn scenario(node: Node) -> Vec<Ran> {
     assert_eq!(pending, Some(Op::Call.id()));
     // Some 200 pages held, restored a step, and room for 25 more.
     let start = flows.start("grind", (100_000u32, 1u32));
-    let tight = defaults::WORKFLOW_RESERVE
-        + 1100 * defaults::ARM_PAGE
-        + 200 * defaults::RESTORED_PAGE
+    let tight = reserves::WORKFLOW_RESERVE
+        + 1100 * reserves::ARM_PAGE
+        + 200 * reserves::RESTORED_PAGE
         + GRIND_LIMIT
-        + defaults::FINISH_RESERVE
-        + defaults::SWEEP_RESERVE
-        + 25 * defaults::WRITTEN_PAGE;
+        + reserves::FINISH_RESERVE
+        + reserves::SWEEP_RESERVE
+        + 25 * reserves::WRITTEN_PAGE;
     run(&mut flows, tight, vec![start]);
     let (first, last) = (3, 6);
     let limit = flows.record(last).gas;

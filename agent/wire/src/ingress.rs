@@ -10,8 +10,12 @@ use scale::{Decode, Encode};
 
 use crate::peer::{CreationRecord, NodeNumber};
 use vos_agent_abi::abi::Refusal;
-use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session, WorkflowId};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session, WorkflowId};
 use vos_agent_abi::result::Outcome;
+
+/// The operator's `POST /agents/{agent}/roles`, which the log carries as
+/// [`crate::batch::Admin::SetRole`].
+pub use crate::batch::Grant;
 
 const CALL_DOMAIN: &[u8] = b"vos/call/v1";
 const QUERY_DOMAIN: &[u8] = b"vos/query/v1";
@@ -229,15 +233,6 @@ pub enum Unplaced {
     /// The node to add cannot run the agent's program, or did not say.
     #[codec(index = 4)]
     CannotRun,
-}
-
-/// The operator's `POST /agents/{agent}/roles`: a principal's role in the
-/// agent, or (`None`) none. The log carries it as
-/// [`crate::batch::Admin::SetRole`].
-#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
-pub struct Grant {
-    pub principal: Principal,
-    pub role: Option<u8>,
 }
 
 /// Why ingress refused, before the agent saw anything.

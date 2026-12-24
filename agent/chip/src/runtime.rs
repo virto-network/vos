@@ -75,7 +75,7 @@ macro_rules! program_runtime {
 /// An install derives programs that hold at most its first 512 KiB, all a
 /// handler or a kernel maps; a workflow, which runs in its chip's program,
 /// maps the rest past it, and arms each page it may write at every step
-/// (`defaults::ARM_PAGE`). So a chip configures the least heap its
+/// (`reserves::ARM_PAGE`). So a chip configures the least heap its
 /// largest workflow needs, and its handlers run within the first 512 KiB of
 /// it: past them, an allocation fails and the invocation traps.
 pub const PROGRAM_HEAP: usize = vos_agent_abi::abi::INVOCATION_HEAP;

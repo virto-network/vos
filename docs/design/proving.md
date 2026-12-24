@@ -501,7 +501,7 @@ the window cadence) and the public fields a kernel declares.
   representative's leader anchors each reported window; the prover worker
   (`vos-node-prover`), on the leader of the agent whose record it is,
   proves each statement at an anchored cut, records the proof's hash in
-  the agent (`Input::Proven`) and submits once its roots are anchored, a
+  the agent (`Input::Proof`) and submits once its roots are anchored, a
   repeat counted as accepted. Every replica keeps each attest at a cut
   (`keys::attested`) with its witness until its roots age past
   `MaxRootAge`, so a replica that installs a snapshot and then leads
@@ -948,8 +948,8 @@ cut it read at (none for a plain attest); `witness_input` the exact bytes
 the kernel read, in call order (its arguments, then at a cut the served
 rows' encoding), which a prover's re-run is served; `public_args` and
 `roots` the statement's. The final proof's hash reaches the agent as
-`Input::Proven { window, id, proof }`; the proof is a blob held until its
-job finishes.
+`Input::Proof { window, id, proof, attested }`; the proof is a blob held
+until its job finishes.
 
 **The carrier audit** (`node/carrier-audit`; `just test-carriers` on the
 model venue, `just e2e-chain` on both venues) searches every byte a

@@ -26,7 +26,7 @@ use vos_agent_abi::schema::CredentialGuard;
 use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_wire::batch::CredentialedInput;
 use vos_wire::credentials::{self, AuthClaim, Ring};
-use vos_wire::defaults;
+use vos_wire::{defaults, reserves};
 
 use super::Call;
 use super::base::{Base, Corrupt};
@@ -255,7 +255,7 @@ fn ring(base: &Base) -> Result<Option<Rc<Ring>>, Failure> {
     let Some(bytes) = base.read(&key).map_err(corrupt)? else {
         return Ok(None);
     };
-    if !base.meter.take(defaults::RECORD_BYTE * bytes.len() as u64) {
+    if !base.meter.take(reserves::RECORD_BYTE * bytes.len() as u64) {
         return Err(Failure::OutOfGas);
     }
     let ring = Rc::new(Ring::decode_exact(&bytes).ok_or(Failure::Trapped)?);

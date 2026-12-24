@@ -22,7 +22,7 @@ use vos_pvm::refine_host::{
 };
 use vos_tree::keys::{after, prefix_end};
 use vos_wire::batch::{Batch, Work};
-use vos_wire::defaults;
+use vos_wire::reserves;
 
 use crate::Error;
 use crate::store::{RowsFrom, View, Writes};
@@ -137,7 +137,7 @@ pub(crate) fn simulate(
     runner.admitted()?;
     let payload = Work::encode_batch(batch);
     let arguments = runner.arguments(&payload, [0; 32]);
-    let gas = batch.budget + defaults::batch_start(batch, arguments.len());
+    let gas = batch.budget + reserves::batch_start(batch, arguments.len());
     let recorder = Arc::new(Recorder {
         view: view.clone(),
         pages,
