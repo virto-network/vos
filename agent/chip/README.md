@@ -34,6 +34,73 @@ the guest build gives the crate it builds as the program and no other:
 `no_main`, and the guest workspace's `.cargo/config.toml` makes every crate
 `no_std`. `#[chip(heap = N)]` sets the program's heap, 512 KiB by default.
 
+## Its state
+
+The struct's fields are handles on rows the agent keeps. They hold no row
+themselves: each call reads or writes the rows it names, so a table may
+hold more than a program's memory.
+
+```rust
+#[chip]
+pub struct Shop {
+    /// One value.
+    total: Cell<u64>,
+    /// Rows by key. `Ordered` keeps them in key order: here each seller's
+    /// sales, by time.
+    sales: Table<(u32, u64), Sale, Ordered>,
+}
+
+self.sales.insert(&(seller, ctx.now()), &sale);
+self.total.update(|total| *total += sale.price);
+for (time, sale) in self.sales.prefix(&seller).after(&yesterday) {
+    // One seller's sales since then.
+}
+```
+
+- **A table is hashed unless it says `Ordered`:** its rows are found by
+  key, and `iter()` gives them in no useful order. `prefix` is an ordered
+  table's.
+- **`CommittedMap` is a table that proofs can read:** its rows are in the
+  agent's tree, and a proof is checked against the tree's root.
+- **`crdt::Map`, `crdt::Set` and `crdt::GSet` merge** what a user's devices
+  wrote apart from each other, in a chip that runs on the devices.
+- **A field's name finds its rows.** To rename a field and keep them, give
+  it the old name: `#[table(name = "sales")]`.
+
+## Its handlers
+
+What a method takes says how it runs, and what its context can do:
+
+| Method | How it runs | Its context, if it uses one |
+|---|---|---|
+| `#[msg] async fn f(&self)` | a query: it reads, and changes nothing | `&Query<Self>` |
+| `#[msg] async fn f(&mut self)` | a command, one at a time in the agent's order | `&mut Command<Self>` |
+| `#[workflow] async fn f()` | over many steps: it sleeps, and waits for other agents | `&mut Workflow<Self>`, which also reaches the state (`read`, `update`) |
+| `#[attestable] fn f()`, or `f(&self)` | as a program of its own, for a proof of its answer; with `&self` it reads the chip's committed maps | none |
+| `#[msg(merge)] async fn f(&mut self)` | on each of a user's devices, in any order | `&mut MergeContext<Self>` |
+
+```rust
+/// Give back the last sale of `seller`, which a manager alone may.
+#[msg(role = "manager")]
+pub async fn refund(&mut self, seller: u32) -> Result<Sale, ShopError> {
+    let last = self.sales.prefix(&seller).last();
+    let (time, sale) = last.ok_or(ShopError::NoSale)?;
+    self.sales.remove(&(seller, time));
+    self.total.update(|total| *total -= sale.price);
+    Ok(sale)
+}
+```
+
+- **An `Err` takes back** what the handler wrote and sent. A panic does too,
+  and fails the whole step, its caller's part included.
+- **The context has the rest:** the caller, the time, random bytes, calls to
+  other chips (below).
+- **`role` names who may call it.** Installing the chip gives each role name
+  a number, and the agent's operator grants a caller that number.
+  Other guards admit a caller by a proof instead: `credential = Owner`,
+  `credential = Auth("...")` and `proven = ...`, in `#[messages]`'s
+  documentation.
+
 ## Its messages
 
 `#[messages]` also makes the module `msg`, with a type for each method

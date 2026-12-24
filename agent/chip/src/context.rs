@@ -208,6 +208,9 @@ macro_rules! batch_reads {
             host::random()
         }
 
+        /// Log `message`, at most [`crate::cap::LOG`] bytes: a test's agent
+        /// ([`crate::testing`]) prints it, and the agent that runs the
+        /// chip's program keeps nothing of it.
         pub fn log(&self, level: Level, message: &str) {
             host::log(level as u8, message.as_bytes());
         }
