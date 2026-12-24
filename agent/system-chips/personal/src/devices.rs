@@ -239,7 +239,7 @@ impl Personal {
     /// with the call as the log carries it, `message` its arguments.
     pub(crate) fn admin<M: vos_chip::context::Method>(
         &mut self,
-        ctx: &Command<Self>,
+        ctx: &mut Command<Self>,
         place: Place,
         message: &M,
     ) -> Result<(u64, AdminCall, Signer), PersonalError> {
@@ -250,13 +250,13 @@ impl Personal {
     /// too: a removal of `leaving`, which it may sign itself.
     pub(crate) fn admin_as<M: vos_chip::context::Method>(
         &mut self,
-        ctx: &Command<Self>,
+        ctx: &mut Command<Self>,
         place: Place,
         message: &M,
         leaving: Option<DeviceId>,
     ) -> Result<(u64, AdminCall, Signer), PersonalError> {
         self.placed(place)?;
-        let now = self.settle(ctx.now())?;
+        let now = self.settle(ctx)?;
         self.assigned()?;
         let (origin, by) = self.signer(ctx.caller(), now, leaving)?;
         let call = AdminCall {
@@ -697,16 +697,16 @@ impl Personal {
     /// The admin call at `index`, its evidence now posted: a leave
     /// matures, a second signature matures its operation, a resolution
     /// decides its contest when it is the kit's or makes two agree.
-    pub(crate) fn evidenced_call(&mut self, index: u64, now: u64) {
+    pub(crate) fn evidenced_call(&mut self, ctx: &mut Command<Self>, index: u64, now: u64) {
         match self.log.get(&index).map(|entry| entry.body) {
-            Some(Body::Operation { .. }) => self.evidenced_leave(index, now),
+            Some(Body::Operation { .. }) => self.evidenced_leave(ctx, index, now),
             Some(Body::Cosign { by, op, .. }) => {
                 if self.cosigning.contains(&(op, By(by))) {
-                    self.mature(op, now, now);
+                    self.mature(ctx, op, now, now);
                 }
             }
             Some(Body::Resolve { by, op, upheld, .. }) => {
-                self.evidenced_resolution(index, by, op, upheld, now)
+                self.evidenced_resolution(ctx, index, by, op, upheld, now)
             }
             _ => {}
         }
@@ -715,7 +715,15 @@ impl Personal {
     /// The resolution logged at `at`, by `by`, of the contest of the
     /// operation at `index`, its evidence posted: the contest decided if
     /// it is still open and this resolution decides it.
-    fn evidenced_resolution(&mut self, at: u64, by: Signer, index: u64, upheld: bool, now: u64) {
+    fn evidenced_resolution(
+        &mut self,
+        ctx: &mut Command<Self>,
+        at: u64,
+        by: Signer,
+        index: u64,
+        upheld: bool,
+        now: u64,
+    ) {
         let Ok(operation) = self.open_at(index) else {
             return;
         };
@@ -751,7 +759,7 @@ impl Personal {
             .filter(|matures| *matures > now);
         match (winner, probation) {
             (Some(winner), Some(matures)) => self.due.insert(&(matures, Due::Op(winner)), &()),
-            (Some(winner), None) => self.mature(winner, now, now),
+            (Some(winner), None) => self.mature(ctx, winner, now, now),
             (None, _) => self.cancel(index, Cancel::Resolved, now),
         }
     }
@@ -768,12 +776,12 @@ impl Personal {
 
     /// The leave at `index`, if it is one still open, matured now its
     /// evidence is posted: its signer's own removal waits on nothing else.
-    pub(crate) fn evidenced_leave(&mut self, index: u64, now: u64) {
+    pub(crate) fn evidenced_leave(&mut self, ctx: &mut Command<Self>, index: u64, now: u64) {
         if self
             .open_at(index)
             .is_ok_and(|operation| leaves(operation.by, &operation.op))
         {
-            self.mature(index, now, now);
+            self.mature(ctx, index, now, now);
         }
     }
 
@@ -789,7 +797,7 @@ impl Personal {
 
     /// Settle at most `most` steps due by `now`, in the order they fell
     /// due: whether none is left due.
-    pub(crate) fn mature_due(&mut self, now: u64, most: usize) -> bool {
+    pub(crate) fn mature_due(&mut self, ctx: &mut Command<Self>, now: u64, most: usize) -> bool {
         for _ in 0..most {
             let Some(((at, due), ())) = self.due.first() else {
                 return true;
@@ -800,7 +808,7 @@ impl Personal {
             match due {
                 Due::Op(index) => {
                     self.due.remove(&(at, due));
-                    self.mature(index, at, now);
+                    self.mature(ctx, index, at, now);
                 }
                 Due::Silence(_) | Due::Retire if !self.chore(due, at, now) => {
                     self.due.remove(&(at, due));
@@ -961,7 +969,7 @@ impl Personal {
 
     /// Mature the open operation at `index`, as of `at`: its rival is
     /// dropped, and it takes effect.
-    fn mature(&mut self, index: u64, at: u64, now: u64) {
+    fn mature(&mut self, ctx: &mut Command<Self>, index: u64, at: u64, now: u64) {
         let Ok(mut operation) = self.open_at(index) else {
             return;
         };
@@ -1023,7 +1031,7 @@ impl Personal {
                         }
                     }
                 }
-                self.remove_device(target, index, at, now)
+                self.remove_device(ctx, target, index, at, now)
             }
             Op::Replace { device, admin } => {
                 if let Some(mut found) = self.devices.get(&device) {
@@ -1036,7 +1044,7 @@ impl Personal {
                 }
             }
             Op::Rotate(kit) => {
-                self.replace_kit(&kit.entries, r2, at);
+                self.replace_kit(ctx, &kit.entries, r2, at);
                 self.recovery.set(&Recovery {
                     from: self.scopes.get(&RECOVERY).unwrap_or(0),
                     released: None,
@@ -1053,24 +1061,24 @@ impl Personal {
                     .filter(|id| !matches!(operation.by, Signer::Device(by) if by == *id))
                     .collect();
                 for id in live {
-                    self.remove_device(id, index, at, now);
+                    self.remove_device(ctx, id, index, at, now);
                 }
-                self.new_group(now);
+                self.new_group(ctx, now);
             }
             Op::Restore { device, kit } => {
                 let previous = self.secrets.get();
                 let entries: Vec<KitEntry> = self.kit.iter().map(|(_, entry)| entry).collect();
                 let live: Vec<DeviceId> = self.live.iter().map(|(id, ())| id).collect();
                 for id in live {
-                    self.remove_device(id, index, at, now);
+                    self.remove_device(ctx, id, index, at, now);
                 }
-                self.new_group(now);
-                self.replace_kit(&kit.entries, r2, at);
+                self.new_group(ctx, now);
+                self.replace_kit(ctx, &kit.entries, r2, at);
                 let nullifier = device.nullifier;
                 let added = self.add_device(at, at, device).ok();
                 if let Some(added) = added {
                     self.seen.insert(&added, &now);
-                    self.tell_home(crate::home::msg::Record { nullifier });
+                    self.tell_home(ctx, crate::home::msg::Record { nullifier });
                 }
                 self.recovery.set(&Recovery {
                     from: self.scopes.get(&RECOVERY).unwrap_or(0),
@@ -1106,7 +1114,13 @@ impl Personal {
     /// The kit replaced by `entries`, its `R2` by `r2`: the previous
     /// entries' keys admitted no more, and their open operations queued
     /// for cancelling.
-    fn replace_kit(&mut self, entries: &[KitEntry], r2: [u8; 32], at: u64) {
+    fn replace_kit(
+        &mut self,
+        ctx: &mut Command<Self>,
+        entries: &[KitEntry],
+        r2: [u8; 32],
+        at: u64,
+    ) {
         self.due.insert(&(at, Due::Retire), &());
         let previous: Vec<(u8, KitEntry)> = self.kit.iter().collect();
         for (i, entry) in previous {
@@ -1120,9 +1134,12 @@ impl Personal {
             self.kit.insert(&(i as u8), entry);
         }
         self.secrets.set(&r2);
-        self.tell_home(crate::home::msg::Rekey {
-            keys: entries.iter().map(|entry| entry.signing).collect(),
-        });
+        self.tell_home(
+            ctx,
+            crate::home::msg::Rekey {
+                keys: entries.iter().map(|entry| entry.signing).collect(),
+            },
+        );
     }
 
     /// Whether `entries` are the kit's as they are, in order, each with any
@@ -1156,9 +1173,9 @@ impl Personal {
 
     /// A regroup or a restore starts a new group: the pending candidate,
     /// the old group's, is void.
-    fn new_group(&mut self, now: u64) {
+    fn new_group(&mut self, ctx: &mut Command<Self>, now: u64) {
         if self.group().candidate.is_some() {
-            self.decide(now, Verdict::Void(Void::Regroup));
+            self.decide(ctx, now, Verdict::Void(Void::Regroup));
         }
     }
 
@@ -1166,7 +1183,14 @@ impl Personal {
     /// keys admitted no more, and it has no voice. Its silencing is queued;
     /// a pending candidate it was to confirm is decided as of `at` by the
     /// others' votes.
-    fn remove_device(&mut self, target: DeviceId, index: u64, at: u64, now: u64) {
+    fn remove_device(
+        &mut self,
+        ctx: &mut Command<Self>,
+        target: DeviceId,
+        index: u64,
+        at: u64,
+        now: u64,
+    ) {
         let Some(mut device) = self.devices.get(&target) else {
             return;
         };
@@ -1174,9 +1198,12 @@ impl Personal {
             return;
         }
         device.status = Status::Removed { at };
-        self.tell_home(crate::home::msg::Forget {
-            nullifier: device.keys.nullifier,
-        });
+        self.tell_home(
+            ctx,
+            crate::home::msg::Forget {
+                nullifier: device.keys.nullifier,
+            },
+        );
         self.admitted.remove(&device.keys.sync);
         self.admitted.remove(&device.keys.admin);
         self.devices.insert(&target, &device);
@@ -1207,7 +1234,7 @@ impl Personal {
                     .saturating_add(self.policy().confirm_window_ms)
             && let Some(verdict) = self.verdict(at)
         {
-            self.decide(now, verdict);
+            self.decide(ctx, now, verdict);
         }
     }
 
