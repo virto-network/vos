@@ -52,12 +52,12 @@ fn a_personal_space_is_claimed_paired_retired_and_moved() {
     let kept = World::home_of(&world, home);
     assert_eq!(cards[0].handle, kept.home.handle);
     assert_eq!(cards[0].onions, kept.onions);
-    let devices = first.node.personal().unwrap().devices().unwrap();
+    let devices = first.personal().devices().unwrap();
     assert_eq!(devices.len(), 1);
     assert!(devices[0].me && devices[0].strong && !devices[0].removed);
     assert_eq!(devices[0].label, "first phone");
     // Claimed again: refused, the device holds its space.
-    let again = first.node.personal().unwrap().claim(
+    let again = first.personal().claim(
         &*first.hand,
         Claim {
             home: home_of(&world, home),
@@ -96,38 +96,26 @@ fn a_personal_space_is_claimed_paired_retired_and_moved() {
     }
     assert_eq!((opened.device, joined.device), (1, 1));
     assert_eq!((opened.memberships, joined.memberships), (1, 1));
-    assert_eq!(second.node.personal().unwrap().devices().unwrap().len(), 2);
+    assert_eq!(second.personal().devices().unwrap().len(), 2);
 
     // The first owes its enrollment in the club; the second its own
     // confirmation there, once enrolled through its own s4 session.
-    let owed = first.node.space().unwrap().memberships().unwrap();
+    let owed = first.space().memberships().unwrap();
     assert_eq!(owed.len(), 1);
     assert_eq!(
         (owed[0].owed, owed[0].handle, owed[0].agent),
         (Owed::Enroll, HANDLE, AGENT)
     );
     first
-        .node
         .personal()
-        .unwrap()
         .enroll_device(&*first.hand, owed[0].clone())
         .unwrap();
-    assert!(
-        first
-            .node
-            .space()
-            .unwrap()
-            .memberships()
-            .unwrap()
-            .is_empty()
-    );
-    let confirming = second.node.space().unwrap().memberships().unwrap();
+    assert!(first.space().memberships().unwrap().is_empty());
+    let confirming = second.space().memberships().unwrap();
     assert_eq!(confirming.len(), 1);
     assert_eq!(confirming[0].owed, Owed::Confirm);
     let refused = second
-        .node
         .personal()
-        .unwrap()
         .confirm_device(&*second.hand, confirming[0].clone())
         .unwrap_err();
     assert_eq!(refused.why, Why::NotEnrolled, "{refused:?}");
@@ -137,20 +125,10 @@ fn a_personal_space_is_claimed_paired_retired_and_moved() {
         "its leaf placed by the first's proof"
     );
     second
-        .node
         .personal()
-        .unwrap()
         .confirm_device(&*second.hand, confirming[0].clone())
         .unwrap();
-    assert!(
-        second
-            .node
-            .space()
-            .unwrap()
-            .memberships()
-            .unwrap()
-            .is_empty()
-    );
+    assert!(second.space().memberships().unwrap().is_empty());
 
     // The background job, on its own circuits.
     let before = seen(&world).len();
@@ -177,13 +155,8 @@ fn a_personal_space_is_claimed_paired_retired_and_moved() {
     // and revokes the first's leaf in the club, in one flow.
     after(policy().probation_ms);
     second.node.sync_personal().unwrap();
-    let removal = second
-        .node
-        .personal()
-        .unwrap()
-        .remove(&*second.hand, 0)
-        .unwrap();
-    let notices = first.node.space().unwrap().operations();
+    let removal = second.personal().remove(&*second.hand, 0).unwrap();
+    let notices = first.space().operations();
     assert!(notices.is_ok());
     after(policy().operation_delay_ms);
     second.node.sync_personal().unwrap();
@@ -196,16 +169,8 @@ fn a_personal_space_is_claimed_paired_retired_and_moved() {
     );
     assert!(removal.index > 0);
     assert!(in_club(&world, &member));
-    assert_eq!(
-        second
-            .node
-            .personal()
-            .unwrap()
-            .commit_removals(&*second.hand)
-            .unwrap(),
-        1
-    );
-    let devices = second.node.personal().unwrap().devices().unwrap();
+    assert_eq!(second.personal().commit_removals(&*second.hand).unwrap(), 1);
+    let devices = second.personal().devices().unwrap();
     assert!(
         devices
             .iter()
@@ -218,14 +183,12 @@ fn a_personal_space_is_claimed_paired_retired_and_moved() {
     // The second moves to another home, a phrase its new kit: it leaves
     // the old one and claims there, alone in the new set.
     let moved = second
-        .node
         .personal()
-        .unwrap()
         .move_home(&*second.hand, home_of(&world, elsewhere), KitKind::Phrase)
         .unwrap();
     assert_ne!(moved.agent, claimed.agent);
     assert_eq!(second.hand.phrase().split(' ').count(), 24);
-    let devices = second.node.personal().unwrap().devices().unwrap();
+    let devices = second.personal().devices().unwrap();
     assert_eq!(devices.iter().filter(|device| !device.removed).count(), 1);
     assert!(!world.carrying(moved.agent).is_empty());
     assert!(
@@ -289,16 +252,11 @@ fn the_device_sets_operations_are_signed_by_the_admin_key() {
     first.claim(&world, home, KitKind::Phrase, "first");
     // A pairing cancelled while it waits for its joiner: refused at its
     // next read of the slot, the space free for the next.
-    first
-        .node
-        .personal()
-        .unwrap()
-        .pair_offer(&*first.hand)
-        .unwrap();
+    first.personal().pair_offer(&*first.hand).unwrap();
     std::thread::scope(|scope| {
-        let opener = scope.spawn(|| first.node.personal().unwrap().pair_await(&*first.hand));
+        let opener = scope.spawn(|| first.personal().pair_await(&*first.hand));
         std::thread::sleep(Duration::from_millis(300));
-        first.node.space().unwrap().pair_cancel();
+        first.space().pair_cancel();
         let cancelled = opener.join().unwrap().unwrap_err();
         assert_eq!(cancelled.why, Why::Cancelled, "{cancelled:?}");
     });
@@ -307,16 +265,9 @@ fn the_device_sets_operations_are_signed_by_the_admin_key() {
     // A device just paired, not seasoned (the third, for the second's new
     // admin key), signs no replacement: checked at once, before the test
     // policy's seconds season it.
-    let seconds = second
-        .node
-        .personal()
-        .unwrap()
-        .admin_offer(&*second.hand)
-        .unwrap();
+    let seconds = second.personal().admin_offer(&*second.hand).unwrap();
     let unseasoned = third
-        .node
         .personal()
-        .unwrap()
         .replace_admin_of(&*third.hand, &seconds)
         .unwrap_err();
     // Refused as unseasoned, or still in its probation when it signs.
@@ -330,18 +281,8 @@ fn the_device_sets_operations_are_signed_by_the_admin_key() {
     // itself signs no replacement of its own key.
     // The first offer is the one signed below, a newer one made since: any
     // key offered is taken once the set shows it.
-    let offer = third
-        .node
-        .personal()
-        .unwrap()
-        .admin_offer(&*third.hand)
-        .unwrap();
-    third
-        .node
-        .personal()
-        .unwrap()
-        .admin_offer(&*third.hand)
-        .unwrap();
+    let offer = third.personal().admin_offer(&*third.hand).unwrap();
+    third.personal().admin_offer(&*third.hand).unwrap();
     // An offer signed by no device of the set, or naming another device
     // than the one that signed it, is refused before the user is asked.
     let mut forged = offer.clone();
@@ -352,17 +293,13 @@ fn the_device_sets_operations_are_signed_by_the_admin_key() {
     upgraded[36] ^= 2;
     for code in [forged, relabelled, upgraded] {
         let refused = first
-            .node
             .personal()
-            .unwrap()
             .replace_admin_of(&*first.hand, &code)
             .unwrap_err();
         assert_eq!(refused.why, Why::StaleOffer, "{refused:?}");
     }
     let own = third
-        .node
         .personal()
-        .unwrap()
         .replace_admin_of(&*third.hand, &offer)
         .unwrap_err();
     assert_eq!(own.why, Why::OwnKey, "{own:?}");
@@ -370,26 +307,14 @@ fn the_device_sets_operations_are_signed_by_the_admin_key() {
     for phone in [&first, &second, &third] {
         phone.node.sync_personal().unwrap();
     }
-    assert_eq!(first.node.personal().unwrap().devices().unwrap().len(), 3);
+    assert_eq!(first.personal().devices().unwrap().len(), 3);
 
     // A removal of the third, contested by its veto, dropped by the first
     // and the second: the first alone decides nothing.
-    let removal = first
-        .node
-        .personal()
-        .unwrap()
-        .remove(&*first.hand, 2)
-        .unwrap();
-    third
-        .node
-        .personal()
-        .unwrap()
-        .veto(&*third.hand, removal.index)
-        .unwrap();
+    let removal = first.personal().remove(&*first.hand, 2).unwrap();
+    third.personal().veto(&*third.hand, removal.index).unwrap();
     first
-        .node
         .personal()
-        .unwrap()
         .resolve(&*first.hand, removal.index, false)
         .unwrap();
     // The second's status names the device the removal is of: the notice
@@ -402,30 +327,24 @@ fn the_device_sets_operations_are_signed_by_the_admin_key() {
         .unwrap_or_else(|| panic!("the removal stands: {standing:?}"));
     assert!(notice.targeted && notice.target == 2, "{notice:?}");
     second
-        .node
         .personal()
-        .unwrap()
         .resolve(&*second.hand, removal.index, false)
         .unwrap();
     after(policy().operation_delay_ms);
-    first.node.personal().unwrap().update(&*first.hand).unwrap();
-    let devices = first.node.personal().unwrap().devices().unwrap();
+    first.personal().update(&*first.hand).unwrap();
+    let devices = first.personal().devices().unwrap();
     assert!(devices.iter().all(|device| !device.removed), "{devices:?}");
 
     // A kit rotation by the first, made immediate by the second's
     // signature: a new phrase shown.
     let shown = first.hand.phrases.lock().unwrap().len();
     let rotation = first
-        .node
         .personal()
-        .unwrap()
         .rotate_kit(&*first.hand, KitKind::Phrase)
         .unwrap();
     assert_eq!(first.hand.phrases.lock().unwrap().len(), shown + 1);
     second
-        .node
         .personal()
-        .unwrap()
         .cosign(&*second.hand, rotation.index)
         .unwrap();
 
@@ -437,17 +356,13 @@ fn the_device_sets_operations_are_signed_by_the_admin_key() {
     let keys = second.hand.admin_keys();
     second.hand.will_enter(first.hand.phrase());
     let replacement = second
-        .node
         .personal()
-        .unwrap()
         .replace_admin(&*second.hand, KitKind::Phrase)
         .unwrap();
     assert_eq!(second.hand.admin_keys(), keys + 1);
     assert!(
         first
-            .node
             .personal()
-            .unwrap()
             .cosign(&*first.hand, replacement.index)
             .is_err()
     );
@@ -455,14 +370,9 @@ fn the_device_sets_operations_are_signed_by_the_admin_key() {
     for phone in [&first, &second, &third] {
         phone.node.sync_personal().unwrap();
     }
-    let devices = second.node.personal().unwrap().devices().unwrap();
+    let devices = second.personal().devices().unwrap();
     assert!(devices.iter().any(|device| device.me && device.id == 1));
-    second
-        .node
-        .personal()
-        .unwrap()
-        .update(&*second.hand)
-        .unwrap();
+    second.personal().update(&*second.hand).unwrap();
     assert_ne!(second.hand.signed_by(), old, "the new key signs");
 
     // The third's admin key replaced by another seasoned device's
@@ -470,35 +380,26 @@ fn the_device_sets_operations_are_signed_by_the_admin_key() {
     // the third's once its probation passes, and signs its next commit.
     let old = third.hand.signed_by();
     first
-        .node
         .personal()
-        .unwrap()
         .replace_admin_of(&*first.hand, &offer)
         .unwrap();
     after(policy().probation_ms);
     for phone in [&first, &second, &third] {
         phone.node.sync_personal().unwrap();
     }
-    third.node.personal().unwrap().devices().unwrap();
-    third.node.personal().unwrap().update(&*third.hand).unwrap();
+    third.personal().devices().unwrap();
+    third.personal().update(&*third.hand).unwrap();
     assert_ne!(third.hand.signed_by(), old, "the new key signs");
     assert!(
         first
-            .node
             .personal()
-            .unwrap()
             .replace_admin_of(&*first.hand, &[0; 5])
             .is_err(),
         "no offer"
     );
 
     // A regroup of the first alone, removing the others.
-    let regroup = first
-        .node
-        .personal()
-        .unwrap()
-        .regroup(&*first.hand)
-        .unwrap();
+    let regroup = first.personal().regroup(&*first.hand).unwrap();
     assert!(regroup.index > rotation.index);
 }
 
@@ -515,18 +416,18 @@ fn a_phone_that_left_says_nothing_of_the_space() {
     staying.claim(&world, home, KitKind::Phrase, "staying");
     staying.pair(&leaving, "leaving");
     after(policy().probation_ms);
-    let personal = staying.node.personal().unwrap();
+    let personal = staying.personal();
     personal.remove(&*staying.hand, 1).unwrap();
     drop(personal);
     leaving.node.sync_personal().unwrap();
     assert!(!leaving.node.status().unwrap().standing.is_empty());
     let evidence = common::world::Step::call(vos_personal::msg::Evidence::ID);
     world.kill(leaving.tag, evidence, 1, common::world::Death::Before);
-    let cut = leaving.node.personal().unwrap().leave(&*leaving.hand);
-    assert!(cut.is_err() && leaving.node.space().unwrap().grouped());
+    let cut = leaving.personal().leave(&*leaving.hand);
+    assert!(cut.is_err() && leaving.space().grouped());
     let leaving = leaving.restart(&world);
     let mut passes = 0;
-    while leaving.node.space().unwrap().grouped() {
+    while leaving.space().grouped() {
         passes += 1;
         assert!(passes <= 2, "read through within two passes");
         let passed = leaving.node.sync_personal().unwrap();
@@ -554,12 +455,12 @@ fn a_phone_that_moved_says_nothing_of_the_space_it_left() {
     staying.claim(&world, home, KitKind::Phrase, "staying");
     staying.pair(&moving, "moving");
     after(policy().probation_ms);
-    let personal = staying.node.personal().unwrap();
+    let personal = staying.personal();
     personal.remove(&*staying.hand, 1).unwrap();
     drop(personal);
     moving.node.sync_personal().unwrap();
     assert!(!moving.node.status().unwrap().standing.is_empty());
-    let personal = moving.node.personal().unwrap();
+    let personal = moving.personal();
     personal
         .move_home(&*moving.hand, home_of(&world, elsewhere), KitKind::Phrase)
         .unwrap();
@@ -592,38 +493,24 @@ fn a_personal_space_is_restored_from_its_phrase() {
         label: "new phone".into(),
     };
     fresh
-        .node
         .personal()
-        .unwrap()
         .restore(&*fresh.hand, restore.clone(), KitKind::Phrase)
         .unwrap();
     assert!(
-        fresh
-            .node
-            .personal()
-            .unwrap()
-            .restored(&*fresh.hand)
-            .is_err(),
+        fresh.personal().restored(&*fresh.hand).is_err(),
         "not matured yet"
     );
     after(policy().kit_delay_ms);
-    let restored = fresh
-        .node
-        .personal()
-        .unwrap()
-        .restored(&*fresh.hand)
-        .unwrap();
+    let restored = fresh.personal().restored(&*fresh.hand).unwrap();
     assert_eq!(restored.agent, claimed.agent);
-    let devices = fresh.node.personal().unwrap().devices().unwrap();
+    let devices = fresh.personal().devices().unwrap();
     let standing: Vec<_> = devices.iter().filter(|device| !device.removed).collect();
     assert_eq!(standing.len(), 1);
     assert!(standing[0].me);
     // Restored once: a device holding the space restores nothing.
     assert!(
         fresh
-            .node
             .personal()
-            .unwrap()
             .restore(&*fresh.hand, restore, KitKind::Phrase)
             .is_err()
     );
@@ -658,21 +545,21 @@ fn a_restores_sitting_takes_the_kit_once_and_wipes_it_three_ways() {
 
     let fresh = phone(&world, 0x52);
     fresh.hand.will_enter(words.clone());
-    let space = || fresh.node.personal().unwrap();
+    let space = || fresh.personal();
     let entered = || *fresh.hand.entered.lock().unwrap();
     let view = || {
         space()
             .kit_view(&*fresh.hand, home_of(&world, home), KitKind::Phrase)
             .unwrap()
     };
-    fresh.node.space().unwrap().hold_kit();
+    fresh.space().hold_kit();
     assert_eq!(view().devices.len(), 1);
     space()
         .remove_by_kit(&*fresh.hand, home_of(&world, home), KitKind::Phrase, 0)
         .unwrap();
     assert_eq!(view().devices.len(), 1);
     assert_eq!(entered(), 1, "the kit entered once for the sitting");
-    assert!(fresh.node.space().unwrap().kit_held());
+    assert!(fresh.space().kit_held());
     let mut kept = Vec::new();
     files(fresh._directory.path(), &mut kept);
     assert!(
@@ -683,43 +570,40 @@ fn a_restores_sitting_takes_the_kit_once_and_wipes_it_three_ways() {
     );
 
     // The screen closed.
-    fresh.node.space().unwrap().forget_kit();
-    assert!(!fresh.node.space().unwrap().kit_held());
+    fresh.space().forget_kit();
+    assert!(!fresh.space().kit_held());
     view();
     assert_eq!(entered(), 2, "entered again, no sitting open");
 
     // The app in the background.
-    fresh.node.space().unwrap().hold_kit();
+    fresh.space().hold_kit();
     view();
     view();
     assert_eq!(entered(), 3);
     fresh.node.foreground(false);
-    assert!(!fresh.node.space().unwrap().kit_held());
+    assert!(!fresh.space().kit_held());
     fresh.node.foreground(true);
 
     // The kit's life over, it is wiped with no call.
-    fresh.node.space().unwrap().hold_kit();
-    fresh.node.space().unwrap().set_kit_life(1_000);
+    fresh.space().hold_kit();
+    fresh.space().set_kit_life(1_000);
     view();
-    assert!(fresh.node.space().unwrap().kit_held());
+    assert!(fresh.space().kit_held());
     std::thread::sleep(std::time::Duration::from_millis(1_500));
-    assert!(
-        !fresh.node.space().unwrap().kit_held(),
-        "wiped at its life's end"
-    );
+    assert!(!fresh.space().kit_held(), "wiped at its life's end");
     view();
     assert_eq!(entered(), 5);
 
     // A kit no space at the home holds is wiped too: the next is entered.
     let other = vos_light::kit::KitSecret::phrase().unwrap();
     fresh.hand.will_enter(other.words().unwrap().to_string());
-    fresh.node.space().unwrap().forget_kit();
-    fresh.node.space().unwrap().hold_kit();
+    fresh.space().forget_kit();
+    fresh.space().hold_kit();
     let refused = space()
         .kit_view(&*fresh.hand, home_of(&world, home), KitKind::Phrase)
         .unwrap_err();
     assert_eq!(refused.why, Why::NoAgentForKit, "{refused:?}");
-    assert!(!fresh.node.space().unwrap().kit_held());
+    assert!(!fresh.space().kit_held());
 
     // A restore opened names its kit's kind to the screen, for its finish.
     fresh.hand.will_enter(words);
@@ -751,7 +635,7 @@ fn a_slow_flow_does_not_extend_the_kits_life() {
 
     let fresh = phone(&world, 0x56);
     fresh.hand.will_enter(words);
-    let space = || fresh.node.space().unwrap();
+    let space = || fresh.space();
     // Every request a round trip of 0.3 s: the kit's view takes seconds.
     world.delay(world::Delays {
         one_way: Duration::from_millis(150),
@@ -760,9 +644,7 @@ fn a_slow_flow_does_not_extend_the_kits_life() {
     let view = || {
         let started = std::time::Instant::now();
         fresh
-            .node
             .personal()
-            .unwrap()
             .kit_view(&*fresh.hand, home_of(&world, home), KitKind::Phrase)
             .unwrap();
         started
@@ -810,10 +692,10 @@ fn a_restore_cut_by_the_kits_life_says_so() {
 
     let fresh = phone(&world, 0x58);
     fresh.hand.will_enter(words);
-    let space = || fresh.node.space().unwrap();
+    let space = || fresh.space();
     let entered = || *fresh.hand.entered.lock().unwrap();
     let restore = || {
-        fresh.node.personal().unwrap().restore(
+        fresh.personal().restore(
             &*fresh.hand,
             Claim {
                 home: home_of(&world, home),
@@ -827,9 +709,7 @@ fn a_restore_cut_by_the_kits_life_says_so() {
     let life = Duration::from_millis(12_000);
     space().set_kit_life(life.as_millis() as u64);
     fresh
-        .node
         .personal()
-        .unwrap()
         .kit_view(&*fresh.hand, home_of(&world, home), KitKind::Phrase)
         .unwrap();
     assert_eq!(entered(), 1);
@@ -907,7 +787,7 @@ fn fourth_pairs(world: &Arc<World>, from: &Held, others: &[&Held], seed: u8) -> 
         from.pair(&fourth, "fourth")
     });
     assert_eq!(opened.device, joined.device);
-    let devices = fourth.node.personal().unwrap().devices().unwrap();
+    let devices = fourth.personal().devices().unwrap();
     assert!(
         devices
             .iter()
@@ -926,22 +806,16 @@ fn fourth_pairs(world: &Arc<World>, from: &Held, others: &[&Held], seed: u8) -> 
 fn a_fourth_phone_pairs_after_a_rotation_and_replacements() {
     let (world, first, second, third) = three_phones(0x61);
     let rotation = first
-        .node
         .personal()
-        .unwrap()
         .rotate_kit(&*first.hand, KitKind::Phrase)
         .unwrap();
     second
-        .node
         .personal()
-        .unwrap()
         .cosign(&*second.hand, rotation.index)
         .unwrap();
     second.hand.will_enter(first.hand.phrase());
     second
-        .node
         .personal()
-        .unwrap()
         .replace_admin(&*second.hand, KitKind::Phrase)
         .unwrap();
     after(policy().kit_delay_ms);
@@ -949,23 +823,11 @@ fn a_fourth_phone_pairs_after_a_rotation_and_replacements() {
         phone.node.sync_personal().unwrap();
     }
     let old = *second.hand.signed.lock().unwrap();
-    second
-        .node
-        .personal()
-        .unwrap()
-        .update(&*second.hand)
-        .unwrap();
+    second.personal().update(&*second.hand).unwrap();
     assert_ne!(Some(second.hand.signed_by()), old, "the new key signs");
-    let offer = third
-        .node
-        .personal()
-        .unwrap()
-        .admin_offer(&*third.hand)
-        .unwrap();
+    let offer = third.personal().admin_offer(&*third.hand).unwrap();
     first
-        .node
         .personal()
-        .unwrap()
         .replace_admin_of(&*first.hand, &offer)
         .unwrap();
     after(policy().probation_ms);
@@ -973,7 +835,7 @@ fn a_fourth_phone_pairs_after_a_rotation_and_replacements() {
         phone.node.sync_personal().unwrap();
     }
     let old = *third.hand.signed.lock().unwrap();
-    third.node.personal().unwrap().update(&*third.hand).unwrap();
+    third.personal().update(&*third.hand).unwrap();
     assert_ne!(Some(third.hand.signed_by()), old, "the new key signs");
     second.node.sync_personal().unwrap();
     fourth_pairs(&world, &first, &[&second, &third], 0x64);
@@ -985,15 +847,11 @@ fn a_fourth_phone_pairs_after_a_rotation_and_replacements() {
 fn a_fourth_phone_pairs_after_a_rotation() {
     let (world, first, second, third) = three_phones(0x81);
     let rotation = second
-        .node
         .personal()
-        .unwrap()
         .rotate_kit(&*second.hand, KitKind::Phrase)
         .unwrap();
     first
-        .node
         .personal()
-        .unwrap()
         .cosign(&*first.hand, rotation.index)
         .unwrap();
     for phone in [&first, &second, &third] {
@@ -1009,9 +867,7 @@ fn a_fourth_phone_pairs_after_an_admin_replacement() {
     let (world, first, second, third) = three_phones(0x91);
     second.hand.will_enter(first.hand.phrase());
     second
-        .node
         .personal()
-        .unwrap()
         .replace_admin(&*second.hand, KitKind::Phrase)
         .unwrap();
     after(policy().kit_delay_ms);
@@ -1033,71 +889,46 @@ fn a_fourth_phone_pairs_after_an_admin_replacement() {
 #[test]
 fn after_a_regroup_the_others_pair_again() {
     let (world, first, second, third) = three_phones(0xa1);
-    let before = first.node.space().unwrap().scope_key(b"notes").unwrap();
-    first
-        .node
-        .personal()
-        .unwrap()
-        .regroup(&*first.hand)
-        .unwrap();
+    let before = first.space().scope_key(b"notes").unwrap();
+    first.personal().regroup(&*first.hand).unwrap();
     after(policy().operation_delay_ms);
-    first.node.personal().unwrap().update(&*first.hand).unwrap();
+    first.personal().update(&*first.hand).unwrap();
     for phone in [&second, &third] {
         let _ = phone.node.sync_personal();
     }
-    let out = third.node.personal().unwrap().devices().unwrap_err();
+    let out = third.personal().devices().unwrap_err();
     assert!(out.detail.contains("NotAdmitted"), "{out:?}");
-    let devices = first.node.personal().unwrap().devices().unwrap();
+    let devices = first.personal().devices().unwrap();
     let standing: Vec<_> = devices.iter().filter(|device| !device.removed).collect();
     assert_eq!(standing.len(), 1, "{devices:?}");
 
-    let old_sync = second.node.space().unwrap().sync_key();
+    let old_sync = second.space().sync_key();
     let (opened, joined) = first.pair(&second, "second");
     assert_eq!(opened.device, joined.device);
-    assert_ne!(
-        second.node.space().unwrap().sync_key(),
-        old_sync,
-        "new keys"
-    );
+    assert_ne!(second.space().sync_key(), old_sync, "new keys");
     let fourth = fourth_pairs(&world, &first, &[&second], 0xa4);
-    let key = first.node.space().unwrap().scope_key(b"notes").unwrap();
+    let key = first.space().scope_key(b"notes").unwrap();
     assert_ne!(key, before, "a new group's keys");
     second.node.sync_personal().unwrap();
     for phone in [&second, &fourth] {
-        assert_eq!(
-            phone.node.space().unwrap().scope_key(b"notes").unwrap(),
-            key
-        );
+        assert_eq!(phone.space().scope_key(b"notes").unwrap(), key);
     }
-    assert_ne!(
-        third.node.space().unwrap().scope_key(b"notes").ok(),
-        Some(key)
-    );
-    let devices = fourth.node.personal().unwrap().devices().unwrap();
+    assert_ne!(third.space().scope_key(b"notes").ok(), Some(key));
+    let devices = fourth.personal().devices().unwrap();
     let standing: Vec<_> = devices.iter().filter(|device| !device.removed).collect();
     assert_eq!(standing.len(), 3, "{devices:?}");
 
     // A device the set holds live scanning its own space's code is
     // refused, and keeps the store and keys it has.
-    let sync = fourth.node.space().unwrap().sync_key();
-    let code = first
-        .node
-        .personal()
-        .unwrap()
-        .pair_offer(&*first.hand)
-        .unwrap();
+    let sync = fourth.space().sync_key();
+    let code = first.personal().pair_offer(&*first.hand).unwrap();
     let refused = fourth
-        .node
         .personal()
-        .unwrap()
         .pair_join(&*fourth.hand, &code.code, "again")
         .unwrap_err();
     assert!(refused.why == Why::InSetAlready, "{refused:?}");
-    assert_eq!(fourth.node.space().unwrap().sync_key(), sync);
-    assert_eq!(
-        fourth.node.space().unwrap().scope_key(b"notes").unwrap(),
-        key
-    );
+    assert_eq!(fourth.space().sync_key(), sync);
+    assert_eq!(fourth.space().scope_key(b"notes").unwrap(), key);
 }
 
 /// A space the first phone enrolls in after its claim: recorded in the
@@ -1117,20 +948,16 @@ fn a_space_enrolled_after_the_claim_is_offered_and_revoked() {
         (1, 1),
         "the club offered"
     );
-    let owed = first.node.space().unwrap().memberships().unwrap();
+    let owed = first.space().memberships().unwrap();
     first
-        .node
         .personal()
-        .unwrap()
         .enroll_device(&*first.hand, owed[0].clone())
         .unwrap();
     let theirs = second.enroll();
     assert!(in_club(&world, &theirs));
-    let confirming = second.node.space().unwrap().memberships().unwrap();
+    let confirming = second.space().memberships().unwrap();
     second
-        .node
         .personal()
-        .unwrap()
         .confirm_device(&*second.hand, confirming[0].clone())
         .unwrap();
 
@@ -1138,28 +965,10 @@ fn a_space_enrolled_after_the_claim_is_offered_and_revoked() {
     for phone in [&first, &second] {
         phone.node.sync_personal().unwrap();
     }
-    second
-        .node
-        .personal()
-        .unwrap()
-        .remove(&*second.hand, 0)
-        .unwrap();
+    second.personal().remove(&*second.hand, 0).unwrap();
     after(policy().operation_delay_ms);
-    second
-        .node
-        .personal()
-        .unwrap()
-        .update(&*second.hand)
-        .unwrap();
-    assert_eq!(
-        second
-            .node
-            .personal()
-            .unwrap()
-            .revoke(&*second.hand, 0)
-            .unwrap(),
-        1
-    );
+    second.personal().update(&*second.hand).unwrap();
+    assert_eq!(second.personal().revoke(&*second.hand, 0).unwrap(), 1);
     assert!(!in_club(&world, &member), "the first's leaf revoked");
     assert!(in_club(&world, &theirs));
 }
@@ -1372,37 +1181,21 @@ fn a_restore_cancelled_by_alive_is_opened_anew() {
         label: "new phone".into(),
     };
     let first = fresh
-        .node
         .personal()
-        .unwrap()
         .restore(&*fresh.hand, restore.clone(), KitKind::Phrase)
         .unwrap();
     // The phone thought lost answers `alive`.
     lost.node.sync_personal().unwrap();
     drop(lost);
     after(policy().kit_delay_ms);
-    assert!(
-        fresh
-            .node
-            .personal()
-            .unwrap()
-            .restored(&*fresh.hand)
-            .is_err()
-    );
+    assert!(fresh.personal().restored(&*fresh.hand).is_err());
     let second = fresh
-        .node
         .personal()
-        .unwrap()
         .restore(&*fresh.hand, restore, KitKind::Phrase)
         .unwrap();
     assert!(second.index > first.index, "a new restore");
     after(policy().kit_delay_ms);
-    let restored = fresh
-        .node
-        .personal()
-        .unwrap()
-        .restored(&*fresh.hand)
-        .unwrap();
+    let restored = fresh.personal().restored(&*fresh.hand).unwrap();
     assert_eq!(restored.agent, claimed.agent);
 }
 
@@ -1418,28 +1211,22 @@ fn a_move_cut_short_after_its_leave_claims_again() {
     let elsewhere = world.home(ELSEWHERE, 3, 2);
     let phone = phone(&world, 0xf1);
     phone.claim(&world, home, KitKind::Phrase, "phone");
-    phone.node.space().unwrap().set_wait(3_000);
+    phone.space().set_wait(3_000);
     let to = home_of(&world, elsewhere);
     world.trace_from_now(phone.tag);
     world.kill(phone.tag, claim, 1, common::world::Death::Before);
     let cut = phone
-        .node
         .personal()
-        .unwrap()
         .move_home(&*phone.hand, to.clone(), KitKind::Phrase);
     assert!(world.died(phone.tag), "{cut:?}");
     let phone = phone.restart(&world);
-    assert!(!phone.node.space().unwrap().grouped(), "the old space left");
+    assert!(!phone.space().grouped(), "the old space left");
     let moved = phone
-        .node
         .personal()
-        .unwrap()
         .move_home(&*phone.hand, to.clone(), KitKind::Phrase)
         .unwrap();
     let again = phone
-        .node
         .personal()
-        .unwrap()
         .move_home(&*phone.hand, to, KitKind::Phrase)
         .unwrap_err();
     assert_eq!(again.why, Why::AtThatHome, "{again:?}");
@@ -1464,39 +1251,29 @@ fn a_device_a_move_left_pairs_again_at_the_new_home() {
     for phone in [&first, &second] {
         phone.node.sync_personal().unwrap();
     }
-    assert_eq!(
-        second.node.space().unwrap().recorded(0),
-        1,
-        "the first's book"
-    );
+    assert_eq!(second.space().recorded(0), 1, "the first's book");
     let moved = first
-        .node
         .personal()
-        .unwrap()
         .move_home(&*first.hand, home_of(&world, elsewhere), KitKind::Phrase)
         .unwrap();
     assert_eq!(moved.device, 0);
-    let alone = first.node.personal().unwrap().devices().unwrap();
+    let alone = first.personal().devices().unwrap();
     assert_eq!(alone.iter().filter(|device| !device.removed).count(), 1);
 
-    let old_sync = second.node.space().unwrap().sync_key();
+    let old_sync = second.space().sync_key();
     let (opened, joined) = first.pair(&second, "second phone");
     assert_eq!((opened.device, joined.device), (1, 1));
     assert_eq!((opened.memberships, joined.memberships), (1, 1));
-    assert_ne!(
-        second.node.space().unwrap().sync_key(),
-        old_sync,
-        "new keys"
-    );
-    let devices = second.node.personal().unwrap().devices().unwrap();
+    assert_ne!(second.space().sync_key(), old_sync, "new keys");
+    let devices = second.personal().devices().unwrap();
     assert_eq!(
         devices.iter().filter(|device| !device.removed).count(),
         2,
         "{devices:?}"
     );
     assert!(devices.iter().any(|device| device.me && !device.removed));
-    let owed = first.node.space().unwrap().memberships().unwrap();
-    let personal = first.node.personal().unwrap();
+    let owed = first.space().memberships().unwrap();
+    let personal = first.personal();
     personal
         .enroll_device(&*first.hand, owed[0].clone())
         .unwrap();
@@ -1505,7 +1282,7 @@ fn a_device_a_move_left_pairs_again_at_the_new_home() {
         phone.node.sync_personal().unwrap();
     }
     for phone in [&first, &second] {
-        let space = phone.node.space().unwrap();
+        let space = phone.space();
         assert_eq!(space.recorded(0), 1, "the first's book at the new home");
         assert_eq!(space.recorded(1), 1, "the second's book at the new home");
     }
@@ -1544,7 +1321,7 @@ fn an_enrollment_naming_the_home_takes_none_of_its_routes() {
     enroll(2).unwrap();
     phone.node.opt_out(HOME, true).unwrap();
     // The open claim's key-signed calls to the home stay on its onion.
-    let personal = phone.node.space().unwrap();
+    let personal = phone.space();
     assert_eq!(
         personal.home_route(vos_light::route::Purpose::Member),
         Some(vos_light::route::Route::Onion)

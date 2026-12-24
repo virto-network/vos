@@ -160,6 +160,16 @@ impl Held {
         }
     }
 
+    /// Its personal space, for one flow.
+    pub fn personal(&self) -> vos_facility::node::Personal<'_> {
+        self.node.personal().unwrap()
+    }
+
+    /// Its personal space, read or driven outside a flow.
+    pub fn space(&self) -> &Arc<vos_facility::personal::Space> {
+        self.node.space().unwrap()
+    }
+
     /// Enrolled in the world's one space (the club) by its s4 session:
     /// its member.
     pub fn enroll(&self) -> [u8; 32] {
@@ -196,9 +206,7 @@ impl Held {
         kit: KitKind,
         label: &str,
     ) -> vos_facility::personal::Claimed {
-        self.node
-            .personal()
-            .unwrap()
+        self.personal()
             .claim(
                 &*self.hand,
                 Claim {
@@ -219,21 +227,13 @@ impl Held {
         vos_facility::personal::Paired,
         vos_facility::personal::Paired,
     ) {
-        let code = self
-            .node
-            .personal()
-            .unwrap()
-            .pair_offer(&*self.hand)
-            .unwrap();
+        let code = self.personal().pair_offer(&*self.hand).unwrap();
         assert!(code.expires_ms > wall());
         std::thread::scope(|scope| {
-            let opener = scope.spawn(|| self.node.personal().unwrap().pair_await(&*self.hand));
-            let joined =
-                joiner
-                    .node
-                    .personal()
-                    .unwrap()
-                    .pair_join(&*joiner.hand, &code.code, label);
+            let opener = scope.spawn(|| self.personal().pair_await(&*self.hand));
+            let joined = joiner
+                .personal()
+                .pair_join(&*joiner.hand, &code.code, label);
             // The opener's refusal first: the joiner's is its wait running out.
             let opened = opener.join().unwrap().unwrap();
             (opened, joined.unwrap())
