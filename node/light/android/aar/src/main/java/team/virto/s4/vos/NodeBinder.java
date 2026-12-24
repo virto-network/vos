@@ -67,8 +67,11 @@ final class NodeBinder extends IVosNode.Stub {
   @Override
   public long open(Gateway gateway, Refusal refused) {
     long session = VosNode.nativeOpenSession(gateway, refused);
-    if (session != 0) {
-      opened(session);
+    if (session != 0 && !opened(session)) {
+      VosNode.nativeClose(session);
+      refused.code = ErrorCode.NO_SESSION;
+      refused.message = "the app let go of the facility as this session opened";
+      return 0;
     }
     return session;
   }
@@ -154,13 +157,14 @@ final class NodeBinder extends IVosNode.Stub {
     return VosNode.nativeClearnet(hostKey, refused);
   }
 
-  /** The session {@code session} opened by the calling process, closed with its token. */
-  private void opened(long session) {
+  /**
+   * The session {@code session} opened by the calling process, closed with its token: false when
+   * that was released meanwhile, and nothing would close it.
+   */
+  private boolean opened(long session) {
     synchronized (held) {
-      IBinder token = tokens.get(Binder.getCallingPid());
-      if (token != null && held.containsKey(token)) {
-        held.get(token).add(session);
-      }
+      Set<Long> sessions = held.get(tokens.get(Binder.getCallingPid()));
+      return sessions != null && sessions.add(session);
     }
   }
 
@@ -182,6 +186,7 @@ final class NodeBinder extends IVosNode.Stub {
     if (sessions == null || sessions.isEmpty()) {
       return;
     }
+    grants.keySet().removeAll(sessions);
     long[] closing = new long[sessions.size()];
     int at = 0;
     for (long session : sessions) {
