@@ -18,8 +18,8 @@ use crate::{Code, Refusal};
 /// The interface's AIDL source root, beside this crate.
 pub const AIDL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/aar/src/main/aidl");
 
-/// A device's label, at most this many bytes (`vos_device_book::wire::LABEL_BYTES`).
-pub const MAX_LABEL: usize = 64;
+/// A device's label, at most this many bytes: the device book's own limit.
+pub const MAX_LABEL: usize = vos_device_book::wire::LABEL_BYTES;
 
 byte_enum! {
     package "team.virto.vos.personal";
