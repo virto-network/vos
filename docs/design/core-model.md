@@ -99,7 +99,7 @@ every host call natively.
 ### 6.2 The chip framework
 
 ```rust
-#[chip(role = LedgerRole)]
+#[chip]
 pub struct Ledger {
     owner: Datum<PrincipalId>,                    // Linear, one row
     accounts: CommittedMap<AccountId, Account>,   // Linear, committed: attestable reads
@@ -110,9 +110,9 @@ impl Ledger {
     #[msg]                                   // query: any replica, applied state
     async fn balance(&self, ctx: &Query<Self>, id: AccountId) -> u64 { /* ... */ }
 
-    #[msg(role = LedgerRole::Member)]        // command: through the log, atomic
+    #[msg(role = "member")]                  // command: through the log, atomic
     async fn transfer(&mut self, ctx: &mut Command<Self>, req: Transfer) -> Result<Receipt, Error> {
-        let fee = ctx.call(FEES, Quote(req.amount)).await?; // same agent: nested
+        let fee = ctx.call(FEES, Quote { amount: req.amount }).await?; // same agent: nested
         /* ... */
     }
 
@@ -125,11 +125,12 @@ impl Ledger {
 ```
 
 - Handlers are `async fn`s on `&self` (a query) or `&mut self` (a
-  command). `#[msg(role = ...)]` names the role a caller needs, checked by
-  the agent before dispatch; `#[msg(linearizable)]` makes a query read
-  after a Raft read index; `#[msg(merge)]` marks a merge handler (§9.4).
-  `#[messages]` generates a module with a type per handler
-  (`ledger::Transfer`), sent to a `Ref<Ledger>`.
+  command). `#[msg(role = "...")]` names the role a caller needs, checked by
+  the agent before dispatch: an install maps each name to a number, and
+  one that leaves a name unmapped is refused; `#[msg(linearizable)]` makes
+  a query read after a Raft read index; `#[msg(merge)]` marks a merge
+  handler (§9.4). `#[messages]` generates the module `msg`, a type per
+  handler (`ledger::msg::Transfer`), sent to a `Ref<Ledger>`.
 - **The context is the chip's whole ABI,** typed per handler kind so a
   query cannot reach a mutating operation: `Query<A>` (`caller`, `me`,
   `myself`, `now`, `random`, `log`, `call` to a query of the same agent);
