@@ -151,7 +151,7 @@ final class DevicesScreen extends Screen {
                     + " Open the kit's screen, read the devices with the kit, then uphold or drop"
                     + " it there."));
         into.addView(
-            button("Resolve it with the kit", v -> app.open(new RestoreScreen(app, true))));
+            button("Resolve it with the kit", v -> app.open(new KitScreen(app))));
       } else if (notice.contested && notice.cannotResolve) {
         into.addView(
             text(
@@ -203,9 +203,7 @@ final class DevicesScreen extends Screen {
                       app.run(
                           enroll ? "Enrolling the device…" : "Confirming…",
                           (personal, prompts, refused) ->
-                              (enroll
-                                      ? personal.enrollDevice(membership, prompts, refused)
-                                      : personal.confirmDevice(membership, prompts, refused))
+                              finish(personal, membership, prompts, refused)
                                   ? Boolean.TRUE
                                   : null,
                           done -> reload())),
@@ -248,14 +246,7 @@ final class DevicesScreen extends Screen {
         button(
             "Commit now",
             v ->
-                app.run(
-                    "Committing: removals carried, this phone's leaf updated…",
-                    (personal, prompts, refused) ->
-                        personal.update(prompts, refused) ? Boolean.TRUE : null,
-                    done -> {
-                      app.say("Committed.");
-                      reload();
-                    })));
+                commit("Committing: removals carried, this phone's leaf updated…", this::reload)));
   }
 
   // ----- the admin key's calls -----

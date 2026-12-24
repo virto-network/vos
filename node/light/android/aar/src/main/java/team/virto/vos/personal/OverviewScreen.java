@@ -254,13 +254,7 @@ final class OverviewScreen extends Screen {
    */
   private void commit(boolean revoking) {
     if (!revoking) {
-      app.run(
-          "Committing: the kit sealed again…",
-          (personal, prompts, refused) -> personal.update(prompts, refused) ? Boolean.TRUE : null,
-          done -> {
-            app.say("Committed.");
-            reload();
-          });
+      commit("Committing: the kit sealed again…", this::reload);
       return;
     }
     app.run(
