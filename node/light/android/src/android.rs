@@ -675,7 +675,7 @@ natives! {
         Ok(revoked as jint)
     }
 
-    /// The restore screen's sitting opened: the kit its flows enter held.
+    /// A kit screen's sitting opened: the kit its flows enter held.
     quiet fn nativeKitHold() -> (), |_env, node| {
         if let Ok(space) = node.space() {
             space.hold_kit();

@@ -70,7 +70,7 @@ public final class PersonalActivity extends Activity {
   private Runnable cancelling;
   /** The same cancel, sent when the activity goes while the operation runs. */
   private Runnable cancelOnDestroy;
-  /** Whether the restore screen's sitting is open in {@code :vos}. */
+  /** Whether a screen that takes the kit has its sitting open in {@code :vos}. */
   private boolean sitting;
   /** Whether the activity was started before: a start after it is a return to the app. */
   private boolean restarted;
@@ -253,7 +253,7 @@ public final class PersonalActivity extends Activity {
   }
 
   /**
-   * The restore screen's sitting opened in {@code :vos}: the kit its flows enter held there for
+   * A sitting opened in {@code :vos} for the kit's screens: the kit their flows enter held there for
    * the next, until {@link #forgetKit}, this process's death, or ten minutes after its entry.
    */
   void holdKit() {

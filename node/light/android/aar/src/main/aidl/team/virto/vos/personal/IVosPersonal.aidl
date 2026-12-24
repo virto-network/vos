@@ -184,10 +184,11 @@ interface IVosPersonal {
             out Refused refused);
 
     /**
-     * The restore screen's sitting opened: the kit entered in its flows (`restore`, `kitView`,
-     * `removeByKit`, `resolveByKit`, `restored`) is held in this process for the next of them, at
-     * most ten minutes from its entry, zeroized at `kitForget`, when `token`'s process dies, when
-     * the app goes to the background and at its time; never written or logged, never handed back.
+     * The sitting of a screen that takes the kit opened: the kit entered in its flows (`restore`,
+     * `kitView`, `removeByKit`, `resolveByKit`, `restored`) is held in this process for the next of
+     * them, at most ten minutes from its entry, zeroized at `kitForget`, when `token`'s process
+     * dies, when the app goes to the background and at its time; never written or logged, never
+     * handed back.
      */
     void kitHold(IBinder token);
 

@@ -128,7 +128,7 @@ reads none of it.
 | E29 | An admin key is replaced on the kit's or another seasoned device's signature; the new key's 72 h probation stands either way. |
 | E30 | No C tor in the product, its tooling or its demo: the gateway hosts its onion with arti in process. |
 | E31 | The claim asks the home's terms and an agent first, then shows the kit; a home that refuses after the kit was shown voids it and new words are shown. |
-| E32 | A kit entered on the restore screen is held in `:vos` for that screen's flows, wiped at the screen's close, at backgrounding, and ten minutes after entry. |
+| E32 | A kit entered on a screen that takes it is held in `:vos` for that screen's flows, wiped at the screen's close, at backgrounding, and ten minutes after entry. |
 | E33 | "Paired", "Committed" and "Restored" show at the first complete follow; the remaining follows run in the background. |
 | E34 | A phone may leave by itself: it removes itself and the other devices commit (§3.5, rule 10). |
 | E35 | A reconnect s4 makes by itself keeps the replaced session's grant; the new facility session still starts knowing nothing. |
@@ -886,10 +886,10 @@ others to commit.
   kit lost the personal space is gone (D2).
 - **Kit rotation:** a new kit and `R`, the old `R2` deleted, the envelopes
   re-sealed; at once with two seasoned devices, else pending 72 h.
-- **On the phone** [E32] (`personal::Sitting`): the restore screen holds
-  the kit in `:vos` for one sitting, whose ends, and what is wiped at them,
-  are `node/light/SECURITY.md`'s ("The recovery kit and `R`"); a flow past
-  them ends at its next prompt (`Why::KitLapsed`, `Why::SittingClosed`). A
+- **On the phone** [E32] (`personal::sitting`): a screen that takes the
+  kit holds it in `:vos` for one sitting, whose ends, and what is wiped at
+  them, are `node/light/SECURITY.md`'s ("The recovery kit and `R`"); a flow
+  past them ends at its next prompt (`Why::KitLapsed`, `Why::SittingClosed`). A
   new kit not written down ends the flow (`Why::KitNotWritten`).
 
 **What the control log shows the operators:** the device count and

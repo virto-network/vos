@@ -27,7 +27,7 @@ final class PersonalBinder extends IVosPersonal.Stub {
   private final VosNode node;
   /** The personal space's screens, told each pass's end; null: none. */
   private volatile IVosWatcher watcher;
-  /** The token of the UI whose restore screen holds the kit, watched for its death. */
+  /** The token of the UI whose screen has the kit's sitting open, watched for its death. */
   private IBinder sitting;
   private final IBinder.DeathRecipient sittingDied = VosNode::nativeKitForget;
 
