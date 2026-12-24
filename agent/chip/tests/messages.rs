@@ -33,7 +33,7 @@ mod bank {
 
     #[chip]
     pub struct Bank {
-        total: Cell<u64>,
+        total: Datum<u64>,
     }
 
     impl Bank {
@@ -96,7 +96,7 @@ mod shop {
 
     #[chip]
     pub struct Shop {
-        orders: Cell<u64>,
+        orders: Datum<u64>,
     }
 
     #[messages]

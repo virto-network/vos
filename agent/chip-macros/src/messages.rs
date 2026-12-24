@@ -474,7 +474,7 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
             return Err(Error::new(
                 method.sig.ident.span(),
                 "a chip has no `new()`: a new instance's struct is its handles, unbound, \
-                 and its first values are rows a handler writes (a `Cell` for one value)",
+                 and its first values are rows a handler writes (a `Datum` for one value)",
             ));
         }
         let marker = method

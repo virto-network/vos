@@ -28,7 +28,7 @@
 //!   claims nothing: one nullifier takes at most one agent a delay, however
 //!   quickly its device leaves.
 //!
-//! The chip's state is its tables and cells, so a later version adds
+//! The chip's state is its tables and datums, so a later version adds
 //! tables beside these.
 
 pub mod wire;
@@ -65,8 +65,8 @@ pub struct Homes {
     nullifiers: Table<[u8; 32], u32>,
     /// Each kit entry's index's agent.
     kits: Table<[u8; 32], u32>,
-    terms: Cell<Terms>,
-    counts: Cell<Counts>,
+    terms: Datum<Terms>,
+    counts: Datum<Counts>,
     /// Each spent nullifier's lapse: it claims nothing before then.
     spent: Table<[u8; 32], u64>,
     /// The spent nullifiers by their lapse, earliest first.

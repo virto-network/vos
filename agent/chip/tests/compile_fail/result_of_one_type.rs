@@ -9,7 +9,7 @@ type Result<T> = core::result::Result<T, CounterError>;
 
 #[chip]
 pub struct Counter {
-    value: Cell<u64>,
+    value: Datum<u64>,
 }
 
 #[messages]

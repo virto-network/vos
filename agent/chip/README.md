@@ -13,7 +13,7 @@ use vos_chip::prelude::*;
 
 #[chip]
 pub struct Counter {
-    count: Cell<u64>,
+    count: Datum<u64>,
 }
 
 #[messages]
@@ -44,7 +44,7 @@ hold more than a program's memory.
 #[chip]
 pub struct Shop {
     /// One value.
-    total: Cell<u64>,
+    total: Datum<u64>,
     /// Rows by key. `Ordered` keeps them in key order: here each seller's
     /// sales, by time.
     sales: Table<(u32, u64), Sale, Ordered>,
@@ -57,6 +57,8 @@ for (time, sale) in self.sales.prefix(&seller).after(&yesterday) {
 }
 ```
 
+- **A `Datum` is one value,** as the word is the singular of data: `get`,
+  `set` or `update` it.
 - **A table is hashed unless it says `Ordered`:** its rows are found by
   key, and `iter()` gives them in no useful order. `prefix` is an ordered
   table's.

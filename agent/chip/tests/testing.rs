@@ -17,7 +17,7 @@ mod till {
 
     #[chip]
     pub struct Till {
-        pub total: Cell<u64>,
+        pub total: Datum<u64>,
         pub sales: Table<u64, String, Ordered>,
     }
 
@@ -83,7 +83,7 @@ mod desk {
 
     #[chip]
     pub struct Desk {
-        asked: Cell<u64>,
+        asked: Datum<u64>,
     }
 
     #[messages]

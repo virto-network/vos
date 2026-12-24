@@ -1,10 +1,10 @@
 //! `#[chip]`: the state struct's fields, each a handle on rows (a table,
-//! a cell, a committed map or a merge field) bound to the tag its name
+//! a datum, a committed map or a merge field) bound to the tag its name
 //! derives, the struct of unbound handles a new state starts from, and the
 //! view an attestable `&self` method reads: `<Chip>View`, its committed
 //! maps alone, each a [`ServedMap`](vos_chip::table::ServedMap) of the same
 //! keys, values and transform, answering from the rows served at a
-//! window's cut. Its tables and cells are not in it, so a method that
+//! window's cut. Its tables and datums are not in it, so a method that
 //! reads one does not compile.
 //!
 //! A field that is no handle is refused: a value kept in the struct would
@@ -95,14 +95,14 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks, mut refused: Refuse
         field.attrs = kept;
         if !(explicit
             || is_named(&field.ty, "Table")
-            || is_named(&field.ty, "Cell")
+            || is_named(&field.ty, "Datum")
             || is_named(&field.ty, "CommittedMap")
             || is_merge_field(&field.ty))
         {
             refused.add(Error::new(
                 field.ty.span(),
-                "a chip's state is its rows: a single value is a `Cell<T>`, and every field \
-                 a `Table`, a `Cell`, a `CommittedMap` or a merge field (`crdt::...`)",
+                "a chip's state is its rows: a single value is a `Datum<T>`, and every field \
+                 a `Table`, a `Datum`, a `CommittedMap` or a merge field (`crdt::...`)",
             ));
             continue;
         }

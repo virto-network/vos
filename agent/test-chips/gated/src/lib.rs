@@ -5,7 +5,7 @@ use vos_chip::prelude::*;
 
 #[chip(known_keys, onion_only)]
 pub struct Gated {
-    count: Cell<u64>,
+    count: Datum<u64>,
     /// The keys ingress admits to create a session.
     admitted: Table<[u8; 32], ()>,
 }

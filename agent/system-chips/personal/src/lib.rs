@@ -123,7 +123,7 @@ pub struct Personal {
     /// A kit rotation's or a restore's `R2`, from its evidence, until it
     /// matures: served to no read.
     deposits: Table<u64, [u8; 32]>,
-    recovery: Cell<Recovery>,
+    recovery: Datum<Recovery>,
     /// Each device's latest call, in batch time.
     seen: Table<DeviceId, u64>,
     /// Each device's last logged `alive`: its time and its log index.
@@ -135,18 +135,18 @@ pub struct Personal {
     /// Each admin call's evidence: its log index by the call's.
     evidenced: Table<u64, u64>,
     log: Table<u64, Entry, Ordered>,
-    head: Cell<Head>,
+    head: Datum<Head>,
     /// The index after the last admin call logged: no admin call names a
     /// place before it.
-    floor: Cell<u64>,
-    group: Cell<Group>,
-    lease: Cell<Lease>,
-    policy: Cell<Policy>,
-    usage: Cell<Usage>,
+    floor: Datum<u64>,
+    group: Datum<Group>,
+    lease: Datum<Lease>,
+    policy: Datum<Policy>,
+    usage: Datum<Usage>,
     shares: Table<DeviceId, Share>,
     kit: Table<u8, KitEntry>,
     /// `R2`, served to no read.
-    secrets: Cell<[u8; 32]>,
+    secrets: Datum<[u8; 32]>,
     /// Each scope's last position.
     scopes: Table<Scope, u64>,
     envelopes: Table<(Scope, u64), Stored, Ordered>,
@@ -165,7 +165,7 @@ pub struct Personal {
     /// Open slots by their expiry.
     closing: Table<(u64, Scope), (), Ordered>,
     /// The home's `Homes` that claimed the agent: its agent and instance.
-    home: Cell<(AgentId, Ref<home::Homes>)>,
+    home: Datum<(AgentId, Ref<home::Homes>)>,
     /// Each device's latest resolution of a contest, by the contest's
     /// lower operation: its call's log index. It counts in `resolutions`
     /// once its evidence is posted, and a later one replaces it.

@@ -101,7 +101,7 @@ every host call natively.
 ```rust
 #[chip(role = LedgerRole)]
 pub struct Ledger {
-    owner: Cell<PrincipalId>,                     // Linear, one row
+    owner: Datum<PrincipalId>,                    // Linear, one row
     accounts: CommittedMap<AccountId, Account>,   // Linear, committed: attestable reads
 }
 
@@ -390,7 +390,7 @@ a version it has seen (read-your-writes through followers); at most
 ### 9.1 Lanes per field
 
 **State is rows; the struct holds handles only** (`vos_chip::table`):
-every field is a `Table`, a `Cell<T>` (a one-row table), a `CommittedMap`
+every field is a `Table`, a `Datum<T>` (a one-row table), a `CommittedMap`
 or a merge field (`crdt::GSet`, `Set`, `Map`); `#[chip]` refuses any other.
 A new instance has no rows.
 
@@ -577,7 +577,7 @@ batch switches to it.
 - **Private inputs:** its arguments and, for `&self`, a served witness (the
   rows read, a multiproof against the agent root at the window's cut, the
   representative's root and salt, the path to the space root), inline in
-  the `Resume` input. Tables and cells have no root, so the macro refuses
+  the `Resume` input. Tables and datums have no root, so the macro refuses
   them.
 - **Public output:** the statement (program id, space, `#[public]`
   arguments, output, the roots read; `proving.md` §3.6).

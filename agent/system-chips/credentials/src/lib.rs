@@ -204,27 +204,27 @@ mod reference {
 #[chip(credentials)]
 pub struct Credentials {
     /// The space's handle, 32 bytes its founder drew; unset until `found`.
-    handle: Cell<Digest>,
+    handle: Datum<Digest>,
     /// The lowest slot never used.
-    next: Cell<u64>,
+    next: Datum<u64>,
     /// The members enrolled.
-    count: Cell<u64>,
+    count: Datum<u64>,
     slots: Table<Digest, u32>,
     nodes: Table<(u8, u32), Digest>,
     free: Table<u32, (), Ordered>,
     invites: Table<Digest, u64>,
-    ring: Cell<Ring>,
-    opening: Cell<Opening>,
+    ring: Datum<Ring>,
+    opening: Datum<Opening>,
     persons: Table<u32, Person>,
     owners: Table<Digest, u32>,
     /// Each owner digest an enrollment named, its person's, until its
     /// confirmation or, past the time kept with it, another enrollment.
     pending: Table<Digest, (u32, u64)>,
     devices: Table<Digest, u32>,
-    people: Cell<u32>,
-    onions: Cell<Vec<Onion>>,
+    people: Datum<u32>,
+    onions: Datum<Vec<Onion>>,
     /// The tree's writes, the feed's length.
-    changed: Cell<u64>,
+    changed: Datum<u64>,
     changes: Table<u64, Change, Ordered>,
     /// Each root a write left → the last write that left it.
     roots: Table<Digest, u64>,

@@ -4,7 +4,7 @@ type Ctx = Command<Counter>;
 
 #[chip]
 pub struct Counter {
-    value: Cell<u64>,
+    value: Datum<u64>,
 }
 
 /// A handler's context is known by its type's name.

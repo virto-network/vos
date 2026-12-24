@@ -1,4 +1,4 @@
-error: a chip's state is its rows: a single value is a `Cell<T>`, and every field a `Table`, a `Cell`, a `CommittedMap` or a merge field (`crdt::...`)
+error: a chip's state is its rows: a single value is a `Datum<T>`, and every field a `Table`, a `Datum`, a `CommittedMap` or a merge field (`crdt::...`)
  --> tests/compile_fail/plain_field.rs:7:12
   |
 7 |     value: u64,

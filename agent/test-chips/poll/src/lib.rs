@@ -14,7 +14,7 @@ pub enum PollError {
 #[chip]
 pub struct Poll {
     votes: Table<u8, u32>,
-    logins: Cell<u64>,
+    logins: Datum<u64>,
 }
 
 #[messages]

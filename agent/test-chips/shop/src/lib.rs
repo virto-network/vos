@@ -14,7 +14,7 @@ const RISK: Ref<Counter> = Ref::new(InstanceId(1));
 
 #[chip(heap = 4 << 20)]
 pub struct Shop {
-    sales: Cell<u64>,
+    sales: Datum<u64>,
     /// Orders by id, their amounts: what workflows record in sections.
     orders: Table<u64, u64>,
 }

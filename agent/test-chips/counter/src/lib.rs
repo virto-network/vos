@@ -1,4 +1,4 @@
-//! A counter: a cell, queries, one linearizable, and a command that
+//! A counter: a datum, queries, one linearizable, and a command that
 //! can fail; a committed map; and probes of the agent's enforcement.
 
 use vos_chip::abi::Rows;
@@ -37,7 +37,7 @@ fn unserved_call() -> u64 {
 
 #[chip]
 pub struct Counter {
-    value: Cell<u64>,
+    value: Datum<u64>,
     blobs: Table<u32, Vec<u8>>,
     entries: CommittedMap<u64, u64>,
 }

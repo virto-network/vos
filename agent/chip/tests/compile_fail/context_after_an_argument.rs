@@ -2,7 +2,7 @@ use vos_chip::prelude::*;
 
 #[chip]
 pub struct Counter {
-    value: Cell<u64>,
+    value: Datum<u64>,
 }
 
 /// A handler's context comes before its arguments.
