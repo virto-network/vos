@@ -16,7 +16,6 @@ import java.util.HashSet;
 import java.util.Set;
 import team.virto.vos.R;
 import team.virto.vos.personal.Notice;
-import team.virto.vos.personal.Pending;
 import team.virto.vos.personal.PersonalActivity;
 import team.virto.vos.personal.Synced;
 import team.virto.vos.personal.Words;
@@ -151,47 +150,11 @@ final class Notices {
 
   /** A notice's notification, opening the personal space's screens. */
   private static Notification notification(Context context, Notice notice) {
-    // An alarm in its own words; an operation's kind as the notification channel words it, who
-    // signed it after.
-    String text =
-        notice.pending == Pending.ALARM
-            ? Words.notice(notice)
-            : context.getString(text(notice.pending)) + Words.signer(notice);
+    String text = Words.notification(notice);
     return builder(context, 0, new Intent(context, PersonalActivity.class))
         .setContentTitle(context.getString(R.string.vos_pending_title))
         .setContentText(text)
         .setStyle(new Notification.BigTextStyle().bigText(text))
         .build();
-  }
-
-  private static int text(byte pending) {
-    switch (pending) {
-      case Pending.ADD:
-        return R.string.vos_pending_add;
-      case Pending.REMOVE:
-        return R.string.vos_pending_remove;
-      case Pending.REPLACE:
-        return R.string.vos_pending_replace;
-      case Pending.ROTATE:
-        return R.string.vos_pending_rotate;
-      case Pending.REGROUP:
-        return R.string.vos_pending_regroup;
-      case Pending.RESTORE:
-        return R.string.vos_pending_restore;
-      case Pending.RESTORING:
-        return R.string.vos_pending_restoring;
-      case Pending.REMOVED:
-        return R.string.vos_pending_removed;
-      case Pending.STUCK:
-        return R.string.vos_pending_stuck;
-      case Pending.COMMIT:
-        return R.string.vos_pending_commit;
-      case Pending.RESEAL:
-        return R.string.vos_pending_reseal;
-      case Pending.UNFINISHED:
-        return R.string.vos_pending_unfinished;
-      default:
-        return R.string.vos_pending_alarm;
-    }
   }
 }

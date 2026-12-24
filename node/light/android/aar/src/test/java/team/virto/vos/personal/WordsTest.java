@@ -48,6 +48,9 @@ public final class WordsTest {
         "A device is being removed (by the kit: if you did not sign it, rotate your kit, and veto"
             + " it while you can)",
         Words.notice(notice));
+    assertEquals(Words.notice(notice), Words.notification(notice));
+    notice.byKit = false;
+    assertTrue(Words.notification(notice).endsWith("). Veto it if you did not ask for it."));
     Notice alarm = new Notice();
     alarm.pending = Pending.ALARM;
     alarm.alarm = Alarm.CANNOT_FOLLOW;

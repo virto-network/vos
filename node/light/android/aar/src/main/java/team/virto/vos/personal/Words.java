@@ -102,7 +102,7 @@ public final class Words {
   }
 
   /** What an operation open, or a notice, is. */
-  public static String pending(byte pending) {
+  private static String pending(byte pending) {
     switch (pending) {
       case Pending.ADD:
         return "A device is being added";
@@ -122,7 +122,8 @@ public final class Words {
       case Pending.REMOVED:
         return "This device was removed";
       case Pending.STUCK:
-        return "This device cannot follow the others: remove it from another, then pair it again";
+        return "This device cannot follow the others: remove it from another, then pair it again,"
+            + " or regroup on it";
       case Pending.COMMIT:
         return "A removed device still holds your keys until you commit: commit now";
       case Pending.RESEAL:
@@ -140,6 +141,12 @@ public final class Words {
       return alarm(notice.alarm, notice.index) + remedy(notice.remedy);
     }
     return pending(notice.pending) + signer(notice);
+  }
+
+  /** The same in a notification, which has no veto beside it: an operation's says to. */
+  public static String notification(Notice notice) {
+    boolean vetoes = notice.pending <= Pending.RESTORE && !notice.byKit;
+    return notice(notice) + (vetoes ? ". Veto it if you did not ask for it." : "");
   }
 
   /**
@@ -235,7 +242,7 @@ public final class Words {
   private static final long CLOCK_MARGIN = MINUTE;
 
   /** Who signed an operation's notice, and whether it is contested; nothing for other kinds. */
-  public static String signer(Notice notice) {
+  private static String signer(Notice notice) {
     if (notice.byKit) {
       return " (by the kit: if you did not sign it, rotate your kit, and veto it while you can)";
     }
