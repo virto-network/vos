@@ -20,7 +20,6 @@ use vos_light::release::Release;
 use vos_light::route::Purpose;
 use vos_light::wire;
 use vos_light::{Call, DeviceError, DeviceProgram, DeviceSecret, Proven, Prover, Threads};
-use vos_wire::ingress::DeviceWindow;
 
 use crate::chrome::Chrome;
 use crate::enrollment::{Enrollment, Guard, Method, Origin, Store};
@@ -45,7 +44,7 @@ pub(crate) use answer::update_refused;
 use clock::SessionClock;
 pub use sign_in::WAITING_FOR_LIST;
 use sign_in::{LISTED_AGAIN, LISTED_EVERY, LISTED_WAIT};
-use space::{TICK, Tree, WindowKey, host, pinned, read_once, registrar};
+use space::{Space, TICK, host, pinned, registrar};
 
 /// How far past the node's time a proof's expiry is set: within VOS's
 /// `CREDENTIAL_HORIZON_MS`, which ingress allows, room for the proof and
@@ -103,7 +102,7 @@ impl Stock {
 }
 
 /// The `vos.credential` facility of one device: its enrollments, its secret
-/// source, its prover, and each enrollment's tree.
+/// source, its prover, and each space it is enrolled in.
 #[derive(Clone)]
 pub struct Facility {
     inner: Arc<Inner>,
@@ -125,18 +124,11 @@ pub(crate) struct Inner {
     listed: (Duration, Duration, Duration),
     /// The one client every request to a space goes through.
     pub(crate) net: Arc<Net>,
-    /// Each enrollment's tree and its refresher, by origin, for the
+    /// Each space the device is enrolled in, by origin, for the
     /// process's life: no connection that proves starts or steers it.
-    trees: Mutex<HashMap<(String, String), Arc<Tree>>>,
+    spaces: Mutex<HashMap<(String, String), Arc<Space>>>,
     /// The device's personal space, while it runs.
     personal: Mutex<Option<std::sync::Weak<dyn PersonalLink>>>,
-    /// Each space's device window for its credential chip, as its node answered it
-    /// last, and when: read before a proof, and kept for [`WINDOW_TTL`]
-    /// while it admits this app's programs.
-    windows: Mutex<HashMap<WindowKey, (Instant, DeviceWindow)>>,
-    /// Held while a space's window is read, so a call waits for the read
-    /// its session's grant started rather than making another.
-    window_reads: Mutex<HashMap<WindowKey, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 /// What an enrollment asks of the device's personal space.
@@ -167,10 +159,8 @@ impl Facility {
                 tick: TICK,
                 listed: (LISTED_WAIT, LISTED_EVERY, LISTED_AGAIN),
                 net,
-                trees: Mutex::new(HashMap::new()),
+                spaces: Mutex::new(HashMap::new()),
                 personal: Mutex::new(None),
-                windows: Mutex::new(HashMap::new()),
-                window_reads: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -254,12 +244,12 @@ impl Facility {
         let mut failures = Vec::new();
         for enrollment in all {
             self.inner.net.pin(enrollment.routes(), pinned(&enrollment));
-            let Some(tree) = self.inner.tree_of(&enrollment) else {
+            let Some(space) = self.inner.space_of(&enrollment) else {
                 synced.failed += 1;
                 failures.push("an enrollment's tree is not kept".to_owned());
                 continue;
             };
-            match read_once(&self.inner.net, &tree, &enrollment).await {
+            match space.read_due(&self.inner.net, &enrollment).await {
                 Ok(()) => synced.synced += 1,
                 Err(error) => {
                     synced.failed += 1;
@@ -555,8 +545,8 @@ pub struct Session {
     inner: Arc<Inner>,
     origin: Origin,
     gateway: Gateway,
-    /// The tree this session holds since its grant.
-    held: Mutex<Option<Arc<Tree>>>,
+    /// The space this session holds since its grant.
+    held: Mutex<Option<Arc<Space>>>,
     /// What the session's server learned of the device: its digests (an
     /// enrollment's answer) or its account (a payment's owner proof), or
     /// a sign-in's pseudonym. One session never carries both, so its
@@ -577,20 +567,20 @@ enum Learned {
 
 impl Drop for Session {
     /// Its clock's task stops and its spares close; the last session
-    /// holding a tree stops its refresher and closes the space's feed
+    /// holding a space stops its refresher and closes its feed
     /// connection, so the next session's reads go on another and the feed
     /// does not join the sessions that follow one another.
     fn drop(&mut self) {
         self.clock.stop();
-        let Some(tree) = self.held.lock().expect("held poisoned").take() else {
+        let Some(space) = self.held.lock().expect("held poisoned").take() else {
             return;
         };
-        self.inner.net.drop_spare(tree.space, self.id);
-        tree.refresher.release(|| {
+        self.inner.net.drop_spare(space.routes, self.id);
+        space.refresher.release(|| {
             self.inner
                 .net
                 .client()
-                .close_kept(tree.space, Purpose::Feed);
+                .close_kept(space.routes, Purpose::Feed);
         });
     }
 }
@@ -618,7 +608,7 @@ pub(crate) fn source_error(error: SourceError) -> Refusal {
 
 impl Session {
     /// The user granted the facility for this session. The enrolled
-    /// member's tree is kept from then on, while a session holds it: its
+    /// member's space is kept read from then on, while a session holds it: its
     /// refresher starts at a drawn delay, on the space's feed connection,
     /// reading the space's device window first, and later sessions do not
     /// restart it; the session reads the node's clock at a drawn delay and
@@ -671,10 +661,10 @@ impl Session {
     /// reads by asking; honoured at most once in [`REFRESH_EVERY`],
     /// whoever asks.
     pub fn refreshed(&self) {
-        let Some(tree) = self.tree() else {
+        let Some(space) = self.space() else {
             return;
         };
-        let recent = tree
+        let recent = space
             .last_refresh
             .lock()
             .expect("refresh poisoned")
@@ -682,15 +672,16 @@ impl Session {
         if recent {
             return;
         }
-        tree.unknown_at
+        space
+            .unknown_at
             .lock()
             .expect("refresh poisoned")
             .get_or_insert_with(|| Instant::now() + below(REFRESH_SPREAD));
     }
 
-    fn tree(&self) -> Option<Arc<Tree>> {
+    fn space(&self) -> Option<Arc<Space>> {
         let enrollment = self.inner.store.get(&self.origin).ok()??;
-        self.inner.tree_of(&enrollment)
+        self.inner.space_of(&enrollment)
     }
 
     fn enrolled(&self) -> Result<Enrollment, Refusal> {
@@ -811,17 +802,19 @@ impl Session {
             .request_for(enrollment.routes(), Purpose::Proven, request, Some(self.id))
             .await
             .map_err(|error| refused(Code::Api, error))?;
+        let space = self.inner.space_of(enrollment);
         if root_refused(&answer).is_some()
-            && let Some(tree) = self.inner.tree_of(enrollment)
+            && let Some(space) = &space
         {
-            tree.unknown(&mut *tree.keeper.lock().await);
+            space.unknown(&mut *space.keeper.lock().await);
         }
-        if let Err(refusal) = update_refused(&answer) {
+        update_refused(&answer).inspect_err(|_| {
             // The window that admitted this format or release is the
             // space's no more.
-            self.inner.forget_window(enrollment);
-            return Err(refusal);
-        }
+            if let Some(space) = &space {
+                space.forget_window();
+            }
+        })?;
         Ok(answer)
     }
 

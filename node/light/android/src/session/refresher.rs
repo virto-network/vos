@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Virto
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A tree's refresher: the task that keeps its feed read while a session
-//! holds the tree.
+//! A space's refresher: the task that keeps its feed and its device window
+//! read while a session holds it.
 
 use std::sync::{Mutex, MutexGuard};
 
 use tokio::task::JoinHandle;
 
-/// The refresher and the count of the sessions holding its tree, under one
+/// The refresher and the count of the sessions holding its space, under one
 /// lock: the last session's stop and a new one's start never interleave.
 #[derive(Default)]
 pub(super) struct Refresher(Mutex<Running>);
@@ -24,13 +24,13 @@ impl Refresher {
         crate::lock(&self.0)
     }
 
-    /// One more session holds the tree, until its [`Refresher::release`].
+    /// One more session holds the space, until its [`Refresher::release`].
     pub(super) fn hold(&self) {
         self.lock().sessions += 1;
     }
 
     /// The task `start` spawns, unless one runs: a session that holds the
-    /// tree asks for it.
+    /// space asks for it.
     pub(super) fn run(&self, start: impl FnOnce() -> JoinHandle<()>) {
         let mut running = self.lock();
         if running.task.as_ref().is_none_or(JoinHandle::is_finished) {
@@ -39,7 +39,7 @@ impl Refresher {
     }
 
     /// One session fewer: the last stops the task and makes `closing`
-    /// before another session holds the tree.
+    /// before another session holds the space.
     pub(super) fn release(&self, closing: impl FnOnce()) {
         let mut running = self.lock();
         running.sessions -= 1;
@@ -68,7 +68,7 @@ impl Drop for Refresher {
 mod tests {
     use super::*;
 
-    /// A session that takes the tree as the last one lets go has a
+    /// A session that takes the space as the last one lets go has a
     /// refresher, whichever is first; the last one gone, none runs.
     #[test]
     fn a_session_opened_as_the_last_closes_has_a_refresher() {
