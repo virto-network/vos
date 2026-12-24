@@ -21,10 +21,10 @@ async fn enroll_sign_in_and_pay_as_the_chrome_confirmed() {
     let facility = facility(
         &world,
         directory.path(),
-        Arc::clone(&source) as Arc<dyn Source>,
+        Arc::clone(&source) as Arc<dyn Device>,
     );
     let session = facility.session(gateway());
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&source);
 
     // Enrollment: what the chrome showed is pinned, and the digests are the
     // secret's.
@@ -328,7 +328,7 @@ async fn a_session_not_carried_over_tor_proves_nothing() {
     let facility = facility(
         &world,
         directory.path(),
-        Arc::clone(&source) as Arc<dyn Source>,
+        Arc::clone(&source) as Arc<dyn Device>,
     );
     let clearnet = || vos_facility::Gateway {
         host_key: Some(ssh_host_key()),
@@ -337,7 +337,7 @@ async fn a_session_not_carried_over_tor_proves_nothing() {
         ..gateway()
     };
     let enrolling = facility.session(clearnet());
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&source);
     chrome.will(confirm(&[]));
     chrome.will(confirm(&[]));
     let enrolled = enrolling
@@ -379,9 +379,14 @@ async fn a_session_not_carried_over_tor_proves_nothing() {
 async fn nothing_is_proved_before_enrollment_or_for_an_unknown_operation() {
     let world = world();
     let directory = tempfile::tempdir().unwrap();
-    let facility = facility(&world, directory.path(), Arc::new(Phone::new(9)));
+    let source = Arc::new(Phone::new(9));
+    let facility = facility(
+        &world,
+        directory.path(),
+        Arc::clone(&source) as Arc<dyn Device>,
+    );
     let session = facility.session(gateway());
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&source);
     let login = login();
     let error = session.ask("sign_in", &login, &chrome).await.unwrap_err();
     assert_eq!(error.code, Code::NotEnrolled);
@@ -674,10 +679,10 @@ async fn a_refused_root_is_proved_again_and_a_retired_format_asks_for_an_update(
     let facility = facility(
         &world,
         directory.path(),
-        Arc::clone(&source) as Arc<dyn Source>,
+        Arc::clone(&source) as Arc<dyn Device>,
     );
     let session = facility.session(gateway());
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&source);
     chrome.will(confirm(&[]));
     chrome.will(confirm(&[]));
     let enrolled = session.ask("enroll", &enrollment(), &chrome).await.unwrap();
@@ -791,11 +796,15 @@ async fn a_sign_in_before_the_claim_waits_for_the_invitation() {
     let world = world();
     let directory = tempfile::tempdir().unwrap();
     let source = Arc::new(Phone::new(9));
-    let facility = facility(&world, directory.path(), source as Arc<dyn Source>)
-        .with_listed_wait(Duration::from_millis(1_500), Duration::from_millis(300))
-        .with_listed_again(Duration::from_secs(2));
+    let facility = facility(
+        &world,
+        directory.path(),
+        Arc::clone(&source) as Arc<dyn Device>,
+    )
+    .with_listed_wait(Duration::from_millis(1_500), Duration::from_millis(300))
+    .with_listed_again(Duration::from_secs(2));
     let session = facility.session(gateway());
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&source);
     chrome.will(confirm(&[]));
     chrome.will(confirm(&[]));
     let enrolled = session.ask("enroll", &enrollment(), &chrome).await.unwrap();
@@ -898,10 +907,10 @@ async fn a_window_without_this_apps_programs_is_refused_before_proving() {
     let facility = facility(
         &world,
         directory.path(),
-        Arc::clone(&source) as Arc<dyn Source>,
+        Arc::clone(&source) as Arc<dyn Device>,
     );
     let session = facility.session(gateway());
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&source);
     chrome.will(confirm(&[]));
     chrome.will(confirm(&[]));
     let enrolled = session.ask("enroll", &enrollment(), &chrome).await.unwrap();
@@ -1023,9 +1032,9 @@ async fn a_proofs_expiry_carries_its_own_sessions_reading_alone() {
     let facility = facility(
         &world,
         directory.path(),
-        Arc::clone(&source) as Arc<dyn Source>,
+        Arc::clone(&source) as Arc<dyn Device>,
     );
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&source);
     let enrolling = facility.session(gateway());
     chrome.will(confirm(&[]));
     chrome.will(confirm(&[]));
@@ -1127,10 +1136,10 @@ async fn the_feed_connection_closes_with_the_last_session() {
     let facility = facility(
         &world,
         directory.path(),
-        Arc::clone(&source) as Arc<dyn Source>,
+        Arc::clone(&source) as Arc<dyn Device>,
     )
     .with_listed_wait(Duration::from_millis(1_500), Duration::from_millis(300));
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&source);
     let feeds = |world: &World| -> Vec<(usize, bool)> {
         let state = world.state.lock().unwrap();
         state

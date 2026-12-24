@@ -7,8 +7,8 @@
 use vos_light::Digest;
 
 use super::space::pinned;
-use super::{Learned, Session, declined, describe, source_error, store_error};
-use crate::chrome::{Answer, Chrome, Form, short};
+use super::{Learned, Session, describe, store_error};
+use crate::chrome::{Answer, Chrome, Form, declined, short};
 use crate::enrollment::{Agent, Enrollment, Method};
 use crate::source::Kind;
 use crate::{Code, Enroll, Enrolled, Refusal, refused};
@@ -16,7 +16,7 @@ use crate::{Code, Enroll, Enrolled, Refusal, refused};
 impl Session {
     /// `enroll`: this device enrolled in the request's space, the digests
     /// shown in the chrome and answered.
-    pub async fn enroll(&self, request: Enroll, chrome: &dyn Chrome) -> Result<Enrolled, Refusal> {
+    pub async fn enroll(&self, request: Enroll, chrome: &Chrome) -> Result<Enrolled, Refusal> {
         self.apart(Learned::Named)?;
         let store = &self.inner.store;
         let existing = store.get(&self.origin).map_err(store_error)?;
@@ -57,7 +57,7 @@ impl Session {
                 ));
             }
         }
-        let kinds = self.inner.source.kinds();
+        let kinds = self.inner.device.kinds();
         // A handle a pairing gave this device here is enrolled already, by
         // the device that paired it: this device enrolls with the source
         // it derived that handle from, not a new key.
@@ -123,15 +123,12 @@ impl Session {
             (None, Some(paired)) => paired,
             (None, None) => {
                 let kind = *kinds.get(choice).ok_or_else(declined)?;
-                self.inner.source.create(kind).await.map_err(source_error)?
+                chrome.create(kind).await?
             }
         };
-        let output = self
-            .inner
-            .source
+        let output = chrome
             .evaluate(&reference, vos_light::source_input(&request.handle))
-            .await
-            .map_err(source_error)?;
+            .await?;
         let (member, owner) = digests(&output, &request.handle);
         drop(output);
         let enrollment = Enrollment {

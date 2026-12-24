@@ -38,7 +38,7 @@ fn phone_facility(world: &Arc<World>, directory: &std::path::Path, phone: &Arc<P
     net.set_foreground(true);
     Facility::new(
         Store::new(directory),
-        Arc::clone(phone) as Arc<dyn Source>,
+        Arc::clone(phone) as Arc<dyn Device>,
         net,
     )
     .with_tick(Duration::from_millis(100))
@@ -117,7 +117,7 @@ async fn a_payment_whose_answer_is_lost_is_paid_once() {
     let directory = tempfile::tempdir().unwrap();
     let phone = Arc::new(Phone::new(9));
     let facility = phone_facility(&world, directory.path(), &phone);
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&phone);
     let session = enrolled(&world, &facility, &chrome).await;
     let store = Store::new(directory.path());
 
@@ -174,7 +174,7 @@ async fn a_restart_between_send_and_answer_pays_once() {
     let world = world();
     let directory = tempfile::tempdir().unwrap();
     let phone = Arc::new(Phone::new(9));
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&phone);
     {
         let facility = phone_facility(&world, directory.path(), &phone);
         let session = enrolled(&world, &facility, &chrome).await;
@@ -244,7 +244,7 @@ async fn an_expired_payment_is_settled_by_the_ledgers_word() {
     let directory = tempfile::tempdir().unwrap();
     let phone = Arc::new(Phone::new(9));
     let facility = phone_facility(&world, directory.path(), &phone);
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&phone);
     let session = enrolled(&world, &facility, &chrome).await;
     let store = Store::new(directory.path());
     let expire = || {
@@ -296,26 +296,24 @@ struct Slow {
     answered: Mutex<Option<std::time::Instant>>,
 }
 
-impl Source for Slow {
-    fn kinds(&self) -> Vec<Kind> {
-        self.phone.kinds()
+impl Prompts for Slow {
+    fn confirm(&self, form: Form) -> Answer {
+        self.phone.confirm(form)
     }
 
-    fn create(&self, kind: Kind) -> BoxFuture<'_, Result<Reference, SourceError>> {
-        self.phone.create(kind)
+    fn create_key(&self, kind: Kind) -> KeyAnswer {
+        self.phone.create_key(kind)
     }
 
-    fn evaluate<'a>(
-        &'a self,
-        reference: &'a Reference,
-        input: [u8; 32],
-    ) -> BoxFuture<'a, Result<Output, SourceError>> {
-        Box::pin(async move {
-            tokio::time::sleep(self.wait).await;
-            let output = self.phone.evaluate(reference, input).await;
-            *self.answered.lock().unwrap() = Some(std::time::Instant::now());
-            output
-        })
+    fn evaluate_key(&self, kind: Kind, key: &[u8], input: &[u8; 32]) -> KeyAnswer {
+        std::thread::sleep(self.wait);
+        let answer = self.phone.evaluate_key(kind, key, input);
+        *self.answered.lock().unwrap() = Some(std::time::Instant::now());
+        answer
+    }
+
+    fn sign_key(&self, kind: Kind, key: &[u8], message: &[u8]) -> KeyAnswer {
+        self.phone.sign_key(kind, key, message)
     }
 }
 
@@ -337,11 +335,11 @@ async fn a_payments_proving_time_leaves_out_the_wait_for_the_key() {
     net.set_foreground(true);
     let facility = Facility::new(
         Store::new(directory.path()),
-        Arc::clone(&slow) as Arc<dyn Source>,
+        Arc::clone(&slow.phone) as Arc<dyn Device>,
         net,
     )
     .with_tick(Duration::from_millis(100));
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&slow);
     let session = enrolled(&world, &facility, &chrome).await;
     chrome.will(confirm(&["shop", "20"]));
     let paid = session.ask("pay", &pay(), &chrome).await.unwrap();
@@ -364,7 +362,7 @@ async fn a_form_names_the_onion_a_carried_session_reaches() {
     let directory = tempfile::tempdir().unwrap();
     let phone = Arc::new(Phone::new(9));
     let facility = phone_facility(&world, directory.path(), &phone);
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&phone);
     enrolled(&world, &facility, &chrome).await;
     let onion = "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion";
     let session = facility.session(vos_facility::Gateway {

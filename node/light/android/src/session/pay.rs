@@ -15,8 +15,8 @@ use vos_light::wire;
 use vos_wire::ingress::CredentialRefusal;
 
 use super::clock::CLOCK_SKEW_MS;
-use super::{Inner, Kernel, Learned, PROVING, SENDING, Session, declined, describe, store_error};
-use crate::chrome::{Answer, Chrome, Field, Form, short};
+use super::{Inner, Kernel, Learned, PROVING, SENDING, Session, describe, store_error};
+use crate::chrome::{Answer, Chrome, Field, Form, declined, short};
 use crate::enrollment::{Enrollment, Guard, Pending};
 use crate::job::now_ms;
 use crate::{Code, Paid, Pay, Refusal, refused};
@@ -84,7 +84,7 @@ fn draw_key() -> Result<[u8; 32], Refusal> {
 impl Session {
     /// `pay`: a transfer from this device's account, as the user confirmed
     /// it, proved, and paid once whatever becomes of its answer.
-    pub async fn pay(&self, request: Pay, chrome: &dyn Chrome) -> Result<Paid, Refusal> {
+    pub async fn pay(&self, request: Pay, chrome: &Chrome) -> Result<Paid, Refusal> {
         let enrollment = self.enrolled()?;
         let method = Self::pinned(
             &enrollment,
@@ -211,7 +211,7 @@ impl Session {
                 .map_err(store_error)?;
             // Timed from the key's answer: the user's wait at the source
             // is not the proof's.
-            let secret = self.secret(&enrollment).await?;
+            let secret = self.secret(&enrollment, chrome).await?;
             chrome.stage(PROVING);
             let started = Instant::now();
             let bytes = Inner::prove(

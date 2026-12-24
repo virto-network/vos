@@ -66,6 +66,7 @@ struct Timed {
 /// `open` before, the form confirmed with `values` after a reading time.
 async fn timed(
     world: &World,
+    phone: &Arc<Phone>,
     session: &Session,
     operation: &str,
     arguments: &Value,
@@ -75,10 +76,7 @@ async fn timed(
     let granted = Instant::now();
     session.granted();
     tokio::time::sleep(open).await;
-    let chrome = Scripted {
-        read: Duration::from_secs(3),
-        ..Scripted::default()
-    };
+    let chrome = Scripted::reading(phone, Duration::from_secs(3));
     chrome.will(confirm(values));
     let before = requests(world);
     let tap = Instant::now();
@@ -159,9 +157,9 @@ async fn a_payment_and_a_sign_in_wait_for_one_send_after_the_confirm() {
     let facility = facility(
         &world,
         directory.path(),
-        Arc::clone(&source) as Arc<dyn Source>,
+        Arc::clone(&source) as Arc<dyn Device>,
     );
-    let chrome = Scripted::default();
+    let chrome = Scripted::over(&source);
     let named = facility.session(gateway());
     chrome.will(confirm(&[]));
     chrome.will(confirm(&[]));
@@ -189,7 +187,7 @@ async fn a_payment_and_a_sign_in_wait_for_one_send_after_the_confirm() {
         ("amount", Value::from(20u64)),
     ]);
     let paying = facility.session(gateway());
-    let paid = timed(&world, &paying, "pay", &pay, &["shop", "20"], open).await;
+    let paid = timed(&world, &source, &paying, "pay", &pay, &["shop", "20"], open).await;
     paid.print("payment");
     let sent = world.last_credentialed().1;
     println!(
@@ -199,7 +197,7 @@ async fn a_payment_and_a_sign_in_wait_for_one_send_after_the_confirm() {
 
     let login = login();
     let signing = facility.session(gateway());
-    let signed = timed(&world, &signing, "sign_in", &login, &[], open).await;
+    let signed = timed(&world, &source, &signing, "sign_in", &login, &[], open).await;
     signed.print("sign-in");
     let sent = world.last_credentialed().1;
     println!(

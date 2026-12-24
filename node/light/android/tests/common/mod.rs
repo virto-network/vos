@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Virto
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The stand-ins the facility's tests share: a software secret source, a
-//! scripted chrome, and the spaces in process behind a gateway its Tor
+//! The stand-ins the facility's tests share: a phone's keys, a scripted
+//! user, and the spaces in process behind a gateway its Tor
 //! client dials ([`world`]): the credential chip's tree from its feed, a
 //! home's `Homes`, personal agents running `Personal`.
 
@@ -14,6 +14,7 @@ pub use std::time::Duration;
 
 pub use hmac::{Hmac, Mac as _};
 pub use russh::keys::ssh_key;
+pub use s4_credential_contract::KeyAnswer;
 pub use s4_protocol::{Integer, Value};
 pub use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 pub use vos_agent_abi::SpaceId;
@@ -22,9 +23,9 @@ pub use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
 pub use vos_agent_abi::result::Outcome;
 pub use vos_agent_abi::{Decode, Encode};
 pub use vos_api::Kind as ApiKind;
-pub use vos_facility::chrome::{Answer, Chrome, Form};
+pub use vos_facility::chrome::{Answer, Chrome, Device, Form, Prompts};
 pub use vos_facility::enrollment::Store;
-pub use vos_facility::source::{BoxFuture, Kind, Output, Reference, Source, SourceError};
+pub use vos_facility::source::{Kind, Output, Reference};
 pub use vos_facility::{Code, Facility, Operation, Refusal, Session, Stock};
 pub use vos_wire::credentials::RootEntry;
 pub use vos_wire::ingress::{self, Credentialed, QueryCall, Response};
@@ -47,14 +48,19 @@ pub fn now() -> u64 {
     })
 }
 
-/// Answers its forms from a script, keeping what it was shown and when,
+/// The user, as a script: its forms answered in turn, its keys by a phone
+/// ([`Scripted::over`]).
+#[derive(Clone)]
+pub struct Scripted(Arc<Script>);
+
+/// What a [`Scripted`] user answers its forms, what it was shown and when,
 /// each answer given after the user's reading time `read`, and when each
 /// was answered.
-#[derive(Default)]
-pub struct Scripted {
+pub struct Script {
+    keys: Arc<dyn Prompts>,
     pub answers: Mutex<VecDeque<Answer>>,
     pub shown: Mutex<Vec<Form>>,
-    pub read: Duration,
+    read: Duration,
     pub shown_at: Mutex<Vec<std::time::Instant>>,
     pub answered_at: Mutex<Vec<std::time::Instant>>,
     /// The stages the calls reported, in turn.
@@ -62,6 +68,34 @@ pub struct Scripted {
 }
 
 impl Scripted {
+    /// The user of `phone`.
+    pub fn over(phone: &Arc<impl Prompts>) -> Self {
+        Self::reading(phone, Duration::ZERO)
+    }
+
+    /// The same, taking `read` over each form.
+    pub fn reading(phone: &Arc<impl Prompts>, read: Duration) -> Self {
+        Self(Arc::new(Script {
+            keys: Arc::clone(phone) as Arc<dyn Prompts>,
+            answers: Mutex::default(),
+            shown: Mutex::default(),
+            read,
+            shown_at: Mutex::default(),
+            answered_at: Mutex::default(),
+            stages: Mutex::default(),
+        }))
+    }
+}
+
+impl std::ops::Deref for Scripted {
+    type Target = Script;
+
+    fn deref(&self) -> &Script {
+        &self.0
+    }
+}
+
+impl Script {
     pub fn will(&self, answer: Answer) {
         self.answers.lock().unwrap().push_back(answer);
     }
@@ -79,24 +113,34 @@ impl Scripted {
     }
 }
 
-impl Chrome for Scripted {
-    fn confirm(&self, form: Form) -> BoxFuture<'_, Answer> {
+impl Prompts for Script {
+    fn confirm(&self, form: Form) -> Answer {
         self.shown.lock().unwrap().push(form);
         self.shown_at
             .lock()
             .unwrap()
             .push(std::time::Instant::now());
         let answer = self.answers.lock().unwrap().pop_front();
-        Box::pin(async move {
-            if answer.is_some() && !self.read.is_zero() {
-                tokio::time::sleep(self.read).await;
-            }
-            self.answered_at
-                .lock()
-                .unwrap()
-                .push(std::time::Instant::now());
-            answer.unwrap_or(Answer::Declined)
-        })
+        if answer.is_some() {
+            std::thread::sleep(self.read);
+        }
+        self.answered_at
+            .lock()
+            .unwrap()
+            .push(std::time::Instant::now());
+        answer.unwrap_or(Answer::Declined)
+    }
+
+    fn create_key(&self, kind: Kind) -> KeyAnswer {
+        self.keys.create_key(kind)
+    }
+
+    fn evaluate_key(&self, kind: Kind, key: &[u8], input: &[u8; 32]) -> KeyAnswer {
+        self.keys.evaluate_key(kind, key, input)
+    }
+
+    fn sign_key(&self, kind: Kind, key: &[u8], message: &[u8]) -> KeyAnswer {
+        self.keys.sign_key(kind, key, message)
     }
 
     fn stage(&self, stage: &str) {
@@ -227,14 +271,14 @@ pub fn net(world: &Arc<World>, directory: &std::path::Path) -> Arc<vos_facility:
     net
 }
 
-/// A facility under `directory`, its source `source`, over `world`, its
+/// A facility under `directory`, on `device`, over `world`, its
 /// refreshers ticking every 100 ms.
 pub fn facility(
     world: &Arc<World>,
     directory: &std::path::Path,
-    source: Arc<dyn Source>,
+    device: Arc<dyn Device>,
 ) -> Facility {
-    Facility::new(Store::new(directory), source, net(world, directory))
+    Facility::new(Store::new(directory), device, net(world, directory))
         .with_tick(Duration::from_millis(100))
 }
 
@@ -468,24 +512,23 @@ pub fn verified(request: &Credentialed, agent: AgentId, kernel: &[u8], name: Opt
 /// A server's call as s4's protocol carries it: read into its operation,
 /// called, and answered as the server is.
 pub trait Ask {
-    fn ask<'a>(
-        &'a self,
-        operation: &'a str,
-        arguments: &'a Value,
-        chrome: &'a dyn Chrome,
-    ) -> BoxFuture<'a, Result<Value, Refusal>>;
+    fn ask(
+        &self,
+        operation: &str,
+        arguments: &Value,
+        user: &Scripted,
+    ) -> impl Future<Output = Result<Value, Refusal>> + Send;
 }
 
 impl Ask for Session {
-    fn ask<'a>(
-        &'a self,
-        operation: &'a str,
-        arguments: &'a Value,
-        chrome: &'a dyn Chrome,
-    ) -> BoxFuture<'a, Result<Value, Refusal>> {
-        Box::pin(async move {
-            let operation = Operation::read(operation, arguments)?;
-            Ok(self.call(operation, chrome).await?.to_value())
-        })
+    async fn ask(
+        &self,
+        operation: &str,
+        arguments: &Value,
+        user: &Scripted,
+    ) -> Result<Value, Refusal> {
+        let operation = Operation::read(operation, arguments)?;
+        let chrome = Chrome::new(Arc::clone(&user.0) as Arc<dyn Prompts>);
+        Ok(self.call(operation, &chrome).await?.to_value())
     }
 }

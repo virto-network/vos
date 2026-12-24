@@ -2,18 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The shared phone double (`vos_light_testkit::Phone`) as the facility's
-//! client lends it (the `testing` feature): its device's sources, its
-//! secret source, and its prompts behind the chrome's forms, each form read
-//! back into the prompt it shows.
+//! client lends it (the `testing` feature): its device's sources, and its
+//! prompts, each form read back into the prompt it shows.
 
 use vos_credentials::wire::Onion;
 use vos_light::space::{Approval, Card, Prompts as _};
 pub use vos_light_testkit::Phone;
-use vos_light_testkit::hmac;
-use zeroize::Zeroizing;
 
 use crate::node::{Device, Prompts};
-use crate::source::{BoxFuture, Kind, Output, Reference, Source, SourceError};
+use crate::source::Kind;
 use crate::{Answer, Form};
 use s4_credential_contract::KeyAnswer;
 
@@ -184,37 +181,5 @@ impl Prompts for Phone {
 impl Device for Phone {
     fn kinds(&self) -> Vec<Kind> {
         vec![Kind::Keystore]
-    }
-}
-
-impl Source for Phone {
-    fn kinds(&self) -> Vec<Kind> {
-        vec![Kind::Keystore]
-    }
-
-    fn create(&self, kind: Kind) -> BoxFuture<'_, Result<Reference, SourceError>> {
-        let made = match kind {
-            Kind::SecurityKey => Reference::SecurityKey {
-                credential: self.create_kit_key().unwrap_or_default(),
-            },
-            _ => Reference::Keystore {
-                alias: String::from_utf8(self.new_alias()).expect("an alias"),
-            },
-        };
-        Box::pin(async move { Ok(made) })
-    }
-
-    fn evaluate<'a>(
-        &'a self,
-        reference: &'a Reference,
-        input: [u8; 32],
-    ) -> BoxFuture<'a, Result<Output, SourceError>> {
-        let output = match reference {
-            Reference::Keystore { alias } => self
-                .keystore(alias.as_bytes(), &input)
-                .map_err(SourceError::Failed),
-            Reference::SecurityKey { .. } => Ok(hmac(&self.security_key, &input)),
-        };
-        Box::pin(async move { output.map(|bytes| Output::new(Zeroizing::new(bytes))) })
     }
 }

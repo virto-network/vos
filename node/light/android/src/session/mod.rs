@@ -21,11 +21,11 @@ use vos_light::route::Purpose;
 use vos_light::wire;
 use vos_light::{Call, DeviceError, DeviceProgram, DeviceSecret, Proven, Prover, Threads};
 
-use crate::chrome::Chrome;
+use crate::chrome::{Chrome, Device};
 use crate::enrollment::{Enrollment, Guard, Method, Origin, Store};
 use crate::job::now_ms;
 use crate::net::Net;
-use crate::source::{Reference, Source, SourceError};
+use crate::source::Reference;
 use crate::warm::{self, Programs, Warming};
 use crate::{
     Code, EnrolledSpace, Gateway, Operation, Outcome, Refusal, StreamTarget, Synced, refused,
@@ -118,7 +118,7 @@ pub struct Facility {
 
 pub(crate) struct Inner {
     pub(crate) store: Store,
-    pub(crate) source: Arc<dyn Source>,
+    device: Arc<dyn Device>,
     pub(crate) stock: Stock,
     prover: Mutex<Option<Arc<Prover>>>,
     /// The enrolled kernels' programs.
@@ -153,17 +153,17 @@ pub(crate) trait PersonalLink: Send + Sync {
 }
 
 impl Facility {
-    /// The facility over `store`, its secret sources `source`, every
-    /// request to a space through `net`, which is told the routes of each
-    /// space enrolled.
-    pub fn new(store: Store, source: Arc<dyn Source>, net: Arc<Net>) -> Self {
+    /// The facility over `store`, `device` saying which secret sources there
+    /// are, every request to a space through `net`, which is told the routes
+    /// of each space enrolled.
+    pub fn new(store: Store, device: Arc<dyn Device>, net: Arc<Net>) -> Self {
         for enrollment in store.all().unwrap_or_default() {
             net.pin(enrollment.routes(), pinned(&enrollment));
         }
         Self {
             inner: Arc::new(Inner {
                 store,
-                source,
+                device,
                 stock: Stock::embedded(),
                 prover: Mutex::new(None),
                 programs: Programs::default(),
@@ -227,7 +227,7 @@ impl Facility {
     /// for an enrollment: without either the client does not offer the
     /// facility.
     pub fn supported(&self) -> bool {
-        !self.inner.source.kinds().is_empty() || self.inner.store.any()
+        !self.inner.device.kinds().is_empty() || self.inner.store.any()
     }
 
     /// Compute the enrolled kernels' programs in the background at a low
@@ -573,10 +573,6 @@ impl Drop for Session {
     }
 }
 
-fn declined() -> Refusal {
-    refused(Code::Declined, "you cancelled it on this device")
-}
-
 /// The store's failure as the server is told it: its own message names the
 /// enrollments' files and quotes what it could not read, another origin's
 /// enrollment among them, so it stays on the device.
@@ -585,13 +581,6 @@ pub(crate) fn store_error(_: String) -> Refusal {
         Code::Store,
         "this device's enrollments could not be read or kept",
     )
-}
-
-pub(crate) fn source_error(error: SourceError) -> Refusal {
-    match error {
-        SourceError::Declined => declined(),
-        SourceError::Failed(message) => refused(Code::Source, message),
-    }
 }
 
 impl Session {
@@ -622,11 +611,7 @@ impl Session {
     }
 
     /// One call of `operation`, confirmed in `chrome`.
-    pub async fn call(
-        &self,
-        operation: Operation,
-        chrome: &dyn Chrome,
-    ) -> Result<Outcome, Refusal> {
+    pub async fn call(&self, operation: Operation, chrome: &Chrome) -> Result<Outcome, Refusal> {
         Ok(match operation {
             Operation::Enroll(request) => Outcome::Enrolled(self.enroll(request, chrome).await?),
             Operation::SignIn(request) => Outcome::SignedIn(self.sign_in(request, chrome).await?),
@@ -654,8 +639,16 @@ impl Session {
     /// space's handle, after the user's consent at the source; the output
     /// zeroized once copied. On the heap, so the prover's task takes it as a
     /// pointer and no freed task keeps its words.
-    async fn secret(&self, enrollment: &Enrollment) -> Result<Arc<DeviceSecret>, Refusal> {
-        secret_of(&*self.inner.source, enrollment).await
+    async fn secret(
+        &self,
+        enrollment: &Enrollment,
+        chrome: &Chrome,
+    ) -> Result<Arc<DeviceSecret>, Refusal> {
+        let handle = &enrollment.handle;
+        let output = chrome
+            .evaluate(&enrollment.source, vos_light::source_input(handle))
+            .await?;
+        Ok(Arc::new(vos_light::derive_secret(&output, handle)))
     }
 
     /// Refused, before any prompt, a proof for a session the facility does
@@ -807,25 +800,6 @@ impl Session {
     }
 }
 
-/// The member's secret of `enrollment`, from its source's output after the
-/// user's consent there.
-pub(crate) async fn secret_of(
-    source: &dyn Source,
-    enrollment: &Enrollment,
-) -> Result<Arc<DeviceSecret>, Refusal> {
-    let output = source
-        .evaluate(
-            &enrollment.source,
-            vos_light::source_input(&enrollment.handle),
-        )
-        .await
-        .map_err(source_error)?;
-    Ok(Arc::new(vos_light::derive_secret(
-        &output,
-        &enrollment.handle,
-    )))
-}
-
 /// A uniform draw below `period`.
 fn below(period: Duration) -> Duration {
     let mut bytes = [0; 8];
@@ -863,25 +837,14 @@ fn describe(method: &Method) -> (String, String) {
 mod tests {
     use super::*;
 
-    use crate::source::{BoxFuture, Kind, Output, Reference};
+    use crate::source::Kind;
 
+    /// A device with no secret source.
     struct NoSource;
 
-    impl Source for NoSource {
+    impl Device for NoSource {
         fn kinds(&self) -> Vec<Kind> {
             Vec::new()
-        }
-
-        fn create(&self, _: Kind) -> BoxFuture<'_, Result<Reference, SourceError>> {
-            Box::pin(async { Err(SourceError::Declined) })
-        }
-
-        fn evaluate<'a>(
-            &'a self,
-            _: &'a Reference,
-            _: [u8; 32],
-        ) -> BoxFuture<'a, Result<Output, SourceError>> {
-            Box::pin(async { Err(SourceError::Declined) })
         }
     }
 
