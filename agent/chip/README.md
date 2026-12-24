@@ -61,6 +61,37 @@ let (method, arguments) = (counter::msg::Add::ID, counter::msg::Add { by: 2 }.en
   declared as a trait of the methods it is sent, as `Personal` declares
   `Homes`: [`home.rs`](../system-chips/personal/src/home.rs).
 
+## Its tests
+
+`vos_chip::testing::Agent` runs a chip's handlers in memory, under plain
+`cargo test`:
+
+```rust
+use counter::{Counter, msg};
+use vos_chip::testing::Agent;
+
+#[test]
+fn it_counts() {
+    let mut agent = Agent::default();
+    let counter = agent.install::<Counter>();
+    assert_eq!(agent.call(counter, msg::Add { by: 2 }), Ok(2));
+}
+```
+
+- **It answers as an agent does:** roles and guards, nested calls between
+  the chips installed, errors that take back what they wrote. What would
+  fail a step panics.
+- **The test sets the time, the caller and the roles** (`agent.now`,
+  `agent.caller`, `agent.grant`), reads the messages sent
+  (`agent.take_sent`), and may read or set up a chip's state directly
+  (`agent.read`, `agent.update`).
+- **It runs `#[msg]` handlers alone.** Workflows, attests, merge fields,
+  gas and the size of the heap are tested on the chip's program, with
+  `vos-testkit`. A message sent is kept, not delivered; what a proof says
+  (`Principal::Anonymous`, `Owner`, `Kernel`) is as the test gives it.
+- **Run it where the chip is:** `cargo test -p counter` in its guest
+  workspace builds for the host.
+
 ## Hosts and guests
 
 A chip crate is a member of a guest workspace (`agent/system-chips`,

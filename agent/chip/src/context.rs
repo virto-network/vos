@@ -138,7 +138,7 @@ fn decode<T: Decode>(bytes: &[u8]) -> Option<T> {
     T::decode(bytes).ok().map(|(value, _)| value)
 }
 
-fn outcome<R: Decode, E: Decode>(
+pub(crate) fn outcome<R: Decode, E: Decode>(
     result: Result<alloc::vec::Vec<u8>, (u32, alloc::vec::Vec<u8>)>,
 ) -> Result<R, CallError<E>> {
     match result {

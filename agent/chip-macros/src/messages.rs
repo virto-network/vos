@@ -594,6 +594,16 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
 
         #messages
 
+        // Off the guest target, where a test's agent runs the chip.
+        #[cfg(not(target_arch = "riscv64"))]
+        impl ::vos_chip::testing::Program for #chip {
+            const SCHEMA: &'static [::core::primitive::u8] = &__vos::SCHEMA;
+
+            fn dispatch(method: ::core::primitive::u32) {
+                __vos::dispatch(method)
+            }
+        }
+
         /// What `vos_chip::program!` makes the chip's program of.
         #[doc(hidden)]
         pub mod __vos {

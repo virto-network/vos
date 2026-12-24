@@ -1,9 +1,8 @@
 //! The chip ABI client: one function per operation of
 //! [`vos_agent_abi::abi::Op`], following its register conventions.
 //!
-//! On the guest target an operation is an `ecalli`. Elsewhere there is no
-//! host to call: the functions compile, for crates that link a chip's
-//! library natively, and an operation is unreachable.
+//! On the guest target an operation is an `ecalli`. Elsewhere a test's
+//! agent in memory serves it ([`crate::testing`]).
 
 use alloc::vec::Vec;
 
@@ -42,16 +41,11 @@ macro_rules! ecalli {
     }};
 }
 
-/// An operation off the guest target, where no host serves the ABI.
-#[cfg(not(target_arch = "riscv64"))]
-fn no_host(_id: u64, _args: [u64; 6]) -> (u64, u64) {
-    unreachable!("the chip ABI is served on the guest target alone")
-}
-
 #[cfg(not(target_arch = "riscv64"))]
 macro_rules! ecalli {
     ($id:expr, $a:expr) => {
-        no_host($id, $a)
+        // SAFETY: the operation's own pointers, as its convention has them.
+        unsafe { crate::testing::serve($id, $a) }
     };
 }
 

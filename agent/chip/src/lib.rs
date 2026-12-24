@@ -9,6 +9,8 @@
 #![no_std]
 
 extern crate alloc;
+#[cfg(not(target_arch = "riscv64"))]
+extern crate std;
 // `#[derive(InPlace)]` names this crate `::vos_chip`, here too.
 extern crate self as vos_chip;
 
@@ -17,6 +19,8 @@ pub mod crdt;
 pub mod device;
 pub mod p2;
 pub mod table;
+#[cfg(not(target_arch = "riscv64"))]
+pub mod testing;
 
 // What the macros' code names, and a chip's does not: the calls an agent
 // answers, the program's entry and allocator, and how its state is loaded.
