@@ -33,6 +33,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use tokio::runtime::EnterGuard;
 use zeroize::Zeroizing;
 
 use crate::chrome::Chrome;
@@ -41,6 +42,7 @@ use crate::job::{Job, Part};
 use crate::net::{Arti, Net};
 use crate::personal::{Artifacts, PersonalStatus, Phase, Refused, Space, Stage, Why};
 use crate::source::{BoxFuture, Kind, Output, Reference, Source, SourceError};
+use crate::waking::{Awake, Waking};
 use crate::{
     Answer, Carriage, Code, Enroll, Enrolled, EnrolledSpace, Facility, Form, Gateway, JobRun,
     Notice, Paid, Pay, Refusal, Session, SignIn, SignedIn, StreamTarget, Synced, Warming, refused,
@@ -178,9 +180,7 @@ pub struct Node {
     /// process dies too.
     sessions: Mutex<HashMap<u64, Arc<Session>>>,
     warming: Mutex<Vec<Warming>>,
-    /// Whether the app is in the foreground, and the operations and jobs
-    /// running: the client is dormant only when neither.
-    waking: Arc<Mutex<(bool, usize)>>,
+    waking: Arc<Waking>,
     /// The thread making the follows a flow left for after it, one at a
     /// time: joined before the node goes.
     behind: Mutex<Option<std::thread::JoinHandle<()>>>,
@@ -292,6 +292,7 @@ impl Node {
             facility.lend_personal(Arc::downgrade(&paired));
             job.attach(Arc::clone(space) as Arc<dyn crate::job::Personal>);
         }
+        let waking = Waking::new(Arc::clone(facility.net()), runtime.handle().clone());
         Ok(Self {
             runtime,
             facility,
@@ -299,7 +300,7 @@ impl Node {
             personal,
             sessions: Mutex::default(),
             warming: Mutex::new(Vec::new()),
-            waking: Arc::new(Mutex::new((false, 0))),
+            waking: Arc::new(waking),
             behind: Mutex::new(None),
         })
     }
@@ -450,44 +451,22 @@ impl Node {
         synced
     }
 
-    /// `run` with the client awake, dormant again after once nothing else
-    /// runs and the app is in the background.
+    /// `run` within the runtime, the client awake.
     fn awake<T>(&self, run: impl FnOnce() -> T) -> T {
-        let _awake = self.wake();
+        let _awake = self.waking.hold();
+        let _entered = self.runtime.enter();
         run()
     }
 
-    /// The client awake, within the runtime, until the guard drops.
-    fn wake(&self) -> Awake<'_> {
-        let entered = self.runtime.enter();
-        let mut waking = crate::lock(&self.waking);
-        waking.1 += 1;
-        self.facility.net().set_dormant(false);
-        drop(waking);
-        Awake {
-            node: self,
-            _entered: entered,
-        }
-    }
-
     /// The app came to the foreground, or left it (its binding's grace
-    /// over): the client awake, or dormant (no circuit kept, no timer
-    /// firing) once no operation or job runs.
+    /// over).
     pub fn foreground(&self, foreground: bool) {
-        let _entered = self.runtime.enter();
-        let mut waking = crate::lock(&self.waking);
-        waking.0 = foreground;
         // The app in the background: a restore's sitting holds no kit.
         if !foreground && let Some(Ok(space)) = &self.personal {
             space.forget_kit();
         }
-        self.facility.net().set_foreground(foreground);
+        self.waking.foreground(foreground);
         self.facility.net().keep_rendezvous();
-        if foreground {
-            self.facility.net().set_dormant(false);
-        } else if waking.1 == 0 {
-            self.facility.net().set_dormant(true);
-        }
     }
 
     /// The bridges pasted in the chrome (none: the public relays): arti
@@ -639,10 +618,11 @@ impl Node {
     pub fn personal(&self) -> Result<Personal<'_>, Refused> {
         let space = self.space()?;
         Ok(Personal {
+            node: self,
             space,
-            job: &self.job,
             before: at(space),
-            _awake: self.wake(),
+            _entered: self.runtime.enter(),
+            _awake: self.waking.hold(),
         })
     }
 
@@ -657,30 +637,16 @@ impl Node {
         if !space.behind() || running.as_ref().is_some_and(|thread| !thread.is_finished()) {
             return;
         }
-        let (space, job, waking) = (
-            Arc::clone(space),
-            Arc::clone(&self.job),
-            Arc::clone(&self.waking),
-        );
-        let (facility, runtime) = (self.facility.clone(), self.runtime.handle().clone());
-        crate::lock(&waking).1 += 1;
-        facility.net().set_dormant(false);
+        let (space, job) = (Arc::clone(space), Arc::clone(&self.job));
+        let (runtime, awake) = (self.runtime.handle().clone(), self.waking.hold());
         *running = Some(std::thread::spawn(move || {
-            {
-                let _entered = runtime.enter();
-                let followed = space.follow_behind();
-                match followed {
-                    // Left by a flow that went first, or by these follows.
-                    _ if !space.grouped() => job.left(),
-                    Ok(()) => job.finished(),
-                    Err(_) => job.unfinished(crate::job::now_ms()),
-                }
-            }
+            let _awake = awake;
             let _entered = runtime.enter();
-            let mut waking = crate::lock(&waking);
-            waking.1 -= 1;
-            if *waking == (false, 0) {
-                facility.net().set_dormant(true);
+            match space.follow_behind() {
+                // Left by a flow that went first, or by these follows.
+                _ if !space.grouped() => job.left(),
+                Ok(()) => job.finished(),
+                Err(_) => job.unfinished(crate::job::now_ms()),
             }
         }));
     }
@@ -715,11 +681,12 @@ fn at(space: &Space) -> Option<(Phase, ([u8; 32], u32))> {
 
 /// The personal space lent to one flow ([`Node::personal`]).
 pub struct Personal<'a> {
+    node: &'a Node,
     space: &'a Arc<Space>,
-    job: &'a Arc<Job>,
     /// The device's phase and its space before the flow.
     before: Option<(Phase, ([u8; 32], u32))>,
-    _awake: Awake<'a>,
+    _entered: EnterGuard<'a>,
+    _awake: Awake,
 }
 
 impl std::ops::Deref for Personal<'_> {
@@ -736,29 +703,14 @@ impl Drop for Personal<'_> {
         // the kit's operations before, once its own restore finished; every
         // one, once it left the space they are of, for another or none.
         let (was, held) = self.before.unwrap_or_default();
+        let job = &self.node.job;
         match at(self.space) {
-            Some((Phase::None, _)) => self.job.left(),
-            Some((_, now)) if held.1 != 0 && held != now => self.job.left(),
-            Some((Phase::Held, _)) => self.job.following(was == Phase::Restoring),
+            Some((Phase::None, _)) => job.left(),
+            Some((_, now)) if held.1 != 0 && held != now => job.left(),
+            Some((Phase::Held, _)) => job.following(was == Phase::Restoring),
             _ => {}
         }
-        self._awake.node.follow_behind(self.space);
-    }
-}
-
-/// The client awake while this lives ([`Node::wake`]).
-struct Awake<'a> {
-    node: &'a Node,
-    _entered: tokio::runtime::EnterGuard<'a>,
-}
-
-impl Drop for Awake<'_> {
-    fn drop(&mut self) {
-        let mut waking = crate::lock(&self.node.waking);
-        waking.1 -= 1;
-        if *waking == (false, 0) {
-            self.node.facility.net().set_dormant(true);
-        }
+        self.node.follow_behind(self.space);
     }
 }
 
