@@ -83,9 +83,7 @@ fn a_claim_killed_at_any_step_ends_at_one_agent_with_one_kit() {
         let phone = phone(&world, 1);
         world.trace_from_now(1);
         phone
-            .node
             .personal()
-            .unwrap()
             .claim(&*phone.hand, claim(&world, home))
             .unwrap();
         world.trace(1)
@@ -95,28 +93,19 @@ fn a_claim_killed_at_any_step_ends_at_one_agent_with_one_kit() {
         let world = world();
         let home = world.home(HOME, 2, 2);
         let phone = phone(&world, 1);
-        phone.node.space().unwrap().set_wait(3_000);
+        phone.space().set_wait(3_000);
         let corpse = phone.kill(&world, step, nth, death);
-        let cut = phone
-            .node
-            .personal()
-            .unwrap()
-            .claim(&*phone.hand, claim(&world, home));
+        let cut = phone.personal().claim(&*phone.hand, claim(&world, home));
         assert!(world.died(1), "{at}: not reached: {cut:?}");
         let phone = phone.reborn(&world, corpse);
-        match phone
-            .node
-            .personal()
-            .unwrap()
-            .claim(&*phone.hand, claim(&world, home))
-        {
+        match phone.personal().claim(&*phone.hand, claim(&world, home)) {
             Ok(_) => {}
             Err(refusal) if refusal.why == Why::AlreadyHeld => {}
             Err(refusal) => panic!("{at}: the claim again: {refusal:?}"),
         }
         let synced = phone.node.sync_personal().unwrap();
         assert_eq!(synced.failed, 0, "{at}");
-        let devices = phone.node.personal().unwrap().devices().unwrap();
+        let devices = phone.personal().devices().unwrap();
         assert!(devices.len() == 1 && devices[0].me, "{at}: {devices:?}");
         assert_eq!(pool(&world, home), 1, "{at}: one agent given");
         // One kit; or, killed between the words shown and the claim held
@@ -183,32 +172,24 @@ fn a_pairing_with_its_joiner_killed_at_any_step_ends_paired() {
         // Each wait well inside the slot, and long enough that a loaded
         // host's commit is confirmed within it.
         for phone in [&first, &second] {
-            phone.node.space().unwrap().set_wait(WAIT_MS);
+            phone.space().set_wait(WAIT_MS);
         }
         let corpse = second.kill(&world, step, nth, death);
-        let code = first
-            .node
-            .personal()
-            .unwrap()
-            .pair_offer(&*first.hand)
-            .unwrap();
+        let code = first.personal().pair_offer(&*first.hand).unwrap();
         let second = std::thread::scope(|scope| {
-            let opener = scope.spawn(|| first.node.personal().unwrap().pair_await(&*first.hand));
-            let cut =
-                second
-                    .node
-                    .personal()
-                    .unwrap()
-                    .pair_join(&*second.hand, &code.code, "second");
+            let opener = scope.spawn(|| first.personal().pair_await(&*first.hand));
+            let cut = second
+                .personal()
+                .pair_join(&*second.hand, &code.code, "second");
             assert!(world.died(2), "{at}: not reached: {cut:?}");
             let second = second.reborn(&world, corpse);
-            second.node.space().unwrap().set_wait(WAIT_MS);
+            second.space().set_wait(WAIT_MS);
             // Its pass puts an acknowledgement its last process kept.
             let _ = second.node.sync_personal();
             // A pairing cut short before its hello is cancelled by the user;
             // one past it ends with its slot.
             std::thread::sleep(Duration::from_millis(500));
-            first.node.space().unwrap().pair_cancel();
+            first.space().pair_cancel();
             let _ = opener.join().unwrap();
             second
         });
@@ -220,7 +201,7 @@ fn a_pairing_with_its_joiner_killed_at_any_step_ends_paired() {
             first.pair(&second, "second");
         }
         assert!(holds(&second), "{at}");
-        let standing = first.node.personal().unwrap().devices().unwrap();
+        let standing = first.personal().devices().unwrap();
         assert_eq!(
             standing.iter().filter(|device| !device.removed).count(),
             2,
@@ -251,23 +232,16 @@ fn a_pairing_whose_opener_dies_at_its_commit_ends_paired() {
         let first = phone(&world, 1);
         let second = phone(&world, 2);
         first.claim(&world, home, KitKind::Phrase, "first");
-        second.node.space().unwrap().set_wait(15_000);
+        second.space().set_wait(15_000);
         let corpse = first.kill(&world, Step::call(vos_personal::msg::Commit::ID), 1, death);
-        let code = first
-            .node
-            .personal()
-            .unwrap()
-            .pair_offer(&*first.hand)
-            .unwrap();
+        let code = first.personal().pair_offer(&*first.hand).unwrap();
         let (first, joined) = std::thread::scope(|scope| {
             let joiner = scope.spawn(|| {
                 second
-                    .node
                     .personal()
-                    .unwrap()
                     .pair_join(&*second.hand, &code.code, "second")
             });
-            let cut = first.node.personal().unwrap().pair_await(&*first.hand);
+            let cut = first.personal().pair_await(&*first.hand);
             assert!(world.died(1), "{death:?}: not reached: {cut:?}");
             let first = first.reborn(&world, corpse);
             while !joiner.is_finished() {
@@ -285,16 +259,12 @@ fn a_pairing_whose_opener_dies_at_its_commit_ends_paired() {
                 let third = phone(&world, 3);
                 first.pair(&third, "third");
                 assert!(holds(&third));
-                assert_eq!(first.node.personal().unwrap().devices().unwrap().len(), 2);
+                assert_eq!(first.personal().devices().unwrap().len(), 2);
                 continue;
             }
         }
         assert!(holds(&second), "{death:?}");
-        assert_eq!(
-            first.node.personal().unwrap().devices().unwrap().len(),
-            2,
-            "{death:?}"
-        );
+        assert_eq!(first.personal().devices().unwrap().len(), 2, "{death:?}");
     }
 }
 
@@ -334,9 +304,7 @@ fn a_restore_killed_at_any_step_matures_once_resumed() {
         fresh.hand.will_enter(words);
         world.trace_from_now(2);
         fresh
-            .node
             .personal()
-            .unwrap()
             .restore(&*fresh.hand, request(&world, home), KitKind::Phrase)
             .unwrap();
         world.trace(2)
@@ -349,25 +317,19 @@ fn a_restore_killed_at_any_step_matures_once_resumed() {
         let fresh = phone(&world, 2);
         fresh.hand.will_enter(words);
         let corpse = fresh.kill(&world, step, nth, death);
-        let cut = fresh.node.personal().unwrap().restore(
-            &*fresh.hand,
-            request(&world, home),
-            KitKind::Phrase,
-        );
+        let cut = fresh
+            .personal()
+            .restore(&*fresh.hand, request(&world, home), KitKind::Phrase);
         assert!(world.died(2), "{at}: not reached: {cut:?}");
         let fresh = fresh.reborn(&world, corpse);
         fresh
-            .node
             .personal()
-            .unwrap()
             .restore(&*fresh.hand, request(&world, home), KitKind::Phrase)
             .unwrap_or_else(|refusal| panic!("{at}: the restore again: {refusal:?}"));
         assert_eq!(fresh.hand.phrases.lock().unwrap().len(), 1, "{at}: one kit");
         after(KIT_DELAY_MS);
         let restored = fresh
-            .node
             .personal()
-            .unwrap()
             .restored(&*fresh.hand)
             .unwrap_or_else(|refusal| panic!("{at}: restored: {refusal:?}"));
         assert_eq!(restored.agent, agent, "{at}");
@@ -392,7 +354,7 @@ fn a_restore_killed_as_it_finishes_is_finished_again() {
         let fresh = phone(&world, 2);
         fresh.hand.will_enter(words);
         let request = claim(&world, home);
-        let personal = fresh.node.personal().unwrap();
+        let personal = fresh.personal();
         personal
             .restore(&*fresh.hand, request, KitKind::Phrase)
             .unwrap();
@@ -412,13 +374,13 @@ fn a_restore_killed_as_it_finishes_is_finished_again() {
         let fresh = fresh.reborn(&world, corpse.unwrap());
         let phase = || fresh.node.status().unwrap().phase;
         if phase() == Phase::Restoring {
-            let restored = fresh.node.personal().unwrap().restored(&*fresh.hand);
+            let restored = fresh.personal().restored(&*fresh.hand);
             let restored =
                 restored.unwrap_or_else(|refusal| panic!("{at}: finished again: {refusal:?}"));
             assert_eq!(restored.agent, agent, "{at}");
         }
         assert_eq!(phase(), Phase::Held, "{at}");
-        let devices = fresh.node.personal().unwrap().devices().unwrap();
+        let devices = fresh.personal().devices().unwrap();
         let standing = devices.iter().filter(|device| !device.removed).count();
         assert_eq!(standing, 1, "{at}: alone");
     });
@@ -438,9 +400,7 @@ fn a_move_killed_at_any_step_ends_at_one_agent_with_one_kit() {
         phone.claim(&world, home, KitKind::Phrase, "phone");
         world.trace_from_now(1);
         phone
-            .node
             .personal()
-            .unwrap()
             .move_home(&*phone.hand, home_of(&world, elsewhere), KitKind::Phrase)
             .unwrap();
         world.trace(1)
@@ -452,21 +412,19 @@ fn a_move_killed_at_any_step_ends_at_one_agent_with_one_kit() {
         let elsewhere = world.home(ELSEWHERE, 3, 2);
         let phone = phone(&world, 1);
         phone.claim(&world, home, KitKind::Phrase, "phone");
-        phone.node.space().unwrap().set_wait(3_000);
+        phone.space().set_wait(3_000);
         let corpse = phone.kill(&world, step, nth, death);
-        let cut = phone.node.personal().unwrap().move_home(
-            &*phone.hand,
-            home_of(&world, elsewhere),
-            KitKind::Phrase,
-        );
+        let cut =
+            phone
+                .personal()
+                .move_home(&*phone.hand, home_of(&world, elsewhere), KitKind::Phrase);
         assert!(world.died(1), "{at}: not reached: {cut:?}");
         let phone = phone.reborn(&world, corpse);
         let _ = phone.node.sync_personal();
-        match phone.node.personal().unwrap().move_home(
-            &*phone.hand,
-            home_of(&world, elsewhere),
-            KitKind::Phrase,
-        ) {
+        match phone
+            .personal()
+            .move_home(&*phone.hand, home_of(&world, elsewhere), KitKind::Phrase)
+        {
             Ok(_) => {}
             Err(refusal) if refusal.why == Why::AtThatHome => {}
             Err(refusal) => panic!("{at}: the move again: {refusal:?}"),
@@ -511,19 +469,14 @@ fn a_leave_killed_at_any_step_ends_left() {
         let leaving = phone(world, 2);
         staying.claim(world, home, KitKind::Phrase, "staying");
         staying.pair(&leaving, "leaving");
-        leaving.node.personal().unwrap().follow_behind().unwrap();
+        leaving.personal().follow_behind().unwrap();
         (staying, leaving)
     };
     let trace = {
         let world = world();
         let (_staying, leaving) = paired(&world);
         world.trace_from_now(2);
-        leaving
-            .node
-            .personal()
-            .unwrap()
-            .leave(&*leaving.hand)
-            .unwrap();
+        leaving.personal().leave(&*leaving.hand).unwrap();
         world.trace(2)
     };
     let deaths = deaths(&trace);
@@ -532,9 +485,9 @@ fn a_leave_killed_at_any_step_ends_left() {
         let at = format!("{step:?} #{nth} {death:?}");
         let world = world();
         let (staying, leaving) = paired(&world);
-        leaving.node.space().unwrap().set_wait(3_000);
+        leaving.space().set_wait(3_000);
         let corpse = leaving.kill(&world, step, nth, death);
-        let cut = leaving.node.personal().unwrap().leave(&*leaving.hand);
+        let cut = leaving.personal().leave(&*leaving.hand);
         // A follow's later reads are as many as the log's pages then: a
         // step the trace saw may not come again.
         let leaving = if world.died(2) {
@@ -545,18 +498,18 @@ fn a_leave_killed_at_any_step_ends_left() {
             world.revive(2);
             leaving
         };
-        let phase = || leaving.node.personal().unwrap().status().unwrap().phase;
+        let phase = || leaving.personal().status().unwrap().phase;
         let _ = leaving.node.sync_personal();
         if phase() == vos_facility::personal::Phase::None {
             by_pass.fetch_add(1, Ordering::SeqCst);
         } else {
-            match leaving.node.personal().unwrap().leave(&*leaving.hand) {
+            match leaving.personal().leave(&*leaving.hand) {
                 Ok(()) => {}
                 Err(refusal) if refusal.why == Why::NoSpace => {}
                 Err(refusal) => panic!("{at}: the leave again: {refusal:?}"),
             }
         }
-        let status = leaving.node.personal().unwrap().status().unwrap();
+        let status = leaving.personal().status().unwrap();
         assert_eq!(
             status.phase,
             vos_facility::personal::Phase::None,
@@ -564,12 +517,10 @@ fn a_leave_killed_at_any_step_ends_left() {
         );
         staying.node.sync_personal().unwrap();
         staying
-            .node
             .personal()
-            .unwrap()
             .update(&*staying.hand)
             .unwrap_or_else(|refusal| panic!("{at}: the commit: {refusal:?}"));
-        let devices = staying.node.personal().unwrap().devices().unwrap();
+        let devices = staying.personal().devices().unwrap();
         assert_eq!(
             devices.iter().filter(|device| !device.removed).count(),
             1,

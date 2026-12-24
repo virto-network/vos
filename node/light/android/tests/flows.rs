@@ -314,9 +314,7 @@ fn claim_a_personal_space() {
     let (first, stamped) = held(&world, 0x21);
     let meter = Meter::start(&world, &[&stamped]);
     let claimed = first
-        .node
         .personal()
-        .unwrap()
         .claim(&*stamped, claim_at(&world, home, "first"))
         .unwrap();
     meter.print(&world, "claim (kit: phrase)");
@@ -334,9 +332,7 @@ fn claim_while_the_member_writes() {
     *stamped.writing.lock().unwrap() = Duration::from_secs(20);
     let meter = Meter::start(&world, &[&stamped]);
     phone
-        .node
         .personal()
-        .unwrap()
         .claim(&*stamped, claim_at(&world, home, "writing"))
         .unwrap();
     let took = meter.print(&world, "claim, 20 s to write the phrase");
@@ -368,9 +364,7 @@ fn claim_over_slow_circuits() {
     let (phone, stamped) = held(&world, 0x23);
     let meter = Meter::start(&world, &[&stamped]);
     phone
-        .node
         .personal()
-        .unwrap()
         .claim(&*stamped, claim_at(&world, home, "slow"))
         .unwrap();
     meter.print(&world, "claim, the circuits at 0.15 MB/s");
@@ -386,33 +380,22 @@ fn pair_sync_retire_and_the_removed_phone() {
     world.delay(Delays::ONION);
     let (opener, opening) = held(&world, 0x31);
     opener
-        .node
         .personal()
-        .unwrap()
         .claim(&*opening, claim_at(&world, home, "opener"))
         .unwrap();
     let (joiner, joining) = held(&world, 0x32);
 
     let meter = Meter::start(&world, &[&opening]);
-    let code = opener
-        .node
-        .personal()
-        .unwrap()
-        .pair_offer(&*opening)
-        .unwrap();
+    let code = opener.personal().pair_offer(&*opening).unwrap();
     meter.print(&world, "pair: the opener's code (the QR shown)");
 
     let meter = Meter::start(&world, &[&opening, &joining]);
     let (opened, joined) = std::thread::scope(|scope| {
         let opened = scope.spawn(|| {
-            let opened = opener.node.personal().unwrap().pair_await(&*opening);
+            let opened = opener.personal().pair_await(&*opening);
             (opened, meter.start.elapsed())
         });
-        let joined = joiner
-            .node
-            .personal()
-            .unwrap()
-            .pair_join(&*joining, &code.code, "joiner");
+        let joined = joiner.personal().pair_join(&*joining, &code.code, "joiner");
         let joined_at = meter.start.elapsed();
         let (opened, opened_at) = opened.join().unwrap();
         println!(
@@ -442,7 +425,7 @@ fn pair_sync_retire_and_the_removed_phone() {
         );
     }
     let meter = Meter::start(&world, &[&opening]);
-    let devices = opener.node.personal().unwrap().devices().unwrap();
+    let devices = opener.personal().devices().unwrap();
     meter.print(
         &world,
         &format!("devices: the list ({} devices)", devices.len()),
@@ -452,12 +435,7 @@ fn pair_sync_retire_and_the_removed_phone() {
     after(policy().probation_ms.max(policy().seasoning_ms));
     opener.node.sync_personal().unwrap();
     let meter = Meter::start(&world, &[&opening]);
-    opener
-        .node
-        .personal()
-        .unwrap()
-        .remove(&*opening, joined.device)
-        .unwrap();
+    opener.personal().remove(&*opening, joined.device).unwrap();
     meter.print(&world, "retire: the removal posted");
     after(policy().operation_delay_ms);
     let meter = Meter::start(&world, &[&opening]);
@@ -470,7 +448,7 @@ fn pair_sync_retire_and_the_removed_phone() {
         ),
     );
     let meter = Meter::start(&world, &[&opening]);
-    opener.node.personal().unwrap().update(&*opening).unwrap();
+    opener.personal().update(&*opening).unwrap();
     meter.print(&world, "retire: commit now");
     status_after(&opener.node, "retire: commit now");
     behind_done(&opener.node, "retire: commit now");
@@ -496,34 +474,25 @@ fn leave_and_the_other_commits() {
     world.delay(Delays::ONION);
     let (staying, stays) = held(&world, 0x35);
     staying
-        .node
         .personal()
-        .unwrap()
         .claim(&*stays, claim_at(&world, home, "staying"))
         .unwrap();
     let (leaving, leaves) = held(&world, 0x36);
-    let code = staying
-        .node
-        .personal()
-        .unwrap()
-        .pair_offer(&*stays)
-        .unwrap();
+    let code = staying.personal().pair_offer(&*stays).unwrap();
     std::thread::scope(|scope| {
-        let opened = scope.spawn(|| staying.node.personal().unwrap().pair_await(&*stays));
+        let opened = scope.spawn(|| staying.personal().pair_await(&*stays));
         leaving
-            .node
             .personal()
-            .unwrap()
             .pair_join(&*leaves, &code.code, "leaving")
             .unwrap();
         opened.join().unwrap().unwrap();
     });
-    leaving.node.personal().unwrap().follow_behind().unwrap();
+    leaving.personal().follow_behind().unwrap();
 
     let meter = Meter::start(&world, &[&leaves]);
-    leaving.node.personal().unwrap().leave(&*leaves).unwrap();
+    leaving.personal().leave(&*leaves).unwrap();
     meter.print(&world, "leave: from the tap to the space cleared");
-    let status = leaving.node.personal().unwrap().status().unwrap();
+    let status = leaving.personal().status().unwrap();
     assert_eq!(status.phase, vos_facility::personal::Phase::None);
 
     let meter = Meter::start(&world, &[&stays]);
@@ -536,7 +505,7 @@ fn leave_and_the_other_commits() {
         ),
     );
     let meter = Meter::start(&world, &[&stays]);
-    staying.node.personal().unwrap().update(&*stays).unwrap();
+    staying.personal().update(&*stays).unwrap();
     meter.print(&world, "leave: the other phone's commit now");
 }
 
@@ -550,16 +519,14 @@ fn restore_from_the_kit_and_move() {
     let home = world.home(HOME, 2, 1);
     let elsewhere = world.home(ELSEWHERE, 3, 1);
     let (lost, lost_stamped) = held(&world, 0x41);
-    lost.node
-        .personal()
-        .unwrap()
+    lost.personal()
         .claim(&*lost_stamped, claim_at(&world, home, "lost"))
         .unwrap();
     let words = lost.hand.phrase();
     drop(lost);
     world.delay(Delays::ONION);
     let (fresh, stamped) = held(&world, 0x42);
-    fresh.node.space().unwrap().hold_kit();
+    fresh.space().hold_kit();
 
     // One word replaced by another of the list: the checksum fails, or in
     // one try of 256 holds and names another kit.
@@ -572,9 +539,7 @@ fn restore_from_the_kit_and_move() {
     fresh.hand.will_enter(typed.join(" "));
     let meter = Meter::start(&world, &[&stamped]);
     let refused = fresh
-        .node
         .personal()
-        .unwrap()
         .restore(&*stamped, claim_at(&world, home, "new"), KitKind::Phrase)
         .unwrap_err();
     meter.print(
@@ -588,9 +553,7 @@ fn restore_from_the_kit_and_move() {
     fresh.hand.will_enter(words.clone());
     let meter = Meter::start(&world, &[&stamped]);
     let view = fresh
-        .node
         .personal()
-        .unwrap()
         .kit_view(&*stamped, home_of(&world, home), KitKind::Phrase)
         .unwrap();
     meter.print(
@@ -601,30 +564,26 @@ fn restore_from_the_kit_and_move() {
     fresh.hand.will_enter(words.clone());
     let meter = Meter::start(&world, &[&stamped]);
     fresh
-        .node
         .personal()
-        .unwrap()
         .restore(&*stamped, claim_at(&world, home, "new"), KitKind::Phrase)
         .unwrap();
     meter.print(&world, "restore: opened");
     after(policy().kit_delay_ms);
     fresh.hand.will_enter(words);
     let meter = Meter::start(&world, &[&stamped]);
-    fresh.node.personal().unwrap().restored(&*stamped).unwrap();
+    fresh.personal().restored(&*stamped).unwrap();
     meter.print(&world, "restore: finished after the kit's delay");
     println!(
         "flow: restore: the kit entered {} times in the sitting (once mistyped)",
         fresh.hand.entered.lock().unwrap()
     );
-    fresh.node.space().unwrap().forget_kit();
+    fresh.space().forget_kit();
     status_after(&fresh.node, "restore: finished");
     behind_done(&fresh.node, "restore: finished");
 
     let meter = Meter::start(&world, &[&stamped]);
     fresh
-        .node
         .personal()
-        .unwrap()
         .move_home(&*stamped, home_of(&world, elsewhere), KitKind::Phrase)
         .unwrap();
     meter.print(&world, "move: leave and claim at another home");
