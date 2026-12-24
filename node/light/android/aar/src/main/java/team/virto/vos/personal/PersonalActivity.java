@@ -32,7 +32,6 @@ import java.util.concurrent.TimeUnit;
 import team.virto.s4.KeySources;
 import team.virto.s4.VosClient;
 import team.virto.s4.VosPrompts;
-import team.virto.s4.vos.Refusal;
 
 /**
  * The personal space's screens, over the {@code :vos} facility's own operations ({@link
@@ -104,23 +103,6 @@ public final class PersonalActivity extends Activity {
   /** One operation of the facility, its prompts lent, its refusal filled when it refuses. */
   interface Call<T> {
     T call(IVosPersonal personal, VosPrompts prompts, Refused refused) throws RemoteException;
-  }
-
-  /** One of the facility's own operations (the syncs, Tor), which refuse with s4's refusal. */
-  interface Own<T> {
-    T call(IVosPersonal personal, Refusal refused) throws RemoteException;
-  }
-
-  /** {@code own} as a {@link Call}: its refusal's code and message as a {@link Refused}. */
-  static <T> Call<T> own(Own<T> own) {
-    return (personal, prompts, refused) -> {
-      Refusal theirs = new Refusal();
-      T result = own.call(personal, theirs);
-      if (theirs.code != 0) {
-        Words.refused(theirs.code, theirs.message, refused);
-      }
-      return result;
-    };
   }
 
   interface Done<T> {

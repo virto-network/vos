@@ -471,7 +471,7 @@ natives! {
         Ok(true)
     }
 
-    op fn nativeSync() -> JObject<'l>, |env, node| {
+    personal fn nativeSync() -> JObject<'l>, |env, node| {
         let synced = node.sync()?;
         made(env, &synced)
     }
@@ -504,7 +504,7 @@ natives! {
         made(env, &carriage)
     }
 
-    op fn nativeSyncPersonal() -> JObject<'l>, |env, node| {
+    personal fn nativeSyncPersonal() -> JObject<'l>, |env, node| {
         let synced = node.sync_personal()?;
         made(env, &synced)
     }
@@ -520,7 +520,7 @@ natives! {
         Ok(true)
     }
 
-    op fn nativeBridges(lines: JObjectArray<'l>) -> jboolean, |env, node| {
+    personal fn nativeBridges(lines: JObjectArray<'l>) -> jboolean, |env, node| {
         let mut all = Vec::new();
         for index in 0..lines.len(env).map_err(failed)? {
             let line = lines.get_element(env, index).map_err(failed)?;
@@ -531,12 +531,12 @@ natives! {
         Ok(true)
     }
 
-    op fn nativeBootstrap() -> jboolean, |_env, node| {
+    personal fn nativeBootstrap() -> jboolean, |_env, node| {
         node.bootstrap()?;
         Ok(true)
     }
 
-    op fn nativeOptOut(space: JByteArray<'l>, out: jboolean) -> jboolean, |env, node| {
+    personal fn nativeOptOut(space: JByteArray<'l>, out: jboolean) -> jboolean, |env, node| {
         let space: [u8; 32] = bytes(env, &space)?
             .try_into()
             .map_err(|_| refused(Code::Arguments, "a space's handle is 32 bytes"))?;

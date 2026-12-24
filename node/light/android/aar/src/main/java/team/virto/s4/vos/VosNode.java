@@ -155,11 +155,11 @@ public final class VosNode {
    * One pass of the facility's sync: the background job's, in this process, whoever asked for it,
    * its notices posted ({@link Notices}). Null when it refuses, {@code refused} then filled.
    */
-  public Synced sync(Refusal refused) {
+  public Synced sync(Refused refused) {
     Log.i(TAG, "sync started");
     Synced synced = nativeSync(refused);
     if (synced == null) {
-      Log.i(TAG, "sync refused: " + refused.message);
+      Log.i(TAG, "sync refused: " + refused.detail);
       return null;
     }
     Log.i(
@@ -185,11 +185,11 @@ public final class VosNode {
    * One pass of the personal space's job: its own schedule, its own isolation group, its notices
    * posted. Null when it refuses, {@code refused} then filled.
    */
-  public Synced syncPersonal(Refusal refused) {
+  public Synced syncPersonal(Refused refused) {
     Log.i(TAG, "personal sync started");
     Synced synced = nativeSyncPersonal(refused);
     if (synced == null) {
-      Log.i(TAG, "personal sync refused: " + refused.message);
+      Log.i(TAG, "personal sync refused: " + refused.detail);
       return null;
     }
     Log.i(TAG, "personal sync done: " + synced.failed + " failed" + why(synced));
@@ -252,7 +252,7 @@ public final class VosNode {
   }
 
   /** Bootstrap Tor now: false when it refuses, {@code refused} naming why. */
-  public boolean bootstrap(Refusal refused) {
+  public boolean bootstrap(Refused refused) {
     return nativeBootstrap(refused);
   }
 
@@ -464,27 +464,27 @@ public final class VosNode {
     }
 
     @Override
-    public Synced sync(Refusal refused) {
+    public Synced sync(Refused refused) {
       return VosNode.this.sync(refused);
     }
 
     @Override
-    public Synced syncPersonal(Refusal refused) {
+    public Synced syncPersonal(Refused refused) {
       return VosNode.this.syncPersonal(refused);
     }
 
     @Override
-    public boolean bridges(String[] lines, Refusal refused) {
+    public boolean bridges(String[] lines, Refused refused) {
       return nativeBridges(lines, refused);
     }
 
     @Override
-    public boolean bootstrap(Refusal refused) {
+    public boolean bootstrap(Refused refused) {
       return nativeBootstrap(refused);
     }
 
     @Override
-    public boolean optOut(byte[] space, boolean optedOut, Refusal refused) {
+    public boolean optOut(byte[] space, boolean optedOut, Refused refused) {
       return nativeOptOut(space, optedOut, refused);
     }
 
@@ -873,7 +873,7 @@ public final class VosNode {
 
   private static native boolean nativeRefresh(long session, Refusal refused);
 
-  private static native Synced nativeSync(Refusal refused);
+  private static native Synced nativeSync(Refused refused);
 
   private static native EnrolledSpace[] nativeEnrollments(
       Class<EnrolledSpace> element, Refusal refused);
@@ -885,17 +885,17 @@ public final class VosNode {
 
   private static native boolean nativeClearnet(byte[] hostKey, Refusal refused);
 
-  private static native Synced nativeSyncPersonal(Refusal refused);
+  private static native Synced nativeSyncPersonal(Refused refused);
 
   private static native boolean nativeForeground(boolean foreground, Refusal refused);
 
   private static native boolean nativeCloseAll(long[] sessions, Refusal refused);
 
-  private static native boolean nativeBridges(String[] lines, Refusal refused);
+  private static native boolean nativeBridges(String[] lines, Refused refused);
 
-  private static native boolean nativeBootstrap(Refusal refused);
+  private static native boolean nativeBootstrap(Refused refused);
 
-  private static native boolean nativeOptOut(byte[] space, boolean optedOut, Refusal refused);
+  private static native boolean nativeOptOut(byte[] space, boolean optedOut, Refused refused);
 
   private static native Claimed nativeClaim(
       ClaimRequest request, IVosPrompts prompts, Refused refused);

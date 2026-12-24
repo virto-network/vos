@@ -597,32 +597,6 @@ impl From<Refusal> for Refused {
     }
 }
 
-impl From<Refused> for Refusal {
-    /// A personal refusal where the facility's own operations answer s4's:
-    /// its kind's code, its detail the message.
-    fn from(refused: Refused) -> Self {
-        let code = match refused.why {
-            Why::NoSpace | Why::NotEnrolled => Code::NotEnrolled,
-            Why::Declined | Why::Cancelled => Code::Declined,
-            Why::Arguments => Code::Arguments,
-            Why::Source => Code::Source,
-            Why::NoLeaf => Code::NoPath,
-            Why::Unreachable | Why::NotTakenYet | Why::NotJoinedYet => Code::Api,
-            Why::Prove => Code::Prove,
-            Why::Store | Why::NeedsRepair => Code::Store,
-            Why::Failed | Why::UnknownAgent => Code::Failed,
-            _ => Code::Refused,
-        };
-        // In need of repair, as `From<Refusal>` reads it back.
-        let message = match (refused.why, refused.detail.is_empty()) {
-            (Why::NeedsRepair, _) => format!("needs repair: {}", refused.detail),
-            (why, true) => format!("{why:?}"),
-            (why, false) => format!("{why:?}: {}", refused.detail),
-        };
-        Refusal::new(code, message)
-    }
-}
-
 #[cfg(feature = "jni")]
 impl Refused {
     /// Write `self` into an operation's `out Refused` parcelable `object`.
@@ -643,23 +617,5 @@ impl Refused {
 impl From<s4_credential_contract::java::JavaError> for Refused {
     fn from(error: s4_credential_contract::java::JavaError) -> Self {
         Refused::from(Refusal::from(error))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A personal refusal in need of repair stays so across s4's refusal.
-    #[test]
-    fn a_refusal_in_need_of_repair_crosses_s4s_and_back() {
-        let refused = Refused {
-            why: Why::NeedsRepair,
-            detail: "its store: layout 6".into(),
-            ..Refused::default()
-        };
-        let back = Refused::from(Refusal::from(refused));
-        assert_eq!(back.why, Why::NeedsRepair);
-        assert!(back.detail.contains("its store: layout 6"));
     }
 }
