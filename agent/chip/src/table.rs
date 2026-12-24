@@ -6,11 +6,12 @@
 //! **A stored row's layout is its field's name, its key's encoding and its
 //! value's encoding, for good.** An install replaces the program and
 //! touches no row, and the codec has no optional tail: a value type with a
-//! field added, removed or reordered does not decode the rows an earlier
-//! version wrote ([`Table::get`] reads such a row as absent; an iteration
-//! traps). A new version adds tables and datums, each under a new name; a
-//! value whose shape must change goes to a new field of a new type, the
-//! old rows read through the old field for as long as they matter.
+//! field added or removed does not decode the rows an earlier version wrote,
+//! and every read of such a row traps, so its step writes nothing (one of
+//! as many bytes may decode, to a wrong value). A new version adds tables
+//! and datums, each under a new name; a value whose shape must change goes
+//! to a new field of a new type, the old rows read through the old field
+//! for as long as they matter.
 //!
 //! A table chooses its key transform by its third type parameter,
 //! [`DefaultTransform`] when it names none: [`Hashed`] iterates in hash
@@ -318,11 +319,9 @@ macro_rules! rows_handle {
         }
 
         impl<K: TableKey, V: Encode + Decode, T: KeyTransform> $name<K, V, T> {
-            /// The row under `key`. A row that does not decode reads as
-            /// absent.
+            /// The row under `key`. One that does not decode traps.
             pub fn get(&self, key: &K) -> Option<V> {
-                let bytes = host::get(self.rows(), &encoded(key))?;
-                V::decode(&bytes).ok().map(|(value, _)| value)
+                host::get(self.rows(), &encoded(key)).map(|bytes| value(&bytes))
             }
 
             pub fn contains(&self, key: &K) -> bool {
@@ -426,8 +425,7 @@ impl<T> Datum<T> {
 }
 
 impl<T: Encode + Decode> Datum<T> {
-    /// Its value; `None` when none was set, or when its row does not
-    /// decode.
+    /// Its value; `None` when none was set. One that does not decode traps.
     pub fn get(&self) -> Option<T> {
         self.table.get(&DATUM_KEY)
     }
@@ -506,11 +504,10 @@ impl<K, V, T: KeyTransform> ServedMap<K, V, T> {
 
 impl<K: TableKey, V: Decode, T: KeyTransform> ServedMap<K, V, T> {
     /// The served row under `key`: its value at the cut, or `None` when it
-    /// was absent there. A row that does not decode reads as absent, as a
-    /// committed map's does; a key the read did not name traps.
+    /// was absent there. A row that does not decode traps, as a committed
+    /// map's does, and so does a key the read did not name.
     pub fn get(&self, key: &K) -> Option<V> {
-        let bytes = self.held(key)?;
-        V::decode(bytes).ok().map(|(value, _)| value)
+        self.held(key).map(value)
     }
 
     /// Whether the row under `key` was present at the cut; a key the read
@@ -617,12 +614,17 @@ impl Fetched {
     }
 }
 
-/// A row as its types read it. One that does not decode traps: state the
-/// chip cannot read is a fault, not a row to skip.
-fn decoded<K: TableKey, V: Decode>(key: &[u8], value: &[u8]) -> (K, V) {
+/// A row's value as its type reads it. One that does not decode, or has
+/// bytes left over, traps: state the chip cannot read is a fault, not a row
+/// to skip, nor one to write over as if it were absent.
+pub(crate) fn value<V: Decode>(bytes: &[u8]) -> V {
+    V::decode_exact(bytes).expect("an undecodable table row")
+}
+
+/// A row as its types read it.
+fn decoded<K: TableKey, V: Decode>(key: &[u8], bytes: &[u8]) -> (K, V) {
     let key = K::decode_key(key).expect("an undecodable table key");
-    let (value, _) = V::decode(value).expect("an undecodable table row");
-    (key, value)
+    (key, value(bytes))
 }
 
 /// The rows of a table or committed map, in its transform's order.

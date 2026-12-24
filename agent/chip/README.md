@@ -68,6 +68,9 @@ for (time, sale) in self.sales.prefix(&seller).after(&yesterday) {
   wrote apart from each other, in a chip that runs on the devices.
 - **A field's name finds its rows.** To rename a field and keep them, give
   it the old name: `#[table(name = "sales")]`.
+- **A value's type reads its rows, for good.** To change a type that has
+  rows, add a field of the new type and keep the old one: a method that
+  reads a row its type cannot decode fails, and writes nothing.
 
 ## Its handlers
 

@@ -400,7 +400,8 @@ and value encoding, and an install never touches a row. The codec has no
 optional tail, so a changed value type needs a new field, the old rows
 read through the old one; a renamed field keeps its rows with
 `#[table(name = "...")]`. Why: an optional tail would make every row's
-decode depend on which versions wrote it.
+decode depend on which versions wrote it. A row its type does not decode
+fails the step that reads it: read as absent, it would be written over.
 
 ### 9.2 Handler modes
 

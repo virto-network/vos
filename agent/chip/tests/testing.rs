@@ -2,8 +2,13 @@
 //! admits and refuses. `vos-testkit`'s `memory` holds it to an agent that
 //! runs the chips' programs.
 
+use vos_agent_abi::SpaceId;
+use vos_chip::abi::Rows;
 use vos_chip::context::Message;
+use vos_chip::keys;
 use vos_chip::prelude::*;
+use vos_chip::served::Served;
+use vos_chip::table::{ServedMap, Tag};
 use vos_chip::testing::Agent;
 
 mod till {
@@ -116,6 +121,20 @@ mod desk {
             ctx.call(till, till::msg::Clear {}).await == Err(CallError::Forbidden)
         }
     }
+}
+
+/// [`Till`]'s rows, each value of one more field.
+#[chip]
+struct Longer {
+    total: Datum<(u64, u64)>,
+    sales: Table<u64, (String, u8), Ordered>,
+}
+
+/// [`Till`]'s rows, each value of too few bytes.
+#[chip]
+struct Shorter {
+    total: Datum<u8>,
+    sales: Table<u64, u8, Ordered>,
 }
 
 use desk::Desk;
@@ -286,6 +305,91 @@ fn a_step_that_panics_changes_nothing() {
     }));
     assert!(step.is_err());
     assert_eq!(agent.call(till, till::msg::Total {}), Ok(10));
+}
+
+/// Which reads of the row a chip keeps at `total`, and of the one in `sales`
+/// at 1, end: `get`, `update`, `first` and a scan.
+fn reads(agent: &mut Agent, till: Ref<Till>) -> [bool; 6] {
+    let reads: [fn(&mut Till); 6] = [
+        |till| _ = till.total.get(),
+        |till| till.total.update(|total| *total += 1),
+        |till| _ = till.sales.get(&1),
+        |till| _ = till.sales.update(&1, |what| what.push('!')),
+        |till| _ = till.sales.first(),
+        |till| _ = till.sales.iter().count(),
+    ];
+    reads.map(|read| {
+        let step = std::panic::AssertUnwindSafe(|| agent.update(till, read));
+        std::panic::catch_unwind(step).is_ok()
+    })
+}
+
+/// A chip's rows outlive the program that wrote them, and the next one may
+/// give them other types.
+#[test]
+fn a_row_of_too_few_bytes_fails_every_read_of_it() {
+    let mut agent = Agent::default();
+    let till = agent.install::<Till>();
+    agent.update(Ref::<Shorter>::new(till.instance), |chip| {
+        chip.total.set(&1);
+        chip.sales.insert(&1, &1);
+    });
+    assert_eq!(reads(&mut agent, till), [false; 6]);
+    // Whether a row is there, and its removal, read no value.
+    let there = agent.update(till, |till| {
+        let there = (till.total.is_set(), till.sales.contains(&1));
+        till.total.clear();
+        till.sales.remove(&1);
+        there
+    });
+    assert_eq!(there, (true, true));
+    assert_eq!(reads(&mut agent, till), [true; 6]);
+}
+
+#[test]
+fn a_row_with_bytes_left_over_fails_every_read_of_it() {
+    let mut agent = Agent::default();
+    let till = agent.install::<Till>();
+    agent.update(Ref::<Longer>::new(till.instance), |chip| {
+        chip.total.set(&(1, 0));
+        chip.sales.insert(&1, &("a coat".into(), 0));
+    });
+    assert_eq!(reads(&mut agent, till), [false; 6]);
+}
+
+/// A kernel's read of a committed row, served at a window's cut.
+#[test]
+fn a_served_row_its_type_does_not_decode_is_not_absent() {
+    let tag = Tag(7);
+    let rows = Rows::Committed {
+        tag: tag.0,
+        transform: keys::Transform::Ordered,
+    };
+    let row = |key: u64| keys::row(InstanceId(1), rows, &key.to_be_bytes()).unwrap();
+    let kept = |bytes: &[u8]| Some(([0; 16], bytes.to_vec()));
+    let served: &'static Served = Box::leak(Box::new(Served {
+        space: SpaceId([0; 32]),
+        window: 1,
+        agent: AgentId(1),
+        instance: InstanceId(1),
+        agent_root: [0; 32],
+        rep_root: [0; 32],
+        rep_salt: [0; 16],
+        space_path: Vec::new(),
+        rows: vec![
+            (row(1), kept(&5u64.encode())),
+            (row(2), None),
+            (row(3), kept(&[5])),
+            (row(4), kept(&(5u64, 0u8).encode())),
+        ],
+        rows_proof: Vec::new(),
+    }));
+    let map = ServedMap::<u64, u64, Ordered>::bound(tag, served);
+    assert_eq!((map.get(&1), map.get(&2)), (Some(5), None));
+    for key in [3, 4] {
+        assert!(map.contains(&key));
+        assert!(std::panic::catch_unwind(|| map.get(&key)).is_err(), "{key}");
+    }
 }
 
 #[test]

@@ -18,7 +18,7 @@ use vos_light::sync::{Call, Hold, Op};
 use vos_light::{Config, Error, Light, Queued};
 use vos_testkit::programs;
 
-use common::device::{Device, cid, node, open};
+use common::device::{DEVICE, Device, cid, node, open};
 
 const NOTES: InstanceId = InstanceId(1);
 
@@ -184,6 +184,36 @@ fn the_merge_entry_runs_merge_handlers_writing_merge_fields() {
     );
     assert_eq!(device.light.outbox(NOTES).unwrap().len(), 1);
     assert_eq!(device.query::<Vec<u64>>("items", Vec::new()), [5]);
+}
+
+/// A value its type does not decode, as another version of the chip may
+/// have written, fails the queries that read it and no other.
+#[test]
+fn a_value_of_another_type_fails_its_queries() {
+    let device = Device::new(common::agent(), NOTES, common::notes());
+    device.done("set", (1u64, 10u64).encode());
+    // Too few bytes, and one left over.
+    device.done("miscount", (2u64, vec![1u8]).encode());
+    device.done("miscount", (4u64, vec![1u8; 9]).encode());
+    let count = |key: u64| device.query::<Option<u64>>("count", key.encode());
+    assert_eq!((count(1), count(3)), (Some(10), None));
+    let methods = [
+        ("count", 2u64.encode()),
+        ("count", 4u64.encode()),
+        ("counted", (None::<u64>, 9u32).encode()),
+    ];
+    for (name, arguments) in methods {
+        let method = device.method(name);
+        let outcome = device.light.query(DEVICE, NOTES, method, arguments);
+        let trapped = matches!(
+            outcome,
+            Ok(Outcome::Failed { code, .. }) if code == Failure::Trapped
+        );
+        assert!(trapped, "{name}");
+    }
+    // Written again, it is read again.
+    device.done("set", (2u64, 20u64).encode());
+    assert_eq!(count(2), Some(20));
 }
 
 /// Two devices issue operations, concurrent ones among them, and exchange

@@ -3,6 +3,9 @@
 //! merge handlers and read by queries; and probes of what the merge entry
 //! refuses.
 
+use vos_chip::abi::{Keep, MergeRows};
+use vos_chip::ids::derive_id;
+use vos_chip::keys::Transform;
 use vos_chip::prelude::*;
 
 #[chip]
@@ -60,6 +63,18 @@ impl Notes {
     #[msg(merge)]
     pub async fn set(&mut self, key: u64, value: u64) {
         self.counts.insert(&key, &value);
+    }
+
+    /// Write `bytes` as a count, whatever its type reads, as a program of
+    /// another version might have.
+    #[msg(merge)]
+    pub async fn miscount(&mut self, key: u64, bytes: Vec<u8>) {
+        let counts = MergeRows {
+            tag: derive_id("vos/table/", "counts"),
+            transform: Transform::Hashed,
+            keep: Keep::Latest,
+        };
+        vos_chip::host::put_raw(counts.register(), &key.to_be_bytes(), &bytes);
     }
 
     /// Several writes of one element in one operation: the last stands.
