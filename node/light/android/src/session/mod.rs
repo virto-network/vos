@@ -11,7 +11,7 @@
 //! | `enroll.rs`, `sign_in.rs`, `pay.rs` | the operations |
 //! | `answer.rs` | what a node's refusal of a proof means |
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -82,6 +82,18 @@ pub(crate) enum Kernel {
     Owner,
 }
 
+impl Kernel {
+    pub(crate) const ALL: [Self; 2] = [Self::Auth, Self::Owner];
+
+    /// The kernel a call of a method `guard` admits is proved with.
+    fn of(guard: &Guard) -> Self {
+        match guard {
+            Guard::Auth { .. } => Self::Auth,
+            Guard::Owner => Self::Owner,
+        }
+    }
+}
+
 impl Stock {
     /// `kernel`'s release artifact.
     pub(crate) fn artifact(&self, kernel: Kernel) -> &[u8] {
@@ -113,7 +125,7 @@ pub(crate) struct Inner {
     pub(crate) source: Arc<dyn Source>,
     pub(crate) stock: Stock,
     prover: Mutex<Option<Arc<Prover>>>,
-    /// The enrolled kernels' programs, by release artifact.
+    /// The enrolled kernels' programs.
     programs: Programs,
     /// Held for a proof: two at once would hold a proof's memory twice.
     device_proof: Mutex<()>,
@@ -428,35 +440,21 @@ impl Inner {
         }
     }
 
-    /// The stock kernels `enrollment`'s guards prove with.
-    fn kernels<'a>(&'a self, enrollment: &'a Enrollment) -> impl Iterator<Item = &'a [u8]> {
-        enrollment.methods.iter().map(|method| match &method.guard {
-            Guard::Auth { .. } => self.stock.auth.as_slice(),
-            Guard::Owner => self.stock.owner.as_slice(),
-        })
-    }
-
     /// Every enrolled kernel, the programs of others dropped.
-    fn enrolled_kernels(&self) -> Vec<Vec<u8>> {
+    fn enrolled_kernels(&self) -> Vec<Kernel> {
         let Ok(all) = self.store.all() else {
             return Vec::new();
         };
-        let mut kernels = HashMap::new();
-        for enrollment in &all {
-            for kernel in self.kernels(enrollment) {
-                kernels.insert(warm::key(kernel), kernel.to_vec());
-            }
-        }
-        self.programs
-            .retain(&kernels.keys().copied().collect::<HashSet<_>>());
-        kernels.into_values().collect()
+        let kernels = kernels(&all);
+        self.programs.retain(&kernels);
+        kernels
     }
 
-    /// The program of the release artifact `kernel`, computed once while an
+    /// `kernel`'s program, computed once from its release artifact while an
     /// enrolled guard proves with it.
-    pub(crate) fn program(&self, kernel: &[u8]) -> Result<Arc<DeviceProgram>, DeviceError> {
-        self.programs.get(warm::key(kernel), || {
-            <Release as vos_agent_abi::Decode>::decode_exact(kernel)
+    pub(crate) fn program(&self, kernel: Kernel) -> Result<Arc<DeviceProgram>, DeviceError> {
+        self.programs.get(kernel, || {
+            <Release as vos_agent_abi::Decode>::decode_exact(self.stock.artifact(kernel))
                 .ok_or(DeviceError::Prove)
                 .and_then(|device| {
                     DeviceProgram::from_release(&device).map_err(DeviceError::Program)
@@ -491,12 +489,10 @@ impl Inner {
             .map_err(|error| refused(Code::Prove, error.to_string()))?;
         let inner = Arc::clone(this);
         tokio::task::spawn_blocking(move || {
-            let proof = inner
-                .program(inner.stock.artifact(kernel))
-                .and_then(|program| {
-                    let _one = crate::lock(&inner.device_proof);
-                    prove(&prover, &program, &call).map(|proof| wire::credentialed(&call, &proof))
-                });
+            let proof = inner.program(kernel).and_then(|program| {
+                let _one = crate::lock(&inner.device_proof);
+                prove(&prover, &program, &call).map(|proof| wire::credentialed(&call, &proof))
+            });
             // A proof's half a gigabyte handed back, whether it was made or
             // failed.
             warm::release_heap();
@@ -512,13 +508,13 @@ impl Inner {
     }
 
     /// `kernels`' programs computed on a thread of their own.
-    fn warm(this: &Arc<Self>, kernels: Vec<Vec<u8>>) -> Option<Warming> {
+    fn warm(this: &Arc<Self>, kernels: Vec<Kernel>) -> Option<Warming> {
         if kernels.is_empty() {
             return None;
         }
         let inner = Arc::downgrade(this);
         Warming::spawn(move |cancelled| {
-            for kernel in &kernels {
+            for kernel in kernels {
                 let Some(inner) = live(&inner, cancelled) else {
                     return;
                 };
@@ -526,6 +522,17 @@ impl Inner {
             }
         })
     }
+}
+
+/// The stock kernels the guards of `enrollments` prove with.
+fn kernels(enrollments: &[Enrollment]) -> Vec<Kernel> {
+    let proves = |kernel: &Kernel| {
+        let mut methods = enrollments
+            .iter()
+            .flat_map(|enrollment| &enrollment.methods);
+        methods.any(|method| Kernel::of(&method.guard) == *kernel)
+    };
+    Kernel::ALL.into_iter().filter(proves).collect()
 }
 
 /// The facility, unless it is gone or the warm-up `cancelled`.
@@ -627,13 +634,7 @@ impl Session {
     pub fn warm(&self) -> Option<Warming> {
         self.inner.enrolled_kernels();
         let kernels = match self.inner.store.get(&self.origin) {
-            Ok(Some(enrollment)) => self
-                .inner
-                .kernels(&enrollment)
-                .map(<[u8]>::to_vec)
-                .collect::<HashSet<_>>()
-                .into_iter()
-                .collect(),
+            Ok(Some(enrollment)) => kernels(&[enrollment]),
             _ => Vec::new(),
         };
         Inner::warm(&self.inner, kernels)
@@ -989,25 +990,21 @@ mod tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let facility = unreachable(&runtime, store.clone(), directory.path());
         let inner = &facility.inner;
-        let (auth, owner) = (warm::key(&inner.stock.auth), warm::key(&inner.stock.owner));
-        assert!(!inner.programs.holds(&auth));
+        assert!(!inner.programs.holds(Kernel::Auth));
 
         facility.warm().unwrap().join();
-        assert!(inner.programs.holds(&auth));
-        assert!(!inner.programs.holds(&owner));
-        let program = inner.program(&inner.stock.auth).unwrap();
+        assert!(inner.programs.holds(Kernel::Auth));
+        assert!(!inner.programs.holds(Kernel::Owner));
+        let program = inner.program(Kernel::Auth).unwrap();
         facility.warm().unwrap().join();
-        assert!(Arc::ptr_eq(
-            &program,
-            &inner.program(&inner.stock.auth).unwrap()
-        ));
+        assert!(Arc::ptr_eq(&program, &inner.program(Kernel::Auth).unwrap()));
         // Nothing proved: the prover was not even made.
         assert!(inner.prover.lock().unwrap().is_none());
 
         store.put(&origin(), &enrollment(Guard::Owner)).unwrap();
         facility.warm().unwrap().join();
-        assert!(!inner.programs.holds(&auth));
-        assert!(inner.programs.holds(&owner));
+        assert!(!inner.programs.holds(Kernel::Auth));
+        assert!(inner.programs.holds(Kernel::Owner));
     }
 
     /// The embedded stock artifacts are programs of the device format, and
@@ -1016,16 +1013,19 @@ mod tests {
     fn the_stock_artifacts_are_programs() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let directory = tempfile::tempdir().unwrap();
-        let facility = unreachable(&runtime, Store::new(directory.path()), directory.path());
-        let stock = Stock::embedded();
-        for artifact in [&stock.auth, &stock.owner] {
-            facility.inner.program(artifact).unwrap();
+        let facility = || unreachable(&runtime, Store::new(directory.path()), directory.path());
+        let embedded = facility();
+        for kernel in Kernel::ALL {
+            embedded.inner.program(kernel).unwrap();
         }
+        drop(embedded);
+        let mut stock = Stock::embedded();
         let mut renamed = <Release as vos_agent_abi::Decode>::decode_exact(&stock.owner).unwrap();
         renamed.id[0] ^= 1;
-        let renamed = vos_agent_abi::Encode::encode(&renamed);
+        stock.owner = vos_agent_abi::Encode::encode(&renamed);
+        let renamed = facility().with_stock(stock);
         assert_eq!(
-            facility.inner.program(&renamed).map(drop),
+            renamed.inner.program(Kernel::Owner).map(drop),
             Err(DeviceError::Program(vos_light::ProgramError::IdMismatch))
         );
     }
