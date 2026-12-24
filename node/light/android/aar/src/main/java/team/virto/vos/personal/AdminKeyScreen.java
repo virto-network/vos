@@ -34,18 +34,19 @@ final class AdminKeyScreen extends Screen {
   void shown() {
     if (offering && offer == null) {
       app.run(
-          "Making this phone's new admin key…",
-          (personal, prompts, refused) -> personal.adminOffer(prompts, refused),
-          (byte[] made) -> {
-            offer = made;
-            redraw();
-          },
-          null,
-          false,
-          refused -> {
-            app.refused(refused);
-            app.close();
-          });
+          new Operation<>(
+                  "Making this phone's new admin key…",
+                  (personal, prompts, refused) -> personal.adminOffer(prompts, refused),
+                  (byte[] made) -> {
+                    offer = made;
+                    redraw();
+                  })
+              .uncovered()
+              .refused(
+                  refused -> {
+                    app.refused(refused);
+                    app.close();
+                  }));
     }
   }
 
