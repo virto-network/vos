@@ -8,25 +8,15 @@ import android.content.pm.PackageManager;
 import android.os.BatteryManager;
 import android.os.Binder;
 import android.os.Build;
-import android.os.IBinder;
-import android.os.Parcel;
-import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.os.Process;
-import android.os.RemoteException;
-import android.os.SystemClock;
 import android.util.Log;
 import java.io.File;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
 import team.virto.vos.personal.ClaimRequest;
 import team.virto.vos.personal.Claimed;
 import team.virto.vos.personal.Device;
 import team.virto.vos.personal.Home;
 import team.virto.vos.personal.IVosPersonal;
-import team.virto.vos.personal.IVosWatcher;
 import team.virto.vos.personal.KitView;
 import team.virto.vos.personal.Membership;
 import team.virto.vos.personal.Notice;
@@ -61,9 +51,9 @@ public final class VosNode {
   /** The facility's library. */
   static final String LIBRARY = "vos_facility";
 
-  private static final String TAG = "vos.node";
-  private static final int KEYSTORE = 1;
-  private static final int SECURITY_KEY = 2;
+  static final String TAG = "vos.node";
+  static final int KEYSTORE = 1;
+  static final int SECURITY_KEY = 2;
   /** The battery level at or below which, unplugged, the device saves power. */
   private static final int LOW_BATTERY_PERCENT = 20;
 
@@ -72,19 +62,8 @@ public final class VosNode {
   private final Context context;
   /** The uid each transaction of the two interfaces comes from. */
   private final Callers callers;
-  private final IVosNode.Stub binder = new Served();
-  private final IVosPersonal.Stub personal = new Personal();
-  /** The sessions each UI token opened, closed when its process dies or it releases them. */
-  private final Map<IBinder, Set<Long>> held = new HashMap<>();
-  /** The token each UI process last held, by its pid. */
-  private final Map<Integer, IBinder> tokens = new HashMap<>();
-  /** When each session was granted, by the monotonic clock: how long it was open, the logs say. */
-  private final Map<Long, Long> grants = new java.util.concurrent.ConcurrentHashMap<>();
-  /** The personal space's screens, told each pass's end; null: none. */
-  private volatile IVosWatcher watcher;
-  /** The token of the UI whose restore screen holds the kit, watched for its death. */
-  private IBinder sitting;
-  private final IBinder.DeathRecipient sittingDied = VosNode::nativeKitForget;
+  private final NodeBinder binder = new NodeBinder(this);
+  private final PersonalBinder personal = new PersonalBinder(this);
 
   /** The process's facility, opened on first use. */
   public static synchronized VosNode get(Context context) {
@@ -144,7 +123,7 @@ public final class VosNode {
    * Only this app's own processes are served: each interface's every transaction, whatever its
    * code, refused before its dispatch when it comes from another uid.
    */
-  private void caller() {
+  void caller() {
     if (Binder.getCallingUid() != Process.myUid() || callers.uid() != Process.myUid()) {
       throw new SecurityException("the VOS facility serves this app alone");
     }
@@ -193,14 +172,7 @@ public final class VosNode {
     }
     Log.i(TAG, "personal sync done: " + synced.failed + " failed" + why(synced));
     Notices.post(context, synced);
-    IVosWatcher watching = watcher;
-    if (watching != null) {
-      try {
-        watching.passed();
-      } catch (RemoteException gone) {
-        watcher = null;
-      }
-    }
+    personal.passed();
     return synced;
   }
 
@@ -243,691 +215,132 @@ public final class VosNode {
     return percent > 0 && percent <= LOW_BATTERY_PERCENT;
   }
 
-  /** The session {@code session} opened by the calling process, closed with its token. */
-  private void opened(long session) {
-    synchronized (held) {
-      IBinder token = tokens.get(Binder.getCallingPid());
-      if (token != null && held.containsKey(token)) {
-        held.get(token).add(session);
-      }
-    }
-  }
-
-  private void closed(long session) {
-    synchronized (held) {
-      for (Set<Long> sessions : held.values()) {
-        sessions.remove(session);
-      }
-    }
-  }
-
-  /** Every session {@code token}'s process opened, closed; the token watched no more. */
-  private void released(IBinder token) {
-    Set<Long> sessions;
-    synchronized (held) {
-      sessions = held.remove(token);
-      tokens.values().remove(token);
-    }
-    if (sessions == null || sessions.isEmpty()) {
-      return;
-    }
-    long[] closing = new long[sessions.size()];
-    int at = 0;
-    for (long session : sessions) {
-      closing[at++] = session;
-    }
-    Log.i(TAG, "closing " + closing.length + " sessions of a released UI");
-    nativeCloseAll(closing, new Refusal());
-  }
-
-  /** s4's interface, for this app's own processes alone. */
-  private final class Served extends IVosNode.Stub {
-    @Override
-    public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
-        throws RemoteException {
-      caller();
-      return super.onTransact(code, data, reply, flags);
-    }
-
-    @Override
-    public void hold(IBinder client) {
-      int pid = Binder.getCallingPid();
-      synchronized (held) {
-        if (held.containsKey(client)) {
-          return;
-        }
-        held.put(client, new HashSet<>());
-        tokens.put(pid, client);
-      }
-      try {
-        client.linkToDeath(() -> released(client), 0);
-      } catch (RemoteException dead) {
-        released(client);
-      }
-    }
-
-    @Override
-    public void release(IBinder client) {
-      released(client);
-    }
-
-    @Override
-    public boolean supported() {
-      return nativeSupported();
-    }
-
-    @Override
-    public long open(Gateway gateway, Refusal refused) {
-      long session = nativeOpenSession(gateway, refused);
-      if (session != 0) {
-        opened(session);
-      }
-      return session;
-    }
-
-    @Override
-    public boolean granted(long session, Refusal refused) {
-      grants.put(session, SystemClock.elapsedRealtime());
-      Log.i(TAG, "session granted");
-      return nativeGranted(session, refused);
-    }
-
-    @Override
-    public void close(long session) {
-      grants.remove(session);
-      closed(session);
-      nativeClose(session);
-    }
-
-    @Override
-    public Enrolled enroll(
-        long session, EnrollRequest request, IVosPrompts prompts, Refusal refused) {
-      return nativeEnroll(session, request, prompts, refused);
-    }
-
-    @Override
-    public SignedIn signIn(
-        long session, SignInRequest request, IVosPrompts prompts, Refusal refused) {
-      Announced announced = announced(prompts, "sign-in", grants.get(session));
-      SignedIn signed = nativeSignIn(session, request, announced, refused);
-      Log.i(
-          TAG,
-          signed == null
-              ? "sign-in refused: " + refused.code + Announced.at(announced)
-              : "sign-in done: proved in " + signed.provingMs + " ms" + Announced.at(announced));
-      return signed;
-    }
-
-    @Override
-    public Paid pay(long session, PayRequest request, IVosPrompts prompts, Refusal refused) {
-      Announced announced = announced(prompts, "payment", grants.get(session));
-      Paid paid = nativePay(session, request, announced, refused);
-      Log.i(
-          TAG,
-          paid == null
-              ? "payment refused: " + refused.code + Announced.at(announced)
-              : "payment done: proved in " + paid.provingMs + " ms" + Announced.at(announced));
-      return paid;
-    }
-
-    @Override
-    public boolean refresh(long session, Refusal refused) {
-      return nativeRefresh(session, refused);
-    }
-
-    @Override
-    public void foreground(boolean foreground) {
-      nativeForeground(foreground, new Refusal());
-    }
-
-    @Override
-    public EnrolledSpace[] enrollments(Refusal refused) {
-      return nativeEnrollments(EnrolledSpace.class, refused);
-    }
-
-    @Override
-    public JobRun[] runs(Refusal refused) {
-      return VosNode.this.runs(refused);
-    }
-
-    @Override
-    public Carriage screens(StreamTarget gateway, ParcelFileDescriptor end, Refusal refused) {
-      if (end == null) {
-        refused.code = ErrorCode.ARGUMENTS;
-        refused.message = "the screens need the UI's end of a socket pair";
-        return null;
-      }
-      // The light node owns the descriptor from here, and closes it with the session.
-      return nativeScreens(gateway, end.detachFd(), refused);
-    }
-
-    @Override
-    public boolean clearnet(byte[] hostKey, Refusal refused) {
-      return nativeClearnet(hostKey, refused);
-    }
-  }
-
-  /** The facility's own interface, for this app's own processes alone. */
-  private final class Personal extends IVosPersonal.Stub {
-    @Override
-    public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
-        throws RemoteException {
-      caller();
-      return super.onTransact(code, data, reply, flags);
-    }
-
-    @Override
-    public Synced sync(Refused refused) {
-      return VosNode.this.sync(refused);
-    }
-
-    @Override
-    public Synced syncPersonal(Refused refused) {
-      return VosNode.this.syncPersonal(refused);
-    }
-
-    @Override
-    public boolean bridges(String[] lines, Refused refused) {
-      return nativeBridges(lines, refused);
-    }
-
-    @Override
-    public boolean bootstrap(Refused refused) {
-      return nativeBootstrap(refused);
-    }
-
-    @Override
-    public boolean optOut(byte[] space, boolean optedOut, Refused refused) {
-      return nativeOptOut(space, optedOut, refused);
-    }
-
-    @Override
-    public PersonalStatus status(Refused refused) {
-      return nativeStatus(refused);
-    }
-
-    @Override
-    public Claimed claim(ClaimRequest request, IVosPrompts prompts, Refused refused) {
-      return flow("claim", prompts, refused, logged -> nativeClaim(request, logged, refused));
-    }
-
-    @Override
-    public PairCode pairOffer(IVosPrompts prompts, Refused refused) {
-      return nativePairOffer(prompts, refused);
-    }
-
-    @Override
-    public Paired pairAwait(IVosPrompts prompts, Refused refused) {
-      return flow("pair await", prompts, refused, logged -> nativePairAwait(logged, refused));
-    }
-
-    @Override
-    public void pairCancel() {
-      nativePairCancel(new Refused());
-    }
-
-    @Override
-    public Paired pairJoin(byte[] code, String label, IVosPrompts prompts, Refused refused) {
-      return flow(
-          "pair join",
-          prompts,
-          refused,
-          logged -> nativePairJoin(code, label, logged, refused));
-    }
-
-    @Override
-    public Membership[] memberships(Refused refused) {
-      return nativeMemberships(Membership.class, refused);
-    }
-
-    @Override
-    public boolean enrollDevice(Membership membership, IVosPrompts prompts, Refused refused) {
-      return flow(
-          "enroll device",
-          prompts,
-          refused,
-          logged -> nativeEnrollDevice(membership, logged, refused));
-    }
-
-    @Override
-    public boolean confirmDevice(Membership membership, IVosPrompts prompts, Refused refused) {
-      return flow(
-          "confirm device",
-          prompts,
-          refused,
-          logged -> nativeConfirmDevice(membership, logged, refused));
-    }
-
-    @Override
-    public boolean dropEnrollment(Membership membership, Refused refused) {
-      return nativeDropEnrollment(membership, refused);
-    }
-
-    @Override
-    public int revoke(long device, IVosPrompts prompts, Refused refused) {
-      return flow("revoke", prompts, refused, logged -> nativeRevoke(device, logged, refused));
-    }
-
-    @Override
-    public Device[] devices(Refused refused) {
-      return nativeDevices(Device.class, refused);
-    }
-
-    @Override
-    public Notice[] operations(Refused refused) {
-      return nativeOperations(Notice.class, refused);
-    }
-
-    @Override
-    public Posted remove(long device, IVosPrompts prompts, Refused refused) {
-      return flow("remove", prompts, refused, logged -> nativeRemove(device, logged, refused));
-    }
-
-    @Override
-    public Posted veto(long index, IVosPrompts prompts, Refused refused) {
-      return flow("veto", prompts, refused, logged -> nativeVeto(index, logged, refused));
-    }
-
-    @Override
-    public Posted cosign(long index, IVosPrompts prompts, Refused refused) {
-      return flow("cosign", prompts, refused, logged -> nativeCosign(index, logged, refused));
-    }
-
-    @Override
-    public Posted resolve(long index, boolean upheld, IVosPrompts prompts, Refused refused) {
-      return flow(
-          "resolve",
-          prompts,
-          refused,
-          logged -> nativeResolve(index, upheld, logged, refused));
-    }
-
-    @Override
-    public Posted rotateKit(byte kit, IVosPrompts prompts, Refused refused) {
-      return flow("rotate kit", prompts, refused, logged -> nativeRotateKit(kit, logged, refused));
-    }
-
-    @Override
-    public Posted replaceAdmin(byte kit, IVosPrompts prompts, Refused refused) {
-      return flow(
-          "replace admin",
-          prompts,
-          refused,
-          logged -> nativeReplaceAdmin(kit, logged, refused));
-    }
-
-    @Override
-    public byte[] adminOffer(IVosPrompts prompts, Refused refused) {
-      return flow("admin offer", prompts, refused, logged -> nativeAdminOffer(logged, refused));
-    }
-
-    @Override
-    public Posted replaceAdminOf(byte[] code, IVosPrompts prompts, Refused refused) {
-      return flow(
-          "replace admin of",
-          prompts,
-          refused,
-          logged -> nativeReplaceAdminOf(code, logged, refused));
-    }
-
-    @Override
-    public Posted regroup(IVosPrompts prompts, Refused refused) {
-      return flow("regroup", prompts, refused, logged -> nativeRegroup(logged, refused));
-    }
-
-    @Override
-    public boolean update(IVosPrompts prompts, Refused refused) {
-      return flow("update", prompts, refused, logged -> nativeUpdate(logged, refused));
-    }
-
-    @Override
-    public boolean leave(IVosPrompts prompts, Refused refused) {
-      return flow("leave", prompts, refused, logged -> nativeLeave(logged, refused));
-    }
-
-    @Override
-    public int commitRemovals(IVosPrompts prompts, Refused refused) {
-      return flow(
-          "commit removals",
-          prompts,
-          refused,
-          logged -> nativeCommitRemovals(logged, refused));
-    }
-
-    @Override
-    public void kitHold(IBinder token) {
-      nativeKitHold();
-      synchronized (sittingDied) {
-        unwatchSitting();
-        try {
-          // The UI's process gone, the kit it entered goes with it.
-          token.linkToDeath(sittingDied, 0);
-          sitting = token;
-        } catch (RemoteException dead) {
-          nativeKitForget();
-        }
-      }
-    }
-
-    @Override
-    public void kitForget() {
-      nativeKitForget();
-      synchronized (sittingDied) {
-        unwatchSitting();
-      }
-    }
-
-    private void unwatchSitting() {
-      if (sitting != null) {
-        sitting.unlinkToDeath(sittingDied, 0);
-        sitting = null;
-      }
-    }
-
-    @Override
-    public void watch(IVosWatcher watching) {
-      watcher = watching;
-    }
-
-    @Override
-    public Posted restore(ClaimRequest request, byte old, IVosPrompts prompts, Refused refused) {
-      return flow(
-          "restore",
-          prompts,
-          refused,
-          logged -> nativeRestore(request, old, logged, refused));
-    }
-
-    @Override
-    public KitView kitView(Home home, byte kit, IVosPrompts prompts, Refused refused) {
-      return flow(
-          "kit view",
-          prompts,
-          refused,
-          logged -> nativeKitView(home, kit, logged, refused));
-    }
-
-    @Override
-    public Posted removeByKit(
-        Home home, byte kit, long device, IVosPrompts prompts, Refused refused) {
-      return flow(
-          "remove by kit",
-          prompts,
-          refused,
-          logged -> nativeRemoveByKit(home, kit, device, logged, refused));
-    }
-
-    @Override
-    public Posted resolveByKit(
-        Home home, byte kit, long index, boolean upheld, IVosPrompts prompts, Refused refused) {
-      return flow(
-          "resolve by kit",
-          prompts,
-          refused,
-          logged -> nativeResolveByKit(home, kit, index, upheld, logged, refused));
-    }
-
-    @Override
-    public Claimed restored(IVosPrompts prompts, Refused refused) {
-      return flow(
-          "restore finish",
-          prompts,
-          refused,
-          logged -> nativeRestored(logged, refused));
-    }
-
-    @Override
-    public Claimed moveHome(Home home, byte kit, IVosPrompts prompts, Refused refused) {
-      return flow(
-          "move home",
-          prompts,
-          refused,
-          logged -> nativeMoveHome(home, kit, logged, refused));
-    }
-  }
-
-  /**
-   * The UI's prompts, saying when a key was used (the proof starts then, with nothing more asked of
-   * the UI), passing on the stages the operation reports, and logging each stage of a sign-in, a
-   * payment or a personal flow with the milliseconds since it was asked: the form shown and
-   * answered, each key asked and answered, the flow's stages (proving, sending, …), then done. A
-   * late form is the reads before it; a gap from the form's answer to the key's ask is the node's
-   * time read. Nothing of the form's values or the key's output is logged.
-   */
-  private static final class Announced extends IVosPrompts.Stub {
-    private final IVosPrompts prompts;
-    private final String what;
-    private final long start = SystemClock.elapsedRealtime();
-    /** The last stage's time, since the start. */
-    private volatile long last;
-
-    Announced(IVosPrompts prompts, String what, Long granted) {
-      this.prompts = prompts;
-      this.what = what;
-      Log.i(
-          TAG,
-          what
-              + " started"
-              + (granted == null ? "" : ", the session open " + (start - granted) + " ms"));
-    }
-
-    private void mark(String stage) {
-      long now = SystemClock.elapsedRealtime() - start;
-      Log.i(TAG, what + " " + stage + " at +" + now + " ms (+" + (now - last) + ")");
-      last = now;
-    }
-
-    /** The end's time, for the done or refused line. */
-    static String at(Announced announced) {
-      if (announced == null) {
-        return "";
-      }
-      long now = SystemClock.elapsedRealtime() - announced.start;
-      return " at +" + now + " ms (+" + (now - announced.last) + " since the last stage)";
-    }
-
-    @Override
-    public Answer confirm(Form form) throws RemoteException {
-      mark("form shown");
-      Answer answer = prompts.confirm(form);
-      mark("form answered");
-      return answer;
-    }
-
-    @Override
-    public KeyResult createKey(byte kind) throws RemoteException {
-      mark("key made: asked");
-      KeyResult result = prompts.createKey(kind);
-      mark("key made: answered");
-      return result;
-    }
-
-    @Override
-    public void stage(String stage) throws RemoteException {
-      mark(stage);
-      prompts.stage(stage);
-    }
-
-    @Override
-    public KeyResult signKey(byte kind, byte[] key, byte[] message) throws RemoteException {
-      mark("key signs: asked");
-      KeyResult result = prompts.signKey(kind, key, message);
-      mark("key signs: answered");
-      return result;
-    }
-
-    @Override
-    public KeyResult evaluateKey(byte kind, byte[] key, byte[] input) throws RemoteException {
-      mark("key asked");
-      KeyResult result = prompts.evaluateKey(kind, key, input);
-      mark("key answered");
-      if (result != null && result.status == KeyStatus.DONE
-          && (kind == KEYSTORE || kind == SECURITY_KEY)) {
-        Log.i(TAG, "proof started");
-      }
-      return result;
-    }
-  }
-
-  private static Announced announced(IVosPrompts prompts, String what, Long granted) {
-    return prompts == null ? null : new Announced(prompts, what, granted);
-  }
-
-  /** An onion's address, which the log names no more than as "….onion". */
-  private static final String ONION = "[a-z2-7]{56}\\.onion";
-
-  /** A personal flow's call of the library, given the prompts it is lent. */
-  private interface Flow<T> {
-    T call(IVosPrompts prompts);
-  }
-
-  /**
-   * A personal flow, logged as a sign-in is: started, each form, key and stage with its time, then
-   * done or refused (its kind and detail, no secret in either).
-   */
-  private static <T> T flow(String what, IVosPrompts prompts, Refused refused, Flow<T> flow) {
-    Announced announced = announced(prompts, what, null);
-    T result = flow.call(announced);
-    Log.i(
-        TAG,
-        (refused.why == 0
-                ? what + " done"
-                : what
-                    + " refused: "
-                    + refused.why
-                    + (refused.detail == null || refused.detail.isEmpty()
-                        ? ""
-                        : " (" + refused.detail.replaceAll(ONION, "….onion") + ")"))
-            + Announced.at(announced));
-    return result;
-  }
-
-  private static native boolean nativeOpen(
+  static native boolean nativeOpen(
       String store, String tor, ClassLoader loader, VosNode device);
 
-  private static native boolean nativeSupported();
+  static native boolean nativeSupported();
 
-  private static native void nativeWarm(boolean thrifty);
+  static native void nativeWarm(boolean thrifty);
 
-  private static native long nativeOpenSession(Gateway gateway, Refusal refused);
+  static native long nativeOpenSession(Gateway gateway, Refusal refused);
 
-  private static native boolean nativeGranted(long session, Refusal refused);
+  static native boolean nativeGranted(long session, Refusal refused);
 
-  private static native void nativeClose(long session);
+  static native void nativeClose(long session);
 
-  private static native Enrolled nativeEnroll(
+  static native Enrolled nativeEnroll(
       long session, EnrollRequest request, IVosPrompts prompts, Refusal refused);
 
-  private static native SignedIn nativeSignIn(
+  static native SignedIn nativeSignIn(
       long session, SignInRequest request, IVosPrompts prompts, Refusal refused);
 
-  private static native Paid nativePay(
+  static native Paid nativePay(
       long session, PayRequest request, IVosPrompts prompts, Refusal refused);
 
-  private static native boolean nativeRefresh(long session, Refusal refused);
+  static native boolean nativeRefresh(long session, Refusal refused);
 
-  private static native Synced nativeSync(Refused refused);
+  static native Synced nativeSync(Refused refused);
 
-  private static native EnrolledSpace[] nativeEnrollments(
+  static native EnrolledSpace[] nativeEnrollments(
       Class<EnrolledSpace> element, Refusal refused);
 
-  private static native JobRun[] nativeRuns(Class<JobRun> element, Refusal refused);
+  static native JobRun[] nativeRuns(Class<JobRun> element, Refusal refused);
 
-  private static native Carriage nativeScreens(
+  static native Carriage nativeScreens(
       StreamTarget gateway, int descriptor, Refusal refused);
 
-  private static native boolean nativeClearnet(byte[] hostKey, Refusal refused);
+  static native boolean nativeClearnet(byte[] hostKey, Refusal refused);
 
-  private static native Synced nativeSyncPersonal(Refused refused);
+  static native Synced nativeSyncPersonal(Refused refused);
 
-  private static native boolean nativeForeground(boolean foreground, Refusal refused);
+  static native boolean nativeForeground(boolean foreground, Refusal refused);
 
-  private static native boolean nativeCloseAll(long[] sessions, Refusal refused);
+  static native boolean nativeCloseAll(long[] sessions, Refusal refused);
 
-  private static native boolean nativeBridges(String[] lines, Refused refused);
+  static native boolean nativeBridges(String[] lines, Refused refused);
 
-  private static native boolean nativeBootstrap(Refused refused);
+  static native boolean nativeBootstrap(Refused refused);
 
-  private static native boolean nativeOptOut(byte[] space, boolean optedOut, Refused refused);
+  static native boolean nativeOptOut(byte[] space, boolean optedOut, Refused refused);
 
-  private static native Claimed nativeClaim(
+  static native Claimed nativeClaim(
       ClaimRequest request, IVosPrompts prompts, Refused refused);
 
-  private static native PairCode nativePairOffer(IVosPrompts prompts, Refused refused);
+  static native PairCode nativePairOffer(IVosPrompts prompts, Refused refused);
 
-  private static native Paired nativePairAwait(IVosPrompts prompts, Refused refused);
+  static native Paired nativePairAwait(IVosPrompts prompts, Refused refused);
 
-  private static native boolean nativePairCancel(Refused refused);
+  static native boolean nativePairCancel(Refused refused);
 
-  private static native Paired nativePairJoin(
+  static native Paired nativePairJoin(
       byte[] code, String label, IVosPrompts prompts, Refused refused);
 
-  private static native Membership[] nativeMemberships(Class<Membership> element, Refused refused);
+  static native Membership[] nativeMemberships(Class<Membership> element, Refused refused);
 
-  private static native boolean nativeEnrollDevice(
+  static native boolean nativeEnrollDevice(
       Membership membership, IVosPrompts prompts, Refused refused);
 
-  private static native boolean nativeConfirmDevice(
+  static native boolean nativeConfirmDevice(
       Membership membership, IVosPrompts prompts, Refused refused);
 
-  private static native boolean nativeDropEnrollment(Membership membership, Refused refused);
+  static native boolean nativeDropEnrollment(Membership membership, Refused refused);
 
-  private static native int nativeRevoke(long device, IVosPrompts prompts, Refused refused);
+  static native int nativeRevoke(long device, IVosPrompts prompts, Refused refused);
 
-  private static native Device[] nativeDevices(Class<Device> element, Refused refused);
+  static native Device[] nativeDevices(Class<Device> element, Refused refused);
 
-  private static native Notice[] nativeOperations(Class<Notice> element, Refused refused);
+  static native Notice[] nativeOperations(Class<Notice> element, Refused refused);
 
-  private static native Posted nativeRemove(long device, IVosPrompts prompts, Refused refused);
+  static native Posted nativeRemove(long device, IVosPrompts prompts, Refused refused);
 
-  private static native Posted nativeVeto(long index, IVosPrompts prompts, Refused refused);
+  static native Posted nativeVeto(long index, IVosPrompts prompts, Refused refused);
 
-  private static native Posted nativeCosign(long index, IVosPrompts prompts, Refused refused);
+  static native Posted nativeCosign(long index, IVosPrompts prompts, Refused refused);
 
-  private static native Posted nativeResolve(
+  static native Posted nativeResolve(
       long index, boolean upheld, IVosPrompts prompts, Refused refused);
 
-  private static native Posted nativeRotateKit(byte kit, IVosPrompts prompts, Refused refused);
+  static native Posted nativeRotateKit(byte kit, IVosPrompts prompts, Refused refused);
 
-  private static native Posted nativeReplaceAdmin(byte kit, IVosPrompts prompts, Refused refused);
+  static native Posted nativeReplaceAdmin(byte kit, IVosPrompts prompts, Refused refused);
 
-  private static native byte[] nativeAdminOffer(IVosPrompts prompts, Refused refused);
+  static native byte[] nativeAdminOffer(IVosPrompts prompts, Refused refused);
 
-  private static native Posted nativeReplaceAdminOf(
+  static native Posted nativeReplaceAdminOf(
       byte[] code, IVosPrompts prompts, Refused refused);
 
-  private static native Posted nativeRegroup(IVosPrompts prompts, Refused refused);
+  static native Posted nativeRegroup(IVosPrompts prompts, Refused refused);
 
-  private static native KitView nativeKitView(
+  static native KitView nativeKitView(
       Home home, byte kit, IVosPrompts prompts, Refused refused);
 
-  private static native Posted nativeRemoveByKit(
+  static native Posted nativeRemoveByKit(
       Home home, byte kit, long device, IVosPrompts prompts, Refused refused);
 
-  private static native Posted nativeResolveByKit(Home home,
+  static native Posted nativeResolveByKit(Home home,
       byte kit,
       long index,
       boolean upheld,
       IVosPrompts prompts,
       Refused refused);
 
-  private static native boolean nativeUpdate(IVosPrompts prompts, Refused refused);
+  static native boolean nativeUpdate(IVosPrompts prompts, Refused refused);
 
-  private static native boolean nativeLeave(IVosPrompts prompts, Refused refused);
+  static native boolean nativeLeave(IVosPrompts prompts, Refused refused);
 
-  private static native int nativeCommitRemovals(IVosPrompts prompts, Refused refused);
+  static native int nativeCommitRemovals(IVosPrompts prompts, Refused refused);
 
-  private static native void nativeKitHold();
+  static native void nativeKitHold();
 
-  private static native void nativeKitForget();
+  static native void nativeKitForget();
 
-  private static native Posted nativeRestore(
+  static native Posted nativeRestore(
       ClaimRequest request, byte old, IVosPrompts prompts, Refused refused);
 
-  private static native Claimed nativeRestored(IVosPrompts prompts, Refused refused);
+  static native Claimed nativeRestored(IVosPrompts prompts, Refused refused);
 
-  private static native Claimed nativeMoveHome(
+  static native Claimed nativeMoveHome(
       Home home, byte kit, IVosPrompts prompts, Refused refused);
 
-  private static native PersonalStatus nativeStatus(Refused refused);
+  static native PersonalStatus nativeStatus(Refused refused);
 }
