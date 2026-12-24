@@ -55,9 +55,6 @@ pub(super) struct Space {
     /// Held while the window is read, so a call waits for the read its
     /// session's grant started rather than making another.
     window_read: tokio::sync::Mutex<()>,
-    /// When a `refresh` request makes the feed due, at a drawn delay.
-    pub(super) unknown_at: Mutex<Option<Instant>>,
-    pub(super) last_refresh: Mutex<Option<Instant>>,
     /// The last payment proved, sent again as it is for the same form
     /// while it may still run.
     pub(super) payment: Mutex<Option<pay::Payment>>,
@@ -96,18 +93,10 @@ impl Space {
     /// The feed read into the tree if its keeper says so, or `now`, on the
     /// space's feed connection, and the keeper kept if the read changed it
     /// (a change applied, or the tree dropped to start over from the feed's
-    /// start); a `refresh` asked for and due makes it so first.
+    /// start).
     async fn read(&self, net: &Net, enrollment: &Enrollment, now: bool) -> Result<(), String> {
         let registrar = registrar(enrollment)?;
         let mut keeper = self.keeper.lock().await;
-        {
-            let mut unknown = self.unknown_at.lock().expect("refresh poisoned");
-            if unknown.is_some_and(|at| Instant::now() >= at) {
-                *unknown = None;
-                self.unknown(&mut keeper);
-                *self.last_refresh.lock().expect("refresh poisoned") = Some(Instant::now());
-            }
-        }
         if !now && !keeper.due(now_ms()) {
             return Ok(());
         }
@@ -259,8 +248,6 @@ impl Inner {
                 file,
                 window: Mutex::new(None),
                 window_read: tokio::sync::Mutex::new(()),
-                unknown_at: Mutex::new(None),
-                last_refresh: Mutex::new(None),
                 payment: Mutex::new(None),
                 refresher: Refresher::default(),
                 reads: AtomicUsize::new(0),

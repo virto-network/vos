@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use vos_light::release::Release;
 use vos_light::route::Purpose;
@@ -61,10 +61,6 @@ const PROVING: &str = "Proving…";
 const SENDING: &str = "Sending…";
 /// Each session's number, which its spares are kept under.
 static SESSIONS: AtomicU64 = AtomicU64::new(1);
-/// The least time between two `refresh` requests the facility honours, and
-/// the spread of the read one schedules.
-const REFRESH_EVERY: Duration = Duration::from_secs(30);
-const REFRESH_SPREAD: Duration = Duration::from_secs(5);
 
 /// The release artifacts of VOS's stock kernels, each an encoded
 /// `vos_light::release::Release`: the programs the device proves sign-ins
@@ -635,34 +631,10 @@ impl Session {
             Operation::Enroll(request) => Outcome::Enrolled(self.enroll(request, chrome).await?),
             Operation::SignIn(request) => Outcome::SignedIn(self.sign_in(request, chrome).await?),
             Operation::Pay(request) => Outcome::Paid(self.pay(request, chrome).await?),
-            Operation::Refresh => {
-                self.refreshed();
-                Outcome::Refreshed
-            }
+            // Nothing to do: the answer to a proof whose root the node does
+            // not hold makes the feed due (`send`).
+            Operation::Refresh => Outcome::Refreshed,
         })
-    }
-
-    /// The server says the node did not hold the proof's root: at a drawn
-    /// delay the feed is due again, so a server cannot time this member's
-    /// reads by asking; honoured at most once in [`REFRESH_EVERY`],
-    /// whoever asks.
-    pub fn refreshed(&self) {
-        let Some(space) = self.space() else {
-            return;
-        };
-        let recent = space
-            .last_refresh
-            .lock()
-            .expect("refresh poisoned")
-            .is_some_and(|last| last.elapsed() < REFRESH_EVERY);
-        if recent {
-            return;
-        }
-        space
-            .unknown_at
-            .lock()
-            .expect("refresh poisoned")
-            .get_or_insert_with(|| Instant::now() + below(REFRESH_SPREAD));
     }
 
     fn space(&self) -> Option<Arc<Space>> {

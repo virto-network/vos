@@ -272,16 +272,9 @@ async fn enroll_sign_in_and_pay_as_the_chrome_confirmed() {
         .unwrap_err();
     assert_eq!(refused.code, Code::Arguments);
 
-    // A `refresh` makes the feed due again at a drawn delay (at most the
-    // refresh's 5 s and the keeper's 10 s), honoured once in a while
-    // whoever asks: a read follows, on the feed's connection.
-    let feeds = world.feed_reads();
-    session.ask("refresh", &Value::Null, &chrome).await.unwrap();
-    let until = std::time::Instant::now() + Duration::from_secs(20);
-    while world.feed_reads() == feeds && std::time::Instant::now() < until {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-    assert!(world.feed_reads() > feeds);
+    // A `refresh` is taken and answers nothing.
+    let refreshed = session.ask("refresh", &Value::Null, &chrome).await;
+    assert_eq!(refreshed.unwrap(), Value::Null);
 
     // Another server asking to enroll the same space is refused.
     let elsewhere = facility.session(vos_facility::Gateway {
@@ -1135,7 +1128,8 @@ async fn the_feed_connection_closes_with_the_last_session() {
         &world,
         directory.path(),
         Arc::clone(&source) as Arc<dyn Source>,
-    );
+    )
+    .with_listed_wait(Duration::from_millis(1_500), Duration::from_millis(300));
     let chrome = Scripted::default();
     let feeds = |world: &World| -> Vec<(usize, bool)> {
         let state = world.state.lock().unwrap();
@@ -1176,11 +1170,13 @@ async fn the_feed_connection_closes_with_the_last_session() {
     }
 
     // Session B, opened after A closed, reads on a connection of its own
-    // (a `refresh` makes the feed due within seconds).
+    // (a sign-in the space does not list yet reads the feed at once).
     let second = facility.session(gateway());
     second.granted();
-    second.ask("refresh", &Value::Null, &chrome).await.unwrap();
-    read(Arc::clone(&world)).await;
+    let reads = world.feed_reads();
+    let refused = second.ask("sign_in", &login(), &chrome).await.unwrap_err();
+    assert_eq!(refused.code, Code::Unclaimed, "{refused:?}");
+    assert!(world.feed_reads() > reads);
     let after: Vec<usize> = feeds(&world)
         .into_iter()
         .map(|(index, _)| index)

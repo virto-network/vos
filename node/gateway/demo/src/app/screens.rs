@@ -23,7 +23,6 @@ pub enum Message {
     Proved(Screen, EffectOutput),
     Pay,
     Balance(EffectOutput),
-    Refreshed(EffectOutput),
     /// A look at whether an enrollment still waits for the operator.
     Look,
 }
@@ -211,7 +210,6 @@ impl Screens {
                     ))
                 );
                 if unknown {
-                    cx.effect(facility("refresh", Value::Null, Message::Refreshed));
                     self.status =
                         format!("{why}: the device reads the tree again; try again shortly");
                 } else {
@@ -401,7 +399,6 @@ impl App for Screens {
                 }
                 other => self.failed(other),
             },
-            Message::Refreshed(_) => {}
             Message::Look => {
                 let waiting = self.held.awaits_invitation();
                 if waiting == self.waiting {
