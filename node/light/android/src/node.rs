@@ -300,10 +300,6 @@ impl Node {
             facility.lend_personal(Arc::downgrade(&paired));
             job.attach(Arc::clone(space) as Arc<dyn crate::job::Personal>);
         }
-        {
-            let _entered = runtime.enter();
-            facility.pin_all();
-        }
         Ok(Self {
             runtime,
             facility,
