@@ -425,10 +425,10 @@ impl Node {
         })
     }
 
-    /// The server says the node did not hold the proof's root.
+    /// The server says the node did not hold the proof's root: the
+    /// facility knows from its proof's answer, and does nothing here.
     pub fn refresh(&self, handle: u64) -> Result<(), Refusal> {
-        self.session(handle)?.refreshed();
-        Ok(())
+        self.session(handle).map(drop)
     }
 
     /// `personal` the job's personal space, in place of the device's.

@@ -24,7 +24,7 @@ nothing of VOS.
 | `enroll` | the space's handle and id, its agents with their identities, the methods the device may prove for (each its guard: `auth` with its scope and `once`, or `owner`), the credential chip's place, its onions (each with its SSH host key) and whether it is onion-only | all of it, to pin, and the source to use | the member's and the owner's digests |
 | `sign_in` | a pinned auth method's agent, instance and name, and its arguments | the method, its scope and, for a `once` guard, that the call spends the member's one admission there | the node's answer to the `Credentialed` request the facility sent over Tor, and the proving time |
 | `pay` | a pinned owner method (`transfer`), a payee's account and an amount | that it pays from this device's account; the payee and the amount in its own editable form | the node's answer to the transfer, encoded from what the user confirmed, and the confirmed values |
-| `refresh` | none | nothing | the held path dropped, fetched again apart |
+| `refresh` | none | nothing | nothing: the facility reads a space's tree again by its own proofs' answers |
 
 Every proof is a run of one of VOS's stock kernels, `auth` for a sign-in and
 `owner` for a payment, proved under VOS's device format
