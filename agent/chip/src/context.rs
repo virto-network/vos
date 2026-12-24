@@ -4,6 +4,7 @@
 //! calls, and adds the awaits that pause it.
 
 use core::cell::Cell;
+use core::fmt;
 use core::future::{IntoFuture, Ready, ready};
 use core::marker::PhantomData;
 use core::time::Duration;
@@ -121,6 +122,34 @@ impl<A> Clone for Ref<A> {
 
 impl<A> Copy for Ref<A> {}
 
+impl<A> PartialEq for Ref<A> {
+    fn eq(&self, other: &Self) -> bool {
+        self.instance == other.instance
+    }
+}
+
+impl<A> Eq for Ref<A> {}
+
+impl<A> fmt::Debug for Ref<A> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Ref").field(&self.instance.0).finish()
+    }
+}
+
+/// Its instance's id.
+impl<A> Encode for Ref<A> {
+    fn encode_to(&self, buf: &mut Vec<u8>) {
+        self.instance.encode_to(buf);
+    }
+}
+
+impl<A> Decode for Ref<A> {
+    fn decode(data: &[u8]) -> Result<(Self, usize), DecodeError> {
+        let (instance, used) = InstanceId::decode(data)?;
+        Ok((Self::new(instance), used))
+    }
+}
+
 /// Why a nested call returned an error. Any other failure of the callee
 /// fails the whole step, so the caller never sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,6 +161,16 @@ pub enum CallError<E> {
     Forbidden,
     /// The reply or error did not decode as the method's types.
     Undecodable,
+}
+
+impl<E: fmt::Debug> fmt::Display for CallError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed(error) => write!(f, "the call failed: {error:?}"),
+            Self::Forbidden => f.write_str("the method does not admit this instance"),
+            Self::Undecodable => f.write_str("the answer is not of the method's types"),
+        }
+    }
 }
 
 fn decode<T: Decode>(bytes: &[u8]) -> Option<T> {
@@ -163,7 +202,8 @@ macro_rules! batch_reads {
             host::now()
         }
 
-        /// 32 bytes derived from the batch seed: the same on every replica.
+        /// 32 bytes derived from the batch seed: the same on every replica,
+        /// and others at each call.
         pub fn random(&self) -> [u8; 32] {
             host::random()
         }
@@ -205,6 +245,11 @@ impl<A> Query<A> {
     pub fn me(&self) -> (AgentId, InstanceId) {
         let (instance, agent) = host::self_id();
         (AgentId(agent), InstanceId(instance))
+    }
+
+    /// This instance, to send to or to pass on.
+    pub fn myself(&self) -> Ref<A> {
+        Ref::new(self.me().1)
     }
 
     /// The owner digest the caller proved the secret of, under
@@ -330,6 +375,17 @@ pub enum RequestError<E> {
     Undecodable,
 }
 
+impl<E: fmt::Debug> fmt::Display for RequestError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed(error) => write!(f, "the request failed: {error:?}"),
+            Self::TimedOut => f.write_str("no answer came by the deadline"),
+            Self::Refused(code) => write!(f, "the request was refused: {code:?}"),
+            Self::Undecodable => f.write_str("the answer is not of the method's types"),
+        }
+    }
+}
+
 /// An answer, its failures as the awaited method's error.
 fn awaited<E: Decode>(answer: &[u8]) -> Result<Answer, RequestError<E>> {
     let answer: Answer = decode(answer).ok_or(RequestError::Undecodable)?;
@@ -428,6 +484,11 @@ impl<A> Workflow<A> {
         me
     }
 
+    /// This instance, to call, to send to or to pass on.
+    pub fn myself(&self) -> Ref<A> {
+        Ref::new(self.me().1)
+    }
+
     batch_reads!();
 
     /// Call any handler of an instance of this agent, as the workflow's
@@ -498,6 +559,14 @@ impl<A> Workflow<A> {
     /// Unix epoch.
     pub async fn sleep_until(&mut self, time: u64) {
         host::sleep(time);
+    }
+
+    /// Pause until a batch at least `time` after this step's, in whole
+    /// milliseconds, rounded up.
+    pub async fn sleep(&mut self, time: Duration) {
+        let millis = time.as_nanos().div_ceil(1_000_000);
+        let millis = u64::try_from(millis).unwrap_or(u64::MAX);
+        host::sleep(host::now().saturating_add(millis));
     }
 }
 

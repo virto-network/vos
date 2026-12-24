@@ -1,0 +1,29 @@
+error: an enum's key is written by hand, `impl TableKey`: a byte for the variant, then its parts
+ --> tests/compile_fail/key_of_an_enum.rs:6:10
+  |
+6 | pub enum Due {
+  |          ^^^
+
+error: a key is a struct with a field at least
+  --> tests/compile_fail/key_of_an_enum.rs:18:12
+   |
+18 | pub struct Nothing;
+   |            ^^^^^^^
+
+error[E0277]: `std::string::String` is not a part of a table's key that another follows
+  --> tests/compile_fail/key_of_an_enum.rs:13:15
+   |
+13 |     pub name: String,
+   |               ^^^^^^ the trait `FixedKey` is not implemented for `std::string::String`
+   |
+   = note: it is an integer, an id or `[u8; N]`, whose length says where the next part starts; a struct of them derives `FixedKey`
+   = help: the following other types implement trait `FixedKey`:
+             (A, B)
+             (A, B, C)
+             AgentId
+             InstanceId
+             MethodId
+             WorkflowId
+             [u8; N]
+             i128
+           and $N others

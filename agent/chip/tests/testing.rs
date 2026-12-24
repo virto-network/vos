@@ -17,7 +17,7 @@ mod till {
 
     #[chip]
     pub struct Till {
-        total: Cell<u64>,
+        pub total: Cell<u64>,
         pub sales: Table<u64, String, Ordered>,
     }
 
@@ -299,4 +299,19 @@ fn one_agents_step_reads_anothers() {
         till.sales.iter(None).count() + count
     });
     assert_eq!(sum, 2);
+}
+
+#[test]
+fn an_update_changes_a_row_there_is() {
+    let mut agent = Agent::default();
+    let till = agent.install::<Till>();
+    agent.call(till, sale(3)).unwrap();
+    agent.update(till, |till| {
+        let double = |total: &mut u64| core::mem::replace(total, 6);
+        assert_eq!(till.total.update(double), 3);
+        assert_eq!(till.sales.update(&0, |what| what.pop()), Some(Some('3')));
+        assert_eq!(till.sales.update(&1, |what| what.pop()), None);
+        assert!(!till.sales.contains(&1));
+    });
+    assert_eq!(agent.call(till, till::msg::Total {}), Ok(6));
 }

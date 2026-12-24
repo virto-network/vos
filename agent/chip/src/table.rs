@@ -22,8 +22,10 @@ use alloc::vec::Vec;
 use core::marker::PhantomData;
 
 use vos_agent_abi::abi::{Rows, cap, code};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
 use vos_agent_abi::keys;
 use vos_agent_abi::{Decode, Encode};
+pub use vos_chip_macros::{FixedKey, TableKey};
 
 use crate::host;
 
@@ -55,10 +57,14 @@ pub type DefaultTransform = Hashed;
 
 /// A key encoding. It preserves order: the encodings of two keys compare
 /// as the keys do, so an ordered table scans in key order.
+///
+/// A struct of keys derives it, its fields one after the other; an `enum`'s
+/// is written by hand, a byte for its variant first. Either is how its rows
+/// are found, for good.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a table's key",
-    note = "a key is an unsigned integer, `[u8; N]`, `String`, `Vec<u8>`, or a pair of keys \
-            whose first has one length; or it implements `TableKey`"
+    note = "a key is an integer, an id, `[u8; N]`, `String`, `Vec<u8>`, or two or three keys \
+            of which only the last varies in length; a struct of them derives `TableKey`"
 )]
 pub trait TableKey: Sized {
     fn encode_key(&self, out: &mut Vec<u8>);
@@ -76,10 +82,59 @@ macro_rules! unsigned_key {
                 Some(<$ty>::from_be_bytes(bytes.try_into().ok()?))
             }
         }
+
+        impl FixedKey for $ty {
+            const WIDTH: usize = core::mem::size_of::<$ty>();
+        }
     )*};
 }
 
 unsigned_key!(u8, u16, u32, u64, u128);
+
+/// Its bits with the sign's flipped, so the negative ones come first.
+macro_rules! signed_key {
+    ($($ty:ty as $bits:ty),*) => {$(
+        impl TableKey for $ty {
+            fn encode_key(&self, out: &mut Vec<u8>) {
+                (*self as $bits ^ <$ty>::MIN as $bits).encode_key(out);
+            }
+            fn decode_key(bytes: &[u8]) -> Option<Self> {
+                Some((<$bits>::decode_key(bytes)? ^ <$ty>::MIN as $bits) as $ty)
+            }
+        }
+
+        impl FixedKey for $ty {
+            const WIDTH: usize = <$bits>::WIDTH;
+        }
+    )*};
+}
+
+signed_key!(i8 as u8, i16 as u16, i32 as u32, i64 as u64, i128 as u128);
+
+/// The key of its number.
+macro_rules! id_key {
+    ($($id:ident($number:ty)),*) => {$(
+        impl TableKey for $id {
+            fn encode_key(&self, out: &mut Vec<u8>) {
+                self.0.encode_key(out);
+            }
+            fn decode_key(bytes: &[u8]) -> Option<Self> {
+                <$number>::decode_key(bytes).map(Self)
+            }
+        }
+
+        impl FixedKey for $id {
+            const WIDTH: usize = <$number>::WIDTH;
+        }
+    )*};
+}
+
+id_key!(
+    AgentId(u32),
+    InstanceId(u32),
+    MethodId(u32),
+    WorkflowId(u64)
+);
 
 impl<const N: usize> TableKey for [u8; N] {
     fn encode_key(&self, out: &mut Vec<u8>) {
@@ -88,6 +143,10 @@ impl<const N: usize> TableKey for [u8; N] {
     fn decode_key(bytes: &[u8]) -> Option<Self> {
         bytes.try_into().ok()
     }
+}
+
+impl<const N: usize> FixedKey for [u8; N] {
+    const WIDTH: usize = N;
 }
 
 /// Raw bytes. Only as a whole key or the last part of a tuple: its length
@@ -110,28 +169,16 @@ impl TableKey for alloc::string::String {
     }
 }
 
-/// A fixed-width part followed by any part.
+/// A key whose encoding has one length, so another part may follow it. A
+/// struct of them derives it, beside [`TableKey`].
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is not the first part of a table's key",
-    note = "it is an unsigned integer or `[u8; N]`, whose length says where the next part \
-            starts; or it implements `FixedKey`"
+    message = "`{Self}` is not a part of a table's key that another follows",
+    note = "it is an integer, an id or `[u8; N]`, whose length says where the next part \
+            starts; a struct of them derives `FixedKey`"
 )]
 pub trait FixedKey: TableKey {
+    /// Its encoding's length.
     const WIDTH: usize;
-}
-
-macro_rules! fixed {
-    ($($ty:ty),*) => {$(
-        impl FixedKey for $ty {
-            const WIDTH: usize = core::mem::size_of::<$ty>();
-        }
-    )*};
-}
-
-fixed!(u8, u16, u32, u64, u128);
-
-impl<const N: usize> FixedKey for [u8; N] {
-    const WIDTH: usize = N;
 }
 
 impl<A: FixedKey, B: TableKey> TableKey for (A, B) {
@@ -143,6 +190,27 @@ impl<A: FixedKey, B: TableKey> TableKey for (A, B) {
         let (a, b) = bytes.split_at_checked(A::WIDTH)?;
         Some((A::decode_key(a)?, B::decode_key(b)?))
     }
+}
+
+impl<A: FixedKey, B: FixedKey> FixedKey for (A, B) {
+    const WIDTH: usize = A::WIDTH + B::WIDTH;
+}
+
+/// The key of `(A, (B, C))`.
+impl<A: FixedKey, B: FixedKey, C: TableKey> TableKey for (A, B, C) {
+    fn encode_key(&self, out: &mut Vec<u8>) {
+        self.0.encode_key(out);
+        self.1.encode_key(out);
+        self.2.encode_key(out);
+    }
+    fn decode_key(bytes: &[u8]) -> Option<Self> {
+        let (a, (b, c)) = TableKey::decode_key(bytes)?;
+        Some((a, b, c))
+    }
+}
+
+impl<A: FixedKey, B: FixedKey, C: FixedKey> FixedKey for (A, B, C) {
+    const WIDTH: usize = A::WIDTH + B::WIDTH + C::WIDTH;
 }
 
 /// The tag of a table field: the first four bytes, big-endian, of
@@ -224,6 +292,14 @@ macro_rules! rows_handle {
 
             pub fn remove(&mut self, key: &K) {
                 host::delete(self.rows(), &encoded(key));
+            }
+
+            /// Change the row under `key`, when there is one: `f`'s result.
+            pub fn update<R>(&mut self, key: &K, f: impl FnOnce(&mut V) -> R) -> Option<R> {
+                let mut value = self.get(key)?;
+                let result = f(&mut value);
+                self.insert(key, &value);
+                Some(result)
             }
 
             /// The first row in the transform's order, fetched with a
@@ -338,6 +414,14 @@ impl<T: Encode + Decode + Default> Cell<T> {
     /// Its value, or `T`'s default when none is set.
     pub fn get_or_default(&self) -> T {
         self.get().unwrap_or_default()
+    }
+
+    /// Change its value, `T`'s default when none is set: `f`'s result.
+    pub fn update<R>(&mut self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut value = self.get_or_default();
+        let result = f(&mut value);
+        self.set(&value);
+        result
     }
 }
 

@@ -132,11 +132,11 @@ impl Ledger {
   (`ledger::Transfer`), sent to a `Ref<Ledger>`.
 - **The context is the chip's whole ABI,** typed per handler kind so a
   query cannot reach a mutating operation: `Query<A>` (`caller`, `me`,
-  `now`, `random`, `log`, `call` to a query of the same agent);
+  `myself`, `now`, `random`, `log`, `call` to a query of the same agent);
   `Command<A>` (also `call` to any method of the same agent, `send` to any
   agent after commit, `attest`); `Workflow<A>` (`call`,
   `send`, `request` to another agent, awaited, `start` and `result` of
-  workflows, `sleep_until`, attests at a window's cut, sections on its
+  workflows, `sleep`, attests at a window's cut, sections on its
   chip's state); `MergeContext<A>` (`now`, `random`, `me`, `log`). A
   merge handler takes no role, and no handler calls one.
 - A call returns `CallError::Failed` (the callee's error), `Forbidden` (a
