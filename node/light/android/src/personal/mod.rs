@@ -32,7 +32,7 @@ use s4_credential_contract::KeyAnswer;
 
 pub use contract::{
     Claim, Claimed, Device, Home, KitKind, KitView, MAX_LABEL, Membership, Notice, Owed, PairCode,
-    Paired, Pending, PersonalStatus, Phase, Posted, Refused, Seen, Stage, Synced, Tor, Why, label,
+    Paired, Pending, PersonalStatus, Phase, Posted, Refused, Stage, Synced, Tor, Why, label,
 };
 pub use vos_light::space::{AdminOffer, Artifacts, CREDENTIAL_BOOK, DEVICE_BOOK, LIGHT, PERSONAL};
 
@@ -579,6 +579,20 @@ impl Asked<'_> {
                 && given[0].as_str() == words[first]
                 && given[1].as_str() == words[second],
         )
+    }
+}
+
+impl From<space::Phase> for Phase {
+    fn from(phase: space::Phase) -> Self {
+        match phase {
+            space::Phase::None => Self::None,
+            space::Phase::Claiming => Self::Claiming,
+            space::Phase::Joining => Self::Joining,
+            space::Phase::Held => Self::Held,
+            space::Phase::Restoring { .. } => Self::Restoring,
+            space::Phase::Removed => Self::Removed,
+            space::Phase::Stuck => Self::Stuck,
+        }
     }
 }
 
@@ -1162,34 +1176,32 @@ impl Space {
     /// parts (Tor, the notices standing) left for the node to fill.
     pub fn status(&self) -> Result<PersonalStatus, Refused> {
         let status = self.personal.status()?;
-        let (phase, matures) = match status.phase {
-            space::Phase::None => (Phase::None, 0),
-            space::Phase::Claiming => (Phase::Claiming, 0),
-            space::Phase::Joining => (Phase::Joining, 0),
-            space::Phase::Held => (Phase::Held, 0),
-            space::Phase::Restoring { matures, .. } => (Phase::Restoring, matures),
-            space::Phase::Removed => (Phase::Removed, 0),
-            space::Phase::Stuck => (Phase::Stuck, 0),
+        let (matures, known) = match status.phase {
+            space::Phase::Restoring { matures, kit } => (matures, Some(kit)),
+            _ => (0, status.kit),
         };
+        let known = known.map(KitKind::from);
         let home = status.home.map_or_else(Home::default, Home::from);
-        let known = match status.phase {
-            space::Phase::Restoring { kit, .. } => Some(kit),
-            _ => status.kit,
-        }
-        .map(KitKind::from);
         let (kit, kit_known) = (known.unwrap_or_default(), known.is_some());
         Ok(PersonalStatus {
-            phase,
+            phase: status.phase.into(),
             matures,
             home,
-            agent: status.agent.map_or(0, |(agent, _)| agent),
-            device: status.device.unwrap_or(0),
             owed: status.owed,
             kit,
             kit_known,
             delayed: status.delayed,
             ..PersonalStatus::default()
         })
+    }
+
+    /// The device's phase and the agent it is at, by its home's handle and
+    /// its number there (0 with none), if they read.
+    pub(crate) fn place(&self) -> Option<(Phase, ([u8; 32], u32))> {
+        let status = self.personal.status().ok()?;
+        let handle = status.home.map_or([0; 32], |known| known.home.handle);
+        let agent = status.agent.map_or(0, |(agent, _)| agent);
+        Some((status.phase.into(), (handle, agent)))
     }
 
     #[doc(hidden)]
@@ -1501,7 +1513,6 @@ impl Personal for Space {
         Ok(Passed {
             notices: passed.notices.into_iter().map(crate::job::notice).collect(),
             alarms: passed.alarms,
-            seen: Vec::new(),
             stopped: passed.stopped,
         })
     }

@@ -17,8 +17,8 @@ use s4_credential_contract::java::{JavaError, Parcel};
 use s4_credential_contract::jvm::{compile, round_trip, with_vm};
 use vos_facility::personal::contract::{
     AIDL, Alarm, Claim, Claimed, Device, Home, KitKind, KitView, Membership, Notice, Owed,
-    PairCode, Paired, Pending, PersonalStatus, Phase, Posted, REGISTRY, Refused, Remedy, Seen,
-    Synced, Tor, Why,
+    PairCode, Paired, Pending, PersonalStatus, Phase, Posted, REGISTRY, Refused, Remedy, Synced,
+    Tor, Why,
 };
 
 #[test]
@@ -41,7 +41,6 @@ fn every_type_crosses_its_parcelable_unchanged() {
                 failed: 1,
                 bytes_down: 41_000,
                 bytes_up: 9_000,
-                millis: 2_400,
                 notices: Pending::ALL
                     .iter()
                     .map(|pending| Notice {
@@ -61,10 +60,6 @@ fn every_type_crosses_its_parcelable_unchanged() {
                         targeted: true,
                     })
                     .collect(),
-                seen: vec![Seen {
-                    device: u32::MAX,
-                    at: 1_700_000_000_000,
-                }],
                 failures: "the agent refused: NotAdmitted".into(),
             },
         );
@@ -181,8 +176,6 @@ fn every_type_crosses_its_parcelable_unchanged() {
                     phase: *phase,
                     matures: 1_700_000_000_000,
                     home: home.clone(),
-                    agent: 4,
-                    device: u32::MAX,
                     tor: Tor::ALL[at % Tor::ALL.len()],
                     tor_why: "a network that blocks Tor".into(),
                     owed: 2,

@@ -349,9 +349,8 @@ parcel! {
     /// One pass of the facility's sync, a background job's: of the
     /// enrollments kept, how many synced and how many failed (the personal
     /// space's pass counted with them); the bytes its connections read and
-    /// wrote, its length; what the chrome raises; each of the person's
-    /// devices' last call at the personal agent; and why each failure
-    /// failed, `; ` between them, as the log says (no secret in it).
+    /// wrote; what the chrome raises; and why each failure failed, `; `
+    /// between them, as the log says (no secret in it).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Synced {
         pub enrollments: u32 => int,
@@ -359,9 +358,7 @@ parcel! {
         pub failed: u32 => int,
         pub bytes_down: u64 => long,
         pub bytes_up: u64 => long,
-        pub millis: u64 => long,
         pub notices: Vec<Notice> => Notice[],
-        pub seen: Vec<Seen> => Seen[],
         pub failures: String => String,
     }
 
@@ -395,20 +392,17 @@ parcel! {
 
     /// The personal space's state, read without a request: its phase (a
     /// restore's maturing at `matures`), its home (none: zeros, no onion),
-    /// agent and this device's id, Tor's state and why it is blocked, the
-    /// memberships owed, the notices standing, what needs repair, the kind
-    /// of kit a kit's call here enters (a restore's, else the device
-    /// set's; known when `kit_known`), why the last personal pass failed
-    /// (empty when it did not), standing until a pass changes it, and
-    /// whether this device's admin key, once made, is a delayed admin's
-    /// (not kept in hardware: it opens no pairing).
+    /// Tor's state and why it is blocked, the memberships owed, the notices
+    /// standing, what needs repair, the kind of kit a kit's call here enters
+    /// (a restore's, else the device set's; known when `kit_known`), why the
+    /// last personal pass failed (empty when it did not), standing until a
+    /// pass changes it, and whether this device's admin key, once made, is a
+    /// delayed admin's (not kept in hardware: it opens no pairing).
     #[derive(Clone, Debug, PartialEq, Eq, Default)]
     pub struct PersonalStatus {
         pub phase: Phase => enum Phase,
         pub matures: u64 => long,
         pub home: Home => Home,
-        pub agent: u32 => long,
-        pub device: u32 => long,
         pub tor: Tor => enum Tor,
         pub tor_why: String => String,
         pub owed: u32 => int,
@@ -428,14 +422,6 @@ parcel! {
         pub why: Why => enum Why,
         pub device: u32 => long,
         pub detail: String => String,
-    }
-
-    /// A device of the person's set, and its last call the personal agent
-    /// took (its time, 0 before any).
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct Seen {
-        pub device: u32 => long,
-        pub at: u64 => long,
     }
 
     /// A home as the device reaches it: its space and handle, the agent

@@ -143,8 +143,8 @@ fn behind_done(node: &Node, flow: &str) {
         start.elapsed().as_millis()
     );
     assert_eq!(
-        (before.phase, before.device, before.agent, before.owed),
-        (after.phase, after.device, after.agent, after.owed),
+        (before.phase, before.home, before.owed),
+        (after.phase, after.home, after.owed),
         "{flow}"
     );
     assert!(
