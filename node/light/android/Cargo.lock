@@ -7844,7 +7844,6 @@ dependencies = [
  "s4-credential-contract",
  "s4-protocol",
  "s4-server",
- "serde",
  "sha2 0.10.9",
  "tempfile",
  "tokio",

@@ -18,11 +18,6 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 pub use s4_credential_contract::Kind;
 
-/// The relying party a security key's credential is made under: a CTAP2
-/// string, not a WebAuthn origin, the same for every space (the salt is
-/// the space's input).
-pub const RP_ID: &str = "vos.device";
-
 /// What the device keeps to reach its source again.
 #[derive(Clone, Debug, PartialEq, Eq, vos_agent_abi::Encode, vos_agent_abi::Decode)]
 pub enum Reference {

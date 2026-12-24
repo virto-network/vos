@@ -78,7 +78,6 @@ vos-device-book = { path = "../../../agent/system-chips/device-book" }
 ed25519-dalek = "3"
 scale = { package = "vos-pvm-codec", path = "../../../pvm/codec", default-features = false }
 tokio = { version = "1", features = ["rt", "macros", "io-util", "net", "sync", "time"] }
-serde = { version = "1", features = ["derive"] }
 # The facility's database, on the light node's store's engine.
 fjall = "=3.1.13"
 hex = "0.4"
