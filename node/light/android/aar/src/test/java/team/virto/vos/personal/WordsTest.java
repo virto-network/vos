@@ -8,7 +8,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
-import team.virto.s4.vos.ErrorCode;
 
 public final class WordsTest {
   private static final long NOW = 1_800_000_000_000L;
@@ -61,16 +60,6 @@ public final class WordsTest {
     regrouped.why = Why.REGROUPED;
     regrouped.device = 4;
     assertEquals("device 4 regrouped: pair this phone again", Words.why(regrouped));
-    Refused theirs = new Refused();
-    Words.refused(ErrorCode.DECLINED, "", theirs);
-    assertEquals(Why.DECLINED, theirs.why);
-  }
-
-  @Test
-  public void aRefusalSaysWhy() {
-    assertEquals("the slot expired", Words.refusal(ErrorCode.REFUSED, "the slot expired"));
-    assertEquals("declined", Words.refusal(ErrorCode.DECLINED, ""));
-    assertEquals("refused (13)", Words.refusal(ErrorCode.REFUSED, null));
   }
 
   @Test

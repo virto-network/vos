@@ -15,7 +15,9 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
+import team.virto.vos.personal.Refused;
 import team.virto.vos.personal.Synced;
+import team.virto.vos.personal.Why;
 
 /**
  * The background jobs, run by WorkManager in {@code :vos} with no UI process: one pass of the
@@ -43,17 +45,17 @@ public final class SyncWorker extends Worker {
     boolean personal = getInputData().getBoolean(Background.PART, false);
     String job = personal ? "personal job" : "job";
     Log.i(TAG, job + " started: " + state(context) + ", attempt " + getRunAttemptCount());
-    Refusal refused = new Refusal();
+    Refused refused = new Refused();
     VosNode node = VosNode.get(context);
     Synced synced = personal ? node.syncPersonal(refused) : node.sync(refused);
     long millis = SystemClock.elapsedRealtime() - started;
     long down = TrafficStats.getUidRxBytes(uid) - rx;
     long up = TrafficStats.getUidTxBytes(uid) - tx;
-    if (personal && (synced != null || refused.code != ErrorCode.NOT_ENROLLED)) {
+    if (personal && (synced != null || refused.why != Why.NOT_ENROLLED)) {
       paused(context, node, synced == null || synced.failed > 0);
     }
     if (synced == null) {
-      Log.i(TAG, job + " refused in " + millis + " ms: " + refused.code + " " + refused.message);
+      Log.i(TAG, job + " refused in " + millis + " ms: " + refused.why + " " + refused.detail);
       return Result.success();
     }
     Log.i(
@@ -91,11 +93,11 @@ public final class SyncWorker extends Worker {
       Notices.resumed(context);
       return;
     }
-    Refusal refused = new Refusal();
+    Refused refused = new Refused();
     if (node.bootstrap(refused)) {
       Notices.resumed(context);
     } else {
-      Notices.paused(context, refused.message);
+      Notices.paused(context, refused.detail);
     }
   }
 

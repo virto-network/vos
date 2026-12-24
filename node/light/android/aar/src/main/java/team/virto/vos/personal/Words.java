@@ -3,7 +3,6 @@
 
 package team.virto.vos.personal;
 
-import team.virto.s4.vos.ErrorCode;
 
 /** What the screens say of the facility's values: plain words, no Android in them. */
 public final class Words {
@@ -451,7 +450,7 @@ public final class Words {
       case Why.NO_PAIRING:
         return "no pairing is under way";
       case Why.NEEDS_REPAIR:
-        return "this phone's personal space needs repair";
+        return "this phone's storage needs repair";
       case Why.DECLINED:
         return "declined";
       case Why.CANCELLED:
@@ -551,53 +550,6 @@ public final class Words {
         return refused.detail == null || refused.detail.isEmpty()
             ? "the facility failed"
             : refused.detail;
-    }
-  }
-
-  /** One of the facility's own refusals ({@code code}, {@code message}) filled into {@code into}. */
-  public static void refused(int code, String message, Refused into) {
-    switch (code) {
-      case ErrorCode.DECLINED:
-        into.why = Why.DECLINED;
-        break;
-      case ErrorCode.NOT_ENROLLED:
-        into.why = Why.NOT_ENROLLED;
-        break;
-      case ErrorCode.API:
-        into.why = Why.UNREACHABLE;
-        break;
-      case ErrorCode.STORE:
-        into.why = Why.STORE;
-        break;
-      case ErrorCode.ARGUMENTS:
-        into.why = Why.ARGUMENTS;
-        break;
-      case ErrorCode.SOURCE:
-        into.why = Why.SOURCE;
-        break;
-      case ErrorCode.PROVE:
-        into.why = Why.PROVE;
-        break;
-      default:
-        into.why = Why.FAILED;
-    }
-    into.detail = message == null ? "" : message;
-  }
-
-  /** A refusal's words: its message, or its code when it has none. */
-  public static String refusal(int code, String message) {
-    if (message != null && !message.isEmpty()) {
-      return message;
-    }
-    switch (code) {
-      case ErrorCode.DECLINED:
-        return "declined";
-      case ErrorCode.NOT_ENROLLED:
-        return "this device holds no personal space";
-      case ErrorCode.API:
-        return "the home did not answer";
-      default:
-        return "refused (" + code + ")";
     }
   }
 

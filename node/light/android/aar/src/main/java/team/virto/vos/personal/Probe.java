@@ -8,7 +8,6 @@ import android.os.Bundle;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import team.virto.s4.FacilityProbe;
-import team.virto.s4.vos.Refusal;
 
 /**
  * The facility's own ops of s4's debug probe ({@code VosProbe}, which hands them here through the
@@ -41,11 +40,11 @@ public final class Probe implements FacilityProbe {
   private static void sync(Binding binding, boolean personal, int pass, Say say) {
     long started = SystemClock.elapsedRealtime();
     try {
-      Refusal refused = new Refusal();
+      Refused refused = new Refused();
       IVosPersonal facility = binding.personal();
       Synced synced = personal ? facility.syncPersonal(refused) : facility.sync(refused);
       if (synced == null) {
-        say.line("sync " + pass + ": refused " + refused.code + " " + refused.message);
+        say.line("sync " + pass + ": refused " + refused.why + " " + refused.detail);
         return;
       }
       say.line(

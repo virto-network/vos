@@ -4,7 +4,6 @@
 package team.virto.vos.personal;
 
 import team.virto.s4.vos.IVosPrompts;
-import team.virto.s4.vos.Refusal;
 import team.virto.vos.personal.ClaimRequest;
 import team.virto.vos.personal.Claimed;
 import team.virto.vos.personal.Device;
@@ -26,32 +25,31 @@ import team.virto.vos.personal.Synced;
  * processes: the background jobs' passes, Tor's bridges, bootstrap and opt-outs, and the personal
  * space's flows. Served by `VosNodeService` in `:vos` beside s4's `IVosNode`, bound by the intent
  * action `team.virto.vos.personal.IVosPersonal`. An operation that refuses answers null, false or
- * 0 and fills its `out` refusal: the facility's own (the syncs, Tor) s4's `Refusal`, the personal
- * space's a `Refused` the screens branch on; a `RemoteException` means the facility's process
- * stopped. The prompts an operation is lent are s4's `IVosPrompts`.
+ * 0 and fills its `out Refused`, which the screens branch on; a `RemoteException` means the
+ * facility's process stopped. The prompts an operation is lent are s4's `IVosPrompts`.
  */
 interface IVosPersonal {
     /** One run of the spaces' sync, apart from every proof: the spaces' background job's. */
-    Synced sync(out Refusal refused);
+    Synced sync(out Refused refused);
 
     /** One run of the personal space's sync: its own background job's, on its own circuits. */
-    Synced syncPersonal(out Refusal refused);
+    Synced syncPersonal(out Refused refused);
 
     /**
      * Bootstrap Tor through the plain bridges pasted in the chrome (none: the public relays), kept
      * for later starts; refused with why (a wrong clock, a bridge that does not answer, a network
      * that blocks Tor).
      */
-    boolean bridges(in String[] lines, out Refusal refused);
+    boolean bridges(in String[] lines, out Refused refused);
 
     /** Bootstrap Tor now (it bootstraps at start too): refused with why, as `bridges` is. */
-    boolean bootstrap(out Refusal refused);
+    boolean bootstrap(out Refused refused);
 
     /**
      * Opt the space whose handle this is out of Tor for its key-signed calls, after the chrome
      * showed the warning; or back. Refused for an onion-only space or one with no clearnet port.
      */
-    boolean optOut(in byte[] handle, boolean optedOut, out Refusal refused);
+    boolean optOut(in byte[] handle, boolean optedOut, out Refused refused);
 
     /**
      * The personal space's state, read without a request: what a screen branches on (its phase, a

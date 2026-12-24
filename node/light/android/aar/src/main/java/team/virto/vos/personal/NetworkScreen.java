@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import team.virto.s4.VosClient;
 import team.virto.s4.vos.EnrolledSpace;
+import team.virto.s4.vos.Refusal;
 import team.virto.vos.R;
 
 /**
@@ -36,7 +37,7 @@ final class NetworkScreen extends Screen {
     check();
     app.read(
         // The enrollments are s4's interface's, through s4's binding.
-        PersonalActivity.own((personal, refused) -> VosClient.get(app).enrollments(refused)),
+        (personal, prompts, refused) -> VosClient.get(app).enrollments(new Refusal()),
         read -> {
           spaces = read;
           redraw();
@@ -53,8 +54,7 @@ final class NetworkScreen extends Screen {
     redraw();
     // Uncovered: the bridges' field stays usable while Tor tries.
     app.read(
-        PersonalActivity.own(
-            (personal, refused) -> personal.bootstrap(refused) ? Boolean.TRUE : null),
+        (personal, prompts, refused) -> personal.bootstrap(refused) ? Boolean.TRUE : null,
         done -> {
           state = "Tor is connected: your devices sync.";
           redraw();
@@ -131,8 +131,7 @@ final class NetworkScreen extends Screen {
   private void bridges(String[] lines) {
     app.run(
         lines.length == 0 ? "Connecting through the public relays…" : "Connecting through bridges…",
-        PersonalActivity.own(
-            (personal, refused) -> personal.bridges(lines, refused) ? Boolean.TRUE : null),
+        (personal, prompts, refused) -> personal.bridges(lines, refused) ? Boolean.TRUE : null,
         done -> {
           state = "Tor is connected: your devices sync.";
           redraw();
@@ -145,9 +144,8 @@ final class NetworkScreen extends Screen {
   private void optOut(EnrolledSpace space, boolean out) {
     app.run(
         out ? "Taking the space off Tor…" : "Putting the space back on Tor…",
-        PersonalActivity.own(
-            (personal, refused) ->
-                personal.optOut(space.handle, out, refused) ? Boolean.TRUE : null),
+        (personal, prompts, refused) ->
+            personal.optOut(space.handle, out, refused) ? Boolean.TRUE : null,
         done -> {
           space.optedOut = out;
           redraw();

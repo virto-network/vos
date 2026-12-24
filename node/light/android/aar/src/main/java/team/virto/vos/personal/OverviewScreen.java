@@ -294,7 +294,7 @@ final class OverviewScreen extends Screen {
   private void sync() {
     app.run(
         "Syncing your personal space…",
-        PersonalActivity.own((personal, refused) -> personal.syncPersonal(refused)),
+        (personal, prompts, refused) -> personal.syncPersonal(refused),
         (Synced synced) -> reload());
   }
 }
