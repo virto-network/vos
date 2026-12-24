@@ -15,6 +15,7 @@ mod stage;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use vos_agent_abi::ids::InstanceId;
 use vos_light::group::Alarm;
@@ -30,7 +31,7 @@ use crate::session::{Inner, Kernel};
 use crate::source::Reference;
 use crate::{Code, Facility};
 use asked::Asked;
-use sitting::Sitting;
+use sitting::{Kit, Sitting, Sittings};
 
 pub use asked::{CHECK_PHRASE, ENTER_PHRASE};
 pub use contract::{
@@ -443,10 +444,10 @@ impl From<Membership> for space::Membership {
 }
 
 /// The device's personal space, as the facility serves it: its flows, and
-/// the restore screen's sitting.
+/// the sitting of the screen that takes the kit.
 pub struct Space {
     personal: space::Personal<Reach>,
-    sitting: Arc<Sitting>,
+    sittings: Sittings,
 }
 
 /// The prompts a flow is lent.
@@ -466,35 +467,40 @@ impl Space {
         let personal = space::Personal::open(directory, artifacts, Reach { facility, runtime })?;
         Ok(Space {
             personal,
-            sitting: Arc::default(),
+            sittings: Sittings::default(),
         })
     }
 
-    /// The restore screen's sitting opened: the kit entered in its flows
-    /// held until [`Space::forget_kit`], the app in the background, or its
-    /// life's end.
+    /// A kit screen's sitting opened: the kit entered in its flows held
+    /// until [`Space::forget_kit`], the app in the background, or its life's
+    /// end.
     pub fn hold_kit(&self) {
-        self.sitting.open();
+        self.sittings.open();
     }
 
     /// The sitting closed, the kit it held zeroized.
     pub fn forget_kit(&self) {
-        self.sitting.close();
+        self.sittings.close();
     }
 
     /// Whether the sitting holds a kit now.
     #[doc(hidden)]
     pub fn kit_held(&self) -> bool {
-        self.sitting.lock().kit.is_some()
+        self.sittings.now().holding()
     }
 
-    /// The life of a kit the sitting holds from now on, in ms.
+    /// The life of a kit a sitting holds, from this one on, in ms.
     #[doc(hidden)]
     pub fn set_kit_life(&self, ms: u64) {
-        self.sitting.lock().life_ms = Some(ms);
+        self.sittings.now().set_life(Duration::from_millis(ms));
     }
 
-    /// `flow` within the sitting: the kit it entered held after, unless it
+    /// `prompts`, as a flow of the sitting now asks them.
+    fn within<'a>(&self, prompts: Lent<'a>) -> Asked<'a> {
+        Asked::within(prompts, self.sittings.now())
+    }
+
+    /// `flow` within its sitting: the kit it entered held after, unless it
     /// is not a kit or not this space's, which is wiped, or its life from
     /// the entry ended while the flow ran; its wipe timed from the entry.
     fn with_kit<T>(
@@ -502,24 +508,28 @@ impl Space {
         asked: Asked<'_>,
         flow: impl FnOnce(&Asked<'_>) -> Result<T, Error>,
     ) -> Result<T, Refused> {
-        let opened = asked.opened;
         let done = flow(&asked);
-        let entered = crate::lock(&asked.entered).take();
-        match &done {
-            Err(Error::NotAKit | Error::WrongKit | Error::NoAgentForKit) => self.sitting.wipe(),
-            _ => {
-                if let Some((generation, left)) =
-                    entered.and_then(|(kit, entry)| self.sitting.keep(kit, opened, entry))
-                {
-                    let sitting = Arc::clone(&self.sitting);
-                    self.personal.host().runtime.spawn(async move {
-                        tokio::time::sleep(left).await;
-                        sitting.expire(generation);
-                    });
-                }
+        if let Some(sitting) = asked.sitting() {
+            match (&done, asked.entered()) {
+                (Err(Error::NotAKit | Error::WrongKit | Error::NoAgentForKit), _) => sitting.wipe(),
+                (_, Some(kit)) => self.hold(sitting, kit),
+                (_, None) => {}
             }
         }
         done.map_err(|error| asked.refused(error))
+    }
+
+    /// `kit` held by `sitting`, its wipe timed from its entry.
+    fn hold(&self, sitting: &Arc<Sitting>, kit: Kit) {
+        let at = kit.at;
+        let Some(left) = sitting.keep(kit) else {
+            return;
+        };
+        let sitting = Arc::clone(sitting);
+        self.personal.host().runtime.spawn(async move {
+            tokio::time::sleep(left).await;
+            sitting.expire(at);
+        });
     }
 
     pub fn grouped(&self) -> bool {
@@ -711,7 +721,7 @@ impl Space {
         kind: KitKind,
     ) -> Result<KitView, Refused> {
         let home = home.check()?;
-        let view = self.with_kit(Asked::within(prompts, &self.sitting), |asked| {
+        let view = self.with_kit(self.within(prompts), |asked| {
             self.personal.kit_view(asked, home.into(), kind.into())
         })?;
         Ok(KitView {
@@ -732,7 +742,7 @@ impl Space {
         device: u32,
     ) -> Result<Posted, Refused> {
         let home = home.check()?;
-        self.with_kit(Asked::within(prompts, &self.sitting), |asked| {
+        self.with_kit(self.within(prompts), |asked| {
             self.personal
                 .remove_by_kit(asked, home.into(), kind.into(), device)
         })
@@ -748,7 +758,7 @@ impl Space {
         upheld: bool,
     ) -> Result<Posted, Refused> {
         let home = home.check()?;
-        self.with_kit(Asked::within(prompts, &self.sitting), |asked| {
+        self.with_kit(self.within(prompts), |asked| {
             self.personal
                 .resolve_by_kit(asked, home.into(), kind.into(), index, upheld)
         })
@@ -843,7 +853,7 @@ impl Space {
         let request = claim(request)?;
         // The kit taken from the sitting has half its life left, at
         // least, for the new kit's words to be written down within it.
-        let asked = Asked::within_reserving(prompts, &self.sitting);
+        let asked = Asked::within_reserving(prompts, self.sittings.now());
         Ok(self
             .with_kit(asked, |asked| {
                 self.personal.restore(asked, request, old.into())
@@ -853,9 +863,7 @@ impl Space {
 
     pub fn restored(&self, prompts: Lent<'_>) -> Result<Claimed, Refused> {
         Ok(self
-            .with_kit(Asked::within(prompts, &self.sitting), |asked| {
-                self.personal.restored(asked)
-            })?
+            .with_kit(self.within(prompts), |asked| self.personal.restored(asked))?
             .into())
     }
 

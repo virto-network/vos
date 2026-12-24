@@ -4,14 +4,14 @@
 //! The client's prompts, as the personal space's flows ask them: the kit's
 //! forms, an approval's and a pairing's, and each key's use.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use s4_credential_contract::KeyAnswer;
 use vos_light::space::{self, AdminKey, Approval, Card, Error};
 use zeroize::{Zeroize as _, Zeroizing};
 
-use super::sitting::{Entered, Sitting};
+use super::sitting::{Entered, Kit, Sitting};
 use super::{Refused, Why, stage};
 use crate::node::Prompts;
 use crate::source::{Kind, Reference};
@@ -25,17 +25,16 @@ pub const CHECK_PHRASE: &str = "Check your recovery phrase";
 
 /// The chrome's prompts, lent to one flow, as the personal space asks
 /// them: each kit shown and entered in a form, each key's use the UI's;
-/// within a restore's sitting, the kit it holds given for the kit entered.
+/// within a kit screen's sitting, the kit it holds given for the kit entered.
 pub(super) struct Asked<'a> {
     prompts: &'a dyn Prompts,
     /// Whether this device shows the code of the pairing the flow is.
     opener: bool,
-    sitting: Option<&'a Sitting>,
-    /// The kit this flow entered and when, for the sitting to hold once it
-    /// is done, for what is left of its life from the entry.
-    pub(super) entered: Mutex<Option<(Entered, Instant)>>,
-    /// The sitting's count of opens and closes when the flow began.
-    pub(super) opened: u64,
+    /// The sitting the flow began in.
+    sitting: Option<Arc<Sitting>>,
+    /// The kit this flow entered, for the sitting to hold once it is done,
+    /// for what is left of its life from the entry.
+    entered: Mutex<Option<Kit>>,
     /// When the kit this flow took from the sitting was entered.
     taken: Mutex<Option<Instant>>,
     /// The part of the kit's life a kit taken from the sitting has left,
@@ -53,7 +52,6 @@ impl<'a> Asked<'a> {
             opener: false,
             sitting: None,
             entered: Mutex::new(None),
-            opened: 0,
             taken: Mutex::new(None),
             reserve: 0,
             cut: Mutex::new(None),
@@ -67,26 +65,35 @@ impl<'a> Asked<'a> {
         }
     }
 
-    pub(super) fn within(prompts: &'a dyn Prompts, sitting: &'a Sitting) -> Self {
+    pub(super) fn within(prompts: &'a dyn Prompts, sitting: Arc<Sitting>) -> Self {
         Self {
             sitting: Some(sitting),
-            opened: sitting.lock().opened,
             ..Self::new(prompts)
         }
     }
 
     /// As [`Asked::within`], a kit taken from the sitting having half its
     /// life left at least: the restore's opening, which shows a new kit.
-    pub(super) fn within_reserving(prompts: &'a dyn Prompts, sitting: &'a Sitting) -> Self {
+    pub(super) fn within_reserving(prompts: &'a dyn Prompts, sitting: Arc<Sitting>) -> Self {
         Self {
             reserve: 2,
             ..Self::within(prompts, sitting)
         }
     }
 
+    /// The sitting the flow began in; none for a flow that takes no kit.
+    pub(super) fn sitting(&self) -> Option<&Arc<Sitting>> {
+        self.sitting.as_ref()
+    }
+
+    /// The kit this flow entered, now that it is done.
+    pub(super) fn entered(&self) -> Option<Kit> {
+        crate::lock(&self.entered).take()
+    }
+
     /// The life a kit taken from the sitting has left, at least.
     fn reserve(&self) -> Duration {
-        match (self.sitting, self.reserve) {
+        match (&self.sitting, self.reserve) {
             (Some(sitting), parts) if parts > 0 => sitting.life() / parts,
             _ => Duration::ZERO,
         }
@@ -95,8 +102,8 @@ impl<'a> Asked<'a> {
     /// When the kit this flow holds outlives its life (the one it entered
     /// or took from the sitting): none outside a sitting.
     fn deadline(&self) -> Option<Instant> {
-        let life = self.sitting?.life();
-        let entered = crate::lock(&self.entered).as_ref().map(|(_, entry)| *entry);
+        let life = self.sitting.as_ref()?.life();
+        let entered = crate::lock(&self.entered).as_ref().map(|kit| kit.at);
         let taken = *crate::lock(&self.taken);
         entered
             .into_iter()
@@ -112,8 +119,7 @@ impl<'a> Asked<'a> {
     /// at the sitting's own deadlines; the first reason is kept for the
     /// flow's refusal to say.
     fn ended(&self) -> Option<Why> {
-        let sitting = self.sitting?;
-        let why = if sitting.lock().opened != self.opened {
+        let why = if self.sitting.as_ref()?.ended() {
             Why::SittingClosed
         } else if self.deadline().is_some_and(|at| Instant::now() >= at) {
             Why::KitLapsed
@@ -248,6 +254,24 @@ impl Asked<'_> {
         )
     }
 
+    /// What `given` takes of the kit the sitting holds, if it holds one with
+    /// enough of its life left.
+    fn held<T>(&self, given: impl FnOnce(&Entered) -> Option<T>) -> Option<T> {
+        let (held, at) = self.sitting.as_ref()?.give(self.reserve(), given)?;
+        *crate::lock(&self.taken) = Some(at);
+        Some(held)
+    }
+
+    /// The kit the user just entered, for the sitting; none outside one.
+    fn enter(&self, entered: impl FnOnce() -> Entered) {
+        if self.sitting.is_some() {
+            *crate::lock(&self.entered) = Some(Kit {
+                entered: entered(),
+                at: Instant::now(),
+            });
+        }
+    }
+
     fn shown(&self, form: Form) -> bool {
         matches!(self.confirm(form), Answer::Confirmed { .. })
     }
@@ -356,9 +380,10 @@ impl space::Prompts for Asked<'_> {
     }
 
     fn enter_phrase(&self) -> Option<Zeroizing<String>> {
-        let reserve = self.reserve();
-        if let Some((words, entry)) = self.sitting.and_then(|sitting| sitting.words(reserve)) {
-            *crate::lock(&self.taken) = Some(entry);
+        if let Some(words) = self.held(|kit| match kit {
+            Entered::Words(words) => Some(words.clone()),
+            Entered::Touched { .. } => None,
+        }) {
             return Some(words);
         }
         let answer = self.confirm(Form {
@@ -378,9 +403,7 @@ impl space::Prompts for Asked<'_> {
         };
         let words = normalized(&Zeroizing::new(values.join(" ")));
         wipe(values);
-        if self.sitting.is_some() {
-            *crate::lock(&self.entered) = Some((Entered::Words(words.clone()), Instant::now()));
-        }
+        self.enter(|| Entered::Words(words.clone()));
         Some(words)
     }
 
@@ -468,25 +491,26 @@ impl space::Prompts for Asked<'_> {
     /// The kit's security key's output; for its discoverable credential
     /// (the kit entered, `id` empty), the one the sitting holds if any.
     fn kit_secret(&self, id: &[u8], salt: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>, Error> {
-        let entered = id.is_empty() && self.sitting.is_some();
-        if entered
-            && let Some((secret, entry)) = self
-                .sitting
-                .and_then(|sitting| sitting.touched(salt, self.reserve()))
+        let kit = id.is_empty();
+        if kit
+            && let Some(secret) = self.held(|kit| match kit {
+                Entered::Touched { salt: held, secret } if held == salt => {
+                    Some(Zeroizing::clone(secret))
+                }
+                _ => None,
+            })
         {
-            *crate::lock(&self.taken) = Some(entry);
             return Ok(secret);
         }
         let secret = thirty_two(
             self.key(|prompts| prompts.evaluate_key(Kind::Kit, id, salt)),
             "the security key's output",
         )?;
-        if entered {
-            let kit = Entered::Touched {
+        if kit {
+            self.enter(|| Entered::Touched {
                 salt: *salt,
-                secret: secret.clone(),
-            };
-            *crate::lock(&self.entered) = Some((kit, Instant::now()));
+                secret: Box::new(secret.clone()),
+            });
         }
         Ok(secret)
     }

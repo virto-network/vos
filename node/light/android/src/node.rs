@@ -337,7 +337,7 @@ impl Node {
     /// The app came to the foreground, or left it (its binding's grace
     /// over).
     pub fn foreground(&self, foreground: bool) {
-        // The app in the background: a restore's sitting holds no kit.
+        // The app in the background: no sitting holds a kit.
         if !foreground && let Some(Ok(space)) = &self.personal {
             space.forget_kit();
         }

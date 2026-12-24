@@ -305,12 +305,12 @@ byte_enum! {
         /// The new kit was not written down: nothing changed, and what was
         /// shown of it is void.
         KitNotWritten = 51 as KIT_NOT_WRITTEN,
-        /// The restore screen's kit outlived its life from its entry while
-        /// the flow ran, which stopped at its next prompt: the kit is
+        /// The kit a screen's sitting holds outlived its life from its entry
+        /// while the flow ran, which stopped at its next prompt: the kit is
         /// entered again.
         KitLapsed = 52 as KIT_LAPSED,
-        /// The restore screen closed, or the app went to the background,
-        /// while the flow ran, which stopped at its next prompt.
+        /// The screen the kit was entered on closed, or the app went to the
+        /// background, while the flow ran, which stopped at its next prompt.
         SittingClosed = 53 as SITTING_CLOSED,
     }
 }

@@ -532,7 +532,7 @@ fn files(directory: &std::path::Path, into: &mut Vec<Vec<u8>>) {
     }
 }
 
-/// The restore screen's sitting: its flows take the kit once, the sitting
+/// A kit screen's sitting: its flows take the kit once, the sitting
 /// holding it in `:vos` between them, never on disk; it is wiped when the
 /// screen closes, when the app goes to the background, at its life's end
 /// (a test's second), and when the kit entered is not the space's.

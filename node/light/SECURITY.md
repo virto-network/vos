@@ -160,10 +160,11 @@ key the recovery scope holds (D3).
   phrase's words are returned once, zeroized on drop, for the app to show.
   The security key's output crosses the app's process as YubiKit's answer,
   as a member secret's does.
-- **The kit entered on the restore screen** is held in `:vos` for the
-  screen's sitting (the facility's `Sitting`), never in the UI's process
-  beyond the form that takes it, never written, logged or handed back. It
-  is zeroized
+- **The kit entered on a screen that takes it** (the restore, or the
+  devices read with the kit) is held in `:vos` for the screen's sitting
+  (the facility's `personal::sitting`), never in the UI's process beyond
+  the form that takes it, never written, logged or handed back. It is
+  zeroized
   - when the screen closes (`kitForget`);
   - when the app goes to the background (the UI's stop, and
     `foreground(false)`);
@@ -171,10 +172,10 @@ key the recovery scope holds (D3).
   - ten minutes after its entry at most, by a timer;
   - when a flow finds it not a kit or not the space's.
 
-  A restore screen's flow that holds a kit ends at the same deadlines: its
+  Such a screen's flow that holds a kit ends at the same deadlines: its
   next prompt is declined, and the UI's stop declines the form it waits on.
-  A kit flow outside that screen holds its kit until it ends, and asks for
-  it at each call.
+  A kit flow outside those screens holds its kit until it ends, and asks
+  for it at each call.
 - **"Zeroized" is the `:vos` side's:** the words' Java copies (the Binder
   parcels, the form's text in the UI) are left to the collector. The form
   gives the keyboard no suggestion and nothing to learn

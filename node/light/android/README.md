@@ -141,7 +141,7 @@ Tor's bridges and the per-space opt-out; the personal space's status
 (`status`: its phase, a restore's maturity, Tor's state, the memberships owed,
 the notices standing, what needs repair, the kind of kit a kit's call enters,
 why the last pass did not finish), which the screens branch on; the screens'
-watcher (`watch`: each pass's end); the restore screen's
+watcher (`watch`: each pass's end); a kit screen's
 sitting (`kitHold`, `kitForget`: the kit entered once and held in `:vos` for
 its flows, ten minutes at most, wiped when the screen closes or the app goes
 to the background); and the personal space's operations (`src/personal/`, called as
