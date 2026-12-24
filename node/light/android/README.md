@@ -17,6 +17,57 @@ device has a secret source; on Android that is Android 11 (API 30) or
 later. This crate depends on s4's crates by git revision; s4 depends on
 nothing of VOS.
 
+## Finding your way
+
+**A sign-in, end to end.** The server's screen asks s4's client for `sign_in`.
+The UI calls `IVosNode.signIn` with the session's handle and an `IVosPrompts`.
+`src/android.rs` turns the parcels into a `SignIn` and calls `Node::sign_in`
+(`src/node.rs`), which checks the request, keeps the Tor client awake and runs
+`Session::sign_in` (`src/session/sign_in.rs`). That finds the enrollment, takes
+the member's path from the tree the space keeps read (`src/session/space.rs`),
+shows the form through `Chrome` (`src/chrome.rs`) and, once it is confirmed, reads
+the node's time and asks the key for the secret. `Inner::prove`
+(`src/session/mod.rs`) proves the call on a blocking thread, `Net` (`src/net.rs`)
+sends it on a circuit of its own, and the node's answer returns the same way.
+
+| file | holds |
+|---|---|
+| `src/node.rs` | the process: every operation of both interfaces, blocking its caller |
+| `src/chrome.rs`, `src/source.rs` | the user asked: forms, keys, stages; how a key is named |
+| `src/session/` | the facility and its operations; each enrolled space, kept read |
+| `src/enrollment.rs`, `src/kept.rs` | what an enrollment keeps; the database's rows |
+| `src/net.rs`, `src/waking.rs` | the one Tor client, its routes and bridges; when it sleeps |
+| `src/warm.rs` | a kernel's program, computed before it is needed |
+| `src/personal/` | the personal space's flows behind their forms, and the kit's sitting |
+| `src/job.rs` | the two background passes and the runs kept |
+| `src/android.rs`, `src/personal/contract.rs` | the JNI; the facility's own interface's types |
+| `aar/…/s4/vos/` | the `:vos` service, the job's schedule, the notices |
+| `aar/…/vos/personal/` | the screens: `PersonalActivity` runs their operations, `Words` words them |
+
+| what runs | started by | ends |
+|---|---|---|
+| an operation, on its Binder thread | the UI's call | with its answer, whether or not the UI lives |
+| the runtime's two workers | `Node` | with the process |
+| a proof, a prompt, on a blocking thread | an operation | with its answer |
+| a space's refresher, a session's clock | the session's grant | with the last session on the space; with the session |
+| a warm-up, on a thread of its own | the opening, an enrollment, a grant | with the programs; cancelled with the `Node` |
+| the follows a flow left | the flow's return | done, or stopped after the one running as the `Node` goes |
+| the kit's wipe, timed | a flow that entered the kit | ten minutes after the entry |
+| the background passes | Android's job scheduler | with the pass |
+
+**Words** the code uses:
+
+- *feed*: the numbered changes of a space's credential tree; *leaf*: a member's
+  digest in that tree; *path*: what proves the leaf is in it.
+- *window*: the program ids a space admits now, so an app a release behind still
+  proves.
+- *spare*: a connection built before it is needed; *circuit*: a path through Tor,
+  shared by one purpose only.
+- *pass*: one background sync of the personal space; *follow*: one read of the
+  personal agent's log and what it calls for.
+- *kit*: the recovery phrase or security key that restores a personal space;
+  *sitting*: the time a screen holds an entered kit in `:vos`.
+
 ## Operations
 
 | operation | arguments | the chrome shows | answers |
@@ -81,7 +132,7 @@ handing `:vos` only the result.
 and s4's screens (`screens`): s4's SSH bytes between the UI's end of a Unix
 socket pair and a gateway, over the routes of the space enrolled through it
 with the host key it pinned, or, for an onion service no space pins, over Tor
-with no key pinned (`src/stream.rs`), the client's known hosts deciding it.
+with no key pinned (`Node::screens`), the client's known hosts deciding it.
 `:vos` opens no TCP connection to a host the user named. `IVosPersonal`
 carries the two background passes, each its own periodic job
 in `:vos` with no UI (`src/job.rs`): `sync`, every enrollment's tree read from
