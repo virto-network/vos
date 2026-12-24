@@ -158,8 +158,12 @@ pub(crate) trait PersonalLink: Send + Sync {
 
 impl Facility {
     /// The facility over `store`, its secret sources `source`, every
-    /// request to a space through `net`.
+    /// request to a space through `net`, which is told the routes of each
+    /// space enrolled.
     pub fn new(store: Store, source: Arc<dyn Source>, net: Arc<Net>) -> Self {
+        for enrollment in store.all().unwrap_or_default() {
+            net.pin(enrollment.routes(), pinned(&enrollment));
+        }
         Self {
             inner: Arc::new(Inner {
                 store,
@@ -237,13 +241,6 @@ impl Facility {
         Inner::warm(&self.inner, kernels)
     }
 
-    /// Every enrollment's space told to the client, its routes as pinned.
-    pub fn pin_all(&self) {
-        for enrollment in self.inner.store.all().unwrap_or_default() {
-            self.inner.net.pin(enrollment.routes(), pinned(&enrollment));
-        }
-    }
-
     /// One pass of the facility's sync, apart from every proof: each
     /// enrollment's tree read from its feed if due, over Tor. What it
     /// keeps is the process's: a pass cut short leaves the store as it was.
@@ -255,6 +252,7 @@ impl Facility {
         };
         let mut failures = Vec::new();
         for enrollment in all {
+            // Again, so an onion its registrar dropped goes in its time.
             self.inner.net.pin(enrollment.routes(), pinned(&enrollment));
             let Some(space) = self.inner.space_of(&enrollment) else {
                 synced.failed += 1;
@@ -309,7 +307,6 @@ impl Facility {
         };
         let net = &self.inner.net;
         for enrollment in self.inner.store.all().map_err(store_error)? {
-            self.inner.pin_missing(&enrollment);
             let pins = net
                 .client()
                 .routes(&enrollment.routes())
@@ -333,7 +330,6 @@ impl Facility {
             if enrollment.port != gateway.port || host(&enrollment.host) != host(&gateway.host) {
                 continue;
             }
-            self.inner.pin_missing(&enrollment);
             let routes = net.client().routes(&enrollment.routes());
             match routes {
                 Some(routes) if routes.opted_out() => {
@@ -361,9 +357,6 @@ impl Facility {
     /// clearnet itself. A space the user opted out of Tor refuses nothing.
     pub fn clearnet_refused(&self, host_key: &[u8; 32]) -> Result<(), Refusal> {
         let all = self.inner.store.all().map_err(store_error)?;
-        for enrollment in &all {
-            self.inner.pin_missing(enrollment);
-        }
         match self.inner.net.onion_pinned(host_key) {
             None => Ok(()),
             Some(space) => {
@@ -407,14 +400,6 @@ impl Facility {
 }
 
 impl Inner {
-    /// `enrollment`'s space told to the client, its routes as pinned, if
-    /// the client holds none for it.
-    fn pin_missing(&self, enrollment: &Enrollment) {
-        if self.net.client().routes(&enrollment.routes()).is_none() {
-            self.net.pin(enrollment.routes(), pinned(enrollment));
-        }
-    }
-
     fn personal(&self) -> Option<Arc<dyn PersonalLink>> {
         crate::lock(&self.personal).as_ref().and_then(Weak::upgrade)
     }

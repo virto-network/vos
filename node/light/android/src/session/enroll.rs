@@ -6,6 +6,7 @@
 
 use vos_light::Digest;
 
+use super::space::pinned;
 use super::{Learned, Session, declined, describe, source_error, store_error};
 use crate::chrome::{Answer, Chrome, Form, short};
 use crate::enrollment::{Agent, Enrollment, Method};
@@ -160,6 +161,7 @@ impl Session {
             ));
         }
         store.put(&self.origin, &enrollment).map_err(store_error)?;
+        self.inner.net.pin(enrollment.routes(), pinned(&enrollment));
         self.keep(enrollment);
         self.inner.enrolled();
         // Its sign-in is near: its kernels' programs made meanwhile.

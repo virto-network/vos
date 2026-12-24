@@ -282,7 +282,6 @@ impl Session {
         let Some(space) = self.inner.space_of(&enrollment) else {
             return;
         };
-        self.inner.net.pin(enrollment.routes(), pinned(&enrollment));
         {
             let mut held = self.held.lock().expect("held poisoned");
             if held.is_none() {
