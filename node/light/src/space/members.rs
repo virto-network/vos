@@ -83,12 +83,15 @@ impl<H: Host> Personal<H> {
     /// Record in the credential book each enrollment's space and this
     /// device's handle there, unless it is: what a pairing offers, and a
     /// retirement revokes. Again at each pass, so a space enrolled in
-    /// later, or a record a process did not live to make, is recorded.
+    /// later, or a record a process did not live to make, is recorded. A
+    /// book that cannot be read is not written to.
     pub(super) fn book(&self, light: &Light, device: u32) {
         let Ok(all) = self.host.enrollments() else {
             return;
         };
-        let recorded = memberships::handles_of(light, CREDENTIAL_BOOK, device).unwrap_or_default();
+        let Ok(recorded) = memberships::handles_of(light, CREDENTIAL_BOOK, device) else {
+            return;
+        };
         for enrollment in all {
             if recorded.iter().any(|(membership, handle)| {
                 membership.space == enrollment.space
