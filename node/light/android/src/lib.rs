@@ -63,6 +63,7 @@ mod session;
 pub mod source;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod waking;
 mod warm;
 
 pub use personal::{Notice, Pending, Seen, Synced};
