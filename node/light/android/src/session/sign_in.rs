@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 use vos_light::{AuthWitness, Call, DeviceSecret, Digest, TreeKeeper};
 
 use super::answer::root_refused;
-use super::space::read_now;
 use super::{Inner, Kernel, Learned, PROVING, SENDING, Session, below, declined, describe};
 use crate::chrome::{Answer, Chrome, Form, short};
 use crate::enrollment::{Enrollment, Guard};
@@ -188,17 +187,18 @@ impl Session {
         refused: Digest,
         stale: bool,
     ) -> Option<AuthWitness> {
-        let tree = self.inner.tree_of(enrollment)?;
-        let read = tree.reads.load(Ordering::Acquire);
+        let space = self.inner.space_of(enrollment)?;
+        let read = space.reads.load(Ordering::Acquire);
         let deadline = Instant::now() + ROOT_RETRY;
-        while tree.reads.load(Ordering::Acquire) == read {
+        while space.reads.load(Ordering::Acquire) == read {
             if Instant::now() >= deadline {
                 return None;
             }
             tokio::time::sleep(ROOT_POLL).await;
         }
         tokio::time::sleep(below(ROOT_SPREAD)).await;
-        tree.keeper
+        space
+            .keeper
             .lock()
             .await
             .witness()
@@ -208,7 +208,7 @@ impl Session {
     /// The member's path at the newest root its tree holds, as its last
     /// read left it.
     fn witness(&self) -> Option<AuthWitness> {
-        self.tree()?
+        self.space()?
             .witness
             .lock()
             .expect("witness poisoned")
@@ -235,7 +235,7 @@ impl Session {
         if let Some(witness) = self.witness() {
             return Ok(witness);
         }
-        let Some(tree) = self.inner.tree_of(enrollment) else {
+        let Some(space) = self.inner.space_of(enrollment) else {
             return Err(self.pathless().await);
         };
         // Entered once in [`LISTED_AGAIN`] after the last wait's end: a
@@ -243,7 +243,7 @@ impl Session {
         // not time this member's reads by asking.
         let (wait, every, again) = self.inner.listed;
         let due = {
-            let mut last = tree.listed.lock().expect("listed poisoned");
+            let mut last = space.listed.lock().expect("listed poisoned");
             let due = last.is_none_or(|last| last.elapsed() >= wait + again);
             if due {
                 *last = Some(Instant::now());
@@ -259,7 +259,7 @@ impl Session {
             // The read fails, is cut at the wait's end, or is due again at
             // the next turn alike.
             let left = until.saturating_duration_since(Instant::now());
-            let _ = tokio::time::timeout(left, read_now(&self.inner.net, &tree, enrollment)).await;
+            let _ = tokio::time::timeout(left, space.read_now(&self.inner.net, enrollment)).await;
             if let Some(witness) = self.witness() {
                 return Ok(witness);
             }
@@ -275,9 +275,9 @@ impl Session {
     /// feed's end holds no leaf of its (the operator has not invited the
     /// device yet); or the tree is not read to its end yet.
     async fn pathless(&self) -> Refusal {
-        let leafless = match self.tree() {
-            Some(tree) => {
-                let keeper = tree.keeper.lock().await;
+        let leafless = match self.space() {
+            Some(space) => {
+                let keeper = space.keeper.lock().await;
                 keeper.caught_up() && keeper.slot().is_none()
             }
             None => false,

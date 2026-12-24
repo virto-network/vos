@@ -162,10 +162,11 @@ impl Session {
                 && pending.amount == amount
         });
         let now = self.node_now(&enrollment).await?;
-        let tree = self.tree();
+        let space = self.space();
         if let Some(held) = &held {
-            let again = tree.as_ref().and_then(|tree| {
-                tree.payment
+            let again = space.as_ref().and_then(|space| {
+                space
+                    .payment
                     .lock()
                     .expect("payment poisoned")
                     .clone()
@@ -225,8 +226,8 @@ impl Session {
             )
             .await?;
             proving_ms += started.elapsed().as_millis() as u64;
-            if let Some(tree) = &tree {
-                *tree.payment.lock().expect("payment poisoned") = Some(Payment {
+            if let Some(space) = &space {
+                *space.payment.lock().expect("payment poisoned") = Some(Payment {
                     key: pending.key,
                     expires_ms: pending.expires_ms,
                     request: bytes.clone(),
