@@ -176,11 +176,7 @@ final class PairScreen extends Screen {
                   }
                   int done = 0;
                   for (Membership membership : owed) {
-                    boolean made =
-                        membership.owed == Owed.ENROLL
-                            ? personal.enrollDevice(membership, prompts, refused)
-                            : personal.confirmDevice(membership, prompts, refused);
-                    if (!made) {
+                    if (!finish(personal, membership, prompts, refused)) {
                       return null;
                     }
                     done++;

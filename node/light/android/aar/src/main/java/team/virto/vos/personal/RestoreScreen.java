@@ -10,44 +10,29 @@ import android.widget.LinearLayout;
  * A restore from the recovery kit, laid out as its steps, only the next one's button shown: the
  * home and the kit (both kept once this phone knows them: a restore under way, or the device set
  * it holds), the restore opened (a new kit made for it), the kit's delay waited out unless a device
- * of the set answers, then the restore finished. A lost phone left on answers every restore: the
- * kit reads the device set, removes that phone (it matures after the kit's delay, and its
- * background sync cannot veto it) and resolves a contest, from this install. The kit is entered
- * once for the screen's life: {@code :vos} holds it between its flows (at most ten minutes, wiped
- * when the screen closes or the app goes to the background).
+ * of the set answers, then the restore finished. A lost phone left on answers every restore: {@link
+ * KitScreen}, opened over this one, removes it. The kit is entered once for the screen's life:
+ * {@code :vos} holds it between its flows (at most ten minutes, wiped when the screen closes or the
+ * app goes to the background).
  */
 final class RestoreScreen extends Screen {
-  /** Whether it opened on the kit's reading of the devices (a contest only the kit resolves). */
-  private final boolean byKit;
+  private final KitStep step = new KitStep();
 
   private PersonalStatus status;
-  private String code = "";
   private String label = Words.label(Build.MODEL);
-  private byte old = KitKind.PHRASE;
   private byte next = KitKind.PHRASE;
-  /** Whether the user asked to remove a lost phone first. */
-  private boolean lost;
-  private KitView view;
-  /** The home's code field, while this phone knows no home. */
-  private HomeField homeField;
   /** The screen drawn again once the restore's delay passed, so its finish is offered then. */
   private final Runnable matured = this::redraw;
   /** The view the redraw is posted on. */
   private LinearLayout drawn;
 
   RestoreScreen(PersonalActivity app) {
-    this(app, false);
-  }
-
-  RestoreScreen(PersonalActivity app, boolean byKit) {
     super(app);
-    this.byKit = byKit;
-    this.lost = byKit;
   }
 
   @Override
   String title() {
-    return byKit ? "Your recovery kit" : "Restore from a recovery kit";
+    return "Restore from a recovery kit";
   }
 
   @Override
@@ -57,9 +42,7 @@ final class RestoreScreen extends Screen {
         (personal, prompts, refused) -> personal.status(refused),
         read -> {
           status = read;
-          if (read.kitKnown) {
-            old = read.kit;
-          }
+          step.read(read);
           redraw();
         },
         refused -> redraw());
@@ -94,14 +77,6 @@ final class RestoreScreen extends Screen {
     }
   }
 
-  /** The home this phone knows: its restore's, or its personal space's; null when none. */
-  private Home known() {
-    if (status == null || status.home == null || status.home.onions == null) {
-      return null;
-    }
-    return status.home.onions.length == 0 ? null : status.home;
-  }
-
   private boolean restoring() {
     return status != null && status.phase == Phase.RESTORING;
   }
@@ -114,16 +89,10 @@ final class RestoreScreen extends Screen {
     }
     into.addView(
         text(
-            byKit
-                ? "Your kit reads your devices and resolves what they cannot: enter it once here."
-                : "Every device lost: your kit restores your personal space at its home. The "
-                    + "restore waits for the kit's delay, so a device of yours can still stop one "
-                    + "it did not ask for."));
-    Home home = homeStep(into);
-    if (lost) {
-      devicesStep(into, home);
-      return;
-    }
+            "Every device lost: your kit restores your personal space at its home. The restore "
+                + "waits for the kit's delay, so a device of yours can still stop one it did not "
+                + "ask for."));
+    step.build(this, into);
     if (!restoring()) {
       into.addView(heading("2. Open the restore"));
       into.addView(
@@ -145,24 +114,11 @@ final class RestoreScreen extends Screen {
       into.addView(kept(field("Its name on your other devices", label, false), t -> label = t));
       into.addView(text("Your new kit, made for the restored space"));
       into.addView(new KitChoice(this, next, kind -> next = kind).group);
-      into.addView(
-          button(
-              "Open the restore",
-              v -> {
-                Home at = home != null ? home : homeField.home();
-                if (at != null) {
-                  open(at);
-                }
-              }));
+      into.addView(button("Open the restore", v -> open()));
       into.addView(
           text("A lost phone of yours left on answers every restore: remove it with the kit first."));
       into.addView(
-          button(
-              "Remove a lost phone first",
-              v -> {
-                lost = true;
-                redraw();
-              }));
+          button("Remove a lost phone first", v -> app.open(new KitScreen(app, step))));
       return;
     }
     into.addView(heading("2. Opened ✓"));
@@ -182,20 +138,8 @@ final class RestoreScreen extends Screen {
                 + "again: the kit resumes it, or opens a new one."));
     into.addView(
         buttons(
-            button(
-                "Open the restore again",
-                v -> {
-                  Home at = home != null ? home : homeField == null ? null : homeField.home();
-                  if (at != null) {
-                    open(at);
-                  }
-                }),
-            button(
-                "Remove a lost phone first",
-                v -> {
-                  lost = true;
-                  redraw();
-                })));
+            button("Open the restore again", v -> open()),
+            button("Remove a lost phone first", v -> app.open(new KitScreen(app, step)))));
     long now = System.currentTimeMillis();
     boolean ripe = status.matures > 0 && status.matures <= now;
     into.addView(heading("3. Wait for the kit's delay" + (ripe ? " ✓" : "")));
@@ -220,176 +164,16 @@ final class RestoreScreen extends Screen {
     }
   }
 
-  /** The first step: the home and the kit, shown as kept when this phone knows them. */
-  private Home homeStep(LinearLayout into) {
-    Home home = known();
-    into.addView(heading("1. Your home and your kit"));
-    if (home != null) {
-      into.addView(text("Home " + Words.shortHex(home.handle) + ": check it against your card."));
-    } else {
-      into.addView(text("The home your kit's card names: check its handle against the card."));
-      homeField = new HomeField(into, code, text -> code = text);
-    }
-    // The kit a restore under way was opened with is the one its finish takes; any other kit's
-    // kind is offered again, defaulted to the one this phone last knew.
-    if (status.kitKnown && restoring()) {
-      into.addView(
-          text(
-              "Your kit: "
-                  + (old == KitKind.SECURITY_KEY ? "your security key" : "your recovery phrase")));
-    } else {
-      into.addView(text("The kit you have"));
-      into.addView(new KitChoice(this, old, kind -> old = kind).group);
-    }
-    return home;
-  }
-
-  /** The kit's reading of the devices, and its removal of a lost phone or resolution of a contest. */
-  private void devicesStep(LinearLayout into, Home known) {
-    into.addView(heading("2. Your devices, read with the kit"));
-    if (view == null) {
-      into.addView(
-          button(
-              "Read the devices with the kit",
-              v -> {
-                Home at = home(known);
-                if (at != null) {
-                  read(at);
-                }
-              }));
-      return;
-    }
-    for (Device device : view.devices) {
-      into.addView(
-          text(
-              device.label
-                  + ": "
-                  + Words.standing(device.standing)
-                  // Its standing says it when it is removed.
-                  + (device.removed && device.standing != Words.REMOVED
-                      ? ", its removal matured"
-                      : "")));
-      if (!device.removed) {
-        into.addView(
-            button(
-                "Remove " + device.label + " with the kit",
-                v -> {
-                  Home at = home(known);
-                  if (at != null) {
-                    app.ask(
-                        "Remove " + device.label,
-                        "Your kit signs its removal: it matures after your kit's delay unless "
-                            + device.label
-                            + " vetoes it.",
-                        "Remove",
-                        () -> remove(at, device));
-                  }
-                }));
-      }
-    }
-    for (Notice notice : view.operations) {
-      into.addView(
-          text(
-              Words.notice(notice, view.devices)
-                  + Words.when(notice, System.currentTimeMillis())));
-      if (notice.contested) {
-        into.addView(
-            buttons(
-                button("Uphold it with the kit", v -> resolving(home(known), notice, true)),
-                button("Drop it with the kit", v -> resolving(home(known), notice, false))));
-      }
-    }
-    if (!byKit) {
-      into.addView(
-          text("Once the lost phone's removal matured (the kit's delay), open the restore."));
-      into.addView(
-          button(
-              "Back to the restore",
-              v -> {
-                lost = false;
-                redraw();
-              }));
-    }
-  }
-
-  private Home home(Home known) {
-    return known != null ? known : homeField == null ? null : homeField.home();
-  }
-
-  /** A refusal said, a kit no space at the home holds with the home's handle to check. */
-  private void refused(Home home, Refused refused) {
-    if (refused.why == Why.NO_AGENT_FOR_KIT && home != null) {
-      app.say("Not done: " + Words.noAgentForKit(home.handle) + ".");
-      return;
-    }
-    app.refused(refused);
-  }
-
-  private void read(Home home) {
-    byte kit = old;
-    app.run(
-        new Operation<>(
-                "Reading your devices with the kit…",
-                (personal, prompts, refused) -> personal.kitView(home, kit, prompts, refused),
-                (KitView read) -> {
-                  view = read;
-                  redraw();
-                })
-            .refused(refused -> refused(home, refused)));
-  }
-
-  private void remove(Home home, Device device) {
-    byte kit = old;
-    app.run(
-        new Operation<>(
-                "Removing " + device.label + " with the kit…",
-                (personal, prompts, refused) ->
-                    personal.removeByKit(home, kit, device.id, prompts, refused),
-                (Posted posted) -> {
-                  app.say(
-                      device.label
-                          + "'s removal is open. It matures after your kit's delay; then open the "
-                          + "restore.");
-                  read(home);
-                })
-            .refused(refused -> refused(home, refused)));
-  }
-
-  /** A contest resolved by the kit, at once, once the user confirms it. */
-  private void resolving(Home home, Notice notice, boolean upheld) {
-    app.ask(
-        upheld ? "Uphold it" : "Drop it",
-        Words.notice(notice)
-            + ": your kit signs that it is "
-            + (upheld ? "upheld" : "dropped")
-            + ", which takes effect at once.",
-        upheld ? "Uphold" : "Drop",
-        () -> resolve(home, notice.index, upheld));
-  }
-
-  private void resolve(Home home, long index, boolean upheld) {
+  private void open() {
+    Home home = step.home();
     if (home == null) {
       return;
     }
-    byte kit = old;
-    app.run(
-        new Operation<>(
-                "Resolving the contest with the kit…",
-                (personal, prompts, refused) ->
-                    personal.resolveByKit(home, kit, index, upheld, prompts, refused),
-                (Posted posted) -> {
-                  app.say("Resolved.");
-                  read(home);
-                })
-            .refused(refused -> refused(home, refused)));
-  }
-
-  private void open(Home home) {
     ClaimRequest request = new ClaimRequest();
     request.home = home;
     request.kit = next;
     request.label = label.trim();
-    byte kit = old;
+    byte kit = step.kit;
     app.run(
         new Operation<>(
                 "Opening the restore at the home…",
@@ -402,13 +186,13 @@ final class RestoreScreen extends Screen {
                 })
             .refused(
                 refused -> {
-                  refused(home, refused);
+                  KitStep.refused(app, home, refused);
                   shown();
                 }));
   }
 
   private void finish() {
-    Home home = known();
+    Home home = step.known();
     app.run(
         new Operation<>(
                 "Reading your personal space back over Tor (several seconds), then your biometric"
@@ -421,7 +205,7 @@ final class RestoreScreen extends Screen {
                 })
             .refused(
                 refused -> {
-                  refused(home, refused);
+                  KitStep.refused(app, home, refused);
                   shown();
                 }));
   }

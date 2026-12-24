@@ -5,6 +5,7 @@ package team.virto.vos.personal;
 
 import android.graphics.Typeface;
 import android.os.Build;
+import android.os.RemoteException;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -16,6 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.TextView;
+import team.virto.s4.VosPrompts;
 
 /**
  * One screen of the personal space: its views, built anew on each {@link #redraw}, and the
@@ -66,6 +68,28 @@ abstract class Screen {
     if (into != null && app.showing(this)) {
       attach(into);
     }
+  }
+
+  // ----- operations more than one screen runs -----
+
+  /** What {@code membership} waits for, done: its new device enrolled, or this phone confirmed. */
+  static boolean finish(
+      IVosPersonal personal, Membership membership, VosPrompts prompts, Refused refused)
+      throws RemoteException {
+    return membership.owed == Owed.ENROLL
+        ? personal.enrollDevice(membership, prompts, refused)
+        : personal.confirmDevice(membership, prompts, refused);
+  }
+
+  /** This phone's commit, {@code then} once it is made. */
+  final void commit(String doing, Runnable then) {
+    app.run(
+        doing,
+        (personal, prompts, refused) -> personal.update(prompts, refused) ? Boolean.TRUE : null,
+        done -> {
+          app.say("Committed.");
+          then.run();
+        });
   }
 
   // ----- views -----
