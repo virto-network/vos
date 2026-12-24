@@ -20,6 +20,7 @@
 
 use alloc::vec::Vec;
 use core::marker::PhantomData;
+use core::ops::Range;
 
 use vos_agent_abi::abi::{Rows, cap, code};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
@@ -67,6 +68,12 @@ pub type DefaultTransform = Hashed;
             of which only the last varies in length; a struct of them derives `TableKey`"
 )]
 pub trait TableKey: Sized {
+    /// Whether some key of the type encodes to no byte, as the empty
+    /// string does. A type of which none does may say so, and saves each
+    /// [`Prefix`] a read; one that says so wrongly has that key's row left
+    /// out of it.
+    const MAY_BE_EMPTY: bool = true;
+
     fn encode_key(&self, out: &mut Vec<u8>);
     /// Decode from the whole of `bytes`.
     fn decode_key(bytes: &[u8]) -> Option<Self>;
@@ -75,6 +82,8 @@ pub trait TableKey: Sized {
 macro_rules! unsigned_key {
     ($($ty:ty),*) => {$(
         impl TableKey for $ty {
+            const MAY_BE_EMPTY: bool = false;
+
             fn encode_key(&self, out: &mut Vec<u8>) {
                 out.extend_from_slice(&self.to_be_bytes());
             }
@@ -95,6 +104,8 @@ unsigned_key!(u8, u16, u32, u64, u128);
 macro_rules! signed_key {
     ($($ty:ty as $bits:ty),*) => {$(
         impl TableKey for $ty {
+            const MAY_BE_EMPTY: bool = false;
+
             fn encode_key(&self, out: &mut Vec<u8>) {
                 (*self as $bits ^ <$ty>::MIN as $bits).encode_key(out);
             }
@@ -115,6 +126,8 @@ signed_key!(i8 as u8, i16 as u16, i32 as u32, i64 as u64, i128 as u128);
 macro_rules! id_key {
     ($($id:ident($number:ty)),*) => {$(
         impl TableKey for $id {
+            const MAY_BE_EMPTY: bool = false;
+
             fn encode_key(&self, out: &mut Vec<u8>) {
                 self.0.encode_key(out);
             }
@@ -137,6 +150,8 @@ id_key!(
 );
 
 impl<const N: usize> TableKey for [u8; N] {
+    const MAY_BE_EMPTY: bool = N == 0;
+
     fn encode_key(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(self);
     }
@@ -182,6 +197,8 @@ pub trait FixedKey: TableKey {
 }
 
 impl<A: FixedKey, B: TableKey> TableKey for (A, B) {
+    const MAY_BE_EMPTY: bool = A::MAY_BE_EMPTY && B::MAY_BE_EMPTY;
+
     fn encode_key(&self, out: &mut Vec<u8>) {
         self.0.encode_key(out);
         self.1.encode_key(out);
@@ -198,6 +215,8 @@ impl<A: FixedKey, B: FixedKey> FixedKey for (A, B) {
 
 /// The key of `(A, (B, C))`.
 impl<A: FixedKey, B: FixedKey, C: TableKey> TableKey for (A, B, C) {
+    const MAY_BE_EMPTY: bool = <(A, (B, C))>::MAY_BE_EMPTY;
+
     fn encode_key(&self, out: &mut Vec<u8>) {
         self.0.encode_key(out);
         self.1.encode_key(out);
@@ -211,6 +230,30 @@ impl<A: FixedKey, B: FixedKey, C: TableKey> TableKey for (A, B, C) {
 
 impl<A: FixedKey, B: FixedKey, C: FixedKey> FixedKey for (A, B, C) {
     const WIDTH: usize = A::WIDTH + B::WIDTH + C::WIDTH;
+}
+
+/// A key of several parts, by its first ones, a `P`: what
+/// [`Table::prefix`] scans by. Its encoding is `P`'s, then `Rest`'s.
+#[diagnostic::on_unimplemented(
+    message = "`{P}` is not what a key `{Self}` starts with",
+    note = "a prefix is the first part of a tuple of two or three, or the first two of three; a \
+            struct of keys has none"
+)]
+pub trait Prefixed<P: FixedKey>: TableKey {
+    /// The parts after them.
+    type Rest: TableKey;
+}
+
+impl<A: FixedKey, B: TableKey> Prefixed<A> for (A, B) {
+    type Rest = B;
+}
+
+impl<A: FixedKey, B: FixedKey, C: TableKey> Prefixed<A> for (A, B, C) {
+    type Rest = (B, C);
+}
+
+impl<A: FixedKey, B: FixedKey, C: TableKey> Prefixed<(A, B)> for (A, B, C) {
+    type Rest = C;
 }
 
 /// The tag of a table field: the first four bytes, big-endian, of
@@ -304,33 +347,27 @@ macro_rules! rows_handle {
 
             /// The first row in the transform's order, fetched with a
             /// buffer as small as the row allows, where [`Self::iter`]
-            /// fetches a buffer's worth of rows. As in [`Iter`], a row that
-            /// does not decode traps, and a scan that frames no row is
-            /// none.
+            /// fetches a buffer's worth of rows.
             pub fn first(&self) -> Option<(K, V)> {
-                let mut capacity = 64;
-                loop {
-                    let mut buffer = alloc::vec![0u8; capacity];
-                    let written = host::scan(self.rows(), None, &mut buffer);
-                    if written == code::FULL {
-                        assert!(capacity < cap::SCAN, "a row larger than a scan");
-                        capacity = (capacity * 2).min(cap::SCAN);
-                        continue;
-                    }
-                    let rest = buffer.get(..written as usize)?;
-                    let (key, used) = Vec::<u8>::decode(rest).ok()?;
-                    let (value, _) = Vec::<u8>::decode(&rest[used..]).ok()?;
-                    let key = K::decode_key(&key).expect("an undecodable table key");
-                    let (value, _) = V::decode(&value).expect("an undecodable table row");
-                    return Some((key, value));
-                }
+                let mut rows = Fetched::new(self.rows().register(), None, 64);
+                rows.next().map(|(key, value)| decoded(key, value))
             }
 
-            /// Rows in the transform's order (hash order for [`Hashed`],
-            /// key order for [`Ordered`]), starting after `after` when
-            /// given.
-            pub fn iter(&self, after: Option<&K>) -> Iter<K, V> {
-                Iter::new(self.rows().register(), after)
+            /// Its rows in the transform's order: hash order for [`Hashed`],
+            /// key order for [`Ordered`].
+            pub fn iter(&self) -> Iter<K, V> {
+                Iter::new(self.rows().register())
+            }
+        }
+
+        impl<K: TableKey, V: Encode + Decode> $name<K, V, Ordered> {
+            /// The rows whose key starts with `first`, in the order of its
+            /// other parts.
+            pub fn prefix<P: FixedKey>(&self, first: &P) -> Prefix<K::Rest, V>
+            where
+                K: Prefixed<P>,
+            {
+                Prefix::new(self.rows().register(), first)
             }
         }
     };
@@ -416,7 +453,8 @@ impl<T: Encode + Decode + Default> Cell<T> {
         self.get().unwrap_or_default()
     }
 
-    /// Change its value, `T`'s default when none is set: `f`'s result.
+    /// Change its value, `T`'s default where [`Self::get`] reads none:
+    /// `f`'s result.
     pub fn update<R>(&mut self, f: impl FnOnce(&mut T) -> R) -> R {
         let mut value = self.get_or_default();
         let result = f(&mut value);
@@ -505,79 +543,175 @@ pub(crate) fn encoded<K: TableKey>(key: &K) -> Vec<u8> {
     bytes
 }
 
-/// Rows of a table or committed map, fetched from the agent a buffer at a
-/// time.
-pub struct Iter<K, V> {
-    _rows: PhantomData<fn() -> (K, V)>,
+/// The bytes of rows a scan first asks for at a time.
+const BUFFER: usize = 4096;
+
+/// Rows of a table or committed map as they are stored, a key and a value
+/// each, fetched from the agent a buffer at a time.
+struct Fetched {
     /// The rows' register.
     rows: u64,
-    /// The key of the last row read, which the next fetch starts after.
+    /// The key the next fetch starts after.
     cursor: Option<Vec<u8>>,
+    /// What the next fetch's buffer holds, grown up to [`cap::SCAN`], which
+    /// always holds one row.
+    capacity: usize,
     buffer: Vec<u8>,
+    /// Where the next row starts in the buffer.
     at: usize,
+    /// Whether a fetch found no row left.
     done: bool,
 }
 
-impl<K: TableKey, V: Encode + Decode> Iter<K, V> {
-    /// The rows whose register is `rows`, after `after` when given.
-    pub(crate) fn new(rows: u64, after: Option<&K>) -> Self {
+impl Fetched {
+    fn new(rows: u64, cursor: Option<Vec<u8>>, capacity: usize) -> Self {
         Self {
-            _rows: PhantomData,
             rows,
-            cursor: after.map(encoded),
+            cursor,
+            capacity,
             buffer: Vec::new(),
             at: 0,
             done: false,
         }
     }
 
-    /// Fetch the next rows into the reused buffer, growing it up to
-    /// [`cap::SCAN`], which always holds one row.
-    fn refill(&mut self) {
-        let mut capacity = self.buffer.capacity().max(4096);
+    /// The next row's key and value.
+    fn next(&mut self) -> Option<(&[u8], &[u8])> {
+        if self.at == self.buffer.len() && !self.done {
+            self.fetch();
+        }
+        if self.done {
+            return None;
+        }
+        let key = self.part();
+        let value = self.part();
+        if self.at == self.buffer.len() {
+            self.cursor = Some(self.buffer[key.clone()].to_vec());
+        }
+        Some((&self.buffer[key], &self.buffer[value]))
+    }
+
+    /// Fetch the rows after the cursor into the buffer: none, at the end.
+    fn fetch(&mut self) {
+        self.at = 0;
         loop {
             self.buffer.clear();
-            self.buffer.resize(capacity, 0);
+            self.buffer.resize(self.capacity, 0);
             let written = host::scan_raw(self.rows, self.cursor.as_deref(), &mut self.buffer);
             if written != code::FULL {
                 self.buffer.truncate(written as usize);
-                break;
+                self.done = written == 0;
+                return;
             }
-            assert!(capacity < cap::SCAN, "a row larger than a scan");
-            capacity = (capacity * 2).min(cap::SCAN);
+            assert!(self.capacity < cap::SCAN, "a row larger than a scan");
+            self.capacity = (self.capacity * 2).min(cap::SCAN);
         }
-        self.done = self.buffer.is_empty();
-        self.at = 0;
     }
 
-    fn next_row(&mut self) -> Option<(Vec<u8>, Vec<u8>)> {
-        let rest = self.buffer.get(self.at..)?;
-        let (key, used) = Vec::<u8>::decode(rest).ok()?;
-        let (value, more) = Vec::<u8>::decode(&rest[used..]).ok()?;
-        self.at += used + more;
-        Some((key, value))
+    /// Where the next length-prefixed part of a row is.
+    fn part(&mut self) -> Range<usize> {
+        let (len, used) = u32::decode(&self.buffer[self.at..]).expect("a scan's row");
+        let start = self.at + used;
+        self.at = start + len as usize;
+        start..self.at
     }
 }
 
-impl<K: TableKey, V: Encode + Decode> Iterator for Iter<K, V> {
+/// A row as its types read it. One that does not decode traps: state the
+/// chip cannot read is a fault, not a row to skip.
+fn decoded<K: TableKey, V: Decode>(key: &[u8], value: &[u8]) -> (K, V) {
+    let key = K::decode_key(key).expect("an undecodable table key");
+    let (value, _) = V::decode(value).expect("an undecodable table row");
+    (key, value)
+}
+
+/// The rows of a table or committed map, in its transform's order.
+pub struct Iter<K, V> {
+    rows: Fetched,
+    _rows: PhantomData<fn() -> (K, V)>,
+}
+
+impl<K: TableKey, V: Decode> Iter<K, V> {
+    /// The rows whose register is `rows`.
+    pub(crate) fn new(rows: u64) -> Self {
+        Self {
+            rows: Fetched::new(rows, None, BUFFER),
+            _rows: PhantomData,
+        }
+    }
+
+    /// Those after `after`, a key or an `Option` of one: all of them, after
+    /// `None`. There need be no row under it.
+    pub fn after<'a>(mut self, after: impl Into<Option<&'a K>>) -> Self
+    where
+        K: 'a,
+    {
+        self.rows = Fetched::new(self.rows.rows, after.into().map(encoded), BUFFER);
+        self
+    }
+}
+
+impl<K: TableKey, V: Decode> Iterator for Iter<K, V> {
     type Item = (K, V);
 
-    /// The next row. A row that does not decode traps: state the chip
-    /// cannot read is a fault, not a row to skip.
     fn next(&mut self) -> Option<(K, V)> {
-        if self.at >= self.buffer.len() {
-            if self.done {
-                return None;
-            }
-            self.refill();
-            if self.done {
-                return None;
-            }
+        self.rows.next().map(|(key, value)| decoded(key, value))
+    }
+}
+
+/// The rows of an [`Ordered`] table whose keys start with the same parts,
+/// by the rest of their keys, in its order.
+pub struct Prefix<K, V> {
+    /// The parts they start with.
+    first: Vec<u8>,
+    /// Whether the row under those parts alone, of a rest that encodes to
+    /// no byte, is still to read: the others come after it.
+    alone: bool,
+    /// Every row after them, of which the first ones start with them.
+    rows: Fetched,
+    _rows: PhantomData<fn() -> (K, V)>,
+}
+
+impl<K: TableKey, V: Decode> Prefix<K, V> {
+    /// Those of the rows whose register is `rows`.
+    pub(crate) fn new(rows: u64, first: &impl FixedKey) -> Self {
+        let first = encoded(first);
+        Self {
+            alone: K::MAY_BE_EMPTY,
+            rows: Fetched::new(rows, Some(first.clone()), BUFFER),
+            first,
+            _rows: PhantomData,
         }
-        let (key, value) = self.next_row()?;
-        let decoded = K::decode_key(&key).expect("an undecodable table key");
-        self.cursor = Some(key);
-        let (value, _) = V::decode(&value).expect("an undecodable table row");
-        Some((decoded, value))
+    }
+
+    /// Those whose rest is after `after`, a key or an `Option` of one: all
+    /// of them, after `None`. There need be no row under it.
+    pub fn after<'a>(mut self, after: impl Into<Option<&'a K>>) -> Self
+    where
+        K: 'a,
+    {
+        let after = after.into();
+        self.alone = K::MAY_BE_EMPTY && after.is_none();
+        let mut cursor = self.first.clone();
+        if let Some(after) = after {
+            after.encode_key(&mut cursor);
+        }
+        self.rows = Fetched::new(self.rows.rows, Some(cursor), BUFFER);
+        self
+    }
+}
+
+impl<K: TableKey, V: Decode> Iterator for Prefix<K, V> {
+    type Item = (K, V);
+
+    fn next(&mut self) -> Option<(K, V)> {
+        if core::mem::take(&mut self.alone)
+            && let Some(value) = host::get_raw(self.rows.rows, &self.first)
+        {
+            return Some(decoded(&[], &value));
+        }
+        let (key, value) = self.rows.next()?;
+        let rest = key.strip_prefix(self.first.as_slice())?;
+        Some(decoded(rest, value))
     }
 }

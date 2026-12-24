@@ -316,7 +316,7 @@ impl Personal {
         }
         let items: Vec<((u64, [u8; 16]), Item)> = self
             .inbox
-            .iter(None)
+            .iter()
             .filter(|(_, item)| item.to == Recipient::Slot(slot))
             .collect();
         for (key, item) in items {
@@ -328,7 +328,7 @@ impl Personal {
     pub(crate) fn close_slots_of(&mut self, opener: DeviceId) {
         let open: Vec<(Scope, Slot)> = self
             .slots
-            .iter(None)
+            .iter()
             .filter(|(_, slot)| slot.opener == opener)
             .collect();
         for (slot, row) in open {
@@ -345,7 +345,7 @@ impl Personal {
         }
         let owed: BTreeSet<DeviceId> = self
             .removals
-            .iter(None)
+            .iter()
             .filter(|(device, removal)| {
                 removal.committed.is_none()
                     && self
@@ -369,7 +369,7 @@ impl Personal {
     pub(crate) fn confirming_set(&self, now: u64, removing: &[DeviceId]) -> Vec<DeviceId> {
         let since = now.saturating_sub(self.policy().confirm_window_ms);
         self.live
-            .iter(None)
+            .iter()
             .map(|(id, ())| id)
             .filter(|id| {
                 !removing.contains(id) && self.seen.get(id).is_some_and(|seen| seen >= since)
@@ -593,7 +593,7 @@ impl Personal {
     /// The devices in probation or active, once a call settled what was
     /// due.
     pub(crate) fn live_devices(&self) -> usize {
-        self.live.iter(None).count()
+        self.live.iter().count()
     }
 
     /// Delete a few expired inbox items, their bytes released.
@@ -629,7 +629,7 @@ impl Personal {
     /// a second live device from now, and a share counts what its device
     /// adds while it has.
     pub(crate) fn restart_shares(&mut self) {
-        let shares: Vec<(DeviceId, Share)> = self.shares.iter(None).collect();
+        let shares: Vec<(DeviceId, Share)> = self.shares.iter().collect();
         for (device, share) in shares {
             self.shares.insert(&device, &Share { bytes: 0, ..share });
         }

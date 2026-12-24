@@ -193,11 +193,11 @@ pub struct By(pub Signer);
 impl By {
     const DEVICE: u8 = 0;
     const KIT: u8 = 1;
-    /// The last signer of all, the last kit entry.
-    pub const MAX: By = By(Signer::Kit(u8::MAX));
 }
 
 impl TableKey for By {
+    const MAY_BE_EMPTY: bool = false;
+
     fn encode_key(&self, out: &mut Vec<u8>) {
         let (tag, id) = match self.0 {
             Signer::Device(device) => (By::DEVICE, device),
@@ -253,35 +253,6 @@ impl TableKey for Kind {
 
 impl FixedKey for Kind {
     const WIDTH: usize = 1;
-}
-
-/// The key just before every key that starts with a value: so the rows of
-/// an ordered table keyed `(A, B)` whose first part is `a` start after
-/// `(a.before(), B::MAX)`.
-pub trait Before: Sized {
-    fn before(&self) -> Option<Self>;
-}
-
-impl Before for u32 {
-    fn before(&self) -> Option<Self> {
-        self.checked_sub(1)
-    }
-}
-
-impl Before for u64 {
-    fn before(&self) -> Option<Self> {
-        self.checked_sub(1)
-    }
-}
-
-impl Before for By {
-    fn before(&self) -> Option<Self> {
-        Some(By(match self.0 {
-            Signer::Device(device) => Signer::Device(device.checked_sub(1)?),
-            Signer::Kit(0) => Signer::Device(DeviceId::MAX),
-            Signer::Kit(entry) => Signer::Kit(entry - 1),
-        }))
-    }
 }
 
 /// A removed device's sync key, which reads the log its removal rests on:

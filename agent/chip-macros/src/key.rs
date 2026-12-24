@@ -13,6 +13,7 @@ pub(crate) fn table_key_impl(input: &DeriveInput) -> syn::Result<Tokens> {
     let members: Vec<_> = fields.members().collect();
     let (last, firsts) = members.split_last().expect("a field at least");
     let types = fields.iter().map(|field| &field.ty);
+    let every_type = types.clone();
     let first_types = types.clone().take(firsts.len());
     let last_type = types.last();
     let own = Span::mixed_site();
@@ -21,6 +22,9 @@ pub(crate) fn table_key_impl(input: &DeriveInput) -> syn::Result<Tokens> {
         .collect();
     Ok(quote_spanned! {own=>
         impl #generics ::vos_chip::table::TableKey for #name #arguments #bounds {
+            const MAY_BE_EMPTY: ::core::primitive::bool =
+                true #(&& <#every_type as ::vos_chip::table::TableKey>::MAY_BE_EMPTY)*;
+
             fn encode_key(&self, out: &mut ::vos_chip::Vec<::core::primitive::u8>) {
                 #(::vos_chip::table::TableKey::encode_key(&self.#members, out);)*
             }

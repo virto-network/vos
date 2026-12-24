@@ -262,7 +262,8 @@ pub fn in_place(item: TokenStream) -> TokenStream {
 
 /// A struct of keys as a table's key: its fields' encodings one after the
 /// other, so its rows are in its first field's order, then its second's.
-/// Each field but the last is a `FixedKey`.
+/// Each field but the last is a `FixedKey`. A table is scanned by the first
+/// parts of a key (`prefix`) when it is a tuple, not a struct.
 #[proc_macro_derive(TableKey)]
 pub fn table_key(item: TokenStream) -> TokenStream {
     let input = parse_macro_input!(item as DeriveInput);

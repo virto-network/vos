@@ -61,7 +61,7 @@ impl Rounds {
     /// Each amount tallied, and how often, in the table's order.
     #[msg(gas = 100_000_000)]
     pub async fn tallies(&self) -> Vec<(u64, u64)> {
-        self.tallies.iter(None).collect()
+        self.tallies.iter().collect()
     }
 
     /// For each of `amounts`, a round: ask agent `other`'s rounds at

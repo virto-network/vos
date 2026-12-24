@@ -799,7 +799,7 @@ impl Personal {
         }
         let open: Vec<Slot> = self
             .slots
-            .iter(None)
+            .iter()
             .map(|(_, open)| open)
             .filter(|open| open.expires > now)
             .collect();
@@ -968,7 +968,7 @@ impl Personal {
         self.reader(ctx.caller(), now)?.device_or_kit()?;
         Ok(self
             .devices
-            .iter(None)
+            .iter()
             .map(|(id, device)| DeviceView {
                 id,
                 standing: self.standing(id, &device, now),
@@ -991,7 +991,8 @@ impl Personal {
         self.reader(ctx.caller(), ctx.now())?.device_or_kit()?;
         let rows = self
             .open
-            .iter(after.as_ref())
+            .iter()
+            .after(after.as_ref())
             .filter_map(|(index, ())| Some((index, self.operations.get(&index)?)));
         Ok(rules::bounded(rows, |row| row.encode().len()))
     }
@@ -1023,7 +1024,7 @@ impl Personal {
             .filter(|(device, _)| reader == rules::Reader::Device(*device))
             .map(|(_, r2)| r2);
         Ok(RecoveryView {
-            entries: self.kit.iter(None).map(|(_, entry)| entry).collect(),
+            entries: self.kit.iter().map(|(_, entry)| entry).collect(),
             from: recovery.from,
             previous: if released.is_some() {
                 recovery.previous
@@ -1079,17 +1080,14 @@ impl Personal {
             }
             _ => return Err(PersonalError::NotAdmitted),
         };
-        let rows = self
-            .envelopes
-            .iter(Some(&(scope, position)))
-            .take_while(|((at, _), _)| *at == scope);
+        let rows = self.envelopes.prefix(&scope).after(&position);
         let taken = rules::bounded(rows, |(_, stored)| Envelope::FRAMING + stored.len as usize);
         Ok(taken
             .into_iter()
-            .map(|(key, stored)| Envelope {
-                position: key.1,
+            .map(|(position, stored)| Envelope {
+                position,
                 id: stored.id,
-                bytes: self.bodies.get(&key).unwrap_or_default(),
+                bytes: self.bodies.get(&(scope, position)).unwrap_or_default(),
             })
             .collect())
     }
@@ -1110,7 +1108,8 @@ impl Personal {
         };
         let rows = self
             .inbox
-            .iter(after.as_ref())
+            .iter()
+            .after(after.as_ref())
             .filter(|((expires, _), item)| {
                 *expires > now && slot.is_none_or(|slot| item.to == Recipient::Slot(slot))
             })
@@ -1127,15 +1126,13 @@ impl Personal {
         after: u64,
     ) -> Result<Vec<Acknowledged>, PersonalError> {
         self.reader(ctx.caller(), ctx.now())?.device_or_kit()?;
-        let rows = self
-            .acks
-            .iter(Some(&(scope, (after, DeviceId::MAX))))
-            .take_while(|((at, _), _)| *at == scope)
-            .map(|((_, (position, device)), hash)| Acknowledged {
+        let rows = self.acks.prefix(&scope).after(&(after, DeviceId::MAX)).map(
+            |((position, device), hash)| Acknowledged {
                 position,
                 device,
                 hash,
-            });
+            },
+        );
         Ok(rules::bounded(rows, |row| row.encode().len()))
     }
 
@@ -1148,12 +1145,8 @@ impl Personal {
         device: DeviceId,
     ) -> Result<Vec<(Scope, u64)>, PersonalError> {
         self.reader(ctx.caller(), ctx.now())?.device_or_kit()?;
-        let after = device.checked_sub(1).map(|before| (before, [0xff; 16]));
-        let rows = self
-            .pushed
-            .iter(after.as_ref())
-            .take_while(|((at, _), _)| *at == device)
-            .map(|((_, scope), position)| (scope, position));
-        Ok(rules::bounded(rows, |row| row.encode().len()))
+        Ok(rules::bounded(self.pushed.prefix(&device), |row| {
+            row.encode().len()
+        }))
     }
 }

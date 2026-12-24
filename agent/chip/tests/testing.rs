@@ -136,7 +136,7 @@ fn a_chip_keeps_its_rows_and_its_messages() {
         agent.now = now;
         assert_eq!(agent.call(till, sale(amount)), Ok(total));
     }
-    let sales = agent.read(till, |till| till.sales.iter(None).collect::<Vec<_>>());
+    let sales = agent.read(till, |till| till.sales.iter().collect::<Vec<_>>());
     let expected = [(2, "sale of 7"), (300, "sale of 5"), (70_000, "sale of 1")];
     assert_eq!(sales, expected.map(|(at, what)| (at, what.to_string())));
 
@@ -154,7 +154,7 @@ fn a_test_sets_a_chips_state_up() {
     let mut agent = Agent::default();
     let (till, other) = (agent.install::<Till>(), agent.install::<Till>());
     agent.update(till, |till| till.sales.insert(&1, &"a".to_string()));
-    let sales = |till: &Till| till.sales.iter(None).count();
+    let sales = |till: &Till| till.sales.iter().count();
     assert_eq!(agent.read(till, sales), 1);
     assert_eq!(agent.read(other, sales), 0);
 }
@@ -294,9 +294,9 @@ fn one_agents_step_reads_anothers() {
     let (till, far) = (one.install::<Till>(), other.install::<Till>());
     other.call(far, sale(3)).unwrap();
     let sum = one.update(till, |till| {
-        let count = other.read(far, |far| far.sales.iter(None).count());
+        let count = other.read(far, |far| far.sales.iter().count());
         till.sales.insert(&1, &count.to_string());
-        till.sales.iter(None).count() + count
+        till.sales.iter().count() + count
     });
     assert_eq!(sum, 2);
 }

@@ -28,7 +28,10 @@ use vos_agent_abi::abi::{Keep, MergeRows};
 use vos_agent_abi::{Decode, Encode};
 
 use crate::host;
-use crate::table::{Bind, DefaultTransform, Iter, KeyTransform, TableKey, Tag, encoded};
+use crate::table::{
+    Bind, DefaultTransform, FixedKey, Iter, KeyTransform, Ordered, Prefix, Prefixed, TableKey, Tag,
+    encoded,
+};
 
 /// The register of a merge field of tag `tag`, kept as `keep` says.
 const fn rows<T: KeyTransform>(tag: Tag, keep: Keep) -> u64 {
@@ -93,6 +96,17 @@ merge_field!(
 /// The elements of a set, in its transform's order.
 pub struct Elements<T>(Iter<T, ()>);
 
+impl<T: TableKey> Elements<T> {
+    /// Those after `after`, an element or an `Option` of one, in the set or
+    /// not: all of them, after `None`.
+    pub fn after<'a>(self, after: impl Into<Option<&'a T>>) -> Self
+    where
+        T: 'a,
+    {
+        Self(self.0.after(after))
+    }
+}
+
 impl<T: TableKey> Iterator for Elements<T> {
     type Item = T;
 
@@ -116,9 +130,9 @@ impl<T: TableKey, X: KeyTransform> GSet<T, X> {
         host::get_raw(self.rows(), &encoded(element)).is_some()
     }
 
-    /// The elements, after `after` when given: in a query.
-    pub fn iter(&self, after: Option<&T>) -> Elements<T> {
-        Elements(Iter::new(self.rows(), after))
+    /// The elements: in a query.
+    pub fn iter(&self) -> Elements<T> {
+        Elements(Iter::new(self.rows()))
     }
 }
 
@@ -142,9 +156,9 @@ impl<T: TableKey, X: KeyTransform> Set<T, X> {
         host::get_raw(self.rows(), &encoded(element)).is_some()
     }
 
-    /// The elements, after `after` when given: in a query.
-    pub fn iter(&self, after: Option<&T>) -> Elements<T> {
-        Elements(Iter::new(self.rows(), after))
+    /// The elements: in a query.
+    pub fn iter(&self) -> Elements<T> {
+        Elements(Iter::new(self.rows()))
     }
 }
 
@@ -175,9 +189,19 @@ impl<K: TableKey, V: Encode + Decode, X: KeyTransform> Map<K, V, X> {
         host::get_raw(self.rows(), &encoded(key)).is_some()
     }
 
-    /// The keys with values, and their values, after `after` when given:
-    /// in a query.
-    pub fn iter(&self, after: Option<&K>) -> Iter<K, V> {
-        Iter::new(self.rows(), after)
+    /// The keys with values, and their values: in a query.
+    pub fn iter(&self) -> Iter<K, V> {
+        Iter::new(self.rows())
+    }
+}
+
+impl<K: TableKey, V: Encode + Decode> Map<K, V, Ordered> {
+    /// The keys with values that start with `first`, by the rest of them,
+    /// and their values: in a query.
+    pub fn prefix<P: FixedKey>(&self, first: &P) -> Prefix<K::Rest, V>
+    where
+        K: Prefixed<P>,
+    {
+        Prefix::new(self.rows(), first)
     }
 }

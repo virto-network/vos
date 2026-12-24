@@ -387,7 +387,7 @@ impl Homes {
     /// keeper's upgrade walks them.
     #[msg]
     pub async fn agents(&self, after: Option<u32>) -> AgentsPage {
-        let mut rows = self.agents.iter(after.as_ref());
+        let mut rows = self.agents.iter().after(after.as_ref());
         let agents: Vec<(u32, Standing)> = rows
             .by_ref()
             .take(PAGE)

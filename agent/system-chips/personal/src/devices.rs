@@ -29,7 +29,7 @@ use crate::wire::{
     Status, Verdict, Void,
 };
 
-use crate::rows::{Before, By, Due, Gone, Kind, Recovery};
+use crate::rows::{By, Due, Gone, Kind, Recovery};
 use crate::{KIT_ENTRIES, Personal};
 
 /// The steps a call settles before it runs: with the one maturity its own
@@ -106,20 +106,6 @@ fn claims(op: &Op) -> Vec<[u8; 32]> {
     keys
 }
 
-/// The rows of an ordered table keyed `(A, B)` whose first part is
-/// `first`: their second parts and values.
-macro_rules! prefixed {
-    ($table:expr, $first:expr, $max:expr) => {{
-        let first = $first;
-        let after = Before::before(&first).map(|before| (before, $max));
-        $table
-            .iter(after.as_ref())
-            .take_while(|((at, _), _)| *at == first)
-            .map(|((_, second), value)| (second, value))
-            .collect::<Vec<_>>()
-    }};
-}
-
 impl Personal {
     // ===== Standing =====
 
@@ -157,9 +143,7 @@ impl Personal {
                     && self.holds_evidence(index, &operation.op)
             })
         };
-        prefixed!(self.against, id, u64::MAX)
-            .into_iter()
-            .any(|(index, ())| due(index))
+        self.against.prefix(&id).any(|(index, ())| due(index))
             || self.open_restore().is_some_and(due)
     }
 
@@ -219,7 +203,7 @@ impl Personal {
     fn others_live(&self, device: DeviceId) -> bool {
         let undecided = self.undecided();
         self.live
-            .iter(None)
+            .iter()
             .any(|(id, ())| id != device && Some(id) != undecided)
     }
 
@@ -337,8 +321,8 @@ impl Personal {
         }
         self.check_operation(now, by, &op)?;
         let removal = matches!(op, Op::Remove(_));
-        let held = prefixed!(self.signed, By(by), u64::MAX);
-        if !removal && held.iter().filter(|(_, counted)| *counted).count() >= OPEN_OPERATIONS {
+        let held = self.signed.prefix(&By(by));
+        if !removal && held.filter(|(_, counted)| *counted).count() >= OPEN_OPERATIONS {
             return Err(PersonalError::Operations);
         }
         let device = match by {
@@ -369,8 +353,8 @@ impl Personal {
         // is aimed at no one.
         let targets = removes(&op);
         let rival = device.filter(|_| !leaves(by, &op)).and_then(|signer| {
-            prefixed!(self.against, signer, u64::MAX)
-                .into_iter()
+            self.against
+                .prefix(&signer)
                 .map(|(rival, ())| rival)
                 .find(|rival| {
                     !self.rivals.contains(rival)
@@ -425,14 +409,11 @@ impl Personal {
             Op::Remove(target) if leaves(by, op) => {
                 // One leave open at once; and another live device of the
                 // confirmed group to commit it.
-                let leaving =
-                    prefixed!(self.against, *target, u64::MAX)
-                        .into_iter()
-                        .any(|(index, ())| {
-                            self.operations
-                                .get(&index)
-                                .is_some_and(|open| leaves(open.by, &open.op))
-                        });
+                let leaving = self.against.prefix(target).any(|(index, ())| {
+                    self.operations
+                        .get(&index)
+                        .is_some_and(|open| leaves(open.by, &open.op))
+                });
                 if leaving {
                     return Err(PersonalError::Pending);
                 }
@@ -484,7 +465,7 @@ impl Personal {
                 // live device.
                 if self
                     .live
-                    .iter(None)
+                    .iter()
                     .any(|(id, ())| id != signer && !named.contains(&id))
                 {
                     return Err(PersonalError::Malformed);
@@ -548,7 +529,7 @@ impl Personal {
         let Some(left) = self.frozen.get(&device) else {
             return;
         };
-        if !prefixed!(self.against, device, u64::MAX).is_empty() {
+        if self.against.prefix(&device).next().is_some() {
             return;
         }
         self.frozen.remove(&device);
@@ -751,8 +732,8 @@ impl Personal {
                     return;
                 }
                 self.resolutions.insert(&(contest, device), &winner);
-                prefixed!(self.resolutions, contest, DeviceId::MAX)
-                    .into_iter()
+                self.resolutions
+                    .prefix(&contest)
                     .filter(|(other, named)| *named == winner && self.two_device(*other, now))
                     .count()
                     >= 2
@@ -844,20 +825,18 @@ impl Personal {
             Due::Retire => return self.retire_one(now),
             Due::Op(_) => unreachable!("an operation's maturity is no chore"),
         };
-        if let Some((index, _)) =
-            prefixed!(self.signed, By(Signer::Device(device)), u64::MAX).first()
-        {
-            if self.open.contains(index) {
-                self.cancel(*index, Cancel::Signer, now);
+        if let Some((index, _)) = self.signed.prefix(&By(Signer::Device(device))).next() {
+            if self.open.contains(&index) {
+                self.cancel(index, Cancel::Signer, now);
             } else {
-                self.drop_ready(*index, now);
+                self.drop_ready(index, now);
             }
             return true;
         }
-        if let Some((vetoed, ())) = prefixed!(self.vetoed, device, u64::MAX).first() {
-            self.vetoed.remove(&(device, *vetoed));
-            self.vetoes.remove(&(*vetoed, device));
-            self.reopen(*vetoed, at, now);
+        if let Some((vetoed, ())) = self.vetoed.prefix(&device).next() {
+            self.vetoed.remove(&(device, vetoed));
+            self.vetoes.remove(&(vetoed, device));
+            self.reopen(vetoed, at, now);
             return true;
         }
         false
@@ -867,9 +846,10 @@ impl Personal {
     /// was one.
     fn retire_one(&mut self, now: u64) -> bool {
         let open = (0..KIT_ENTRIES as u8).find_map(|entry| {
-            prefixed!(self.signed, By(Signer::Kit(entry)), u64::MAX)
-                .first()
-                .map(|(index, _)| *index)
+            self.signed
+                .prefix(&By(Signer::Kit(entry)))
+                .next()
+                .map(|(index, _)| index)
         });
         match open {
             Some(index) => {
@@ -914,7 +894,7 @@ impl Personal {
         };
         if operation.state != OpState::Contested
             || self.rivals.contains(&index)
-            || !prefixed!(self.vetoes, index, DeviceId::MAX).is_empty()
+            || self.vetoes.prefix(&index).next().is_some()
         {
             return;
         }
@@ -938,7 +918,7 @@ impl Personal {
         if let Some(key) = kind(operation.by, &operation.op) {
             self.kinds.remove(&key);
         }
-        for (device, ()) in prefixed!(self.vetoes, index, DeviceId::MAX) {
+        for (device, ()) in self.vetoes.prefix(&index) {
             self.vetoes.remove(&(index, device));
             self.vetoed.remove(&(device, index));
         }
@@ -948,13 +928,13 @@ impl Personal {
             self.rivals.remove(&rival);
         }
         let contest = rival.map_or(index, |rival| rival.min(index));
-        for (device, _) in prefixed!(self.resolutions, contest, DeviceId::MAX) {
+        for (device, _) in self.resolutions.prefix(&contest) {
             self.resolutions.remove(&(contest, device));
         }
-        for (device, _) in prefixed!(self.resolving, contest, DeviceId::MAX) {
+        for (device, _) in self.resolving.prefix(&contest) {
             self.resolving.remove(&(contest, device));
         }
-        for (by, ()) in prefixed!(self.cosigning, index, By::MAX) {
+        for (by, ()) in self.cosigning.prefix(&index) {
             self.cosigning.remove(&(index, by));
         }
         for target in removes(&operation.op) {
@@ -1068,7 +1048,7 @@ impl Personal {
                 // added while it was open too, is removed.
                 let live: Vec<DeviceId> = self
                     .live
-                    .iter(None)
+                    .iter()
                     .map(|(id, ())| id)
                     .filter(|id| !matches!(operation.by, Signer::Device(by) if by == *id))
                     .collect();
@@ -1079,8 +1059,8 @@ impl Personal {
             }
             Op::Restore { device, kit } => {
                 let previous = self.secrets.get();
-                let entries: Vec<KitEntry> = self.kit.iter(None).map(|(_, entry)| entry).collect();
-                let live: Vec<DeviceId> = self.live.iter(None).map(|(id, ())| id).collect();
+                let entries: Vec<KitEntry> = self.kit.iter().map(|(_, entry)| entry).collect();
+                let live: Vec<DeviceId> = self.live.iter().map(|(id, ())| id).collect();
                 for id in live {
                     self.remove_device(id, index, at, now);
                 }
@@ -1128,7 +1108,7 @@ impl Personal {
     /// for cancelling.
     fn replace_kit(&mut self, entries: &[KitEntry], r2: [u8; 32], at: u64) {
         self.due.insert(&(at, Due::Retire), &());
-        let previous: Vec<(u8, KitEntry)> = self.kit.iter(None).collect();
+        let previous: Vec<(u8, KitEntry)> = self.kit.iter().collect();
         for (i, entry) in previous {
             if self.admitted.get(&entry.signing) == Some(Holder::Kit(i)) {
                 self.admitted.remove(&entry.signing);
@@ -1148,7 +1128,7 @@ impl Personal {
     /// Whether `entries` are the kit's as they are, in order, each with any
     /// `R1`: a commit's kit re-sealed under a new `R`.
     pub(crate) fn kit_resealed(&self, entries: &[KitEntry]) -> bool {
-        let kit: Vec<KitEntry> = self.kit.iter(None).map(|(_, entry)| entry).collect();
+        let kit: Vec<KitEntry> = self.kit.iter().map(|(_, entry)| entry).collect();
         kit.len() == entries.len()
             && kit.iter().zip(entries).all(|(kept, resealed)| {
                 kept.kind == resealed.kind
@@ -1233,7 +1213,7 @@ impl Personal {
 
     /// The matured add operation, not yet carried, whose device has `keys`.
     pub(crate) fn ready_add(&self, keys: &NewDevice) -> Option<u64> {
-        self.ready.iter(None).find_map(|(index, ())| {
+        self.ready.iter().find_map(|(index, ())| {
             let operation = self.operations.get(&index)?;
             (operation.op == Op::Add(keys.clone())).then_some(index)
         })
