@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use vos_light::{AuthWitness, Call, DeviceSecret, Digest, TreeKeeper};
 
 use super::answer::root_refused;
-use super::{Inner, Kernel, Learned, PROVING, SENDING, Session, below, declined, describe};
-use crate::chrome::{Answer, Chrome, Form, short};
+use super::{Inner, Kernel, Learned, PROVING, SENDING, Session, below, describe};
+use crate::chrome::{Answer, Chrome, Form, declined, short};
 use crate::enrollment::{Enrollment, Guard};
 use crate::{Code, Refusal, SignIn, SignedIn, refused};
 
@@ -43,7 +43,7 @@ const NOT_INVITED: &str = "Your device is enrolled, and the space does not list 
 
 impl Session {
     /// `sign_in`: a pinned auth-guarded call, proved.
-    pub async fn sign_in(&self, request: SignIn, chrome: &dyn Chrome) -> Result<SignedIn, Refusal> {
+    pub async fn sign_in(&self, request: SignIn, chrome: &Chrome) -> Result<SignedIn, Refusal> {
         let enrollment = self.enrolled()?;
         let method = Self::pinned(
             &enrollment,
@@ -123,7 +123,7 @@ impl Session {
             .call_for(&enrollment, method, arguments.clone())
             .await?;
         let refused_root = witness.root;
-        let secret = self.secret(&enrollment).await?;
+        let secret = self.secret(&enrollment, chrome).await?;
         chrome.stage(PROVING);
         let started = Instant::now();
         let request = self.prove_sign_in(call, scope, &secret, witness).await?;
@@ -230,7 +230,7 @@ impl Session {
     async fn listed(
         &self,
         enrollment: &Enrollment,
-        chrome: &dyn Chrome,
+        chrome: &Chrome,
     ) -> Result<AuthWitness, Refusal> {
         if let Some(witness) = self.witness() {
             return Ok(witness);

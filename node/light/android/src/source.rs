@@ -8,13 +8,7 @@
 //! input is equivalent to the member's secret: it crosses into the process at
 //! each use, is copied once and zeroized.
 
-use std::future::Future;
-use std::pin::Pin;
-
 use zeroize::Zeroizing;
-
-/// A boxed future, as the facility's traits return them.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 pub use s4_credential_contract::Kind;
 
@@ -60,37 +54,10 @@ impl Reference {
     }
 }
 
-/// Why a source gave nothing.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SourceError {
-    /// The user declined, or dismissed the source's own prompt.
-    Declined,
-    /// The source failed: its message, which holds no secret.
-    Failed(String),
-}
-
 /// A source's output, on the heap and zeroized on drop: handed between
 /// threads and tasks, it moves as a pointer and leaves no copy of its bytes
 /// in a freed task or future.
 pub type Output = Box<Zeroizing<[u8; 32]>>;
-
-/// The device's secret sources.
-pub trait Source: Send + Sync + 'static {
-    /// The kinds this device offers, the default first; none when it has
-    /// no source (an Android older than 11, say).
-    fn kinds(&self) -> Vec<Kind>;
-
-    /// Make a new key of `kind`: its reference.
-    fn create(&self, kind: Kind) -> BoxFuture<'_, Result<Reference, SourceError>>;
-
-    /// The keyed HMAC of `input` under the key `reference` names, after the
-    /// user's consent at the source.
-    fn evaluate<'a>(
-        &'a self,
-        reference: &'a Reference,
-        input: [u8; 32],
-    ) -> BoxFuture<'a, Result<Output, SourceError>>;
-}
 
 #[cfg(test)]
 mod tests {

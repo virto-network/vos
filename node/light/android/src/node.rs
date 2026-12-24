@@ -9,9 +9,8 @@
 //! - **Prompts stay with the client.** An operation is lent the client's
 //!   [`Prompts`] for its length: the trusted chrome's forms, and each use of
 //!   a secret source's key, whose prompt and keystore operation the client
-//!   runs and whose result it hands back. The facility's [`Source`] asks the
-//!   prompts lent to the operation it serves; outside an operation it asks
-//!   nothing.
+//!   runs and whose result it hands back. Outside an operation the facility
+//!   can ask nothing.
 //! - **Requests are checked again** as they come off the interface,
 //!   whoever made them.
 //! - **What a death costs:** the client's death leaves an operation running
@@ -34,136 +33,18 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use tokio::runtime::EnterGuard;
-use zeroize::Zeroizing;
 
 use crate::chrome::Chrome;
+pub use crate::chrome::{Device, Prompts};
 use crate::enrollment::Store;
 use crate::job::{Job, Part};
 use crate::net::{Arti, Net};
 use crate::personal::{Artifacts, PersonalStatus, Phase, Refused, Space, Why};
-use crate::source::{BoxFuture, Kind, Output, Reference, Source, SourceError};
 use crate::waking::{Awake, Waking};
 use crate::{
-    Answer, Carriage, Code, Enroll, Enrolled, EnrolledSpace, Facility, Form, Gateway, JobRun,
-    Notice, Paid, Pay, Refusal, Session, SignIn, SignedIn, StreamTarget, Synced, Warming, refused,
+    Carriage, Code, Enroll, Enrolled, EnrolledSpace, Facility, Gateway, JobRun, Notice, Paid, Pay,
+    Refusal, Session, SignIn, SignedIn, StreamTarget, Synced, Warming, refused,
 };
-use s4_credential_contract::KeyAnswer;
-
-/// The client's prompts, lent to one operation. Each call blocks until the
-/// user answers, or the client is gone.
-pub trait Prompts: Send + Sync + 'static {
-    /// The form's answer, from the client's trusted chrome.
-    fn confirm(&self, form: Form) -> Answer;
-    /// A new key of `kind`: its handle (an alias, a credential id).
-    fn create_key(&self, kind: Kind) -> KeyAnswer;
-    /// The key's HMAC-SHA-256 of `input`, after the user's consent at its
-    /// prompt: 32 bytes. A security key's is its `hmac-secret`, `key` its
-    /// credential id (empty: its discoverable credential, a kit's).
-    fn evaluate_key(&self, kind: Kind, key: &[u8], input: &[u8; 32]) -> KeyAnswer;
-    /// The admin key's Ed25519 signature over `message`, which this process
-    /// prepared, after a strong biometric at its prompt: 64 bytes.
-    fn sign_key(&self, kind: Kind, key: &[u8], message: &[u8]) -> KeyAnswer;
-    /// Where the operation is, in words, for the chrome or the screen that
-    /// runs it to show: no secret in them.
-    fn stage(&self, _stage: &str) {}
-}
-
-/// What the device offers, which this process reads itself.
-pub trait Device: Send + Sync + 'static {
-    /// The secret sources' kinds, the default first.
-    fn kinds(&self) -> Vec<Kind>;
-}
-
-tokio::task_local! {
-    /// The prompts lent to the operation this task serves.
-    static LENT: Arc<dyn Prompts>;
-}
-
-fn lent() -> Result<Arc<dyn Prompts>, SourceError> {
-    LENT.try_with(Arc::clone)
-        .map_err(|_| SourceError::Failed("no operation lent its prompts".into()))
-}
-
-/// The facility's secret sources: the device's kinds, each key's use the
-/// lent prompts'.
-struct Lent {
-    device: Arc<dyn Device>,
-}
-
-fn source_error(answer: KeyAnswer) -> SourceError {
-    match answer {
-        KeyAnswer::Declined => SourceError::Declined,
-        KeyAnswer::Failed(message) => SourceError::Failed(message),
-        KeyAnswer::Done(_) => SourceError::Failed("the source answered out of turn".into()),
-    }
-}
-
-impl Source for Lent {
-    fn kinds(&self) -> Vec<Kind> {
-        self.device.kinds()
-    }
-
-    fn create(&self, kind: Kind) -> BoxFuture<'_, Result<Reference, SourceError>> {
-        Box::pin(async move {
-            let prompts = lent()?;
-            let answer = tokio::task::spawn_blocking(move || prompts.create_key(kind))
-                .await
-                .map_err(|_| SourceError::Failed("the source stopped".into()))?;
-            match answer {
-                KeyAnswer::Done(key) => Reference::from_bytes(&[&[kind as u8], &key[..]].concat())
-                    .ok_or_else(|| SourceError::Failed("the source's key handle".into())),
-                other => Err(source_error(other)),
-            }
-        })
-    }
-
-    fn evaluate<'a>(
-        &'a self,
-        reference: &'a Reference,
-        input: [u8; 32],
-    ) -> BoxFuture<'a, Result<Output, SourceError>> {
-        let (kind, bytes) = (reference.kind(), reference.to_bytes());
-        Box::pin(async move {
-            let prompts = lent()?;
-            let answer = tokio::task::spawn_blocking(move || {
-                prompts.evaluate_key(kind, &bytes[1..], &input)
-            })
-            .await
-            .map_err(|_| SourceError::Failed("the source stopped".into()))?;
-            match answer {
-                KeyAnswer::Done(bytes) => {
-                    let mut output: Output = Box::new(Zeroizing::new([0; 32]));
-                    if bytes.len() != output.len() {
-                        return Err(SourceError::Failed(
-                            "the source's output is not 32 bytes".into(),
-                        ));
-                    }
-                    output.copy_from_slice(&bytes);
-                    Ok(output)
-                }
-                other => Err(source_error(other)),
-            }
-        })
-    }
-}
-
-/// The lent prompts as the facility's chrome.
-struct Shown(Arc<dyn Prompts>);
-
-impl Chrome for Shown {
-    fn confirm(&self, form: Form) -> BoxFuture<'_, Answer> {
-        let prompts = Arc::clone(&self.0);
-        Box::pin(async move {
-            tokio::task::spawn_blocking(move || prompts.confirm(form))
-                .await
-                .unwrap_or(Answer::Declined)
-        })
-    }
-
-    fn stage(&self, stage: &str) {
-        self.0.stage(stage);
-    }
-}
 
 /// The facility, its runtime, its sessions and its warm-ups, its personal
 /// space.
@@ -258,7 +139,7 @@ impl Node {
         net: Arc<Net>,
         artifacts: Artifacts,
     ) -> std::io::Result<Self> {
-        let facility = Facility::new(Store::new(&directory), Arc::new(Lent { device }), net);
+        let facility = Facility::new(Store::new(&directory), device, net);
         Self::with(
             runtime,
             facility,
@@ -376,14 +257,11 @@ impl Node {
         &self,
         handle: u64,
         prompts: Arc<dyn Prompts>,
-        operation: impl AsyncFnOnce(&Session, &dyn Chrome) -> Result<T, Refusal>,
+        operation: impl AsyncFnOnce(&Session, &Chrome) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
         let session = self.session(handle)?;
-        let chrome = Shown(Arc::clone(&prompts));
-        self.awake(|| {
-            self.runtime
-                .block_on(LENT.scope(prompts, operation(&session, &chrome)))
-        })
+        let chrome = Chrome::new(prompts);
+        self.awake(|| self.runtime.block_on(operation(&session, &chrome)))
     }
 
     pub fn enroll(

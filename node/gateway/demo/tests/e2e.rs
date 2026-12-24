@@ -19,41 +19,63 @@ use std::time::Duration;
 
 use russh::keys::{PublicKeyOrCertificate, ssh_key};
 use russh::{ChannelMsg, client};
+use s4_credential_contract::KeyAnswer;
 use s4_protocol::{Message, Value};
-use vos_facility::chrome::{Answer, Chrome, Form};
+use vos_facility::chrome::{Answer, Chrome, Form, Prompts};
 use vos_facility::enrollment::Store;
 use vos_facility::net::Net;
-use vos_facility::source::BoxFuture;
+use vos_facility::source::Kind;
+use vos_facility::testing::Phone;
 use vos_facility::{Facility, Gateway, Operation, Session, Stock};
 use vos_gateway_demo::{Invitation, LocalSpace, host_key, local, random};
 use vos_light::tor::{Circuit, Dial, Dialing, Stream, Target};
 
 /// The user, as a script: each form answered in turn, each kept; the
 /// digests' form, when `lingers`, answered only once told.
-#[derive(Default)]
 struct User {
+    /// Whose keys answer as they are asked.
+    phone: Arc<Phone>,
     answers: Mutex<VecDeque<Answer>>,
     shown: Mutex<Vec<Form>>,
     lingers: Option<tokio::sync::Notify>,
 }
 
 impl User {
+    fn new() -> Self {
+        Self {
+            phone: Arc::new(Phone::new(random::<1>()[0])),
+            answers: Mutex::default(),
+            shown: Mutex::default(),
+            lingers: None,
+        }
+    }
+
     fn will(&self, answer: Answer) {
         self.answers.lock().unwrap().push_back(answer);
     }
 }
 
-impl Chrome for User {
-    fn confirm(&self, form: Form) -> BoxFuture<'_, Answer> {
+impl Prompts for User {
+    fn confirm(&self, form: Form) -> Answer {
         let digests = form.title == "This device's digests";
         self.shown.lock().unwrap().push(form);
         let answer = self.answers.lock().unwrap().pop_front();
-        Box::pin(async move {
-            if let (true, Some(done)) = (digests, &self.lingers) {
-                done.notified().await;
-            }
-            answer.unwrap_or(Answer::Declined)
-        })
+        if let (true, Some(done)) = (digests, &self.lingers) {
+            tokio::runtime::Handle::current().block_on(done.notified());
+        }
+        answer.unwrap_or(Answer::Declined)
+    }
+
+    fn create_key(&self, kind: Kind) -> KeyAnswer {
+        self.phone.create_key(kind)
+    }
+
+    fn evaluate_key(&self, kind: Kind, key: &[u8], input: &[u8; 32]) -> KeyAnswer {
+        self.phone.evaluate_key(kind, key, input)
+    }
+
+    fn sign_key(&self, kind: Kind, key: &[u8], message: &[u8]) -> KeyAnswer {
+        self.phone.sign_key(kind, key, message)
     }
 }
 
@@ -285,7 +307,7 @@ impl Headless {
                             let session = self.session.as_ref().expect("granted");
                             match Operation::read(call.operation.as_str(), &call.args) {
                                 Ok(operation) => session
-                                    .call(operation, &*self.user)
+                                    .call(operation, &Chrome::new(Arc::clone(&self.user) as _))
                                     .await
                                     .map(|outcome| outcome.to_value())
                                     .map_err(Into::into),
@@ -507,7 +529,7 @@ async fn demo(
     let net = Arc::new(Net::new(Arc::new(Local(address)), store.path()));
     let facility = Facility::new(
         Store::new(store.path()),
-        Arc::new(vos_facility::testing::Phone::new(random::<1>()[0])),
+        Arc::clone(&user.phone) as Arc<dyn vos_facility::chrome::Device>,
         net,
     )
     .with_stock(stock())
@@ -523,7 +545,7 @@ fn some_owner() -> [u8; 32] {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn enroll_sign_in_and_pay_through_the_gateways_ssh_port() {
-    let user = Arc::new(User::default());
+    let user = Arc::new(User::new());
     let (space, mut phone, _onion, _dirs, _said) = demo(Arc::clone(&user)).await;
 
     // Enroll: the chrome shows what is pinned; the device answers its two
@@ -643,7 +665,7 @@ async fn enroll_sign_in_and_pay_through_the_gateways_ssh_port() {
 /// and, none coming, says the operator has not invited the device yet.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_session_after_the_enrollment_signs_in_once_invited() {
-    let user = Arc::new(User::default());
+    let user = Arc::new(User::new());
     let (space, mut phone, onion, _dirs, _said) = demo(Arc::clone(&user)).await;
     user.will(confirm(&[]));
     user.will(confirm(&[]));
@@ -749,7 +771,7 @@ async fn the_session_after_the_enrollment_signs_in_once_invited() {
 /// screens relay nothing a client hands back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_request_naming_another_method_never_reaches_the_node() {
-    let user = Arc::new(User::default());
+    let user = Arc::new(User::new());
     let (space, mut phone, _onion, _dirs, _said) = demo(Arc::clone(&user)).await;
     let request = |instance: u32, name: &str| {
         let body = vos_wire::ingress::Credentialed {
@@ -848,7 +870,7 @@ async fn signs_in_at_once(phone: &mut Headless, user: &User) {
 /// at once, and the new session signs in.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_invitation_after_the_enrollment_ended_its_session_claims_the_device() {
-    let user = Arc::new(User::default());
+    let user = Arc::new(User::new());
     let (space, mut phone, onion, _dirs, _said) = demo(Arc::clone(&user)).await;
     user.will(confirm(&[]));
     user.will(confirm(&[]));
@@ -877,7 +899,7 @@ async fn an_invitation_after_the_enrollment_ended_its_session_claims_the_device(
 async fn an_invitation_while_the_digests_show_claims_the_device_once_done() {
     let user = Arc::new(User {
         lingers: Some(tokio::sync::Notify::new()),
-        ..User::default()
+        ..User::new()
     });
     let (space, mut phone, onion, _dirs, said) = demo(Arc::clone(&user)).await;
     user.will(confirm(&[]));
