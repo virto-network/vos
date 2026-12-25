@@ -338,11 +338,13 @@ fn no_carrier_holds_a_members_device_secret_or_its_place() {
     let mut fetch = Socket::connect(&founded.cluster.dir(at).join("api.sock"));
     let mut device_values: Vec<String> = Vec::new();
     let now = wire::time_answer(&fetch.send(&wire::time_request())).unwrap();
-    let identity = founded.operator.lock().unwrap().identity(agent).unwrap();
+    let registrar = wire::Registrar {
+        agent: agent.0,
+        instance: CREDENTIALS.0,
+        identity: founded.operator.lock().unwrap().identity(agent).unwrap(),
+    };
     let read = |socket: &mut Socket, keeper: &mut TreeKeeper| loop {
-        let query = keeper
-            .request(agent.0, &identity, CREDENTIALS.0, now + 60_000)
-            .unwrap();
+        let query = keeper.request(&registrar, now).unwrap();
         if !keeper.ingest(&socket.send(&query), 0).unwrap().more {
             break;
         }

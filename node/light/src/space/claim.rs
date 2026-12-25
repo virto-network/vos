@@ -90,7 +90,8 @@ fn voided(why: &str) -> String {
          ones."
     )
 }
-/// The pages of a home's feed one read of its tree follows.
+/// The pages of a home's feed one read of its tree follows: a claim looks
+/// at its deadline between two reads, so each is a short one.
 const FEED_PAGES: usize = 64;
 
 impl<H: Host> Personal<H> {
@@ -111,7 +112,7 @@ impl<H: Host> Personal<H> {
             instance,
             method,
             arguments,
-            now + EXPIRY_MS,
+            now + wire::QUERY_MS,
         )
         .map_err(failed)?;
         wire::query_answer(&self.ask(To::Home(home.handle), purpose, &request)?).map_err(failed)
@@ -301,14 +302,7 @@ impl<H: Host> Personal<H> {
                     reading.node
                 }
             };
-            let query = keeper
-                .request(
-                    home.agent,
-                    &home.identity,
-                    home.credentials.0,
-                    now + EXPIRY_MS,
-                )
-                .map_err(failed)?;
+            let query = keeper.request(&home.registrar(), now).map_err(failed)?;
             let answer = self.ask(To::Home(home.handle), Purpose::Feed, &query)?;
             let read = keeper.ingest(&answer, self.host.now()).map_err(failed)?;
             if !read.more {

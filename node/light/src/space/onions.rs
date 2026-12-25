@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use vos_credentials::wire::Onion;
 
 use super::state::Refreshed;
-use super::{EXPIRY_MS, Error, Host, KnownHome, Locked, Personal, To, failed};
+use super::{Error, Host, KnownHome, Locked, Personal, To, failed};
 use crate::wire;
 
 /// How often the home's onion set is read again, as an enrolled space's
@@ -57,19 +57,11 @@ impl<H: Host> Personal<H> {
         }
         self.onions_tried.store(now, Ordering::Relaxed);
         // The node's time and the query on one fetch of their own.
-        let home = &kept.home;
+        let registrar = kept.home.registrar();
         let answer = self
             .host
-            .fetch_timed(&To::Home(home.handle).routes(), &mut |now| {
-                wire::query_request(
-                    home.agent,
-                    &home.identity,
-                    home.credentials.0,
-                    vos_credentials::wire::method::ONIONS,
-                    Vec::new(),
-                    now + EXPIRY_MS,
-                )
-                .map_err(|error| error.to_string())
+            .fetch_timed(&To::Home(handle).routes(), &mut |now| {
+                registrar.onions(now).map_err(|error| error.to_string())
             })
             .map_err(Error::Unreachable)?;
         let onions: Vec<Onion> = wire::query_answer(&answer).map_err(failed)?;

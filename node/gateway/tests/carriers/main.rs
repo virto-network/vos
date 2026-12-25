@@ -284,14 +284,7 @@ fn no_carrier_through_the_onion_holds_a_members_device_secret_or_its_place() {
     let mut keeper = TreeKeeper::new(member);
     let now = wire::time_answer(&ask(Purpose::Fetch, wire::time_request())).unwrap();
     loop {
-        let query = keeper
-            .request(
-                registrar.agent,
-                &registrar.identity,
-                registrar.instance,
-                now + 60_000,
-            )
-            .unwrap();
+        let query = keeper.request(&registrar, now).unwrap();
         if !keeper.ingest(&ask(Purpose::Feed, query), 0).unwrap().more {
             break;
         }

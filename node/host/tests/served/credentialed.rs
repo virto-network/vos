@@ -1100,13 +1100,15 @@ fn the_device_librarys_proofs_are_admitted() {
     founded.write(CREDENTIALS, "enroll", member);
     let prover = vos_light::Prover::new(vos_light::Threads::Count(4)).unwrap();
     let time = || client::time(founded.cluster.target(at)).unwrap();
-    let identity = founded.operator.lock().unwrap().identity(agent).unwrap();
+    let registrar = wire::Registrar {
+        agent: agent.0,
+        instance: CREDENTIALS.0,
+        identity: founded.operator.lock().unwrap().identity(agent).unwrap(),
+    };
 
     let mut keeper = vos_light::TreeKeeper::new(vos_light::member(&secret));
     let read = |keeper: &mut vos_light::TreeKeeper, node: NodeNumber| loop {
-        let query = keeper
-            .request(agent.0, &identity, CREDENTIALS.0, time() + 60_000)
-            .unwrap();
+        let query = keeper.request(&registrar, time()).unwrap();
         if !keeper
             .ingest(&device_send(&founded, node, &query), time())
             .unwrap()
@@ -2033,16 +2035,18 @@ fn a_proof_from_the_tree_kept_from_its_feed_is_admitted() {
     }
     founded.write(CREDENTIALS, "enroll", mine.to_bytes());
     let time = || client::time(founded.cluster.target(at)).unwrap();
-    let identity = founded.operator.lock().unwrap().identity(agent).unwrap();
+    let registrar = wire::Registrar {
+        agent: agent.0,
+        instance: CREDENTIALS.0,
+        identity: founded.operator.lock().unwrap().identity(agent).unwrap(),
+    };
     let mut keeper = vos_light::TreeKeeper::new(mine);
     // Every page from the follower, whose applied state the last
     // enrollment reaches once it replicates.
     let read = |keeper: &mut vos_light::TreeKeeper| {
         let mut pages = 0;
         loop {
-            let query = keeper
-                .request(agent.0, &identity, CREDENTIALS.0, time() + 60_000)
-                .unwrap();
+            let query = keeper.request(&registrar, time()).unwrap();
             pages += 1;
             if !keeper
                 .ingest(&device_send(&founded, at, &query), time())

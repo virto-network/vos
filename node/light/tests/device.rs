@@ -427,16 +427,21 @@ fn the_wire_requests_and_answers() {
     assert_eq!(wire::time_answer(&[1, 2]), Err(DeviceError::Decode));
 
     let identity = [0x1d; 32];
+    let registrar = wire::Registrar {
+        agent: 4,
+        instance: 2,
+        identity,
+    };
     let decode = |request: &[u8]| {
         assert_eq!(request[..2], 0x0102u16.to_le_bytes());
         <(AgentId, QueryCall)>::decode_exact(&request[2..]).expect("a query's body")
     };
-    let (agent, feed) = decode(&wire::feed_query(4, &identity, 2, 7, 900).unwrap());
+    let (agent, feed) = decode(&registrar.feed(7, 900).unwrap());
     assert_eq!(agent, AgentId(4));
     assert_eq!(feed.instance, InstanceId(2));
     assert_eq!(feed.method, MethodId(derive_id("vos/method/", "feed")));
     assert_eq!(feed.arguments, 7u64.encode());
-    assert_eq!(feed.not_after, 900);
+    assert_eq!(feed.not_after, 900 + wire::QUERY_MS);
     assert_eq!(feed.consistency, Consistency::Applied { at: 0 });
     let signed = |query: &QueryCall| {
         VerifyingKey::from_bytes(&query.key)
@@ -456,7 +461,7 @@ fn the_wire_requests_and_answers() {
             .is_ok()
     };
     assert!(signed(&feed));
-    let (_, again) = decode(&wire::feed_query(4, &identity, 2, 7, 900).unwrap());
+    let (_, again) = decode(&registrar.feed(7, 900).unwrap());
     assert_ne!(again.key, feed.key, "a key a query");
 
     let page = Feed {
