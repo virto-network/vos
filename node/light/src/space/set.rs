@@ -521,11 +521,13 @@ impl<H: Host> Personal<H> {
     }
 
     /// A commit now, carrying every matured removal and this device's leaf
-    /// update: the devices it carried out. After a matured regroup it is
-    /// the regrouper's new group, of it alone.
+    /// update: the devices it carried out, their enrollments in the other
+    /// spaces the user's to revoke. After a matured regroup it is the
+    /// regrouper's new group, of it alone, and names none: the devices it
+    /// left out pair again.
     pub fn update(&self, prompts: &dyn Prompts) -> Result<Vec<u32>, Error> {
         let mut held = self.held();
-        let mut carried = Vec::new();
+        let mut removed = Vec::new();
         // A removal that matured between the reading and the call is
         // refused as the commit's to carry: read again, commit once more.
         for again in [true, false] {
@@ -537,7 +539,10 @@ impl<H: Host> Personal<H> {
             self.drop_unsent(&mut held)?;
             let now = self.host.now();
             let group = held.group.as_mut().ok_or(Error::NoSpace)?;
-            carried = group.owed();
+            removed = match group.regrouper() {
+                Some(_) => Vec::new(),
+                None => group.owed(),
+            };
             let prepared = match group.regrouper() {
                 Some(regrouper) if Some(regrouper) == group.id() => group.regroup(now),
                 Some(regrouper) => return Err(Error::Regrouped { by: regrouper }),
@@ -559,7 +564,7 @@ impl<H: Host> Personal<H> {
         // kept); the rest of the three after the flow returns.
         let made = self.follow_until_complete(&mut held, 3)?;
         self.leave_behind(&held, 3 - made);
-        Ok(carried)
+        Ok(removed)
     }
 
     /// The admin call of `method` with `arguments`, placed at the log's

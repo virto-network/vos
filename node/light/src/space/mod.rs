@@ -136,7 +136,7 @@ impl KnownHome {
 }
 
 /// A claim at `home` with a new kit of `kit`, this device named `label` to
-/// the user's other devices: what a restore and a move home take too.
+/// the user's other devices: what a restore takes too.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClaimRequest {
     pub home: KnownHome,
@@ -424,7 +424,9 @@ impl<H: Host> Personal<H> {
     /// The background job's pass at the device's time `now`, on its own
     /// isolation group: a joiner's acknowledgement left by a process that
     /// died first put in its slot, the light node's job, and the
-    /// credential book's records of this device's enrollments.
+    /// credential book's records of this device's enrollments. A device
+    /// that holds no space finds nothing, and the pass that reads its own
+    /// leave through answers nothing: what it found was the space's it left.
     pub fn pass(&self, now: u64) -> Result<Passed, Error> {
         let mut held = self.held();
         let mut failures = Vec::new();
@@ -438,8 +440,13 @@ impl<H: Host> Personal<H> {
             sync,
             ..
         } = &mut *held;
-        let (Some(group), Some(home), Some(agent)) = (group.as_mut(), &state.home, state.agent)
-        else {
+        let Some(group) = group.as_mut() else {
+            return Ok(Passed {
+                stopped: stopped(&failures),
+                ..Passed::default()
+            });
+        };
+        let (Some(home), Some(agent)) = (&state.home, state.agent) else {
             return Err(Error::NoSpace);
         };
         let key = light.sync_key().clone();
@@ -462,14 +469,16 @@ impl<H: Host> Personal<H> {
         }
         if left(&pass) || group.left() {
             self.forget(&mut held)?;
-        } else if let Err(error) = self.refresh_onions(&mut held, now) {
+            return Ok(Passed::default());
+        }
+        if let Err(error) = self.refresh_onions(&mut held, now) {
             failures.push(format!("the home's onions: {error}"));
         }
         Ok(Passed {
             notices: pass.notices(),
             alarms: pass.alarms.clone(),
             seen: pass.seen.clone(),
-            stopped: (!failures.is_empty()).then(|| failures.join("; ")),
+            stopped: stopped(&failures),
         })
     }
 
@@ -719,6 +728,11 @@ impl<H: Host> Personal<H> {
             label: label.as_bytes().to_vec(),
         })
     }
+}
+
+/// Why a pass stopped short, by its `failures`.
+fn stopped(failures: &[String]) -> Option<String> {
+    (!failures.is_empty()).then(|| failures.join("; "))
 }
 
 /// Whether `pass` read this device's own leave through.
