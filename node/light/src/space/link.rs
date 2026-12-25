@@ -7,6 +7,14 @@
 //! key's in-process, the admin key's in the UI process behind its strong
 //! biometric (the [`Sign`] a flow lends). A call refused with `Settling` is
 //! sent again after a `wake`. A read is a query signed by the sync key.
+//!
+//! **Sessions.** A node answers a sequence it ran before with that call's
+//! answer, so a call whose answer was lost shares its sequence with no
+//! other: the same call sent next is answered as it was, and any other, or
+//! a wake or an `alive`, which are for the time they are sent at, starts a
+//! session. A session the node refuses is left, and the sync key's call
+//! refused in it goes again in another, once a link.
+//!
 //! Every round trip blocks the calling thread: sealed sync and the pass
 //! are synchronous.
 //!
@@ -27,8 +35,11 @@ use super::Host;
 use crate::job::{Control, Post, Read};
 use crate::personal::{Answer, Frontier, Link, WAKES};
 use crate::route::{Purpose, Route};
+use crate::sync::Blake2b256;
 use crate::wire;
 use ed25519_dalek::{Signer as _, SigningKey};
+use merkle_crdt::Hasher as _;
+use vos_agent_abi::abi::Refusal;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
@@ -37,7 +48,7 @@ use vos_personal::wire::{
     DeviceView, Entry, Envelope, Overview, PersonalError, Pushed, Scope, Woken, method,
 };
 use vos_wire::defaults::SESSION_EXPIRY_MS;
-use vos_wire::ingress::{self, Consistency, QueryCall, Response};
+use vos_wire::ingress::{self, Consistency, QueryCall, Rejection, Response};
 
 /// How long a query is good for, by the node's clock.
 const QUERY_MS: u64 = 60_000;
@@ -58,6 +69,31 @@ pub enum Key<'k> {
     Lent(&'k mut Signer, Sign<'k>),
 }
 
+impl Key<'_> {
+    /// The key's session: the caller's, or `link`, the sync key's.
+    fn signer<'a>(&'a mut self, link: &'a mut Signer) -> &'a mut Signer {
+        match self {
+            Key::Sync => link,
+            Key::Lent(signer, _) => signer,
+        }
+    }
+}
+
+/// Whether `answer` refuses a call for its session, which can carry no
+/// other: past its life, or counting other sequences than the phone does.
+fn over(answer: &Response) -> bool {
+    matches!(
+        answer,
+        Response::Refused(Refusal::Sequence | Refusal::Expired | Refusal::StaleSession)
+            | Response::Rejected(
+                Rejection::TooOld
+                    | Rejection::Gap { .. }
+                    | Rejection::Ahead
+                    | Rejection::StaleSession { .. }
+            )
+    )
+}
+
 /// A key's session at the agent, and its next call's sequence.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Signer {
@@ -66,6 +102,8 @@ pub struct Signer {
     /// The agent the session is at: another agent's calls start one anew.
     agent: u32,
     next: u64,
+    /// The digest of the call sent at `next` and not answered.
+    unanswered: Option<[u8; 32]>,
 }
 
 impl Signer {
@@ -75,6 +113,7 @@ impl Signer {
             session: None,
             agent: 0,
             next: 1,
+            unanswered: None,
         }
     }
 }
@@ -143,6 +182,8 @@ pub struct AgentLink<'a, H: Host> {
     agent: Agent,
     sync: &'a SigningKey,
     signer: &'a mut Signer,
+    /// A call refused for its session went again in another.
+    renewed: bool,
     /// The node's time read last, and when.
     clock: Option<(u64, Instant)>,
     /// The readings every link of a flow counts on, if it shares them.
@@ -176,6 +217,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
             agent,
             sync,
             signer,
+            renewed: false,
             clock: None,
             clocks: None,
             ahead: Vec::new(),
@@ -224,8 +266,9 @@ impl<'a, H: Host> AgentLink<'a, H> {
     /// The call of `method` with `arguments` at the agent, signed by `key`
     /// in its session, its message and signature given to `hold` before
     /// the call is sent (a call `hold` refuses is not): its outcome, and
-    /// what was signed. A call whose answer was lost keeps its sequence, so
-    /// it is sent again as it was.
+    /// what was signed. One refused for its session ([`over`]) ends it: the
+    /// sync key's goes again in another, once a link; another key's is its
+    /// caller's to sign again.
     pub(super) fn signed(
         &mut self,
         key: &mut Key<'_>,
@@ -233,13 +276,34 @@ impl<'a, H: Host> AgentLink<'a, H> {
         arguments: Vec<u8>,
         hold: Hold<'_>,
     ) -> Result<Called, String> {
+        let mut called = self.signed_once(key, method, arguments.clone(), &mut *hold)?;
+        if called.as_ref().is_err_and(over) {
+            key.signer(self.signer).session = None;
+            if matches!(key, Key::Sync) && !std::mem::replace(&mut self.renewed, true) {
+                called = self.signed_once(key, method, arguments, hold)?;
+            }
+        }
+        called.map_err(|answer| format!("the node answered {answer:?}"))
+    }
+
+    /// The call of [`AgentLink::signed`], sent once: what was signed and
+    /// its outcome, or the answer of a node that did not run it.
+    fn signed_once(
+        &mut self,
+        key: &mut Key<'_>,
+        method: MethodId,
+        arguments: Vec<u8>,
+        hold: Hold<'_>,
+    ) -> Result<Result<Called, Response>, String> {
         let now = self.now()?;
         let agent = self.agent;
-        let signer = match key {
-            Key::Sync => &mut *self.signer,
-            Key::Lent(signer, _) => &mut **signer,
-        };
+        let signer = key.signer(self.signer);
+        let digest = Blake2b256::hash(&[&method.encode()[..], &arguments].concat());
+        let timely = method == method::WAKE || method == method::ALIVE;
         let stale = signer.agent != agent.agent
+            || signer
+                .unanswered
+                .is_some_and(|sent| timely || sent != digest)
             || signer
                 .session
                 .is_none_or(|session| session.t0 + SESSION_EXPIRY_MS / 2 < now);
@@ -253,6 +317,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
             });
             signer.agent = agent.agent;
             signer.next = 1;
+            signer.unanswered = None;
         }
         let mut call = ingress::Call {
             session: signer.session.expect("a session"),
@@ -270,54 +335,35 @@ impl<'a, H: Host> AgentLink<'a, H> {
         hold(&message, &call.signature)?;
         self.spent(method, &call.arguments);
         let request = wire::request(Kind::Call as u16, (AgentId(agent.agent), call.clone()));
-        match Response::decode_exact(&self.send(&request)?) {
+        key.signer(self.signer).unanswered = Some(digest);
+        let answer = Response::decode_exact(&self.send(&request)?);
+        let signer = key.signer(self.signer);
+        match answer {
             Some(Response::Ran { outcome, .. }) => {
-                match key {
-                    Key::Sync => self.signer.next += 1,
-                    Key::Lent(signer, _) => signer.next += 1,
-                }
-                Ok(Called {
+                signer.next += 1;
+                signer.unanswered = None;
+                Ok(Ok(Called {
                     outcome,
                     message,
                     signature: call.signature,
-                })
+                }))
             }
-            Some(other) => Err(format!("the node answered {other:?}")),
+            Some(answer) => Ok(Err(answer)),
             None => Err("the node's answer does not decode".into()),
         }
     }
 
-    /// The sync key's call of `name`, sent again after a `wake` while the
-    /// agent answers `Settling`.
+    /// The sync key's call of `method`, sent again after a `wake` while the
+    /// agent answers `Settling`, at most `WAKES` times.
     pub fn call<T: Decode>(&mut self, method: MethodId, arguments: Vec<u8>) -> Answer<T, String> {
-        let called = self.settled(&mut Key::Sync, method, arguments, &mut |_, _| Ok(()))?;
-        answer(&called.outcome)
-    }
-
-    /// `method` signed by `key` in its session, sent again after a `wake`
-    /// (the sync key's) while the agent answers `Settling`, at most
-    /// `WAKES` times, each call's message held before it is sent (as
-    /// `AgentLink::signed` holds): a call signed again after `Settling` is
-    /// held again.
-    pub fn settled(
-        &mut self,
-        key: &mut Key<'_>,
-        method: MethodId,
-        arguments: Vec<u8>,
-        hold: Hold<'_>,
-    ) -> Result<Called, String> {
         for woken in 0..=WAKES {
-            let called = self.signed(key, method, arguments.clone(), &mut *hold)?;
-            let settling = matches!(
-                answer::<()>(&called.outcome),
-                Ok(Err(PersonalError::Settling))
-            );
-            if !settling {
-                return Ok(called);
-            }
-            if woken < WAKES {
-                self.wake().map_err(|error| error.to_string())?.ok();
-            }
+            let (key, arguments) = (&mut Key::Sync, arguments.clone());
+            let called = self.signed(key, method, arguments, &mut |_, _| Ok(()))?;
+            match answer(&called.outcome)? {
+                Err(PersonalError::Settling) if woken < WAKES => self.wake()?.ok(),
+                Err(PersonalError::Settling) => break,
+                answer => return Ok(answer),
+            };
         }
         Err("the agent is still settling".into())
     }
@@ -522,17 +568,31 @@ mod tests {
     use vos_agent_abi::abi::Failure;
     use vos_agent_abi::ids::{InstanceId, Session};
     use vos_credentials::wire::Onion;
+    use vos_personal::wire::envelope_id;
 
     use super::*;
     use crate::space::{Enrolled, Error, Proof};
 
+    /// What the route does with a call, once.
+    #[derive(Clone, Copy)]
+    enum Fault {
+        /// Run, its answer lost.
+        Lost,
+        /// Answered with a refusal made up, the agent never asked.
+        MadeUp,
+    }
+
     /// A home whose agent answers `Settling` to a call's first `settling`
-    /// sendings and runs everything else, each call's session and
-    /// sequence recorded.
+    /// sendings and runs everything else, each call run recorded. It takes
+    /// a sequence as a node does: one it ran is answered as it was,
+    /// whatever comes under it, and one past the next is a gap.
     struct Recording {
         settling: usize,
-        calls: Mutex<Vec<(Session, u64, MethodId)>>,
+        calls: Mutex<Vec<(Session, u64, MethodId, Outcome)>>,
+        /// The calls answered as one run before under their sequence.
+        repeated: Mutex<usize>,
         queries: Mutex<Vec<MethodId>>,
+        fault: Mutex<Option<Fault>>,
     }
 
     impl Recording {
@@ -540,20 +600,54 @@ mod tests {
             Self {
                 settling,
                 calls: Mutex::new(Vec::new()),
+                repeated: Mutex::new(0),
                 queries: Mutex::new(Vec::new()),
+                fault: Mutex::new(None),
             }
         }
 
-        fn sent(&self, method: MethodId) -> usize {
+        /// How many calls of `method` were run.
+        fn ran(&self, method: MethodId) -> usize {
             let calls = self.calls.lock().unwrap();
-            let mut sent: Vec<_> = calls
-                .iter()
-                .map(|(session, sequence, _)| (session.name, *sequence))
-                .collect();
-            sent.sort();
-            sent.dedup();
-            assert_eq!(sent.len(), calls.len(), "a sequence sent twice: {calls:?}");
-            calls.iter().filter(|(_, _, sent)| *sent == method).count()
+            calls.iter().filter(|(_, _, ran, _)| *ran == method).count()
+        }
+
+        /// The next call meets `fault`.
+        fn fault(&self, fault: Fault) {
+            *self.fault.lock().unwrap() = Some(fault);
+        }
+
+        /// `call`'s outcome, run now or before, or its sequence refused.
+        fn take(&self, call: &ingress::Call) -> Result<Outcome, Rejection> {
+            let mut calls = self.calls.lock().unwrap();
+            let mut session = calls.iter().filter(|(of, ..)| *of == call.session);
+            let mark = session.clone().count() as u64;
+            if let Some((.., outcome)) = session.find(|(_, ran, ..)| *ran == call.sequence) {
+                *self.repeated.lock().unwrap() += 1;
+                return Ok(outcome.clone());
+            }
+            if call.sequence != mark + 1 {
+                return Err(Rejection::Gap { expected: mark + 1 });
+            }
+            let before = calls.iter().filter(|(_, _, ran, _)| *ran == call.method);
+            let settled = before.count() >= self.settling;
+            let outcome = if call.method == method::WAKE {
+                let (at, settled) = (0, true);
+                Outcome::Done(Woken { at, settled }.encode())
+            } else if !settled {
+                failed(PersonalError::Settling)
+            } else if call.method == method::ALIVE {
+                Outcome::Done(vos_personal::wire::Recorded { at: 0, index: 0 }.encode())
+            } else if call.method == method::PUSH {
+                let envelope = Vec::<u8>::decode_exact(&call.arguments).expect("an envelope");
+                let (at, position, id) = (0, mark, envelope_id(&envelope));
+                Outcome::Done(Pushed { at, position, id }.encode())
+            } else {
+                Outcome::Done(0u64.encode())
+            };
+            let ran = (call.session, call.sequence, call.method, outcome.clone());
+            calls.push(ran);
+            Ok(outcome)
         }
     }
 
@@ -572,31 +666,19 @@ mod tests {
                 return Ok(Response::Ran { outcome, at: 0 }.encode());
             }
             let (_, call) = <(AgentId, ingress::Call)>::decode_exact(body).ok_or("a call")?;
-            let mut calls = self.calls.lock().unwrap();
-            let before = calls
-                .iter()
-                .filter(|(_, _, sent)| *sent == call.method)
-                .count();
-            calls.push((call.session, call.sequence, call.method));
-            let outcome = if call.method == method::WAKE {
-                Outcome::Done(
-                    Woken {
-                        at: 0,
-                        settled: true,
-                    }
-                    .encode(),
-                )
-            } else if before < self.settling {
-                Outcome::Failed {
-                    code: Failure::Handler,
-                    detail: PersonalError::Settling.encode(),
+            let taken = match self.fault.lock().unwrap().take() {
+                Some(Fault::MadeUp) => Ok(failed(PersonalError::NotAdmitted)),
+                Some(Fault::Lost) => {
+                    self.take(&call).expect("a call run");
+                    return Err("the answer is lost".into());
                 }
-            } else if call.method == method::ALIVE {
-                Outcome::Done(vos_personal::wire::Recorded { at: 0, index: 0 }.encode())
-            } else {
-                Outcome::Done(0u64.encode())
+                None => self.take(&call),
             };
-            Ok(Response::Ran { outcome, at: 0 }.encode())
+            Ok(match taken {
+                Ok(outcome) => Response::Ran { outcome, at: 0 },
+                Err(rejection) => Response::Rejected(rejection),
+            }
+            .encode())
         }
 
         fn pin(&self, _: &[u8; 32], _: &[Onion], _: &[Onion]) {}
@@ -611,6 +693,13 @@ mod tests {
 
         fn enrollments(&self) -> Result<Vec<Enrolled>, String> {
             Ok(Vec::new())
+        }
+    }
+
+    fn failed(error: PersonalError) -> Outcome {
+        Outcome::Failed {
+            code: Failure::Handler,
+            detail: error.encode(),
         }
     }
 
@@ -638,7 +727,96 @@ mod tests {
         assert_eq!(put, 0);
         link.wake().unwrap().unwrap();
         assert_eq!(signer.next, 6);
-        assert_eq!(host.sent(method::PUT), 2);
+        assert_eq!(host.ran(method::PUT), 2);
+        assert_eq!(*host.repeated.lock().unwrap(), 0);
+    }
+
+    /// A call whose answer was lost, sent again next, is answered as it was
+    /// and runs once; another call sent next is never given its answer, as
+    /// a node would under its sequence, but runs.
+    #[test]
+    fn a_lost_answer_is_no_other_calls() {
+        let host = Recording::new(0);
+        let sync = SigningKey::from_bytes(&[7; 32]);
+        let mut signer = Signer::new(sync.verifying_key().to_bytes());
+        let mut link = link(&host, &sync, &mut signer);
+        let envelopes = [1u8, 2, 3].map(|byte| vec![byte; 8]);
+        let mut push = |envelope: &Vec<u8>| {
+            let pushed = link.push(std::slice::from_ref(envelope))?;
+            Ok::<_, String>(pushed[0].expect("pushed").id)
+        };
+        host.fault(Fault::Lost);
+        push(&envelopes[0]).unwrap_err();
+        assert_eq!(push(&envelopes[0]), Ok(envelope_id(&envelopes[0])));
+        assert_eq!(host.ran(method::PUSH), 1);
+        host.fault(Fault::Lost);
+        push(&envelopes[1]).unwrap_err();
+        assert_eq!(push(&envelopes[2]), Ok(envelope_id(&envelopes[2])));
+        assert_eq!(host.ran(method::PUSH), 3);
+        // A wake after a lost one wakes the agent again.
+        host.fault(Fault::Lost);
+        link.wake().unwrap_err();
+        link.wake().unwrap().unwrap();
+        assert_eq!(host.ran(method::WAKE), 2);
+        assert_eq!(*host.repeated.lock().unwrap(), 1);
+    }
+
+    /// A refusal made up on the route leaves the session a sequence ahead
+    /// of the agent's: the next call, refused for it, is signed again in
+    /// another session and runs, and so do those after it.
+    #[test]
+    fn a_session_ahead_of_the_agents_is_left() {
+        let host = Recording::new(0);
+        let sync = SigningKey::from_bytes(&[7; 32]);
+        let mut signer = Signer::new(sync.verifying_key().to_bytes());
+        let mut link = link(&host, &sync, &mut signer);
+        link.wake().unwrap().unwrap();
+        host.fault(Fault::MadeUp);
+        assert_eq!(link.wake().unwrap(), Err(PersonalError::NotAdmitted));
+        link.wake().unwrap().unwrap();
+        link.wake().unwrap().unwrap();
+        assert_eq!(host.ran(method::WAKE), 3);
+        // Once a link: the next session refused, its call fails.
+        host.fault(Fault::MadeUp);
+        assert_eq!(link.wake().unwrap(), Err(PersonalError::NotAdmitted));
+        link.wake().unwrap_err();
+        link.wake().unwrap().unwrap();
+        assert_eq!(signer.next, 2, "in a third session");
+    }
+
+    /// Another key's call refused for its session is not signed again by
+    /// the link, its signature its user's to give; the next one its flow
+    /// makes goes in another session, and so does one made after an answer
+    /// was lost.
+    #[test]
+    fn a_lent_keys_call_is_signed_once_a_flow_asks() {
+        let host = Recording::new(0);
+        let sync = SigningKey::from_bytes(&[7; 32]);
+        let admin = SigningKey::from_bytes(&[8; 32]);
+        let mut signer = Signer::new(sync.verifying_key().to_bytes());
+        let mut link = link(&host, &sync, &mut signer);
+        let signed = std::cell::Cell::new(0);
+        let sign = |message: &[u8]| {
+            signed.set(signed.get() + 1);
+            Ok(admin.sign(message).to_bytes())
+        };
+        let mut lent = Signer::new(admin.verifying_key().to_bytes());
+        let mut put = |arguments: &[u8]| {
+            let key = &mut Key::Lent(&mut lent, &sign);
+            let called = link.signed(key, method::PUT, arguments.to_vec(), &mut |_, _| Ok(()))?;
+            Ok::<_, String>(called.outcome)
+        };
+        host.fault(Fault::MadeUp);
+        put(&[1]).unwrap();
+        assert_eq!(host.ran(method::PUT), 0);
+        put(&[1]).unwrap_err();
+        assert_eq!((host.ran(method::PUT), signed.get()), (0, 2));
+        put(&[1]).unwrap();
+        host.fault(Fault::Lost);
+        put(&[2]).unwrap_err();
+        put(&[3]).unwrap();
+        assert_eq!((host.ran(method::PUT), signed.get()), (3, 5));
+        assert_eq!(*host.repeated.lock().unwrap(), 0);
     }
 
     /// Reads asked ahead go out together and are each taken once by the
@@ -679,8 +857,9 @@ mod tests {
             crate::job::post_settled(&mut link, &Post::Alive),
             Err(crate::personal::SyncError::Settling)
         ));
-        assert_eq!(host.sent(method::PUT), WAKES + 1);
-        assert_eq!(host.sent(method::ALIVE), 1 + WAKES + 1);
-        assert_eq!(host.sent(method::WAKE), 2 * WAKES);
+        assert_eq!(host.ran(method::PUT), WAKES + 1);
+        assert_eq!(host.ran(method::ALIVE), 1 + WAKES + 1);
+        assert_eq!(host.ran(method::WAKE), 2 * WAKES);
+        assert_eq!(*host.repeated.lock().unwrap(), 0);
     }
 }

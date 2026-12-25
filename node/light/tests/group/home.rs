@@ -220,7 +220,10 @@ impl Home {
     /// batch.
     pub fn send(&mut self, signed: Signed) -> Reply {
         let now = self.agent.now();
-        let (outcome, at) = self.agent.call(now, signed.call);
+        let (outcome, at) = self
+            .agent
+            .call(now, signed.call)
+            .expect("the agent runs it");
         Reply {
             at,
             outcome,
