@@ -431,6 +431,40 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// `me`'s state before it reads anything of `agent`'s: not in the set,
+    /// at the log's start, no device known.
+    pub(crate) fn new(agent: Agent, me: NewDevice) -> Self {
+        Self {
+            agent,
+            me,
+            id: None,
+            next: 0,
+            chain: [0; 32],
+            floor: 0,
+            time: 0,
+            calls: Vec::new(),
+            confirmed: 0,
+            offset: 0,
+            policy: Policy::DEFAULT,
+            devices: Vec::new(),
+            set: Set::default(),
+            pending: None,
+            passing: None,
+            own: None,
+            decided: None,
+            course: Course::Following,
+            recovery: None,
+            rekeyed: None,
+            made: Vec::new(),
+            sent: Vec::new(),
+            reseal: false,
+            views: Vec::new(),
+            ahead: None,
+            assigned: None,
+            leaving: false,
+        }
+    }
+
     pub(crate) fn known(&self, device: DeviceId) -> Option<&Known> {
         self.devices
             .iter()

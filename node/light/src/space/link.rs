@@ -48,7 +48,7 @@ use vos_personal::wire::{
     DeviceView, Entry, Envelope, Overview, PersonalError, Pushed, Scope, Woken, method,
 };
 use vos_wire::defaults::SESSION_EXPIRY_MS;
-use vos_wire::ingress::{self, Consistency, QueryCall, Rejection, Response};
+use vos_wire::ingress::{self, Consistency, Rejection, Response};
 
 /// How long a query is good for, by the node's clock.
 const QUERY_MS: u64 = 60_000;
@@ -405,22 +405,14 @@ impl<'a, H: Host> AgentLink<'a, H> {
     /// good for [`QUERY_MS`] by the node's clock.
     fn query_request(&mut self, method: MethodId, arguments: Vec<u8>) -> Result<Vec<u8>, String> {
         let not_after = self.now()? + QUERY_MS;
-        let mut query = QueryCall {
-            key: self.sync.verifying_key().to_bytes(),
+        let agent = self.agent;
+        Ok(wire::signed_query(
+            self.sync,
+            agent.agent,
+            &agent.identity,
+            (agent.instance, method, arguments),
             not_after,
-            consistency: Consistency::Applied { at: 0 },
-            instance: self.agent.instance,
-            method,
-            arguments,
-            signature: [0; 64],
-        };
-        query.signature = self
-            .sync
-            .sign(&query.message(&self.agent.identity))
-            .to_bytes();
-        Ok(wire::request(
-            Kind::Query as u16,
-            (AgentId(self.agent.agent), query),
+            Consistency::Applied { at: 0 },
         ))
     }
 
@@ -658,7 +650,8 @@ mod tests {
                 return Ok(0u64.encode());
             }
             if u16::from_le_bytes([kind[0], kind[1]]) == Kind::Query as u16 {
-                let (_, query) = <(AgentId, QueryCall)>::decode_exact(body).ok_or("a query")?;
+                let (_, query) =
+                    <(AgentId, ingress::QueryCall)>::decode_exact(body).ok_or("a query")?;
                 let mut queries = self.queries.lock().unwrap();
                 queries.push(query.method);
                 // Each answer names how many queries came before it.
