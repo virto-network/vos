@@ -13,18 +13,22 @@ use std::time::Duration;
 use dag::{H, Ops, Replayed, Rng, SCOPE, Server, Step, crdt, generate, node, read, replay};
 use fjall::{Database, Keyspace, KeyspaceCreateOptions};
 use merkle_crdt::{Changes, Cid, Error, Event, Replica, Rows, Store};
-use vos_light::sync::ScopeStore;
+use vos_agent_abi::ids::InstanceId;
+use vos_light::store::ScopeStore;
 
 type Scope = Replica<H, Ops, ScopeStore>;
+
+const INSTANCE: InstanceId = InstanceId(1);
 
 fn keyspace(db: &Database, name: &str) -> Keyspace {
     db.keyspace(name, KeyspaceCreateOptions::default).unwrap()
 }
 
-/// The scope `scope` of the database at `dir`, its rows in `rows`.
+/// The scope of [`INSTANCE`] in the database at `dir`, its rows in `rows`.
 fn open(dir: &std::path::Path) -> (Database, Scope) {
     let db = Database::builder(dir).open().unwrap();
-    let store = ScopeStore::open(&db, "scope", keyspace(&db, "rows")).unwrap();
+    let store =
+        ScopeStore::open(&db, INSTANCE, keyspace(&db, "rows"), keyspace(&db, "own")).unwrap();
     let replica = Replica::open(store, SCOPE).unwrap();
     (db, replica)
 }
@@ -41,7 +45,7 @@ fn rows(db: &Database) -> BTreeMap<Vec<u8>, Vec<u8>> {
 
 /// The replay of the applied nodes the scope `scope` of `db` holds.
 fn replayed(db: &Database) -> Replayed {
-    replay(keyspace(db, "scope.nodes").iter().map(|row| {
+    replay(keyspace(db, "scope-00000001.nodes").iter().map(|row| {
         let (key, value) = row.into_inner().unwrap();
         (Cid(key.as_ref().try_into().unwrap()), value.to_vec())
     }))
@@ -113,8 +117,8 @@ fn a_staged_write_commits_with_the_scopes_changes() {
     let dir = tempfile::tempdir().unwrap();
     let db = Database::builder(dir.path()).open().unwrap();
     let own = keyspace(&db, "own");
-    let mut store = ScopeStore::open(&db, "scope", keyspace(&db, "rows")).unwrap();
-    store.stage(&own, b"mine", Some(b"yes".to_vec()));
+    let mut store = ScopeStore::open(&db, INSTANCE, keyspace(&db, "rows"), own.clone()).unwrap();
+    store.stage((b"mine".to_vec(), Some(b"yes".to_vec())));
     let changes = Changes::<H> {
         rows: [(b"row".to_vec(), Some(b"value".to_vec()))].into(),
         ..Default::default()

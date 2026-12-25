@@ -142,8 +142,6 @@ pub struct Agent {
 pub enum GroupError {
     Mls(vmls::Error),
     Store(StoreError),
-    /// A group row that does not read.
-    Corrupt,
     /// The store has a device group already, or none.
     Grouped,
     NoGroup,
@@ -198,7 +196,6 @@ impl std::fmt::Display for GroupError {
         match self {
             GroupError::Mls(error) => error.fmt(f),
             GroupError::Store(error) => error.fmt(f),
-            GroupError::Corrupt => f.write_str("a device group row does not read"),
             GroupError::Grouped => f.write_str("the store has a device group already"),
             GroupError::NoGroup => f.write_str("the store has no device group"),
             GroupError::Scoped => f.write_str("the store's scopes are named already"),
@@ -747,7 +744,7 @@ impl DeviceGroup {
         let Some(bytes) = store.group_row(STATE)? else {
             return Ok(None);
         };
-        let state = State::decode_exact(&bytes).ok_or(GroupError::Corrupt)?;
+        let state = State::decode_exact(&bytes).ok_or(StoreError::Corrupt)?;
         let mls = Mls::open(mls_namespace(store), &credential(&state.me))?;
         Ok(Some(Self {
             store: store.clone(),
@@ -1035,8 +1032,7 @@ impl DeviceGroup {
         if self.mls.epoch()? + self.state.offset != self.state.confirmed {
             return Err(GroupError::Stuck);
         }
-        let key = self.mls.export(label, context, 32)?;
-        key.try_into().map_err(|_| GroupError::Corrupt)
+        Ok(exported(self.mls.export(label, context, 32)?))
     }
 
     /// Merge `other` into this device's archive: a pairing's, or one
@@ -1655,6 +1651,15 @@ impl DeviceGroup {
 
 /// A row written, or deleted when its value is none.
 type Write = (Vec<u8>, Option<Vec<u8>>);
+
+/// A secret MLS exported, asked for 32 bytes.
+fn exported(secret: Vec<u8>) -> [u8; 32] {
+    match secret.try_into() {
+        Ok(secret) => secret,
+        // Without the secret in the message.
+        Err(_) => unreachable!("MLS exports as many bytes as asked for"),
+    }
+}
 
 /// The alarms kept, the oldest first.
 fn stored_alarms(store: &Store) -> Result<Vec<Alarm>, StoreError> {

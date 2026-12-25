@@ -197,7 +197,7 @@ fn rows<T: Decode>(store: &Store, prefix: &[u8]) -> Result<Vec<T>, StoreError> {
     store
         .group_rows(prefix, None)?
         .into_iter()
-        .map(|(_, value)| T::decode_exact(&value).ok_or(StoreError::Layout(None)))
+        .map(|(_, value)| T::decode_exact(&value).ok_or(StoreError::Corrupt))
         .collect()
 }
 

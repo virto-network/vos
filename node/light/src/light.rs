@@ -34,7 +34,7 @@ use vos_agent_abi::abi::Failure;
 use vos_agent_abi::abi::cap::Target;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_agent_abi::merge::{Cutoff, Origin};
-use vos_agent_abi::records::{Installed, stored, unstored};
+use vos_agent_abi::records::{Installed, stored};
 use vos_agent_abi::result::{Outcome, Run, Step, split_output};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock, keys};
 use vos_exec::{Fault, Machines, ProgramStore, StateReader, decode, panic_message};
@@ -45,11 +45,8 @@ use vos_wire::batch::{Admin, Batch, Input, Merge, Query, Work};
 use vos_wire::defaults;
 
 use crate::release::Package;
-use crate::store::{Applying, CACHE_BYTES, Operation, Snapshot, Store, StoreError};
-use crate::sync::{
-    self, Blake2b256, Call, CorruptRow, Held, Kept, Op, Ops, Quarantined, ScopeStore,
-    ScopeStoreError,
-};
+use crate::store::{Applying, CACHE_BYTES, Operation, ScopeStore, Snapshot, Store, StoreError};
+use crate::sync::{self, Blake2b256, Call, CorruptRow, Held, Kept, Op, Ops, Quarantined};
 
 use merge::{Installing, Merging};
 
@@ -150,17 +147,19 @@ type Written = BTreeMap<Vec<u8>, Option<Vec<u8>>>;
 /// A scope's replica, its nodes in the light node's store.
 type Scope = Replica<Blake2b256, Ops, ScopeStore>;
 
-/// A scope's failure: its store's, or a stored node that is missing or
-/// does not validate.
-pub type ScopeError = merkle_crdt::Error<ScopeStoreError>;
+/// A scope's failure: a stored node that is missing or does not validate,
+/// a node that does not encode, a row past its bounds, or its store's,
+/// which is an operation's [`Error::Store`].
+pub type ScopeError = merkle_crdt::Error<StoreError>;
 
 /// Why an operation produced nothing.
 #[derive(Debug)]
 pub enum Error {
-    /// The store failed: nothing of the operation was written.
+    /// The store failed, or holds a row that does not read: nothing of
+    /// the operation was written.
     Store(StoreError),
-    /// A scope's store failed, or holds a node that does not validate:
-    /// nothing of the operation was written.
+    /// A scope failed on a node or a row of its own: nothing of the
+    /// operation was written.
     Scope(ScopeError),
     /// The agent program failed, or the run did: nothing was written.
     Fault(Fault),
@@ -200,15 +199,18 @@ impl From<Fault> for Error {
     }
 }
 
-impl From<ScopeStoreError> for Error {
-    fn from(error: ScopeStoreError) -> Self {
-        Error::Scope(merkle_crdt::Error::Store(error))
+impl From<ScopeError> for Error {
+    fn from(error: ScopeError) -> Self {
+        match error {
+            merkle_crdt::Error::Store(error) => Error::Store(error),
+            error => Error::Scope(error),
+        }
     }
 }
 
 impl From<CorruptRow> for Error {
     fn from(_: CorruptRow) -> Self {
-        Error::Fault(Fault::Invariant("a scope's row does not read".into()))
+        Error::Store(StoreError::Corrupt)
     }
 }
 
@@ -246,18 +248,15 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// A scope's failure as the light node's, the CRDT's error its own.
-fn scope_error(error: merkle_crdt::Error<ScopeStoreError, Halt>) -> Halt {
-    match error {
-        merkle_crdt::Error::Apply(halt) => halt,
-        merkle_crdt::Error::Store(error) => {
-            Halt::Error(Error::Scope(merkle_crdt::Error::Store(error)))
-        }
-        merkle_crdt::Error::Corrupt => Halt::Error(Error::Scope(merkle_crdt::Error::Corrupt)),
-        merkle_crdt::Error::Row => Halt::Error(Error::Scope(merkle_crdt::Error::Row)),
-        merkle_crdt::Error::Unencodable => {
-            Halt::Error(Error::Scope(merkle_crdt::Error::Unencodable))
-        }
-    }
+fn scope_error(error: merkle_crdt::Error<StoreError, Halt>) -> Halt {
+    let error = match error {
+        merkle_crdt::Error::Apply(halt) => return halt,
+        merkle_crdt::Error::Store(error) => ScopeError::Store(error),
+        merkle_crdt::Error::Corrupt => ScopeError::Corrupt,
+        merkle_crdt::Error::Row => ScopeError::Row,
+        merkle_crdt::Error::Unencodable => ScopeError::Unencodable,
+    };
+    Halt::Error(error.into())
 }
 
 /// Why applying a node stopped: a local operation its handler declined,
@@ -374,7 +373,7 @@ impl Light {
                 let id = key
                     .get(prefix.len()..)
                     .and_then(|id| <[u8; 4]>::try_from(id).ok())
-                    .ok_or(CorruptRow)?;
+                    .ok_or(StoreError::Corrupt)?;
                 Ok(InstanceId(u32::from_be_bytes(id)))
             })
             .collect()
@@ -412,10 +411,8 @@ impl Light {
         self.room()?;
         let snapshot = self.store.snapshot();
         if let Some(installed) = release(&snapshot, instance)? {
-            let over = snapshot
-                .get(&keys::installed(instance))?
-                .and_then(|bytes| unstored(&bytes).and_then(Installed::decode_exact))
-                .ok_or(CorruptRow)?;
+            let over = snapshot.record::<Installed>(&keys::installed(instance))?;
+            let over = over.ok_or(StoreError::Corrupt)?;
             if package.release < installed
                 || (package.release == installed && over.derivation != package.derivation)
             {
@@ -507,8 +504,7 @@ impl Light {
             seed,
         })];
         let scope = self.scope(&mut writing, instance)?;
-        let (meta, key, last) = self.store.last_row(time, &seed);
-        scope.store_mut().stage(meta, key, Some(last));
+        scope.store_mut().stage(Store::last_row(time, &seed));
         let mut merging = Merging::new(self, instance, snapshot, true)?;
         let recorded = scope.record(&self.key, ops, &mut merging);
         scope.store_mut().unstage();
@@ -582,15 +578,8 @@ impl Light {
     /// when they arrive after it is known.
     pub fn cutoff(&self, instance: InstanceId, author: &Author) -> Result<Option<u64>, Error> {
         let key = keys::cutoff(instance, &author.0);
-        Ok(match self.store.snapshot().get(&key)? {
-            Some(bytes) => Some(
-                unstored(&bytes)
-                    .and_then(Cutoff::decode_exact)
-                    .ok_or(CorruptRow)?
-                    .0,
-            ),
-            None => None,
-        })
+        let cutoff = self.store.snapshot().record::<Cutoff>(&key)?;
+        Ok(cutoff.map(|cutoff| cutoff.0))
     }
 
     /// The operations kept under `prefix`.
@@ -661,7 +650,7 @@ impl Light {
     pub fn outbox(&self, instance: InstanceId) -> Result<Vec<Outgoing<Blake2b256>>, Error> {
         let mut writing = self.writing();
         let scope = self.scope(&mut writing, instance)?;
-        scope.outbox().map_err(Error::Scope)
+        Ok(scope.outbox()?)
     }
 
     /// The position of the agent's feed `instance`'s scope was read to:
@@ -674,10 +663,12 @@ impl Light {
     /// `instance`'s push queue: its local nodes sealed and not yet taken,
     /// by sequence number.
     pub fn queued(&self, instance: InstanceId) -> Result<Vec<(u64, Queued)>, Error> {
-        self.store
-            .queued(instance)?
-            .into_iter()
-            .map(|(seq, value)| Ok((seq, Queued::decode_exact(&value).ok_or(CorruptRow)?)))
+        let queued = self.store.queued(instance)?.into_iter();
+        queued
+            .map(|(seq, value)| {
+                let queued = Queued::decode_exact(&value).ok_or(StoreError::Corrupt)?;
+                Ok((seq, queued))
+            })
             .collect()
     }
 
@@ -702,8 +693,8 @@ impl Light {
             if seq > last {
                 break;
             }
-            let (meta, key) = self.store.queue_key(instance, seq);
-            scope.store_mut().stage(meta, &key, None);
+            let key = Store::queue_key(instance, seq);
+            scope.store_mut().stage((key, None));
         }
         let pushed = scope.pushed(&[(author, last)]);
         scope.store_mut().unstage();
@@ -741,14 +732,7 @@ impl Light {
             keys::cutoff(instance, &author.0),
             keys::removed(instance, &author.0),
         ] {
-            let stored_cutoff = match snapshot.get(&key)? {
-                Some(bytes) => Some(
-                    unstored(&bytes)
-                        .and_then(Cutoff::decode_exact)
-                        .ok_or(CorruptRow)?,
-                ),
-                None => None,
-            };
+            let stored_cutoff = snapshot.record::<Cutoff>(&key)?;
             if stored_cutoff.is_none_or(|cutoff| from < cutoff.0) {
                 rows.push((key, Some(stored(&Cutoff(from).encode()))));
             }
@@ -811,15 +795,9 @@ impl Light {
                 if installed.is_none() {
                     return Err(Error::NotInstalled);
                 }
-                let name = format!("scope-{:08x}", instance.0);
-                let store = ScopeStore::open(
-                    self.store.database(),
-                    &name,
-                    self.store.rows_keyspace().clone(),
-                )?;
+                let store = self.store.scope(instance)?;
                 let id = self.scope_id(instance)?;
-                let replica = Replica::open(store, id).map_err(Error::Scope)?;
-                Ok(vacant.insert(replica))
+                Ok(vacant.insert(Replica::open(store, id)?))
             }
         }
     }
@@ -911,14 +889,7 @@ fn unexpected() -> Error {
 
 /// The release of the chip installed at `instance`, if one is.
 fn release(snapshot: &Snapshot, instance: InstanceId) -> Result<Option<u32>, Error> {
-    match snapshot.get(&keys::release(instance))? {
-        Some(bytes) => Ok(Some(
-            unstored(&bytes)
-                .and_then(u32::decode_exact)
-                .ok_or(CorruptRow)?,
-        )),
-        None => Ok(None),
-    }
+    Ok(snapshot.record(&keys::release(instance))?)
 }
 
 /// What ingesting nodes did: the nodes' report, and the operations they
@@ -941,15 +912,7 @@ pub struct Replayed {
 
 /// The store's state version: the installs applied.
 fn version(snapshot: &Snapshot) -> Result<u64, Error> {
-    match snapshot.get(&keys::version())? {
-        Some(bytes) => unstored(&bytes)
-            .and_then(|bytes| u64::decode(bytes).ok())
-            .map(|(version, _)| version)
-            .ok_or_else(|| {
-                Error::Fault(Fault::Invariant("the state version does not read".into()))
-            }),
-        None => Ok(0),
-    }
+    Ok(snapshot.record(&keys::version())?.unwrap_or(0))
 }
 
 /// `op`, as `origin` of the node `cid`, kept for `why`.
