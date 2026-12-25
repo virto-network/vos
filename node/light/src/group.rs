@@ -51,7 +51,6 @@
 //! fell due than one call settles) is made again after a `wake`.
 
 mod alarm;
-pub mod archive;
 mod follow;
 #[cfg(test)]
 mod pins;
@@ -72,12 +71,12 @@ use vos_personal::wire::{
 use vos_wire::ingress::CallMessage;
 use zeroize::Zeroize;
 
+use crate::archive::{self, Archive};
 use crate::kit::{KitKey, Split};
 use crate::store::{Change, Store, StoreError};
 use crate::sync::Quarantined;
 
 pub use alarm::{Alarm, Remedy, Why, clock};
-pub use archive::Archive;
 pub use state::Course;
 pub(crate) use state::{
     Act, Call, Check, Claim, Known, Made, Named, Own, Passing, Pending, Sent, Set, State, Support,

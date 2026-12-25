@@ -14,8 +14,9 @@
 //!   a retry after a lost answer sends the same claim. A device that
 //!   already holds a personal space's archive (its group, or a restore's)
 //!   claims nothing ([`ClaimError::Held`]): a second device pairs.
-//! - **The scope "home"** ([`SCOPE`]) is reserved: [`Prover::prove_auth`]
-//!   refuses it, and [`Prover::prove_home`] proves in it only a claim of
+//! - **The scope "home"** ([`SCOPE`]) is reserved:
+//!   [`prove_auth`](crate::Prover::prove_auth) refuses it, and
+//!   [`prove_home`](crate::Prover::prove_home) proves in it only a claim of
 //!   `Homes`, so no other call can be linked to the device's pseudonym
 //!   there. A device's own nullifier in it, which its add
 //!   records, is computed without a proof ([`nullifier`]).
@@ -35,7 +36,7 @@ pub use vos_homes::wire::SCOPE;
 use crate::group::{Agent, DeviceGroup, GroupError};
 use crate::kit::{KitKey, Split};
 use crate::store::{Change, Store, StoreError};
-use crate::{AuthWitness, Call, DeviceError, DeviceProgram, DeviceSecret, Proven, Prover};
+use crate::{Call, DeviceError, DeviceSecret};
 use crate::{call, secret};
 
 /// The claim's row in the group keyspace, from its preparation until the
@@ -236,7 +237,7 @@ impl Claim {
     }
 
     /// `Homes`' `claim(device, kit, agent)` at `home`, to prove in the
-    /// scope "home" ([`Prover::prove_home`]) with this device's secret
+    /// scope "home" ([`crate::Prover::prove_home`]) with this device's secret
     /// there. Its answer is the agent's id: then [`Claim::claimed`] once
     /// the agent's log shows it. `Claimed` for this held claim means an
     /// answer was lost and the agent may be assigned already: read its
@@ -346,23 +347,6 @@ pub fn work(
         }
     });
     nonce.load(Ordering::Relaxed)
-}
-
-impl Prover {
-    /// [`Prover::prove_auth`] in the scope "home", for `call` of `Homes`'
-    /// `claim` alone; any other method is [`DeviceError::Reserved`].
-    pub fn prove_home(
-        &self,
-        secret: &DeviceSecret,
-        witness: &AuthWitness,
-        call: &Call,
-        program: &DeviceProgram,
-    ) -> Result<Proven, DeviceError> {
-        if call.method != homes::method::CLAIM.0 {
-            return Err(DeviceError::Reserved);
-        }
-        self.prove_in_scope(secret, witness, SCOPE, call, program)
-    }
 }
 
 #[cfg(test)]

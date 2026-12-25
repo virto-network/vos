@@ -50,7 +50,8 @@ use vos_personal::wire::{
 };
 use zeroize::Zeroizing;
 
-use crate::group::{Alarm, Archive, DeviceGroup, GroupError};
+use crate::archive::Archive;
+use crate::group::{Alarm, DeviceGroup, GroupError};
 use crate::light::{Error, Ingest, Light, Queued};
 use crate::route::Route;
 use crate::sealed::{self, Body, OpenError, View};

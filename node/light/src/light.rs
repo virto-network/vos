@@ -32,7 +32,7 @@ use ed25519_dalek::SigningKey;
 use merkle_crdt::{Author, Ingested, Outgoing, Replica, Rows};
 use vos_agent_abi::abi::Failure;
 use vos_agent_abi::abi::cap::Target;
-use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
+use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
 use vos_agent_abi::merge::{Cutoff, Origin};
 use vos_agent_abi::records::{Installed, stored};
 use vos_agent_abi::result::{Outcome, Run, Step, split_output};
@@ -46,15 +46,11 @@ use vos_wire::defaults;
 
 use crate::release::Package;
 use crate::store::{
-    CACHE_BYTES, Operation, Overlay, ScopeStore, Snapshot, Store, StoreError, Written,
+    CACHE_BYTES, LOCAL, Operation, Overlay, ScopeStore, Snapshot, Store, StoreError, Written,
 };
 use crate::sync::{self, Blake2b256, Call, CorruptRow, Held, Kept, Op, Ops, Quarantined};
 
 use merge::{Halt, Installing, Local, Peers};
-
-/// The local agent, the light node's one: its id as the agent program
-/// sees it.
-pub const LOCAL: AgentId = AgentId(1);
 
 /// The most bytes of arguments a call takes: its node, sealed with its
 /// writer's view and `seen` positions, fits one envelope

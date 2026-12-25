@@ -2,7 +2,33 @@
 //! read and the fastest kept, each thread pinned to its core.
 
 use crate::DeviceError;
-use crate::prover::{STACK_BYTES, Threads};
+
+/// A pool thread's stack, in bytes: the prover's nested joins overflowed
+/// rayon's default 2 MiB on a device kernel's proof at blowup 8 on 8
+/// threads, about once in 18 proofs, and never in 24 at this size.
+pub const STACK_BYTES: usize = 16 << 20;
+
+/// How a [`Prover`](crate::Prover)'s pool spreads its work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Threads {
+    /// By core class: the cores this thread may run on, grouped by the
+    /// rate the system states for each (its capacity, else its highest
+    /// clock), each class's rate measured on one of its cores. An even
+    /// split over cores runs at its slowest core's rate times their number,
+    /// so the work goes to the fastest classes whose count times the
+    /// slowest kept rate is greatest: every class, one unpinned thread a
+    /// core, when that is all of them; else one thread pinned to each core
+    /// of the classes kept. One thread a core where the system states no
+    /// classes. On x86's four performance and four efficient cores the even
+    /// split over both is about 1.3 times the performance cores alone; on
+    /// the Fairphone 6 the A720s alone were about 1.2 times the split over
+    /// them and the A520s (measured).
+    Auto,
+    /// This many threads, unpinned.
+    Count(usize),
+    /// One thread a named core, each pinned to its core.
+    Cores(Vec<usize>),
+}
 
 /// Whether `core` is one a thread can be pinned to.
 fn pinnable(core: usize) -> bool {

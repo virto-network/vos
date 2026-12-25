@@ -9,12 +9,12 @@ use vos_personal::wire::{
     AdminClass, Attestation, Effect, KitKind, NewDevice, NewKit, Op, Policy, Signer, Vote,
 };
 
-use super::archive::{Archive, Recovery};
 use super::state::{
     Act, Call, Check, Claim, Course, Known, Made, Named, Own, Passing, Pending, Sent, Set, State,
     Support,
 };
 use super::{Agent, Pairing};
+use crate::archive::{Archive, Recovery};
 use crate::kit::KitKey;
 
 fn device(fill: u8) -> NewDevice {

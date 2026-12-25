@@ -162,7 +162,7 @@ struct Generated {
 }
 
 fn scope() -> merkle_crdt::Scope {
-    merkle_crdt::Scope(vos_light::group::archive::scope_id(
+    merkle_crdt::Scope(vos_light::archive::scope_id(
         &[0; 32],
         &sync::scope_name(INSTANCE),
     ))

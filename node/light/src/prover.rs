@@ -6,42 +6,16 @@
 
 use scale::Encode;
 use vos_agent_abi::abi::cap;
+use vos_homes::wire as homes;
 use vos_wire::credentials::{AuthClaim, OwnerClaim, claim_binding};
 use zeroize::Zeroize;
 
-use crate::kernel::{DeviceProgram, claim_io};
+use crate::kernel::{DeviceProgram, DeviceProof, claim_io};
 use crate::secret::{self, DeviceSecret};
-use crate::threads::thread_pool;
+use crate::threads::{Threads, thread_pool};
 use crate::{AuthWitness, Call, DeviceError, scope};
 
 use vos_pvm_device::MaskRng;
-
-/// A pool thread's stack, in bytes: the prover's nested joins overflowed
-/// rayon's default 2 MiB on a device kernel's proof at blowup 8 on 8
-/// threads, about once in 18 proofs, and never in 24 at this size.
-pub const STACK_BYTES: usize = 16 << 20;
-
-/// How a [`Prover`]'s pool spreads its work.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Threads {
-    /// By core class: the cores this thread may run on, grouped by the
-    /// rate the system states for each (its capacity, else its highest
-    /// clock), each class's rate measured on one of its cores. An even
-    /// split over cores runs at its slowest core's rate times their number,
-    /// so the work goes to the fastest classes whose count times the
-    /// slowest kept rate is greatest: every class, one unpinned thread a
-    /// core, when that is all of them; else one thread pinned to each core
-    /// of the classes kept. One thread a core where the system states no
-    /// classes. On x86's four performance and four efficient cores the even
-    /// split over both is about 1.3 times the performance cores alone; on
-    /// the Fairphone 6 the A720s alone were about 1.2 times the split over
-    /// them and the A520s (measured).
-    Auto,
-    /// This many threads, unpinned.
-    Count(usize),
-    /// One thread a named core, each pinned to its core.
-    Cores(Vec<usize>),
-}
 
 /// A proven call's proof: its device format, the kernel's claim (its
 /// public arguments, the call's binding last) and the proof's bytes, what a
@@ -55,8 +29,8 @@ pub struct Proven {
 
 /// The prover: its thread pool and its masks' source.
 pub struct Prover {
-    pub(crate) pool: rayon::ThreadPool,
-    pub(crate) masks: MaskRng,
+    pool: rayon::ThreadPool,
+    masks: MaskRng,
 }
 
 impl Prover {
@@ -101,13 +75,28 @@ impl Prover {
         call: &Call,
         program: &DeviceProgram,
     ) -> Result<Proven, DeviceError> {
-        if name == crate::home::SCOPE {
+        if name == homes::SCOPE {
             return Err(DeviceError::Reserved);
         }
         self.prove_in_scope(secret, witness, name, call, program)
     }
 
-    pub(crate) fn prove_in_scope(
+    /// [`Prover::prove_auth`] in the scope "home", for `call` of `Homes`'
+    /// `claim` alone; any other method is [`DeviceError::Reserved`].
+    pub fn prove_home(
+        &self,
+        secret: &DeviceSecret,
+        witness: &AuthWitness,
+        call: &Call,
+        program: &DeviceProgram,
+    ) -> Result<Proven, DeviceError> {
+        if call.method != homes::method::CLAIM.0 {
+            return Err(DeviceError::Reserved);
+        }
+        self.prove_in_scope(secret, witness, homes::SCOPE, call, program)
+    }
+
+    fn prove_in_scope(
         &self,
         secret: &DeviceSecret,
         witness: &AuthWitness,
@@ -153,6 +142,27 @@ impl Prover {
         }
         .encode();
         self.prove_stock(program, secret, claim, Vec::new())
+    }
+
+    /// `program`'s kernel run on `arguments`, through its witness input,
+    /// proved under the program's format in this prover's pool. A run that
+    /// does not halt, or needs more rows than the program's shape, is
+    /// [`DeviceError::Program`], its cause the device profile's.
+    pub fn prove_kernel(
+        &self,
+        program: &DeviceProgram,
+        arguments: &[u8],
+    ) -> Result<DeviceProof, DeviceError> {
+        self.pool.install(|| {
+            let (proof, _) = program
+                .prove(arguments, self.masks)
+                .map_err(DeviceError::Program)?;
+            Ok(DeviceProof {
+                format: program.format().number,
+                io: proof.io,
+                proof: program.encode(&proof.proof).ok_or(DeviceError::Prove)?,
+            })
+        })
     }
 
     /// A stock kernel's proof: `program` run on `arguments`, then the
