@@ -18,7 +18,6 @@
 //! scope's nodes and their rows, is one batch, synced: a process killed at
 //! any point leaves the store before the operation or after it.
 
-use std::collections::BTreeMap;
 use std::ops::Bound;
 use std::path::Path;
 use std::sync::Arc;
@@ -28,12 +27,13 @@ use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::records::unstored;
 use vos_agent_abi::{Decode, Encode};
 use vos_exec::{ProgramStore, StateReader, value_window};
-use vos_wire::apply::State;
 
 use crate::group::Archive;
 
+mod overlay;
 mod scope;
 
+pub(crate) use overlay::{Overlay, Written};
 pub use scope::ScopeStore;
 
 /// The number of the store's layout: where its rows live, and how the
@@ -446,7 +446,7 @@ impl ProgramStore for Store {
 /// What one operation writes: the rows it sets or (`None`) deletes, the
 /// programs it installs, and its time and seed.
 pub(crate) struct Operation {
-    pub(crate) rows: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+    pub(crate) rows: Written,
     pub(crate) programs: Vec<Program>,
     pub(crate) time: u64,
     pub(crate) seed: [u8; 32],
@@ -523,26 +523,6 @@ impl StateReader for Snapshot {
             self.scan(prefix, after)
                 .map(|(key, value)| (key, value.len())),
         )
-    }
-}
-
-/// A snapshot under the writes an apply or a replay makes, which its later
-/// reads see.
-pub(crate) struct Applying<'a> {
-    pub(crate) snapshot: &'a Snapshot,
-    pub(crate) written: &'a mut BTreeMap<Vec<u8>, Option<Vec<u8>>>,
-}
-
-impl State for Applying<'_> {
-    fn read(&mut self, key: &[u8]) -> Option<Vec<u8>> {
-        match self.written.get(key) {
-            Some(value) => value.clone(),
-            None => self.snapshot.get(key).expect("a store read"),
-        }
-    }
-
-    fn write(&mut self, key: &[u8], value: Option<&[u8]>) {
-        self.written.insert(key.to_vec(), value.map(<[u8]>::to_vec));
     }
 }
 

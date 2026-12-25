@@ -231,6 +231,23 @@ fn two_devices_exchange_nodes_and_converge() {
     assert!(state.titles.contains(&(2, "settled".into())));
 }
 
+/// Operations met in one batch run each over what the ones before it wrote:
+/// a tag its author added twice keeps its first entry, so it stands when
+/// the author is cut off before the second.
+#[test]
+fn a_batchs_later_runs_read_what_its_earlier_ones_wrote() {
+    let (agent, notes) = (common::agent(), common::notes());
+    let phone = Device::new(agent, NOTES, notes);
+    let laptop = Device::new(agent, NOTES, notes);
+    phone.done("tag", "twice".to_string().encode());
+    phone.done("tag", "twice".to_string().encode());
+    let ingested = laptop.light.ingest(NOTES, phone.push(), None).unwrap();
+    assert_eq!(ingested.nodes.applied.len(), 2);
+    let author = phone.light.author();
+    laptop.light.cut_off(NOTES, author, 1).unwrap();
+    assert_eq!(state(&laptop).tags, ["twice"]);
+}
+
 /// What the agent took leaves the outbox and the push queue together, with
 /// everything before it, whatever is queued; both are as they were after the
 /// store opens again.

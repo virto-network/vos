@@ -25,8 +25,6 @@
 //!   came first differs between devices, and applying both keeps their
 //!   reads alike.
 
-use std::collections::BTreeMap;
-
 use blake2::Blake2b;
 use blake2::digest::Digest;
 use blake2::digest::consts::U32;
@@ -306,23 +304,4 @@ pub fn apply_node<E: From<CorruptRow>>(
         run(event.cid, &origin, op, rows)?;
     }
     Ok(())
-}
-
-/// Rows under a batch's writes, each write also kept in `written`: the
-/// writes the agent program's later runs in the batch read above the
-/// store.
-pub(crate) struct Mirrored<'a> {
-    pub(crate) rows: &'a mut dyn Rows,
-    pub(crate) written: &'a mut BTreeMap<Vec<u8>, Option<Vec<u8>>>,
-}
-
-impl Rows for Mirrored<'_> {
-    fn read(&mut self, key: &[u8]) -> Option<Vec<u8>> {
-        self.rows.read(key)
-    }
-
-    fn write(&mut self, key: &[u8], value: Option<&[u8]>) {
-        self.rows.write(key, value);
-        self.written.insert(key.to_vec(), value.map(<[u8]>::to_vec));
-    }
 }
