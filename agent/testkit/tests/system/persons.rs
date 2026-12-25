@@ -11,7 +11,7 @@ use vos_agent_abi::result::{Outcome, Run};
 use vos_credentials::wire::{
     CONFIRM_MS, CredentialError, ENROLLMENT_PERIOD_MS, Feed, Path, REPLACEMENTS,
 };
-use vos_testkit::World;
+use vos_testkit::{World, answer};
 use vos_testkit::{member, owner};
 
 use crate::{ALICE, BOB, CREDENTIALS, HOME, POLL, error, failed, home, ok, owned};
@@ -72,7 +72,8 @@ fn refusal(run: &Run) -> CredentialError {
 /// A person's devices enroll and revoke each other by their owner proofs
 /// (`light-node.md` §3.8): the registrar registers the first, which
 /// enrolls a second, whose owner digest acts for the person once its own
-/// proof confirms it; the person's limit, then a raised one; the second
+/// proof confirms it, the enrollment and the confirmation made again
+/// answered as done; the person's limit, then a raised one; the second
 /// revokes the first, whose proof then holds no person, and the first is
 /// enrolled again; a registered invitation claimed and revoked; a
 /// registrar's revocation drops a device from its person, and the last
@@ -93,11 +94,24 @@ fn a_persons_devices_enroll_and_revoke_each_other_by_their_owner_proofs() {
     ok(&register(w, 1, 1, 2));
     let first = count(w);
 
-    ok(&enroll(w, 1, 2));
+    let slot = answer::<u32, CredentialError>(&enroll(w, 1, 2).outcome).unwrap();
     assert!(enrolled(w, 2), "its leaf at once");
     assert_eq!(refusal(&enroll(w, 2, 3)), CredentialError::NoPerson);
+    // At its limit, the enrollment made again, before and after the
+    // device confirms it, and the confirmation.
+    let again = |world: &mut World| {
+        let run = enroll(world, 1, 2);
+        assert_eq!(answer::<u32, CredentialError>(&run.outcome), Ok(slot));
+    };
+    again(w);
     ok(&confirm(w, 2));
-    assert_eq!(refusal(&confirm(w, 2)), CredentialError::NoPerson);
+    again(w);
+    ok(&confirm(w, 2));
+    let another = by(w, 2, "confirm_device", member(1));
+    assert_eq!(refusal(&another), CredentialError::NoPerson);
+    let beside = by(w, 1, "enroll_device", (member(2), owner(3)));
+    assert_eq!(refusal(&beside), CredentialError::Limit);
+    assert_eq!(count(w), first + 1);
     assert_eq!(refusal(&enroll(w, 2, 3)), CredentialError::Limit);
     ok(&registrar(w, "limit", (member(2), 3u8)));
     ok(&enroll(w, 2, 3));
@@ -145,7 +159,8 @@ fn a_persons_devices_enroll_and_revoke_each_other_by_their_owner_proofs() {
     ok(&by(w, 8, "enroll_device", (member(20), owner(21))));
     ok(&registrar(w, "enroll", member(21)));
     ok(&register(w, 21, 21, 1));
-    assert_eq!(refusal(&confirm(w, 21)), CredentialError::NoPerson);
+    let named = by(w, 21, "confirm_device", member(20));
+    assert_eq!(refusal(&named), CredentialError::NoPerson);
     ok(&revoke(w, 8, 20));
     assert_eq!(refusal(&revoke(w, 21, 8)), CredentialError::NotYours);
     ok(&revoke(w, 21, 21));
@@ -215,6 +230,7 @@ fn a_persons_device_churn_is_held_to_its_enrollments_of_the_period() {
         if !matches!(run.outcome, Outcome::Done(_)) {
             break refusal(&run);
         }
+        ok(&enrolls(w, device)); // again, which spends none
         assert!(votes(w, device), "a new nullifier");
         admitted += 1;
         retires(w, device);
@@ -306,7 +322,8 @@ fn the_registrar_expels_a_person_whole() {
 /// takes the digest, its confirmation joins it to its own person, and the
 /// naming person's revocation of its device leaves it there. A device
 /// confirms beside its own member digest, so an enrollment that took its
-/// late digest for another member joins it to no person.
+/// late digest for another member joins it to no person, and the first
+/// enrollment made again is no longer answered as done.
 #[test]
 fn an_owner_digest_another_person_named_is_held_a_day_at_most() {
     let mut world = home();
@@ -337,9 +354,14 @@ fn an_owner_digest_another_person_named_is_held_a_day_at_most() {
     // own; the device's late confirmation names its own member digest,
     // which person 1 does not hold, so it joins no person.
     let named = w.now;
-    ok(&by(w, 31, "enroll_device", (member(50), owner(51))));
+    let late = (member(50), owner(51));
+    ok(&by(w, 31, "enroll_device", late));
     w.agent(HOME).at(named + CONFIRM_MS + 1);
+    ok(&by(w, 31, "enroll_device", late));
     ok(&by(w, 1, "enroll_device", (member(52), owner(51))));
+    // Refused as any other at its limit: the device could not confirm it.
+    let again = by(w, 31, "enroll_device", late);
+    assert_eq!(refusal(&again), CredentialError::Limit);
     let confirm = by(w, 51, "confirm_device", member(50));
     assert_eq!(refusal(&confirm), CredentialError::NoPerson);
     let acting = by(w, 51, "revoke_device", member(52));

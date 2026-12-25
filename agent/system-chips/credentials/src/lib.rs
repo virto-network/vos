@@ -46,14 +46,15 @@
 //! another, `enroll_device(member, owner)` under its owner proof, and
 //! revokes any of the person's, `revoke_device(member)`. The digests it
 //! names are its word, so a member or an owner digest any person holds, an
-//! enrolled member and an invited one are refused, and the new owner digest
-//! acts for the person only once its own proof confirms it beside its own
-//! member digest (`confirm_device(member)`): owner digests are public in a ledger's log, and no
-//! person takes another's. A digest awaiting its confirmation is held for
-//! [`CONFIRM_MS`]; past that another enrollment may name it, so no person
-//! keeps another's digest from its own person. No query answers a person;
-//! the registrar and the space's operators, who read its rows and the
-//! calls, link its devices.
+//! enrolled member and an invited one are refused (but for the enrollment
+//! just made, made again), and the new owner digest acts for the person
+//! only once its own proof confirms it beside its own member digest
+//! (`confirm_device(member)`): owner digests are public in a ledger's log,
+//! and no person takes another's. A digest awaiting its confirmation is
+//! held for [`CONFIRM_MS`]; past that another enrollment may name it, so no
+//! person keeps another's digest from its own person. No query answers a
+//! person; the registrar and the space's operators, who read its rows and
+//! the calls, link its devices.
 //!
 //! **A person's enrollments are counted:** its devices of a year
 //! ([`ENROLLMENT_PERIOD_MS`]), those it held as the year began and those
@@ -537,7 +538,10 @@ impl Credentials {
     /// Enroll `member` as a device of the person whose device proved the
     /// caller's owner digest, within the person's limit: its slot. Its
     /// leaf proves at once; `owner`, its owner digest, acts for the person
-    /// once its own proof confirms it (`confirm_device`).
+    /// once its own proof confirms it (`confirm_device`). The same
+    /// enrollment again, by a caller whose answer was lost, answers the
+    /// slot and changes nothing, while `owner` is this person's to confirm:
+    /// past [`CONFIRM_MS`] another enrollment may have named it.
     #[msg(credential = Owner)]
     pub async fn enroll_device(
         &mut self,
@@ -548,6 +552,12 @@ impl Credentials {
         self.founded()?;
         let now = ctx.now();
         let (id, mut person) = self.person_of(ctx.owner())?;
+        if person.devices.contains(&Device { member, owner })
+            && self.names(&owner) == Some(id)
+            && let Some(slot) = self.slots.get(&member)
+        {
+            return Ok(slot);
+        }
         person.roll(now);
         if person.devices.len() >= usize::from(person.limit) {
             return Err(CredentialError::Limit);
@@ -577,9 +587,10 @@ impl Credentials {
     }
 
     /// Confirm the caller's owner digest as its device's, `member` its own
-    /// member digest, named together by an `enroll_device`: from now on it
-    /// acts for the person. An enrollment that named the digest beside
-    /// another member, another person's, is no confirmation's.
+    /// member digest, one device of its person: from now on it acts for the
+    /// person; again, it changes nothing. An enrollment that named the
+    /// digest beside another member, another person's, is no
+    /// confirmation's.
     #[msg(credential = Owner)]
     pub async fn confirm_device(
         &mut self,
@@ -588,9 +599,9 @@ impl Credentials {
     ) -> Result<(), CredentialError> {
         self.founded()?;
         let owner = ctx.owner().ok_or(CredentialError::NoPerson)?;
-        let (id, _) = self.pending.get(&owner).ok_or(CredentialError::NoPerson)?;
-        let person = self.persons.get(&id).expect("a pending digest's person");
-        if !person.devices.contains(&Device { member, owner }) {
+        let id = self.names(&owner).ok_or(CredentialError::NoPerson)?;
+        let device = Device { member, owner };
+        if !self.person(id).devices.contains(&device) {
             return Err(CredentialError::NoPerson);
         }
         self.pending.remove(&owner);
@@ -768,6 +779,13 @@ impl Credentials {
             .and_then(|owner| self.owners.get(&owner))
             .ok_or(CredentialError::NoPerson)?;
         Ok((id, self.persons.get(&id).expect("an owner's person")))
+    }
+
+    /// The person `owner` acts for, or that named it last while it awaits
+    /// its confirmation.
+    fn names(&self, owner: &Digest) -> Option<u32> {
+        let pending = self.pending.get(owner).map(|(id, _)| id);
+        pending.or_else(|| self.owners.get(owner))
     }
 
     /// Refuse a member or an owner digest a person holds.
