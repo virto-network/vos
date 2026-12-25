@@ -7,16 +7,9 @@ use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
 use crate::trace::{
     builder::{FinalizedTrace, TraceBuilder},
-    component::ComponentTrace,
+    component::{ComponentTrace, InteractionTrace},
 };
 use stwo::core::fields::m31::BaseField;
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
-};
 
 impl BuiltInProverComponent for DataWordTableChip {
     const IS_PRODUCER: bool = false;
@@ -61,10 +54,7 @@ impl BuiltInProverComponent for DataWordTableChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         let mut logup = LogupTraceBuilder::new(component_trace.log_size());
         let data: &DataWordLookupElements = lookup_elements.as_ref();
         let address =

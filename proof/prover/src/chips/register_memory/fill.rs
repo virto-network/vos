@@ -6,15 +6,9 @@ use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
 use crate::trace::{
     builder::{FinalizedTrace, TraceBuilder},
-    component::ComponentTrace,
+    component::{ComponentTrace, InteractionTrace},
 };
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::{SimdBackend, m31::LOG_N_LANES},
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
-};
+use stwo::prover::backend::simd::m31::LOG_N_LANES;
 
 /// A single register-level ledger entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,10 +140,7 @@ impl BuiltInProverComponent for RegisterMemoryChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         use stwo::prover::backend::simd::m31::PackedBaseField;
         let log_size = component_trace.log_size();
         let mut logup = LogupTraceBuilder::new(log_size);
@@ -253,8 +244,8 @@ pub fn build_entries_from_side_note(side_note: &crate::side_note::SideNote) -> V
     // No-op for empty traces (no steps ⇒ no closing chip producers
     // ⇒ no consumers needed) and for chip-isolated harnesses that
     // didn't add the closing chip to their component slice (would
-    // emit unbalanced consumers and trip "claimed logup sum is not
-    // zero"). Otherwise `closing_ts > step.timestamp` for every real
+    // emit unbalanced consumers and trip "claimed sums do not
+    // cancel"). Otherwise `closing_ts > step.timestamp` for every real
     // step, so the synthetic entries sort strictly after every real
     // access and the prev_value chain works.
     if side_note.closing_chip_active && !side_note.steps.is_empty() {

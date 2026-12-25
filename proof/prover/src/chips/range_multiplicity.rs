@@ -8,8 +8,8 @@ use crate::{
     lookups::Range256LookupElements,
 };
 
-/// Range multiplicity chip: proves that all byte values (0-255) are valid.
-/// This is the "receiver" side of the range check lookup.
+/// The table of the bytes, a row each: a cell some chip looks up in it is a
+/// byte.
 #[derive(Clone, Copy)]
 pub struct RangeMultiplicity256;
 
@@ -17,7 +17,7 @@ pub struct RangeMultiplicity256;
 /// commits; the main trace holds only their multiplicities.
 #[derive(Debug, Copy, Clone, AirColumn)]
 pub enum Column {
-    /// Multiplicity count for this value.
+    /// How often the chips look the row's byte up.
     #[size = 1]
     Multiplicity,
 }
@@ -25,7 +25,6 @@ pub enum Column {
 #[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
 #[preprocessed_prefix = "range256"]
 pub enum PreprocessedColumn {
-    /// The byte value (preprocessed, known to verifier).
     #[size = 1]
     Value,
 }
@@ -42,15 +41,11 @@ impl BuiltInComponent for RangeMultiplicity256 {
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
         lookup_elements: &Range256LookupElements,
     ) {
-        let value = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Value);
-        let mult = crate::trace::trace_eval!(trace_eval, Column::Multiplicity);
-
-        // Negative multiplicity (receiver side)
-        eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
-            (-mult[0].clone()).into(),
-            &[value[0].clone()],
-        ));
+        let byte = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Value);
+        let [lookups] = crate::trace::trace_eval!(trace_eval, Column::Multiplicity);
+        // The table takes back what the chips add.
+        let taken = E::EF::from(-lookups);
+        eval.add_to_relation(RelationEntry::new(lookup_elements, taken, &byte));
     }
 }
 

@@ -289,4 +289,3 @@ stwo-constraint-framework = { git = "https://github.com/olanod/stwo", rev = "554
 
 serde = { version = "1", features = ["derive"] }
 rayon = "1.10"
-impl-trait-for-tuples = "0.2.2"

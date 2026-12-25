@@ -1,36 +1,35 @@
 //! Diagnostics for a trace that fails to prove: the first failing
 //! constraint, whole or one component at a time.
 
+use stwo::core::channel::Blake2sM31Channel;
+
+use crate::framework::MachineProverComponent;
 use crate::lookups::AllLookupElements;
 use crate::pcs::FsChannel;
 use crate::side_note::SideNote;
-use crate::trace::component::ComponentTrace;
 
-/// Debug: pinpoint the failing constraint when prove fails with
-/// `ConstraintsNotSatisfied`.  Generates the same main + interaction trace
-/// that `prove_with_explicit_components` would, then runs Stwo's
-/// `AssertEvaluator` row-by-row and panics with `row #X, constraint #Y`
-/// at the first mismatch.
+/// Panics at the first row of `components`' traces that breaks a
+/// constraint, naming both (`row #X, constraint #Y`): what a prove refused
+/// with `ConstraintsNotSatisfied` calls for. The relations are drawn from
+/// an empty transcript. Each chip's claimed sum is held to its own rows and
+/// printed; whether the sums cancel is not checked.
 pub fn debug_assert_constraints_explicit(
     side_note: &mut SideNote,
-    components: &[&dyn crate::framework::MachineProverComponent],
+    components: &[&dyn MachineProverComponent],
 ) {
-    let traces: Vec<ComponentTrace> = components
-        .iter()
-        .map(|c| c.generate_component_trace(side_note))
-        .collect();
-
-    let mut lookup_elements = AllLookupElements::default();
-    let channel = &mut stwo::core::channel::Blake2sM31Channel::default();
-    for c in components {
-        c.draw_lookup_elements(&mut lookup_elements, channel.as_ref_channel());
+    let mut channel = Blake2sM31Channel::default();
+    let mut relations = AllLookupElements::default();
+    // In the chips' order: a table counts the lookups of the traces made
+    // before its own.
+    let mut traces = Vec::with_capacity(components.len());
+    for chip in components {
+        chip.draw_lookup_elements(&mut relations, channel.as_ref_channel());
+        traces.push(chip.generate_component_trace(side_note));
     }
-
-    for (i, (c, trace)) in components.iter().zip(traces.iter()).enumerate() {
-        let (interaction_trace, claimed_sum) =
-            c.generate_interaction_trace(trace, side_note, &lookup_elements);
-        eprintln!("  [{i}] asserting constraints (claimed_sum={claimed_sum:?})…");
-        c.debug_assert_constraints(trace, &interaction_trace, &lookup_elements, claimed_sum);
-        eprintln!("  [{i}] all constraints OK");
+    for (position, (chip, trace)) in components.iter().zip(&traces).enumerate() {
+        let (fractions, sum) = chip.generate_interaction_trace(trace, side_note, &relations);
+        eprintln!("  [{position}] asserting constraints (claimed_sum={sum:?})…");
+        chip.debug_assert_constraints(trace, &fractions, &relations, sum);
+        eprintln!("  [{position}] all constraints OK");
     }
 }

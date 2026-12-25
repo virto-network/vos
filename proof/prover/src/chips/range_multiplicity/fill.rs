@@ -6,18 +6,12 @@ use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
 use crate::trace::{
     builder::{FinalizedTrace, TraceBuilder},
-    component::ComponentTrace,
+    component::{ComponentTrace, InteractionTrace},
 };
 use stwo::core::fields::m31::BaseField;
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
-};
 
-const RANGE_LOG_SIZE: u32 = 8; // 256 rows, one per byte value
+/// A row a byte.
+const RANGE_LOG_SIZE: u32 = u8::BITS;
 
 impl BuiltInProverComponent for RangeMultiplicity256 {
     const IS_PRODUCER: bool = false;
@@ -25,12 +19,10 @@ impl BuiltInProverComponent for RangeMultiplicity256 {
     fn generate_preprocessed_trace(&self, log_size: u32, _side_note: &SideNote) -> FinalizedTrace {
         let log_size = super::super::table_log_size(RANGE_LOG_SIZE, log_size);
         let mut trace = TraceBuilder::<PreprocessedColumn>::new(log_size);
-        let num_rows = trace.num_rows();
-
-        for row in 0..num_rows {
-            trace.fill_columns(row, (row % 256) as u8, PreprocessedColumn::Value);
+        // A trace past the bytes begins them again, for no lookup.
+        for row in 0..trace.num_rows() {
+            trace.fill_columns(row, row as u8, PreprocessedColumn::Value);
         }
-
         trace.finalize_bit_reversed()
     }
 
@@ -41,17 +33,9 @@ impl BuiltInProverComponent for RangeMultiplicity256 {
     ) -> FinalizedTrace {
         let log_size = super::super::table_log_size(RANGE_LOG_SIZE, min_log_size);
         let mut trace = TraceBuilder::<Column>::new(log_size);
-        let num_rows = trace.num_rows();
-
-        for row in 0..num_rows {
-            let mult = if row < 256 {
-                side_note.range256_counts[row]
-            } else {
-                0
-            };
-            trace.fill_columns(row, BaseField::from(mult), Column::Multiplicity);
+        for (row, &lookups) in side_note.range256_counts.iter().enumerate() {
+            trace.fill_columns(row, BaseField::from(lookups), Column::Multiplicity);
         }
-
         trace.finalize_bit_reversed()
     }
 
@@ -60,30 +44,13 @@ impl BuiltInProverComponent for RangeMultiplicity256 {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-
-        let range256: &Range256LookupElements = lookup_elements.as_ref();
-        let value =
+    ) -> InteractionTrace {
+        let bytes: &Range256LookupElements = lookup_elements.as_ref();
+        let byte =
             crate::trace::preprocessed_base_column!(component_trace, PreprocessedColumn::Value);
-        let mult = crate::trace::original_base_column!(component_trace, Column::Multiplicity);
-
-        // Negative contribution: this is the "receiver" side
-        logup.add_to_relation_with(
-            range256,
-            [mult[0].clone()],
-            |[m]| {
-                // Negate: the multiplicity chip provides the values, so it subtracts
-                let neg: stwo::prover::backend::simd::qm31::PackedSecureField = (-m).into();
-                neg
-            },
-            &[value[0].clone()],
-        );
-
+        let lookups = crate::trace::original_base_column!(component_trace, Column::Multiplicity);
+        let mut logup = LogupTraceBuilder::new(component_trace.log_size());
+        logup.add_to_relation_with(bytes, lookups, |[lookups]| (-lookups).into(), &byte);
         logup.finalize()
     }
 }

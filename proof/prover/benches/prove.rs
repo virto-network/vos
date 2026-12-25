@@ -1,4 +1,4 @@
-//! Proving benchmarks at various trace sizes, comparable to Nexus prover-benches.
+//! Proving benchmarks at various trace sizes.
 //!
 //! These are measurement harnesses, not correctness tests — the real ALU/memory
 //! semantics are covered by the functional tests (`isa`: `alu`, `memory`, …), so

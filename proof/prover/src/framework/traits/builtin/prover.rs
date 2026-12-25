@@ -1,18 +1,11 @@
 //! The chips' prover trait, `BuiltInProverComponent`: a chip's traces.
 
 use super::*;
-use crate::trace::{builder::FinalizedTrace, component::ComponentTrace};
-use crate::{lookups::AllLookupElements, side_note::SideNote};
-use stwo::{
-    core::{
-        ColumnVec,
-        fields::{m31::BaseField, qm31::SecureField},
-    },
-    prover::{
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
+use crate::trace::{
+    builder::FinalizedTrace,
+    component::{ComponentTrace, InteractionTrace},
 };
+use crate::{lookups::AllLookupElements, side_note::SideNote};
 
 /// Prover-side extension of `BuiltInComponent`: trace materialisation.
 /// Behind the `prover` feature gate; the verifier never invokes these.
@@ -70,8 +63,5 @@ pub trait BuiltInProverComponent: BuiltInComponent {
         component_trace: &ComponentTrace,
         side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    );
+    ) -> InteractionTrace;
 }

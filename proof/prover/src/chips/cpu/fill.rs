@@ -4,14 +4,9 @@ use super::*;
 use crate::framework::BuiltInProverComponent;
 use crate::lookups::AllLookupElements;
 use crate::side_note::SideNote;
-use crate::trace::{builder::FinalizedTrace, component::ComponentTrace};
-use stwo::core::fields::m31::BaseField;
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
+use crate::trace::{
+    builder::FinalizedTrace,
+    component::{ComponentTrace, InteractionTrace},
 };
 
 impl BuiltInProverComponent for CpuChip {
@@ -28,10 +23,7 @@ impl BuiltInProverComponent for CpuChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         interaction::generate_interaction_trace(component_trace, lookup_elements)
     }
 }

@@ -5,15 +5,12 @@
 
 use num_traits::Zero;
 use rayon::prelude::*;
-use stwo::core::ColumnVec;
 use stwo::core::fields::FieldExpOps;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::utils::{bit_reverse_index, coset_index_to_circle_domain_index};
 use stwo::prover::backend::simd::SimdBackend;
 use stwo::prover::backend::simd::column::BaseColumn;
-use stwo::prover::poly::BitReversedOrder;
-use stwo::prover::poly::circle::CircleEvaluation;
 use stwo_constraint_framework::PREPROCESSED_TRACE_IDX;
 
 use crate::chip_idx;
@@ -25,9 +22,7 @@ use crate::prove::{
 };
 use crate::side_note::SideNote;
 use crate::trace::component::ComponentTrace;
-
-/// Columns as Stwo's evaluations, in bit-reversed order.
-pub type Evaluations = ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>;
+pub use crate::trace::component::Evaluations;
 
 /// A run's chips, traced, in a chip set's order: what the masked prover
 /// commits.

@@ -21,6 +21,7 @@ pub(super) mod signs;
 use alloc::vec::Vec;
 use core::ops::Add;
 
+use stwo::core::channel::Channel;
 use stwo_constraint_framework::EvalAtRow;
 
 use crate::chips::cpu::columns::Column;
@@ -45,8 +46,6 @@ macro_rules! lookups {
             $(pub $field: $relation,)*
         }
 
-        impl crate::lookups::private::Sealed for Lookups {}
-
         impl ComponentLookupElements for Lookups {
             fn dummy() -> Self {
                 Self { $($field: <$relation as ComponentLookupElements>::dummy(),)* }
@@ -56,10 +55,7 @@ macro_rules! lookups {
                 Self { $($field: <$relation as ComponentLookupElements>::get(lookup_elements),)* }
             }
 
-            fn draw(
-                lookup_elements: &mut AllLookupElements,
-                channel: &mut impl stwo::core::channel::Channel,
-            ) {
+            fn draw(lookup_elements: &mut AllLookupElements, channel: &mut impl Channel) {
                 $(<$relation as ComponentLookupElements>::draw(lookup_elements, channel);)*
             }
         }

@@ -617,17 +617,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "impl-trait-for-tuples"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0eb5a3343abf848c0984fe4604b2b105da9539376e24fc0a3b0007411ae4fd9"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.118",
-]
-
-[[package]]
 name = "indexmap"
 version = "2.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1393,7 +1382,6 @@ dependencies = [
 name = "vos-pvm-prover"
 version = "0.1.0"
 dependencies = [
- "impl-trait-for-tuples",
  "num-traits",
  "rayon",
  "serde",

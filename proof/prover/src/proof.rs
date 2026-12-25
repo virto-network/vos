@@ -4,6 +4,7 @@
 //! can reach them without pulling in the prover stack.
 
 use alloc::vec::Vec;
+use num_traits::Zero;
 use serde::{Deserialize, Serialize};
 use stwo::core::{fields::qm31::SecureField, pcs::PcsConfig};
 
@@ -40,6 +41,19 @@ pub fn check_continuity(proofs: &[Proof]) -> Result<(), stwo::core::verifier::Ve
         )),
         None => Ok(()),
     }
+}
+
+/// Refuses claimed sums that do not cancel: some chip enters a relation
+/// more often than the others leave it.
+pub(crate) fn check_balance(
+    claimed_sums: &[SecureField],
+) -> Result<(), stwo::core::verifier::VerificationError> {
+    if claimed_sums.iter().sum::<SecureField>().is_zero() {
+        return Ok(());
+    }
+    Err(stwo::core::verifier::VerificationError::InvalidStructure(
+        "the claimed sums do not cancel".into(),
+    ))
 }
 
 /// Exact number of commitment trees in this generation of the Stwo proof:
@@ -150,3 +164,19 @@ pub fn proof_format(proof: &Proof) -> Result<&'static Format, Malformed> {
 mod query_replay_tests;
 #[cfg(test)]
 mod transcript_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claimed_sums_that_do_not_cancel_are_refused() {
+        let sum = |value| SecureField::from_u32_unchecked(value, 3, 5, 7);
+        assert!(check_balance(&[]).is_ok());
+        assert!(check_balance(&[sum(1), sum(2), -(sum(1) + sum(2))]).is_ok());
+        for sums in [&[sum(1)][..], &[sum(1), sum(1)], &[sum(2), -sum(1)]] {
+            let refusal = check_balance(sums).unwrap_err().to_string();
+            assert!(refusal.contains("do not cancel"), "{refusal}");
+        }
+    }
+}

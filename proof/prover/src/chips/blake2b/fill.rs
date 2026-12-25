@@ -6,23 +6,14 @@ use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
 use crate::trace::{
     builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, FinalizedColumn},
+    component::{ComponentTrace, FinalizedColumn, InteractionTrace},
 };
 use compression::{
     add_compression_interaction_core, build_compression_rows, fill_compression_trace,
     fill_schedule_preprocessed,
 };
 use stwo::core::fields::m31::BaseField;
-use stwo::{
-    core::{ColumnVec, fields::qm31::SecureField},
-    prover::{
-        backend::simd::{
-            SimdBackend,
-            m31::{LOG_N_LANES, PackedBaseField},
-        },
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
-};
+use stwo::prover::backend::simd::m31::{LOG_N_LANES, PackedBaseField};
 use trace::GRow;
 
 /// Fill the ECALL memory-binding columns — `Blake2bChip`'s exclusive width
@@ -89,10 +80,7 @@ impl BuiltInProverComponent for Blake2bChip {
         component_trace: &ComponentTrace,
         _side_note: &SideNote,
         lookup_elements: &AllLookupElements,
-    ) -> (
-        ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-        SecureField,
-    ) {
+    ) -> InteractionTrace {
         let log_size = component_trace.log_size();
         let mut logup = LogupTraceBuilder::new(log_size);
 

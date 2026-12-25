@@ -5,20 +5,14 @@
 //! corresponding `logup.add_to_relation_with` here.  Multiplicities
 //! and tuple shapes must match the constraint side byte-for-byte —
 //! if the two diverge, the per-component logup sum is non-zero and
-//! verification fails with "claimed logup sum is not zero".
+//! verification fails with "claimed sums do not cancel".
 //!
 //! Adding a new lookup means: add the verifier-side emission in
 //! cpu/constraints/, then add the prover-side emission here, then run
 //! the minimum sweep (CONSTRAINTS.md rule 6).
 
 use num_traits::One;
-use stwo::{
-    core::{ColumnVec, fields::m31::BaseField, fields::qm31::SecureField},
-    prover::{
-        backend::simd::SimdBackend,
-        poly::{BitReversedOrder, circle::CircleEvaluation},
-    },
-};
+use stwo::core::fields::m31::BaseField;
 
 use crate::core::step::WORD_SIZE;
 use crate::lookups::{
@@ -29,7 +23,7 @@ use crate::lookups::{
     PowerOfTwoLookupElements, ProgramExecutionLookupElements, ProgramMemoryLookupElements,
     Range256LookupElements, RegisterMemoryLookupElements, WitnessCallLookupElements,
 };
-use crate::trace::component::ComponentTrace;
+use crate::trace::component::{ComponentTrace, InteractionTrace};
 
 use super::columns::{Column, RowTrace};
 
@@ -45,10 +39,7 @@ mod signs;
 pub(super) fn generate_interaction_trace(
     component_trace: &ComponentTrace,
     lookup_elements: &AllLookupElements,
-) -> (
-    ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-    SecureField,
-) {
+) -> InteractionTrace {
     interaction_trace(component_trace, lookup_elements, u128::MAX)
 }
 
@@ -58,10 +49,7 @@ pub(super) fn interaction_trace(
     component_trace: &ComponentTrace,
     lookup_elements: &AllLookupElements,
     kept: u128,
-) -> (
-    ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>,
-    SecureField,
-) {
+) -> InteractionTrace {
     let mut logup = LogupTraceBuilder::new(component_trace.log_size()).keeping(kept);
     let row = &RowTrace::new(component_trace);
     // The fractions in the AIR's order.

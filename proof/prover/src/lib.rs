@@ -1,9 +1,9 @@
 //! # vos-pvm-prover: the segment AIR
 //!
 //! A STARK proving system for the **PVM** instruction set of the Polkadot
-//! Virtual Machine, over Stwo's Circle-STARK on M31. Adapted from the
-//! Nexus zkVM, retargeted at the PVM through the `vos_pvm` interpreter and
-//! its ECALL host calls.
+//! Virtual Machine, over Stwo's Circle-STARK on M31. The `vos_pvm`
+//! interpreter runs the program, its ECALL host calls included, and the run
+//! is what the chips' traces hold.
 //!
 //! ## What it proves
 //!

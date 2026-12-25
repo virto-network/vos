@@ -3,10 +3,8 @@
 //! from the slice. No boundary binding and no timestamp check: the slice has
 //! no stable component positions, and such proofs cross no trust boundary.
 
-use num_traits::Zero;
 use stwo::core::{
     air::Component,
-    fields::qm31::SecureField,
     pcs::{CommitmentSchemeVerifier, PcsConfig},
     verifier::VerificationError,
 };
@@ -121,12 +119,7 @@ where
         commitment_scheme,
     )?;
 
-    // Verify logup sum = 0
-    if proof.claimed_sums.iter().sum::<SecureField>() != SecureField::zero() {
-        return Err(VerificationError::InvalidStructure(
-            "claimed logup sum is not zero".to_string(),
-        ));
-    }
+    crate::proof::check_balance(&proof.claimed_sums)?;
 
     let sampled_queries = crate::proof::expected_fiat_shamir_query_count::<MC>(
         verifier_channel,
@@ -141,9 +134,9 @@ where
         ));
     }
 
-    let components_ref: Vec<&dyn Component> = verifier_components.iter().map(|c| &**c).collect();
+    let chips: Vec<&dyn Component> = verifier_components.iter().map(AsRef::as_ref).collect();
     let stark = MC::from_any(proof.stark_proof).expect("the channel checked above");
-    stwo::core::verifier::verify(&components_ref, verifier_channel, commitment_scheme, stark)
+    stwo::core::verifier::verify(&chips, verifier_channel, commitment_scheme, stark)
 }
 
 fn verify_preprocessed_trace<MC: PcsStack>(
@@ -163,14 +156,12 @@ where
     }
     // The prover-trait components the prover used, whose preprocessed
     // traces are generated again and committed.
-    let preprocessed_expected =
-        crate::prove::preprocessed_root::<MC>(side_note, components, log_sizes, *config);
-    let preprocessed = proof.commitments[PREPROCESSED_TRACE_IDX];
-    if preprocessed_expected != preprocessed {
-        Err(VerificationError::InvalidStructure(format!(
-            "invalid commitment to preprocessed trace: expected {preprocessed_expected}, got {preprocessed}"
-        )))
-    } else {
-        Ok(())
+    let root = crate::prove::preprocessed_root::<MC>(side_note, components, log_sizes, *config);
+    let committed = proof.commitments[PREPROCESSED_TRACE_IDX];
+    if committed != root {
+        return Err(VerificationError::InvalidStructure(format!(
+            "the proof's preprocessed columns are {committed}, the program's {root}"
+        )));
     }
+    Ok(())
 }

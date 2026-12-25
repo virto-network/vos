@@ -1,14 +1,12 @@
-use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
-use stwo::{
-    core::fields::m31::BaseField,
-    prover::backend::simd::{SimdBackend, column::BaseColumn, m31::LOG_N_LANES},
+//! What fills a trace: its height, its values' limbs and its rows' order.
+
+use rayon::iter::{IntoParallelIterator, ParallelIterator};
+use stwo::core::fields::m31::BaseField;
+use stwo::core::utils::coset_order_to_circle_domain_order;
+use stwo::prover::backend::{
+    ColumnOps,
+    simd::{SimdBackend, column::BaseColumn, m31::LOG_N_LANES},
 };
-
-pub use stwo::prover::backend::ColumnOps;
-
-use crate::core::step::WORD_SIZE;
-
-use super::utils_external::coset_order_to_circle_domain_order;
 
 /// The least `log_size` that covers `num_entries` real rows and is at least
 /// `LOG_N_LANES` (the SIMD pack width): every chip with a dynamically sized
@@ -21,105 +19,69 @@ pub fn ceil_log2_at_least_lanes(num_entries: usize) -> u32 {
         .max(LOG_N_LANES)
 }
 
-/// Trait for BaseField representation.
-pub trait IntoBaseFields<const N: usize> {
-    fn into_base_fields(self) -> [BaseField; N];
+/// What one cell holds as it is.
+trait Limb: Copy {
+    fn limb(self) -> BaseField;
 }
 
-impl IntoBaseFields<1> for bool {
-    fn into_base_fields(self) -> [BaseField; 1] {
-        [BaseField::from(self as u32)]
-    }
-}
-
-impl IntoBaseFields<1> for u8 {
-    fn into_base_fields(self) -> [BaseField; 1] {
-        [BaseField::from(self as u32)]
-    }
-}
-
-impl<const N: usize> IntoBaseFields<N> for [bool; N] {
-    fn into_base_fields(self) -> [BaseField; N] {
-        std::array::from_fn(|i| BaseField::from(self[i] as u32))
-    }
-}
-
-impl<const N: usize> IntoBaseFields<N> for [u8; N] {
-    fn into_base_fields(self) -> [BaseField; N] {
-        std::array::from_fn(|i| BaseField::from(self[i] as u32))
-    }
-}
-
-impl<const N: usize> IntoBaseFields<N> for [u16; N] {
-    fn into_base_fields(self) -> [BaseField; N] {
-        std::array::from_fn(|i| BaseField::from(self[i] as u32))
-    }
-}
-
-impl<const N: usize> IntoBaseFields<N> for [BaseField; N] {
-    fn into_base_fields(self) -> [BaseField; N] {
+impl Limb for BaseField {
+    fn limb(self) -> BaseField {
         self
     }
 }
 
-impl IntoBaseFields<1> for BaseField {
-    fn into_base_fields(self) -> [BaseField; 1] {
-        [self]
+/// Integers below the field's modulus.
+macro_rules! limb {
+    ($($integer:ty),*) => {
+        $(impl Limb for $integer {
+            fn limb(self) -> BaseField {
+                BaseField::from(u32::from(self))
+            }
+        })*
+    };
+}
+limb!(bool, u8, u16);
+
+/// A value as the `N` cells it takes in a row: what one cell holds, as many
+/// of them, or a wider integer's bytes, the least significant first.
+#[allow(private_bounds)]
+pub trait Limbs<const N: usize> {
+    fn limbs(self) -> [BaseField; N];
+}
+
+impl<T: Limb> Limbs<1> for T {
+    fn limbs(self) -> [BaseField; 1] {
+        [self.limb()]
     }
 }
 
-/// 64-bit value as 8 × 8-bit limbs (little-endian).
-pub type Word64 = [u8; WORD_SIZE];
-
-impl IntoBaseFields<WORD_SIZE> for u64 {
-    fn into_base_fields(self) -> [BaseField; WORD_SIZE] {
-        let bytes = self.to_le_bytes();
-        std::array::from_fn(|i| BaseField::from(bytes[i] as u32))
+impl<T: Limb, const N: usize> Limbs<N> for [T; N] {
+    fn limbs(self) -> [BaseField; N] {
+        self.map(T::limb)
     }
 }
 
-/// 32-bit value as 4 × 8-bit limbs for addresses.
-impl IntoBaseFields<4> for u32 {
-    fn into_base_fields(self) -> [BaseField; 4] {
-        let bytes = self.to_le_bytes();
-        std::array::from_fn(|i| BaseField::from(bytes[i] as u32))
+impl Limbs<4> for u32 {
+    fn limbs(self) -> [BaseField; 4] {
+        self.to_le_bytes().limbs()
     }
 }
 
-/// Trait for reading BaseFields back to values.
-pub trait FromBaseFields<const N: usize> {
-    fn from_base_fields(elms: [BaseField; N]) -> Self;
-}
-
-impl FromBaseFields<WORD_SIZE> for Word64 {
-    fn from_base_fields(elms: [BaseField; WORD_SIZE]) -> Self {
-        let mut ret = Word64::default();
-        for (i, b) in elms.iter().enumerate() {
-            let read = b.0;
-            assert!(read < 256, "invalid byte value");
-            ret[i] = read as u8;
-        }
-        ret
+impl Limbs<8> for u64 {
+    fn limbs(self) -> [BaseField; 8] {
+        self.to_le_bytes().limbs()
     }
 }
 
-impl FromBaseFields<WORD_SIZE> for u64 {
-    fn from_base_fields(elms: [BaseField; WORD_SIZE]) -> Self {
-        let bytes = Word64::from_base_fields(elms);
-        u64::from_le_bytes(bytes)
-    }
-}
-
+/// The columns whose cells `columns` give by row, as Stwo commits them: a
+/// row's place is the trace coset's in the circle domain, bit-reversed.
 pub fn finalize_columns(columns: Vec<Vec<BaseField>>) -> Vec<BaseColumn> {
-    let mut ret = Vec::with_capacity(columns.len());
     columns
         .into_par_iter()
-        .map(|col| {
-            let eval = coset_order_to_circle_domain_order(col.as_slice());
-            let mut base_column = BaseColumn::from_iter(eval);
-            <SimdBackend as ColumnOps<BaseField>>::bit_reverse_column(&mut base_column);
-            base_column
+        .map(|rows| {
+            let mut column = BaseColumn::from_iter(coset_order_to_circle_domain_order(&rows));
+            <SimdBackend as ColumnOps<BaseField>>::bit_reverse_column(&mut column);
+            column
         })
-        .collect_into_vec(&mut ret);
-    ret
+        .collect()
 }

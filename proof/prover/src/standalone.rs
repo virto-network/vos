@@ -19,7 +19,6 @@
 //! binding; the query count; then Stwo's verifier.
 
 use alloc::{boxed::Box, format, string::ToString, vec::Vec};
-use num_traits::Zero;
 use stwo::core::{
     air::Component,
     fields::qm31::SecureField,
@@ -280,11 +279,7 @@ fn verify_on<MC: PcsStack>(
         },
     )?;
 
-    if proof.claimed_sums.iter().sum::<SecureField>() != SecureField::zero() {
-        return Err(VerificationError::InvalidStructure(
-            "claimed logup sum is not zero".to_string(),
-        ));
-    }
+    crate::proof::check_balance(&proof.claimed_sums)?;
 
     // Boundary public-input binding: each boundary chip's claimed sum must
     // equal the value recomputed from the proof's public boundary states
