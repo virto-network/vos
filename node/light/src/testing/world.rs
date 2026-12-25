@@ -165,8 +165,12 @@ enum Fate {
     /// Answered as taken, never applied: the operators answer a call and
     /// never log it.
     Forge,
+    /// Taken, and answered as taken at the index after its own.
+    Misplace,
     /// Answered with the agent's refusal, made up on the route.
     Refuse(vos_personal::wire::PersonalError),
+    /// Taken, and answered so.
+    Deny(vos_personal::wire::PersonalError),
 }
 
 /// The device's clock, in milliseconds: the world runs on it, offset.
@@ -344,9 +348,15 @@ pub struct State {
     /// The next call each phone asks of a step, answered as taken and never
     /// applied ([`World::forge`]).
     forging: HashMap<u8, Step>,
+    /// The next call each phone asks of a step, answered as logged one entry
+    /// after its own ([`World::misplace`]).
+    misplacing: HashMap<u8, Step>,
     /// Each phone's requests of a step the route answers with a refusal of
     /// the agent's it made up, and how many more ([`World::refuse`]).
     made_up: HashMap<u8, (Step, vos_personal::wire::PersonalError, usize)>,
+    /// The next call each phone asks of a step, taken and answered with a
+    /// refusal of the agent's the route made up ([`World::deny`]).
+    denying: HashMap<u8, (Step, vos_personal::wire::PersonalError)>,
     /// Each phone whose reads of the control log a route forks, by the
     /// operation it logs again ([`World::relog`]).
     relogs: HashMap<u8, u64>,
@@ -754,6 +764,12 @@ impl World {
         self.state.lock().unwrap().forging.insert(tag, step);
     }
 
+    /// The next call of `step` the phone tagged `tag` makes is taken, and
+    /// answered as logged at the index after the one the log holds it at.
+    pub fn misplace(&self, tag: u8, step: Step) {
+        self.state.lock().unwrap().misplacing.insert(tag, step);
+    }
+
     /// The phone tagged `tag`'s next `times` requests of `step` answered by
     /// the route with `refusal`, as if the agent refused them, never taken:
     /// a gateway forging an answer nobody signs.
@@ -769,6 +785,16 @@ impl World {
             .unwrap()
             .made_up
             .insert(tag, (step, refusal, times));
+    }
+
+    /// The phone tagged `tag`'s next call of `step` taken, and answered by
+    /// the route with `refusal`, as if the agent refused it.
+    pub fn deny(&self, tag: u8, step: Step, refusal: vos_personal::wire::PersonalError) {
+        self.state
+            .lock()
+            .unwrap()
+            .denying
+            .insert(tag, (step, refusal));
     }
 
     /// The phone tagged `tag`'s reads of the control log and of the
@@ -866,6 +892,16 @@ impl World {
         if state.forging.get(&tag) == Some(&step) {
             state.forging.remove(&tag);
             return Fate::Forge;
+        }
+        if state.misplacing.get(&tag) == Some(&step) {
+            state.misplacing.remove(&tag);
+            return Fate::Misplace;
+        }
+        if let Some((denied, refusal)) = state.denying.get(&tag).copied()
+            && denied == step
+        {
+            state.denying.remove(&tag);
+            return Fate::Deny(refusal);
         }
         if let Some((refused, refusal, times)) = state.made_up.get_mut(&tag)
             && *refused == step
@@ -1121,16 +1157,47 @@ impl World {
         let next = vos_personal::wire::Overview::decode_exact(&overview)
             .expect("an overview")
             .next;
-        let recorded = vos_personal::wire::Recorded {
-            at: now,
-            index: next,
+        let outcome = if call.method == personal::COMMIT {
+            done(vos_personal::wire::Candidacy {
+                at: now,
+                index: next,
+                set: Vec::new(),
+            })
+        } else {
+            done(vos_personal::wire::Recorded {
+                at: now,
+                index: next,
+            })
         };
-        Response::Ran {
-            outcome: done(recorded),
-            at: 1,
-        }
-        .encode()
+        Response::Ran { outcome, at: 1 }.encode()
     }
+}
+
+/// `answer`, a `Recorded` or a `Candidacy`, its index one more.
+fn misplaced(answer: &[u8]) -> Vec<u8> {
+    let Some(Response::Ran { outcome, at }) = Response::decode_exact(answer) else {
+        panic!("a call taken");
+    };
+    let Outcome::Done(mut reply) = outcome else {
+        panic!("a call done");
+    };
+    // Both start with the batch time and the index.
+    let index = u64::from_le_bytes(reply[8..16].try_into().unwrap()) + 1;
+    reply[8..16].copy_from_slice(&index.to_le_bytes());
+    let outcome = Outcome::Done(reply);
+    Response::Ran { outcome, at }.encode()
+}
+
+/// The answer of an agent that refused a call with `refusal`.
+fn refused(refusal: vos_personal::wire::PersonalError) -> Vec<u8> {
+    Response::Ran {
+        outcome: Outcome::Failed {
+            code: vos_agent_abi::abi::Failure::Handler,
+            detail: refusal.encode(),
+        },
+        at: 1,
+    }
+    .encode()
 }
 
 fn done(reply: impl Encode) -> Outcome {
@@ -1495,23 +1562,18 @@ impl ssh::Connection for Connection {
         }
         let answer = match fate {
             Fate::Forge => self.world.forged(body),
-            Fate::Refuse(refusal) => Response::Ran {
-                outcome: Outcome::Failed {
-                    code: vos_agent_abi::abi::Failure::Handler,
-                    detail: refusal.encode(),
-                },
-                at: 1,
-            }
-            .encode(),
+            Fate::Refuse(refusal) => refused(refusal),
             _ => match self.world.forked(self.tag, kind, body) {
                 Some(forked) => forked,
                 None => self.world.answer(kind, body, self.index),
             },
         };
-        if matches!(fate, Fate::TakeAndDrop) {
-            return Answer::Cut;
+        match fate {
+            Fate::TakeAndDrop => Answer::Cut,
+            Fate::Misplace => Answer::Body(misplaced(&answer)),
+            Fate::Deny(refusal) => Answer::Body(refused(refusal)),
+            _ => Answer::Body(answer),
         }
-        Answer::Body(answer)
     }
 }
 

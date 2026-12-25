@@ -11,15 +11,16 @@ use vos_personal::wire::{
     Recorded, RecoveryView, method,
 };
 
+use super::kit::head;
 use super::link::{Key, Signer, answer};
 use super::prompts::{entered_kit, new_kit, secret};
-use super::set::{call_placed, evidence};
+use super::set::{call_placed, post_logged};
 use super::state::Restoring;
 use super::{
-    Claim, Claimed, Error, Held, Host, PERSONAL, Personal, Posted, Prompts, answered, failed,
-    logged,
+    Claim, Claimed, Error, Held, Host, PERSONAL, Personal, Posted, Prompts, answered, evidenced,
+    failed, logged,
 };
-use crate::group::{Agent as GroupAgent, DeviceGroup, Restored};
+use crate::group::{Agent as GroupAgent, DeviceGroup, Evidence, Restored};
 use crate::job::{Control as _, Read};
 use crate::personal::{Link as _, recover};
 use crate::route::Purpose;
@@ -139,23 +140,7 @@ impl<H: Host> Personal<H> {
         if entries.is_empty() && restoring.signed.is_some() {
             entries = logged(&mut link, 0)?;
         }
-        let taken = entries.iter().find_map(|(index, entry)| match &entry.body {
-            Body::Operation { call, matures, .. }
-                if call.method == method::RESTORE.0
-                    && unplaced(&call.arguments) == Some(&restoring.arguments[..]) =>
-            {
-                Some((
-                    Posted {
-                        index: *index,
-                        at: entry.at,
-                    },
-                    *matures,
-                ))
-            }
-            _ => None,
-        });
-        let matures = taken.as_ref().map(|(_, matures)| *matures);
-        let taken = taken.map(|(posted, _)| posted);
+        let taken = opened(&entries, &restoring.arguments);
         let (posted, message, signature) = match (taken, &restoring.signed) {
             (Some(posted), Some((message, signature))) => (posted, message.clone(), *signature),
             _ => {
@@ -170,13 +155,23 @@ impl<H: Host> Personal<H> {
                     self.keep(&held.light, &held.state)
                         .map_err(|error| error.to_string())
                 };
-                // Placed at the log's head as the agent answers it.
+                // Placed at the head of a log that does not hold it: a
+                // signature takes the last one's place, which a refusal the
+                // route made up may have been the log's.
                 let called = call_placed(
                     &mut link,
                     &mut Key::Lent(&mut kit_signer, &sign),
                     method::RESTORE,
                     &restoring.arguments,
-                    &mut |link| super::kit::overview_head(link),
+                    &mut |link| {
+                        let entries = logged(link, 0)?;
+                        if opened(&entries, &restoring.arguments).is_some() {
+                            return Err(Error::Unreachable(
+                                "the agent's log holds the restore it refused".into(),
+                            ));
+                        }
+                        Ok(head(&entries))
+                    },
                     &mut hold,
                 )?;
                 let recorded = answer::<Recorded>(&called.outcome)
@@ -189,34 +184,27 @@ impl<H: Host> Personal<H> {
                 (posted, called.message, called.signature)
             }
         };
-        let evidenced = entries.iter().any(|(_, entry)| {
-            matches!(&entry.body, Body::Evidence { index, .. } if *index == posted.index)
-        });
-        if let (false, Some(r2)) = (evidenced, restoring.r2) {
-            evidence(
-                &mut link,
-                posted.index,
-                (&message, &signature),
-                Attached {
+        // `R2` is kept until the log holds it.
+        if !evidenced(&entries, posted.index) {
+            let evidence = Evidence {
+                index: posted.index,
+                message,
+                signature,
+                attached: Attached {
                     welcome: None,
-                    r2: Some(r2),
+                    r2: restoring.r2,
                 },
-            )?;
+            };
+            entries = post_logged(&mut link, evidence)?;
         }
         // When it matures, as the log took it.
-        let matures = match matures {
-            Some(matures) => matures,
-            None => logged(&mut link, posted.index)?
-                .iter()
-                .find_map(|(index, entry)| match &entry.body {
-                    Body::Operation { matures, .. } if *index == posted.index => Some(*matures),
-                    _ => None,
-                })
-                .unwrap_or(0),
-        };
+        let matures = entries.iter().find_map(|(index, entry)| match &entry.body {
+            Body::Operation { matures, .. } if *index == posted.index => Some(*matures),
+            _ => None,
+        });
         if let Some(restoring) = held.state.restoring.as_mut() {
             restoring.r2 = None;
-            restoring.matures = matures;
+            restoring.matures = matures.unwrap_or(0);
         }
         self.keep(&held.light, &held.state)?;
         Ok(posted)
@@ -357,25 +345,29 @@ fn device_of(held: &Held, devices: &[DeviceView]) -> Result<NewDevice, Error> {
 /// Whether the restore whose arguments are `arguments` was cancelled, as
 /// the log `entries` show it.
 fn restore_cancelled(entries: &[(u64, Entry)], arguments: &[u8]) -> bool {
-    let Some(at) = entries.iter().find_map(|(index, entry)| match &entry.body {
-        Body::Operation { call, .. }
-            if call.method == method::RESTORE.0 && unplaced(&call.arguments) == Some(arguments) =>
-        {
-            Some(*index)
-        }
-        _ => None,
-    }) else {
-        return false;
-    };
-    entries.iter().any(|(_, entry)| {
-        matches!(
-            &entry.body,
-            Body::Settled { op, state: OpState::Cancelled { .. } } if *op == at
-        )
+    opened(entries, arguments).is_some_and(|restore| {
+        entries.iter().any(|(_, entry)| {
+            matches!(
+                &entry.body,
+                Body::Settled { op, state: OpState::Cancelled { .. } } if *op == restore.index
+            )
+        })
     })
 }
 
-/// An admin call's arguments after the place it names.
-fn unplaced(arguments: &[u8]) -> Option<&[u8]> {
-    Place::split(arguments).map(|(_, rest)| rest)
+/// The restore whose arguments, after its place, are `arguments`, as the
+/// log `entries` hold it.
+fn opened(entries: &[(u64, Entry)], arguments: &[u8]) -> Option<Posted> {
+    entries.iter().find_map(|(index, entry)| match &entry.body {
+        Body::Operation { call, .. }
+            if call.method == method::RESTORE.0
+                && Place::split(&call.arguments).is_some_and(|(_, held)| held == arguments) =>
+        {
+            Some(Posted {
+                index: *index,
+                at: entry.at,
+            })
+        }
+        _ => None,
+    })
 }

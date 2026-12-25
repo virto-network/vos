@@ -156,12 +156,7 @@ fn follow_shown(home: &mut Home, phone: &mut Phone, entries: Vec<(u64, Entry)>) 
                 vote,
                 message,
             } => phone.vote(home, epoch, vote, &message),
-            Event::Evidence {
-                index,
-                message,
-                signature,
-                attached,
-            } => phone.evidence(home, index, message, signature, attached),
+            Event::Evidence(evidence) => phone.evidence(home, &evidence),
             other => seen.push(other),
         }
     }

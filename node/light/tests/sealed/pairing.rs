@@ -15,7 +15,7 @@ use vos_agent_abi::Encode;
 use vos_agent_abi::ids::InstanceId;
 use vos_agent_abi::result::Outcome;
 use vos_credential_book::wire::{Agent, DeviceHandle, Enrolled, Location};
-use vos_light::group::{DeviceGroup, Event};
+use vos_light::group::{DeviceGroup, Event, Evidence};
 use vos_light::home::{self, Claim, ClaimError, Home as HomeSpace};
 use vos_light::memberships::{self, Enrollment};
 use vos_light::pairing::{
@@ -629,11 +629,13 @@ fn a_phone_is_retired_once_its_successor_is_paired() {
     // Phone 1, seasoned, removes the old phone, 0.
     let reply = home.call(&phones[1].admin, "remove", 0u32.encode());
     let index = reply.answer::<Recorded>().unwrap().index;
-    let attached = Attached {
-        welcome: None,
-        r2: None,
+    let evidence = Evidence {
+        index,
+        message: reply.message,
+        signature: reply.signature,
+        attached: Attached::default(),
     };
-    phones[1].evidence(&mut home, index, reply.message, reply.signature, attached);
+    phones[1].evidence(&mut home, &evidence);
     home.pass(policy().operation_delay_ms);
     phones[1].alive(&mut home);
     let events = phones[1].read(&mut home);

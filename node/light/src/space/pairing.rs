@@ -159,7 +159,9 @@ impl<H: Host> Personal<H> {
         }
         let heard = shaken?;
         let until = self.host.now().saturating_add(self.wait_ms());
-        if !self.caught_up(&mut held, until)? {
+        // The commit answered as taken is not dropped here: a node behind
+        // the one that took it may not show it yet.
+        if !self.decided(&mut held, until, |_, _| Ok(()))? {
             return Err(Error::AwaitsVotes);
         }
         let group = held.group.as_ref().ok_or(Error::NoSpace)?;
@@ -272,16 +274,25 @@ impl<H: Host> Personal<H> {
         })
     }
 
-    /// The log followed until no candidate is pending, by `until` (ms),
-    /// whether it got there: a commit is made for the epoch after the last
-    /// one decided, so one made past another device's commit this device
-    /// has not read yet would be refused as `EpochTaken`, its Welcome never
-    /// sent; and a pairing's own commit is decided before the device it
-    /// adds is named.
-    pub(super) fn caught_up(&self, held: &mut Held, until: u64) -> Result<bool, Error> {
+    /// [`Personal::decided`] before a commit is made, one never taken
+    /// dropped: it is made for the epoch after the last one decided, so one
+    /// made past another device's commit this device has not read yet would
+    /// be refused as `EpochTaken`, its Welcome never sent.
+    fn caught_up(&self, held: &mut Held, until: u64) -> Result<bool, Error> {
+        self.decided(held, until, Self::drop_unsent)
+    }
+
+    /// The log followed, `then` after each time, until no candidate is
+    /// pending, by `until` (ms): whether it got there.
+    fn decided(
+        &self,
+        held: &mut Held,
+        until: u64,
+        then: impl Fn(&Self, &mut Held) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
         loop {
             self.follow(held)?;
-            self.drop_unsent(held)?;
+            then(self, held)?;
             if !held.group.as_ref().ok_or(Error::NoSpace)?.pending() {
                 return Ok(true);
             }

@@ -182,17 +182,9 @@ fn a_commit_signed_again_once_taken_posts_the_call_the_log_holds() {
         .answer::<vos_personal::wire::Candidacy>()
         .unwrap();
     assert_eq!(answered.index, taken.index);
-    let Event::Evidence {
-        index,
-        message,
-        signature,
-        attached,
-    } = phones[0].group().called_commit(answered.index).unwrap()
-    else {
-        unreachable!()
-    };
-    assert_eq!(message, logged);
-    phones[0].evidence(&mut home, index, message, signature, attached);
+    let evidence = phones[0].group().called_commit(answered.index).unwrap();
+    assert_eq!(evidence.message, logged);
+    phones[0].evidence(&mut home, &evidence);
     let events = settle(&mut home, &mut all(&mut phones));
     for events in &events {
         assert!(events.contains(&Event::Confirmed { epoch }), "{events:?}");

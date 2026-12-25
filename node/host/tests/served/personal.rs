@@ -21,7 +21,7 @@ use vos_api::{Framing, Kind, Mark, marked};
 use vos_credential_book::wire::DeviceHandle;
 use vos_credentials::wire::{CredentialError, Open, Path};
 use vos_homes::wire::HomesError;
-use vos_light::group::{DeviceGroup, Event};
+use vos_light::group::{DeviceGroup, Event, Evidence};
 use vos_light::home::{self, Claim, ClaimError, Home as HomeSpace};
 use vos_light::kit::KitSecret;
 use vos_light::memberships;
@@ -401,13 +401,8 @@ impl Phone {
                             .unwrap();
                         posted = true;
                     }
-                    Event::Evidence {
-                        index,
-                        message,
-                        signature,
-                        attached,
-                    } => {
-                        self.evidence(sockets, personal, index, message, signature, attached);
+                    Event::Evidence(evidence) => {
+                        self.evidence(sockets, personal, &evidence);
                         posted = true;
                     }
                     Event::Alive => {
@@ -431,14 +426,10 @@ impl Phone {
         &mut self,
         sockets: &mut Sockets,
         personal: Personal,
-        index: u64,
-        message: Vec<u8>,
-        signature: [u8; 64],
-        attached: Attached,
+        evidence: &Evidence,
     ) {
-        let arguments = ((index, message), (signature, attached)).encode();
         personal
-            .call::<Recorded>(sockets, &mut self.sync, "evidence", arguments)
+            .call::<Recorded>(sockets, &mut self.sync, "evidence", evidence.arguments())
             .0
             .unwrap();
     }
@@ -471,16 +462,8 @@ impl Phone {
                 answered => break answered.unwrap(),
             }
         };
-        let Event::Evidence {
-            index,
-            message,
-            signature,
-            attached,
-        } = self.group().called_commit(candidacy.index).unwrap()
-        else {
-            unreachable!()
-        };
-        self.evidence(sockets, personal, index, message, signature, attached);
+        let evidence = self.group().called_commit(candidacy.index).unwrap();
+        self.evidence(sockets, personal, &evidence);
     }
 
     /// Its path in the credential chip of `agent` at `instance`.
@@ -820,12 +803,13 @@ fn a_personal_space_is_claimed_paired_and_its_first_phone_retired() {
         "remove",
         place.arguments(&0u32.encode()),
     );
-    let index = removal.unwrap().index;
-    let attached = Attached {
-        welcome: None,
-        r2: None,
+    let evidence = Evidence {
+        index: removal.unwrap().index,
+        message,
+        signature,
+        attached: Attached::default(),
     };
-    second.evidence(&mut sockets, personal, index, message, signature, attached);
+    second.evidence(&mut sockets, personal, &evidence);
     std::thread::sleep(Duration::from_millis(policy().operation_delay_ms + 200));
     personal
         .call::<vos_personal::wire::Woken>(&mut sockets, &mut second.sync, "wake", Vec::new())

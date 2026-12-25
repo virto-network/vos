@@ -3,11 +3,12 @@
 
 use vos_agent_abi::{Decode, Encode};
 use vos_personal::wire::{
-    AdminCall, AdminClass, DeviceId, Effect, KitEntry, NewDevice, Op, Place, Policy, Signer, Vote,
+    AdminCall, AdminClass, Attached, DeviceId, Effect, KitEntry, NewDevice, Op, Place, Policy,
+    Signer, Vote,
 };
 use vos_wire::ingress::CallMessage;
 
-use super::Agent;
+use super::{Agent, Evidence};
 use crate::kit::KitKey;
 use crate::store::Change;
 
@@ -195,7 +196,7 @@ pub(crate) struct Own {
     pub(crate) signed: Option<(Vec<u8>, [u8; 64])>,
     /// The `R2` of the kit it re-seals, for its evidence.
     pub(crate) r2: Option<[u8; 32]>,
-    /// Its call's log index, once the agent took it.
+    /// Its call's log index, once the log is read to hold it.
     pub(crate) index: Option<u64>,
     /// The log holds its evidence.
     pub(crate) evidenced: bool,
@@ -209,6 +210,21 @@ impl Own {
     /// wherever the call was placed.
     pub(crate) fn made(&self, arguments: &[u8]) -> bool {
         Place::split(arguments).is_some_and(|(_, arguments)| arguments == self.arguments)
+    }
+
+    /// Its call's evidence, the log holding the call at `index`: `None`
+    /// before it is signed.
+    pub(crate) fn evidence(&self, index: u64) -> Option<Evidence> {
+        let (message, signature) = self.signed.clone()?;
+        Some(Evidence {
+            index,
+            message,
+            signature,
+            attached: Attached {
+                welcome: self.welcome.clone(),
+                r2: self.r2,
+            },
+        })
     }
 }
 
@@ -236,21 +252,27 @@ pub(crate) struct Made {
 }
 
 impl Made {
+    /// Whether `call` is this one, as the log holds it.
+    pub(super) fn is(&self, call: &AdminCall) -> bool {
+        call.origin == self.origin && call.method == self.method && call.arguments == self.arguments
+    }
+
     /// Whether it is a veto of the operation at `op`.
     pub(crate) fn vetoes(&self, op: u64) -> bool {
         self.vetoes_any()
             && Place::split(&self.arguments).is_some_and(|(_, vetoed)| vetoed == op.encode())
     }
 
+    /// Whether it is a veto.
     pub(super) fn vetoes_any(&self) -> bool {
         self.method == vos_personal::wire::method::VETO.0
     }
 }
 
 /// An admin call of this device's, signed as `message`, held before it
-/// leaves: its evidence (with `r2` beside it) is posted until the log holds
-/// it, from the agent's answer or, after a crash, from the call found in
-/// the log (`index`).
+/// leaves: once the log is read to hold it (at `index`), its evidence (with
+/// `r2` beside it) is posted until the log holds that too; one the log
+/// passed without is dropped.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub(crate) struct Sent {
     pub(crate) message: Vec<u8>,
@@ -260,6 +282,19 @@ pub(crate) struct Sent {
 }
 
 impl Sent {
+    /// Its evidence, once the log is read to hold it.
+    pub(crate) fn evidence(&self) -> Option<Evidence> {
+        Some(Evidence {
+            index: self.index?,
+            message: self.message.clone(),
+            signature: self.signature,
+            attached: Attached {
+                welcome: None,
+                r2: self.r2,
+            },
+        })
+    }
+
     /// Whether `call` is this one's, as the log holds it.
     pub(crate) fn is(&self, call: &AdminCall) -> bool {
         CallMessage::parse(&self.message).is_some_and(|signed| {
@@ -267,6 +302,12 @@ impl Sent {
                 && signed.method.0 == call.method
                 && signed.arguments == call.arguments
         })
+    }
+
+    /// The place it was signed at.
+    pub(crate) fn place(&self) -> Option<Place> {
+        let signed = CallMessage::parse(&self.message)?;
+        Place::split(&signed.arguments).map(|(place, _)| place)
     }
 
     /// Whether it is the operation at `op`, or a veto, cosign or

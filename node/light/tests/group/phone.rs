@@ -4,11 +4,9 @@
 
 use ed25519_dalek::{Signer, SigningKey};
 use vos_agent_abi::Encode;
-use vos_light::group::{DeviceGroup, Event, Pairing, Prepared};
+use vos_light::group::{DeviceGroup, Event, Evidence, Pairing, Prepared};
 use vos_light::kit::{KitKey, KitSecret, SecurityKey, Split};
-use vos_personal::wire::{
-    AdminClass, Attached, Attestation, Candidacy, NewDevice, PersonalError, Vote,
-};
+use vos_personal::wire::{AdminClass, Attestation, Candidacy, NewDevice, PersonalError, Vote};
 use zeroize::Zeroizing;
 
 use vos_light::{Config, Light, Store};
@@ -116,13 +114,8 @@ impl Phone {
                         self.vote(home, epoch, vote, &message);
                         posted = true;
                     }
-                    Event::Evidence {
-                        index,
-                        message,
-                        signature,
-                        attached,
-                    } => {
-                        self.evidence(home, index, message, signature, attached);
+                    Event::Evidence(evidence) => {
+                        self.evidence(home, &evidence);
                         posted = true;
                     }
                     Event::Alive => {
@@ -149,20 +142,9 @@ impl Phone {
         self.group().called(reply.at);
     }
 
-    /// Post the evidence of the admin call at `index`.
-    pub fn evidence(
-        &mut self,
-        home: &mut Home,
-        index: u64,
-        message: Vec<u8>,
-        signature: [u8; 64],
-        attached: Attached,
-    ) {
-        let reply = home.call(
-            &self.sync,
-            "evidence",
-            ((index, message), (signature, attached)).encode(),
-        );
+    /// Post the evidence of an admin call.
+    pub fn evidence(&mut self, home: &mut Home, evidence: &Evidence) {
+        let reply = home.call(&self.sync, "evidence", evidence.arguments());
         self.group().called(reply.at);
     }
 
@@ -187,17 +169,8 @@ impl Phone {
         self.group().called(reply.at);
         match reply.answer::<Candidacy>() {
             Ok(candidacy) => {
-                let event = self.group().called_commit(candidacy.index).unwrap();
-                let Event::Evidence {
-                    index,
-                    message,
-                    signature,
-                    attached,
-                } = event
-                else {
-                    unreachable!()
-                };
-                self.evidence(home, index, message, signature, attached);
+                let evidence = self.group().called_commit(candidacy.index).unwrap();
+                self.evidence(home, &evidence);
                 Ok(candidacy)
             }
             Err(error) => {

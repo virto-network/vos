@@ -161,20 +161,10 @@ fn read(personal: &mut Personal, phone: &mut Phone) {
                     let answer = personal.call(&mut phone.sync, arguments.0, arguments.1).1;
                     outcome::<Voted>(answer).unwrap().at
                 }
-                Event::Evidence {
-                    index,
-                    message,
-                    signature,
-                    attached,
-                } => {
-                    personal
-                        .answer::<Recorded>(
-                            &mut phone.sync,
-                            "evidence",
-                            ((index, message), (signature, attached)),
-                        )
-                        .unwrap()
-                        .at
+                Event::Evidence(evidence) => {
+                    let arguments = evidence.arguments();
+                    let answer = personal.call(&mut phone.sync, "evidence", arguments).1;
+                    outcome::<Recorded>(answer).unwrap().at
                 }
                 _ => continue,
             };
@@ -254,22 +244,9 @@ fn household(agent: &[u8]) -> (Personal, Phone, Phone) {
         .signed_commit(call.message(&personal.identity), call.signature)
         .unwrap();
     let candidacy: Candidacy = outcome(answer).unwrap();
-    let Event::Evidence {
-        index,
-        message,
-        signature,
-        attached,
-    } = first.group().called_commit(candidacy.index).unwrap()
-    else {
-        unreachable!()
-    };
-    personal
-        .answer::<Recorded>(
-            &mut first.sync,
-            "evidence",
-            ((index, message), (signature, attached)),
-        )
-        .unwrap();
+    let evidence = first.group().called_commit(candidacy.index).unwrap();
+    let answer = personal.call(&mut first.sync, "evidence", evidence.arguments());
+    outcome::<Recorded>(answer.1).unwrap();
     read(&mut personal, &mut first);
     personal
         .admitted::<Recorded>(&mut second.sync, "alive", Vec::new())

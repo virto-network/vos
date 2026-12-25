@@ -7,14 +7,14 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use vmls::{Expected, Kind};
 use vos_agent_abi::Decode;
 use vos_personal::wire::{
-    AdminCall, Attached, Body, DeviceId, Effect, Entry, Op, OpState, Place, Policy, Signer,
-    Verdict, Void, Vote, chain, vote_message, welcome_hash,
+    AdminCall, Body, DeviceId, Effect, Entry, Op, OpState, Place, Policy, Signer, Verdict, Void,
+    Vote, chain, vote_message, welcome_hash,
 };
 use vos_wire::ingress::CallMessage;
 
 use super::{
     Act, Alarm, CONFIRM, Check, Course, DeviceGroup, Event, GroupError, Known, Named, Passing,
-    Pending, Processed, Remedy, Why,
+    Pending, Processed, Remedy, Sent, Why,
 };
 use crate::store::StoreError;
 use vos_personal::wire::method;
@@ -120,35 +120,28 @@ impl DeviceGroup {
                 events.push(Event::Alarm(Alarm::View { index: next }));
             }
         }
-        let call = admin_call(&entry.body);
-        // A call held before it left and never answered (a kill, a lost
-        // answer) is found here: its evidence is posted from now on.
-        if let Some(call) = call
-            && let Some(sent) = self
-                .state
-                .sent
-                .iter_mut()
-                .find(|sent| sent.index.is_none() && sent.is(call))
-        {
-            sent.index = Some(index);
+        // This device's call is where the log shows it, whatever it was
+        // answered: its evidence is posted there from now on, and a veto
+        // is logged. A held call placed before this one is taken no more.
+        if let Some(call) = admin_call(&entry.body) {
+            let floor = self.state.floor;
+            self.state.sent.retain_mut(|sent| {
+                if sent.is(call) {
+                    sent.index = Some(index);
+                }
+                sent.index.is_some() || sent.place().is_some_and(|place| place.next >= floor)
+            });
+            self.state.made.retain(|made| !made.is(call));
         }
         let Some(at) = self.state.made.iter().position(|made| made.index == index) else {
             return;
         };
-        let made = &self.state.made[at];
-        let held = call.is_some_and(|call| {
-            call.origin == made.origin
-                && call.method == made.method
-                && call.arguments == made.arguments
-        });
-        if held || made.method != method::VETO.0 {
-            self.state.made.remove(at);
-        } else {
+        if self.state.made[at].vetoes_any() {
             self.state.made[at].dropped = true;
+        } else {
+            self.state.made.remove(at);
         }
-        if !held {
-            events.push(Event::Alarm(Alarm::Dropped { index }));
-        }
+        events.push(Event::Alarm(Alarm::Dropped { index }));
     }
 
     /// Whether the entry at `index`, about to be read, holds where it is:
@@ -370,7 +363,6 @@ impl DeviceGroup {
         }
         if let Some(own) = &mut self.state.own
             && Some(by) == self.state.id
-            && own.index.is_none()
             && own.made(&call.arguments)
         {
             own.index = Some(index);
@@ -1061,33 +1053,10 @@ impl DeviceGroup {
                 ),
             });
         }
-        if let Some(own) = &self.state.own
-            && let (Some(index), Some((message, signature))) = (own.index, &own.signed)
-            && !own.evidenced
-        {
-            events.push(Event::Evidence {
-                index,
-                message: message.clone(),
-                signature: *signature,
-                attached: Attached {
-                    welcome: own.welcome.clone(),
-                    r2: own.r2,
-                },
-            });
-        }
-        for sent in &self.state.sent {
-            if let Some(index) = sent.index {
-                events.push(Event::Evidence {
-                    index,
-                    message: sent.message.clone(),
-                    signature: sent.signature,
-                    attached: Attached {
-                        welcome: None,
-                        r2: sent.r2,
-                    },
-                });
-            }
-        }
+        let own = self.state.own.as_ref().filter(|own| !own.evidenced);
+        let commit = own.and_then(|own| own.evidence(own.index?));
+        let calls = self.state.sent.iter().filter_map(Sent::evidence);
+        events.extend(commit.into_iter().chain(calls).map(Event::Evidence));
     }
 
     /// The log made the `R` named `hash` the kit's at `since`: this
