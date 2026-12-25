@@ -7,8 +7,9 @@ use vos_agent_abi::{Decode, Encode};
 use vos_credential_book::wire::{DeviceHandle, Enrolled as BookEntry, method as credential_book};
 use vos_credentials::wire::CredentialError;
 
+use super::prompts::secret;
 use super::{CREDENTIAL_BOOK, EXPIRY_MS, Enrolled, Error, Held, Host, Personal, Prompts, Proof};
-use super::{To, failed, secret, store_failed};
+use super::{To, failed, store_failed};
 use crate::memberships::Enrollment;
 use crate::pairing::Membership as Offered;
 use crate::route::Purpose;

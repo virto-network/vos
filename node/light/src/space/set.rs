@@ -11,9 +11,10 @@ use vos_personal::wire::{
 };
 
 use super::link::{AgentLink, Called, Hold, Key, Signer, answer};
+use super::prompts::{admin_sign, entered_kit, new_kit};
 use super::{
-    AdminKey, Approval, Error, Held, Host, Personal, Posted, Prompts, admin_sign, answered,
-    entered_kit, failed, logged, new_kit, unreached,
+    AdminKey, Approval, Error, Held, Host, Personal, Posted, Prompts, answered, failed, logged,
+    unreached,
 };
 use crate::group::{Event, GroupError, Prepared};
 use crate::route::Purpose;

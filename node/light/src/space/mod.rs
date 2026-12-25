@@ -7,7 +7,7 @@
 //!   [`LIGHT`]): beside its group, claim and pairing rows, the home and the
 //!   agent it claimed or joined, the secret source's key it proves there
 //!   with, its admin key's public half (the key is the UI's, behind a
-//!   strong biometric), its label (`rows`). Each change is one batch: the
+//!   strong biometric), its label (`state`). Each change is one batch: the
 //!   home and agent are written in the batch of the claim, the pairing's
 //!   group or the restore's split that makes them the device's, so a crash
 //!   leaves the device before the step or after it. A store of another
@@ -44,16 +44,18 @@
 
 mod claim;
 mod error;
-mod files;
 mod host;
 mod kit;
 pub mod link;
 mod members;
+mod onions;
 mod pairing;
+mod prompts;
 mod restore;
-mod rows;
 mod set;
+mod state;
 mod status;
+mod stores;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -62,33 +64,27 @@ use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use vos_agent_abi::ids::InstanceId;
-use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_credentials::wire::Onion;
-use vos_personal::wire::{KitKind, NewDevice, NewKit};
-use zeroize::Zeroizing;
+use vos_personal::wire::{KitKind, NewDevice};
 
 use crate::group::{Alarm, DeviceGroup};
 use crate::home::Home;
-use crate::kit::{KitKey, KitSecret, SecurityKey};
 use crate::route::{OnionSet, Purpose};
-use crate::{Config, Light, memberships, wire};
-use files::create_private;
+use crate::{Light, memberships, wire};
 use link::{Agent, AgentLink, Signer};
+use state::State;
 
 pub use error::Error;
 pub(crate) use error::{answered, failed, logged, store_failed, unreached};
 pub use host::{AdminKey, Approval, Card, Enrolled, Host, Prompts, Proof, Stage};
 pub use kit::KitView;
+pub use members::{Membership, Owed};
+pub use onions::ONIONS_EVERY_MS;
 pub use pairing::PairCode;
 pub use set::{AdminOffer, Device};
 pub use status::{Phase, Status};
-
-/// The light node's store, under the personal space's directory: the
-/// directory of the first store, and the prefix of each later one's, which
-/// a leave makes anew (`light_dir`); the device's is the newest whose
-/// first batch made it so.
-pub const LIGHT: &str = "light";
+pub use stores::LIGHT;
 pub use vos_personal::wire::PERSONAL;
 /// The local chips: the credential book and the device book.
 pub const CREDENTIAL_BOOK: InstanceId = InstanceId(1);
@@ -111,23 +107,6 @@ pub struct Artifacts {
 pub struct Kept {
     pub home: Home,
     pub onions: Vec<Onion>,
-}
-
-impl State {
-    /// The kept home, and its onions as its reads left them.
-    fn homed(&self) -> Option<(Kept, OnionSet)> {
-        let kept = self.home.clone()?;
-        let mut set = OnionSet::new(kept.onions.clone());
-        let read = self
-            .onions
-            .as_ref()
-            .filter(|read| read.handle == kept.home.handle);
-        if let Some(read) = read {
-            set.dropped = read.previous.clone();
-            set.until = read.until;
-        }
-        Some((kept, set))
-    }
 }
 
 impl Kept {
@@ -188,300 +167,6 @@ pub struct Posted {
     pub at: u64,
 }
 
-pub use members::{Membership, Owed};
-
-/// What the device keeps of its personal space, as its rows hold it
-/// (`rows`).
-#[derive(Clone, Default)]
-struct State {
-    /// The home its agent is at.
-    home: Option<Kept>,
-    /// The agent and its identity.
-    agent: Option<(u32, [u8; 32])>,
-    /// The secret source's key the device proves with at its homes and
-    /// derives its handles in offered spaces from.
-    source: Option<Vec<u8>>,
-    /// The admin key's public half and its attestation, as its key in the
-    /// UI's keystore answered them.
-    admin: Option<AdminKey>,
-    label: String,
-    /// The admin keys offered to replace this device's, the newest last,
-    /// until the set shows one of them.
-    next_admin: Vec<AdminKey>,
-    /// A restore opened, from before its call until it matures.
-    restoring: Option<Restoring>,
-    /// A joiner's acknowledgement of its pairing's handover, kept before
-    /// it is put in the slot, until it is.
-    acked: Option<Acked>,
-    /// The kit's calls on the device set as signed, kept before they leave
-    /// until their evidence is posted.
-    kit_calls: Vec<KitCall>,
-    /// The home's onion set's last read from its registrar.
-    onions: Option<Refreshed>,
-    /// A claim's new kit is being shown, and no claim holds it yet: a
-    /// claim started while it is so says the words shown are void.
-    kit_shown: bool,
-}
-
-/// The home's onion set as last read from its registrar (the current set
-/// is the kept home's): when, and the onions it no longer named, still
-/// pinned beside it until `until` ([`OnionSet`]). Of the home whose handle
-/// it names alone.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Encode, Decode)]
-struct Refreshed {
-    handle: [u8; 32],
-    at: u64,
-    previous: Vec<Onion>,
-    until: u64,
-}
-
-/// How often the home's onion set is read again, as an enrolled space's
-/// is: once a day.
-pub const ONIONS_EVERY_MS: u64 = 24 * 60 * 60 * 1000;
-/// How soon a read of the home's onion set that failed is tried again.
-const ONIONS_RETRY_MS: u64 = 60 * 60 * 1000;
-
-/// A kit's call on the device set at the agent `identity`, as signed.
-#[derive(Clone, Encode, Decode)]
-struct KitCall {
-    identity: [u8; 32],
-    message: Vec<u8>,
-    signature: [u8; 64],
-}
-
-/// The directory of the light node's store of `generation` under
-/// `directory`.
-fn light_dir(directory: &Path, generation: u32) -> PathBuf {
-    match generation {
-        0 => directory.join(LIGHT),
-        n => directory.join(format!("{LIGHT}.{n}")),
-    }
-}
-
-/// The device's store under `directory`, and its generation: the
-/// newest, each one there made whole before it is named ([`fresh`]); none
-/// at all, a fresh install, made now. One this build does not read, or
-/// one its first batch did not make the device's, is refused, and left as
-/// it is.
-fn store(directory: &Path, artifacts: &Artifacts) -> Result<(u32, Light), Error> {
-    let generations = generations(directory)?;
-    let Some(generation) = generations.iter().copied().max() else {
-        return Ok((0, fresh(directory, artifacts, 0, &State::default())?));
-    };
-    let light = Light::open(
-        &light_dir(directory, generation),
-        &artifacts.agent,
-        Config::default(),
-    )
-    .map_err(|error| Error::NeedsRepair(format!("its store: {error}")))?;
-    if !rows::ready(light.store())? {
-        return Err(Error::NeedsRepair(
-            "its store was not made the device's".into(),
-        ));
-    }
-    Ok((generation, light))
-}
-
-/// Where a store of `generation` is made before it is named.
-fn partial(directory: &Path, generation: u32) -> PathBuf {
-    let mut dir = light_dir(directory, generation).into_os_string();
-    dir.push(".partial");
-    PathBuf::from(dir)
-}
-
-/// A store made anew as generation `generation`, its local chips
-/// installed, made the device's by its first batch, which writes `state`:
-/// all of it under a partial directory, renamed to the generation's once
-/// written, so a store cut short is never one the next open takes. A
-/// generation already there is refused: nothing named is written over.
-fn fresh(
-    directory: &Path,
-    artifacts: &Artifacts,
-    generation: u32,
-    state: &State,
-) -> Result<Light, Error> {
-    let dir = light_dir(directory, generation);
-    if dir.exists() {
-        return Err(Error::NeedsRepair(format!(
-            "its store of generation {generation} is there already"
-        )));
-    }
-    let making = partial(directory, generation);
-    if making.exists() {
-        std::fs::remove_dir_all(&making).map_err(store_failed)?;
-    }
-    create_private(&making).map_err(store_failed)?;
-    {
-        let light =
-            Light::open(&making, &artifacts.agent, Config::default()).map_err(store_failed)?;
-        install(&light, &artifacts.books)?;
-        light
-            .store()
-            .write_group_rows(state.first_rows())
-            .map_err(store_failed)?;
-    }
-    std::fs::rename(&making, &dir).map_err(store_failed)?;
-    std::fs::File::open(directory)
-        .and_then(|directory| directory.sync_all())
-        .map_err(store_failed)?;
-    Light::open(&dir, &artifacts.agent, Config::default()).map_err(store_failed)
-}
-
-/// The generations of the stores under `directory` (a partial one is
-/// none).
-fn generations(directory: &Path) -> Result<Vec<u32>, Error> {
-    let entries = match std::fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(store_failed(error)),
-    };
-    let mut generations = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(store_failed)?;
-        if !entry.path().is_dir() {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let generation = match name.strip_prefix(LIGHT) {
-            Some("") => Some(0),
-            Some(rest) => rest.strip_prefix('.').and_then(|rest| rest.parse().ok()),
-            None => None,
-        };
-        generations.extend(generation);
-    }
-    Ok(generations)
-}
-
-/// The stores of generations other than `generation` under `directory`,
-/// deleted: a leave's old store, or the new one a leave cut short before
-/// it was the device's.
-fn drop_stores(directory: &Path, generation: u32) {
-    let current = light_dir(directory, generation);
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let ours = name == LIGHT
-            || name
-                .strip_prefix(LIGHT)
-                .is_some_and(|rest| rest.starts_with('.'));
-        if ours && path != current && path.is_dir() {
-            let _ = std::fs::remove_dir_all(&path);
-        }
-    }
-}
-
-/// A restore opened at the agent of `home`: the next kit's key and its
-/// `R`'s hash; the call's arguments (this device, the kit split for it);
-/// the `R2` its evidence carries, until it is posted; and the kit-signed
-/// call as signed, before it was sent.
-#[derive(Clone, Encode, Decode)]
-struct Restoring {
-    next: KitKey,
-    r_hash: [u8; 32],
-    arguments: Vec<u8>,
-    r2: Option<[u8; 32]>,
-    signed: Option<(Vec<u8>, [u8; 64])>,
-    /// When it matures uncontested, once the agent's log showed it.
-    matures: u64,
-}
-
-impl Restoring {
-    /// A restore of `device` with `kit`, split for the next kit `next`.
-    fn new(device: &NewDevice, kit: &NewKit, next: KitKey, r2: [u8; 32]) -> Self {
-        Self {
-            next,
-            r_hash: kit.r_hash,
-            arguments: (device.clone(), kit.clone()).encode(),
-            r2: Some(r2),
-            signed: None,
-            matures: 0,
-        }
-    }
-}
-
-/// A joiner's acknowledgement, and what its put in the slot takes of the
-/// code scanned: the home's handle and onions, the agent, the slot key's
-/// seed and the slot's expiry (ms). Nothing else of the code is kept.
-#[derive(Clone, Encode, Decode)]
-struct Acked {
-    handle: [u8; 32],
-    onions: Vec<Onion>,
-    agent: (u32, [u8; 32]),
-    slot: [u8; 32],
-    expires: u64,
-    ack: Vec<u8>,
-}
-
-impl State {
-    /// The offered admin key `key`, if it is one.
-    fn next_admin(&self, key: &[u8; 32]) -> Option<AdminKey> {
-        self.next_admin
-            .iter()
-            .find(|next| next.key == *key)
-            .copied()
-    }
-
-    /// `next` offered too: any key offered may be the one signed in, so
-    /// the last few are kept.
-    fn set_next_admin(&mut self, next: AdminKey) {
-        const KEPT: usize = 4;
-        self.next_admin.push(next);
-        if self.next_admin.len() > KEPT {
-            self.next_admin.remove(0);
-        }
-    }
-}
-
-/// Each local chip in `books` installed, or upgraded in place: one not
-/// installed, or installed at a release before the package's, as the store
-/// records it. Whether one was.
-fn install(light: &Light, books: &[(InstanceId, Vec<u8>)]) -> Result<bool, Error> {
-    let mut changed = false;
-    for (instance, package) in books {
-        let package = crate::release::Package::decode_exact(package)
-            .ok_or_else(|| store_failed("a local chip's package does not decode"))?;
-        let at = light.release(*instance).map_err(store_failed)?;
-        if at.is_some_and(|at| at >= package.release) {
-            continue;
-        }
-        match light.install(*instance, &package, Vec::new()) {
-            Ok(Outcome::Done(_)) => changed = true,
-            Ok(other) => {
-                return Err(store_failed(format!(
-                    "a local chip's install answered {other:?}"
-                )));
-            }
-            Err(error) => return Err(store_failed(error)),
-        }
-    }
-    Ok(changed)
-}
-
-/// The operations `light` holds for the chips in `books` run again, and
-/// the devices whose operations are quarantined named to `group`'s user:
-/// those an install or a replay found invalid, and those a process was
-/// killed before naming. What a replay cannot run, or a store that fails
-/// it, leaves held for the next open.
-fn replay(
-    light: &Light,
-    books: &[(InstanceId, Vec<u8>)],
-    mut group: Option<&mut DeviceGroup>,
-) -> Result<(), Error> {
-    for (instance, _) in books {
-        let _ = light.replay(*instance);
-        if let Some(group) = &mut group {
-            let quarantined = light.quarantined(*instance).unwrap_or_default();
-            let alarms = group.garbage(&quarantined).map_err(store_failed)?;
-            group.keep(&alarms).map_err(store_failed)?;
-        }
-    }
-    Ok(())
-}
-
 /// What a flow holds while it runs: the light node, its device group, the
 /// keys' sessions, and a pairing under way.
 struct Held {
@@ -491,7 +176,7 @@ struct Held {
     sync: Signer,
     admin: Signer,
     pairing: Option<pairing::Pairing>,
-    /// The store's generation: its directory (`light_dir`).
+    /// The store's generation, which names its directory (`stores`).
     generation: u32,
 }
 
@@ -579,13 +264,13 @@ impl<H: Host> Personal<H> {
     /// the host. A store this build does not read, or a row of it, is
     /// refused as in need of repair, and left as it is.
     pub fn open(directory: &Path, artifacts: &Artifacts, host: H) -> Result<Self, Error> {
-        let (generation, light) = store(directory, artifacts)?;
-        drop_stores(directory, generation);
+        let (generation, light) = stores::open(directory, artifacts)?;
+        stores::drop_others(directory, generation);
         let mut state = State::read(light.store())?;
-        install(&light, &artifacts.books)?;
+        stores::install(&light, &artifacts.books)?;
         let mut group = DeviceGroup::open(light.store())
             .map_err(|error| Error::NeedsRepair(format!("its device group: {error}")))?;
-        replay(&light, &artifacts.books, group.as_mut())?;
+        stores::replay(&light, &artifacts.books, group.as_mut())?;
         let expired = state
             .acked
             .as_ref()
@@ -642,82 +327,6 @@ impl<H: Host> Personal<H> {
         &self.host
     }
 
-    /// A home's routes: its onions, onion-only (E17), under the home's
-    /// own key ([`crate::route::home`]).
-    /// A card's or a code's set for the device's own home joins the set
-    /// it holds, the onions a read no longer names beside it, so a kit call
-    /// or a pairing never narrows it.
-    fn pin(&self, kept: &Kept) {
-        let set = self
-            .homed()
-            .filter(|(mine, _)| mine.home.handle == kept.home.handle)
-            .map(|(_, set)| set)
-            .unwrap_or_default();
-        let onions = crate::route::joined(&kept.onions, &set.named);
-        self.host.pin(
-            &crate::route::home(&kept.home.handle),
-            &onions,
-            set.still_pinned(self.host.now()),
-        );
-    }
-
-    /// The home's onion set read again from its registrar, once a day
-    /// ([`ONIONS_EVERY_MS`]), through the set pinned: a usable set becomes
-    /// the kept home's, the onions it no longer names pinned beside it
-    /// their time ([`OnionSet::read`]). The answer is the gateway's word.
-    fn refresh_onions(&self, held: &mut Held, now: u64) -> Result<(), Error> {
-        let Some((kept, set)) = held.state.homed() else {
-            return Ok(());
-        };
-        let handle = kept.home.handle;
-        let last = held
-            .state
-            .onions
-            .as_ref()
-            .filter(|refreshed| refreshed.handle == handle)
-            .map_or(0, |refreshed| refreshed.at);
-        let tried = self.onions_tried.load(Ordering::Relaxed);
-        if now.saturating_sub(last) < ONIONS_EVERY_MS || now.saturating_sub(tried) < ONIONS_RETRY_MS
-        {
-            return Ok(());
-        }
-        self.onions_tried.store(now, Ordering::Relaxed);
-        // The node's time and the query on one fetch of their own.
-        let home = &kept.home;
-        let answer = self
-            .host
-            .fetch_timed(&To::Home(home.handle).routes(), &mut |now| {
-                wire::query_request(
-                    home.agent,
-                    &home.identity,
-                    home.credentials.0,
-                    vos_credentials::wire::method::ONIONS,
-                    Vec::new(),
-                    now + EXPIRY_MS,
-                )
-                .map_err(|error| error.to_string())
-            })
-            .map_err(Error::Unreachable)?;
-        let onions: Vec<Onion> = wire::query_answer(&answer).map_err(failed)?;
-        let set = set
-            .read(onions, now)
-            .ok_or_else(|| failed("the home's registrar served an unusable onion set"))?;
-        let kept = Kept {
-            onions: set.named,
-            ..kept
-        };
-        held.state.home = Some(kept.clone());
-        held.state.onions = Some(Refreshed {
-            handle,
-            at: now,
-            previous: set.dropped,
-            until: set.until,
-        });
-        self.keep(&held.light, &held.state)?;
-        self.pin(&kept);
-        Ok(())
-    }
-
     /// What `state` keeps written to `light`'s store, in one batch.
     fn keep(&self, light: &Light, state: &State) -> Result<(), Error> {
         light
@@ -762,7 +371,7 @@ impl<H: Host> Personal<H> {
             label: held.state.label.clone(),
             ..State::default()
         };
-        let light = fresh(&self.directory, &self.artifacts, generation, &state)?;
+        let light = stores::fresh(&self.directory, &self.artifacts, generation, &state)?;
         *self.owed.0.lock().unwrap_or_else(|e| e.into_inner()) = light.store().clone();
         held.sync = Signer::new(light.sync_key().verifying_key().to_bytes());
         held.admin = Signer::new([0; 32]);
@@ -771,7 +380,7 @@ impl<H: Host> Personal<H> {
         self.adopt(held, state);
         held.light = light;
         held.generation = generation;
-        drop_stores(&self.directory, generation);
+        stores::drop_others(&self.directory, generation);
         Ok(())
     }
 
@@ -1131,90 +740,6 @@ impl To {
             To::Home(handle) => crate::route::home(&handle),
             To::Space(handle) => crate::route::space(&handle),
         }
-    }
-}
-
-/// The secret for the space whose handle is `handle`, from `source` at its
-/// prompt.
-fn secret(
-    prompts: &dyn Prompts,
-    source: &[u8],
-    handle: &[u8; 32],
-) -> Result<Box<crate::DeviceSecret>, Error> {
-    let output = prompts.evaluate_source(source, &crate::source_input(handle))?;
-    Ok(Box::new(crate::derive_secret(&output, handle)))
-}
-
-/// A security key's `hmac-secret` through the user's prompt: its
-/// credential `id` (empty: the key's discoverable credential).
-struct Touched<'a> {
-    prompts: &'a dyn Prompts,
-    id: Vec<u8>,
-}
-
-impl SecurityKey for Touched<'_> {
-    type Error = Error;
-
-    fn hmac_secret(&mut self, salt: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>, Error> {
-        self.prompts.kit_secret(&self.id, salt)
-    }
-}
-
-/// A new kit of `kind` for the home `kept`: a phrase shown once beside
-/// its card, or a security key's, its discoverable credential made at its
-/// prompt, then its card; `void`, why it replaces one shown before. Not
-/// written down ([`Error::KitNotWritten`]): the flow ends having changed
-/// nothing.
-fn new_kit(
-    prompts: &dyn Prompts,
-    kind: KitKind,
-    kept: &Kept,
-    void: Option<&str>,
-) -> Result<KitSecret, Error> {
-    match kind {
-        KitKind::Phrase => {
-            let secret = KitSecret::phrase().ok_or_else(|| failed("no randomness"))?;
-            let words = secret.words().ok_or_else(|| failed("a phrase has words"))?;
-            if !prompts.show_phrase(&words, &kept.card(), void) {
-                return Err(Error::KitNotWritten);
-            }
-            Ok(secret)
-        }
-        KitKind::SecurityKey => {
-            let id = prompts.create_kit_key()?;
-            let secret = KitSecret::security_key(&mut Touched { prompts, id })?;
-            if !prompts.show_card(&kept.card(), void) {
-                return Err(Error::KitNotWritten);
-            }
-            Ok(secret)
-        }
-    }
-}
-
-/// The kit the user has: its words entered, or its security key touched
-/// (its discoverable credential).
-fn entered_kit(prompts: &dyn Prompts, kind: KitKind) -> Result<KitSecret, Error> {
-    match kind {
-        KitKind::Phrase => {
-            let words = prompts.enter_phrase().ok_or(Error::Declined)?;
-            KitSecret::from_words(words.trim()).ok_or(Error::NotAKit)
-        }
-        KitKind::SecurityKey => KitSecret::security_key(&mut Touched {
-            prompts,
-            id: Vec::new(),
-        }),
-    }
-}
-
-/// A signer of messages by the admin key `key`, at its prompt.
-fn admin_sign<'a>(
-    prompts: &'a dyn Prompts,
-    key: [u8; 32],
-) -> impl Fn(&[u8]) -> Result<[u8; 64], String> + 'a {
-    move |message: &[u8]| {
-        prompts
-            .sign_admin(&key, message)
-            .map_err(|error| error.to_string())
     }
 }
 

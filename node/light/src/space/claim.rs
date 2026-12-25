@@ -14,9 +14,10 @@ use vos_homes::wire::HomesError;
 use vos_personal::wire::{Body, Entry};
 
 use super::link::Signer;
+use super::prompts::{new_kit, secret};
 use super::{
     Claim, Claimed, EXPIRY_MS, Error, Held, Host, Kept, PERSONAL, POLL, Personal, Prompts, Proof,
-    To, failed, new_kit, secret, store_failed,
+    To, failed, store_failed,
 };
 use crate::home::{self, Claim as Claiming, Home};
 use crate::route::Purpose;
@@ -462,7 +463,7 @@ impl<H: Host> Personal<H> {
                 Some(secret) => secret,
                 None => {
                     let source = self.source(prompts, held)?;
-                    super::secret(prompts, &source, &home.handle)?
+                    super::prompts::secret(prompts, &source, &home.handle)?
                 }
             };
             let (claim, ahead) = match Claiming::pending(held.light.store()).map_err(failed)? {

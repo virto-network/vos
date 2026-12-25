@@ -1,7 +1,10 @@
 //! What the personal space's rows keep and how a local chip is installed.
 
+use super::state::{Acked, KitCall, Refreshed, Restoring};
 use super::*;
-use vos_personal::wire::{AdminClass, Attestation};
+use crate::Config;
+use crate::kit::KitKey;
+use vos_personal::wire::{AdminClass, Attestation, NewKit};
 
 /// A state with each field set, its values fixed.
 fn every_field() -> State {
@@ -187,10 +190,10 @@ fn the_personal_rows_are_pinned_to_the_layout() {
 fn the_personal_rows_read_back_and_a_bad_one_needs_repair() {
     let directory = tempfile::tempdir().unwrap();
     let store = &crate::Store::open(directory.path(), 1 << 20).unwrap();
-    assert!(!rows::ready(store).unwrap());
+    assert!(!state::ready(store).unwrap());
     let state = every_field();
     store.write_group_rows(state.first_rows()).unwrap();
-    assert!(rows::ready(store).unwrap());
+    assert!(state::ready(store).unwrap());
     let read = State::read(store).unwrap();
     assert_eq!(hexed(&read.rows()), hexed(&state.rows()));
     store
@@ -206,8 +209,8 @@ fn a_local_chip_is_upgraded_in_place() {
     let directory = tempfile::tempdir().unwrap();
     let artifacts = artifacts();
     let light = Light::open(directory.path(), &artifacts.agent, Config::default()).unwrap();
-    assert!(install(&light, &artifacts.books).unwrap());
-    assert!(!install(&light, &artifacts.books).unwrap());
+    assert!(stores::install(&light, &artifacts.books).unwrap());
+    assert!(!stores::install(&light, &artifacts.books).unwrap());
     let (instance, package) = &artifacts.books[0];
     let first = crate::release::Package::decode_exact(package).unwrap();
     let next = crate::release::Package {
@@ -215,14 +218,14 @@ fn a_local_chip_is_upgraded_in_place() {
         ..first.clone()
     };
     let books = vec![(*instance, next.encode())];
-    assert!(install(&light, &books).unwrap());
+    assert!(stores::install(&light, &books).unwrap());
     assert_eq!(light.release(*instance).unwrap(), Some(first.release + 1));
     // The upgrade stands: the earlier release is refused under it.
     assert!(matches!(
         light.install(*instance, &first, Vec::new()),
         Err(crate::Error::Release { installed }) if installed == first.release + 1
     ));
-    assert!(!install(&light, &artifacts.books).unwrap());
+    assert!(!stores::install(&light, &artifacts.books).unwrap());
 }
 
 /// A device's operations held for a run that faulted: opening the personal
@@ -235,7 +238,7 @@ fn the_operations_held_run_again_when_the_space_opens() {
     use vos_agent_abi::{keys, merge::Origin};
     let directory = tempfile::tempdir().unwrap();
     let artifacts = artifacts();
-    let (_, light) = store(directory.path(), &artifacts).unwrap();
+    let (_, light) = stores::open(directory.path(), &artifacts).unwrap();
     let me = NewDevice {
         sync: [41; 32],
         admin: [42; 32],
@@ -252,7 +255,7 @@ fn the_operations_held_run_again_when_the_space_opens() {
         instance: PERSONAL,
     };
     DeviceGroup::create(light.store(), agent, me, Vec::new(), 1).unwrap();
-    install(&light, &artifacts.books).unwrap();
+    stores::install(&light, &artifacts.books).unwrap();
     let package = crate::release::Package::decode_exact(&artifacts.books[1].1).unwrap();
     let label = vos_testkit::programs::method(&package.programs[0], "label");
     let held = |index: u32, arguments: Vec<u8>| Waiting {
@@ -439,33 +442,33 @@ fn a_restore_is_refused_while_a_claim_waits() {
 fn the_store_is_the_newest_named() {
     let artifacts = artifacts();
     let directory = tempfile::tempdir().unwrap();
-    let (generation, light) = store(directory.path(), &artifacts).unwrap();
+    let (generation, light) = stores::open(directory.path(), &artifacts).unwrap();
     assert_eq!(generation, 0);
-    assert!(rows::ready(light.store()).unwrap());
+    assert!(state::ready(light.store()).unwrap());
     drop(light);
-    let cut = partial(directory.path(), 1);
-    create_private(&cut).unwrap();
+    let cut = stores::partial(directory.path(), 1);
+    stores::create_private(&cut).unwrap();
     drop(Light::open(&cut, &artifacts.agent, Config::default()).unwrap());
-    let (generation, light) = store(directory.path(), &artifacts).unwrap();
+    let (generation, light) = stores::open(directory.path(), &artifacts).unwrap();
     assert_eq!(generation, 0, "a partial store is no generation");
     drop(light);
-    drop_stores(directory.path(), 0);
+    stores::drop_others(directory.path(), 0);
     assert!(!cut.exists(), "the leave cut short deleted");
-    drop(fresh(directory.path(), &artifacts, 1, &State::default()).unwrap());
+    drop(stores::fresh(directory.path(), &artifacts, 1, &State::default()).unwrap());
     assert!(
-        fresh(directory.path(), &artifacts, 1, &State::default()).is_err(),
+        stores::fresh(directory.path(), &artifacts, 1, &State::default()).is_err(),
         "a named store is never written over"
     );
-    let (generation, light) = store(directory.path(), &artifacts).unwrap();
+    let (generation, light) = stores::open(directory.path(), &artifacts).unwrap();
     assert_eq!(generation, 1, "the leave's store is the device's");
     drop(light);
 
     let unmarked = tempfile::tempdir().unwrap();
-    let named = light_dir(unmarked.path(), 0);
-    create_private(&named).unwrap();
+    let named = stores::light_dir(unmarked.path(), 0);
+    stores::create_private(&named).unwrap();
     drop(Light::open(&named, &artifacts.agent, Config::default()).unwrap());
     assert!(matches!(
-        store(unmarked.path(), &artifacts),
+        stores::open(unmarked.path(), &artifacts),
         Err(Error::NeedsRepair(_))
     ));
     assert!(named.exists(), "kept as it is");

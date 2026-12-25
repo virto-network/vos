@@ -8,9 +8,11 @@ use vos_personal::wire::{AdminClass, InboxItem, Overview, PersonalError, method}
 use zeroize::Zeroizing;
 
 use super::link::Signer;
+use super::prompts::secret;
+use super::state::Acked;
 use super::{
-    Acked, CREDENTIAL_BOOK, Error, Held, Host, Kept, POLL, Paired, Personal, Prompts, answered,
-    failed, secret, unreached,
+    CREDENTIAL_BOOK, Error, Held, Host, Kept, POLL, Paired, Personal, Prompts, answered, failed,
+    unreached,
 };
 use crate::group::{Course, DeviceGroup, Prepared};
 use crate::memberships;
@@ -434,7 +436,7 @@ impl<H: Host> Personal<H> {
                     let device = self.device(&mut held, prompts, &offer.home, &secret, label)?;
                     let mut handles = Vec::new();
                     for membership in &offer.memberships {
-                        let there = super::secret(prompts, &source, &membership.handle)?;
+                        let there = super::prompts::secret(prompts, &source, &membership.handle)?;
                         handles.push((membership.space, device_handle(&there, membership.handle)));
                     }
                     let key_package =
