@@ -142,7 +142,7 @@ pub(crate) enum Support {
 /// device), and the removals the log logged for it while its support
 /// waits.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
-pub(crate) struct Claim {
+pub(crate) struct Maturity {
     pub(crate) entry: u64,
     pub(crate) op: u64,
     /// The removal it was one contest with, when the log asserted it.
@@ -345,8 +345,8 @@ pub(crate) struct Set {
     pub(crate) kit: Vec<KitKey>,
     /// The admin calls of the operations open, and theirs.
     pub(crate) operations: Vec<Call>,
-    pub(crate) claims: Vec<Claim>,
-    /// The operations closed, their calls dropped once no claim waits.
+    pub(crate) maturities: Vec<Maturity>,
+    /// The operations closed, their calls dropped once no maturity waits.
     pub(crate) closed: Vec<u64>,
     /// The matured removals no confirmed commit carried yet.
     pub(crate) owed: Vec<DeviceId>,

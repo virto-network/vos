@@ -9,7 +9,7 @@ use vos_agent_abi::{Decode, Encode};
 use vos_credentials::wire::Onion;
 use vos_personal::wire::{NewDevice, NewKit};
 
-use super::{AdminKey, Error, Kept};
+use super::{AdminKey, Error, KnownHome};
 use crate::kit::KitKey;
 use crate::route::OnionSet;
 use crate::store::{Change, Store};
@@ -18,7 +18,7 @@ use crate::store::{Change, Store};
 #[derive(Clone, Default)]
 pub(super) struct State {
     /// The home its agent is at.
-    pub(super) home: Option<Kept>,
+    pub(super) home: Option<KnownHome>,
     /// The agent and its identity.
     pub(super) agent: Option<(u32, [u8; 32])>,
     /// The secret source's key the device proves with at its homes and
@@ -111,7 +111,7 @@ pub(super) struct Acked {
 
 impl State {
     /// The kept home, and its onions as its reads left them.
-    pub(super) fn homed(&self) -> Option<(Kept, OnionSet)> {
+    pub(super) fn homed(&self) -> Option<(KnownHome, OnionSet)> {
         let kept = self.home.clone()?;
         let mut set = OnionSet::new(kept.onions.clone());
         let read = self
@@ -183,7 +183,7 @@ impl State {
     /// What `store` keeps.
     pub(super) fn read(store: &Store) -> Result<Self, Error> {
         let (home, agent) =
-            row::<(Option<Kept>, Option<(u32, [u8; 32])>)>(store, HOME)?.unwrap_or_default();
+            row::<(Option<KnownHome>, Option<(u32, [u8; 32])>)>(store, HOME)?.unwrap_or_default();
         Ok(Self {
             home,
             agent,

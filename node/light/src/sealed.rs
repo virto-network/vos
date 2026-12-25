@@ -20,7 +20,7 @@
 //! number, signature, parents and operations, `merkle_crdt::Node`'s bytes),
 //! the writer's view of the control log and its `seen` positions, sealed
 //! under `k(scope, epoch)`. The archive scope's and the recovery scope's
-//! bodies are theirs ([`crate::personal`]).
+//! bodies are theirs ([`crate::sealed_sync`]).
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};

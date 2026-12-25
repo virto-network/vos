@@ -10,7 +10,7 @@ use vos_personal::wire::{AdminCall, AdminClass, DeviceId, Op, Place, Signer, met
 use vos_wire::ingress::CallMessage;
 
 use super::follow::verifies;
-use super::{Act, Alarm, Call, Check, Claim, DeviceGroup, Event, GroupError, Support};
+use super::{Act, Alarm, Call, Check, DeviceGroup, Event, GroupError, Maturity, Support};
 use crate::kit::KitKey;
 
 /// Whether a key is its signer's at a time: an active device's admin key
@@ -104,11 +104,11 @@ impl DeviceGroup {
                 {
                     return Holds::Yes;
                 }
-                let awaiting = self.state.set.claims.iter().find_map(|claim| {
-                    let call = self.state.call_at(claim.op)?;
+                let awaiting = self.state.set.maturities.iter().find_map(|maturity| {
+                    let call = self.state.call_at(maturity.op)?;
                     let replaces = matches!(&call.act, Act::Op { op: Op::Replace { device: target, admin }, .. }
                         if *target == device && admin.key == *origin);
-                    (claim.support == Support::Waiting && replaces).then_some(claim.op)
+                    (maturity.support == Support::Waiting && replaces).then_some(maturity.op)
                 });
                 awaiting.map_or(Holds::No, Holds::Awaiting)
             }
@@ -322,7 +322,7 @@ impl DeviceGroup {
 
     /// The log asserts the operation at `op` matured at `at`, in its entry
     /// at `entry`: unsupported if `at` is after the entry's own time.
-    pub(super) fn claim(
+    pub(super) fn asserted(
         &mut self,
         entry: u64,
         op: u64,
@@ -331,8 +331,8 @@ impl DeviceGroup {
     ) -> Result<(), GroupError> {
         self.state
             .set
-            .claims
-            .retain(|claim| claim.support == Support::Waiting);
+            .maturities
+            .retain(|maturity| maturity.support == Support::Waiting);
         let call = self.state.call_at(op);
         let operation = call.and_then(Call::op);
         let every = operation.is_some_and(|(op, _)| matches!(op, Op::Restore { .. }));
@@ -356,7 +356,7 @@ impl DeviceGroup {
             Support::Waiting
         };
         let rival = self.rival(op);
-        self.state.set.claims.push(Claim {
+        self.state.set.maturities.push(Maturity {
             entry,
             op,
             rival,
@@ -378,17 +378,17 @@ impl DeviceGroup {
         device: DeviceId,
         events: &mut Vec<Event>,
     ) -> Result<(), GroupError> {
-        let claim = self
+        let maturity = self
             .state
             .set
-            .claims
+            .maturities
             .last()
-            .filter(|claim| claim.every || claim.removes.contains(&device));
-        match claim.map(|claim| (claim.support, claim.at)) {
+            .filter(|maturity| maturity.every || maturity.removes.contains(&device));
+        match maturity.map(|maturity| (maturity.support, maturity.at)) {
             Some((Support::Held, at)) => self.mature(device, at, events),
             Some((Support::Waiting, _)) => {
-                let claim = self.state.set.claims.last_mut().expect("a claim");
-                claim.removed.push(device);
+                let maturity = self.state.set.maturities.last_mut().expect("a maturity");
+                maturity.removed.push(device);
                 Ok(())
             }
             Some((Support::Refused, _)) => Ok(()),
@@ -438,29 +438,31 @@ impl DeviceGroup {
         Ok(())
     }
 
-    /// Decide every waiting claim the evidence now decides, in the log's
-    /// order: a supported one takes effect, an unsupported one alarms. A
-    /// claim still waiting a confirm window after its maturity is
-    /// unsupported.
+    /// Decide every waiting maturity the evidence now decides, in the log's
+    /// order: a supported one takes effect, an unsupported one alarms. One
+    /// still waiting a confirm window after its time is unsupported.
     pub(super) fn support(&mut self, events: &mut Vec<Event>) -> Result<(), GroupError> {
         let now = self.state.time;
         let mut decided = Vec::new();
-        for (i, claim) in self.state.set.claims.iter().enumerate() {
-            if claim.support != Support::Waiting {
+        for (i, maturity) in self.state.set.maturities.iter().enumerate() {
+            if maturity.support != Support::Waiting {
                 continue;
             }
             // A veto of this device's the agent took, and the log does not
             // show, holds the operation back: it was dropped.
-            if let Some(made) = self.state.made.iter().find(|made| made.vetoes(claim.op)) {
+            if let Some(made) = self.state.made.iter().find(|made| made.vetoes(maturity.op)) {
                 if !made.dropped {
                     events.push(Event::Alarm(Alarm::Dropped { index: made.index }));
                 }
                 decided.push((i, Support::Refused));
                 continue;
             }
-            let support = match self.supports(claim) {
+            let support = match self.supports(maturity) {
                 Support::Waiting
-                    if claim.at.saturating_add(self.state.policy.confirm_window_ms) < now =>
+                    if maturity
+                        .at
+                        .saturating_add(self.state.policy.confirm_window_ms)
+                        < now =>
                 {
                     Support::Refused
                 }
@@ -471,38 +473,44 @@ impl DeviceGroup {
             }
         }
         for (i, support) in decided {
-            self.state.set.claims[i].support = support;
-            let claim = self.state.set.claims[i].clone();
+            self.state.set.maturities[i].support = support;
+            let maturity = self.state.set.maturities[i].clone();
             let vetoed = self.state.made.len();
-            self.state.made.retain(|made| !made.vetoes(claim.op));
+            self.state.made.retain(|made| !made.vetoes(maturity.op));
             match support {
                 Support::Held => {
-                    if self.state.id.is_some_and(|me| self.left_by(claim.op, me)) {
+                    if self
+                        .state
+                        .id
+                        .is_some_and(|me| self.left_by(maturity.op, me))
+                    {
                         self.state.leaving = true;
                     }
-                    self.take_effect(&claim, events)?
+                    self.take_effect(&maturity, events)?
                 }
                 _ if self.state.made.len() < vetoed => {}
-                _ => events.push(Event::Alarm(Alarm::Unsigned { index: claim.entry })),
+                _ => events.push(Event::Alarm(Alarm::Unsigned {
+                    index: maturity.entry,
+                })),
             }
-            self.settle_awaiting(claim.op, support == Support::Held);
-            self.state.set.closed.push(claim.op);
-            self.thaw(claim.op, now);
+            self.settle_awaiting(maturity.op, support == Support::Held);
+            self.state.set.closed.push(maturity.op);
+            self.thaw(maturity.op, now);
         }
         self.prune();
         Ok(())
     }
 
-    /// Whether the evidence supports `claim`: the operation's own, valid,
+    /// Whether the evidence supports `maturity`: the operation's own, valid,
     /// and its delay passed with no verified veto of a device with a voice
     /// (and, for a restore, no `alive` since), or a verified second
     /// signature, or verified resolutions naming it.
-    fn supports(&self, claim: &Claim) -> Support {
+    fn supports(&self, maturity: &Maturity) -> Support {
         let state = &self.state;
-        if state.set.closed.contains(&claim.op) {
+        if state.set.closed.contains(&maturity.op) {
             return Support::Refused;
         }
-        let Some(call) = state.call_at(claim.op) else {
+        let Some(call) = state.call_at(maturity.op) else {
             return Support::Refused;
         };
         let Some((op, matures)) = call.op() else {
@@ -514,9 +522,9 @@ impl DeviceGroup {
         if leaves(call.by, op) {
             let held = call.evidence == Check::Valid
                 && call.awaits.is_none()
-                && claim.at >= call.at
-                && claim.at == state.time
-                && claim.at < matures;
+                && maturity.at >= call.at
+                && maturity.at == state.time
+                && maturity.at < matures;
             return if held {
                 Support::Held
             } else {
@@ -531,7 +539,7 @@ impl DeviceGroup {
         }
         // A replacement's wait is its new key's probation, which no
         // resolution shortens (E29).
-        if matches!(op, Op::Replace { .. }) && matures > claim.at {
+        if matches!(op, Op::Replace { .. }) && matures > maturity.at {
             return Support::Refused;
         }
         let mut waiting = false;
@@ -539,17 +547,17 @@ impl DeviceGroup {
             .set
             .operations
             .iter()
-            .filter(|other| other.index < claim.entry);
+            .filter(|other| other.index < maturity.entry);
         let mut vetoed = false;
         for veto in before
             .clone()
-            .filter(|other| other.act == Act::Veto(claim.op))
+            .filter(|other| other.act == Act::Veto(maturity.op))
         {
             let voiced = veto
                 .device()
                 .and_then(|device| state.known(device))
                 .is_some_and(|known| {
-                    !known.out && known.matured.is_none_or(|matured| matured > claim.at)
+                    !known.out && known.matured.is_none_or(|matured| matured > maturity.at)
                 });
             match veto.evidence {
                 Check::Valid if voiced && veto.awaits.is_some() => waiting = true,
@@ -560,17 +568,17 @@ impl DeviceGroup {
         }
         let alive = matches!(op, Op::Restore { .. })
             && state.devices.iter().any(|(_, known)| {
-                known.matured.is_none_or(|matured| matured > claim.at)
+                known.matured.is_none_or(|matured| matured > maturity.at)
                     && !known.out
                     && known.alive > call.index
             });
-        let contested = claim.rival.is_some();
-        if matures <= claim.at && !vetoed && !contested && !alive && !waiting {
+        let contested = maturity.rival.is_some();
+        if matures <= maturity.at && !vetoed && !contested && !alive && !waiting {
             return Support::Held;
         }
         for cosign in before
             .clone()
-            .filter(|other| other.act == Act::Cosign(claim.op))
+            .filter(|other| other.act == Act::Cosign(maturity.op))
         {
             match cosign.evidence {
                 Check::Valid if cosign.awaits.is_some() => waiting = true,
@@ -581,19 +589,19 @@ impl DeviceGroup {
         }
         // Each device's latest resolution of the contest counts, as the
         // agent keeps it.
-        let rival = claim.rival;
+        let rival = maturity.rival;
         let mut latest: Vec<(DeviceId, Option<u64>, Check, u64)> = Vec::new();
         for resolve in before {
             let Act::Resolve { op: named, upheld } = resolve.act else {
                 continue;
             };
-            if named != claim.op && Some(named) != rival {
+            if named != maturity.op && Some(named) != rival {
                 continue;
             }
-            let winner = match (upheld, named == claim.op) {
+            let winner = match (upheld, named == maturity.op) {
                 (true, _) => Some(named),
                 (false, true) => rival,
-                (false, false) => Some(claim.op),
+                (false, false) => Some(maturity.op),
             };
             let evidence = match resolve.evidence {
                 Check::Valid if resolve.awaits.is_some() => Check::Missing,
@@ -601,7 +609,7 @@ impl DeviceGroup {
             };
             match resolve.by {
                 Signer::Kit(_) => match evidence {
-                    Check::Valid if winner == Some(claim.op) => return Support::Held,
+                    Check::Valid if winner == Some(maturity.op) => return Support::Held,
                     Check::Missing => waiting = true,
                     _ => {}
                 },
@@ -614,11 +622,11 @@ impl DeviceGroup {
         }
         let mut resolvers = 0;
         for (device, winner, evidence, at) in latest {
-            if winner != Some(claim.op) {
+            if winner != Some(maturity.op) {
                 continue;
             }
             match evidence {
-                Check::Valid if self.resolves(device, at, claim) => resolvers += 1,
+                Check::Valid if self.resolves(device, at, maturity) => resolvers += 1,
                 Check::Missing => waiting = true,
                 _ => {}
             }
@@ -665,9 +673,9 @@ impl DeviceGroup {
             .filter(|rival| !state.set.closed.contains(rival))
     }
 
-    /// Whether `device` may resolve the contest `claim` matured from at
+    /// Whether `device` may resolve the contest `maturity` came from at
     /// `at`: seasoned with a strong admin, and a target of neither side.
-    fn resolves(&self, device: DeviceId, at: u64, claim: &Claim) -> bool {
+    fn resolves(&self, device: DeviceId, at: u64, maturity: &Maturity) -> bool {
         let state = &self.state;
         let targeted = |index: u64| {
             state
@@ -676,13 +684,17 @@ impl DeviceGroup {
                 .is_some_and(|(op, _)| targets(op).contains(&device))
         };
         self.two_device(device, at)
-            && !targeted(claim.op)
-            && claim.rival.is_none_or(|rival| !targeted(rival))
+            && !targeted(maturity.op)
+            && maturity.rival.is_none_or(|rival| !targeted(rival))
     }
 
     /// A supported maturity's effect on what this device knows.
-    fn take_effect(&mut self, claim: &Claim, events: &mut Vec<Event>) -> Result<(), GroupError> {
-        let Some(call) = self.state.call_at(claim.op).cloned() else {
+    fn take_effect(
+        &mut self,
+        maturity: &Maturity,
+        events: &mut Vec<Event>,
+    ) -> Result<(), GroupError> {
+        let Some(call) = self.state.call_at(maturity.op).cloned() else {
             return Ok(());
         };
         let Some((op, _)) = call.op() else {
@@ -700,12 +712,12 @@ impl DeviceGroup {
             Op::Rotate(kit) | Op::Restore { kit, .. } => {
                 self.state.set.kit = kit.entries.iter().map(KitKey::of).collect();
                 let by_kit = matches!(call.by, Signer::Kit(_));
-                self.name_recovery(claim.entry, kit.r_hash, by_kit);
+                self.name_recovery(maturity.entry, kit.r_hash, by_kit);
             }
             Op::Regroup(_) => self.state.set.fresh = call.device(),
         }
-        for device in &claim.removed {
-            self.mature(*device, claim.at, events)?;
+        for device in &maturity.removed {
+            self.mature(*device, maturity.at, events)?;
         }
         Ok(())
     }
@@ -717,8 +729,8 @@ impl DeviceGroup {
     pub(super) fn renewal_of(&self, device: DeviceId) -> Option<Vec<u8>> {
         let known = self.state.known(device)?;
         known.renewal().or_else(|| {
-            self.state.set.claims.iter().find_map(|claim| {
-                let call = self.state.call_at(claim.op)?;
+            self.state.set.maturities.iter().find_map(|maturity| {
+                let call = self.state.call_at(maturity.op)?;
                 match &call.act {
                     Act::Op {
                         op:
@@ -727,7 +739,7 @@ impl DeviceGroup {
                                 admin,
                             },
                         ..
-                    } if *target == device && claim.support == Support::Waiting => {
+                    } if *target == device && maturity.support == Support::Waiting => {
                         Some([&known.keys.sync[..], &admin.key[..]].concat())
                     }
                     _ => None,
@@ -758,15 +770,15 @@ impl DeviceGroup {
         }
     }
 
-    /// Drop the calls of the operations closed, once no claim waits on
+    /// Drop the calls of the operations closed, once no maturity waits on
     /// them.
     pub(super) fn prune(&mut self) {
         let state = &mut self.state;
         if state
             .set
-            .claims
+            .maturities
             .iter()
-            .any(|claim| claim.support == Support::Waiting)
+            .any(|maturity| maturity.support == Support::Waiting)
         {
             return;
         }

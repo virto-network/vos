@@ -680,7 +680,7 @@ impl Light {
     /// later are quarantined. A cutoff already lower stands. The device
     /// set's removals give it, one past a removed device's node at its
     /// frontier, as the sealed read sets it
-    /// ([`crate::personal::SealedSync::catch_up`]); an equivocation's is
+    /// ([`crate::sealed_sync::SealedSync::catch_up`]); an equivocation's is
     /// the scope's own. Exempt from the disk's reserve: it keeps data out.
     pub fn cut_off(&self, instance: InstanceId, author: Author, from: u64) -> Result<(), Error> {
         let _writing = self.writing();

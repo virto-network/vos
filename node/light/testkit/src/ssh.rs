@@ -54,7 +54,7 @@ impl Seen {
 }
 
 /// What becomes of a request.
-pub enum Answer {
+pub enum Served {
     /// Its answer's body, framed back.
     Body(Vec<u8>),
     /// No answer; the connection stays.
@@ -70,7 +70,7 @@ pub trait Connection: Send + Sync + 'static {
 
     /// A request's fate, on a thread of its own (a gateway's answer may
     /// run the interpreter); the gateway records it or not.
-    fn answer(&self, kind: u16, body: &[u8]) -> Answer;
+    fn answer(&self, kind: u16, body: &[u8]) -> Served;
 }
 
 /// An SSH server under `host_key` for `connection` on one end of a stream
@@ -179,9 +179,9 @@ async fn subsystem(
                 .await
                 .expect("the gateway answered");
             let body = match answer {
-                Answer::Body(body) => body,
-                Answer::Silent => continue,
-                Answer::Cut => break 'stream,
+                Served::Body(body) => body,
+                Served::Silent => continue,
+                Served::Cut => break 'stream,
             };
             let bytes = frame(Framing::Stream, request.kind, request.id, &body);
             if stream.write_all(&bytes).await.is_err() {

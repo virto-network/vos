@@ -41,8 +41,9 @@ const FEED_TIME: Duration = Duration::from_secs(60);
 /// says the feed is.
 pub const FEED_PAGES: usize = 256;
 
-/// A space, by its handle.
-pub type SpaceId = [u8; 32];
+/// The key a space's or a home's routes are kept under
+/// ([`crate::route::space`], [`crate::route::home`]).
+pub type RouteKey = [u8; 32];
 
 /// The space's credential chip, whose registrar serves its onion set and
 /// whose feed serves its tree.
@@ -156,26 +157,26 @@ impl Way {
 
 /// A kept-open purpose's connection in a space, or a one-shot purpose's
 /// being prepared.
-type Group = (Purpose, SpaceId);
+type Group = (Purpose, RouteKey);
 
 /// A group's place, held while its connection opens, so a group opens one
 /// at a time; its token ends the opening and the connection.
 #[derive(Clone)]
 struct Slot {
     token: CancellationToken,
-    kept: Arc<tokio::sync::Mutex<Kept>>,
+    kept: Arc<tokio::sync::Mutex<KeptOpen>>,
 }
 
 /// A kept-open group's connection, and when its last open failed.
 #[derive(Default)]
-struct Kept {
+struct KeptOpen {
     connection: Option<Arc<Connection>>,
     failed: Option<Instant>,
 }
 
 /// A connection opened ahead, for one request of `purpose` to `space`.
 struct Ahead {
-    space: SpaceId,
+    space: RouteKey,
     purpose: Purpose,
     /// Whose requests take it: a keeper's, by its number, as its spare; or
     /// any, for one prepared.
@@ -188,12 +189,12 @@ struct Ahead {
 struct Keeper {
     /// Moved with each keeper: a spare serves the one it was built for.
     number: u64,
-    space: Option<SpaceId>,
+    space: Option<RouteKey>,
     purposes: Vec<Purpose>,
 }
 
 /// A spare to build: its keeper's number, its space and its purpose.
-type Wanted = (u64, SpaceId, Purpose);
+type Wanted = (u64, RouteKey, Purpose);
 
 /// What the client holds.
 #[derive(Default)]
@@ -201,7 +202,7 @@ struct State {
     /// The parent of every token, of the time since the client last woke:
     /// cancelled while it is dormant.
     awake: CancellationToken,
-    spaces: HashMap<SpaceId, Space>,
+    spaces: HashMap<RouteKey, Space>,
     groups: HashMap<Group, Slot>,
     /// The connections opened ahead, each until a request takes it or its
     /// life ends.
@@ -217,7 +218,7 @@ struct State {
 
 impl State {
     /// The way `purpose` takes to `space` now.
-    fn way(&self, space: SpaceId, purpose: Purpose) -> Result<Way, Error> {
+    fn way(&self, space: RouteKey, purpose: Purpose) -> Result<Way, Error> {
         if self.awake.is_cancelled() {
             return Err(Error::Dormant);
         }
@@ -230,7 +231,7 @@ impl State {
     }
 
     /// The place of `purpose` in `space`, under `token`, the space's.
-    fn slot(&mut self, space: SpaceId, purpose: Purpose, token: &CancellationToken) -> Slot {
+    fn slot(&mut self, space: RouteKey, purpose: Purpose, token: &CancellationToken) -> Slot {
         let new = || Slot {
             token: token.child_token(),
             kept: Arc::default(),
@@ -244,7 +245,7 @@ impl State {
     /// Taken, so it carries this request alone.
     fn take(
         &mut self,
-        space: SpaceId,
+        space: RouteKey,
         purpose: Purpose,
         keeper: Option<u64>,
     ) -> Option<Arc<Connection>> {
@@ -324,7 +325,7 @@ impl Drop for Inner {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gateway {
     /// A space's, over the routes the client holds for it.
-    Space(SpaceId),
+    Space(RouteKey),
     /// The onion service whose key is `key`, at `port`: a first contact,
     /// where no space pins it.
     Onion { key: [u8; 32], port: u16 },
@@ -371,13 +372,13 @@ impl Client {
 
     /// Set `space`'s routes; if they changed, its connections, spare and
     /// screens close, requests in flight on them included.
-    pub fn set_space(&self, space: SpaceId, routes: Routes) {
+    pub fn set_space(&self, space: RouteKey, routes: Routes) {
         self.replace_routes(space, |current| *current = routes);
     }
 
     /// Change `space`'s routes by `change` (a new space starts from
     /// none), closing what the old ones opened if they changed.
-    fn replace_routes(&self, space: SpaceId, change: impl FnOnce(&mut Routes)) {
+    fn replace_routes(&self, space: RouteKey, change: impl FnOnce(&mut Routes)) {
         let mut state = self.state();
         let held = state.spaces.get(&space).map(|space| &space.routes);
         let mut routes = held.cloned().unwrap_or_default();
@@ -395,7 +396,7 @@ impl Client {
     }
 
     /// `space`'s routes.
-    pub fn routes(&self, space: &SpaceId) -> Option<Routes> {
+    pub fn routes(&self, space: &RouteKey) -> Option<Routes> {
         let state = self.state();
         state.spaces.get(space).map(|space| space.routes.clone())
     }
@@ -404,7 +405,7 @@ impl Client {
     /// of each of the one-shot `purposes`, or none, for a new keeper: the
     /// spares kept before, and any being built, are closed. The keeper's
     /// number, which [`Client::request_with`] takes a spare under.
-    pub fn keep_spares(&self, space: Option<SpaceId>, purposes: &[Purpose]) -> u64 {
+    pub fn keep_spares(&self, space: Option<RouteKey>, purposes: &[Purpose]) -> u64 {
         let mut state = self.state();
         state.close_spares();
         let one_shot = purposes.iter().filter(|purpose| purpose.one_shot());
@@ -494,7 +495,7 @@ impl Client {
     /// and the next is built after a drawn delay.
     pub async fn request(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         purpose: Purpose,
         request: &[u8],
     ) -> Result<Answer, Error> {
@@ -508,7 +509,7 @@ impl Client {
     /// requests take its own spares alone.
     pub async fn request_with(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         purpose: Purpose,
         request: &[u8],
         spare: Option<u64>,
@@ -540,7 +541,7 @@ impl Client {
     /// ahead for it, waited for while it is being prepared, or a new one.
     async fn opened_for(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         purpose: Purpose,
         spare: Option<u64>,
     ) -> Result<Arc<Connection>, Error> {
@@ -566,7 +567,7 @@ impl Client {
     /// another, each on a connection of its own. No spare carries them.
     pub async fn requests(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         purpose: Purpose,
         requests: &[Vec<u8>],
     ) -> Vec<Result<Answer, Error>> {
@@ -592,7 +593,7 @@ impl Client {
     /// Anything but a query is refused before it leaves.
     pub async fn fetch_timed(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         query: impl FnOnce(u64) -> Result<Vec<u8>, Error>,
     ) -> Result<Answer, Error> {
         let purpose = Purpose::Fetch;
@@ -619,7 +620,7 @@ impl Client {
     /// The kept-open connection of `purpose` to `space` closed, or its
     /// opening ended: the next request of that purpose opens another under
     /// its own key and circuit.
-    pub fn close_kept(&self, space: SpaceId, purpose: Purpose) {
+    pub fn close_kept(&self, space: RouteKey, purpose: Purpose) {
         if let Some(slot) = self.state().groups.remove(&(purpose, space)) {
             slot.token.cancel();
         }
@@ -630,7 +631,7 @@ impl Client {
     /// waited while another's open failed fails with it, rather than trying
     /// again; one that waited for an open that was ended starts over, by the
     /// routes as they then are.
-    async fn kept(&self, space: SpaceId, purpose: Purpose) -> Result<Arc<Connection>, Error> {
+    async fn kept(&self, space: RouteKey, purpose: Purpose) -> Result<Arc<Connection>, Error> {
         loop {
             let (way, slot) = {
                 let mut state = self.state();
@@ -748,7 +749,7 @@ impl Client {
     /// clock, in milliseconds), and is returned, for the app to keep.
     pub async fn refresh_onions(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         registrar: &Registrar,
         held: &OnionSet,
         now: u64,
@@ -790,7 +791,7 @@ impl Client {
     /// leaf and a claim (`light-node.md` §6.7).
     pub async fn read_tree(
         &self,
-        space: SpaceId,
+        space: RouteKey,
         credentials: &Registrar,
         keeper: &mut TreeKeeper,
         now_ms: impl Fn() -> u64,
@@ -846,7 +847,7 @@ impl Client {
     /// user reads, as a spare is built, apart from every keeper's spares.
     /// Closed unused at a life drawn around [`Config::spare_idle`], or with
     /// the space's other connections.
-    pub async fn prepare(&self, space: SpaceId, purpose: Purpose) -> Result<(), Error> {
+    pub async fn prepare(&self, space: RouteKey, purpose: Purpose) -> Result<(), Error> {
         if !purpose.one_shot() {
             return Ok(());
         }

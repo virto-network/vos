@@ -13,7 +13,7 @@ use vos_personal::wire::{
 use super::link::{AgentLink, Called, Hold, Key, Signer, answer};
 use super::prompts::{admin_sign, entered_kit, new_kit};
 use super::{
-    AdminKey, Approval, Error, Held, Host, Personal, Posted, Prompts, answered, failed, logged,
+    AdminKey, Approval, Error, Host, Locked, Personal, Posted, Prompts, answered, failed, logged,
     synced, unreached,
 };
 use crate::group::{Evidence, GroupError, Prepared};
@@ -174,7 +174,7 @@ impl<H: Host> Personal<H> {
     }
 
     /// The device set as the agent shows it.
-    fn views(&self, held: &mut Held) -> Result<Vec<DeviceView>, Error> {
+    fn views(&self, held: &mut Locked) -> Result<Vec<DeviceView>, Error> {
         self.with_link(held, Purpose::Personal, |link, _| {
             answered(link.query(method::DEVICES, ()))
         })
@@ -182,7 +182,7 @@ impl<H: Host> Personal<H> {
 
     /// A replaced admin key is this device's once the set `views` shows
     /// it.
-    fn adopt_admin(&self, held: &mut Held, views: &[DeviceView]) -> Result<(), Error> {
+    fn adopt_admin(&self, held: &mut Locked, views: &[DeviceView]) -> Result<(), Error> {
         let me = held.group.as_ref().and_then(crate::group::DeviceGroup::id);
         if let Some(view) = views.iter().find(|view| Some(view.id) == me)
             && held
@@ -200,7 +200,7 @@ impl<H: Host> Personal<H> {
     }
 
     /// What fell due settled at the agent, under the sync key.
-    fn wake(&self, held: &mut Held) -> Result<(), Error> {
+    fn wake(&self, held: &mut Locked) -> Result<(), Error> {
         self.with_link(held, Purpose::Personal, |link, _| {
             answered(link.settle())?;
             Ok(())
@@ -211,7 +211,7 @@ impl<H: Host> Personal<H> {
     /// taken if the set shows it: the step before an admin call is
     /// prepared, since the call itself settles a replacement that matured
     /// and would then refuse the key it was signed by.
-    pub(super) fn settle(&self, held: &mut Held) -> Result<(), Error> {
+    pub(super) fn settle(&self, held: &mut Locked) -> Result<(), Error> {
         if held.state.next_admin.is_empty() {
             return Ok(());
         }
@@ -262,7 +262,7 @@ impl<H: Host> Personal<H> {
     /// one until its add is confirmed, and void it leaves the set.
     pub fn leave(&self, prompts: &dyn Prompts) -> Result<(), Error> {
         let mut held = self.held();
-        let out = |held: &Held| {
+        let out = |held: &Locked| {
             held.group
                 .as_ref()
                 .is_some_and(|group| group.course() == crate::group::Course::Out)
@@ -574,7 +574,7 @@ impl<H: Host> Personal<H> {
     /// prompt each time, at most [`PLACINGS`] signatures in all.
     fn operate(
         &self,
-        held: &mut Held,
+        held: &mut Locked,
         prompts: &dyn Prompts,
         method: MethodId,
         arguments: Vec<u8>,
@@ -637,7 +637,7 @@ impl<H: Host> Personal<H> {
 
     /// An operation recorded: the group told its batch time, the log
     /// followed.
-    pub(super) fn posted(&self, held: &mut Held, recorded: Recorded) -> Result<Posted, Error> {
+    pub(super) fn posted(&self, held: &mut Locked, recorded: Recorded) -> Result<Posted, Error> {
         if let Some(group) = held.group.as_mut() {
             group.called(recorded.at);
         }
@@ -655,7 +655,7 @@ impl<H: Host> Personal<H> {
     /// posted; a refused one abandoned.
     pub(super) fn commit(
         &self,
-        held: &mut Held,
+        held: &mut Locked,
         prompts: &dyn Prompts,
         prepared: &Prepared,
     ) -> Result<Candidacy, Error> {

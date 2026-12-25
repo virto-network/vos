@@ -159,7 +159,7 @@ pub fn holds_archive(store: &Store) -> Result<bool, StoreError> {
 }
 
 #[derive(Encode, Decode)]
-struct Held {
+struct StoredClaim {
     device: NewDevice,
     keys: Vec<KitKey>,
     kit: Kit,
@@ -170,7 +170,7 @@ struct Held {
 
 /// A claim of a personal agent, held in the store from before its call
 /// until the device's group starts. Its `Debug` shows no `R` or `R2`.
-pub struct Claim(Held);
+pub struct Claim(StoredClaim);
 
 impl Drop for Claim {
     fn drop(&mut self) {
@@ -207,7 +207,7 @@ impl Claim {
             return Err(ClaimError::Held);
         }
         let split = Split::draw(&keys, &identity).ok_or(ClaimError::Kit)?;
-        let claim = Claim(Held {
+        let claim = Claim(StoredClaim {
             device,
             kit: split.claim(),
             keys,
@@ -226,7 +226,7 @@ impl Claim {
         let Some(mut row) = store.group_row(CLAIM_ROW)? else {
             return Ok(None);
         };
-        let held = Held::decode_exact(&row).ok_or(StoreError::Corrupt);
+        let held = StoredClaim::decode_exact(&row).ok_or(StoreError::Corrupt);
         row.zeroize();
         Ok(Some(Claim(held?)))
     }

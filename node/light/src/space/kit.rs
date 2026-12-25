@@ -20,7 +20,7 @@ use super::link::{AgentLink, Key, Signer, answer};
 use super::prompts::entered_kit;
 use super::set::{Device, call_placed, post_logged};
 use super::state::KitCall;
-use super::{Error, Host, Kept, Personal, Posted, Prompts, answered, evidenced, logged};
+use super::{Error, Host, KnownHome, Personal, Posted, Prompts, answered, evidenced, logged};
 use crate::group::Evidence;
 use crate::job::{Kind, Notice};
 use crate::kit::KitSecret;
@@ -44,7 +44,7 @@ impl<H: Host> Personal<H> {
     pub fn kit_view(
         &self,
         prompts: &dyn Prompts,
-        home: Kept,
+        home: KnownHome,
         kind: KitKind,
     ) -> Result<KitView, Error> {
         let kit = entered_kit(prompts, kind)?;
@@ -80,7 +80,7 @@ impl<H: Host> Personal<H> {
     pub fn remove_by_kit(
         &self,
         prompts: &dyn Prompts,
-        home: Kept,
+        home: KnownHome,
         kind: KitKind,
         device: u32,
     ) -> Result<Posted, Error> {
@@ -94,7 +94,7 @@ impl<H: Host> Personal<H> {
     pub fn resolve_by_kit(
         &self,
         prompts: &dyn Prompts,
-        home: Kept,
+        home: KnownHome,
         kind: KitKind,
         index: u64,
         upheld: bool,
@@ -114,7 +114,7 @@ impl<H: Host> Personal<H> {
     fn by_kit(
         &self,
         prompts: &dyn Prompts,
-        home: Kept,
+        home: KnownHome,
         kind: KitKind,
         method: MethodId,
         arguments: Vec<u8>,
@@ -128,7 +128,7 @@ impl<H: Host> Personal<H> {
     pub(super) fn kit_call(
         &self,
         kit: &KitSecret,
-        home: Kept,
+        home: KnownHome,
         agent: Option<(u32, [u8; 32])>,
         method: MethodId,
         arguments: Vec<u8>,
@@ -293,7 +293,7 @@ impl<H: Host> Personal<H> {
     /// identity.
     fn with_kit<T>(
         &self,
-        home: &Kept,
+        home: &KnownHome,
         kit: &KitSecret,
         agent: Option<(u32, [u8; 32])>,
         f: impl FnOnce(&mut AgentLink<'_, H>, [u8; 32]) -> Result<T, Error>,

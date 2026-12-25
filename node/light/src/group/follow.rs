@@ -221,7 +221,7 @@ impl DeviceGroup {
                 // maturity only with it.
                 OpState::Matured { at } => {
                     self.state.sent.retain(|sent| sent.index != Some(op));
-                    self.claim(index, op, at, events)?
+                    self.asserted(index, op, at, events)?
                 }
                 OpState::Cancelled { .. } => {
                     self.state.sent.retain(|sent| !sent.about(op));

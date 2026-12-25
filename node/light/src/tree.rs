@@ -98,7 +98,7 @@ impl Synced {
 
 /// What [`TreeKeeper::encode`] keeps.
 #[derive(Encode, Decode)]
-struct Kept {
+struct StoredTree {
     cursor: u64,
     root: RootEntry,
     fresh: u64,
@@ -144,7 +144,7 @@ impl TreeKeeper {
     /// and its root is the one kept. Due at once, and no path given until
     /// a read finds the feed's end.
     pub fn restore(member: Digest, bytes: &[u8]) -> Result<Self, DeviceError> {
-        let kept = Kept::decode_exact(bytes).ok_or(DeviceError::Decode)?;
+        let kept = StoredTree::decode_exact(bytes).ok_or(DeviceError::Decode)?;
         let mut keeper = Self::new(member);
         let mut leaves = Vec::with_capacity(kept.leaves.len());
         for (slot, leaf) in &kept.leaves {
@@ -175,7 +175,7 @@ impl TreeKeeper {
             .map(|(&(_, slot), leaf)| (slot, credentials::digest(leaf)))
             .collect();
         leaves.sort_unstable_by_key(|(slot, _)| *slot);
-        Kept {
+        StoredTree {
             cursor: self.cursor,
             root: self.root,
             fresh: self.fresh,

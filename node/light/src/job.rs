@@ -52,8 +52,8 @@ use vos_personal::wire::{
 
 use crate::group::{self, Alarm, DeviceGroup, Event, Evidence, Open};
 use crate::light::Light;
-use crate::personal::{Answer, Link, SealedSync, SyncError, WAKES, Waiting};
 use crate::route::Route;
+use crate::sealed_sync::{AgentAnswer, Link, SealedSync, SyncError, WAKES, Waiting};
 
 /// The rounds of posting a pass makes while the log keeps asking for
 /// more: a vote, then the next candidate's, and so on.
@@ -148,18 +148,18 @@ pub trait Control: Link {
 
     /// `log(from)`: the log's entries from `from`, as much as one answer
     /// holds.
-    fn log(&mut self, from: u64) -> Answer<Vec<(u64, Entry)>, Self::Error>;
+    fn log(&mut self, from: u64) -> AgentAnswer<Vec<(u64, Entry)>, Self::Error>;
 
     /// `overview()`: the epochs, the log's head, the lease.
-    fn overview(&mut self) -> Answer<Overview, Self::Error>;
+    fn overview(&mut self) -> AgentAnswer<Overview, Self::Error>;
 
     /// `devices()`: the device set, each device's standing and last call.
-    fn devices(&mut self) -> Answer<Vec<DeviceView>, Self::Error>;
+    fn devices(&mut self) -> AgentAnswer<Vec<DeviceView>, Self::Error>;
 
     /// `post` under the sync key in the link's session, sent once (the pass
     /// wakes the agent and posts again while it answers `Settling`): the
     /// batch time it was taken at.
-    fn post(&mut self, post: &Post) -> Answer<u64, Self::Error>;
+    fn post(&mut self, post: &Post) -> AgentAnswer<u64, Self::Error>;
 }
 
 /// What the chrome raises as a local notification.
@@ -717,7 +717,7 @@ fn onion<L: Link>(link: &L) -> Result<(), SyncError<L::Error>> {
     Ok(())
 }
 
-fn answer<T, E>(answer: Answer<T, E>) -> Result<T, SyncError<E>> {
+fn answer<T, E>(answer: AgentAnswer<T, E>) -> Result<T, SyncError<E>> {
     answer.map_err(SyncError::Link)?.map_err(SyncError::Refused)
 }
 

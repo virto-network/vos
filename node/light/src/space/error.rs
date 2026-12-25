@@ -235,7 +235,7 @@ pub(crate) fn unreached(error: impl std::fmt::Display) -> Error {
 
 /// A link's answer as a flow names it: the link's failure, then the
 /// agent's refusal.
-pub(crate) fn answered<T>(answer: crate::personal::Answer<T, String>) -> Result<T, Error> {
+pub(crate) fn answered<T>(answer: crate::sealed_sync::AgentAnswer<T, String>) -> Result<T, Error> {
     answer.map_err(unreached)?.map_err(Error::AgentRefused)
 }
 
@@ -258,10 +258,10 @@ pub(crate) fn evidenced(entries: &[(u64, vos_personal::wire::Entry)], index: u64
 
 /// What stopped a pass's read or post as a flow names it: the agent's
 /// refusal, or the link's failure.
-pub(crate) fn synced(error: crate::personal::SyncError<String>) -> Error {
+pub(crate) fn synced(error: crate::sealed_sync::SyncError<String>) -> Error {
     match error {
-        crate::personal::SyncError::Refused(error) => Error::AgentRefused(error),
-        crate::personal::SyncError::Link(error) => Error::Unreachable(error),
+        crate::sealed_sync::SyncError::Refused(error) => Error::AgentRefused(error),
+        crate::sealed_sync::SyncError::Link(error) => Error::Unreachable(error),
         error => unreached(error),
     }
 }

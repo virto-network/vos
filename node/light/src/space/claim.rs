@@ -16,10 +16,10 @@ use vos_personal::wire::{Body, Entry};
 use super::link::Signer;
 use super::prompts::{new_kit, secret};
 use super::{
-    Claim, Claimed, EXPIRY_MS, Error, Held, Host, Kept, PERSONAL, POLL, Personal, Prompts, Proof,
-    To, failed, store_failed,
+    ClaimRequest, Claimed, EXPIRY_MS, Error, Host, KnownHome, Locked, PERSONAL, POLL, Personal,
+    Prompts, Proof, To, failed, store_failed,
 };
-use crate::home::{self, Claim as Claiming, Home};
+use crate::home::{self, Claim, Home};
 use crate::route::Purpose;
 use crate::{AuthWitness, Call, Digest, TreeKeeper, wire};
 use vos_wire::defaults::ROOT_GRACE_MS;
@@ -352,8 +352,8 @@ impl<H: Host> Personal<H> {
     /// The agent's log once it holds the assignment, read by the sync key.
     fn assigned(
         &self,
-        held: &mut Held,
-        kept: &Kept,
+        held: &mut Locked,
+        kept: &KnownHome,
         agent: (u32, [u8; 32]),
     ) -> Result<Vec<(u64, Entry)>, Error> {
         let key = held.light.sync_key().clone();
@@ -413,7 +413,7 @@ impl<H: Host> Personal<H> {
     /// then the claim of the agent `Homes` names, sealed to its identity,
     /// proved in the scope "home"; held until the agent's log shows it, so
     /// a retry sends the same claim.
-    pub fn claim(&self, prompts: &dyn Prompts, request: Claim) -> Result<Claimed, Error> {
+    pub fn claim(&self, prompts: &dyn Prompts, request: ClaimRequest) -> Result<Claimed, Error> {
         self.claiming(&mut self.held(), prompts, request, None)
     }
 
@@ -421,16 +421,16 @@ impl<H: Host> Personal<H> {
     /// derived already (`ready`).
     fn claiming(
         &self,
-        held: &mut Held,
+        held: &mut Locked,
         prompts: &dyn Prompts,
-        request: Claim,
+        request: ClaimRequest,
         ready: Option<Box<crate::DeviceSecret>>,
     ) -> Result<Claimed, Error> {
         if held.group.is_some() {
             return Err(Error::AlreadyHeld);
         }
         let kept = request.home.clone();
-        let pending = Claiming::pending(held.light.store()).map_err(failed)?;
+        let pending = Claim::pending(held.light.store()).map_err(failed)?;
         if pending.is_none() && home::holds_archive(held.light.store()).map_err(failed)? {
             return Err(Error::HoldsKeys);
         }
@@ -466,7 +466,7 @@ impl<H: Host> Personal<H> {
                     super::prompts::secret(prompts, &source, &home.handle)?
                 }
             };
-            let (claim, ahead) = match Claiming::pending(held.light.store()).map_err(failed)? {
+            let (claim, ahead) = match Claim::pending(held.light.store()).map_err(failed)? {
                 Some(claim) => {
                     self.open_claim(&home, &member)?;
                     (claim, None)
@@ -554,13 +554,13 @@ impl<H: Host> Personal<H> {
     /// void); one unreached leaves the claim held, its kit the one shown.
     fn kit_and_open(
         &self,
-        held: &mut Held,
+        held: &mut Locked,
         prompts: &dyn Prompts,
-        request: &Claim,
+        request: &ClaimRequest,
         secret: &crate::DeviceSecret,
         member: &[u8; 32],
         void: Option<&str>,
-    ) -> Result<(Claiming, Ahead), Error> {
+    ) -> Result<(Claim, Ahead), Error> {
         let kept = &request.home;
         let home = &kept.home;
         let terms = self.opening(home)?;
@@ -585,7 +585,7 @@ impl<H: Host> Personal<H> {
                 next.agent = Some(agent);
                 next.label = request.label.clone();
                 next.kit_shown = false;
-                let claim = Claiming::prepare(
+                let claim = Claim::prepare(
                     held.light.store(),
                     device.clone(),
                     vec![kit.key()],
@@ -622,11 +622,11 @@ impl<H: Host> Personal<H> {
     /// void.
     fn claim_held(
         &self,
-        held: &mut Held,
-        kept: &Kept,
-        claim: Claiming,
+        held: &mut Locked,
+        kept: &KnownHome,
+        claim: Claim,
         ahead: Ahead,
-    ) -> Result<(Claiming, Ahead), Error> {
+    ) -> Result<(Claim, Ahead), Error> {
         let mut ahead = ahead;
         match std::mem::replace(&mut ahead.open, Ok(())) {
             Ok(()) => Ok((claim, ahead)),
@@ -650,7 +650,11 @@ impl<H: Host> Personal<H> {
     /// and claims an agent there with a new kit, as a first claim does; the
     /// other devices leave and pair again from this one. Called again after
     /// a claim cut short, it finishes that claim.
-    pub fn move_home(&self, prompts: &dyn Prompts, request: Claim) -> Result<Claimed, Error> {
+    pub fn move_home(
+        &self,
+        prompts: &dyn Prompts,
+        request: ClaimRequest,
+    ) -> Result<Claimed, Error> {
         let mut held = self.held();
         let kept = request.home.clone();
         if held.group.is_some()
@@ -667,7 +671,7 @@ impl<H: Host> Personal<H> {
             || home::holds_archive(store).map_err(failed)?
             || held.state.restoring.is_some();
         let mut ready = None;
-        if holds && Claiming::pending(store).map_err(failed)?.is_none() {
+        if holds && Claim::pending(store).map_err(failed)?.is_none() {
             // Everything the new home could refuse is asked before the
             // leave, which cannot be undone: its open claim, an agent to
             // give, and no agent under this device's nullifier there.

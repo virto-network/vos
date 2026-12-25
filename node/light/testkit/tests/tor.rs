@@ -32,7 +32,7 @@ use vos_light::tor::{
     onion_address,
 };
 use vos_light::{DeviceError, TreeKeeper, wire};
-use vos_light_testkit::ssh::{self, Answer};
+use vos_light_testkit::ssh::{self, Served};
 use vos_light_testkit::{Held, Seen};
 use vos_wire::ingress::{QueryCall, Response};
 
@@ -189,13 +189,13 @@ impl ssh::Connection for Connection {
     /// `Time` answers 42, a query of `feed` its page, any other query the
     /// registrar's onion set, anything else its own body back; nothing
     /// while the gateway is silent.
-    fn answer(&self, kind: u16, body: &[u8]) -> Answer {
+    fn answer(&self, kind: u16, body: &[u8]) -> Served {
         self.seen(|seen| seen.carried(kind, body));
         if self.gateway.silent.load(Ordering::SeqCst) {
-            return Answer::Silent;
+            return Served::Silent;
         }
         if self.gateway.cutting.load(Ordering::SeqCst) {
-            return Answer::Cut;
+            return Served::Cut;
         }
         for _ in 0..1_000 {
             if !self.gateway.holding.load(Ordering::SeqCst) {
@@ -203,7 +203,7 @@ impl ssh::Connection for Connection {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        Answer::Body(match Kind::from_u16(kind) {
+        Served::Body(match Kind::from_u16(kind) {
             Some(Kind::Time) => 42u64.encode(),
             Some(Kind::Query) => Response::Ran {
                 outcome: Outcome::Done(self.gateway.answer(body)),

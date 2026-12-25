@@ -11,7 +11,7 @@ use vos_light::archive::Archive;
 use vos_light::group::{Alarm, DeviceGroup, Event, Restored};
 use vos_light::job::{Commit, owed_commit};
 use vos_light::kit::{self, KitKey, KitSecret, Split};
-use vos_light::personal::recover;
+use vos_light::sealed_sync::recover;
 use vos_personal::wire::{
     Attached, DeviceView, OpState, Operation, Overview, Recorded, RecoveryView, Woken,
 };
@@ -753,7 +753,7 @@ fn archives_under(home: &Home, reader: &Phone, key: &[u8; 32]) -> Vec<Archive> {
         .as_ref()
         .unwrap()
         .archive()
-        .scope(vos_light::personal::ARCHIVE_NAME);
+        .scope(vos_light::sealed_sync::ARCHIVE_NAME);
     stored(home, reader, scope)
         .iter()
         .filter_map(|envelope| {

@@ -10,8 +10,8 @@ use vos_personal::wire::{
 };
 
 use super::state::{
-    Act, Call, Check, Claim, Course, Known, Made, Named, Own, Passing, Pending, Sent, Set, State,
-    Support,
+    Act, Call, Check, Course, Known, Made, Maturity, Named, Own, Passing, Pending, Sent, Set,
+    State, Support,
 };
 use super::{Agent, Pairing};
 use crate::archive::{Archive, Recovery};
@@ -79,7 +79,7 @@ fn set() -> Set {
             rival: Some(21),
             awaits: Some(22),
         }],
-        claims: vec![Claim {
+        maturities: vec![Maturity {
             entry: 23,
             op: 24,
             rival: Some(25),

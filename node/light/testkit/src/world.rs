@@ -27,9 +27,9 @@ use vos_personal::wire::method as personal;
 use crate::held::Held;
 use crate::spaces::{CREDENTIALS, HOMES, Space, Spaces};
 pub use crate::ssh::Seen;
-use crate::ssh::{self, Answer};
+use crate::ssh::{self, Served};
 use vos_light::release::{Package, Release};
-use vos_light::space::Kept;
+use vos_light::space::KnownHome;
 use vos_light::tor::{Circuit, Dial, Dialing, Stream, Target, onion_address};
 use vos_personal::wire::Policy;
 use vos_wire::credentials::RootEntry;
@@ -516,9 +516,9 @@ impl World {
     }
 
     /// The home at `agent`, as a claim names it.
-    pub fn home_of(&self, agent: u32) -> Kept {
+    pub fn home_of(&self, agent: u32) -> KnownHome {
         let space = self.space_of(agent);
-        Kept {
+        KnownHome {
             home: vos_light::home::Home {
                 space: space.space,
                 handle: space.handle,
@@ -1192,11 +1192,11 @@ impl ssh::Connection for Connection {
 
     /// A request as its fate says: answered by the world, forged, or the
     /// phone's process dying before the world takes it or after.
-    fn answer(&self, kind: u16, body: &[u8]) -> Answer {
+    fn answer(&self, kind: u16, body: &[u8]) -> Served {
         let step = Step::of(kind, body);
         let fate = self.world.fate(self.tag, self.process, step);
         if matches!(fate, Fate::Drop) {
-            return Answer::Cut;
+            return Served::Cut;
         }
         self.world.state.lock().unwrap().log.push(Logged {
             at: std::time::Instant::now(),
@@ -1217,10 +1217,10 @@ impl ssh::Connection for Connection {
             },
         };
         match fate {
-            Fate::TakeAndDrop => Answer::Cut,
-            Fate::Misplace => Answer::Body(misplaced(&answer)),
-            Fate::Deny(refusal) => Answer::Body(refused(refusal)),
-            _ => Answer::Body(answer),
+            Fate::TakeAndDrop => Served::Cut,
+            Fate::Misplace => Served::Body(misplaced(&answer)),
+            Fate::Deny(refusal) => Served::Body(refused(refusal)),
+            _ => Served::Body(answer),
         }
     }
 }

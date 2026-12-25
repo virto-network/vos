@@ -32,7 +32,7 @@ mod dial;
 mod tally;
 
 pub use arti::{BootstrapError, BridgeError, Tor, TorConfig, bridge, onion_address, onion_key};
-pub use client::{Client, Error, FEED_PAGES, Gateway, Registrar, Screens, SpaceId};
+pub use client::{Client, Error, FEED_PAGES, Gateway, Registrar, RouteKey, Screens};
 pub use dial::{Circuit, Dial, Dialing, Io, Stream, Target, Unpublished};
 pub use tally::{HOURS, Hour, Opened};
 

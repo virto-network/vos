@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use vos_credentials::wire::Onion;
 
 use super::state::Refreshed;
-use super::{EXPIRY_MS, Error, Held, Host, Kept, Personal, To, failed};
+use super::{EXPIRY_MS, Error, Host, KnownHome, Locked, Personal, To, failed};
 use crate::wire;
 
 /// How often the home's onion set is read again, as an enrolled space's
@@ -21,7 +21,7 @@ impl<H: Host> Personal<H> {
     /// A card's or a code's set for the device's own home joins the set
     /// it holds, the onions a read no longer names beside it, so a kit call
     /// or a pairing never narrows it.
-    pub(super) fn pin(&self, kept: &Kept) {
+    pub(super) fn pin(&self, kept: &KnownHome) {
         let set = self
             .homed()
             .filter(|(mine, _)| mine.home.handle == kept.home.handle)
@@ -39,7 +39,7 @@ impl<H: Host> Personal<H> {
     /// ([`ONIONS_EVERY_MS`]), through the set pinned: a usable set becomes
     /// the kept home's, the onions it no longer names pinned beside it
     /// their time ([`crate::route::OnionSet::read`]). The answer is the gateway's word.
-    pub(super) fn refresh_onions(&self, held: &mut Held, now: u64) -> Result<(), Error> {
+    pub(super) fn refresh_onions(&self, held: &mut Locked, now: u64) -> Result<(), Error> {
         let Some((kept, set)) = held.state.homed() else {
             return Ok(());
         };
@@ -76,7 +76,7 @@ impl<H: Host> Personal<H> {
         let set = set
             .read(onions, now)
             .ok_or_else(|| failed("the home's registrar served an unusable onion set"))?;
-        let kept = Kept {
+        let kept = KnownHome {
             onions: set.named,
             ..kept
         };

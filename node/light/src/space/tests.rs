@@ -8,7 +8,7 @@ use vos_personal::wire::{AdminClass, Attestation, NewKit};
 
 /// A state with each field set, its values fixed.
 fn every_field() -> State {
-    let home = Kept {
+    let home = KnownHome {
         home: Home {
             space: [1; 32],
             handle: [2; 32],
@@ -419,7 +419,7 @@ fn a_restore_is_refused_while_a_claim_waits() {
     let refused = space
         .restore(
             &Key,
-            Claim {
+            ClaimRequest {
                 home,
                 kit: KitKind::SecurityKey,
                 label: "phone".into(),

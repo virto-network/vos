@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use ed25519_dalek::Signer as _;
 use vos_light::group::{Agent, DeviceGroup, Event};
-use vos_light::personal::{Answer, Frontier, Link, SealedSync};
 use vos_light::release::{self, Package};
 use vos_light::route::Route;
+use vos_light::sealed_sync::{AgentAnswer, Frontier, Link, SealedSync};
 use vos_light::{Config, Light};
 use vos_personal::wire::{
     Candidacy, Entry, Envelope, PersonalError, Policy, Pushed, Recorded, Scope, Vote, Voted, Woken,
@@ -95,7 +95,7 @@ impl Link for Socket<'_> {
         Ok(outcome(self.personal.call(self.sync, "wake", Vec::new()).1))
     }
 
-    fn frontier(&mut self, device: u32) -> Answer<Frontier, Self::Error> {
+    fn frontier(&mut self, device: u32) -> AgentAnswer<Frontier, Self::Error> {
         Ok(self.personal.query(&self.key, "frontier", device))
     }
 }
