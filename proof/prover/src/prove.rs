@@ -724,7 +724,7 @@ where
     }
 
     let t = Instant::now();
-    let (fractions, claimed_sums) = fractions_of(components, traces, side_note, &lookup_elements);
+    let (fractions, claimed_sums) = fractions_of(components, traces, &lookup_elements);
     let interaction_gen = t.elapsed();
 
     let t = Instant::now();
@@ -858,14 +858,13 @@ fn columns_of(traces: &[ComponentTrace], tree: usize) -> impl Iterator<Item = Ev
 fn fractions_of(
     components: &[&dyn crate::framework::MachineProverComponent],
     traces: Vec<ComponentTrace>,
-    side_note: &SideNote,
     lookup_elements: &AllLookupElements,
 ) -> (Vec<Evaluations>, Vec<SecureField>) {
     use rayon::prelude::*;
     components
         .par_iter()
         .zip(traces)
-        .map(|(chip, trace)| chip.generate_interaction_trace(&trace, side_note, lookup_elements))
+        .map(|(chip, trace)| chip.generate_interaction_trace(&trace, lookup_elements))
         .unzip()
 }
 

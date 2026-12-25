@@ -129,11 +129,10 @@ impl MachineProverComponent for Forged {
     fn generate_interaction_trace(
         &self,
         component_trace: &ComponentTrace,
-        side_note: &SideNote,
         lookup_elements: &AllLookupElements,
     ) -> InteractionTrace {
         self.inner
-            .generate_interaction_trace(component_trace, side_note, lookup_elements)
+            .generate_interaction_trace(component_trace, lookup_elements)
     }
     fn to_component_prover<'a>(
         &'a self,

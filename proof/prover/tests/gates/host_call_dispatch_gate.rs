@@ -97,12 +97,11 @@ fn poseidon2_side_note() -> SideNote {
     side_note
 }
 
-fn assert_cpu(chip: &CpuChip, trace: &ComponentTrace, side_note: &SideNote) -> Result<(), String> {
+fn assert_cpu(chip: &CpuChip, trace: &ComponentTrace) -> Result<(), String> {
     let mut lookup_elements = AllLookupElements::default();
     let channel = &mut Blake2sM31Channel::default();
     chip.draw_lookup_elements(&mut lookup_elements, channel.into());
-    let (interaction_trace, claimed_sum) =
-        chip.generate_interaction_trace(trace, side_note, &lookup_elements);
+    let (interaction_trace, claimed_sum) = chip.generate_interaction_trace(trace, &lookup_elements);
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         chip.debug_assert_constraints(trace, &interaction_trace, &lookup_elements, claimed_sum);
     }))
@@ -121,7 +120,7 @@ fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
         let mut side_note = traced_side_note(id);
         let chip = CpuChip;
         let trace = chip.generate_component_trace(&mut side_note);
-        assert_cpu(&chip, &trace, &side_note)
+        assert_cpu(&chip, &trace)
             .unwrap_or_else(|error| panic!("honest acknowledged Ecalli {id}: {error}"));
 
         let selector = selector_column.offset();
@@ -145,7 +144,7 @@ fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
         let mut cleared = trace.clone();
         cleared.original_trace[selector].as_mut_slice()[row] = BaseField::from(0u32);
         assert!(
-            assert_cpu(&chip, &cleared, &side_note).is_err(),
+            assert_cpu(&chip, &cleared).is_err(),
             "SOUNDNESS GAP: acknowledged Ecalli {id} accepted without its selector"
         );
 
@@ -159,7 +158,7 @@ fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
         swapped.original_trace[selector].as_mut_slice()[row] = BaseField::from(0u32);
         swapped.original_trace[wrong_selector].as_mut_slice()[row] = BaseField::from(1u32);
         assert!(
-            assert_cpu(&chip, &swapped, &side_note).is_err(),
+            assert_cpu(&chip, &swapped).is_err(),
             "SOUNDNESS GAP: acknowledged Ecalli {id} accepted with a wrong selector"
         );
 
@@ -169,7 +168,7 @@ fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
         relation_free.original_trace[selector].as_mut_slice()[row] = BaseField::from(0u32);
         relation_free.original_trace[dispatch].as_mut_slice()[row] = BaseField::from(0u32);
         assert!(
-            assert_cpu(&chip, &relation_free, &side_note).is_err(),
+            assert_cpu(&chip, &relation_free).is_err(),
             "SOUNDNESS GAP: acknowledged Ecalli {id} continued without any precompile relation"
         );
     }
@@ -183,7 +182,7 @@ fn non_ecalli_row_cannot_be_acknowledged() {
     let mut side_note = traced_side_note(ECALL_BLAKE2B_COMPRESS);
     let chip = CpuChip;
     let trace = chip.generate_component_trace(&mut side_note);
-    assert_cpu(&chip, &trace, &side_note).expect("honest trace");
+    assert_cpu(&chip, &trace).expect("honest trace");
 
     let opcode = Column::Opcode.offset();
     let rows = trace.original_trace[0].as_slice().len();
@@ -209,7 +208,7 @@ fn non_ecalli_row_cannot_be_acknowledged() {
         forged.original_trace[column.offset()].as_mut_slice()[trap_row] = BaseField::from(value);
     }
     assert!(
-        assert_cpu(&chip, &forged, &side_note).is_err(),
+        assert_cpu(&chip, &forged).is_err(),
         "SOUNDNESS GAP: a trap row was accepted as an acknowledged precompile call"
     );
 }

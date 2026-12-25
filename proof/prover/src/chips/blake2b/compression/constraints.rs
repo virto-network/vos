@@ -306,11 +306,9 @@ fn and_lookups<E: EvalAtRow>(
     let f2 = E::F::from(BaseField::from(2u32));
 
     // ── Byte-wide AND lookups ────────────────────────────────
-    // Mirror of generate_interaction_trace: for each byte i, emit 6 byte
-    // lookups in the exact order (And1, And2, And3, And4, AndTLo, AndTHi)
-    // into BitwiseAndByteChip.  The operands' byte-ness comes free from table
-    // membership; finalize_logup_in_pairs batches consecutive entries, so the
-    // ordering MUST match the prover side.
+    // For each byte i, 6 byte lookups into BitwiseAndByteChip (And1, And2,
+    // And3, And4, AndTLo, AndTHi).  The operands' byte-ness comes free from
+    // table membership.
     let t_e = &core.t;
     let and_t_lo_e = &core.and_t_lo;
     let and_t_hi_e = &core.and_t_hi;
@@ -371,7 +369,6 @@ fn range_lookups<E: EvalAtRow>(
 ) {
     let is_real = &core.is_real;
     // ── Range256 for non-AND-covered byte columns ──
-    // Must match the prover-side order from generate_interaction_trace.
     let a_in_e = &core.a_in;
     let c_in_e = &core.c_in;
     let mx_e = &core.mx;
@@ -774,8 +771,7 @@ fn output<P: PreprocessedAirColumn, C: CompressionColumns, E: EvalAtRow>(
     // Gate substitution: output_gate ← OutputGateH.
     let output_gate = output_gate_h[0].clone();
 
-    // V_after source picker for the constraint side (mirror of the
-    // interaction-trace v_after_byte closure).
+    // Where V_after's bytes are.
     let v_after_e = |k: usize, byte: usize| -> E::F {
         match k {
             3 => a_out[byte].clone(),

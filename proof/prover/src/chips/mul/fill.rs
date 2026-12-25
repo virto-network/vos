@@ -2,12 +2,8 @@
 
 use super::*;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::{MulEntry, SideNote};
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 /// The Range256 values a row emits, as a multiset.
 pub fn range_checked_bytes(e: &MulEntry) -> impl Iterator<Item = u8> + '_ {
@@ -136,94 +132,5 @@ impl BuiltInProverComponent for MulChip {
         }
 
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-
-        let mul: &MultiplicationLookupElements = lookup_elements.as_ref();
-        let range256: &Range256LookupElements = lookup_elements.as_ref();
-        let upl = crate::trace::original_base_column!(component_trace, Column::UnsignedProductLow);
-        let mul_high = crate::trace::original_base_column!(component_trace, Column::MulHigh);
-        let uph = crate::trace::original_base_column!(component_trace, Column::UnsignedProductHi);
-        let mul_carry = crate::trace::original_base_column!(component_trace, Column::MulCarry);
-        let mul_carry_hi = crate::trace::original_base_column!(component_trace, Column::MulCarryHi);
-        let corr_carry = crate::trace::original_base_column!(component_trace, Column::MulCorrCarry);
-        let val_b = crate::trace::original_base_column!(component_trace, Column::ValB);
-        let val_d = crate::trace::original_base_column!(component_trace, Column::ValD);
-        let result = crate::trace::original_base_column!(component_trace, Column::Result);
-        let sign_bit_b = crate::trace::original_base_column!(component_trace, Column::SignBitB);
-        let sign_bit_d = crate::trace::original_base_column!(component_trace, Column::SignBitD);
-        let is_rot_l64 = crate::trace::original_base_column!(component_trace, Column::IsRotateL64);
-        let is_rot_r64 = crate::trace::original_base_column!(component_trace, Column::IsRotateR64);
-        let is_rot_l32 = crate::trace::original_base_column!(component_trace, Column::IsRotateL32);
-        let is_rot_r32 = crate::trace::original_base_column!(component_trace, Column::IsRotateR32);
-        let is_shlo_r = crate::trace::original_base_column!(component_trace, Column::IsShloR);
-        let shift_zero = crate::trace::original_base_column!(component_trace, Column::ShiftZero);
-        let is_mul_lo = crate::trace::original_base_column!(component_trace, Column::IsMulLo);
-        let is_mu_uu = crate::trace::original_base_column!(component_trace, Column::IsMulUpperUU);
-        let is_mu_su = crate::trace::original_base_column!(component_trace, Column::IsMulUpperSU);
-        let is_mu_ss = crate::trace::original_base_column!(component_trace, Column::IsMulUpperSS);
-        let is_32bit = crate::trace::original_base_column!(component_trace, Column::Is32Bit);
-        let is_padding = crate::trace::original_base_column!(component_trace, Column::IsPadding);
-
-        for value in [
-            &upl[..],
-            &mul_high,
-            &uph,
-            &mul_carry,
-            &mul_carry_hi,
-            &corr_carry,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            logup.add_to_relation_with(
-                range256,
-                [is_padding[0].clone()],
-                |[pad]| {
-                    use stwo::prover::backend::simd::m31::PackedBaseField;
-                    (PackedBaseField::one() - pad).into()
-                },
-                core::slice::from_ref(value),
-            );
-        }
-
-        let mut tuple: Vec<_> = val_b.to_vec();
-        tuple.extend_from_slice(&val_d);
-        tuple.extend_from_slice(&result);
-        tuple.push(sign_bit_b[0].clone());
-        tuple.push(sign_bit_d[0].clone());
-        tuple.push(is_rot_l64[0].clone());
-        tuple.push(is_rot_r64[0].clone());
-        tuple.push(is_rot_l32[0].clone());
-        tuple.push(is_rot_r32[0].clone());
-        tuple.push(is_shlo_r[0].clone());
-        tuple.push(shift_zero[0].clone());
-        tuple.push(is_mul_lo[0].clone());
-        tuple.push(is_mu_uu[0].clone());
-        tuple.push(is_mu_su[0].clone());
-        tuple.push(is_mu_ss[0].clone());
-        tuple.push(is_32bit[0].clone());
-
-        for _ in 0..2 {
-            logup.add_to_relation_with(
-                mul,
-                [is_padding[0].clone()],
-                |[pad]| {
-                    use stwo::prover::backend::simd::m31::PackedBaseField;
-                    (-(PackedBaseField::one() - pad)).into()
-                },
-                &tuple,
-            );
-        }
-
-        logup.finalize()
     }
 }

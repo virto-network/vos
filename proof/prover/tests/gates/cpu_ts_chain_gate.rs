@@ -87,7 +87,7 @@ fn forged_next_timestamp_is_rejected() {
     let is_padding = Column::IsPadding.offset();
 
     // Control: the honest trace satisfies every CpuChip constraint.
-    check_chip(&chip, &trace, &sn).expect("honest CpuChip trace must satisfy all constraints");
+    check_chip(&chip, &trace).expect("honest CpuChip trace must satisfy all constraints");
 
     // Locate the first real step (Timestamp low byte = 1, not padding).
     let step0 = find_row(&trace, |at| {
@@ -105,7 +105,7 @@ fn forged_next_timestamp_is_rejected() {
     // `NextTimestamp = Timestamp + 1` constraint must reject.
     trace.original_trace[next_ts].as_mut_slice()[step0] = BaseField::from(1u32);
 
-    let res = check_chip(&chip, &trace, &sn);
+    let res = check_chip(&chip, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a step whose NextTimestamp was forged to equal its own \

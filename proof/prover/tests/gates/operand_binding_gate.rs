@@ -141,13 +141,13 @@ fn set_result(trace: &mut ComponentTrace, row: usize, value: u64) {
 fn forge(test_name: &str, opcode: Opcode, edit: impl FnOnce(&mut ComponentTrace, usize)) {
     let mut side_note = side_note();
     let mut trace = CpuChip.generate_component_trace(&mut side_note);
-    assert_chip(&CpuChip, &trace, &side_note);
+    assert_chip(&CpuChip, &trace);
     if !in_child!(test_name) {
         return;
     }
     let row = row_of(&trace, opcode);
     edit(&mut trace, row);
-    assert_chip(&CpuChip, &trace, &side_note);
+    assert_chip(&CpuChip, &trace);
 }
 
 /// `Add64 φ3 = φ1 + φ2` claiming its first operand is no register read:

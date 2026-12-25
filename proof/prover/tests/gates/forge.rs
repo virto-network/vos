@@ -4,8 +4,7 @@
 use stwo::core::fields::m31::BaseField;
 #[cfg(feature = "debug-internals")]
 use {
-    stwo::core::channel::Blake2sM31Channel, vos_pvm_prover::SideNote,
-    vos_pvm_prover::framework_access::AllLookupElements,
+    stwo::core::channel::Blake2sM31Channel, vos_pvm_prover::framework_access::AllLookupElements,
     vos_pvm_prover::harness::MachineProverComponent,
     vos_pvm_prover::trace::component::ComponentTrace,
 };
@@ -46,18 +45,14 @@ pub fn in_child(module: &str, test: &str) -> bool {
     false
 }
 
-/// `chip`'s constraints and logup over `trace`: a panic on a violation.
+/// `chip`'s constraints over `trace`: a panic on a violation. What it looks
+/// up is checked against the other chips' ([`accepts`]).
 #[cfg(feature = "debug-internals")]
-pub fn assert_chip<C: MachineProverComponent + ?Sized>(
-    chip: &C,
-    trace: &ComponentTrace,
-    side_note: &SideNote,
-) {
+pub fn assert_chip<C: MachineProverComponent + ?Sized>(chip: &C, trace: &ComponentTrace) {
     let mut lookup_elements = AllLookupElements::default();
     let channel = &mut Blake2sM31Channel::default();
     chip.draw_lookup_elements(&mut lookup_elements, channel.into());
-    let (interaction_trace, claimed_sum) =
-        chip.generate_interaction_trace(trace, side_note, &lookup_elements);
+    let (interaction_trace, claimed_sum) = chip.generate_interaction_trace(trace, &lookup_elements);
     chip.debug_assert_constraints(trace, &interaction_trace, &lookup_elements, claimed_sum);
 }
 
@@ -66,18 +61,16 @@ pub fn assert_chip<C: MachineProverComponent + ?Sized>(
 pub fn check_chip<C: MachineProverComponent + ?Sized>(
     chip: &C,
     trace: &ComponentTrace,
-    side_note: &SideNote,
 ) -> Result<(), String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        assert_chip(chip, trace, side_note)
-    }))
-    .map_err(|panic| {
-        panic
-            .downcast_ref::<String>()
-            .cloned()
-            .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
-            .unwrap_or_else(|| "<non-string panic>".into())
-    })
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| assert_chip(chip, trace))).map_err(
+        |panic| {
+            panic
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_else(|| "<non-string panic>".into())
+        },
+    )
 }
 
 /// Where row `row` of a `log_size` trace is stored: the finalized columns
@@ -129,11 +122,7 @@ pub fn find_row(
 /// Whether every chip's constraints hold on `traces`, a panic where one
 /// does not, and the logup sums of the whole trace balance.
 #[cfg(feature = "debug-internals")]
-pub fn accepts(
-    components: &[&dyn MachineProverComponent],
-    traces: &[ComponentTrace],
-    side_note: &SideNote,
-) -> bool {
+pub fn accepts(components: &[&dyn MachineProverComponent], traces: &[ComponentTrace]) -> bool {
     use num_traits::Zero;
     let mut lookup_elements = AllLookupElements::default();
     let channel = &mut Blake2sM31Channel::default();
@@ -143,7 +132,7 @@ pub fn accepts(
     let mut total = stwo::core::fields::qm31::SecureField::zero();
     for (component, trace) in components.iter().zip(traces) {
         let (interaction_trace, claimed_sum) =
-            component.generate_interaction_trace(trace, side_note, &lookup_elements);
+            component.generate_interaction_trace(trace, &lookup_elements);
         component.debug_assert_constraints(
             trace,
             &interaction_trace,

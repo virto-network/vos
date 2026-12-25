@@ -1,20 +1,13 @@
-//! DivRemChip's main and interaction traces.
+//! DivRemChip's main trace.
 
 use alloc::vec::Vec;
-use num_traits::One;
 use stwo::core::fields::m31::BaseField;
 
 use super::{Column, DivRemChip};
 use crate::core::step::WORD_SIZE;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{
-    AllLookupElements, DivRemLookupElements, LogupTraceBuilder, Range256LookupElements,
-};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 impl BuiltInProverComponent for DivRemChip {
     const IS_PRODUCER: bool = false;
@@ -118,94 +111,5 @@ impl BuiltInProverComponent for DivRemChip {
         }
 
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        use stwo::prover::backend::simd::m31::PackedBaseField;
-
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-
-        let divrem: &DivRemLookupElements = lookup_elements.as_ref();
-        let range256: &Range256LookupElements = lookup_elements.as_ref();
-        let val_b = crate::trace::original_base_column!(component_trace, Column::ValB);
-        let val_d = crate::trace::original_base_column!(component_trace, Column::ValD);
-        let div_quotient =
-            crate::trace::original_base_column!(component_trace, Column::DivQuotient);
-        let div_remainder =
-            crate::trace::original_base_column!(component_trace, Column::DivRemainder);
-        let div_corr_hi = crate::trace::original_base_column!(component_trace, Column::DivCorrHi);
-        let mul_carry = crate::trace::original_base_column!(component_trace, Column::DivMulCarry);
-        let mul_carry_hi =
-            crate::trace::original_base_column!(component_trace, Column::DivMulCarryHi);
-        let div_corr_carry =
-            crate::trace::original_base_column!(component_trace, Column::DivCorrCarry);
-        let abs_d = crate::trace::original_base_column!(component_trace, Column::AbsD);
-        let abs_r = crate::trace::original_base_column!(component_trace, Column::AbsR);
-        let is_div_rem = crate::trace::original_base_column!(component_trace, Column::IsDivRem);
-        let div_by_zero = crate::trace::original_base_column!(component_trace, Column::DivByZero);
-        let is_32bit = crate::trace::original_base_column!(component_trace, Column::Is32Bit);
-        let is_div_s = crate::trace::original_base_column!(component_trace, Column::IsDivS);
-        let is_shar_r = crate::trace::original_base_column!(component_trace, Column::IsSharR);
-        let sign_bit_b = crate::trace::original_base_column!(component_trace, Column::SignBitB);
-        let sign_bit_d = crate::trace::original_base_column!(component_trace, Column::SignBitD);
-        let sign_bit_q = crate::trace::original_base_column!(component_trace, Column::SignBitQ);
-        let sign_bit_r = crate::trace::original_base_column!(component_trace, Column::SignBitR);
-        let div_cmp_diff = crate::trace::original_base_column!(component_trace, Column::DivCmpDiff);
-        let abs_cmp_diff = crate::trace::original_base_column!(component_trace, Column::AbsCmpDiff);
-        let is_padding = crate::trace::original_base_column!(component_trace, Column::IsPadding);
-
-        for value in [
-            &div_quotient[..],
-            &div_remainder,
-            &div_corr_hi,
-            &mul_carry,
-            &mul_carry_hi,
-            &div_corr_carry,
-            &abs_d,
-            &abs_r,
-            &div_cmp_diff,
-            &abs_cmp_diff,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            logup.add_to_relation_with(
-                range256,
-                [is_padding[0].clone()],
-                |[pad]| (PackedBaseField::one() - pad).into(),
-                core::slice::from_ref(value),
-            );
-        }
-
-        let mut tuple: Vec<_> = val_b.to_vec();
-        tuple.extend_from_slice(&val_d);
-        tuple.extend_from_slice(&div_quotient);
-        tuple.extend_from_slice(&div_remainder);
-        tuple.push(sign_bit_b[0].clone());
-        tuple.push(sign_bit_d[0].clone());
-        tuple.push(sign_bit_q[0].clone());
-        tuple.push(sign_bit_r[0].clone());
-        tuple.push(is_div_rem[0].clone());
-        tuple.push(div_by_zero[0].clone());
-        tuple.push(is_32bit[0].clone());
-        tuple.push(is_div_s[0].clone());
-        tuple.push(is_shar_r[0].clone());
-
-        for _ in 0..2 {
-            logup.add_to_relation_with(
-                divrem,
-                [is_padding[0].clone()],
-                |[pad]| (-(PackedBaseField::one() - pad)).into(),
-                &tuple,
-            );
-        }
-
-        logup.finalize()
     }
 }

@@ -125,4 +125,4 @@ impl<E: EvalAtRow, const N: usize> Addresses<E, N> {
 #[cfg(feature = "prover")]
 mod trace;
 #[cfg(feature = "prover")]
-pub(super) use trace::{AddressTrace, count_range_lookups, fill};
+pub(super) use trace::{count_range_lookups, fill};

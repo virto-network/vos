@@ -228,12 +228,8 @@ fn refilled(honest: &ComponentTrace, rows: &[Row], sn: &SideNote) -> ComponentTr
 fn the_refilled_honest_ledger_passes() {
     let mut sn = side_note();
     let honest = MemoryChip.generate_component_trace(&mut sn);
-    assert_chip(&MemoryChip, &honest, &sn);
-    assert_chip(
-        &MemoryChip,
-        &refilled(&honest, &read_rows(&honest), &sn),
-        &sn,
-    );
+    assert_chip(&MemoryChip, &honest);
+    assert_chip(&MemoryChip, &refilled(&honest, &read_rows(&honest), &sn));
 }
 
 /// G2-2. A row with `IsPadding = 2`, between two padding rows, mints a ts=0
@@ -243,7 +239,7 @@ fn the_refilled_honest_ledger_passes() {
 fn a_padding_flag_of_two_cannot_mint_a_write() {
     let mut sn = side_note();
     let honest = MemoryChip.generate_component_trace(&mut sn);
-    assert_chip(&MemoryChip, &honest, &sn);
+    assert_chip(&MemoryChip, &honest);
     if !in_child!("a_padding_flag_of_two_cannot_mint_a_write") {
         return;
     }
@@ -285,7 +281,7 @@ fn a_padding_flag_of_two_cannot_mint_a_write() {
             ..Row::default()
         });
     }
-    assert_chip(&MemoryChip, &refilled(&honest, &rows, &sn), &sn);
+    assert_chip(&MemoryChip, &refilled(&honest, &rows, &sn));
 }
 
 /// Padding between the memory ledger's real rows is harmless: the honest
@@ -326,5 +322,5 @@ fn padding_between_the_ledgers_real_rows_is_harmless() {
             column.as_mut_slice()[stored[row]] = values[turn(row)];
         }
     }
-    assert_chip(&MemoryChip, &turned, &sn);
+    assert_chip(&MemoryChip, &turned);
 }

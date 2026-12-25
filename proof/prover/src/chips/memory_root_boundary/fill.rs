@@ -2,12 +2,8 @@
 
 use super::*;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 impl BuiltInProverComponent for MemoryRootBoundaryChip {
     const IS_PRODUCER: bool = false;
@@ -30,43 +26,5 @@ impl BuiltInProverComponent for MemoryRootBoundaryChip {
         // Remaining rows are padding (IsReal = 0 by default).
 
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-
-        let merkle_lookup: &MerkleNodeLookupElements = lookup_elements.as_ref();
-        let hash_before = crate::trace::original_base_column!(component_trace, Column::HashBefore);
-        let hash_after = crate::trace::original_base_column!(component_trace, Column::HashAfter);
-        let is_real = crate::trace::original_base_column!(component_trace, Column::IsReal);
-
-        use stwo::prover::backend::simd::m31::PackedBaseField;
-
-        logup.add_to_relation_computed(
-            merkle_lookup,
-            [is_real[0].clone()],
-            |[real]| (-real).into(),
-            66,
-            move |vec_idx| {
-                let mut tuple = Vec::with_capacity(66);
-                tuple.push(PackedBaseField::zero()); // level
-                tuple.push(PackedBaseField::zero()); // index
-                for c in &hash_before {
-                    tuple.push(c.at(vec_idx));
-                }
-                for c in &hash_after {
-                    tuple.push(c.at(vec_idx));
-                }
-                tuple
-            },
-        );
-
-        logup.finalize()
     }
 }

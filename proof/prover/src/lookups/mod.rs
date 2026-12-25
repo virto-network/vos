@@ -1,7 +1,7 @@
 //! The relations the chips meet on: what a chip draws and reads of them
 //! ([`ComponentLookupElements`]), the ones a proof has drawn
-//! ([`AllLookupElements`]) and the prover's fractions over them
-//! ([`LogupTraceBuilder`]).
+//! ([`AllLookupElements`]) and the interaction trace they give a chip
+//! (`fractions`).
 
 use alloc::{string::String, sync::Arc, vec, vec::Vec};
 use core::any::Any;
@@ -14,12 +14,10 @@ use stwo::core::fields::qm31::SecureField;
 use stwo_constraint_framework::Relation;
 
 #[cfg(feature = "prover")]
-mod logup_trace_builder;
+pub(crate) mod fractions;
 mod range_check;
 mod relations;
 
-#[cfg(feature = "prover")]
-pub use self::logup_trace_builder::LogupTraceBuilder;
 pub use self::relations::{
     MAX_RELATION_WIDTH, MEMORY_WORD_SIZE, PROG_MEMORY_N_FLAG_BYTES, PROG_MEMORY_N_FLAGS,
     boundary_relation_challenges,

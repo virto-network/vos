@@ -131,12 +131,12 @@ fn forge(test_name: &str, pc: u32, edit: impl FnOnce(&mut ComponentTrace, usize)
 
 fn forge_with(test_name: &str, mut side_note: SideNote, edit: impl FnOnce(&mut ComponentTrace)) {
     let mut trace = CpuChip.generate_component_trace(&mut side_note);
-    assert_chip(&CpuChip, &trace, &side_note);
+    assert_chip(&CpuChip, &trace);
     if !in_child!(test_name) {
         return;
     }
     edit(&mut trace);
-    assert_chip(&CpuChip, &trace, &side_note);
+    assert_chip(&CpuChip, &trace);
 }
 
 // ── H-CARRY ────────────────────────────────────────────────────────────
@@ -403,14 +403,14 @@ fn only_an_instruction_start_is_fetched() {
     let mut side_note = side_note();
     let _ = CpuChip.generate_component_trace(&mut side_note);
     let mut trace = ProgramMemoryChip.generate_component_trace(&mut side_note);
-    assert_chip(&ProgramMemoryChip, &trace, &side_note);
+    assert_chip(&ProgramMemoryChip, &trace);
     if !in_child!("only_an_instruction_start_is_fetched") {
         return;
     }
     let at = stored(trace.log_size, 1);
     trace.original_trace[ProgramMemory::Multiplicity.offset()].as_mut_slice()[at] =
         BaseField::from(2u32);
-    assert_chip(&ProgramMemoryChip, &trace, &side_note);
+    assert_chip(&ProgramMemoryChip, &trace);
 }
 
 // ── L-TSLIMB ───────────────────────────────────────────────────────────
@@ -451,7 +451,7 @@ fn a_timestamp_s_limbs_are_bytes() {
         .iter()
         .map(|component| component.generate_component_trace(&mut side_note))
         .collect();
-    assert!(accepts(components, &traces, &side_note), "the honest trace");
+    assert!(accepts(components, &traces), "the honest trace");
     if !in_child!("a_timestamp_s_limbs_are_bytes") {
         return;
     }
@@ -489,5 +489,5 @@ fn a_timestamp_s_limbs_are_bytes() {
         }
     }
     assert_eq!(moved, 2, "the successor's two register reads");
-    assert!(accepts(components, &traces, &side_note));
+    assert!(accepts(components, &traces));
 }

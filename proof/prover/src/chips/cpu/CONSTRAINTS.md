@@ -1,8 +1,8 @@
 # CpuChip constraint authoring rules
 
 Structural rules the Stwo API does not make obvious. Read them before adding
-constraints or lookup emissions to `add_constraints` /
-`generate_interaction_trace`.
+constraints or lookup emissions to `add_constraints`, which states each
+lookup once: the prover makes the interaction trace of it (`lookups::fractions`).
 
 ## 1. `finalize_logup_in_pairs` pairs by emission order
 
@@ -23,14 +23,8 @@ fundamental columns, and so are multiplicities. A tuple like
 `is_op_a * val_d[0]` is degree 2 and breaks the bound when paired; a derived
 value is materialised as a column.
 
-**Pair parity matters at the chip level.** Emissions pair in emission order
-on both sides, an odd last one alone. The prover side
-(`LogupTraceBuilder::add_to_relation_with` / `add_to_relation_computed`)
-always pairs adjacent emissions into shared interaction columns, and
-`finalize_logup_in_pairs` on the verifier side matches that structure 1:1.
-Switching the verifier side to plain `finalize_logup` while the prover side
-pairs causes a column-count mismatch, and Stwo panics with
-`Option::unwrap() on a None value` in `pcs/utils.rs`.
+**Pair parity matters at the chip level.** Emissions pair in emission order,
+an odd last one alone.
 
 A single emission added in the middle shifts every later pair (§2); at the
 end it closes alone. Two ways to keep blocks even:
@@ -48,27 +42,20 @@ degree bound. Inserting **one**, or splitting an existing pair, gives
 `(A,B), (X,C), (D,…)`: new pair shapes, which may exceed the bound even
 though every emission alone is degree-bounded.
 
-**Rule.** Add new emissions at the **end** of `add_constraints` (and
-`generate_interaction_trace`), so they never reshuffle existing pairs. An
-odd tail closes in a column of its own on both sides (the Poseidon2 call's
-three fractions end the CPU's): every pair, the tail's included, stays at
-degree ≤ 3, which the masked degree audits (`vos-pvm-recursion`'s `circuit`
+**Rule.** Add new emissions at the **end** of `add_constraints`, so they
+never reshuffle existing pairs. An odd tail closes in a column of its own
+(the Poseidon2 call's three fractions end the CPU's): every pair, the tail's
+included, stays at degree ≤ 3, which the masked degree audits (`vos-pvm-recursion`'s `circuit`
 tests) check on the built chip. The canonical example is the sign-extend
 nibble lookups, `constraints::bitmanip::sign_extend_nibbles`, in a final
 block right before `finalize_logup_in_pairs`.
 
-## 3. Verifier-side and prover-side emissions must match exactly
+## 3. Reading a refusal
 
-Every `eval.add_to_relation(RelationEntry::new(rel, mult, &[tuple]))` in
-`add_constraints` has a matching `logup.add_to_relation_*(...)` in
-`generate_interaction_trace` with the same relation, the same multiplicity
-columns and combining closure, the same tuple values per row, and the same
-emission **order** (so pairing matches).
-
-A mismatch usually surfaces as `ConstraintsNotSatisfied` while the claimed
-sums still balance. `debug_assert_constraints_explicit` (`debug-internals`)
-names the first failing row and constraint; a "claimed sums do not cancel"
-refusal is a lookup imbalance instead.
+`ConstraintsNotSatisfied` is a row that breaks a constraint:
+`debug_assert_constraints_explicit` (`debug-internals`) names the first such
+row and constraint. "Claimed sums do not cancel" is a lookup imbalance: a
+tuple sent that no chip takes, or taken that none sends.
 
 ## 4. Multiplicity registration on producer chips
 

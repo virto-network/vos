@@ -2,12 +2,8 @@
 
 use super::*;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 impl BuiltInProverComponent for CompareChip {
     const IS_PRODUCER: bool = false;
@@ -40,52 +36,5 @@ impl BuiltInProverComponent for CompareChip {
         }
 
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        use stwo::prover::backend::simd::m31::PackedBaseField;
-
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-
-        let compare: &CompareLookupElements = lookup_elements.as_ref();
-        let range256: &Range256LookupElements = lookup_elements.as_ref();
-        let val_b = crate::trace::original_base_column!(component_trace, Column::ValB);
-        let val_d = crate::trace::original_base_column!(component_trace, Column::ValD);
-        let cmp_lt_flag = crate::trace::original_base_column!(component_trace, Column::CmpLtFlag);
-        let cmp_sub_result =
-            crate::trace::original_base_column!(component_trace, Column::CmpSubResult);
-        let is_padding = crate::trace::original_base_column!(component_trace, Column::IsPadding);
-
-        // Range256 emissions for cmp_sub_result bytes (8 per row).
-        for col in &cmp_sub_result {
-            logup.add_to_relation_with(
-                range256,
-                [is_padding[0].clone()],
-                |[pad]| (PackedBaseField::one() - pad).into(),
-                std::slice::from_ref(col),
-            );
-        }
-
-        // CompareLookup consumer.
-        let mut tuple: Vec<_> = val_b.to_vec();
-        tuple.extend_from_slice(&val_d);
-        tuple.push(cmp_lt_flag[0].clone());
-
-        for _ in 0..2 {
-            logup.add_to_relation_with(
-                compare,
-                [is_padding[0].clone()],
-                |[pad]| (-(PackedBaseField::one() - pad)).into(),
-                &tuple,
-            );
-        }
-
-        logup.finalize()
     }
 }

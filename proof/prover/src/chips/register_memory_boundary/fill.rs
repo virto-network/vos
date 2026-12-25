@@ -3,12 +3,8 @@
 use super::*;
 use crate::core::step::NUM_REGS;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 impl BuiltInProverComponent for RegisterMemoryBoundaryChip {
     const IS_PRODUCER: bool = false;
@@ -29,44 +25,5 @@ impl BuiltInProverComponent for RegisterMemoryBoundaryChip {
         // Padding rows (row >= NUM_REGS) keep IsReal = 0 by default.
 
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-
-        let reg_lookup: &RegisterMemoryLookupElements = lookup_elements.as_ref();
-        let reg_addr = crate::trace::original_base_column!(component_trace, Column::RegAddr);
-        let reg_val = crate::trace::original_base_column!(component_trace, Column::RegVal);
-        let is_real = crate::trace::original_base_column!(component_trace, Column::IsReal);
-
-        use stwo::prover::backend::simd::m31::PackedBaseField;
-
-        // Tuple: (reg_addr[1], reg_val[8], timestamp[8]=0, is_write=1) — 18 limbs.
-        logup.add_to_relation_computed(
-            reg_lookup,
-            [is_real[0].clone()],
-            |[real]| real.into(),
-            18,
-            |vec_idx| {
-                let mut tuple = Vec::with_capacity(18);
-                tuple.push(reg_addr[0].at(vec_idx));
-                for col in &reg_val {
-                    tuple.push(col.at(vec_idx));
-                }
-                for _ in 0..8 {
-                    tuple.push(PackedBaseField::zero());
-                }
-                tuple.push(PackedBaseField::broadcast(BaseField::from(1u32)));
-                tuple
-            },
-        );
-
-        logup.finalize()
     }
 }

@@ -2,12 +2,8 @@
 
 use super::*;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::prover::backend::simd::m31::LOG_N_LANES;
 
 impl BuiltInProverComponent for ProgramBoundaryChip {
@@ -35,41 +31,5 @@ impl BuiltInProverComponent for ProgramBoundaryChip {
         // Remaining rows are padding (all zero, IsReal=0)
 
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-
-        let prog_exec: &ProgramExecutionLookupElements = lookup_elements.as_ref();
-        let is_real = crate::trace::original_base_column!(component_trace, Column::IsReal);
-        let init_ts =
-            crate::trace::original_base_column!(component_trace, Column::InitialTimestamp);
-        let init_pc = crate::trace::original_base_column!(component_trace, Column::InitialPc);
-        let final_next_ts =
-            crate::trace::original_base_column!(component_trace, Column::FinalNextTimestamp);
-        let final_next_pc =
-            crate::trace::original_base_column!(component_trace, Column::FinalNextPc);
-
-        // Produce (initial_timestamp, initial_pc) — seeds step 0
-        {
-            let mut tuple: Vec<_> = init_ts.to_vec();
-            tuple.extend_from_slice(&init_pc);
-            logup.add_to_relation_with(prog_exec, [is_real[0].clone()], |[r]| r.into(), &tuple);
-        }
-
-        // Consume (final_next_timestamp, final_next_pc) — absorbs last step's output
-        {
-            let mut tuple: Vec<_> = final_next_ts.to_vec();
-            tuple.extend_from_slice(&final_next_pc);
-            logup.add_to_relation_with(prog_exec, [is_real[0].clone()], |[r]| (-r).into(), &tuple);
-        }
-
-        logup.finalize()
     }
 }

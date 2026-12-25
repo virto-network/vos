@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// Every AIR source (not a prover's fill or interaction trace) emitting
+/// Every AIR source (not a prover's fill) emitting
 /// into the register relation, how often it names the relation (so an
 /// emission added to a listed file fails too), and what holds the bytes it
 /// writes.
@@ -64,12 +64,7 @@ fn every_register_write_is_bytes() {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or("");
-            let prover = name == "fill.rs"
-                || path
-                    .components()
-                    .any(|part| part.as_os_str() == "interaction")
-                || name == "columns.rs";
-            !prover
+            name != "fill.rs" && name != "columns.rs"
         })
         .filter_map(|path| {
             let text = std::fs::read_to_string(path).expect("a source");

@@ -2,12 +2,8 @@
 
 use super::*;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 impl BuiltInProverComponent for DeviceWordMemoryChip {
     const IS_PRODUCER: bool = false;
@@ -66,91 +62,5 @@ impl BuiltInProverComponent for DeviceWordMemoryChip {
             );
         }
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        use stwo::prover::backend::simd::m31::PackedBaseField;
-
-        let mut logup = LogupTraceBuilder::new(component_trace.log_size());
-        let memory: &MemoryWordLookupElements = lookup_elements.as_ref();
-        let data: &DataWordLookupElements = lookup_elements.as_ref();
-        let bits = crate::trace::original_base_column!(component_trace, Column::AddressBits);
-        let initial = crate::trace::original_base_column!(component_trace, Column::Initial);
-        let last = crate::trace::original_base_column!(component_trace, Column::Last);
-        let closing_ts = crate::trace::original_base_column!(component_trace, Column::ClosingTs);
-        let is_real = crate::trace::original_base_column!(component_trace, Column::IsReal);
-        let select = crate::trace::original_base_column!(component_trace, Column::RegionSelect);
-
-        let constant = |value: u32| PackedBaseField::broadcast(BaseField::from(value));
-        let limbs = {
-            let bits = bits.clone();
-            move |v: usize| -> [PackedBaseField; 4] {
-                core::array::from_fn(|k| {
-                    (8 * k..8 * k + 8).filter(|&bit| bit >= WORD_BITS).fold(
-                        PackedBaseField::zero(),
-                        |limb, bit| {
-                            limb + bits[bit - WORD_BITS].at(v) * constant(1 << (bit - 8 * k))
-                        },
-                    )
-                })
-            }
-        };
-        let tuple_len = 4 + WORD_BYTES + 8 + 2;
-        {
-            let (limbs, initial, select) = (limbs.clone(), initial.clone(), select.clone());
-            logup.add_to_relation_computed(
-                memory,
-                [is_real[0].clone()],
-                |[real]| real.into(),
-                tuple_len,
-                move |v| {
-                    let mut tuple = limbs(v).to_vec();
-                    tuple.extend(initial.iter().map(|byte| byte.at(v)));
-                    tuple.extend((0..8).map(|_| PackedBaseField::zero()));
-                    tuple.push(PackedBaseField::one());
-                    let permission = (0..region::COUNT).fold(PackedBaseField::zero(), |sum, k| {
-                        let code = if region::READABLE_ONLY[k] { 1 } else { 2 };
-                        sum + select[k].at(v) * constant(code)
-                    });
-                    tuple.push(permission * constant(2));
-                    tuple
-                },
-            );
-        }
-        {
-            let (limbs, last, closing_ts) = (limbs.clone(), last.clone(), closing_ts.clone());
-            logup.add_to_relation_computed(
-                memory,
-                [is_real[0].clone()],
-                |[real]| real.into(),
-                tuple_len,
-                move |v| {
-                    let mut tuple = limbs(v).to_vec();
-                    tuple.extend(last.iter().map(|byte| byte.at(v)));
-                    tuple.extend(closing_ts.iter().map(|limb| limb.at(v)));
-                    tuple.push(PackedBaseField::zero());
-                    tuple.push(PackedBaseField::one());
-                    tuple
-                },
-            );
-        }
-        let data_select = [select[region::RO].clone(), select[region::RW_DATA].clone()];
-        logup.add_to_relation_computed(
-            data,
-            data_select,
-            |[ro, rw]| (ro + rw).into(),
-            4 + WORD_BYTES,
-            move |v| {
-                let mut tuple = limbs(v).to_vec();
-                tuple.extend(initial.iter().map(|byte| byte.at(v)));
-                tuple
-            },
-        );
-        logup.finalize()
     }
 }

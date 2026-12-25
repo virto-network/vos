@@ -3,12 +3,8 @@
 use super::*;
 use crate::{
     framework::BuiltInProverComponent,
-    lookups::{AllLookupElements, LogupTraceBuilder},
     side_note::SideNote,
-    trace::{
-        builder::{FinalizedTrace, TraceBuilder},
-        component::{ComponentTrace, InteractionTrace},
-    },
+    trace::builder::{FinalizedTrace, TraceBuilder},
 };
 use stwo::prover::backend::simd::m31::LOG_N_LANES;
 
@@ -82,57 +78,5 @@ impl BuiltInProverComponent for WitnessInputChip {
             }
         }
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        use crate::trace::component::FinalizedColumn;
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-        let call_lookup: &WitnessCallLookupElements = lookup_elements.as_ref();
-        let mem_lookup: &MemoryAccessLookupElements = lookup_elements.as_ref();
-        let range256: &Range256LookupElements = lookup_elements.as_ref();
-        let is_real = crate::trace::original_base_column!(component_trace, Column::IsReal);
-        let is_first = crate::trace::original_base_column!(component_trace, Column::IsFirst);
-        let ts = crate::trace::original_base_column!(component_trace, Column::Ts);
-        let addr = crate::trace::original_base_column!(component_trace, Column::Addr);
-        let value = crate::trace::original_base_column!(component_trace, Column::Value);
-        let left = crate::trace::original_base_column!(component_trace, Column::Left);
-
-        let mut call: Vec<FinalizedColumn<'_>> = ts.to_vec();
-        call.extend_from_slice(&addr);
-        call.push(left[0].clone());
-        for _ in 0..2 {
-            logup.add_to_relation_with(
-                call_lookup,
-                [is_first[0].clone()],
-                |[first]| (-first).into(),
-                &call,
-            );
-        }
-        let mut write: Vec<FinalizedColumn<'_>> = addr.to_vec();
-        write.push(value[0].clone());
-        write.extend_from_slice(&ts);
-        write.push(FinalizedColumn::Constant(BaseField::from(1u32)));
-        write.push(FinalizedColumn::Constant(BaseField::from(0u32)));
-        logup.add_to_relation_with(
-            mem_lookup,
-            [is_real[0].clone()],
-            |[real]| real.into(),
-            &write,
-        );
-        for byte in value.iter().chain(addr.iter()) {
-            logup.add_to_relation_with(
-                range256,
-                [is_real[0].clone()],
-                |[real]| real.into(),
-                core::slice::from_ref(byte),
-            );
-        }
-        logup.finalize()
     }
 }

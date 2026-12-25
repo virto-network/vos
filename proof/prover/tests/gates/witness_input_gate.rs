@@ -70,13 +70,13 @@ fn forge_cpu(test_name: &str, edit: impl FnOnce(&mut ComponentTrace, usize)) {
     let mut side_note = side_note();
     let chip = CpuChip;
     let mut trace = chip.generate_component_trace(&mut side_note);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
     if !in_child!(test_name) {
         return;
     }
     let row = witness_row(&trace);
     edit(&mut trace, row);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
 }
 
 /// Forge WitnessInputChip's trace with `edit`; its constraints refuse it.
@@ -84,12 +84,12 @@ fn forge_bytes(test_name: &str, edit: impl FnOnce(&mut ComponentTrace)) {
     let mut side_note = side_note();
     let chip = WitnessInputChip;
     let mut trace = chip.generate_component_trace(&mut side_note);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
     if !in_child!(test_name) {
         return;
     }
     edit(&mut trace);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn forge_chain(test_name: &str, edit: impl Fn(&mut ComponentTrace)) {
         .iter()
         .map(|component| component.generate_component_trace(&mut side_note))
         .collect();
-    assert!(accepts(components, &traces, &side_note), "the honest trace");
+    assert!(accepts(components, &traces), "the honest trace");
     let witness = &mut traces[vos_pvm_prover::chip_idx::WITNESS_INPUT];
     assert_eq!(
         get(witness, Witness::IsFirst.offset(), 3),
@@ -209,13 +209,13 @@ fn forge_chain(test_name: &str, edit: impl Fn(&mut ComponentTrace)) {
         1,
         "row 4 ends it"
     );
-    assert_chip(&WitnessInputChip, witness, &side_note);
+    assert_chip(&WitnessInputChip, witness);
     edit(witness);
-    assert_chip(&WitnessInputChip, witness, &side_note);
+    assert_chip(&WitnessInputChip, witness);
     if !in_child!(test_name) {
         return;
     }
-    assert!(accepts(components, &traces, &side_note));
+    assert!(accepts(components, &traces));
 }
 
 /// The call's bytes one address on, `[d + 1, d + c + 1)`: a chain outside
@@ -277,7 +277,7 @@ fn a_read_cannot_follow_its_step_s_write() {
     let mut side_note = add_in_place();
     let chip = RegisterMemoryChip;
     let mut trace = chip.generate_component_trace(&mut side_note);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
     if !in_child!("a_read_cannot_follow_its_step_s_write") {
         return;
     }
@@ -319,5 +319,5 @@ fn a_read_cannot_follow_its_step_s_write() {
     trace.original_trace[Ledger::OrderValH.offset()].as_mut_slice()[at] =
         BaseField::from(0u32) - BaseField::from(1u32);
     bits(&mut trace, read, 0);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
 }

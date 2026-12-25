@@ -2,12 +2,8 @@
 
 use super::*;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::prover::backend::simd::m31::LOG_N_LANES;
 
 /// The ledger's write entries for a witness-input call's bytes, one a byte
@@ -268,62 +264,6 @@ impl BuiltInProverComponent for MemoryChip {
         }
 
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-
-        let mem_lookup: &MemoryAccessLookupElements = lookup_elements.as_ref();
-        let is_pad = crate::trace::original_base_column!(component_trace, Column::IsPadding);
-        let address = crate::trace::original_base_column!(component_trace, Column::Address);
-        let value = crate::trace::original_base_column!(component_trace, Column::Value);
-        let timestamp = crate::trace::original_base_column!(component_trace, Column::Timestamp);
-        let is_write = crate::trace::original_base_column!(component_trace, Column::IsWrite);
-        let is_closing = crate::trace::original_base_column!(component_trace, Column::IsClosing);
-        let permission = crate::trace::original_base_column!(component_trace, Column::PermissionH);
-
-        // Byte-level tuple: (addr[4], value[1], timestamp[8], is_write[1],
-        // is_closing + 2·permission[1])
-        let (address, value, timestamp, is_write, is_closing, permission) = (
-            address.clone(),
-            value.clone(),
-            timestamp.clone(),
-            is_write.clone(),
-            is_closing.clone(),
-            permission.clone(),
-        );
-
-        // Consumer side (negative multiplicity)
-        logup.add_to_relation_computed(
-            mem_lookup,
-            [is_pad[0].clone()],
-            |[pad]| {
-                use stwo::prover::backend::simd::m31::PackedBaseField;
-                (-(PackedBaseField::one() - pad)).into()
-            },
-            15,
-            move |v| {
-                let mut tuple = Vec::with_capacity(15);
-                for limb in &address {
-                    tuple.push(limb.at(v));
-                }
-                tuple.push(value[0].at(v));
-                for limb in &timestamp {
-                    tuple.push(limb.at(v));
-                }
-                tuple.push(is_write[0].at(v));
-                tuple.push(is_closing[0].at(v) + permission[0].at(v) + permission[0].at(v));
-                tuple
-            },
-        );
-
-        logup.finalize()
     }
 }
 

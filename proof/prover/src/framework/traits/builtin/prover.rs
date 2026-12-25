@@ -1,11 +1,10 @@
-//! The chips' prover trait, `BuiltInProverComponent`: a chip's traces.
+//! The chips' prover trait, `BuiltInProverComponent`: how a chip fills its
+//! trace. Its interaction trace is made of its constraints
+//! (`lookups::fractions`).
 
 use super::*;
-use crate::trace::{
-    builder::FinalizedTrace,
-    component::{ComponentTrace, InteractionTrace},
-};
-use crate::{lookups::AllLookupElements, side_note::SideNote};
+use crate::side_note::SideNote;
+use crate::trace::builder::FinalizedTrace;
 
 /// Prover-side extension of `BuiltInComponent`: trace materialisation.
 /// Behind the `prover` feature gate; the verifier never invokes these.
@@ -57,11 +56,4 @@ pub trait BuiltInProverComponent: BuiltInComponent {
     ) -> FinalizedTrace {
         unimplemented!("non-producer chip must override generate_main_trace_immut_min")
     }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace;
 }

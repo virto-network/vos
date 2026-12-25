@@ -787,7 +787,7 @@ mod tests {
         }
         let mut relations = AllLookupElements::default();
         CpuChip.draw_lookup_elements(&mut relations, (&mut Blake2sM31Channel::default()).into());
-        let (_, full_sum) = CpuChip.generate_interaction_trace(&full, side_note, &relations);
+        let (_, full_sum) = CpuChip.generate_interaction_trace(&full, &relations);
         side_note.cpu_rows_local = true;
         let full = CpuChip.generate_component_trace(side_note);
         side_note.cpu_rows_local = false;
@@ -800,7 +800,11 @@ mod tests {
             return Err(format!("the row-local fill: {violation}"));
         }
         let mut cut = full.clone();
-        chip.cut(&mut cut);
+        for (offset, column) in cut.original_trace.iter_mut().enumerate() {
+            if !columns.holds_offset(offset) {
+                column.data.fill(Zero::zero());
+            }
+        }
         let all = names(&CpuColumns::ALL);
         let set: Vec<&str> = (0..full.original_trace.len())
             .filter(|&at| full.original_trace[at].as_slice() != cut.original_trace[at].as_slice())

@@ -2,12 +2,8 @@
 
 use super::*;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::prover::backend::simd::m31::LOG_N_LANES;
 
 /// A row of the word ledger, as its trace is generated.
@@ -160,68 +156,5 @@ impl BuiltInProverComponent for WordMemoryChip {
             trace.fill_columns_base_field(index, &bits, Column::OrderBits);
         }
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        use stwo::prover::backend::simd::m31::PackedBaseField;
-
-        let mut logup = LogupTraceBuilder::new(component_trace.log_size());
-        let bytes: &MemoryAccessLookupElements = lookup_elements.as_ref();
-        let words: &MemoryWordLookupElements = lookup_elements.as_ref();
-        let address = crate::trace::original_base_column!(component_trace, Column::Address);
-        let value = crate::trace::original_base_column!(component_trace, Column::Value);
-        let timestamp = crate::trace::original_base_column!(component_trace, Column::Timestamp);
-        let is_write = crate::trace::original_base_column!(component_trace, Column::IsWrite);
-        let active = crate::trace::original_base_column!(component_trace, Column::Active);
-        let is_closing = crate::trace::original_base_column!(component_trace, Column::IsClosing);
-        let is_start = crate::trace::original_base_column!(component_trace, Column::IsStart);
-        let permission = crate::trace::original_base_column!(component_trace, Column::PermissionH);
-
-        for lane in 0..WORD_BYTES {
-            let (address, value, timestamp, is_write) = (
-                address.clone(),
-                value.clone(),
-                timestamp.clone(),
-                is_write.clone(),
-            );
-            let offset = PackedBaseField::broadcast(BaseField::from(lane as u32));
-            logup.add_to_relation_computed(
-                bytes,
-                [active[lane].clone()],
-                |[active]| (-active).into(),
-                15,
-                move |v| {
-                    let mut tuple = Vec::with_capacity(15);
-                    tuple.push(address[0].at(v) + offset);
-                    tuple.extend(address[1..].iter().map(|limb| limb.at(v)));
-                    tuple.push(value[lane].at(v));
-                    tuple.extend(timestamp.iter().map(|limb| limb.at(v)));
-                    tuple.push(is_write[0].at(v));
-                    tuple.push(PackedBaseField::zero());
-                    tuple
-                },
-            );
-        }
-        logup.add_to_relation_computed(
-            words,
-            [is_start[0].clone(), is_closing[0].clone()],
-            |[start, closing]| (-(start + closing)).into(),
-            4 + WORD_BYTES + 8 + 2,
-            move |v| {
-                let mut tuple: Vec<PackedBaseField> =
-                    address.iter().map(|limb| limb.at(v)).collect();
-                tuple.extend(value.iter().map(|byte| byte.at(v)));
-                tuple.extend(timestamp.iter().map(|limb| limb.at(v)));
-                tuple.push(is_write[0].at(v));
-                tuple.push(is_closing[0].at(v) + permission[0].at(v) + permission[0].at(v));
-                tuple
-            },
-        );
-        logup.finalize()
     }
 }

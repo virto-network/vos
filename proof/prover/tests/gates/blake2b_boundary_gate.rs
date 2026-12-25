@@ -57,8 +57,7 @@ fn boundary_isreal_anchor_rejects_lit_only_at_row95() {
     let output_gate_h = BoundaryColumn::OutputGateH.offset();
 
     // Control: the honest trace satisfies every constraint.
-    check_chip(&chip, &trace, &side_note)
-        .expect("honest Blake2bBoundary trace must satisfy all constraints");
+    check_chip(&chip, &trace).expect("honest Blake2bBoundary trace must satisfy all constraints");
 
     // The production row is the unique real row with OutputGateH=1 (row 95).
     let prod_row = find_row(&trace, |at| at(output_gate_h) == BaseField::from(1u32));
@@ -74,7 +73,7 @@ fn boundary_isreal_anchor_rejects_lit_only_at_row95() {
     trace.original_trace[is_real].as_mut_slice()[prod_row] = BaseField::from(0u32);
     trace.original_trace[output_gate_h].as_mut_slice()[prod_row] = BaseField::from(0u32);
 
-    let res = check_chip(&chip, &trace, &side_note);
+    let res = check_chip(&chip, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a Blake2bBoundary compression with IsReal lit only at \

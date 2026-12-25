@@ -322,7 +322,7 @@ fn a_right_guess_reproduces_the_public_sum_only() {
     )
     .expect("traces");
     let guessed: Vec<SecureField> = trace
-        .interaction(&side_note, &relations, &[])
+        .interaction(&relations, &[])
         .into_iter()
         .map(|(_, sum)| sum)
         .collect();

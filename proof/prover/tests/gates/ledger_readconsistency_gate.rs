@@ -108,8 +108,7 @@ fn register_forged_read_value_is_rejected() {
     let is_padding = Column::IsPadding.offset();
 
     // Control: the honest trace satisfies every constraint.
-    check_chip(&chip, &trace, &side_note)
-        .expect("honest register-ledger trace must satisfy all constraints");
+    check_chip(&chip, &trace).expect("honest register-ledger trace must satisfy all constraints");
 
     // Locate φ2's read row (RegAddr=2, IsWrite=0, real, Value low-byte=12).
     let read_row = find_row(&trace, |at| {
@@ -133,7 +132,7 @@ fn register_forged_read_value_is_rejected() {
     trace.original_trace[value].as_mut_slice()[read_row] = lie;
     trace.original_trace[prev_value].as_mut_slice()[read_row] = lie;
 
-    let res = check_chip(&chip, &trace, &side_note);
+    let res = check_chip(&chip, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a φ2 read forged to 99 (with prev_value:=99) while the \
@@ -207,8 +206,7 @@ fn memory_forged_read_value_is_rejected() {
     let is_padding = Column::IsPadding.offset();
 
     // Control: honest trace satisfies every constraint.
-    check_chip(&chip, &trace, &side_note)
-        .expect("honest RAM-ledger trace must satisfy all constraints");
+    check_chip(&chip, &trace).expect("honest RAM-ledger trace must satisfy all constraints");
 
     // Locate the load row at the above-zone test address (IsWrite=0, real,
     // Value=0x42).
@@ -233,7 +231,7 @@ fn memory_forged_read_value_is_rejected() {
     trace.original_trace[value].as_mut_slice()[read_row] = lie;
     trace.original_trace[prev_value].as_mut_slice()[read_row] = lie;
 
-    let res = check_chip(&chip, &trace, &side_note);
+    let res = check_chip(&chip, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: an above-zone load forged to 0x99 (with prev_value:=0x99) \
@@ -256,7 +254,7 @@ fn ledgers_accept_timestamp_deltas_above_the_retired_24_bit_ceiling() {
     }
     let register_chip = RegisterMemoryChip;
     let register_trace = register_chip.generate_component_trace_immut(&registers);
-    check_chip(&register_chip, &register_trace, &registers)
+    check_chip(&register_chip, &register_trace)
         .expect("28-bit register-ledger ordering must cover the program-proof budget");
 
     let mut memory = memory_side_note();
@@ -268,6 +266,6 @@ fn ledgers_accept_timestamp_deltas_above_the_retired_24_bit_ceiling() {
     memory.ingest_memory_pages();
     let memory_chip = MemoryChip;
     let memory_trace = memory_chip.generate_component_trace_immut(&memory);
-    check_chip(&memory_chip, &memory_trace, &memory)
+    check_chip(&memory_chip, &memory_trace)
         .expect("28-bit RAM-ledger ordering must cover the program-proof budget");
 }

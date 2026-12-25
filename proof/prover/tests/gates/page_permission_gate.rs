@@ -187,7 +187,7 @@ fn a_page_lies_in_the_region_it_claims() {
     vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
     side_note.ingest_memory_pages();
     let mut trace = MemoryPageChip.generate_component_trace(&mut side_note);
-    assert_chip(&MemoryPageChip, &trace, &side_note);
+    assert_chip(&MemoryPageChip, &trace);
     if !in_child!("a_page_lies_in_the_region_it_claims") {
         return;
     }
@@ -229,7 +229,7 @@ fn a_page_lies_in_the_region_it_claims() {
             );
         }
     }
-    assert_chip(&MemoryPageChip, &trace, &side_note);
+    assert_chip(&MemoryPageChip, &trace);
 }
 
 /// A load alone from an unmapped page: no store, so only the unreadable

@@ -59,13 +59,13 @@ fn side_note() -> SideNote {
 fn doubled_row_is_refused<C: MachineProverComponent>(chip: &C, is_real: usize, test: &str) {
     let mut side_note = side_note();
     let mut trace = chip.generate_component_trace(&mut side_note);
-    assert_chip(chip, &trace, &side_note);
+    assert_chip(chip, &trace);
     assert_eq!(get(&trace, is_real, 0), 1, "row 0 is real");
     if !crate::forge::in_child(module_path!(), test) {
         return;
     }
     set(&mut trace, is_real, 0, 2);
-    assert_chip(chip, &trace, &side_note);
+    assert_chip(chip, &trace);
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn every_page_closes_at_one_timestamp() {
     let mut side_note = side_note();
     let chip = MemoryPageChip;
     let mut trace = chip.generate_component_trace(&mut side_note);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
     assert_eq!(get(&trace, Page::IsReal.offset(), 32), 1, "two pages");
     if !in_child!("every_page_closes_at_one_timestamp") {
         return;
@@ -117,5 +117,5 @@ fn every_page_closes_at_one_timestamp() {
     for row in 0..32 {
         set(&mut trace, low, row, closing + 1);
     }
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
 }
