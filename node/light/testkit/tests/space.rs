@@ -1,5 +1,5 @@
 //! The personal space's flows as `vos_light::space` runs them, over the
-//! shared doubles (`vos_light::testing`): homes behind an in-process
+//! shared doubles (`vos_light_testkit`): homes behind an in-process
 //! gateway, each phone's host a Tor client over it, its prompts the shared
 //! phone's. The same orchestration the facility's tests drive through
 //! `:vos`; here with no facility at all. A claim, a pairing, a regroup
@@ -17,7 +17,8 @@ use std::time::Duration;
 
 use vos_light::group::Alarm;
 use vos_light::space::{Claim, Enrolled, Error, Host, Owed, Paired, Personal, Phase};
-use vos_light::testing::{Death, Phone, Reach, Step, World, artifacts, policy};
+use vos_light_testkit::spaces::CREDENTIALS;
+use vos_light_testkit::{Death, Phone, Reach, Step, World, artifacts, policy};
 use vos_personal::wire::method;
 use vos_personal::wire::{KitKind, PersonalError, Policy, Standing};
 
@@ -27,21 +28,37 @@ const HOME: [u8; 32] = [0x61; 32];
 struct Device {
     space: Personal<Reach>,
     phone: Phone,
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
 }
 
 fn device(world: &Arc<World>, seed: u8) -> Device {
-    let directory = tempfile::tempdir().unwrap();
-    let space = Personal::open(directory.path(), artifacts(), Reach::new(world, seed)).unwrap();
+    opened(world, Phone::new(seed), tempfile::tempdir().unwrap())
+}
+
+/// `phone`'s process, its store in `directory`.
+fn opened(world: &Arc<World>, phone: Phone, directory: tempfile::TempDir) -> Device {
+    let host = Reach::new(world, phone.source[0]);
+    let space = Personal::open(directory.path(), artifacts(), host).unwrap();
     space.set_wait(30_000);
     Device {
         space,
-        phone: Phone::new(seed),
-        _directory: directory,
+        phone,
+        directory,
     }
 }
 
 impl Device {
+    /// Its process started again.
+    fn restarted(self, world: &Arc<World>) -> Self {
+        let Device {
+            space,
+            phone,
+            directory,
+        } = self;
+        drop(space);
+        opened(world, phone, directory)
+    }
+
     fn claim(&self, world: &World, home: u32) {
         let claimed = self
             .space
@@ -125,7 +142,7 @@ impl Device {
 
     /// One pass of the background job.
     fn pass(&self) -> vos_light::space::Passed {
-        self.space.pass(vos_light::testing::wall()).unwrap()
+        self.space.pass(vos_light_testkit::wall()).unwrap()
     }
 }
 
@@ -202,27 +219,25 @@ fn an_open_claim_refused_behind_the_phrase_shows_new_words() {
 /// no kit shown, and once the lapse passed it moves.
 #[test]
 fn a_move_to_a_home_that_holds_the_nullifier_spent_is_refused_first() {
-    let world = world();
+    // Longer than the claim elsewhere takes on any host.
+    let operation_delay_ms = 3_600_000;
+    let world = world_of(Policy {
+        operation_delay_ms,
+        ..suite()
+    });
     let home = world.home(HOME, 2, 2);
     let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, 0x26);
+    first.claim(&world, home);
     let phone = device(&world, 0x27);
+    first.pair(&phone);
+    phone.space.leave(&phone.phone).unwrap();
     let request = |at: u32| Claim {
         home: world.home_of(at),
         kit: KitKind::Phrase,
         label: "phone".into(),
     };
-    phone.space.claim(&phone.phone, request(home)).unwrap();
-    phone
-        .space
-        .move_home(&phone.phone, request(elsewhere))
-        .unwrap();
-    let spent = world.now() + 3_600_000;
-    {
-        let mut state = world.state.lock().unwrap();
-        let homes = state.spaces.get_mut(&home).unwrap().homes.as_mut().unwrap();
-        let (nullifier, _) = homes.nullifiers.drain().next().unwrap();
-        homes.spent.insert(nullifier, spent);
-    }
+    phone.space.claim(&phone.phone, request(elsewhere)).unwrap();
     let shown = phone.phone.phrases.lock().unwrap().len();
     assert_eq!(
         phone
@@ -233,21 +248,8 @@ fn a_move_to_a_home_that_holds_the_nullifier_spent_is_refused_first() {
     );
     assert_eq!(phone.space.status().unwrap().phase, Phase::Held);
     assert_eq!(phone.phone.phrases.lock().unwrap().len(), shown, "no kit");
-    for lapse in world
-        .state
-        .lock()
-        .unwrap()
-        .spaces
-        .get_mut(&home)
-        .unwrap()
-        .homes
-        .as_mut()
-        .unwrap()
-        .spent
-        .values_mut()
-    {
-        *lapse = 0;
-    }
+    world.pass(operation_delay_ms);
+    let phone = phone.restarted(&world);
     phone.space.move_home(&phone.phone, request(home)).unwrap();
 }
 
@@ -556,6 +558,24 @@ fn a_commits_evidence_that_does_not_get_through_is_posted_by_its_follow() {
     assert_eq!(first.standing(id), Some(Standing::Removed));
 }
 
+/// `phone`'s own enrollment in the space at `agent`.
+fn enrolled_at(world: &World, phone: &Phone, agent: u32) -> Enrolled {
+    let space = world.space_of(agent);
+    let named = enrolled(phone, 0);
+    let input = vos_light::source_input(&space.handle);
+    let output = phone.keystore(&named.source, &input).unwrap();
+    let secret = vos_light::derive_secret(&output, &space.handle);
+    Enrolled {
+        space: space.space,
+        handle: space.handle,
+        member: vos_light::member(&secret).to_bytes(),
+        owner: vos_light::owner(&secret).to_bytes(),
+        credentials: (agent, CREDENTIALS.0),
+        agents: vec![(agent, space.identity)],
+        ..named
+    }
+}
+
 /// A phone's enrollment in another space, `seed`'s.
 fn enrolled(phone: &Phone, seed: u8) -> Enrolled {
     Enrolled {
@@ -571,7 +591,8 @@ fn enrolled(phone: &Phone, seed: u8) -> Enrolled {
 
 /// An opener killed as it posts its commit's evidence, enrolled in another
 /// space: its next process posts it, the new phone is added, and the new
-/// phone's enrollment in that space is owed still.
+/// phone's enrollment in that space is owed still, and its confirmation
+/// there until the user gives it up.
 #[test]
 fn a_pairing_killed_at_its_evidence_owes_its_enrollments_still() {
     let world = world();
@@ -591,21 +612,12 @@ fn a_pairing_killed_at_its_evidence_owes_its_enrollments_still() {
                 .unwrap()
         });
         first.space.pair_await(&first.phone).unwrap_err();
-        let Device {
-            space,
-            phone,
-            _directory: directory,
-        } = first;
-        drop(space);
         world.revive(0x43);
-        let space =
-            Personal::open(directory.path(), artifacts(), Reach::new(&world, 0x43)).unwrap();
-        assert!(space.memberships().unwrap().is_empty(), "not added yet");
-        let first = Device {
-            space,
-            phone,
-            _directory: directory,
-        };
+        let first = first.restarted(&world);
+        assert!(
+            first.space.memberships().unwrap().is_empty(),
+            "not added yet"
+        );
         while !joiner.is_finished() {
             first.pass();
             std::thread::sleep(Duration::from_millis(200));
@@ -618,6 +630,12 @@ fn a_pairing_killed_at_its_evidence_owes_its_enrollments_still() {
     assert_eq!(owed.len(), 1, "{owed:?}");
     assert_eq!(owed[0].space, elsewhere.space);
     assert_eq!(owed[0].owed, Owed::Enroll { device: 1 });
+    // The new phone's confirmation there, given up.
+    let owed = second.space.memberships().unwrap();
+    assert_eq!(owed.len(), 1, "{owed:?}");
+    assert_eq!(owed[0].owed, Owed::Confirm);
+    second.space.drop_enrollment(owed[0]).unwrap();
+    assert_eq!(second.space.memberships().unwrap(), []);
 }
 
 /// Two phones paired one after the other, their enrollments in another
@@ -655,8 +673,8 @@ fn a_second_pairing_leaves_the_firsts_enrollments_owed() {
 
 /// A paired phone enrolled in another space by a call whose answer is
 /// lost: its handle is recorded all the same, once; the enrollment, owed
-/// still, is made again, and once the phone is removed its leaf is revoked
-/// there. What the user gives up is dropped, a confirmation too.
+/// still, is made again. So is the phone's confirmation there, its answer
+/// lost too. Once the phone is removed its leaf is revoked there.
 #[test]
 fn a_phone_enrolled_in_another_space_is_revoked_there_once_removed() {
     let world = world();
@@ -665,16 +683,15 @@ fn a_phone_enrolled_in_another_space_is_revoked_there_once_removed() {
     first.claim(&world, home);
     let club = [0xd1; 32];
     let agent = world.space(club, 9);
-    let mut mine = enrolled(&first.phone, 0xd0);
-    (mine.space, mine.agents) = {
-        let state = world.state.lock().unwrap();
-        let space = &state.spaces[&agent];
-        mine.credentials = (agent, space.credentials);
-        (space.space, vec![(agent, space.identity)])
+    let mine = enrolled_at(&world, &first.phone, agent);
+    world.enroll(agent, &mine.member);
+    world.registrar::<()>(agent, "register", ((mine.member, mine.owner), 2u8));
+    let enrolls = |device: &Device, enrollment: Enrolled| {
+        let host = device.space.host();
+        host.pin(&vos_light::route::space(&club), &[world.onion(9)], &[]);
+        *host.enrollments.lock().unwrap() = vec![enrollment];
     };
-    let host = first.space.host();
-    host.pin(&vos_light::route::space(&club), &[world.onion(9)], &[]);
-    *host.enrollments.lock().unwrap() = vec![mine];
+    enrolls(&first, mine);
     let second = device(&world, 0x4a);
     assert_eq!(first.paired(&second).memberships, 1);
     assert_eq!(first.space.recorded(1), 0, "not enrolled there yet");
@@ -685,11 +702,11 @@ fn a_phone_enrolled_in_another_space_is_revoked_there_once_removed() {
     let lost = first.space.enroll_device(&first.phone, owed).unwrap_err();
     assert!(matches!(lost, Error::Unreachable(_)), "{lost:?}");
     world.revive(0x49);
-    let members = || world.state.lock().unwrap().spaces[&agent].tree.members();
-    assert_eq!((members(), first.space.recorded(1)), (1, 1));
+    let members = || world.members(agent);
+    assert_eq!((members(), first.space.recorded(1)), (2, 1));
     assert_eq!(first.space.memberships().unwrap(), [owed]);
     first.space.enroll_device(&first.phone, owed).unwrap();
-    assert_eq!((members(), first.space.recorded(1)), (1, 1));
+    assert_eq!((members(), first.space.recorded(1)), (2, 1));
     assert_eq!(first.space.memberships().unwrap(), []);
     assert_eq!(
         first.space.enroll_device(&first.phone, owed).unwrap_err(),
@@ -699,14 +716,23 @@ fn a_phone_enrolled_in_another_space_is_revoked_there_once_removed() {
     let confirm = second.space.memberships().unwrap();
     assert_eq!(confirm.len(), 1);
     assert_eq!(confirm[0].owed, Owed::Confirm);
-    second.space.drop_enrollment(confirm[0]).unwrap();
+    enrolls(&second, enrolled_at(&world, &second.phone, agent));
+    let confirms = || second.space.confirm_device(&second.phone, confirm[0]);
+    let confirmation = Step::proven(vos_credentials::wire::method::CONFIRM_DEVICE);
+    world.kill(0x4a, confirmation, 1, Death::After);
+    let lost = confirms().unwrap_err();
+    assert!(matches!(lost, Error::Unreachable(_)), "{lost:?}");
+    world.revive(0x4a);
+    assert_eq!(second.space.memberships().unwrap(), confirm);
+    confirms().unwrap();
     assert_eq!(second.space.memberships().unwrap(), []);
+    assert_eq!(confirms().unwrap_err(), Error::NothingOwed);
 
     first.space.remove(&first.phone, 1).unwrap();
     after(suite().operation_delay_ms);
     first.space.update(&first.phone).unwrap();
     assert_eq!(first.space.revoke(&first.phone, 1).unwrap(), 1);
-    assert_eq!(members(), 0);
+    assert_eq!(members(), 1);
 }
 
 /// A veto the operators answer and never log is this device's to see: it
@@ -763,7 +789,7 @@ fn a_vetoed_removal_logged_again_on_the_route_turns_no_phone_away() {
     world.relog(0x54, removal.index);
     after(suite().operation_delay_ms);
     for _ in 0..2 {
-        let passed = second.space.pass(vos_light::testing::wall());
+        let passed = second.space.pass(vos_light_testkit::wall());
         let passed = match passed {
             Ok(passed) => passed,
             Err(stopped) => panic!("{stopped:?}"),
@@ -1032,12 +1058,12 @@ fn the_kit_removes_a_lost_phone_and_the_restore_completes() {
         .kit_view(&fresh.phone, world.home_of(home), KitKind::Phrase)
         .unwrap();
     assert!(view.devices[0].removed, "{view:?}");
-    let _ = lost.space.pass(vos_light::testing::wall());
+    let _ = lost.space.pass(vos_light_testkit::wall());
     fresh
         .space
         .restore(&fresh.phone, restore, KitKind::Phrase)
         .unwrap();
-    let _ = lost.space.pass(vos_light::testing::wall());
+    let _ = lost.space.pass(vos_light_testkit::wall());
     after(suite().kit_delay_ms);
     fresh.space.restored(&fresh.phone, KitKind::Phrase).unwrap();
     assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
@@ -1107,7 +1133,7 @@ fn a_phone_the_kit_removed_while_off_reads_its_removal() {
     after(suite().kit_delay_ms);
     fresh.space.restored(&fresh.phone, KitKind::Phrase).unwrap();
     assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
-    let passed = lost.space.pass(vos_light::testing::wall()).unwrap();
+    let passed = lost.space.pass(vos_light_testkit::wall()).unwrap();
     assert_eq!(passed.stopped, None);
     assert!(
         passed.notices.contains(&vos_light::job::Notice::Removed),
@@ -1115,7 +1141,7 @@ fn a_phone_the_kit_removed_while_off_reads_its_removal() {
         passed.notices
     );
     assert_eq!(lost.space.status().unwrap().phase, Phase::Removed);
-    let again = lost.space.pass(vos_light::testing::wall()).unwrap();
+    let again = lost.space.pass(vos_light_testkit::wall()).unwrap();
     assert_eq!(again.stopped, None);
 }
 
@@ -1135,7 +1161,7 @@ fn a_refusal_on_the_route_turns_no_phone_away() {
         PersonalError::NotAdmitted,
         1,
     );
-    let refused = first.space.pass(vos_light::testing::wall()).unwrap();
+    let refused = first.space.pass(vos_light_testkit::wall()).unwrap();
     assert!(refused.stopped.is_some(), "{refused:?}");
     assert!(
         !refused.notices.contains(&vos_light::job::Notice::Removed),
@@ -1143,7 +1169,7 @@ fn a_refusal_on_the_route_turns_no_phone_away() {
         refused.notices
     );
     assert_eq!(first.space.status().unwrap().phase, Phase::Held);
-    let passed = first.space.pass(vos_light::testing::wall()).unwrap();
+    let passed = first.space.pass(vos_light_testkit::wall()).unwrap();
     assert_eq!(passed.stopped, None);
     assert_eq!(first.space.status().unwrap().phase, Phase::Held);
 }
@@ -1194,7 +1220,7 @@ fn a_joiner_cut_short_pairs_again_on_the_same_phone() {
         opener.join().unwrap().unwrap_err();
     });
     world.revive(0x92);
-    let _ = joiner.space.pass(vos_light::testing::wall());
+    let _ = joiner.space.pass(vos_light_testkit::wall());
     let id = first.pair(&joiner);
     assert_eq!(joiner.space.status().unwrap().device, Some(id));
     assert_eq!(first.standing(id), Some(Standing::Probation));
@@ -1370,34 +1396,21 @@ fn a_pass_reads_the_homes_onions_again_and_keeps_them() {
         space.host().client().routes(&HOME).is_none(),
         "not the handle's"
     );
-    world
-        .state
-        .lock()
-        .unwrap()
-        .spaces
-        .get_mut(&home)
-        .unwrap()
-        .onions = vec![world.onion(2), world.onion(5)];
-    space.pass(vos_light::testing::wall()).unwrap();
+    let onions = |onions: Vec<_>| world.registrar::<()>(home, "set_onions", onions);
+    onions(vec![world.onion(2), world.onion(5)]);
+    space.pass(vos_light_testkit::wall()).unwrap();
     assert_eq!(keys(&space), vec![2, 5]);
     drop(space);
     let space = Personal::open(directory.path(), artifacts(), Reach::new(&world, 0xd1)).unwrap();
     assert_eq!(keys(&space), vec![2, 5], "kept across a reopen");
     // A day on, the home names the second alone: the first stays pinned
     // beside it.
-    world
-        .state
-        .lock()
-        .unwrap()
-        .spaces
-        .get_mut(&home)
-        .unwrap()
-        .onions = vec![world.onion(5)];
+    onions(vec![world.onion(5)]);
     let day = vos_light::space::ONIONS_EVERY_MS;
-    space.pass(vos_light::testing::wall() + day).unwrap();
+    space.pass(vos_light_testkit::wall() + day).unwrap();
     assert_eq!(keys(&space), vec![5, 2]);
     // Past the time a dropped onion is kept, the next read leaves it out.
-    let later = vos_light::testing::wall() + day + vos_light::route::ONIONS_KEPT_MS + day;
+    let later = vos_light_testkit::wall() + day + vos_light::route::ONIONS_KEPT_MS + day;
     space.pass(later).unwrap();
     assert_eq!(keys(&space), vec![5]);
 }
@@ -1426,7 +1439,7 @@ fn a_phone_leaves_and_the_other_commits_its_removal() {
     assert_eq!(leaving.space.status().unwrap().phase, Phase::None);
     assert!(leaving.space.home().is_none());
     assert_eq!(
-        leaving.space.pass(vos_light::testing::wall()),
+        leaving.space.pass(vos_light_testkit::wall()),
         Err(Error::NoSpace)
     );
 

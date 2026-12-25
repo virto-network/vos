@@ -7,7 +7,10 @@
 //! (`StreamPrefs::set_isolation`) is the one line the capture does not
 //! reach; the onion example exercises it over the live network.
 
-mod common;
+// The credential tree vos-light's own tests are held to.
+#[path = "../../tests/common/tree.rs"]
+#[allow(dead_code)]
+mod tree;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,16 +27,16 @@ use vos_agent_abi::{Decode, Encode};
 use vos_api::{Framing, Kind, frame};
 use vos_credentials::wire::{Change, Onion};
 use vos_light::route::{Clearnet, ONIONS_KEPT_MS, OnionSet, Purpose, Refused, Route, Routes};
-use vos_light::testing::ssh::{self, Answer};
-use vos_light::testing::{Held, Seen};
 use vos_light::tor::{
     self, Circuit, Client, Config, Dial, Dialing, Error, Registrar, SSH_PORT, Stream, Target,
     onion_address,
 };
 use vos_light::{DeviceError, TreeKeeper, wire};
+use vos_light_testkit::ssh::{self, Answer};
+use vos_light_testkit::{Held, Seen};
 use vos_wire::ingress::{QueryCall, Response};
 
-use common::tree::{Writes, serve_feed};
+use tree::{Writes, serve_feed};
 
 /// What a dial does instead of connecting.
 #[derive(Clone, Copy, Debug)]

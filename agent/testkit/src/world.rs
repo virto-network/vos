@@ -31,6 +31,7 @@ use vos_agent_abi::abi::cap::Target;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::records::Derivation;
 use vos_agent_abi::result::{Outcome, Outgoing, Run, Step};
+use vos_agent_abi::schema::CredentialGuard;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_pvm_compiler::Derived;
 use vos_wire::batch::{Admin, CredentialedInput, Input, Message, Query, Request, Work};
@@ -39,7 +40,7 @@ use vos_wire::defaults::{DEVICE_FORMATS, SESSION_EXPIRY_MS};
 use vos_wire::ingress::Grant;
 
 use crate::node::Node;
-use crate::programs::method;
+use crate::programs::{method, schema};
 
 /// The batch time a world starts at.
 pub const T0: u64 = 1_800_000_000_000;
@@ -67,6 +68,8 @@ struct Agent {
     installed: BTreeMap<InstanceId, (Vec<u8>, SpaceId)>,
     /// Each caller's session, its last sequence and its last call's time.
     sessions: BTreeMap<Principal, (Session, u64, u64)>,
+    /// Its last batch's time.
+    last: u64,
 }
 
 impl Default for World {
@@ -98,6 +101,7 @@ impl World {
             node: Node::of(agent),
             installed: BTreeMap::new(),
             sessions: BTreeMap::new(),
+            last: self.now.saturating_sub(1),
         });
         On { world: self, agent }
     }
@@ -120,6 +124,27 @@ impl World {
             .get(&instance)
             .expect("an installed instance");
         method(program, name)
+    }
+
+    /// The guard of the proven method `method` of the chip at `agent`'s
+    /// `instance`; `None` for any other method.
+    pub fn guard(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+        method: MethodId,
+    ) -> Option<CredentialGuard> {
+        let (program, _) = self.agents[&agent].installed.get(&instance)?;
+        schema(program)
+            .method(method)?
+            .credential
+            .as_deref()
+            .cloned()
+    }
+
+    /// The time of `agent`'s last batch, which a node's queries read at.
+    pub fn last(&self, agent: AgentId) -> u64 {
+        self.agents[&agent].last
     }
 
     /// `caller`'s query of `instance`'s `name` at `agent`, at the clock:
@@ -311,6 +336,7 @@ impl On<'_> {
     pub fn batch(&mut self, inputs: Vec<Input>) -> Vec<Step> {
         let now = self.world.now;
         let result = self.node().batch(now, inputs);
+        self.this_mut().last = now;
         self.world.now += 1;
         let agent = self.agent;
         for step in &result.steps {

@@ -8821,7 +8821,6 @@ dependencies = [
  "fjall",
  "getrandom 0.2.17",
  "hex",
- "hmac 0.12.1",
  "libc",
  "merkle-crdt",
  "mls-rs",
@@ -8857,6 +8856,29 @@ dependencies = [
  "vos-testkit",
  "vos-wire",
  "x25519-dalek",
+ "zeroize",
+]
+
+[[package]]
+name = "vos-light-testkit"
+version = "0.1.0"
+dependencies = [
+ "arti-client",
+ "ed25519-dalek",
+ "hmac 0.12.1",
+ "russh",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "vos-agent-abi",
+ "vos-api",
+ "vos-credentials",
+ "vos-homes",
+ "vos-light",
+ "vos-personal",
+ "vos-pvm",
+ "vos-testkit",
+ "vos-wire",
  "zeroize",
 ]
 

@@ -11,8 +11,8 @@ use russh::{Channel, ChannelId};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use vos_api::{Event, Framing, Reader, Requests, frame};
 
-use super::held::Held;
-use crate::tor::{Circuit, Target};
+use crate::held::Held;
+use vos_light::tor::{Circuit, Target};
 
 /// What one connection carried.
 #[derive(Clone, Debug)]

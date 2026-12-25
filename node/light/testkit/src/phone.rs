@@ -9,7 +9,7 @@ use ed25519_dalek::{Signer as _, SigningKey};
 use hmac::{Hmac, Mac as _};
 use zeroize::Zeroizing;
 
-use crate::space::{AdminKey, Approval, Card, Error, Prompts};
+use vos_light::space::{AdminKey, Approval, Card, Error, Prompts};
 
 /// HMAC-SHA-256 of `input` under `key`: a keystore key's and a security
 /// key's output.
@@ -241,7 +241,7 @@ impl Phone {
 }
 
 impl Prompts for Phone {
-    fn stage(&self, stage: crate::space::Stage) {
+    fn stage(&self, stage: vos_light::space::Stage) {
         self.stages.lock().unwrap().push(stage as u8);
     }
 
