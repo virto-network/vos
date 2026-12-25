@@ -517,9 +517,9 @@ evaluated once a use after the user's consent:
   calls), proves auth, owner and device-kernel statements, and builds
   every node-API request and decodes every answer, so neither the client
   nor a gateway encodes a credential's bytes. Its `TreeKeeper` keeps the
-  whole tree from the chip's feed on a jittered timer of its own, never
-  just before a proof, and computes the member's path, so no query names
-  the member (`light-node.md` §6.7; `node/light/SECURITY.md`, "The tree, and what reading it shows").
+  whole tree from the chip's feed and computes the member's path, so no
+  query names the member (`light-node.md` §6.7; `node/light/SECURITY.md`,
+  "The tree, and what reading it shows").
 - **The `vos.credential` facility:** a client facility of s4's Android
   client (`light-node.md` §2.2), called by a server's document and
   gated by the client's grant, implemented in Rust over `vos-light`,

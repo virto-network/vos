@@ -1,67 +1,22 @@
 //! The member's credential tree, kept whole from the credential chip's
-//! feed (`light-node.md` §6.7): every write of the tree read in order, a
-//! page at a time, on the space's feed connection, and the member's path
-//! computed here. So no query names the member, and its proofs are made
-//! against the newest root the device has read, the one every member who
-//! read the feed since holds.
+//! feed, and the member's path computed here, so no query names the
+//! member. Why the feed is read as it is, and what a gateway can still do
+//! with it: `light-node.md` §6.7.
 //!
-//! **Checked as it comes.** Each change names the root it left. A page's
-//! changes are applied at once, each slot's last leaf, every node above
-//! them computed once, and the tree they leave must have the root its last
-//! change names: the one root a proof uses, which binds every leaf, so a
-//! change before it that named another root left no leaf the device
-//! keeps. A page that leaves another root, holds a leaf that is no digest,
-//! a change of no leaves or out of slot order or older than the last, or
-//! overruns the feed's length, is refused whole and the tree kept as it
-//! was. What a gateway can make the
-//! device hold is bounded: a page at most [`FEED_BYTES`] (or one change of
-//! at most [`ENROLL_MANY`] leaves), and no slot past the lowest never used,
-//! as the chip places members, so about two nodes a leaf. The answer is
-//! still the gateway's word, as any answer it relays: a withheld change
-//! shows as `RootStale` at the next proof, which [`TreeKeeper::unknown`]
-//! answers. Until a read reaches the feed's end no path is given, since a
-//! page may end between two writes of one batch, whose first root the
-//! ring never holds.
-//!
-//! **What a query names.** The first read is `feed(0)`, every keeper's
-//! first; each read after is `feed_after(root)`, the root the keeper
-//! holds, which the chip answers from the last change that left it. So a
-//! query names no place of the keeper's own: a gateway that padded its
-//! answers with changes undoing each other left the device at the root
-//! every member holds, where a place it wrote would mark the device in
-//! every query after; and a root it forged fails the device's next proof.
-//! A keeper off the real feed (its pages refused, or its root one no
-//! change left: a fork a gateway served, a re-founded space) two reads in
-//! a row drops its tree and reads from the start again; one such read, as
-//! from a replica behind, holds nothing new.
-//!
-//! **When.** The feed is read on a jittered timer of its own,
-//! [`TreeKeeper::PERIOD_MS`] (30 s, between 15 s and 45 s), never because a
-//! proof is about to be made: the feed's connection is one circuit of the
-//! device's for as long as it is open, and a read just before each proof
-//! would join the proofs through it. A device's first sign-in, which waits
-//! for its leaf, and a claim of a personal agent read it otherwise
-//! (`light-node.md` §6.2, §3.8). A page that says more follows is due
-//! at once. The credential chip's ring holds the last 64 roots, one a
-//! tree-changing batch, and accepts a superseded root for `ROOT_GRACE_MS`
-//! (90 s, two of the timer's longest gaps) while the ring still holds it:
-//! a root held at most one period behind the tree survives, with time left
-//! to prove and send, unless the space makes 64 tree-changing batches
-//! within one period; a gateway that holds a change back marks the root
-//! the device proves against for the grace at most, then the device meets
-//! `RootStale` and reads again; a space faster than that
-//! meets `RootUnknown`, and [`TreeKeeper::unknown`] makes the feed due
-//! within [`TreeKeeper::UNKNOWN_SPREAD_MS`] (10 s), at a time drawn for
-//! it, and halves the period (to at least [`TreeKeeper::MIN_PERIOD_MS`]),
-//! which doubles back toward the default at each read that finds the tree
-//! unchanged.
-//!
-//! **Kept on the device** ([`TreeKeeper::encode`], [`TreeKeeper::restore`]):
-//! the leaves, the feed's place and the root, outside any synced scope
-//! (`light-node.md` §3.1), so a restart reads only the changes since. That
-//! first read names the root kept, which every member that read as far
-//! holds: when few devices read the feed, its age can still link the new
-//! circuit to the last.
+//! - **A read** is a request ([`TreeKeeper::request`]) and its answer
+//!   ([`TreeKeeper::ingest`]): one page, applied whole, or refused whole
+//!   with the tree as it was. The tree it leaves must have the root its last
+//!   change names, the one root a proof uses, which binds every leaf: a
+//!   change before it that named another root left no leaf the device keeps.
+//! - **A read is due** ([`TreeKeeper::due`]) on a jittered timer, at once
+//!   while a page says more follows, and soon after a proof met a root the
+//!   space does not take ([`TreeKeeper::unknown`]).
+//! - **A path** ([`TreeKeeper::witness`]) is given once a read found the
+//!   feed's end, not before: a page may end between two writes of one
+//!   batch, whose first root the ring never holds.
+//! - **Kept on the device** ([`TreeKeeper::encode`],
+//!   [`TreeKeeper::restore`]): the leaves, the feed's place and the root,
+//!   outside any synced scope, so a restart reads only the changes since.
 
 use std::collections::{BTreeMap, HashMap};
 

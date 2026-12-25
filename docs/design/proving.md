@@ -669,9 +669,9 @@ builds every request and decodes every answer, so neither the client nor
 a gateway encodes a proven call; `node/light/SECURITY.md` states its
 guarantees. `prove_auth` checks its witness before proving, and every
 stock proof is checked to state its claim's io-hash. `TreeKeeper` keeps
-the whole tree from the feed on a jittered timer and computes the
-member's path locally; `feed_query` signs with a key drawn for that query
-alone, so a read links to no client key and no read precedes a proof.
+the whole tree from the feed and computes the member's path locally
+(`light-node.md` §6.7); `feed_query` signs with a key drawn for that query
+alone, so a read links to no client key.
 `Threads::Auto` pins one thread to each core of the fastest core classes
 (on the phone the four big cores; unpinned ×1.20 slower, all eight ×1.3
 [measured]). Secrets and witnesses are zeroized or wiped, never logged.
@@ -757,9 +757,15 @@ reference run needs, between the masking's floor and
 `DEVICE_MAX_LOG_SIZE` (2^17, which install, prover and verifier enforce);
 its preprocessed root committing code, data table, regions, permissions
 and entry registers. The reference run is on what the kernel's reference
-program returns (`#[attestable(device, reference = path, headroom = k)]`,
-`Program::from_kernel`); the stock kernels' is auth's public reference
-statement (`vos_chip::p2::reference`). So every node computes one program
+program returns, a public and valid witness
+(`#[attestable(device, reference = path, headroom = k)]`, linked as a
+reference program, `Derivation::references`; `Program::from_kernel`); the
+stock kernels' is a fixed public secret's member at slot 0 of the empty tree
+(`vos_chip::p2::reference`). A witness that needs more rows than those sizes
+fails to prove, so a kernel that branches declares `headroom = k`, each size
+raised by `k` powers of two (`k ≤ 4`); random witnesses are run against the
+stock kernels' sizes (`random_witnesses_fit_the_reference_programs`). So
+every node computes one program
 from the installed release, and a release build the same
 (`Program::from_release`; `light-node.md` §4.4). Its id is BLAKE2b-256 of
 `"vos/device/program/v1"`, the format's number and parameters, the AIR

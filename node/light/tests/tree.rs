@@ -227,7 +227,7 @@ fn the_kept_tree_restores() {
 }
 
 /// The feed's timer: due at once while a page says more; else between half
-/// and one and a half periods on; `unknown` makes it due at once and
+/// and one and a half periods on; `unknown` makes it due within 10 s and
 /// halves the period, to at least the least; a read that finds nothing new
 /// doubles it back.
 #[test]

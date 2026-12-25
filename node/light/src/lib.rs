@@ -44,10 +44,7 @@
 //!   its time, the tree's feed and a credentialed call, and the answers
 //!   it decodes.
 //! - **The tree** ([`TreeKeeper`]): the credential chip's whole tree,
-//!   kept from its feed on a jittered timer, each page checked against the
-//!   root its last change names; the member's path computed on the device,
-//!   so no query names the member, and its proofs made against the newest
-//!   root it read.
+//!   kept from its feed, and the member's path computed from it.
 //!
 //! The release artifacts are computed in the registry's device format
 //! ([`vos_pvm_device::FORMAT`]); a program proves in its artifact's format,
