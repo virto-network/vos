@@ -4,7 +4,9 @@ use super::state::{Acked, KitCall, Refreshed, Restoring};
 use super::*;
 use crate::Config;
 use crate::kit::KitKey;
-use vos_personal::wire::{AdminClass, Attestation, NewKit};
+use vos_personal::wire::{
+    AdminCall, AdminClass, Attestation, Body, Cancel, Entry, NewKit, OpState, method,
+};
 
 /// A state with each field set, its values fixed.
 fn every_field() -> State {
@@ -48,8 +50,6 @@ fn every_field() -> State {
         signing: [14; 32],
         sealing: [15; 32],
     };
-    let mut restoring = Restoring::new(&device, &kit, next, [16; 32]);
-    restoring.signed = Some((vec![17; 3], [18; 64]));
     State {
         home: Some(home),
         agent: Some((19, [20; 32])),
@@ -65,7 +65,13 @@ fn every_field() -> State {
             hardware: false,
             verified_boot: true,
         }],
-        restoring: Some(restoring),
+        restoring: Some(Restoring::new(
+            KitKind::SecurityKey,
+            &device,
+            &kit,
+            next,
+            [16; 32],
+        )),
         acked: Some(Acked {
             handle: [28; 32],
             onions: Vec::new(),
@@ -120,19 +126,16 @@ const PINNED: &[(&str, &str)] = &[
     (
         "p/restoring",
         concat!(
-            "000e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0f0f0f0f0f0f0f",
-            "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
-            "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0df700000009090909090909090909090909090909090909",
-            "090909090909090909090909090a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-            "0a0a0a0a0a0001000b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
-            "0500000070686f6e6501000000011e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e",
-            "1e1e1e1e1e1e1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f0200",
-            "000020200c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0d0d0d0d",
-            "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d011010101010101010101010",
-            "10101010101010101010101010101010101010101001030000001111111212121212121212121212",
-            "12121212121212121212121212121212121212121212121212121212121212121212121212121212",
-            "12121212121212121212121212",
-            "0000000000000000",
+            "01000e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0f0f0f0f0f0f",
+            "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
+            "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0df7000000090909090909090909090909090909090909",
+            "09090909090909090909090909090a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+            "0a0a0a0a0a0a0001000b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+            "0b0500000070686f6e6501000000011e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e",
+            "1e1e1e1e1e1e1e1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f02",
+            "00000020200c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0d0d0d",
+            "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1010101010101010101010",
+            "1010101010101010101010101010101010101010100000000000000000",
         ),
     ),
     (
@@ -392,6 +395,91 @@ impl Prompts for Key {
     fn sign_admin(&self, _: &[u8; 32], _: &[u8]) -> Result<[u8; 64], Error> {
         Err(Error::Declined)
     }
+}
+
+/// The log's entry of `body`.
+fn entry(body: Body) -> Entry {
+    Entry {
+        at: 1,
+        body,
+        chain: [0; 32],
+    }
+}
+
+/// The kit's resolution, upheld, of the contest of the operation at `op`,
+/// and its evidence, when it is at `index`.
+fn resolved(index: u64, op: u64) -> [Entry; 2] {
+    let call = AdminCall {
+        origin: [1; 32],
+        method: method::RESOLVE.0,
+        arguments: Vec::new(),
+    };
+    let (by, upheld) = (vos_personal::wire::Signer::Kit(0), true);
+    let evidence = Body::Evidence {
+        index,
+        message: Vec::new(),
+        signature: [0; 64],
+        welcome: None,
+    };
+    let resolve = Body::Resolve {
+        call,
+        by,
+        op,
+        upheld,
+    };
+    [entry(resolve), entry(evidence)]
+}
+
+/// The log lacks a call signed at a place it has not passed: it may be on
+/// its way still. Any admin call from there on, and the agent takes it no
+/// more.
+#[test]
+fn a_call_is_passed_by_an_admin_call_at_its_place_or_after() {
+    let place = |next| vos_personal::wire::Place {
+        next,
+        chain: [0; 32],
+    };
+    let [resolve, evidence] = resolved(4, 2);
+    let entries = vec![(4, resolve), (5, evidence)];
+    assert!(kit::passed(&entries, place(4)), "another taken there");
+    assert!(!kit::passed(&entries, place(5)), "evidence passes none");
+}
+
+/// A resolution took effect if its contest stood as its evidence came: one
+/// lifted before left it nothing to decide.
+#[test]
+fn a_resolution_takes_effect_while_its_contest_stands() {
+    let settled = |state| entry(Body::Settled { op: 2, state });
+    let [resolve, evidence] = resolved(4, 2);
+    let took = |before: OpState| {
+        let entries = vec![
+            (3, settled(OpState::Contested)),
+            (4, resolve.clone()),
+            (5, settled(before)),
+            (6, evidence.clone()),
+            (7, settled(OpState::Matured { at: 1 })),
+        ];
+        kit::took(&entries, 4, &resolve.body)
+    };
+    assert!(took(OpState::Contested));
+    assert!(!took(OpState::Pending), "lifted");
+    let entries = vec![(3, settled(OpState::Contested)), (4, resolve.clone())];
+    assert!(!kit::took(&entries, 4, &resolve.body), "no evidence yet");
+}
+
+/// An operation is where the log last says: one whose contest was lifted is
+/// open again, its evidence still owed.
+#[test]
+fn an_operation_is_where_the_log_last_says() {
+    let settled = |op, state| entry(Body::Settled { op, state });
+    let why = Cancel::Veto;
+    let mut entries = vec![(4, settled(2, OpState::Pending))];
+    assert!(kit::open(&entries, 2), "its contest lifted");
+    assert!(kit::open(&entries, 3), "nothing said of it");
+    entries.push((5, settled(2, OpState::Cancelled { at: 1, why })));
+    entries.push((6, settled(3, OpState::Matured { at: 1 })));
+    assert!(!kit::open(&entries, 2) && kit::cancelled(&entries, 2));
+    assert!(!kit::open(&entries, 3) && !kit::cancelled(&entries, 3));
 }
 
 /// A restore while a claim waits is refused: the claim holds the home and

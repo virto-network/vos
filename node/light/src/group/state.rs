@@ -269,6 +269,13 @@ impl Made {
     }
 }
 
+/// Whether `signed` is the message of `call`, as the log holds it.
+pub(crate) fn signs(signed: &CallMessage, call: &AdminCall) -> bool {
+    signed.session.key == call.origin
+        && signed.method.0 == call.method
+        && signed.arguments == call.arguments
+}
+
 /// An admin call of this device's, signed as `message`, held before it
 /// leaves: once the log is read to hold it (at `index`), its evidence (with
 /// `r2` beside it) is posted until the log holds that too; one the log
@@ -297,11 +304,7 @@ impl Sent {
 
     /// Whether `call` is this one's, as the log holds it.
     pub(crate) fn is(&self, call: &AdminCall) -> bool {
-        CallMessage::parse(&self.message).is_some_and(|signed| {
-            signed.session.key == call.origin
-                && signed.method.0 == call.method
-                && signed.arguments == call.arguments
-        })
+        CallMessage::parse(&self.message).is_some_and(|signed| signs(&signed, call))
     }
 
     /// The place it was signed at.

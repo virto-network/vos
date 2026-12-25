@@ -997,9 +997,9 @@ of two devices and a hostile agent, `node/light/tests/sealed/detection.rs`):
 - **Known limits:** every device reads each scope from its start, so a newly
   paired or restored device can be served a shortened scope without an
   alarm until a later `seen` crosses the cut, and a scope no other device
-  writes in again stays short (C4, C12); the frontier and
-  set a restore reads are the agent's word; a device that cannot follow
-  takes devices added meanwhile by the agent's word.
+  writes in again stays short (C4, C12); the frontier and set a restore
+  reads, and whether it was cancelled, are the agent's word; a device that
+  cannot follow takes devices added meanwhile by the agent's word.
 
 **Quotas** (per agent, the space's policy): bytes held (8 MiB new, 64 MiB
 after the first re-proof) and pushes, inbox items and commits a day.

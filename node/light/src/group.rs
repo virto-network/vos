@@ -52,10 +52,11 @@ use crate::store::{Change, Store, StoreError};
 use crate::sync::Quarantined;
 
 pub use alarm::{Alarm, Remedy, Why, clock};
+pub(crate) use follow::admin_call;
 pub use state::Course;
 pub(crate) use state::{
     Act, Call, Check, Known, Made, Maturity, Named, Own, Passing, Pending, Sent, Set, State,
-    Support,
+    Support, signs,
 };
 
 /// The confirmation hash's domain.

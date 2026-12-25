@@ -24,7 +24,7 @@ use vos_personal::wire::method;
 type CommitArguments = ((u64, Effect), (Vec<u8>, Option<[u8; 32]>));
 
 /// The admin call an entry logs, if it logs one.
-fn admin_call(body: &Body) -> Option<&AdminCall> {
+pub(crate) fn admin_call(body: &Body) -> Option<&AdminCall> {
     match body {
         Body::Operation { call, .. }
         | Body::Candidate { call, .. }

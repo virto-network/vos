@@ -16,7 +16,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use vos_light::group::Alarm;
-use vos_light::space::{ClaimRequest, Enrolled, Error, Host, Owed, Paired, Personal, Phase};
+use vos_light::space::{
+    ClaimRequest, Enrolled, Error, Host, Owed, Paired, Personal, Phase, Posted,
+};
 use vos_light_testkit::spaces::CREDENTIALS;
 use vos_light_testkit::{Death, Phone, Reach, Step, World, artifacts, policy};
 use vos_personal::wire::method;
@@ -964,14 +966,152 @@ fn a_restores_evidence_is_posted_until_the_log_holds_it() {
         };
         fresh.space.restore(&fresh.phone, claim, KitKind::Phrase)
     };
-    // Taken, and answered as if the log had moved on: not signed again.
+    // Taken, and answered as if the log had moved on: signed again, which
+    // the agent refuses while that one is open.
     world.deny(0x5b, Step::call(method::RESTORE), PersonalError::StaleHead);
     restore().unwrap_err();
     world.refuse(0x5b, evidence, PersonalError::Evidenced, 1);
     restore().unwrap_err();
     restore().unwrap();
     after(suite().kit_delay_ms);
-    fresh.space.restored(&fresh.phone, KitKind::Phrase).unwrap();
+    fresh.space.restored(&fresh.phone).unwrap();
+    assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
+}
+
+/// A restore called again is the one opened, whatever cut the first call
+/// short: its call never taken, its process gone, or nothing at all. Its new
+/// kit is shown once.
+#[test]
+fn a_restore_called_again_is_the_one_opened() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let words = device(&world, 0x5c).claim_phrase(&world, home);
+    let fresh = device(&world, 0x5d);
+    fresh.phone.will_enter(words);
+    let restore = |fresh: &Device| restore(&world, home, fresh);
+    world.refuse(
+        0x5d,
+        Step::call(method::RESTORE),
+        PersonalError::Mismatch,
+        1,
+    );
+    restore(&fresh).unwrap_err();
+    let opened = restore(&fresh).unwrap();
+    let status = fresh.space.status().unwrap();
+    assert!(
+        matches!(status.phase, Phase::Restoring { matures, kit: KitKind::Phrase } if matures == opened.at + suite().kit_delay_ms),
+        "{status:?}"
+    );
+    assert_eq!(restore(&fresh).unwrap(), opened);
+    let fresh = fresh.restarted(&world);
+    assert_eq!(restore(&fresh).unwrap(), opened);
+    assert_eq!(fresh.phone.phrases.lock().unwrap().len(), 1, "one new kit");
+    after(suite().kit_delay_ms);
+    assert_eq!(restore(&fresh).unwrap(), opened, "matured, not finished");
+    fresh.space.restored(&fresh.phone).unwrap();
+    assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
+}
+
+/// The device's restore of the space at `home`, by the phrase it will enter.
+fn restore(world: &World, home: u32, fresh: &Device) -> Result<Posted, Error> {
+    let claim = ClaimRequest {
+        home: world.home_of(home),
+        kit: KitKind::Phrase,
+        label: "fresh".into(),
+    };
+    fresh.space.restore(&fresh.phone, claim, KitKind::Phrase)
+}
+
+/// Finishing a restore is done again whatever cut it short: the agent has
+/// replaced the old kit by then, and admits its key no more.
+#[test]
+fn a_restore_cut_short_as_it_finishes_is_finished_again() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let words = device(&world, 0x74).claim_phrase(&world, home);
+    let fresh = device(&world, 0x75);
+    fresh.phone.will_enter(words);
+    restore(&world, home, &fresh).unwrap();
+    after(suite().kit_delay_ms);
+    let read = Step::query(method::RECOVERY);
+    world.refuse(0x75, read, PersonalError::NotAdmitted, 1);
+    fresh.space.restored(&fresh.phone).unwrap_err();
+    fresh.space.restored(&fresh.phone).unwrap();
+    assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
+}
+
+/// A restore whose evidence never came by its maturity was cancelled, which
+/// the home settles as the evidence is posted late: a new one is opened.
+#[test]
+fn a_restore_evidenced_too_late_is_opened_anew() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let words = device(&world, 0x76).claim_phrase(&world, home);
+    let fresh = device(&world, 0x77);
+    fresh.phone.will_enter(words);
+    let evidence = Step::call(method::EVIDENCE);
+    world.refuse(0x77, evidence, PersonalError::Mismatch, 1);
+    restore(&world, home, &fresh).unwrap_err();
+    after(suite().kit_delay_ms);
+    restore(&world, home, &fresh).unwrap();
+    assert_eq!(fresh.phone.phrases.lock().unwrap().len(), 2, "a new kit");
+    after(suite().kit_delay_ms);
+    fresh.space.restored(&fresh.phone).unwrap();
+    assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
+}
+
+/// A restore asked for twice at once is one restore, its new kit shown
+/// once.
+#[test]
+fn a_restore_asked_for_twice_at_once_is_one() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let words = device(&world, 0x78).claim_phrase(&world, home);
+    let fresh = device(&world, 0x79);
+    fresh.phone.will_enter(words);
+    let [one, other] = std::thread::scope(|scope| {
+        let ask = || scope.spawn(|| restore(&world, home, &fresh));
+        [ask(), ask()].map(|asked| asked.join().unwrap().unwrap())
+    });
+    assert_eq!(one, other);
+    assert_eq!(fresh.phone.phrases.lock().unwrap().len(), 1, "one new kit");
+}
+
+/// A restore whose evidence was lost has it posted by the kit's next call,
+/// whatever it is, `R2` with it.
+#[test]
+fn the_kits_next_call_posts_a_restores_evidence() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let words = device(&world, 0x5e).claim_phrase(&world, home);
+    let fresh = device(&world, 0x5f);
+    fresh.phone.will_enter(words);
+    let restore = || {
+        let claim = ClaimRequest {
+            home: world.home_of(home),
+            kit: KitKind::Phrase,
+            label: "fresh".into(),
+        };
+        fresh.space.restore(&fresh.phone, claim, KitKind::Phrase)
+    };
+    let evidence = Step::call(method::EVIDENCE);
+    world.refuse(0x5f, evidence, PersonalError::Mismatch, 1);
+    restore().unwrap_err();
+    let posts = || {
+        let asked = world.trace(0x5f);
+        world.trace_from_now(0x5f);
+        asked.iter().filter(|step| **step == evidence).count()
+    };
+    posts();
+    fresh
+        .space
+        .remove_by_kit(&fresh.phone, world.home_of(home), KitKind::Phrase, 0)
+        .unwrap();
+    assert_eq!(posts(), 2, "the restore's, then the removal's");
+    restore().unwrap();
+    assert_eq!(posts(), 0, "the log holds it");
+    after(suite().kit_delay_ms);
+    fresh.space.restored(&fresh.phone).unwrap();
     assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
 }
 
@@ -1005,10 +1145,7 @@ fn a_restore_follows_the_homes_policy_and_time() {
         )
         .unwrap();
     after(suite().kit_delay_ms);
-    restoring
-        .space
-        .restored(&restoring.phone, KitKind::Phrase)
-        .unwrap();
+    restoring.space.restored(&restoring.phone).unwrap();
     let paired = device(&world, 0x73);
     let id = restoring.pair(&paired);
     restoring.space.remove(&restoring.phone, id).unwrap();
@@ -1058,14 +1195,9 @@ fn the_kit_removes_a_lost_phone_and_the_restore_completes() {
     // Called again, the removal is the one the kit made.
     let again = fresh
         .space
-        .remove_by_kit(&fresh.phone, world.home_of(home), KitKind::Phrase, 0);
-    assert!(
-        matches!(
-            again,
-            Err(Error::AgentRefused(PersonalError::Pending)) | Ok(_)
-        ),
-        "{again:?}"
-    );
+        .remove_by_kit(&fresh.phone, world.home_of(home), KitKind::Phrase, 0)
+        .unwrap();
+    assert_eq!(again, removal);
     lost.pass();
     after(suite().kit_delay_ms);
     let view = fresh
@@ -1080,7 +1212,7 @@ fn the_kit_removes_a_lost_phone_and_the_restore_completes() {
         .unwrap();
     let _ = lost.space.pass(vos_light_testkit::wall());
     after(suite().kit_delay_ms);
-    fresh.space.restored(&fresh.phone, KitKind::Phrase).unwrap();
+    fresh.space.restored(&fresh.phone).unwrap();
     assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
     assert!(removal.index > 0);
 }
@@ -1146,7 +1278,7 @@ fn a_phone_the_kit_removed_while_off_reads_its_removal() {
         .restore(&fresh.phone, restore, KitKind::Phrase)
         .unwrap();
     after(suite().kit_delay_ms);
-    fresh.space.restored(&fresh.phone, KitKind::Phrase).unwrap();
+    fresh.space.restored(&fresh.phone).unwrap();
     assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
     let passed = lost.space.pass(vos_light_testkit::wall()).unwrap();
     assert_eq!(passed.stopped, None);

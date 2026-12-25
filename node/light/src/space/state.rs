@@ -5,9 +5,11 @@
 //! encoding is the store's layout's ([`crate::store::LAYOUT`]): a store of
 //! another layout is refused whole, and a change to a row is a new layout.
 
+use vos_agent_abi::ids::MethodId;
 use vos_agent_abi::{Decode, Encode};
 use vos_credentials::wire::Onion;
-use vos_personal::wire::{NewDevice, NewKit};
+use vos_personal::wire::{Attached, KitKind, NewDevice, NewKit, method as personal};
+use vos_wire::ingress::CallMessage;
 
 use super::{AdminKey, Error, KnownHome};
 use crate::kit::KitKey;
@@ -36,9 +38,8 @@ pub(super) struct State {
     /// A joiner's acknowledgement of its pairing's handover, kept before
     /// it is put in the slot, until it is.
     pub(super) acked: Option<Acked>,
-    /// The kit's calls on the device set as signed, kept before they leave
-    /// until the log holds their evidence, or settled them or passed them
-    /// by.
+    /// The kit's calls as signed, kept before they leave until the log
+    /// holds their evidence, or settled them or passed them by.
     pub(super) kit_calls: Vec<KitCall>,
     /// The home's onion set's last read from its registrar.
     pub(super) onions: Option<Refreshed>,
@@ -67,30 +68,50 @@ pub(super) struct KitCall {
     pub(super) signature: [u8; 64],
 }
 
-/// A restore opened at the agent of `home`: the next kit's key and its
-/// `R`'s hash; the call's arguments (this device, the kit split for it);
-/// the `R2` its evidence carries, until the log holds it; and the kit-signed
-/// call as signed, before it was sent.
+impl KitCall {
+    /// Whether `other` is this call signed again: the evidence of either is
+    /// the other's.
+    pub(super) fn is_as(&self, other: &Self) -> bool {
+        let signed = |call: &Self| {
+            CallMessage::parse(&call.message)
+                .map(|signed| (signed.session.key, signed.method, signed.arguments))
+        };
+        self.identity == other.identity && signed(self) == signed(other)
+    }
+}
+
+/// A restore opened at the agent of `home`: the kind of kit it began with,
+/// which ends it; the next kit's key and its `R`'s hash; the call's
+/// arguments (this device, the kit split for it); and the `R2` its evidence
+/// carries, half of the `R` the device's archive holds as long. The call as
+/// signed is among the kit's ([`KitCall`]).
 #[derive(Clone, Encode, Decode)]
 pub(super) struct Restoring {
+    pub(super) kit: KitKind,
     pub(super) next: KitKey,
     pub(super) r_hash: [u8; 32],
     pub(super) arguments: Vec<u8>,
-    pub(super) r2: Option<[u8; 32]>,
-    pub(super) signed: Option<(Vec<u8>, [u8; 64])>,
+    pub(super) r2: [u8; 32],
     /// When it matures uncontested, once the agent's log showed it.
     pub(super) matures: u64,
 }
 
 impl Restoring {
-    /// A restore of `device` with `kit`, split for the next kit `next`.
-    pub(super) fn new(device: &NewDevice, kit: &NewKit, next: KitKey, r2: [u8; 32]) -> Self {
+    /// A restore of `device` begun with a kit of kind `old`, with `kit`,
+    /// split for the next kit `next`.
+    pub(super) fn new(
+        old: KitKind,
+        device: &NewDevice,
+        kit: &NewKit,
+        next: KitKey,
+        r2: [u8; 32],
+    ) -> Self {
         Self {
+            kit: old,
             next,
             r_hash: kit.r_hash,
             arguments: (device.clone(), kit.clone()).encode(),
-            r2: Some(r2),
-            signed: None,
+            r2,
             matures: 0,
         }
     }
@@ -110,6 +131,25 @@ pub(super) struct Acked {
 }
 
 impl State {
+    /// What the evidence of the kit's call of `method` with `arguments`
+    /// carries beside it: a restore's `R2`.
+    pub(super) fn attached(&self, method: MethodId, arguments: &[u8]) -> Attached {
+        let restore = self
+            .restoring
+            .as_ref()
+            .filter(|restoring| method == personal::RESTORE && restoring.arguments == arguments);
+        Attached {
+            welcome: None,
+            r2: restore.map(|restoring| restoring.r2),
+        }
+    }
+
+    /// The restore kept for the home whose handle is `home`, and its agent.
+    pub(super) fn restoring_at(&self, home: &[u8; 32]) -> Option<(&Restoring, (u32, [u8; 32]))> {
+        let at = self.home.as_ref()?;
+        (at.home.handle == *home).then_some((self.restoring.as_ref()?, self.agent?))
+    }
+
     /// The kept home, and its onions as its reads left them.
     pub(super) fn homed(&self) -> Option<(KnownHome, OnionSet)> {
         let kept = self.home.clone()?;
