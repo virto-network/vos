@@ -23,7 +23,10 @@ use std::time::Instant;
 
 use stwo::core::fields::m31::{BaseField, P};
 use stwo::core::fields::qm31::SecureField;
+use stwo::core::fri::FriVerificationError;
 use stwo::core::vcs::blake2b_hash::Blake2bHash;
+use stwo::core::vcs_lifted::verifier::MerkleVerificationError;
+use stwo::core::verifier::VerificationError;
 use vos_pvm_prover::Proof;
 use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::kernel::trace_kernel;
@@ -342,11 +345,9 @@ fn a_root_without_its_ends_is_refused() {
     context.set_output_lanes(&lanes);
     let finalized = context.finalize().expect("the wiring checks");
     let words = wrap::public_words(&finalized);
-    let refused = match wrap::prove_masked(&finalized, MaskRng::Seeded(SEED)) {
-        Err(_) => true,
-        Ok((proof, _)) => masked::verify(proof, &words).is_err(),
-    };
-    assert!(refused, "a root without its halt wraps and verifies");
+    let (proof, _) = wrap::prove_masked(&finalized, MaskRng::Seeded(SEED)).expect("proves");
+    let refusal = masked::verify(proof, &words);
+    assert!(matches!(refusal, Err(Error::Logup)), "{refusal:?}");
 }
 
 /// The circuit and the program: a root carrying a foreign W, a root whose
@@ -419,12 +420,61 @@ fn a_tampered_root_proof_is_refused() {
     }
 }
 
+/// What refuses a wrap proof, as the tamper cases name it: the wrap
+/// verifier's own checks, and Stwo's by kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Format,
+    Shape,
+    InteractionPow,
+    Logup,
+    /// The PoW over the transcript, which every value mixed before the
+    /// queries are drawn moves.
+    Pow,
+    Oods,
+    /// A queried row that does not open to its tree's root.
+    Root,
+    /// Queries that do not open to FRI's first layer.
+    FirstLayer,
+    /// Queries that do not open to FRI's inner layer of this index.
+    InnerLayer(usize),
+    Other,
+}
+
+impl Refusal {
+    pub fn of(error: &Error) -> Self {
+        match error {
+            Error::Format => Self::Format,
+            Error::Shape(_) => Self::Shape,
+            Error::InteractionPow => Self::InteractionPow,
+            Error::Logup => Self::Logup,
+            Error::Stark(VerificationError::ProofOfWork) => Self::Pow,
+            Error::Stark(VerificationError::OodsNotMatching) => Self::Oods,
+            Error::Stark(VerificationError::Merkle(MerkleVerificationError::RootMismatch)) => {
+                Self::Root
+            }
+            Error::Stark(VerificationError::Fri(
+                FriVerificationError::FirstLayerCommitmentInvalid { .. },
+            )) => Self::FirstLayer,
+            Error::Stark(VerificationError::Fri(
+                FriVerificationError::InnerLayerCommitmentInvalid { inner_layer, .. },
+            )) => Self::InnerLayer(*inner_layer),
+            _ => Self::Other,
+        }
+    }
+}
+
 /// Tampers on the wrap proof, end to end: each refused by the wrap
-/// verifier with an error. FRI at fold step 3 (the first layer's and an
-/// inner layer's witness value, an inner layer's root and Merkle witness,
-/// the last layer) and the Blake2b-256 trees and channel (a trace root, a
-/// Merkle witness, a queried value, the PoW and interaction nonces, a
-/// sampled value).
+/// verifier at the check it names. FRI at fold step 3 (the first layer's
+/// and an inner layer's witness value, an inner layer's root and Merkle
+/// witness, the last layer) and the Blake2b-256 trees and channel (a trace
+/// root, a Merkle witness, a queried value, the PoW and interaction nonces,
+/// a sampled value).
+///
+/// A FRI layer's root and the last layer are mixed before the queries are
+/// drawn, so the PoW refuses them: FRI's comparison of the folded queries
+/// with the last layer takes a proof made over that layer, and Stwo's own
+/// tests hold it.
 #[test]
 fn the_wrap_verifier_refuses_a_tampered_wrap() {
     let one = one_segment();
@@ -432,23 +482,27 @@ fn the_wrap_verifier_refuses_a_tampered_wrap() {
     let flip = |hash: &mut Blake2bHash| hash.0[5] ^= 1;
     let one_value = SecureField::from(BaseField::from(1));
     type Tamper = Box<dyn Fn(&mut WrapProof)>;
-    let tampers: Vec<(&str, Tamper)> = vec![
+    let tampers: Vec<(&str, Refusal, Tamper)> = vec![
         (
             "a first-layer FRI value",
+            Refusal::FirstLayer,
             Box::new(move |p| p.stark_proof.0.fri_proof.first_layer.fri_witness[0] += one_value),
         ),
         (
             "an inner-layer FRI value",
+            Refusal::InnerLayer(1),
             Box::new(move |p| {
                 p.stark_proof.0.fri_proof.inner_layers[1].fri_witness[2] += one_value
             }),
         ),
         (
             "an inner layer's root",
+            Refusal::Pow,
             Box::new(move |p| flip(&mut p.stark_proof.0.fri_proof.inner_layers[0].commitment)),
         ),
         (
             "an inner layer's Merkle witness",
+            Refusal::InnerLayer(0),
             Box::new(move |p| {
                 flip(
                     &mut p.stark_proof.0.fri_proof.inner_layers[0]
@@ -459,22 +513,27 @@ fn the_wrap_verifier_refuses_a_tampered_wrap() {
         ),
         (
             "the last layer",
+            Refusal::Pow,
             Box::new(move |p| p.stark_proof.0.fri_proof.last_layer_poly[3] += one_value),
         ),
         (
             "the main trace's root",
+            Refusal::InteractionPow,
             Box::new(move |p| flip(&mut p.stark_proof.0.commitments[1])),
         ),
         (
             "the composition root",
+            Refusal::Oods,
             Box::new(move |p| flip(&mut p.stark_proof.0.commitments[3])),
         ),
         (
             "a trace Merkle witness",
+            Refusal::Root,
             Box::new(move |p| flip(&mut p.stark_proof.0.decommitments[1].hash_witness[4])),
         ),
         (
             "a queried value",
+            Refusal::Root,
             Box::new(move |p| {
                 let value = &mut p.stark_proof.0.queried_values[1][10][0];
                 *value = BaseField::from((value.0 + 1) % P);
@@ -482,26 +541,30 @@ fn the_wrap_verifier_refuses_a_tampered_wrap() {
         ),
         (
             "a sampled value",
+            Refusal::Oods,
             Box::new(move |p| p.stark_proof.0.sampled_values[1][5][0] += one_value),
         ),
         (
             "the PoW nonce",
+            Refusal::Pow,
             Box::new(|p| p.stark_proof.0.proof_of_work ^= 1),
         ),
         (
             "the interaction nonce",
+            Refusal::InteractionPow,
             Box::new(|p| p.interaction_pow ^= 1),
         ),
         (
             "a claimed sum",
+            Refusal::Logup,
             Box::new(move |p| p.claimed_sums[2] += one_value),
         ),
     ];
-    for (name, tamper) in tampers {
+    for (name, refusal, tamper) in tampers {
         let mut proof = one.wrapped.proof.clone();
         tamper(&mut proof);
-        let error = masked::verify(proof, &words).expect_err(name).to_string();
-        eprintln!("{name}: {error}");
+        let error = masked::verify(proof, &words).expect_err(name);
+        assert_eq!(Refusal::of(&error), refusal, "{name}: {error}");
     }
     // The preprocessed root: another circuit.
     let mut proof = one.wrapped.proof.clone();

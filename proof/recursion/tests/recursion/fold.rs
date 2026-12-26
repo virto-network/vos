@@ -386,11 +386,12 @@ fn a_gap_or_broken_continuity_is_refused() {
     let finalized = context
         .finalize_to(Some(PADDED_ROWS))
         .expect("the wiring checks");
-    let refused = match vos_pvm_recursion::prove(&finalized.circuit, &finalized.witness) {
-        Err(_) => true,
-        Ok(proof) => vos_pvm_recursion::verify(proof, &digest_of(&run.word)).is_err(),
-    };
-    assert!(refused, "a broken fold proves and verifies");
+    let proof = vos_pvm_recursion::prove(&finalized.circuit, &finalized.witness).expect("proves");
+    let refusal = vos_pvm_recursion::verify(proof, &digest_of(&run.word));
+    assert!(
+        matches!(refusal, Err(vos_pvm_recursion::VerifyError::Logup)),
+        "{refusal:?}"
+    );
 }
 
 /// A prefix states no halt, and a run started mid-way no entry: the fold

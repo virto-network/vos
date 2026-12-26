@@ -16,7 +16,8 @@ use std::sync::OnceLock;
 use vos_pvm_compiler::leaf::QUERIES;
 
 use crate::common::{
-    WINDOW_LOG_SIZES, WINDOW_MASK, assert_transcript_is, bump, is_refused, position_of, print_rows,
+    Refused, WINDOW_LOG_SIZES, WINDOW_MASK, assert_transcript_is, bump, position_of, print_rows,
+    refusal_of,
 };
 use stwo::core::fields::qm31::SecureField;
 use vos_pvm_prover::format::SEGMENT;
@@ -27,7 +28,7 @@ use vos_pvm_prover::{
     Proof, Run, prove_unit_isolated_format, unit_idx, verify_with_explicit_components,
 };
 use vos_pvm_recursion::verifier::{SegmentShape, SegmentValues, verify_segment};
-use vos_pvm_recursion::{Context, NoValue};
+use vos_pvm_recursion::{Context, NoValue, VerifyError};
 
 // ── COMPARE's leaf ─────────────────────────────────────────────────────────
 
@@ -204,9 +205,10 @@ fn compares_leaf_refuses_each_tamper() {
     let mut context = Context::<SecureField>::new().lenient();
     verify_segment(&mut context, &compare.shape, &values);
     let finalized = context.finalize().expect("the wiring checks");
+    let refusal = refusal_of(&finalized);
     assert!(
-        is_refused(&finalized),
-        "a tampered witness proves and verifies"
+        matches!(refusal, Some(Refused::Verifier(VerifyError::Logup))),
+        "{refusal:?}"
     );
 }
 

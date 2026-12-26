@@ -34,7 +34,7 @@
 use crate::common::bump_m31;
 use crate::common::wrap_files::write;
 use crate::jam;
-use crate::wrap::one_segment;
+use crate::wrap::{Refusal, one_segment};
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
@@ -192,29 +192,35 @@ fn the_masked_wrap_verifies_under_the_registrys_entry() {
     }
 }
 
-/// Spike 6a's 14 tamper cases: every one refused with an error, never a
-/// panic, as a proof and through its bytes.
+/// The masked proof's tamper cases: every one refused at the check it
+/// names, never a panic, as a proof and through its bytes. The FRI mask
+/// enters no constraint, so its sample is refused as what it moves, the
+/// transcript, at the PoW.
 #[test]
 fn every_masked_field_tampered_is_refused() {
     let masked = masked_wrap();
     let words = masked.words;
     let one = SecureField::one();
     type Tamper = Box<dyn Fn(&mut WrapProof)>;
-    let cases: Vec<(&str, Tamper)> = vec![
+    let cases: Vec<(&str, Refusal, Tamper)> = vec![
         (
             "an OODS sample of a masked main column",
+            Refusal::Oods,
             Box::new(move |p| p.stark_proof.0.sampled_values[1][0][0] += one),
         ),
         (
             "an OODS sample of a masked interaction column",
+            Refusal::Oods,
             Box::new(move |p| p.stark_proof.0.sampled_values[2][0][0] += one),
         ),
         (
             "a queried main value",
+            Refusal::Root,
             Box::new(|p| bump_m31(&mut p.stark_proof.0.queried_values[1][0][0])),
         ),
         (
             "a queried salt (main)",
+            Refusal::Root,
             Box::new(|p| {
                 let tree = &mut p.stark_proof.0.queried_values[1];
                 let last = tree.len() - 1;
@@ -223,6 +229,7 @@ fn every_masked_field_tampered_is_refused() {
         ),
         (
             "a queried salt (composition)",
+            Refusal::Root,
             Box::new(|p| {
                 let tree = &mut p.stark_proof.0.queried_values[3];
                 let last = tree.len() - 1;
@@ -231,18 +238,22 @@ fn every_masked_field_tampered_is_refused() {
         ),
         (
             "the FRI mask's sample",
+            Refusal::Pow,
             Box::new(move |p| p.stark_proof.0.sampled_values[3][4][0] += one),
         ),
         (
             "a composition sample",
+            Refusal::Oods,
             Box::new(move |p| p.stark_proof.0.sampled_values[3][0][0] += one),
         ),
         (
             "a blinded claimed sum",
+            Refusal::Logup,
             Box::new(move |p| p.claimed_sums[0] += one),
         ),
         (
             "two blinded claimed sums, their total kept",
+            Refusal::Oods,
             Box::new(move |p| {
                 p.claimed_sums[0] += one;
                 p.claimed_sums[1] -= one;
@@ -250,25 +261,36 @@ fn every_masked_field_tampered_is_refused() {
         ),
         (
             "a salt column dropped from the main tree",
+            Refusal::Shape,
             Box::new(|p| {
                 p.stark_proof.0.queried_values[1].pop();
             }),
         ),
         (
             "a sample dropped",
+            Refusal::Shape,
             Box::new(|p| {
                 p.stark_proof.0.sampled_values[1][0].pop();
             }),
         ),
         (
             "the FRI mask's samples dropped",
+            Refusal::Shape,
             Box::new(|p| p.stark_proof.0.sampled_values[3][4].clear()),
         ),
-        ("the interaction PoW", Box::new(|p| p.interaction_pow ^= 1)),
-        ("the format number", Box::new(|p| p.format_version = 28)),
+        (
+            "the interaction PoW",
+            Refusal::InteractionPow,
+            Box::new(|p| p.interaction_pow ^= 1),
+        ),
+        (
+            "the format number",
+            Refusal::Format,
+            Box::new(|p| p.format_version = 28),
+        ),
     ];
     let mut failures = Vec::new();
-    for (name, tamper) in &cases {
+    for (name, expected, tamper) in &cases {
         let mut tampered = masked.proof.clone();
         tamper(&mut tampered);
         let bytes = masked::encode(&tampered);
@@ -278,12 +300,11 @@ fn every_masked_field_tampered_is_refused() {
             None => Ok(Error::Shape("no fixed layout holds it")),
         };
         match (as_proof, as_bytes) {
-            (Ok(proof), Ok(bytes)) => eprintln!(
-                "{name}: refused, {proof} ({:#x}); its bytes {bytes} ({:#x})",
-                proof.code(),
-                bytes.code()
-            ),
-            (proof, bytes) => failures.push(format!("{name}: {proof:?}, its bytes {bytes:?}")),
+            (Ok(proof), Ok(bytes))
+                if Refusal::of(&proof) == *expected && Refusal::of(&bytes) == *expected => {}
+            (proof, bytes) => failures.push(format!(
+                "{name}: {proof:?}, its bytes {bytes:?}, not {expected:?}"
+            )),
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
