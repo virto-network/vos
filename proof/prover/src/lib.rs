@@ -184,7 +184,7 @@ pub use sparse_memory::{SPARSE_MEMORY_PAGE_SIZE, SparseMemoryImage, SparseMemory
 pub use prove::{
     KernelPlan, KernelSegment, MAX_RUN_STEPS, PlannedSegment, SEGMENT_GAS, SegmentError,
     max_segments, plan_kernel, program_commitment_for_shape, prove, prove_format, prove_kernel,
-    prove_shaped,
+    prove_kernel_each, prove_shaped,
 };
 // Advanced / internal prove surface: the profiling variants and the
 // thread-pool installer. Public for tests; hidden from docs so the

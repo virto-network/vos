@@ -144,34 +144,56 @@ pub fn prove_kernel<S: TraceStep>(
     cut: usize,
     format: &'static Format,
 ) -> Result<Vec<KernelSegment>, SegmentError> {
+    let mut segments = Vec::new();
+    prove_kernel_each(full, shape, cut, format, |segment, _| {
+        segments.push(segment);
+        Ok::<(), SegmentError>(())
+    })?;
+    Ok(segments)
+}
+
+/// [`prove_kernel`], each segment handed to `each` as it is proved, in the
+/// run's order, with the segments the run is planned in by then (more
+/// once a window is cut again): none is kept here, so a caller that folds
+/// them as they come holds one at a time. An error of `each` ends the
+/// proving.
+pub fn prove_kernel_each<S: TraceStep, E: From<SegmentError>>(
+    full: &Run<S>,
+    shape: &KernelShape,
+    cut: usize,
+    format: &'static Format,
+    mut each: impl FnMut(KernelSegment, usize) -> Result<(), E>,
+) -> Result<(), E> {
     let plan = super::plan_kernel(full, shape, cut)?;
     let most = super::max_segments(plan.gas);
     let mut cursor = crate::segment::SegmentCursor::new(full);
-    let mut segments = Vec::with_capacity(plan.segments.len());
     let mut planned = plan.segments.len();
     for segment in plan.segments {
         let mut pending = vec![segment.steps];
         while let Some((a, b)) = pending.pop() {
             match prove_at_first_class(&mut cursor, (a, b), shape, format) {
-                Ok((class, proof)) => segments.push(KernelSegment {
-                    steps: (a, b),
-                    class,
-                    proof,
-                }),
+                Ok((class, proof)) => {
+                    let segment = KernelSegment {
+                        steps: (a, b),
+                        class,
+                        proof,
+                    };
+                    each(segment, planned)?;
+                }
                 Err(SegmentError::Shape { overflow: true, .. }) if b - a > 1 => {
                     planned += 1;
                     if planned > most {
-                        return Err(SegmentError::Segments);
+                        return Err(SegmentError::Segments.into());
                     }
                     let middle = a + (b - a) / 2;
                     pending.push((middle, b));
                     pending.push((a, middle));
                 }
-                Err(error) => return Err(error),
+                Err(error) => return Err(error.into()),
             }
         }
     }
-    Ok(segments)
+    Ok(())
 }
 
 /// Window `[a, b)` proved at the first class of `shape` that holds its

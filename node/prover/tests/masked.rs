@@ -100,7 +100,7 @@ fn a_record_whose_rerun_is_not_its_statement_is_refused() {
                 "change {n}"
             );
             assert!(matches!(
-                prover.prove(blob, &attest),
+                prover.prove(blob, &attest, &|_| true),
                 Err(StatementError::Rerun(_))
             ));
         }

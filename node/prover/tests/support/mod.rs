@@ -11,7 +11,9 @@ use std::time::Duration;
 use vos_agent_abi::ids::{AgentId, ProgramHash};
 use vos_agent_abi::result::Attest;
 use vos_agent_abi::vos_anchor::{Anchor, RootKind, RootRead, SpaceId, VenueId, WindowClock};
-use vos_node_prover::{Host, Jobs, Options, Prover, Record, State, StatementError, Worker};
+use vos_node_prover::{
+    Host, Jobs, Options, Progress, Prover, Record, State, StatementError, Worker,
+};
 use vos_venue::vos_statement::{ProgramId, Refusal, Statement, StatementId};
 use vos_venue::{AnchorOutcome, Held, Status, SubmitOutcome, UNJUDGED, VenueClient};
 
@@ -84,6 +86,8 @@ pub(crate) struct Node {
     pub(crate) no_kernel: Arc<AtomicBool>,
     /// Whether it replicates the agent.
     pub(crate) replicates: Arc<AtomicBool>,
+    /// Whether it is stopping.
+    pub(crate) stopping: Arc<AtomicBool>,
 }
 
 impl Node {
@@ -97,6 +101,7 @@ impl Node {
             pins: Arc::default(),
             no_kernel: Arc::default(),
             replicates: Arc::new(AtomicBool::new(true)),
+            stopping: Arc::default(),
         }
     }
 
@@ -199,25 +204,46 @@ impl Host for Node {
     fn clock(&self) -> WindowClock {
         CLOCK
     }
+
+    fn stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
 }
 
 /// A prover whose proofs differ each time, as masked proofs do: once when
 /// told to it never returns, as a node stopped mid-proof; it panics while
-/// told to; and it refuses the records whose output is `refused`.
+/// told to, on a proof or on a kernel's program; and it refuses the records
+/// whose output is `refused`. A proof is planned in `segments` segments of
+/// `segment_ms` each, but the one `slow` numbers, of its own time; the
+/// worker is asked whether to go on after each.
 #[derive(Default)]
 pub(crate) struct Proofs {
     pub(crate) made: AtomicUsize,
     pub(crate) stop: AtomicBool,
     pub(crate) panics: AtomicBool,
+    pub(crate) program_panics: AtomicBool,
     pub(crate) refused: Mutex<Option<Vec<u8>>>,
+    pub(crate) segments: AtomicUsize,
+    pub(crate) segment_ms: AtomicU64,
+    pub(crate) slow: Mutex<Option<(usize, u64)>>,
+    /// The segments proved, over every proof.
+    pub(crate) proved: AtomicUsize,
 }
 
 impl Prover for Proofs {
     fn program(&self, kernel: &[u8]) -> Result<ProgramId, StatementError> {
+        if self.program_panics.load(Ordering::SeqCst) {
+            panic!("the kernel's program fails");
+        }
         Ok(ProgramId([kernel.len() as u32; 8]))
     }
 
-    fn prove(&self, _: &[u8], attest: &Attest) -> Result<Vec<u8>, StatementError> {
+    fn prove(
+        &self,
+        _: &[u8],
+        attest: &Attest,
+        go_on: &(dyn Fn(Progress) -> bool + Sync),
+    ) -> Result<Vec<u8>, StatementError> {
         if self.stop.swap(false, Ordering::SeqCst) {
             loop {
                 std::thread::park();
@@ -228,6 +254,20 @@ impl Prover for Proofs {
         }
         if self.refused.lock().unwrap().as_ref() == Some(&attest.output) {
             return Err(StatementError::Rerun("the io-hash is not the record's"));
+        }
+        let of = self.segments.load(Ordering::SeqCst);
+        for segments in 0..=of {
+            if segments > 0 {
+                let segment = match *self.slow.lock().unwrap() {
+                    Some((slow, ms)) if slow == segments => ms,
+                    _ => self.segment_ms.load(Ordering::SeqCst),
+                };
+                std::thread::sleep(Duration::from_millis(segment));
+                self.proved.fetch_add(1, Ordering::SeqCst);
+            }
+            if !go_on(Progress { segments, of }) {
+                return Err(StatementError::Stopped);
+            }
         }
         let made = self.made.fetch_add(1, Ordering::SeqCst);
         Ok([b"proof".as_slice(), &attest.output, &made.to_le_bytes()].concat())

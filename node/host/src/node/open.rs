@@ -228,9 +228,10 @@ impl Node {
             let _ = stop.try_send(());
             let _ = thread.join();
         }
-        // A proof under way ends first: the worker writes its table and
-        // the blob store. Marked stopping first, so a proof the operator
-        // ends by killing the node meanwhile is not counted against it.
+        // A proof under way ends first, between two of its segments
+        // (`closing`): the worker writes its table and the blob store.
+        // Marked stopping first, so a proof the operator ends by killing
+        // the node meanwhile is not counted against it.
         if let Some((stop, thread)) = self.prover.take() {
             if let Err(error) = crate::prover::set_stopping(&self.inner.store, true) {
                 tracing::warn!("the prover's stop was not marked: {error}");

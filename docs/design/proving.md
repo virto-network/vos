@@ -508,7 +508,12 @@ kernel declares.
   (`vos-node-prover`), on the leader of the agent whose record it is,
   proves each statement at an anchored cut, records the proof's hash in
   the agent (`Input::Proof`) and submits once its roots are anchored, a
-  repeat counted as accepted. Every replica keeps each attest at a cut
+  repeat counted as accepted. A proof that, even at the pace of its
+  fastest segments, would end after its statement's anchor ages is given
+  up, and
+  a node that stops ends the proof under way between two segments; a
+  run's tree is folded as its segments are proved, one segment's proof
+  held at a time. Every replica keeps each attest at a cut
   (`keys::attested`) with its witness until its roots age past
   `MaxRootAge`, so a replica that installs a snapshot and then leads
   proves what is left. *The prover stays in the node:* proving is

@@ -21,13 +21,13 @@ use vos_pvm_prover::kernel::{KernelTrace, KernelTraceError, trace_kernel};
 use vos_pvm_prover::program_id::{KernelEntry, KernelProgram};
 use vos_pvm_prover::shape::KernelShape;
 use vos_pvm_prover::{KernelPlan, Run, SegmentError};
-use vos_pvm_recursion::tree::{Stats, TreeError};
+use vos_pvm_recursion::tree::{GoOn, Stats, TreeError};
 use vos_venue::vos_statement::ProgramId;
 
 use crate::RERUN_GAS;
 #[cfg(feature = "disclosing")]
 use crate::internals::{Internals, NodeProof};
-use crate::worker::{Prover, StatementError};
+use crate::worker::{Progress, Prover, StatementError};
 
 /// A kernel's program and its run's entry, recomputed from its blob.
 type Program = Arc<(KernelProgram, KernelEntry)>;
@@ -132,6 +132,7 @@ impl MaskedProver {
         &self,
         kernel: &[u8],
         attest: &Attest,
+        go_on: &(dyn Fn(Progress) -> bool + Sync),
     ) -> Result<(Vec<u8>, Internals), StatementError> {
         use vos_pvm_recursion::tree::Built;
         let public_root = kernel_record(kernel)
@@ -185,8 +186,8 @@ impl MaskedProver {
                 digests,
             });
         };
-        let (proof, _) = self.proved(kernel, attest, |program, entry, run| {
-            vos_pvm_recursion::tree::prove_final_watched(program, entry, run, &mut watch)
+        let (proof, _) = self.proved(kernel, attest, go_on, |program, entry, run, go_on| {
+            vos_pvm_recursion::tree::prove_final_watched(program, entry, run, &mut watch, go_on)
         })?;
         internals.run_steps = lengths.iter().sum();
         internals.steps.extend(lengths);
@@ -198,21 +199,30 @@ impl MaskedProver {
     /// is refused before the kernel's program is computed or anything
     /// proved. The prover plans the run again as it proves, and refuses
     /// it too should a window its pages overflow be cut past the bound.
+    /// `go_on` is asked once the run is planned, of no segment proved, and
+    /// after each segment: a no ends the proof ([`StatementError::Stopped`]).
     fn proved(
         &self,
         kernel: &[u8],
         attest: &Attest,
+        go_on: &(dyn Fn(Progress) -> bool + Sync),
         prove: impl FnOnce(
             &KernelProgram,
             &KernelEntry,
             &Run<CompactStep>,
+            GoOn<'_>,
         ) -> Result<(Vec<u8>, Stats), TreeError>,
     ) -> Result<(Vec<u8>, Stats), StatementError> {
         let trace = self.rerun(kernel, attest)?;
-        plan(kernel, &trace.run)?;
+        let planned = plan(kernel, &trace.run)?.segments.len();
+        let mut progress = |segments, of| go_on(Progress { segments, of });
+        if !progress(0, planned) {
+            return Err(StatementError::Stopped);
+        }
         let program = self.kernel(kernel)?;
         let (program, entry) = &*program;
-        prove(program, entry, &trace.run).map_err(|error| match error {
+        prove(program, entry, &trace.run, &mut progress).map_err(|error| match error {
+            TreeError::Stopped => StatementError::Stopped,
             TreeError::Segment(error) => not_proved(&error),
             // The run does not fit its kernel's shape: no proof of it can
             // be made.
@@ -300,6 +310,7 @@ fn failed(error: &TreeError) -> &'static str {
         TreeError::Segment(_) => "a segment does not prove",
         TreeError::Empty => "the run has no step",
         TreeError::Bytes => "the wrap does not fit its format's layout",
+        TreeError::Stopped => "the proof was stopped",
     }
 }
 
@@ -309,9 +320,19 @@ impl Prover for MaskedProver {
         Ok(program.0.id())
     }
 
-    fn prove(&self, kernel: &[u8], attest: &Attest) -> Result<Vec<u8>, StatementError> {
-        self.proved(kernel, attest, vos_pvm_recursion::tree::prove_final)
-            .map(|(bytes, _)| bytes)
+    fn prove(
+        &self,
+        kernel: &[u8],
+        attest: &Attest,
+        go_on: &(dyn Fn(Progress) -> bool + Sync),
+    ) -> Result<Vec<u8>, StatementError> {
+        self.proved(
+            kernel,
+            attest,
+            go_on,
+            vos_pvm_recursion::tree::prove_final_while,
+        )
+        .map(|(bytes, _)| bytes)
     }
 }
 
@@ -339,8 +360,13 @@ impl Prover for Disclosing {
         self.masked.program(kernel)
     }
 
-    fn prove(&self, kernel: &[u8], attest: &Attest) -> Result<Vec<u8>, StatementError> {
-        let (proof, internals) = self.masked.prove_disclosing(kernel, attest)?;
+    fn prove(
+        &self,
+        kernel: &[u8],
+        attest: &Attest,
+        go_on: &(dyn Fn(Progress) -> bool + Sync),
+    ) -> Result<Vec<u8>, StatementError> {
+        let (proof, internals) = self.masked.prove_disclosing(kernel, attest, go_on)?;
         lock(&self.made).push((attest.clone(), internals));
         Ok(proof)
     }

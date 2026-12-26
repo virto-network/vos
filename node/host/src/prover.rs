@@ -289,6 +289,10 @@ impl Host for NodeHost {
     fn clock(&self) -> WindowClock {
         self.0.space_and_clock().1
     }
+
+    fn stopping(&self) -> bool {
+        self.0.closing.load(Ordering::SeqCst)
+    }
 }
 
 /// The worker's table in the node's store, each write synced.
