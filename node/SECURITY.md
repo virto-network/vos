@@ -83,10 +83,10 @@ owner claim's owner, or the program's id for a chip's kernel, whose
 handler takes the claim as its first argument and checks it at apply.
 
 **A device proof** (format 47: the device profile, one masked segment
-without the page-Merkle boundary, every chip at most 2^17 rows, the proof
-at most 1.5 MiB; `proving.md` §8) is of a device kernel's run. Its
-program (the kernel's chips, their log sizes and the preprocessed root) is
-one this node computes from a release of the installed kernel by a run on
+without the page-Merkle boundary, every AIR unit at most 2^17 rows, the
+proof at most 1.5 MiB; `proving.md` §8) is of a device kernel's run. Its
+program (the kernel's AIR units, their log sizes and the preprocessed root)
+is one this node computes from a release of the installed kernel by a run on
 the arguments its reference returns (`vos_pvm_device::Program::from_kernel`),
 in the proof's format, never one a request names, and kept as its
 verifier alone, by release and format. The leader computes it at the

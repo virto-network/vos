@@ -23,9 +23,8 @@ use vos_pvm_device::masked::{
     prove_device_forced, verify_device,
 };
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::chips::poseidon2;
 use vos_pvm_prover::core::ecall::ECALL_WITNESS_INPUT;
-use vos_pvm_prover::device::{device_chip, device_chips_of_mask};
+use vos_pvm_prover::device::{device_unit, device_units_of_mask};
 use vos_pvm_prover::format::{ChannelKind, Format};
 use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::kernel::{PERM_RW, trace_forged_kernel, trace_kernel_to_exit};
@@ -33,6 +32,7 @@ use vos_pvm_prover::masked::{DeviceComponents, device_bound_sums, device_public_
 use vos_pvm_prover::poseidon2::P2MerkleChannel;
 use vos_pvm_prover::run::Run;
 use vos_pvm_prover::segment::SegmentCursor;
+use vos_pvm_prover::units::poseidon2;
 use vos_pvm_recursion::masked::{Checks, MaskRng};
 use vos_pvm_recursion_air::masking::MaskedComponents;
 use vos_pvm_wrap_verifier::Error;
@@ -128,7 +128,7 @@ fn a_device_run_proves_and_verifies() {
         SimdBackend: BackendForChannel<MC>,
     {
         let program = program::<MC>(format, &blob());
-        assert_ne!(program.active & 1 << device_chip::POSEIDON2, 0);
+        assert_ne!(program.active & 1 << device_unit::POSEIDON2, 0);
         for seed in [1, 2] {
             let (proof, stats) = prove::<MC>(
                 format,
@@ -175,8 +175,8 @@ fn an_installed_prover_proves_as_the_per_proof_path() {
     }
 }
 
-/// The program is the kernel's, never a run's: its chips are those its code
-/// reaches whatever the witness, two witnesses give one shape, and a chip
+/// The program is the kernel's, never a run's: its units are those its code
+/// reaches whatever the witness, two witnesses give one shape, and a unit
 /// set that is not the code's or a log size under its floor is refused at
 /// install.
 #[test]
@@ -187,7 +187,7 @@ fn the_program_is_the_kernels() {
     });
     assert_eq!(a, b);
     let (active, log_sizes) = a;
-    let extra = active | 1 << device_chip::MUL;
+    let extra = active | 1 << device_unit::MUL;
     let mut sizes = log_sizes.clone();
     sizes.insert(0, 8);
     assert!(install::<P2>(&format, &blob(), extra, &sizes).is_err());
@@ -196,7 +196,7 @@ fn the_program_is_the_kernels() {
     assert!(install::<P2>(&format, &blob(), active, &under).is_err());
 }
 
-/// A program past the device format's reference (a chip above
+/// A program past the device format's reference (a unit above
 /// `DEVICE_MAX_LOG_SIZE`) or under a floor, however it was made, is refused
 /// at install, by the prover and by the verifier, which refuses an honest
 /// proof checked against it.
@@ -216,13 +216,13 @@ fn a_program_outside_the_formats_count_is_refused() {
     assert_eq!(
         install::<P2>(&format, &blob(), tall.active, &tall.log_sizes).map(|_| ()),
         Err(vos_pvm_device::Error::Ceiling {
-            chip: 0,
+            unit: 0,
             needs: DEVICE_MAX_LOG_SIZE + 1
         })
     );
     assert_eq!(
         install::<P2>(&format, &blob(), short.active, &short.log_sizes).map(|_| ()),
-        Err(vos_pvm_device::Error::Floor { chip: 0 })
+        Err(vos_pvm_device::Error::Floor { unit: 0 })
     );
     for program in [&tall, &short] {
         assert!(matches!(
@@ -236,11 +236,11 @@ fn a_program_outside_the_formats_count_is_refused() {
     }
 }
 
-/// A table larger than its chip's log size holds is refused at install, not
+/// A table larger than its unit's log size holds is refused at install, not
 /// pinned cut: a kernel of 4 KiB of read-only data, 512 words, installs at
 /// its shape and is refused with its data table one log size below it.
 #[test]
-fn a_table_past_its_chips_log_size_is_refused_at_install() {
+fn a_table_past_its_units_log_size_is_refused_at_install() {
     let format = format();
     let mut asm = Assembler::new();
     asm.set_ro_data(vec![0x5a; 4096]).set_stack_pages(1);
@@ -250,8 +250,8 @@ fn a_table_past_its_chips_log_size_is_refused_at_install() {
     let (active, log_sizes) =
         device_shape(&format, &kernel, &mut run(&kernel, &[])).expect("a shape");
     let program = install::<P2>(&format, &kernel, active, &log_sizes).expect("installs");
-    let data = device_chips_of_mask(active)
-        .position(|chip| chip == device_chip::DATA_TABLE)
+    let data = device_units_of_mask(active)
+        .position(|unit| unit == device_unit::DATA_TABLE)
         .expect("a data table");
     let floors = vos_pvm_device::masked::device_floors(&format, program.shape()).expect("floors");
     assert_eq!(log_sizes[data], 9);
@@ -277,10 +277,10 @@ fn a_fixed_table_short_of_its_entries_is_refused_at_install() {
     let program = install::<P2>(&format, &kernel, active, &log_sizes).expect("installs");
     let floors = vos_pvm_device::masked::device_floors(&format, program.shape()).expect("floors");
     let mut short = 0;
-    for (position, chip) in device_chips_of_mask(active).enumerate() {
+    for (position, unit) in device_units_of_mask(active).enumerate() {
         let Some(&(_, least)) = vos_pvm_prover::shape::FIXED_TABLES
             .iter()
-            .find(|(table, _)| *table == chip)
+            .find(|(table, _)| *table == unit)
         else {
             continue;
         };
@@ -291,18 +291,18 @@ fn a_fixed_table_short_of_its_entries_is_refused_at_install() {
             assert_eq!(
                 install::<P2>(&format, &kernel, active, &sizes).map(|_| ()),
                 Err(vos_pvm_device::Error::Sizes),
-                "chip {chip}"
+                "unit {unit}"
             );
         }
     }
     assert!(short > 0, "a fixed table above its floor: {floors:?}");
 }
 
-/// A chip the code reaches and the run never uses proves at its program's
+/// A unit the code reaches and the run never uses proves at its program's
 /// log size, every row padding: a kernel whose multiplication follows its
 /// halt.
 #[test]
-fn an_unused_chip_proves_at_its_pinned_size() {
+fn an_unused_unit_proves_at_its_pinned_size() {
     let mut asm = Assembler::new();
     asm.set_stack_pages(1);
     io_and_halt(&mut asm);
@@ -314,7 +314,7 @@ fn an_unused_chip_proves_at_its_pinned_size() {
     asm.trap();
     let kernel = asm.build();
     let program = program_of(&kernel);
-    assert_ne!(program.active & 1 << device_chip::MUL, 0);
+    assert_ne!(program.active & 1 << device_unit::MUL, 0);
     let mut run = vos_pvm_prover::kernel::trace_kernel(&kernel, &[], 10_000)
         .expect("halts")
         .run
@@ -325,7 +325,7 @@ fn an_unused_chip_proves_at_its_pinned_size() {
     verify_device::<P2>(&format(), &program, &proof).expect("verifies");
 }
 
-/// A run that needs more rows of a chip than its program's log size is
+/// A run that needs more rows of a unit than its program's log size is
 /// refused by the prover, never proved at a larger shape: a kernel reading
 /// up to 1,024 witness bytes, its program sized by a 16-byte run.
 #[test]
@@ -472,7 +472,7 @@ fn a_second_segment_is_refused() {
 
 /// A run that traps instead of halting is refused: a kernel that sets its
 /// io-hash and traps, under its own program. Its last step produces no
-/// `(ts, HALT_PC)` for DeviceBoundaryChip's halt to consume.
+/// `(ts, HALT_PC)` for DeviceBoundaryUnit's halt to consume.
 #[test]
 fn a_trapping_run_is_refused() {
     let mut asm = Assembler::new();
@@ -622,12 +622,12 @@ fn a_wrong_address_carry_is_refused() {
     let program = the_program();
     let run = || run(&blob(), &witness(1));
     assert!(run().poseidon2_ops[0].in_ptr & 0xff < 0x100 - 64);
-    let position = device_chips_of_mask(program.active)
-        .position(|chip| chip == device_chip::POSEIDON2)
-        .expect("the Poseidon2 chip");
+    let position = device_units_of_mask(program.active)
+        .position(|unit| unit == device_unit::POSEIDON2)
+        .expect("the Poseidon2 unit");
     let tamper = |trace: &mut vos_pvm_prover::masked::MaskedDeviceTrace| {
         let log_size = trace.log_sizes[position];
-        let columns = trace.main_columns_mut().nth(position).expect("the chip");
+        let columns = trace.main_columns_mut().nth(position).expect("the unit");
         let row = bit_reverse_index(coset_index_to_circle_domain_index(0, log_size), log_size);
         columns[poseidon2::Column::InCarry.offset()].as_mut_slice()[row] = BaseField::from(1);
     };
@@ -679,7 +679,7 @@ fn an_input_word_at_or_above_p_is_refused() {
 }
 
 /// A call without its row is refused: the run's Poseidon2 call served and
-/// acknowledged by the CPU, the chip's row (and its memory accesses) gone.
+/// acknowledged by the CPU, the unit's row (and its memory accesses) gone.
 #[test]
 fn a_call_without_its_row_is_refused() {
     let mut run = run(&blob(), &witness(1));
@@ -688,7 +688,7 @@ fn a_call_without_its_row_is_refused() {
 }
 
 /// The public sums: an io-hash other than the run's is refused, and so is a
-/// forced proof that blinds DeviceIoChip's claimed sum (the blinding still
+/// forced proof that blinds DeviceIoUnit's claimed sum (the blinding still
 /// summing to zero, every constraint held).
 #[test]
 fn the_io_hash_is_bound() {
@@ -717,19 +717,19 @@ fn the_io_hash_is_bound() {
     ));
 }
 
-/// A tamper of DeviceBoundaryChip's registers' rows: `edit` given each
+/// A tamper of DeviceBoundaryUnit's registers' rows: `edit` given each
 /// register, its final value and its final timestamp.
 fn at_the_halt(
     program: &DeviceProgram<<P2 as MerkleChannel>::H>,
     edit: impl Fn(usize, &mut u64, &mut u64),
 ) -> impl FnOnce(&mut vos_pvm_prover::masked::MaskedDeviceTrace) {
-    use vos_pvm_prover::chips::device_boundary::Column;
-    let position = device_chips_of_mask(program.active)
-        .position(|chip| chip == device_chip::DEVICE_BOUNDARY)
-        .expect("the boundary chip");
+    use vos_pvm_prover::units::device_boundary::Column;
+    let position = device_units_of_mask(program.active)
+        .position(|unit| unit == device_unit::DEVICE_BOUNDARY)
+        .expect("the boundary unit");
     move |trace| {
         let log_size = trace.log_sizes[position];
-        let columns = trace.main_columns_mut().nth(position).expect("the chip");
+        let columns = trace.main_columns_mut().nth(position).expect("the unit");
         let at =
             |row| bit_reverse_index(coset_index_to_circle_domain_index(row, log_size), log_size);
         for row in 0..13 {
@@ -777,7 +777,7 @@ fn tampered(
 /// the register ledger's closing reads being at the halt.
 #[test]
 fn the_io_registers_read_before_the_halt_are_refused() {
-    use vos_pvm_prover::chips::device_boundary::IO_REGISTERS;
+    use vos_pvm_prover::units::device_boundary::IO_REGISTERS;
     let program = the_program();
     let earlier = || {
         at_the_halt(program, |register, _, ts| {
@@ -824,7 +824,7 @@ fn a_halt_one_below_the_runs_is_refused() {
 }
 
 /// The program is the transcript's: a proof verified against another
-/// program's chips mixed after the header, or another program's root, is
+/// program's units mixed after the header, or another program's root, is
 /// refused; the claimed sums and the io-hash read under the honest header
 /// verify.
 #[test]
@@ -862,11 +862,11 @@ fn the_program_is_mixed_into_the_transcript() {
     verify_under(&program.header()).expect("the honest header");
     let header = program.header();
     let [tag, active, ref cpu @ ..] = header[..] else {
-        panic!("a header is its tag, its chips and its CPU's columns")
+        panic!("a header is its tag, its units and its CPU's columns")
     };
-    let mut other_chips = header.clone();
-    other_chips[1] = active ^ 1 << device_chip::MUL;
-    assert!(verify_under(&other_chips).is_err());
+    let mut other_units = header.clone();
+    other_units[1] = active ^ 1 << device_unit::MUL;
+    assert!(verify_under(&other_units).is_err());
     assert!(verify_under(&[tag]).is_err());
     if !cpu.is_empty() {
         let mut other_cpu = header.clone();
@@ -889,7 +889,7 @@ fn the_program_is_mixed_into_the_transcript() {
     ));
 }
 
-/// The kernel with other read-only data: another program of the same chips
+/// The kernel with other read-only data: another program of the same units
 /// and sizes.
 fn blob_with_other_data() -> Vec<u8> {
     let mut blob = blob();
@@ -964,13 +964,13 @@ fn a_tampered_proof_is_refused() {
     }
 }
 
-/// The masked device set's public sum is DeviceIoChip's alone.
+/// The masked device set's public sum is DeviceIoUnit's alone.
 #[test]
 fn the_io_hash_is_the_one_public_sum() {
     let program = the_program();
     let layout = DeviceComponents::layout(program.shape(), &program.log_sizes).expect("laid out");
-    let position = vos_pvm_prover::device::device_chips_of_mask(program.active)
-        .position(|chip| chip == device_chip::DEVICE_IO);
+    let position = vos_pvm_prover::device::device_units_of_mask(program.active)
+        .position(|unit| unit == device_unit::DEVICE_IO);
     assert_eq!(
         layout.public_sums(),
         position.into_iter().collect::<Vec<_>>()
@@ -978,7 +978,7 @@ fn the_io_hash_is_the_one_public_sum() {
 }
 
 /// Masked acceptance at the device format's parameters, blowup 4 with 47
-/// queries (`h = 256`, every chip at `2^10` rows at least), on Blake2s-M31; R1
+/// queries (`h = 256`, every unit at `2^10` rows at least), on Blake2s-M31; R1
 /// in one attempt, within the `4·2 + 3q` rows a column reveals, two
 /// witnesses under one program.
 #[cfg(feature = "heavy-gates")]
@@ -1038,7 +1038,7 @@ fn shift_kernel() -> Vec<u8> {
 /// shape holds MUL and no DIVREM.
 #[test]
 fn a_logical_right_shifts_forged_result_is_refused() {
-    use vos_pvm_prover::device::device_chip::{DIVREM, MUL};
+    use vos_pvm_prover::device::device_unit::{DIVREM, MUL};
     let kernel = shift_kernel();
     let program = program_of(&kernel);
     assert_ne!(program.active & 1 << MUL, 0);

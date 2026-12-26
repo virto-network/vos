@@ -1,4 +1,4 @@
-//! The traces: filled by a chip ([`builder`]), finalized for the
+//! The traces: filled by a unit ([`builder`]), finalized for the
 //! commitment ([`component`]), and read by its constraints
 //! ([`eval`]).
 

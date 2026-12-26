@@ -137,7 +137,7 @@ impl SegmentValues<SecureField> {
     /// against `shape`'s preprocessed root; a shape mismatch first.
     ///
     /// # Panics
-    /// On an invalid proof of a chip-isolated shape (no boundary terms),
+    /// On an invalid proof of a unit-isolated shape (no boundary terms),
     /// which no native verifier takes without its trace: a test's alone.
     pub fn from_proof(shape: &SegmentShape, proof: &Proof) -> Result<Self, WitnessError> {
         let (stark, data) = recursion_data(shape, proof)?;

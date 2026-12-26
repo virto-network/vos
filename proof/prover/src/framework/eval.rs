@@ -1,4 +1,4 @@
-//! A chip as one of Stwo's components: its constraints at a height, over
+//! A unit as one of Stwo's components: its constraints at a height, over
 //! drawn relations.
 
 use stwo::core::fields::qm31::SecureField;
@@ -6,31 +6,31 @@ use stwo_constraint_framework::{
     EvalAtRow, FrameworkComponent, FrameworkEval, TraceLocationAllocator,
 };
 
-use super::Chip;
-use crate::lookups::{ChipRelations, Relations};
+use super::Unit;
+use crate::lookups::{Relations, UnitRelations};
 
-/// The chip `C` at `2^log_size` rows.
-pub struct ChipEval<'a, C: Chip> {
-    chip: &'a C,
+/// The unit `C` at `2^log_size` rows.
+pub struct UnitEval<'a, C: Unit> {
+    unit: &'a C,
     log_size: u32,
     relations: C::Relations,
 }
 
-impl<'a, C: Chip> ChipEval<'a, C> {
-    /// `chip` over the relations of `drawn` it reads.
-    pub(crate) fn new(chip: &'a C, log_size: u32, drawn: &Relations) -> Self {
+impl<'a, C: Unit> UnitEval<'a, C> {
+    /// `unit` over the relations of `drawn` it reads.
+    pub(crate) fn new(unit: &'a C, log_size: u32, drawn: &Relations) -> Self {
         Self {
-            chip,
+            unit,
             log_size,
             relations: C::Relations::get(drawn),
         }
     }
 
-    /// `chip` before any relation is drawn, for what does not depend on
+    /// `unit` before any relation is drawn, for what does not depend on
     /// them: the columns it reads.
-    pub(crate) fn undrawn(chip: &'a C) -> Self {
+    pub(crate) fn undrawn(unit: &'a C) -> Self {
         Self {
-            chip,
+            unit,
             log_size: 0,
             relations: C::Relations::dummy(),
         }
@@ -47,7 +47,7 @@ impl<'a, C: Chip> ChipEval<'a, C> {
     }
 }
 
-impl<C: Chip> FrameworkEval for ChipEval<'_, C> {
+impl<C: Unit> FrameworkEval for UnitEval<'_, C> {
     fn log_size(&self) -> u32 {
         self.log_size
     }
@@ -57,8 +57,8 @@ impl<C: Chip> FrameworkEval for ChipEval<'_, C> {
     }
 
     fn evaluate<E: EvalAtRow>(&self, mut eval: E) -> E {
-        let row = self.chip.trace_eval(&mut eval);
-        self.chip.add_constraints(&mut eval, row, &self.relations);
+        let row = self.unit.trace_eval(&mut eval);
+        self.unit.add_constraints(&mut eval, row, &self.relations);
         C::LOGUP.finalize(&mut eval);
         eval
     }

@@ -11,11 +11,11 @@ use stwo::core::fields::m31::BaseField;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm::{PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
-use vos_pvm_prover::chips::CpuChip;
-use vos_pvm_prover::chips::cpu::Column;
 use vos_pvm_prover::core::step::NUM_REGS;
 use vos_pvm_prover::core::tracing::TracingPvm;
 use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::units::CpuUnit;
+use vos_pvm_prover::units::cpu::Column;
 use vos_pvm_prover::{AirColumn, Run};
 
 fn store_load_u64_run(address: u32) -> Run {
@@ -119,28 +119,28 @@ fn forge_completed_address(run: &mut Run, address: u32) {
 #[test]
 fn standard_exact_zone_boundary_satisfies_cpu_air() {
     let run = store_load_u64_run(PVM_ZONE_SIZE);
-    let chip = CpuChip;
-    let trace = traced(&chip, &run);
-    check_chip(&chip, &trace).expect("an access beginning exactly at 0x10000 must be accepted");
+    let unit = CpuUnit;
+    let trace = traced(&unit, &run);
+    check_unit(&unit, &trace).expect("an access beginning exactly at 0x10000 must be accepted");
 }
 
 #[test]
 fn standard_forged_completed_low_zone_access_is_rejected() {
     let mut run = store_load_u64_run(PVM_ZONE_SIZE);
     forge_completed_address(&mut run, PVM_ZONE_SIZE - 8);
-    let chip = CpuChip;
-    let trace = traced(&chip, &run);
+    let unit = CpuUnit;
+    let trace = traced(&unit, &run);
     assert!(
-        check_chip(&chip, &trace).is_err(),
-        "SOUNDNESS GAP: CpuChip accepted a completed Standard access below 0x10000"
+        check_unit(&unit, &trace).is_err(),
+        "SOUNDNESS GAP: CpuUnit accepted a completed Standard access below 0x10000"
     );
 }
 
 #[test]
 fn standard_indirect_address_cannot_hide_low_zone_in_noncanonical_limbs() {
     let run = load_u8_offset_one_run();
-    let chip = CpuChip;
-    let mut trace = traced(&chip, &run);
+    let unit = CpuUnit;
+    let mut trace = traced(&unit, &run);
 
     // Forge the field-valued indirect-address chain for
     // 0xffff_ffff + 1 = 0 while keeping the byte-level MemoryAccess tuple
@@ -199,8 +199,8 @@ fn standard_indirect_address_cannot_hide_low_zone_in_noncanonical_limbs() {
     );
 
     assert!(
-        check_chip(&chip, &trace).is_err(),
-        "SOUNDNESS GAP: CpuChip accepted a low-zone access hidden in noncanonical address limbs"
+        check_unit(&unit, &trace).is_err(),
+        "SOUNDNESS GAP: CpuUnit accepted a low-zone access hidden in noncanonical address limbs"
     );
 }
 
@@ -208,11 +208,11 @@ fn standard_indirect_address_cannot_hide_low_zone_in_noncanonical_limbs() {
 fn standard_forged_completed_wrapping_access_is_rejected() {
     let mut run = store_load_u64_run(PVM_ZONE_SIZE);
     forge_completed_address(&mut run, u32::MAX - 3);
-    let chip = CpuChip;
-    let trace = traced(&chip, &run);
+    let unit = CpuUnit;
+    let trace = traced(&unit, &run);
     assert!(
-        check_chip(&chip, &trace).is_err(),
-        "SOUNDNESS GAP: CpuChip accepted a completed Standard u64 access wrapping through zero"
+        check_unit(&unit, &trace).is_err(),
+        "SOUNDNESS GAP: CpuUnit accepted a completed Standard u64 access wrapping through zero"
     );
 }
 
@@ -223,9 +223,9 @@ fn standard_nonwrapping_lower_24_bit_carry_satisfies_cpu_air() {
     // wrap the u32 address space. This distinguishes MemByteAddrCarry3 from
     // the final carry out of byte 3.
     forge_completed_address(&mut run, 0x00ff_ffff);
-    let chip = CpuChip;
-    let trace = traced(&chip, &run);
-    check_chip(&chip, &trace).expect("a lower-24-bit carry without u32 wrap must remain valid");
+    let unit = CpuUnit;
+    let trace = traced(&unit, &run);
+    check_unit(&unit, &trace).expect("a lower-24-bit carry without u32 wrap must remain valid");
 }
 
 /// An honest low-zone store panics without completing. The prover proves
@@ -237,10 +237,10 @@ fn standard_low_zone_access_is_not_provable() {
     let run = store_load_u64_run(0x2000);
     assert_eq!(run.steps.len(), 1, "the store panics");
     assert!(run.steps[0].mem_write.is_none());
-    let chip = CpuChip;
-    let trace = traced(&chip, &run);
+    let unit = CpuUnit;
+    let trace = traced(&unit, &run);
     assert!(
-        check_chip(&chip, &trace).is_err(),
+        check_unit(&unit, &trace).is_err(),
         "the CPU AIR accepted a low-zone store"
     );
     let mut run = store_load_u64_run(0x2000);

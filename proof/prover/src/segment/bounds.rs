@@ -12,7 +12,7 @@ use crate::core::tracing::{Blake2bMemOp, Poseidon2Op};
 /// holding BOTH budgets — at most `max_steps` steps AND at most
 /// `max_pages` distinct touched memory pages. Distinct pages size the
 /// entering/exiting page-Merkle multiproof and with it
-/// `Blake2bBoundaryChip`'s row count — the widest chip in the AIR — so
+/// `Blake2bBoundaryUnit`'s row count — the widest unit in the AIR — so
 /// step-only windowing leaves every window padded to the chain's worst
 /// window (canonical forcing) no matter how small `max_steps` gets.
 /// Budgeted cuts give memory-dense stretches short windows and

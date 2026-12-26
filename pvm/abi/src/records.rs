@@ -32,7 +32,7 @@ pub struct Derivation {
 /// A device kernel's reference (`#[attestable(device, reference = path,
 /// headroom = k)]`): the program whose run returns the kernel's reference
 /// arguments, a public, valid witness, and the headroom over that run's
-/// sizes. A device program is the kernel's chips at the log sizes its run
+/// sizes. A device program is the kernel's units at the log sizes its run
 /// on those arguments needs, each raised by `headroom`
 /// (`vos_pvm_device::Program`), so every node and every release
 /// computes the same program from the same three.
@@ -69,32 +69,32 @@ pub struct Kernel {
     pub shape: Shape,
 }
 
-/// The shape of a kernel's segment proofs: the chips of the segment AIR its
+/// The shape of a kernel's segment proofs: the units of the segment AIR its
 /// code can reach, its instructions' and its precompiles', and for each
 /// class of segment the log size of each. A verifier of the kernel accepts
-/// a segment over exactly these chips at exactly one class's sizes.
+/// a segment over exactly these units at exactly one class's sizes.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Shape {
     /// The version of the policy that chose the classes and sized them
     /// ([`Shape::POLICY`]): a new policy derives other
     /// shapes from the same code, so a record names the one it holds.
     pub policy: u32,
-    /// Bit i: chip i of the segment AIR, in its order.
-    pub chips: u32,
+    /// Bit i: unit i of the segment AIR, in its order.
+    pub units: u32,
     /// Cheapest first, at most [`MAX_CLASSES`].
     pub classes: Vec<SegmentClass>,
 }
 
 impl Shape {
     /// The shape policy's version (`vos_pvm_compiler::shape`'s classes and
-    /// each chip's capacity in them): a change to either derives other
+    /// each unit's capacity in them): a change to either derives other
     /// shapes from the same code, so it takes a new version, and a record
     /// of another version is refused where it is read.
     pub const POLICY: u32 = 2;
 }
 
 /// A class of segment: the cut it holds its segments to, and the log size
-/// each chip of its shape is padded to. Fixed-size, so a kernel's record
+/// each unit of its shape is padded to. Fixed-size, so a kernel's record
 /// decodes with one allocation, its classes'.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct SegmentClass {
@@ -102,17 +102,17 @@ pub struct SegmentClass {
     pub log_steps: u8,
     /// At most this many pages touched a segment.
     pub pages: u16,
-    /// Chip i's log size, 0 for a chip outside the shape.
-    pub log_sizes: [u8; SEGMENT_CHIPS],
+    /// Unit i's log size, 0 for a unit outside the shape.
+    pub log_sizes: [u8; SEGMENT_UNITS],
 }
 
-/// The segment AIR's chips (`vos_pvm_prover::chip_idx::COUNT`).
-pub const SEGMENT_CHIPS: usize = 26;
+/// The segment AIR's units (`vos_pvm_prover::unit_idx::COUNT`).
+pub const SEGMENT_UNITS: usize = 26;
 
-/// The segment AIR's chips by index: bit i of a shape's chips, and
-/// [`SegmentClass::log_sizes`]` [i]`. The prover's `chip_idx` and the
+/// The segment AIR's units by index: bit i of a shape's units, and
+/// [`SegmentClass::log_sizes`]` [i]`. The prover's `unit_idx` and the
 /// compiler's shape derivation both read this table.
-pub mod segment_chip {
+pub mod segment_unit {
     pub const CPU: usize = 0;
     pub const BLAKE2B: usize = 1;
     pub const POSEIDON2: usize = 2;
@@ -141,7 +141,7 @@ pub mod segment_chip {
     pub const BITWISE_AND_BYTE: usize = 25;
 }
 
-const _: () = assert!(segment_chip::BITWISE_AND_BYTE + 1 == SEGMENT_CHIPS);
+const _: () = assert!(segment_unit::BITWISE_AND_BYTE + 1 == SEGMENT_UNITS);
 
 /// The most classes a kernel's shape has: what decoding a kernel's record
 /// within `vos_wire::reserves::DECODE_KERNEL` covers.

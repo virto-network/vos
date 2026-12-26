@@ -17,17 +17,17 @@ use vos_pvm_wrap_verifier::masking::{
 
 use super::{DeviceProgram, DeviceProof};
 
-/// Each of the chips `active` names padded to four times its `h` under
+/// Each of the units `active` names padded to four times its `h` under
 /// `format` ([`mask_rows`]), in `DEVICE_ORDER`: the least log sizes a
-/// device program's chips may take. `None` for an unmasked format, a mask
-/// that is not a device's, or a chip whose `h` is below the rows a column
+/// device program's units may take. `None` for an unmasked format, a mask
+/// that is not a device's, or a unit whose `h` is below the rows a column
 /// of it reveals ([`Reveal`], `proving.md` §5), which R1 would refuse on
 /// every transcript: such a format is refused at the install, before any
 /// proof.
 pub fn device_floors(format: &Format, shape: DeviceShape) -> Option<Vec<u32>> {
     let any = format.masking?.log_mask_rows + 2;
-    let chips = DeviceComponents::chips(shape)?;
-    let layout = DeviceComponents::layout(shape, &vec![any; chips.len()])?;
+    let units = DeviceComponents::units(shape)?;
+    let layout = DeviceComponents::layout(shape, &vec![any; units.len()])?;
     let rows = mask_rows(format, &layout)?;
     let covered = reveals(format, &layout)?
         .iter()
@@ -36,7 +36,7 @@ pub fn device_floors(format: &Format, shape: DeviceShape) -> Option<Vec<u32>> {
     covered.then(|| rows.iter().map(|h| h + 2).collect())
 }
 
-/// What each of the chips `active` names, at `log_sizes`, reveals of its
+/// What each of the units `active` names, at `log_sizes`, reveals of its
 /// randomizer under `format` ([`Reveal`]), beside its `log2 h`
 /// ([`mask_rows`]), in `DEVICE_ORDER`. `None` for an unmasked format or a
 /// shape the device set refuses.
@@ -52,7 +52,7 @@ pub fn device_reveals(
 }
 
 /// The masked format `format` pins for `program`, as its verifier takes it,
-/// and its chips laid out. `None` when a log size is under its floor or
+/// and its units laid out. `None` when a log size is under its floor or
 /// above `DEVICE_MAX_LOG_SIZE`, where the device format's count stops
 /// holding: the prover and the verifier both refuse such a program,
 /// however it was made.
@@ -83,8 +83,8 @@ pub fn device_format<'a, H: MerkleHasherLifted>(
 }
 
 /// Verifies `proof` of `program` under `format`: the masked transcript with
-/// the program's chips mixed after the header, the preprocessed root the
-/// program's, the claimed sums' total zero and DeviceIoChip's the one the
+/// the program's units mixed after the header, the preprocessed root the
+/// program's, the claimed sums' total zero and DeviceIoUnit's the one the
 /// io-hash fixes. Nothing of the program is read from the proof.
 pub fn verify_device<MC: MerkleChannel>(
     format: &Format,

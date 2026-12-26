@@ -1,5 +1,5 @@
-//! The chip-isolated verify path (`chip-isolated`): a proof of a chosen
-//! chip slice against its run, the preprocessed trace committed again
+//! The unit-isolated verify path (`unit-isolated`): a proof of a chosen
+//! unit slice against its run, the preprocessed trace committed again
 //! from the slice. No boundary binding and no timestamp check: the slice has
 //! no stable component positions, and such proofs cross no trust boundary.
 
@@ -23,8 +23,8 @@ use super::{DEFAULT_MAX_LOG_SIZE, Proof};
 pub(super) fn verify(
     mut proof: Proof,
     run: &Run,
-    components: &[&dyn crate::framework::AnyChip],
-    prover_components: &[&dyn crate::framework::AnyChipProver],
+    components: &[&dyn crate::framework::AnyUnit],
+    prover_components: &[&dyn crate::framework::AnyUnitProver],
 ) -> Result<(), VerificationError> {
     // The format the proof names, admitted and with its Stark proof on the
     // format's channel, and every log size under `DEFAULT_MAX_LOG_SIZE` (so a
@@ -58,8 +58,8 @@ fn verify_on<MC: PcsStack>(
     proof: Proof,
     format: &'static Format,
     run: &Run,
-    components: &[&dyn crate::framework::AnyChip],
-    prover_components: &[&dyn crate::framework::AnyChipProver],
+    components: &[&dyn crate::framework::AnyUnit],
+    prover_components: &[&dyn crate::framework::AnyUnitProver],
 ) -> Result<(), VerificationError>
 where
     SimdBackend: BackendForChannel<MC>,
@@ -128,9 +128,9 @@ where
         ));
     }
 
-    let chips: Vec<&dyn Component> = verifier_components.iter().map(AsRef::as_ref).collect();
+    let units: Vec<&dyn Component> = verifier_components.iter().map(AsRef::as_ref).collect();
     let stark = MC::from_any(proof.stark_proof).expect("the channel checked above");
-    stwo::core::verifier::verify(&chips, verifier_channel, commitment_scheme, stark)
+    stwo::core::verifier::verify(&units, verifier_channel, commitment_scheme, stark)
 }
 
 fn verify_preprocessed_trace<MC: PcsStack>(
@@ -138,7 +138,7 @@ fn verify_preprocessed_trace<MC: PcsStack>(
     run: &Run,
     log_sizes: &[u32],
     config: &PcsConfig,
-    components: &[&dyn crate::framework::AnyChipProver],
+    components: &[&dyn crate::framework::AnyUnitProver],
 ) -> Result<(), VerificationError>
 where
     SimdBackend: BackendForChannel<MC>,

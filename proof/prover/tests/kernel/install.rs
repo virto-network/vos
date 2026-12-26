@@ -4,10 +4,10 @@
 use vos_abi::ids::{MethodId, ProgramHash};
 use vos_abi::records::{Kernel, SegmentClass};
 use vos_pvm_compiler::assembler::{Assembler, Reg};
-use vos_pvm_prover::chip_idx;
 use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::program_id::KernelError;
 use vos_pvm_prover::shape::{KernelShape, ShapeError};
+use vos_pvm_prover::unit_idx;
 
 /// A kernel counting to 1,000, its code more than a lane's 16 bytes.
 fn blob() -> Vec<u8> {
@@ -45,7 +45,7 @@ fn changed(blob: &[u8], change: &dyn Fn(&mut SegmentClass)) -> Kernel {
 
 /// A record a venue builds its leaves from is refused, never panicked on:
 /// a class of no page, of a step shift past a word, of a fixed table short
-/// of its entries, of a code larger than its chip, or whose proofs count
+/// of its entries, of a code larger than its unit, or whose proofs count
 /// below the format's security floor (refused before its preprocessed
 /// root's columns are generated).
 #[test]
@@ -70,11 +70,11 @@ fn a_hostile_install_record_is_refused() {
         Err(KernelError::Shape(ShapeError::Steps))
     );
     assert_eq!(
-        refusal(&|class| class.log_sizes[chip_idx::POWER_OF_TWO] = 4),
+        refusal(&|class| class.log_sizes[unit_idx::POWER_OF_TWO] = 4),
         Err(KernelError::Shape(ShapeError::Table))
     );
     assert_eq!(
-        refusal(&|class| class.log_sizes[chip_idx::PROGRAM_MEMORY] = 4),
+        refusal(&|class| class.log_sizes[unit_idx::PROGRAM_MEMORY] = 4),
         Err(KernelError::Preprocessed)
     );
     let tall = |class: &mut SegmentClass| {

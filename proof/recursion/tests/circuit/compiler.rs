@@ -1,19 +1,19 @@
-//! The gate compiler (`recursion-air.md` §3) on every chip of the segment
+//! The gate compiler (`recursion-air.md` §3) on every unit of the segment
 //! AIR, its four equivalence tests:
 //! 1. **constraint ≡ gate:** at random points, each compiled constraint
 //!    equals the recording's, over M31 values (`ExtExpr::assign`) and over
 //!    QM31 values, as the OODS point gives them;
-//! 2. **gate ≡ verifier:** each chip's random linear combination equals the
-//!    one Stwo's `PointEvaluator` accumulates from the chip's own
+//! 2. **gate ≡ verifier:** each unit's random linear combination equals the
+//!    one Stwo's `PointEvaluator` accumulates from the unit's own
 //!    `add_constraints`, at random points and on real proofs, where the
 //!    compiled composition equals the proof's;
-//! 3. **tamper:** every sample a chip reads moves its combination, and so
+//! 3. **tamper:** every sample a unit reads moves its combination, and so
 //!    the composition check (the samples no constraint reads are pinned);
-//! 4. **counts:** each chip's rows are pinned, within 1% of the re-baselined
+//! 4. **counts:** each unit's rows are pinned, within 1% of the re-baselined
 //!    count (`BASELINE`).
 //!
 //! A mis-compiled gate, a coefficient flipped or a term dropped, fails
-//! tests 1 and 2 on every chip. A synthetic component covers what the chips
+//! tests 1 and 2 on every unit. A synthetic component covers what the units
 //! do not: an inverse of a trace expression.
 
 use crate::common::{self, prove_and_verify};
@@ -34,12 +34,12 @@ use stwo_constraint_framework::{
     EvalAtRow, FrameworkEval, InfoEvaluator, ORIGINAL_TRACE_IDX, PointEvaluator, RelationEntry,
 };
 use vos_pvm_prover::Proof;
-use vos_pvm_prover::chip_idx;
 use vos_pvm_prover::framework_access::{
-    RelationChallenges, Relations, draw_all_relations, drive_chip_oods,
+    RelationChallenges, Relations, draw_all_relations, drive_unit_oods,
 };
 use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
 use vos_pvm_prover::recursion::reconstruct_oods_for_recursion;
+use vos_pvm_prover::unit_idx;
 use vos_pvm_recursion::compile::{
     self, Compiled, OodsValues, Operand, Recording, Row, compose, compose_values,
 };
@@ -47,23 +47,23 @@ use vos_pvm_recursion::{Context, NoValue, Value, Var};
 
 use common::Rng;
 
-/// Each chip's log size at the window kernel's class 1, as the baseline
+/// Each unit's log size at the window kernel's class 1, as the baseline
 /// counted them.
-const LOG_SIZES: [u32; chip_idx::COUNT] = [
+const LOG_SIZES: [u32; unit_idx::COUNT] = [
     15, 14, 8, 16, 18, 9, 8, 4, 17, 4, 4, 4, 16, 8, 16, 8, 8, 6, 8, 8, 8, 15, 15, 15, 15, 16,
 ];
 
-/// Each chip's fused gate rows in the re-baselined count, the full shape.
-const BASELINE: [usize; chip_idx::COUNT] = [
+/// Each unit's fused gate rows in the re-baselined count, the full shape.
+const BASELINE: [usize; unit_idx::COUNT] = [
     2901, 12307, 4758, 5341, 202, 4882, 709, 76, 191, 21, 28, 39, 48, 19, 126, 10, 12, 18, 11, 12,
     18, 859, 353, 141, 1199, 12,
 ];
 
-/// Each chip's compiled rows, pinned: a change of a chip that changes its
+/// Each unit's compiled rows, pinned: a change of a unit that changes its
 /// recursion cost is seen here.
-const PINNED: [usize; chip_idx::COUNT] = BASELINE;
+const PINNED: [usize; unit_idx::COUNT] = BASELINE;
 
-/// The full shape's rows: the chips' rows with what they share counted
+/// The full shape's rows: the units' rows with what they share counted
 /// once, then the relations' `α` powers.
 const PINNED_SHAPE: (usize, usize) = (34293, 589);
 
@@ -71,34 +71,34 @@ fn lookup(seed: u64) -> Relations {
     let mut channel = Poseidon2M31Channel::default();
     channel.mix_u64(seed);
     let mut lookup = Relations::default();
-    draw_all_relations(&mut lookup, &mut channel, chip_idx::ALL);
+    draw_all_relations(&mut lookup, &mut channel, unit_idx::ALL);
     lookup
 }
 
-/// Every chip recorded, and compiled alone.
-struct Chips {
+/// Every unit recorded, and compiled alone.
+struct Units {
     lookup: Relations,
     relations: Vec<RelationChallenges>,
-    chips: Vec<(Recording, Compiled)>,
+    units: Vec<(Recording, Compiled)>,
 }
 
-fn chips() -> &'static Chips {
-    static CHIPS: OnceLock<Chips> = OnceLock::new();
-    CHIPS.get_or_init(|| {
+fn units() -> &'static Units {
+    static UNITS: OnceLock<Units> = OnceLock::new();
+    UNITS.get_or_init(|| {
         let lookup = lookup(1);
         let relations = lookup.relation_challenges();
         let shape = compile::relations_of(&relations);
-        let chips = (0..chip_idx::COUNT)
-            .map(|chip| {
-                let recording = Recording::chip(chip, LOG_SIZES[chip], &lookup);
+        let units = (0..unit_idx::COUNT)
+            .map(|unit| {
+                let recording = Recording::unit(unit, LOG_SIZES[unit], &lookup);
                 let compiled = compile::compile(std::slice::from_ref(&recording), &shape);
                 (recording, compiled)
             })
             .collect();
-        Chips {
+        Units {
             lookup,
             relations,
-            chips,
+            units,
         }
     })
 }
@@ -316,19 +316,19 @@ fn native(
     accumulator.finalize()
 }
 
-fn drive_chip(
-    chip: usize,
+fn drive_unit(
+    unit: usize,
     lookup: &Relations,
 ) -> impl Fn(PointEvaluator<'_>) -> PointEvaluator<'_> + '_ {
-    drive_at(chip, LOG_SIZES[chip], lookup)
+    drive_at(unit, LOG_SIZES[unit], lookup)
 }
 
 fn drive_at(
-    chip: usize,
+    unit: usize,
     log_size: u32,
     lookup: &Relations,
 ) -> impl Fn(PointEvaluator<'_>) -> PointEvaluator<'_> + '_ {
-    move |eval| drive_chip_oods(chip, log_size, lookup, eval)
+    move |eval| drive_unit_oods(unit, log_size, lookup, eval)
 }
 
 /// The compiled circuit built in a `Context`, its inputs guessed: each
@@ -373,19 +373,19 @@ fn retampered(
 }
 
 #[test]
-fn each_constraint_is_its_recordings_on_every_chip() {
-    let chips = chips();
+fn each_constraint_is_its_recordings_on_every_unit() {
+    let units = units();
     let mut rng = Rng::new(11);
-    for (recording, compiled) in &chips.chips {
+    for (recording, compiled) in &units.units {
         for m31 in [true, false] {
             for _ in 0..2 {
                 let point = random_point(recording, &mut rng, m31);
                 let expected = if m31 {
-                    recorded_m31(recording, &point, &chips.relations)
+                    recorded_m31(recording, &point, &units.relations)
                 } else {
-                    recorded(recording, &point, &chips.relations)
+                    recorded(recording, &point, &units.relations)
                 };
-                let inputs = input_values(compiled, std::slice::from_ref(&point), &chips.relations);
+                let inputs = input_values(compiled, std::slice::from_ref(&point), &units.relations);
                 assert_eq!(
                     compiled.evaluate(&inputs)[0],
                     expected,
@@ -404,18 +404,18 @@ fn each_constraint_is_its_recordings_on_every_chip() {
 }
 
 #[test]
-fn each_chips_combination_is_the_verifiers_at_random_points() {
-    let chips = chips();
+fn each_units_combination_is_the_verifiers_at_random_points() {
+    let units = units();
     let mut rng = Rng::new(12);
-    for (chip, (recording, compiled)) in chips.chips.iter().enumerate() {
+    for (unit, (recording, compiled)) in units.units.iter().enumerate() {
         for _ in 0..2 {
             let point = random_point(recording, &mut rng, false);
             let coeff = rng.qm31();
-            let inputs = input_values(compiled, std::slice::from_ref(&point), &chips.relations);
+            let inputs = input_values(compiled, std::slice::from_ref(&point), &units.relations);
             let combination = compose_values(None, coeff, &compiled.evaluate(&inputs)[0]);
             assert_eq!(
                 combination.unwrap(),
-                native(recording, &point, coeff, &drive_chip(chip, &chips.lookup)),
+                native(recording, &point, coeff, &drive_unit(unit, &units.lookup)),
                 "{}",
                 recording.name
             );
@@ -423,19 +423,19 @@ fn each_chips_combination_is_the_verifiers_at_random_points() {
     }
 }
 
-/// At random points, every input a chip reads moves its combination: no
-/// read column is lost in compiling. Every sample a chip's mask holds is
+/// At random points, every input a unit reads moves its combination: no
+/// read column is lost in compiling. Every sample a unit's mask holds is
 /// read: the AIR carries no column, and no next-row mask, that no
 /// constraint reads, each of which would cost every leaf its samples.
 #[test]
-fn every_sample_a_chip_reads_moves_its_combination() {
-    let chips = chips();
+fn every_sample_a_unit_reads_moves_its_combination() {
+    let units = units();
     let mut rng = Rng::new(17);
     let mut never_read = Vec::new();
-    for (chip, (recording, compiled)) in chips.chips.iter().enumerate() {
+    for (unit, (recording, compiled)) in units.units.iter().enumerate() {
         let point = random_point(recording, &mut rng, false);
         let coeff = rng.qm31();
-        let inputs = input_values(compiled, std::slice::from_ref(&point), &chips.relations);
+        let inputs = input_values(compiled, std::slice::from_ref(&point), &units.relations);
         let rows = compiled.evaluate_rows(&inputs);
         let honest = compose_values(None, coeff, &compiled.values(&inputs, &rows)[0]);
         for (i, input) in compiled.inputs.iter().enumerate() {
@@ -452,14 +452,14 @@ fn every_sample_a_chip_reads_moves_its_combination() {
             for (column, offsets) in recording.offsets[tree].iter().enumerate() {
                 for &offset in offsets {
                     let sample = compile::Input::Sample {
-                        chip: 0,
+                        unit: 0,
                         tree,
                         column,
                         offset,
                     };
                     if !compiled.inputs.contains(&sample) {
                         assert_eq!(tree, 0, "{}: an interaction column unread", recording.name);
-                        never_read.push((chip, column, offset));
+                        never_read.push((unit, column, offset));
                     }
                 }
             }
@@ -467,7 +467,7 @@ fn every_sample_a_chip_reads_moves_its_combination() {
     }
     assert!(
         never_read.is_empty(),
-        "samples no constraint reads, (chip, column, offset): {never_read:?}"
+        "samples no constraint reads, (unit, column, offset): {never_read:?}"
     );
 }
 
@@ -560,22 +560,22 @@ fn the_recursion_airs_components_compile_to_their_recordings() {
     }
 }
 
-/// Mis-compiled gates, in rows across every chip: a flipped coefficient, a
+/// Mis-compiled gates, in rows across every unit: a flipped coefficient, a
 /// dropped term, `a` and `b` swapped where their coefficients differ, an
 /// operand re-pointed to its neighbouring input, and a relation's `z` and
 /// `α` swapped throughout. Tests 1 and 2 refuse every one, the first
-/// mutation of each kind on a chip through a `Context`.
+/// mutation of each kind on a unit through a `Context`.
 #[test]
-fn a_miscompiled_gate_fails_both_equivalence_tests_on_every_chip() {
-    let chips = chips();
+fn a_miscompiled_gate_fails_both_equivalence_tests_on_every_unit() {
+    let units = units();
     let mut rng = Rng::new(13);
     let mut kinds = [0usize; 5];
-    for (chip, (recording, compiled)) in chips.chips.iter().enumerate() {
+    for (unit, (recording, compiled)) in units.units.iter().enumerate() {
         let point = random_point(recording, &mut rng, false);
         let coeff = rng.qm31();
-        let recorded = recorded(recording, &point, &chips.relations);
-        let native = native(recording, &point, coeff, &drive_chip(chip, &chips.lookup));
-        let inputs = input_values(compiled, std::slice::from_ref(&point), &chips.relations);
+        let recorded = recorded(recording, &point, &units.relations);
+        let native = native(recording, &point, coeff, &drive_unit(unit, &units.lookup));
+        let inputs = input_values(compiled, std::slice::from_ref(&point), &units.relations);
         let refused = |wrong: &Compiled, through_context: bool, what: &str| {
             let values = if through_context {
                 emitted(wrong, &inputs).remove(0)
@@ -691,30 +691,30 @@ fn a_miscompiled_gate_fails_both_equivalence_tests_on_every_chip() {
 }
 
 #[test]
-fn each_chips_rows_are_pinned_within_one_percent_of_the_baseline() {
-    let chips = chips();
+fn each_units_rows_are_pinned_within_one_percent_of_the_baseline() {
+    let units = units();
     let mut report = Vec::new();
-    for (chip, (recording, compiled)) in chips.chips.iter().enumerate() {
+    for (unit, (recording, compiled)) in units.units.iter().enumerate() {
         let rows = compiled.gate_rows();
         report.push(format!(
             "{}: {rows} rows ({} baseline), {} constraints, {} inputs",
             recording.name,
-            BASELINE[chip],
+            BASELINE[unit],
             compiled.components[0].constraints.len(),
             compiled.inputs.len()
         ));
         assert!(
-            rows.abs_diff(BASELINE[chip]) * 100 <= BASELINE[chip],
+            rows.abs_diff(BASELINE[unit]) * 100 <= BASELINE[unit],
             "{}: {rows} rows against the baseline's {}",
             recording.name,
-            BASELINE[chip]
+            BASELINE[unit]
         );
-        assert_eq!(rows, PINNED[chip], "{}: the pinned rows", recording.name);
+        assert_eq!(rows, PINNED[unit], "{}: the pinned rows", recording.name);
     }
-    let recordings: Vec<Recording> = (0..chip_idx::COUNT)
-        .map(|chip| Recording::chip(chip, LOG_SIZES[chip], &chips.lookup))
+    let recordings: Vec<Recording> = (0..unit_idx::COUNT)
+        .map(|unit| Recording::unit(unit, LOG_SIZES[unit], &units.lookup))
         .collect();
-    let shape = compile::compile(&recordings, &compile::relations_of(&chips.relations));
+    let shape = compile::compile(&recordings, &compile::relations_of(&units.relations));
     eprintln!(
         "{}\nthe full shape: {} rows, {} α powers, {} inputs, {} preprocessed columns",
         report.join("\n"),
@@ -724,8 +724,8 @@ fn each_chips_rows_are_pinned_within_one_percent_of_the_baseline() {
         shape.preprocessed.len()
     );
     assert_eq!((shape.gate_rows(), shape.power_rows), PINNED_SHAPE);
-    for (chip, compiled) in chips.chips.iter().map(|(_, c)| c).enumerate() {
-        assert_eq!(shape.component_rows(chip), compiled.gate_rows());
+    for (unit, compiled) in units.units.iter().map(|(_, c)| c).enumerate() {
+        assert_eq!(shape.component_rows(unit), compiled.gate_rows());
     }
 }
 
@@ -734,17 +734,17 @@ fn each_chips_rows_are_pinned_within_one_percent_of_the_baseline() {
 /// filled one's, and it proves and verifies.
 #[test]
 fn the_compiled_shape_proves_and_verifies() {
-    let chips = chips();
-    let recordings: Vec<Recording> = (0..chip_idx::COUNT)
-        .map(|chip| Recording::chip(chip, LOG_SIZES[chip], &chips.lookup))
+    let units = units();
+    let recordings: Vec<Recording> = (0..unit_idx::COUNT)
+        .map(|unit| Recording::unit(unit, LOG_SIZES[unit], &units.lookup))
         .collect();
-    let compiled = compile::compile(&recordings, &compile::relations_of(&chips.relations));
+    let compiled = compile::compile(&recordings, &compile::relations_of(&units.relations));
     let mut rng = Rng::new(14);
     let points: Vec<Point> = recordings
         .iter()
         .map(|recording| random_point(recording, &mut rng, false))
         .collect();
-    let inputs = input_values(&compiled, &points, &chips.relations);
+    let inputs = input_values(&compiled, &points, &units.relations);
     let (coeff, denom_inverse) = (rng.qm31(), rng.qm31());
 
     fn build<V: Value>(

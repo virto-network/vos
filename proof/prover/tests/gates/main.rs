@@ -1,7 +1,7 @@
 #![cfg(feature = "prover")]
 
-//! The soundness gates: a forged trace, a chip or a lookup's refusal of it.
-//! Each module forges what one part of the AIR binds; the forgeries a chip's
+//! The soundness gates: a forged trace, a unit or a lookup's refusal of it.
+//! Each module forges what one part of the AIR binds; the forgeries a unit's
 //! constraints refuse run in a child process ([`in_child!`]).
 
 use vos_pvm_prover_testkit as common;

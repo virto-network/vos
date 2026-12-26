@@ -2,24 +2,24 @@
 //! budgets and the classes' page boundaries give them, the gas the run took,
 //! and the most segments that gas buys.
 //!
-//! A window's page-boundary chips (the boundary compressions, the merges and
+//! A window's page-boundary units (the boundary compressions, the merges and
 //! the listed pages' blocks) take rows its pages alone fix: their multiproof,
 //! built from the window without a trace. A class whose sizes do
 //! not hold them is passed over before any trace is generated, and a window
 //! no class holds is cut in half before any proving, so the plan counts what
-//! the page boundary does to a run. Its other chips (the memory ledger, the
+//! the page boundary does to a run. Its other units (the memory ledger, the
 //! precompiles') are known only from their traces: a window one of them
 //! overflows is cut again while proving ([`super::prove_kernel`]), each such
-//! cut paid by the gas of the steps that fill the chip.
+//! cut paid by the gas of the steps that fill the unit.
 
 use alloc::vec::Vec;
 
 use super::SegmentError;
-use crate::chip_idx;
 use crate::core::step::TraceStep;
 use crate::run::Run;
 use crate::segment::SegmentCursor;
 use crate::shape::KernelShape;
+use crate::unit_idx;
 
 /// The gas a run pays for each segment past its first: [`max_segments`].
 ///
@@ -48,7 +48,7 @@ pub const fn max_segments(gas: u64) -> usize {
 
 /// A segment of a planned run: its steps `[a, b)`, and the classes whose
 /// step budget and page boundary hold it, bit `c` class `c`. It proves at the
-/// first of them whose other chips hold it too.
+/// first of them whose other units hold it too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlannedSegment {
     pub steps: (usize, usize),
@@ -134,13 +134,13 @@ fn gas_used<S: TraceStep>(steps: &[S]) -> u64 {
     }
 }
 
-/// The rows of a compression in the boundary chip.
+/// The rows of a compression in the boundary unit.
 const COMPRESSION_ROWS: usize = 96;
 
-/// The rows of a listed page in the page chip: its 32 blocks.
+/// The rows of a listed page in the page unit: its 32 blocks.
 const PAGE_ROWS: usize = 32;
 
-/// The page-boundary chips' log sizes `window`'s pages take, a window of
+/// The page-boundary units' log sizes `window`'s pages take, a window of
 /// a run (its multiproof computed now when it is not yet).
 pub(crate) fn page_sizes(window: &mut Run) -> [(usize, u32); 3] {
     use crate::trace::utils::ceil_log2_at_least_lanes as lanes;
@@ -153,17 +153,17 @@ pub(crate) fn page_sizes(window: &mut Run) -> [(usize, u32); 3] {
     });
     [
         (
-            chip_idx::BLAKE2B_BOUNDARY,
+            unit_idx::BLAKE2B_BOUNDARY,
             lanes(COMPRESSION_ROWS * compressions),
         ),
-        (chip_idx::MEMORY_MERKLE, lanes(merges)),
-        (chip_idx::MEMORY_PAGE, lanes(PAGE_ROWS * pages)),
+        (unit_idx::MEMORY_MERKLE, lanes(merges)),
+        (unit_idx::MEMORY_PAGE, lanes(PAGE_ROWS * pages)),
     ]
 }
 
 /// The classes of `shape` that hold `window`, a window of `steps` steps:
 /// bit `c` when class `c` takes that many steps and its page-boundary
-/// chips' sizes hold the window's. None: [`SegmentError::Shape`], its chip
+/// units' sizes hold the window's. None: [`SegmentError::Shape`], its unit
 /// the one the last class fitting the steps overflows (the CPU when none
 /// does).
 pub(crate) fn holding(
@@ -174,26 +174,26 @@ pub(crate) fn holding(
     let log_steps = steps.next_power_of_two().trailing_zeros();
     let sizes = page_sizes(window);
     let mut classes = 0u8;
-    let mut overflow = chip_idx::CPU;
+    let mut overflow = unit_idx::CPU;
     for (index, class) in shape.classes.iter().enumerate() {
         if log_steps > u32::from(class.log_steps) {
             continue;
         }
-        let over = sizes.iter().find(|&&(chip, size)| {
-            let position = (shape.components & ((1 << chip) - 1)).count_ones() as usize;
+        let over = sizes.iter().find(|&&(unit, size)| {
+            let position = (shape.components & ((1 << unit) - 1)).count_ones() as usize;
             class
                 .log_sizes
                 .get(position)
                 .is_none_or(|&pinned| size > u32::from(pinned))
         });
         match over {
-            Some(&(chip, _)) => overflow = chip,
+            Some(&(unit, _)) => overflow = unit,
             None => classes |= 1 << index,
         }
     }
     if classes == 0 {
         return Err(SegmentError::Shape {
-            chip: overflow,
+            unit: overflow,
             overflow: true,
         });
     }
@@ -238,7 +238,7 @@ mod tests {
         }
     }
 
-    /// The page-boundary chips' sizes the plan computes are their traces',
+    /// The page-boundary units' sizes the plan computes are their traces',
     /// for pages near and far apart, written once and twice.
     #[test]
     fn the_page_sizes_are_the_traces() {
@@ -259,13 +259,13 @@ mod tests {
                 .with_sparse_memory(image)
                 .with_memory_layout(crate::memory_layout::MemoryLayout::writable());
             let sizes = page_sizes(&mut window);
-            for (chip, size) in sizes {
+            for (unit, size) in sizes {
                 let mut counts = crate::counts::Counts::of(&window);
-                let trace = crate::BASE_COMPONENTS[chip].trace(&window, &mut counts);
+                let trace = crate::BASE_COMPONENTS[unit].trace(&window, &mut counts);
                 assert_eq!(
                     trace.log_size(),
                     size,
-                    "chip {chip} at stride {stride}, {seeded}"
+                    "unit {unit} at stride {stride}, {seeded}"
                 );
             }
         }

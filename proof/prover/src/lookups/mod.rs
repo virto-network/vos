@@ -1,6 +1,6 @@
-//! The relations the chips meet on: what a chip draws and reads of them
-//! ([`ChipRelations`]), the ones a proof has drawn
-//! ([`Relations`]) and the interaction trace they give a chip
+//! The relations the units meet on: what a unit draws and reads of them
+//! ([`UnitRelations`]), the ones a proof has drawn
+//! ([`Relations`]) and the interaction trace they give a unit
 //! (`fractions`).
 
 use alloc::{string::String, sync::Arc, vec, vec::Vec};
@@ -123,7 +123,7 @@ impl Relations {
 }
 
 impl<R: SingleRelation> AsRef<R> for Relations {
-    /// The relation of type `R`, which a chip must have drawn.
+    /// The relation of type `R`, which a unit must have drawn.
     fn as_ref(&self) -> &R {
         self.find()
             .unwrap_or_else(|| panic!("{} is not drawn", core::any::type_name::<R>()))
@@ -160,19 +160,19 @@ impl RelationChallenges {
     }
 }
 
-/// The relations a chip enters: one, or a tuple of them.
-pub(crate) trait ChipRelations {
+/// The relations a unit enters: one, or a tuple of them.
+pub(crate) trait UnitRelations {
     /// Fixed challenges, for what does not depend on them.
     fn dummy() -> Self;
 
-    /// The chip's relations among the drawn ones.
+    /// The unit's relations among the drawn ones.
     fn get(relations: &Relations) -> Self;
 
-    /// Draws, in the order the chip names them, those not drawn yet.
+    /// Draws, in the order the unit names them, those not drawn yet.
     fn draw(relations: &mut Relations, channel: &mut impl Channel);
 }
 
-impl<R: SingleRelation> ChipRelations for R {
+impl<R: SingleRelation> UnitRelations for R {
     fn dummy() -> Self {
         R::undrawn()
     }
@@ -191,7 +191,7 @@ impl<R: SingleRelation> ChipRelations for R {
 
 macro_rules! relation_tuples {
     ($(($($relation:ident),*))*) => {
-        $(impl<$($relation: ChipRelations),*> ChipRelations
+        $(impl<$($relation: UnitRelations),*> UnitRelations
             for ($($relation,)*)
         {
             fn dummy() -> Self {

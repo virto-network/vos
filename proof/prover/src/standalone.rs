@@ -39,7 +39,7 @@ use crate::proof::{MAX_PROOF_LOG_SIZE, Proof};
 ///
 /// The ledgers compare timestamps reduced into M31: the key `2·ts +
 /// is_write`, checked to grow by under 2^28 from one access of a register
-/// or a byte to the next (`chips/register_memory.rs`, `chips/memory.rs`),
+/// or a byte to the next (`units/register_memory.rs`, `units/memory.rs`),
 /// so two accesses about 2^30 steps apart alias. The CPU's timestamp is a
 /// 64-bit counter nothing else bounds (no gas is proved). What keeps the
 /// alias unreachable is the segment's own anchor: every register's and
@@ -89,22 +89,22 @@ pub(crate) fn verify_at(
 /// format's channel, and a component mask this AIR generation binds.
 fn preflight(proof: &mut Proof, max_log_size: u32) -> Result<&'static Format, VerificationError> {
     let format = crate::proof::preflight_proof_structure(proof, max_log_size)?;
-    // `component_mask = 0` reads as every chip, and its only producer is
-    // the chip-isolated `prove_with_explicit_components` path, whose proofs
+    // `component_mask = 0` reads as every unit, and its only producer is
+    // the unit-isolated `prove_with_explicit_components` path, whose proofs
     // are not verifiable here.
     //
     // Reject early, before any cryptographic work: such a proof names no
-    // positions for the boundary chips, through which the verifier binds
+    // positions for the boundary units, through which the verifier binds
     // `proof.{initial,final}_state`.
     if proof.component_mask == 0 {
         return Err(VerificationError::InvalidStructure(
             "component_mask = 0 is invalid here \
-             (chip-isolated proofs must use verify_with_explicit_components)"
+             (unit-isolated proofs must use verify_with_explicit_components)"
                 .to_string(),
         ));
     }
     let supported_mask = 1u32
-        .checked_shl(crate::chip_idx::COUNT as u32)
+        .checked_shl(crate::unit_idx::COUNT as u32)
         .map_or(u32::MAX, |end| end - 1);
     if proof.component_mask & !supported_mask != 0 {
         return Err(VerificationError::InvalidStructure(
@@ -168,7 +168,7 @@ fn shape<MC: PcsStack>(
     )?;
     // Stwo's lifted Merkle verifier takes the main and interaction trees'
     // queries at the composition's height: a tree below it would panic on a
-    // hostile proof. Every chip has both kinds of column at a degree bound of
+    // hostile proof. Every unit has both kinds of column at a degree bound of
     // one, so each tree reaches it; refuse a set that would not.
     for tree in [&expected_log_sizes[1], &expected_log_sizes[2]] {
         if tree.iter().copied().max() < Some(protocol_shape.max_log_degree_bound) {
@@ -232,7 +232,7 @@ fn verify_on<MC: PcsStack>(
 
     // Step timestamps start at 1, so `initial_ts ≥ 1` excludes the ts = 0
     // per-page and per-register boundary writes from being forged as real
-    // steps, and (with the CpuChip ts-chain) lands every step ts in
+    // steps, and (with the CpuUnit ts-chain) lands every step ts in
     // [initial_ts, final_ts). Both under `TIMESTAMP_BOUND`, the range the
     // ledgers' mod-p comparison is sound in.
     if proof.initial_state.timestamp < 1 {
@@ -258,7 +258,7 @@ fn verify_on<MC: PcsStack>(
 
     // The transcript through the interaction root, as the prover ran it: the
     // boundary states (the `component_mask = 0` reject above guarantees a
-    // proof with the boundary and closing chips) and the interaction PoW
+    // proof with the boundary and closing units) and the interaction PoW
     // precede the relation elements, which therefore depend on the claimed
     // boundary states.
     let verifier_channel = &mut MC::C::default();
@@ -279,26 +279,26 @@ fn verify_on<MC: PcsStack>(
 
     crate::proof::check_balance(&proof.claimed_sums)?;
 
-    // Boundary public-input binding: each boundary chip's claimed sum must
+    // Boundary public-input binding: each boundary unit's claimed sum must
     // equal the value recomputed from the proof's public boundary states
     // with the drawn lookup elements. This BINDS `proof.{initial,final}_state`
     // to the committed boundary columns; the transcript's mix alone is only
     // tamper-evidence against post-prove edits, not against a from-scratch
-    // prover. pc/timestamp columns are pinned to the trace by CpuChip
+    // prover. pc/timestamp columns are pinned to the trace by CpuUnit
     // program-execution chaining; the register columns (and the io-hash read
     // from `final_state.registers[9..13]`) are pinned to the trace by
-    // `RegisterMemoryChip` read-consistency (a cross-row `#[next_row]`
+    // `RegisterMemoryUnit` read-consistency (a cross-row `#[next_row]`
     // `prev_value` binding, a range-checked `(reg, ts)` sortedness gadget,
     // and an `is_write` tuple limb), which is sound against a from-scratch
     // prover (gate: `proof/prover/tests/gates/ledger_readconsistency_gate.rs`;
-    // `crate::boundary_binding`, `chips/register_memory_closing.rs`). A mask
-    // missing any binding chip cannot bind its boundary states and is
+    // `crate::boundary_binding`, `units/register_memory_closing.rs`). A mask
+    // missing any binding unit cannot bind its boundary states and is
     // refused outright (all three are active in every production proof).
     let Some(boundary_positions) =
         crate::boundary_binding::boundary_positions_in_mask(proof.component_mask)
     else {
         return Err(VerificationError::InvalidStructure(
-            "component_mask lacks a boundary-binding chip \
+            "component_mask lacks a boundary-binding unit \
              (RegisterMemoryBoundary / RegisterMemoryClosing / ProgramBoundary)"
                 .to_string(),
         ));
@@ -345,7 +345,7 @@ fn verify_on<MC: PcsStack>(
 }
 
 /// The class of a segment of a kernel's run, from its structure alone: its
-/// format the kernel's, its chips exactly the shape's, more or fewer
+/// format the kernel's, its units exactly the shape's, more or fewer
 /// refused, its log sizes exactly one class's.
 fn kernel_segment_class(
     proof: &Proof,
@@ -364,7 +364,7 @@ fn kernel_segment_class(
 }
 
 /// Verify a segment of a kernel's run against its program, the preimage of
-/// its program id ([`crate::program_id`]): its format, its chips
+/// its program id ([`crate::program_id`]): its format, its units
 /// exactly the shape's, more or fewer refused, its log sizes exactly one
 /// class's, then [`verify_standalone`] against that class's preprocessed
 /// root. The shape is checked before any cryptographic work, so a proof of

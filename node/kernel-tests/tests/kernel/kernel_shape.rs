@@ -1,8 +1,8 @@
-//! A kernel's shape: the chips its code can reach, which its install
+//! A kernel's shape: the units its code can reach, which its install
 //! records, and the log sizes of each class of its segments. A kernel's
 //! segments prove over exactly that shape, and verify against its program,
-//! the preimage of its program id; a proof over the full set of chips,
-//! missing a chip, or at another log size is refused before any
+//! the preimage of its program id; a proof over the full set of units,
+//! missing a unit, or at another log size is refused before any
 //! cryptographic check.
 //!
 //! The kernels are the `kernels` test chip's (`just build-test-chips`):
@@ -19,7 +19,6 @@ use vos_agent_abi::ids::{AgentId, InstanceId, Principal, ProgramHash};
 use vos_agent_abi::result::Attest;
 use vos_pvm::instruction::Opcode;
 use vos_pvm_compiler::shape as derived_shape;
-use vos_pvm_prover::chip_idx;
 use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::kernel::{KernelTrace, empty_run, trace_kernel};
 use vos_pvm_prover::program_id::{ENTRY_TIMESTAMP, HALT_PC};
@@ -27,6 +26,7 @@ use vos_pvm_prover::program_id::{KernelEntry, KernelProgram, LeafCircuits};
 use vos_pvm_prover::segment::SegmentCursor;
 use vos_pvm_prover::shape::{KernelShape, ProofShape};
 use vos_pvm_prover::standalone::{verify_kernel_chain, verify_kernel_segment, verify_standalone};
+use vos_pvm_prover::unit_idx;
 use vos_pvm_prover::{
     Proof, SegmentError, program_commitment_for_shape, prove_kernel, prove_shaped,
 };
@@ -133,12 +133,12 @@ fn kernel(name: &str, values: &[u64]) -> Kernel {
         .unwrap()
 }
 
-/// The derivation's chips are the AIR's (their order is one table,
-/// `vos_agent_abi::records::segment_chip`): the chips every proof holds, and,
-/// opcode by opcode, the chips a step of it activates.
+/// The derivation's units are the AIR's (their order is one table,
+/// `vos_agent_abi::records::segment_unit`): the units every proof holds, and,
+/// opcode by opcode, the units a step of it activates.
 #[test]
-fn derive_reads_the_airs_chips() {
-    assert_eq!(derived_shape::ALWAYS, chip_idx::ALWAYS);
+fn derive_reads_the_airs_units() {
+    assert_eq!(derived_shape::ALWAYS, unit_idx::ALWAYS);
     let mut opcodes = 0;
     for byte in 0..=u8::MAX {
         let Some(op) = Opcode::from_byte(byte) else {
@@ -146,7 +146,7 @@ fn derive_reads_the_airs_chips() {
         };
         opcodes += 1;
         assert_eq!(
-            derived_shape::opcode_chips(op) | chip_idx::ALWAYS,
+            derived_shape::opcode_units(op) | unit_idx::ALWAYS,
             vos_pvm_prover::opcode_component_mask(op),
             "{op:?}"
         );
@@ -154,7 +154,7 @@ fn derive_reads_the_airs_chips() {
     assert!(opcodes > 100, "{opcodes}");
 }
 
-/// A kernel's run uses only chips of its shape, and the shape its install
+/// A kernel's run uses only units of its shape, and the shape its install
 /// recorded is its code's, the witness input and BLAKE2b, of its io-hash,
 /// among them.
 #[test]
@@ -169,9 +169,9 @@ fn a_kernels_runs_stay_in_its_shape() {
         let used = vos_pvm_prover::active_component_mask(&kernel.whole());
         assert_eq!(used & !shape.components, 0, "{name}");
         // Every kernel reads its arguments and hashes its io-hash.
-        let io = 1 << chip_idx::BLAKE2B | 1 << chip_idx::WITNESS_INPUT | 1 << chip_idx::COMPARE;
+        let io = 1 << unit_idx::BLAKE2B | 1 << unit_idx::WITNESS_INPUT | 1 << unit_idx::COMPARE;
         assert_eq!(shape.components & io, io, "{name}");
-        assert_ne!(shape.components, chip_idx::ALL, "{name}");
+        assert_ne!(shape.components, unit_idx::ALL, "{name}");
     }
 }
 
@@ -222,13 +222,13 @@ fn areas() -> (Kernel, KernelProgram, ProofShape) {
     (kernel, program, shape)
 }
 
-/// A proof of the same run over the full set of chips verifies on its own,
-/// a valid run, but not as the kernel's: its chips are more than its shape.
+/// A proof of the same run over the full set of units verifies on its own,
+/// a valid run, but not as the kernel's: its units are more than its shape.
 #[test]
 fn a_full_set_proof_is_refused() {
     let (kernel, program, _) = areas();
-    let full = common::every_chip::prove_every_chip(|| kernel.whole(), &SEGMENT);
-    assert_eq!(full.component_mask, chip_idx::ALL);
+    let full = common::every_unit::prove_every_unit(|| kernel.whole(), &SEGMENT);
+    assert_eq!(full.component_mask, unit_idx::ALL);
     verify_standalone(full.clone(), full.preprocessed_commitment().unwrap()).unwrap();
     let error = verify_kernel_segment(full, &program).unwrap_err();
     assert!(error.to_string().contains("more"), "{error}");
@@ -246,16 +246,16 @@ fn skipping() -> Vec<u8> {
     ])
 }
 
-/// A proof of a run without a chip of its shape the run does not use
-/// verifies on its own, but not as the kernel's: its chips are fewer than
-/// its shape. The kernels of the `kernels` chip use every chip their code
+/// A proof of a run without a unit of its shape the run does not use
+/// verifies on its own, but not as the kernel's: its units are fewer than
+/// its shape. The kernels of the `kernels` chip use every unit their code
 /// reaches on any input, so the kernel is one that skips a count of set
 /// bits.
 #[test]
-fn a_proof_missing_a_chip_is_refused() {
+fn a_proof_missing_a_unit_is_refused() {
     let blob = skipping();
     let record = derived_shape::kernel_shape(&blob).unwrap();
-    assert_ne!(record.chips & 1 << chip_idx::POPCOUNT, 0);
+    assert_ne!(record.units & 1 << unit_idx::POPCOUNT, 0);
     let image_root = vos_pvm_program::parse_standard_program(&blob)
         .and_then(|program| program.image_root())
         .unwrap();
@@ -272,12 +272,12 @@ fn a_proof_missing_a_chip_is_refused() {
     let program = kernel.program();
     let shape = program.shape.segment(0).unwrap();
     let used = vos_pvm_prover::active_component_mask(&kernel.whole());
-    assert_eq!(shape.components & !used, 1 << chip_idx::POPCOUNT);
-    let position = (0..chip_idx::POPCOUNT)
-        .filter(|chip| shape.components & 1 << chip != 0)
+    assert_eq!(shape.components & !used, 1 << unit_idx::POPCOUNT);
+    let position = (0..unit_idx::POPCOUNT)
+        .filter(|unit| shape.components & 1 << unit != 0)
         .count();
     let mut fewer = shape.clone();
-    fewer.components &= !(1 << chip_idx::POPCOUNT);
+    fewer.components &= !(1 << unit_idx::POPCOUNT);
     fewer.log_sizes.remove(position);
     let proof = prove_shaped(&mut kernel.whole(), &fewer, &SEGMENT).unwrap();
     verify_standalone(proof.clone(), proof.preprocessed_commitment().unwrap()).unwrap();
@@ -288,29 +288,29 @@ fn a_proof_missing_a_chip_is_refused() {
     assert_eq!(verify_kernel_segment(proof, &program).unwrap(), 0);
 }
 
-/// A proof of the same run over the shape's chips at a log size no class
+/// A proof of the same run over the shape's units at a log size no class
 /// gives verifies on its own, but not as the kernel's.
 #[test]
 fn a_proof_at_another_log_size_is_refused() {
     let (kernel, program, shape) = areas();
     let mut larger = shape.clone();
-    larger.log_sizes[chip_idx::CPU] += 1;
+    larger.log_sizes[unit_idx::CPU] += 1;
     let proof = prove_shaped(&mut kernel.whole(), &larger, &SEGMENT).unwrap();
     verify_standalone(proof.clone(), proof.preprocessed_commitment().unwrap()).unwrap();
     let error = verify_kernel_segment(proof, &program).unwrap_err();
     assert!(error.to_string().contains("no class"), "{error}");
 }
 
-/// A shape without a chip the run needs proves nothing a verifier accepts:
+/// A shape without a unit the run needs proves nothing a verifier accepts:
 /// the CPU's requests to it go unanswered, so the logup sum is not zero.
 #[test]
-fn a_run_needing_a_dropped_chip_does_not_verify() {
+fn a_run_needing_a_dropped_unit_does_not_verify() {
     let (kernel, _, shape) = areas();
     let used = vos_pvm_prover::active_component_mask(&kernel.whole());
-    let needed = used & chip_idx::OPTIONAL & 1 << chip_idx::MUL;
+    let needed = used & unit_idx::OPTIONAL & 1 << unit_idx::MUL;
     assert_ne!(needed, 0, "areas multiplies");
-    let position = (0..chip_idx::MUL)
-        .filter(|chip| shape.components & 1 << chip != 0)
+    let position = (0..unit_idx::MUL)
+        .filter(|unit| shape.components & 1 << unit != 0)
         .count();
     let mut fewer = shape.clone();
     fewer.components &= !needed;
@@ -326,17 +326,17 @@ fn a_run_needing_a_dropped_chip_does_not_verify() {
 }
 
 /// A shape whose sizes a run's rows overflow is refused by the prover,
-/// naming the chip.
+/// naming the unit.
 #[test]
 fn a_segment_past_its_class_is_refused() {
     let (kernel, _, shape) = areas();
     let mut smaller = shape.clone();
-    smaller.log_sizes[chip_idx::CPU] = 4;
+    smaller.log_sizes[unit_idx::CPU] = 4;
     match prove_shaped(&mut kernel.whole(), &smaller, &SEGMENT) {
         Err(SegmentError::Shape {
-            chip,
+            unit,
             overflow: true,
-        }) => assert_eq!(chip, chip_idx::CPU),
+        }) => assert_eq!(unit, unit_idx::CPU),
         other => panic!("{:?}", other.map(|proof| proof.log_sizes)),
     }
 }
@@ -423,7 +423,7 @@ fn a_predicates_leaf_proves_and_verifies() {
     }));
     let leaf = common::prove_leaf(&program, &entry, 0, &proof, 0, fold_word);
     eprintln!(
-        "areas: {} chips; its leaf {:?} rows ({:?} finalized), proved in {:.2}s, its peak \
+        "areas: {} units; its leaf {:?} rows ({:?} finalized), proved in {:.2}s, its peak \
          heap {} MiB",
         proof.log_sizes.len(),
         leaf.rows,

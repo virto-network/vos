@@ -216,41 +216,41 @@ impl StarkShape {
             .iter()
             .map(|input| match *input {
                 Input::Sample {
-                    chip,
+                    unit,
                     tree,
                     column,
                     offset,
                 } => {
-                    let layout = &self.layout.components[chip];
+                    let layout = &self.layout.components[unit];
                     let global = if tree == 0 {
                         layout.main_columns.start + column
                     } else {
                         layout.interaction_columns.start + column
                     };
-                    let k = self.compiled.components[chip].offsets[tree][column]
+                    let k = self.compiled.components[unit].offsets[tree][column]
                         .iter()
                         .position(|&o| o == offset)
                         .expect("an offset of the column's mask");
                     CompiledInput::Sample(self.sample_index[tree + 1][global] + k)
                 }
                 Input::Preprocessed(index) => {
-                    let (chip, k) = self
+                    let (unit, k) = self
                         .compiled
                         .components
                         .iter()
                         .enumerate()
-                        .find_map(|(chip, component)| {
+                        .find_map(|(unit, component)| {
                             component
                                 .preprocessed
                                 .iter()
                                 .position(|&read| read == index)
-                                .map(|k| (chip, k))
+                                .map(|k| (unit, k))
                         })
                         .expect("a component reads it");
-                    let column = self.layout.components[chip].preprocessed_indices[k];
+                    let column = self.layout.components[unit].preprocessed_indices[k];
                     CompiledInput::Sample(self.sample_index[0][column])
                 }
-                Input::ClaimedSum(chip) => CompiledInput::ClaimedSum(chip),
+                Input::ClaimedSum(unit) => CompiledInput::ClaimedSum(unit),
                 Input::Z(r) => CompiledInput::Challenge(self.relation(r), 0),
                 Input::Alpha(r) => CompiledInput::Challenge(self.relation(r), 1),
             })
@@ -476,7 +476,7 @@ fn composition<V: Value>(
         .into_iter()
         .map(|input| match input {
             CompiledInput::Sample(index) => sampled[index],
-            CompiledInput::ClaimedSum(chip) => claimed_sums[chip],
+            CompiledInput::ClaimedSum(unit) => claimed_sums[unit],
             CompiledInput::Challenge(r, k) => relations[r][k],
         })
         .collect();

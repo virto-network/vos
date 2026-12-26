@@ -17,11 +17,16 @@ The terms below are defined in full in `docs/design/core-model.md`
   through the witness input and halts with its io-hash in φ9 to φ12, the
   PVM's registers 9 to 12 (`pvm/compiler/src/derive/mod.rs`). A **device
   kernel** is one a member's device proves whole, under format 47.
+- **Unit** (an AIR unit): a part of the segment's or the device's AIR with
+  its own columns, constraints and lookups: the CPU's, the
+  multiplications', the memory's (`prover/src/units/`). A segment proof
+  holds a trace for each unit of its kernel's shape, tied together by the
+  lookups. A workflow's unit (`core-model.md` §8.3) is another thing.
 - **Install record:** what installing a chip fixes of each kernel,
   `vos_abi::records::Kernel`: its program's hash, the root of its initial
-  memory and its **shape**: the chips of the segment AIR its code can
+  memory and its **shape**: the units of the segment AIR its code can
   reach and, for each **class** of segment (a cut: at most so many steps
-  and pages), the log size of each chip (`pvm/abi/src/records.rs`).
+  and pages), the log size of each unit (`pvm/abi/src/records.rs`).
 - **Attest:** the agent's record of one run of a kernel (its program, the
   window, the witness input, the output, the public arguments and the
   roots read), from which a node proves the run's statement.
@@ -47,7 +52,7 @@ classes and proved to one final proof:
 
 | Package | Directory | Purpose |
 |---|---|---|
-| `vos-pvm-prover` | `prover/` | the segment AIR: trace, prove, the format registry, the device chips; without its `prover` feature, the segment's native verifier, `no_std` |
+| `vos-pvm-prover` | `prover/` | the segment AIR: trace, prove, the format registry, the device units; without its `prover` feature, the segment's native verifier, `no_std` |
 | `vos-pvm-prover-derive` | `prover/derive/` | the AIR columns' derive |
 | `vos-pvm-recursion-air` | `recursion-air/` | the recursion AIR's columns and constraints (the masking's among them), and the format registry's plain data, `no_std` |
 | `vos-pvm-recursion` | `recursion/` | the recursion: leaves, folds, the wrap, the masked prover |
@@ -59,10 +64,10 @@ classes and proved to one final proof:
 | `vos-pvm-prover-testkit` | `testkit/` | the stack's test helpers |
 | `vos-pvm-fuzz-corpus` | `corpus/` | the fuzz targets' replay corpora, packed and unpacked (the targets, `fuzz/`, are a workspace of their own) |
 
-The segment AIR's constraints start at `CpuChip::add_constraints`
-(`prover/src/chips/cpu/constraints/`); `prover/src/chips/cpu/columns.rs`
+The segment AIR's constraints start at `CpuUnit::add_constraints`
+(`prover/src/units/cpu/constraints/`); `prover/src/units/cpu/columns.rs`
 says what each column binds, and
-[prover/src/chips/cpu/CONSTRAINTS.md](prover/src/chips/cpu/CONSTRAINTS.md)
+[prover/src/units/cpu/CONSTRAINTS.md](prover/src/units/cpu/CONSTRAINTS.md)
 gives the rules for adding a constraint or a lookup.
 
 ## Prove and verify a kernel's segments
@@ -180,7 +185,7 @@ Two things a pin depends on that are not in the source:
   (`trim-paths`). So a blob is the same bytes from any checkout.
 - **The shape policy** (`vos_abi::records::Shape::POLICY`): the version
   of `vos_pvm_compiler::shape`'s choice of a kernel's classes and each
-  chip's capacity in them. A kernel's shape, and so its program id, is
+  unit's capacity in them. A kernel's shape, and so its program id, is
   derived under it; a change to the policy is a new version, and a
   record of another version is refused where it is read.
 

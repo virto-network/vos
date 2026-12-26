@@ -1,13 +1,13 @@
 #![cfg(feature = "prover")]
 
-//! Negative-test corpus for CpuChip's ALU constraints.
+//! Negative-test corpus for CpuUnit's ALU constraints.
 //!
 //! Each test crafts an honest trace of an ALU op, forges its result —
 //! `regs_after[rd]`, carried through every later step so the register
 //! ledger and the closing state agree with it — and asserts prove+verify
 //! fails. The op's own constraints, over the honest filler's witness for
 //! the forged result, are all that can refuse it, so each test pins the
-//! result binding it names. Forgeries that also rewrite the chips'
+//! result binding it names. Forgeries that also rewrite the units'
 //! internal witness, as an adversary would, are `arith_gate.rs`'s.
 //!
 //! Categories covered: Add64/Add32, Sub64, Mul64, And, Or, Xor, ShloL64,
@@ -94,7 +94,7 @@ fn add64_off_by_one_rejected() {
 }
 
 // Add32 sign-extension semantics are tricky to test with the prove_three_reg
-// helper since the PVM interpreter sign-extends to 64 bits but the CpuChip
+// helper since the PVM interpreter sign-extends to 64 bits but the CpuUnit
 // AIR's 32-bit-truncation constraint uses RegValB (raw register) cross-
 // constraints rather than the value-level Result.  isa/alu.rs::prove_add32
 // covers the positive path with inputs that don't trigger sign extension.
@@ -411,7 +411,7 @@ fn rem_u64_forged_result_rejected() {
 // `val_d > div_remainder` on DivU rows to pin uniqueness.
 //
 // The deeper attack, a quotient and remainder rewritten together
-// (`q − 1`, `r + d`) with the chip's carries re-witnessed, is
+// (`q − 1`, `r + d`) with the unit's carries re-witnessed, is
 // `arith_gate.rs`'s: the `r < d` chain refuses it.
 
 // DivS64 with negative operands proves cleanly via the divrem

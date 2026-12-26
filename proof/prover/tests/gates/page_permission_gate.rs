@@ -2,7 +2,7 @@
 
 //! Negative AIR gates for page permissions: a proof's run is the run on
 //! its program's pages, whose permissions its program identity carries
-//! (MemoryPageChip's preprocessed regions). A store to a read-only page, or
+//! (MemoryPageUnit's preprocessed regions). A store to a read-only page, or
 //! any access to an unmapped page, faults on the machine; its run continued
 //! on a machine with that page writable is refused, and so is a page
 //! claiming a region it does not lie in.
@@ -14,11 +14,11 @@ use vos_pvm::interpreter::{Interpreter, Memory, PERM_NONE, PERM_RO, PERM_RW};
 use vos_pvm::{ExitReason, PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
 use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::Run;
-use vos_pvm_prover::chips::MemoryPageChip;
-use vos_pvm_prover::chips::memory_page::Column as Page;
 use vos_pvm_prover::core::tracing::TracingPvm;
 use vos_pvm_prover::memory_layout::{MemoryLayout, PageRange};
 use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::units::MemoryPageUnit;
+use vos_pvm_prover::units::memory_page::Column as Page;
 
 /// A byte in the middle of page 17, above the protected low zone.
 const A: u32 = PVM_ZONE_SIZE + 0x1000 + 0x800;
@@ -122,7 +122,7 @@ fn a_store_to_a_read_only_page_is_refused() {
         let mut run = writable_run(layout);
         vos_pvm_prover::prepare_run(&mut run);
         run.ingest_memory_pages();
-        traced(&MemoryPageChip, &run)
+        traced(&MemoryPageUnit, &run)
             .preprocessed_trace
             .iter()
             .map(|column| column.as_slice().to_vec())
@@ -184,8 +184,8 @@ fn a_page_lies_in_the_region_it_claims() {
     let mut run = writable_run(layout(true));
     vos_pvm_prover::prepare_run(&mut run);
     run.ingest_memory_pages();
-    let mut trace = traced(&MemoryPageChip, &run);
-    assert_chip(&MemoryPageChip, &trace);
+    let mut trace = traced(&MemoryPageUnit, &run);
+    assert_unit(&MemoryPageUnit, &trace);
     if !in_child!("a_page_lies_in_the_region_it_claims") {
         return;
     }
@@ -227,7 +227,7 @@ fn a_page_lies_in_the_region_it_claims() {
             );
         }
     }
-    assert_chip(&MemoryPageChip, &trace);
+    assert_unit(&MemoryPageUnit, &trace);
 }
 
 /// A load alone from an unmapped page: no store, so only the unreadable
@@ -268,7 +268,7 @@ fn a_load_from_an_unmapped_page_is_refused() {
 }
 
 /// A BLAKE2b compression whose output lands on a read-only page: the write
-/// is Blake2bChip's, not CpuChip's, and the ledger refuses it all the same.
+/// is Blake2bUnit's, not CpuUnit's, and the ledger refuses it all the same.
 #[test]
 fn a_blake2b_write_to_a_read_only_page_is_refused() {
     use vos_pvm_prover::core::tracing::ECALL_BLAKE2B_COMPRESS;

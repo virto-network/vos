@@ -1,5 +1,5 @@
 //! The preprocessed tree a proof commits first: its root, a program's
-//! identity, and the twiddles a commitment scheme over a chip set takes.
+//! identity, and the twiddles a commitment scheme over a unit set takes.
 
 use stwo::core::pcs::PcsConfig;
 use stwo::core::poly::circle::CanonicCoset;
@@ -14,14 +14,14 @@ use crate::run::Run;
 /// The twiddles a commitment scheme over `components` at `log_sizes`
 /// takes: to their largest constraint-degree bound, blown up.
 pub(crate) fn twiddles_for(
-    components: &[&dyn crate::framework::AnyChipProver],
+    components: &[&dyn crate::framework::AnyUnitProver],
     log_sizes: &[u32],
     config: &PcsConfig,
 ) -> TwiddleTree<SimdBackend> {
     let bounds = components
         .iter()
         .zip(log_sizes)
-        .map(|(chip, &log_size)| chip.max_constraint_log_degree_bound(log_size));
+        .map(|(unit, &log_size)| unit.max_constraint_log_degree_bound(log_size));
     let largest = bounds.max().unwrap_or(0) + config.fri_config.log_blowup_factor;
     let domain = CanonicCoset::new(largest).circle_domain();
     SimdBackend::precompute_twiddles(domain.half_coset)
@@ -32,7 +32,7 @@ pub(crate) fn twiddles_for(
 /// commitment is mixed into.
 pub(crate) fn preprocessed_root<MC: PcsStack>(
     run: &Run,
-    components: &[&dyn crate::framework::AnyChipProver],
+    components: &[&dyn crate::framework::AnyUnitProver],
     log_sizes: &[u32],
     config: PcsConfig,
 ) -> <MC::H as MerkleHasherLifted>::Hash
@@ -44,7 +44,7 @@ where
     let columns = components
         .iter()
         .zip(log_sizes)
-        .map(|(chip, &log_size)| chip.generate_preprocessed_trace(log_size, run));
+        .map(|(unit, &log_size)| unit.generate_preprocessed_trace(log_size, run));
     super::commit_tree(&mut scheme, &mut MC::C::default(), columns);
     scheme.roots()[0]
 }

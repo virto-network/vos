@@ -115,11 +115,11 @@ fn installs_keep_their_bytes() {
                 image_root: [7; 32],
                 shape: Shape {
                     policy: 0x1213_1415,
-                    chips: 0x0102_0304,
+                    units: 0x0102_0304,
                     classes: vec![SegmentClass {
                         log_steps: 15,
                         pages: 0x0809,
-                        log_sizes: core::array::from_fn(|chip| chip as u8),
+                        log_sizes: core::array::from_fn(|unit| unit as u8),
                     }],
                 },
             },
@@ -129,7 +129,7 @@ fn installs_keep_their_bytes() {
                 image_root: [8; 32],
                 shape: Shape {
                     policy: 9,
-                    chips: 5,
+                    units: 5,
                     classes: vec![],
                 },
             },

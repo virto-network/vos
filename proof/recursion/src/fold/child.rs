@@ -85,8 +85,8 @@ fn sample_layout(log_sizes: &LogSizes, config: &PcsConfig) -> SampleLayout {
         .expect("the recursion AIR's layout")
         .security_shape(&dyns);
     security_shape.relation_width = GATE_WIDTH as u64;
-    let chips: Vec<(usize, u32)> = log_sizes.iter().copied().enumerate().collect();
-    sample_layout_of(config, &dyns, &chips, &committed, security_shape)
+    let units: Vec<(usize, u32)> = log_sizes.iter().copied().enumerate().collect();
+    sample_layout_of(config, &dyns, &units, &committed, security_shape)
 }
 
 impl ChildShape {

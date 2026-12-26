@@ -1,7 +1,7 @@
 //! The BLAKE2b precompile agrees across hosts: served natively on a VOS
 //! refine host, computed in software by the guest on a JAM-like host that
 //! answers `WHAT`, and computed by an all-software guest. The traced run
-//! records one chip call per hash.
+//! records one unit call per hash.
 
 use vos_pvm_bench::{GAS, guest_program, run_jam, run_vos};
 
@@ -24,7 +24,7 @@ fn precompile_agrees_with_software_on_every_host() {
         assert_eq!(trace.output, expected, "traced output, {n} hashes");
         let steps = trace.run.num_steps();
         let calls = trace.run.blake2b_calls.len();
-        assert_eq!(calls as u64, n, "one chip call per hash");
+        assert_eq!(calls as u64, n, "one unit call per hash");
         assert!(
             (steps as u64) * 10 < jam_steps,
             "precompile path ({steps} steps) should be far shorter than the fallback ({jam_steps})"

@@ -46,13 +46,13 @@ pub enum SegmentError {
     /// A sparse memory image without its program's layout: its proof would
     /// carry an identity with every page writable.
     NoMemoryLayout,
-    /// Chip `chip` (a [`chip_idx`](crate::chip_idx)) takes another log
+    /// Unit `unit` (a [`unit_idx`](crate::unit_idx)) takes another log
     /// size than its shape gives it: its rows need more (`overflow`), or it
     /// is a fixed size other than the shape's. The size it needs, a value
     /// of the run, is not held.
-    Shape { chip: usize, overflow: bool },
-    /// The shape names a chip outside the segment AIR, has a log size more
-    /// or fewer than its chips, or lacks the class named.
+    Shape { unit: usize, overflow: bool },
+    /// The shape names a unit outside the segment AIR, has a log size more
+    /// or fewer than its units, or lacks the class named.
     MalformedShape,
     /// The program's code jumps or branches statically to the halt
     /// address: the machine panics there, where a proof would end the run
@@ -72,7 +72,7 @@ pub enum SegmentError {
     Stop,
     /// The run takes more segments than its gas buys
     /// ([`max_segments`]): refused before any proof, or once the cuts a
-    /// chip's rows force pass it.
+    /// unit's rows force pass it.
     Segments,
 }
 
@@ -98,13 +98,13 @@ impl core::fmt::Display for SegmentError {
                 formatter.write_str("a sparse memory image without its program's layout")
             }
             Self::Shape {
-                chip,
+                unit,
                 overflow: true,
-            } => write!(formatter, "chip {chip} needs more rows than its shape"),
+            } => write!(formatter, "unit {unit} needs more rows than its shape"),
             Self::Shape {
-                chip,
+                unit,
                 overflow: false,
-            } => write!(formatter, "chip {chip} is another size than its shape"),
+            } => write!(formatter, "unit {unit} is another size than its shape"),
             Self::MalformedShape => formatter.write_str("the shape is not one of the segment AIR"),
             Self::Transfer => formatter.write_str("the code jumps statically to the halt address"),
             Self::RunLength => {
@@ -131,7 +131,7 @@ pub const MAX_RUN_STEPS: usize = (1 << 27) - 1;
 /// Whether `run`'s code holds no static transfer to the halt address
 /// ([`SegmentError::Transfer`]), which its pin cannot take.
 pub(crate) fn check_transfers(run: &Run) -> Result<(), SegmentError> {
-    if crate::chips::program_memory::jumps_to_halt(&run.code, &run.bitmask) {
+    if crate::units::program_memory::jumps_to_halt(&run.code, &run.bitmask) {
         return Err(SegmentError::Transfer);
     }
     Ok(())
@@ -175,7 +175,7 @@ pub(crate) fn check_stop(run: &Run) -> Result<(), SegmentError> {
 /// Whether `run`'s last step is within [`MAX_RUN_STEPS`] of the run's
 /// start: its ledgers' closing reads order within their bits.
 pub(crate) fn check_run_length(run: &Run) -> Result<(), SegmentError> {
-    let closing = crate::chips::register_memory_closing::closing_ts_for(run);
+    let closing = crate::units::register_memory_closing::closing_ts_for(run);
     if closing > MAX_RUN_STEPS as u64 + 1 {
         return Err(SegmentError::RunLength);
     }
@@ -313,7 +313,7 @@ fn segment_memory_roots(run: &Run) -> ([u8; 32], [u8; 32]) {
 }
 
 /// Normalize a `Run` the way the production prove path does before
-/// trace generation: activate the closing chip (its rows, the ledger's
+/// trace generation: activate the closing unit (its rows, the ledger's
 /// closing reads and component selection key off it) and backfill the
 /// initial/final register images from the trace.
 ///
@@ -323,12 +323,12 @@ fn segment_memory_roots(run: &Run) -> ([u8; 32], [u8; 32]) {
 /// proof, whatever the flag says.
 pub fn prepare_run(run: &mut Run) {
     // The default path always uses BASE_COMPONENTS which
-    // includes `RegisterMemoryClosingChip`. Mark the run so the
-    // closing chip's rows and the ledger's closing reads engage and
+    // includes `RegisterMemoryClosingUnit`. Mark the run so the
+    // closing unit's rows and the ledger's closing reads engage and
     // `proof.final_state.registers` becomes a load-bearing public
-    // output. Chip-isolated callers (`prove_with_explicit_components`)
-    // opt-in themselves only if their slice contains the closing chip.
-    run.closing_chip_active = true;
+    // output. Unit-isolated callers (`prove_with_explicit_components`)
+    // opt-in themselves only if their slice contains the closing unit.
+    run.closing_unit_active = true;
     backfill_initial_regs(run);
     backfill_final_regs(run);
 }
@@ -368,8 +368,8 @@ pub(crate) fn backfill_final_regs(run: &mut Run) {
 /// therefore fail only late in STARK proving. Fail closed here instead.
 ///
 /// Wrapped wide accesses are also outside the current proof contract. The
-/// MemoryChip ledger decomposes addresses cyclically for panic-free witness
-/// handling, while CpuChip's four-limb lookup has no fifth carry. Reject such
+/// MemoryUnit ledger decomposes addresses cyclically for panic-free witness
+/// handling, while CpuUnit's four-limb lookup has no fifth carry. Reject such
 /// hand-built witnesses canonically instead of admitting backend-dependent
 /// overflow or an unbalanced lookup.
 pub(crate) fn validate_memory_witnesses(run: &Run) -> Result<(), SegmentError> {
@@ -380,7 +380,7 @@ pub(crate) fn validate_memory_witnesses(run: &Run) -> Result<(), SegmentError> {
     }
 
     for step in &run.steps {
-        let flags = crate::chips::cpu::classify::classify_opcode(step.opcode);
+        let flags = crate::units::cpu::classify::classify_opcode(step.opcode);
         let expected_size = if flags.is_mem_size_1 {
             Some(1)
         } else if flags.is_mem_size_2 {
@@ -417,10 +417,10 @@ fn prove_impl(
     profile: bool,
 ) -> Result<(Proof, ProveProfile), SegmentError> {
     prepare_run(run);
-    // Filter BASE_COMPONENTS to active chips for THIS trace.
+    // Filter BASE_COMPONENTS to active units for THIS trace.
     // The verifier reconstructs the same list from the proof's component mask.
     let components_owned = super::active_components(run);
-    let components: &[&dyn crate::framework::AnyChipProver] = &components_owned;
+    let components: &[&dyn crate::framework::AnyUnitProver] = &components_owned;
     let component_mask = super::active_component_mask(run);
     prove_with(
         run,
@@ -431,17 +431,17 @@ fn prove_impl(
     )
 }
 
-/// Chip-isolated prove path.  Bypasses `active_components` so
-/// callers can pick an arbitrary component slice — used by the chip-rewrite
-/// validation harness to prove a single high-bound chip + its lookup
-/// closure without dragging in always-active CpuChip.  Proofs produced here have
+/// Unit-isolated prove path.  Bypasses `active_components` so
+/// callers can pick an arbitrary component slice — used by the unit-rewrite
+/// validation harness to prove a single high-bound unit + its lookup
+/// closure without dragging in always-active CpuUnit.  Proofs produced here have
 /// `component_mask = 0` and are not verifiable via `verify_standalone`;
 /// pair only with `verify_with_explicit_components`. A test seam
-/// (`chip-isolated`).
-#[cfg(feature = "chip-isolated")]
+/// (`unit-isolated`).
+#[cfg(feature = "unit-isolated")]
 pub fn prove_with_explicit_components(
     run: &mut Run,
-    components: &[&'static dyn crate::framework::AnyChipProver],
+    components: &[&'static dyn crate::framework::AnyUnitProver],
 ) -> Result<Proof, SegmentError> {
     install_thread_pool();
     let request = ProveRequest::new(Target::SEGMENT, components, 0, Sizes::NATURAL);
@@ -449,23 +449,23 @@ pub fn prove_with_explicit_components(
     Ok(proof)
 }
 
-/// Chip-isolated prove path under an admitted `format`, at its parameters:
-/// the chips `component_mask` selects, in chip order, each at least its
+/// Unit-isolated prove path under an admitted `format`, at its parameters:
+/// the units `component_mask` selects, in unit order, each at least its
 /// floor in `min_log_sizes`. The proof carries the mask, so the recursion
 /// seams read its shape; like [`prove_with_explicit_components`]'s, it pairs
 /// only with `verify_with_explicit_components`, which skips the boundary
 /// binding. A measurement seam, not a prove path: behind `debug-internals`.
 #[cfg(feature = "debug-internals")]
-pub fn prove_chip_isolated_format(
+pub fn prove_unit_isolated_format(
     run: &mut Run,
     format: &'static Format,
     component_mask: u32,
     min_log_sizes: &[u32],
 ) -> Result<Proof, SegmentError> {
     install_thread_pool();
-    let components: Vec<&dyn crate::framework::AnyChipProver> =
-        crate::chips_of_mask(component_mask)
-            .map(|chip| crate::BASE_COMPONENTS[chip])
+    let components: Vec<&dyn crate::framework::AnyUnitProver> =
+        crate::units_of_mask(component_mask)
+            .map(|unit| crate::BASE_COMPONENTS[unit])
             .collect();
     let request = ProveRequest::new(
         Target::of(format)?,
@@ -480,12 +480,12 @@ pub fn prove_chip_isolated_format(
 /// The components' traces: those that count what they look up in order, then
 /// the others in parallel, from the counts ([`Fill`](crate::framework::Fill)).
 /// With `pinned`, each at exactly its size in `min_log_sizes`: the position
-/// and log size of the first counting chip of another size are returned as
-/// soon as it is traced, before any later chip's; a reading one's is the
+/// and log size of the first counting unit of another size are returned as
+/// soon as it is traced, before any later unit's; a reading one's is the
 /// caller's to compare.
 pub(crate) fn generate_component_traces(
     run: &Run,
-    components: &[&dyn crate::framework::AnyChipProver],
+    components: &[&dyn crate::framework::AnyUnitProver],
     min_log_sizes: &[u32],
     pinned: bool,
 ) -> Result<Vec<ComponentTrace>, (usize, u32)> {
@@ -508,19 +508,19 @@ pub(crate) fn generate_component_traces(
         .map(|(index, (trace, component))| {
             trace
                 .or_else(|| component.reading_trace(run, &counts, least(index)))
-                .expect("a chip counts, or reads")
+                .expect("a unit counts, or reads")
         })
         .collect())
 }
 
 /// Whether `run`'s steps fit a CPU of `log_size`, a row a step: what a
-/// pinned trace checks before any chip is traced.
+/// pinned trace checks before any unit is traced.
 pub(crate) fn steps_fit(run: &Run, log_size: u32) -> bool {
     crate::trace::utils::ceil_log2_at_least_lanes(run.num_steps()) <= log_size
 }
 
 /// The boundary states a proof ships, with the page-Merkle roots the
-/// boundary chips bind.
+/// boundary units bind.
 pub(crate) fn derive_segment_states(run: &Run) -> (SegmentState, SegmentState) {
     let (root_before, root_after) = segment_memory_roots(run);
     let initial_state = if run.steps.is_empty() {
@@ -562,7 +562,7 @@ pub(crate) fn derive_segment_states(run: &Run) -> (SegmentState, SegmentState) {
 }
 
 /// Prove with caller-supplied boundary metadata in place of the
-/// trace-derived `proof.{initial,final}_state`: the chips commit the
+/// trace-derived `proof.{initial,final}_state`: the units commit the
 /// honest trace columns, but the FS-transcript mix and the shipped
 /// metadata fields carry the caller's values instead.
 ///
@@ -572,8 +572,8 @@ pub(crate) fn derive_segment_states(run: &Run) -> (SegmentState, SegmentState) {
 /// boundary-binding gate test (`tests/gates/boundary_binding.rs`) can assert
 /// such proofs are REJECTED by `verify` / `verify_standalone`. It grants
 /// no capability an adversary lacks, but it is not part of the supported
-/// proving API: a test seam (`chip-isolated`).
-#[cfg(feature = "chip-isolated")]
+/// proving API: a test seam (`unit-isolated`).
+#[cfg(feature = "unit-isolated")]
 pub fn prove_with_boundary_override(
     run: &mut Run,
     initial_state: SegmentState,
@@ -582,7 +582,7 @@ pub fn prove_with_boundary_override(
     install_thread_pool();
     prepare_run(run);
     let components_owned = super::active_components(run);
-    let components: &[&dyn crate::framework::AnyChipProver] = &components_owned;
+    let components: &[&dyn crate::framework::AnyUnitProver] = &components_owned;
     let component_mask = super::active_component_mask(run);
     let request = ProveRequest {
         boundary_override: Some((initial_state, final_state)),
@@ -630,14 +630,14 @@ where
     let t = Instant::now();
     let pinned = matches!(sizes, Sizes::Pinned(_));
     let refusal = |position: usize, overflow: bool| SegmentError::Shape {
-        chip: crate::chips_of_mask(component_mask)
+        unit: crate::units_of_mask(component_mask)
             .nth(position)
             .unwrap_or(position),
         overflow,
     };
-    // The CPU is the first chip of a mask holding it, a row a step.
+    // The CPU is the first unit of a mask holding it, a row a step.
     if pinned
-        && component_mask & 1 << crate::chip_idx::CPU != 0
+        && component_mask & 1 << crate::unit_idx::CPU != 0
         && !steps_fit(run, sizes.floors().first().copied().unwrap_or(0))
     {
         return Err(refusal(0, true));
@@ -660,7 +660,7 @@ where
     // Stwo v2.x requires polynomial coefficients to be stored — without
     // this, ComponentProver::get_evaluation_on_domain panics with "The
     // polynomial's coefficients are not stored".  The toggle costs some
-    // memory but is the only supported path for our chip shape.
+    // memory but is the only supported path for our unit shape.
     commitment_scheme.set_store_polynomials_coefficients();
 
     let t = Instant::now();
@@ -681,9 +681,9 @@ where
 
     // The shipped boundary states: the trace's, or the forgery seam's.
     // `initial_state.registers` is `run.initial_regs`, the field the
-    // boundary chip's main trace emits from, so the proof field and the
-    // chip's committed values are equal by construction; the memory roots
-    // are the entering and exit page-Merkle roots `MemoryRootBoundaryChip`
+    // boundary unit's main trace emits from, so the proof field and the
+    // unit's committed values are equal by construction; the memory roots
+    // are the entering and exit page-Merkle roots `MemoryRootBoundaryUnit`
     // binds.
     let (initial_state, final_state) =
         boundary_override.unwrap_or_else(|| derive_segment_states(run));
@@ -691,9 +691,9 @@ where
     // A.1's third and fourth items: the boundary states, then the
     // interaction PoW, before any relation challenge is drawn. A finished
     // proof is so tamper-evident, and the verifier's boundary binding, which
-    // recomputes the boundary chips' claimed sums from the shipped states
+    // recomputes the boundary units' claimed sums from the shipped states
     // with the drawn challenges, binds them against a from-scratch prover
-    // (see `boundary_binding`). Every proof mixes them, chip-isolated
+    // (see `boundary_binding`). Every proof mixes them, unit-isolated
     // harnesses' too, so the verifier replays one transcript prefix.
     crate::proof::mix_boundary_states(prover_channel, &initial_state, &final_state);
     let interaction_pow =
@@ -701,8 +701,8 @@ where
     prover_channel.mix_u64(interaction_pow);
 
     let mut relations = Relations::default();
-    for chip in components {
-        chip.draw_relations(&mut relations, prover_channel.as_ref_channel());
+    for unit in components {
+        unit.draw_relations(&mut relations, prover_channel.as_ref_channel());
     }
 
     let t = Instant::now();
@@ -717,15 +717,15 @@ where
     let t = Instant::now();
     let allocator = &mut TraceLocationAllocator::default();
     let claims = log_sizes.iter().zip(&claimed_sums);
-    let chips: Vec<_> = components
+    let units: Vec<_> = components
         .iter()
         .zip(claims)
-        .map(|(chip, (&log_size, &claimed_sum))| {
-            chip.to_component_prover(allocator, &relations, log_size, claimed_sum)
+        .map(|(unit, (&log_size, &claimed_sum))| {
+            unit.to_component_prover(allocator, &relations, log_size, claimed_sum)
         })
         .collect();
-    let chips: Vec<&dyn ComponentProver<SimdBackend>> = chips.iter().map(AsRef::as_ref).collect();
-    let proof = stwo::prover::prove::<SimdBackend, MC>(&chips, prover_channel, commitment_scheme)?;
+    let units: Vec<&dyn ComponentProver<SimdBackend>> = units.iter().map(AsRef::as_ref).collect();
+    let proof = stwo::prover::prove::<SimdBackend, MC>(&units, prover_channel, commitment_scheme)?;
     let stark_prove = t.elapsed();
 
     let num_components = components.len();
@@ -754,7 +754,7 @@ where
     #[cfg(not(feature = "debug-internals"))]
     let _ = profile;
 
-    // Caller supplies the bitmask (empty for chip-isolated harness).
+    // Caller supplies the bitmask (empty for unit-isolated harness).
     Ok((
         Proof {
             format_version: format.number,
@@ -783,22 +783,22 @@ fn prepare(run: &mut Run) -> Result<(), SegmentError> {
     check_transfers(run)?;
     check_stop(run)?;
     validate_memory_witnesses(run)?;
-    // RegisterMemoryBoundaryChip needs `initial_regs` populated.
+    // RegisterMemoryBoundaryUnit needs `initial_regs` populated.
     backfill_initial_regs(run);
-    // Refresh `final_regs` when the closing chip is in the component set,
+    // Refresh `final_regs` when the closing unit is in the component set,
     // so a caller that constructed the Run with stale final_regs can't
     // produce a proof whose claimed final state diverges from the trace's
-    // last step. Chip-isolated harnesses without the closing chip leave
-    // `final_regs` untouched (the field is unused without the chip).
-    if run.closing_chip_active {
+    // last step. Unit-isolated harnesses without the closing unit leave
+    // `final_regs` untouched (the field is unused without the unit).
+    if run.closing_unit_active {
         backfill_final_regs(run);
     }
     // The memory-page Merkle boundary payload (listed pages, entering and
     // exit images, multiproof, merge schedule, `merkle_blake2b_calls`),
-    // before trace generation: `MemoryChip` injects the per-page ledger
-    // entries from it, `MemoryPageChip`, `MemoryMerkleChip` and
-    // `MemoryRootBoundaryChip` produce the leaf, merge and root tuples, and
-    // `Blake2bBoundaryChip` proves the compressions. Idempotent.
+    // before trace generation: `MemoryUnit` injects the per-page ledger
+    // entries from it, `MemoryPageUnit`, `MemoryMerkleUnit` and
+    // `MemoryRootBoundaryUnit` produce the leaf, merge and root tuples, and
+    // `Blake2bBoundaryUnit` proves the compressions. Idempotent.
     run.ingest_memory_pages();
     Ok(())
 }
@@ -817,11 +817,11 @@ fn traced_sizes(
             .enumerate()
             .find(|(_, (log_size, pinned))| log_size != pinned)
     {
-        let chip = crate::chips_of_mask(component_mask)
+        let unit = crate::units_of_mask(component_mask)
             .nth(position)
             .unwrap_or(position);
         return Err(SegmentError::Shape {
-            chip,
+            unit,
             overflow: log_size > pinned,
         });
     }
@@ -835,10 +835,10 @@ fn columns_of(traces: &[ComponentTrace], tree: usize) -> impl Iterator<Item = Ev
         .map(move |trace| trace.to_circle_evaluation(tree))
 }
 
-/// Every chip's fractions over the drawn relations, and their sums: the
-/// chips side by side, each giving its traces up when it is done.
+/// Every unit's fractions over the drawn relations, and their sums: the
+/// units side by side, each giving its traces up when it is done.
 fn fractions_of(
-    components: &[&dyn crate::framework::AnyChipProver],
+    components: &[&dyn crate::framework::AnyUnitProver],
     traces: Vec<ComponentTrace>,
     relations: &Relations,
 ) -> (Vec<Evaluations>, Vec<SecureField>) {
@@ -846,23 +846,23 @@ fn fractions_of(
     components
         .par_iter()
         .zip(traces)
-        .map(|(chip, trace)| chip.generate_interaction_trace(&trace, relations))
+        .map(|(unit, trace)| unit.generate_interaction_trace(&trace, relations))
         .unzip()
 }
 
-/// Commit the scheme's next tree, the chips' columns in their order: how
+/// Commit the scheme's next tree, the units' columns in their order: how
 /// many there are.
 fn commit_tree<MC: PcsStack>(
     commitment_scheme: &mut CommitmentSchemeProver<'_, SimdBackend, MC>,
     channel: &mut MC::C,
-    chips: impl IntoIterator<Item = Evaluations>,
+    units: impl IntoIterator<Item = Evaluations>,
 ) -> usize
 where
     SimdBackend: BackendForChannel<MC>,
 {
     let mut tree = commitment_scheme.tree_builder();
     let mut committed = 0;
-    for columns in chips {
+    for columns in units {
         committed += columns.len();
         tree.extend_evals(columns);
     }
@@ -893,8 +893,8 @@ mod tests {
         ));
         assert!(matches!(prove(&mut halt), Err(SegmentError::Transfer)));
         let shape = crate::shape::ProofShape {
-            components: crate::chip_idx::ALWAYS,
-            log_sizes: vec![16; crate::chip_idx::ALWAYS.count_ones() as usize],
+            components: crate::unit_idx::ALWAYS,
+            log_sizes: vec![16; crate::unit_idx::ALWAYS.count_ones() as usize],
         };
         assert!(program_commitment_for_shape(&halt, &shape, &crate::format::SEGMENT).is_none());
         assert!(check_transfers(&jump(5)).is_ok());

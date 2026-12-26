@@ -39,7 +39,7 @@ use crate::common;
 
 use crate::common::{assert_transcript_is, print_rows};
 use common::kernel::{IO, blob, entry};
-use vos_pvm_prover_testkit::every_chip::prove_every_chip;
+use vos_pvm_prover_testkit::every_unit::prove_every_unit;
 
 /// A segment's proof, its leaf circuit and the native verifier's record.
 struct Segment {
@@ -89,7 +89,7 @@ fn run() -> &'static Run {
         assert_eq!(steps, 6);
         let entry = entry(&blob);
         let [whole, head, tail] = [(0, steps), (0, 3), (3, steps)].map(|(a, b)| {
-            let proof = prove_every_chip(|| SegmentCursor::new(&trace.run).window(a, b), &SEGMENT);
+            let proof = prove_every_unit(|| SegmentCursor::new(&trace.run).window(a, b), &SEGMENT);
             Segment::new(proof, entry)
         });
         Run {
@@ -191,10 +191,10 @@ fn a_leaf_states_its_segment() {
     assert_eq!(rows("leaf: output"), [7, 2, 0]);
 
     // A derivation's bound counts the rows exactly.
-    let sizes: [u8; vos_pvm_prover::chip_idx::COUNT] = core::array::from_fn(|chip| {
+    let sizes: [u8; vos_pvm_prover::unit_idx::COUNT] = core::array::from_fn(|unit| {
         let mask = segment.proof.component_mask;
-        let position = (mask & ((1 << chip) - 1)).count_ones() as usize;
-        if mask & 1 << chip != 0 {
+        let position = (mask & ((1 << unit) - 1)).count_ones() as usize;
+        if mask & 1 << unit != 0 {
             segment.proof.log_sizes[position] as u8
         } else {
             0

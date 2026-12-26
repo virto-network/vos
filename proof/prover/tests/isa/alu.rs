@@ -603,7 +603,7 @@ fn prove_reverse_bytes() {
     verify(proof, &run).expect("verification failed");
 }
 
-// CountSetBits (CSB64 / CSB32) via PopcountChip.
+// CountSetBits (CSB64 / CSB32) via PopcountUnit.
 #[test]
 fn prove_count_set_bits_64_smoke() {
     // CountSetBits64 is TwoReg: φ'[rd] = popcount(φ[ra])
@@ -698,7 +698,7 @@ fn prove_count_set_bits_32_smoke() {
     verify(proof, &run).expect("verification failed");
 }
 
-// LeadingZeroBits / TrailingZeroBits via BitcountChip.
+// LeadingZeroBits / TrailingZeroBits via BitcountUnit.
 #[test]
 fn prove_leading_zero_bits_64_smoke() {
     let mut regs = [0u64; PVM_REGISTER_COUNT];

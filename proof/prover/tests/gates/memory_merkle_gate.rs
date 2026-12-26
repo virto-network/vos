@@ -3,9 +3,9 @@
 //! GATE tests for the in-AIR memory-page Merkle binding gadget (design §7).
 //!
 //! These mirror `ledger_readconsistency_gate.rs` / `blake2b_boundary_gate.rs`:
-//! build an HONEST single-chip component trace, tamper the finalized trace (or
+//! build an HONEST single-unit component trace, tamper the finalized trace (or
 //! the listed page set) exactly as a from-scratch prover would, and assert the
-//! chip's AIR constraints REJECT it.  Each targets a distinct soundness
+//! unit's AIR constraints REJECT it.  Each targets a distinct soundness
 //! property of the memory-root binding:
 //!
 //!   - entering-image (`ts=0` boundary write) forgery  → cross-row prev_value
@@ -32,8 +32,8 @@ use vos_pvm::{PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
 
 use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::Run;
-use vos_pvm_prover::chips::{MemoryChip, MemoryMerkleChip};
 use vos_pvm_prover::core::tracing::TracingPvm;
+use vos_pvm_prover::units::{MemoryMerkleUnit, MemoryUnit};
 
 use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
@@ -44,7 +44,7 @@ const TEST_MEMORY_PAGE: u32 = TEST_MEMORY_ADDR as u32 / 4096;
 /// Trace `StoreIndU8 0x42 → [TEST_MEMORY_ADDR]` + Trap, then ingest the
 /// memory-page Merkle payload exactly as the prove path does.  The resulting
 /// Run lists page 0 and the above-zone test page with a real multiproof
-/// (merge rows carrying witness siblings) and a MemoryChip ledger holding the
+/// (merge rows carrying witness siblings) and a MemoryUnit ledger holding the
 /// per-page `ts=0` boundary writes + closing reads.
 fn paged_run() -> Run {
     use vos_pvm_prover::core::step::PvmStep;
@@ -86,11 +86,11 @@ fn paged_run() -> Run {
 /// false entering RAM image, diverging from the bound `initial_root`).
 #[test]
 fn entering_boundary_write_forgery_rejected() {
-    use vos_pvm_prover::chips::memory::Column;
+    use vos_pvm_prover::units::memory::Column;
 
     let run = paged_run();
-    let chip = MemoryChip;
-    let mut trace = traced(&chip, &run);
+    let unit = MemoryUnit;
+    let mut trace = traced(&unit, &run);
 
     let value = Column::Value.offset();
     let ts = Column::Timestamp.offset();
@@ -98,7 +98,7 @@ fn entering_boundary_write_forgery_rejected() {
     let is_same = Column::IsSameAddrNext.offset();
     let is_pad = Column::IsPadding.offset();
 
-    check_chip(&chip, &trace).expect("honest per-page memory ledger must satisfy all constraints");
+    check_unit(&unit, &trace).expect("honest per-page memory ledger must satisfy all constraints");
 
     // A `ts=0` boundary write whose successor is the same address (its closing
     // read / first step access) — so the cross-row prev_value binding is live.
@@ -112,7 +112,7 @@ fn entering_boundary_write_forgery_rejected() {
     let honest = trace.original_trace[value].as_slice()[row];
     trace.original_trace[value].as_mut_slice()[row] = honest + BaseField::from(1u32);
 
-    let res = check_chip(&chip, &trace);
+    let res = check_unit(&unit, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a forged entering `ts=0` boundary-write byte (while its \
@@ -130,18 +130,18 @@ fn entering_boundary_write_forgery_rejected() {
 /// claimed exit RAM image, hence `final_root`, can lie).
 #[test]
 fn closing_read_exit_forgery_rejected() {
-    use vos_pvm_prover::chips::memory::Column;
+    use vos_pvm_prover::units::memory::Column;
 
     let run = paged_run();
-    let chip = MemoryChip;
-    let mut trace = traced(&chip, &run);
+    let unit = MemoryUnit;
+    let mut trace = traced(&unit, &run);
 
     let value = Column::Value.offset();
     let is_closing = Column::IsClosing.offset();
     let is_write = Column::IsWrite.offset();
     let is_pad = Column::IsPadding.offset();
 
-    check_chip(&chip, &trace).expect("honest per-page memory ledger must satisfy all constraints");
+    check_unit(&unit, &trace).expect("honest per-page memory ledger must satisfy all constraints");
 
     let row = find_row(&trace, |at| {
         at(is_pad) == BaseField::from(0u32)
@@ -152,7 +152,7 @@ fn closing_read_exit_forgery_rejected() {
     let honest = trace.original_trace[value].as_slice()[row];
     trace.original_trace[value].as_mut_slice()[row] = honest + BaseField::from(1u32);
 
-    let res = check_chip(&chip, &trace);
+    let res = check_unit(&unit, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a forged closing-read (exit image) byte was ACCEPTED — \
@@ -169,11 +169,11 @@ fn closing_read_exit_forgery_rejected() {
 /// = 0`) must REJECT (else a prover hides writes by not listing their page).
 #[test]
 fn omitted_touched_page_rejected() {
-    let chip = MemoryChip;
+    let unit = MemoryUnit;
 
     let run = paged_run();
-    let trace = traced(&chip, &run);
-    check_chip(&chip, &trace).expect("honest per-page memory ledger must satisfy all constraints");
+    let trace = traced(&unit, &run);
+    check_unit(&unit, &trace).expect("honest per-page memory ledger must satisfy all constraints");
 
     let mut run = paged_run();
     let dropped = run
@@ -190,8 +190,8 @@ fn omitted_touched_page_rejected() {
         "expected the store to list the above-zone test page as touched"
     );
 
-    let forged = traced(&chip, &run);
-    let res = check_chip(&chip, &forged);
+    let forged = traced(&unit, &run);
+    let res = check_unit(&unit, &forged);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a touched page omitted from the listed set was ACCEPTED — \
@@ -209,17 +209,17 @@ fn omitted_touched_page_rejected() {
 /// forges `final_root` over a subtree it never proved).
 #[test]
 fn merge_witness_after_tamper_rejected() {
-    use vos_pvm_prover::chips::memory_merkle::Column;
+    use vos_pvm_prover::units::memory_merkle::Column;
 
     let run = paged_run();
-    let chip = MemoryMerkleChip;
-    let mut trace = traced(&chip, &run);
+    let unit = MemoryMerkleUnit;
+    let mut trace = traced(&unit, &run);
 
     let is_real = Column::IsReal.offset();
     let is_wr = Column::IsWitnessRight.offset();
     let right_after = Column::RightAfter.offset();
 
-    check_chip(&chip, &trace).expect("honest merge schedule must satisfy all constraints");
+    check_unit(&unit, &trace).expect("honest merge schedule must satisfy all constraints");
 
     // Page 0 sits at index 0 (always the left child), so the combined subtree's
     // siblings are witnesses on the RIGHT.
@@ -230,7 +230,7 @@ fn merge_witness_after_tamper_rejected() {
     let honest = trace.original_trace[right_after].as_slice()[row];
     trace.original_trace[right_after].as_mut_slice()[row] = honest + BaseField::from(1u32);
 
-    let res = check_chip(&chip, &trace);
+    let res = check_unit(&unit, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a witness sibling's after-hash forged to differ from its \

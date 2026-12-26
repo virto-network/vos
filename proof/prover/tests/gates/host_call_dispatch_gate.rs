@@ -5,7 +5,7 @@
 //! A continued precompile row must expose the exact CPU selector
 //! whose lookup emits the matching handler record. A from-scratch prover must
 //! not be able to acknowledge a precompile Ecalli, clear or swap its exact
-//! selector, and omit the handler-chip row while retaining the sequential
+//! selector, and omit the handler-unit row while retaining the sequential
 //! continuation.
 
 use crate::forge::traced;
@@ -14,15 +14,15 @@ use stwo::core::fields::m31::BaseField;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm::{ExitReason, PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
-use vos_pvm_prover::chips::CpuChip;
-use vos_pvm_prover::chips::cpu::Column;
 use vos_pvm_prover::core::ecall::{
     ECALL_POSEIDON2, ECALL_WITNESS_INPUT, proof_precompile_dispatch_id,
 };
 use vos_pvm_prover::core::tracing::{ECALL_BLAKE2B_COMPRESS, TracingPvm};
 use vos_pvm_prover::framework_access::Relations;
-use vos_pvm_prover::harness::{AnyChip, AnyChipProver};
+use vos_pvm_prover::harness::{AnyUnit, AnyUnitProver};
 use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::units::CpuUnit;
+use vos_pvm_prover::units::cpu::Column;
 use vos_pvm_prover::{AirColumn, Run};
 
 const ARG0_ADDR: u64 = PVM_ZONE_SIZE as u64 + 0x1000;
@@ -98,13 +98,13 @@ fn poseidon2_run() -> Run {
     run
 }
 
-fn assert_cpu(chip: &CpuChip, trace: &ComponentTrace) -> Result<(), String> {
+fn assert_cpu(unit: &CpuUnit, trace: &ComponentTrace) -> Result<(), String> {
     let mut relations = Relations::default();
     let channel = &mut Blake2sM31Channel::default();
-    chip.draw_relations(&mut relations, channel.into());
-    let (interaction_trace, claimed_sum) = chip.generate_interaction_trace(trace, &relations);
+    unit.draw_relations(&mut relations, channel.into());
+    let (interaction_trace, claimed_sum) = unit.generate_interaction_trace(trace, &relations);
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        chip.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
+        unit.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
     }))
     .map_err(|panic| {
         panic
@@ -119,9 +119,9 @@ fn assert_cpu(chip: &CpuChip, trace: &ComponentTrace) -> Result<(), String> {
 fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
     for (selector_index, &(id, selector_column)) in PRECOMPILE_SELECTORS.iter().enumerate() {
         let run = traced_run(id);
-        let chip = CpuChip;
-        let trace = traced(&chip, &run);
-        assert_cpu(&chip, &trace)
+        let unit = CpuUnit;
+        let trace = traced(&unit, &run);
+        assert_cpu(&unit, &trace)
             .unwrap_or_else(|error| panic!("honest acknowledged Ecalli {id}: {error}"));
 
         let selector = selector_column.offset();
@@ -140,12 +140,12 @@ fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
             BaseField::from(1u32)
         );
 
-        // Exact audit forgery: clear the selector so CpuChip omits the
+        // Exact audit forgery: clear the selector so CpuUnit omits the
         // handler-call relation while retaining acknowledgment/continuation.
         let mut cleared = trace.clone();
         cleared.original_trace[selector].as_mut_slice()[row] = BaseField::from(0u32);
         assert!(
-            assert_cpu(&chip, &cleared).is_err(),
+            assert_cpu(&unit, &cleared).is_err(),
             "SOUNDNESS GAP: acknowledged Ecalli {id} accepted without its selector"
         );
 
@@ -159,7 +159,7 @@ fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
         swapped.original_trace[selector].as_mut_slice()[row] = BaseField::from(0u32);
         swapped.original_trace[wrong_selector].as_mut_slice()[row] = BaseField::from(1u32);
         assert!(
-            assert_cpu(&chip, &swapped).is_err(),
+            assert_cpu(&unit, &swapped).is_err(),
             "SOUNDNESS GAP: acknowledged Ecalli {id} accepted with a wrong selector"
         );
 
@@ -169,7 +169,7 @@ fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
         relation_free.original_trace[selector].as_mut_slice()[row] = BaseField::from(0u32);
         relation_free.original_trace[dispatch].as_mut_slice()[row] = BaseField::from(0u32);
         assert!(
-            assert_cpu(&chip, &relation_free).is_err(),
+            assert_cpu(&unit, &relation_free).is_err(),
             "SOUNDNESS GAP: acknowledged Ecalli {id} continued without any precompile relation"
         );
     }
@@ -181,9 +181,9 @@ fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
 #[test]
 fn non_ecalli_row_cannot_be_acknowledged() {
     let run = traced_run(ECALL_BLAKE2B_COMPRESS);
-    let chip = CpuChip;
-    let trace = traced(&chip, &run);
-    assert_cpu(&chip, &trace).expect("honest trace");
+    let unit = CpuUnit;
+    let trace = traced(&unit, &run);
+    assert_cpu(&unit, &trace).expect("honest trace");
 
     let opcode = Column::Opcode.offset();
     let rows = trace.original_trace[0].as_slice().len();
@@ -209,7 +209,7 @@ fn non_ecalli_row_cannot_be_acknowledged() {
         forged.original_trace[column.offset()].as_mut_slice()[trap_row] = BaseField::from(value);
     }
     assert!(
-        assert_cpu(&chip, &forged).is_err(),
+        assert_cpu(&unit, &forged).is_err(),
         "SOUNDNESS GAP: a trap row was accepted as an acknowledged precompile call"
     );
 }
@@ -238,7 +238,7 @@ fn acknowledged_blake_call_cannot_omit_handler_record() {
 }
 
 /// The Poseidon2 call's row without its handler record: the call served and
-/// acknowledged by the CPU on a node segment, the chip's row and its memory
+/// acknowledged by the CPU on a node segment, the unit's row and its memory
 /// accesses gone, is refused; the complete record proves.
 #[test]
 fn acknowledged_poseidon2_call_cannot_omit_handler_record() {

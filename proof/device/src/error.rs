@@ -1,7 +1,7 @@
 //! Why a device program is not made, a run of it not proved, or a proof of
 //! it refused. Every variant is value-free by construction, so any may be
 //! logged: none holds a value of a run, its witness, its trace or its
-//! proof. A program's own numbers (a format's, a chip's index and the log
+//! proof. A program's own numbers (a format's, a unit's index and the log
 //! size its public reference run needs) are not a run's; no witness path
 //! returns one.
 
@@ -12,14 +12,14 @@ pub enum Error {
     /// the app or the node must update.
     Format(u32),
     /// The program a release artifact names is not the one its kernel,
-    /// chips and log sizes make: another id.
+    /// units and log sizes make: another id.
     IdMismatch,
     /// The kernel is not a standard program, its code does not decode, or
     /// its layout's regions overlap.
     Layout,
-    /// The chips a release artifact names are not the ones the kernel's
+    /// The units a release artifact names are not the ones the kernel's
     /// code reaches.
-    Chips,
+    Units,
     /// The kernel's code names the BLAKE2b precompile, which no device
     /// kernel calls: its shape holds no BLAKE2b.
     Precompile,
@@ -36,25 +36,25 @@ pub enum Error {
     /// past the device format's CPU, or the reference program's past
     /// `REFERENCE_STEPS`.
     Steps,
-    /// The reference run does not trace over the device chips.
+    /// The reference run does not trace over the device units.
     Trace,
-    /// A log size more or fewer than the program's chips, or a table (the
-    /// code, the jump table, the data) larger than its chip's log size
+    /// A log size more or fewer than the program's units, or a table (the
+    /// code, the jump table, the data) larger than its unit's log size
     /// holds.
     Sizes,
-    /// Chip `chip` (its index in `DEVICE_ORDER`) under its floor.
-    Floor { chip: usize },
-    /// Chip `chip` (its index in `DEVICE_ORDER`) at log size `needs`,
+    /// Unit `unit` (its index in `DEVICE_ORDER`) under its floor.
+    Floor { unit: usize },
+    /// Unit `unit` (its index in `DEVICE_ORDER`) at log size `needs`,
     /// past the device format's ceiling (`DEVICE_MAX_LOG_SIZE`).
-    Ceiling { chip: usize, needs: u32 },
-    /// The format's masking does not fit the chips.
+    Ceiling { unit: usize, needs: u32 },
+    /// The format's masking does not fit the units.
     Masking,
     /// A run past the program's shape: a witness that does not fit it
-    /// (`proving.md` §8.3). Which chip, and by how much, depends on the
+    /// (`proving.md` §8.3). Which unit, and by how much, depends on the
     /// witness, and is not said.
     Fit,
     /// The run's trace breaks a constraint of the device AIR: a kernel the
-    /// chips do not prove as it ran, which no attempt passes.
+    /// units do not prove as it ran, which no attempt passes.
     Unsatisfied,
     /// The prover failed: Stwo refused otherwise, R1 refused every
     /// attempt's masks, or the operating system's randomness is
@@ -70,7 +70,7 @@ impl Error {
         match self {
             Self::IdMismatch
             | Self::Layout
-            | Self::Chips
+            | Self::Units
             | Self::Precompile
             | Self::Halt
             | Self::Arguments
@@ -94,22 +94,22 @@ impl core::fmt::Display for Error {
             Self::Format(number) => write!(f, "no device format {number} in this build"),
             Self::IdMismatch => f.write_str("the release's program id is not its program's"),
             Self::Layout => f.write_str("the kernel is not a standard program"),
-            Self::Chips => f.write_str("the chips are not the kernel's code's"),
+            Self::Units => f.write_str("the units are not the kernel's code's"),
             Self::Precompile => f.write_str("the kernel's code names the BLAKE2b precompile"),
             Self::Halt => f.write_str("the run does not halt within its gas"),
             Self::Arguments => f.write_str("the arguments are not the ones the run reads"),
             Self::Reference => f.write_str("the reference returns no arguments alone"),
             Self::Steps => f.write_str("the run is longer than its trace is held to"),
-            Self::Trace => f.write_str("the reference run does not trace over the device chips"),
-            Self::Sizes => f.write_str("a log size more or fewer than the chips"),
-            Self::Floor { chip } => write!(f, "chip {chip} under its floor"),
-            Self::Ceiling { chip, needs } => {
+            Self::Trace => f.write_str("the reference run does not trace over the device units"),
+            Self::Sizes => f.write_str("a log size more or fewer than the units"),
+            Self::Floor { unit } => write!(f, "unit {unit} under its floor"),
+            Self::Ceiling { unit, needs } => {
                 write!(
                     f,
-                    "chip {chip} at log size {needs}, past the device format's"
+                    "unit {unit} at log size {needs}, past the device format's"
                 )
             }
-            Self::Masking => f.write_str("the format's masking does not fit the chips"),
+            Self::Masking => f.write_str("the format's masking does not fit the units"),
             Self::Fit => f.write_str("the run does not fit the program's shape"),
             Self::Unsatisfied => f.write_str("the run breaks a constraint of the device AIR"),
             Self::Prove => f.write_str("the prover failed"),

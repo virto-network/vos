@@ -87,21 +87,21 @@ impl Program {
     }
 
     /// The program `release` names: its preprocessed tree committed from
-    /// the kernel at the artifact's chips and log sizes in its format, no
+    /// the kernel at the artifact's units and log sizes in its format, no
     /// reference run and no transpiler. Refused when this build proves no
-    /// such format, the chips are not the kernel's code's, a size is under
+    /// such format, the units are not the kernel's code's, a size is under
     /// its floor or past `DEVICE_MAX_LOG_SIZE`, or the program's id is not
     /// the artifact's.
     pub fn from_release(release: &Release) -> Result<Self, Error> {
         let format = crate::format(release.format).ok_or(Error::Format(release.format))?;
-        let program = Self::at(format, &release.kernel, release.chips, &release.log_sizes)?;
+        let program = Self::at(format, &release.kernel, release.units, &release.log_sizes)?;
         if program.id.0 != release.id {
             return Err(Error::IdMismatch);
         }
         Ok(program)
     }
 
-    /// The program of `kernel` under `format` at the chips `active` and the
+    /// The program of `kernel` under `format` at the units `active` and the
     /// log sizes `log_sizes`.
     fn at(format: &Format, kernel: &[u8], active: u32, log_sizes: &[u32]) -> Result<Self, Error> {
         let prover =
@@ -118,7 +118,7 @@ impl Program {
     }
 
     /// Whether the kernel's run on `arguments` fits the program's shape: it
-    /// runs to its halt, and needs no chip past its log size. A witness
+    /// runs to its halt, and needs no unit past its log size. A witness
     /// that does not fit fails to prove ([`Error::Fit`], `proving.md`
     /// §8.3).
     pub fn fits(&self, arguments: &[u8]) -> Result<(), Error> {
@@ -137,8 +137,8 @@ impl Program {
         Ok(())
     }
 
-    /// The chips, a device mask.
-    pub fn chips(&self) -> u32 {
+    /// The units, a device mask.
+    pub fn units(&self) -> u32 {
         self.program().active
     }
 
@@ -158,13 +158,13 @@ impl Program {
         &self.id
     }
 
-    /// The program as the verifier pins it: its chips, log sizes, layout
+    /// The program as the verifier pins it: its units, log sizes, layout
     /// and root.
     pub fn program(&self) -> &DeviceProgram<Hasher> {
         self.prover.program()
     }
 
-    /// Each chip's log size, in `DEVICE_ORDER`.
+    /// Each unit's log size, in `DEVICE_ORDER`.
     pub fn log_sizes(&self) -> &[u32] {
         &self.program().log_sizes
     }

@@ -1,14 +1,14 @@
 #![cfg(feature = "prover")]
 
-//! Negative AIR gates for the multiplication and division chips.
+//! Negative AIR gates for the multiplication and division units.
 //!
 //! Each gate is a whole proof: an execution whose destination register
 //! holds a forged value, carried through every later step so the register
-//! ledger agrees with it, proved by a prover that witnesses MulChip,
-//! DivRemChip and the CpuChip's division columns as an adversary would.
+//! ledger agrees with it, proved by a prover that witnesses MulUnit,
+//! DivRemUnit and the CpuUnit's division columns as an adversary would.
 //! The forged witness is written into the component traces between their
 //! generation and their commitment, and the proof goes to the verifier with
-//! the real chips. A gate passes when the forgery is refused, by the prover
+//! the real units. A gate passes when the forgery is refused, by the prover
 //! or by the verifier.
 
 use crate::common;
@@ -25,35 +25,35 @@ use stwo_constraint_framework::TraceLocationAllocator;
 use crate::forge::*;
 use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
-use vos_pvm_prover::chips::cpu::Column as Cpu;
-use vos_pvm_prover::chips::divrem::{self, Column as Div};
-use vos_pvm_prover::chips::mul::{self, Column as Mul};
 use vos_pvm_prover::counts::Counts;
 use vos_pvm_prover::framework_access::Relations;
-use vos_pvm_prover::harness::{AnyChip, AnyChipProver};
+use vos_pvm_prover::harness::{AnyUnit, AnyUnitProver};
 use vos_pvm_prover::pcs::ChannelRef;
 use vos_pvm_prover::trace::component::{ComponentTrace, Evaluations, InteractionTrace};
+use vos_pvm_prover::units::cpu::Column as Cpu;
+use vos_pvm_prover::units::divrem::{self, Column as Div};
+use vos_pvm_prover::units::mul::{self, Column as Mul};
 use vos_pvm_prover::{AirColumn, Run};
 
-// ── A chip whose trace the adversary rewrites ────────────────────────────
+// ── A unit whose trace the adversary rewrites ────────────────────────────
 
 type CountingPatch = Box<dyn Fn(&mut ComponentTrace, &mut Counts) + Send + Sync>;
 type ReadingPatch = Box<dyn Fn(&mut ComponentTrace) + Send + Sync>;
 
 enum Patch {
-    /// For a chip that counts what it looks up (the CpuChip): may rewrite
-    /// the entries and the counts the chips after it read.
+    /// For a unit that counts what it looks up (the CpuUnit): may rewrite
+    /// the entries and the counts the units after it read.
     Counting(CountingPatch),
     Reading(ReadingPatch),
 }
 
 /// `inner`, with its main trace rewritten by `patch` after generation.
 struct Forged {
-    inner: &'static dyn AnyChipProver,
+    inner: &'static dyn AnyUnitProver,
     patch: Patch,
 }
 
-impl AnyChip for Forged {
+impl AnyUnit for Forged {
     fn max_constraint_log_degree_bound(&self, log_size: u32) -> u32 {
         self.inner.max_constraint_log_degree_bound(log_size)
     }
@@ -78,7 +78,7 @@ impl AnyChip for Forged {
     }
 }
 
-impl AnyChipProver for Forged {
+impl AnyUnitProver for Forged {
     fn generate_preprocessed_trace(&self, log_size: u32, run: &Run) -> Evaluations {
         self.inner.generate_preprocessed_trace(log_size, run)
     }
@@ -91,7 +91,7 @@ impl AnyChipProver for Forged {
         let mut trace = self.inner.counting_trace(run, counts, min_log_size)?;
         match &self.patch {
             Patch::Counting(patch) => patch(&mut trace, counts),
-            Patch::Reading(_) => panic!("the chip counts"),
+            Patch::Reading(_) => panic!("the unit counts"),
         }
         Some(trace)
     }
@@ -104,7 +104,7 @@ impl AnyChipProver for Forged {
         let mut trace = self.inner.reading_trace(run, counts, min_log_size)?;
         match &self.patch {
             Patch::Reading(patch) => patch(&mut trace),
-            Patch::Counting(_) => panic!("the chip counts nothing"),
+            Patch::Counting(_) => panic!("the unit counts nothing"),
         }
         Some(trace)
     }
@@ -143,17 +143,17 @@ impl AnyChipProver for Forged {
     }
 }
 
-/// The AIR's chips in their canonical order.
-fn real_chips() -> Vec<&'static dyn AnyChipProver> {
+/// The AIR's units in their canonical order.
+fn real_units() -> Vec<&'static dyn AnyUnitProver> {
     vos_pvm_prover::all_components().to_vec()
 }
 
-const CPU: usize = vos_pvm_prover::chip_idx::CPU;
-const MUL: usize = vos_pvm_prover::chip_idx::MUL;
-const DIVREM: usize = vos_pvm_prover::chip_idx::DIVREM;
+const CPU: usize = vos_pvm_prover::unit_idx::CPU;
+const MUL: usize = vos_pvm_prover::unit_idx::MUL;
+const DIVREM: usize = vos_pvm_prover::unit_idx::DIVREM;
 
-/// Prove `steps` with the chips at the given indices replaced by forged
-/// ones, and verify the proof with the real chips. `Ok` means the forgery
+/// Prove `steps` with the units at the given indices replaced by forged
+/// ones, and verify the proof with the real units. `Ok` means the forgery
 /// was accepted.
 fn prove_forged(
     steps: Vec<vos_pvm_prover::core::step::PvmStep>,
@@ -163,16 +163,16 @@ fn prove_forged(
 ) -> Result<(), String> {
     let mut run = Run::new(steps, code.to_vec(), bitmask.to_vec());
     vos_pvm_prover::prepare_run(&mut run);
-    let real = real_chips();
+    let real = real_units();
     let mut provers = real.clone();
     for (index, patch) in forged {
-        let chip: &'static Forged = Box::leak(Box::new(Forged {
+        let unit: &'static Forged = Box::leak(Box::new(Forged {
             inner: real[index],
             patch,
         }));
-        provers[index] = chip;
+        provers[index] = unit;
     }
-    let provers: &'static [&'static dyn AnyChipProver] = Box::leak(provers.into());
+    let provers: &'static [&'static dyn AnyUnitProver] = Box::leak(provers.into());
     let proved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         vos_pvm_prover::prove_with_explicit_components(&mut run, provers)
     }));
@@ -181,7 +181,7 @@ fn prove_forged(
         Ok(Err(e)) => return Err(format!("prover refused: {e:?}")),
         Err(_) => return Err("prover panicked".into()),
     };
-    let verifiers: Vec<&dyn AnyChip> = real.iter().map(|c| *c as &dyn AnyChip).collect();
+    let verifiers: Vec<&dyn AnyUnit> = real.iter().map(|c| *c as &dyn AnyUnit).collect();
     vos_pvm_prover::verify_with_explicit_components(proof, &run, &verifiers, &real)
         .map_err(|e| format!("verifier refused: {e:?}"))
 }
@@ -263,7 +263,7 @@ fn inv256() -> BaseField {
 
 // ── The adversary's division witness ─────────────────────────────────────
 
-/// Rewrite the first CpuChip row's quotient and remainder, with every
+/// Rewrite the first CpuUnit row's quotient and remainder, with every
 /// column derived from them: the remainder's zero test, and the sign pins
 /// with their nibble lookups' multiplicities.
 fn forge_cpu_quotient(trace: &mut ComponentTrace, counts: &mut Counts, q: u64, r: u64) {
@@ -331,7 +331,7 @@ fn compare_chain(x: [u8; 8], y: [u8; 8]) -> ([u8; 8], [u8; 8]) {
 /// The DivRem entry for the quotient `q` and remainder `r`: its internal
 /// witness — the chains' bytes and carries over the integers, as the honest
 /// filler computes them — optionally with another high half or remainder
-/// magnitude, the Range256 multiplicities moved with the values the chip
+/// magnitude, the Range256 multiplicities moved with the values the unit
 /// emits, so every byte-valued emission balances.
 fn rewitness_entry(
     counts: &mut Counts,
@@ -367,7 +367,7 @@ fn rewitness_entry(
     counts.divrem_entries[0] = e;
 }
 
-/// The MulChip entry's low product taken from the forged result, with the
+/// The MulUnit entry's low product taken from the forged result, with the
 /// Range256 multiplicities moved to match.
 fn forge_mul_entry(_: &mut ComponentTrace, counts: &mut Counts) {
     let e = &mut counts.mul_entries[0];
@@ -382,7 +382,7 @@ fn forge_mul_entry(_: &mut ComponentTrace, counts: &mut Counts) {
     }
 }
 
-/// Solve DivRemChip's 64-bit schoolbook carries in M31 for the row's
+/// Solve DivRemUnit's 64-bit schoolbook carries in M31 for the row's
 /// quotient, remainder and high half, whatever they are.
 fn solve_schoolbook_in_m31(trace: &mut ComponentTrace) {
     let q = bytes(trace, Div::DivQuotient, 8);
@@ -442,7 +442,7 @@ fn reading(patch: impl Fn(&mut ComponentTrace) + Send + Sync + 'static) -> Patch
     Patch::Reading(Box::new(patch))
 }
 
-// ── MulChip ──────────────────────────────────────────────────────────────
+// ── MulUnit ──────────────────────────────────────────────────────────────
 
 /// Take the forged result as the low product and solve the 64-bit
 /// schoolbook carries in M31.
@@ -492,7 +492,7 @@ fn shlo_l64_carries_solved_in_m31_refused() {
     ));
 }
 
-// ── DivRemChip ───────────────────────────────────────────────────────────
+// ── DivRemUnit ───────────────────────────────────────────────────────────
 
 /// G3-2: 100 / 7 proven as 13, the remainder honest (2), the schoolbook's
 /// carries solved in M31 against a zero high half.
@@ -539,7 +539,7 @@ fn divu64_quotient_top_bits_refused() {
 
 /// `1025 >> 1` proven as the product's two words' sum, `512 + 2^63`, a
 /// rotation's: the row claims its amount is 0 (`ShiftZero`, and a zero
-/// inverse, so `ShiftZero = 1 − compl·inv` holds), so MulChip takes the low
+/// inverse, so `ShiftZero = 1 − compl·inv` holds), so MulUnit takes the low
 /// word too and its constraints hold. The complement, 63, is not 0:
 /// `ShiftZero · compl = 0` refuses it.
 #[test]
@@ -721,7 +721,7 @@ fn shar_r32_sign_dropped_refused() {
 }
 
 /// `-1024 >> 3` (arithmetic) proven as the logical shift with `is_shar_r`
-/// cleared on the CpuChip row and in DivRemChip's: both chips then agree
+/// cleared on the CpuUnit row and in DivRemUnit's: both units then agree
 /// on a logical shift, and only the flag's place in the instruction's
 /// committed flag byte (byte 0, bit 3, through the byte-to-bits table)
 /// refuses it.
@@ -882,7 +882,7 @@ fn divs32_honest_remainder_through_the_harness_proves() {
     .expect("the honest remainder proves");
 }
 
-/// The harness itself: an honest execution through the forging chips
+/// The harness itself: an honest execution through the forging units
 /// with no rewrite proves and verifies.
 #[test]
 fn honest_execution_through_the_harness_proves() {

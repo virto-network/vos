@@ -1,16 +1,16 @@
-//! What the chips ask of one another as they fill their traces.
+//! What the units ask of one another as they fill their traces.
 
 use std::collections::HashMap;
 
 use crate::run::Run;
 
 /// How often each row of a lookup table is asked for, and the rows the
-/// arithmetic chips are to prove: what some chips record as they fill their
+/// arithmetic units are to prove: what some units record as they fill their
 /// traces (`Fill::Counting`), and the others fill theirs from
 /// (`Fill::Reading`).
 ///
-/// An arithmetic chip's own lookups are counted by the CPU's fill too, as it
-/// records the row the chip is to prove.
+/// An arithmetic unit's own lookups are counted by the CPU's fill too, as it
+/// records the row the unit is to prove.
 pub struct Counts {
     /// The byte range table, by byte.
     pub range256: Vec<u32>,
@@ -32,13 +32,13 @@ pub struct Counts {
     /// The dispatches through the jump table, by its index: `addr / 2 - 1`
     /// where `addr = (regs[reg_a] + imm) mod 2^32`.
     pub jump_table: Vec<u32>,
-    /// The products MulChip proves, each as the CPU's row holds it.
+    /// The products MulUnit proves, each as the CPU's row holds it.
     pub mul_entries: Vec<MulEntry>,
-    /// The bitwise operations BitwiseChip proves.
+    /// The bitwise operations BitwiseUnit proves.
     pub bitwise_entries: Vec<BitwiseEntry>,
-    /// The comparisons, and the branches', CompareChip proves.
+    /// The comparisons, and the branches', CompareUnit proves.
     pub compare_entries: Vec<CompareEntry>,
-    /// The divisions, remainders and arithmetic right shifts DivRemChip
+    /// The divisions, remainders and arithmetic right shifts DivRemUnit
     /// proves.
     pub divrem_entries: Vec<DivRemEntry>,
 }
@@ -96,8 +96,8 @@ impl Counts {
     }
 }
 
-/// Single divrem-row witness for DivRemChip: the DivRemLookup tuple's
-/// fields and the chip's internal chains (see `chips::divrem::witness`).
+/// Single divrem-row witness for DivRemUnit: the DivRemLookup tuple's
+/// fields and the unit's internal chains (see `units::divrem::witness`).
 #[derive(Clone, Debug)]
 pub struct DivRemEntry {
     pub val_b: u64,
@@ -121,7 +121,7 @@ pub struct DivRemEntry {
     /// on every row.
     pub div_cmp_diff: [u8; 8],
     pub div_cmp_carry: [u8; 8],
-    /// The 4 sign bits CpuChip pins and flows through the tuple.
+    /// The 4 sign bits CpuUnit pins and flows through the tuple.
     pub sign_bit_b: u8,
     pub sign_bit_d: u8,
     pub sign_bit_q: u8,
@@ -174,7 +174,7 @@ pub struct MulEntry {
     pub result: u64,
     pub mul_high: u64,
     /// Schoolbook low/high outputs (separate from `result`,
-    /// which differs per variant — see CpuChip's result-binding logic
+    /// which differs per variant — see CpuUnit's result-binding logic
     /// for non-rotate Mul64 / RotL64 / MulUpper variants).
     pub unsigned_product_low: u64,
     pub unsigned_product_hi: u64,

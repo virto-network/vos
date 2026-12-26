@@ -18,7 +18,7 @@ use crate::pcs::PcsStack;
 use crate::trace::eval::{INTERACTION_TRACE_IDX, ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX};
 
 /// One active component's OODS mask, sliced from a real proof's `sampled_values`
-/// for the recursion verifier-AIR — the chip's columns in read order, ready
+/// for the recursion verifier-AIR — the unit's columns in read order, ready
 /// to drive the auto-witnessing evaluator. `mask[interaction][column][offset]`;
 /// the preprocessed tree (`mask[0]`) is the FULL column set, indexed through
 /// `preproc_indices` (stwo's preprocessed remap).
@@ -33,7 +33,7 @@ pub struct ComponentOodsMask {
 /// inputs the recursion verifier-AIR re-evaluates the inner composition against,
 /// plus the proof's own `composition_oods_eval` (the DEEP-ALI ground truth).
 pub struct OodsReconstruction {
-    /// `(chip_idx, log_size, claimed_sum)` per active component, in
+    /// `(unit_idx, log_size, claimed_sum)` per active component, in
     /// `BASE_COMPONENTS` order.
     pub comps: alloc::vec::Vec<(usize, u32, SecureField)>,
     /// Per-active-component OODS mask, sliced from the proof's `sampled_values`.
@@ -185,7 +185,7 @@ fn reconstruct_oods_on<MC: PcsStack>(proof: &Proof) -> OodsReconstruction {
 /// The verifier-side state the recursion seams build through the transcript
 /// prefix ([`super::transcript_prefix`]).
 struct RecursionVerifyContext {
-    components: alloc::vec::Vec<&'static dyn crate::framework::AnyChip>,
+    components: alloc::vec::Vec<&'static dyn crate::framework::AnyUnit>,
     active_indices: alloc::vec::Vec<usize>,
     log_sizes: TreeVec<alloc::vec::Vec<u32>>,
     relations: Relations,
@@ -218,14 +218,14 @@ fn recursion_verify_prefix<MC: PcsStack>(
     );
 
     // Select components by the PROOF's component_mask: a canonical proof
-    // forces every chip (padding inactive ones), so a run's natural
+    // forces every unit (padding inactive ones), so a run's natural
     // active set would not match the proof's trace layout.
-    let active_indices: alloc::vec::Vec<usize> = (0..crate::chip_idx::COUNT)
+    let active_indices: alloc::vec::Vec<usize> = (0..crate::unit_idx::COUNT)
         .filter(|&i| proof.component_mask & (1 << i) != 0)
         .collect();
-    let components: alloc::vec::Vec<&'static dyn crate::framework::AnyChip> = active_indices
+    let components: alloc::vec::Vec<&'static dyn crate::framework::AnyUnit> = active_indices
         .iter()
-        .map(|&i| crate::BASE_COMPONENTS[i] as &dyn crate::framework::AnyChip)
+        .map(|&i| crate::BASE_COMPONENTS[i] as &dyn crate::framework::AnyUnit)
         .collect();
     let log_sizes = super::committed_log_sizes(&components, &proof.log_sizes);
     let prefix = super::transcript_prefix::<MC>(
@@ -250,7 +250,7 @@ fn recursion_verify_prefix<MC: PcsStack>(
 
 /// The full Fiat-Shamir transcript of a real segment proof's
 /// verification, recorded as an ordered Poseidon2 permutation sequence — the
-/// ground truth the native-recursion verifier-AIR's in-AIR `ChannelChip` replay
+/// ground truth the native-recursion verifier-AIR's in-AIR `ChannelUnit` replay
 /// reproduces row-for-row, and the source of every channel-derived challenge
 /// (composition `random_coeff`, OODS point, DEEP `random_coeff`, per-FRI-layer
 /// fold alphas, query positions) the downstream consumers latch.
@@ -277,8 +277,8 @@ pub struct RecursionTranscript {
 ///
 /// Pairs with [`reconstruct_oods_for_recursion`] (same prefix, returns the OODS
 /// masks + scalars). Panics if the proof fails to verify (recursion harness assumes a valid proof).
-/// A test seam (`chip-isolated`).
-#[cfg(feature = "chip-isolated")]
+/// A test seam (`unit-isolated`).
+#[cfg(feature = "unit-isolated")]
 pub fn record_canonical_transcript(proof: &Proof) -> RecursionTranscript {
     use alloc::rc::Rc;
     use core::cell::RefCell;
@@ -676,7 +676,7 @@ pub struct SampleLayout {
 
 /// An active component's place in the trees.
 pub struct ComponentLayout {
-    pub chip: usize,
+    pub unit: usize,
     pub log_size: u32,
     pub main_columns: core::ops::Range<usize>,
     pub interaction_columns: core::ops::Range<usize>,
@@ -693,13 +693,13 @@ pub fn sample_layout(
 ) -> SampleLayout {
     use stwo_constraint_framework::TraceLocationAllocator;
 
-    let active: alloc::vec::Vec<usize> = (0..crate::chip_idx::COUNT)
+    let active: alloc::vec::Vec<usize> = (0..crate::unit_idx::COUNT)
         .filter(|&i| component_mask & (1 << i) != 0)
         .collect();
     assert_eq!(active.len(), log_sizes.len(), "one log size a component");
-    let components: alloc::vec::Vec<&'static dyn crate::framework::AnyChip> = active
+    let components: alloc::vec::Vec<&'static dyn crate::framework::AnyUnit> = active
         .iter()
-        .map(|&i| crate::BASE_COMPONENTS[i] as &dyn crate::framework::AnyChip)
+        .map(|&i| crate::BASE_COMPONENTS[i] as &dyn crate::framework::AnyUnit)
         .collect();
     let mut lookup = Relations::default();
     let mut channel = crate::poseidon2::Poseidon2M31Channel::default();
@@ -723,23 +723,23 @@ pub fn sample_layout(
     let security_shape = crate::framework_access::air_layout(config, &components_ref, &committed)
         .expect("an AIR layout")
         .security_shape(&components_ref);
-    let chips: alloc::vec::Vec<(usize, u32)> = active
+    let units: alloc::vec::Vec<(usize, u32)> = active
         .iter()
         .copied()
         .zip(log_sizes.iter().copied())
         .collect();
-    sample_layout_of(config, &components_ref, &chips, &committed, security_shape)
+    sample_layout_of(config, &components_ref, &units, &committed, security_shape)
 }
 
 /// The [`SampleLayout`] of any AIR's proof under `config`: its verifier's
-/// `components`, each named by its `(chip, log size)` in `chips`, committing
+/// `components`, each named by its `(unit, log size)` in `units`, committing
 /// the column log sizes `committed` (preprocessed, main, interaction), its
 /// security counted at `security_shape`. The components' masks at the
 /// identity point give each sample point's offset from the OODS point.
 pub fn sample_layout_of(
     config: &stwo::core::pcs::PcsConfig,
     components: &[&dyn Component],
-    chips: &[(usize, u32)],
+    units: &[(usize, u32)],
     committed: &TreeVec<alloc::vec::Vec<u32>>,
     security_shape: crate::security::SecurityShape,
 ) -> SampleLayout {
@@ -750,7 +750,7 @@ pub fn sample_layout_of(
     use stwo::core::pcs::utils::try_get_lifting_log_size;
     use stwo::core::verifier::COMPOSITION_LOG_SPLIT;
 
-    assert_eq!(components.len(), chips.len(), "a chip a component");
+    assert_eq!(components.len(), units.len(), "a unit a component");
     let all = Components {
         components: components.to_vec(),
         n_preprocessed_columns: committed[PREPROCESSED_TRACE_IDX].len(),
@@ -800,13 +800,13 @@ pub fn sample_layout_of(
     let (mut main, mut interaction) = (0, 0);
     let components = components
         .iter()
-        .zip(chips)
-        .map(|(component, &(chip, log_size))| {
+        .zip(units)
+        .map(|(component, &(unit, log_size))| {
             let sizes = component.trace_log_degree_bounds();
             let n_main = sizes[ORIGINAL_TRACE_IDX].len();
             let n_interaction = sizes[INTERACTION_TRACE_IDX].len();
             let layout = ComponentLayout {
-                chip,
+                unit,
                 log_size,
                 main_columns: main..main + n_main,
                 interaction_columns: interaction..interaction + n_interaction,

@@ -43,7 +43,7 @@ pub fn check_continuity(proofs: &[Proof]) -> Result<(), stwo::core::verifier::Ve
     }
 }
 
-/// Refuses claimed sums that do not cancel: some chip enters a relation
+/// Refuses claimed sums that do not cancel: some unit enters a relation
 /// more often than the others leave it.
 pub(crate) fn check_balance(
     claimed_sums: &[SecureField],
@@ -81,7 +81,7 @@ pub const MAX_EXTENDED_LOG_SIZE: u32 = 30;
 /// recommitment work; the segment format uses 2.
 pub const MAX_RECOMMIT_LOG_BLOWUP: u32 = 4;
 /// Protocol cap for a component's unextended trace, and every verifier's
-/// default cap. At 24 each chip's main trace has 2^24 ≈ 16M rows: well
+/// default cap. At 24 each unit's main trace has 2^24 ≈ 16M rows: well
 /// above the largest trace a kernel's run produces and well below the size
 /// where verification's CPU and memory become onerous.
 pub const MAX_PROOF_LOG_SIZE: u32 = 24;
@@ -100,7 +100,7 @@ pub struct SegmentState {
     pub timestamp: u64,
     pub registers: [u64; 13],
     /// Page-Merkle root of the RAM image AT THIS boundary:
-    /// bound in-circuit by the boundary multiproof + `MemoryRootBoundaryChip`,
+    /// bound in-circuit by the boundary multiproof + `MemoryRootBoundaryUnit`,
     /// so cross-segment continuity (`final_state == next.initial_state`)
     /// genuinely forces memory continuity.  A segment binds `initial_state
     /// .memory_root` (entering image) and `final_state.memory_root` (exit
@@ -121,16 +121,16 @@ pub struct Proof {
     pub claimed_sums: Vec<SecureField>,
     pub log_sizes: Vec<u32>,
     pub num_components: usize,
-    /// Bit i set ⇔ chip i in BASE_COMPONENTS was active for
+    /// Bit i set ⇔ unit i in BASE_COMPONENTS was active for
     /// this proof.  Allows the standalone verifier (no Run) to
-    /// reconstruct the exact active-chip selection the prover used.
-    /// `0` reads as every chip: a chip-isolated proof's, which only
+    /// reconstruct the exact active-unit selection the prover used.
+    /// `0` reads as every unit: a unit-isolated proof's, which only
     /// `verify_with_explicit_components` takes.
     pub component_mask: u32,
     pub pcs_config: PcsConfig,
     /// State at segment start. pc/timestamp, registers, and `memory_root`
     /// are bound to the committed boundary columns (boundary-binding check):
-    /// pc/ts pinned to the trace via CpuChip chaining, registers via
+    /// pc/ts pinned to the trace via CpuUnit chaining, registers via
     /// register-ledger read-consistency, `memory_root` via the in-AIR
     /// page-Merkle trie.
     pub initial_state: SegmentState,

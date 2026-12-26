@@ -270,7 +270,7 @@ fn touched_pages_match_ledger_and_segment_multiproof_round_trips() {
     );
 
     // The pages are the ledger's: every page an access touches.
-    let ledger_pages: BTreeSet<u32> = crate::chips::memory::access_entries(&run)
+    let ledger_pages: BTreeSet<u32> = crate::units::memory::access_entries(&run)
         .iter()
         .map(|e| e.address / PAGE_SIZE as u32)
         .collect();
@@ -286,7 +286,7 @@ fn touched_pages_match_ledger_and_segment_multiproof_round_trips() {
     assert_eq!(mp.root_after, image_root(&exiting));
 }
 
-fn replay(call: &crate::chips::Blake2bCall) -> [u64; 8] {
+fn replay(call: &crate::units::Blake2bCall) -> [u64; 8] {
     blake2b_compress(&call.h, &call.m, call.t, call.f)
 }
 
@@ -381,7 +381,7 @@ fn boundary_calls_reproduce_all_multiproof_hashes() {
     // The produced list DEDUPLICATES the raw consumptions: unique calls,
     // multiplicities aggregating every raw occurrence, nothing dropped.
     let (calls, mults) = boundary_blake2b_calls(&mp, &entering, &exiting);
-    let key = |c: &crate::chips::Blake2bCall| (c.h, c.m, c.t, c.f);
+    let key = |c: &crate::units::Blake2bCall| (c.h, c.m, c.t, c.f);
     assert_eq!(calls.len(), mults.len());
     assert_eq!(mults.iter().map(|&m| m as usize).sum::<usize>(), raw.len());
     let uniq: BTreeSet<_> = calls.iter().map(key).collect();
@@ -400,17 +400,17 @@ fn boundary_calls_reproduce_all_multiproof_hashes() {
     }
 }
 
-/// The dedup soundness story, in fraction space: the boundary chip
-/// produces Σ mult/denom(unique compression) and the page/merge chips
+/// The dedup soundness story, in fraction space: the boundary unit
+/// produces Σ mult/denom(unique compression) and the page/merge units
 /// consume Σ 1/denom(consumption) — these must cancel, and a single
 /// off-by-one multiplicity must imbalance them.  `EmitMult`'s value is
-/// deliberately unconstrained in the chip (the RangeMultiplicity256
+/// deliberately unconstrained in the unit (the RangeMultiplicity256
 /// pattern); this cross-side sum is exactly what pins it in a proof.
 #[test]
 fn dedup_multiplicities_balance_in_fraction_space() {
-    use crate::chips::Blake2bBoundaryChip;
-    use crate::harness::AnyChip;
+    use crate::harness::AnyUnit;
     use crate::lookups::{Blake2bCompressionLookupElements, Relations};
+    use crate::units::Blake2bBoundaryUnit;
     use stwo::core::channel::Blake2sM31Channel;
     use stwo::core::fields::FieldExpOps;
     use stwo::core::fields::m31::BaseField;
@@ -438,11 +438,11 @@ fn dedup_multiplicities_balance_in_fraction_space() {
 
     let mut all = Relations::default();
     let channel = &mut Blake2sM31Channel::default();
-    Blake2bBoundaryChip.draw_relations(&mut all, channel.into());
+    Blake2bBoundaryUnit.draw_relations(&mut all, channel.into());
     let el: &Blake2bCompressionLookupElements = all.as_ref();
     // (h_in[64] ‖ m[128] ‖ t[8] ‖ f[1] ‖ h_out[64]) as byte limbs — the
     // tuple shape both producer and consumers emit.
-    let inv_denom = |c: &crate::chips::Blake2bCall| -> SecureField {
+    let inv_denom = |c: &crate::units::Blake2bCall| -> SecureField {
         let mut v: Vec<BaseField> = Vec::with_capacity(265);
         for w in c.h {
             v.extend(w.to_le_bytes().map(|b| BaseField::from(b as u32)));

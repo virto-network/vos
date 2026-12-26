@@ -1,5 +1,5 @@
 //! The device format, 47, counted on the device shape's masked reference,
-//! its built set with every chip a device program may hold, the full CPU
+//! its built set with every unit a device program may hold, the full CPU
 //! among them, at the most rows a device program takes.
 
 use stwo::core::air::Component;
@@ -9,17 +9,17 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::quotients::deep_values_of_column;
 use stwo_constraint_framework::InfoEvaluator;
 use vos_pvm_device::masked::{device_floors, device_reveals};
-use vos_pvm_prover::device::{DEVICE_ALL, DEVICE_MAX_LOG_SIZE, DeviceShape, device_chips_of_mask};
+use vos_pvm_prover::device::{DEVICE_ALL, DEVICE_MAX_LOG_SIZE, DeviceShape, device_units_of_mask};
 use vos_pvm_prover::format::{DEVICE_PROOF, DEVICE_REFERENCE, FormatParams, lookup};
 use vos_pvm_prover::framework_access::MAX_RELATION_WIDTH;
-use vos_pvm_prover::masked::{DeviceComponents, drive_masked_device_chip};
+use vos_pvm_prover::masked::{DeviceComponents, drive_masked_device_unit};
 use vos_pvm_prover::security::{SecurityShape, proven_count, security_bits};
 use vos_pvm_recursion_air::masking::{
     BlindRelation, MaskedComponent, MaskedComponents, air_log_size, committed_log_sizes,
     composition_log_degree_bound, sample_points,
 };
 
-/// The device set's masked shape with every chip at `2^log_size` rows, as
+/// The device set's masked shape with every unit at `2^log_size` rows, as
 /// its reference counts it: its trees' levels, its sample points' DEEP
 /// values, its constraints, every fraction a masked row evaluates (the
 /// blinding's among them) and the widest relation.
@@ -27,12 +27,12 @@ fn device_shape(log_size: u32) -> SecurityShape {
     shape_of(DEVICE_ALL.into(), log_size)
 }
 
-/// The masked shape of the device set `set_shape`: every chip it may hold
+/// The masked shape of the device set `set_shape`: every unit it may hold
 /// and its CPU.
 fn shape_of(set_shape: DeviceShape, log_size: u32) -> SecurityShape {
     let pins = DEVICE_PROOF.masking.unwrap();
-    let chips: Vec<usize> = device_chips_of_mask(DEVICE_ALL).collect();
-    let set = DeviceComponents::layout(set_shape, &vec![log_size; chips.len()]).unwrap();
+    let units: Vec<usize> = device_units_of_mask(DEVICE_ALL).collect();
+    let set = DeviceComponents::layout(set_shape, &vec![log_size; units.len()]).unwrap();
     let trees = committed_log_sizes(&set, &pins).unwrap();
     let points = sample_points(&set, CirclePoint::<SecureField>::get_point(1), &pins).unwrap();
     let columns = points.iter().flatten();
@@ -52,12 +52,12 @@ fn shape_of(set_shape: DeviceShape, log_size: u32) -> SecurityShape {
     let channel = &mut Blake2sM31Channel::default();
     let relations = DeviceComponents::draw_relations(set_shape, channel);
     let blind = BlindRelation::draw(channel);
-    let fractions: u64 = chips
+    let fractions: u64 = units
         .iter()
-        .map(|&chip| {
-            let info = drive_masked_device_chip(
+        .map(|&unit| {
+            let info = drive_masked_device_unit(
                 set_shape,
-                chip,
+                unit,
                 log_size,
                 &relations,
                 &blind,
@@ -87,14 +87,14 @@ fn shape_of(set_shape: DeviceShape, log_size: u32) -> SecurityShape {
 
 /// The lifted tree binds a column to its size only by the periodicity
 /// value of a column sampled at two points (`SECURITY.md`, "Masking"):
-/// every committed column of the device set, every chip a device program
+/// every committed column of the device set, every unit a device program
 /// may hold, is sampled at one or two points, but the preprocessed columns
-/// no chip reads and the salts, at none.
+/// no unit reads and the salts, at none.
 #[test]
 fn every_device_column_is_sampled_at_one_or_two_points() {
     let pins = DEVICE_PROOF.masking.unwrap();
-    let chips = device_chips_of_mask(DEVICE_ALL).count();
-    let set = DeviceComponents::layout(DEVICE_ALL.into(), &vec![10; chips]).unwrap();
+    let units = device_units_of_mask(DEVICE_ALL).count();
+    let set = DeviceComponents::layout(DEVICE_ALL.into(), &vec![10; units]).unwrap();
     let points = sample_points(&set, CirclePoint::<SecureField>::get_point(1), &pins).unwrap();
     assert!(points[0].iter().all(|column| column.len() <= 1));
     for tree in 1..4 {
@@ -133,7 +133,7 @@ fn the_device_reference_shape_is_the_built_sets() {
 }
 
 /// The per-program CPU's cut only raises the count: the test kernel's
-/// cut CPU, every other chip at the reference's size, counts no fewer bits
+/// cut CPU, every other unit at the reference's size, counts no fewer bits
 /// than the full CPU there.
 #[test]
 fn the_reference_bounds_the_per_program_cpu() {
@@ -144,28 +144,28 @@ fn the_reference_bounds_the_per_program_cpu() {
         .run
         .expand();
     let cut = DeviceShape {
-        cpu: vos_pvm_prover::chips::CpuColumns::of_code(&code.code, &code.bitmask),
+        cpu: vos_pvm_prover::units::CpuColumns::of_code(&code.code, &code.bitmask),
         ..DEVICE_ALL.into()
     };
-    assert_ne!(cut.cpu, vos_pvm_prover::chips::CpuColumns::ALL);
+    assert_ne!(cut.cpu, vos_pvm_prover::units::CpuColumns::ALL);
     let count = proven_count(&DEVICE_PROOF.params, &shape_of(cut, DEVICE_MAX_LOG_SIZE)).unwrap();
     assert!(count >= reference, "{count} against {reference}");
 }
 
 /// The masking's condition (`proving.md` §5, how large `h` must be) on
-/// every chip of the device set, at its floor and at the most rows a
+/// every unit of the device set, at its floor and at the most rows a
 /// program takes: each reads two offsets at most, so a masked column
 /// reveals at most `4·2 + 47·3 = 149` rows, within `h = 256` (107 spare),
 /// though not twice within it; and the floor, 2^10 rows, is `4h`.
 #[test]
-fn every_device_chip_reveals_at_most_its_h() {
+fn every_device_unit_reveals_at_most_its_h() {
     let format = DEVICE_PROOF;
     let h = 1usize << format.masking.unwrap().log_mask_rows;
     assert_eq!(h, 256);
-    let chips = device_chips_of_mask(DEVICE_ALL).count();
+    let units = device_units_of_mask(DEVICE_ALL).count();
     for log_size in [10, DEVICE_MAX_LOG_SIZE] {
-        let reveals = device_reveals(&format, DEVICE_ALL.into(), &vec![log_size; chips]).unwrap();
-        assert_eq!(reveals.len(), chips);
+        let reveals = device_reveals(&format, DEVICE_ALL.into(), &vec![log_size; units]).unwrap();
+        assert_eq!(reveals.len(), units);
         for (reveal, log_mask_rows) in reveals {
             assert_eq!((reveal.offsets, reveal.rows), (2, 149), "2^{log_size}");
             assert_eq!(1usize << log_mask_rows, h);
@@ -176,7 +176,7 @@ fn every_device_chip_reveals_at_most_its_h() {
     assert!(floors.iter().all(|&floor| floor == 10), "{floors:?}");
 }
 
-/// A format whose `h` is below the rows a chip reveals has no floors, so
+/// A format whose `h` is below the rows a unit reveals has no floors, so
 /// the install refuses it before any proof, where R1 would refuse every
 /// transcript: `h = 128` against 149 rows at 47 queries, and `h = 256`
 /// against `8 + 3·83 = 257` at 83 queries; 82 queries (254 rows) fit.

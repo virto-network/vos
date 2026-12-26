@@ -1240,8 +1240,8 @@ statement change a circuit change, a re-pin and a new fixture. It is
 retired [E1]; every device statement is a device kernel, the stock
 kernels proving auth and owner. Kept: the recursion AIR's `p2` and `qm31`
 (the folds and the wrap use them), the Poseidon2-M31 compression `0x402`
-and its chip, the credential chip and its tree, `H_io`, and the device
-format with its chips. The light node links the zkVM and its masking
+and its AIR unit, the credential chip and its tree, `H_io`, and the device
+format with its AIR units. The light node links the zkVM and its masking
 without the recursion's leaves, folds and wrap (§7.1).
 
 **The price of one path:** a sign-in costs about 3.5× the retired proof in

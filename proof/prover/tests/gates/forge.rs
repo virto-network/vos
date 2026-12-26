@@ -1,11 +1,11 @@
-//! What the gates share: a forgery's child process, a chip's constraint
+//! What the gates share: a forgery's child process, a unit's constraint
 //! check, and a trace's rows as stored (bit-reversed).
 
 use stwo::core::fields::m31::BaseField;
 #[cfg(feature = "debug-internals")]
 use {
     stwo::core::channel::Blake2sM31Channel, vos_pvm_prover::Run, vos_pvm_prover::counts::Counts,
-    vos_pvm_prover::framework_access::Relations, vos_pvm_prover::harness::AnyChipProver,
+    vos_pvm_prover::framework_access::Relations, vos_pvm_prover::harness::AnyUnitProver,
     vos_pvm_prover::trace::component::ComponentTrace,
 };
 
@@ -45,39 +45,39 @@ pub fn in_child(module: &str, test: &str) -> bool {
     false
 }
 
-/// `chip`'s trace of `run` with no other chip's before it: what it reads of
+/// `unit`'s trace of `run` with no other unit's before it: what it reads of
 /// the others' counts is zero.
 #[cfg(feature = "debug-internals")]
-pub fn traced<C: AnyChipProver>(chip: &C, run: &Run) -> ComponentTrace {
-    chip.trace(run, &mut Counts::of(run))
+pub fn traced<C: AnyUnitProver>(unit: &C, run: &Run) -> ComponentTrace {
+    unit.trace(run, &mut Counts::of(run))
 }
 
-/// Every one of `chips`' traces of `run`, one after another.
+/// Every one of `units`' traces of `run`, one after another.
 #[cfg(feature = "debug-internals")]
-pub fn traced_all(chips: &[&dyn AnyChipProver], run: &Run) -> Vec<ComponentTrace> {
+pub fn traced_all(units: &[&dyn AnyUnitProver], run: &Run) -> Vec<ComponentTrace> {
     let mut counts = Counts::of(run);
-    let traces = chips.iter().map(|chip| chip.trace(run, &mut counts));
+    let traces = units.iter().map(|unit| unit.trace(run, &mut counts));
     traces.collect()
 }
 
-/// `chip`'s constraints over `trace`: a panic on a violation. What it looks
-/// up is checked against the other chips' ([`accepts`]).
+/// `unit`'s constraints over `trace`: a panic on a violation. What it looks
+/// up is checked against the other units' ([`accepts`]).
 #[cfg(feature = "debug-internals")]
-pub fn assert_chip<C: AnyChipProver + ?Sized>(chip: &C, trace: &ComponentTrace) {
+pub fn assert_unit<C: AnyUnitProver + ?Sized>(unit: &C, trace: &ComponentTrace) {
     let mut relations = Relations::default();
     let channel = &mut Blake2sM31Channel::default();
-    chip.draw_relations(&mut relations, channel.into());
-    let (interaction_trace, claimed_sum) = chip.generate_interaction_trace(trace, &relations);
-    chip.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
+    unit.draw_relations(&mut relations, channel.into());
+    let (interaction_trace, claimed_sum) = unit.generate_interaction_trace(trace, &relations);
+    unit.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
 }
 
-/// [`assert_chip`], its violation returned as the panic's message.
+/// [`assert_unit`], its violation returned as the panic's message.
 #[cfg(feature = "debug-internals")]
-pub fn check_chip<C: AnyChipProver + ?Sized>(
-    chip: &C,
+pub fn check_unit<C: AnyUnitProver + ?Sized>(
+    unit: &C,
     trace: &ComponentTrace,
 ) -> Result<(), String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| assert_chip(chip, trace))).map_err(
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| assert_unit(unit, trace))).map_err(
         |panic| {
             panic
                 .downcast_ref::<String>()
@@ -134,10 +134,10 @@ pub fn find_row(
         .expect("no row matched the search predicate")
 }
 
-/// Whether every chip's constraints hold on `traces`, a panic where one
+/// Whether every unit's constraints hold on `traces`, a panic where one
 /// does not, and the logup sums of the whole trace balance.
 #[cfg(feature = "debug-internals")]
-pub fn accepts(components: &[&dyn AnyChipProver], traces: &[ComponentTrace]) -> bool {
+pub fn accepts(components: &[&dyn AnyUnitProver], traces: &[ComponentTrace]) -> bool {
     use num_traits::Zero;
     let mut relations = Relations::default();
     let channel = &mut Blake2sM31Channel::default();

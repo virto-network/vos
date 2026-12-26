@@ -38,7 +38,7 @@ kept on the repository's `android-apps` branch.
 
 ## 2. What the design rests on
 
-- **A raw segment is too wide to verify on chain:** 26 AIR chips, about
+- **A raw segment is too wide to verify on chain:** 26 AIR units, about
   8,000 columns, and verify gas is linear in columns; the best segment
   verify measured on a JAM host took 1.17B gas, every projected lever
   stacked 0.45–0.7B. A small final proof verifies in about 60M (§3.5).
@@ -50,7 +50,7 @@ kept on the repository's `android-apps` branch.
   6.2–6.5 s on the phone [measured, 2026-10-25]; the device profile drops
   the boundary (§8).
 - **Standard signatures in a proof are not post-quantum** and cost about
-  8–10M cells even with dedicated AIR chips [model]; hash credentials come
+  8–10M cells even with dedicated AIR units [model]; hash credentials come
   first (§8).
 
 ## 3. The layers
@@ -78,7 +78,7 @@ DEEP samples, 55): 458 columns, degree ≤ 3 with paired logup, no lookup
 tables and so no row floor. A circuit is its preprocessed wiring, its hash
 the preprocessed root. The in-AIR verifier (the Poseidon2-M31 channel,
 Merkle paths, FRI, the OODS check, the logup sums) verifies our AIR's
-conventions natively. The gate compiler turns each AIR chip's
+conventions natively. The gate compiler turns each AIR unit's
 `add_constraints` into gates through the recording evaluator; no
 constraint is written by hand, and equivalence tests check constraint and
 gate agree on random points. A fold verifies two proofs of its own shape
@@ -119,20 +119,20 @@ and the fold converges at once (§3.4).
 - **No gas in the AIR:** a proof states the run's steps; gas is the host's
   meter and an out-of-gas exit is never proven. Columns and next-row masks
   no constraint reads are dropped (each costs every leaf its samples).
-- **One chip set, two shapes:** the node's segments (format 41) and the
-  device profile (47, §8) share one chip set and one CPU; the node shape
+- **One unit set, two shapes:** the node's segments (format 41) and the
+  device profile (47, §8) share one unit set and one CPU; the node shape
   keeps the page-Merkle boundary, the device's replaces it. The node shape
-  takes an AIR chip only while every kernel leaf fits the fold's padded
+  takes an AIR unit only while every kernel leaf fits the fold's padded
   shape (§3.4). It holds:
   - **the Poseidon2 call `0x402`** (dispatch 102, §8's `C`): the CPU's
-    `IsP2Ecall` row hands `(ts, φ7, φ8)` to the Poseidon2 AIR chip (a
+    `IsP2Ecall` row hands `(ts, φ7, φ8)` to the Poseidon2 AIR unit (a
     permutation a row, 64 bytes read and 32 written through the memory
     ledger, each input word range-checked below p), optional, index 2 of
-    the 26 (`SEGMENT_CHIPS`). A kernel holding it takes the classes (12,
+    the 26 (`SEGMENT_UNITS`). A kernel holding it takes the classes (12,
     8), (15, 8) and (12, 17) (at 24 pages its leaf would pass 2^17 `qm31`
     rows), others 24 pages. A step touching more pages than the largest
     class has no proof (`SegmentError::Shape`);
-  - **two cuts:** the memory chip's seven zero-pinned `MemByteActiveMonoH`
+  - **two cuts:** the memory unit's seven zero-pinned `MemByteActiveMonoH`
     columns dropped, and logical right shifts multiplied through MUL by
     `2^((width − n) mod width)`, so such a kernel holds no DIVREM: the
     window kernel −5.75% (8,001 → 7,600 columns) [measured, 2026-10-31].
@@ -173,9 +173,9 @@ and the fold converges at once (§3.4).
   So the shape per kernel is load-bearing: at derive time each kernel's
   leaf rows are computed exactly from its shape (`vos_pvm_compiler::leaf`,
   the in-AIR verifier's DEEP plan included), and a kernel over the padded
-  shape is refused. AIR chips at the largest log size sit at the lifting
+  shape is refused. AIR units at the largest log size sit at the lifting
   height and push samples from `h8` into `qm31` rows (the window kernel's
-  chips at one size take 155.5k `qm31` rows, its derived classes 102k
+  units at one size take 155.5k `qm31` rows, its derived classes 102k
   [measured]).
 
 ### 3.4 Fold nodes
@@ -202,7 +202,7 @@ and the fold converges at once (§3.4).
   told apart by the preprocessed root, a witness. The shape is fixed:
   changing it moves the fold-circuit hash and every venue's pin (§6).
   - The window kernel's leaf under format 41 is 55,455 / 99,485 / 44,040
-    rows, 15% of `p2` spare; with the Poseidon2 AIR chip beside BLAKE2b's,
+    rows, 15% of `p2` spare; with the Poseidon2 AIR unit beside BLAKE2b's,
     59,145 / 105,859 / 47,240 at (12, 17) [measured]; every test chip's
     kernel within 63,637 / 111,167 / 51,520 [model].
   - Levers if a count passes 2^16: fewer queries with more PoW (a new
@@ -349,11 +349,11 @@ heuristic), so post-quantum readiness rests on the conjectured count.
 - **Why segments take 40 queries and PoW 24:** a leaf's `p2` rows grow
   with the segment's width times its queries; at 44 the window kernel's
   leaf would need 64,717 of 65,536 rows, at 40 it leaves 9.5% [model]. On
-  41's reference (every AIR chip at 2^20 rows) 40 queries at PoW 24 count
+  41's reference (every AIR unit at 2^20 rows) 40 queries at PoW 24 count
   62.81; 44 at PoW 20 count 62.74. A segment's PoW 24 grinds in 0.43 s on
   average on 8 threads (95th percentile 1.44 s) [measured].
 - **The device parameters** (47), the least queries clearing 62 / 100 on
-  the masked device reference (every AIR chip a device program may hold at
+  the masked device reference (every AIR unit a device program may hold at
   2^17 rows) [model], measured on four x86 cores [2026-10-31] and the
   phone's grind [2026-11-01]:
 
@@ -386,11 +386,11 @@ heuristic), so post-quantum readiness rests on the conjectured count.
 ## 5. Masking
 
 **Where:** the final wrap (39) and device proofs (47); generic over the
-component set and the channel. Each device AIR chip's blinding fraction
+component set and the channel. Each device AIR unit's blinding fraction
 joins its last batch of fractions (`vos_pvm_prover::masked`), so masking
-adds no column and no degree; DeviceIoChip's public claimed sum stays
+adds no column and no degree; DeviceIoUnit's public claimed sum stays
 unblinded; fixed tables pad by repeating entries with no multiplicity;
-every AIR chip pads to four times its `h`. Node segment, leaf and fold
+every AIR unit pads to four times its `h`. Node segment, leaf and fold
 proofs stay unmasked in the prover role. Device proofs serve
 authorizations a space re-checks at ingress, never settlement.
 
@@ -434,7 +434,7 @@ argument:* a factor two (Plonky3's hiding PCS) only makes retries rarer,
 and whether R1 passes depends on Fiat–Shamir outputs over salted, masked
 commitments, witness-independent in the random-oracle model.
 
-**At format 47** every device AIR chip reads its previous row and none a
+**At format 47** every device AIR unit reads its previous row and none a
 third, so `|O| = 2` and a column reveals at most `8 + 3·47 = 149` rows at
 any log size: **`h = 256` holds with 107 spare**, every floor 2^10 rows.
 R1 measured 149 on the auth kernel's transcripts, accepting each at the
@@ -442,10 +442,10 @@ first attempt, and a leakage gate (128 proofs, 121,099 hypotheses) refused
 none [measured]. `|O| = 5` (302 rows) or more than 82 queries would break
 it; R1 then refuses every transcript, so such a shape fails to prove,
 never proves leaky, and `device_floors` refuses the format at install.
-`mask_rows` sizes each AIR chip's `h` from its own offsets up to the
+`mask_rows` sizes each AIR unit's `h` from its own offsets up to the
 format's cap.
 
-**Cost:** on the segment AIR chips ×2.1–2.2 in time and peak memory, the
+**Cost:** on the segment AIR units ×2.1–2.2 in time and peak memory, the
 proof ×1.12–1.30 [measured]: every column at `2N`, the composition at
 `4N` (held there by 36 cubic gates), every tree a level higher. On the
 wrap no re-LDE (a test pins that (c) lifts no constraint past the
@@ -679,18 +679,18 @@ alone, so a read links to no client key.
 ### 8.2 The device profile
 
 The general zkVM on phones (`vos_pvm_prover::device`, `vos_pvm_device`):
-one segment with no page-Merkle boundary over the shared chip set (§3.2),
-the CPU cut to the program's columns, and AIR chips of its own: the word
-ledger (WordMemoryChip; DeviceWordMemoryChip, a word's first touch with
-its region's permission and its closing read; DataWordTableChip),
-DeviceBoundaryChip (entry registers as constants, the halt's blinded) and
-DeviceIoChip (φ9..12 to the io-hash). It binds code (program memory,
+one segment with no page-Merkle boundary over the shared unit set (§3.2),
+the CPU cut to the program's columns, and AIR units of its own: the word
+ledger (WordMemoryUnit; DeviceWordMemoryUnit, a word's first touch with
+its region's permission and its closing read; DataWordTableUnit),
+DeviceBoundaryUnit (entry registers as constants, the halt's blinded) and
+DeviceIoUnit (φ9..12 to the io-hash). It binds code (program memory,
 preprocessed); first touches (`ts = 0`: the data region from a
 preprocessed table, stack and heap zero, elsewhere refused, as the live
 PVM traps); arguments (`0x401`); read-only pages (a preprocessed
 permission table); the output (the io-hash alone: entry and halt pc are
-constants, other halt registers hidden, φ9..12 bound by DeviceIoChip's
-one public claimed sum); and masking (`h = 256`, every AIR chip at least
+constants, other halt registers hidden, φ9..12 bound by DeviceIoUnit's
+one public claimed sum); and masking (`h = 256`, every AIR unit at least
 2^10 rows, §5).
 
 **The per-program CPU:** the full CPU AIR with the columns the program's
@@ -703,7 +703,7 @@ transcript header. On the stock kernels 781 → 539 columns [measured].
 **The word ledger:** a row an 8-byte word at one `(timestamp,
 is_write)`, its eight lanes consuming the producers' byte tuples
 unchanged (an access across a word's end is two rows). A word's group
-starts and ends with a word tuple only DeviceWordMemoryChip produces,
+starts and ends with a word tuple only DeviceWordMemoryUnit produces,
 from 29 address bits, so a group is one aligned word; padding lies past
 the real rows, the last row padding (`IsLast · (1 − IsPadding) = 0`).
 *Why 8 bytes:* the CPU's accesses are 75% aligned 8-byte loads and stores
@@ -712,7 +712,7 @@ auth ledger takes 2^14 rows a byte, 2^11 a word. Kernels are built with
 `unaligned-scalar-mem`.
 
 **The device io-hash `H_io`** is over `C`, not BLAKE2b: BLAKE2b's AIR
-chip (3,136 columns) and its AND table were 48% of a device shape's
+unit (3,136 columns) and its AND table were 48% of a device shape's
 columns; without them a proof took ×0.40 the time, ×0.39 the peak and
 ×0.54 the bytes [measured, the phone, 2026-10-31].
 - **The bytes `E`** are what `compute_io_hash` hashes after its domain;
@@ -751,8 +751,8 @@ columns; without them a proof took ×0.40 the time, ×0.39 the peak and
 ### 8.3 The device program and what a proof authorizes
 
 **The device program** is what a device proof is verified against,
-computed from the kernel alone, never from a request: its AIR chips those
-the code reaches (`device_chips_of_code`); its log sizes those a public
+computed from the kernel alone, never from a request: its AIR units those
+the code reaches (`device_units_of_code`); its log sizes those a public
 reference run needs, between the masking's floor and
 `DEVICE_MAX_LOG_SIZE` (2^17, which install, prover and verifier enforce);
 its preprocessed root committing code, data table, regions, permissions
@@ -769,7 +769,7 @@ every node computes one program
 from the installed release, and a release build the same
 (`Program::from_release`; `light-node.md` §4.4). Its id is BLAKE2b-256 of
 `"vos/device/program/v1"`, the format's number and parameters, the AIR
-chips, the log sizes and the root, each mixed into the transcript too.
+units, the log sizes and the root, each mixed into the transcript too.
 The leader computes it at install, which fails for a kernel whose
 reference run does not fit the format's shape; a replica computes it once
 when first needed. A guard admits its kernel's release and, until its
@@ -781,7 +781,7 @@ under the guard the method carries. Ingress verifies the proof against the
 device program of the installed kernel the guard names, runs a stock
 kernel's checks (`identity-and-authority.md` §5), and logs the claim for
 the chip kernel's handler at apply. The trace is witness-independent: the
-prover pads every AIR chip to the program's log sizes.
+prover pads every AIR unit to the program's log sizes.
 
 **Bytes and verify:** masked (c), the Blake2s-M31 channel, at most 1.5
 MiB, the canonical postcard encoding alone. Verified on one x86 thread in
@@ -791,7 +791,7 @@ refuses a changed root or another claim's proof in 0.017 ms at the
 median, against 11–27 ms after the decode [measured, 2026-11-06;
 `node/SECURITY.md`].
 
-**The Poseidon2 host call:** the AIR chip has about 1,060 columns a row;
+**The Poseidon2 host call:** the AIR unit has about 1,060 columns a row;
 at its 2^10-row floor a device kernel's 43 calls cost the floor. The VOS
 host serves `0x402` natively at 3,000 gas: a compression takes 1,925
 cycles against BLAKE2b's about 410, about 2,800 at BLAKE2b's gas a cycle
@@ -840,7 +840,7 @@ A fold costs the inner proof's columns times its queries, so every lever
 that narrows the inner proof makes folds cheaper. Not taken: the CPU split
 by opcode family (a 4-way split widens the CPU by 499 columns for 1–8% of
 a segment's cells [model], and would pass the leaf's 2^16 `p2` rows with
-the Poseidon2 AIR chip).
+the Poseidon2 AIR unit).
 
 ## 10. What holds each risk
 
@@ -849,7 +849,7 @@ Beyond the tests named in each section:
 | risk | held by |
 |---|---|
 | signed multiplicities in the wiring | the `Context`'s static checks; the wiring argument's audit (`recursion-air.md` §1.1) |
-| the gate compiler or the recursion AIR admits a forgery | equivalence tests on every AIR chip; tamper tests; the recursion AIR's forgery gates |
+| the gate compiler or the recursion AIR admits a forgery | equivalence tests on every AIR unit; tamper tests; the recursion AIR's forgery gates |
 | the multi-step FRI path or the Blake2b channel is unsound | the fork's review and tamper tests before a format admits them |
 | masking leaks, or breaks the nodes' proofs | soundness and leakage gates (two witnesses at equal public values); unmasked proofs byte for byte unchanged |
 | a device proof's shape leaks its witness | the trace padded to a public reference run's sizes; branch-free kernels; a test of two path shapes under one program |
@@ -861,9 +861,9 @@ Beyond the tests named in each section:
 
 Each is argued where it governs: our own narrow recursion AIR (§3.1);
 device proofs verified at ingress, not folded (§3); hash credentials
-before signature AIR chips, on one proving path (§2, §8); Poseidon2-M31
+before signature AIR units, on one proving path (§2, §8); Poseidon2-M31
 inside, Blake2b-256 outside (§3.2, §3.5); arguments through a
-witness-input precompile and one chip set for node and device (§3.2);
+witness-input precompile and one unit set for node and device (§3.2);
 runtime format selection with lossless encodings (§3.6, A.3);
 interaction PoW on every proof with logup, 248-bit salts (§4); one padded
 fold shape (§3.4); reads at the last anchored cut, venue time between
@@ -877,30 +877,30 @@ the node (§6); an external audit before value rides on a proof (§4).
 **A.1 The transcript.** The in-AIR verifier replays the native verifier's
 (`verify_on` in `proof/prover/src/standalone.rs`, through
 `vos_pvm_prover::proof::replay_prefix`, then Stwo's `verify`), in order:
-1. the domain, format and PCS configuration, each AIR chip's log size
+1. the domain, format and PCS configuration, each AIR unit's log size
    (constants of a leaf circuit);
 2. the preprocessed root (a constant), the main trace root;
 3. the boundary states (the 13 registers in and out, pc and ts in and
    out, the memory roots in and out) as one run of bytes;
 4. the interaction PoW nonce, before any logup challenge;
-5. the relation challenges, each active AIR chip in `BASE_COMPONENTS`
+5. the relation challenges, each active AIR unit in `BASE_COMPONENTS`
    order drawing its relations once at first use; the claimed sums; the
    interaction root;
 6. the composition coefficient and root, the OODS point, all sampled
    values in one mix, the DEEP coefficient, each FRI layer's root and
    coefficient, the last layer, the PoW nonce, the queries.
 
-The boundary chips' claimed sums are recomputed from the boundary states
+The boundary units' claimed sums are recomputed from the boundary states
 (`check_boundary_claimed_sums`, `proof/prover/src/boundary_binding.rs`)
 as public logup terms; a transcript-equality test checks the native and
 in-AIR channels draw alike. The in-AIR verifier handles a challenge pair
 per relation, next-row reads (CPU, BLAKE2B, BLAKE2B_BOUNDARY, MEMORY,
-MEMORY_PAGE, REGISTER_MEMORY) and AIR chips finalizing one fraction a
+MEMORY_PAGE, REGISTER_MEMORY) and AIR units finalizing one fraction a
 column.
 
 **A.3 Encodings and the node output.**
 - **Boundary states** enter the transcript and the state digest in the
-  boundary chips' byte-limb form, one M31 a byte (a register or ts 8 LE
+  boundary units' byte-limb form, one M31 a byte (a register or ts 8 LE
   bytes, pc 4, a memory root 32): 296 bytes binding the exact tuples the
   public logup terms use, before any challenge.
 - **Range checks kept local:** the leaf range-checks exactly the 32 bytes

@@ -49,12 +49,12 @@ impl Verifier {
     /// release's id, which hashes them all. What a build without the
     /// `prover` feature, ingress's, verifies with. Refused when this build
     /// verifies no such format, the kernel's layout is not a device's, the
-    /// chips are not a device mask or the CPU's words name no column, a log
+    /// units are not a device mask or the CPU's words name no column, a log
     /// size is under its floor or past the format's ceiling, or the id is
     /// not the release's.
     pub fn of_release(
         release: &super::Release,
-        cpu: [u64; vos_pvm_prover::chips::CPU_COLUMN_WORDS],
+        cpu: [u64; vos_pvm_prover::units::CPU_COLUMN_WORDS],
         circuit: [u8; 32],
     ) -> Result<Self, super::Error> {
         use super::Error;
@@ -62,12 +62,12 @@ impl Verifier {
         let layout = vos_pvm_prover::device::DeviceLayout::of_program(&release.kernel)
             .filter(|layout| layout.is_disjoint())
             .ok_or(Error::Layout)?;
-        if !vos_pvm_prover::device::is_device_mask(release.chips) {
-            return Err(Error::Chips);
+        if !vos_pvm_prover::device::is_device_mask(release.units) {
+            return Err(Error::Units);
         }
         let program = DeviceProgram {
-            active: release.chips,
-            cpu: vos_pvm_prover::chips::CpuColumns::from_words(cpu).ok_or(Error::Chips)?,
+            active: release.units,
+            cpu: vos_pvm_prover::units::CpuColumns::from_words(cpu).ok_or(Error::Units)?,
             log_sizes: release.log_sizes.clone(),
             layout,
             circuit: Blake2sHash(circuit),
@@ -86,7 +86,7 @@ impl Verifier {
     }
 
     /// Its CPU's column words, which [`Verifier::of_release`] takes.
-    pub fn cpu(&self) -> [u64; vos_pvm_prover::chips::CPU_COLUMN_WORDS] {
+    pub fn cpu(&self) -> [u64; vos_pvm_prover::units::CPU_COLUMN_WORDS] {
         self.program.cpu.words()
     }
 
@@ -201,7 +201,7 @@ impl DeviceProgramId {
     /// format's number, its parameters (log blowup, queries, PoW, fold
     /// step, log last layer, interaction PoW, `log h`, the DEEP batching's
     /// tag, 0 powers and 1 affine), its channel's tag, its masking's salt
-    /// and `R` column counts, the chips, the count of log sizes and each,
+    /// and `R` column counts, the units, the count of log sizes and each,
     /// when the CPU is cut its column words (eight little-endian bytes
     /// each), the word ledger's tag (eight little-endian bytes,
     /// `DEVICE_WORD_MEMORY_TAG`), and the preprocessed root, every other
@@ -244,7 +244,7 @@ impl DeviceProgramId {
         {
             hash.update(word.to_le_bytes());
         }
-        if program.cpu != vos_pvm_prover::chips::CpuColumns::ALL {
+        if program.cpu != vos_pvm_prover::units::CpuColumns::ALL {
             for word in program.cpu.words() {
                 hash.update(word.to_le_bytes());
             }

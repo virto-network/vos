@@ -6,7 +6,7 @@
 
 use std::sync::OnceLock;
 
-use crate::every_chip;
+use crate::every_unit;
 
 use stwo::core::fields::m31::BaseField;
 use stwo::core::proof::StarkProof;
@@ -19,7 +19,7 @@ use vos_pvm_prover::pcs::PcsStack;
 use vos_pvm_prover::poseidon2::{P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use vos_pvm_prover::security::SecurityBits;
 use vos_pvm_prover::standalone::{proof_security_bits, verify_standalone};
-use vos_pvm_prover::{Proof, Run, SegmentError, chip_idx, prove_shaped};
+use vos_pvm_prover::{Proof, Run, SegmentError, prove_shaped, unit_idx};
 
 /// Six chained Add64s and a trap: seven steps over 4 MiB of memory.
 fn run() -> Run {
@@ -112,15 +112,15 @@ fn every_admitted_format_round_trips() {
 /// of a run no shape has refused: what the first try counted is not in it.
 #[test]
 fn a_run_refused_at_one_shape_proves_at_the_next() {
-    let shape = every_chip::shape_of(run());
+    let shape = every_unit::shape_of(run());
     let mut small = shape.clone();
-    small.log_sizes[chip_idx::MEMORY] -= 1;
+    small.log_sizes[unit_idx::MEMORY] -= 1;
     let prove = |run: &mut Run, shape| prove_shaped(run, shape, &format::SEGMENT);
 
     let mut refused = run();
     match prove(&mut refused, &small) {
         Err(SegmentError::Shape {
-            chip: chip_idx::MEMORY,
+            unit: unit_idx::MEMORY,
             overflow: true,
         }) => {}
         Err(error) => panic!("refused for another reason: {error}"),
@@ -253,13 +253,13 @@ fn the_bit_counts_are_counted_at_the_proofs_shape() {
     assert!(segment.proven >= format::SEGMENT.floor.proven);
 }
 
-/// A segment over every chip proves under `format::SEGMENT` and verifies; a
+/// A segment over every unit proves under `format::SEGMENT` and verifies; a
 /// main root with one limb changed is refused, and a non-canonical limb is
 /// refused without a panic.
 #[test]
-fn a_segment_over_every_chip_proves_under_the_poseidon2_format() {
-    let proof = every_chip::prove_every_chip(run, &format::SEGMENT);
-    assert_eq!(proof.num_components, vos_pvm_prover::chip_idx::COUNT);
+fn a_segment_over_every_unit_proves_under_the_poseidon2_format() {
+    let proof = every_unit::prove_every_unit(run, &format::SEGMENT);
+    assert_eq!(proof.num_components, vos_pvm_prover::unit_idx::COUNT);
     let commitment = proof.preprocessed_commitment().unwrap();
     verify_standalone(proof.clone(), commitment).expect("verifies");
 

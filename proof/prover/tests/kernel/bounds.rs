@@ -5,11 +5,11 @@
 use vos_abi::ids::{MethodId, ProgramHash};
 use vos_abi::records::Kernel;
 use vos_pvm_compiler::assembler::{Assembler, Reg};
-use vos_pvm_prover::chip_idx;
 use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::kernel::{KernelTraceError, trace_kernel, trace_kernel_within};
 use vos_pvm_prover::segment::{SegmentCursor, segment_bounds_budgeted};
 use vos_pvm_prover::shape::KernelShape;
+use vos_pvm_prover::unit_idx;
 use vos_pvm_prover::{
     MAX_RUN_STEPS, SEGMENT_GAS, SegmentError, max_segments, plan_kernel, prove_kernel, prove_shaped,
 };
@@ -185,7 +185,7 @@ fn far_apart_rewritten_pages_pass_over_both_eight_page_classes() {
     assert!(matches!(
         traced,
         Err(SegmentError::Shape {
-            chip: chip_idx::BLAKE2B_BOUNDARY,
+            unit: unit_idx::BLAKE2B_BOUNDARY,
             overflow: true
         })
     ));

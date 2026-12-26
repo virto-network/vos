@@ -131,7 +131,7 @@ pub fn small_format(channel: ChannelKind, log_mask_rows: u32, n_queries: usize) 
     }
 }
 
-/// The small format R1 passes: `h = 64`, every chip at 2^8 rows at least.
+/// The small format R1 passes: `h = 64`, every unit at 2^8 rows at least.
 pub fn format() -> Format {
     small_format(ChannelKind::Poseidon2M31, 6, 4)
 }

@@ -2,7 +2,7 @@ use alloc::sync::Arc;
 
 use crate::core::step::{CompactStep, NUM_REGS, PvmStep};
 
-/// What the chips fill their traces from: a run's steps, its program and
+/// What the units fill their traces from: a run's steps, its program and
 /// its memory. What they ask of one another as they fill is apart
 /// ([`Counts`](crate::counts::Counts)).
 ///
@@ -22,7 +22,7 @@ pub struct Run<S = PvmStep> {
     /// Bitmask for instruction validation.
     pub bitmask: Arc<[u8]>,
     /// Initial memory state (flat_mem from the PVM interpreter).
-    /// The MemoryChip injects synthetic writes at timestamp 0 for addresses
+    /// The MemoryUnit injects synthetic writes at timestamp 0 for addresses
     /// that are read without a prior write.
     pub initial_memory: Vec<u8>,
     /// Canonical sorted non-zero pages for a sparse 32-bit memory image.
@@ -30,57 +30,57 @@ pub struct Run<S = PvmStep> {
     /// ([`crate::kernel`]) takes this form, so the high stack and argument
     /// pages never imply a dense 4 GiB allocation.
     pub sparse_initial_memory: Option<crate::SparseMemoryImage>,
-    /// Blake2b compression calls to prove via the Blake2bChip.
-    pub blake2b_calls: Vec<crate::chips::blake2b::Blake2bCall>,
+    /// Blake2b compression calls to prove via the Blake2bUnit.
+    pub blake2b_calls: Vec<crate::units::blake2b::Blake2bCall>,
     /// Per-byte memory operations for each blake2b ECALL (reads for h, m;
-    /// writes for output).  MemoryChip ingests these into the ledger so the
-    /// Blake2bChip memory-consumer lookups balance.
+    /// writes for output).  MemoryUnit ingests these into the ledger so the
+    /// Blake2bUnit memory-consumer lookups balance.
     pub blake2b_mem_ops: Vec<crate::core::tracing::Blake2bMemOp>,
     /// The Poseidon2 calls served (`core::ecall::ECALL_POSEIDON2`), which
-    /// `Poseidon2Chip` proves and the memory ledger records.
+    /// `Poseidon2Unit` proves and the memory ledger records.
     pub poseidon2_ops: Vec<crate::core::tracing::Poseidon2Op>,
     /// Synthetic blake2b compressions for the in-AIR memory-page Merkle
-    /// boundary multiproof, proven by `Blake2bBoundaryChip`.  Unlike
+    /// boundary multiproof, proven by `Blake2bBoundaryUnit`.  Unlike
     /// `blake2b_calls` these hash page images (leaves) and node pairs, with
     /// no memory-ledger binding.  Built on the prove path from
     /// `page_merkle::boundary_blake2b_calls`, DEDUPLICATED — each unique
     /// compression appears once, with its in-circuit consumption count in
     /// the parallel `merkle_blake2b_mults`.
-    pub merkle_blake2b_calls: Vec<crate::chips::blake2b::Blake2bCall>,
+    pub merkle_blake2b_calls: Vec<crate::units::blake2b::Blake2bCall>,
     /// Logup multiplicity per entry of `merkle_blake2b_calls` (parallel,
-    /// 1:1) — the `EmitMult` value the boundary chip fills at that
+    /// 1:1) — the `EmitMult` value the boundary unit fills at that
     /// compression's row 95.  A missing entry (hand-built runs)
     /// defaults to 1.
     pub merkle_blake2b_mults: Vec<u32>,
     /// Initial register state at the start of the traced execution.  Seeds
-    /// the RegisterMemoryBoundaryChip producers at ts=0 and surfaces in the
+    /// the RegisterMemoryBoundaryUnit producers at ts=0 and surfaces in the
     /// public SegmentState boundary.  Default all-zero; callers that care
     /// (ECALL tests, program entry points with non-zero regs) override via
     /// with_initial_regs or direct assignment.
     pub initial_regs: [u64; NUM_REGS],
     /// Final register state at the end of the traced execution.  Seeds
-    /// the RegisterMemoryClosingChip producers at `closing_ts =
+    /// the RegisterMemoryClosingUnit producers at `closing_ts =
     /// last_step.timestamp + 1` and surfaces as `proof.final_state.
     /// registers`.  Populated by `prove()` from `last_step.regs_after`
     /// before component trace generation; callers that drive the prover
-    /// directly (chip-isolated tests) must set this themselves —
-    /// otherwise the closing chip claims all zeros and the
+    /// directly (unit-isolated tests) must set this themselves —
+    /// otherwise the closing unit claims all zeros and the
     /// register-memory ledger's read-consistency constraint will
     /// reject any non-zero final value.
     pub final_regs: [u64; NUM_REGS],
-    /// Gate for the closing chip's rows, the register-memory ledger's
+    /// Gate for the closing unit's rows, the register-memory ledger's
     /// synthetic closing reads and the `final_regs` backfill; the
     /// boundary states join the transcript on every proof whatever it
     /// says.  Set to `true` by the
     /// default `prove()` path because `BASE_COMPONENTS` includes
-    /// `RegisterMemoryClosingChip`; left `false` by chip-isolated
+    /// `RegisterMemoryClosingUnit`; left `false` by unit-isolated
     /// harnesses that pass an explicit component slice without the
-    /// closing chip — those would otherwise add unbalanced synthetic
+    /// closing unit — those would otherwise add unbalanced synthetic
     /// closing-read consumers to the register-memory ledger and fail
     /// the "claimed sums do not cancel" check.  Tests that *do*
-    /// include the closing chip in an explicit slice should set this
+    /// include the closing unit in an explicit slice should set this
     /// to `true` themselves.
-    pub closing_chip_active: bool,
+    pub closing_unit_active: bool,
     /// Whether the CPU's fill sets each column on the rows of the
     /// instructions that read it alone, zero on every other: the
     /// per-program CPU's fill, under which a column a program's code never
@@ -89,28 +89,28 @@ pub struct Run<S = PvmStep> {
     pub cpu_rows_local: bool,
     /// Program's jump_table — the set of valid dynamic-dispatch
     /// targets used by JumpInd / LoadImmJumpInd.  Empty for programs that
-    /// don't use indirect jumps (most negative tests).  JumpTableChip
-    /// commits to it via its preprocessed Addr/Target columns; CpuChip's
+    /// don't use indirect jumps (most negative tests).  JumpTableUnit
+    /// commits to it via its preprocessed Addr/Target columns; CpuUnit's
     /// JumpInd consumer demands `(addr=val_b+imm, target=next_pc)`
     /// against that table, balancing dispatch-by-runtime-index.
     pub jump_table: Arc<[u32]>,
     /// Memory-page Merkle boundary payload, built on the prove path by
     /// [`Run::ingest_memory_pages`].  Holds the listed pages' entering /
     /// exit images, the boundary multiproof (leaves + merge schedule + roots),
-    /// and seeds `merkle_blake2b_calls`.  `MemoryChip` reads it to inject the
-    /// per-page ts=0 boundary writes + closing reads, `MemoryPageChip` produces
-    /// the leaf hashes, `MemoryMerkleChip` the merge rows, and
-    /// `MemoryRootBoundaryChip` consumes the root.  `None` until ingested (and
-    /// on the verify path, which never needs it — the new chips are
+    /// and seeds `merkle_blake2b_calls`.  `MemoryUnit` reads it to inject the
+    /// per-page ts=0 boundary writes + closing reads, `MemoryPageUnit` produces
+    /// the leaf hashes, `MemoryMerkleUnit` the merge rows, and
+    /// `MemoryRootBoundaryUnit` consumes the root.  `None` until ingested (and
+    /// on the verify path, which never needs it — the new units are
     /// unconditionally active and their preprocessed traces are row-index pure).
     pub memory_pages: Option<MemoryPagePayload>,
-    /// The pages the program may touch, and how: `MemoryPageChip`'s
+    /// The pages the program may touch, and how: `MemoryPageUnit`'s
     /// preprocessed regions, so part of its proof's program identity. Read
     /// through [`Self::memory_layout`]; attached by
     /// [`Self::with_memory_layout`].
     memory_layout: Option<crate::memory_layout::MemoryLayout>,
     /// A device proof's run (`crate::device`): its layout and the words it
-    /// touches, whose first touches and closing reads `DeviceWordMemoryChip`
+    /// touches, whose first touches and closing reads `DeviceWordMemoryUnit`
     /// produces in place of the page boundary. `None` on a node's proof.
     pub device: Option<alloc::sync::Arc<crate::device::DeviceRun>>,
 }
@@ -167,7 +167,7 @@ impl<S> Run<S> {
             merkle_blake2b_mults: Vec::new(),
             initial_regs: [0u64; NUM_REGS],
             final_regs: [0u64; NUM_REGS],
-            closing_chip_active: false,
+            closing_unit_active: false,
             cpu_rows_local: false,
             jump_table: Arc::from([]),
             memory_pages: None,
@@ -180,11 +180,11 @@ impl<S> Run<S> {
 impl Run {
     /// Build the memory-page Merkle boundary payload for this segment
     /// (design §0–§3).  Enumerates the touched pages (always adding page 0, so
-    /// the listed set is never empty and the new chips stay unconditionally
+    /// the listed set is never empty and the new units stay unconditionally
     /// active), takes the entering image (`initial_memory`) and the exit image
     /// (`replay_writes(.., None)`), recomputes both roots via a boundary
     /// multiproof, and seeds `merkle_blake2b_calls` with the exact compressions
-    /// the `Blake2bBoundaryChip` must prove (one per in-circuit consumption,
+    /// the `Blake2bBoundaryUnit` must prove (one per in-circuit consumption,
     /// duplicates kept).  Prove-path only; idempotent (rebuilds from scratch).
     pub fn ingest_memory_pages(&mut self) {
         use crate::page_merkle;
@@ -208,7 +208,7 @@ impl Run {
             ),
         };
         // Unique compressions with per-consumption multiplicities: the
-        // page/merge chips emit −1 per consumption, the boundary chip
+        // page/merge units emit −1 per consumption, the boundary unit
         // produces +EmitMult per unique compression — same balance design
         // §4's one-block-per-consumption scheme held, at far fewer rows.
         let (calls, mults) = match (&self.sparse_initial_memory, &sparse_exiting) {
@@ -249,9 +249,9 @@ impl Run {
 
 impl<S> Run<S> {
     /// Builder-style setter: attach a program's jump_table to this run.
-    /// Used by tests and prove paths to seed JumpTableChip's preprocessed
+    /// Used by tests and prove paths to seed JumpTableUnit's preprocessed
     /// table.  No-op for programs that don't use JumpInd / LoadImmJumpInd
-    /// (the chip then has zero-multiplicity rows).
+    /// (the unit then has zero-multiplicity rows).
     pub fn with_jump_table(mut self, jump_table: Vec<u32>) -> Self {
         self = self.with_shared_jump_table(jump_table.into());
         self
@@ -330,7 +330,7 @@ impl<S> Run<S> {
             merkle_blake2b_mults: self.merkle_blake2b_mults,
             initial_regs: self.initial_regs,
             final_regs: self.final_regs,
-            closing_chip_active: self.closing_chip_active,
+            closing_unit_active: self.closing_unit_active,
             cpu_rows_local: self.cpu_rows_local,
             jump_table: self.jump_table,
             memory_pages: self.memory_pages,

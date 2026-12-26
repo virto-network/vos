@@ -10,14 +10,14 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::{PcsConfig, TreeVec};
 use stwo_constraint_framework::TraceLocationAllocator;
 
-/// `f` of the segment AIR's layout and components with every chip at
+/// `f` of the segment AIR's layout and components with every unit at
 /// `2^log_size` rows.
 fn with_segment_air<R>(
     log_size: u32,
     format: &Format,
     f: impl FnOnce(&crate::framework_access::AirLayout, &[&dyn Component]) -> R,
 ) -> R {
-    let count = crate::chip_idx::COUNT;
+    let count = crate::unit_idx::COUNT;
     let mask = ((1u64 << count) - 1) as u32;
     let log_sizes = alloc::vec![log_size; count];
     let (trace_sizes, preprocessed) =
@@ -44,7 +44,7 @@ fn with_segment_air<R>(
     )
 }
 
-/// The segment AIR's shape with every chip at `2^log_size` rows.
+/// The segment AIR's shape with every unit at `2^log_size` rows.
 fn segment_air_shape(log_size: u32, format: &Format) -> SecurityShape {
     with_segment_air(log_size, format, |layout, refs| layout.security_shape(refs))
 }
@@ -65,7 +65,7 @@ fn every_segment_column_is_sampled_at_one_or_two_points() {
 }
 
 /// The registry's segment reference shape is the segment AIR's, every
-/// chip at 2^20 rows (the device's, the masked device set's, is
+/// unit at 2^20 rows (the device's, the masked device set's, is
 /// `vos-pvm-device`'s tests').
 #[test]
 fn the_reference_shapes_are_the_segment_airs() {

@@ -19,7 +19,7 @@ use crate::trace::eval::{INTERACTION_TRACE_IDX, ORIGINAL_TRACE_IDX, PREPROCESSED
 
 /// A.1's third item: the boundary states, after the main trace's root and
 /// before any relation challenge, so the challenges depend on them and the
-/// boundary binding's public logup terms are bound: the boundary chips' own
+/// boundary binding's public logup terms are bound: the boundary units' own
 /// bytes ([`crate::boundary_binding::boundary_state_bytes`]), as one run of
 /// 296 ([`crate::pcs::FsChannel::mix_bytes`]).
 pub fn mix_boundary_states(

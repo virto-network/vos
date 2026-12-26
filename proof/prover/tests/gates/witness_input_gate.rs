@@ -1,10 +1,10 @@
 #![cfg(feature = "debug-internals")]
 
 //! Negative AIR gates for the witness input: a malicious prover's tampered
-//! CpuChip and WitnessInputChip traces, each checked against its chip's own
+//! CpuUnit and WitnessInputUnit traces, each checked against its unit's own
 //! constraints. A witness-input row writes its count to φ7 alone, a count
 //! below 2^24 that is non-zero exactly when the call hands bytes over, at a
-//! destination below 2^32; the chip writes a call's bytes at consecutive
+//! destination below 2^32; the unit writes a call's bytes at consecutive
 //! addresses from its destination, one fewer left a row, and no row outside
 //! a call's chain.
 
@@ -13,11 +13,11 @@ use stwo::core::fields::m31::BaseField;
 use vos_pvm_program::{StandardProgram, build_standard_program};
 use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::Run;
-use vos_pvm_prover::chips::cpu::Column as Cpu;
-use vos_pvm_prover::chips::witness_input::Column as Witness;
-use vos_pvm_prover::chips::{CpuChip, WitnessInputChip};
 use vos_pvm_prover::kernel::trace_kernel;
 use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::units::cpu::Column as Cpu;
+use vos_pvm_prover::units::witness_input::Column as Witness;
+use vos_pvm_prover::units::{CpuUnit, WitnessInputUnit};
 
 const RW: u64 = 0x3_0000;
 
@@ -67,28 +67,28 @@ fn witness_row(trace: &ComponentTrace) -> usize {
 /// it.
 fn forge_cpu(test_name: &str, edit: impl FnOnce(&mut ComponentTrace, usize)) {
     let run = run();
-    let chip = CpuChip;
-    let mut trace = traced(&chip, &run);
-    assert_chip(&chip, &trace);
+    let unit = CpuUnit;
+    let mut trace = traced(&unit, &run);
+    assert_unit(&unit, &trace);
     if !in_child!(test_name) {
         return;
     }
     let row = witness_row(&trace);
     edit(&mut trace, row);
-    assert_chip(&chip, &trace);
+    assert_unit(&unit, &trace);
 }
 
-/// Forge WitnessInputChip's trace with `edit`; its constraints refuse it.
+/// Forge WitnessInputUnit's trace with `edit`; its constraints refuse it.
 fn forge_bytes(test_name: &str, edit: impl FnOnce(&mut ComponentTrace)) {
     let run = run();
-    let chip = WitnessInputChip;
-    let mut trace = traced(&chip, &run);
-    assert_chip(&chip, &trace);
+    let unit = WitnessInputUnit;
+    let mut trace = traced(&unit, &run);
+    assert_unit(&unit, &trace);
     if !in_child!(test_name) {
         return;
     }
     edit(&mut trace);
-    assert_chip(&chip, &trace);
+    assert_unit(&unit, &trace);
 }
 
 #[test]
@@ -183,8 +183,8 @@ fn a_byte_outside_every_call() {
 
 /// The whole trace with the second call's two byte rows forged by `edit`
 /// (rows 3 and 4: three bytes, then two): their chain still holds in the
-/// chip, and the call the CPU hands over, `(ts, destination, count)`, is not
-/// the chain's. Every chip's constraints hold; the whole trace's logup does
+/// unit, and the call the CPU hands over, `(ts, destination, count)`, is not
+/// the chain's. Every unit's constraints hold; the whole trace's logup does
 /// not balance.
 fn forge_chain(test_name: &str, edit: impl Fn(&mut ComponentTrace)) {
     use vos_pvm_prover::harness::base_components;
@@ -194,7 +194,7 @@ fn forge_chain(test_name: &str, edit: impl Fn(&mut ComponentTrace)) {
     run.ingest_memory_pages();
     let mut traces = traced_all(components, &run);
     assert!(accepts(components, &traces), "the honest trace");
-    let witness = &mut traces[vos_pvm_prover::chip_idx::WITNESS_INPUT];
+    let witness = &mut traces[vos_pvm_prover::unit_idx::WITNESS_INPUT];
     assert_eq!(
         get(witness, Witness::IsFirst.offset(), 3),
         1,
@@ -205,9 +205,9 @@ fn forge_chain(test_name: &str, edit: impl Fn(&mut ComponentTrace)) {
         1,
         "row 4 ends it"
     );
-    assert_chip(&WitnessInputChip, witness);
+    assert_unit(&WitnessInputUnit, witness);
     edit(witness);
-    assert_chip(&WitnessInputChip, witness);
+    assert_unit(&WitnessInputUnit, witness);
     if !in_child!(test_name) {
         return;
     }
@@ -268,12 +268,12 @@ fn add_in_place() -> Run {
 /// such a register: read as the destination, written as the count.)
 #[test]
 fn a_read_cannot_follow_its_step_s_write() {
-    use vos_pvm_prover::chips::RegisterMemoryChip;
-    use vos_pvm_prover::chips::register_memory::Column as Ledger;
+    use vos_pvm_prover::units::RegisterMemoryUnit;
+    use vos_pvm_prover::units::register_memory::Column as Ledger;
     let run = add_in_place();
-    let chip = RegisterMemoryChip;
-    let mut trace = traced(&chip, &run);
-    assert_chip(&chip, &trace);
+    let unit = RegisterMemoryUnit;
+    let mut trace = traced(&unit, &run);
+    assert_unit(&unit, &trace);
     if !in_child!("a_read_cannot_follow_its_step_s_write") {
         return;
     }
@@ -315,5 +315,5 @@ fn a_read_cannot_follow_its_step_s_write() {
     trace.original_trace[Ledger::OrderValH.offset()].as_mut_slice()[at] =
         BaseField::from(0u32) - BaseField::from(1u32);
     bits(&mut trace, read, 0);
-    assert_chip(&chip, &trace);
+    assert_unit(&unit, &trace);
 }

@@ -1,13 +1,13 @@
-//! A proof to make, and the sizes its chips take.
+//! A proof to make, and the sizes its units take.
 
 use super::{SegmentState, Target};
 
-/// A proof to make: its target, its chips (`component_mask` names them, 0
+/// A proof to make: its target, its units (`component_mask` names them, 0
 /// for an explicit set), their sizes, whether to profile the run, and the
 /// boundary states the forgery seam ships instead of the trace's.
 pub(crate) struct ProveRequest<'a> {
     pub target: Target,
-    pub components: &'a [&'a dyn crate::framework::AnyChipProver],
+    pub components: &'a [&'a dyn crate::framework::AnyUnitProver],
     pub component_mask: u32,
     pub sizes: Sizes<'a>,
     pub profile: bool,
@@ -19,7 +19,7 @@ impl<'a> ProveRequest<'a> {
     /// the trace's boundary states.
     pub(crate) fn new(
         target: Target,
-        components: &'a [&'a dyn crate::framework::AnyChipProver],
+        components: &'a [&'a dyn crate::framework::AnyUnitProver],
         component_mask: u32,
         sizes: Sizes<'a>,
     ) -> Self {
@@ -34,7 +34,7 @@ impl<'a> ProveRequest<'a> {
     }
 }
 
-/// The log sizes a proof's chips take: at least floors (none: natural
+/// The log sizes a proof's units take: at least floors (none: natural
 /// sizes), or exactly a shape's.
 #[derive(Clone, Copy)]
 pub(crate) enum Sizes<'a> {

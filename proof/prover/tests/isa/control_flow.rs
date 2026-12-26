@@ -201,14 +201,14 @@ fn prove_unlikely() {
 }
 
 // JumpInd's `next_pc = jump_table[(regs[reg_a] + imm)/2 - 1]` is bound
-// by JumpTableChip — a preprocessed table committing to the program's
-// jump_table[].  CpuChip's per-step JumpInd consumer demands
+// by JumpTableUnit — a preprocessed table committing to the program's
+// jump_table[].  CpuUnit's per-step JumpInd consumer demands
 // `(addr = val_b + imm, target = next_pc)` against that table.  An
 // attacker dispatching to a valid-but-wrong table entry (different addr
 // from val_b+imm) breaks the lookup.
 //
 // LoadImmJumpInd's `next_pc = jump_table[(regs[rb]+imm_y)/2 - 1]` is
-// bound by JumpTableChip via the same lookup as JumpInd, but with a
+// bound by JumpTableUnit via the same lookup as JumpInd, but with a
 // separate carry chain pinning LoadImmJumpIndAddr = (val_d + imm_y) low
 // 32 bits.  imm_y is the SECOND immediate, distinct from step.imm =
 // imm_x (the load value).
@@ -393,7 +393,7 @@ fn jump_ind_forged_target_rejected() {
 
     // Forge: dispatch to jump_table[1] = pc=5 instead of jump_table[0]=3.
     // val_b + imm = 2 + 0 = 2 (canonical addr for jump_table[0]).  The
-    // JumpTableChip lookup demands (addr=2, target=jump_table[0]=3); we
+    // JumpTableUnit lookup demands (addr=2, target=jump_table[0]=3); we
     // claim (addr=2, target=5) — no matching producer → reject.
     steps[0].next_pc = 5;
     steps[1].pc = 5;
@@ -403,10 +403,10 @@ fn jump_ind_forged_target_rejected() {
     verify(proof, &run).expect("verification failed");
 }
 
-// ProgramMemoryChip publishes the canonical absolute branch target as a
+// ProgramMemoryUnit publishes the canonical absolute branch target as a
 // preprocessed `BranchTargetCanon` column (= `pc +
 // sign_extend(signed_offset)` for static jumps/branches, 0 for
-// JumpInd/LoadImmJumpInd and non-branch ops).  CpuChip emits its
+// JumpInd/LoadImmJumpInd and non-branch ops).  CpuUnit emits its
 // `BranchTarget` column into the prog_mem tuple, so the per-step lookup
 // pins it to the canonical decoding.
 //

@@ -40,7 +40,7 @@ use vos_pvm_recursion::{Context, NoValue};
 use vos_pvm_wrap_verifier::{Error, PUBLIC_WORDS, ProgramId, PublicWords, WrapProof, masked};
 
 use common::kernel::{blob, entry};
-use vos_pvm_prover_testkit::every_chip::prove_every_chip;
+use vos_pvm_prover_testkit::every_unit::prove_every_unit;
 
 /// The four segments' cuts, as the fold's test cuts them.
 const CUTS: [(usize, usize); 4] = [(0, 1), (1, 3), (3, 5), (5, 6)];
@@ -80,7 +80,7 @@ impl Run {
         let segments: Vec<Proof> = cuts
             .iter()
             .map(|&(a, b)| {
-                prove_every_chip(|| SegmentCursor::new(&trace.run).window(a, b), &SEGMENT)
+                prove_every_unit(|| SegmentCursor::new(&trace.run).window(a, b), &SEGMENT)
             })
             .collect();
         let leaves: Vec<LeafCircuit> = segments

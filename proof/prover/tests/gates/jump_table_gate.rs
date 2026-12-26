@@ -4,7 +4,7 @@
 //! tuple `(address 0, target 0)`, which no dynamic jump may use — a jump to
 //! address 0 panics. A padding row given a multiplicity, so that a jump
 //! whose address wraps to 0 continues at pc 0, is refused by
-//! JumpTableChip's own constraints.
+//! JumpTableUnit's own constraints.
 
 use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
@@ -13,9 +13,9 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::Run;
-use vos_pvm_prover::chips::JumpTableChip;
-use vos_pvm_prover::chips::jump_table::{Column, PreprocessedColumn as Preprocessed};
 use vos_pvm_prover::core::tracing::TracingPvm;
+use vos_pvm_prover::units::JumpTableUnit;
+use vos_pvm_prover::units::jump_table::{Column, PreprocessedColumn as Preprocessed};
 
 /// `JumpInd φ0` through the table's one entry, to pc 3, then a trap.
 fn run() -> Run {
@@ -41,9 +41,9 @@ fn run() -> Run {
 #[test]
 fn a_padding_row_is_no_entry() {
     let run = run();
-    let chip = JumpTableChip;
-    let mut trace = traced(&chip, &run);
-    assert_chip(&chip, &trace);
+    let unit = JumpTableUnit;
+    let mut trace = traced(&unit, &run);
+    assert_unit(&unit, &trace);
     if !in_child!("a_padding_row_is_no_entry") {
         return;
     }
@@ -55,5 +55,5 @@ fn a_padding_row_is_no_entry() {
         .expect("a padding row");
     trace.original_trace[Column::Multiplicity.offset()].as_mut_slice()[padding] =
         BaseField::from(2u32);
-    assert_chip(&chip, &trace);
+    assert_unit(&unit, &trace);
 }

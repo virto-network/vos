@@ -1,4 +1,4 @@
-//! A chip's columns in one tree: a struct of their values at a row, which
+//! A unit's columns in one tree: a struct of their values at a row, which
 //! its constraints read, and an enum of their names, by which its trace is
 //! filled. [`Columns`] derives both from the struct.
 
@@ -6,7 +6,7 @@ use core::fmt::Debug;
 
 pub use vos_pvm_prover_derive::Columns;
 
-/// A chip's columns in one tree, by name: a variant a field of the struct
+/// A unit's columns in one tree, by name: a variant a field of the struct
 /// that declares them, in the commitment's order.
 pub trait AirColumn: Copy + Debug + 'static {
     /// How many columns the variants stand for, together.
@@ -65,7 +65,7 @@ pub const fn joined<C: Copy, const N: usize>(lists: &[&[C]]) -> [C; N] {
     all
 }
 
-/// The columns of a chip that has none in the tree.
+/// The columns of a unit that has none in the tree.
 #[derive(Clone, Copy, Debug)]
 pub enum NoColumn {}
 

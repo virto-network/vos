@@ -1,11 +1,11 @@
 //! A node kernel making the Poseidon2 call (`0x402`) beside BLAKE2b's, as
-//! format 41 admits it: its shape holds the Poseidon2 chip and takes the
-//! chip's classes (`vos_pvm_compiler::shape::POSEIDON2_CLASSES`), its run
+//! format 41 admits it: its shape holds the Poseidon2 unit and takes the
+//! unit's classes (`vos_pvm_compiler::shape::POSEIDON2_CLASSES`), its run
 //! proves through segments with the page boundary, each segment's calls its
 //! own and the outputs of earlier ones in its entering memory, its chain
 //! verifies against its program and states its io-hash, and its segments
 //! verify in their leaves within the recursion's padded shape. On a node
-//! segment the chip's forgeries are refused: an output not the
+//! segment the unit's forgeries are refused: an output not the
 //! permutation's, an input word at or above p, a call without its row.
 
 use crate::common;
@@ -14,20 +14,20 @@ use vos_abi::ids::{MethodId, ProgramHash};
 use vos_abi::records::Kernel;
 use vos_pvm_compiler::assembler::{Assembler, Reg};
 use vos_pvm_prover::Run;
-use vos_pvm_prover::chip_idx;
 use vos_pvm_prover::core::ecall::{ECALL_BLAKE2B_COMPRESS, ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
 use vos_pvm_prover::core::step::CompactStep;
 use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::kernel::trace_kernel;
 use vos_pvm_prover::program_id::KernelEntry;
 use vos_pvm_prover::standalone::{verify_kernel_chain, verify_kernel_segment};
+use vos_pvm_prover::unit_idx;
 use vos_pvm_prover::{Proof, prove_kernel};
 
 /// The Poseidon2 calls the kernel chains.
 const CALLS: i32 = 1_500;
 
 /// The bytes of [`blob_reading`]'s second witness read: sixteen pages, so
-/// the segment holding it needs the chip's 17-page class.
+/// the segment holding it needs the unit's 17-page class.
 const ARGUMENT: i32 = 16 * 4096;
 
 /// The kernel: 64 witness bytes onto its stack, then [`CALLS`] Poseidon2
@@ -115,8 +115,8 @@ fn record(blob: &[u8]) -> Kernel {
     }
 }
 
-/// The kernel's shape holds the Poseidon2 chip beside BLAKE2b's, at the
-/// chip's classes, and every class's leaf fits the padded shape; its run
+/// The kernel's shape holds the Poseidon2 unit beside BLAKE2b's, at the
+/// unit's classes, and every class's leaf fits the padded shape; its run
 /// proves in several segments of class 0, each verified against its
 /// program and in its leaf, and the chain states its io-hash.
 #[test]
@@ -124,8 +124,8 @@ fn a_node_kernels_poseidon2_calls_prove_through_segments() {
     let blob = blob();
     let record = record(&blob);
     let shape = &record.shape;
-    let p2 = 1 << chip_idx::POSEIDON2 | 1 << chip_idx::BLAKE2B;
-    assert_eq!(shape.chips & p2, p2, "{:#x}", shape.chips);
+    let p2 = 1 << unit_idx::POSEIDON2 | 1 << unit_idx::BLAKE2B;
+    assert_eq!(shape.units & p2, p2, "{:#x}", shape.units);
     let classes: Vec<(u8, u16)> = shape
         .classes
         .iter()
@@ -133,7 +133,7 @@ fn a_node_kernels_poseidon2_calls_prove_through_segments() {
         .collect();
     assert_eq!(classes, vos_pvm_compiler::shape::POSEIDON2_CLASSES);
     for class in &shape.classes {
-        let rows = vos_pvm_compiler::leaf::leaf_rows(shape.chips, &class.log_sizes);
+        let rows = vos_pvm_compiler::leaf::leaf_rows(shape.units, &class.log_sizes);
         assert!(
             rows.iter()
                 .zip(vos_pvm_compiler::leaf::PADDED)
@@ -166,7 +166,7 @@ fn a_node_kernels_poseidon2_calls_prove_through_segments() {
             verify_kernel_segment(segment.proof.clone(), &program).unwrap(),
             segment.class
         );
-        assert_ne!(segment.proof.component_mask & 1 << chip_idx::POSEIDON2, 0);
+        assert_ne!(segment.proof.component_mask & 1 << unit_idx::POSEIDON2, 0);
         if position < 2 {
             let leaf = common::prove_leaf(
                 &program,
@@ -233,7 +233,7 @@ fn a_node_kernels_run_proves_to_its_final_proof() {
     assert!(vos_pvm_wrap_verifier::verify(format, &[format], &bytes, &other.words()).is_err());
 }
 
-/// A forged run proved over the full chip set is refused, by the prover or
+/// A forged run proved over the full unit set is refused, by the prover or
 /// by the verifier.
 fn refused(mut run: Run, what: &str) {
     let rejected = match vos_pvm_prover::prove(&mut run) {
@@ -304,7 +304,7 @@ fn an_input_word_at_or_above_p_is_refused_on_a_node_segment() {
 }
 
 /// A call without its row is refused: the calls served and acknowledged by
-/// the CPU, the chip's rows (and their memory accesses) gone.
+/// the CPU, the unit's rows (and their memory accesses) gone.
 #[test]
 fn a_call_without_its_row_is_refused_on_a_node_segment() {
     let mut forged = short_run();
@@ -312,7 +312,7 @@ fn a_call_without_its_row_is_refused_on_a_node_segment() {
     refused(forged, "a Poseidon2 call without its row");
 }
 
-/// A segment of the chip's 17-page class proves and verifies in its leaf:
+/// A segment of the unit's 17-page class proves and verifies in its leaf:
 /// the kernel reading sixteen pages of argument in one witness call, a step
 /// whose pages' boundary no 8-page class holds.
 #[test]
@@ -358,10 +358,10 @@ fn a_node_kernels_seventeen_page_class_proves_in_its_leaf() {
     verify_kernel_chain(proofs, &program, &entry).expect("the chain verifies");
 }
 
-/// A step past the chip's largest class has no proof, and says so: the
+/// A step past the unit's largest class has no proof, and says so: the
 /// kernel reading twenty pages of argument in one witness call, a step
-/// whose pages no class holds (17 at most with the chip), is refused with
-/// the chip whose size passes its pin, not cut or proved wrong.
+/// whose pages no class holds (17 at most with the unit), is refused with
+/// the unit whose size passes its pin, not cut or proved wrong.
 #[test]
 fn a_witness_read_past_the_largest_class_is_refused_as_a_shape() {
     const PAST: i32 = 20 * 4096;

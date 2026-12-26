@@ -1,6 +1,6 @@
 #![cfg(feature = "debug-internals")]
 
-//! Negative AIR gate for the word ledger's last row (`WordMemoryChip`).
+//! Negative AIR gate for the word ledger's last row (`WordMemoryUnit`).
 //!
 //! Padding lies past the real rows alone, so a word is one group; what
 //! leaves no place for padding at all is a ledger whose every row is real.
@@ -17,12 +17,12 @@
 use stwo::core::channel::Blake2sM31Channel;
 use stwo::core::fields::m31::BaseField;
 use vos_pvm_prover::Run;
-use vos_pvm_prover::chips::WordMemoryChip;
-use vos_pvm_prover::chips::word_memory::{Column, PreprocessedColumn};
 use vos_pvm_prover::framework_access::Relations;
-use vos_pvm_prover::harness::{AnyChip, AnyChipProver};
+use vos_pvm_prover::harness::{AnyUnit, AnyUnitProver};
 use vos_pvm_prover::trace::builder::TraceBuilder;
 use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::units::WordMemoryUnit;
+use vos_pvm_prover::units::word_memory::{Column, PreprocessedColumn};
 
 const LOG_SIZE: u32 = 4;
 /// The word, an aligned address, and its bytes.
@@ -54,7 +54,7 @@ fn run() -> Run {
     Run::new(Vec::new(), Vec::new(), Vec::new())
 }
 
-/// The chip's constraints on `original` against `preprocessed`.
+/// The unit's constraints on `original` against `preprocessed`.
 fn assert_ledger(
     preprocessed: Vec<stwo::prover::backend::simd::column::BaseColumn>,
     original: Vec<stwo::prover::backend::simd::column::BaseColumn>,
@@ -66,10 +66,10 @@ fn assert_ledger(
     };
     let mut relations = Relations::default();
     let channel = &mut Blake2sM31Channel::default();
-    WordMemoryChip.draw_relations(&mut relations, channel.into());
+    WordMemoryUnit.draw_relations(&mut relations, channel.into());
     let (interaction_trace, claimed_sum) =
-        WordMemoryChip.generate_interaction_trace(&trace, &relations);
-    WordMemoryChip.debug_assert_constraints(&trace, &interaction_trace, &relations, claimed_sum);
+        WordMemoryUnit.generate_interaction_trace(&trace, &relations);
+    WordMemoryUnit.debug_assert_constraints(&trace, &interaction_trace, &relations, claimed_sum);
 }
 
 /// Against an `IsLast` of no last row, the all-real ledger satisfies every
@@ -82,10 +82,10 @@ fn the_all_real_ledger_holds_every_other_constraint() {
     assert_ledger(none, all_real());
 }
 
-/// Against the chip's own `IsLast`, the all-real ledger is refused.
+/// Against the unit's own `IsLast`, the all-real ledger is refused.
 #[test]
 fn an_all_real_ledger_is_refused() {
-    let preprocessed = WordMemoryChip
+    let preprocessed = WordMemoryUnit
         .generate_preprocessed_trace(LOG_SIZE, &run())
         .into_iter()
         .map(|evaluation| evaluation.values)

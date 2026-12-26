@@ -1,8 +1,8 @@
 //! Boundary public-input binding: verifier-side recomputation of the
-//! boundary chips' logup claimed sums from `proof.{initial,final}_state`.
+//! boundary units' logup claimed sums from `proof.{initial,final}_state`.
 //!
-//! `RegisterMemoryBoundaryChip`, `RegisterMemoryClosingChip` and
-//! `ProgramBoundaryChip` emit ONLY boundary tuples into their relations,
+//! `RegisterMemoryBoundaryUnit`, `RegisterMemoryClosingUnit` and
+//! `ProgramBoundaryUnit` emit ONLY boundary tuples into their relations,
 //! so each one's per-component claimed sum is a closed-form function of
 //! the public boundary states and the Fiat-Shamir-drawn lookup elements:
 //!
@@ -12,15 +12,15 @@
 //! register_closing  = Σ_r 1/⟨z,(r, final_regs[r],  final_ts)⟩
 //! ```
 //!
-//! Equating each chip's `proof.claimed_sums` entry against these values
-//! binds `proof.{initial,final}_state` to the committed boundary CHIP
+//! Equating each unit's `proof.claimed_sums` entry against these values
+//! binds `proof.{initial,final}_state` to the committed boundary UNIT
 //! COLUMNS:
 //!
 //! - The logup AIR binds the claimed sum to the committed interaction
 //!   trace (the sum appears inside the final logup constraint, checked
 //!   at the OODS point), and the interaction trace is constraint-bound
 //!   to the committed main columns — so the claimed sum equals
-//!   Σ multiplicity/⟨z, committed tuple⟩ over the chip's rows.
+//!   Σ multiplicity/⟨z, committed tuple⟩ over the unit's rows.
 //! - The lookup elements `z` are drawn AFTER both the main-trace
 //!   commitment and the boundary-state transcript mix, so by
 //!   Schwartz–Zippel two distinct tuple multisets agree on the drawn
@@ -37,13 +37,13 @@
 //! committed boundary COLUMNS equal the trace's TRUE boundary state is a
 //! separate, per-field question:
 //!
-//! - **pc / timestamp: fully bound.** `ProgramBoundaryChip`'s
+//! - **pc / timestamp: fully bound.** `ProgramBoundaryUnit`'s
 //!   (init_pc, init_ts) / (final_pc, final_ts) columns are pinned to the
-//!   trace by CpuChip's `#[next_row]` program-execution chaining +
+//!   trace by CpuUnit's `#[next_row]` program-execution chaining +
 //!   telescoping. So pc/timestamp are genuine bound public inputs.
 //! - **registers: fully bound.** The
-//!   `RegisterMemory{Boundary,Closing}Chip` register columns are pinned
-//!   to the trace by `RegisterMemoryChip` read-consistency, which is
+//!   `RegisterMemory{Boundary,Closing}Unit` register columns are pinned
+//!   to the trace by `RegisterMemoryUnit` read-consistency, which is
 //!   sound against a from-scratch prover: a cross-row `#[next_row]`
 //!   `prev_value` binding, a range-checked `(reg, ts)` sortedness gadget,
 //!   and an `is_write` tuple limb together force the closing read's value
@@ -52,11 +52,11 @@
 //!   metadata→column binding here, registers are a fully bound public
 //!   input (gate: `tests/gates/ledger_readconsistency_gate.rs`).
 //!
-//! A consequence of the closing-chip equality: a proof over an EMPTY
+//! A consequence of the closing-unit equality: a proof over an EMPTY
 //! trace (no steps, all-zero boundary metadata) is rejected — the
-//! closing chip emits no tuples (claimed sum 0) while the expected sum
+//! closing unit emits no tuples (claimed sum 0) while the expected sum
 //! over thirteen (r, 0, 0) tuples is non-zero. Without that equality the
-//! boundary chip's thirteen (r, 0, 0) seeds would cancel against the
+//! boundary unit's thirteen (r, 0, 0) seeds would cancel against the
 //! ledger's ts=0 initial-write rows, and the relation balance with no
 //! closing emissions.
 
@@ -77,7 +77,7 @@ use crate::proof::SegmentState;
 /// The bytes of the boundary states the lossless formats absorb, one M31 a
 /// byte (`proving.md` A.3): the 13 registers in, the 13 out, pc and ts in, pc
 /// and ts out, the memory roots in and out. A register or ts is its 8
-/// little-endian bytes and pc its 4, the byte limbs the boundary chips'
+/// little-endian bytes and pc its 4, the byte limbs the boundary units'
 /// tuples carry, so the transcript binds exactly the tuples the public logup
 /// terms below recompute.
 pub const BOUNDARY_STATE_BYTES: usize = 13 * 8 * 2 + (4 + 8) * 2 + 32 * 2;
@@ -105,38 +105,38 @@ pub fn boundary_state_bytes(
     bytes
 }
 
-/// Positions of the three boundary-binding chips within a proof's
+/// Positions of the three boundary-binding units within a proof's
 /// ACTIVE component order (the order `claimed_sums` is indexed by).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BoundaryChipPositions {
+pub struct BoundaryUnitPositions {
     pub register_boundary: usize,
     pub register_closing: usize,
     pub program_boundary: usize,
-    /// Position of `MemoryRootBoundaryChip`, which
+    /// Position of `MemoryRootBoundaryUnit`, which
     /// consumes the single root `MerkleNode` `(0, 0, initial_root, final_root)`.
     pub memory_root_boundary: usize,
 }
 
-/// Locate the three boundary-binding chips in a proof's active-component
+/// Locate the three boundary-binding units in a proof's active-component
 /// order from its `component_mask` (bit i ⇔ `BASE_COMPONENTS[i]` active;
 /// position = rank among set bits). Returns `None` when any of the three
 /// is missing — such a proof cannot bind its boundary states and must be
-/// rejected by verifiers that read them. All three chips are
+/// rejected by verifiers that read them. All three units are
 /// unconditionally active in the production prove path.
-pub fn boundary_positions_in_mask(mask: u32) -> Option<BoundaryChipPositions> {
+pub fn boundary_positions_in_mask(mask: u32) -> Option<BoundaryUnitPositions> {
     let pos = |idx: usize| -> Option<usize> {
         (mask & (1u32 << idx) != 0).then(|| (mask & ((1u32 << idx) - 1)).count_ones() as usize)
     };
-    Some(BoundaryChipPositions {
-        register_boundary: pos(crate::chip_idx::REGISTER_MEMORY_BOUNDARY)?,
-        register_closing: pos(crate::chip_idx::REGISTER_MEMORY_CLOSING)?,
-        program_boundary: pos(crate::chip_idx::PROGRAM_BOUNDARY)?,
-        memory_root_boundary: pos(crate::chip_idx::MEMORY_ROOT_BOUNDARY)?,
+    Some(BoundaryUnitPositions {
+        register_boundary: pos(crate::unit_idx::REGISTER_MEMORY_BOUNDARY)?,
+        register_closing: pos(crate::unit_idx::REGISTER_MEMORY_CLOSING)?,
+        program_boundary: pos(crate::unit_idx::PROGRAM_BOUNDARY)?,
+        memory_root_boundary: pos(crate::unit_idx::MEMORY_ROOT_BOUNDARY)?,
     })
 }
 
 /// Check the boundary-binding equalities for one proof: each boundary
-/// chip's claimed sum must equal the value recomputed from the public
+/// unit's claimed sum must equal the value recomputed from the public
 /// boundary states. `claimed_sums` is in active-component order.
 ///
 /// Errors are static strings the caller wraps into
@@ -146,7 +146,7 @@ pub fn check_boundary_claimed_sums(
     final_state: &SegmentState,
     relations: &Relations,
     claimed_sums: &[SecureField],
-    positions: &BoundaryChipPositions,
+    positions: &BoundaryUnitPositions,
 ) -> Result<(), &'static str> {
     let reg_elements: &RegisterMemoryLookupElements = relations.as_ref();
     let prog_elements: &ProgramExecutionLookupElements = relations.as_ref();
@@ -155,7 +155,7 @@ pub fn check_boundary_claimed_sums(
         claimed_sums
             .get(pos)
             .copied()
-            .ok_or("boundary chip position out of claimed_sums bounds")
+            .ok_or("boundary unit position out of claimed_sums bounds")
     };
 
     let expected = expected_register_file_sum(&initial.registers, 0, 1, reg_elements)
@@ -195,7 +195,7 @@ pub fn check_boundary_claimed_sums(
     Ok(())
 }
 
-/// Expected claimed sum of `MemoryRootBoundaryChip`: it CONSUMES exactly one
+/// Expected claimed sum of `MemoryRootBoundaryUnit`: it CONSUMES exactly one
 /// root `MerkleNode` tuple `(0, 0, initial_root[32], final_root[32])` with
 /// multiplicity −1, so the closed form is `−1/⟨z, tuple⟩`.  `initial_root` is
 /// `initial_state.memory_root` (the entering image root), `final_root` is
@@ -219,9 +219,9 @@ pub fn expected_memory_root_sum(
     inv_combined(combined).map(|inv| -inv)
 }
 
-/// Expected claimed sum of `ProgramBoundaryChip`: one produced
+/// Expected claimed sum of `ProgramBoundaryUnit`: one produced
 /// `(initial_ts, initial_pc)` tuple and one consumed
-/// `(final_ts, final_pc)` tuple. Mirrors the chip's emission order —
+/// `(final_ts, final_pc)` tuple. Mirrors the unit's emission order —
 /// timestamp limbs then pc limbs.
 pub fn expected_program_boundary_sum(
     initial: &SegmentState,
@@ -245,11 +245,11 @@ pub fn expected_program_boundary_sum(
     Some(produced - consumed)
 }
 
-/// Expected claimed sum of one register-file boundary chip: thirteen
+/// Expected claimed sum of one register-file boundary unit: thirteen
 /// produced `(reg, value, ts)` tuples. `ts` is 0 for
-/// `RegisterMemoryBoundaryChip` (the initial seeds) and the closing
+/// `RegisterMemoryBoundaryUnit` (the initial seeds) and the closing
 /// timestamp (= `final_state.timestamp`, one past the last step) for
-/// `RegisterMemoryClosingChip`.
+/// `RegisterMemoryClosingUnit`.
 pub fn expected_register_file_sum(
     registers: &[u64; 13],
     ts: u64,
@@ -264,7 +264,7 @@ pub fn expected_register_file_sum(
         t.extend(le_byte_limbs_u64(val));
         t.extend(ts_limbs);
         // is_write is the last tuple limb (1 for the initial-write boundary
-        // seeds, 0 for the closing reads) — matches the chips' 18-limb tuple.
+        // seeds, 0 for the closing reads) — matches the units' 18-limb tuple.
         t.push(BaseField::from(is_write as u32));
         sum += inv_combined(<RegisterMemoryLookupElements as Relation<
             BaseField,

@@ -116,7 +116,7 @@ pub trait MaskedComponents: Sized {
     type Relations;
 
     /// Which of the set's components a proof holds (the segment AIR's
-    /// active-chip mask; `()` for a set that always holds all of them),
+    /// active-unit mask; `()` for a set that always holds all of them),
     /// which the relations drawn follow.
     type Active: Copy;
 

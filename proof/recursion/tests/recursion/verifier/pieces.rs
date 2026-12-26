@@ -320,7 +320,7 @@ fn oods_accepts_and_refuses() {
             .map(|(i, input)| {
                 let mut value = match *input {
                     CompiledInput::Sample(index) => real.values.stark.sampled[index],
-                    CompiledInput::ClaimedSum(chip) => real.values.stark.claimed_sums[chip],
+                    CompiledInput::ClaimedSum(unit) => real.values.stark.claimed_sums[unit],
                     CompiledInput::Challenge(r, k) => challenges[r][k],
                 };
                 if tamper == Some(i) {
@@ -352,7 +352,7 @@ fn oods_accepts_and_refuses() {
     let last_of = |pick: &dyn Fn(&CompiledInput) -> bool| inputs.iter().rposition(pick).unwrap();
     let running_sum = last_of(&|input| matches!(input, CompiledInput::Sample(_)));
     let claimed = last_of(&|input| matches!(input, CompiledInput::ClaimedSum(_)));
-    // The register-memory relation's `z`: a relation only chips idle on the
+    // The register-memory relation's `z`: a relation only units idle on the
     // trace use samples to zero there whatever `z` is.
     let register = real.shape.boundary.unwrap().relations[0];
     let challenge = last_of(&|input| *input == CompiledInput::Challenge(register, 0));
@@ -423,9 +423,9 @@ fn the_logup_sums_accept_and_refuse() {
     };
     assert_eq!(run(None, None), 0);
     let positions = real.shape.boundary.unwrap().positions;
-    // A boundary chip's sum: the total and its public term.
+    // A boundary unit's sum: the total and its public term.
     assert_eq!(run(Some(positions.register_closing), None), 2);
-    // Another chip's: the total.
+    // Another unit's: the total.
     assert_eq!(run(Some(0), None), 1);
     // A byte of each boundary state: a register in and out, pc and ts in and
     // out, each memory root.

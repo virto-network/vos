@@ -14,10 +14,10 @@ pub struct TouchedWord {
 
 /// A device run's boundary: its layout and the words it touches a byte of,
 /// in address order; what the word ledger, its boundary
-/// chip ([`DeviceWordMemoryChip`]) and the data table take in place of the
+/// unit ([`DeviceWordMemoryUnit`]) and the data table take in place of the
 /// page boundary.
 ///
-/// [`DeviceWordMemoryChip`]: crate::chips::DeviceWordMemoryChip
+/// [`DeviceWordMemoryUnit`]: crate::units::DeviceWordMemoryUnit
 #[derive(Clone, Debug)]
 pub struct DeviceRun {
     pub layout: DeviceLayout,
@@ -40,7 +40,7 @@ impl DeviceRun {
                 .copied()
                 .unwrap_or(0),
         };
-        let mut entries = crate::chips::memory::access_entries(run);
+        let mut entries = crate::units::memory::access_entries(run);
         entries.sort_by_key(|entry| (entry.address, entry.timestamp, entry.is_write));
         // Each byte the ledger accesses, its address and its last value.
         let mut touched: alloc::vec::Vec<(u32, u8)> = alloc::vec::Vec::new();

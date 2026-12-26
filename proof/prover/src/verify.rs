@@ -13,10 +13,10 @@ use crate::trace::eval::PREPROCESSED_TRACE_IDX;
 use super::Proof;
 use crate::{lookups::Relations, run::Run};
 
-#[cfg(feature = "chip-isolated")]
+#[cfg(feature = "unit-isolated")]
 mod explicit;
 mod recursion;
-#[cfg(feature = "chip-isolated")]
+#[cfg(feature = "unit-isolated")]
 pub use recursion::record_canonical_transcript;
 pub use recursion::{
     OodsReconstruction, RecursionData, RecursionTranscript, SampleLayout, extract_recursion_data,
@@ -71,25 +71,25 @@ pub fn verify(proof: Proof, run: &Run) -> Result<(), VerificationError> {
     })
 }
 
-/// Chip-isolated verify path — pair with `prove_with_explicit_components`.
+/// Unit-isolated verify path — pair with `prove_with_explicit_components`.
 ///
-/// `components` is the verifier-trait view of the chip set (used for the
+/// `components` is the verifier-trait view of the unit set (used for the
 /// constraint check).  `prover_components` is the prover-trait view of the
 /// SAME set (used to regenerate the preprocessed trace).  In practice they
-/// point to the same underlying unit chips and `AnyChipProver`
-/// extends `AnyChip`, so callers usually have one slice and pass
-/// it twice (once via `as &dyn AnyChip` upcast, once raw).
+/// point to the same underlying unit structs and `AnyUnitProver`
+/// extends `AnyUnit`, so callers usually have one slice and pass
+/// it twice (once via `as &dyn AnyUnit` upcast, once raw).
 ///
 /// The boundary binding is SKIPPED on this path (the caller's arbitrary
-/// chip slice has no stable component positions); chip-isolated proofs are
+/// unit slice has no stable component positions); unit-isolated proofs are
 /// not verifiable across a trust boundary anyway — `verify_standalone`
-/// rejects their `component_mask = 0`. A test seam (`chip-isolated`).
-#[cfg(feature = "chip-isolated")]
+/// rejects their `component_mask = 0`. A test seam (`unit-isolated`).
+#[cfg(feature = "unit-isolated")]
 pub fn verify_with_explicit_components(
     proof: Proof,
     run: &Run,
-    components: &[&dyn crate::framework::AnyChip],
-    prover_components: &[&dyn crate::framework::AnyChipProver],
+    components: &[&dyn crate::framework::AnyUnit],
+    prover_components: &[&dyn crate::framework::AnyUnitProver],
 ) -> Result<(), VerificationError> {
     explicit::verify(proof, run, components, prover_components)
 }
@@ -97,15 +97,15 @@ pub fn verify_with_explicit_components(
 /// Each tree's column log sizes, as `components` commit them at the proof's
 /// `log_sizes`.
 fn committed_log_sizes(
-    components: &[&dyn crate::framework::AnyChip],
+    components: &[&dyn crate::framework::AnyUnit],
     log_sizes: &[u32],
 ) -> TreeVec<Vec<u32>> {
-    let chips = || components.iter().zip(log_sizes);
-    let read = chips().map(|(chip, &log_size)| chip.trace_sizes(log_size));
+    let units = || components.iter().zip(log_sizes);
+    let read = units().map(|(unit, &log_size)| unit.trace_sizes(log_size));
     let mut committed = TreeVec::concat_cols(read);
     // Every preprocessed column is committed, read by a constraint or not.
-    committed[PREPROCESSED_TRACE_IDX] = chips()
-        .flat_map(|(chip, &log_size)| chip.preprocessed_trace_sizes(log_size))
+    committed[PREPROCESSED_TRACE_IDX] = units()
+        .flat_map(|(unit, &log_size)| unit.preprocessed_trace_sizes(log_size))
         .collect();
     committed
 }
@@ -124,7 +124,7 @@ fn transcript_prefix<'a, MC: PcsStack>(
     proof: &Proof,
     stark: &stwo::core::proof::StarkProof<MC::H>,
     format: &Format,
-    components: &[&'a dyn crate::framework::AnyChip],
+    components: &[&'a dyn crate::framework::AnyUnit],
     log_sizes: &TreeVec<Vec<u32>>,
     channel: &mut MC::C,
     commitment_scheme: &mut CommitmentSchemeVerifier<MC>,
@@ -149,8 +149,8 @@ fn transcript_prefix<'a, MC: PcsStack>(
     let verifier_components = components
         .iter()
         .zip(claims)
-        .map(|(chip, (&log_size, &claimed_sum))| {
-            chip.to_component(allocator, &relations, log_size, claimed_sum)
+        .map(|(unit, (&log_size, &claimed_sum))| {
+            unit.to_component(allocator, &relations, log_size, claimed_sum)
         })
         .collect();
     Ok(TranscriptPrefix {

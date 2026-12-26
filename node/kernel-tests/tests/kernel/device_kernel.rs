@@ -4,12 +4,12 @@
 //! makes BLAKE2b's call, and its traced run leaves the Poseidon2 io-hash of
 //! its return.
 
-use vos_pvm_prover::chip_idx;
-use vos_pvm_prover::device::{device_chip, device_chips_of_code};
+use vos_pvm_prover::device::{device_unit, device_units_of_code};
 use vos_pvm_prover::kernel::{empty_run, trace_kernel};
+use vos_pvm_prover::unit_idx;
 use vos_testkit::programs::{derived, kernel};
 
-/// The `auth` kernel's device chips: Poseidon2's and the witness input's,
+/// The `auth` kernel's device units: Poseidon2's and the witness input's,
 /// never BLAKE2b's or its AND table's. Traced to its halt, its return is
 /// the io-hash's encoding of auth's 129 public bytes and no output, and
 /// φ9..12 its Poseidon2 io-hash.
@@ -18,14 +18,14 @@ fn a_device_kernels_shape_holds_no_blake2b() {
     let blob = kernel("device", "auth");
     assert!(!derived("device").devices.is_empty());
     let code = empty_run(&blob).unwrap();
-    let chips = device_chips_of_code(&code.code, &code.bitmask).expect("a code without BLAKE2b");
+    let units = device_units_of_code(&code.code, &code.bitmask).expect("a code without BLAKE2b");
     assert_eq!(
-        chips & (1 << chip_idx::BLAKE2B | 1 << chip_idx::BITWISE_AND_BYTE),
+        units & (1 << unit_idx::BLAKE2B | 1 << unit_idx::BITWISE_AND_BYTE),
         0,
-        "{chips:#x}"
+        "{units:#x}"
     );
-    assert_ne!(chips & 1 << device_chip::POSEIDON2, 0);
-    assert_ne!(chips & 1 << chip_idx::WITNESS_INPUT, 0);
+    assert_ne!(units & 1 << device_unit::POSEIDON2, 0);
+    assert_ne!(units & 1 << unit_idx::WITNESS_INPUT, 0);
     let (input, public) = vos_testkit::model::device_auth_input();
     let trace = trace_kernel(&blob, &input, 50_000_000).expect("halts");
     assert_eq!(
@@ -103,11 +103,11 @@ fn every_path_shape_proves_under_one_device_program() {
 /// one, and its shape holding neither BLAKE2b nor the AND table.
 fn device_steps(blob: &[u8], input: &[u8], public: &[u8]) -> usize {
     let code = empty_run(blob).unwrap();
-    let chips = device_chips_of_code(&code.code, &code.bitmask).expect("a code without BLAKE2b");
+    let units = device_units_of_code(&code.code, &code.bitmask).expect("a code without BLAKE2b");
     assert_eq!(
-        chips & (1 << chip_idx::BLAKE2B | 1 << chip_idx::BITWISE_AND_BYTE),
+        units & (1 << unit_idx::BLAKE2B | 1 << unit_idx::BITWISE_AND_BYTE),
         0,
-        "{chips:#x}"
+        "{units:#x}"
     );
     let trace = trace_kernel(blob, input, 50_000_000).expect("halts");
     assert_eq!(

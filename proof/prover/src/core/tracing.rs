@@ -6,16 +6,16 @@ use vos_pvm::interpreter::Interpreter;
 
 use vos_pvm::precompile::{WITNESS_INPUT, WitnessFault, WitnessInput, WitnessRead};
 
-use crate::chips::blake2b::Blake2bCall;
 use crate::core::step::{CompactStep, MemAccess, PvmStep, RegWrite, WitnessWrite, expand_steps};
+use crate::units::blake2b::Blake2bCall;
 
 pub use crate::core::ecall::ECALL_BLAKE2B_COMPRESS;
 
 /// Per-byte memory operations for a single blake2b_compress ECALL, so the
-/// MemoryChip ledger can account for the reads (h, m) and writes (output
+/// MemoryUnit ledger can account for the reads (h, m) and writes (output
 /// overwrites h) that happened atomically inside the precompile.  All
 /// entries share a single `ts` matching the ECALL step's timestamp; the
-/// MemoryChip insertion order keeps reads before writes at tie-break.
+/// MemoryUnit insertion order keeps reads before writes at tie-break.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Blake2bMemOp {
     /// Pointer register φ\[7\] — base of h and also base of the output write.
@@ -34,7 +34,7 @@ pub struct Blake2bMemOp {
 
 /// A served Poseidon2 call (`0x402`): the 64 bytes it read at φ\[7\] and
 /// the 32 it wrote at φ\[8\], at the call step's timestamp, which
-/// `Poseidon2Chip` proves and the memory ledger records.
+/// `Poseidon2Unit` proves and the memory ledger records.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Poseidon2Op {
     pub in_ptr: u32,
@@ -248,7 +248,7 @@ impl TracingPvm {
     }
 
     /// Run with precompile support: precompile calls are intercepted,
-    /// executed natively, recorded for their chips and acknowledged. Any
+    /// executed natively, recorded for their units and acknowledged. Any
     /// other exit, including an unknown host call, is returned.
     pub fn run_with_precompiles(&mut self) -> ExitReason {
         loop {
@@ -390,7 +390,7 @@ impl TracingPvm {
         None
     }
 
-    /// Serve one compression and record it for the BLAKE2b chip: false when
+    /// Serve one compression and record it for the BLAKE2b unit: false when
     /// an argument range is out of the machine's accessible memory.
     ///
     /// Served by the runtime's own [`vos_pvm::precompile::execute`], the
@@ -529,7 +529,7 @@ impl TracingPvm {
         run
     }
 
-    /// Return recorded blake2b calls for the precompile chip.
+    /// Return recorded blake2b calls for the precompile unit.
     pub fn blake2b_calls(&self) -> &[Blake2bCall] {
         &self.blake2b_records
     }
@@ -680,7 +680,7 @@ pub(crate) fn recorded_write(
         return Ok(first);
     }
     let destination =
-        crate::chips::cpu::static_destination(opcode, reg_a, reg_b, reg_d, regs_before);
+        crate::units::cpu::static_destination(opcode, reg_a, reg_b, reg_d, regs_before);
     if first.is_some() && first != destination {
         return Err("an instruction changed a register other than its destination");
     }

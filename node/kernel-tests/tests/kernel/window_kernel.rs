@@ -433,7 +433,7 @@ fn the_window_proves_and_verifies_over_its_shape() {
     let program = common::kernel_program(&blob, &record, &SEGMENT);
     let shape = &program.shape;
     eprintln!(
-        "window: {} steps, {} compressions, witness input {} B, kernel {} B, chips {:#x} ({} of \
+        "window: {} steps, {} compressions, witness input {} B, kernel {} B, units {:#x} ({} of \
          {}) ({:.1}s)",
         trace.run.steps.len(),
         trace.run.blake2b_calls.len(),
@@ -441,7 +441,7 @@ fn the_window_proves_and_verifies_over_its_shape() {
         blob.len(),
         shape.components,
         shape.components.count_ones(),
-        vos_pvm_prover::chip_idx::COUNT,
+        vos_pvm_prover::unit_idx::COUNT,
         started.elapsed().as_secs_f64(),
     );
     for (index, class) in shape.classes.iter().enumerate() {

@@ -1,5 +1,5 @@
 //! The recursion AIR's circuits: the gate VM, its gates and modes, and the
-//! gate compiler on every chip of the segment AIR.
+//! gate compiler on every unit of the segment AIR.
 
 #[path = "../common/mod.rs"]
 mod common;

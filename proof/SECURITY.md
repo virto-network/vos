@@ -39,7 +39,7 @@ Each number names one AIR, one channel and one set of parameters
 
 | format | proofs | channel | status |
 |---|---|---|---|
-| 41 | segments, the shared chip set (the Poseidon2 call among a node kernel's) | Poseidon2-M31 | admitted |
+| 41 | segments, the shared unit set (the Poseidon2 call among a node kernel's) | Poseidon2-M31 | admitted |
 | 32 | leaves and folds | Poseidon2-M31 | internal (`Status::Internal`): proved and verified inside the recursion, refused by every outside verifier |
 | 39 | the final wrap, masked (variant (c)), `h = 128` a component (the format's cap 256; § Masking) | Blake2b-256 | admitted: what venues accept |
 | 47 | device proofs, masked (variant (c)), `h = 256`, the per-program CPU and the word ledger | Blake2s-M31 | admitted: proven calls at a space's ingress, a device kernel's run each |
@@ -85,7 +85,7 @@ differs from this copy; every figure is rounded down:
   column sampled at two points, the periodicity value the fork adds
   (`deep_values_of_column`); `c`, the most of one column, is 3. The
   segment shape batches 11,107 values; 41's query term binds. The masked
-  device reference (every device chip at 2^17 rows) batches 7,470, and
+  device reference (every device unit at 2^17 rows) batches 7,470, and
   47 batches affinely.
 - **What a verifier checks of the format.** It rejects a number the
   registry does not admit (`format::lookup`) and a proof on another
@@ -153,8 +153,8 @@ quotient, which refuses the point.
 
 Every PVM opcode reachable from RISC-V program code is bound by an
 algebraic constraint or terminally constrained; no per-opcode gap is
-known. `prover/src/chips/cpu/columns.rs` says what each CPU column binds,
-and `prover/src/chips/cpu/CONSTRAINTS.md` the rules for the AIR and its
+known. `prover/src/units/cpu/columns.rs` says what each CPU column binds,
+and `prover/src/units/cpu/CONSTRAINTS.md` the rules for the AIR and its
 lookup tables. In outline:
 
 - **Arithmetic:** add and subtract by byte carry chains; multiplication
@@ -164,29 +164,29 @@ lookup tables. In outline:
   `q·d + r = b + 2^W·H` over the integers with `H = 0`, `r < d` (or
   `|r| < |d|`, signed, with `MIN / −1`'s overflow) by a separate chain.
 - **Bitwise ops, comparisons, branches:** an algebraic identity per byte
-  plus a nibble lookup against `BitwiseLookupChip`; comparisons from the
+  plus a nibble lookup against `BitwiseLookupUnit`; comparisons from the
   subtraction chain, every sign bit pinned to bit 7 of its source byte by
   two nibble lookups.
 - **Shifts and rotates:** as a multiplication or a division by a power of
-  two, `PowerOfTwoChip` binding `2^amount` (and the complement for right
+  two, `PowerOfTwoUnit` binding `2^amount` (and the complement for right
   shifts and rotates); a 32-bit shift or rotate also constrains
   `val_d[4..8] = 0`, without which the `[0, 63]` table admits two amounts
   for one modulus-32 operand and shift-by-32 could forge a zero result.
 - **Bit manipulation:** byte reversal, zero and sign extension, and the
   popcount and leading or trailing zero counts by their lookup tables
-  (`PopcountChip`, `BitcountChip`).
+  (`PopcountUnit`, `BitcountUnit`).
 - **Memory accesses:** the access width from the opcode, the address
   (`imm`, or `val_b + imm` mod 2^32 by a carry chain) outside the
   protected low 64 KiB and not wrapping, loads' active and sign-extended
   bytes, stores' values from the register or the immediate.
-- **The ledgers:** the register ledger (`RegisterMemoryChip`, its
-  boundary and closing chips) and the RAM ledger (`MemoryChip`) are
+- **The ledgers:** the register ledger (`RegisterMemoryUnit`, its
+  boundary and closing units) and the RAM ledger (`MemoryUnit`) are
   sorted by `(key, ts)` with a key's reads before its writes within a
   timestamp, each read bound to the previous row's value, `is_write` in
   the tuple; each chain starts at its `ts = 0` boundary write and ends at
   its closing read. The ordering deltas are 28-bit decompositions, well
   below p, so a wrapped negative has none (`proof/docs/design/ledger-read-consistency.md`).
-- **Page permissions and memory roots:** `MemoryPageChip` carries the
+- **Page permissions and memory roots:** `MemoryPageUnit` carries the
   program's regions as preprocessed constants (read-only data and the
   argument window readable; read-write data, heap and stack writable;
   nothing else mapped), so they enter the preprocessed root and a store to
@@ -195,12 +195,12 @@ lookup tables. In outline:
   BLAKE2b Merkle multiproof, to the boundary states' memory roots
   (`proof/docs/design/memory-merkle-binding.md`).
 - **Control:** the bytecode is a preprocessed table of instruction starts
-  (`ProgramMemoryChip`), the program hash checked against the canonical
+  (`ProgramMemoryUnit`), the program hash checked against the canonical
   decoding; static targets are `pc + offset`, dynamic jumps a
-  `JumpTableChip` lookup; step `n`'s `next_pc` is step `n+1`'s pc; each
+  `JumpTableUnit` lookup; step `n`'s `next_pc` is step `n+1`'s pc; each
   step's timestamp is the last plus one by a range-checked carry chain;
   a trap allows no successor real row.
-- **Boundary binding:** the verifier recomputes each boundary chip's
+- **Boundary binding:** the verifier recomputes each boundary unit's
   claimed sum from the proof's boundary states and requires it equal to
   the proof's, so the public states are the committed boundary columns,
   and those the trace's.
@@ -214,9 +214,9 @@ tests (`prover/tests/gates/*_gate.rs`), with
 the `*_negative.rs` suites' forged results, run by `just test-proof`
 (behind `debug-internals`; in `just slow`, not `check` or `gate`). The
 lookup tables are held to their functions (`lookup_table_gate`).
-Program memory's decode binding, the jump table, the Merkle chip, the
+Program memory's decode binding, the jump table, the Merkle unit, the
 boundary-binding argument and the segment cut and closing-flag rule have
-no forgery gate of that kind (the Merkle chip, the jump table's padding
+no forgery gate of that kind (the Merkle unit, the jump table's padding
 and the boundary binding's metadata half have tamper gates).
 
 ### Its limits
@@ -237,12 +237,12 @@ and the boundary binding's metadata half have tamper gates).
   does not serve is no answer: the run exits to the host at the call
   (`ExitReason::HostCall`), and the proof ends the run there too (an
   unacknowledged call has no real successor row,
-  `prover/src/chips/cpu/constraints/host_call.rs`). The JAM-only host
+  `prover/src/units/cpu/constraints/host_call.rs`). The JAM-only host
   answers Gray Paper `WHAT` in φ7 and the run goes on. The guest library's
   `call` (`precompiles/src/ecalls.rs`) computes in software on `WHAT`, and
   a pointer is never `WHAT`; a guest that reads φ7 otherwise runs to
   different ends on the two.
-- **Precompile ids 110 to 114** are served nowhere (their chips were
+- **Precompile ids 110 to 114** are served nowhere (their units were
   unsound and are removed), and `derive` refuses a kernel that reaches one.
 - **The witness input (`0x401`)** is a kernel's only argument channel,
   what a kernel read its attest's `witness_input`; what a proof binds of
@@ -273,10 +273,10 @@ and the boundary binding's metadata half have tamper gates).
   `KernelTraceError::Output`; an allocation failure
   `KernelTraceError::Allocation`). The proof binds the io-hash (φ9..φ12),
   not the output bytes.
-- **No chip-isolated proof verifies standalone:** a proof with
+- **No unit-isolated proof verifies standalone:** a proof with
   `component_mask = 0` (the explicit-components test path) names no
-  boundary chips, and `verify_standalone` refuses it before any
-  cryptographic work, as it refuses a mask outside this AIR's chips or
+  boundary units, and `verify_standalone` refuses it before any
+  cryptographic work, as it refuses a mask outside this AIR's units or
   whose popcount is not the component count.
 
 ## Trust boundary: a segment proof
@@ -286,12 +286,12 @@ and the boundary binding's metadata half have tamper gates).
 | `proof.format_version` | no | an admitted number, on its format's channel |
 | `proof.interaction_pow` | no | checked against the format's bits before any relation challenge |
 | `proof.stark_proof` | no | verified by Stwo, after a hostile-input preflight of every nested length |
-| `proof.claimed_sums` | no | must sum to zero; the boundary chips' must equal the sums recomputed from the boundary states |
+| `proof.claimed_sums` | no | must sum to zero; the boundary units' must equal the sums recomputed from the boundary states |
 | `proof.log_sizes` | no | capped by `DEFAULT_MAX_LOG_SIZE`; no public verify entry takes another cap (only the bare preflights, `proof::preflight_proof_structure` and `proof::preflight_proof_structure_readonly`, do) |
 | `proof.initial_state`, `proof.final_state` | bound | registers, pc and ts bound to the committed boundary columns and to the trace, both ts in `[1, 2^28)` (`TIMESTAMP_BOUND`); `memory_root` to the in-AIR page tree of the images |
 | `proof.pcs_config` | no | the format's exactly; Fiat–Shamir-bound |
-| `proof.component_mask` | no | the chips it names: within this AIR's, its popcount the component count. Format 41's header mixes no mask: a kernel's verifier pins it to one of its shape's classes (`class_of`), and the leaf's constants pin it; in bare `verify_standalone` it is the prover's, and dropping or adding a chip only restricts the traces that verify |
-| `hash`, the preprocessed root | **yes** | the class's program identity: its code, layout and permissions. It does not pin a chip's log size: the lifted tree commits the columns' values, not their sizes (§ Masking), and in bare `verify_standalone` the log sizes are the proof's (`proof.log_sizes`). A kernel's verifier pins them to one of its shape's classes exactly (`class_of`), as the leaf's constants do; for a kernel, the install's record derives the root, and the program id covers it |
+| `proof.component_mask` | no | the units it names: within this AIR's, its popcount the component count. Format 41's header mixes no mask: a kernel's verifier pins it to one of its shape's classes (`class_of`), and the leaf's constants pin it; in bare `verify_standalone` it is the prover's, and dropping or adding a unit only restricts the traces that verify |
+| `hash`, the preprocessed root | **yes** | the class's program identity: its code, layout and permissions. It does not pin a unit's log size: the lifted tree commits the columns' values, not their sizes (§ Masking), and in bare `verify_standalone` the log sizes are the proof's (`proof.log_sizes`). A kernel's verifier pins them to one of its shape's classes exactly (`class_of`), as the leaf's constants do; for a kernel, the install's record derives the root, and the program id covers it |
 
 The preflight, the format checks, the boundary timestamps' range, the root
 against `hash`, the logup sum, the boundary binding, then Stwo's verifier,
@@ -325,7 +325,7 @@ from its run.
   so neither binds anything; the entry flag, whose constants the leaf
   asserts, binds where the run starts.
 - **No statement counts steps.** A `trap`, or a host call the run does not
-  serve, stays at its pc (`chips/cpu/constraints/control.rs`, `host_call.rs`),
+  serve, stays at its pc (`units/cpu/constraints/control.rs`, `host_call.rs`),
   and the step chain is a lookup, not the rows' order (only the row below
   it must be padding), so the same instruction may follow it again, each a
   row that only advances the timestamp. Such a run never leaves that pc,
@@ -387,7 +387,7 @@ along the fold chain, not in a leaf alone (`recursion/src/leaf/mod.rs`):
   and an exit is bytes the AIR produced (the next timestamp's and a
   register write's limbs Range256-checked, a memory root the BLAKE2b
   boundary compression's output, an XOR of byte pairs the bitwise table
-  fixes, the chip under `blake2b_boundary_gate`) or a copy of its entry.
+  fixes, the unit under `blake2b_boundary_gate`) or a copy of its entry.
   The exit pc's limbs (the CPU's `next_pc`) are not range-checked in the
   AIR; besides the leaf's check, a non-byte exit pc cannot start the next
   segment, whose first step looks its pc up in the program's canonical
@@ -412,18 +412,18 @@ which a node runs natively at ingress on bytes a caller submits:
 
 | input | trusted? | |
 |---|---|---|
-| the `Verifier`: the program, its masked format and its id | **yes** | computed by the node from the kernel and its release (`Program::from_kernel`, then `Program::verifier`): its chips (what its code can reach, `device_chips_of_code`), its CPU cut (`CpuColumns::of_code`), a log size each (its reference run's, raised by the headroom), its layout and the preprocessed root those commit; the format looked up by its number in `FORMATS`. Never read from a proof |
+| the `Verifier`: the program, its masked format and its id | **yes** | computed by the node from the kernel and its release (`Program::from_kernel`, then `Program::verifier`): its units (what its code can reach, `device_units_of_code`), its CPU cut (`CpuColumns::of_code`), a log size each (its reference run's, raised by the headroom), its layout and the preprocessed root those commit; the format looked up by its number in `FORMATS`. Never read from a proof |
 | `io`, the io-hash | **yes** | computed by ingress from the claim it holds (`claim_io`: `H_io` of the claim's bytes, no output, no root), never the proof's |
 | `bytes` | no | at most `MAX_PROOF_BYTES` (1.5 MiB), then checked as below |
 
 **The order of its refusals:** `precheck` (the length; the leading fields
 read; the format number the program's; the interaction PoW over the
-header, the program's chips, the first two roots and `io`, as the
+header, the program's units, the first two roots and `io`, as the
 transcript mixes them), then the decode (postcard, canonical: re-encoded to
 the same bytes, nothing after it), then `verify_masked` under the
 program's pinned masked format: the shape before any Stwo call, the
 preprocessed root the program's, the claimed sums cancelling and
-DeviceIoChip's the one `io` fixes, then Stwo's `verify_values`. Each maps
+DeviceIoUnit's the one `io` fixes, then Stwo's `verify_values`. Each maps
 to one `Refusal`.
 
 **What an accepted proof proves:** a run of the program's code, from its
@@ -435,7 +435,7 @@ masked (§ Masking).
 
 **The CPU cut:** a program's CPU is the full CPU's AIR with the columns its
 code never sets fixed to zero, and the constraints and fractions that
-vanish under that cut dropped (`prover/src/chips/cpu/cut.rs`): every cut
+vanish under that cut dropped (`prover/src/units/cpu/cut.rs`): every cut
 trace is a trace of the full AIR, so the cut proves no statement the full
 CPU does not. The code binds the cut (an instruction's flags are its
 code's, by the program memory's lookup), and the cut enters the program's
@@ -446,9 +446,9 @@ and fraction numerator zero.
 
 **Columns bound by tuple equality alone.** A few columns are never range
 checked themselves: the word boundary's `Initial` and `Last`,
-DeviceBoundaryChip's `FinalValue`, DeviceIoChip's `Value`, and the word
+DeviceBoundaryUnit's `FinalValue`, DeviceIoUnit's `Value`, and the word
 ledger's `Address`, `Value` and `Timestamp`. Each is bound only by the
-relation tuples it shares with another chip: the data table's
+relation tuples it shares with another unit: the data table's
 preprocessed words and the ledger's first and closing rows, the register
 ledger's closing read, the io-hash words the verifier fixes from `io`, the
 accesses the CPU and the precompiles produce. Below `p` fractions a
@@ -456,7 +456,7 @@ relation, logup forces those tuples to match as multisets, so each such
 column holds a value its counterpart bounds; a change to a counterpart's
 own checks is a change to these columns' soundness. The word ledger ties
 an inner row's address to its group by 16-bit halves (`lo_diff`,
-`hi_diff` in `prover/src/chips/word_memory/mod.rs`, each half `lo + 256·hi`
+`hi_diff` in `prover/src/units/word_memory/mod.rs`, each half `lo + 256·hi`
 of two limbs), so two rows are one word only because every producer's
 address limbs are bytes, by its own carry identity (the CPU's loads and
 stores, the BLAKE2b and Poseidon2 calls', the witness input's): a new
@@ -465,7 +465,7 @@ producer of word accesses must have one.
 **The program id** (`DeviceProgramId::of`, `device/src/verify.rs`)
 hashes the format's number and every parameter of it (blowup, queries,
 PoW, fold step, last layer, interaction PoW, `log h`, the DEEP batching,
-the channel, the masking's salt and `R` column counts), the chips, the
+the channel, the masking's salt and `R` column counts), the units, the
 log sizes, the CPU cut, the word ledger's tag and the preprocessed root:
 it names the format whole, not by its number alone.
 
@@ -501,7 +501,7 @@ whose `packed` module is the prover's), the JAM statements service
 (`statement/service/src/`), the device verifier (`device/src/`, whose
 `prove.rs` and `masked/prove.rs` the verify files do not import, nor
 anything of `vos-pvm-recursion`), the segment's native verifier
-(`prover/src/standalone.rs`, with the segment AIR's chips, its proof,
+(`prover/src/standalone.rs`, with the segment AIR's units, its proof,
 format, PCS, security, shape, program-id and boundary-binding modules) and
 the columns' derive (`prover/derive/src/`); for 41 and 32, the circuit
 builders and compiler in `recursion/src/`. Stwo's verifier core, at the
@@ -526,9 +526,9 @@ binary builds that configuration: `vos-node` and `vos-light` link the
 `prover` feature through `vos-pvm-recursion`, and the pin code sits behind
 it. Read as trusted: `prover/src/program_id.rs` (ungated: a kernel's entry
 state and id, run by `verify_kernel_chain` and the leaf); the CPU cut's
-`pin.rs` (`CpuColumns::of_code`); `device_chips_of_code` with
-`opcode_component_mask`; `preprocessed_root` and every chip's
-`fill_preprocessed` (the six that read the program in their chip's
+`pin.rs` (`CpuColumns::of_code`); `device_units_of_code` with
+`opcode_component_mask`; `preprocessed_root` and every unit's
+`fill_preprocessed` (the six that read the program in their unit's
 `pin.rs`: program memory, jump table, memory page, device
 boundary, the word ledger's data and boundary); `empty_run`,
 `program_commitment_for_shape`, `device_preprocessed` and the
@@ -558,7 +558,7 @@ and heap.
 **Test seams** are features no production build enables (`just
 check-no-leaks` keeps them off every production edge; `just check-kit`
 refuses `other-pins` and `model-judge` in the kit's build):
-`vos-pvm-prover`'s `chip-isolated` (proofs with `component_mask = 0`,
+`vos-pvm-prover`'s `unit-isolated` (proofs with `component_mask = 0`,
 which `verify_standalone` refuses; a prover of forged boundary states; a
 recorded transcript), `vos-pvm-recursion`'s `seeded-masks`,
 `vos-pvm-wrap-verifier`'s `other-pins` (the wrap under other pins),
@@ -671,8 +671,8 @@ Field inversions elsewhere on the path (M31, QM31) are only 3, 4, 17 and
 inverts each public term's `Gate` denominator, 25 on the wrap, and
 `QM31::inverse` asserts non-zero at the pin; a denominator is zero with
 probability about 2^-124 a term, over challenges drawn after the main
-root. The device path has the same shape in DeviceIoChip's recomputed sum
-(`prover/src/chips/device_boundary.rs`'s `io_claimed_sum`, 4 terms, φ9..12).
+root. The device path has the same shape in DeviceIoUnit's recomputed sum
+(`prover/src/units/device_boundary.rs`'s `io_claimed_sum`, 4 terms, φ9..12).
 The channel's draws and `verify_pow_nonce` index nothing from the proof.
 
 Three behaviours of the fork's verify path, and what VOS does about each:
@@ -795,7 +795,7 @@ encoding a proof. Its randomizers: `mask_rows`
 the rows a column of it reveals, rounded up to a power of two, under the
 format's cap (`log_mask_rows` 8, so 256); every wrap component's columns
 read a second row, so each reveals `4·2 + 16·3 = 56` rows at 16 queries
-and takes `h = 128`. Format 47's chips reveal 149 and take the cap, 256.
+and takes `h = 128`. Format 47's units reveal 149 and take the cap, 256.
 The verifier leaves three facts to Stwo, each pinned and tested: the
 trees' widths `verify_values` zips; the FRI rounds `FriVerifier::commit`
 derives from the largest column (`[3, 3, 3, 2]`); and FRI's degree bound,
@@ -879,16 +879,16 @@ Its count is the security tool's under (c):
 **The lifted tree binds no column to its own size.** The fork's lifted
 Merkle verifier hashes one flat row a query, and FRI tests only the global
 degree bound, so a column sampled at one point may be any polynomial below
-that bound: a small chip may run as a longer cyclic trace. The only
+that bound: a small unit may run as a longer cyclic trace. The only
 per-column size binding is the periodicity value the DEEP batch adds for a
 column sampled at two points. That is enough, by our own derivation,
 reviewed by no one: every next-row read and every logup running sum is a
-two-sample column, hence periodic at its chip's size, so each row's
+two-sample column, hence periodic at its unit's size, so each row's
 fraction is periodic and any one period is a valid trace with the same
 claimed sum; the same holds under masking (the columns at level `n + 1`,
 the AIR at `m + 1`). It needs every committed column at no more than two
 sample points, since a third would get no periodicity value; tests hold
-the segment chip set, the device set, the recursion AIR and the masked
+the segment unit set, the device set, the recursion AIR and the masked
 wrap to that (`every_*_column_is_sampled_at_one_or_two_points`,
 `the_sample_points_match_pin_b`).
 
@@ -996,9 +996,9 @@ the prover role.
   gas. Live ≡ traced holds for the runs the host completed; the prover
   role bears the cost of a run it chose to prove.
 - **What a proof binds of a witness-input call** (`0x401`,
-  `prover/src/chips/cpu/constraints/host_call.rs`,
-  `prover/src/chips/witness_input.rs`): its destination φ7 and capacity φ8
-  as read; a count `c` written to φ7, `c ≤ φ8` (CompareChip) and
+  `prover/src/units/cpu/constraints/host_call.rs`,
+  `prover/src/units/witness_input.rs`): its destination φ7 and capacity φ8
+  as read; a count `c` written to φ7, `c ≤ φ8` (CompareUnit) and
   `c < 2^24`; for `c > 0`, the `c` bytes `[φ7, φ7 + c)`, below 2^32,
   written at the call's timestamp through the memory ledger, as every
   store is, their addresses a carry chain that cannot wrap, and nothing

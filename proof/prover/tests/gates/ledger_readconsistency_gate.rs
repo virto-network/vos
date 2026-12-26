@@ -2,7 +2,7 @@
 
 //! GATE tests for the register/RAM ledger read-consistency soundness gap.
 //!
-//! The register (`RegisterMemoryChip`) and RAM (`MemoryChip`) ledgers enforce
+//! The register (`RegisterMemoryUnit`) and RAM (`MemoryUnit`) ledgers enforce
 //! read-after-write via `is_read · (value − prev_value) = 0`.  That constraint
 //! alone is insufficient: were `prev_value` a FREE witness column — nothing
 //! (`#[next_row]`) tying it to the previous ledger row's value, and no
@@ -15,7 +15,7 @@
 //!
 //! These tests build an HONEST component trace, then tamper a single read
 //! row's `Value` + `PrevValue` cells (bypassing the honest trace filler) and
-//! assert the chip's AIR constraints REJECT it.  The cross-row `prev_value`
+//! assert the unit's AIR constraints REJECT it.  The cross-row `prev_value`
 //! binding + `(key, ts)` sortedness are what make the AIR reject that forgery
 //! directly.  Unlike `register_ledger_negative.rs` /
 //! `memory_negative.rs` — which forge the run, then fill it honestly,
@@ -31,9 +31,9 @@ use vos_pvm::{PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
 
 use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::Run;
-use vos_pvm_prover::chips::{MemoryChip, RegisterMemoryChip};
 use vos_pvm_prover::core::step::NUM_REGS;
 use vos_pvm_prover::core::tracing::TracingPvm;
+use vos_pvm_prover::units::{MemoryUnit, RegisterMemoryUnit};
 
 use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
@@ -76,10 +76,10 @@ fn register_run() -> Run {
     assert_eq!(steps[1].regs_before[2], 12);
 
     let mut run = Run::new(steps, code, bitmask);
-    // Mirror `prepare_run`: engage the closing chip
+    // Mirror `prepare_run`: engage the closing unit
     // ledger augmentation + seed initial/final register state exactly as the
     // production prove path does.
-    run.closing_chip_active = true;
+    run.closing_unit_active = true;
     let first = &run.steps[0];
     let last = &run.steps[run.steps.len() - 1];
     for i in 0..NUM_REGS {
@@ -94,11 +94,11 @@ fn register_run() -> Run {
 // ledger row's value.  See proof/docs/design/ledger-read-consistency.md.
 #[test]
 fn register_forged_read_value_is_rejected() {
-    use vos_pvm_prover::chips::register_memory::Column;
+    use vos_pvm_prover::units::register_memory::Column;
 
     let run = register_run();
-    let chip = RegisterMemoryChip;
-    let mut trace = traced(&chip, &run);
+    let unit = RegisterMemoryUnit;
+    let mut trace = traced(&unit, &run);
 
     let regaddr = Column::RegAddr.offset();
     let value = Column::Value.offset();
@@ -107,7 +107,7 @@ fn register_forged_read_value_is_rejected() {
     let is_padding = Column::IsPadding.offset();
 
     // Control: the honest trace satisfies every constraint.
-    check_chip(&chip, &trace).expect("honest register-ledger trace must satisfy all constraints");
+    check_unit(&unit, &trace).expect("honest register-ledger trace must satisfy all constraints");
 
     // Locate φ2's read row (RegAddr=2, IsWrite=0, real, Value low-byte=12).
     let read_row = find_row(&trace, |at| {
@@ -131,11 +131,11 @@ fn register_forged_read_value_is_rejected() {
     trace.original_trace[value].as_mut_slice()[read_row] = lie;
     trace.original_trace[prev_value].as_mut_slice()[read_row] = lie;
 
-    let res = check_chip(&chip, &trace);
+    let res = check_unit(&unit, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a φ2 read forged to 99 (with prev_value:=99) while the \
-         prior ledger row writes 12 was ACCEPTED by RegisterMemoryChip — read \
+         prior ledger row writes 12 was ACCEPTED by RegisterMemoryUnit — read \
          consistency is vacuous cross-row (no prev_value binding to the previous \
          row's value)."
     );
@@ -180,7 +180,7 @@ fn memory_run() -> Run {
     let steps: Vec<PvmStep> = tr.into_trace();
     assert_eq!(steps[1].regs_after[2], 0x42);
     let mut run = Run::new(steps, code, bitmask);
-    // MemoryChip injects the per-page `ts=0` boundary writes + closing reads
+    // MemoryUnit injects the per-page `ts=0` boundary writes + closing reads
     // and enforces the group-start/group-end constraints, so the honest trace
     // requires the memory-page payload the prove path builds.
     run.ingest_memory_pages();
@@ -192,11 +192,11 @@ fn memory_run() -> Run {
 // proof/docs/design/ledger-read-consistency.md.
 #[test]
 fn memory_forged_read_value_is_rejected() {
-    use vos_pvm_prover::chips::memory::Column;
+    use vos_pvm_prover::units::memory::Column;
 
     let run = memory_run();
-    let chip = MemoryChip;
-    let mut trace = traced(&chip, &run);
+    let unit = MemoryUnit;
+    let mut trace = traced(&unit, &run);
 
     let addr = Column::Address.offset(); // 4 bytes LE
     let value = Column::Value.offset(); // 1 byte
@@ -205,7 +205,7 @@ fn memory_forged_read_value_is_rejected() {
     let is_padding = Column::IsPadding.offset();
 
     // Control: honest trace satisfies every constraint.
-    check_chip(&chip, &trace).expect("honest RAM-ledger trace must satisfy all constraints");
+    check_unit(&unit, &trace).expect("honest RAM-ledger trace must satisfy all constraints");
 
     // Locate the load row at the above-zone test address (IsWrite=0, real,
     // Value=0x42).
@@ -230,11 +230,11 @@ fn memory_forged_read_value_is_rejected() {
     trace.original_trace[value].as_mut_slice()[read_row] = lie;
     trace.original_trace[prev_value].as_mut_slice()[read_row] = lie;
 
-    let res = check_chip(&chip, &trace);
+    let res = check_unit(&unit, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: an above-zone load forged to 0x99 (with prev_value:=0x99) \
-         while the prior ledger row stores 0x42 was ACCEPTED by MemoryChip — \
+         while the prior ledger row stores 0x42 was ACCEPTED by MemoryUnit — \
          read consistency is vacuous cross-row."
     );
 }
@@ -251,9 +251,9 @@ fn ledgers_accept_timestamp_deltas_above_the_retired_24_bit_ceiling() {
     for (offset, step) in registers.steps.iter_mut().enumerate() {
         step.timestamp = base + offset as u64;
     }
-    let register_chip = RegisterMemoryChip;
-    let register_trace = traced(&register_chip, &registers);
-    check_chip(&register_chip, &register_trace)
+    let register_unit = RegisterMemoryUnit;
+    let register_trace = traced(&register_unit, &registers);
+    check_unit(&register_unit, &register_trace)
         .expect("28-bit register-ledger ordering must cover the program-proof budget");
 
     let mut memory = memory_run();
@@ -263,8 +263,8 @@ fn ledgers_accept_timestamp_deltas_above_the_retired_24_bit_ceiling() {
     // Rebuild the page boundary after moving the accesses; ingest is
     // deliberately idempotent and replaces the earlier payload.
     memory.ingest_memory_pages();
-    let memory_chip = MemoryChip;
-    let memory_trace = traced(&memory_chip, &memory);
-    check_chip(&memory_chip, &memory_trace)
+    let memory_unit = MemoryUnit;
+    let memory_trace = traced(&memory_unit, &memory);
+    check_unit(&memory_unit, &memory_trace)
         .expect("28-bit RAM-ledger ordering must cover the program-proof budget");
 }

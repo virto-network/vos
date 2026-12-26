@@ -1,6 +1,6 @@
-//! A run's columns as a masked segment proves them: each active chip's
+//! A run's columns as a masked segment proves them: each active unit's
 //! preprocessed, main and interaction columns, and its interaction trace
-//! with its blinding fraction ([`ChipTraces::interaction`]), each chip at
+//! with its blinding fraction ([`UnitTraces::interaction`]), each unit at
 //! the program's log size exactly ([`masked_device_trace`]).
 
 use num_traits::Zero;
@@ -13,8 +13,7 @@ use stwo::prover::backend::simd::SimdBackend;
 use stwo::prover::backend::simd::column::BaseColumn;
 use stwo_constraint_framework::PREPROCESSED_TRACE_IDX;
 
-use crate::chip_idx;
-use crate::framework::AnyChipProver;
+use crate::framework::AnyUnitProver;
 use crate::lookups::Relations;
 use crate::prove::{
     SegmentError, check_run_length, check_stop, check_transfers, generate_component_traces,
@@ -23,15 +22,16 @@ use crate::prove::{
 use crate::run::Run;
 use crate::trace::component::ComponentTrace;
 pub use crate::trace::component::Evaluations;
+use crate::unit_idx;
 
-/// A run's chips, traced, in a chip set's order: what the masked prover
+/// A run's units, traced, in a unit set's order: what the masked prover
 /// commits.
-pub struct ChipTraces {
-    components: Vec<&'static dyn AnyChipProver>,
+pub struct UnitTraces {
+    components: Vec<&'static dyn AnyUnitProver>,
     traces: Vec<ComponentTrace>,
-    /// The per-program CPU the first chip is, of whose trace only the
+    /// The per-program CPU the first unit is, of whose trace only the
     /// columns it commits are read; `None` for the full CPU.
-    cpu: Option<crate::chips::ProgramCpuChip>,
+    cpu: Option<crate::units::ProgramCpuUnit>,
 }
 
 /// `column`'s values overwritten with zeros by volatile writes, which the
@@ -47,9 +47,9 @@ pub fn wipe_column(column: &mut BaseColumn) {
     core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
 }
 
-/// Each chip's main columns, the witness, wiped when the traces are
+/// Each unit's main columns, the witness, wiped when the traces are
 /// dropped ([`wipe_column`]); the preprocessed columns are the program's.
-impl Drop for ChipTraces {
+impl Drop for UnitTraces {
     fn drop(&mut self) {
         for trace in &mut self.traces {
             trace.original_trace.iter_mut().for_each(wipe_column);
@@ -57,28 +57,28 @@ impl Drop for ChipTraces {
     }
 }
 
-/// A run's chips, traced as the device's segment (`crate::device`).
+/// A run's units, traced as the device's segment (`crate::device`).
 pub struct MaskedDeviceTrace {
-    /// The chips, as a device mask.
+    /// The units, as a device mask.
     pub active: u32,
-    /// Each chip's log size, in `DEVICE_ORDER`: the program's.
+    /// Each unit's log size, in `DEVICE_ORDER`: the program's.
     pub log_sizes: Vec<u32>,
     /// φ9..12 at the halt, 32 LE bytes: the one public output.
     pub io: [u8; 32],
-    chips: ChipTraces,
+    units: UnitTraces,
 }
 
 impl core::ops::Deref for MaskedDeviceTrace {
-    type Target = ChipTraces;
+    type Target = UnitTraces;
 
-    fn deref(&self) -> &ChipTraces {
-        &self.chips
+    fn deref(&self) -> &UnitTraces {
+        &self.units
     }
 }
 
 impl core::ops::DerefMut for MaskedDeviceTrace {
-    fn deref_mut(&mut self) -> &mut ChipTraces {
-        &mut self.chips
+    fn deref_mut(&mut self) -> &mut UnitTraces {
+        &mut self.units
     }
 }
 
@@ -93,7 +93,7 @@ impl MaskedDeviceTrace {
 /// The log sizes a device segment is traced at.
 #[derive(Clone, Copy, Debug)]
 pub enum DeviceSizes<'a> {
-    /// The program's, exactly: a run that needs more rows of a chip is
+    /// The program's, exactly: a run that needs more rows of a unit is
     /// refused ([`SegmentError::Shape`]), one that needs fewer is padded.
     Pinned(&'a [u32]),
     /// At least these: a reference run's sizes, for choosing a program's.
@@ -101,7 +101,7 @@ pub enum DeviceSizes<'a> {
 }
 
 /// `run` traced as the device's segment of a program laid out
-/// as `layout`, over the chips `shape` names (a device mask) and its CPU,
+/// as `layout`, over the units `shape` names (a device mask) and its CPU,
 /// each at its log size in `sizes`: the program's shape, never the run's.
 /// The run is taken whole: its first touches are the layout's, its
 /// registers at entry the layout's.
@@ -112,9 +112,9 @@ pub fn masked_device_trace(
     sizes: DeviceSizes<'_>,
 ) -> Result<MaskedDeviceTrace, SegmentError> {
     let (DeviceSizes::Pinned(log_sizes) | DeviceSizes::AtLeast(log_sizes)) = sizes;
-    let active = shape.chips;
-    let chips = super::DeviceComponents::chips(shape).ok_or(SegmentError::MalformedShape)?;
-    if chips.len() != log_sizes.len() {
+    let active = shape.units;
+    let units = super::DeviceComponents::units(shape).ok_or(SegmentError::MalformedShape)?;
+    if units.len() != log_sizes.len() {
         return Err(SegmentError::MalformedShape);
     }
     check_run_length(run)?;
@@ -126,46 +126,46 @@ pub fn masked_device_trace(
         run,
         layout.clone(),
     )));
-    let components: Vec<_> = chips
+    let components: Vec<_> = units
         .iter()
-        .map(|&chip| crate::device_component(chip))
+        .map(|&unit| crate::device_component(unit))
         .collect();
     let cpu = shape.program_cpu();
     run.cpu_rows_local = cpu.is_some();
     let pinned = matches!(sizes, DeviceSizes::Pinned(_));
-    // A run is refused at its first chip past its size, before any later
-    // chip is traced: the CPU, a row a step, before any.
-    if pinned && chips.first() == Some(&chip_idx::CPU) && !steps_fit(run, log_sizes[0]) {
+    // A run is refused at its first unit past its size, before any later
+    // unit is traced: the CPU, a row a step, before any.
+    if pinned && units.first() == Some(&unit_idx::CPU) && !steps_fit(run, log_sizes[0]) {
         return Err(SegmentError::Shape {
-            chip: chip_idx::CPU,
+            unit: unit_idx::CPU,
             overflow: true,
         });
     }
     let traces = generate_component_traces(run, &components, log_sizes, pinned).map_err(
         |(position, log_size)| SegmentError::Shape {
-            chip: chips[position],
+            unit: units[position],
             overflow: log_size > log_sizes[position],
         },
     )?;
     assert!(
-        cpu.is_none() || chips.first() == Some(&chip_idx::CPU),
-        "the CPU is the first chip"
+        cpu.is_none() || units.first() == Some(&unit_idx::CPU),
+        "the CPU is the first unit"
     );
     if let DeviceSizes::Pinned(log_sizes) = sizes
-        && let Some((&chip, (trace, &pinned))) = chips
+        && let Some((&unit, (trace, &pinned))) = units
             .iter()
             .zip(traces.iter().zip(log_sizes))
             .find(|(_, (trace, pinned))| trace.log_size != **pinned)
     {
         return Err(SegmentError::Shape {
-            chip,
+            unit,
             overflow: trace.log_size > pinned,
         });
     }
     let mut io = [0u8; 32];
     for (bytes, register) in io
         .chunks_exact_mut(8)
-        .zip(&run.final_regs[crate::chips::device_boundary::IO_REGISTERS])
+        .zip(&run.final_regs[crate::units::device_boundary::IO_REGISTERS])
     {
         bytes.copy_from_slice(&register.to_le_bytes());
     }
@@ -173,7 +173,7 @@ pub fn masked_device_trace(
         active,
         log_sizes: traces.iter().map(ComponentTrace::log_size).collect(),
         io,
-        chips: ChipTraces {
+        units: UnitTraces {
             components,
             traces,
             cpu,
@@ -186,7 +186,7 @@ pub fn masked_device_trace(
 /// `log_sizes`: what its program id's preprocessed root commits. Refused
 /// as [`SegmentError::Shape`] when a table (the code, the jump table, the
 /// data, a fixed table's entries, [`crate::shape::FIXED_TABLES`]) needs more
-/// rows than its chip's log size: a release artifact's sizes are held to
+/// rows than its unit's log size: a release artifact's sizes are held to
 /// them before any column is generated.
 pub fn device_preprocessed(
     code: &Run,
@@ -194,8 +194,8 @@ pub fn device_preprocessed(
     shape: crate::device::DeviceShape,
     log_sizes: &[u32],
 ) -> Result<Evaluations, SegmentError> {
-    let chips = super::DeviceComponents::chips(shape).ok_or(SegmentError::MalformedShape)?;
-    if chips.len() != log_sizes.len() {
+    let units = super::DeviceComponents::units(shape).ok_or(SegmentError::MalformedShape)?;
+    if units.len() != log_sizes.len() {
         return Err(SegmentError::MalformedShape);
     }
     check_transfers(code)?;
@@ -204,36 +204,36 @@ pub fn device_preprocessed(
     run.device = Some(alloc::sync::Arc::new(crate::device::DeviceRun::empty(
         layout.clone(),
     )));
-    use crate::device::device_chip;
-    for (&chip, &log_size) in chips.iter().zip(log_sizes) {
+    use crate::device::device_unit;
+    for (&unit, &log_size) in units.iter().zip(log_sizes) {
         let fixed = crate::shape::FIXED_TABLES
             .iter()
-            .find(|&&(table, _)| table == chip)
+            .find(|&&(table, _)| table == unit)
             .map_or(0, |&(_, least)| u32::from(least));
-        let table = match chip {
-            device_chip::PROGRAM_MEMORY => crate::chips::program_memory::table_log_size(&run),
-            device_chip::JUMP_TABLE => crate::chips::jump_table::table_log_size(&run),
-            device_chip::DATA_TABLE => crate::chips::word_memory::data::table_log_size(&run),
+        let table = match unit {
+            device_unit::PROGRAM_MEMORY => crate::units::program_memory::table_log_size(&run),
+            device_unit::JUMP_TABLE => crate::units::jump_table::table_log_size(&run),
+            device_unit::DATA_TABLE => crate::units::word_memory::data::table_log_size(&run),
             _ => fixed,
         };
         if table > log_size {
             return Err(SegmentError::Shape {
-                chip,
+                unit,
                 overflow: true,
             });
         }
     }
-    Ok(chips
+    Ok(units
         .iter()
         .zip(log_sizes)
-        .flat_map(|(&chip, &log_size)| {
-            crate::device_component(chip).generate_preprocessed_trace(log_size, &run)
+        .flat_map(|(&unit, &log_size)| {
+            crate::device_component(unit).generate_preprocessed_trace(log_size, &run)
         })
         .collect())
 }
 
-impl ChipTraces {
-    /// The preprocessed columns, chip after chip.
+impl UnitTraces {
+    /// The preprocessed columns, unit after unit.
     pub fn preprocessed(&self) -> Evaluations {
         self.traces
             .iter()
@@ -241,18 +241,18 @@ impl ChipTraces {
             .collect()
     }
 
-    /// Chip `chip`'s main columns (its position among the trace's chips),
+    /// Unit `unit`'s main columns (its position among the trace's units),
     /// in bit-reversed order, borrowed: the masked prover interpolates them
     /// a column at a time, with no copy of the trace.
-    pub fn main(&self, chip: usize) -> Vec<&BaseColumn> {
-        match (self.traces.get(chip), &self.cpu) {
+    pub fn main(&self, unit: usize) -> Vec<&BaseColumn> {
+        match (self.traces.get(unit), &self.cpu) {
             (None, _) => Vec::new(),
-            (Some(trace), Some(cpu)) if chip == 0 => cpu.committed(trace).collect(),
+            (Some(trace), Some(cpu)) if unit == 0 => cpu.committed(trace).collect(),
             (Some(trace), _) => trace.original_trace.iter().collect(),
         }
     }
 
-    /// Each chip's main columns, in bit-reversed order, to change: what a
+    /// Each unit's main columns, in bit-reversed order, to change: what a
     /// forged trace starts from. The soundness gates' seam alone. A cut
     /// CPU's columns are its full trace's: a change to a cut column reaches
     /// no proof.
@@ -263,7 +263,7 @@ impl ChipTraces {
             .map(|trace| &mut trace.original_trace)
     }
 
-    /// Each chip's preprocessed columns, in bit-reversed order, to change: a
+    /// Each unit's preprocessed columns, in bit-reversed order, to change: a
     /// table or code the prover chooses. The soundness gates' seam alone.
     #[cfg(feature = "seeded-masks")]
     pub fn preprocessed_columns_mut(&mut self) -> impl Iterator<Item = &mut Vec<BaseColumn>> {
@@ -272,7 +272,7 @@ impl ChipTraces {
             .map(|trace| &mut trace.preprocessed_trace)
     }
 
-    /// Each chip's interaction columns and claimed sum under `relations`,
+    /// Each unit's interaction columns and claimed sum under `relations`,
     /// its blinding fraction `(numerator, denominator)` in `blinding` (on the
     /// first row of the coset, zero on every other) joined to its last batch:
     /// the running sum, the last column, takes it at the first row and its
@@ -302,7 +302,7 @@ impl ChipTraces {
     }
 }
 
-/// `columns`, a chip's interaction trace, with `blind` added to its last
+/// `columns`, a unit's interaction trace, with `blind` added to its last
 /// batch at the coset's first row: its running sum (the last four columns)
 /// moved by `blind·(1 − (r + 1)/N)` at coset row `r` of `N`, which adds
 /// `blind` at row 0 and `blind/N` to the shift, the claimed sum `blind`.
@@ -317,7 +317,7 @@ fn blinded(
     }
     assert!(
         columns.len() >= 4,
-        "a chip with no fraction has no running sum to blind"
+        "a unit with no fraction has no running sum to blind"
     );
     let rows = 1usize << log_size;
     let step = blind * BaseField::from(rows as u32).inverse();
@@ -340,7 +340,7 @@ fn blinded(
 }
 
 impl super::DeviceComponents {
-    /// The chips' provers, in the set's order.
+    /// The units' provers, in the set's order.
     pub fn provers(&self) -> Vec<&dyn stwo::prover::ComponentProver<SimdBackend>> {
         self.components
             .iter()

@@ -4,7 +4,7 @@
 //! addresses 3–4.
 //!
 //! **One circuit per (kernel, class),** a [`LeafCircuit`]: the class's
-//! segment shape, with the boundary chips and the class's preprocessed root,
+//! segment shape, with the boundary units and the class's preprocessed root,
 //! and the kernel's entry state, are its constants. Its hash pins the
 //! kernel's code, shape and entry.
 //!
@@ -53,14 +53,14 @@
 //!   pc is range-checked by the leaf, and is also the pc the next segment's
 //!   first step looks up in the program's canonical bytes or the halt
 //!   constant under the halt flag; its timestamp is `next_timestamp`, whose limbs are Range256-checked
-//!   (`proof/prover/src/chips/cpu/constraints/row.rs`); a register is the
+//!   (`proof/prover/src/units/cpu/constraints/row.rs`); a register is the
 //!   CPU's write tuple's `row.result`, Range256-checked on every real row
-//!   (`cpu/constraints/memory.rs`), the boundary chips being the register
+//!   (`cpu/constraints/memory.rs`), the boundary units being the register
 //!   relation's only other producers; a memory root's limbs are the node
-//!   compression's output (`chips/memory_merkle.rs`), which BLAKE2b's
+//!   compression's output (`units/memory_merkle.rs`), which BLAKE2b's
 //!   boundary compression derives as an XOR of byte pairs the bitwise
-//!   table's lookups fix (`chips/blake2b/compression/constraints.rs`,
-//!   `output`; the chip under `blake2b_boundary_gate`).
+//!   table's lookups fix (`units/blake2b/compression/constraints.rs`,
+//!   `output`; the unit under `blake2b_boundary_gate`).
 //!
 //! So a wire past 255 never reaches a leaf whose statement the wrap
 //! accepts. The boundary timestamps' range rests on the same chain: the run
@@ -262,12 +262,12 @@ impl LeafCircuit {
     /// starts at `entry`.
     ///
     /// # Panics
-    /// When `shape` has no boundary chips: a leaf verifies a segment, whose
+    /// When `shape` has no boundary units: a leaf verifies a segment, whose
     /// shape [`SegmentShape::new`] or [`SegmentShape::of`] builds.
     pub fn new(shape: SegmentShape, entry: State) -> Self {
         assert!(
             shape.boundary.is_some(),
-            "a segment's shape, with the boundary chips"
+            "a segment's shape, with the boundary units"
         );
         Self { shape, entry }
     }

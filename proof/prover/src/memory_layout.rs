@@ -1,6 +1,6 @@
 //! The pages a program may touch, and how: four regions of whole pages,
 //! the first [`FIRST_WRITABLE`] readable, the rest writable, which
-//! MemoryPageChip's preprocessed region columns hold, so part of the
+//! MemoryPageUnit's preprocessed region columns hold, so part of the
 //! program's identity.
 
 /// A layout's regions: the first [`FIRST_WRITABLE`] readable, the rest

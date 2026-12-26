@@ -1,5 +1,5 @@
 //! The in-AIR verifier's pieces (`recursion-air.md` §4) on real
-//! `format::SEGMENT` proofs: the fixture (18 chips) and a run proved over
+//! `format::SEGMENT` proofs: the fixture (18 units) and a run proved over
 //! all 25.
 //!
 //! - **Composed:** the fixture verified in a circuit, its transcript
@@ -42,7 +42,7 @@ use vos_pvm_prover::format::{Format, LEAF_FOLD, SEGMENT, SecurityFloor};
 use vos_pvm_prover::pcs::{FsChannel, StarkProofAny};
 use vos_pvm_prover::poseidon2::{P2Hash, P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use vos_pvm_prover::recursion::{RecursionData, extract_recursion_data};
-use vos_pvm_prover::{Proof, chip_idx};
+use vos_pvm_prover::{Proof, unit_idx};
 use vos_pvm_recursion::gadgets::TranscriptGadget;
 use vos_pvm_recursion::verifier::bits::{
     assert_trailing_zeros, assert_u16_limbs, check_word_bits, guess_bits,
@@ -127,7 +127,7 @@ fn fixture() -> &'static Real {
     FIXTURE.get_or_init(|| Real::new(common::segment_fixture()))
 }
 
-/// A run proved over every chip, the ones it does not use padded.
+/// A run proved over every unit, the ones it does not use padded.
 fn full_shape() -> &'static Real {
     static FULL: OnceLock<Real> = OnceLock::new();
     FULL.get_or_init(|| Real::new(common::full_shape_proof().clone()))
@@ -402,7 +402,7 @@ fn a_proof_of_another_shape_is_refused() {
         Err(ShapeMismatch::Config)
     );
     assert!(matches!(
-        check(&|p| p.component_mask ^= 1 << chip_idx::POPCOUNT),
+        check(&|p| p.component_mask ^= 1 << unit_idx::POPCOUNT),
         Err(ShapeMismatch::ComponentMask { .. })
     ));
     assert_eq!(
@@ -493,7 +493,7 @@ fn a_shape_the_native_verifier_refuses_builds_no_circuit() {
     oversize[3] = vos_pvm_prover::DEFAULT_MAX_LOG_SIZE + 1;
     refused(&SEGMENT, &oversize, "log sizes the native verifier admits");
     // `format::SEGMENT` with a proven floor of 63 bits: the window kernel's
-    // shape counts 63, the same with its widest chip at 2^20 rows 62.
+    // shape counts 63, the same with its widest unit at 2^20 rows 62.
     let raised: &'static Format = Box::leak(Box::new(Format {
         floor: SecurityFloor {
             proven: 63,

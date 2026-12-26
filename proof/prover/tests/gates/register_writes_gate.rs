@@ -1,7 +1,7 @@
-//! The multiply, divide and compare chips take their operands' bytes as
+//! The multiply, divide and compare units take their operands' bytes as
 //! bytes without checking them: an operand is a register's value, read
 //! through the register ledger, which holds a read to the last write, so
-//! the chips rest on every write of a register being bytes. Each AIR source
+//! the units rest on every write of a register being bytes. Each AIR source
 //! that emits into the register relation is listed here with what holds its
 //! values to bytes; a new one fails this test until it is listed, with its
 //! own reason.
@@ -39,7 +39,7 @@ const REGISTER_RELATION: &[(&str, usize, &str)] = &[
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).expect("the chips' sources") {
+    for entry in std::fs::read_dir(dir).expect("the units' sources") {
         let path = entry.expect("an entry").path();
         if path.is_dir() {
             sources(&path, out);
@@ -51,9 +51,9 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn every_register_write_is_bytes() {
-    let chips = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/chips");
+    let units = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/units");
     let mut files = Vec::new();
-    sources(&chips, &mut files);
+    sources(&units, &mut files);
     let mentions = |text: &str| {
         text.matches("reg_lookup").count() + text.matches("RegisterMemoryLookupElements").count()
     };
@@ -69,8 +69,8 @@ fn every_register_write_is_bytes() {
         .filter_map(|path| {
             let text = std::fs::read_to_string(path).expect("a source");
             let relative = path
-                .strip_prefix(&chips)
-                .expect("under the chips")
+                .strip_prefix(&units)
+                .expect("under the units")
                 .to_string_lossy()
                 .replace('\\', "/");
             Some((relative, mentions(&text))).filter(|(_, n)| *n > 0)
@@ -86,6 +86,6 @@ fn every_register_write_is_bytes() {
         emitting, listed,
         "the register relation's AIR sources changed: a new producer of a register \
          write must keep every byte it writes below 256 (the multiply, divide and \
-         compare chips take operands unchecked) and be listed with its reason"
+         compare units take operands unchecked) and be listed with its reason"
     );
 }

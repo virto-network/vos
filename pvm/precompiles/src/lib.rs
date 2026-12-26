@@ -4,7 +4,7 @@
 //! feature), a kernel's io-hash, a device kernel's over Poseidon2
 //! (`compute_device_io_hash`) and the Poseidon2-M31 compression
 //! (`poseidon2_compress`). On `target_arch = "riscv64"` (the guest target)
-//! each compression makes a precompile host call, which the prover's chips
+//! each compression makes a precompile host call, which the prover's units
 //! record, and computes in software when the host answers `WHAT`. On other
 //! targets it runs a software reference: the BLAKE2b one bundled here, the
 //! Poseidon2 permutation of `vos-pvm-poseidon2`.

@@ -12,7 +12,7 @@
 //! - **Witness indistinguishability:** N proofs of one witness against N of
 //!   the other: per field a two-sample χ² on its top bits, one pooled KS. The
 //!   fields are every published value but the public ones (the
-//!   preprocessed tree's, DeviceIoChip's claimed sum).
+//!   preprocessed tree's, DeviceIoUnit's claimed sum).
 //! - **Uniformity:** each field of the first witness's N proofs against
 //!   uniform M31.
 //! - **Hidden state:** the witness's words and the Poseidon2 call's output
@@ -21,7 +21,7 @@
 //! - **Fresh randomness:** two proofs of one run share no opening, nor two
 //!   witnesses' proofs from one seed.
 //! - **The claimed sums' control:** a right guess of the run's sums under
-//!   the proof's relations is the masked proof's for DeviceIoChip alone.
+//!   the proof's relations is the masked proof's for DeviceIoUnit alone.
 //! - **The shape:** two witnesses' proofs have one shape, the program's,
 //!   the format's and the coins'.
 
@@ -70,13 +70,13 @@ fn n() -> usize {
 /// The two witnesses: 64 bytes each, other words, one io-hash.
 const WITNESSES: [u64; 2] = [11, 12];
 
-/// A proof's published values but the public ones: DeviceIoChip's claimed
+/// A proof's published values but the public ones: DeviceIoUnit's claimed
 /// sum left out (the preprocessed tree's `published` leaves out).
 fn private_fields<H: MerkleHasherLifted>(
     stark: &StarkProof<H>,
     claimed_sums: &[SecureField],
 ) -> Vec<(Key, u32)> {
-    let public = device_io_position(the_program().active).expect("DeviceIoChip");
+    let public = device_io_position(the_program().active).expect("DeviceIoUnit");
     published(stark, claimed_sums)
         .into_iter()
         .filter(|((kind, _, _, index), _)| !(*kind == Kind::Claimed && index / 4 == public))
@@ -123,7 +123,7 @@ fn the_published_values_do_not_depend_on_the_witness() {
 
 /// The masking's condition without its factor two (`proving.md` §5, how
 /// large `h` must be), at the device format itself, 47: `h = 256` against
-/// the 149 rows a column reveals at 47 queries, its chips at their floor
+/// the 149 rows a column reveals at 47 queries, its units at their floor
 /// of 2^10 rows, `N/4 = h`, or above. The two witnesses' N proofs each are
 /// not told apart, field by field nor pooled, each field of the first's is
 /// uniform, and R1 passes every transcript within `h`.
@@ -300,7 +300,7 @@ fn drawn_relations(proof: &Proof<P2MerkleChannel>) -> vos_pvm_prover::framework_
 }
 
 /// The claimed sums' control: the sums a right guess of the run computes
-/// under the proof's relations are the masked proof's for DeviceIoChip
+/// under the proof's relations are the masked proof's for DeviceIoUnit
 /// alone (public, unblinded), though their total is.
 #[test]
 fn a_right_guess_reproduces_the_public_sum_only() {
@@ -328,8 +328,8 @@ fn a_right_guess_reproduces_the_public_sum_only() {
         .expect("laid out")
         .public_sums();
     assert_eq!(public.len(), 1);
-    for (chip, (guessed, claimed)) in guessed.iter().zip(&proof.proof.claimed_sums).enumerate() {
-        assert_eq!(guessed == claimed, public.contains(&chip), "chip {chip}");
+    for (unit, (guessed, claimed)) in guessed.iter().zip(&proof.proof.claimed_sums).enumerate() {
+        assert_eq!(guessed == claimed, public.contains(&unit), "unit {unit}");
     }
     let total = |sums: &[SecureField]| sums.iter().copied().sum::<SecureField>();
     assert_eq!(total(&guessed), total(&proof.proof.claimed_sums));

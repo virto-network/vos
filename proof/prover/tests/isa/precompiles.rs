@@ -1,7 +1,7 @@
 #![cfg(feature = "prover")]
 
 //! Precompile proofs: BLAKE2b, traced through `ecalli` and proven end to
-//! end or chip-isolated.
+//! end or unit-isolated.
 
 use vos_pvm::interpreter::Interpreter;
 
@@ -12,11 +12,11 @@ const TEST_GUEST_MEMORY_LEN: usize = vos_pvm::PVM_ZONE_SIZE as usize + 0x2000;
 
 #[test]
 fn prove_blake2b_precompile() {
-    use vos_pvm_prover::chips::blake2b::blake2b_compress;
     use vos_pvm_prover::core::tracing::ECALL_BLAKE2B_COMPRESS;
+    use vos_pvm_prover::units::blake2b::blake2b_compress;
 
     // Runs a minimal PVM program that just ECALLs blake2b.  Needs to go
-    // through TracingPvm.run_with_precompiles so the CpuChip gets an ECALL
+    // through TracingPvm.run_with_precompiles so the CpuUnit gets an ECALL
     // step (the producer) and the tracer captures the matching
     // blake2b_mem_op (the consumer pre-image).
     let h = [
@@ -190,7 +190,7 @@ fn prove_blake2b_via_ecall() {
 
     for rec in &blake2b_records {
         run.blake2b_calls
-            .push(vos_pvm_prover::chips::blake2b::Blake2bCall {
+            .push(vos_pvm_prover::units::blake2b::Blake2bCall {
                 h: rec.h,
                 m: rec.m,
                 t: rec.t,
@@ -202,7 +202,7 @@ fn prove_blake2b_via_ecall() {
     let proof = vos_pvm_prover::prove(&mut run).expect("proving failed");
     vos_pvm_prover::verify(proof, &run).expect("verification failed");
     eprintln!(
-        "Blake2b via ECALL: PROVED! ({} CPU steps + {} chip rows)",
+        "Blake2b via ECALL: PROVED! ({} CPU steps + {} unit rows)",
         run.steps.len(),
         blake2b_records.len() * 96
     );

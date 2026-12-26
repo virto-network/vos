@@ -197,8 +197,8 @@ fn the_re_run_reads_exactly_its_input() {
 
 /// A proof of the reader whose witness writes are moved off their call's
 /// range, or past its count, or whose count passes its capacity, does not
-/// verify: the CPU's call tuple names the range, WitnessInputChip writes
-/// exactly it, and CompareChip bounds the count.
+/// verify: the CPU's call tuple names the range, WitnessInputUnit writes
+/// exactly it, and CompareUnit bounds the count.
 mod refused {
     use super::*;
 
@@ -247,7 +247,7 @@ mod refused {
     }
 
     /// A call of capacity 2 claimed to write three bytes: the count, its
-    /// bytes and the registers that read it agree, but CompareChip refuses
+    /// bytes and the registers that read it agree, but CompareUnit refuses
     /// a count past its capacity.
     #[test]
     #[should_panic(expected = "failed")]

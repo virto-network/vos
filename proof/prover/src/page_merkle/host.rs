@@ -26,7 +26,7 @@ pub enum Child {
     Witness([u8; 32]),
 }
 
-/// One internal merge node of the boundary multiproof: the chip recomputes
+/// One internal merge node of the boundary multiproof: the unit recomputes
 /// `hash_before`/`hash_after` as `node(left, right)` over the two passes,
 /// driving one blake2b compression per pass.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,13 +74,13 @@ pub fn trunc32(h: &[u64; 8]) -> [u8; 32] {
 
 /// The 32 chained compressions that hash one page into its leaf digest,
 /// starting from `h_after_leaf_tag()`.  Appends to `calls`.
-pub(super) fn push_leaf_calls(page: &[u8; PAGE_SIZE], calls: &mut Vec<crate::chips::Blake2bCall>) {
+pub(super) fn push_leaf_calls(page: &[u8; PAGE_SIZE], calls: &mut Vec<crate::units::Blake2bCall>) {
     let mut h = h_after_leaf_tag();
     for block in 0..32usize {
         let m = block_words(&page[block * BLOCK..block * BLOCK + BLOCK]);
         let t = 128 * (block as u128 + 2);
         let f = block == 31;
-        calls.push(crate::chips::Blake2bCall { h, m, t, f });
+        calls.push(crate::units::Blake2bCall { h, m, t, f });
         h = blake2b_compress(&h, &m, t, f);
     }
 }
@@ -88,7 +88,7 @@ pub(super) fn push_leaf_calls(page: &[u8; PAGE_SIZE], calls: &mut Vec<crate::chi
 /// The 32 running chaining states a page's leaf hash passes through: index `k`
 /// is the output of compressing block `k` (so it is block `k+1`'s `h_in`, and
 /// `[31]`'s first 32 bytes are the leaf digest).  Each is 64 LE bytes — the
-/// `h_out` columns `MemoryPageChip` witnesses per block.
+/// `h_out` columns `MemoryPageUnit` witnesses per block.
 pub fn leaf_block_outputs(page: &[u8; PAGE_SIZE]) -> Vec<[u8; 64]> {
     let mut h = h_after_leaf_tag();
     let mut outs = Vec::with_capacity(32);
@@ -103,7 +103,7 @@ pub fn leaf_block_outputs(page: &[u8; PAGE_SIZE]) -> Vec<[u8; 64]> {
 }
 
 /// Full 64-byte (8-word) output of the node compression of two child digests —
-/// the `h_out` columns `MemoryMerkleChip` witnesses (first 32 bytes = the node
+/// the `h_out` columns `MemoryMerkleUnit` witnesses (first 32 bytes = the node
 /// hash).
 pub fn node_full_output(left: &[u8; 32], right: &[u8; 32]) -> [u8; 64] {
     let mut payload = [0u8; BLOCK];
@@ -118,12 +118,12 @@ pub fn node_full_output(left: &[u8; 32], right: &[u8; 32]) -> [u8; 64] {
 }
 
 /// The single compression that hashes two child digests into a node digest.
-pub(super) fn node_call(left: &[u8; 32], right: &[u8; 32]) -> crate::chips::Blake2bCall {
+pub(super) fn node_call(left: &[u8; 32], right: &[u8; 32]) -> crate::units::Blake2bCall {
     let mut payload = [0u8; BLOCK];
     payload[..32].copy_from_slice(left);
     payload[32..64].copy_from_slice(right);
     // bytes 64..128 are the zero pad
-    crate::chips::Blake2bCall {
+    crate::units::Blake2bCall {
         h: h_after_node_tag(),
         m: block_words(&payload),
         t: 192,
@@ -131,14 +131,14 @@ pub(super) fn node_call(left: &[u8; 32], right: &[u8; 32]) -> crate::chips::Blak
     }
 }
 
-/// Every blake2b compression the Blake2bBoundaryChip must prove for a
+/// Every blake2b compression the Blake2bBoundaryUnit must prove for a
 /// segment, DEDUPLICATED, with each unique compression's in-circuit
 /// consumption count: for each touched leaf, the 32-block chain over the
 /// entering page then the exit page; for each merge node, the before-pass
 /// then the after-pass node compression.  Identical compressions are
 /// common — two all-zero pages, a read-only page whose passes coincide,
 /// same-level default-subtree merges — and each consumer (page / merge
-/// chip row) emits −1 into the compression relation, so the boundary chip
+/// unit row) emits −1 into the compression relation, so the boundary unit
 /// produces each unique compression ONCE with the count as its logup
 /// multiplicity (`EmitMult`): the balance the one-block-per-consumption
 /// scheme held, at a fraction of the rows.  Order is first occurrence —
@@ -148,7 +148,7 @@ pub fn boundary_blake2b_calls(
     mp: &MerkleMultiproof,
     entering: &[u8],
     exiting: &[u8],
-) -> (Vec<crate::chips::Blake2bCall>, Vec<u32>) {
+) -> (Vec<crate::units::Blake2bCall>, Vec<u32>) {
     boundary_blake2b_calls_with(
         mp,
         |page| page_bytes(entering, page),
@@ -160,7 +160,7 @@ fn boundary_blake2b_calls_with(
     mp: &MerkleMultiproof,
     mut entering_page: impl FnMut(u32) -> [u8; PAGE_SIZE],
     mut exiting_page: impl FnMut(u32) -> [u8; PAGE_SIZE],
-) -> (Vec<crate::chips::Blake2bCall>, Vec<u32>) {
+) -> (Vec<crate::units::Blake2bCall>, Vec<u32>) {
     let mut calls = Vec::new();
     for &(p, _, _) in &mp.leaves {
         push_leaf_calls(&entering_page(p), &mut calls); // before pass
@@ -171,7 +171,7 @@ fn boundary_blake2b_calls_with(
         calls.push(node_call(&node.child_after[0], &node.child_after[1]));
     }
 
-    let key = |c: &crate::chips::Blake2bCall| {
+    let key = |c: &crate::units::Blake2bCall| {
         let mut k = [0u8; 8 * 8 + 16 * 8 + 16 + 1];
         for (i, w) in c.h.iter().enumerate() {
             k[i * 8..i * 8 + 8].copy_from_slice(&w.to_le_bytes());
@@ -433,7 +433,7 @@ pub(crate) fn add_range(set: &mut BTreeSet<u32>, ptr: u32, len: u32) {
 /// — step reads/writes, witness-input writes and BLAKE2b mem-ops — mapped to page
 /// granularity.  This is the single source of truth the ledger's per-page
 /// boundary injection and the boundary multiproof must agree on; it enumerates
-/// exactly the address sources that [`crate::chips::memory`]'s ledger builder
+/// exactly the address sources that [`crate::units::memory`]'s ledger builder
 /// consumes.
 pub fn touched_pages(run: &crate::run::Run) -> BTreeSet<u32> {
     let mut pages = BTreeSet::new();
@@ -465,13 +465,13 @@ pub fn sparse_boundary_blake2b_calls(
     mp: &MerkleMultiproof,
     entering: &crate::SparseMemoryImage,
     exiting: &crate::SparseMemoryImage,
-) -> (Vec<crate::chips::Blake2bCall>, Vec<u32>) {
+) -> (Vec<crate::units::Blake2bCall>, Vec<u32>) {
     boundary_blake2b_calls_with(mp, |page| entering.page(page), |page| exiting.page(page))
 }
 
 /// Build the boundary multiproof for a segment from its run: enumerate
 /// the touched pages (always including page 0, so the listed set is never
-/// empty and the in-circuit chips stay unconditionally active), take the
+/// empty and the in-circuit units stay unconditionally active), take the
 /// entering image (`run.initial_memory`, already threaded by
 /// `window_of`) and the exit image (`replay_writes(.., None)`), and
 /// recompute both roots.

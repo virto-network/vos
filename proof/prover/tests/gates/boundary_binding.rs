@@ -20,9 +20,9 @@
 //! shipped metadata + transcript mix). They do NOT cover a prover that
 //! also forges the committed register COLUMNS via the register ledger's
 //! free `prev_value` — that column→trace gap is separate and still open
-//! (see `chips/register_memory_closing.rs` /
+//! (see `units/register_memory_closing.rs` /
 //! `project_register_ledger_readconsistency_gap`); pc/timestamp columns
-//! are independently trace-bound by CpuChip and not subject to it.
+//! are independently trace-bound by CpuUnit and not subject to it.
 
 use crate::common;
 
@@ -73,7 +73,7 @@ fn from_scratch_boundary_forgery_is_rejected() {
         }),
         // The entering / exit memory-page Merkle roots are bound by
         // `boundary_binding::expected_memory_root_sum` over the honest
-        // MemoryRootBoundaryChip columns, exactly as registers/pc/timestamp are.
+        // MemoryRootBoundaryUnit columns, exactly as registers/pc/timestamp are.
         // A from-scratch prover shipping a forged root over honest columns must
         // be rejected (else memory continuity is unbound).
         ("initial memory_root", |ini, _| ini.memory_root[0] ^= 0xff),

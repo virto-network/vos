@@ -15,8 +15,8 @@
 //! circuit; in the circuit, the header the channel mixes is checked against
 //! the shape's constants word by word, and every structural use of the log
 //! sizes is the shape's, every length of the values checked against it.
-//! [`SegmentShape::chip_isolated`] is a chip's shape without the boundary
-//! chips, whose logup check is the claimed sums' total alone: a chip's leaf
+//! [`SegmentShape::unit_isolated`] is a unit's shape without the boundary
+//! units, whose logup check is the claimed sums' total alone: a unit's leaf
 //! measured, never a segment's.
 
 use core::cell::RefCell;
@@ -25,7 +25,7 @@ use std::rc::Rc;
 use stwo::core::channel::Channel as _;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::PcsConfig;
-use vos_pvm_prover::boundary_binding::{BoundaryChipPositions, boundary_positions_in_mask};
+use vos_pvm_prover::boundary_binding::{BoundaryUnitPositions, boundary_positions_in_mask};
 use vos_pvm_prover::format::{Format, Status};
 use vos_pvm_prover::framework_access::boundary_relation_challenges;
 use vos_pvm_prover::framework_access::{Relations, draw_all_relations};
@@ -33,7 +33,7 @@ use vos_pvm_prover::pcs::Commitment;
 use vos_pvm_prover::poseidon2::{P2Hash, PermKind, Poseidon2M31Channel};
 use vos_pvm_prover::proof::{MIN_PROOF_LOG_SIZE, check_format_security};
 use vos_pvm_prover::recursion::sample_layout;
-use vos_pvm_prover::{DEFAULT_MAX_LOG_SIZE, Proof, chip_idx};
+use vos_pvm_prover::{DEFAULT_MAX_LOG_SIZE, Proof, unit_idx};
 
 use crate::compile::{self, Recording};
 
@@ -57,24 +57,24 @@ pub enum ShapeMismatch {
     Structure(&'static str),
 }
 
-/// The chips whose claimed sums the boundary states bind.
-const BOUNDARY_CHIPS: u32 = 1 << chip_idx::REGISTER_MEMORY_BOUNDARY
-    | 1 << chip_idx::REGISTER_MEMORY_CLOSING
-    | 1 << chip_idx::PROGRAM_BOUNDARY
-    | 1 << chip_idx::MEMORY_ROOT_BOUNDARY;
+/// The units whose claimed sums the boundary states bind.
+const BOUNDARY_UNITS: u32 = 1 << unit_idx::REGISTER_MEMORY_BOUNDARY
+    | 1 << unit_idx::REGISTER_MEMORY_CLOSING
+    | 1 << unit_idx::PROGRAM_BOUNDARY
+    | 1 << unit_idx::MEMORY_ROOT_BOUNDARY;
 
-/// Where the boundary chips' claimed sums are checked against the public
+/// Where the boundary units' claimed sums are checked against the public
 /// terms over the boundary states.
 #[derive(Clone, Copy, Debug)]
 pub struct BoundaryTerms {
     /// The register-memory, program-execution and Merkle-node relations'
     /// indices in [`StarkShape::relations`].
     pub relations: [usize; 3],
-    pub positions: BoundaryChipPositions,
+    pub positions: BoundaryUnitPositions,
 }
 
 /// A segment verifier circuit's shape (a leaf's verifier of one segment
-/// proof); the proof's own chips and log sizes are
+/// proof); the proof's own units and log sizes are
 /// `vos_pvm_prover::shape::ProofShape`.
 pub struct SegmentShape {
     /// Its geometry: the trees, the samples, DEEP's plan, FRI's layers and
@@ -86,7 +86,7 @@ pub struct SegmentShape {
     /// The statement header's words: the domain, the format, the PCS
     /// configuration, then each log size.
     pub header: Vec<u64>,
-    /// The boundary chips' public terms; none in a chip-isolated shape.
+    /// The boundary units' public terms; none in a unit-isolated shape.
     pub boundary: Option<BoundaryTerms>,
 }
 
@@ -102,7 +102,7 @@ impl SegmentShape {
     /// format's security floor at this shape. And when the format is not a
     /// lossless Poseidon2-M31 format at fold step 1, last layer degree bound
     /// 0 and no fixed lifting height, with both PoWs; or when the mask lacks
-    /// a boundary chip.
+    /// a boundary unit.
     pub fn new(
         format: &'static Format,
         component_mask: u32,
@@ -110,7 +110,7 @@ impl SegmentShape {
         preprocessed_root: P2Hash,
     ) -> Self {
         let positions =
-            boundary_positions_in_mask(component_mask).expect("the boundary chips are active");
+            boundary_positions_in_mask(component_mask).expect("the boundary units are active");
         Self::build(
             format,
             component_mask,
@@ -120,24 +120,24 @@ impl SegmentShape {
         )
     }
 
-    /// The shape of a chip-isolated proof
-    /// (`vos_pvm_prover::prove_chip_isolated_format`): its logup check is the
+    /// The shape of a unit-isolated proof
+    /// (`vos_pvm_prover::prove_unit_isolated_format`): its logup check is the
     /// claimed sums' total alone, as `verify_with_explicit_components`
     /// checks it, without the boundary binding. Such a proof binds no
-    /// boundary state and is no segment; it measures a chip's leaf.
+    /// boundary state and is no segment; it measures a unit's leaf.
     ///
     /// # Panics
-    /// As [`SegmentShape::new`], and when the mask holds any boundary chip:
+    /// As [`SegmentShape::new`], and when the mask holds any boundary unit:
     /// a segment's shape is built by [`SegmentShape::new`] alone.
-    pub fn chip_isolated(
+    pub fn unit_isolated(
         format: &'static Format,
         component_mask: u32,
         log_sizes: &[u32],
         preprocessed_root: P2Hash,
     ) -> Self {
         assert!(
-            component_mask & BOUNDARY_CHIPS == 0,
-            "a mask without the boundary chips"
+            component_mask & BOUNDARY_UNITS == 0,
+            "a mask without the boundary units"
         );
         Self::build(format, component_mask, log_sizes, preprocessed_root, None)
     }
@@ -147,13 +147,13 @@ impl SegmentShape {
         component_mask: u32,
         log_sizes: &[u32],
         preprocessed_root: P2Hash,
-        positions: Option<BoundaryChipPositions>,
+        positions: Option<BoundaryUnitPositions>,
     ) -> Self {
         let config = format.pcs_config();
         assert_eq!(format.status, Status::Admitted, "an admitted format");
         assert!(
-            component_mask != 0 && component_mask & !chip_idx::ALL == 0,
-            "a mask of this AIR's chips"
+            component_mask != 0 && component_mask & !unit_idx::ALL == 0,
+            "a mask of this AIR's units"
         );
         assert_eq!(
             component_mask.count_ones() as usize,
@@ -194,7 +194,7 @@ impl SegmentShape {
         let recordings: Vec<Recording> = layout
             .components
             .iter()
-            .map(|component| Recording::chip(component.chip, component.log_size, &lookup))
+            .map(|component| Recording::unit(component.unit, component.log_size, &lookup))
             .collect();
         let compiled = compile::compile(&recordings, &compile::relations_of(&challenges));
         Self {

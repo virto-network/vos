@@ -7,7 +7,7 @@
 //!   agent kernel's, linked. A package of another [`TRANSPILER`] is
 //!   refused at its install.
 //! - A [`Release`] is a device kernel's program as a space computes it
-//!   from the same ELF: the kernel, its chips and log sizes, and the
+//!   from the same ELF: the kernel, its units and log sizes, and the
 //!   program's id (`vos_pvm_device::Release`). The app ships the stock
 //!   kernels' (and any kernel it puts a secret into), in the device format,
 //!   and proves with the newest a space's window admits
@@ -126,7 +126,7 @@ pub fn devices_in(format: u32, elf: &[u8]) -> Result<Vec<Release>, String> {
                 elf: derivation.elf,
                 method: MethodId(*method),
                 format,
-                chips: program.chips(),
+                units: program.units(),
                 log_sizes: program.log_sizes().to_vec(),
                 id: program.id().0,
                 kernel,

@@ -132,7 +132,7 @@ impl MaskedProvers for WrapComponents {
     }
 }
 
-/// The device's masked chip set (`vos_pvm_prover::masked`), which
+/// The device's masked unit set (`vos_pvm_prover::masked`), which
 /// `vos-pvm-device` proves.
 impl MaskedProvers for DeviceComponents {
     fn provers(&self) -> Vec<&dyn ComponentProver<SimdBackend>> {

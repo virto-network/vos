@@ -7,9 +7,8 @@ use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
 use stwo::prover::backend::BackendForChannel;
 use stwo::prover::backend::simd::SimdBackend;
 use vos_pvm_prover::SegmentError;
-use vos_pvm_prover::chips::CpuColumns;
 use vos_pvm_prover::device::{
-    DEVICE_MAX_LOG_SIZE, DeviceLayout, DeviceShape, device_chips_of_code,
+    DEVICE_MAX_LOG_SIZE, DeviceLayout, DeviceShape, device_units_of_code,
 };
 use vos_pvm_prover::format::Format;
 use vos_pvm_prover::framework_access::Relations;
@@ -17,6 +16,7 @@ use vos_pvm_prover::masked::{
     DeviceComponents, DeviceSizes, MaskedDeviceTrace, device_preprocessed, masked_device_trace,
 };
 use vos_pvm_prover::run::Run;
+use vos_pvm_prover::units::CpuColumns;
 use vos_pvm_recursion::CircuitError;
 use vos_pvm_recursion::masked::{Checks, Committed, MaskRng, MaskStats, MaskedTrace};
 use vos_pvm_recursion::trace::FirstRowFraction;
@@ -27,7 +27,7 @@ use super::verify::{device_floors, device_format};
 use super::{DeviceProgram, DeviceProof};
 use crate::Error;
 
-/// The device shape of kernel `blob` under `format`: the chips its code can
+/// The device shape of kernel `blob` under `format`: the units its code can
 /// reach, and a log size each at least `reference`'s run needs and at least
 /// its floor ([`device_floors`]). `reference` is a traced run of the kernel
 /// (its witness any); the sizes it needs are the program's when the kernel
@@ -39,9 +39,9 @@ pub fn device_shape(
 ) -> Result<(u32, Vec<u32>), Error> {
     let layout = DeviceLayout::of_program(blob).ok_or(Error::Layout)?;
     let active =
-        device_chips_of_code(&reference.code, &reference.bitmask).ok_or(Error::Precompile)?;
+        device_units_of_code(&reference.code, &reference.bitmask).ok_or(Error::Precompile)?;
     let shape = DeviceShape {
-        chips: active,
+        units: active,
         cpu: CpuColumns::of_code(&reference.code, &reference.bitmask),
     };
     let floors = device_floors(format, shape).ok_or(Error::Masking)?;
@@ -51,11 +51,11 @@ pub fn device_shape(
 }
 
 /// Kernel `blob`'s device program under `format` on `MC`'s trees, at the
-/// chips `active` and the log sizes `log_sizes`: its layout and its
+/// units `active` and the log sizes `log_sizes`: its layout and its
 /// preprocessed root, computed from the kernel alone. Refused when `active`
-/// is not the chips its code reaches, a log size is under its floor, one
+/// is not the units its code reaches, a log size is under its floor, one
 /// is above `DEVICE_MAX_LOG_SIZE`, where the format's count stops holding,
-/// or a table (the code, the jump table, the data) does not fit its chip's
+/// or a table (the code, the jump table, the data) does not fit its unit's
 /// log size.
 pub fn install<MC: MerkleChannel>(
     format: &Format,
@@ -107,30 +107,30 @@ where
             return Err(Error::Layout);
         }
         let code = vos_pvm_prover::kernel::empty_run(blob).map_err(|_| Error::Layout)?;
-        if active != device_chips_of_code(&code.code, &code.bitmask).ok_or(Error::Precompile)? {
-            return Err(Error::Chips);
+        if active != device_units_of_code(&code.code, &code.bitmask).ok_or(Error::Precompile)? {
+            return Err(Error::Units);
         }
         let shape = DeviceShape {
-            chips: active,
+            units: active,
             cpu: CpuColumns::of_code(&code.code, &code.bitmask),
         };
         let floors = device_floors(format, shape).ok_or(Error::Masking)?;
         if floors.len() != log_sizes.len() {
             return Err(Error::Sizes);
         }
-        if let Some(chip) = log_sizes
+        if let Some(unit) = log_sizes
             .iter()
             .zip(&floors)
             .position(|(size, floor)| size < floor)
         {
-            return Err(Error::Floor { chip });
+            return Err(Error::Floor { unit });
         }
-        if let Some((chip, &needs)) = log_sizes
+        if let Some((unit, &needs)) = log_sizes
             .iter()
             .enumerate()
             .find(|(_, size)| **size > DEVICE_MAX_LOG_SIZE)
         {
-            return Err(Error::Ceiling { chip, needs });
+            return Err(Error::Ceiling { unit, needs });
         }
         let preprocessed =
             device_preprocessed(&code, &layout, shape, log_sizes).map_err(|error| match error {
@@ -212,7 +212,7 @@ where
 }
 
 /// [`prove_device`], the trace through `tamper` before it is committed,
-/// each chip's blinding fraction through `blind`, the prover held to
+/// each unit's blinding fraction through `blind`, the prover held to
 /// `checks` alone: the forgery gates' forced proofs. Only the tests' dev
 /// edge has it (`seeded-masks`).
 #[cfg(feature = "seeded-masks")]
@@ -280,7 +280,7 @@ where
             Some(_) => Vec::new(),
             None => trace.preprocessed(),
         },
-        main: &|chip: usize| trace.main(chip),
+        main: &|unit: usize| trace.main(unit),
         public: &public,
         interaction: &interaction,
     };

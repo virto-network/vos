@@ -29,7 +29,7 @@ use crate::run::Run;
 /// - the code, bitmask and `jump_table` (program-static), shared with
 ///   `full` and every other segment, not copied.
 ///
-/// Lookup-multiplicity counts are NOT carried: the chips re-derive them
+/// Lookup-multiplicity counts are NOT carried: the units re-derive them
 /// from the segment's steps during `prove`.
 ///
 /// Note: each call reconstructs the entering memory by replaying all

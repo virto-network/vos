@@ -83,5 +83,5 @@ vos-pvm-compiler = { workspace = true }
 # The venue's JAM refine program, run on the JAM-only host, and its
 # judgements' input (the model venue's).
 vos-statement = { workspace = true, features = ["model-judge"] }
-# A chip-isolated proof, COMPARE's leaf's (`prove_chip_isolated_format`).
+# A unit-isolated proof, COMPARE's leaf's (`prove_unit_isolated_format`).
 vos-pvm-prover = { workspace = true, features = ["debug-internals"] }

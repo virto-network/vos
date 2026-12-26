@@ -1,0 +1,43 @@
+//! The units' prover trait, `UnitProver`: how a unit fills its
+//! trace. Its interaction trace is made of its constraints
+//! (`lookups::fractions`).
+
+use super::*;
+use crate::counts::Counts;
+use crate::run::Run;
+use crate::trace::builder::FinalizedTrace;
+
+/// How the prover fills a unit's columns; its interaction trace is made of
+/// its constraints.
+pub trait UnitProver: Unit {
+    /// The columns fixed before a run, of `2^log_size` rows, the main
+    /// trace's, which may be more than the unit's own need. None by default.
+    fn fill_preprocessed(&self, _log_size: u32, _run: &Run) -> FinalizedTrace {
+        FinalizedTrace::empty()
+    }
+
+    /// How its main trace is filled.
+    const FILL: Fill;
+}
+
+/// How a unit's main trace is filled, and so when: some units record what is
+/// asked of the others as they fill, and the others fill from the record
+/// ([`Counts`]).
+///
+/// A fill takes the run, the counts and the fewest rows the trace may have,
+/// as a log size: 0 gives the trace its natural size. Every unit honours it:
+/// a fixed table repeats its entries with no multiplicity, a boundary or the
+/// program's code adds rows that make no claim (the masked segment pads
+/// every unit to its masking's floor), so a kernel's shape pins every log
+/// size; among them those of the units with fixed columns whose rows a run
+/// varies, which a shape's class root depends on. A padding row claims
+/// nothing, so a larger trace proves the same statement.
+pub enum Fill {
+    /// The unit counts its lookups, and the CPU those of the arithmetic
+    /// units it records rows for. Such units fill first, one after another
+    /// in the units' order.
+    Counting(fn(&Run, &mut Counts, u32) -> FinalizedTrace),
+    /// The unit counts nothing, and may read what the others counted. Such
+    /// units fill last, all at once.
+    Reading(fn(&Run, &Counts, u32) -> FinalizedTrace),
+}

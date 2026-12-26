@@ -1,5 +1,5 @@
 //! Host-call identifiers — the wire ABI between guest precompile shims
-//! and the prover's `Blake2bChip`. Mirrors the corresponding constants in
+//! and the prover's `Blake2bUnit`. Mirrors the corresponding constants in
 //! `vos_pvm_prover::core::ecall`.
 
 /// One blake2b compression per call.

@@ -1,18 +1,18 @@
 #![cfg(feature = "debug-internals")]
 
-//! Negative AIR gates for `Blake2bChip`, the precompile's ECALL-bound
-//! compression chip.
+//! Negative AIR gates for `Blake2bUnit`, the precompile's ECALL-bound
+//! compression unit.
 //!
 //! A compression is 96 rows. Its first row consumes the CPU's call tuple and
 //! reads `h` and `m` from the memory ledger; its last row writes the digest
-//! back to `h`. Nothing outside the chip relates those two rows, so the chip
+//! back to `h`. Nothing outside the unit relates those two rows, so the unit
 //! itself must hold `IsReal` boolean and constant across the 96 rows, keep
 //! real rows out of the trailing partial block that has no last row, and pin
 //! every address it emits, on the row that emits it, to the call's pointer
 //! plus the byte's offset, with byte limbs, not modulo p.
 //!
 //! Each test builds an honest trace, forges it the way a from-scratch prover
-//! would, and asserts the chip's own constraints refuse it. Stwo's
+//! would, and asserts the unit's own constraints refuse it. Stwo's
 //! assertion evaluator aborts on a double panic when a constraint fails
 //! after a lookup was added, so each forgery runs in a child process and
 //! refusal is that child's failure.
@@ -21,10 +21,10 @@ use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
 use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::Run;
-use vos_pvm_prover::chips::Blake2bChip;
-use vos_pvm_prover::chips::blake2b::{Blake2bCall, Column, GateColumn, HelperColumn, StepColumn};
 use vos_pvm_prover::core::tracing::Blake2bMemOp;
 use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::units::Blake2bUnit;
+use vos_pvm_prover::units::blake2b::{Blake2bCall, Column, GateColumn, HelperColumn, StepColumn};
 
 const P: u32 = (1u32 << 31) - 1;
 const H_PTR: u32 = 0x1000;
@@ -40,7 +40,7 @@ fn run_at(calls: usize, h_ptr: u32, m_ptr: u32) -> Run {
     for c in 0..calls {
         let h: [u64; 8] = core::array::from_fn(|i| (c * 8 + i + 1) as u64);
         let m = [9u64 + c as u64; 16];
-        let out = vos_pvm_prover::chips::blake2b_compress(&h, &m, 0, true);
+        let out = vos_pvm_prover::units::blake2b_compress(&h, &m, 0, true);
         run.blake2b_calls.push(Blake2bCall {
             h,
             m,
@@ -67,10 +67,10 @@ fn words_to_bytes<const N: usize>(words: &[u64]) -> [u8; N] {
     bytes
 }
 
-/// An honest trace, already checked to satisfy the chip.
+/// An honest trace, already checked to satisfy the unit.
 fn honest(run: &Run) -> ComponentTrace {
-    let trace = traced(&Blake2bChip, run);
-    assert_chip(&Blake2bChip, &trace);
+    let trace = traced(&Blake2bUnit, run);
+    assert_unit(&Blake2bUnit, &trace);
     trace
 }
 
@@ -169,12 +169,12 @@ fn a_wrong_digest_byte_is_refused() {
     let out = step(StepColumn::Output);
     let v = get(&trace, out, 95);
     set(&mut trace, out, 95, v ^ 1);
-    assert_chip(&Blake2bChip, &trace);
+    assert_unit(&Blake2bUnit, &trace);
 }
 
 /// Honest pointers whose ranges carry out of limb 0, and out of limbs 1
 /// and 2 of the increment (`h` crosses 0x0100_0000, `m` crosses 0x2_0000),
-/// satisfy the chip.
+/// satisfy the unit.
 #[test]
 fn ranges_carrying_across_limbs_are_accepted() {
     let run = run_at(1, 0x00FF_FFE0, 0x1_FFC0);
@@ -189,8 +189,8 @@ fn a_range_wrapping_2_32_is_unprovable() {
         return;
     }
     let run = run_at(1, 0xFFFF_FFF0, M_PTR);
-    let trace = traced(&Blake2bChip, &run);
-    assert_chip(&Blake2bChip, &trace);
+    let trace = traced(&Blake2bUnit, &run);
+    assert_unit(&Blake2bUnit, &trace);
 }
 
 // ── G4-1 / G4-6: IsReal ──────────────────────────────────────────────────
@@ -250,7 +250,7 @@ fn a_lone_last_row_cannot_write() {
             );
         }
     }
-    assert_chip(&Blake2bChip, &trace);
+    assert_unit(&Blake2bUnit, &trace);
 }
 
 /// G4-1. `IsReal` lit on row 0 alone: the call is consumed and `h`, `m`
@@ -266,7 +266,7 @@ fn a_lone_first_row_cannot_drop_the_write() {
     for row in 1..96 {
         unreal(&mut trace, row);
     }
-    assert_chip(&Blake2bChip, &trace);
+    assert_unit(&Blake2bUnit, &trace);
 }
 
 /// G4-1. The trace's last 64 rows are a partial block with no row 95. A
@@ -302,7 +302,7 @@ fn a_tail_block_cannot_consume_a_call() {
         set(&mut trace, slot_sum(HelperColumn::MxSlotSum) + b, 0, mx);
         set(&mut trace, slot_sum(HelperColumn::MySlotSum) + b, 0, my);
     }
-    assert_chip(&Blake2bChip, &trace);
+    assert_unit(&Blake2bUnit, &trace);
 }
 
 /// G4-6. `IsReal = 2` with every gate doubled scales the block's lookups.
@@ -325,7 +325,7 @@ fn is_real_two_is_refused() {
             set(&mut trace, column, row, v * 2);
         }
     }
-    assert_chip(&Blake2bChip, &trace);
+    assert_unit(&Blake2bUnit, &trace);
 }
 
 // ── G4-2: the write address ──────────────────────────────────────────────
@@ -344,7 +344,7 @@ fn the_write_address_is_pinned_on_the_writing_row() {
         let b2 = get(&trace, write_addr_b2(i), 95);
         set(&mut trace, write_addr_b2(i), 95, (b2 + 1) & 0xff);
     }
-    assert_chip(&Blake2bChip, &trace);
+    assert_unit(&Blake2bUnit, &trace);
 }
 
 /// G4-2. The writing row's `CallTs` one past the call's: the digest
@@ -359,7 +359,7 @@ fn the_write_timestamp_is_the_call_s() {
     }
     let ts = get(&trace, Column::CallTs.offset(), 95);
     set(&mut trace, Column::CallTs.offset(), 95, ts + 1);
-    assert_chip(&Blake2bChip, &trace);
+    assert_unit(&Blake2bUnit, &trace);
 }
 
 // ── G4-3: addresses are u32, not field elements ──────────────────────────
@@ -377,7 +377,7 @@ fn an_address_aliased_by_p_is_refused() {
     assert_eq!(aliased, 0x8000_0FFF);
     forge_h_addr(&mut trace, 0, 0, aliased);
     forge_h_addr(&mut trace, 95, 0, aliased);
-    assert_chip(&Blake2bChip, &trace);
+    assert_unit(&Blake2bUnit, &trace);
 }
 
 /// G4-3. The pointer `0x10F0` carries out of limb 0 for `h` bytes 16..64,
@@ -401,5 +401,5 @@ fn the_increment_is_pinned_on_the_writing_row() {
         assert_eq!(get(&trace, h_addr_limb(0) + i, 95), 0x11);
         set(&mut trace, h_addr_limb(0) + i, 95, 0x12);
     }
-    assert_chip(&Blake2bChip, &trace);
+    assert_unit(&Blake2bUnit, &trace);
 }

@@ -9,9 +9,9 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm_compiler::assembler::{Assembler, Reg};
 use vos_pvm_device::DeviceProgramId;
 use vos_pvm_device::masked::{DeviceProgram, prove_device_forced, verify_device};
-use vos_pvm_prover::chips::CpuColumns;
 use vos_pvm_prover::core::ecall::{ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
 use vos_pvm_prover::format::{ChannelKind, Format};
+use vos_pvm_prover::units::CpuColumns;
 use vos_pvm_recursion::masked::{Checks, MaskRng};
 
 use crate::support::{

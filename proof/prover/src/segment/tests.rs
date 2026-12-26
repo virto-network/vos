@@ -122,8 +122,8 @@ fn huge_page_budget_degenerates_to_step_cut() {
 /// no-write step and one taken branch), so every step has a distinct
 /// file.
 fn threaded_trace() -> Run {
-    use crate::chips::blake2b::Blake2bCall;
     use crate::core::tracing::Blake2bMemOp;
+    use crate::units::blake2b::Blake2bCall;
 
     let mut steps = Vec::new();
     let mut regs = [0u64; NUM_REGS];
@@ -222,7 +222,7 @@ fn assert_windows_equal(left: &Run, right: &Run) {
     assert_eq!(left.poseidon2_ops, right.poseidon2_ops);
     assert_eq!(left.merkle_blake2b_calls, right.merkle_blake2b_calls);
     assert_eq!(left.merkle_blake2b_mults, right.merkle_blake2b_mults);
-    assert_eq!(left.closing_chip_active, right.closing_chip_active);
+    assert_eq!(left.closing_unit_active, right.closing_unit_active);
     assert_eq!(left.cpu_rows_local, right.cpu_rows_local);
     assert_eq!(left.memory_layout(), right.memory_layout());
     for window in [left, right] {

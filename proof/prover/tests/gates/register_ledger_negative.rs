@@ -1,7 +1,7 @@
 #![cfg(feature = "prover")]
 
 //! Negative-test corpus for the register-memory ledger
-//! (RegisterMemoryChip + CpuChip producers).
+//! (RegisterMemoryUnit + CpuUnit producers).
 //!
 //! These tests target a *different* soundness layer than gates/alu_negative.rs.
 //! The ALU-negative corpus forges `regs_after[rd]` on a one-step program;

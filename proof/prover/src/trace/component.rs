@@ -1,4 +1,4 @@
-//! A chip's finalized traces.
+//! A unit's finalized traces.
 
 use stwo::core::{
     ColumnVec,
@@ -14,7 +14,7 @@ use stwo_constraint_framework::{ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX};
 /// Columns of one tree as Stwo commits them.
 pub type Evaluations = ColumnVec<CircleEvaluation<SimdBackend, BaseField, BitReversedOrder>>;
 
-/// The columns of a chip's fractions, and the fractions' sum over the rows.
+/// The columns of a unit's fractions, and the fractions' sum over the rows.
 pub type InteractionTrace = (Evaluations, SecureField);
 
 /// The evaluations of `columns`, finalized at `2^log_size` rows, that a tree
@@ -30,7 +30,7 @@ pub(crate) fn evaluations(
         .collect()
 }
 
-/// A chip's two traces before its interaction trace is made from them.
+/// A unit's two traces before its interaction trace is made from them.
 #[derive(Clone, Debug)]
 pub struct ComponentTrace {
     pub log_size: u32,
