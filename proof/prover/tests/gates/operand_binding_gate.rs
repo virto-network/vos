@@ -5,9 +5,9 @@
 //! the immediate an operand takes, and the sub-operation a row applies.
 //! Each is fixed by the instruction at the row's pc, so a row that changes
 //! one, keeping its flag bytes canonical as ProgramMemory pins them, is
-//! refused by CpuChip's own constraints.
+//! refused by CpuUnit's own constraints.
 //!
-//! Every forgery is a malicious prover's edit of the finalized CpuChip
+//! Every forgery is a malicious prover's edit of the finalized CpuUnit
 //! trace, consistent with every constraint that does not bind the column
 //! it changes; the register ledger and the lookup tables follow whatever
 //! the CPU's rows claim, as a forger would build them.
@@ -18,11 +18,11 @@ use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
-use vos_pvm_prover::chips::CpuChip;
-use vos_pvm_prover::chips::cpu::Column as Cpu;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::core::tracing::TracingPvm;
 use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::units::CpuUnit;
+use vos_pvm_prover::units::cpu::Column as Cpu;
 
 /// φ1 = 100 and φ2 = 7, then one instruction of each shape:
 ///
@@ -38,7 +38,7 @@ use vos_pvm_prover::trace::component::ComponentTrace;
 ///   LoadImmJump φ11 = 9, to the next instruction
 ///   Trap
 /// ```
-fn side_note() -> SideNote {
+fn run() -> Run {
     let instructions: [&[u8]; 10] = [
         &[Opcode::Add64 as u8, 0x21, 3],
         &[Opcode::LoadImm as u8, 4, 42],
@@ -77,7 +77,7 @@ fn side_note() -> SideNote {
     assert_eq!(steps[5].regs_after[8], 100 << 7);
     assert_eq!(steps[6].regs_after[9], 800);
     assert_eq!(steps[8].regs_after[11], 9);
-    SideNote::new(steps, code, bitmask).with_initial_regs(registers)
+    Run::new(steps, code, bitmask).with_initial_regs(registers)
 }
 
 fn get(trace: &ComponentTrace, offset: usize, row: usize) -> BaseField {
@@ -136,17 +136,17 @@ fn set_result(trace: &mut ComponentTrace, row: usize, value: u64) {
     }
 }
 
-/// Forge the row of the step at `opcode` with `edit`; CpuChip refuses it.
+/// Forge the row of the step at `opcode` with `edit`; CpuUnit refuses it.
 fn forge(test_name: &str, opcode: Opcode, edit: impl FnOnce(&mut ComponentTrace, usize)) {
-    let side_note = side_note();
-    let mut trace = traced(&CpuChip, &side_note);
-    assert_chip(&CpuChip, &trace);
+    let run = run();
+    let mut trace = traced(&CpuUnit, &run);
+    assert_unit(&CpuUnit, &trace);
     if !in_child!(test_name) {
         return;
     }
     let row = row_of(&trace, opcode);
     edit(&mut trace, row);
-    assert_chip(&CpuChip, &trace);
+    assert_unit(&CpuUnit, &trace);
 }
 
 /// `Add64 φ3 = φ1 + φ2` claiming its first operand is no register read:

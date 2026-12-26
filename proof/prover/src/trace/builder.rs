@@ -1,4 +1,4 @@
-//! A chip's trace while it is filled: its cells by row, in the order the
+//! A unit's trace while it is filled: its cells by row, in the order the
 //! rows follow each other, which the finalized columns do not keep.
 
 use core::marker::PhantomData;
@@ -10,13 +10,13 @@ use stwo::prover::backend::simd::{column::BaseColumn, m31::LOG_N_LANES};
 use super::utils::{Limbs, finalize_columns};
 use crate::air_column::AirColumn;
 
-/// The trace of a chip whose columns are `C`: zero where nothing was
+/// The trace of a unit whose columns are `C`: zero where nothing was
 /// written.
 #[derive(Clone, Debug)]
 pub struct TraceBuilder<C> {
     cells: Vec<Vec<BaseField>>,
     log_size: u32,
-    chip: PhantomData<C>,
+    unit: PhantomData<C>,
 }
 
 impl<C: AirColumn> TraceBuilder<C> {
@@ -30,7 +30,7 @@ impl<C: AirColumn> TraceBuilder<C> {
         Self {
             cells: vec![column; C::COLUMNS_NUM],
             log_size,
-            chip: PhantomData,
+            unit: PhantomData,
         }
     }
 
@@ -90,7 +90,7 @@ impl<C: AirColumn> TraceBuilder<C> {
     }
 }
 
-/// A tree's columns of one chip, in the order Stwo commits their rows.
+/// A tree's columns of one unit, in the order Stwo commits their rows.
 #[derive(Clone, Debug)]
 pub struct FinalizedTrace {
     pub cols: Vec<BaseColumn>,
@@ -98,7 +98,7 @@ pub struct FinalizedTrace {
 }
 
 impl FinalizedTrace {
-    /// The trace of a chip with no column in the tree.
+    /// The trace of a unit with no column in the tree.
     pub fn empty() -> Self {
         Self {
             cols: Vec::new(),

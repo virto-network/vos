@@ -14,8 +14,8 @@
 //! over. This module holds the tag chaining states the circuit starts its
 //! compressions from; its `host` child, behind the `prover` feature, builds
 //! the multiproofs and the compression calls the circuit proves, through the
-//! same [`crate::chips::blake2b_compress`] core the in-AIR
-//! Blake2bBoundaryChip uses.
+//! same [`crate::units::blake2b_compress`] core the in-AIR
+//! Blake2bBoundaryUnit uses.
 //!
 //! Hash spec (matches the circuit's tag-block precompute):
 //! - `leaf(page)  = blake2b256(LEAF_TAG ‖ page)`   (33 128-byte blocks)
@@ -31,7 +31,7 @@ use alloc::vec::Vec;
 use vos_pvm_program::image::{LEAF_TAG, NODE_TAG};
 pub use vos_pvm_program::image::{leaf_hash, node_hash};
 
-use crate::chips::blake2b_compress;
+use crate::units::blake2b_compress;
 
 /// Bytes per page (the PVM page size).
 pub const PAGE_SIZE: usize = 4096;
@@ -120,14 +120,14 @@ fn h_after_node_tag() -> [u64; 8] {
 }
 
 /// The 8-word blake2b chaining state after compressing the leaf tag's first
-/// block — the constant `h_in` of `MemoryPageChip`'s first (block-0) leaf
+/// block — the constant `h_in` of `MemoryPageUnit`'s first (block-0) leaf
 /// compression.
 pub fn h_after_leaf_tag_words() -> [u64; 8] {
     h_after_leaf_tag()
 }
 
 /// The 8-word chaining state after the node tag's first block — the constant
-/// `h_in` of every `MemoryMerkleChip` node compression.
+/// `h_in` of every `MemoryMerkleUnit` node compression.
 pub fn h_after_node_tag_words() -> [u64; 8] {
     h_after_node_tag()
 }

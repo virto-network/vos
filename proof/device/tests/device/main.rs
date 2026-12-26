@@ -1,7 +1,7 @@
 //! The device profile's masked segment (`vos_pvm_prover::device`,
 //! `vos_pvm_device::masked`): a
-//! kernel's whole run proved masked over the shared chip set without the
-//! page boundary, verified against its program; the Poseidon2 chip;
+//! kernel's whole run proved masked over the shared unit set without the
+//! page boundary, verified against its program; the Poseidon2 unit;
 //! and their forgery, masking and leakage gates.
 
 /// The leakage gates' statistics, the recursion prover's tests' too.

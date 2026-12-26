@@ -5,7 +5,7 @@
 //!
 //! 1. **No panics.** No matter what bytes the fuzzer hands us, the
 //!    interpret → trace → prove → verify pipeline must not panic. Panics
-//!    here are bugs in the AIR, the trace fill, or one of the cross-chip
+//!    here are bugs in the AIR, the trace fill, or one of the cross-unit
 //!    lookups.
 //!
 //! 2. **Roundtrip soundness.** Whenever a trace proves, the proof

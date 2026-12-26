@@ -255,8 +255,8 @@ key the recovery scope holds (D3).
   library's default build and in every production build.
 - **`AuthWitness`'s `Debug` shows nothing** of its root, slot or
   siblings, which place the member's leaf.
-- **A proof's shape is the program's:** every chip pads to its log size
-  in the release, and the stock auth kernel walks its path with selects,
+- **A proof's shape is the program's:** every AIR unit pads to its log
+  size in the release, and the stock auth kernel walks its path with selects,
   so its rows do not depend on the slot or the secret.
 
 ## The witness and the call

@@ -8,7 +8,7 @@
 //! build, which links neither the prover, nor the runtime, nor rayon.
 //!
 //! - **The program** ([`Program`]) is computed from the kernel alone: the
-//!   chips its code reaches (`device_chips_of_code`), and a log size each
+//!   units its code reaches (`device_units_of_code`), and a log size each
 //!   that its reference run needs, raised by its headroom, at least the
 //!   masking's floor and at most `DEVICE_MAX_LOG_SIZE`; its preprocessed
 //!   root committed then. The reference run's arguments are what the
@@ -20,12 +20,12 @@
 //!   neither the reference nor the transpiler. The reference program and
 //!   the reference arguments are distinct types ([`ReferenceProgram`],
 //!   [`ReferenceArguments`]), so one is never passed for the other.
-//! - **The trace is the program's shape:** the prover pads every chip to
+//! - **The trace is the program's shape:** the prover pads every unit to
 //!   the program's log sizes and refuses a run that needs more
 //!   ([`Error::Fit`]), so a branch-free kernel proves every witness under
 //!   one program, its proof's shape the same.
 //! - **The id** ([`DeviceProgramId`]) is what a binding names: BLAKE2b-256
-//!   of a domain, the format's number and parameters, the chips, the log
+//!   of a domain, the format's number and parameters, the units, the log
 //!   sizes and the preprocessed root, every one of which the transcript
 //!   also mixes.
 //! - **A proof's bytes** ([`encode`], [`decode`]) are the masked proof's
@@ -36,7 +36,7 @@
 //! - **Errors** ([`Error`], [`Refusal`]) hold no value of a run, so any may
 //!   be logged.
 //! - **The masked segment** ([`masked`]) is the layer under the program:
-//!   the device chip set proved and verified masked, which the forgery and
+//!   the device unit set proved and verified masked, which the forgery and
 //!   leakage gates drive directly.
 //! - **The hand-lean auth kernel** (the `device` test chip's, the
 //!   reference the chip form is measured against) states a kind byte, then
@@ -84,7 +84,7 @@ pub struct ReferenceArguments<'a>(pub &'a [u8]);
 /// A device kernel's release artifact (`light-node.md` §4.4): method
 /// `method`'s kernel of the package whose ELF hash is `elf`, and its device
 /// program as every node computes it from that package
-/// ([`Program::from_kernel`]): its format, its chips, its log sizes and its
+/// ([`Program::from_kernel`]): its format, its units, its log sizes and its
 /// id. A device commits the program's preprocessed tree from these
 /// ([`Program::from_release`]) and checks the id it gets.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
@@ -93,7 +93,7 @@ pub struct Release {
     pub method: MethodId,
     pub kernel: Vec<u8>,
     pub format: u32,
-    pub chips: u32,
+    pub units: u32,
     pub log_sizes: Vec<u32>,
     /// The program's id, its [`DeviceProgramId`]'s bytes.
     pub id: [u8; 32],

@@ -5,11 +5,11 @@
 use vos_abi::ids::{MethodId, ProgramHash};
 use vos_abi::records::Kernel;
 use vos_pvm_compiler::assembler::{Assembler, Reg};
-use vos_pvm_prover::chip_idx;
 use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::kernel::{KernelTraceError, trace_kernel, trace_kernel_within};
 use vos_pvm_prover::segment::{SegmentCursor, segment_bounds_budgeted};
 use vos_pvm_prover::shape::KernelShape;
+use vos_pvm_prover::unit_idx;
 use vos_pvm_prover::{
     MAX_RUN_STEPS, SEGMENT_GAS, SegmentError, max_segments, plan_kernel, prove_kernel, prove_shaped,
 };
@@ -134,7 +134,7 @@ const CUT: usize = 1;
 fn a_page_walk_is_refused_before_any_proof() {
     let blob = page_walk(16, 1000);
     let shape = shape(&blob);
-    let run = trace_kernel(&blob, &[], 1 << 40).expect("halts").side_note;
+    let run = trace_kernel(&blob, &[], 1 << 40).expect("halts").run;
     let class = &shape.classes[CUT];
     let windows =
         segment_bounds_budgeted(&run, 1 << class.log_steps, usize::from(class.pages)).len();
@@ -162,7 +162,7 @@ fn a_page_walk_is_refused_before_any_proof() {
 fn far_apart_rewritten_pages_pass_over_both_eight_page_classes() {
     let blob = rewrite(16, 4000, 1000);
     let shape = shape(&blob);
-    let run = trace_kernel(&blob, &[], 1 << 40).expect("halts").side_note;
+    let run = trace_kernel(&blob, &[], 1 << 40).expect("halts").run;
     let plan = plan_kernel(&run, &shape, CUT).expect("the run's gas buys its segments");
     let classes: Vec<u8> = plan
         .segments
@@ -177,7 +177,7 @@ fn far_apart_rewritten_pages_pass_over_both_eight_page_classes() {
     let mut cursor = SegmentCursor::new(&run);
     let started = std::time::Instant::now();
     let traced = prove_shaped(
-        &mut cursor.side_note(a, b),
+        &mut cursor.window(a, b),
         &shape.segment(CUT).expect("a class"),
         &SEGMENT,
     );
@@ -185,7 +185,7 @@ fn far_apart_rewritten_pages_pass_over_both_eight_page_classes() {
     assert!(matches!(
         traced,
         Err(SegmentError::Shape {
-            chip: chip_idx::BLAKE2B_BOUNDARY,
+            unit: unit_idx::BLAKE2B_BOUNDARY,
             overflow: true
         })
     ));
@@ -204,7 +204,7 @@ fn far_apart_rewritten_pages_pass_over_both_eight_page_classes() {
 #[test]
 fn a_copy_keeps_its_margin() {
     let blob = copy(64);
-    let run = trace_kernel(&blob, &[], 1 << 40).expect("halts").side_note;
+    let run = trace_kernel(&blob, &[], 1 << 40).expect("halts").run;
     let plan = plan_kernel(&run, &shape(&blob), CUT).expect("a plan");
     let per_segment = plan.gas / plan.segments.len() as u64;
     eprintln!(
@@ -232,7 +232,7 @@ fn a_run_of_one_segment_is_always_bought() {
         },
     })
     .expect("a standard program");
-    let run = trace_kernel(&blob, &[], 1_000).expect("halts").side_note;
+    let run = trace_kernel(&blob, &[], 1_000).expect("halts").run;
     let plan = plan_kernel(&run, &shape(&blob), CUT).expect("a plan");
     assert_eq!(plan.segments.len(), 1);
     assert!(plan.gas < SEGMENT_GAS);
@@ -245,7 +245,7 @@ fn a_trace_is_held_to_its_steps() {
     let blob = copy(1);
     let steps = trace_kernel(&blob, &[], 1 << 40)
         .expect("halts")
-        .side_note
+        .run
         .steps
         .len();
     assert!(matches!(
@@ -262,10 +262,10 @@ fn a_trace_is_held_to_its_steps() {
 #[test]
 fn a_run_past_the_ledgers_bound_is_refused_before_any_trace() {
     let blob = copy(1);
-    let run = trace_kernel(&blob, &[], 1 << 40).expect("halts").side_note;
+    let run = trace_kernel(&blob, &[], 1 << 40).expect("halts").run;
     let steps = run.steps.len();
     let window = |last: usize| {
-        let mut window = SegmentCursor::new(&run).side_note(steps - 4, steps);
+        let mut window = SegmentCursor::new(&run).window(steps - 4, steps);
         let shift = last as u64 - window.steps.last().expect("a step").timestamp;
         for step in &mut window.steps {
             step.timestamp += shift;

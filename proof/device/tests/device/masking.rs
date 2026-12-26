@@ -1,6 +1,6 @@
 //! The masking's soundness gates on the device shape
-//! (`docs/design/proving.md` §5), over the chip-set path the wrap's gates
-//! do not take (`MaskedChipEval`, `ChipTraces::interaction`): R1 over every
+//! (`docs/design/proving.md` §5), over the unit-set path the wrap's gates
+//! do not take (`MaskedUnitEval`, `UnitTraces::interaction`): R1 over every
 //! column class; a broken constraint on the first, the last and the wrap
 //! row refused by the prover and, forced, by the verifier; an unbalanced
 //! relation refused, and the blinding unable to cancel it; a prover-chosen
@@ -21,12 +21,12 @@ use stwo::prover::backend::BackendForChannel;
 use stwo::prover::backend::simd::SimdBackend;
 use vos_pvm_device::masked::{prove_device_forced, verify_device};
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::chips::{range_multiplicity, register_memory};
-use vos_pvm_prover::device::{DeviceShape, device_chip, device_chips_of_mask};
+use vos_pvm_prover::device::{DeviceShape, device_unit, device_units_of_mask};
 use vos_pvm_prover::format::{ChannelKind, Format};
-use vos_pvm_prover::framework_access::AllLookupElements;
+use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::masked::{DeviceComponents, MaskedDeviceTrace};
 use vos_pvm_prover::poseidon2::P2MerkleChannel;
+use vos_pvm_prover::units::{range_multiplicity, register_memory};
 use vos_pvm_recursion::masked::{Checks, MaskRng};
 use vos_pvm_recursion::trace::FirstRowFraction;
 use vos_pvm_recursion_air::masking::{
@@ -101,11 +101,11 @@ fn r1_checks_every_column_class() {
     checked::<Blake2sM31MerkleChannel>(&small_format(ChannelKind::Blake2sM31, 6, 4));
 }
 
-/// The position of chip `chip` among the program's chips.
-fn position(chip: usize) -> usize {
-    device_chips_of_mask(the_program().active)
-        .position(|at| at == chip)
-        .expect("the chip")
+/// The position of unit `unit` among the program's units.
+fn position(unit: usize) -> usize {
+    device_units_of_mask(the_program().active)
+        .position(|at| at == unit)
+        .expect("the unit")
 }
 
 /// Coset row `row` of a column of `2^log_size` rows, where the evaluation
@@ -114,12 +114,12 @@ fn stored(row: usize, log_size: u32) -> usize {
     bit_reverse_index(coset_index_to_circle_domain_index(row, log_size), log_size)
 }
 
-/// The trace's chip at `position`, its main column `column` at coset row
+/// The trace's unit at `position`, its main column `column` at coset row
 /// `row` (from the end when negative), moved by `by`.
 fn bump(trace: &mut MaskedDeviceTrace, position: usize, column: usize, row: isize, by: u32) {
     let log_size = trace.log_sizes[position];
     let row = row.rem_euclid(1isize << log_size) as usize;
-    let columns = trace.main_columns_mut().nth(position).expect("the chip");
+    let columns = trace.main_columns_mut().nth(position).expect("the unit");
     columns[column].as_mut_slice()[stored(row, log_size)] += BaseField::from(by);
 }
 
@@ -129,7 +129,7 @@ fn bump(trace: &mut MaskedDeviceTrace, position: usize, column: usize, row: isiz
 fn forced(
     seed: u64,
     tamper: impl FnOnce(&mut MaskedDeviceTrace),
-    blind: impl Fn(&AllLookupElements, &mut [FirstRowFraction]),
+    blind: impl Fn(&Relations, &mut [FirstRowFraction]),
     checked: bool,
 ) -> Result<Proof<P2>, vos_pvm_device::Error> {
     let checks = Checks {
@@ -155,7 +155,7 @@ fn forced(
 /// the out-of-domain point, the logup still balanced.
 #[test]
 fn a_broken_constraint_on_the_first_last_or_wrap_row_is_refused() {
-    let at = position(device_chip::REGISTER_MEMORY);
+    let at = position(device_unit::REGISTER_MEMORY);
     let column = register_memory::Column::BothRealH.offset();
     for row in [0, -1, 37] {
         let tamper = |trace: &mut MaskedDeviceTrace| bump(trace, at, column, row, 1);
@@ -184,7 +184,7 @@ fn a_broken_constraint_on_the_first_last_or_wrap_row_is_refused() {
 /// committed before the relations are drawn.
 #[test]
 fn an_unbalanced_relation_cancelled_by_the_blinding_is_refused() {
-    let at = position(device_chip::RANGE_MULTIPLICITY_256);
+    let at = position(device_unit::RANGE_MULTIPLICITY_256);
     let column = range_multiplicity::Column::Multiplicity.offset();
     let tamper = |trace: &mut MaskedDeviceTrace| bump(trace, at, column, 5, 1);
     let unbalanced = forced(5, tamper, |_, _| {}, true).expect("it proves");
@@ -194,8 +194,8 @@ fn an_unbalanced_relation_cancelled_by_the_blinding_is_refused() {
     ));
     let imbalance: SecureField = unbalanced.proof.claimed_sums.iter().copied().sum();
     assert!(!imbalance.is_zero());
-    let cpu = position(device_chip::CPU);
-    let cancel = |_: &AllLookupElements, fractions: &mut [FirstRowFraction]| {
+    let cpu = position(device_unit::CPU);
+    let cancel = |_: &Relations, fractions: &mut [FirstRowFraction]| {
         let cpu = &mut fractions[cpu];
         cpu.numerator -= imbalance * cpu.denominator;
     };
@@ -227,7 +227,7 @@ fn an_unbalanced_relation_cancelled_by_the_blinding_is_refused() {
 /// program's.
 #[test]
 fn the_programs_root_pins_the_tables() {
-    let at = position(device_chip::POWER_OF_TWO);
+    let at = position(device_unit::POWER_OF_TWO);
     let choose = |trace: &mut MaskedDeviceTrace| {
         let log_size = trace.log_sizes[at];
         // Row 100 is past the table's 64 entries, a repeat of no multiplicity:

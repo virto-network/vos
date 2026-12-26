@@ -13,11 +13,11 @@ struct Real {
 
 fn real(proof: &Proof) -> Real {
     let oods = reconstruct_oods_for_recursion(proof);
-    let relations = oods.lookup_elements.relation_challenges();
+    let relations = oods.relations.relation_challenges();
     let recordings: Vec<Recording> = oods
         .comps
         .iter()
-        .map(|&(chip, log_size, _)| Recording::chip(chip, log_size, &oods.lookup_elements))
+        .map(|&(unit, log_size, _)| Recording::unit(unit, log_size, &oods.relations))
         .collect();
     let compiled = compile::compile(&recordings, &compile::relations_of(&relations));
     let points = oods
@@ -44,9 +44,9 @@ fn real(proof: &Proof) -> Real {
 }
 
 /// Tests 2 and 3 on a real proof: the compiled composition is the proof's,
-/// in values and in a `Context`; each chip's combination is the
-/// verifier's; the claimed sums add to zero; every sample a chip reads moves
-/// its combination, and one sample a chip, tampered, fails the composition
+/// in values and in a `Context`; each unit's combination is the
+/// verifier's; the claimed sums add to zero; every sample a unit reads moves
+/// its combination, and one sample a unit, tampered, fails the composition
 /// check.
 fn check_real(proof: &Proof) {
     let real = real(proof);
@@ -73,8 +73,8 @@ fn check_real(proof: &Proof) {
     );
 
     for (c, (recording, point)) in recordings.iter().zip(points).enumerate() {
-        let (chip, ..) = oods.comps[c];
-        let drive = drive_at(chip, recording.log_size, &oods.lookup_elements);
+        let (unit, ..) = oods.comps[c];
+        let drive = drive_at(unit, recording.log_size, &oods.relations);
         let alone = compile::compile(
             std::slice::from_ref(recording),
             &compile::relations_of(relations),
@@ -161,15 +161,15 @@ fn check_real(proof: &Proof) {
             moved + inert
         );
 
-        // The chip's last interaction sample, its logup's running sum,
+        // The unit's last interaction sample, its logup's running sum,
         // tampered in the shape's circuit.
         let sample = compiled
             .inputs
             .iter()
             .rposition(
-                |input| matches!(input, compile::Input::Sample { chip, tree: 1, .. } if *chip == c),
+                |input| matches!(input, compile::Input::Sample { unit, tree: 1, .. } if *unit == c),
             )
-            .expect("the chip's logup reads its running sum");
+            .expect("the unit's logup reads its running sum");
         let mut tampered = inputs.clone();
         tampered[sample] += SecureField::one();
         assert_ne!(
@@ -186,7 +186,7 @@ fn the_fixtures_composition_is_compiled() {
     check_real(&common::segment_fixture());
 }
 
-/// A run proved over every chip, the ones it does not use padded.
+/// A run proved over every unit, the ones it does not use padded.
 #[test]
 fn a_full_shape_proofs_composition_is_compiled() {
     check_real(common::full_shape_proof());

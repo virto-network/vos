@@ -5,8 +5,8 @@
 //!
 //! 1. [`Recording`] drives a component's own `evaluate` through
 //!    `ExprEvaluator` (its constraints) and `InfoEvaluator` (the columns and
-//!    offsets it reads). For the segment AIR's chips it goes through
-//!    `drive_chip_oods`.
+//!    offsets it reads). For the segment AIR's units it goes through
+//!    `drive_unit_oods`.
 //! 2. [`compile`] lowers every recording into one hash-consed DAG of QM31
 //!    operations, resolving each name the recording uses: columns are the
 //!    component's samples, preprocessed columns the shape's, relation
@@ -57,10 +57,10 @@ use crate::value::Value;
 /// reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Input {
-    /// Component `chip`'s column `column` of `tree` (0, main; 1,
+    /// Component `unit`'s column `column` of `tree` (0, main; 1,
     /// interaction), sampled at `offset` rows from the OODS point.
     Sample {
-        chip: usize,
+        unit: usize,
         tree: usize,
         column: usize,
         offset: isize,
@@ -68,7 +68,7 @@ pub enum Input {
     /// A preprocessed column's sample, by its index in
     /// [`Compiled::preprocessed`].
     Preprocessed(usize),
-    /// Component `chip`'s claimed logup sum.
+    /// Component `unit`'s claimed logup sum.
     ClaimedSum(usize),
     /// A relation's `z`, by its index in [`Compiled::relations`].
     Z(usize),
@@ -128,7 +128,7 @@ pub fn compile(recordings: &[Recording], relations: &[(String, usize)]) -> Compi
     let mut preprocessed: Vec<PreProcessedColumnId> = Vec::new();
     let mut components = Vec::new();
     let mut roots = Vec::new();
-    for (chip, recording) in recordings.iter().enumerate() {
+    for (unit, recording) in recordings.iter().enumerate() {
         let indices: Vec<usize> = recording
             .preprocessed
             .iter()
@@ -142,7 +142,7 @@ pub fn compile(recordings: &[Recording], relations: &[(String, usize)]) -> Compi
                 },
             )
             .collect();
-        let constraints = recording.lower(chip, relations, &indices, &mut dag);
+        let constraints = recording.lower(unit, relations, &indices, &mut dag);
         roots.push(constraints);
         components.push(Component {
             name: recording.name.clone(),
@@ -251,20 +251,20 @@ impl Compiled {
             .iter()
             .map(|input| match *input {
                 Input::Sample {
-                    chip,
+                    unit,
                     tree,
                     column,
                     offset,
                 } => {
-                    let offsets = &self.components[chip].offsets[tree][column];
+                    let offsets = &self.components[unit].offsets[tree][column];
                     let k = offsets
                         .iter()
                         .position(|&o| o == offset)
                         .expect("an offset of the column's mask");
-                    values.samples[chip][tree][column][k]
+                    values.samples[unit][tree][column][k]
                 }
                 Input::Preprocessed(index) => values.preprocessed[index],
-                Input::ClaimedSum(chip) => values.claimed_sums[chip],
+                Input::ClaimedSum(unit) => values.claimed_sums[unit],
                 Input::Z(r) => relation(r).z,
                 Input::Alpha(r) => relation(r).alpha_powers[1],
             })
@@ -349,9 +349,9 @@ impl Compiled {
 
     /// The rows each component reaches, past the `α` powers: its own cost,
     /// counting rows it shares with others.
-    pub fn component_rows(&self, chip: usize) -> usize {
+    pub fn component_rows(&self, unit: usize) -> usize {
         let mut reached = vec![false; self.rows.len()];
-        let mut stack: Vec<usize> = self.components[chip]
+        let mut stack: Vec<usize> = self.components[unit]
             .constraints
             .iter()
             .filter_map(|operand| match operand {

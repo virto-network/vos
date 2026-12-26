@@ -20,7 +20,7 @@ use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::kernel::{KernelTrace, KernelTraceError, trace_kernel};
 use vos_pvm_prover::program_id::{KernelEntry, KernelProgram};
 use vos_pvm_prover::shape::KernelShape;
-use vos_pvm_prover::{KernelPlan, SegmentError, SideNote};
+use vos_pvm_prover::{KernelPlan, Run, SegmentError};
 use vos_pvm_recursion::tree::{Stats, TreeError};
 use vos_venue::vos_statement::ProgramId;
 
@@ -205,14 +205,14 @@ impl MaskedProver {
         prove: impl FnOnce(
             &KernelProgram,
             &KernelEntry,
-            &SideNote<CompactStep>,
+            &Run<CompactStep>,
         ) -> Result<(Vec<u8>, Stats), TreeError>,
     ) -> Result<(Vec<u8>, Stats), StatementError> {
         let trace = self.rerun(kernel, attest)?;
-        plan(kernel, &trace.side_note)?;
+        plan(kernel, &trace.run)?;
         let program = self.kernel(kernel)?;
         let (program, entry) = &*program;
-        prove(program, entry, &trace.side_note).map_err(|error| match error {
+        prove(program, entry, &trace.run).map_err(|error| match error {
             TreeError::Segment(error) => not_proved(&error),
             // The run does not fit its kernel's shape: no proof of it can
             // be made.
@@ -233,8 +233,8 @@ impl MaskedProver {
 /// the prover first cuts it) before anything is proved: its segments, or a
 /// refusal for good of a run that takes more than its gas buys, or more
 /// steps than a proof orders. Planning traces nothing; it builds each
-/// window's side note and page multiproof, which the prover builds again.
-pub fn plan(kernel: &[u8], run: &SideNote<CompactStep>) -> Result<KernelPlan, StatementError> {
+/// window and its page multiproof, which the prover builds again.
+pub fn plan(kernel: &[u8], run: &Run<CompactStep>) -> Result<KernelPlan, StatementError> {
     let record = kernel_record(kernel).map_err(StatementError::Kernel)?;
     let shape = KernelShape::try_from(&record.shape)
         .map_err(|error| StatementError::Kernel(error.reason()))?;

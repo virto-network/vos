@@ -8,7 +8,7 @@ use vos_pvm_prover::poseidon2::{P2MerkleChannel, P2MerkleHasher};
 use vos_pvm_prover::Commitment;
 use vos_pvm_prover::core::tracing::TracingPvm;
 use vos_pvm_prover::standalone::verify_standalone;
-use vos_pvm_prover::{Proof, SideNote, prove};
+use vos_pvm_prover::{Proof, Run, prove};
 
 /// The Poseidon2-M31 Stark proof of a `format::SEGMENT` proof.
 fn stark(proof: &mut Proof) -> &mut StarkProof<P2MerkleHasher> {
@@ -24,7 +24,7 @@ fn assert_hostile_proof_rejected_without_panic(
     label: &str,
     proof: Proof,
     preprocessed_commitment: Commitment,
-    side_note: &SideNote,
+    run: &Run,
 ) {
     let standalone = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         verify_standalone(proof.clone(), preprocessed_commitment)
@@ -36,7 +36,7 @@ fn assert_hostile_proof_rejected_without_panic(
     );
 
     let prover_side = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        vos_pvm_prover::verify(proof, side_note)
+        vos_pvm_prover::verify(proof, run)
     }));
     assert!(
         prover_side.is_ok(),
@@ -79,14 +79,14 @@ fn standalone_verify_add64() {
     tracing.run();
     let steps = tracing.into_trace();
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
+    let mut run = Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
 
     // Extract the preprocessed commitment from the proof itself
     // (In production, this would be pre-computed from the program bytecode)
     let preprocessed_commitment = proof.preprocessed_commitment().unwrap();
 
-    // Verify using standalone verifier (no SideNote needed!)
+    // Verify using standalone verifier (no Run needed!)
     verify_standalone(proof.clone(), preprocessed_commitment)
         .expect("standalone verification failed");
 
@@ -100,7 +100,7 @@ fn standalone_verify_add64() {
             &format!("component log {small_log}"),
             hostile,
             preprocessed_commitment,
-            &side_note,
+            &run,
         );
     }
 
@@ -115,7 +115,7 @@ fn standalone_verify_add64() {
         "oversized OODS samples",
         hostile,
         preprocessed_commitment,
-        &side_note,
+        &run,
     );
 
     let mut hostile = proof.clone();
@@ -125,7 +125,7 @@ fn standalone_verify_add64() {
         "noncanonical claimed-sum limb",
         hostile,
         preprocessed_commitment,
-        &side_note,
+        &run,
     );
 
     let mut hostile = proof.clone();
@@ -135,7 +135,7 @@ fn standalone_verify_add64() {
         "noncanonical OODS-sample limb",
         hostile,
         preprocessed_commitment,
-        &side_note,
+        &run,
     );
 
     let mut hostile = proof.clone();
@@ -145,7 +145,7 @@ fn standalone_verify_add64() {
         "noncanonical queried-value limb",
         hostile,
         preprocessed_commitment,
-        &side_note,
+        &run,
     );
 
     let mut hostile = proof.clone();
@@ -154,7 +154,7 @@ fn standalone_verify_add64() {
         "missing commitment trees",
         hostile,
         preprocessed_commitment,
-        &side_note,
+        &run,
     );
 
     let mut hostile = proof.clone();
@@ -163,7 +163,7 @@ fn standalone_verify_add64() {
         "missing queried-value column",
         hostile,
         preprocessed_commitment,
-        &side_note,
+        &run,
     );
 
     let mut hostile = proof.clone();
@@ -172,7 +172,7 @@ fn standalone_verify_add64() {
         "missing FRI layer",
         hostile,
         preprocessed_commitment,
-        &side_note,
+        &run,
     );
 
     let mut hostile = proof.clone();
@@ -181,7 +181,7 @@ fn standalone_verify_add64() {
         "outer/embedded PCS mismatch",
         hostile,
         preprocessed_commitment,
-        &side_note,
+        &run,
     );
 
     for (label, hostile) in [
@@ -247,12 +247,7 @@ fn standalone_verify_add64() {
             }),
         ),
     ] {
-        assert_hostile_proof_rejected_without_panic(
-            label,
-            hostile,
-            preprocessed_commitment,
-            &side_note,
-        );
+        assert_hostile_proof_rejected_without_panic(label, hostile, preprocessed_commitment, &run);
     }
 
     // `None` and `Some(derived)` can describe the same effective tree height
@@ -269,7 +264,7 @@ fn standalone_verify_add64() {
         "PCS lifting Option relabel",
         hostile,
         preprocessed_commitment,
-        &side_note,
+        &run,
     );
 
     let mut hostile = proof.clone();
@@ -278,7 +273,7 @@ fn standalone_verify_add64() {
         "component-mask metadata relabel",
         hostile,
         preprocessed_commitment,
-        &side_note,
+        &run,
     );
 
     // Per-vector bounds alone used to permit multi-gigabyte Cartesian
@@ -317,7 +312,7 @@ fn standalone_verify_add64() {
         "aggregate nested payload",
         aggregate,
         preprocessed_commitment,
-        &side_note,
+        &run,
     );
 }
 
@@ -339,8 +334,8 @@ fn standalone_verify_rejects_wrong_commitment() {
     tracing.run();
     let steps = tracing.into_trace();
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
+    let mut run = Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
 
     // Use a wrong commitment
     let wrong_commitment = vos_pvm_prover::Commitment::Poseidon2M31(Default::default());
@@ -373,8 +368,8 @@ fn standalone_verify_rejects_format_version_mismatch() {
     tracing.run();
     let steps = tracing.into_trace();
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
-    let mut proof = prove(&mut side_note).expect("proving failed");
+    let mut run = Run::new(steps, code, bitmask);
+    let mut proof = prove(&mut run).expect("proving failed");
     let preprocessed_commitment = proof.preprocessed_commitment().unwrap();
 
     let mut explicitly_old = proof.clone();
@@ -417,8 +412,8 @@ fn standalone_verify_rejects_weak_pcs_config() {
     tracing.run();
     let steps = tracing.into_trace();
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
+    let mut run = Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
     let preprocessed_commitment = proof.preprocessed_commitment().unwrap();
     let weak = mutate_pcs_config(proof, |config| config.pow_bits = 0);
 
@@ -451,8 +446,8 @@ fn standalone_verify_rejects_oversized_log_size() {
     tracing.run();
     let steps = tracing.into_trace();
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
-    let mut proof = prove(&mut side_note).expect("proving failed");
+    let mut run = Run::new(steps, code, bitmask);
+    let mut proof = prove(&mut run).expect("proving failed");
     let preprocessed_commitment = proof.preprocessed_commitment().unwrap();
     proof.log_sizes[0] = vos_pvm_prover::proof::MAX_PROOF_LOG_SIZE + 1;
 
@@ -486,8 +481,8 @@ fn standalone_verify_rejects_zero_format_version() {
     tracing.run();
     let steps = tracing.into_trace();
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
-    let mut proof = prove(&mut side_note).expect("proving failed");
+    let mut run = Run::new(steps, code, bitmask);
+    let mut proof = prove(&mut run).expect("proving failed");
     let preprocessed_commitment = proof.preprocessed_commitment().unwrap();
 
     proof.format_version = 0;

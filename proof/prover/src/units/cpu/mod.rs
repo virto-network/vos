@@ -1,0 +1,61 @@
+use stwo_constraint_framework::EvalAtRow;
+
+use crate::air_column::NoColumn;
+use crate::trace::eval::TraceEval;
+
+use crate::framework::Unit;
+
+// Opcode classification + register-access derivation consume `vos_pvm`
+// types (`Opcode`, `InstructionCategory`) and `PvmStep` witnesses, all of
+// which exist only at trace-fill time — prover-only, like the fill code
+// that calls them.  The AIR (`add_constraints`) never classifies opcodes:
+// at verify time the per-row flags are committed columns.
+#[cfg(feature = "prover")]
+pub(crate) mod classify;
+mod columns;
+mod constraints;
+mod cut;
+#[cfg(feature = "prover")]
+mod reg_access;
+#[cfg(feature = "prover")]
+mod trace_fill;
+mod tuples;
+
+#[cfg(feature = "prover")]
+pub(crate) use classify::classify_opcode_for_program_memory;
+pub use columns::Column;
+pub use cut::{CPU_COLUMN_WORDS, CpuColumns, ProgramCpuUnit};
+#[cfg(feature = "prover")]
+pub(crate) use reg_access::{static_destination, step_reg_accesses};
+
+/// The CPU, a row a step. Its host calls are the BLAKE2b precompile, the
+/// witness input and the Poseidon2 call, whose
+/// row hands `(ts, φ7, φ8)` to `Poseidon2Unit` (the `Poseidon2Call`
+/// relation). The node's segments and the device shape share it.
+#[derive(Clone, Copy)]
+pub struct CpuUnit;
+
+impl Unit for CpuUnit {
+    /// Bound 1 admits algebraic degree ≤ 3, which the paired logup
+    /// constraints use (see `CONSTRAINTS.md`). The body constraints stay
+    /// at degree ≤ 2: multi-flag selector chains and quadratic bodies are
+    /// routed through the helper columns declared at the end of `Column`,
+    /// as on the Blake2b, Mul and DivRem units.
+    const LOG_CONSTRAINT_DEGREE_BOUND: u32 = 1;
+
+    type PreprocessedColumn = NoColumn;
+    type MainColumn = Column;
+    type Relations = constraints::Lookups;
+
+    fn add_constraints<E: EvalAtRow>(
+        &self,
+        eval: &mut E,
+        trace_eval: TraceEval<NoColumn, Column, E>,
+        lookups: &constraints::Lookups,
+    ) {
+        constraints::all(eval, &trace_eval.row(), &trace_eval.next_row(), lookups);
+    }
+}
+
+#[cfg(feature = "prover")]
+mod fill;

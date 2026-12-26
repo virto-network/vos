@@ -51,7 +51,7 @@
 //!
 //! **A step's pages fit a class:** a node cuts a kernel's run before a
 //! step, never inside one, so a step touching more pages than the shape's
-//! largest class (24, or 17 for a kernel holding the Poseidon2 chip,
+//! largest class (24, or 17 for a kernel holding the Poseidon2 unit,
 //! [`crate::shape::POSEIDON2_CLASSES`]) has no proof: a witness-input call
 //! writing more than about 64 KiB at once (`vos_agent_abi::abi::precompile::
 //! WITNESS_INPUT`). The derivation does not see a run's calls; a kernel
@@ -174,8 +174,8 @@ pub struct Derived {
     /// Each kernel's shape, by its position in `kernels`: the node's
     /// segment shape. A device kernel's is recorded alike but never proved,
     /// and not held to the recursion's leaves: a device proves it under its
-    /// device profile, whose chips its code gives
-    /// (`vos_pvm_prover::device::device_chips_of_code`).
+    /// device profile, whose units its code gives
+    /// (`vos_pvm_prover::device::device_units_of_code`).
     pub shapes: Vec<vos_abi::records::Shape>,
     /// The device kernels' methods (`#[attestable(device)]`), ascending.
     pub devices: Vec<u32>,
@@ -828,20 +828,20 @@ mod tests {
     }
 
     /// The prologue's one witness-input step fits the largest class of a
-    /// kernel holding the Poseidon2 chip, 17 pages, for either input; a
+    /// kernel holding the Poseidon2 unit, 17 pages, for either input; a
     /// shape whose classes hold fewer is refused at derive.
     #[test]
     fn the_prologues_step_fits_the_largest_class() {
         use vos_abi::records::{SegmentClass, Shape};
         let shape = |classes: &[(u8, u16)]| Shape {
             policy: crate::shape::POLICY,
-            chips: 0,
+            units: 0,
             classes: classes
                 .iter()
                 .map(|&(log_steps, pages)| SegmentClass {
                     log_steps,
                     pages,
-                    log_sizes: [0; vos_abi::records::SEGMENT_CHIPS],
+                    log_sizes: [0; vos_abi::records::SEGMENT_UNITS],
                 })
                 .collect(),
         };

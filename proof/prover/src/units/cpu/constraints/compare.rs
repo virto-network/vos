@@ -1,0 +1,194 @@
+//! Compares: the signed less-than flag and each compare op's result.
+use num_traits::One;
+use stwo::core::fields::m31::BaseField;
+use stwo_constraint_framework::EvalAtRow;
+
+use super::{Row, is_branch, is_compare};
+use crate::core::step::WORD_SIZE;
+
+/// The compare and DivRem-binding helpers.
+pub(in crate::units::cpu) fn compare_and_divrem_helpers<E: EvalAtRow>(
+    eval: &mut E,
+    row: &Row<E::F>,
+) {
+    // ── Compare / DivRem-binding helpers ──
+    // SignsDiffH defined further down once sign_b/sign_d columns are
+    // referenced.  Defined here using the existing column refs.
+    {
+        // SignsDiff = sb + sd - 2·sb·sd.
+        eval.add_constraint(
+            row.signs_diff_h.clone()
+                - (row.sign_bit_b.clone() + row.sign_bit_d.clone()
+                    - E::F::from(BaseField::from(2u32))
+                        * row.sign_bit_b.clone()
+                        * row.sign_bit_d.clone()),
+        );
+    }
+    // ValDIsZero is a column; IsCompare/IsCmovIz/IsCmovNz selectors
+    // are sums of column refs (deg 1).  Helpers below all deg 2 def.
+    eval.add_constraint(row.is_cmp_vdz_h.clone() - is_compare(row) * row.val_d_is_zero.clone());
+    eval.add_constraint(
+        row.is_cmov_iz_vdz_h.clone() - row.is_cmov_iz.clone() * row.val_d_is_zero.clone(),
+    );
+    eval.add_constraint(
+        row.is_cmov_nz_not_vdz_h.clone()
+            - row.is_cmov_nz.clone() * (E::F::one() - row.val_d_is_zero.clone()),
+    );
+    // A min or max selects by its less-than, signed on MinS/MaxS rows.
+    eval.add_constraint(
+        row.min_max_lt_flag.clone()
+            - row.cmp_lt_flag.clone()
+            - (row.is_min_s.clone() + row.is_max_s.clone())
+                * (row.cmp_lt_s_flag.clone() - row.cmp_lt_flag.clone()),
+    );
+    for i in 0..WORD_SIZE {
+        eval.add_constraint(
+            row.cmp_lt_val_b_h[i].clone() - row.min_max_lt_flag.clone() * row.val_b[i].clone(),
+        );
+        eval.add_constraint(
+            row.cmp_lt_val_d_h[i].clone() - row.min_max_lt_flag.clone() * row.val_d[i].clone(),
+        );
+    }
+    // DivRem helpers.
+    eval.add_constraint(
+        row.cpu_div_active_h.clone()
+            - row.is_div_rem.clone() * (E::F::one() - row.div_by_zero.clone()),
+    );
+    let drop2_for_h = row.div_rem_op.clone() - E::F::from(BaseField::from(2u32));
+    let drop3_for_h = row.div_rem_op.clone() - E::F::from(BaseField::from(3u32));
+    eval.add_constraint(row.gate_div_h.clone() - drop2_for_h.clone() * drop3_for_h.clone());
+    eval.add_constraint(
+        row.gate_rem_h.clone() - row.div_rem_op.clone() * (row.div_rem_op.clone() - E::F::one()),
+    );
+    eval.add_constraint(
+        row.div_active_quot_h.clone() - row.cpu_div_active_h.clone() * row.gate_div_h.clone(),
+    );
+    eval.add_constraint(
+        row.div_active_rem_h.clone() - row.cpu_div_active_h.clone() * row.gate_rem_h.clone(),
+    );
+    eval.add_constraint(
+        row.is_div_rem32bit_h.clone() - row.is_div_rem.clone() * row.is32_bit.clone(),
+    );
+}
+
+/// Compare: the signed less-than flag and the result of each compare op.
+pub(in crate::units::cpu) fn compare<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
+    // MulUpper SS/SU sign-correction lives in MulUnit.  CpuUnit's
+    // mu_uu/mu_su/mu_ss flags + sign_bit_b/d values are sent through the
+    // MultiplicationLookup tuple so MulUnit's constraint binds against
+    // them.  CpuUnit's result on `is_mul_upper` rows is consumed by
+    // MulUnit's sign-correction chain (which proves it equals
+    // unsigned_product_hi − sa·val_d − sb·val_b mod 2^64).
+
+    // BITWISE result-binding lives in BitwiseUnit.  CpuUnit's `result`
+    // on bitwise rows is bound via the BitwiseLookup tuple (val_b,
+    // val_d, result + 6 sub-flags) to BitwiseUnit's `result`, which is
+    // pinned by BitwiseUnit's per-op identity + the 16 nibble-AND
+    // lookups.
+
+    // COMPARE: SetLtU via subtraction carry analysis
+    // cmp_carry chain: val_b + ~val_d + 1 (same as sub)
+    // cmp_lt_flag = 1 - cmp_carry[7] (unsigned: a < b iff no final carry)
+    // SetLtU: result = cmp_lt_flag, zero-extended.
+    // SetLtS: result = cmp_lt_s_flag, bound below by the sign bits.
+    // CmovIz/Nz and Min/Max: result bound below to the selected operand.
+    let is_cmp_or_branch = is_compare(row) + is_branch(row);
+    // The cmp_carry chain + cmp_lt_flag derivation live in CompareUnit.
+    // CpuUnit's cmp_lt_flag is bound via the CompareLookup tuple to
+    // CompareUnit's pinned value.
+    // Constrain cmp_lt_s_flag via sign-bit analysis (also for branches).
+    // SignsDiffH lifts the per-row deg-2 `signs_differ` into a column
+    // ref so the gated constraint is deg 2.
+    {
+        let expected_s = row.signs_diff_h.clone() * row.sign_bit_b.clone()
+            + (E::F::one() - row.signs_diff_h.clone()) * row.cmp_lt_flag.clone();
+        eval.add_constraint(is_cmp_or_branch.clone() * (row.cmp_lt_s_flag.clone() - expected_s));
+    }
+    // Compare sub-ops use per-op flag columns (flattened to deg 2).
+    {
+        // Constrain val_d_is_zero: gated via IsCmpVdzH (deg 1 helper).
+        for i in 0..WORD_SIZE {
+            eval.add_constraint(row.is_cmp_vdz_h.clone() * row.val_d[i].clone());
+        }
+
+        // SetLtU: result = cmp_lt_flag (zero-extended)
+        eval.add_constraint(
+            row.is_set_lt_u.clone() * (row.result[0].clone() - row.cmp_lt_flag.clone()),
+        );
+        for i in 1..WORD_SIZE {
+            eval.add_constraint(row.is_set_lt_u.clone() * row.result[i].clone());
+        }
+
+        // SetLtS: result = cmp_lt_s_flag (zero-extended)
+        {
+            let expected_s = row.signs_diff_h.clone() * row.sign_bit_b.clone()
+                + (E::F::one() - row.signs_diff_h.clone()) * row.cmp_lt_flag.clone();
+            eval.add_constraint(row.is_set_lt_s.clone() * (row.cmp_lt_s_flag.clone() - expected_s));
+
+            eval.add_constraint(
+                row.is_set_lt_s.clone() * (row.result[0].clone() - row.cmp_lt_s_flag.clone()),
+            );
+            for i in 1..WORD_SIZE {
+                eval.add_constraint(row.is_set_lt_s.clone() * row.result[i].clone());
+            }
+        }
+
+        // SetGt operand swap: on SetGtSImm/SetGtUImm rows, val_b holds the
+        // immediate (the register is routed to val_d via ValDIsReg). Pin
+        // val_b to the canonical ImmBytes so the SetLt comparison computes
+        // (imm < reg) = (reg > imm) — the greater-than result, which the
+        // is_set_lt_s/u result constraints above then write to `result`.
+        // SetGt is a 64-bit compare (no truncation), so all 8 bytes bind.
+        {
+            // Boolean.
+            eval.add_constraint(row.is_set_gt.clone() * (E::F::one() - row.is_set_gt.clone()));
+            for i in 0..WORD_SIZE {
+                eval.add_constraint(
+                    row.is_set_gt.clone() * (row.val_b[i].clone() - row.imm_bytes[i].clone()),
+                );
+            }
+        }
+
+        // CmovIzImm/CmovNzImm operand swap: the register cmov convention
+        // puts the moved value in val_b and the condition in val_d (which
+        // ValDIsZero gates), but the imm variants move the IMMEDIATE
+        // guarded by regs[rb]. The swap routes the condition register to
+        // val_d (via ValDIsReg) and pins val_b to the canonical ImmBytes
+        // so the gated `result = val_b` constraints below bind the real
+        // moved value. Full 8 bytes bind — the imm is the 64-bit value
+        // written to the destination.
+        {
+            // Boolean.
+            eval.add_constraint(row.is_cmov_imm.clone() * (E::F::one() - row.is_cmov_imm.clone()));
+            for i in 0..WORD_SIZE {
+                eval.add_constraint(
+                    row.is_cmov_imm.clone() * (row.val_b[i].clone() - row.imm_bytes[i].clone()),
+                );
+            }
+        }
+
+        // CmovIz / CmovNz — gated via the per-condition helpers.
+        for i in 0..WORD_SIZE {
+            eval.add_constraint(
+                row.is_cmov_iz_vdz_h.clone() * (row.result[i].clone() - row.val_b[i].clone()),
+            );
+            eval.add_constraint(
+                row.is_cmov_nz_not_vdz_h.clone() * (row.result[i].clone() - row.val_b[i].clone()),
+            );
+        }
+
+        // Min/Max, unsigned and signed — body lifted into CmpLtValBH /
+        // CmpLtValDH so the result-binding constraint becomes deg 2
+        // (selector × linear).
+        let is_min = row.is_min_u.clone() + row.is_min_s.clone();
+        let is_max = row.is_max_u.clone() + row.is_max_s.clone();
+        for i in 0..WORD_SIZE {
+            let expected_min = row.cmp_lt_val_b_h[i].clone() + row.val_d[i].clone()
+                - row.cmp_lt_val_d_h[i].clone();
+            eval.add_constraint(is_min.clone() * (row.result[i].clone() - expected_min));
+            let expected_max = row.cmp_lt_val_d_h[i].clone() + row.val_b[i].clone()
+                - row.cmp_lt_val_b_h[i].clone();
+            eval.add_constraint(is_max.clone() * (row.result[i].clone() - expected_max));
+        }
+    }
+}

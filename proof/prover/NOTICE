@@ -6,15 +6,19 @@ zkVM 3.0, by Nexus Laboratories, Ltd. This file stated that code's licence
 as the Apache License, Version 2.0; it is the Business Source License 1.1.
 
 That code has been replaced. The column and trace framework
-(src/air_column/, derive/, src/trace/), the chips' component traits
-(src/framework/) and the relations' registry and interaction trace
-(src/lookups/) were written anew against the public interface of Stwo
+(src/air_column/, derive/, src/trace/), the units' traits (src/framework/)
+and the relations' registry and interaction trace (src/lookups/) were
+written anew against the public interface of Stwo
 (https://github.com/starkware-libs/stwo), Copyright StarkWare Industries
 Ltd., under the Apache License, Version 2.0, which these crates use as a
-library. The first chips, the side note and the proving and verifying entry
-points, which this file also named, had been written over since; what was
-left of the original in them was replaced too.
+library. The first units, then called chips, the side note (now src/run.rs
+and src/counts.rs) and the proving and verifying entry points, which this
+file also named, had been written over since; what was left of the original
+in them was replaced too.
 
-The interface the chips are written against kept its shape: the names and
-signatures of those modules' traits, types and macros, and the derives'
-attributes.
+The interface the units are written against at first kept its shape. It has
+changed since: a unit's columns are a struct's fields, its lookups are stated
+once, in its constraints, its main trace is filled by one function over the
+run and the lookups' counts, and many of its traits and types have other
+names. Some keep theirs, among them AirColumn, PreprocessedAirColumn,
+TraceEval, TraceBuilder, FinalizedTrace and ComponentTrace.

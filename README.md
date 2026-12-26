@@ -57,7 +57,7 @@ proposals live in the project's issues.
     and roots, as a venue knows them).
   - `guest/`: the guest toolchain; `bench`: benches and cross-host checks.
 - `proof/`: the proving stack ([`proof/README.md`](proof/README.md)):
-  `prover` (the segment AIR, a run traced and proved, the device's AIR chips
+  `prover` (the segment AIR, a run traced and proved, the device's AIR units
   and the segment's native verifier),
   `recursion-air` (the recursion AIR's bodies), `recursion` (leaves,
   folds, the wrap, the masked prover), `wrap-verifier` (the wrap's

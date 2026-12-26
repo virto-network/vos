@@ -1,12 +1,13 @@
+mod any_unit;
 pub(crate) mod eval;
-mod traits;
+mod unit;
 
-pub(crate) use traits::builtin::{BuiltInComponent, Logup};
-// `MachineComponent` is re-exported through `crate::harness` for the
-// chip-isolated prove API.
-pub use traits::erased::MachineComponent;
+pub(crate) use unit::{Logup, Unit};
+// `AnyUnit` is re-exported through `crate::harness` for the
+// unit-isolated prove API.
+pub use any_unit::AnyUnit;
 
 #[cfg(feature = "prover")]
-pub(crate) use traits::builtin::{BuiltInProverComponent, Fill};
+pub use any_unit::AnyUnitProver;
 #[cfg(feature = "prover")]
-pub use traits::erased::MachineProverComponent;
+pub(crate) use unit::{Fill, UnitProver};

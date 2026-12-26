@@ -6,7 +6,7 @@
 //! The forgery: `φ2 = φ2 + φ1` writes 12 to φ2 at timestamp 1, and the step
 //! at timestamp 2 reads φ2 as its stale 5. The honest ledger refuses the
 //! read: it follows the write of 12. A forger places it elsewhere in the
-//! ledger, filling every column as the chip's own trace does, and the
+//! ledger, filling every column as the unit's own trace does, and the
 //! ledger must still refuse it.
 
 use crate::forge::traced;
@@ -16,20 +16,18 @@ use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
-use vos_pvm_prover::chips::RegisterMemoryChip;
-use vos_pvm_prover::chips::register_memory::{
-    Column as Ledger, RegEntry, build_entries_from_side_note,
-};
+use vos_pvm_prover::Run;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::framework_access::AllLookupElements;
-use vos_pvm_prover::harness::{MachineComponent, MachineProverComponent};
+use vos_pvm_prover::framework_access::Relations;
+use vos_pvm_prover::harness::{AnyUnit, AnyUnitProver};
 use vos_pvm_prover::trace::builder::TraceBuilder;
 use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::units::RegisterMemoryUnit;
+use vos_pvm_prover::units::register_memory::{Column as Ledger, RegEntry, build_entries};
 
 /// `φ2 = φ2 + φ1` (5 + 7 = 12), `φ3 = φ2 + φ2`, a trap; the second step
 /// forged to read φ2 as 5 and write 10.
-fn side_note() -> SideNote {
+fn run() -> Run {
     let code = vec![
         Opcode::Add64 as u8,
         (1 << 4) | 2,
@@ -59,7 +57,7 @@ fn side_note() -> SideNote {
     steps[1].regs_after[3] = 10;
     steps[2].regs_before[3] = 10;
     steps[2].regs_after[3] = 10;
-    SideNote::new(steps, code, bitmask).with_initial_regs(registers)
+    Run::new(steps, code, bitmask).with_initial_regs(registers)
 }
 
 /// A row of the ledger: an entry, or padding.
@@ -86,7 +84,7 @@ fn field(value: i64) -> BaseField {
     }
 }
 
-/// The ledger trace of `rows`, every column derived as the chip's own trace
+/// The ledger trace of `rows`, every column derived as the unit's own trace
 /// fill derives it; a read with no same-register predecessor takes its own
 /// value as its previous one, which nothing else binds.
 fn ledger(rows: &[Row]) -> ComponentTrace {
@@ -145,7 +143,7 @@ fn ledger(rows: &[Row]) -> ComponentTrace {
             core::array::from_fn(|bit| BaseField::from(((delta >> bit) & 1) as u32));
         trace.fill_columns_base_field(row, &bits, Ledger::OrderBits);
     }
-    let preprocessed = traced(&RegisterMemoryChip, &side_note()).preprocessed_trace;
+    let preprocessed = traced(&RegisterMemoryUnit, &run()).preprocessed_trace;
     ComponentTrace {
         log_size,
         preprocessed_trace: preprocessed,
@@ -154,22 +152,17 @@ fn ledger(rows: &[Row]) -> ComponentTrace {
 }
 
 fn assert_ledger(trace: &ComponentTrace) {
-    let mut lookup_elements = AllLookupElements::default();
+    let mut relations = Relations::default();
     let channel = &mut Blake2sM31Channel::default();
-    RegisterMemoryChip.draw_lookup_elements(&mut lookup_elements, channel.into());
+    RegisterMemoryUnit.draw_relations(&mut relations, channel.into());
     let (interaction_trace, claimed_sum) =
-        RegisterMemoryChip.generate_interaction_trace(trace, &lookup_elements);
-    RegisterMemoryChip.debug_assert_constraints(
-        trace,
-        &interaction_trace,
-        &lookup_elements,
-        claimed_sum,
-    );
+        RegisterMemoryUnit.generate_interaction_trace(trace, &relations);
+    RegisterMemoryUnit.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
 }
 
 /// The honest ledger's entries, the stale reads apart.
 fn entries() -> (Vec<RegEntry>, Vec<RegEntry>) {
-    build_entries_from_side_note(&side_note())
+    build_entries(&run())
         .into_iter()
         .partition(|entry| !(entry.reg_addr == 2 && entry.timestamp == 2))
 }
@@ -180,18 +173,15 @@ fn padded(mut rows: Vec<Row>) -> Vec<Row> {
     rows
 }
 
-/// The refill is the chip's: the honest entries, refilled, satisfy it.
+/// The refill is the unit's: the honest entries, refilled, satisfy it.
 #[test]
 fn the_refilled_honest_ledger_passes() {
-    let mut side_note = side_note();
-    side_note.steps[1].regs_before[2] = 12;
-    side_note.steps[1].regs_after[3] = 24;
-    side_note.steps[2].regs_before[3] = 24;
-    side_note.steps[2].regs_after[3] = 24;
-    let rows = build_entries_from_side_note(&side_note)
-        .into_iter()
-        .map(Row::Entry)
-        .collect();
+    let mut run = run();
+    run.steps[1].regs_before[2] = 12;
+    run.steps[1].regs_after[3] = 24;
+    run.steps[2].regs_before[3] = 24;
+    run.steps[2].regs_after[3] = 24;
+    let rows = build_entries(&run).into_iter().map(Row::Entry).collect();
     assert_ledger(&ledger(&padded(rows)));
 }
 
@@ -199,11 +189,8 @@ fn the_refilled_honest_ledger_passes() {
 /// 12: their previous value is the write's.
 #[test]
 fn a_read_returns_its_register_s_latest_write() {
-    let side_note = side_note();
-    let rows = build_entries_from_side_note(&side_note)
-        .into_iter()
-        .map(Row::Entry)
-        .collect();
+    let run = run();
+    let rows = build_entries(&run).into_iter().map(Row::Entry).collect();
     let forged = ledger(&padded(rows));
     if !in_child!("a_read_returns_its_register_s_latest_write") {
         return;
@@ -229,9 +216,9 @@ fn a_read_follows_its_register_s_writes() {
 /// Padding between the register ledger's real rows is harmless: the honest
 /// ledger of `φ2 = φ2 + φ1; φ3 = φ2 + φ2`, turned so that its padding lies
 /// between real rows, every cyclic neighbour kept, satisfies
-/// RegisterMemoryChip, each tuple consumed as before. Each real row after
+/// RegisterMemoryUnit, each tuple consumed as before. Each real row after
 /// padding starts a chain, which must be its register's `ts = 0` write, the
-/// boundary chip's one a register, so each register is one chain wherever
+/// boundary unit's one a register, so each register is one chain wherever
 /// padding lies.
 #[test]
 fn padding_between_the_ledgers_real_rows_is_harmless() {
@@ -258,8 +245,8 @@ fn padding_between_the_ledgers_real_rows_is_harmless() {
     );
     let mut tracer = TracingPvm::new(pvm);
     assert_eq!(tracer.run(), vos_pvm::ExitReason::Panic);
-    let sn = SideNote::new(tracer.into_trace(), code, bitmask).with_initial_regs(registers);
-    let honest = traced(&RegisterMemoryChip, &sn);
+    let run = Run::new(tracer.into_trace(), code, bitmask).with_initial_regs(registers);
+    let honest = traced(&RegisterMemoryUnit, &run);
     assert_ledger(&honest);
     let rows = 1usize << honest.log_size;
     let stored: Vec<usize> = (0..rows)

@@ -1,4 +1,4 @@
-//! A chip's interaction trace, made of its constraints: at each row, the
+//! A unit's interaction trace, made of its constraints: at each row, the
 //! fractions its `add_constraints` adds to the relations, in the batches the
 //! verifier's evaluation puts them in.
 
@@ -20,12 +20,12 @@ use stwo::prover::backend::simd::{
 };
 use stwo_constraint_framework::{EvalAtRow, FrameworkEval, PREPROCESSED_TRACE_IDX};
 
-use super::AllLookupElements;
-use crate::framework::BuiltInComponent;
-use crate::framework::eval::BuiltInComponentEval;
+use super::Relations;
+use crate::framework::Unit;
+use crate::framework::eval::UnitEval;
 use crate::trace::component::{ComponentTrace, InteractionTrace, evaluations};
 
-/// The columns a chip's constraints read, in the order they read them.
+/// The columns a unit's constraints read, in the order they read them.
 pub(crate) struct ReadColumns<'a> {
     pub log_size: u32,
     pub preprocessed: Vec<&'a BaseColumn>,
@@ -51,19 +51,19 @@ const BLOCK: usize = 16;
 /// How many parts, at most, the vectors are cut in to be made side by side.
 const PARTS: usize = 64;
 
-/// The interaction trace of `chip` over `read`, its other columns: the
+/// The interaction trace of `unit` over `read`, its other columns: the
 /// batches' running sums along each row, the last one's down the rows as
 /// well, less the claimed sum's share; and the claimed sum.
 pub(crate) fn interaction_trace<C>(
-    chip: &C,
+    unit: &C,
     read: &ReadColumns<'_>,
-    drawn: &AllLookupElements,
+    drawn: &Relations,
 ) -> InteractionTrace
 where
-    C: BuiltInComponent + Sync,
-    C::LookupElements: Sync,
+    C: Unit + Sync,
+    C::Relations: Sync,
 {
-    let eval = BuiltInComponentEval::new(chip, read.log_size, drawn);
+    let eval = UnitEval::new(unit, read.log_size, drawn);
     let vectors = 1usize << (read.log_size - LOG_N_LANES);
     let mut sample = Batches::default();
     let read_of = eval.evaluate(RowsEval::new(read, 0, &mut sample)).next;
@@ -208,7 +208,7 @@ impl EvalAtRow for RowsEval<'_> {
         offsets.map(|offset| match offset {
             0 => column.data[self.at],
             1 => PackedBaseField::from_array(self.after.map(|row| column.at(row))),
-            _ => panic!("a chip reads a row and the one after"),
+            _ => panic!("a unit reads a row and the one after"),
         })
     }
 

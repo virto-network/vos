@@ -30,11 +30,11 @@ mod imp {
     use vos_pvm::instruction::Opcode;
     use vos_pvm::interpreter::Interpreter;
     use vos_pvm_prover::core::tracing::TracingPvm;
-    use vos_pvm_prover::{SideNote, prove, prove_profiled, verify};
+    use vos_pvm_prover::{Run, prove, prove_profiled, verify};
 
-    /// The side note of a run of `2^log_size` Add64s, each on the next
+    /// A run of `2^log_size` Add64s, each on the next
     /// registers, and a Trap; and its step count.
-    fn add_side_note(log_size: u32) -> (SideNote, usize) {
+    fn add_run(log_size: u32) -> (Run, usize) {
         let n_steps = 1usize << log_size;
         let mut code = Vec::with_capacity(n_steps * 3 + 1);
         let mut bitmask = Vec::with_capacity(n_steps * 3 + 1);
@@ -59,7 +59,7 @@ mod imp {
         tracing.run();
         let steps = tracing.into_trace();
         assert!(steps.len() >= n_steps, "{} steps", steps.len());
-        (SideNote::new(steps, code, bitmask), n_steps)
+        (Run::new(steps, code, bitmask), n_steps)
     }
 
     type Bench = (&'static str, fn());
@@ -120,17 +120,17 @@ mod imp {
 
     fn bench_at_log_size(log_size: u32) {
         let t0 = std::time::Instant::now();
-        let (mut side_note, n_steps) = add_side_note(log_size);
+        let (mut run, n_steps) = add_run(log_size);
         let trace_time = t0.elapsed();
 
         let t1 = std::time::Instant::now();
-        let proof = prove(&mut side_note).expect("proving failed");
+        let proof = prove(&mut run).expect("proving failed");
         let prove_time = t1.elapsed();
 
         let proof_kb = postcard::to_allocvec(&proof).unwrap().len() as f64 / 1024.0;
 
         let t2 = std::time::Instant::now();
-        verify(proof, &side_note).expect("verification failed");
+        verify(proof, &run).expect("verification failed");
         let verify_time = t2.elapsed();
 
         eprintln!(
@@ -140,9 +140,9 @@ mod imp {
     }
 
     fn profile_at_log_size(log_size: u32) {
-        let (mut side_note, n_steps) = add_side_note(log_size);
+        let (mut run, n_steps) = add_run(log_size);
         eprintln!("=== LogSize={log_size} ({n_steps} steps) ===");
-        let (proof, profile) = prove_profiled(&mut side_note).expect("proving failed");
+        let (proof, profile) = prove_profiled(&mut run).expect("proving failed");
         eprintln!("{profile}");
         let proof_bytes = postcard::to_allocvec(&proof).unwrap();
         eprintln!(
@@ -150,7 +150,7 @@ mod imp {
             proof_bytes.len(),
             proof_bytes.len() as f64 / 1024.0
         );
-        verify(proof, &side_note).expect("verification failed");
+        verify(proof, &run).expect("verification failed");
     }
 
     /// Sweep log sizes to find the scale breaking point, with a rough
@@ -162,9 +162,9 @@ mod imp {
         eprintln!("=== Scale sweep (rough memory estimate) ===");
         eprintln!();
         for log_size in [10, 12, 14, 16, 17, 18, 19].iter() {
-            let (mut side_note, n_steps) = add_side_note(*log_size);
+            let (mut run, n_steps) = add_run(*log_size);
             let t = std::time::Instant::now();
-            match prove(&mut side_note) {
+            match prove(&mut run) {
                 Ok(p) => {
                     let elapsed = t.elapsed();
                     let kb = postcard::to_allocvec(&p).unwrap().len() as f64 / 1024.0;

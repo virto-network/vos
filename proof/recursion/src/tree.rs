@@ -13,7 +13,7 @@ use vos_pvm_prover::pcs::ProofHash;
 use vos_pvm_prover::poseidon2::P2Hash;
 use vos_pvm_prover::program_id::{IdPreimage, KernelEntry, KernelProgram};
 use vos_pvm_prover::shape::KernelShape;
-use vos_pvm_prover::{KernelSegment, Proof, SegmentError, SideNote};
+use vos_pvm_prover::{KernelSegment, Proof, Run, SegmentError};
 use vos_pvm_wrap_verifier::{PUBLIC_WORDS, PublicWords, WrapProof};
 
 use crate::context::Finalized;
@@ -152,10 +152,10 @@ pub fn cut_class(shape: &KernelShape) -> usize {
         .map_or(0, |(class, _)| class)
 }
 
-/// `run`, a whole run of `program` from `entry` to its halt (its tracer's
-/// side note), proved to one root: cut by the budgets of its class of the
-/// most steps (the first such), its steps and its pages, and
-/// each segment proved at the first class that holds it
+/// `run`, a whole run of `program` from `entry` to its halt (as its tracer
+/// records it), proved to one root: cut by the budgets of its class of the
+/// most steps (the first such), its steps and its pages, and each segment
+/// proved at the first class that holds it
 /// ([`vos_pvm_prover::prove_kernel`]), each verified in its class's leaf at
 /// its position, and the leaves folded in adjacent pairs, an odd node
 /// carried up a level. The root states the run from its entry to its
@@ -163,7 +163,7 @@ pub fn cut_class(shape: &KernelShape) -> usize {
 pub fn prove_run(
     program: &KernelProgram,
     entry: &KernelEntry,
-    run: &SideNote<impl TraceStep>,
+    run: &Run<impl TraceStep>,
 ) -> Result<(Node, Stats), TreeError> {
     run_watched(program, entry, run, &mut |_| {})
 }
@@ -174,7 +174,7 @@ pub fn prove_run(
 pub fn prove_run_watched(
     program: &KernelProgram,
     entry: &KernelEntry,
-    run: &SideNote<impl TraceStep>,
+    run: &Run<impl TraceStep>,
     watch: &mut (dyn FnMut(Built<'_>) + Send),
 ) -> Result<(Node, Stats), TreeError> {
     run_watched(program, entry, run, watch)
@@ -183,7 +183,7 @@ pub fn prove_run_watched(
 fn run_watched(
     program: &KernelProgram,
     entry: &KernelEntry,
-    run: &SideNote<impl TraceStep>,
+    run: &Run<impl TraceStep>,
     watch: &mut (dyn FnMut(Built<'_>) + Send),
 ) -> Result<(Node, Stats), TreeError> {
     vos_pvm_prover::on_prover_pool(|| run_on_pool(program, entry, run, watch))
@@ -193,7 +193,7 @@ fn run_watched(
 fn run_on_pool(
     program: &KernelProgram,
     entry: &KernelEntry,
-    run: &SideNote<impl TraceStep>,
+    run: &Run<impl TraceStep>,
     watch: &mut (dyn FnMut(Built<'_>) + Send),
 ) -> Result<(Node, Stats), TreeError> {
     let cut = cut_class(&program.shape);
@@ -253,7 +253,7 @@ fn run_on_pool(
 pub fn prove_final(
     program: &KernelProgram,
     entry: &KernelEntry,
-    run: &SideNote<impl TraceStep>,
+    run: &Run<impl TraceStep>,
 ) -> Result<(Vec<u8>, Stats), TreeError> {
     final_watched(program, entry, run, &mut |_| {})
 }
@@ -264,7 +264,7 @@ pub fn prove_final(
 pub fn prove_final_watched(
     program: &KernelProgram,
     entry: &KernelEntry,
-    run: &SideNote<impl TraceStep>,
+    run: &Run<impl TraceStep>,
     watch: &mut (dyn FnMut(Built<'_>) + Send),
 ) -> Result<(Vec<u8>, Stats), TreeError> {
     final_watched(program, entry, run, watch)
@@ -273,7 +273,7 @@ pub fn prove_final_watched(
 fn final_watched(
     program: &KernelProgram,
     entry: &KernelEntry,
-    run: &SideNote<impl TraceStep>,
+    run: &Run<impl TraceStep>,
     watch: &mut (dyn FnMut(Built<'_>) + Send),
 ) -> Result<(Vec<u8>, Stats), TreeError> {
     let (root, mut stats) = run_watched(program, entry, run, watch)?;

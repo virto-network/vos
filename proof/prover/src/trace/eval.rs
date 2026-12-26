@@ -1,4 +1,4 @@
-//! A chip's columns as its constraints read them: at one row, and those
+//! A unit's columns as its constraints read them: at one row, and those
 //! that ask for it at the next.
 
 use alloc::{borrow::ToOwned, vec::Vec};
@@ -20,7 +20,7 @@ pub struct TraceEval<P, C, E: EvalAtRow> {
     row: Vec<E::F>,
     /// The next row's, zero for a column that does not read it.
     next: Vec<E::F>,
-    chip: PhantomData<(P, C)>,
+    unit: PhantomData<(P, C)>,
 }
 
 impl<P: PreprocessedAirColumn, C: AirColumn, E: EvalAtRow> TraceEval<P, C, E> {
@@ -58,7 +58,7 @@ impl<P: PreprocessedAirColumn, C: AirColumn, E: EvalAtRow> TraceEval<P, C, E> {
             fixed,
             row,
             next,
-            chip: PhantomData,
+            unit: PhantomData,
         }
     }
 

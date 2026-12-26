@@ -1,7 +1,7 @@
 //! The leaf's boundary bytes (`proving.md` A.3): the leaf range-checks
 //! φ9..12's 32 bytes, which it combines into the io-hash, and the entry
 //! timestamp's and the exit pc's 12; every other byte
-//! it uses exactly, as an M31, in the transcript, the boundary chips'
+//! it uses exactly, as an M31, in the transcript, the boundary units'
 //! public terms, the state digests and the flags. A value of 256 or more
 //! there aliases no other state, and is refused.
 //!
@@ -11,7 +11,7 @@
 //! integer in another encoding. It skips the leaf's checks and goes as far
 //! as a prover can:
 //! - **the interaction PoW,** ground anew over the moved transcript, so the
-//!   PoW does not refuse it; the boundary chips' public terms then do not
+//!   PoW does not refuse it; the boundary units' public terms then do not
 //!   match the segment's claimed sums (`logup`);
 //! - **the claimed sums,** forged to match those terms and to add to zero:
 //!   the composition at the OODS point refuses them (`oods`);
@@ -147,8 +147,8 @@ fn forged(bytes: &[BaseField]) -> LeafValues<SecureField> {
     values
 }
 
-/// The forger's claimed sums: each boundary chip's the public term the leaf
-/// computes, then one other chip's moved so that they add to zero, until
+/// The forger's claimed sums: each boundary unit's the public term the leaf
+/// computes, then one other unit's moved so that they add to zero, until
 /// the logup check holds.
 fn forge_claimed_sums(values: &mut LeafValues<SecureField>) {
     let mut forged: Vec<usize> = Vec::new();
@@ -163,16 +163,16 @@ fn forge_claimed_sums(values: &mut LeafValues<SecureField>) {
         let sums = &mut values.segment.stark.claimed_sums;
         for mismatch in logup {
             if mismatch.address == 0 {
-                // The total: one chip's sum takes the difference.
+                // The total: one unit's sum takes the difference.
                 let other = (0..sums.len())
                     .find(|k| !forged.contains(k))
-                    .expect("a chip other than the boundary's");
+                    .expect("a unit other than the boundary's");
                 sums[other] -= mismatch.computed;
             } else {
                 let k = sums
                     .iter()
                     .position(|&sum| sum == mismatch.expected)
-                    .expect("a boundary chip's claimed sum");
+                    .expect("a boundary unit's claimed sum");
                 sums[k] = mismatch.computed;
                 forged.push(k);
             }
@@ -245,7 +245,7 @@ fn the_forgers_transcript_is_the_native_one() {
 }
 
 /// Every forged byte, its PoW ground anew, is refused by the boundary
-/// chips' public terms; an alias, or a root's byte, with the claimed sums
+/// units' public terms; an alias, or a root's byte, with the claimed sums
 /// forged to match them, by the composition at the OODS point.
 #[test]
 fn a_boundary_byte_of_256_or_more_is_refused() {
@@ -324,13 +324,13 @@ fn a_forged_boundary_byte_proved_is_refused() {
 }
 
 /// The byte tuple alone: under the proof's own relation challenges, the
-/// boundary chips' public terms over an alias do not match the claimed
+/// boundary units' public terms over an alias do not match the claimed
 /// sums, which they match over the honest bytes.
 #[test]
 fn an_alias_misses_the_claimed_sums_under_the_proofs_challenges() {
     let whole = whole();
     let shape = &whole.leaf.shape;
-    let terms = shape.boundary.as_ref().expect("a segment's boundary chips");
+    let terms = shape.boundary.as_ref().expect("a segment's boundary units");
     let mut context = Context::<SecureField>::new();
     let verified = verify_segment(&mut context, shape, &whole.values.segment);
     let challenges: Vec<[SecureField; 2]> = verified

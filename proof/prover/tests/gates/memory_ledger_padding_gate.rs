@@ -9,11 +9,11 @@
 //! a second ts=0 write of a byte the segment never writes, which a real row
 //! then consumes, so the CPU's first load of that byte returns a forged
 //! value instead of the entering image's (the exit image is forged to match).
-//! MemoryChip's booleanity on `IsPadding` refuses the minting row.
+//! MemoryUnit's booleanity on `IsPadding` refuses the minting row.
 //!
 //! The ledger is refilled from explicit rows, every helper column derived as
-//! the chip's own trace generation does, generalized to `IsPadding = 2`; a
-//! control checks that the honest rows, refilled, satisfy the chip. The
+//! the unit's own trace generation does, generalized to `IsPadding = 2`; a
+//! control checks that the honest rows, refilled, satisfy the unit. The
 //! minting row's `IsStart`, the previous padding row's `IsGroupStart`, is
 //! then `−1`, so the booleanity of `IsStart` refuses it as well.
 
@@ -24,13 +24,13 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm::{ExitReason, PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
-use vos_pvm_prover::chips::MemoryChip;
-use vos_pvm_prover::chips::memory::Column as Ledger;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::core::tracing::TracingPvm;
 use vos_pvm_prover::page_merkle::PAGE_SIZE;
 use vos_pvm_prover::trace::builder::TraceBuilder;
 use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::units::MemoryUnit;
+use vos_pvm_prover::units::memory::Column as Ledger;
 
 /// The byte the program stores, in the middle of a page above the protected
 /// low zone.
@@ -41,7 +41,7 @@ const L: u32 = A + 8;
 const V_FORGED: u8 = 0x99;
 
 /// `StoreIndU8 φ0 → [φ1]; LoadIndU8 [φ1 + 8] → φ2; Trap`.
-fn side_note() -> SideNote {
+fn run() -> Run {
     let code = vec![
         Opcode::StoreIndU8 as u8,
         0x10,
@@ -74,9 +74,9 @@ fn side_note() -> SideNote {
     assert_eq!(tracer.run(), ExitReason::Panic);
     let steps = tracer.into_trace();
     assert_eq!(steps.len(), 3);
-    let mut sn = SideNote::new(steps, code, bitmask).with_memory(memory);
-    sn.ingest_memory_pages();
-    sn
+    let mut run = Run::new(steps, code, bitmask).with_memory(memory);
+    run.ingest_memory_pages();
+    run
 }
 
 /// stored\[logical_row\]: the row's position in the bit-reversed storage order.
@@ -137,9 +137,9 @@ fn field(v: i64) -> BaseField {
     }
 }
 
-/// A MemoryChip main trace from explicit rows, each helper column derived as
-/// the chip's trace generation does, for `pad ∈ {0, 1, 2}`.
-fn fill_ledger(rows: &[Row], log_size: u32, sn: &SideNote) -> Vec<BaseColumn> {
+/// A MemoryUnit main trace from explicit rows, each helper column derived as
+/// the unit's trace generation does, for `pad ∈ {0, 1, 2}`.
+fn fill_ledger(rows: &[Row], log_size: u32, run: &Run) -> Vec<BaseColumn> {
     let n = rows.len();
     assert_eq!(n, 1usize << log_size);
     let mut trace = TraceBuilder::<Ledger>::new(log_size);
@@ -193,14 +193,14 @@ fn fill_ledger(rows: &[Row], log_size: u32, sn: &SideNote) -> Vec<BaseColumn> {
         let group_end = (1 - r.pad as i64) * (1 - same as i64);
         trace.fill_columns_base_field(i, &[field(group_start)], Ledger::IsGroupStart);
         trace.fill_columns_base_field(i, &[field(group_end)], Ledger::IsGroupEnd);
-        // The page's permission, held along the group, as the chip fills it;
+        // The page's permission, held along the group, as the unit fills it;
         // `IsStart` is the previous row's `IsGroupStart`.
         let prev_same = prev.pad == 0 && r.pad == 0 && prev.addr == r.addr;
         let is_start = (1 - r.pad as i64) * (1 - prev_same as i64);
         let permission = if r.pad == 1 {
             0
         } else {
-            sn.memory_layout()
+            run.memory_layout()
                 .expect("a layout")
                 .permission(r.addr / PAGE_SIZE as u32) as i64
         };
@@ -214,35 +214,35 @@ fn fill_ledger(rows: &[Row], log_size: u32, sn: &SideNote) -> Vec<BaseColumn> {
     trace.finalize_bit_reversed().cols
 }
 
-fn refilled(honest: &ComponentTrace, rows: &[Row], sn: &SideNote) -> ComponentTrace {
+fn refilled(honest: &ComponentTrace, rows: &[Row], run: &Run) -> ComponentTrace {
     ComponentTrace {
         log_size: honest.log_size,
         preprocessed_trace: honest.preprocessed_trace.clone(),
-        original_trace: fill_ledger(rows, honest.log_size, sn),
+        original_trace: fill_ledger(rows, honest.log_size, run),
     }
 }
 
-/// Control: the honest rows, refilled, satisfy MemoryChip.
+/// Control: the honest rows, refilled, satisfy MemoryUnit.
 #[test]
 fn the_refilled_honest_ledger_passes() {
-    let sn = side_note();
-    let honest = traced(&MemoryChip, &sn);
-    assert_chip(&MemoryChip, &honest);
-    assert_chip(&MemoryChip, &refilled(&honest, &read_rows(&honest), &sn));
+    let run = run();
+    let honest = traced(&MemoryUnit, &run);
+    assert_unit(&MemoryUnit, &honest);
+    assert_unit(&MemoryUnit, &refilled(&honest, &read_rows(&honest), &run));
 }
 
 /// G2-2. A row with `IsPadding = 2`, between two padding rows, mints a ts=0
-/// write of `V_FORGED` at `L`, consumed right after the page chip's own; the
+/// write of `V_FORGED` at `L`, consumed right after the page unit's own; the
 /// CPU's load of `L` and the closing read then return `V_FORGED`.
 #[test]
 fn a_padding_flag_of_two_cannot_mint_a_write() {
-    let sn = side_note();
-    let honest = traced(&MemoryChip, &sn);
-    assert_chip(&MemoryChip, &honest);
+    let run = run();
+    let honest = traced(&MemoryUnit, &run);
+    assert_unit(&MemoryUnit, &honest);
     if !in_child!("a_padding_flag_of_two_cannot_mint_a_write") {
         return;
     }
-    let load_ts = sn.steps[1].timestamp;
+    let load_ts = run.steps[1].timestamp;
     let mut rows: Vec<Row> = read_rows(&honest)
         .into_iter()
         .filter(|r| r.pad == 0)
@@ -259,7 +259,7 @@ fn a_padding_flag_of_two_cannot_mint_a_write() {
     let first_write = rows
         .iter()
         .position(|r| r.addr == L && r.ts == 0)
-        .expect("the page chip's ts=0 write at L");
+        .expect("the page unit's ts=0 write at L");
     let minted = Row {
         pad: 0,
         addr: L,
@@ -280,21 +280,21 @@ fn a_padding_flag_of_two_cannot_mint_a_write() {
             ..Row::default()
         });
     }
-    assert_chip(&MemoryChip, &refilled(&honest, &rows, &sn));
+    assert_unit(&MemoryUnit, &refilled(&honest, &rows, &run));
 }
 
 /// Padding between the memory ledger's real rows is harmless: the honest
 /// ledger turned so that its padding lies between real rows, every cyclic
-/// neighbour kept, satisfies MemoryChip, each tuple consumed as before. A
+/// neighbour kept, satisfies MemoryUnit, each tuple consumed as before. A
 /// run of real rows after padding starts with a `ts = 0` write and every
 /// group ends with a closing read, a byte's the listed page's alone
-/// (`MemoryPageChip`, a page once: its leaf the trie's one at its index), so
+/// (`MemoryPageUnit`, a page once: its leaf the trie's one at its index), so
 /// each byte is one group wherever padding lies. The register ledger's is
-/// the device's gate (`device::memory`), on the same chip.
+/// the device's gate (`device::memory`), on the same unit.
 #[test]
 fn padding_between_the_ledgers_real_rows_is_harmless() {
-    let sn = side_note();
-    let honest = traced(&MemoryChip, &sn);
+    let run = run();
+    let honest = traced(&MemoryUnit, &run);
     let rows = 1usize << honest.log_size;
     let stored = stored_index(honest.log_size);
     let natural: Vec<Vec<BaseField>> = honest
@@ -321,5 +321,5 @@ fn padding_between_the_ledgers_real_rows_is_harmless() {
             column.as_mut_slice()[stored[row]] = values[turn(row)];
         }
     }
-    assert_chip(&MemoryChip, &turned);
+    assert_unit(&MemoryUnit, &turned);
 }

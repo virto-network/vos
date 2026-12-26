@@ -62,12 +62,12 @@ pub fn trace_until_opcode_zero(
     tracing.into_trace()
 }
 
-/// Build a side note from steps + code + bitmask, then prove and verify.
+/// Build a run from steps + code + bitmask, then prove and verify.
 /// Panics if either side fails — this is the positive-test happy path.
 pub fn prove_and_verify(steps: Vec<PvmStep>, code: &[u8], bitmask: &[u8]) {
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code.to_vec(), bitmask.to_vec());
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code.to_vec(), bitmask.to_vec());
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 /// Convenience: trace a TwoReg program with `regs[ra] = input`, then run
@@ -213,11 +213,11 @@ pub fn kernel_program(
 ) -> vos_pvm_prover::program_id::KernelProgram {
     let shape =
         vos_pvm_prover::shape::KernelShape::try_from(&record.shape).expect("an install's shape");
-    let side_note = vos_pvm_prover::kernel::kernel_side_note(blob).expect("a standard program");
+    let run = vos_pvm_prover::kernel::empty_run(blob).expect("a standard program");
     let preprocessed_roots = (0..shape.classes.len())
         .map(|class| {
             vos_pvm_prover::program_commitment_for_shape(
-                &side_note,
+                &run,
                 &shape.segment(class).expect("a class"),
                 format,
             )
@@ -353,9 +353,9 @@ pub fn prove_leaf(
     // A derivation's bound: the built rows exactly, and the finalizing's
     // within its allowance.
     let mut sizes = program.shape.classes[class].log_sizes.iter();
-    let record: [u8; vos_pvm_prover::chip_idx::COUNT] = core::array::from_fn(|chip| {
-        if program.shape.components & 1 << chip != 0 {
-            *sizes.next().expect("a size a chip")
+    let record: [u8; vos_pvm_prover::unit_idx::COUNT] = core::array::from_fn(|unit| {
+        if program.shape.components & 1 << unit != 0 {
+            *sizes.next().expect("a size a unit")
         } else {
             0
         }

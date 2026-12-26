@@ -162,11 +162,11 @@ pub(crate) fn input() -> impl Strategy<Value = Input> {
                                     image_root,
                                     shape: Shape {
                                         policy: u32::from(program[1]),
-                                        chips: method,
+                                        units: method,
                                         classes: vec![SegmentClass {
                                             log_steps: image_root[0],
                                             pages: u16::from(program[0]),
-                                            log_sizes: core::array::from_fn(|chip| program[chip]),
+                                            log_sizes: core::array::from_fn(|unit| program[unit]),
                                         }],
                                     },
                                 })

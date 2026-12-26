@@ -286,7 +286,7 @@ pub const MASKED_WRAP: Format = Format {
 /// The device format's masking: 8 salt columns a tree; an `R` of 8 columns (R3
 /// under affine batching); and `h = 256`, at least the
 /// `4|O| + q(|O| + 1) = 149` rows a column reveals for `q = 47` queries and
-/// `|O| = 2` offsets, every device chip's widest (`proving.md` §5), so each
+/// `|O| = 2` offsets, every device unit's widest (`proving.md` §5), so each
 /// component pads to `4h = 2^10` rows.
 pub const DEVICE_MASKING: Masking = Masking {
     salt_columns: 8,

@@ -1,20 +1,20 @@
 //! The device profile's shape (`docs/design/proving.md` §8): a
 //! kernel's whole run as one segment, without the page-Merkle boundary.
 //!
-//! - **The chips** are the shared chip set's, the segment AIR's
-//!   ([`chip_idx`]: the CPU, the Poseidon2 chip among them), without the
+//! - **The units** are the shared unit set's, the segment AIR's
+//!   ([`unit_idx`]: the CPU, the Poseidon2 unit among them), without the
 //!   page boundary (BLAKE2B_BOUNDARY, MEMORY_PAGE, MEMORY_MERKLE,
-//!   MEMORY_ROOT_BOUNDARY) or the node's boundary chips (the registers in and
+//!   MEMORY_ROOT_BOUNDARY) or the node's boundary units (the registers in and
 //!   out, the program's boundary), and with the device's own:
-//!   the word ledger ([`WordMemoryChip`](crate::chips::WordMemoryChip) in
-//!   the memory chip's place, a row a word an access touches),
-//!   [`DeviceWordMemoryChip`](crate::chips::DeviceWordMemoryChip) (first
+//!   the word ledger ([`WordMemoryUnit`](crate::units::WordMemoryUnit) in
+//!   the memory unit's place, a row a word an access touches),
+//!   [`DeviceWordMemoryUnit`](crate::units::DeviceWordMemoryUnit) (first
 //!   touches and closing reads, a row a word),
-//!   [`DataWordTableChip`](crate::chips::DataWordTableChip) (the program's
-//!   data), [`DeviceBoundaryChip`](crate::chips::DeviceBoundaryChip)
-//!   (the run's entry and halt) and [`DeviceIoChip`](crate::chips::DeviceIoChip)
+//!   [`DataWordTableUnit`](crate::units::DataWordTableUnit) (the program's
+//!   data), [`DeviceBoundaryUnit`](crate::units::DeviceBoundaryUnit)
+//!   (the run's entry and halt) and [`DeviceIoUnit`](crate::units::DeviceIoUnit)
 //!   (the io-hash, the only public output). Their indices continue
-//!   [`chip_idx`]'s ([`device_chip`]); [`DEVICE_ORDER`] is
+//!   [`unit_idx`]'s ([`device_unit`]); [`DEVICE_ORDER`] is
 //!   the set's commitment order.
 //! - **The run is bound** by the program's code (PROGRAM_MEMORY,
 //!   preprocessed); its first touches by region ([`DeviceLayout`]): the
@@ -24,15 +24,15 @@
 //!   page; its entry (timestamp 1, pc 0, the layout's registers) and its halt
 //!   (pc [`HALT_PC`](crate::program_id::HALT_PC)) as constants; its output through the io-hash in
 //!   φ9..12 alone.
-//! - **The shape is the program's**, never the run's: the chips its code can
-//!   reach ([`device_chips_of_code`]) and a log size each, which the prover
+//! - **The shape is the program's**, never the run's: the units its code can
+//!   reach ([`device_units_of_code`]) and a log size each, which the prover
 //!   pads to and refuses a run beyond.
 
-use crate::chip_idx;
+use crate::unit_idx;
 
-/// The shared chip set's indices: [`chip_idx`]'s, then the device's.
-pub mod device_chip {
-    pub use crate::chip_idx::*;
+/// The shared unit set's indices: [`unit_idx`]'s, then the device's.
+pub mod device_unit {
+    pub use crate::unit_idx::*;
 
     /// The run's first touches and closing reads, a row a word it touches.
     pub const DEVICE_MEMORY: usize = COUNT;
@@ -46,14 +46,13 @@ pub mod device_chip {
     pub const SHARED_COUNT: usize = COUNT + 4;
 }
 
-const _: () = assert!(device_chip::SHARED_COUNT <= 32);
+const _: () = assert!(device_unit::SHARED_COUNT <= 32);
 
-/// A device shape's chips in commitment and generation order: every
-/// chip before the tables it looks up, those that count range lookups (the
-/// CPU, BLAKE2b, the Poseidon2 chip, the witness input) before the range
-/// table.
+/// A device shape's units in commitment and generation order: every
+/// unit that counts lookups (the CPU, BLAKE2b, the Poseidon2 unit, the
+/// witness input) before the tables it counts them in.
 pub const DEVICE_ORDER: [usize; 23] = {
-    use device_chip::*;
+    use device_unit::*;
     [
         CPU,
         BLAKE2B,
@@ -81,9 +80,9 @@ pub const DEVICE_ORDER: [usize; 23] = {
     ]
 };
 
-/// The chips every device shape holds.
+/// The units every device shape holds.
 pub const DEVICE_ALWAYS: u32 = {
-    use device_chip::*;
+    use device_unit::*;
     1 << CPU
         | 1 << MEMORY
         | 1 << DEVICE_MEMORY
@@ -98,22 +97,22 @@ pub const DEVICE_ALWAYS: u32 = {
         | 1 << BYTE_TO_BITS
 };
 
-/// The chips a device shape may hold beside those it always does: the
-/// segment AIR's optional chips (the Poseidon2 chip among them), and the
+/// The units a device shape may hold beside those it always does: the
+/// segment AIR's optional units (the Poseidon2 unit among them), and the
 /// byte-wide AND table with BLAKE2b (its only consumer once the page
-/// boundary is gone). The chip set is the AIR's; a device program holds
-/// those its code reaches, and BLAKE2b's never: [`device_chips_of_code`]
+/// boundary is gone). The unit set is the AIR's; a device program holds
+/// those its code reaches, and BLAKE2b's never: [`device_units_of_code`]
 /// refuses a code naming its precompile.
-pub const DEVICE_OPTIONAL: u32 = chip_idx::OPTIONAL | 1 << chip_idx::BITWISE_AND_BYTE;
+pub const DEVICE_OPTIONAL: u32 = unit_idx::OPTIONAL | 1 << unit_idx::BITWISE_AND_BYTE;
 
-/// Every chip a device shape may hold.
+/// Every unit a device shape may hold.
 pub const DEVICE_ALL: u32 = DEVICE_ALWAYS | DEVICE_OPTIONAL;
 
-/// The most rows a device program's chip takes, `2^17`: the memory ledger,
+/// The most rows a device program's unit takes, `2^17`: the memory ledger,
 /// rows by the bytes a run touches, outgrows the steps (the auth
 /// statements' ledgers take 2^17 rows at about 19,000 steps). The device format's security
-/// count is taken with every chip at it (`format::DEVICE_REFERENCE`), so a
-/// program with a taller chip is refused at install.
+/// count is taken with every unit at it (`format::DEVICE_REFERENCE`), so a
+/// program with a taller unit is refused at install.
 pub const DEVICE_MAX_LOG_SIZE: u32 = 17;
 
 const _: () = {
@@ -126,42 +125,42 @@ const _: () = {
     assert!(mask == DEVICE_ALL);
 };
 
-/// The chips a device mask names, in [`DEVICE_ORDER`].
-pub fn device_chips_of_mask(active: u32) -> impl Iterator<Item = usize> {
+/// The units a device mask names, in [`DEVICE_ORDER`].
+pub fn device_units_of_mask(active: u32) -> impl Iterator<Item = usize> {
     DEVICE_ORDER
         .into_iter()
-        .filter(move |&chip| active & 1 << chip != 0)
+        .filter(move |&unit| active & 1 << unit != 0)
 }
 
-/// Whether `active` is a device shape's chips: every chip it always holds,
+/// Whether `active` is a device shape's units: every unit it always holds,
 /// none outside the set.
 pub const fn is_device_mask(active: u32) -> bool {
     active & DEVICE_ALWAYS == DEVICE_ALWAYS && active & !DEVICE_ALL == 0
 }
 
-/// A device program's components: its chips, a device mask; and its CPU's
-/// columns, the program's ([`crate::chips::CpuColumns::of_code`]).
+/// A device program's components: its units, a device mask; and its CPU's
+/// columns, the program's ([`crate::units::CpuColumns::of_code`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeviceShape {
-    pub chips: u32,
-    pub cpu: crate::chips::CpuColumns,
+    pub units: u32,
+    pub cpu: crate::units::CpuColumns,
 }
 
 impl From<u32> for DeviceShape {
-    /// The chips `chips`, the CPU every column.
-    fn from(chips: u32) -> Self {
+    /// The units `units`, the CPU every column.
+    fn from(units: u32) -> Self {
         Self {
-            chips,
-            cpu: crate::chips::CpuColumns::ALL,
+            units,
+            cpu: crate::units::CpuColumns::ALL,
         }
     }
 }
 
 impl DeviceShape {
     /// The per-program CPU the shape holds, `None` for the full CPU.
-    pub fn program_cpu(&self) -> Option<crate::chips::ProgramCpuChip> {
-        (self.cpu != crate::chips::CpuColumns::ALL)
-            .then(|| crate::chips::ProgramCpuChip::new(self.cpu))
+    pub fn program_cpu(&self) -> Option<crate::units::ProgramCpuUnit> {
+        (self.cpu != crate::units::CpuColumns::ALL)
+            .then(|| crate::units::ProgramCpuUnit::new(self.cpu))
     }
 }
 
@@ -195,6 +194,6 @@ mod pin;
 mod run;
 pub use layout::DeviceLayout;
 #[cfg(feature = "prover")]
-pub use pin::device_chips_of_code;
+pub use pin::device_units_of_code;
 #[cfg(feature = "prover")]
 pub use run::{DeviceRun, TouchedWord};

@@ -10,7 +10,7 @@
 pub mod jam;
 
 #[cfg(feature = "prover")]
-pub mod every_chip;
+pub mod every_unit;
 #[cfg(feature = "prover")]
 pub mod leakage;
 #[cfg(feature = "prover")]

@@ -12,14 +12,14 @@ use stwo::core::{
 
 use super::{Malformed, Proof, SecurityError, SegmentState};
 use crate::format::{Format, FormatParams, mix_statement_header};
-use crate::lookups::AllLookupElements;
+use crate::lookups::Relations;
 use crate::pcs::{FsChannel, PcsStack};
 use crate::security::{SecurityBits, SecurityShape};
 use crate::trace::eval::{INTERACTION_TRACE_IDX, ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX};
 
 /// A.1's third item: the boundary states, after the main trace's root and
 /// before any relation challenge, so the challenges depend on them and the
-/// boundary binding's public logup terms are bound: the boundary chips' own
+/// boundary binding's public logup terms are bound: the boundary units' own
 /// bytes ([`crate::boundary_binding::boundary_state_bytes`]), as one run of
 /// 296 ([`crate::pcs::FsChannel::mix_bytes`]).
 pub fn mix_boundary_states(
@@ -68,22 +68,22 @@ pub fn replay_prefix<MC: PcsStack>(
     log_sizes: &TreeVec<Vec<u32>>,
     channel: &mut MC::C,
     commitment_scheme: &mut CommitmentSchemeVerifier<MC>,
-    draw: impl FnOnce(&mut MC::C) -> AllLookupElements,
-) -> Result<AllLookupElements, Malformed> {
+    draw: impl FnOnce(&mut MC::C) -> Relations,
+) -> Result<Relations, Malformed> {
     mix_statement_header(channel, format.number, &proof.pcs_config, &proof.log_sizes);
     for idx in [PREPROCESSED_TRACE_IDX, ORIGINAL_TRACE_IDX] {
         commitment_scheme.commit(stark.commitments[idx], &log_sizes[idx], channel);
     }
     mix_boundary_states(channel, &proof.initial_state, &proof.final_state);
     check_interaction_pow(channel, format, proof.interaction_pow)?;
-    let lookup_elements = draw(channel);
+    let relations = draw(channel);
     channel.mix_felts(&proof.claimed_sums);
     commitment_scheme.commit(
         stark.commitments[INTERACTION_TRACE_IDX],
         &log_sizes[INTERACTION_TRACE_IDX],
         channel,
     );
-    Ok(lookup_elements)
+    Ok(relations)
 }
 
 /// A proof's two counts ([`crate::security`]) at its own parameters and

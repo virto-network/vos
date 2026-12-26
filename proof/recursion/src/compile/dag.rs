@@ -3,8 +3,8 @@
 //!
 //! At the OODS point every value is a QM31: a base column's sample at an
 //! extension point is one. So a base and an extension expression make the
-//! same nodes. Interning shares every repeated subexpression, within a chip
-//! and across chips (their challenges and constants), and the constructors
+//! same nodes. Interning shares every repeated subexpression, within a unit
+//! and across units (their challenges and constants), and the constructors
 //! simplify `x + 0`, `x − 0`, `x − x`, `x·1`, `x·0`, a double negation and
 //! every operation on constants.
 

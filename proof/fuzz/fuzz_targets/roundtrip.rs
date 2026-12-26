@@ -15,7 +15,7 @@ use vos_pvm::{PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
 
 use vos_pvm_prover::core::tracing::TracingPvm;
 use vos_pvm_prover::format::SEGMENT;
-use vos_pvm_prover::kernel::{kernel_side_note, trace_kernel, KernelTraceError};
+use vos_pvm_prover::kernel::{empty_run, trace_kernel, KernelTraceError};
 use vos_pvm_prover::shape::KernelShape;
 use vos_pvm_prover::standalone::verify_standalone;
 use vos_pvm_prover::{program_commitment_for_shape, prove, prove_kernel, SegmentError};
@@ -90,22 +90,22 @@ pub fn run(input: &FuzzInput) -> Vec<String> {
 
 /// The raw run: proved over its natural shape, verified against its root.
 fn raw(code: &[u8], bitmask: &[u8], regs: &[u64]) -> Vec<String> {
-    let mut side_note = raw_trace(code, bitmask, regs);
-    if side_note.steps.is_empty() {
+    let mut run = raw_trace(code, bitmask, regs);
+    if run.steps.is_empty() {
         return vec!["raw: no step".into()];
     }
     let mut verdicts = Vec::new();
-    if side_note
+    if run
         .steps
         .iter()
         .any(|step| step.mem_read.is_some() || step.mem_write.is_some())
     {
         verdicts.push("raw: a memory access".into());
     }
-    if !side_note.blake2b_mem_ops.is_empty() || !side_note.poseidon2_ops.is_empty() {
+    if !run.blake2b_mem_ops.is_empty() || !run.poseidon2_ops.is_empty() {
         verdicts.push("raw: a precompile".into());
     }
-    match prove(&mut side_note) {
+    match prove(&mut run) {
         Ok(proof) => {
             let root = proof
                 .preprocessed_commitment()
@@ -123,7 +123,7 @@ fn raw(code: &[u8], bitmask: &[u8], regs: &[u64]) -> Vec<String> {
 }
 
 /// The raw run's trace, on a machine of the zone and one page past it.
-fn raw_trace(code: &[u8], bitmask: &[u8], regs: &[u64]) -> vos_pvm_prover::SideNote {
+fn raw_trace(code: &[u8], bitmask: &[u8], regs: &[u64]) -> vos_pvm_prover::Run {
     let mut registers = [0u64; PVM_REGISTER_COUNT];
     for (slot, &value) in registers.iter_mut().zip(regs) {
         *slot = value;
@@ -138,9 +138,7 @@ fn raw_trace(code: &[u8], bitmask: &[u8], regs: &[u64]) -> vos_pvm_prover::SideN
     );
     let mut tracing = TracingPvm::new(pvm);
     tracing.run_with_precompiles();
-    tracing
-        .into_side_note()
-        .with_memory(vec![0u8; MEMORY_BYTES])
+    tracing.into_run().with_memory(vec![0u8; MEMORY_BYTES])
 }
 
 /// The code laid out as a kernel and run to its halt: proved in its shape's
@@ -154,20 +152,20 @@ fn kernel(code: &[u8], bitmask: &[u8]) -> Vec<String> {
         Err(error) => return vec![format!("kernel: {}", traced(&error))],
     };
     let mut verdicts = Vec::new();
-    if !trace.side_note.blake2b_mem_ops.is_empty() || !trace.side_note.poseidon2_ops.is_empty() {
+    if !trace.run.blake2b_mem_ops.is_empty() || !trace.run.poseidon2_ops.is_empty() {
         verdicts.push("kernel: a precompile".into());
     }
     let shape = vos_pvm_compiler::shape::kernel_shape(&blob)
         .and_then(|record| KernelShape::try_from(&record).ok())
         .expect("a traced kernel's shape");
-    let program = kernel_side_note(&blob).expect("a traced kernel's program");
-    let segments = match prove_kernel(&trace.side_note, &shape, 1, &SEGMENT) {
+    let program = empty_run(&blob).expect("a traced kernel's program");
+    let segments = match prove_kernel(&trace.run, &shape, 1, &SEGMENT) {
         Ok(segments) => segments,
         Err(error) => {
             verdicts.push(format!(
                 "kernel: {}",
                 refused("kernel", &error, || {
-                    prove_kernel(&trace.side_note, &shape, 1, &SEGMENT).is_err()
+                    prove_kernel(&trace.run, &shape, 1, &SEGMENT).is_err()
                 })
             ));
             return verdicts;

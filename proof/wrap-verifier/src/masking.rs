@@ -75,7 +75,7 @@ pub struct MaskedFormat<'a> {
     /// The values its DEEP quotient batches.
     pub deep_values: usize,
     /// The program the proof is of, as words the transcript mixes right
-    /// after the header (a device program's chips, `crate`-independent);
+    /// after the header (a device program's units, `crate`-independent);
     /// empty for a set whose shape the format alone fixes.
     pub program: &'a [u64],
 }

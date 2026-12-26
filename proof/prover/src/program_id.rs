@@ -25,9 +25,9 @@
 //!    preimage's version, 1 ([`VERSION`], a u32);
 //! 2. `TRANSPILER_VERSION`, the derivation's version (a u32);
 //! 3. the kernel's `ProgramHash` (32 bytes);
-//! 4. its shape: its chips' mask (a u32), its classes' count (a u32), and
+//! 4. its shape: its units' mask (a u32), its classes' count (a u32), and
 //!    each class's `log_steps`, `pages` and the log size of each of its
-//!    chips in chip order (a limb each);
+//!    units in unit order (a limb each);
 //! 5. the segment format its proofs are in (a u32), which names their
 //!    channel;
 //! 6. each class's preprocessed root, in the classes' order, in the format's
@@ -357,18 +357,18 @@ impl KernelProgram {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chip_idx;
     use crate::shape::ClassShape;
+    use crate::unit_idx;
     use alloc::vec;
 
     /// A program whose every field differs from its neighbours'.
     fn program() -> KernelProgram {
-        let components = chip_idx::ALWAYS | 1 << chip_idx::MUL | 1 << chip_idx::COMPARE;
-        let chips = components.count_ones() as usize;
+        let components = unit_idx::ALWAYS | 1 << unit_idx::MUL | 1 << unit_idx::COMPARE;
+        let units = components.count_ones() as usize;
         let class = |log_steps: u8| ClassShape {
             log_steps,
             pages: 8,
-            log_sizes: (0..chips as u8).map(|chip| 4 + chip % 13).collect(),
+            log_sizes: (0..units as u8).map(|unit| 4 + unit % 13).collect(),
         };
         KernelProgram {
             transpiler: 3,
@@ -424,8 +424,8 @@ mod tests {
         let components = program.shape.components;
         for class in &mut program.shape.classes {
             class.log_sizes[0] = class.log_sizes[0].max(class.log_steps);
-            for (chip, least) in crate::shape::FIXED_TABLES {
-                let position = (components & ((1 << chip) - 1)).count_ones() as usize;
+            for (unit, least) in crate::shape::FIXED_TABLES {
+                let position = (components & ((1 << unit) - 1)).count_ones() as usize;
                 class.log_sizes[position] = class.log_sizes[position].max(least);
             }
         }
@@ -439,11 +439,11 @@ mod tests {
         let program = program();
         checkable(program.clone()).check().unwrap();
         let words: Vec<u32> = program.kernel_words().iter().map(|word| word.0).collect();
-        let chips = program.shape.components.count_ones() as usize;
-        assert_eq!(chips, 18);
+        let units = program.shape.components.count_ones() as usize;
+        assert_eq!(units, 18);
         assert_eq!(
             words.len(),
-            7 + 2 + 2 + 16 + 2 + 2 + 2 * (2 + chips) + 2 + 2 * 8 + 16
+            7 + 2 + 2 + 16 + 2 + 2 + 2 * (2 + units) + 2 + 2 * 8 + 16
         );
         assert_eq!(
             &words[..7],
@@ -463,7 +463,7 @@ mod tests {
                 8
             ]
         );
-        let format = shape + 4 + 2 * (2 + chips);
+        let format = shape + 4 + 2 * (2 + units);
         assert_eq!(&words[format..format + 3], &[41, 0, 1_000]);
         assert_eq!(&words[words.len() - 2..], &[0xbdbc, 0xbfbe]);
         let id = program.id_preimage().words();
@@ -518,7 +518,7 @@ mod tests {
         let changed: [fn(&mut KernelProgram); 10] = [
             |p| p.transpiler += 1,
             |p| p.program[31] ^= 1,
-            |p| p.shape.components |= 1 << chip_idx::DIVREM,
+            |p| p.shape.components |= 1 << unit_idx::DIVREM,
             |p| p.shape.classes[1].log_steps += 1,
             |p| p.shape.classes[1].pages += 1,
             |p| p.shape.classes[0].log_sizes[3] += 1,

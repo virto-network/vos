@@ -333,7 +333,7 @@ pub fn segment_fixture() -> vos_pvm_prover::Proof {
     postcard::from_bytes(&bytes).expect("a proof")
 }
 
-/// A run of six Add64s proved under `format::SEGMENT` over every chip,
+/// A run of six Add64s proved under `format::SEGMENT` over every unit,
 /// the ones it does not use padded; proved once a test binary.
 pub fn full_shape_proof() -> &'static vos_pvm_prover::Proof {
     use vos_pvm::instruction::Opcode;
@@ -366,18 +366,18 @@ pub fn full_shape_proof() -> &'static vos_pvm_prover::Proof {
         tracing.run();
         let steps = tracing.into_trace();
         let started = std::time::Instant::now();
-        let proof = vos_pvm_prover_testkit::every_chip::prove_every_chip(
+        let proof = vos_pvm_prover_testkit::every_unit::prove_every_unit(
             || {
-                vos_pvm_prover::SideNote::new(steps.clone(), code.clone(), bitmask.clone())
+                vos_pvm_prover::Run::new(steps.clone(), code.clone(), bitmask.clone())
                     .with_memory(memory.clone())
             },
             &vos_pvm_prover::format::SEGMENT,
         );
         eprintln!(
-            "proved over every chip in {:.1}s",
+            "proved over every unit in {:.1}s",
             started.elapsed().as_secs_f64()
         );
-        assert_eq!(proof.component_mask, vos_pvm_prover::chip_idx::ALL);
+        assert_eq!(proof.component_mask, vos_pvm_prover::unit_idx::ALL);
         proof
     })
 }

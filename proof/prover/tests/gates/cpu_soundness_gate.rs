@@ -1,14 +1,14 @@
 #![cfg(feature = "debug-internals")]
 
-//! Negative AIR gates for CpuChip's arithmetic, control flow, padding and
+//! Negative AIR gates for CpuUnit's arithmetic, control flow, padding and
 //! store values, and for the instruction table it fetches from.
 //!
 //! Every forgery is a malicious prover's edit of an honest trace,
 //! consistent with every constraint that does not bind the column it
 //! changes; the ledgers and lookup tables follow whatever the forged rows
-//! claim, as a forger would build them. A gate whose refusal is a chip's
-//! own constraint checks that chip; one whose refusal is a lookup's checks
-//! the logup balance of every chip.
+//! claim, as a forger would build them. A gate whose refusal is a unit's
+//! own constraint checks that unit; one whose refusal is a lookup's checks
+//! the logup balance of every unit.
 
 use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
@@ -16,15 +16,15 @@ use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
-use vos_pvm_prover::chips::cpu::Column as Cpu;
-use vos_pvm_prover::chips::program_memory::Column as ProgramMemory;
-use vos_pvm_prover::chips::register_memory::Column as Ledger;
-use vos_pvm_prover::chips::{CpuChip, ProgramMemoryChip};
+use vos_pvm_prover::Run;
 use vos_pvm_prover::core::tracing::{ECALL_BLAKE2B_COMPRESS, TracingPvm};
 use vos_pvm_prover::counts::Counts;
-use vos_pvm_prover::harness::{MachineProverComponent, base_components};
+use vos_pvm_prover::harness::{AnyUnitProver, base_components};
 use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::units::cpu::Column as Cpu;
+use vos_pvm_prover::units::program_memory::Column as ProgramMemory;
+use vos_pvm_prover::units::register_memory::Column as Ledger;
+use vos_pvm_prover::units::{CpuUnit, ProgramMemoryUnit};
 
 /// The forgery targets, one instruction each, φ1 = 100, φ2 = 7 and
 /// φ3 = φ4 = 42:
@@ -41,7 +41,7 @@ use vos_pvm_prover::trace::component::ComponentTrace;
 ///   21  StoreImmU64  [0x2_0000] = −2^31 + 1
 ///   30  Trap
 /// ```
-fn side_note() -> SideNote {
+fn run() -> Run {
     let instructions: [&[u8]; 10] = [
         &[Opcode::Add64 as u8, 0x21, 5],
         &[Opcode::Min as u8, 0x21, 6],
@@ -95,7 +95,7 @@ fn side_note() -> SideNote {
     assert_eq!(steps[2].regs_after[7], 100);
     let store = steps[6].mem_write.as_ref().expect("the store");
     assert_eq!(store.value, 0xffff_ffff_8000_0001);
-    SideNote::new(steps, code, bitmask)
+    Run::new(steps, code, bitmask)
         .with_initial_regs(registers)
         .with_memory(memory)
 }
@@ -122,22 +122,22 @@ fn row_at(trace: &ComponentTrace, pc: u32) -> usize {
         .expect("the step's row")
 }
 
-/// Forge CpuChip's row of the step at `pc` with `edit`; CpuChip refuses it.
+/// Forge CpuUnit's row of the step at `pc` with `edit`; CpuUnit refuses it.
 fn forge(test_name: &str, pc: u32, edit: impl FnOnce(&mut ComponentTrace, usize)) {
-    forge_with(test_name, side_note(), |trace| {
+    forge_with(test_name, run(), |trace| {
         let row = row_at(trace, pc);
         edit(trace, row);
     });
 }
 
-fn forge_with(test_name: &str, side_note: SideNote, edit: impl FnOnce(&mut ComponentTrace)) {
-    let mut trace = traced(&CpuChip, &side_note);
-    assert_chip(&CpuChip, &trace);
+fn forge_with(test_name: &str, run: Run, edit: impl FnOnce(&mut ComponentTrace)) {
+    let mut trace = traced(&CpuUnit, &run);
+    assert_unit(&CpuUnit, &trace);
     if !in_child!(test_name) {
         return;
     }
     edit(&mut trace);
-    assert_chip(&CpuChip, &trace);
+    assert_unit(&CpuUnit, &trace);
 }
 
 // ── H-CARRY ────────────────────────────────────────────────────────────
@@ -171,7 +171,7 @@ fn an_add_s_carries_are_bits() {
 /// step made.
 #[test]
 fn a_padding_row_emits_nothing() {
-    forge_with("a_padding_row_emits_nothing", side_note(), |trace| {
+    forge_with("a_padding_row_emits_nothing", run(), |trace| {
         let row = (0..1usize << trace.log_size)
             .find(|&row| get(trace, Cpu::IsPadding.offset(), row) == BaseField::from(1u32))
             .expect("a padding row");
@@ -220,7 +220,7 @@ fn padding_is_a_bit() {
 /// tuple at its pc. Only the booleanity of `IsPadding` refuses it.
 #[test]
 fn padding_is_a_bit_on_a_padding_row() {
-    forge_with("padding_is_a_bit_on_a_padding_row", side_note(), |trace| {
+    forge_with("padding_is_a_bit_on_a_padding_row", run(), |trace| {
         // The last row: its predecessor is padding too, so no Trap's
         // terminal check sees it; its realness −1 revives the val_d
         // zero-test, which it satisfies with ValDIsZero = 1 (val_d is 0).
@@ -353,7 +353,7 @@ fn a_pc_carry_is_a_bit() {
 
 /// A BLAKE2b compression of the state at `H` with the zero block at
 /// `H + 64`, written back to `H`, then a trap.
-fn blake2b_side_note() -> SideNote {
+fn blake2b_run() -> Run {
     const H: u64 = 0x2_0000;
     let memory = vec![0u8; 0x3_0000];
     let mut code = vec![Opcode::Ecalli as u8];
@@ -370,7 +370,7 @@ fn blake2b_side_note() -> SideNote {
     let mut tracer = TracingPvm::new(pvm);
     let _ = tracer.run_with_precompiles();
     tracer
-        .into_side_note()
+        .into_run()
         .with_initial_regs(registers)
         .with_memory(memory)
 }
@@ -382,7 +382,7 @@ fn blake2b_side_note() -> SideNote {
 fn a_compression_s_pointers_are_32_bit() {
     forge_with(
         "a_compression_s_pointers_are_32_bit",
-        blake2b_side_note(),
+        blake2b_run(),
         |trace| {
             let row = row_at(trace, 0);
             assert_eq!(
@@ -401,25 +401,25 @@ fn a_compression_s_pointers_are_32_bit() {
 /// that only advances its pc.
 #[test]
 fn only_an_instruction_start_is_fetched() {
-    let side_note = side_note();
-    let mut counts = Counts::of(&side_note);
-    CpuChip.trace(&side_note, &mut counts);
-    let mut trace = ProgramMemoryChip.trace(&side_note, &mut counts);
-    assert_chip(&ProgramMemoryChip, &trace);
+    let run = run();
+    let mut counts = Counts::of(&run);
+    CpuUnit.trace(&run, &mut counts);
+    let mut trace = ProgramMemoryUnit.trace(&run, &mut counts);
+    assert_unit(&ProgramMemoryUnit, &trace);
     if !in_child!("only_an_instruction_start_is_fetched") {
         return;
     }
     let at = stored(trace.log_size, 1);
     trace.original_trace[ProgramMemory::Multiplicity.offset()].as_mut_slice()[at] =
         BaseField::from(2u32);
-    assert_chip(&ProgramMemoryChip, &trace);
+    assert_unit(&ProgramMemoryUnit, &trace);
 }
 
 // ── L-TSLIMB ───────────────────────────────────────────────────────────
 
 /// 300 `Fallthrough`s, then a trap: steps with no register or memory
 /// access, at timestamps 1 to 301.
-fn fallthrough_side_note() -> SideNote {
+fn fallthrough_run() -> Run {
     let mut code = vec![Opcode::Fallthrough as u8; 300];
     code.push(Opcode::Trap as u8);
     let bitmask = vec![1; code.len()];
@@ -433,23 +433,23 @@ fn fallthrough_side_note() -> SideNote {
     );
     let mut tracer = TracingPvm::new(pvm);
     assert_eq!(tracer.run(), vos_pvm::ExitReason::Panic);
-    let mut side_note = tracer.into_side_note();
-    vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
-    side_note.ingest_memory_pages();
-    side_note
+    let mut run = tracer.into_run();
+    vos_pvm_prover::prepare_run(&mut run);
+    run.ingest_memory_pages();
+    run
 }
 
 /// The step at timestamp 255 hands its successor the timestamp 256 as the
 /// limbs `(256, 0, …)` rather than `(0, 1, …)`: the same field value, its
 /// carry withheld, its successor carrying it on. Each row's carry chain
 /// holds, and the two rows' `(ts, pc)` tuples still meet, so only a range
-/// check on the limbs refuses it, a lookup: the gate checks every chip and
+/// check on the limbs refuses it, a lookup: the gate checks every unit and
 /// the logup balance of the whole trace.
 #[test]
 fn a_timestamp_s_limbs_are_bytes() {
-    let side_note = fallthrough_side_note();
+    let run = fallthrough_run();
     let components = base_components();
-    let mut traces = traced_all(components, &side_note);
+    let mut traces = traced_all(components, &run);
     assert!(accepts(components, &traces), "the honest trace");
     if !in_child!("a_timestamp_s_limbs_are_bytes") {
         return;
@@ -474,7 +474,7 @@ fn a_timestamp_s_limbs_are_bytes() {
     set(cpu, Cpu::TsCarry.offset(), successor, 1);
     // The successor's register reads carry its limbs into the register
     // ledger, which orders by their field value, unchanged.
-    let ledger = &mut traces[vos_pvm_prover::chip_idx::REGISTER_MEMORY];
+    let ledger = &mut traces[vos_pvm_prover::unit_idx::REGISTER_MEMORY];
     let mut moved = 0;
     for row in 0..1usize << ledger.log_size {
         let ts = Ledger::Ts0.offset();

@@ -127,8 +127,8 @@ fn a_balance_is_accepted_at_the_model_venue() {
     let trace = traced(&attest, &blob);
     eprintln!(
         "balance: {} steps, {} compressions, witness input {} B",
-        trace.side_note.steps.len(),
-        trace.side_note.blake2b_calls.len(),
+        trace.run.steps.len(),
+        trace.run.blake2b_calls.len(),
         attest.witness_input.len()
     );
     let (program, node, segments, mut totals) =

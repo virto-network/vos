@@ -6,7 +6,7 @@
 
 use std::sync::OnceLock;
 
-use crate::every_chip;
+use crate::every_unit;
 
 use stwo::core::fields::m31::BaseField;
 use stwo::core::proof::StarkProof;
@@ -19,10 +19,10 @@ use vos_pvm_prover::pcs::PcsStack;
 use vos_pvm_prover::poseidon2::{P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use vos_pvm_prover::security::SecurityBits;
 use vos_pvm_prover::standalone::{proof_security_bits, verify_standalone};
-use vos_pvm_prover::{Proof, SideNote};
+use vos_pvm_prover::{Proof, Run, SegmentError, prove_shaped, unit_idx};
 
 /// Six chained Add64s and a trap: seven steps over 4 MiB of memory.
-fn side_note() -> SideNote {
+fn run() -> Run {
     let mut code = Vec::new();
     let mut bitmask = Vec::new();
     for register in 2..8 {
@@ -47,21 +47,21 @@ fn side_note() -> SideNote {
     assert_eq!(tracing.run(), vos_pvm::ExitReason::Panic);
     let steps = tracing.into_trace();
     assert_eq!(steps.len(), 7);
-    SideNote::new(steps, code, bitmask).with_memory(memory)
+    Run::new(steps, code, bitmask).with_memory(memory)
 }
 
-/// One proof under `format` and the side note it was proved over, made once.
-fn proved(format: &'static Format) -> &'static (Proof, SideNote) {
-    static SEGMENT: OnceLock<(Proof, SideNote)> = OnceLock::new();
+/// One proof under `format` and the run it was proved over, made once.
+fn proved(format: &'static Format) -> &'static (Proof, Run) {
+    static SEGMENT: OnceLock<(Proof, Run)> = OnceLock::new();
     assert_eq!(
         format.number,
         format::SEGMENT.number,
         "proved here: the segment format"
     );
     SEGMENT.get_or_init(|| {
-        let mut side_note = side_note();
-        let proof = vos_pvm_prover::prove_format(&mut side_note, format).expect("proves");
-        (proof, side_note)
+        let mut run = run();
+        let proof = vos_pvm_prover::prove_format(&mut run, format).expect("proves");
+        (proof, run)
     })
 }
 
@@ -76,8 +76,8 @@ fn refused_standalone(proof: Proof, expected: &str) {
     assert!(error.to_string().contains(expected), "{error}");
 }
 
-fn refused_both(proof: Proof, side_note: &SideNote, expected: &str) {
-    let error = vos_pvm_prover::verify(proof.clone(), side_note).expect_err("refused");
+fn refused_both(proof: Proof, run: &Run, expected: &str) {
+    let error = vos_pvm_prover::verify(proof.clone(), run).expect_err("refused");
     assert!(error.to_string().contains(expected), "{error}");
     refused_standalone(proof, expected);
 }
@@ -87,12 +87,12 @@ fn poseidon2_stark(proof: &mut Proof) -> &mut StarkProof<P2MerkleHasher> {
 }
 
 /// Every admitted format proves, round-trips through postcard,
-/// and verifies with and without the side note, in one verifier build; its
+/// and verifies with and without the run, in one verifier build; its
 /// proof carries its format's channel and parameters.
 #[test]
 fn every_admitted_format_round_trips() {
     for format in admitted() {
-        let (proof, side_note) = proved(format);
+        let (proof, run) = proved(format);
         assert_eq!(proof.format_version, format.number);
         assert_eq!(proof.stark_proof.channel(), format.channel);
         assert_eq!(proof.pcs_config, format.pcs_config());
@@ -103,9 +103,37 @@ fn every_admitted_format_round_trips() {
         assert_eq!(decoded.interaction_pow, proof.interaction_pow);
         verify_standalone(decoded.clone(), commitment)
             .unwrap_or_else(|error| panic!("format {}: {error}", format.number));
-        vos_pvm_prover::verify(decoded, side_note)
+        vos_pvm_prover::verify(decoded, run)
             .unwrap_or_else(|error| panic!("format {}: {error}", format.number));
     }
+}
+
+/// A run refused at a shape too small for it proves at the next, to the proof
+/// of a run no shape has refused: what the first try counted is not in it.
+#[test]
+fn a_run_refused_at_one_shape_proves_at_the_next() {
+    let shape = every_unit::shape_of(run());
+    let mut small = shape.clone();
+    small.log_sizes[unit_idx::MEMORY] -= 1;
+    let prove = |run: &mut Run, shape| prove_shaped(run, shape, &format::SEGMENT);
+
+    let mut refused = run();
+    match prove(&mut refused, &small) {
+        Err(SegmentError::Shape {
+            unit: unit_idx::MEMORY,
+            overflow: true,
+        }) => {}
+        Err(error) => panic!("refused for another reason: {error}"),
+        Ok(_) => panic!("proved at a shape too small"),
+    }
+    let proof = prove(&mut refused, &shape).expect("proves");
+    let fresh = prove(&mut run(), &shape).expect("proves");
+    assert_eq!(
+        postcard::to_allocvec(&proof).unwrap(),
+        postcard::to_allocvec(&fresh).unwrap()
+    );
+    let commitment = proof.preprocessed_commitment().unwrap();
+    verify_standalone(proof, commitment).expect("verifies");
 }
 
 /// A proof is refused under every other number: a registered format the
@@ -114,7 +142,7 @@ fn every_admitted_format_round_trips() {
 #[test]
 fn a_proof_under_one_format_is_refused_under_another() {
     for format in admitted() {
-        let (proof, side_note) = proved(format);
+        let (proof, run) = proved(format);
         for other in format::REGISTRY
             .iter()
             .filter(|other| other.number != format.number)
@@ -126,12 +154,12 @@ fn a_proof_under_one_format_is_refused_under_another() {
                 (format::Status::Admitted, _) => "does not name segment proofs",
                 _ => "not admitted",
             };
-            refused_both(relabelled, side_note, expected);
+            refused_both(relabelled, run, expected);
         }
         for number in [23, 35, 38] {
             let mut relabelled = proof.clone();
             relabelled.format_version = number;
-            refused_both(relabelled, side_note, "not registered");
+            refused_both(relabelled, run, "not registered");
         }
     }
 }
@@ -140,7 +168,7 @@ fn a_proof_under_one_format_is_refused_under_another() {
 /// channel does not accept is refused.
 #[test]
 fn the_interaction_pow_is_checked() {
-    let (proof, side_note) = proved(&format::SEGMENT);
+    let (proof, run) = proved(&format::SEGMENT);
     let mut wrong = proof.clone();
     // The nonce the verifier checks on the channel as it stands after the
     // boundary states: replay that far and pick one the PoW refuses.
@@ -159,7 +187,7 @@ fn the_interaction_pow_is_checked() {
         format::SEGMENT.interaction_pow_bits(),
         proof.interaction_pow
     ));
-    refused_both(wrong, side_note, "interaction PoW");
+    refused_both(wrong, run, "interaction PoW");
 }
 
 /// The verifier's channel just before the interaction PoW, replayed from the
@@ -191,7 +219,7 @@ fn transcript_before_interaction_pow(proof: &Proof) -> Poseidon2M31Channel {
 /// parameters other than the format's.
 #[test]
 fn a_proof_below_a_floor_is_refused() {
-    let (proof, side_note) = proved(&format::SEGMENT);
+    let (proof, run) = proved(&format::SEGMENT);
     let with_pow = |pow_bits| {
         let mut changed = proof.clone();
         changed.pcs_config.pow_bits = pow_bits;
@@ -200,15 +228,15 @@ fn a_proof_below_a_floor_is_refused() {
     };
     refused_both(
         with_pow(19),
-        side_note,
+        run,
         "99 conjectured bits, below format 41's floor of 100",
     );
     refused_both(
         with_pow(20),
-        side_note,
+        run,
         "proven bits, below format 41's floor of 60",
     );
-    refused_both(with_pow(25), side_note, "differ from format 41");
+    refused_both(with_pow(25), run, "differ from format 41");
 }
 
 /// The counts of a real proof, at its own shape, clear `format::SEGMENT`'s floors.
@@ -225,13 +253,13 @@ fn the_bit_counts_are_counted_at_the_proofs_shape() {
     assert!(segment.proven >= format::SEGMENT.floor.proven);
 }
 
-/// A segment over every chip proves under `format::SEGMENT` and verifies; a
+/// A segment over every unit proves under `format::SEGMENT` and verifies; a
 /// main root with one limb changed is refused, and a non-canonical limb is
 /// refused without a panic.
 #[test]
-fn a_segment_over_every_chip_proves_under_the_poseidon2_format() {
-    let proof = every_chip::prove_every_chip(side_note, &format::SEGMENT);
-    assert_eq!(proof.num_components, vos_pvm_prover::chip_idx::COUNT);
+fn a_segment_over_every_unit_proves_under_the_poseidon2_format() {
+    let proof = every_unit::prove_every_unit(run, &format::SEGMENT);
+    assert_eq!(proof.num_components, vos_pvm_prover::unit_idx::COUNT);
     let commitment = proof.preprocessed_commitment().unwrap();
     verify_standalone(proof.clone(), commitment).expect("verifies");
 

@@ -278,15 +278,15 @@ fn a_proof_of_one_device_format_is_refused_under_the_other() {
     }
 }
 
-/// The device kernel's program under the device format: its chips, its log
+/// The device kernel's program under the device format: its units, its log
 /// sizes, its CPU's column words and its id, pinned. A program id names
 /// what a device proves under, so whatever moves it for one kernel (a CPU
-/// `Column` reordered or added, a chip index, a trace's rows on the
+/// `Column` reordered or added, a unit index, a trace's rows on the
 /// reference run, a preprocessed column's layout, the word ledger's tag)
 /// needs a new format number: this gate fails at any such change.
 #[test]
 fn the_device_programs_id_is_pinned() {
-    const CHIPS: u32 = 1_016_328_469;
+    const UNITS: u32 = 1_016_328_469;
     const LOG_SIZES: [u32; 16] = [10; 16];
     const CPU: [u64; 5] = [
         252_612_797_300_735,
@@ -309,19 +309,19 @@ fn the_device_programs_id_is_pinned() {
     assert_eq!(FORMAT.number, 47);
     assert_eq!(
         (
-            program.chips(),
+            program.units(),
             program.log_sizes(),
             &program.program().cpu.words()[..],
             program.id().0
         ),
-        (CHIPS, &LOG_SIZES[..], &CPU[..], ID)
+        (UNITS, &LOG_SIZES[..], &CPU[..], ID)
     );
 }
 
-/// A release artifact names the program its kernel, chips and log sizes
+/// A release artifact names the program its kernel, units and log sizes
 /// make: one taken from a `sized_for` program gives the same program and id
 /// through `Program::from_release`, with no reference run; each mutant is
-/// refused, its chips not the code's, a log size under its floor, a size
+/// refused, its units not the code's, a log size under its floor, a size
 /// missing, another id or a format this build does not prove.
 #[test]
 fn a_release_names_its_program() {
@@ -338,7 +338,7 @@ fn a_release_names_its_program() {
         method: vos_abi::ids::MethodId(1),
         kernel: kernel.clone(),
         format: FORMAT.number,
-        chips: program.program().active,
+        units: program.program().active,
         log_sizes: program.log_sizes().to_vec(),
         id: program.id().0,
     };
@@ -354,12 +354,12 @@ fn a_release_names_its_program() {
     };
     use vos_pvm_device::Error;
     assert_eq!(
-        refused(&|r| r.chips ^= 1 << r.chips.trailing_zeros()),
-        Some(Error::Chips)
+        refused(&|r| r.units ^= 1 << r.units.trailing_zeros()),
+        Some(Error::Units)
     );
     assert_eq!(
         refused(&|r| r.log_sizes[0] = 0),
-        Some(Error::Floor { chip: 0 })
+        Some(Error::Floor { unit: 0 })
     );
     assert_eq!(
         refused(&|r| {
@@ -390,7 +390,7 @@ fn a_verifier_is_built_from_a_release_without_the_prover() {
         method: vos_abi::ids::MethodId(1),
         kernel,
         format: FORMAT.number,
-        chips: program.program().active,
+        units: program.program().active,
         log_sizes: program.log_sizes().to_vec(),
         id: program.id().0,
     };

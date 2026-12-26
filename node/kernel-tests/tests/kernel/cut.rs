@@ -414,7 +414,7 @@ pub fn prove_at_first_class(
             continue;
         }
         let shape = program.shape.segment(class).unwrap();
-        match prove_shaped(&mut cursor.side_note(a, b), &shape, &SEGMENT) {
+        match prove_shaped(&mut cursor.window(a, b), &shape, &SEGMENT) {
             Ok(proof) => return (class, proof),
             Err(SegmentError::Shape { .. }) => continue,
             Err(error) => panic!("{error}"),
@@ -444,15 +444,12 @@ pub fn prove_whole(
     )
     .expect("the kernel's program");
     let class = &program.shape.classes[cut.min(program.shape.classes.len() - 1)];
-    let bounds = segment_bounds_budgeted(
-        &trace.side_note,
-        1 << class.log_steps,
-        usize::from(class.pages),
-    );
+    let bounds =
+        segment_bounds_budgeted(&trace.run, 1 << class.log_steps, usize::from(class.pages));
     let fold = vos_pvm_recursion::fold::FoldCircuit::new();
     let word = vos_pvm_recursion::fold::FoldCircuit::word();
     let mut totals = Totals::default();
-    let mut cursor = SegmentCursor::new(&trace.side_note);
+    let mut cursor = SegmentCursor::new(&trace.run);
     let mut nodes = Vec::with_capacity(bounds.len());
     for (position, &bound) in bounds.iter().enumerate() {
         let ((class, proof), segment, segment_peak) =

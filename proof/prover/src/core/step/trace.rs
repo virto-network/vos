@@ -97,7 +97,7 @@ pub struct WitnessWrite {
 /// of step k (the tracer's continuity invariant — nothing mutates registers
 /// between steps), and within a step only [`Self::reg_write`] changes the
 /// file. Full steps are rebuilt by [`expand_steps`] from the entering
-/// register file, so the chips keep consuming [`PvmStep`] unchanged while
+/// register file, so the units keep consuming [`PvmStep`] unchanged while
 /// a multi-million-step run is recorded in ~2.6× less.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompactStep {
@@ -232,7 +232,7 @@ impl PvmStep {
     }
 }
 
-/// A step as a run's side note holds it: a full [`PvmStep`] (a hand-built
+/// A step as a [`Run`](crate::run::Run) holds it: a full [`PvmStep`] (a hand-built
 /// trace, a forged one, the tracer's expanded) or a [`CompactStep`] (the
 /// tracer's own record). What a run is cut by
 /// ([`crate::segment::segment_bounds_budgeted`]) and its windows built from

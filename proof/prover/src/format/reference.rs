@@ -8,7 +8,7 @@ pub(super) const SEGMENT_RELATION_WIDTH: u64 = 265;
 /// The recursion AIR's one relation, `Gate`: an address and four limbs.
 const RECURSION_RELATION_WIDTH: u64 = 5;
 
-/// Every chip of the segment AIR at 2^20 rows (`framework_access`'s
+/// Every unit of the segment AIR at 2^20 rows (`framework_access`'s
 /// `security_shape` of the full component set; a test recomputes it).
 pub const SEGMENT_REFERENCE: SecurityShape = SecurityShape {
     log_degree_bound: 20,
@@ -23,7 +23,7 @@ pub const SEGMENT_REFERENCE: SecurityShape = SecurityShape {
 };
 
 /// The device format's reference, format 47's: the device set
-/// (`vos_pvm_prover::device`) with every chip a device program may hold, the
+/// (`vos_pvm_prover::device`) with every unit a device program may hold, the
 /// full CPU among them, at `2^17` rows (`device::DEVICE_MAX_LOG_SIZE`, which
 /// install enforces), masked under variant (c): its columns at degree bound
 /// 2^18, the composition whole at 2^19, sampled at `π(z)`; 7,470 values in

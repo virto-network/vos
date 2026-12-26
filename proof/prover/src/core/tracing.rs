@@ -6,16 +6,16 @@ use vos_pvm::interpreter::Interpreter;
 
 use vos_pvm::precompile::{WITNESS_INPUT, WitnessFault, WitnessInput, WitnessRead};
 
-use crate::chips::blake2b::Blake2bCall;
 use crate::core::step::{CompactStep, MemAccess, PvmStep, RegWrite, WitnessWrite, expand_steps};
+use crate::units::blake2b::Blake2bCall;
 
 pub use crate::core::ecall::ECALL_BLAKE2B_COMPRESS;
 
 /// Per-byte memory operations for a single blake2b_compress ECALL, so the
-/// MemoryChip ledger can account for the reads (h, m) and writes (output
+/// MemoryUnit ledger can account for the reads (h, m) and writes (output
 /// overwrites h) that happened atomically inside the precompile.  All
 /// entries share a single `ts` matching the ECALL step's timestamp; the
-/// MemoryChip insertion order keeps reads before writes at tie-break.
+/// MemoryUnit insertion order keeps reads before writes at tie-break.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Blake2bMemOp {
     /// Pointer register φ\[7\] — base of h and also base of the output write.
@@ -34,7 +34,7 @@ pub struct Blake2bMemOp {
 
 /// A served Poseidon2 call (`0x402`): the 64 bytes it read at φ\[7\] and
 /// the 32 it wrote at φ\[8\], at the call step's timestamp, which
-/// `Poseidon2Chip` proves and the memory ledger records.
+/// `Poseidon2Unit` proves and the memory ledger records.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Poseidon2Op {
     pub in_ptr: u32,
@@ -248,7 +248,7 @@ impl TracingPvm {
     }
 
     /// Run with precompile support: precompile calls are intercepted,
-    /// executed natively, recorded for their chips and acknowledged. Any
+    /// executed natively, recorded for their units and acknowledged. Any
     /// other exit, including an unknown host call, is returned.
     pub fn run_with_precompiles(&mut self) -> ExitReason {
         loop {
@@ -390,7 +390,7 @@ impl TracingPvm {
         None
     }
 
-    /// Serve one compression and record it for the BLAKE2b chip: false when
+    /// Serve one compression and record it for the BLAKE2b unit: false when
     /// an argument range is out of the machine's accessible memory.
     ///
     /// Served by the runtime's own [`vos_pvm::precompile::execute`], the
@@ -482,25 +482,25 @@ impl TracingPvm {
     ///
     /// This is an analysis-level escape hatch: the returned steps do not carry
     /// the precompile records. Proof-building callers should use
-    /// [`Self::into_side_note`].
+    /// [`Self::into_run`].
     pub fn into_trace(self) -> Vec<PvmStep> {
         let regs = self.initial_regs();
         expand_steps(&self.steps, regs)
     }
 
-    /// Consume this trace into its run's side note as recorded: the compact
+    /// Consume this trace into its run as recorded: the compact
     /// steps, the register file entering them in `initial_regs`, every
     /// precompile record and the interpreter's program. What a run's windows
     /// are cut from ([`crate::segment::SegmentCursor`]), each expanded to full
     /// steps on its own, so the whole run is never held in both forms;
-    /// [`crate::SideNote::expand`] expands it whole. Attach the saved
-    /// entering image as [`Self::into_side_note`]'s caller does.
-    pub fn into_run(self) -> crate::SideNote<CompactStep> {
+    /// [`crate::Run::expand`] expands it whole. Attach the saved
+    /// entering image as [`Self::into_run`]'s caller does.
+    pub fn into_compact_run(self) -> crate::Run<CompactStep> {
         let regs = self.initial_regs();
         let code = self.pvm.code.to_vec();
         let bitmask = self.pvm.bitmask.to_vec();
         let jump_table = self.pvm.jump_table.to_vec();
-        let mut run = crate::SideNote::new(self.steps, code, bitmask)
+        let mut run = crate::Run::new(self.steps, code, bitmask)
             .with_jump_table(jump_table)
             .with_initial_regs(regs);
         run.blake2b_calls = self.blake2b_records;
@@ -509,27 +509,27 @@ impl TracingPvm {
         run
     }
 
-    /// Consume this trace into a proof [`crate::SideNote`], preserving every
+    /// Consume this trace into a proof [`crate::Run`], preserving every
     /// recorded precompile boundary.
     ///
     /// Program bytes, instruction starts and jump table come from the
     /// interpreter itself, so a caller cannot accidentally pair the recorded
     /// steps with a different static program view. Initial memory remains
     /// explicit because the interpreter contains the post-execution image;
-    /// attach the saved entering image with `SideNote::with_memory`.
-    pub fn into_side_note(self) -> crate::SideNote {
+    /// attach the saved entering image with `Run::with_memory`.
+    pub fn into_run(self) -> crate::Run {
         let code = self.pvm.code.to_vec();
         let bitmask = self.pvm.bitmask.to_vec();
         let jump_table = self.pvm.jump_table.to_vec();
         let steps = self.trace();
-        let mut side_note = crate::SideNote::new(steps, code, bitmask).with_jump_table(jump_table);
-        side_note.blake2b_calls = self.blake2b_records;
-        side_note.blake2b_mem_ops = self.blake2b_mem_ops;
-        side_note.poseidon2_ops = self.poseidon2_ops;
-        side_note
+        let mut run = crate::Run::new(steps, code, bitmask).with_jump_table(jump_table);
+        run.blake2b_calls = self.blake2b_records;
+        run.blake2b_mem_ops = self.blake2b_mem_ops;
+        run.poseidon2_ops = self.poseidon2_ops;
+        run
     }
 
-    /// Return recorded blake2b calls for the precompile chip.
+    /// Return recorded blake2b calls for the precompile unit.
     pub fn blake2b_calls(&self) -> &[Blake2bCall] {
         &self.blake2b_records
     }
@@ -680,7 +680,7 @@ pub(crate) fn recorded_write(
         return Ok(first);
     }
     let destination =
-        crate::chips::cpu::static_destination(opcode, reg_a, reg_b, reg_d, regs_before);
+        crate::units::cpu::static_destination(opcode, reg_a, reg_b, reg_d, regs_before);
     if first.is_some() && first != destination {
         return Err("an instruction changed a register other than its destination");
     }

@@ -129,7 +129,7 @@ fn generate(format: &'static Format, other: u32) -> Vec<(String, Vec<u8>)> {
     let blob = kernel();
     let program = program(&blob, format);
     let trace = trace_kernel(&blob, &[], 1_000).expect("halts");
-    let mut segments = prove_kernel(&trace.side_note, &program.shape, 0, format).expect("proves");
+    let mut segments = prove_kernel(&trace.run, &program.shape, 0, format).expect("proves");
     assert_eq!(segments.len(), 1, "the run is one segment");
     let segment = segments.remove(0);
     let proof = segment.proof;
@@ -410,14 +410,14 @@ mod statements {
         )
         .expect("the kernel's program");
         let trace = trace_kernel(&blob, &[], 1_000).expect("halts");
-        assert_eq!(trace.side_note.steps.len(), cuts[cuts.len() - 1].1);
+        assert_eq!(trace.run.steps.len(), cuts[cuts.len() - 1].1);
         assert_eq!(trace.io_hash, statement.io_hash());
         let shape = program.shape.segment(0).expect("class 0");
-        let mut cursor = SegmentCursor::new(&trace.side_note);
+        let mut cursor = SegmentCursor::new(&trace.run);
         let segments = cuts
             .iter()
             .map(|&(a, b)| {
-                prove_shaped(&mut cursor.side_note(a, b), &shape, &SEGMENT).expect("proves")
+                prove_shaped(&mut cursor.window(a, b), &shape, &SEGMENT).expect("proves")
             })
             .collect();
         (program, entry, segments)

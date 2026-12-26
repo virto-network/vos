@@ -11,24 +11,24 @@ use crate::common::Rng;
 use stwo::core::channel::Channel as _;
 use stwo::core::circle::CirclePoint;
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_compiler::leaf::{self, CHIPS, FINALIZE, Mask, RELATIONS};
-use vos_pvm_prover::chip_idx;
+use vos_pvm_compiler::leaf::{self, FINALIZE, Mask, RELATIONS, UNITS};
 use vos_pvm_prover::format::SEGMENT;
-use vos_pvm_prover::framework_access::{AllLookupElements, draw_all_lookup_elements};
+use vos_pvm_prover::framework_access::{Relations, draw_all_relations};
 use vos_pvm_prover::poseidon2::{P2Hash, PermKind, Poseidon2M31Channel};
 use vos_pvm_prover::recursion::sample_layout;
+use vos_pvm_prover::unit_idx;
 use vos_pvm_recursion::compile::{self, Recording};
 use vos_pvm_recursion::leaf::{LeafCircuit, LeafValues, State};
 use vos_pvm_recursion::verifier::SegmentShape;
 use vos_pvm_recursion::{Context, NoValue};
 
-/// The relations `mask`'s chips draw, by name, in draw order.
-fn drawn(mask: u32) -> (Vec<String>, AllLookupElements) {
+/// The relations `mask`'s units draw, by name, in draw order.
+fn drawn(mask: u32) -> (Vec<String>, Relations) {
     let records = Rc::new(RefCell::new(Vec::new()));
     let mut channel = Poseidon2M31Channel::recording(records.clone());
     channel.mix_u64(1);
-    let mut lookup = AllLookupElements::default();
-    draw_all_lookup_elements(&mut lookup, &mut channel, mask);
+    let mut lookup = Relations::default();
+    draw_all_relations(&mut lookup, &mut channel, mask);
     let challenges = lookup.relation_challenges();
     let names = records
         .borrow()
@@ -65,14 +65,14 @@ fn runs(
     runs
 }
 
-/// The derivation's tables are the AIR's: each chip's columns, masks,
+/// The derivation's tables are the AIR's: each unit's columns, masks,
 /// relations and compiled gates, each relation's tuple size, and the
 /// format's parameters and padded shape.
 #[test]
 fn the_tables_are_the_airs() {
-    let log_sizes = vec![12; chip_idx::COUNT];
-    let layout = sample_layout(chip_idx::ALL, &log_sizes, &SEGMENT.pcs_config());
-    let (names, lookup) = drawn(chip_idx::ALL);
+    let log_sizes = vec![12; unit_idx::COUNT];
+    let layout = sample_layout(unit_idx::ALL, &log_sizes, &SEGMENT.pcs_config());
+    let (names, lookup) = drawn(unit_idx::ALL);
     let relations = compile::relations_of(&lookup.relation_challenges());
     assert_eq!(names.len(), RELATIONS.len());
     for (name, &(table, size)) in names.iter().zip(&RELATIONS) {
@@ -85,20 +85,20 @@ fn the_tables_are_the_airs() {
         assert_eq!(tuple, size as usize, "{name}");
     }
     for component in &layout.components {
-        let chip = &CHIPS[component.chip];
-        let name = vos_pvm_prover::chip_idx::NAMES[component.chip];
+        let unit = &UNITS[component.unit];
+        let name = vos_pvm_prover::unit_idx::NAMES[component.unit];
         assert_eq!(
-            usize::from(chip.preprocessed),
+            usize::from(unit.preprocessed),
             component.preprocessed_indices.len(),
             "{name}"
         );
         assert_eq!(
-            chip.main,
+            unit.main,
             runs(&layout, 1, component.main_columns.clone()),
             "{name}"
         );
         assert_eq!(
-            chip.interaction,
+            unit.interaction,
             runs(&layout, 2, component.interaction_columns.clone()),
             "{name}"
         );
@@ -109,19 +109,19 @@ fn the_tables_are_the_airs() {
                 "{name}"
             );
         }
-        let (own, _) = drawn(1 << component.chip);
+        let (own, _) = drawn(1 << component.unit);
         let bits = own
             .iter()
             .map(|name| 1u32 << names.iter().position(|known| known == name).unwrap())
             .fold(0, |bits, bit| bits | bit);
-        assert_eq!(chip.relations, bits, "{name}");
+        assert_eq!(unit.relations, bits, "{name}");
         let compiled = compile::compile(
-            &[Recording::chip(component.chip, component.log_size, &lookup)],
+            &[Recording::unit(component.unit, component.log_size, &lookup)],
             &relations,
         );
-        assert_eq!(chip.gates as usize, compiled.gate_rows(), "{name}");
+        assert_eq!(unit.gates as usize, compiled.gate_rows(), "{name}");
         assert_eq!(
-            chip.constraints as usize,
+            unit.constraints as usize,
             compiled.components[0].constraints.len(),
             "{name}"
         );
@@ -132,7 +132,7 @@ fn the_tables_are_the_airs() {
     assert_eq!(SEGMENT.params.fold_step, 1);
 }
 
-/// The leaf's topology over `mask` at `log_sizes` (in chip order), built
+/// The leaf's topology over `mask` at `log_sizes` (in unit order), built
 /// without values: its context, its DEEP plan's counts and its rows after
 /// finalizing.
 fn built(mask: u32, log_sizes: &[u32]) -> (Context<NoValue>, (usize, usize, usize), [usize; 3]) {
@@ -157,24 +157,24 @@ fn built(mask: u32, log_sizes: &[u32]) -> (Context<NoValue>, (usize, usize, usiz
 }
 
 /// The bound holds every leaf built: the window kernel's class-1 shape, the
-/// full shape, and shapes of random chips and sizes; every piece's term the
+/// full shape, and shapes of random units and sizes; every piece's term the
 /// built piece's rows, `p2` and `h8` exactly.
 #[test]
 fn the_bound_holds_the_built_leaves() {
-    const COUNT: usize = chip_idx::COUNT;
+    const COUNT: usize = unit_idx::COUNT;
     let window: [u32; COUNT] = [
         15, 14, 0, 16, 18, 9, 8, 4, 17, 4, 4, 4, 16, 8, 16, 8, 8, 6, 0, 0, 8, 15, 15, 15, 15, 16,
     ];
     let mut shapes: Vec<(u32, [u32; COUNT])> = vec![
         (0x03f3_fffb, window),
-        (chip_idx::ALL, window.map(|log| log.max(8))),
+        (unit_idx::ALL, window.map(|log| log.max(8))),
     ];
-    // Every chip at one size, the lifting height's columns: no two-sample
+    // Every unit at one size, the lifting height's columns: no two-sample
     // column in a clean block.
     shapes.push((0x03f3_fffb, window.map(|log| if log == 0 { 0 } else { 12 })));
     let mut rng = Rng::new(0x1eaf);
     for _ in 0..6 {
-        let mask = vos_pvm_compiler::shape::ALWAYS | (rng.next_u64() as u32 & chip_idx::OPTIONAL);
+        let mask = vos_pvm_compiler::shape::ALWAYS | (rng.next_u64() as u32 & unit_idx::OPTIONAL);
         let sizes: [u32; COUNT] = core::array::from_fn(|_| 4 + (rng.next_u64() % 15) as u32);
         shapes.push((mask, sizes));
     }

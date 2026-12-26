@@ -4,34 +4,31 @@
 use stwo::core::channel::Blake2sM31Channel;
 
 use crate::counts::Counts;
-use crate::framework::MachineProverComponent;
-use crate::lookups::AllLookupElements;
+use crate::framework::AnyUnitProver;
+use crate::lookups::Relations;
 use crate::pcs::FsChannel;
-use crate::side_note::SideNote;
+use crate::run::Run;
 
 /// Panics at the first row of `components`' traces that breaks a
 /// constraint, naming both (`row #X, constraint #Y`): what a prove refused
 /// with `ConstraintsNotSatisfied` calls for. The relations are drawn from
-/// an empty transcript. Each chip's claimed sum is printed; whether the sums
-/// cancel, so whether the chips' lookups agree, is not checked.
-pub fn debug_assert_constraints_explicit(
-    side_note: &SideNote,
-    components: &[&dyn MachineProverComponent],
-) {
+/// an empty transcript. Each unit's claimed sum is printed; whether the sums
+/// cancel, so whether the units' lookups agree, is not checked.
+pub fn debug_assert_constraints_explicit(run: &Run, components: &[&dyn AnyUnitProver]) {
     let mut channel = Blake2sM31Channel::default();
-    let mut relations = AllLookupElements::default();
-    // In the chips' order: a table counts the lookups of the traces made
+    let mut relations = Relations::default();
+    // In the units' order: a table counts the lookups of the traces made
     // before its own.
-    let mut counts = Counts::of(side_note);
+    let mut counts = Counts::of(run);
     let mut traces = Vec::with_capacity(components.len());
-    for chip in components {
-        chip.draw_lookup_elements(&mut relations, channel.as_ref_channel());
-        traces.push(chip.trace(side_note, &mut counts));
+    for unit in components {
+        unit.draw_relations(&mut relations, channel.as_ref_channel());
+        traces.push(unit.trace(run, &mut counts));
     }
-    for (position, (chip, trace)) in components.iter().zip(&traces).enumerate() {
-        let (fractions, sum) = chip.generate_interaction_trace(trace, &relations);
+    for (position, (unit, trace)) in components.iter().zip(&traces).enumerate() {
+        let (fractions, sum) = unit.generate_interaction_trace(trace, &relations);
         eprintln!("  [{position}] asserting constraints (claimed_sum={sum:?})…");
-        chip.debug_assert_constraints(trace, &fractions, &relations, sum);
+        unit.debug_assert_constraints(trace, &fractions, &relations, sum);
         eprintln!("  [{position}] all constraints OK");
     }
 }

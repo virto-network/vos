@@ -82,7 +82,7 @@ impl Declared {
         let fields = fields.named.iter().map(|given| field(given, value));
         let fields = fields.collect::<Result<Vec<_>>>()?;
         if fields.is_empty() {
-            return refused("has no column: a chip with none takes `NoColumn`");
+            return refused("has no column: a unit with none takes `NoColumn`");
         }
         let plain = |field: &&Field| !field.next_row && matches!(field.kind, Kind::Columns(_));
         if let (Some(_), Some(field)) = (&ids, fields.iter().find(|field| !plain(field))) {

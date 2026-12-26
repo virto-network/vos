@@ -1,25 +1,25 @@
 //! The device's segment AIR masked: variant (c) (`docs/design/proving.md`
-//! §5) over the device's chips (`crate::device`), a component set the
+//! §5) over the device's units (`crate::device`), a component set the
 //! masked prover and verifier take
 //! (`vos_pvm_recursion_air::masking::MaskedComponents`).
 //!
-//! - **A chip masked** ([`MaskedChipEval`]): its constraints and fractions,
+//! - **A unit masked** ([`MaskedUnitEval`]): its constraints and fractions,
 //!   then its blinding columns `b` (one QM31) and their fraction
-//!   `b / combine_B(1)`, joined to the chip's last batch of fractions, so the
-//!   blinding adds neither an interaction column nor a degree; the chip's own
+//!   `b / combine_B(1)`, joined to the unit's last batch of fractions, so the
+//!   blinding adds neither an interaction column nor a degree; the unit's own
 //!   batching (its `Logup`) otherwise. The constraints are bounded at
 //!   `log_size + 2`.
-//! - **The set** ([`DeviceComponents`]): the chips a device shape names, in
+//! - **The set** ([`DeviceComponents`]): the units a device shape names, in
 //!   [`DEVICE_ORDER`](crate::device::DEVICE_ORDER), each at its log size;
-//!   the relations drawn chip by chip in that order.
+//!   the relations drawn unit by unit in that order.
 //! - **The public sum:** the claimed sum the public values fix stays
-//!   unblinded, every other is blinded. It is DeviceIoChip's alone,
+//!   unblinded, every other is blinded. It is DeviceIoUnit's alone,
 //!   recomputed from the io-hash ([`device_bound_sums`]): the run's entry is
 //!   the program's and its exit hidden but for φ9..12.
 //!
-//! Every chip pads to a floor of at least four times its `h`: the fixed
+//! Every unit pads to a floor of at least four times its `h`: the fixed
 //! tables repeat their entries with no multiplicity, the boundaries add rows
-//! that claim nothing. Each chip is at its program's log size
+//! that claim nothing. Each unit is at its program's log size
 //! ([`DeviceSizes::Pinned`]), never the run's, so the shape does not depend
 //! on the witness. The unmasked segment formats never read this module.
 
@@ -41,61 +41,56 @@ use vos_pvm_recursion_air::masking::{
 };
 
 use crate::device::DeviceShape;
-use crate::framework::{BuiltInComponent, MachineComponent};
-use crate::lookups::{AllLookupElements, ComponentLookupElements};
-use crate::{ChipVisitor, chip_idx};
+use crate::framework::{AnyUnit, Unit};
+use crate::lookups::{Relations, UnitRelations};
+use crate::{UnitVisitor, unit_idx};
 
 #[cfg(feature = "prover")]
 mod trace;
 #[cfg(feature = "prover")]
 pub use trace::{
-    ChipTraces, DeviceSizes, Evaluations, MaskedDeviceTrace, device_preprocessed,
+    DeviceSizes, Evaluations, MaskedDeviceTrace, UnitTraces, device_preprocessed,
     masked_device_trace, wipe_column,
 };
 
-/// A chip's evaluation as the masked segment proves it: the chip's
+/// A unit's evaluation as the masked segment proves it: the unit's
 /// constraints and fractions, its blinding columns and their fraction joined
 /// to its last batch, at the bound `log_size + 2`.
-pub struct MaskedChipEval<C: BuiltInComponent + 'static> {
-    chip: C,
+pub struct MaskedUnitEval<C: Unit + 'static> {
+    unit: C,
     log_size: u32,
-    lookup_elements: C::LookupElements,
+    relations: C::Relations,
     blind: BlindRelation,
-    /// The batch of each of the chip's fractions a row, then of the
+    /// The batch of each of the unit's fractions a row, then of the
     /// blinding's, joined to the last.
     batching: Vec<usize>,
 }
 
-impl<C: BuiltInComponent + Copy + 'static> MaskedChipEval<C> {
-    fn new(
-        chip: &C,
-        log_size: u32,
-        lookup_elements: C::LookupElements,
-        blind: &BlindRelation,
-    ) -> Self {
+impl<C: Unit + Copy + 'static> MaskedUnitEval<C> {
+    fn new(unit: &C, log_size: u32, relations: C::Relations, blind: &BlindRelation) -> Self {
         Self {
-            chip: *chip,
+            unit: *unit,
             log_size,
-            lookup_elements,
+            relations,
             blind: blind.clone(),
-            batching: C::LOGUP.batches(fractions(chip), 1),
+            batching: C::LOGUP.batches(fractions(unit), 1),
         }
     }
 }
 
-/// The fractions `chip` adds a row: at least one for every segment chip,
+/// The fractions `unit` adds a row: at least one for every segment unit,
 /// each reading a relation (`Logup::batches` and the interaction's blinding
 /// both take the last batch to exist).
-fn fractions<C: BuiltInComponent>(chip: &C) -> usize {
+fn fractions<C: Unit>(unit: &C) -> usize {
     let mut info = InfoEvaluator::empty();
-    let trace_eval = chip.trace_eval(&mut info);
-    chip.add_constraints(&mut info, trace_eval, &C::LookupElements::dummy());
+    let trace_eval = unit.trace_eval(&mut info);
+    unit.add_constraints(&mut info, trace_eval, &C::Relations::dummy());
     let n = info.logup.fracs.len();
     C::LOGUP.finalize(&mut info);
     n
 }
 
-impl<C: BuiltInComponent + 'static> FrameworkEval for MaskedChipEval<C> {
+impl<C: Unit + 'static> FrameworkEval for MaskedUnitEval<C> {
     fn log_size(&self) -> u32 {
         self.log_size
     }
@@ -105,9 +100,9 @@ impl<C: BuiltInComponent + 'static> FrameworkEval for MaskedChipEval<C> {
     }
 
     fn evaluate<E: EvalAtRow>(&self, mut eval: E) -> E {
-        let trace_eval = self.chip.trace_eval(&mut eval);
-        self.chip
-            .add_constraints(&mut eval, trace_eval, &self.lookup_elements);
+        let trace_eval = self.unit.trace_eval(&mut eval);
+        self.unit
+            .add_constraints(&mut eval, trace_eval, &self.relations);
         let b: [E::F; BLIND_COLUMNS] = from_fn(|_| eval.next_trace_mask());
         eval.add_to_relation(RelationEntry::new(
             &self.blind,
@@ -121,21 +116,21 @@ impl<C: BuiltInComponent + 'static> FrameworkEval for MaskedChipEval<C> {
 
 type Boxed = Box<crate::DynComponent>;
 
-/// DeviceIoChip's position among `active`'s chips, a device mask's.
+/// DeviceIoUnit's position among `active`'s units, a device mask's.
 pub fn device_io_position(active: u32) -> Option<usize> {
     crate::device::is_device_mask(active)
         .then(|| {
-            crate::device::device_chips_of_mask(active)
-                .position(|chip| chip == crate::device::device_chip::DEVICE_IO)
+            crate::device::device_units_of_mask(active)
+                .position(|unit| unit == crate::device::device_unit::DEVICE_IO)
         })
         .flatten()
 }
 
-/// The device profile's masked segment (`crate::device`): the chips a
+/// The device profile's masked segment (`crate::device`): the units a
 /// device shape names, masked, at their log sizes, in
 /// [`DEVICE_ORDER`](crate::device::DEVICE_ORDER); its CPU the program's
 /// ([`DeviceShape`]), its memory ledger a row a word, the io-hash's claimed
-/// sum (DeviceIoChip's) its one public sum.
+/// sum (DeviceIoUnit's) its one public sum.
 pub struct DeviceComponents {
     active: DeviceShape,
     log_sizes: Vec<u32>,
@@ -143,45 +138,45 @@ pub struct DeviceComponents {
 }
 
 impl DeviceComponents {
-    /// The chips `active` names, in commitment order; `None` when it is not
+    /// The units `active` names, in commitment order; `None` when it is not
     /// a device mask.
-    pub fn chips(active: DeviceShape) -> Option<Vec<usize>> {
-        crate::device::is_device_mask(active.chips)
-            .then(|| crate::device::device_chips_of_mask(active.chips).collect())
+    pub fn units(active: DeviceShape) -> Option<Vec<usize>> {
+        crate::device::is_device_mask(active.units)
+            .then(|| crate::device::device_units_of_mask(active.units).collect())
     }
 }
 
-/// Calls `visitor` with the chip at `index`, as `active` holds it.
-fn visit<V: ChipVisitor>(active: DeviceShape, index: usize, visitor: V) -> V::Output {
+/// Calls `visitor` with the unit at `index`, as `active` holds it.
+fn visit<V: UnitVisitor>(active: DeviceShape, index: usize, visitor: V) -> V::Output {
     match active.program_cpu() {
-        Some(cpu) if index == chip_idx::CPU => visitor.visit(&cpu),
-        _ => crate::visit_device_chip(index, visitor),
+        Some(cpu) if index == unit_idx::CPU => visitor.visit(&cpu),
+        _ => crate::visit_device_unit(index, visitor),
     }
 }
 
-/// A chip masked, its columns allocated after those before it.
+/// A unit masked, its columns allocated after those before it.
 struct Build<'a> {
     allocator: &'a mut TraceLocationAllocator,
-    relations: &'a AllLookupElements,
+    relations: &'a Relations,
     blind: &'a BlindRelation,
     log_size: u32,
     claimed_sum: SecureField,
 }
 
-impl ChipVisitor for Build<'_> {
+impl UnitVisitor for Build<'_> {
     type Output = Boxed;
 
-    fn visit<C>(self, chip: &C) -> Boxed
+    fn visit<C>(self, unit: &C) -> Boxed
     where
-        C: BuiltInComponent + Copy + Sync + 'static,
-        C::LookupElements: Sync + 'static,
+        C: Unit + Copy + Sync + 'static,
+        C::Relations: Sync + 'static,
     {
         Box::new(FrameworkComponent::new(
             self.allocator,
-            MaskedChipEval::new(
-                chip,
+            MaskedUnitEval::new(
+                unit,
                 self.log_size,
-                C::LookupElements::get(self.relations),
+                C::Relations::get(self.relations),
                 self.blind,
             ),
             self.claimed_sum,
@@ -189,48 +184,48 @@ impl ChipVisitor for Build<'_> {
     }
 }
 
-/// A chip's relations drawn from a channel, those already drawn kept.
+/// A unit's relations drawn from a channel, those already drawn kept.
 struct Draw<'a, Ch> {
-    relations: &'a mut AllLookupElements,
+    relations: &'a mut Relations,
     channel: &'a mut Ch,
 }
 
-impl<Ch: Channel> ChipVisitor for Draw<'_, Ch> {
+impl<Ch: Channel> UnitVisitor for Draw<'_, Ch> {
     type Output = ();
 
     fn visit<C>(self, _: &C)
     where
-        C: BuiltInComponent + Copy + Sync + 'static,
-        C::LookupElements: Sync + 'static,
+        C: Unit + Copy + Sync + 'static,
+        C::Relations: Sync + 'static,
     {
-        C::LookupElements::draw(self.relations, self.channel);
+        C::Relations::draw(self.relations, self.channel);
     }
 }
 
 impl DeviceComponents {
-    /// The chips `active` names under `relations` and `blind`, at
+    /// The units `active` names under `relations` and `blind`, at
     /// `log_sizes` with `claimed_sums`; `None` unless each count is the
     /// mask's.
     pub fn build(
         active: DeviceShape,
-        relations: &AllLookupElements,
+        relations: &Relations,
         blind: &BlindRelation,
         log_sizes: &[u32],
         claimed_sums: &[SecureField],
     ) -> Option<Self> {
-        let chips = Self::chips(active)?;
-        if chips.len() != log_sizes.len() || claimed_sums.len() != log_sizes.len() {
+        let units = Self::units(active)?;
+        if units.len() != log_sizes.len() || claimed_sums.len() != log_sizes.len() {
             return None;
         }
         let allocator = &mut TraceLocationAllocator::default();
-        let components = chips
+        let components = units
             .into_iter()
             .zip(log_sizes)
             .zip(claimed_sums)
-            .map(|((chip, &log_size), &claimed_sum)| {
+            .map(|((unit, &log_size), &claimed_sum)| {
                 visit(
                     active,
-                    chip,
+                    unit,
                     Build {
                         allocator,
                         relations,
@@ -250,15 +245,15 @@ impl DeviceComponents {
 }
 
 impl MaskedComponents for DeviceComponents {
-    type Relations = AllLookupElements;
+    type Relations = Relations;
     type Active = DeviceShape;
 
-    fn draw_relations(active: DeviceShape, channel: &mut impl Channel) -> AllLookupElements {
-        let mut relations = AllLookupElements::default();
-        for chip in Self::chips(active).unwrap_or_default() {
+    fn draw_relations(active: DeviceShape, channel: &mut impl Channel) -> Relations {
+        let mut relations = Relations::default();
+        for unit in Self::units(active).unwrap_or_default() {
             visit(
                 active,
-                chip,
+                unit,
                 Draw {
                     relations: &mut relations,
                     channel: &mut *channel,
@@ -270,7 +265,7 @@ impl MaskedComponents for DeviceComponents {
 
     fn new(
         active: DeviceShape,
-        relations: &AllLookupElements,
+        relations: &Relations,
         blind: &BlindRelation,
         log_sizes: &[u32],
         claimed_sums: &[SecureField],
@@ -300,16 +295,16 @@ impl MaskedComponents for DeviceComponents {
     }
 
     fn public_sums(&self) -> Vec<usize> {
-        device_io_position(self.active.chips).into_iter().collect()
+        device_io_position(self.active.units).into_iter().collect()
     }
 
     fn preprocessed_log_sizes(&self) -> Vec<u32> {
-        Self::chips(self.active)
+        Self::units(self.active)
             .unwrap_or_default()
             .into_iter()
             .zip(&self.log_sizes)
-            .flat_map(|(chip, &log_size)| {
-                MachineComponent::preprocessed_trace_sizes(crate::device_component(chip), log_size)
+            .flat_map(|(unit, &log_size)| {
+                AnyUnit::preprocessed_trace_sizes(crate::device_component(unit), log_size)
             })
             .collect()
     }
@@ -323,7 +318,7 @@ impl MaskedComponents for DeviceComponents {
 
     fn bind<'a>(
         &'a self,
-        relations: &AllLookupElements,
+        relations: &Relations,
         blind: &BlindRelation,
         claimed_sums: &[SecureField],
     ) -> Option<Vec<Box<dyn Component + 'a>>> {
@@ -346,53 +341,53 @@ pub fn device_public_values(io: &[u8; 32]) -> Vec<SecureField> {
         .collect()
 }
 
-/// Whether DeviceIoChip's claimed sum, among `claimed_sums` in the order of
-/// `active`'s chips, is the one io-hash `io` fixes under `relations`.
+/// Whether DeviceIoUnit's claimed sum, among `claimed_sums` in the order of
+/// `active`'s units, is the one io-hash `io` fixes under `relations`.
 pub fn device_bound_sums(
     active: u32,
     io: &[u8; 32],
-    relations: &AllLookupElements,
+    relations: &Relations,
     claimed_sums: &[SecureField],
 ) -> bool {
     device_io_position(active)
         .and_then(|at| claimed_sums.get(at))
         .is_some_and(|&sum| {
             let io_relation: &crate::lookups::IoHashLookupElements = relations.as_ref();
-            sum == crate::chips::device_boundary::io_claimed_sum(io_relation, io)
+            sum == crate::units::device_boundary::io_claimed_sum(io_relation, io)
         })
 }
 
-/// A chip of the device's masked segment of shape `shape` driven at
+/// A unit of the device's masked segment of shape `shape` driven at
 /// `log_size` through `eval`, under `relations` and `blind`: the masked
-/// evaluation, which the degree audit walks. `chip` is its shared index
-/// (`device::device_chip`).
-pub fn drive_masked_device_chip<E: EvalAtRow>(
+/// evaluation, which the degree audit walks. `unit` is its shared index
+/// (`device::device_unit`).
+pub fn drive_masked_device_unit<E: EvalAtRow>(
     shape: DeviceShape,
-    chip: usize,
+    unit: usize,
     log_size: u32,
-    relations: &AllLookupElements,
+    relations: &Relations,
     blind: &BlindRelation,
     eval: E,
 ) -> E {
     struct Drive<'a, E> {
         log_size: u32,
-        relations: &'a AllLookupElements,
+        relations: &'a Relations,
         blind: &'a BlindRelation,
         eval: E,
     }
 
-    impl<E: EvalAtRow> ChipVisitor for Drive<'_, E> {
+    impl<E: EvalAtRow> UnitVisitor for Drive<'_, E> {
         type Output = E;
 
-        fn visit<C>(self, chip: &C) -> E
+        fn visit<C>(self, unit: &C) -> E
         where
-            C: BuiltInComponent + Copy + Sync + 'static,
-            C::LookupElements: Sync + 'static,
+            C: Unit + Copy + Sync + 'static,
+            C::Relations: Sync + 'static,
         {
-            MaskedChipEval::new(
-                chip,
+            MaskedUnitEval::new(
+                unit,
                 self.log_size,
-                C::LookupElements::get(self.relations),
+                C::Relations::get(self.relations),
                 self.blind,
             )
             .evaluate(self.eval)
@@ -401,7 +396,7 @@ pub fn drive_masked_device_chip<E: EvalAtRow>(
 
     visit(
         shape,
-        chip,
+        unit,
         Drive {
             log_size,
             relations,

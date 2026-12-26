@@ -38,7 +38,7 @@ use vos_pvm_recursion::{Context, Finalized};
 use crate::common::Rng;
 use crate::common::kernel::{blob, entry, whole_run};
 use crate::forge::{DEEP_ALI, Forgery, LOGUP, assert_accepted, assert_refused, hash_of};
-use vos_pvm_prover_testkit::every_chip::prove_every_chip;
+use vos_pvm_prover_testkit::every_unit::prove_every_unit;
 
 /// The candidates: three hashes and an empty slot, as a short program's
 /// unused leaf-circuit slots are.
@@ -169,12 +169,7 @@ fn a_fold_child_of_a_circuit_outside_the_program_is_refused() {
     let trace = trace_kernel(&blob, &[], 1_000).expect("halts");
     let entry = entry(&blob);
     let segments: Vec<_> = [(0, 3), (3, 6)]
-        .map(|(a, b)| {
-            prove_every_chip(
-                || SegmentCursor::new(&trace.side_note).side_note(a, b),
-                &SEGMENT,
-            )
-        })
+        .map(|(a, b)| prove_every_unit(|| SegmentCursor::new(&trace.run).window(a, b), &SEGMENT))
         .into();
     let leaves: Vec<LeafCircuit> = segments
         .iter()

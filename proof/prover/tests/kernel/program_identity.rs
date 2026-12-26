@@ -14,7 +14,7 @@ use vos_pvm::interpreter::Interpreter;
 
 use vos_pvm_prover::core::tracing::TracingPvm;
 use vos_pvm_prover::standalone::verify_standalone;
-use vos_pvm_prover::{Commitment, SideNote, prove};
+use vos_pvm_prover::{Commitment, Run, prove};
 
 fn trace_reverse_bytes_program() -> (Vec<u8>, Vec<u8>, Vec<vos_pvm_prover::core::step::PvmStep>) {
     let mut regs = [0u64; PVM_REGISTER_COUNT];
@@ -39,8 +39,8 @@ fn prove_program(
     bitmask: &[u8],
     steps: Vec<vos_pvm_prover::core::step::PvmStep>,
 ) -> vos_pvm_prover::Proof {
-    let mut side_note = SideNote::new(steps, code.to_vec(), bitmask.to_vec());
-    prove(&mut side_note).expect("proving failed")
+    let mut run = Run::new(steps, code.to_vec(), bitmask.to_vec());
+    prove(&mut run).expect("proving failed")
 }
 
 fn trace_raw_program(

@@ -1,5 +1,5 @@
 //! The masked wrap's AIR (`format::MASKED_WRAP`, masking variant (c)): its
-//! degree audit, the segment chips' and the device's under (c), its security shape from the
+//! degree audit, the segment units' and the device's under (c), its security shape from the
 //! built components against the registry's reference, and where the masking
 //! may be named.
 
@@ -14,9 +14,7 @@ use stwo::core::pcs::quotients::deep_values_of_column;
 use stwo_constraint_framework::expr::ExprEvaluator;
 use stwo_constraint_framework::{FrameworkEval, InfoEvaluator, Relation};
 use vos_pvm_prover::format::{MASKED_WRAP, MASKED_WRAP_REFERENCE, SEGMENT_REFERENCE};
-use vos_pvm_prover::framework_access::{
-    AllLookupElements, draw_all_lookup_elements, drive_chip_oods,
-};
+use vos_pvm_prover::framework_access::{Relations, draw_all_relations, drive_unit_oods};
 use vos_pvm_prover::security::{SecurityShape, proven_count};
 use vos_pvm_recursion_air::format::MASKED_WRAP_MASKING;
 use vos_pvm_recursion_air::gate::{GATE_WIDTH, GateRelation};
@@ -129,24 +127,24 @@ fn the_masked_degree_audit_passes() {
     );
 }
 
-/// R5: every constraint of the segment AIR's chips is of degree at most 3,
+/// R5: every constraint of the segment AIR's units is of degree at most 3,
 /// so masking variant (c) takes them as it takes the recursion AIR. Each
-/// chip's preprocessed columns, read through an [`InfoEvaluator`], count as
+/// unit's preprocessed columns, read through an [`InfoEvaluator`], count as
 /// columns.
 #[test]
-fn the_segment_chips_pass_the_degree_audit_under_c() {
-    let count = vos_pvm_prover::chip_idx::COUNT;
+fn the_segment_units_pass_the_degree_audit_under_c() {
+    let count = vos_pvm_prover::unit_idx::COUNT;
     assert_eq!(count, 26);
     let mask = ((1u64 << count) - 1) as u32;
-    let mut lookups = AllLookupElements::default();
-    draw_all_lookup_elements(&mut lookups, &mut Blake2sM31Channel::default(), mask);
+    let mut lookups = Relations::default();
+    draw_all_relations(&mut lookups, &mut Blake2sM31Channel::default(), mask);
     let mut degrees = Vec::new();
-    for chip in 0..count {
-        let name = vos_pvm_prover::chip_idx::NAMES[chip];
-        let info = drive_chip_oods(chip, 10, &lookups, InfoEvaluator::empty());
+    for unit in 0..count {
+        let name = vos_pvm_prover::unit_idx::NAMES[unit];
+        let info = drive_unit_oods(unit, 10, &lookups, InfoEvaluator::empty());
         let preprocessed = preprocessed_of(&info);
         let preprocessed: Vec<&str> = preprocessed.iter().map(String::as_str).collect();
-        let recorded = drive_chip_oods(chip, 10, &lookups, ExprEvaluator::new());
+        let recorded = drive_unit_oods(unit, 10, &lookups, ExprEvaluator::new());
         let counted = audit(name, &recorded, &preprocessed);
         assert_eq!(counted.len(), info.n_constraints, "{name}");
         degrees.extend(counted);
@@ -155,29 +153,29 @@ fn the_segment_chips_pass_the_degree_audit_under_c() {
     assert_eq!(histogram(&degrees), [0, 24, 4671, 1066]);
 }
 
-/// R5 on the device's masked segment: every chip a device shape may hold
-/// (the shared chip set's CPU and Poseidon2 chip, the device's boundary
-/// chips, the tables and the arithmetic) keeps every constraint at degree
+/// R5 on the device's masked segment: every unit a device shape may hold
+/// (the shared unit set's CPU and Poseidon2 unit, the device's boundary
+/// units, the tables and the arithmetic) keeps every constraint at degree
 /// 3 or under, masked; the CPU is the node segment's, its fractions the
 /// same and the blinding's; and the set built at its layout declares them,
 /// each bounded at `log_size + 2`.
 #[test]
-fn the_masked_device_chips_pass_the_degree_audit() {
-    use vos_pvm_prover::device::{DEVICE_ALL, DeviceShape, device_chip, device_chips_of_mask};
-    use vos_pvm_prover::masked::{DeviceComponents, drive_masked_device_chip};
+fn the_masked_device_units_pass_the_degree_audit() {
+    use vos_pvm_prover::device::{DEVICE_ALL, DeviceShape, device_unit, device_units_of_mask};
+    use vos_pvm_prover::masked::{DeviceComponents, drive_masked_device_unit};
     let shape: DeviceShape = DEVICE_ALL.into();
     let channel = &mut Blake2sM31Channel::default();
     let lookups = DeviceComponents::draw_relations(shape, channel);
     let blind = BlindRelation::draw(channel);
     let mut total = 0;
-    for chip in device_chips_of_mask(DEVICE_ALL) {
+    for unit in device_units_of_mask(DEVICE_ALL) {
         let info =
-            drive_masked_device_chip(shape, chip, 10, &lookups, &blind, InfoEvaluator::empty());
+            drive_masked_device_unit(shape, unit, 10, &lookups, &blind, InfoEvaluator::empty());
         let preprocessed = preprocessed_of(&info);
         let preprocessed: Vec<&str> = preprocessed.iter().map(String::as_str).collect();
         let recorded =
-            drive_masked_device_chip(shape, chip, 10, &lookups, &blind, ExprEvaluator::new());
-        let name = format!("device chip {chip}");
+            drive_masked_device_unit(shape, unit, 10, &lookups, &blind, ExprEvaluator::new());
+        let name = format!("device unit {unit}");
         let counted = audit(&name, &recorded, &preprocessed);
         assert_eq!(counted.len(), info.n_constraints, "{name}");
         eprintln!(
@@ -186,13 +184,13 @@ fn the_masked_device_chips_pass_the_degree_audit() {
             histogram(&counted)
         );
         total += counted.len();
-        if chip == device_chip::CPU {
-            let plain = drive_chip_oods(chip, 10, &lookups, InfoEvaluator::empty());
+        if unit == device_unit::CPU {
+            let plain = drive_unit_oods(unit, 10, &lookups, InfoEvaluator::empty());
             let fractions = |info: &InfoEvaluator| info.logup.fracs.len();
             assert_eq!(fractions(&info), fractions(&plain) + 1);
         }
     }
-    let count = device_chips_of_mask(DEVICE_ALL).count();
+    let count = device_units_of_mask(DEVICE_ALL).count();
     let built = DeviceComponents::layout(shape, &vec![10; count]).unwrap();
     assert_eq!(
         built

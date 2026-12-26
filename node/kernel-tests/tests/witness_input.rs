@@ -20,7 +20,7 @@ use vos_agent_abi::result::Attest;
 use vos_pvm::PVM_HALT_ADDR;
 use vos_pvm::precompile::WitnessRead;
 use vos_pvm_program::{StandardProgram, build_standard_program};
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::core::step::{RegWrite, WitnessWrite};
 use vos_pvm_prover::kernel::{KernelTrace, KernelTraceError, trace_kernel};
 use vos_pvm_prover::segment::SegmentCursor;
@@ -79,21 +79,21 @@ fn traced_reader(input: &[u8]) -> KernelTrace {
     trace_kernel(&reader(&READER_CALLS), input, GAS).expect("the reader halts")
 }
 
-/// Prove one segment and verify it against its side note.
-fn proved(mut side_note: SideNote) -> vos_pvm_prover::Proof {
-    proved_in(&mut side_note)
+/// Prove one segment and verify it against its run.
+fn proved(mut run: Run) -> vos_pvm_prover::Proof {
+    proved_in(&mut run)
 }
 
-fn proved_in(side_note: &mut SideNote) -> vos_pvm_prover::Proof {
-    let proof = prove(side_note).expect("proving failed");
-    verify(proof.clone(), side_note).expect("verification failed");
+fn proved_in(run: &mut Run) -> vos_pvm_prover::Proof {
+    let proof = prove(run).expect("proving failed");
+    verify(proof.clone(), run).expect("verification failed");
     proof
 }
 
 /// The whole of a trace as one segment.
-fn whole(trace: &KernelTrace) -> SideNote {
-    let steps = trace.side_note.steps.len();
-    SegmentCursor::new(&trace.side_note).side_note(0, steps)
+fn whole(trace: &KernelTrace) -> Run {
+    let steps = trace.run.steps.len();
+    SegmentCursor::new(&trace.run).window(0, steps)
 }
 
 /// The tracer serves each witness-input call as the agent does: the next
@@ -115,7 +115,7 @@ fn the_tracer_reads_as_the_agent_does_and_the_run_proves() {
     // Each call that wrote bytes is its step's witness write, the count
     // its register write.
     let writes: Vec<&WitnessWrite> = trace
-        .side_note
+        .run
         .steps
         .iter()
         .filter_map(|step| step.witness.as_deref())
@@ -138,7 +138,7 @@ fn the_tracer_reads_as_the_agent_does_and_the_run_proves() {
         ]
     );
     let counts: Vec<u64> = trace
-        .side_note
+        .run
         .steps
         .iter()
         .filter(|step| step.opcode == vos_pvm::instruction::Opcode::Ecalli)
@@ -197,20 +197,19 @@ fn the_re_run_reads_exactly_its_input() {
 
 /// A proof of the reader whose witness writes are moved off their call's
 /// range, or past its count, or whose count passes its capacity, does not
-/// verify: the CPU's call tuple names the range, WitnessInputChip writes
-/// exactly it, and CompareChip bounds the count.
+/// verify: the CPU's call tuple names the range, WitnessInputUnit writes
+/// exactly it, and CompareUnit bounds the count.
 mod refused {
     use super::*;
 
-    fn forged(edit: impl FnOnce(&mut SideNote)) {
-        let mut side_note = whole(&traced_reader(&READER_INPUT));
-        edit(&mut side_note);
-        proved(side_note);
+    fn forged(edit: impl FnOnce(&mut Run)) {
+        let mut run = whole(&traced_reader(&READER_INPUT));
+        edit(&mut run);
+        proved(run);
     }
 
-    fn first_write(side_note: &mut SideNote) -> &mut WitnessWrite {
-        side_note
-            .steps
+    fn first_write(run: &mut Run) -> &mut WitnessWrite {
+        run.steps
             .iter_mut()
             .find_map(|step| step.witness.as_deref_mut())
             .expect("a witness write")
@@ -224,31 +223,31 @@ mod refused {
     #[test]
     #[should_panic(expected = "failed")]
     fn a_write_moved_past_its_destination() {
-        forged(|side_note| first_write(side_note).address += 1);
+        forged(|run| first_write(run).address += 1);
     }
 
     #[test]
     #[should_panic(expected = "failed")]
     fn a_write_moved_before_its_destination() {
-        forged(|side_note| first_write(side_note).address -= 1);
+        forged(|run| first_write(run).address -= 1);
     }
 
     #[test]
     #[should_panic(expected = "failed")]
     fn a_byte_past_the_count() {
-        forged(|side_note| first_write(side_note).bytes.push(0xee));
+        forged(|run| first_write(run).bytes.push(0xee));
     }
 
     #[test]
     #[should_panic(expected = "failed")]
     fn a_byte_short_of_the_count() {
-        forged(|side_note| {
-            first_write(side_note).bytes.pop();
+        forged(|run| {
+            first_write(run).bytes.pop();
         });
     }
 
     /// A call of capacity 2 claimed to write three bytes: the count, its
-    /// bytes and the registers that read it agree, but CompareChip refuses
+    /// bytes and the registers that read it agree, but CompareUnit refuses
     /// a count past its capacity.
     #[test]
     #[should_panic(expected = "failed")]
@@ -257,18 +256,14 @@ mod refused {
             .expect("the reader halts");
         // load φ7, load φ8, the call, the store of its count, load φ8, halt:
         // the count written by the call, every later step's φ7 with it.
-        let steps = &mut trace.side_note.steps;
+        let steps = &mut trace.run.steps;
         assert_eq!(steps[2].reg_write, Some(RegWrite { index: 7, value: 2 }));
         steps[2].reg_write = Some(RegWrite { index: 7, value: 3 });
         steps[2].witness.as_deref_mut().unwrap().bytes.push(0xa2);
         steps[3].mem_write.as_mut().unwrap().value = 3;
-        let side_note = whole(&trace);
-        assert!(
-            side_note.steps[3..]
-                .iter()
-                .all(|step| step.regs_after[7] == 3)
-        );
-        proved(side_note);
+        let run = whole(&trace);
+        assert!(run.steps[3..].iter().all(|step| step.regs_after[7] == 3));
+        proved(run);
     }
 
     /// The same run, honest, proves: the forgery above fails for its count.
@@ -276,9 +271,9 @@ mod refused {
     fn a_count_at_its_capacity_proves() {
         let trace = trace_kernel(&reader(&[(RW + 0x100, 2)]), &READER_INPUT[..2], GAS)
             .expect("the reader halts");
-        let side_note = whole(&trace);
-        assert_eq!(side_note.steps[2].regs_after[7], 2);
-        proved(side_note);
+        let run = whole(&trace);
+        assert_eq!(run.steps[2].regs_after[7], 2);
+        proved(run);
     }
 }
 
@@ -345,7 +340,7 @@ fn a_kernels_re_run_ends_as_its_live_run() {
                 "kernel {:02x?}… on {} values: {} steps, {} bytes in {} calls",
                 &attest.program.0[..4],
                 values.len(),
-                trace.side_note.steps.len(),
+                trace.run.steps.len(),
                 read,
                 trace.reads.len(),
             );
@@ -387,8 +382,8 @@ fn a_kernels_proof_starts_at_its_install_s_image_root() {
         vos_pvm_prover::page_merkle::sparse_image_root(&trace.image),
         image_root
     );
-    let steps = trace.side_note.steps.len();
-    let first = proved(SegmentCursor::new(&trace.side_note).side_note(0, steps / 2));
+    let steps = trace.run.steps.len();
+    let first = proved(SegmentCursor::new(&trace.run).window(0, steps / 2));
     assert_eq!(first.initial_state.memory_root, image_root);
 }
 
@@ -399,22 +394,19 @@ fn a_kernels_proof_starts_at_its_install_s_image_root() {
 fn only_a_halting_segment_ends_at_the_halt_address() {
     let attest = &live_attests(&[5, 6, 7])[1];
     let trace = trace_kernel(&kernel_blob(attest.program), &attest.witness_input, GAS).unwrap();
-    let steps = trace.side_note.steps.len();
-    let last = trace.side_note.steps.last().unwrap();
+    let steps = trace.run.steps.len();
+    let last = trace.run.steps.last().unwrap();
     assert!(last.exit);
     assert_eq!(last.next_pc, PVM_HALT_ADDR as u32);
     assert!(
-        trace.side_note.steps[..steps - 1]
+        trace.run.steps[..steps - 1]
             .iter()
             .all(|step| step.next_pc != PVM_HALT_ADDR as u32),
         "no other step continues at the halt address"
     );
-    let mut cursor = SegmentCursor::new(&trace.side_note);
+    let mut cursor = SegmentCursor::new(&trace.run);
     let bounds = [(0, steps / 2), (steps / 2, steps - 1), (steps - 1, steps)];
-    let mut segments: Vec<SideNote> = bounds
-        .iter()
-        .map(|&(a, b)| cursor.side_note(a, b))
-        .collect();
+    let mut segments: Vec<Run> = bounds.iter().map(|&(a, b)| cursor.window(a, b)).collect();
     let proofs: Vec<_> = segments.iter_mut().map(proved_in).collect();
     assert_ne!(proofs[0].final_state.pc, PVM_HALT_ADDR as u32);
     assert_eq!(
@@ -424,8 +416,8 @@ fn only_a_halting_segment_ends_at_the_halt_address() {
     assert_ne!(proofs[1].final_state.pc, PVM_HALT_ADDR as u32);
     assert_eq!(proofs[2].final_state.pc, PVM_HALT_ADDR as u32);
     vos_pvm_prover::proof::check_continuity(&proofs).expect("the segments chain");
-    for (proof, side_note) in proofs.into_iter().zip(&segments) {
-        verify(proof, side_note).expect("the segment verifies");
+    for (proof, run) in proofs.into_iter().zip(&segments) {
+        verify(proof, run).expect("the segment verifies");
     }
 }
 

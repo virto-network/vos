@@ -20,9 +20,9 @@
 //! shipped metadata + transcript mix). They do NOT cover a prover that
 //! also forges the committed register COLUMNS via the register ledger's
 //! free `prev_value` — that column→trace gap is separate and still open
-//! (see `chips/register_memory_closing.rs` /
+//! (see `units/register_memory_closing.rs` /
 //! `project_register_ledger_readconsistency_gap`); pc/timestamp columns
-//! are independently trace-bound by CpuChip and not subject to it.
+//! are independently trace-bound by CpuUnit and not subject to it.
 
 use crate::common;
 
@@ -31,7 +31,7 @@ use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
 use vos_pvm_prover::core::step::PvmStep;
 use vos_pvm_prover::standalone::verify_standalone;
-use vos_pvm_prover::{SegmentState, SideNote, prove};
+use vos_pvm_prover::{Run, SegmentState, prove};
 
 /// Trace a tiny Add64 program whose destination is φ[9] — the first
 /// register of the io-hash window φ[9..13].
@@ -50,10 +50,10 @@ fn from_scratch_boundary_forgery_is_rejected() {
 
     // Honest baseline: sanity-check acceptance and harvest the honest
     // boundary metadata + program commitment.
-    let mut side_note = SideNote::new(steps.clone(), code.clone(), bitmask.clone());
-    let honest = prove(&mut side_note).expect("honest prove failed");
+    let mut run = Run::new(steps.clone(), code.clone(), bitmask.clone());
+    let honest = prove(&mut run).expect("honest prove failed");
     let commitment = honest.preprocessed_commitment().unwrap();
-    vos_pvm_prover::verify(honest.clone(), &side_note).expect("honest proof must verify");
+    vos_pvm_prover::verify(honest.clone(), &run).expect("honest proof must verify");
     verify_standalone(honest.clone(), commitment).expect("honest proof must verify standalone");
     let honest_initial = honest.initial_state.clone();
     let honest_final = honest.final_state.clone();
@@ -73,7 +73,7 @@ fn from_scratch_boundary_forgery_is_rejected() {
         }),
         // The entering / exit memory-page Merkle roots are bound by
         // `boundary_binding::expected_memory_root_sum` over the honest
-        // MemoryRootBoundaryChip columns, exactly as registers/pc/timestamp are.
+        // MemoryRootBoundaryUnit columns, exactly as registers/pc/timestamp are.
         // A from-scratch prover shipping a forged root over honest columns must
         // be rejected (else memory continuity is unbound).
         ("initial memory_root", |ini, _| ini.memory_root[0] ^= 0xff),
@@ -85,13 +85,13 @@ fn from_scratch_boundary_forgery_is_rejected() {
         let mut forged_final = honest_final.clone();
         forge(&mut forged_initial, &mut forged_final);
 
-        let mut sn = SideNote::new(steps.clone(), code.clone(), bitmask.clone());
+        let mut run = Run::new(steps.clone(), code.clone(), bitmask.clone());
         let forged =
-            vos_pvm_prover::prove_with_boundary_override(&mut sn, forged_initial, forged_final)
+            vos_pvm_prover::prove_with_boundary_override(&mut run, forged_initial, forged_final)
                 .expect("the from-scratch prover completes its (lying) prove");
 
         assert!(
-            vos_pvm_prover::verify(forged.clone(), &sn).is_err(),
+            vos_pvm_prover::verify(forged.clone(), &run).is_err(),
             "verify ACCEPTED a from-scratch boundary forgery: {name}"
         );
         assert!(
@@ -106,17 +106,17 @@ fn boundary_override_with_honest_values_verifies() {
     // The forgery seam itself must not break honest proofs: overriding
     // with the TRUE boundary states is indistinguishable from `prove`.
     let (steps, code, bitmask) = traced_program();
-    let mut side_note = SideNote::new(steps.clone(), code.clone(), bitmask.clone());
-    let honest = prove(&mut side_note).expect("honest prove failed");
+    let mut run = Run::new(steps.clone(), code.clone(), bitmask.clone());
+    let honest = prove(&mut run).expect("honest prove failed");
 
-    let mut sn = SideNote::new(steps, code, bitmask);
+    let mut run = Run::new(steps, code, bitmask);
     let overridden = vos_pvm_prover::prove_with_boundary_override(
-        &mut sn,
+        &mut run,
         honest.initial_state.clone(),
         honest.final_state.clone(),
     )
     .expect("override prove failed");
-    vos_pvm_prover::verify(overridden.clone(), &sn).expect("honest-values override must verify");
+    vos_pvm_prover::verify(overridden.clone(), &run).expect("honest-values override must verify");
     verify_standalone(overridden, honest.preprocessed_commitment().unwrap())
         .expect("honest-values override must verify standalone");
 }

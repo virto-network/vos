@@ -47,7 +47,7 @@ use vos_pvm_recursion::{Context, NoValue};
 
 use crate::common::{assert_transcript_is, print_rows};
 use common::kernel::{blob, entry};
-use vos_pvm_prover_testkit::every_chip::prove_every_chip;
+use vos_pvm_prover_testkit::every_unit::prove_every_unit;
 
 /// The run's segments, their leaves, the program and the fold circuit.
 struct Run {
@@ -80,15 +80,12 @@ impl Run {
     fn new() -> Self {
         let blob = blob();
         let trace = trace_kernel(&blob, &[], 1_000).expect("halts");
-        assert_eq!(trace.side_note.steps.len(), 6);
+        assert_eq!(trace.run.steps.len(), 6);
         let entry = entry(&blob);
         let segments: Vec<Proof> = CUTS
             .iter()
             .map(|&(a, b)| {
-                prove_every_chip(
-                    || SegmentCursor::new(&trace.side_note).side_note(a, b),
-                    &SEGMENT,
-                )
+                prove_every_unit(|| SegmentCursor::new(&trace.run).window(a, b), &SEGMENT)
             })
             .collect();
         let leaves: Vec<LeafCircuit> = segments

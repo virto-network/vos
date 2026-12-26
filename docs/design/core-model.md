@@ -58,7 +58,7 @@ JAM.
 | Workflow | A durable orchestration without shared state; the only code that suspends across refines. |
 | Step | A handler with its synchronous call tree, or a workflow's part between two suspension points. Atomic. |
 | Work result | Refine's output for a batch; what the agent's log orders. |
-| Precompile | A pure memory transform (a hash compression) a guest invokes with `ecalli`, served natively and proven by one of the prover's AIR chips. |
+| Precompile | A pure memory transform (a hash compression) a guest invokes with `ecalli`, served natively and proven by one of the prover's AIR units. |
 | Origin | Who a logged input acts for (`Principal`, §8.6). |
 
 ## 5. Trust model
@@ -610,7 +610,7 @@ batch switches to it.
   call that bypasses the agent. It leaves every register unchanged, so
   `WHAT` in φ[7] only comes from a host that does not know the id; on JAM
   the guest then computes in software.
-- The prover attaches each call to its AIR chip in the same slice; the
+- The prover attaches each call to its AIR unit in the same slice; the
   STARK alone rejects a tampered call input (`precompile_tamper`).
 - **Gas:** results are identical only for runs that complete (a hash is
   about 66 steps on VOS, 4,760 in software on JAM). VOS prices a BLAKE2b

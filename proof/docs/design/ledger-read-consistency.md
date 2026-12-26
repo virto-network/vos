@@ -1,6 +1,6 @@
 # Ledger read-consistency (registers and RAM)
 
-`RegisterMemoryChip` and `MemoryChip` enforce read-after-write against a
+`RegisterMemoryUnit` and `MemoryUnit` enforce read-after-write against a
 from-scratch prover: each read's value is bound across rows to the previous
 same-key row's value, the ledger is sorted, and `is_write` is in the logup
 tuple. This is the column-to-trace half of the boundary binding: without
@@ -46,7 +46,7 @@ reads.
 
 The ordering delta is decomposed into 28 boolean bits (`OrderBits`,
 `Σ bits·2^i = delta`): no lookup, so the ledger counts nothing in the
-shared range table and fills with the chips that only read the counts
+shared range table and fills with the units that only read the counts
 (`Fill::Reading`).
 
 ```
@@ -70,7 +70,7 @@ order_delta = both_real · order_val                    # 28-bit decomposition
   of `IsSameAddrNext`, `AdvLoH` (high halves equal, low increasing) and
   `AdvHiH` (high increasing) holds on a real-to-real transition, each
   half's difference in the same decomposition.
-- **Degree:** these chips keep `LOG_CONSTRAINT_DEGREE_BOUND` at 1, so the
+- **Degree:** these units keep `LOG_CONSTRAINT_DEGREE_BOUND` at 1, so the
   products are flattened through helper columns to degree ≤ 2 (registers:
   `BothRealH`, `OrderValH`).
 - **Padding:** the trace always has at least one padding row, so the cyclic
@@ -82,8 +82,8 @@ order_delta = both_real · order_val                    # 28-bit decomposition
 The register tuple is `(reg, value[8], ts[8], is_write)`, as RAM's carries
 `is_write`, so the balance binds it. Every emitter pushes it: the CPU (0
 for its operand reads, 1 for the result write),
-`RegisterMemoryBoundaryChip` (1, the ts = 0 writes),
-`RegisterMemoryClosingChip` (0, the closing reads), the ledger's `IsWrite`
+`RegisterMemoryBoundaryUnit` (1, the ts = 0 writes),
+`RegisterMemoryClosingUnit` (0, the closing reads), the ledger's `IsWrite`
 column, and `boundary_binding::expected_register_file_sum`.
 
 ## (D) One access a row, one chain a key
@@ -96,6 +96,6 @@ row could form a second, unordered chain for a key whose first row took a
 free `PrevValue`. A register's chain of same-register rows starts at its
 `ts = 0` write (`ChainStartH`: a row with no same-register real
 predecessor is a write at ts 0), and a register has exactly one, from the
-boundary chip. Memory's address groups follow the same rule: each starts
+boundary unit. Memory's address groups follow the same rule: each starts
 at its page's ts = 0 write and ends at its closing read
 (`memory-merkle-binding.md` §2).

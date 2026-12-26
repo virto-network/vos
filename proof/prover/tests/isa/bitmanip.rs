@@ -1,6 +1,6 @@
 #![cfg(feature = "prover")]
 
-//! BitManip TwoReg ops — positive + negative tests for the CpuChip
+//! BitManip TwoReg ops — positive + negative tests for the CpuUnit
 //! constraints.  Helpers live in `vos-pvm-prover-testkit`.
 
 use crate::common;
@@ -154,8 +154,8 @@ fn sign_extend_16_forged_byte_1_rejected() {
 }
 
 // ── Program-identity authentication ────────────────────────────────────────
-// CpuChip's per-step instruction tuple (pc, opcode, skip_len, reg_a, reg_b,
-// reg_d, imm) flows through ProgramMemoryChip.  Forging any field —
+// CpuUnit's per-step instruction tuple (pc, opcode, skip_len, reg_a, reg_b,
+// reg_d, imm) flows through ProgramMemoryUnit.  Forging any field —
 // the prover lying about which instruction ran — breaks the lookup.
 
 use vos_pvm_prover::core::step::PvmStep;

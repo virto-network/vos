@@ -2,9 +2,7 @@
 
 use super::*;
 use crate::format::SEGMENT;
-use crate::framework_access::{
-    AllLookupElements, boundary_relation_challenges, draw_all_lookup_elements,
-};
+use crate::framework_access::{Relations, boundary_relation_challenges, draw_all_relations};
 use crate::poseidon2::Poseidon2M31Channel;
 use stwo::core::channel::Channel;
 use stwo::core::fields::m31::{BaseField, P};
@@ -28,8 +26,8 @@ fn challenges(
 ) -> [(SecureField, SecureField); 3] {
     let channel = &mut Poseidon2M31Channel::default();
     mix_boundary_states(channel, initial, final_state);
-    let mut lookups = AllLookupElements::default();
-    draw_all_lookup_elements(&mut lookups, channel, u32::MAX);
+    let mut lookups = Relations::default();
+    draw_all_relations(&mut lookups, channel, u32::MAX);
     boundary_relation_challenges(&lookups)
 }
 
@@ -65,10 +63,10 @@ fn boundary_states_apart_by_p_in_a_word_draw_different_challenges() {
     }
 }
 
-/// The lossless run absorbs the boundary chips' bytes: 296 of them, the
+/// The lossless run absorbs the boundary units' bytes: 296 of them, the
 /// registers first, every one below 256.
 #[test]
-fn the_boundary_run_is_the_chips_bytes() {
+fn the_boundary_run_is_the_units_bytes() {
     let bytes = crate::boundary_binding::boundary_state_bytes(&state(0x0102), &state(3));
     assert_eq!(bytes.len(), 296);
     assert_eq!(&bytes[24..32], &0x0102u64.to_le_bytes());

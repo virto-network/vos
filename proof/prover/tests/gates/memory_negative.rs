@@ -1,6 +1,6 @@
 #![cfg(feature = "prover")]
 
-//! Negative-test corpus for CpuChip's memory constraints + MemoryChip
+//! Negative-test corpus for CpuUnit's memory constraints + MemoryUnit
 //! ledger consistency.
 //!
 //! Each test crafts an honest store/load trace, mutates a memory-related
@@ -18,7 +18,7 @@ use vos_pvm::interpreter::Interpreter;
 
 use vos_pvm_prover::core::step::PvmStep;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::{SideNote, prove};
+use vos_pvm_prover::{Run, prove};
 
 /// Build a Store-then-Load program: store regs[0]'s low byte at addr=regs[1],
 /// then load that byte into regs[2].  Trap follows.
@@ -219,10 +219,10 @@ fn forged_completed_standard_low_zone_access_is_rejected_by_air() {
         }
     }
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
-    assert!(prove(&mut side_note).is_err());
+    let mut run = Run::new(steps, code, bitmask);
+    assert!(prove(&mut run).is_err());
     assert!(
-        side_note.memory_pages.is_some(),
+        run.memory_pages.is_some(),
         "the low-zone forgery must reach and fail the proof constraints, not only host prevalidation"
     );
 }
@@ -265,9 +265,9 @@ fn load_u64_forged_address_rejected() {
 }
 
 // ── is_write discriminator forge tests ────────────────────────────────────
-// CpuChip emits the MemoryAccess lookup tuple (addr, value, ts, is_write)
+// CpuUnit emits the MemoryAccess lookup tuple (addr, value, ts, is_write)
 // with `is_write = is_store_col`.  IsStore is itself pinned to the
-// canonical opcode via ProgramMemoryChip.  These tests give explicit
+// canonical opcode via ProgramMemoryUnit.  These tests give explicit
 // forge-and-reject coverage for the is_write lookup field, rather than
 // inferring its soundness from IsStore being opcode-pinned + ledger
 // balance.
@@ -276,8 +276,8 @@ fn load_u64_forged_address_rejected() {
 #[should_panic(expected = "failed")]
 fn store_drops_mem_write_rejected() {
     // Honest StoreIndU8 emits a MemoryAccess producer with is_write=1.
-    // Forging step.mem_write = None makes the MemoryChip ledger skip
-    // the entry, leaving the CpuChip producer unmatched → lookup
+    // Forging step.mem_write = None makes the MemoryUnit ledger skip
+    // the entry, leaving the CpuUnit producer unmatched → lookup
     // imbalance → ConstraintsNotSatisfied.
     let (code, bitmask, mut steps) = trace_store_load(0x42, 0x1000);
     steps[0].mem_write = None;
@@ -287,9 +287,9 @@ fn store_drops_mem_write_rejected() {
 #[test]
 #[should_panic(expected = "failed")]
 fn load_injects_mem_write_rejected() {
-    // Forge step.mem_write on a Load row.  CpuChip on this row emits
+    // Forge step.mem_write on a Load row.  CpuUnit on this row emits
     // is_write=0 (since IsStore=0 from the canonical Load decoding),
-    // but the injected MemoryChip entry has is_write=1 → ledger
+    // but the injected MemoryUnit entry has is_write=1 → ledger
     // imbalance.
     let (code, bitmask, mut steps) = trace_store_load(0x42, 0x1000);
     // steps[1] is the LoadIndU8.  Inject a phantom write at the load's
@@ -326,10 +326,10 @@ fn faulting_memory_step_is_rejected_before_proof_construction() {
     let steps = tracing.into_trace();
     assert!(steps[0].mem_read.is_none());
 
-    let mut side_note = SideNote::new(steps, code, bitmask).with_memory(initial_memory);
-    assert!(prove(&mut side_note).is_err());
+    let mut run = Run::new(steps, code, bitmask).with_memory(initial_memory);
+    assert!(prove(&mut run).is_err());
     assert!(
-        side_note.memory_pages.is_none(),
+        run.memory_pages.is_none(),
         "fault trace must fail before page-boundary witness construction"
     );
 }
@@ -340,10 +340,10 @@ fn wrapped_wide_mem_access_is_rejected_before_proof_construction() {
         trace_store_load_u64(0x8877_6655_4433_2211, 2 * vos_pvm::PVM_ZONE_SIZE);
     steps[0].mem_write.as_mut().expect("store access").address = u32::MAX - 3;
 
-    let mut side_note = SideNote::new(steps, code, bitmask).with_memory(vec![0u8; 4 * 1024 * 1024]);
-    assert!(prove(&mut side_note).is_err());
+    let mut run = Run::new(steps, code, bitmask).with_memory(vec![0u8; 4 * 1024 * 1024]);
+    assert!(prove(&mut run).is_err());
     assert!(
-        side_note.memory_pages.is_none(),
+        run.memory_pages.is_none(),
         "wrapped access must fail before page-boundary witness construction"
     );
 }

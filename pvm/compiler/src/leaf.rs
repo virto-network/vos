@@ -5,11 +5,11 @@
 //! **A bound, without building the circuit.** The leaf is the in-AIR
 //! verifier of a segment of the class (`vos_pvm_recursion::verifier`) plus its own
 //! work, and its rows follow from the shape by the verifier's structure:
-//! - **the chips' AIR** ([`CHIPS`], [`RELATIONS`]): each chip's preprocessed
+//! - **the units' AIR** ([`UNITS`], [`RELATIONS`]): each unit's preprocessed
 //!   columns, its main and interaction columns as runs of masks, the
 //!   relations it draws, and its compiled OODS gates and constraints, none
 //!   of which depend on its log size;
-//! - **the shape's heights:** the lifting height `L`, the largest chip's
+//! - **the shape's heights:** the lifting height `L`, the largest unit's
 //!   log size plus the blowup's 2, and FRI's `L − 2` layers;
 //! - **DEEP's plan,** as the circuit lays it: each column's samples, their
 //!   points (the circle group's elements as indices modulo 2^31), and the
@@ -28,7 +28,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-use vos_abi::records::{SEGMENT_CHIPS, Shape};
+use vos_abi::records::{SEGMENT_UNITS, Shape};
 
 /// A column's mask: the rows its constraints read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,9 +41,9 @@ pub enum Mask {
     Previous,
 }
 
-/// A chip of the segment AIR, as its leaf reads it.
+/// A unit of the segment AIR, as its leaf reads it.
 #[derive(Clone, Copy, Debug)]
-pub struct Chip {
+pub struct Unit {
     /// Its preprocessed columns, at its log size.
     pub preprocessed: u16,
     /// Its main columns, as runs of one mask, in its order.
@@ -111,10 +111,10 @@ pub const RELATIONS: [(&str, u32); 21] = [
     ("MerkleNode", 66),
 ];
 
-/// The segment AIR's chips, in its order (`vos_abi::records::segment_chip`).
-pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
+/// The segment AIR's units, in its order (`vos_abi::records::segment_unit`).
+pub const UNITS: [Unit; SEGMENT_UNITS] = [
     // CPU
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[(Current, 56), (Next, 1), (Current, 520)],
         interaction: &[(Current, 196), (Previous, 4)],
@@ -123,7 +123,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 823,
     },
     // BLAKE2B
-    Chip {
+    Unit {
         preprocessed: 44,
         main: &[
             (Current, 168),
@@ -142,7 +142,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 2043,
     },
     // POSEIDON2
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[(Current, 527)],
         interaction: &[(Current, 528), (Previous, 4)],
@@ -151,7 +151,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 556,
     },
     // BLAKE2B_BOUNDARY
-    Chip {
+    Unit {
         preprocessed: 43,
         main: &[
             (Current, 168),
@@ -168,7 +168,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 1022,
     },
     // MEMORY
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[
             (Next, 4),
@@ -188,7 +188,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 66,
     },
     // MEMORY_PAGE
-    Chip {
+    Unit {
         preprocessed: 21,
         main: &[
             (Current, 256),
@@ -203,7 +203,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 488,
     },
     // MEMORY_MERKLE
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[(Current, 268)],
         interaction: &[(Current, 8), (Previous, 4)],
@@ -212,7 +212,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 80,
     },
     // MEMORY_ROOT_BOUNDARY
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[(Current, 65)],
         interaction: &[(Previous, 4)],
@@ -221,7 +221,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 2,
     },
     // REGISTER_MEMORY
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[
             (Next, 1),
@@ -237,7 +237,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 64,
     },
     // REGISTER_MEMORY_BOUNDARY
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[(Current, 10)],
         interaction: &[(Previous, 4)],
@@ -246,7 +246,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 2,
     },
     // REGISTER_MEMORY_CLOSING
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[(Current, 18)],
         interaction: &[(Previous, 4)],
@@ -255,7 +255,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 2,
     },
     // PROGRAM_BOUNDARY
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[(Current, 25)],
         interaction: &[(Previous, 4)],
@@ -264,7 +264,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 2,
     },
     // PROGRAM_MEMORY
-    Chip {
+    Unit {
         preprocessed: 38,
         main: &[(Current, 1)],
         interaction: &[(Previous, 4)],
@@ -273,7 +273,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 2,
     },
     // JUMP_TABLE
-    Chip {
+    Unit {
         preprocessed: 9,
         main: &[(Current, 1)],
         interaction: &[(Previous, 4)],
@@ -282,7 +282,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 2,
     },
     // WITNESS_INPUT
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[
             (Next, 2),
@@ -298,7 +298,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 31,
     },
     // RANGE_MULTIPLICITY_256
-    Chip {
+    Unit {
         preprocessed: 1,
         main: &[(Current, 1)],
         interaction: &[(Previous, 4)],
@@ -307,7 +307,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 1,
     },
     // BITWISE_LOOKUP
-    Chip {
+    Unit {
         preprocessed: 3,
         main: &[(Current, 1)],
         interaction: &[(Previous, 4)],
@@ -316,7 +316,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 1,
     },
     // POWER_OF_TWO
-    Chip {
+    Unit {
         preprocessed: 9,
         main: &[(Current, 1)],
         interaction: &[(Previous, 4)],
@@ -325,7 +325,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 1,
     },
     // POPCOUNT
-    Chip {
+    Unit {
         preprocessed: 2,
         main: &[(Current, 1)],
         interaction: &[(Previous, 4)],
@@ -334,7 +334,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 1,
     },
     // BITCOUNT
-    Chip {
+    Unit {
         preprocessed: 3,
         main: &[(Current, 1)],
         interaction: &[(Previous, 4)],
@@ -343,7 +343,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 1,
     },
     // BYTE_TO_BITS
-    Chip {
+    Unit {
         preprocessed: 9,
         main: &[(Current, 1)],
         interaction: &[(Previous, 4)],
@@ -352,7 +352,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 1,
     },
     // MUL
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[(Current, 165)],
         interaction: &[(Current, 128), (Previous, 4)],
@@ -361,7 +361,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 200,
     },
     // BITWISE
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[(Current, 63)],
         interaction: &[(Current, 32), (Previous, 4)],
@@ -370,7 +370,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 66,
     },
     // COMPARE
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[(Current, 34)],
         interaction: &[(Current, 16), (Previous, 4)],
@@ -379,7 +379,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 24,
     },
     // DIVREM
-    Chip {
+    Unit {
         preprocessed: 0,
         main: &[(Current, 213)],
         interaction: &[(Current, 192), (Previous, 4)],
@@ -388,7 +388,7 @@ pub const CHIPS: [Chip; SEGMENT_CHIPS] = [
         constraints: 279,
     },
     // BITWISE_AND_BYTE
-    Chip {
+    Unit {
         preprocessed: 3,
         main: &[(Current, 1)],
         interaction: &[(Previous, 4)],
@@ -417,7 +417,7 @@ pub const FINALIZE: usize = 512;
 /// initial timestamp's and the exit pc's range checks, the outputs.
 const LEAF_WORK: [usize; 2] = [2 * 19 + 7, 85 + 448 + 12 * 13 + 2];
 
-/// The boundary chips' public logup terms over the boundary states.
+/// The boundary units' public logup terms over the boundary states.
 const BOUNDARY_TERMS: usize = 644;
 
 /// The `qm31` rows of a query's domain point (the recursion's
@@ -473,7 +473,7 @@ fn generator(log_size: u32) -> u64 {
 }
 
 /// A column's samples' points, in the order the proof samples them: a mask
-/// offset is a step of the lifted trace's domain, of the largest chip's log
+/// offset is a step of the lifted trace's domain, of the largest unit's log
 /// size, `lifting − 2`; two offsets take the periodicity sample first, at
 /// the second offset's point plus the column's period, the lifting step
 /// doubled its log size times.
@@ -690,7 +690,7 @@ pub struct Terms {
     pub deep_once: [usize; 3],
     /// The compiled constraints and the composition check.
     pub oods: [usize; 3],
-    /// The logup sums and the boundary chips' public terms.
+    /// The logup sums and the boundary units' public terms.
     pub logup: [usize; 3],
     /// The header and the preprocessed root against the shape's.
     pub shape: [usize; 3],
@@ -725,24 +725,24 @@ impl Terms {
     }
 }
 
-/// The terms of the leaf of a segment over `chips` at `log_sizes` (chip
-/// `i`'s log size, 0 for a chip outside the shape).
+/// The terms of the leaf of a segment over `units` at `log_sizes` (unit
+/// `i`'s log size, 0 for a unit outside the shape).
 ///
 /// # Panics
-/// When `chips` names no chip, a chip outside the segment AIR, or a chip
+/// When `units` names no unit, a unit outside the segment AIR, or a unit
 /// with no log size. `derive` calls it on shapes it built itself; a caller
 /// holding a shape from elsewhere checks those first.
-pub fn leaf_terms(chips: u32, log_sizes: &[u8; SEGMENT_CHIPS]) -> Terms {
-    assert_eq!(chips >> SEGMENT_CHIPS, 0, "chips of the segment AIR");
-    let active: Vec<(usize, u32)> = (0..SEGMENT_CHIPS)
-        .filter(|&chip| chips & 1 << chip != 0)
-        .map(|chip| {
-            assert_ne!(log_sizes[chip], 0, "a log size a chip");
-            (chip, u32::from(log_sizes[chip]))
+pub fn leaf_terms(units: u32, log_sizes: &[u8; SEGMENT_UNITS]) -> Terms {
+    assert_eq!(units >> SEGMENT_UNITS, 0, "units of the segment AIR");
+    let active: Vec<(usize, u32)> = (0..SEGMENT_UNITS)
+        .filter(|&unit| units & 1 << unit != 0)
+        .map(|unit| {
+            assert_ne!(log_sizes[unit], 0, "a log size a unit");
+            (unit, u32::from(log_sizes[unit]))
         })
         .collect();
     let n = active.len();
-    let max_log = active.iter().map(|&(_, log)| log).max().expect("a chip");
+    let max_log = active.iter().map(|&(_, log)| log).max().expect("a unit");
     let lifting = max_log + LOG_BLOWUP;
     let fri_layers = max_log as usize;
 
@@ -757,8 +757,8 @@ pub fn leaf_terms(chips: u32, log_sizes: &[u8; SEGMENT_CHIPS]) -> Terms {
             .collect()
     };
     let mut trees: [Vec<Column>; 4] = Default::default();
-    for &(chip, log) in &active {
-        let air = &CHIPS[chip];
+    for &(unit, log) in &active {
+        let air = &UNITS[unit];
         trees[0].extend(expand(&[(Current, air.preprocessed)], log));
         trees[1].extend(expand(air.main, log));
         trees[2].extend(expand(air.interaction, log));
@@ -771,7 +771,7 @@ pub fn leaf_terms(chips: u32, log_sizes: &[u8; SEGMENT_CHIPS]) -> Terms {
         .sum();
     let relations = active
         .iter()
-        .fold(0u32, |drawn, &(chip, _)| drawn | CHIPS[chip].relations);
+        .fold(0u32, |drawn, &(unit, _)| drawn | UNITS[unit].relations);
     let preprocessed_height = trees[0]
         .iter()
         .map(|column| column.log_size)
@@ -794,10 +794,10 @@ pub fn leaf_terms(chips: u32, log_sizes: &[u8; SEGMENT_CHIPS]) -> Terms {
         + DEEP_COEFFICIENT
         + 2 * fri_layers
         + LAST_LAYER;
-    let sum = |field: fn(&Chip) -> u32| -> usize {
+    let sum = |field: fn(&Unit) -> u32| -> usize {
         active
             .iter()
-            .map(|&(chip, _)| field(&CHIPS[chip]) as usize)
+            .map(|&(unit, _)| field(&UNITS[unit]) as usize)
             .sum()
     };
     let powers: usize = RELATIONS
@@ -817,7 +817,7 @@ pub fn leaf_terms(chips: u32, log_sizes: &[u8; SEGMENT_CHIPS]) -> Terms {
         deep_once: [0, deep.once, 0],
         oods: [
             0,
-            sum(|chip| chip.gates) + powers + sum(|chip| chip.constraints) - 1
+            sum(|unit| unit.gates) + powers + sum(|unit| unit.constraints) - 1
                 + 2 * (max_log as usize - 1)
                 + OODS_ROWS,
             0,
@@ -832,19 +832,19 @@ pub fn leaf_terms(chips: u32, log_sizes: &[u8; SEGMENT_CHIPS]) -> Terms {
     }
 }
 
-/// The rows of the leaf of a segment over `chips` at `log_sizes`: `p2`,
+/// The rows of the leaf of a segment over `units` at `log_sizes`: `p2`,
 /// `qm31`, `h8`, at least the leaf circuit's once finalized.
 ///
 /// # Panics
 /// As [`leaf_terms`].
-pub fn leaf_rows(chips: u32, log_sizes: &[u8; SEGMENT_CHIPS]) -> [usize; 3] {
-    let [p2, qm31, h8] = leaf_terms(chips, log_sizes).rows();
+pub fn leaf_rows(units: u32, log_sizes: &[u8; SEGMENT_UNITS]) -> [usize; 3] {
+    let [p2, qm31, h8] = leaf_terms(units, log_sizes).rows();
     [p2, qm31 + FINALIZE, h8]
 }
 
 /// [`leaf_rows`] of each class asked for, each computed once.
 #[derive(Default)]
-pub(crate) struct LeafRows(BTreeMap<(u32, [u8; SEGMENT_CHIPS]), [usize; 3]>);
+pub(crate) struct LeafRows(BTreeMap<(u32, [u8; SEGMENT_UNITS]), [usize; 3]>);
 
 impl LeafRows {
     /// Each class of `shape` whose leaf would not fit the padded shape,
@@ -857,8 +857,8 @@ impl LeafRows {
             .map(|(class, sizes)| {
                 let rows = *self
                     .0
-                    .entry((shape.chips, sizes.log_sizes))
-                    .or_insert_with(|| leaf_rows(shape.chips, &sizes.log_sizes));
+                    .entry((shape.units, sizes.log_sizes))
+                    .or_insert_with(|| leaf_rows(shape.units, &sizes.log_sizes));
                 (class, rows)
             })
             .filter(|(_, rows)| rows.iter().zip(PADDED).any(|(&rows, padded)| rows > padded))
@@ -880,7 +880,7 @@ mod tests {
         ];
         Shape {
             policy: crate::shape::POLICY,
-            chips: 0x02f3_fffb,
+            units: 0x02f3_fffb,
             classes: vec![SegmentClass {
                 log_steps: 15,
                 pages: 8,
@@ -894,7 +894,7 @@ mod tests {
     #[test]
     fn the_window_kernels_leaf_is_counted() {
         let shape = window();
-        let terms = leaf_terms(shape.chips, &shape.classes[0].log_sizes);
+        let terms = leaf_terms(shape.units, &shape.classes[0].log_sizes);
         assert_eq!(
             (terms.points, terms.blocks, terms.singles),
             (16, 1_101, 784)
@@ -905,13 +905,13 @@ mod tests {
         assert_eq!(terms.deep_once[1], 19_675);
         assert_eq!(terms.rows(), [55_500, 100_176, 44_040]);
         assert_eq!(
-            leaf_rows(shape.chips, &shape.classes[0].log_sizes),
+            leaf_rows(shape.units, &shape.classes[0].log_sizes),
             [55_500, 100_176 + FINALIZE, 44_040]
         );
         assert!(LeafRows::default().oversized(&shape).is_empty());
     }
 
-    /// A class whose every chip has one log size is refused, named with its
+    /// A class whose every unit has one log size is refused, named with its
     /// rows: every column is at the lifting height, where a column's
     /// periodicity sample falls on its second sample's point, so no
     /// two-sample column is in a clean block and DEEP takes their samples
@@ -922,10 +922,10 @@ mod tests {
         let mut flat = shape.classes[0];
         flat.log_sizes = flat.log_sizes.map(|size| if size == 0 { 0 } else { 12 });
         shape.classes.push(flat);
-        let rows = leaf_rows(shape.chips, &flat.log_sizes);
+        let rows = leaf_rows(shape.units, &flat.log_sizes);
         assert!(rows[1] > PADDED[1], "{rows:?}");
         assert_eq!(LeafRows::default().oversized(&shape), vec![(1, rows)]);
-        let terms = leaf_terms(shape.chips, &flat.log_sizes);
+        let terms = leaf_terms(shape.units, &flat.log_sizes);
         assert!(terms.singles > 2 * 784, "{} single samples", terms.singles);
     }
 }

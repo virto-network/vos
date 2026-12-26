@@ -10,7 +10,7 @@
 //!
 //! The refine host serves the outer machine's precompiles in place, inside
 //! the current machine slice, and reports each call so a proof tracer can
-//! attach the matching chip rows. An inner machine's precompile call exits
+//! attach the matching unit rows. An inner machine's precompile call exits
 //! to the outer machine as a host call, on every host: the agent serves it
 //! at the same price, natively through its own call here or in software on
 //! JAM, and writes its output through the agent's tracked writes.

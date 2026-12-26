@@ -4,7 +4,7 @@ use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use crate::core::step::TraceStep;
-use crate::side_note::SideNote;
+use crate::run::Run;
 
 use crate::core::tracing::{Blake2bMemOp, Poseidon2Op};
 
@@ -12,7 +12,7 @@ use crate::core::tracing::{Blake2bMemOp, Poseidon2Op};
 /// holding BOTH budgets — at most `max_steps` steps AND at most
 /// `max_pages` distinct touched memory pages. Distinct pages size the
 /// entering/exiting page-Merkle multiproof and with it
-/// `Blake2bBoundaryChip`'s row count — the widest chip in the AIR — so
+/// `Blake2bBoundaryUnit`'s row count — the widest unit in the AIR — so
 /// step-only windowing leaves every window padded to the chain's worst
 /// window (canonical forcing) no matter how small `max_steps` gets.
 /// Budgeted cuts give memory-dense stretches short windows and
@@ -31,7 +31,7 @@ use crate::core::tracing::{Blake2bMemOp, Poseidon2Op};
 ///
 /// Panics if either budget is zero.
 pub fn segment_bounds_budgeted<S: TraceStep>(
-    full: &SideNote<S>,
+    full: &Run<S>,
     max_steps: usize,
     max_pages: usize,
 ) -> Vec<(usize, usize)> {

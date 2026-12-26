@@ -1,10 +1,10 @@
 #![cfg(feature = "debug-internals")]
 
-//! GATE test for the CpuChip step-timestamp chaining soundness fix.
+//! GATE test for the CpuUnit step-timestamp chaining soundness fix.
 //!
 //! The program-execution lookup sequences steps by a multiset permutation
 //! over `(timestamp, pc) → (next_timestamp, next_pc)` pairs anchored by the
-//! ProgramBoundaryChip's `(initial_ts, initial_pc)` / `(final_ts, final_pc)`.
+//! ProgramBoundaryUnit's `(initial_ts, initial_pc)` / `(final_ts, final_pc)`.
 //! Without binding `NextTimestamp = Timestamp + 1`, that permutation also
 //! balances disjoint timestamp cycles (e.g. two rows producing/consuming each
 //! other at attacker-chosen timestamps), so a forged step can emit a
@@ -12,9 +12,9 @@
 //! notably `ts = 0` or `ts = closing_ts`, which the memory-root boundary
 //! binding reserves for its boundary writes / closing reads.
 //!
-//! This builds an HONEST CpuChip trace, then tampers a single real row's
+//! This builds an HONEST CpuUnit trace, then tampers a single real row's
 //! `NextTimestamp` low byte (bypassing the honest filler, exactly what a
-//! from-scratch prover does) and asserts the chip's AIR constraints REJECT
+//! from-scratch prover does) and asserts the unit's AIR constraints REJECT
 //! it.  RED before the `NextTimestamp = Timestamp + 1` carry-chain constraint
 //! landed; GREEN after.
 //!
@@ -26,16 +26,16 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
-use vos_pvm_prover::chips::CpuChip;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::core::step::NUM_REGS;
 use vos_pvm_prover::core::tracing::TracingPvm;
+use vos_pvm_prover::units::CpuUnit;
 
 use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
 
 /// Two Add64 steps then Trap: timestamps 1, 2, 3 — a clean chained ts run.
-fn side_note() -> SideNote {
+fn run() -> Run {
     use vos_pvm_prover::core::step::PvmStep;
     let mut regs = [0u64; PVM_REGISTER_COUNT];
     regs[0] = 5;
@@ -62,31 +62,31 @@ fn side_note() -> SideNote {
     assert_eq!(tr.run(), vos_pvm::ExitReason::Panic);
     let steps: Vec<PvmStep> = tr.into_trace();
 
-    let mut sn = SideNote::new(steps, code, bitmask);
-    sn.closing_chip_active = true;
-    let first = &sn.steps[0];
-    let last = &sn.steps[sn.steps.len() - 1];
+    let mut run = Run::new(steps, code, bitmask);
+    run.closing_unit_active = true;
+    let first = &run.steps[0];
+    let last = &run.steps[run.steps.len() - 1];
     for i in 0..NUM_REGS {
-        sn.initial_regs[i] = first.regs_before[i];
-        sn.final_regs[i] = last.regs_after[i];
+        run.initial_regs[i] = first.regs_before[i];
+        run.final_regs[i] = last.regs_after[i];
     }
-    sn
+    run
 }
 
 #[test]
 fn forged_next_timestamp_is_rejected() {
-    use vos_pvm_prover::chips::cpu::Column;
+    use vos_pvm_prover::units::cpu::Column;
 
-    let sn = side_note();
-    let chip = CpuChip;
-    let mut trace = traced(&chip, &sn);
+    let run = run();
+    let unit = CpuUnit;
+    let mut trace = traced(&unit, &run);
 
     let timestamp = Column::Timestamp.offset();
     let next_ts = Column::NextTimestamp.offset();
     let is_padding = Column::IsPadding.offset();
 
-    // Control: the honest trace satisfies every CpuChip constraint.
-    check_chip(&chip, &trace).expect("honest CpuChip trace must satisfy all constraints");
+    // Control: the honest trace satisfies every CpuUnit constraint.
+    check_unit(&unit, &trace).expect("honest CpuUnit trace must satisfy all constraints");
 
     // Locate the first real step (Timestamp low byte = 1, not padding).
     let step0 = find_row(&trace, |at| {
@@ -104,11 +104,11 @@ fn forged_next_timestamp_is_rejected() {
     // `NextTimestamp = Timestamp + 1` constraint must reject.
     trace.original_trace[next_ts].as_mut_slice()[step0] = BaseField::from(1u32);
 
-    let res = check_chip(&chip, &trace);
+    let res = check_unit(&unit, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a step whose NextTimestamp was forged to equal its own \
          Timestamp (enabling a balanced ts cycle outside [initial_ts, final_ts)) \
-         was ACCEPTED by CpuChip — step timestamps are not chained."
+         was ACCEPTED by CpuUnit — step timestamps are not chained."
     );
 }

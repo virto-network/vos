@@ -1,4 +1,4 @@
-//! A synthetic component: what the chips do not exercise.
+//! A synthetic component: what the units do not exercise.
 
 use super::*;
 

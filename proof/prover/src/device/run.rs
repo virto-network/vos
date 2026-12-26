@@ -14,10 +14,10 @@ pub struct TouchedWord {
 
 /// A device run's boundary: its layout and the words it touches a byte of,
 /// in address order; what the word ledger, its boundary
-/// chip ([`DeviceWordMemoryChip`]) and the data table take in place of the
+/// unit ([`DeviceWordMemoryUnit`]) and the data table take in place of the
 /// page boundary.
 ///
-/// [`DeviceWordMemoryChip`]: crate::chips::DeviceWordMemoryChip
+/// [`DeviceWordMemoryUnit`]: crate::units::DeviceWordMemoryUnit
 #[derive(Clone, Debug)]
 pub struct DeviceRun {
     pub layout: DeviceLayout,
@@ -25,22 +25,22 @@ pub struct DeviceRun {
 }
 
 impl DeviceRun {
-    /// `side_note`'s run under `layout`: every word its ledger accesses a
+    /// `run` under `layout`: every word its ledger accesses a
     /// byte of, with the bytes its entering image holds there (what its
     /// first touch reads) and its last value. A run whose entering image is not the
     /// layout's where it touches (a data byte not the table's, a stack or
     /// heap byte not zero) is not the program's from its entry: its proof is
     /// refused.
-    pub fn of(side_note: &crate::side_note::SideNote, layout: DeviceLayout) -> Self {
-        let entering = |address: u32| match &side_note.sparse_initial_memory {
+    pub fn of(run: &crate::run::Run, layout: DeviceLayout) -> Self {
+        let entering = |address: u32| match &run.sparse_initial_memory {
             Some(image) => image.byte(address),
-            None => side_note
+            None => run
                 .initial_memory
                 .get(address as usize)
                 .copied()
                 .unwrap_or(0),
         };
-        let mut entries = crate::chips::memory::access_entries(side_note);
+        let mut entries = crate::units::memory::access_entries(run);
         entries.sort_by_key(|entry| (entry.address, entry.timestamp, entry.is_write));
         // Each byte the ledger accesses, its address and its last value.
         let mut touched: alloc::vec::Vec<(u32, u8)> = alloc::vec::Vec::new();

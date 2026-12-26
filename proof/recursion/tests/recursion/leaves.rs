@@ -1,7 +1,7 @@
 //! The leaves' feasibility (`recursion-air.md` §10): COMPARE's leaf, and
 //! the window kernel leaf's rows.
 //!
-//! - **COMPARE's leaf:** a chip-isolated COMPARE proof of
+//! - **COMPARE's leaf:** a unit-isolated COMPARE proof of
 //!   `format::SEGMENT`, verified natively and in a circuit, the circuit
 //!   proved and verified; its rows against the verifier cost model's
 //!   (`recursion-air.md`, the Appendix's totals) "verify COMPARE alone"; a tampered OODS
@@ -24,7 +24,7 @@ use vos_pvm_prover::pcs::Commitment;
 use vos_pvm_prover::poseidon2::P2Hash;
 use vos_pvm_prover::recursion::{RecursionData, extract_recursion_data};
 use vos_pvm_prover::{
-    Proof, SideNote, chip_idx, prove_chip_isolated_format, verify_with_explicit_components,
+    Proof, Run, prove_unit_isolated_format, unit_idx, verify_with_explicit_components,
 };
 use vos_pvm_recursion::verifier::{SegmentShape, SegmentValues, verify_segment};
 use vos_pvm_recursion::{Context, NoValue};
@@ -35,13 +35,13 @@ use vos_pvm_recursion::{Context, NoValue};
 /// commits no preprocessed column and a proof's preprocessed tree is never
 /// empty, so the table's one column is it (the shape
 /// `recursion-air.md`'s Appendix models as "verify COMPARE alone").
-const COMPARE_MASK: u32 = 1 << chip_idx::RANGE_MULTIPLICITY_256 | 1 << chip_idx::COMPARE;
+const COMPARE_MASK: u32 = 1 << unit_idx::RANGE_MULTIPLICITY_256 | 1 << unit_idx::COMPARE;
 /// The model's COMPARE at 2^12 rows; the table at its own 2^8.
 const COMPARE_FLOORS: [u32; 2] = [0, 12];
 
 /// The verifier cost model's (`recursion-air.md`, the Appendix's totals) "verify
 /// COMPARE alone" at 40 queries: the verifier's rows, without a leaf's own
-/// work (the boundary terms and digests, which a chip-isolated proof has
+/// work (the boundary terms and digests, which a unit-isolated proof has
 /// none of).
 const COMPARE_MODEL: [usize; 3] = [8_644, 10_352, 280];
 
@@ -58,28 +58,27 @@ struct Compare {
 fn compare() -> &'static Compare {
     static COMPARE: OnceLock<Compare> = OnceLock::new();
     COMPARE.get_or_init(|| {
-        let mut side_note = SideNote::new(Vec::new(), Vec::new(), Vec::new());
-        let proof =
-            prove_chip_isolated_format(&mut side_note, &SEGMENT, COMPARE_MASK, &COMPARE_FLOORS)
-                .expect("proves");
+        let mut run = Run::new(Vec::new(), Vec::new(), Vec::new());
+        let proof = prove_unit_isolated_format(&mut run, &SEGMENT, COMPARE_MASK, &COMPARE_FLOORS)
+            .expect("proves");
         assert_eq!(proof.format_version, SEGMENT.number);
         assert_eq!(proof.log_sizes, [8, 12]);
 
-        let components: Vec<_> = (0..chip_idx::COUNT)
-            .filter(|&chip| COMPARE_MASK & 1 << chip != 0)
-            .map(|chip| vos_pvm_prover::all_components()[chip])
+        let components: Vec<_> = (0..unit_idx::COUNT)
+            .filter(|&unit| COMPARE_MASK & 1 << unit != 0)
+            .map(|unit| vos_pvm_prover::all_components()[unit])
             .collect();
-        let verifier: Vec<&dyn vos_pvm_prover::harness::MachineComponent> = components
+        let verifier: Vec<&dyn vos_pvm_prover::harness::AnyUnit> = components
             .iter()
-            .map(|&c| c as &dyn vos_pvm_prover::harness::MachineComponent)
+            .map(|&c| c as &dyn vos_pvm_prover::harness::AnyUnit)
             .collect();
-        verify_with_explicit_components(proof.clone(), &side_note, &verifier, &components)
+        verify_with_explicit_components(proof.clone(), &run, &verifier, &components)
             .expect("verifies natively");
 
         let Some(Commitment::Poseidon2M31(root)) = proof.preprocessed_commitment() else {
             panic!("a Poseidon2-M31 preprocessed root")
         };
-        let shape = SegmentShape::chip_isolated(&SEGMENT, COMPARE_MASK, &proof.log_sizes, root);
+        let shape = SegmentShape::unit_isolated(&SEGMENT, COMPARE_MASK, &proof.log_sizes, root);
         let values = SegmentValues::from_proof(&shape, &proof).expect("the proof's values");
         let data = extract_recursion_data(&proof);
         Compare {
@@ -152,7 +151,7 @@ fn compares_leaf_refuses_each_tamper() {
     // COMPARE's running sum at the OODS point.
     let running_sum = {
         let component = &compare.shape.stark.layout.components[1];
-        assert_eq!(component.chip, chip_idx::COMPARE);
+        assert_eq!(component.unit, unit_idx::COMPARE);
         let column = component.interaction_columns.end - 1;
         compare.shape.stark.sample_index[2][column] + 1
     };
@@ -222,35 +221,35 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
-/// A chip-isolated shape is no segment's: a mask holding any boundary chip,
-/// one of them or all four, builds no chip-isolated shape, and the COMPARE
+/// A unit-isolated shape is no segment's: a mask holding any boundary unit,
+/// one of them or all four, builds no unit-isolated shape, and the COMPARE
 /// proof's mask builds no segment's.
 #[test]
-fn a_chip_isolated_shape_holds_no_boundary_chip() {
+fn a_unit_isolated_shape_holds_no_boundary_unit() {
     let compare = compare();
     assert!(compare.shape.boundary.is_none());
     assert_eq!(compare.shape.check(&compare.proof), Ok(()));
     let boundary = [
-        chip_idx::REGISTER_MEMORY_BOUNDARY,
-        chip_idx::REGISTER_MEMORY_CLOSING,
-        chip_idx::PROGRAM_BOUNDARY,
-        chip_idx::MEMORY_ROOT_BOUNDARY,
+        unit_idx::REGISTER_MEMORY_BOUNDARY,
+        unit_idx::REGISTER_MEMORY_CLOSING,
+        unit_idx::PROGRAM_BOUNDARY,
+        unit_idx::MEMORY_ROOT_BOUNDARY,
     ];
     let mut masks: Vec<u32> = boundary
         .iter()
-        .map(|&chip| COMPARE_MASK | 1 << chip)
+        .map(|&unit| COMPARE_MASK | 1 << unit)
         .collect();
     masks.push(COMPARE_MASK | 1 << boundary[0] | 1 << boundary[2]);
     masks.push(WINDOW_MASK);
     for mask in masks {
         let log_sizes = vec![8; mask.count_ones() as usize];
         let message = std::panic::catch_unwind(|| {
-            SegmentShape::chip_isolated(&SEGMENT, mask, &log_sizes, P2Hash::default());
+            SegmentShape::unit_isolated(&SEGMENT, mask, &log_sizes, P2Hash::default());
         })
         .expect_err("refused");
         assert_eq!(
             panic_message(message),
-            "a mask without the boundary chips",
+            "a mask without the boundary units",
             "{mask:#x}"
         );
     }
@@ -258,7 +257,7 @@ fn a_chip_isolated_shape_holds_no_boundary_chip() {
         SegmentShape::new(&SEGMENT, COMPARE_MASK, &[8, 12], P2Hash::default());
     })
     .expect_err("refused");
-    assert_eq!(panic_message(message), "the boundary chips are active");
+    assert_eq!(panic_message(message), "the boundary units are active");
 }
 
 // ── The window kernel's leaf rows ──────────────────────────────────────────
@@ -302,7 +301,7 @@ const fn term(
 /// samples, the periodicity ones among them, and the
 /// statement header and the 296 boundary bytes, which it leaves out; the
 /// PoW nonces' 16-bit limb checks, 100
-/// rows each, and the boundary chips' public terms, which the model leaves
+/// rows each, and the boundary units' public terms, which the model leaves
 /// out; the header and preprocessed root checked against the shape.
 const WINDOW_TERMS: [Term; 17] = [
     term("p2: leaf hashes, four trees", 0, true, 954, 1_004),

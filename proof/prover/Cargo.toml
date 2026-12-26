@@ -7,7 +7,7 @@ license.workspace = true
 # The gates that refuse each test-only feature in a production build
 # (`just check-no-leaks`).
 [package.metadata.vos]
-test-features = { seeded-masks = ["seeded-masks"], chip-isolated = ["seeded-masks"], debug-internals = ["debug-internals"] }
+test-features = { seeded-masks = ["seeded-masks"], unit-isolated = ["seeded-masks"], debug-internals = ["debug-internals"] }
 
 [features]
 default = ["prover", "abi"]
@@ -44,20 +44,20 @@ abi = ["dep:vos-abi"]
 # production prover surface stays clean; turn on with `--features
 # debug-internals` for `debug_assert_constraints_explicit`, the first
 # failing constraint of a trace that does not prove; and
-# `prove_chip_isolated_format`, a
-# chip's proof alone, which the recursion prover's tests measure a leaf on.
+# `prove_unit_isolated_format`, a
+# unit's proof alone, which the recursion prover's tests measure a leaf on.
 # Also the environment's debug outputs, which show a trace's rows and sizes
 # (`CPU_DUMP`, `CPU_EXPR_DUMP`, `VOS_PROOF_PROFILE`): no production build
 # enables it (`just check-no-leaks`).
-debug-internals = ["prover", "chip-isolated"]
-# The chip-isolated test seams: a proof of a chosen chip slice and its
+debug-internals = ["prover", "unit-isolated"]
+# The unit-isolated test seams: a proof of a chosen unit slice and its
 # verify (`prove_with_explicit_components`,
 # `verify_with_explicit_components`) and the trait objects to build the
-# slice with (`harness`), for the chip gates' and the recursion tests' dev
+# slice with (`harness`), for the unit gates' and the recursion tests' dev
 # edges. Their proofs carry no shape `verify_standalone` admits; no
 # production build enables it (`just check-no-leaks`).
-chip-isolated = ["prover"]
-# The masked device segment's forging seam (`masked::ChipTraces`'s
+unit-isolated = ["prover"]
+# The masked device segment's forging seam (`masked::UnitTraces`'s
 # `*_columns_mut`), for the soundness gates' forced proofs alone: no
 # production build enables it (`just check-no-leaks`).
 seeded-masks = ["prover"]
@@ -82,7 +82,7 @@ vos-pvm-precompiles = { workspace = true }
 # channel's hasher and transcript adapt.
 vos-pvm-poseidon2 = { workspace = true }
 # The masking's AIR side (variant (c)), which the masked segment
-# (`masked`) lays the chips out by.
+# (`masked`) lays the units out by.
 vos-pvm-recursion-air = { workspace = true }
 # A kernel's program id, the wrap verifier's `ProgramId`, which
 # `program_id` re-exports: one copy, the venue's.
@@ -93,8 +93,8 @@ rayon = { workspace = true, optional = true }
 [dev-dependencies]
 # The proving stack's test helpers.
 vos-pvm-prover-testkit = { workspace = true, features = ["prover"] }
-# The chip gates prove and verify chip slices alone.
-vos-pvm-prover = { path = ".", features = ["chip-isolated"] }
+# The unit gates prove and verify unit slices alone.
+vos-pvm-prover = { path = ".", features = ["unit-isolated"] }
 vos-pvm-compiler = { workspace = true }
 # The tests' heap handed back between proofs (`malloc_trim`).
 libc = "0.2"

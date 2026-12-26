@@ -1,4 +1,4 @@
-//! `Columns`, derived on the struct that declares a chip's columns in one
+//! `Columns`, derived on the struct that declares a unit's columns in one
 //! tree, a value a column, as its constraints read them at a row:
 //!
 //! ```text
@@ -27,7 +27,7 @@
 //! place in each of the field's arrays: `prefix_value_3` in a `[F; 8]`,
 //! `prefix_value_3_0` in a `[[F; 1]; 8]`, `prefix_value_0` in an `F`.
 //!
-//! A field may be another such struct, a group of columns several chips lay
+//! A field may be another such struct, a group of columns several units lay
 //! out alike: `#[columns(GroupColumn)] group: Group<F>`, whose variant holds
 //! the group's own name for a column. Marked `#[next_row]`, the columns the
 //! group reads at the next row are read there.

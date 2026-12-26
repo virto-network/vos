@@ -9,7 +9,7 @@ use stwo::prover::backend::{
 };
 
 /// The least `log_size` that covers `num_entries` real rows and is at least
-/// `LOG_N_LANES` (the SIMD pack width): every chip with a dynamically sized
+/// `LOG_N_LANES` (the SIMD pack width): every unit with a dynamically sized
 /// trace sizes it so.
 pub fn ceil_log2_at_least_lanes(num_entries: usize) -> u32 {
     num_entries

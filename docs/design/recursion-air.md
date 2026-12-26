@@ -151,9 +151,9 @@ needs 2^19 `qm31` rows instead of 2^17, 48.9M cells instead of 33.2M [model].
 ## 3. The gate compiler
 
 `proof/recursion/src/compile`, emitting into the `Context`:
-1. drive a chip's own `add_constraints` with `ExprEvaluator`
-   (`drive_chip_oods`), and `InfoEvaluator` for the mask offsets;
-2. rename the chip's local names so chips share only challenges and
+1. drive a unit's own `add_constraints` with `ExprEvaluator`
+   (`drive_unit_oods`), and `InfoEvaluator` for the mask offsets;
+2. rename the unit's local names so units share only challenges and
    constants;
 3. hash-cons every constraint into one DAG of QM31 operations, simplifying
    `x+0`, `x·1`, `x·0` and constants;
@@ -165,18 +165,18 @@ compile alike. A column read at `[0, 1]` or `[−1, 0]` is one sample wire per
 offset; per-relation challenges are wires from the relation's draw, their
 powers `size − 2` rows a relation; `finalize_logup_batched`'s constraints
 compile literally, paired or not; an inverse of a trace expression is one
-row (no chip uses one, since Stwo's `InfoEvaluator` cannot invert at the
+row (no unit uses one, since Stwo's `InfoEvaluator` cannot invert at the
 pin; a synthetic component tests it).
 
-**Measured** on the 26-chip segment AIR: 34,293 rows for the full shape plus
+**Measured** on the 26-unit segment AIR: 34,293 rows for the full shape plus
 589 `α`-power rows; BLAKE2B 12,307, BLAKE2B_BOUNDARY 5,341, MEMORY_PAGE
 4,882, POSEIDON2 4,758, CPU 2,901, the others under 1,200.
 
-**Tests on every chip** (`recursion/tests/circuit/compiler.rs`):
+**Tests on every unit** (`recursion/tests/circuit/compiler.rs`):
 (1) constraint ≡ gate at random points; (2) gate ≡ verifier, against Stwo's
 `PointEvaluator` at random points and on real proofs; (3) tamper: every
-sample a chip reads moves its combination (unread samples are pinned, and
-the segment format drops them); (4) each chip's rows pinned.
+sample a unit reads moves its combination (unread samples are pinned, and
+the segment format drops them); (4) each unit's rows pinned.
 
 ## 4. The in-AIR verifier
 
@@ -279,10 +279,10 @@ count (`proving.md` §4) with room to spare.
 
 | leaf for | inner columns | rows p2 / qm31 / h8 | padded | time, heap |
 |---|---|---|---|---|
-| COMPARE, chip-isolated [measured] | 68 | 7,732 / 10,279 / 240 | 2^13 / 2^14 / 2^8 | 0.21–0.24 s |
+| COMPARE, unit-isolated [measured] | 68 | 7,732 / 10,279 / 240 | 2^13 / 2^14 / 2^8 | 0.21–0.24 s |
 | window kernel, class 1, finalized [measured] | 8,009 | 57,700 / 102,227 / 46,000 | 2^16 / 2^17 / 2^16 | 1.5 s, 942 MiB |
 | window kernel, class 0 [measured] | 8,009 | 56,698 / 102,145 / 45,960 | same | 1.5–2.1 s, 942 MiB |
-| `areas`, a predicate-like kernel, class 0 [measured] | 23 chips | 56,698 / 101,510 / 46,040 | same | 1.4–1.5 s, 942 MiB |
+| `areas`, a predicate-like kernel, class 0 [measured] | 23 units | 56,698 / 101,510 / 46,040 | same | 1.4–1.5 s, 942 MiB |
 | window kernel, segment FRI fold step 3 [model] | 8,009 | 53,036 / 109,569 / 46,080 | same | |
 
 - **Against the segment:** 0.14× its 230.4M cells [model], 0.22× its 6.8 s
@@ -292,7 +292,7 @@ count (`proving.md` §4) with room to spare.
   segments make recursion cheaper per step.
 - **Headroom:** a kernel-like shape fits up to about 9,033 columns [model];
   Poseidon2 rows bind first. The shape per kernel keeps every node at the
-  padded shape; one shape with every chip would have doubled it.
+  padded shape; one shape with every unit would have doubled it.
 - **Prover hashing:** a leaf proof commits about 25M Poseidon2 permutations
   [model], on the packed SIMD permutation (`vos_pvm_poseidon2::packed`,
   equal to the scalar one lane for lane).
@@ -395,7 +395,7 @@ expansion and FRI walk from Stwo; `proof/recursion/NOTICE` lists the files.
 
 `recursion/tests`: the gate VM (random circuits, yields once, tamper per
 component and mode, `p2` against `poseidon2::permute`, a three-component
-multi-fraction logup at three log sizes, degree ≤ 3 on every chip, masked
+multi-fraction logup at three log sizes, degree ≤ 3 on every unit, masked
 too); the verifier pieces against native code on recorded data, each tamper
 refused; COMPARE's leaf (a tampered OODS sample, queried value, sibling, FRI
 value and nonce refused) and the window topology pinned per term
@@ -413,7 +413,7 @@ completeness fix for that case.
 | # | surface | check |
 |---|---|---|
 | R2 | the permutation must be the reference Poseidon2 | Plonky3's arrangement and constants, checked on its vectors |
-| R3 | the gate compiler is wrong | §3's tests on every chip, gate ≡ verifier on real proofs |
+| R3 | the gate compiler is wrong | §3's tests on every unit, gate ≡ verifier on real proofs |
 | R4 | the in-AIR verifier departs from the native one | differential tests on recorded transcripts; tamper tests |
 | R9 | fold step 3 or the Blake2b channel is unsound | the fork's review; tamper tests |
 | R12 | **signed multiplicities**: a yield by a first consumer | §1.1's argument; `check_wiring` on every circuit; the forgery gates (`recursion/tests/gates`): a prover that skips the static checks has its proof refused, by name, for a use carrying another value, a public use added or dropped, a yield consumed once more, a second yield (refused as another circuit, since only checked wirings are committed); likewise `p2`'s modes and chaining, `assert_one_of`, unread lanes, the leaf's boundary bytes |

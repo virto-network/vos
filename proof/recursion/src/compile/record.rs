@@ -20,7 +20,7 @@ use stwo_constraint_framework::preprocessed_columns::PreProcessedColumnId;
 use stwo_constraint_framework::{
     FrameworkEval, INTERACTION_TRACE_IDX, InfoEvaluator, ORIGINAL_TRACE_IDX,
 };
-use vos_pvm_prover::framework_access::{AllLookupElements, drive_chip_oods};
+use vos_pvm_prover::framework_access::{Relations, drive_unit_oods};
 
 use super::Input;
 use super::dag::{Dag, Node};
@@ -48,15 +48,15 @@ impl Recording {
         )
     }
 
-    /// The constraints of the segment AIR's chip `chip_idx` at `log_size`
+    /// The constraints of the segment AIR's unit `unit_idx` at `log_size`
     /// rows. The recording names each relation's challenges, so `lookup`'s
-    /// values do not matter; it must hold every relation the chip uses.
-    pub fn chip(chip_idx: usize, log_size: u32, lookup: &AllLookupElements) -> Self {
+    /// values do not matter; it must hold every relation the unit uses.
+    pub fn unit(unit_idx: usize, log_size: u32, lookup: &Relations) -> Self {
         Self::new(
-            vos_pvm_prover::chip_idx::NAMES[chip_idx],
+            vos_pvm_prover::unit_idx::NAMES[unit_idx],
             log_size,
-            drive_chip_oods(chip_idx, log_size, lookup, InfoEvaluator::empty()),
-            drive_chip_oods(chip_idx, log_size, lookup, ExprEvaluator::new()),
+            drive_unit_oods(unit_idx, log_size, lookup, InfoEvaluator::empty()),
+            drive_unit_oods(unit_idx, log_size, lookup, ExprEvaluator::new()),
         )
     }
 
@@ -100,13 +100,13 @@ impl Recording {
         }
     }
 
-    /// The component's constraints lowered into `dag`, as component `chip`
+    /// The component's constraints lowered into `dag`, as component `unit`
     /// of the shape, with the shape's `relations` (name, tuple size) and
     /// preprocessed columns (`preprocessed[k]` the shape's index of the
     /// recording's `k`-th).
     pub(crate) fn lower(
         &self,
-        chip: usize,
+        unit: usize,
         relations: &[(String, usize)],
         preprocessed: &[usize],
         dag: &mut Dag,
@@ -116,7 +116,7 @@ impl Recording {
             for (column, offsets) in self.offsets[tree].iter().enumerate() {
                 for &offset in offsets {
                     let input = Input::Sample {
-                        chip,
+                        unit,
                         tree,
                         column,
                         offset,
@@ -130,7 +130,7 @@ impl Recording {
         }
         let mut lowering = Lowering {
             recording: self,
-            chip,
+            unit,
             relations,
             preprocessed,
             columns,
@@ -165,7 +165,7 @@ enum Name<'a> {
 
 struct Lowering<'a> {
     recording: &'a Recording,
-    chip: usize,
+    unit: usize,
     relations: &'a [(String, usize)],
     preprocessed: &'a [usize],
     columns: HashMap<ColumnExpr, Input>,
@@ -188,7 +188,7 @@ impl Lowering<'_> {
             found.push(Name::Ext(e));
         }
         if name == "claimed_sum" {
-            found.push(Name::Input(Input::ClaimedSum(self.chip)));
+            found.push(Name::Input(Input::ClaimedSum(self.unit)));
         }
         if name == "column_size" {
             let size = BaseField::from(1u32 << self.recording.log_size);

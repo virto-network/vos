@@ -13,12 +13,12 @@ use vos_pvm_device::masked::{
     DeviceProgram, device_shape, install, prove_device, prove_device_forced, verify_device,
 };
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::chips::word_memory::{self, boundary};
-use vos_pvm_prover::device::{WORD_BYTES, device_chip, device_chips_of_mask};
+use vos_pvm_prover::device::{WORD_BYTES, device_unit, device_units_of_mask};
 use vos_pvm_prover::format::Format;
 use vos_pvm_prover::masked::MaskedDeviceTrace;
 use vos_pvm_prover::poseidon2::P2MerkleChannel;
-use vos_pvm_prover::side_note::SideNote;
+use vos_pvm_prover::run::Run;
+use vos_pvm_prover::units::word_memory::{self, boundary};
 use vos_pvm_recursion::masked::{Checks, MaskRng};
 use vos_pvm_wrap_verifier::Error;
 
@@ -112,10 +112,10 @@ fn mixed() -> Vec<u8> {
 }
 
 /// [`mixed`]'s run.
-fn mixed_run() -> SideNote {
+fn mixed_run() -> Run {
     vos_pvm_prover::kernel::trace_kernel(&mixed(), &[], 10_000)
         .expect("halts")
-        .side_note
+        .run
         .expand()
 }
 
@@ -130,10 +130,10 @@ fn mixed_program(format: &Format) -> Program {
 /// byte tuple it puts, its register and every
 /// step that reads the register until the halt clears it, so the CPU's
 /// rows hold and only the memory ledger's read is wrong.
-fn forged_load(k: usize) -> SideNote {
-    let mut side_note = mixed_run();
+fn forged_load(k: usize) -> Run {
+    let mut run = mixed_run();
     let (_, address) = LOADS[k];
-    let at = side_note
+    let at = run
         .steps
         .iter()
         .position(|step| {
@@ -142,36 +142,32 @@ fn forged_load(k: usize) -> SideNote {
                 .is_some_and(|read| read.address == address && step.reg_write.is_some())
         })
         .expect("the load's step");
-    let register = side_note.steps[at].reg_write.expect("its register");
-    let read = side_note.steps[at].mem_read.as_mut().expect("its read");
+    let register = run.steps[at].reg_write.expect("its register");
+    let read = run.steps[at].mem_read.as_mut().expect("its read");
     read.value ^= 1;
-    let forged = side_note.steps[at].regs_after[register] ^ 1;
-    side_note.steps[at].regs_after[register] = forged;
-    for step in &mut side_note.steps[at + 1..] {
+    let forged = run.steps[at].regs_after[register] ^ 1;
+    run.steps[at].regs_after[register] = forged;
+    for step in &mut run.steps[at + 1..] {
         step.regs_before[register] = forged;
         if step.reg_write == Some(register) {
             break;
         }
         step.regs_after[register] = forged;
     }
-    side_note
+    run
 }
 
 /// A forged run whose trace breaks a constraint under `format`: the honest
 /// prover refuses it, and its proof forced past the prover's check is
 /// refused by the verifier.
-fn refused_as_a_broken_constraint(
-    format: &Format,
-    program: &Program,
-    side_note: impl Fn() -> SideNote,
-) {
-    let error = prove_device::<P2>(format, program, &mut side_note(), MaskRng::Seeded(7))
+fn refused_as_a_broken_constraint(format: &Format, program: &Program, run: impl Fn() -> Run) {
+    let error = prove_device::<P2>(format, program, &mut run(), MaskRng::Seeded(7))
         .expect_err("the prover refuses");
     assert!(
         matches!(error, vos_pvm_device::Error::Unsatisfied),
         "{error:?}"
     );
-    let proof = forced(format, program, &mut side_note(), |_| {});
+    let proof = forced(format, program, &mut run(), |_| {});
     let outcome = verify_device::<P2>(format, program, &proof);
     assert!(
         matches!(
@@ -182,18 +178,18 @@ fn refused_as_a_broken_constraint(
     );
 }
 
-/// `side_note`'s run proved under `program` with the prover's check of the
+/// `run` proved under `program` with the prover's check of the
 /// constraints off, its trace through `tamper` first.
 fn forced(
     format: &Format,
     program: &Program,
-    side_note: &mut SideNote,
+    run: &mut Run,
     tamper: impl FnOnce(&mut MaskedDeviceTrace),
 ) -> crate::support::Proof<P2> {
     prove_device_forced::<P2>(
         format,
         program,
-        side_note,
+        run,
         MaskRng::Seeded(7),
         tamper,
         |_, _| {},
@@ -206,21 +202,21 @@ fn forced(
     .0
 }
 
-/// A chip's columns in a traced device run, read and changed by natural
+/// A unit's columns in a traced device run, read and changed by natural
 /// row.
-struct Chip<'a> {
+struct Unit<'a> {
     columns: &'a mut Vec<stwo::prover::backend::simd::column::BaseColumn>,
     log_size: u32,
 }
 
-impl Chip<'_> {
-    fn of<'a>(trace: &'a mut MaskedDeviceTrace, program: &Program, chip: usize) -> Chip<'a> {
-        let position = device_chips_of_mask(program.active)
-            .position(|active| active == chip)
-            .expect("the chip");
+impl Unit<'_> {
+    fn of<'a>(trace: &'a mut MaskedDeviceTrace, program: &Program, unit: usize) -> Unit<'a> {
+        let position = device_units_of_mask(program.active)
+            .position(|active| active == unit)
+            .expect("the unit");
         let log_size = trace.log_sizes[position];
         let columns = trace.main_columns_mut().nth(position).expect("its columns");
-        Chip { columns, log_size }
+        Unit { columns, log_size }
     }
 
     fn rows(&self) -> usize {
@@ -265,7 +261,7 @@ impl Chip<'_> {
 }
 
 /// The word ledger's rows, by natural row: each real row's address.
-fn ledger_addresses(ledger: &Chip<'_>) -> Vec<Option<u32>> {
+fn ledger_addresses(ledger: &Unit<'_>) -> Vec<Option<u32>> {
     use word_memory::Column;
     (0..ledger.rows())
         .map(|row| {
@@ -366,7 +362,7 @@ fn a_write_past_its_lanes_is_refused() {
     let target = AREA + 40;
     let tamper = |trace: &mut MaskedDeviceTrace| {
         {
-            let mut ledger = Chip::of(trace, &program, device_chip::MEMORY);
+            let mut ledger = Unit::of(trace, &program, device_unit::MEMORY);
             let addresses = ledger_addresses(&ledger);
             let rows: Vec<usize> = (0..ledger.rows())
                 .filter(|&row| addresses[row] == Some(target))
@@ -381,7 +377,7 @@ fn a_write_past_its_lanes_is_refused() {
             let prev = ledger.get(lane(Column::PrevValue), rows[2]);
             ledger.set(lane(Column::PrevValue), rows[2], prev + 1);
         }
-        let mut boundary = Chip::of(trace, &program, device_chip::DEVICE_MEMORY);
+        let mut boundary = Unit::of(trace, &program, device_unit::DEVICE_MEMORY);
         let address = |row: usize| {
             (0..29).fold(0u32, |address, bit| {
                 address
@@ -415,7 +411,7 @@ fn a_word_touched_twice_at_the_boundary_is_refused() {
     let format = word();
     let program = mixed_program(&format);
     let tamper = |trace: &mut MaskedDeviceTrace| {
-        let mut boundary = Chip::of(trace, &program, device_chip::DEVICE_MEMORY);
+        let mut boundary = Unit::of(trace, &program, device_unit::DEVICE_MEMORY);
         let padding = (0..boundary.rows())
             .find(|&row| boundary.get(Column::IsReal.offset(), row) == 0)
             .expect("a padding row");
@@ -442,7 +438,7 @@ fn a_misaligned_group_is_refused() {
     let format = word();
     let program = mixed_program(&format);
     let tamper = |trace: &mut MaskedDeviceTrace| {
-        let mut ledger = Chip::of(trace, &program, device_chip::MEMORY);
+        let mut ledger = Unit::of(trace, &program, device_unit::MEMORY);
         let addresses = ledger_addresses(&ledger);
         for (row, address) in addresses.into_iter().enumerate() {
             if address == Some(AREA) {
@@ -470,7 +466,7 @@ fn a_lane_taken_on_padding_is_refused() {
     let format = word();
     let program = mixed_program(&format);
     let tamper = |trace: &mut MaskedDeviceTrace| {
-        let mut ledger = Chip::of(trace, &program, device_chip::MEMORY);
+        let mut ledger = Unit::of(trace, &program, device_unit::MEMORY);
         let padding = (0..ledger.rows())
             .find(|&row| ledger.get(Column::IsPadding.offset(), row) == 1)
             .expect("a padding row");
@@ -497,7 +493,7 @@ fn an_untouched_byte_of_a_touched_word_is_bound() {
             memory.init_copy(AREA + 46, &[1]);
         })
         .expect("halts")
-        .side_note
+        .run
         .expand()
     };
     assert!(
@@ -528,7 +524,7 @@ fn padding_between_real_rows_is_refused() {
         pad_inside(
             trace,
             &program,
-            device_chip::MEMORY,
+            device_unit::MEMORY,
             Column::IsPadding.offset(),
         );
     };
@@ -543,12 +539,12 @@ fn padding_between_real_rows_is_refused() {
     );
 }
 
-/// `chip`'s rows turned so that its padding lies between real rows, every
+/// `unit`'s rows turned so that its padding lies between real rows, every
 /// cyclic neighbour kept: each relation balances as before and every
 /// constraint relating a row to the next holds where it held. Asserts the
 /// turn leaves real rows on both sides of the padding.
-fn pad_inside(trace: &mut MaskedDeviceTrace, program: &Program, chip: usize, is_padding: usize) {
-    let mut ledger = Chip::of(trace, program, chip);
+fn pad_inside(trace: &mut MaskedDeviceTrace, program: &Program, unit: usize, is_padding: usize) {
+    let mut ledger = Unit::of(trace, program, unit);
     let mut rows = ledger.natural();
     let real = rows.iter().filter(|row| row[is_padding] == 0).count();
     rows.rotate_left(real / 2);
@@ -561,20 +557,20 @@ fn pad_inside(trace: &mut MaskedDeviceTrace, program: &Program, chip: usize, is_
 /// Padding between the register ledger's real rows is accepted, and is
 /// sound: every real row after a padding row starts a register's chain,
 /// which must be that register's `ts = 0` write (`ChainStartH`), and
-/// `DeviceBoundaryChip` produces one a register on preprocessed rows; so a
+/// `DeviceBoundaryUnit` produces one a register on preprocessed rows; so a
 /// register's rows are one chain wherever padding lies. A chain split by
 /// padding, its second half with no write to start it, is refused
 /// (`register_ledger_gate`'s `a_read_follows_its_register_s_writes`).
 #[test]
 fn register_ledger_padding_between_real_rows_is_harmless() {
-    use vos_pvm_prover::chips::register_memory::Column;
+    use vos_pvm_prover::units::register_memory::Column;
     let format = word();
     let program = mixed_program(&format);
     let tamper = |trace: &mut MaskedDeviceTrace| {
         pad_inside(
             trace,
             &program,
-            device_chip::REGISTER_MEMORY,
+            device_unit::REGISTER_MEMORY,
             Column::IsPadding.offset(),
         );
     };
@@ -593,7 +589,7 @@ fn a_laneless_inner_row_is_refused() {
     let format = word();
     let program = mixed_program(&format);
     let tamper = |trace: &mut MaskedDeviceTrace| {
-        let mut ledger = Chip::of(trace, &program, device_chip::MEMORY);
+        let mut ledger = Unit::of(trace, &program, device_unit::MEMORY);
         let mut rows = ledger.natural();
         let flag = |row: &Vec<u32>, column: Column| row[column.offset()] == 1;
         let read = rows

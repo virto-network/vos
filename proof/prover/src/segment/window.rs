@@ -1,12 +1,12 @@
-//! A segment's `SideNote`: its steps, records and entering memory image.
+//! A segment's `Run`: its steps, records and entering memory image.
 
 use alloc::vec::Vec;
 
 use crate::core::step::{NUM_REGS, TraceStep};
-use crate::side_note::SideNote;
+use crate::run::Run;
 
-/// Slice a fully-traced `SideNote` into the segment covering steps
-/// `[a, b)`. The returned `SideNote` proves independently (in memory
+/// Slice a fully-traced `Run` into the segment covering steps
+/// `[a, b)`. The returned `Run` proves independently (in memory
 /// bounded by `b - a`) and chains to the segments on either side.
 ///
 /// Reconstructed per segment:
@@ -29,7 +29,7 @@ use crate::side_note::SideNote;
 /// - the code, bitmask and `jump_table` (program-static), shared with
 ///   `full` and every other segment, not copied.
 ///
-/// Lookup-multiplicity counts are NOT carried: the chips re-derive them
+/// Lookup-multiplicity counts are NOT carried: the units re-derive them
 /// from the segment's steps during `prove`.
 ///
 /// Note: each call reconstructs the entering memory by replaying all
@@ -37,10 +37,10 @@ use crate::side_note::SideNote;
 /// proving N segments by calling this per segment is O(N²) in total
 /// replay work. Fine for a one-off slice; sequential passes over a
 /// chain's windows use [`SegmentCursor`](super::SegmentCursor), which threads the memory image
-/// forward and yields identical `SideNote`s in O(N) total.
+/// forward and yields identical `Run`s in O(N) total.
 ///
 /// Panics if `a >= b` or `b > full.steps.len()`.
-pub fn segment_side_note<S: TraceStep>(full: &SideNote<S>, a: usize, b: usize) -> SideNote {
+pub fn window_of<S: TraceStep>(full: &Run<S>, a: usize, b: usize) -> Run {
     assert!(
         a < b && b <= full.steps.len(),
         "invalid segment range [{a}, {b}) over {} steps",
@@ -66,20 +66,20 @@ pub fn segment_side_note<S: TraceStep>(full: &SideNote<S>, a: usize, b: usize) -
     build_segment(full, a, b, mem, regs)
 }
 
-/// Assemble the segment `SideNote` for `[a, b)` from `full`, the
+/// Assemble the segment `Run` for `[a, b)` from `full`, the
 /// already-reconstructed entering memory image `mem` and `regs`, `full`'s
 /// register file with the writes of every step before `a` applied. Shared
-/// by [`segment_side_note`] (per-call prefix replay) and
+/// by [`window_of`] (per-call prefix replay) and
 /// [`SegmentCursor`](super::SegmentCursor) (threaded image and registers),
 /// so the two produce identical segments by construction — only the
 /// provenance of `mem` and `regs` differs.
 pub(super) fn build_segment<S: TraceStep>(
-    full: &SideNote<S>,
+    full: &Run<S>,
     a: usize,
     b: usize,
     mem: SegmentMemory,
     regs: [u64; NUM_REGS],
-) -> SideNote {
+) -> Run {
     let ts_lo = full.steps[a].timestamp();
     let ts_hi = full.steps.get(b).map_or(u64::MAX, TraceStep::timestamp);
     // The records of the window `[ts_lo, ts_hi)`: each stream is ts-sorted
@@ -90,32 +90,32 @@ pub(super) fn build_segment<S: TraceStep>(
         ..full.poseidon2_ops.partition_point(|op| op.ts < ts_hi);
 
     let regs = S::entering(&full.steps, a, regs);
-    let sn = SideNote::new_shared(
+    let run = Run::new_shared(
         S::full(&full.steps[a..b], regs),
         full.code.clone(),
         full.bitmask.clone(),
     )
     .with_shared_jump_table(full.jump_table.clone())
     .with_initial_regs(regs);
-    let sn = match full.memory_layout() {
-        Some(layout) => sn.with_memory_layout(layout),
-        None => sn,
+    let run = match full.memory_layout() {
+        Some(layout) => run.with_memory_layout(layout),
+        None => run,
     };
-    let mut sn = match mem {
-        SegmentMemory::Dense(memory) => sn.with_memory(memory),
-        SegmentMemory::Sparse(memory) => sn.with_sparse_memory(memory),
+    let mut run = match mem {
+        SegmentMemory::Dense(memory) => run.with_memory(memory),
+        SegmentMemory::Sparse(memory) => run.with_sparse_memory(memory),
     };
-    sn.blake2b_calls = full.blake2b_calls[blake2b.clone()].to_vec();
-    sn.blake2b_mem_ops = full.blake2b_mem_ops[blake2b].to_vec();
-    sn.poseidon2_ops = full.poseidon2_ops[poseidon2].to_vec();
-    sn
+    run.blake2b_calls = full.blake2b_calls[blake2b.clone()].to_vec();
+    run.blake2b_mem_ops = full.blake2b_mem_ops[blake2b].to_vec();
+    run.poseidon2_ops = full.poseidon2_ops[poseidon2].to_vec();
+    run
 }
 
 /// Panics unless `full`'s precompile streams are in timestamp order, the
 /// tracer's (it appends a call's records at its step) and the cut's
 /// assumption: a window's records are a contiguous run of each stream, and
 /// the BLAKE2b calls parallel their memory operations.
-pub(super) fn check_sorted<S>(full: &SideNote<S>) {
+pub(super) fn check_sorted<S>(full: &Run<S>) {
     assert_eq!(
         full.blake2b_calls.len(),
         full.blake2b_mem_ops.len(),
@@ -131,7 +131,7 @@ pub(super) fn check_sorted<S>(full: &SideNote<S>) {
     );
 }
 
-/// Replay a `SideNote`'s memory writes over its initial image, in
+/// Replay a `Run`'s memory writes over its initial image, in
 /// timestamp order, and return the resulting flat memory. `ts_upper`:
 /// `Some(t)` applies only writes with `ts < t` (the memory state
 /// ENTERING step `t`); `None` applies all writes (the FINAL memory).
@@ -140,15 +140,12 @@ pub(super) fn check_sorted<S>(full: &SideNote<S>) {
 /// 64-byte hash at `h_ptr`, Poseidon2's 32 bytes at its output), which the
 /// per-step `mem_write` does NOT capture — they live in `blake2b_mem_ops`
 /// and `poseidon2_ops`.
-/// Used both for a segment's threaded initial memory (`segment_side_note`)
+/// Used both for a segment's threaded initial memory (`window_of`)
 /// and its exit image (the boundary's memory root, `page_merkle`); the two
 /// MUST agree or the run's segments do not chain.
-pub(crate) fn replay_writes<S: TraceStep>(
-    side_note: &SideNote<S>,
-    ts_upper: Option<u64>,
-) -> Vec<u8> {
-    let writes = collect_writes(side_note, ts_upper);
-    let mut mem = side_note.initial_memory.clone();
+pub(crate) fn replay_writes<S: TraceStep>(run: &Run<S>, ts_upper: Option<u64>) -> Vec<u8> {
+    let writes = collect_writes(run, ts_upper);
+    let mut mem = run.initial_memory.clone();
     apply_writes(&mut mem, writes);
     mem
 }
@@ -157,14 +154,14 @@ pub(crate) fn replay_writes<S: TraceStep>(
 /// Refine proof path's equivalent of [`replay_writes`] and never grows a
 /// dense vector to a high guest address.
 pub(crate) fn replay_sparse_writes<S: TraceStep>(
-    side_note: &SideNote<S>,
+    run: &Run<S>,
     ts_upper: Option<u64>,
 ) -> crate::SparseMemoryImage {
-    let mut image = side_note
+    let mut image = run
         .sparse_initial_memory
         .clone()
         .expect("sparse replay requires a sparse entering image");
-    apply_sparse_writes(&mut image, collect_writes(side_note, ts_upper));
+    apply_sparse_writes(&mut image, collect_writes(run, ts_upper));
     image
 }
 
@@ -173,23 +170,20 @@ pub(super) enum SegmentMemory {
     Sparse(crate::SparseMemoryImage),
 }
 
-fn collect_writes<S: TraceStep>(
-    side_note: &SideNote<S>,
-    ts_upper: Option<u64>,
-) -> Vec<PendingWrite> {
+fn collect_writes<S: TraceStep>(run: &Run<S>, ts_upper: Option<u64>) -> Vec<PendingWrite> {
     let keep = |ts: u64| ts_upper.is_none_or(|t| ts < t);
     let mut writes = Vec::new();
-    for step in &side_note.steps {
+    for step in &run.steps {
         if keep(step.timestamp()) {
             writes_of_step(step, &mut writes);
         }
     }
-    for op in &side_note.blake2b_mem_ops {
+    for op in &run.blake2b_mem_ops {
         if keep(op.ts) {
             writes.push(write_of_bytes(op.ts, op.h_ptr, &op.out_bytes));
         }
     }
-    for op in &side_note.poseidon2_ops {
+    for op in &run.poseidon2_ops {
         if keep(op.ts) {
             writes.push(write_of_bytes(op.ts, op.out_ptr, &op.output));
         }

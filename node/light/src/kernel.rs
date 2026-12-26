@@ -10,7 +10,7 @@ use crate::DeviceError;
 use crate::release::Release;
 
 /// A device kernel's program under a device format (the device format, or
-/// another this build proves, `vos_pvm_device::FORMATS`): the chips its
+/// another this build proves, `vos_pvm_device::FORMATS`): the units its
 /// code reaches, a log size each and the preprocessed root they commit, all
 /// computed from the kernel, never taken from a proof. A branch-free kernel
 /// proves every witness under its one program. The light node takes its
@@ -105,7 +105,7 @@ mod tests {
             method: AUTH,
             kernel: Vec::new(),
             format,
-            chips: 0,
+            units: 0,
             log_sizes: Vec::new(),
             id: [id; 32],
         }

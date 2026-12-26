@@ -7,16 +7,16 @@ use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
 use stwo::prover::backend::BackendForChannel;
 use stwo::prover::backend::simd::SimdBackend;
 use vos_pvm_prover::SegmentError;
-use vos_pvm_prover::chips::CpuColumns;
 use vos_pvm_prover::device::{
-    DEVICE_MAX_LOG_SIZE, DeviceLayout, DeviceShape, device_chips_of_code,
+    DEVICE_MAX_LOG_SIZE, DeviceLayout, DeviceShape, device_units_of_code,
 };
 use vos_pvm_prover::format::Format;
-use vos_pvm_prover::framework_access::AllLookupElements;
+use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::masked::{
     DeviceComponents, DeviceSizes, MaskedDeviceTrace, device_preprocessed, masked_device_trace,
 };
-use vos_pvm_prover::side_note::SideNote;
+use vos_pvm_prover::run::Run;
+use vos_pvm_prover::units::CpuColumns;
 use vos_pvm_recursion::CircuitError;
 use vos_pvm_recursion::masked::{Checks, Committed, MaskRng, MaskStats, MaskedTrace};
 use vos_pvm_recursion::trace::FirstRowFraction;
@@ -27,7 +27,7 @@ use super::verify::{device_floors, device_format};
 use super::{DeviceProgram, DeviceProof};
 use crate::Error;
 
-/// The device shape of kernel `blob` under `format`: the chips its code can
+/// The device shape of kernel `blob` under `format`: the units its code can
 /// reach, and a log size each at least `reference`'s run needs and at least
 /// its floor ([`device_floors`]). `reference` is a traced run of the kernel
 /// (its witness any); the sizes it needs are the program's when the kernel
@@ -35,13 +35,13 @@ use crate::Error;
 pub fn device_shape(
     format: &Format,
     blob: &[u8],
-    reference: &mut SideNote,
+    reference: &mut Run,
 ) -> Result<(u32, Vec<u32>), Error> {
     let layout = DeviceLayout::of_program(blob).ok_or(Error::Layout)?;
     let active =
-        device_chips_of_code(&reference.code, &reference.bitmask).ok_or(Error::Precompile)?;
+        device_units_of_code(&reference.code, &reference.bitmask).ok_or(Error::Precompile)?;
     let shape = DeviceShape {
-        chips: active,
+        units: active,
         cpu: CpuColumns::of_code(&reference.code, &reference.bitmask),
     };
     let floors = device_floors(format, shape).ok_or(Error::Masking)?;
@@ -51,11 +51,11 @@ pub fn device_shape(
 }
 
 /// Kernel `blob`'s device program under `format` on `MC`'s trees, at the
-/// chips `active` and the log sizes `log_sizes`: its layout and its
+/// units `active` and the log sizes `log_sizes`: its layout and its
 /// preprocessed root, computed from the kernel alone. Refused when `active`
-/// is not the chips its code reaches, a log size is under its floor, one
+/// is not the units its code reaches, a log size is under its floor, one
 /// is above `DEVICE_MAX_LOG_SIZE`, where the format's count stops holding,
-/// or a table (the code, the jump table, the data) does not fit its chip's
+/// or a table (the code, the jump table, the data) does not fit its unit's
 /// log size.
 pub fn install<MC: MerkleChannel>(
     format: &Format,
@@ -106,31 +106,31 @@ where
         if !layout.is_disjoint() {
             return Err(Error::Layout);
         }
-        let code = vos_pvm_prover::kernel::kernel_side_note(blob).map_err(|_| Error::Layout)?;
-        if active != device_chips_of_code(&code.code, &code.bitmask).ok_or(Error::Precompile)? {
-            return Err(Error::Chips);
+        let code = vos_pvm_prover::kernel::empty_run(blob).map_err(|_| Error::Layout)?;
+        if active != device_units_of_code(&code.code, &code.bitmask).ok_or(Error::Precompile)? {
+            return Err(Error::Units);
         }
         let shape = DeviceShape {
-            chips: active,
+            units: active,
             cpu: CpuColumns::of_code(&code.code, &code.bitmask),
         };
         let floors = device_floors(format, shape).ok_or(Error::Masking)?;
         if floors.len() != log_sizes.len() {
             return Err(Error::Sizes);
         }
-        if let Some(chip) = log_sizes
+        if let Some(unit) = log_sizes
             .iter()
             .zip(&floors)
             .position(|(size, floor)| size < floor)
         {
-            return Err(Error::Floor { chip });
+            return Err(Error::Floor { unit });
         }
-        if let Some((chip, &needs)) = log_sizes
+        if let Some((unit, &needs)) = log_sizes
             .iter()
             .enumerate()
             .find(|(_, size)| **size > DEVICE_MAX_LOG_SIZE)
         {
-            return Err(Error::Ceiling { chip, needs });
+            return Err(Error::Ceiling { unit, needs });
         }
         let preprocessed =
             device_preprocessed(&code, &layout, shape, log_sizes).map_err(|error| match error {
@@ -166,7 +166,7 @@ where
     /// tree the install's.
     pub fn prove(
         &self,
-        side_note: &mut SideNote,
+        run: &mut Run,
         rng: MaskRng,
     ) -> Result<(DeviceProof<MC::H>, MaskStats), Error> {
         vos_pvm_prover::on_prover_pool(|| {
@@ -174,7 +174,7 @@ where
                 &self.format,
                 &self.program,
                 Some(&self.committed),
-                side_note,
+                run,
                 rng,
                 |_| {},
                 |_, _| {},
@@ -184,14 +184,14 @@ where
     }
 }
 
-/// `side_note`'s run of `program`'s kernel, traced whole, proved masked
+/// `run`, of `program`'s kernel, traced whole, proved masked
 /// under `format` on `MC`'s trees and channel at the program's shape, its
 /// masks from `rng`. A run that needs more rows than the program's shape is
 /// refused.
 pub fn prove_device<MC: MerkleChannel>(
     format: &Format,
     program: &DeviceProgram<MC::H>,
-    side_note: &mut SideNote,
+    run: &mut Run,
     rng: MaskRng,
 ) -> Result<(DeviceProof<MC::H>, MaskStats), Error>
 where
@@ -202,7 +202,7 @@ where
             format,
             program,
             None,
-            side_note,
+            run,
             rng,
             |_| {},
             |_, _| {},
@@ -212,33 +212,33 @@ where
 }
 
 /// [`prove_device`], the trace through `tamper` before it is committed,
-/// each chip's blinding fraction through `blind`, the prover held to
+/// each unit's blinding fraction through `blind`, the prover held to
 /// `checks` alone: the forgery gates' forced proofs. Only the tests' dev
 /// edge has it (`seeded-masks`).
 #[cfg(feature = "seeded-masks")]
 pub fn prove_device_forced<MC: MerkleChannel>(
     format: &Format,
     program: &DeviceProgram<MC::H>,
-    side_note: &mut SideNote,
+    run: &mut Run,
     rng: MaskRng,
     tamper: impl FnOnce(&mut MaskedDeviceTrace),
-    blind: impl Fn(&AllLookupElements, &mut [FirstRowFraction]),
+    blind: impl Fn(&Relations, &mut [FirstRowFraction]),
     checks: Checks,
 ) -> Result<(DeviceProof<MC::H>, MaskStats), Error>
 where
     SimdBackend: BackendForChannel<MC>,
 {
-    prove_device_with::<MC>(format, program, None, side_note, rng, tamper, blind, checks)
+    prove_device_with::<MC>(format, program, None, run, rng, tamper, blind, checks)
 }
 
-/// `side_note`'s run traced at `program`'s shape: what a forged trace starts
+/// `run` traced at `program`'s shape: what a forged trace starts
 /// from in the forgery gates.
 pub fn device_trace<H: MerkleHasherLifted>(
     program: &DeviceProgram<H>,
-    side_note: &mut SideNote,
+    run: &mut Run,
 ) -> Result<MaskedDeviceTrace, Error> {
     masked_device_trace(
-        side_note,
+        run,
         &program.layout,
         program.shape(),
         DeviceSizes::Pinned(&program.log_sizes),
@@ -251,20 +251,20 @@ fn prove_device_with<MC: MerkleChannel>(
     format: &Format,
     program: &DeviceProgram<MC::H>,
     committed: Option<&Committed<MC>>,
-    side_note: &mut SideNote,
+    run: &mut Run,
     rng: MaskRng,
     tamper: impl FnOnce(&mut MaskedDeviceTrace),
-    blind: impl Fn(&AllLookupElements, &mut [FirstRowFraction]),
+    blind: impl Fn(&Relations, &mut [FirstRowFraction]),
     checks: Checks,
 ) -> Result<(DeviceProof<MC::H>, MaskStats), Error>
 where
     SimdBackend: BackendForChannel<MC>,
 {
     device_format(format, program, &program.header()).ok_or(Error::Sizes)?;
-    let mut trace = device_trace(program, side_note)?;
+    let mut trace = device_trace(program, run)?;
     tamper(&mut trace);
     let public = trace.public();
-    let interaction = |relations: &AllLookupElements, blinding: &[FirstRowFraction]| {
+    let interaction = |relations: &Relations, blinding: &[FirstRowFraction]| {
         let mut fractions = blinding.to_vec();
         blind(relations, &mut fractions);
         let fractions: Vec<(SecureField, SecureField)> = fractions
@@ -280,7 +280,7 @@ where
             Some(_) => Vec::new(),
             None => trace.preprocessed(),
         },
-        main: &|chip: usize| trace.main(chip),
+        main: &|unit: usize| trace.main(unit),
         public: &public,
         interaction: &interaction,
     };

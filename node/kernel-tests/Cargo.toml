@@ -21,7 +21,7 @@ debug-internals = ["vos-pvm-prover/debug-internals"]
 # The proving stack's test helpers.
 vos-pvm-prover-testkit = { workspace = true, features = ["prover"] }
 vos-pvm = { workspace = true }
-vos-pvm-prover = { workspace = true, features = ["chip-isolated"] }
+vos-pvm-prover = { workspace = true, features = ["unit-isolated"] }
 vos-pvm-program = { workspace = true }
 vos-pvm-compiler = { workspace = true }
 vos-pvm-precompiles = { workspace = true }

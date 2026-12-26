@@ -10,10 +10,10 @@ use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::framework_access::boundary_relation_challenges;
 use vos_pvm_prover::poseidon2::PermKind;
 use vos_pvm_prover::recursion::{extract_recursion_data, reconstruct_oods_for_recursion};
-use vos_pvm_prover::{SideNote, prove_format, record_canonical_transcript};
+use vos_pvm_prover::{Run, prove_format, record_canonical_transcript};
 
 /// Six chained Add64s and a trap.
-fn side_note() -> SideNote {
+fn run() -> Run {
     let mut code = Vec::new();
     let mut bitmask = Vec::new();
     for register in 2..8 {
@@ -36,13 +36,13 @@ fn side_note() -> SideNote {
     );
     let mut tracing = TracingPvm::new(pvm);
     tracing.run();
-    SideNote::new(tracing.into_trace(), code, bitmask).with_memory(memory)
+    Run::new(tracing.into_trace(), code, bitmask).with_memory(memory)
 }
 
 #[test]
 fn the_seams_replay_one_transcript_on_a_format_41_proof() {
-    let mut side_note = side_note();
-    let proof = prove_format(&mut side_note, &SEGMENT).expect("proves");
+    let mut run = run();
+    let proof = prove_format(&mut run, &SEGMENT).expect("proves");
     let stark = proof.stark_proof.clone();
     let vos_pvm_prover::StarkProofAny::Poseidon2M31(stark) = stark else {
         panic!("format 41 proves on the Poseidon2-M31 channel");
@@ -68,8 +68,8 @@ fn the_seams_replay_one_transcript_on_a_format_41_proof() {
 
     assert_eq!(oods.random_coeff, data.random_coeff);
     assert_eq!(
-        boundary_relation_challenges(&oods.lookup_elements),
-        boundary_relation_challenges(&data.lookup_elements)
+        boundary_relation_challenges(&oods.relations),
+        boundary_relation_challenges(&data.relations)
     );
     assert_eq!(oods.comps.len(), proof.num_components);
     assert_eq!(oods.component_masks.len(), proof.num_components);

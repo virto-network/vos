@@ -8,7 +8,7 @@
 //! - [`fri`]: FRI at fold step 1, one query at a time;
 //! - [`deep`]: each query's DEEP quotient, FRI's first-layer value;
 //! - [`oods`]: the composition check through the compiled constraints;
-//! - [`logup`]: the claimed sums, and the boundary chips' public terms;
+//! - [`logup`]: the claimed sums, and the boundary units' public terms;
 //! - [`stark`]: what every verifier circuit shares, for a proof of any AIR:
 //!   its geometry, the values past its AIR's own prefix, and the transcript
 //!   from the interaction PoW on;

@@ -144,7 +144,7 @@ fn prove_store_load_u64_crossing_page_boundaries() {
     // propagation across address bytes 0 AND 1 (c1 and c2). Emitting each
     // byte's memory-lookup address as `addr[0] + i` on the low byte alone
     // would give bytes past the boundary a low byte of 256/257/… with the
-    // higher bytes un-incremented — mismatching the MemoryChip ledger's
+    // higher bytes un-incremented — mismatching the MemoryUnit ledger's
     // canonical address and leaving the memory logup unbalanced. Aligned
     // accesses (addr[0] ∈ {0,8,…,248}) never overflow, so such a flaw stays
     // latent until a misaligned cross-boundary store appears in real code

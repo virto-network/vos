@@ -12,7 +12,7 @@ vos-pvm-recursion = { workspace = true, optional = true }
 # component sets.
 vos-pvm-wrap-verifier = { workspace = true }
 vos-pvm-recursion-air = { workspace = true }
-# The device chip set, its masked layout and trace, the format registry and
+# The device unit set, its masked layout and trace, the format registry and
 # the kernel's tracer (the last two the prover's). Not workspace-inherited:
 # the workspace's entry has the prover's features, which a verify-only build
 # leaves out.

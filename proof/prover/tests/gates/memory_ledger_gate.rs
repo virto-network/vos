@@ -5,27 +5,27 @@
 //! Its order within a timestamp: a step that reads and writes one byte — a
 //! precompile whose output overlaps its input, as BLAKE2b's state does —
 //! reads the byte's value from before the step. A ledger that puts the write first, so that the read
-//! returns the written value, is refused by MemoryChip's own constraints:
+//! returns the written value, is refused by MemoryUnit's own constraints:
 //! at one timestamp an address's reads come before its writes.
 //!
-//! Its pages: a page listed in MemoryPageChip is real on all its 32 rows,
+//! Its pages: a page listed in MemoryPageUnit is real on all its 32 rows,
 //! so it produces its leaf, which the initial root authenticates; a page
 //! real on some rows only, injecting its bytes without a leaf, is refused.
 
 use crate::forge::*;
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
-use vos_pvm_prover::chips::memory::Column as Ledger;
-use vos_pvm_prover::chips::memory_page::Column as Page;
-use vos_pvm_prover::chips::{MemoryChip, MemoryPageChip};
+use vos_pvm_prover::Run;
 use vos_pvm_prover::core::tracing::{ECALL_BLAKE2B_COMPRESS, TracingPvm};
 use vos_pvm_prover::trace::component::ComponentTrace;
+use vos_pvm_prover::units::memory::Column as Ledger;
+use vos_pvm_prover::units::memory_page::Column as Page;
+use vos_pvm_prover::units::{MemoryPageUnit, MemoryUnit};
 
 const H: u64 = 0x2_0000;
 
 /// One BLAKE2b compression of the state at `H` with the zero block at
 /// `H + 64`, written back to `H`, then a trap.
-fn side_note() -> SideNote {
+fn run() -> Run {
     let mut memory = vec![0u8; 0x3_0000];
     for (i, byte) in memory[H as usize..H as usize + 64].iter_mut().enumerate() {
         *byte = i as u8 + 1;
@@ -50,10 +50,10 @@ fn side_note() -> SideNote {
     );
     let mut tracer = TracingPvm::new(pvm);
     let _ = tracer.run_with_precompiles();
-    let mut side_note = tracer.into_side_note().with_memory(memory);
-    vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
-    side_note.ingest_memory_pages();
-    side_note
+    let mut run = tracer.into_run().with_memory(memory);
+    vos_pvm_prover::prepare_run(&mut run);
+    run.ingest_memory_pages();
+    run
 }
 
 fn get_column(trace: &ComponentTrace, column: Ledger, row: usize) -> Vec<u32> {
@@ -82,14 +82,14 @@ fn set_order_delta(trace: &mut ComponentTrace, row: usize, delta: u32) {
 /// The compression's state byte at `H`, read then written at the call's
 /// timestamp, reordered so the write comes first and the read returns the
 /// written value. Each row's previous value follows its predecessor, and
-/// the ordering witness is re-solved as the chip derives it: from the
+/// the ordering witness is re-solved as the unit derives it: from the
 /// timestamps alone, or from `2·ts + is_write`.
 #[test]
 fn a_read_cannot_follow_its_step_s_write() {
-    let side_note = side_note();
-    let chip = MemoryChip;
-    let mut trace = traced(&chip, &side_note);
-    assert_chip(&chip, &trace);
+    let run = run();
+    let unit = MemoryUnit;
+    let mut trace = traced(&unit, &run);
+    assert_unit(&unit, &trace);
     if !in_child!("a_read_cannot_follow_its_step_s_write") {
         return;
     }
@@ -118,17 +118,17 @@ fn a_read_cannot_follow_its_step_s_write() {
         let before = order_delta(&trace, read - 1);
         set_order_delta(&mut trace, read - 1, before + 1);
     }
-    assert_chip(&chip, &trace);
+    assert_unit(&unit, &trace);
 }
 
 /// The first listed page, real on its first 16 rows only: its rows still
 /// inject their bytes, but its last block, padding, produces no leaf.
 #[test]
 fn a_page_is_real_on_all_its_rows() {
-    let side_note = side_note();
-    let chip = MemoryPageChip;
-    let mut trace = traced(&chip, &side_note);
-    assert_chip(&chip, &trace);
+    let run = run();
+    let unit = MemoryPageUnit;
+    let mut trace = traced(&unit, &run);
+    assert_unit(&unit, &trace);
     if !in_child!("a_page_is_real_on_all_its_rows") {
         return;
     }
@@ -143,30 +143,30 @@ fn a_page_is_real_on_all_its_rows() {
             set(&mut trace, column.offset(), row, 0);
         }
     }
-    assert_chip(&chip, &trace);
+    assert_unit(&unit, &trace);
 }
 
-/// The first listed page listed a second time, every chip's trace generated
+/// The first listed page listed a second time, every unit's trace generated
 /// from that page set: its bytes enter the ledger twice and its leaf is
 /// produced twice, while the trie consumes each listed index once. Every
-/// chip's constraints hold, the ledger's among them; the whole trace's logup
+/// unit's constraints hold, the ledger's among them; the whole trace's logup
 /// does not balance.
 #[test]
 fn a_page_is_listed_once() {
     use vos_pvm_prover::harness::base_components;
     let components = base_components();
     let honest = {
-        let side_note = side_note();
-        let traces = traced_all(components, &side_note);
+        let run = run();
+        let traces = traced_all(components, &run);
         accepts(components, &traces)
     };
     assert!(honest, "the honest trace");
     let listed_twice = || {
-        let mut side_note = side_note();
-        let pages = &mut side_note.memory_pages.as_mut().expect("listed pages").pages;
+        let mut run = run();
+        let pages = &mut run.memory_pages.as_mut().expect("listed pages").pages;
         let first = pages[0].clone();
         pages.push(first);
-        traced_all(components, &side_note)
+        traced_all(components, &run)
     };
     // The prover's fill takes the doubled set: a refusal below is the AIR's.
     let _ = listed_twice();

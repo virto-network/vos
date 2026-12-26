@@ -3,7 +3,7 @@
 //!
 //! **A state digest** is the leaf sponge over 148 words, one a byte: the 13
 //! registers (8 little-endian bytes each), pc (4), ts (8) and the memory
-//! root (32), the boundary chips' own byte limbs.
+//! root (32), the boundary units' own byte limbs.
 //!
 //! **The preimage** is 52 words, each field on whole wires of four, so a
 //! circuit hashes the wires it holds as they are:

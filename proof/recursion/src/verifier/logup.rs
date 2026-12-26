@@ -1,7 +1,7 @@
 //! The logup sums (`recursion-air.md` §4.5), as the segment verifier
 //! checks them: the components' claimed sums add to zero, and each
-//! boundary chip's is the public term recomputed from the boundary states
-//! (`vos_pvm_prover::boundary_binding`), so the other chips' sums and the
+//! boundary unit's is the public term recomputed from the boundary states
+//! (`vos_pvm_prover::boundary_binding`), so the other units' sums and the
 //! public terms add to zero.
 //!
 //! The boundary states are the 296 bytes the channel absorbed, one M31 a
@@ -10,7 +10,7 @@
 
 use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
-use vos_pvm_prover::boundary_binding::BoundaryChipPositions;
+use vos_pvm_prover::boundary_binding::BoundaryUnitPositions;
 
 use crate::circuit::Qm31Op;
 use crate::context::{Context, Var};
@@ -23,7 +23,7 @@ pub struct Challenges {
     pub alpha: Var,
 }
 
-/// The three relations the boundary chips emit into.
+/// The three relations the boundary units emit into.
 #[derive(Clone, Copy, Debug)]
 pub struct BoundaryRelations {
     pub register_memory: Challenges,
@@ -136,12 +136,12 @@ pub(crate) fn check_total<V: Value>(context: &mut Context<V>, claimed_sums: &[Va
 }
 
 /// The logup check over the components' `claimed_sums` (active order), and
-/// the boundary chips' at `positions` against the public terms over the
+/// the boundary units' at `positions` against the public terms over the
 /// boundary bytes' wires.
 pub fn check<V: Value>(
     context: &mut Context<V>,
     claimed_sums: &[Var],
-    positions: &BoundaryChipPositions,
+    positions: &BoundaryUnitPositions,
     boundary: &[Var],
     relations: &BoundaryRelations,
 ) {

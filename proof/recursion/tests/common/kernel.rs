@@ -52,9 +52,9 @@ pub fn whole_run() -> &'static vos_pvm_prover::Proof {
     WHOLE.get_or_init(|| {
         let blob = blob();
         let trace = vos_pvm_prover::kernel::trace_kernel(&blob, &[], 1_000).expect("halts");
-        let steps = trace.side_note.steps.len();
-        vos_pvm_prover_testkit::every_chip::prove_every_chip(
-            || vos_pvm_prover::segment::SegmentCursor::new(&trace.side_note).side_note(0, steps),
+        let steps = trace.run.steps.len();
+        vos_pvm_prover_testkit::every_unit::prove_every_unit(
+            || vos_pvm_prover::segment::SegmentCursor::new(&trace.run).window(0, steps),
             &vos_pvm_prover::format::SEGMENT,
         )
     })

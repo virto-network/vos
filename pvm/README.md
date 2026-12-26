@@ -25,12 +25,12 @@ The compiler and the ABI cannot depend on the proving stack, so what they
 must know of it is written here, and moves a program id when it changes:
 
 - **The shape policy** (`compiler/src/shape.rs`): the classes of segment a
-  kernel's shape holds, and each AIR chip's log size in them.
+  kernel's shape holds, and each AIR unit's log size in them.
 - **The recursion leaf's row bound** (`compiler/src/leaf.rs`): a kernel's
   shape refused when its leaf would pass the recursion AIR's padded
   shape.
-- **The chip indices** (`abi/src/records.rs`): `SEGMENT_CHIPS`,
-  `segment_chip::*` and `Shape::POLICY`, which the segment AIR's chip
+- **The unit indices** (`abi/src/records.rs`): `SEGMENT_UNITS`,
+  `segment_unit::*` and `Shape::POLICY`, which the segment AIR's unit
   table is held to at compile time.
 
 ## What it needs from outside it

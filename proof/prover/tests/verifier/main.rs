@@ -2,7 +2,7 @@
 //! outside the crate: the format registry at the verifier (`formats`) and
 //! hostile proofs refused without a panic (`standalone`).
 
-use vos_pvm_prover_testkit::every_chip;
+use vos_pvm_prover_testkit::every_unit;
 
 mod formats;
 mod standalone;

@@ -16,9 +16,9 @@
 //! | 47 | device proofs, masked, the per-program CPU and the word ledger | Blake2s-M31 | 2, 47, 16, 1, 0, 8, affine DEEP batching | 100 / 60 | 110 / 62 |
 //!
 //! - **The segment AIR** is the one every segment, leaf and device format
-//!   names: 41 and 47 name its current form, one chip set the node's
+//!   names: 41 and 47 name its current form, one unit set the node's
 //!   segments and the device shape share (the CPU acknowledging the
-//!   Poseidon2 call, the Poseidon2 chip, the logical right shifts through
+//!   Poseidon2 call, the Poseidon2 unit, the logical right shifts through
 //!   the multiplication, no column a constraint pins to zero), and 32's
 //!   leaves verify it. 32 and 39 prove the recursion AIR
 //!   (`vos-pvm-recursion-air`). A number not in [`REGISTRY`] is refused as
@@ -27,12 +27,12 @@
 //!   device format (`vos-pvm-device`'s `TEST_FORMAT`), never
 //!   registered.
 //! - **Every format** takes exactly its parameters, mixes the boundary
-//!   states as the boundary chips' bytes and grinds its interaction PoW
+//!   states as the boundary units' bytes and grinds its interaction PoW
 //!   before the relation challenges. 47 is the device format: a space's
 //!   ingress verifies device proofs against the program it computes from
 //!   the installed kernel (`vos-pvm-device`), its CPU the
-//!   program's columns (`chips::CpuColumns::of_code`) and its memory ledger a row a
-//!   word (`chips::WordMemoryChip`). 46 is retired and never reused: its
+//!   program's columns (`units::CpuColumns::of_code`) and its memory ledger a row a
+//!   word (`units::WordMemoryUnit`). 46 is retired and never reused: its
 //!   ledger of a row a byte does not keep a byte one group, so its memory
 //!   argument is unsound. 32 is internal
 //!   ([`Status::Internal`]), registered and refused: `vos-pvm-recursion` proves
@@ -45,23 +45,23 @@
 //!   verifier takes only a segment format ([`admitted_segment`]).
 //! - **The inner formats** grind 8 bits of interaction PoW. Segments (41)
 //!   take 40 queries and 24 bits of PoW: 62.81 proven bits on 41's own
-//!   reference (every chip, the Poseidon2 chip among them, at 2^20 rows),
+//!   reference (every unit, the Poseidon2 unit among them, at 2^20 rows),
 //!   the query term binding, and 104 conjectured. A kernel leaf's rows grow
 //!   with the segment's width times its queries, and 4 fewer queries keep
 //!   the leaf's `p2` under 2^16 with room. Leaves and folds (32) take 44
 //!   queries and 20 bits: a fold verifies under half the recursion AIR's
 //!   shape.
 //! - **The device format** (47) is counted on the device shape's masked
-//!   reference ([`DEVICE_REFERENCE`]: every chip a device program may hold,
+//!   reference ([`DEVICE_REFERENCE`]: every unit a device program may hold,
 //!   the full CPU among them, at `2^17` rows, the most install, the prover
 //!   and the verifier admit); a per-program CPU's cut drops columns and
 //!   constraints, which only raises the count. It takes blowup 4, 47
 //!   queries, PoW 16 and affine batching (62.81
 //!   proven bits): at a small program's shape every blowup costs the same
 //!   cells, and PoW 16's grind keeps a short tail on a phone; with `h = 256`
-//!   (`proving.md` §5, how large `h` must be): every device chip reveals at
+//!   (`proving.md` §5, how large `h` must be): every device unit reveals at
 //!   most 149 rows at 47 queries, so `h = 256` holds the masking's
-//!   condition without its factor two, every chip's floor at 2^10 rows.
+//!   condition without its factor two, every unit's floor at 2^10 rows.
 //!   The candidates measured are in `proving.md` §4.
 //! - **The wrap** (39) is the recursion AIR under masking variant (c)
 //!   (`proving.md` §5; [`crate::security`] counts it): every main and

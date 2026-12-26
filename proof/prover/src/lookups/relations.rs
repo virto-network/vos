@@ -5,10 +5,10 @@ use crate::core::step::WORD_SIZE;
 /// `(z, alpha)` of the three boundary-binding relations, in order
 /// `[register_memory, program_execution, merkle_node]`. The native-recursion
 /// verifier-AIR binds each relation's challenges to its Fiat-Shamir draw squeeze
-/// to recompute the boundary chips' claimed sums in-circuit. The wrapped
+/// to recompute the boundary units' claimed sums in-circuit. The wrapped
 /// `LookupElements` field is private to this module, so this accessor lives here.
 pub fn boundary_relation_challenges(
-    elements: &super::AllLookupElements,
+    elements: &super::Relations,
 ) -> [(SecureField, SecureField); 3] {
     let reg: &RegisterMemoryLookupElements = elements.as_ref();
     let prog: &ProgramExecutionLookupElements = elements.as_ref();
@@ -40,15 +40,15 @@ stwo_constraint_framework::relation!(RegisterMemoryLookupElements, REL_REG_MEMOR
 //  flag_bytes[N_FLAG_BYTES], imm_y_canon[5], branch_target_canon[4],
 //  host_call_precompile_dispatch)
 //
-// Authenticates instruction-fetch tuples: every CpuChip step emits this
-// tuple, and ProgramMemoryChip's preprocessed table holds the canonical
+// Authenticates instruction-fetch tuples: every CpuUnit step emits this
+// tuple, and ProgramMemoryUnit's preprocessed table holds the canonical
 // decoding at every basic-block-starting PC of `code`.  The tuple carries
 // (pc, opcode, skip_len, regs, imm) plus category/sub-category flags so a
 // prover can't clear flags to skip per-op constraints.
 //
 // The 80 individual flags are packed into 10 bytes
 // (`flag_bytes[i] = sum_{j=0..8} 2^j * flag[8*i+j]`) on both sides of
-// the lookup.  CpuChip emits 6 byte-to-bits lookups per row to bind
+// the lookup.  CpuUnit emits 6 byte-to-bits lookups per row to bind
 // each individual flag column (or its sum-of-sub-flags expression for
 // the 4 folded category slots) of bytes 0..5 back to its packed byte,
 // and recomposes bytes 6..9 from their bits in its own constraints.
@@ -93,16 +93,16 @@ const REL_PROG_MEMORY_LOOKUP_SIZE: usize =
     PC_SIZE + 1 + 1 + 1 + 1 + 1 + WORD_SIZE + PROG_MEMORY_N_FLAG_BYTES + 5 + PC_SIZE + 1;
 stwo_constraint_framework::relation!(ProgramMemoryLookupElements, REL_PROG_MEMORY_LOOKUP_SIZE);
 
-// JumpTableChip lookup. Tuple: (addr[4], target[4]) — 8 limbs.
-// Pins runtime indirect jump targets: CpuChip emits (val_b+imm, next_pc) per
-// JumpInd row; JumpTableChip's preprocessed table holds the canonical
+// JumpTableUnit lookup. Tuple: (addr[4], target[4]) — 8 limbs.
+// Pins runtime indirect jump targets: CpuUnit emits (val_b+imm, next_pc) per
+// JumpInd row; JumpTableUnit's preprocessed table holds the canonical
 // (addr=2*(idx+1), target=jump_table[idx]) for each entry.
 const REL_JUMP_TABLE_LOOKUP_SIZE: usize = PC_SIZE + PC_SIZE;
 stwo_constraint_framework::relation!(JumpTableLookupElements, REL_JUMP_TABLE_LOOKUP_SIZE);
 
 // Byte-level: (addr[4], value[1], timestamp[8], is_write[1], is_closing[1]).
 // is_closing distinguishes the §2 per-page closing read (emitted only by
-// MemoryPageChip) from every other entry (which emit 0), so MemoryChip's
+// MemoryPageUnit) from every other entry (which emit 0), so MemoryUnit's
 // group-end constraint can require each address group to end on a closing row.
 const REL_MEMORY_ACCESS_LOOKUP_SIZE: usize = PC_SIZE + 1 + TS_SIZE + 1 + 1;
 stwo_constraint_framework::relation!(MemoryAccessLookupElements, REL_MEMORY_ACCESS_LOOKUP_SIZE);
@@ -111,14 +111,14 @@ stwo_constraint_framework::relation!(MemoryAccessLookupElements, REL_MEMORY_ACCE
 const REL_POWER_OF_TWO_LOOKUP_SIZE: usize = 1 + WORD_SIZE;
 stwo_constraint_framework::relation!(PowerOfTwoLookupElements, REL_POWER_OF_TWO_LOOKUP_SIZE);
 
-// (a, b, a_and_b) — per-nibble bitwise AND lookup (16×16 BitwiseLookupChip;
-// CpuChip + ALU BitwiseChip consumers).
+// (a, b, a_and_b) — per-nibble bitwise AND lookup (16×16 BitwiseLookupUnit;
+// CpuUnit + ALU BitwiseUnit consumers).
 const REL_BITWISE_AND_LOOKUP_SIZE: usize = 3;
 stwo_constraint_framework::relation!(BitwiseAndLookupElements, REL_BITWISE_AND_LOOKUP_SIZE);
 
 // (a, b, a_and_b) — per-BYTE bitwise AND lookup against the 2^16-row
-// BitwiseAndByteChip.  Same tuple shape as the nibble relation but a distinct
-// type so the two tables don't collide: the blake2b chips consume this one
+// BitwiseAndByteUnit.  Same tuple shape as the nibble relation but a distinct
+// type so the two tables don't collide: the blake2b units consume this one
 // (one emission per byte AND, halving their AND lookup count), and byte-ness
 // of a/b comes free from table membership.
 const REL_BITWISE_AND_BYTE_LOOKUP_SIZE: usize = 3;
@@ -135,16 +135,16 @@ stwo_constraint_framework::relation!(PopcountLookupElements, REL_POPCOUNT_LOOKUP
 const REL_BITCOUNT_LOOKUP_SIZE: usize = 3;
 stwo_constraint_framework::relation!(BitcountLookupElements, REL_BITCOUNT_LOOKUP_SIZE);
 
-// DivRem lookup.  CpuChip emits one producer
-// per `is_div_rem` row; DivRemChip consumes once per real (non-
-// padding) row.  Tuple binds the per-row inputs to DivRemChip's
+// DivRem lookup.  CpuUnit emits one producer
+// per `is_div_rem` row; DivRemUnit consumes once per real (non-
+// padding) row.  Tuple binds the per-row inputs to DivRemUnit's
 // schoolbook + r<d uniqueness + DivS sign-correction chains.
 //
 // Tuple: (val_b[8], val_d[8], div_quotient[8], div_remainder[8],
 //   sign_bit_b, sign_bit_d, sign_bit_q, sign_bit_r,
 //   is_div_rem, div_by_zero, is_32bit, is_div_s, is_shar_r) — 41 limbs.
 //
-// The tuple omits div_corr_hi[8]: DivCorrHi is DivRemChip-internal,
+// The tuple omits div_corr_hi[8]: DivCorrHi is DivRemUnit-internal,
 // pinned by the schoolbook and by the operation (zero, or the signed
 // correction).  SignBitB/D/Q/R, is_div_s and is_shar_r select the
 // operation: unsigned division and logical shift, signed division, or
@@ -152,20 +152,20 @@ stwo_constraint_framework::relation!(BitcountLookupElements, REL_BITCOUNT_LOOKUP
 const REL_DIVREM_LOOKUP_SIZE: usize = WORD_SIZE * 4 + 9;
 stwo_constraint_framework::relation!(DivRemLookupElements, REL_DIVREM_LOOKUP_SIZE);
 
-// Compare lookup.  CpuChip emits one producer per
-// `is_compare + is_branch` row; CompareChip consumes once per real
+// Compare lookup.  CpuUnit emits one producer per
+// `is_compare + is_branch` row; CompareUnit consumes once per real
 // (non-padding) row.  Tuple binds val_b/val_d/cmp_lt_flag so
-// CompareChip's AIR can re-prove the unsigned-LT result over its
+// CompareUnit's AIR can re-prove the unsigned-LT result over its
 // narrower trace via the byte-wise subtraction carry chain.
 //
 // Tuple: (val_b[8], val_d[8], cmp_lt_flag) — 17 limbs.
 const REL_COMPARE_LOOKUP_SIZE: usize = WORD_SIZE * 2 + 1;
 stwo_constraint_framework::relation!(CompareLookupElements, REL_COMPARE_LOOKUP_SIZE);
 
-// Bitwise lookup.  CpuChip emits one producer per
-// `is_bitwise` row (sum of 6 sub-flags); BitwiseChip consumes once
+// Bitwise lookup.  CpuUnit emits one producer per
+// `is_bitwise` row (sum of 6 sub-flags); BitwiseUnit consumes once
 // per real (non-padding) row.  Tuple binds val_b/val_d/result + 6
-// sub-flags so BitwiseChip's AIR can prove the per-op result-binding
+// sub-flags so BitwiseUnit's AIR can prove the per-op result-binding
 // identities (AND/OR/XOR/AndInv/OrInv/Xnor) over its narrower trace.
 //
 // Tuple: (val_b[8], val_d[8], result[8], is_and, is_or, is_xor,
@@ -173,10 +173,10 @@ stwo_constraint_framework::relation!(CompareLookupElements, REL_COMPARE_LOOKUP_S
 const REL_BITWISE_LOOKUP_SIZE: usize = WORD_SIZE * 3 + 6;
 stwo_constraint_framework::relation!(BitwiseLookupElements, REL_BITWISE_LOOKUP_SIZE);
 
-// Multiplication lookup.  CpuChip emits one producer
+// Multiplication lookup.  CpuUnit emits one producer
 // per `is_mul + is_mul_upper_uu + is_mul_upper_su + is_mul_upper_ss`
-// row; MulChip consumes once per real (non-padding) row.  Tuple binds
-// the per-row mul I/O state so MulChip's AIR proves the schoolbook
+// row; MulUnit consumes once per real (non-padding) row.  Tuple binds
+// the per-row mul I/O state so MulUnit's AIR proves the schoolbook
 // + sign-correction + result-variant dispatch over its narrower trace.
 //
 // Tuple: (val_b[8], val_d[8], result[8], sign_bit_b,
@@ -184,17 +184,17 @@ stwo_constraint_framework::relation!(BitwiseLookupElements, REL_BITWISE_LOOKUP_S
 //   is_rotate_r32, is_shlo_r, shift_zero, is_mul_lo, is_mul_upper_uu,
 //   is_mul_upper_su, is_mul_upper_ss, is_32bit) — 37 limbs.
 //
-// The tuple omits mul_high[8] and unsigned_product_low[8] (MulChip
-// witnesses both internally; result-variant binding lives in MulChip).
+// The tuple omits mul_high[8] and unsigned_product_low[8] (MulUnit
+// witnesses both internally; result-variant binding lives in MulUnit).
 // The 4 rotate flags and the logical right shift's flag, with whether its
-// amount is 0, let MulChip's variant-dispatch constraint fire correctly
+// amount is 0, let MulUnit's variant-dispatch constraint fire correctly
 // per row.
 const REL_MULTIPLICATION_LOOKUP_SIZE: usize = WORD_SIZE * 3 + 13;
 stwo_constraint_framework::relation!(MultiplicationLookupElements, REL_MULTIPLICATION_LOOKUP_SIZE);
 
 // ByteToBits lookup.  256-row preprocessed table proving
 // `(byte, bit0, bit1, bit2, bit3, bit4, bit5, bit6, bit7)` where
-// `byte = sum_{i=0..8} 2^i * bit_i`.  This table binds CpuChip's
+// `byte = sum_{i=0..8} 2^i * bit_i`.  This table binds CpuUnit's
 // individual flag columns to the 6 packed flag bytes that flow
 // through the prog_mem tuple.
 //
@@ -202,18 +202,18 @@ stwo_constraint_framework::relation!(MultiplicationLookupElements, REL_MULTIPLIC
 const REL_BYTE_TO_BITS_LOOKUP_SIZE: usize = 1 + 8;
 stwo_constraint_framework::relation!(ByteToBitsLookupElements, REL_BYTE_TO_BITS_LOOKUP_SIZE);
 
-// (h_ptr[4], m_ptr[4], t_low[8], f[1], ts[8]) — binds Blake2bChip's HPtr,
-// MPtr, T[0..8], F and CallTs to CpuChip's ECALL-step register snapshot +
+// (h_ptr[4], m_ptr[4], t_low[8], f[1], ts[8]) — binds Blake2bUnit's HPtr,
+// MPtr, T[0..8], F and CallTs to CpuUnit's ECALL-step register snapshot +
 // timestamp so the precompile can't fabricate the pointer / counter /
-// finalise-flag triple.  CpuChip emits 1 producer per blake2b ECALL step,
-// Blake2bChip emits 1 consumer per compression.
+// finalise-flag triple.  CpuUnit emits 1 producer per blake2b ECALL step,
+// Blake2bUnit emits 1 consumer per compression.
 const REL_BLAKE2B_CALL_LOOKUP_SIZE: usize = 4 + 4 + WORD_SIZE + 1 + TS_SIZE;
 stwo_constraint_framework::relation!(Blake2bCallLookupElements, REL_BLAKE2B_CALL_LOOKUP_SIZE);
 
 // (ts[8], destination[4], count[1]) — one tuple per witness-input call that
-// wrote bytes.  CpuChip produces it twice from the call's row (its timestamp,
+// wrote bytes.  CpuUnit produces it twice from the call's row (its timestamp,
 // φ[7]'s low four bytes, and the count it writes to φ[7], below 2^24);
-// WitnessInputChip consumes it twice at the call's first byte row, which
+// WitnessInputUnit consumes it twice at the call's first byte row, which
 // starts the chain of `count` rows writing consecutive addresses from the
 // destination at that timestamp.
 const REL_WITNESS_CALL_LOOKUP_SIZE: usize = TS_SIZE + 4 + 1;
@@ -221,9 +221,9 @@ stwo_constraint_framework::relation!(WitnessCallLookupElements, REL_WITNESS_CALL
 
 // (h_in[64], m[128], t[8], f[1], h_out[64]) — one tuple per blake2b
 // compression of the in-AIR memory-page Merkle boundary multiproof, bound
-// WITHOUT a memory-ledger / CPU-call binding.  Blake2bBoundaryChip PRODUCES
-// one per compression at its row-95 output; MemoryPageChip (leaf h-chain)
-// and MemoryMerkleChip (node hashes) CONSUME them (step 5).
+// WITHOUT a memory-ledger / CPU-call binding.  Blake2bBoundaryUnit PRODUCES
+// one per compression at its row-95 output; MemoryPageUnit (leaf h-chain)
+// and MemoryMerkleUnit (node hashes) CONSUME them (step 5).
 const REL_BLAKE2B_COMPRESSION_LOOKUP_SIZE: usize = 64 + 128 + 8 + 1 + 64;
 stwo_constraint_framework::relation!(
     Blake2bCompressionLookupElements,
@@ -234,9 +234,9 @@ stwo_constraint_framework::relation!(
 // of the in-AIR memory-page Merkle trie (design §1).  `index` is a SINGLE M31
 // limb (2^DEPTH − 1 < p), NOT byte limbs — logup tuples match per-limb and a
 // byte-limbed index would break the degree-1 child doubling on merge rows.
-// MemoryPageChip PRODUCES one leaf tuple `(DEPTH, page_idx, leaf_before,
-// leaf_after)` per listed page; MemoryMerkleChip CONSUMES two children and
-// PRODUCES the parent per merge row; MemoryRootBoundaryChip CONSUMES exactly
+// MemoryPageUnit PRODUCES one leaf tuple `(DEPTH, page_idx, leaf_before,
+// leaf_after)` per listed page; MemoryMerkleUnit CONSUMES two children and
+// PRODUCES the parent per merge row; MemoryRootBoundaryUnit CONSUMES exactly
 // one root tuple `(0, 0, initial_root, final_root)`.  Logup balance over this
 // relation is what enforces the trie schedule.
 const REL_MERKLE_NODE_LOOKUP_SIZE: usize = 1 + 1 + 32 + 32;
@@ -244,34 +244,34 @@ stwo_constraint_framework::relation!(MerkleNodeLookupElements, REL_MERKLE_NODE_L
 
 // (ts[8], in_ptr[4], out_ptr[4]) — one tuple per served Poseidon2 call
 // (`0x402`). The CPU produces it from the call's row
-// (its timestamp, φ[7]'s and φ[8]'s low four bytes); Poseidon2Chip consumes
+// (its timestamp, φ[7]'s and φ[8]'s low four bytes); Poseidon2Unit consumes
 // it at the call's row, which reads the 64 input bytes and writes the 32
 // output bytes at that timestamp.
 const REL_POSEIDON2_CALL_LOOKUP_SIZE: usize = TS_SIZE + 4 + 4;
 stwo_constraint_framework::relation!(Poseidon2CallLookupElements, REL_POSEIDON2_CALL_LOOKUP_SIZE);
 
 /// The bytes a word of the device's word ledger holds
-/// (`crate::chips::WordMemoryChip`), at an address a multiple of it.
+/// (`crate::units::WordMemoryUnit`), at an address a multiple of it.
 pub const MEMORY_WORD_SIZE: usize = 8;
 
 // (addr[4], value[8], timestamp[8], is_write[1], is_closing + 2·permission[1])
 // — a word's boundary access in the device's word ledger, `addr` its first
-// byte's (a multiple of 8): DeviceWordMemoryChip produces a word's `ts = 0`
-// write and its closing read; WordMemoryChip consumes them at the word's
+// byte's (a multiple of 8): DeviceWordMemoryUnit produces a word's `ts = 0`
+// write and its closing read; WordMemoryUnit consumes them at the word's
 // group's ends, its other rows consuming `MemoryAccess`'s byte tuples.
 const REL_MEMORY_WORD_LOOKUP_SIZE: usize = PC_SIZE + MEMORY_WORD_SIZE + TS_SIZE + 1 + 1;
 stwo_constraint_framework::relation!(MemoryWordLookupElements, REL_MEMORY_WORD_LOOKUP_SIZE);
 
 // (addr[4], value[8]) — a word of a device program's data, `addr` a
-// multiple of 8: DataWordTableChip's preprocessed table holds every word of
-// its read-only and read-write data pages; DeviceWordMemoryChip consumes
+// multiple of 8: DataWordTableUnit's preprocessed table holds every word of
+// its read-only and read-write data pages; DeviceWordMemoryUnit consumes
 // one tuple per word it first touches in them.
 const REL_DATA_WORD_LOOKUP_SIZE: usize = PC_SIZE + MEMORY_WORD_SIZE;
 stwo_constraint_framework::relation!(DataWordLookupElements, REL_DATA_WORD_LOOKUP_SIZE);
 
 // (reg[1], value[8]) — an io-hash register at a device run's halt.
-// DeviceIoChip produces the four the public io-hash names, its claimed sum
-// the verifier's to recompute; DeviceBoundaryChip consumes φ9..12's final
+// DeviceIoUnit produces the four the public io-hash names, its claimed sum
+// the verifier's to recompute; DeviceBoundaryUnit consumes φ9..12's final
 // values.
 const REL_IO_HASH_LOOKUP_SIZE: usize = 1 + WORD_SIZE;
 stwo_constraint_framework::relation!(IoHashLookupElements, REL_IO_HASH_LOOKUP_SIZE);

@@ -34,7 +34,7 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::{CommitmentSchemeVerifier, PcsConfig, TreeVec};
 use vos_pvm_prover::format::LEAF_FOLD_LOG_SIZES;
 use vos_pvm_prover::format::mix_statement_header;
-use vos_pvm_prover::framework_access::{AllLookupElements, air_layout};
+use vos_pvm_prover::framework_access::{Relations, air_layout};
 use vos_pvm_prover::poseidon2::{P2MerkleChannel, Poseidon2M31Channel};
 use vos_pvm_prover::proof::{check_format_security, check_interaction_pow};
 use vos_pvm_prover::recursion::{RecursionData, SampleLayout, sample_layout_of};
@@ -85,8 +85,8 @@ fn sample_layout(log_sizes: &LogSizes, config: &PcsConfig) -> SampleLayout {
         .expect("the recursion AIR's layout")
         .security_shape(&dyns);
     security_shape.relation_width = GATE_WIDTH as u64;
-    let chips: Vec<(usize, u32)> = log_sizes.iter().copied().enumerate().collect();
-    sample_layout_of(config, &dyns, &chips, &committed, security_shape)
+    let units: Vec<(usize, u32)> = log_sizes.iter().copied().enumerate().collect();
+    sample_layout_of(config, &dyns, &units, &committed, security_shape)
 }
 
 impl ChildShape {
@@ -216,7 +216,7 @@ pub fn recursion_data(
         &recorder,
         channel,
         scheme,
-        AllLookupElements::default(),
+        Relations::default(),
     ))
 }
 
