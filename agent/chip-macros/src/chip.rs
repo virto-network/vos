@@ -120,6 +120,8 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Toke
     }
     let vis = &input.vis;
     let view = format_ident!("{}View", name);
+    // One of no committed map is of no use to a reader of the chip.
+    let hidden = views.is_empty().then(|| quote!(#[doc(hidden)]));
     let doc = format!(
         "The view of [`{name}`] an attestable `&self` method reads: its committed maps, \
          as served at a window's cut."
@@ -152,6 +154,7 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Toke
         }
 
         #[doc = #doc]
+        #hidden
         #[allow(dead_code)]
         #vis struct #view {
             #(#views,)*

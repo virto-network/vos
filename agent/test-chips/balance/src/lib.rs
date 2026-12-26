@@ -32,7 +32,7 @@ pub struct Balances {
     balances: CommittedMap<Account, Balance>,
 }
 
-#[messages(module = "balance")]
+#[messages]
 impl Balances {
     /// Set each account's balance.
     #[msg(gas = 100_000_000)]
@@ -53,7 +53,7 @@ impl Balances {
         salt: [u8; 16],
         account: Account,
     ) -> Result<bool, AttestError> {
-        ctx.attest_at_cut(balance::AtLeast {
+        ctx.attest_at_cut(msg::AtLeast {
             commitment,
             threshold,
             salt,

@@ -8,21 +8,19 @@
 //!   kernel is derived from.
 //! - `#[derive(InPlace)]` on a `#[repr(C)]` struct of in-place fields: read
 //!   in place, its encoding its bytes (`vos_chip::p2`).
-//! - `method_id!("name")`: the id a handler named `name` derives, as a
-//!   literal, for a message to a chip whose crate the sender cannot
-//!   depend on.
 
 mod chip;
 mod in_place;
 mod messages;
 mod names;
+mod outside;
 
 use proc_macro::TokenStream;
-use syn::{DeriveInput, Error, ItemImpl, ItemStruct, LitStr, Type, parse_macro_input};
+use syn::{DeriveInput, Error, Ident, Item, ItemStruct, LitStr, Type, parse_macro_input};
 
 use chip::chip_impl;
 use in_place::in_place_impl;
-use messages::messages_impl;
+use messages::{messages_impl, peer_impl};
 
 pub(crate) fn last_segment(ty: &Type) -> Option<&syn::PathSegment> {
     match ty {
@@ -105,13 +103,22 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// The handlers of a chip.
 ///
 /// - **Messages:** each `#[msg]` method becomes a message type, with the
-///   handler's arguments as fields, in a module named after the chip in
-///   snake case, or as `#[messages(module = "...")]` names it;
+///   handler's arguments as fields and its documentation, in the module `msg`, or
+///   as `#[messages(module = "...")]` names it;
 ///   `#[attestable]` and `#[workflow]` methods likewise.
-/// - **The module** imports its parent's names, so argument types resolve
-///   as they do beside the impl. A message type shadows a parent type of
-///   the same name, so a handler must not be named after an argument type
-///   (a `balance` handler beside a `Balance` argument).
+/// - **A message** carries its method's id and name (`Message`), and is
+///   cloned, compared and printed as a plain value; so the types of its
+///   fields derive `Clone`, `Debug`, `PartialEq` and `Eq`. A device
+///   kernel's, which holds a device's secret, is not. `METHODS` lists
+///   every method's name and id.
+/// - **One block:** a chip's handlers are all in one `#[messages]` impl.
+/// - **The module** imports its parent's names, and a handler's types
+///   resolve as they do beside the impl: a `balance` handler replies with
+///   the chip's `Balance`, though its message is a `Balance` too.
+/// - **Names:** a method's id, its schema entry and its kernel's symbol
+///   derive from its function's name, or from `name = "..."`, which
+///   `#[msg]`, `#[workflow]` and `#[attestable]` all take: a function is
+///   renamed, and callers still name the method as they did.
 /// - **Workflows** are routed in the chip's program as handlers are. A
 ///   `#[workflow]` takes no `self`: `ctx: &mut Workflow<Self>` if it uses
 ///   one, then its arguments.
@@ -163,22 +170,44 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   Owner)]` the callers proving an owner digest's
 ///   secret, which `ctx.owner()` gives. Only a `&mut self` handler takes
 ///   a guard, with no role and not `linearizable`.
+/// - **A peer chip**, one whose crate this one does not depend on (it may
+///   depend on this one), is declared by a trait: the signatures of the
+///   methods sent to it, each marked `#[msg]` or `#[workflow]`, with a
+///   `name` if it has one and no other option. The trait's name becomes
+///   the chip's type, for a `Ref`, and its messages are made as a chip's
+///   are. The declaration is taken as it is, so a test in a crate that
+///   knows both holds it to the chip's own messages:
+///
+///   ```text
+///   #[messages(module = "home")]
+///   pub trait Home {
+///       #[msg]
+///       async fn arrived(&mut self, who: u32) -> bool;
+///   }
+///
+///   ctx.send(agent, Ref::<Home>::new(instance), home::Arrived { who });
+///   ```
 #[proc_macro_attribute]
 pub fn messages(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut module = None;
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("module") {
-            module = Some(string_arg(&meta)?);
+            module = Some(meta.value()?.parse::<LitStr>()?.parse::<Ident>()?);
             Ok(())
         } else {
             Err(meta.error("expected `module = \"...\"`"))
         }
     });
     parse_macro_input!(attr with parser);
-    let input = parse_macro_input!(item as ItemImpl);
-    messages_impl(input, module)
-        .unwrap_or_else(Error::into_compile_error)
-        .into()
+    let made = match parse_macro_input!(item as Item) {
+        Item::Impl(input) => messages_impl(input, module),
+        Item::Trait(input) => peer_impl(input, module),
+        other => Err(Error::new_spanned(
+            other,
+            "#[messages] goes on a chip's impl block, or on a trait declaring a peer chip's",
+        )),
+    };
+    made.unwrap_or_else(Error::into_compile_error).into()
 }
 
 // ===== #[derive(InPlace)] =====
@@ -193,22 +222,4 @@ pub fn in_place(item: TokenStream) -> TokenStream {
     in_place_impl(input)
         .unwrap_or_else(Error::into_compile_error)
         .into()
-}
-
-// ===== method_id! =====
-
-/// The id a handler named `name` derives (`derive_id` in `vos/method/`), as
-/// a `u32` literal: a crate that sends to a chip it cannot depend on
-/// implements `Method` for the message with it.
-#[proc_macro]
-pub fn method_id(input: TokenStream) -> TokenStream {
-    let name = parse_macro_input!(input as LitStr);
-    let id = vos_agent_abi::ids::derive_id("vos/method/", &name.value());
-    if id == 0 {
-        return Error::new(name.span(), "the name derives the reserved id 0")
-            .into_compile_error()
-            .into();
-    }
-    let id = proc_macro2::Literal::u32_suffixed(id);
-    quote::quote!(#id).into()
 }

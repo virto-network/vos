@@ -19,6 +19,7 @@ vos-light = { path = "..", features = ["tor", "release"] }
 vos-testkit = { path = "../../../agent/testkit" }
 vos-agent-abi = { workspace = true }
 vos-api = { workspace = true }
+vos-chip = { workspace = true }
 vos-credentials = { workspace = true }
 vos-homes = { workspace = true }
 vos-personal = { workspace = true }

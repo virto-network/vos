@@ -16,7 +16,7 @@ impl Notes {
     #[msg]
     pub async fn relay(&mut self, ctx: &mut Command<Self>, tag: u64) {
         let _ = ctx
-            .call(Ref::<Notes>::new(InstanceId(1)), notes::Tag { tag })
+            .call(Ref::<Notes>::new(InstanceId(1)), msg::Tag { tag })
             .await;
     }
 }

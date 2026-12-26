@@ -98,6 +98,7 @@ pub fn derive_id(domain: &str, name: &str) -> u32 {
 /// granted to it, and a proven call's origin none: a guard admits it.
 /// Index 5 is reserved for `Identity`, 6 for `Jam`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Encode, Decode)]
+#[non_exhaustive]
 pub enum Principal {
     #[codec(index = 0)]
     Client([u8; 32]),

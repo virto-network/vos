@@ -10,36 +10,6 @@ use vos_chip::prelude::*;
 use vos_agent_abi::credentials::{DEPTH, Digest, member_root, words};
 use vos_wire::credentials::RootEntry;
 
-/// The credential chip's handlers.
-pub mod method {
-    vos_chip::methods! {
-        FOUND = "found";
-        ENROLL = "enroll";
-        ENROLL_MANY = "enroll_many";
-        INVITE = "invite";
-        CLAIM = "claim";
-        OPEN = "open";
-        CLAIM_OPEN = "claim_open";
-        REVOKE = "revoke";
-        REGISTER = "register";
-        LIMIT = "limit";
-        RESET = "reset";
-        REVOKE_PERSON = "revoke_person";
-        ENROLL_DEVICE = "enroll_device";
-        CONFIRM_DEVICE = "confirm_device";
-        REVOKE_DEVICE = "revoke_device";
-        PATH = "path";
-        ROOT = "root";
-        FEED = "feed";
-        FEED_AFTER = "feed_after";
-        SET_ONIONS = "set_onions";
-        ONIONS = "onions";
-        HANDLE = "handle";
-        COUNT = "count";
-        OPENING = "opening";
-    }
-}
-
 /// The most members one `enroll_many` takes.
 pub const ENROLL_MANY: usize = 256;
 

@@ -16,7 +16,7 @@ impl Shop {
     /// Only a workflow awaits another agent.
     #[msg]
     pub async fn ask(&mut self, ctx: &mut Command<Self>) -> u64 {
-        ctx.request(AgentId(2), Ref::<Shop>::new(InstanceId(1)), shop::Count {})
+        ctx.request(AgentId(2), Ref::<Shop>::new(InstanceId(1)), msg::Count {})
             .await
             .unwrap_or(0)
     }

@@ -32,7 +32,7 @@ impl Caller {
         let ledger = Ref::<Ledger>::new(InstanceId(ledger));
         self.calls.set(&(self.calls.get_or_default() + 1));
         match ctx
-            .call(ledger, ledger::ledger::Transfer { from, to, amount })
+            .call(ledger, ledger::msg::Transfer { from, to, amount })
             .await
         {
             Ok(()) => {}
@@ -41,7 +41,7 @@ impl Caller {
             }
             Err(_) => return Err(PayError::Unexpected),
         }
-        ctx.call(ledger, ledger::ledger::Balance { id: to })
+        ctx.call(ledger, ledger::msg::Balance { id: to })
             .await
             .map_err(|_| PayError::Unexpected)
     }
@@ -51,7 +51,7 @@ impl Caller {
     pub async fn ask(&self, ctx: &Query<Self>, ledger: u32) -> Option<Principal> {
         ctx.call(
             Ref::<Ledger>::new(InstanceId(ledger)),
-            ledger::ledger::Whoami {},
+            ledger::msg::Whoami {},
         )
         .await
         .ok()
@@ -63,7 +63,7 @@ impl Caller {
         self.calls.set(&(self.calls.get_or_default() + 1));
         ctx.call(
             Ref::<Ledger>::new(InstanceId(ledger)),
-            ledger::ledger::NotifyThenFail { agent: 9 },
+            ledger::msg::NotifyThenFail { agent: 9 },
         )
         .await
         .is_err()
@@ -78,7 +78,7 @@ impl Caller {
         }
         ctx.call(
             Ref::<Caller>::new(InstanceId(next)),
-            caller::Hop {
+            msg::Hop {
                 next: next + 1,
                 remaining: remaining - 1,
             },
@@ -101,7 +101,7 @@ impl Caller {
         count: u32,
     ) -> u64 {
         if remaining > 0 {
-            let call = caller::Dive {
+            let call = msg::Dive {
                 next: next + 1,
                 remaining: remaining - 1,
                 kind,
@@ -132,7 +132,7 @@ impl Caller {
     pub async fn recurse(&mut self, ctx: &mut Command<Self>) -> u64 {
         let (_, me) = ctx.me();
         self.calls.set(&(self.calls.get_or_default() + 1));
-        let _ = ctx.call(Ref::<Caller>::new(me), caller::Recurse {}).await;
+        let _ = ctx.call(Ref::<Caller>::new(me), msg::Recurse {}).await;
         self.calls.get_or_default()
     }
 }

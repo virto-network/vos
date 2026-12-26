@@ -86,7 +86,7 @@ impl Ledger {
         ctx.send(
             AgentId(agent),
             Ref::<Ledger>::new(InstanceId(1)),
-            ledger::Total {},
+            msg::Total {},
         );
         Err(LedgerError::InsufficientFunds)
     }
@@ -95,7 +95,7 @@ impl Ledger {
     /// kernel.
     #[msg]
     pub async fn audit(&mut self, ctx: &mut Command<Self>, values: Vec<u64>) -> u64 {
-        ctx.attest(ledger::Checksum { values }).await.unwrap_or(0)
+        ctx.attest(msg::Checksum { values }).await.unwrap_or(0)
     }
 
     /// Attest `count` empty checksums, to measure what serving them costs.
@@ -104,7 +104,7 @@ impl Ledger {
         let mut total = 0;
         for _ in 0..count {
             total += ctx
-                .attest(ledger::Checksum { values: Vec::new() })
+                .attest(msg::Checksum { values: Vec::new() })
                 .await
                 .unwrap_or(0);
         }

@@ -3,8 +3,10 @@
 //! in the slot when the process that made it died first.
 
 use vos_agent_abi::Encode;
+use vos_chip::context::Message;
 use vos_credential_book::wire::DeviceHandle;
-use vos_personal::wire::{AdminClass, InboxItem, Overview, PersonalError, method};
+use vos_personal::msg;
+use vos_personal::wire::{AdminClass, InboxItem, Overview, PersonalError};
 use zeroize::Zeroizing;
 
 use super::link::Signer;
@@ -75,7 +77,7 @@ impl<H: Host> Personal<H> {
         if let Some(Pairing::Declined { slot }) = held.pairing.take() {
             // Gone already if it expired: the agent answers `NoSlot`.
             self.with_link(&mut held, Purpose::Personal, |link, _| {
-                Ok(link.call::<u64>(method::CLOSE_SLOT, slot.encode()))
+                Ok(link.call::<u64>(msg::CloseSlot::ID, slot.encode()))
             })?
             .ok();
         }
@@ -90,7 +92,7 @@ impl<H: Host> Personal<H> {
         let (mut opener, drawn) =
             Opener::open(agent.1, offer.clone(), item_bytes).map_err(failed)?;
         let at = self.with_link(&mut held, Purpose::Personal, |link, _| {
-            answered(link.call::<u64>(method::OPEN_SLOT, drawn.slot.arguments()))
+            answered(link.call::<u64>(msg::OpenSlot::ID, drawn.slot.arguments()))
         })?;
         let expires = at + ttl;
         let code = opener.code(
@@ -200,7 +202,7 @@ impl<H: Host> Personal<H> {
                 return Err(Error::Cancelled);
             }
             let items: Vec<InboxItem> = self.with_link(held, Purpose::Personal, |link, _| {
-                answered(link.query(method::INBOX, Option::<(u64, [u8; 16])>::None))
+                answered(link.query(msg::Inbox::ID, Option::<(u64, [u8; 16])>::None))
             })?;
             match opener.read(&items).map_err(failed)? {
                 Opened::Waiting => self.host.sleep(POLL),
@@ -270,7 +272,7 @@ impl<H: Host> Personal<H> {
     fn close_slot(&self, held: &mut Locked, opener: &Opener) -> Result<(), Error> {
         let slot = opener.slot();
         self.with_link(held, Purpose::Personal, |link, _| {
-            answered(link.call::<u64>(method::CLOSE_SLOT, slot.encode())).map(drop)
+            answered(link.call::<u64>(msg::CloseSlot::ID, slot.encode())).map(drop)
         })
     }
 
@@ -313,7 +315,7 @@ impl<H: Host> Personal<H> {
             return Ok(());
         }
         let overview: Overview = self.with_link(held, Purpose::Personal, |link, _| {
-            answered(link.query(method::OVERVIEW, ()))
+            answered(link.query(msg::Overview::ID, ()))
         })?;
         if overview.candidate.is_none()
             && let Some(group) = held.group.as_mut()
@@ -327,7 +329,7 @@ impl<H: Host> Personal<H> {
     /// An item put in the pairing slot under the sync key.
     fn put(&self, held: &mut Locked, arguments: &[u8]) -> Result<(), Error> {
         self.with_link(held, Purpose::Personal, |link, _| {
-            answered(link.call::<u64>(method::PUT, arguments.to_vec())).map(drop)
+            answered(link.call::<u64>(msg::Put::ID, arguments.to_vec())).map(drop)
         })
     }
 
@@ -386,7 +388,7 @@ impl<H: Host> Personal<H> {
         let (mut joiner, put) = Joiner::scan(&code).map_err(failed)?;
         let slot_put = |signer: &mut Signer, arguments: Vec<u8>| -> Result<(), Error> {
             let mut link = self.link(&kept, Purpose::Personal, agent, &slot, signer);
-            answered(link.call::<u64>(method::PUT, arguments)).map(drop)
+            answered(link.call::<u64>(msg::Put::ID, arguments)).map(drop)
         };
         slot_put(&mut slot_signer, put.arguments())?;
         prompts.stage(super::Stage::Scanned);
@@ -404,7 +406,7 @@ impl<H: Host> Personal<H> {
             let items: Vec<InboxItem> = {
                 let mut link = self.link(&kept, Purpose::Personal, agent, &slot, &mut slot_signer);
                 match link
-                    .query(method::INBOX, Option::<(u64, [u8; 16])>::None)
+                    .query(msg::Inbox::ID, Option::<(u64, [u8; 16])>::None)
                     .map_err(unreached)?
                 {
                     Ok(items) => items,
@@ -561,7 +563,7 @@ impl<H: Host> Personal<H> {
             let mut signer = Signer::new(slot.verifying_key().to_bytes());
             let mut link = self.link(&kept, Purpose::Personal, acked.agent, &slot, &mut signer);
             match link
-                .call::<u64>(method::PUT, acked.ack.clone())
+                .call::<u64>(msg::Put::ID, acked.ack.clone())
                 .map_err(unreached)?
             {
                 Ok(_) => Ok(()),

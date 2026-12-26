@@ -8,30 +8,6 @@ use vos_chip::prelude::*;
 
 use vos_personal::wire::Policy;
 
-/// `Homes`' handlers.
-pub mod method {
-    vos_chip::methods! {
-        CONFIGURE = "configure";
-        STOCK = "stock";
-        RELEASE = "release";
-        CLAIM = "claim";
-        RENEW = "renew";
-        ASSIGNED = "assigned";
-        REFUSED = "refused";
-        RECORD = "record";
-        FORGET = "forget";
-        REKEY = "rekey";
-        POOLED = "pooled";
-        AGENT = "agent";
-        SPENT = "spent";
-        FIND = "find";
-        STANDING_OF = "standing_of";
-        TALLY = "tally";
-        AGENTS = "agents";
-        CONFIGURED = "configured";
-    }
-}
-
 /// The auth guard's name, and the scope's, of a claim and a re-proof: the
 /// light node proves in it only for these.
 pub const SCOPE: &[u8] = b"home";

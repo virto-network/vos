@@ -251,7 +251,7 @@ mod reference {
 
     use super::*;
 
-    pub fn auth() -> device::Auth {
+    pub fn auth() -> msg::Auth {
         let member = Tag::Member.hash(&SECRET);
         let root = PATH.root(&Tag::Leaf.hash(&member));
         let nullifier = Tag::Nf.hash(&SECRET).hash(&SCOPE);
@@ -267,7 +267,7 @@ mod reference {
         // SAFETY: the leaked bytes live for the run, each argument's within
         // them.
         unsafe {
-            device::Auth {
+            msg::Auth {
                 siblings: InPlace(at),
                 secret: InPlace(at.add(1024)),
                 slot: 0,
@@ -283,7 +283,7 @@ mod reference {
 
 /// `auth`'s claim, its public arguments as their encoding reads: the kind
 /// byte, then the four digests.
-#[derive(Clone, Copy, Debug, Encode, Decode)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct AuthClaim {
     pub kind: u8,
     pub map_root: [u8; 32],

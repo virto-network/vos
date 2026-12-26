@@ -86,7 +86,7 @@ impl Counter {
         ctx.send(
             AgentId(agent),
             Ref::<Counter>::new(InstanceId(instance)),
-            counter::Increment { by },
+            msg::Increment { by },
         );
         by
     }
@@ -210,7 +210,7 @@ impl Counter {
             ctx.send(
                 AgentId(5),
                 Ref::<Counter>::new(InstanceId(1)),
-                counter::Value {},
+                msg::Value {},
             );
         }
         count

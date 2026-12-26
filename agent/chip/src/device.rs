@@ -164,6 +164,7 @@ fn trap() -> ! {
 /// length-prefixed part ahead of the call's arguments, decoded whole as
 /// `T`. A claim that is not exactly one `T` fails the call's decode, so
 /// the claim never spills into the arguments or they into it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Claim<T>(pub T);
 
 impl<T: Decode> Decode for Claim<T> {

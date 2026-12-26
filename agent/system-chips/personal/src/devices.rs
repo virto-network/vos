@@ -277,7 +277,7 @@ impl Personal {
         let (origin, by) = self.signer(ctx.caller(), now, leaving)?;
         let call = AdminCall {
             origin,
-            method: M::ID,
+            method: M::ID.0,
             arguments: message.encode(),
         };
         Ok((now, call, by))
@@ -1090,7 +1090,7 @@ impl Personal {
                 let added = self.add_device(at, at, device).ok();
                 if let Some(added) = added {
                     self.seen.insert(&added, &now);
-                    self.tell_home(crate::home::Record { nullifier });
+                    self.tell_home(crate::home::msg::Record { nullifier });
                 }
                 self.recovery.set(&Recovery {
                     from: self.scopes.get(&RECOVERY).unwrap_or(0),
@@ -1140,7 +1140,7 @@ impl Personal {
             self.kit.insert(&(i as u8), entry);
         }
         self.secrets.set(&r2);
-        self.tell_home(crate::home::Rekey {
+        self.tell_home(crate::home::msg::Rekey {
             keys: entries.iter().map(|entry| entry.signing).collect(),
         });
     }
@@ -1194,7 +1194,7 @@ impl Personal {
             return;
         }
         device.status = Status::Removed { at };
-        self.tell_home(crate::home::Forget {
+        self.tell_home(crate::home::msg::Forget {
             nullifier: device.keys.nullifier,
         });
         self.admitted.remove(&device.keys.sync);

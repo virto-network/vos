@@ -25,9 +25,9 @@ mod reference {
 
     use super::*;
 
-    pub fn auth() -> device_next::Auth {
+    pub fn auth() -> msg::Auth {
         let member = Tag::Member.hash(&SECRET);
-        device_next::Auth {
+        msg::Auth {
             siblings: Siblings(PATH.siblings),
             secret: SECRET,
             slot: 0,
@@ -42,7 +42,7 @@ mod reference {
 
 /// `auth`'s claim, its public arguments as their encoding reads: the kind
 /// byte, then the four digests.
-#[derive(Clone, Copy, Debug, Encode, Decode)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct AuthClaim {
     pub kind: u8,
     pub map_root: [u8; 32],

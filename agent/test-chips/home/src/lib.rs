@@ -6,7 +6,7 @@
 
 use vos_chip::prelude::*;
 use vos_personal::Personal;
-use vos_personal::personal::{Claim, Renew};
+use vos_personal::msg::{Claim, Renew};
 use vos_personal::wire::{Kit, NewDevice, PersonalError, Policy};
 
 #[chip]

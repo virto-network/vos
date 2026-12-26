@@ -51,7 +51,7 @@ use crate::wire::{
     Policy, Pushed, RECOVERY, Recipient, Recorded, RecoveryView, Removal, Scope, Signer, Status,
     Vote, Voted, Woken, commit_id, envelope_id, r2_hash, welcome_hash,
 };
-use vos_chip::context::Method;
+use vos_chip::context::Message;
 use vos_chip::prelude::*;
 use vos_wire::ingress::CallMessage;
 
@@ -207,7 +207,7 @@ impl Personal {
                 .get(&0)
                 .is_some_and(|first| first.keys == device);
         if again {
-            ctx.send(agent, to, home::Assigned {});
+            ctx.send(agent, to, home::msg::Assigned {});
             return Ok(());
         }
         let previous = self.policy.get();
@@ -216,14 +216,14 @@ impl Personal {
             Ok(_) => {
                 self.append(ctx.now(), Body::Configured(policy));
                 self.home.set(&(agent.0, homes));
-                ctx.send(agent, to, home::Assigned {});
+                ctx.send(agent, to, home::msg::Assigned {});
             }
             Err(error) => {
                 match previous {
                     Some(previous) => self.policy.set(&previous),
                     None => self.policy.clear(),
                 }
-                ctx.send(agent, to, home::Refused { error });
+                ctx.send(agent, to, home::msg::Refused { error });
             }
         }
         Ok(())
@@ -263,7 +263,7 @@ impl Personal {
         place: Place,
         target: DeviceId,
     ) -> Result<Recorded, PersonalError> {
-        let message = personal::Remove { place, target };
+        let message = msg::Remove { place, target };
         let (now, call, by) = self.admin_as(ctx, place, &message, Some(target))?;
         self.open_operation(now, call, by, Op::Remove(target))
     }
@@ -280,7 +280,7 @@ impl Personal {
         let (now, call, by) = self.admin(
             ctx,
             place,
-            &personal::Add {
+            &msg::Add {
                 place,
                 device: device.clone(),
             },
@@ -302,7 +302,7 @@ impl Personal {
         let (now, call, by) = self.admin(
             ctx,
             place,
-            &personal::Replace {
+            &msg::Replace {
                 place,
                 device,
                 admin: admin.clone(),
@@ -323,7 +323,7 @@ impl Personal {
         let (now, call, by) = self.admin(
             ctx,
             place,
-            &personal::Rotate {
+            &msg::Rotate {
                 place,
                 kit: kit.clone(),
             },
@@ -343,7 +343,7 @@ impl Personal {
         let (now, call, by) = self.admin(
             ctx,
             place,
-            &personal::Regroup {
+            &msg::Regroup {
                 place,
                 remove: remove.clone(),
             },
@@ -366,7 +366,7 @@ impl Personal {
         let (now, call, by) = self.admin(
             ctx,
             place,
-            &personal::Restore {
+            &msg::Restore {
                 place,
                 device: device.clone(),
                 kit: kit.clone(),
@@ -394,8 +394,8 @@ impl Personal {
         let (origin, device) = self.admin_caller(ctx.caller(), now)?;
         let call = AdminCall {
             origin,
-            method: personal::Veto::ID,
-            arguments: personal::Veto { place, op }.encode(),
+            method: msg::Veto::ID.0,
+            arguments: msg::Veto { place, op }.encode(),
         };
         self.veto_operation(now, call, device, op)
     }
@@ -408,7 +408,7 @@ impl Personal {
         place: Place,
         op: u64,
     ) -> Result<Recorded, PersonalError> {
-        let (now, call, by) = self.admin(ctx, place, &personal::Cosign { place, op })?;
+        let (now, call, by) = self.admin(ctx, place, &msg::Cosign { place, op })?;
         self.cosign_operation(now, call, by, op)
     }
 
@@ -422,7 +422,7 @@ impl Personal {
         op: u64,
         upheld: bool,
     ) -> Result<Recorded, PersonalError> {
-        let (now, call, by) = self.admin(ctx, place, &personal::Resolve { place, op, upheld })?;
+        let (now, call, by) = self.admin(ctx, place, &msg::Resolve { place, op, upheld })?;
         self.resolve_operation(now, call, by, op, upheld)
     }
 
@@ -518,8 +518,8 @@ impl Personal {
         let set = self.confirming_set(now, &effect.remove);
         let call = AdminCall {
             origin,
-            method: personal::Commit::ID,
-            arguments: personal::Commit {
+            method: msg::Commit::ID.0,
+            arguments: msg::Commit {
                 place,
                 epoch,
                 effect: effect.clone(),
@@ -592,8 +592,8 @@ impl Personal {
                 (call, by, None, r2)
             }
             Body::Candidate { call, by, .. } => {
-                let commit = personal::Commit::decode_exact(&call.arguments)
-                    .ok_or(PersonalError::Malformed)?;
+                let commit =
+                    msg::Commit::decode_exact(&call.arguments).ok_or(PersonalError::Malformed)?;
                 let r2 = commit.effect.rekey.map(|kit| kit.r2_hash);
                 (call, Signer::Device(by), commit.welcome_hash, r2)
             }

@@ -11,7 +11,7 @@ use core::time::Duration;
 use alloc::vec::Vec;
 
 use vos_agent_abi::abi::{AttestError, Failure};
-use vos_agent_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, WorkflowId};
 use vos_agent_abi::message::Answer;
 use vos_agent_abi::result::Attested;
 use vos_agent_abi::{Decode, DecodeError, Encode, keys};
@@ -20,11 +20,19 @@ use crate::host;
 use crate::state::{self, New, Tables};
 use crate::table::Read;
 
-/// A handler of a chip, as a message another chip can send.
-pub trait Method: Encode {
-    /// The chip that handles it.
+/// A message of a chip: a method's arguments, and which method takes them.
+/// What it may be sent with is its method's kind's: [`Method`],
+/// [`WorkflowMethod`], [`AttestableMethod`] or [`AtCutMethod`].
+pub trait Message: Encode {
+    /// The chip that takes it.
     type Chip;
-    const ID: u32;
+    const ID: MethodId;
+    /// The method's name in the chip's schema, which its id derives from.
+    const NAME: &'static str;
+}
+
+/// A handler of a chip, as a message another chip can send.
+pub trait Method: Message {
     type Reply: Decode;
     type Error: Decode;
 }
@@ -33,27 +41,21 @@ pub trait Method: Encode {
 pub trait QueryMethod: Method {}
 
 /// An `#[attestable]` method, run as its kernel.
-pub trait AttestableMethod: Encode {
-    type Chip;
-    const ID: u32;
+pub trait AttestableMethod: Message {
     type Output: Decode;
 }
 
 /// An `#[attestable]` `&self` method: run as its kernel at a window's cut,
 /// on its instance's committed rows as they stood there
 /// ([`Workflow::attest_at_cut`]).
-pub trait AtCutMethod: Encode {
-    type Chip;
-    const ID: u32;
+pub trait AtCutMethod: Message {
     type Output: Decode;
 }
 
 /// A `#[workflow]` method, routed in its chip's program and run as a
 /// workflow: a request naming it starts one, answered with its id, and its
 /// result is read by that id.
-pub trait WorkflowMethod: Encode {
-    type Chip;
-    const ID: u32;
+pub trait WorkflowMethod: Message {
     type Output: Decode;
     type Error: Decode;
 }
@@ -100,6 +102,7 @@ impl<A> Copy for Ref<A> {}
 /// Why a nested call returned an error. Any other failure of the callee
 /// fails the whole step, so the caller never sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CallError<E> {
     /// The callee's own error.
     Failed(E),
@@ -149,7 +152,9 @@ macro_rules! batch_reads {
     };
 }
 
+/// How much a log line matters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Level {
     Error = 0,
     Warn = 1,
@@ -209,7 +214,7 @@ impl<A> Query<A> {
         to: Ref<M::Chip>,
         message: M,
     ) -> Result<M::Reply, CallError<M::Error>> {
-        outcome(host::call(to.instance.0, M::ID, &message.encode()))
+        outcome(host::call(to.instance.0, M::ID.0, &message.encode()))
     }
 }
 
@@ -242,13 +247,13 @@ impl<A> Command<A> {
         to: Ref<M::Chip>,
         message: M,
     ) -> Result<M::Reply, CallError<M::Error>> {
-        outcome(host::call(to.instance.0, M::ID, &message.encode()))
+        outcome(host::call(to.instance.0, M::ID.0, &message.encode()))
     }
 
     /// Send a message to an instance of any agent, delivered after this
     /// step commits.
     pub fn send<M: Method>(&mut self, agent: AgentId, to: Ref<M::Chip>, message: M) {
-        host::send(agent.0, to.instance.0, M::ID, &message.encode());
+        host::send(agent.0, to.instance.0, M::ID.0, &message.encode());
     }
 
     /// Run one of this chip's attestable methods, as its kernel.
@@ -256,7 +261,7 @@ impl<A> Command<A> {
         &mut self,
         arguments: M,
     ) -> Result<M::Output, CallError<Never>> {
-        match host::attest(M::ID, &arguments.encode()) {
+        match host::attest(M::ID.0, &arguments.encode()) {
             Ok(output) => decode(&output).ok_or(CallError::Undecodable),
             Err(_) => Err(CallError::Undecodable),
         }
@@ -290,6 +295,7 @@ impl<A> MergeContext<A> {
 
 /// Why an await of another agent returned an error.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RequestError<E> {
     /// The callee's own error.
     Failed(E),
@@ -410,13 +416,13 @@ impl<A> Workflow<A> {
         to: Ref<M::Chip>,
         message: M,
     ) -> Result<M::Reply, CallError<M::Error>> {
-        outcome(host::call(to.instance.0, M::ID, &message.encode()))
+        outcome(host::call(to.instance.0, M::ID.0, &message.encode()))
     }
 
     /// Send a message to an instance of any agent, delivered after this
     /// step commits.
     pub fn send<M: Method>(&mut self, agent: AgentId, to: Ref<M::Chip>, message: M) {
-        host::send(agent.0, to.instance.0, M::ID, &message.encode());
+        host::send(agent.0, to.instance.0, M::ID.0, &message.encode());
     }
 
     /// Ask a handler of another agent's instance, and await its reply:
@@ -551,7 +557,7 @@ impl<M: Method> IntoFuture for Request<M> {
         let answer = host::request(
             self.agent.0,
             self.instance.0,
-            M::ID,
+            M::ID.0,
             &self.message.encode(),
             millis(self.within),
         );
@@ -576,7 +582,7 @@ impl<M: WorkflowMethod> IntoFuture for Start<M> {
         let answer = host::request(
             self.agent.0,
             self.instance.0,
-            M::ID,
+            M::ID.0,
             &self.arguments.encode(),
             millis(self.within),
         );
@@ -624,7 +630,7 @@ impl<A, M: AtCutMethod> IntoFuture for AtCut<A, M> {
             return ready(Err(AttestError::Reads));
         };
         rows.sort_unstable();
-        let returned = host::attest_at(M::ID, &self.call.encode(), &rows.encode())
+        let returned = host::attest_at(M::ID.0, &self.call.encode(), &rows.encode())
             .map_err(|code| AttestError::from_code(code).unwrap_or(AttestError::Undecodable))
             .and_then(|input| match decode::<Attested>(&input) {
                 Some(Attested::Done(output)) => Ok(output),

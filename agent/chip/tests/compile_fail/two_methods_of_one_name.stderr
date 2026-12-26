@@ -1,0 +1,5 @@
+error: two methods of the name `order`
+  --> tests/compile_fail/two_methods_of_one_name.rs:14:12
+   |
+14 |     pub fn order_again(&mut self) {}
+   |            ^^^^^^^^^^^

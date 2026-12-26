@@ -1,0 +1,5 @@
+error: a method's name is an identifier, as a function's
+  --> tests/compile_fail/method_name_not_an_identifier.rs:11:18
+   |
+11 |     #[msg(name = "place-order")]
+   |                  ^^^^^^^^^^^^^

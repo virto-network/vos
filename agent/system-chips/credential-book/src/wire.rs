@@ -5,22 +5,6 @@
 
 use vos_chip::prelude::*;
 
-/// The credential book's handlers.
-pub mod method {
-    vos_chip::methods! {
-        JOIN = "join";
-        LEAVE = "leave";
-        HANDLE = "handle";
-        UNHANDLE = "unhandle";
-        PIN = "pin";
-        UNPIN = "unpin";
-        MEMBER_OF = "member_of";
-        SPACES = "spaces";
-        HANDLES = "handles";
-        PINS = "pins";
-    }
-}
-
 /// The most bytes a space's name, a pinned method's, or a guard's scope
 /// takes; none is empty.
 pub const NAME_BYTES: usize = 64;

@@ -26,16 +26,22 @@ impl Ids {
             return Err(Error::new(
                 span,
                 format!(
-                    "{} `{name}` derives the reserved id 0; name it explicitly",
+                    "{} `{name}` derives the reserved id 0: name it `name = \"...\"`",
                     self.what
                 ),
             ));
         }
         if let Some(other) = self.seen.insert(id, name.to_owned()) {
+            if other == name {
+                return Err(Error::new(
+                    span,
+                    format!("two {}s of the name `{name}`", self.what),
+                ));
+            }
             return Err(Error::new(
                 span,
                 format!(
-                    "{} `{name}` derives the same id as `{other}`; name one explicitly",
+                    "{} `{name}` derives the same id as `{other}`: name one `name = \"...\"`",
                     self.what
                 ),
             ));
@@ -53,37 +59,4 @@ pub(crate) fn upper_camel(name: &str) -> String {
             core::iter::once(first).chain(chars).collect::<String>()
         })
         .collect()
-}
-
-/// `Ledger` → `ledger`, `HttpServer` and `HTTPServer` → `http_server`.
-pub(crate) fn snake(name: &str) -> String {
-    let chars: Vec<char> = name.chars().collect();
-    let mut out = String::new();
-    for (index, &c) in chars.iter().enumerate() {
-        if c.is_ascii_uppercase() && index > 0 {
-            let previous = chars[index - 1];
-            let next_lower = chars.get(index + 1).is_some_and(char::is_ascii_lowercase);
-            if previous.is_ascii_lowercase()
-                || previous.is_ascii_digit()
-                || (previous.is_ascii_uppercase() && next_lower)
-            {
-                out.push('_');
-            }
-        }
-        out.push(c.to_ascii_lowercase());
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::snake;
-
-    #[test]
-    fn snake_case_keeps_acronyms_together() {
-        assert_eq!(snake("Ledger"), "ledger");
-        assert_eq!(snake("HttpServer"), "http_server");
-        assert_eq!(snake("HTTPServer"), "http_server");
-        assert_eq!(snake("Erc20Token"), "erc20_token");
-    }
 }

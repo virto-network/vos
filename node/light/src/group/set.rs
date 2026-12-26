@@ -6,7 +6,9 @@
 
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::MethodId;
-use vos_personal::wire::{AdminCall, AdminClass, DeviceId, Op, Place, Signer, method};
+use vos_chip::context::Message;
+use vos_personal::msg;
+use vos_personal::wire::{AdminCall, AdminClass, DeviceId, Op, Place, Signer};
 use vos_wire::ingress::CallMessage;
 
 use super::follow::verifies;
@@ -27,12 +29,12 @@ pub(super) enum Holds {
 /// agent encodes them.
 fn signed_as(op: &Op) -> (MethodId, Vec<u8>) {
     match op {
-        Op::Add(device) => (method::ADD, device.encode()),
-        Op::Remove(target) => (method::REMOVE, target.encode()),
-        Op::Replace { device, admin } => (method::REPLACE, (*device, admin.clone()).encode()),
-        Op::Rotate(kit) => (method::ROTATE, kit.encode()),
-        Op::Regroup(named) => (method::REGROUP, named.encode()),
-        Op::Restore { device, kit } => (method::RESTORE, (device.clone(), kit.clone()).encode()),
+        Op::Add(device) => (msg::Add::ID, device.encode()),
+        Op::Remove(target) => (msg::Remove::ID, target.encode()),
+        Op::Replace { device, admin } => (msg::Replace::ID, (*device, admin.clone()).encode()),
+        Op::Rotate(kit) => (msg::Rotate::ID, kit.encode()),
+        Op::Regroup(named) => (msg::Regroup::ID, named.encode()),
+        Op::Restore { device, kit } => (msg::Restore::ID, (device.clone(), kit.clone()).encode()),
     }
 }
 
@@ -159,12 +161,12 @@ impl DeviceGroup {
             }
             // No one vetoes or cosigns a leave: the agent logs neither.
             Act::Veto(op) => (
-                method::VETO,
+                msg::Veto::ID,
                 op.encode(),
                 matches!(by, Signer::Device(_)) && !self.leave_at(*op),
             ),
-            Act::Cosign(op) => (method::COSIGN, op.encode(), !self.leave_at(*op)),
-            Act::Resolve { op, upheld } => (method::RESOLVE, (*op, *upheld).encode(), true),
+            Act::Cosign(op) => (msg::Cosign::ID, op.encode(), !self.leave_at(*op)),
+            Act::Resolve { op, upheld } => (msg::Resolve::ID, (*op, *upheld).encode(), true),
         };
         let leaving = matches!(&act, Act::Op { op, .. } if leaves(by, op));
         let holds = self.holds_as(by, &call.origin, at, leaving);

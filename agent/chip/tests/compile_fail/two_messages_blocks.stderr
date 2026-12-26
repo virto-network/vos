@@ -1,0 +1,41 @@
+error[E0428]: the name `msg` is defined multiple times
+  --> tests/compile_fail/two_messages_blocks.rs:18:1
+   |
+10 | #[messages]
+   | ----------- previous definition of the module `msg` here
+...
+18 | #[messages]
+   | ^^^^^^^^^^^ `msg` redefined here
+   |
+   = note: `msg` must be defined only once in the type namespace of this module
+   = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0428]: the name `__vos` is defined multiple times
+  --> tests/compile_fail/two_messages_blocks.rs:18:1
+   |
+10 | #[messages]
+   | ----------- previous definition of the module `__vos` here
+...
+18 | #[messages]
+   | ^^^^^^^^^^^ `__vos` redefined here
+   |
+   = note: `__vos` must be defined only once in the type namespace of this module
+   = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0425]: cannot find type `Sell` in module `super::msg`
+  --> tests/compile_fail/two_messages_blocks.rs:18:1
+   |
+18 | #[messages]
+   | ^^^^^^^^^^^
+   |
+  ::: src/table.rs
+   |
+   | pub struct Cell<T> {
+   | ------------------ similarly named struct `Cell` defined here
+   |
+   = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: a struct with a similar name exists
+   |
+18 - #[messages]
+18 + Cell
+   |

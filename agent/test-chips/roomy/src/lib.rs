@@ -2,4 +2,4 @@
 //! kernels are laid out as the default build's, its workflows' heap is
 //! larger.
 
-vos_chip::program!(kernels::kernels, heap = 4 << 20);
+vos_chip::program!(kernels, heap = 4 << 20);

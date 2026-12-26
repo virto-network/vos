@@ -1,0 +1,5 @@
+error: expected `name = "..."`, `role = "..."` or `gas = N`
+  --> tests/compile_fail/unknown_option_of_workflow.rs:10:16
+   |
+10 |     #[workflow(steps = 1)]
+   |                ^^^^^

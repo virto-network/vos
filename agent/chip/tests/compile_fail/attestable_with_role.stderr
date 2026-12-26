@@ -1,4 +1,4 @@
-error: an #[attestable] method takes `gas = N`, `venue_bound` and `device` alone: it has no caller
+error: an #[attestable] method takes no `role` and is not `linearizable`: it has no caller
   --> tests/compile_fail/attestable_with_role.rs:10:5
    |
 10 |     #[attestable(role = "minter")]

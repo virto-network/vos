@@ -26,8 +26,8 @@ impl Poll {
     }
 }
 
-fn reference() -> poll::Proof {
-    poll::Proof { root: [0; 32] }
+fn reference() -> msg::Proof {
+    msg::Proof { root: [0; 32] }
 }
 
 fn main() {}

@@ -36,7 +36,7 @@ pub mod wire;
 use crate::wire::{AgentsPage, Counts, HomesError, PAGE, Standing, Terms};
 use vos_chip::prelude::*;
 use vos_personal::Personal;
-use vos_personal::personal::{Claim, Renew};
+use vos_personal::msg::{Claim, Renew};
 use vos_personal::wire::{Kit, NewDevice, PersonalError, kit_index};
 
 /// The most recovery entries a claim's kit brings, as `Personal` takes.

@@ -16,7 +16,7 @@ impl Counter {
     /// A query may call only queries: `bump` is a command.
     #[msg]
     pub async fn sneaky(&self, ctx: &Query<Self>) -> u64 {
-        ctx.call(Ref::<Counter>::new(InstanceId(1)), counter::Bump {})
+        ctx.call(Ref::<Counter>::new(InstanceId(1)), msg::Bump {})
             .await
             .unwrap_or(0)
     }

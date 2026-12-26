@@ -22,12 +22,12 @@
 //!   records, is computed without a proof ([`nullifier`]).
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use vos_chip::context::Message;
 
 use vos_agent_abi::credentials::Digest as Bytes;
 use vos_agent_abi::ids::{InstanceId, MethodId};
 use vos_agent_abi::{Decode, Encode};
 use vos_credentials::wire::{meets, open_work};
-use vos_homes::wire as homes;
 use vos_personal::wire::{Body, Entry, Kit, NewDevice};
 use zeroize::Zeroize;
 
@@ -104,7 +104,7 @@ pub fn open_claim(
         home.agent,
         &home.identity,
         home.credentials.0,
-        vos_credentials::wire::method::CLAIM_OPEN,
+        vos_credentials::msg::ClaimOpen::ID,
         (*member, nonce).encode(),
         now,
     )
@@ -256,7 +256,7 @@ impl Claim {
         let mut arguments = self.0.device.encode();
         self.0.kit.encode_to(&mut arguments);
         self.0.agent.encode_to(&mut arguments);
-        let call = home.call(homes::method::CLAIM, arguments.clone(), expires_ms);
+        let call = home.call(vos_homes::msg::Claim::ID, arguments.clone(), expires_ms);
         arguments.zeroize();
         call
     }

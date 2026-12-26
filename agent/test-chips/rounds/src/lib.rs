@@ -86,15 +86,15 @@ impl Rounds {
         let mut totals = Vec::with_capacity(amounts.len());
         let mut digest = 0;
         for amount in amounts {
-            let tally = rounds::Tally { amount };
+            let tally = msg::Tally { amount };
             let total = ctx
                 .request(other, Ref::<Rounds>::new(InstanceId(asked)), tally)
                 .within(DEADLINE)
                 .await?;
-            ctx.call(Ref::<Rounds>::new(me), rounds::Tally { amount })
+            ctx.call(Ref::<Rounds>::new(me), msg::Tally { amount })
                 .await
                 .map_err(|_| RoundsError::Untallied)?;
-            let tally = rounds::Tally { amount };
+            let tally = msg::Tally { amount };
             ctx.send(other, Ref::<Rounds>::new(InstanceId(told)), tally);
             if nap > 0 {
                 let until = ctx.now() + nap;

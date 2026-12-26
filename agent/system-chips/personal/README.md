@@ -83,7 +83,7 @@ claimed. The values here are the defaults, `Policy::DEFAULT` in
 
 ## Reading the code
 
-1. [`wire.rs`](src/wire.rs): the types callers use, and the method ids.
+1. [`wire.rs`](src/wire.rs): the types callers use.
 2. [`lib.rs`](src/lib.rs): the state and its handlers, grouped by caller.
 3. [`devices.rs`](src/devices.rs): the rules for changing the device list.
 4. [`rules.rs`](src/rules.rs): what handlers share: who is calling, votes,

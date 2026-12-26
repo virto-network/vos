@@ -10,7 +10,7 @@ impl Counter {
     /// A rootless method reads no rows at a cut.
     #[workflow]
     pub async fn read(ctx: &mut Workflow<Self>, by: u64) -> Result<u64, AttestError> {
-        ctx.attest_at_cut(counter::Double { by }).await
+        ctx.attest_at_cut(msg::Double { by }).await
     }
 
     #[attestable]

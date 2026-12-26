@@ -132,21 +132,17 @@ impl Shop {
         amount: u64,
     ) -> Result<u64, ShopError> {
         let verdict = ctx
-            .request(
-                AgentId(risk),
-                RISK,
-                counter::counter::Increment { by: amount },
-            )
+            .request(AgentId(risk), RISK, counter::msg::Increment { by: amount })
             .within(Duration::from_secs(30))
             .await?;
         ctx.call(
             Ref::<Ledger>::new(InstanceId(ledger)),
-            ledger::ledger::Transfer { from, to, amount },
+            ledger::msg::Transfer { from, to, amount },
         )
         .await
         .map_err(|_| ShopError::Funds)?;
         let (_, me) = ctx.me();
-        ctx.call(Ref::<Shop>::new(me), shop::Sell { amount })
+        ctx.call(Ref::<Shop>::new(me), msg::Sell { amount })
             .await
             .map_err(|_| ShopError::Funds)?;
         Ok(verdict)
@@ -165,9 +161,9 @@ impl Shop {
         for step in 0..steps {
             let by = u64::from(step) + 1;
             let answer = ctx
-                .request(AgentId(risk), RISK, counter::counter::Increment { by })
+                .request(AgentId(risk), RISK, counter::msg::Increment { by })
                 .await?;
-            ctx.call(Ref::<Shop>::new(me), shop::Sell { amount: answer })
+            ctx.call(Ref::<Shop>::new(me), msg::Sell { amount: answer })
                 .await
                 .map_err(|_| ShopError::Funds)?;
             answers.push(answer);
@@ -215,14 +211,14 @@ impl Shop {
     pub async fn fragile(ctx: &mut Workflow<Self>, risk: u32) -> u64 {
         let (_, me) = ctx.me();
         let _ = ctx
-            .call(Ref::<Shop>::new(me), shop::Sell { amount: 1 })
+            .call(Ref::<Shop>::new(me), msg::Sell { amount: 1 })
             .await;
         let answer = ctx
-            .request(AgentId(risk), RISK, counter::counter::Increment { by: 1 })
+            .request(AgentId(risk), RISK, counter::msg::Increment { by: 1 })
             .await
             .unwrap_or(0);
         let _ = ctx
-            .call(Ref::<Shop>::new(me), shop::Sell { amount: 100 })
+            .call(Ref::<Shop>::new(me), msg::Sell { amount: 100 })
             .await;
         assert!(answer != 1, "a verdict of one");
         answer
@@ -234,12 +230,12 @@ impl Shop {
     pub async fn scratch(ctx: &mut Workflow<Self>, risk: u32) -> Result<(u64, u64), ShopError> {
         ZEROED.fill(0xab);
         IMAGE.fill(0x55);
-        ctx.request(AgentId(risk), RISK, counter::counter::Increment { by: 1 })
+        ctx.request(AgentId(risk), RISK, counter::msg::Increment { by: 1 })
             .await?;
         let written = ZEROED.sum() + IMAGE.sum();
         ZEROED.fill(0);
         IMAGE.fill(7);
-        ctx.request(AgentId(risk), RISK, counter::counter::Increment { by: 1 })
+        ctx.request(AgentId(risk), RISK, counter::msg::Increment { by: 1 })
             .await?;
         Ok((written, ZEROED.sum() + IMAGE.sum()))
     }
@@ -254,9 +250,9 @@ impl Shop {
         ms: u64,
     ) -> Result<(WorkflowId, u64), ShopError> {
         let to = Ref::<Shop>::new(InstanceId(instance));
-        let workflow = ctx.start(AgentId(other), to, shop::Nap { ms }).await?;
+        let workflow = ctx.start(AgentId(other), to, msg::Nap { ms }).await?;
         let woke = ctx
-            .result::<shop::Nap>(AgentId(other), workflow)
+            .result::<msg::Nap>(AgentId(other), workflow)
             .within(Duration::from_secs(10))
             .await?;
         Ok((workflow, woke))
@@ -283,7 +279,7 @@ impl Shop {
                 ctx.sleep_until(ctx.now()).await;
             } else {
                 let _ = ctx
-                    .request(AgentId(risk), RISK, counter::counter::Increment { by: 1 })
+                    .request(AgentId(risk), RISK, counter::msg::Increment { by: 1 })
                     .await;
             }
         }
@@ -314,7 +310,7 @@ impl Shop {
     /// `remaining` more: a chain of `remaining + 1` nested calls.
     #[workflow(gas = 100_000_000)]
     pub async fn chain(ctx: &mut Workflow<Self>, first: u32, remaining: u32) -> u32 {
-        let hop = caller::caller::Hop {
+        let hop = caller::msg::Hop {
             next: first + 1,
             remaining,
         };
@@ -330,7 +326,7 @@ impl Shop {
         let checksum = ctx
             .call(
                 Ref::<Ledger>::new(InstanceId(ledger)),
-                ledger::ledger::Audit { values },
+                ledger::msg::Audit { values },
             )
             .await
             .unwrap_or(0);
@@ -365,7 +361,7 @@ impl Shop {
         }
         let (_, me) = ctx.me();
         let amount = u64::from(rounds % 100 + 1);
-        ctx.call(Ref::<Shop>::new(me), shop::Sell { amount })
+        ctx.call(Ref::<Shop>::new(me), msg::Sell { amount })
             .await
             .unwrap_or(0)
     }
@@ -382,7 +378,7 @@ impl Shop {
             for _ in 0..rounds {
                 core::hint::black_box(ctx.now());
             }
-            let echo = counter::counter::Echo {
+            let echo = counter::msg::Echo {
                 bytes: vec![7u8; len as usize],
             };
             let echoed = ctx
@@ -390,7 +386,7 @@ impl Shop {
                 .await
                 .map_or(0, |bytes| bytes.len() as u64);
             sales = ctx
-                .call(Ref::<Shop>::new(me), shop::Sell { amount: echoed })
+                .call(Ref::<Shop>::new(me), msg::Sell { amount: echoed })
                 .await
                 .unwrap_or(0);
         }
@@ -463,7 +459,7 @@ impl Shop {
     /// memory and pause: pages written after the unit's first effect.
     #[workflow(gas = 100_000_000)]
     pub async fn splurge(ctx: &mut Workflow<Self>, risk: u32, bytes: u32) -> u32 {
-        ctx.send(AgentId(risk), RISK, counter::counter::Increment { by: 1 });
+        ctx.send(AgentId(risk), RISK, counter::msg::Increment { by: 1 });
         let memory = core::hint::black_box(vec![1u8; bytes as usize]);
         ctx.sleep_until(ctx.now()).await;
         memory.len() as u32
@@ -521,16 +517,16 @@ impl Shop {
     #[workflow]
     pub async fn misuse(ctx: &mut Workflow<Self>, how: u8) -> u8 {
         use vos_chip::abi::Rows;
-        use vos_chip::context::Method;
+        use vos_chip::context::Message;
         use vos_chip::host;
         let (_, me) = ctx.me();
         match how {
             0..=6 => {
                 host::open(me.0);
                 match how {
-                    0 => drop(host::call(me.0, shop::Sales::ID, &[])),
-                    1 => host::send(9, 1, shop::Sales::ID, &[]),
-                    2 => drop(host::request(9, 1, shop::Sales::ID, &[], 0)),
+                    0 => drop(host::call(me.0, msg::Sales::ID.0, &[])),
+                    1 => host::send(9, 1, msg::Sales::ID.0, &[]),
+                    2 => drop(host::request(9, 1, msg::Sales::ID.0, &[], 0)),
                     3 => drop(host::result(9, 1, 0)),
                     4 => host::sleep(host::now() + 1),
                     5 => host::open(me.0),
@@ -567,7 +563,7 @@ impl Shop {
     /// same memory: what a pause costs the agent, apart.
     #[workflow]
     pub async fn probe(ctx: &mut Workflow<Self>, kind: u8, risk: u32, len: u32) -> u8 {
-        let echo = counter::counter::Echo {
+        let echo = counter::msg::Echo {
             bytes: core::hint::black_box(vec![7u8; len as usize]),
         };
         match kind {
@@ -581,7 +577,7 @@ impl Shop {
             }
             _ => {
                 let encoded = core::hint::black_box(echo.encode());
-                let _ = ctx.result::<shop::Nap>(AgentId(risk), WorkflowId(1)).await;
+                let _ = ctx.result::<msg::Nap>(AgentId(risk), WorkflowId(1)).await;
                 drop(encoded);
             }
         }

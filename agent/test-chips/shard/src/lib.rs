@@ -75,7 +75,7 @@ impl Shard {
             ctx.send(
                 AgentId(to_agent),
                 Ref::<Shard>::new(INSTANCE),
-                shard::Credit { to, amount },
+                msg::Credit { to, amount },
             );
         }
         Ok(left)
@@ -108,7 +108,7 @@ impl Shard {
         threshold: u64,
         id: Account,
     ) -> Result<bool, AttestError> {
-        ctx.attest_at_cut(shard::Holds { threshold, id })
+        ctx.attest_at_cut(msg::Holds { threshold, id })
             .reads(|shard: &Shard| vec![shard.accounts.read(&id)])
             .await
     }

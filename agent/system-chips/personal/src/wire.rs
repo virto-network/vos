@@ -13,55 +13,29 @@
 //! a later version adds tables. Every type here stored in a row keeps its
 //! encoding for good.
 
+use vos_chip::context::Message;
+use vos_chip::ids::MethodId;
 use vos_chip::prelude::*;
 
+use crate::msg;
+
 /// `Personal`'s instance in every personal agent.
-pub const PERSONAL: vos_chip::ids::InstanceId = vos_chip::ids::InstanceId(5);
+pub const PERSONAL: InstanceId = InstanceId(5);
 
-/// `Personal`'s handlers.
-pub mod method {
-    vos_chip::methods! {
-        CLAIM = "claim";
-        RENEW = "renew";
-        REMOVE = "remove";
-        ADD = "add";
-        REPLACE = "replace";
-        ROTATE = "rotate";
-        REGROUP = "regroup";
-        RESTORE = "restore";
-        VETO = "veto";
-        COSIGN = "cosign";
-        RESOLVE = "resolve";
-        COMMIT = "commit";
-        EVIDENCE = "evidence";
-        CONFIRM = "confirm";
-        NACK = "nack";
-        ALIVE = "alive";
-        PUSH = "push";
-        ACKNOWLEDGE = "acknowledge";
-        OPEN_SLOT = "open_slot";
-        CLOSE_SLOT = "close_slot";
-        PUT = "put";
-        WAKE = "wake";
-        VERSION = "version";
-        OVERVIEW = "overview";
-        DEVICES = "devices";
-        OPERATIONS = "operations";
-        OPERATION = "operation";
-        RECOVERY = "recovery";
-        LOG = "log";
-        SINCE = "since";
-        INBOX = "inbox";
-        ACKNOWLEDGEMENTS = "acknowledgements";
-        FRONTIER = "frontier";
-    }
-
-    /// The admin calls, the device-set calls and the commit, which name
-    /// their place in the log first.
-    pub const PLACED: [vos_chip::ids::MethodId; 10] = [
-        ADD, REMOVE, REPLACE, ROTATE, REGROUP, RESTORE, VETO, COSIGN, RESOLVE, COMMIT,
-    ];
-}
+/// The admin calls, the device-set calls and the commit, which name their
+/// place in the log first.
+pub const PLACED: [MethodId; 10] = [
+    msg::Add::ID,
+    msg::Remove::ID,
+    msg::Replace::ID,
+    msg::Rotate::ID,
+    msg::Regroup::ID,
+    msg::Restore::ID,
+    msg::Veto::ID,
+    msg::Cosign::ID,
+    msg::Resolve::ID,
+    msg::Commit::ID,
+];
 
 /// A sealed scope's id: opaque to the agent, `BLAKE2b-128("vos/personal/
 /// scope-id" ‖ naming ‖ name)` on devices.
@@ -355,11 +329,19 @@ pub struct KitEntry {
 }
 
 /// The recovery kit a claim brings: its entries and `R2`, which the agent
-/// keeps and serves to no read.
-#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+/// keeps and serves to no read, nor shows in its `Debug`.
+#[derive(Clone, PartialEq, Eq, Encode, Decode)]
 pub struct Kit {
     pub entries: Vec<KitEntry>,
     pub r2: [u8; 32],
+}
+
+impl core::fmt::Debug for Kit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Kit")
+            .field("entries", &self.entries)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A kit an operation or a commit brings: its entries, its `R2` by

@@ -30,7 +30,9 @@
 use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
-use vos_credential_book::wire::{DeviceHandle, Enrolled, Space, method as credential_book};
+use vos_chip::context::Message;
+use vos_credential_book::msg as credential_book;
+use vos_credential_book::wire::{DeviceHandle, Enrolled, Space};
 
 use crate::pairing::{Hello, Membership};
 use crate::store::{Change, Store, StoreError};
@@ -88,7 +90,7 @@ impl Enrollment {
     pub fn call(&self, expires_ms: u64) -> Result<Call, DeviceError> {
         let arguments = (self.device.member, self.device.owner).encode();
         self.membership.call(
-            vos_credentials::wire::method::ENROLL_DEVICE,
+            vos_credentials::msg::EnrollDevice::ID,
             arguments,
             expires_ms,
         )
@@ -166,7 +168,7 @@ pub fn confirm_call(
     expires_ms: u64,
 ) -> Result<Call, DeviceError> {
     membership.call(
-        vos_credentials::wire::method::CONFIRM_DEVICE,
+        vos_credentials::msg::ConfirmDevice::ID,
         member.encode(),
         expires_ms,
     )
@@ -187,7 +189,7 @@ pub fn revoke_call(
     expires_ms: u64,
 ) -> Result<Call, DeviceError> {
     membership.call(
-        vos_credentials::wire::method::REVOKE_DEVICE,
+        vos_credentials::msg::RevokeDevice::ID,
         member.encode(),
         expires_ms,
     )
@@ -261,11 +263,12 @@ pub fn handles_of(
     book: InstanceId,
     device: u32,
 ) -> Result<Vec<(Membership, DeviceHandle)>, ReadError> {
-    let spaces: Vec<(Space, Enrolled)> = read(light, book, credential_book::SPACES, Vec::new())?;
+    let spaces: Vec<(Space, Enrolled)> =
+        read(light, book, credential_book::Spaces::ID, Vec::new())?;
     let mut held = Vec::new();
     for (space, enrolled) in spaces {
         let handles: Vec<(u32, DeviceHandle)> =
-            read(light, book, credential_book::HANDLES, space.encode())?;
+            read(light, book, credential_book::Handles::ID, space.encode())?;
         if let Some((_, handle)) = handles.into_iter().find(|(id, _)| *id == device)
             && let Some(membership) = membership_of(space, &enrolled, handle.handle)
         {
@@ -287,7 +290,7 @@ pub fn record(
 ) -> Result<Outcome, Error> {
     light.call(
         book,
-        credential_book::HANDLE,
+        credential_book::Handle::ID,
         (space, device, handle).encode(),
     )
 }

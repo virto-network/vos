@@ -13,6 +13,7 @@ use scale::{Decode, Encode};
 use vos_agent_abi::credentials::{self, EMPTY, P, Words, leaf};
 use vos_agent_abi::ids::{AgentId, MethodId};
 use vos_agent_abi::result::Outcome;
+use vos_chip::context::Message;
 use vos_credentials::wire::Feed;
 use vos_light::wire::{self, Registrar};
 use vos_light::{DeviceError, Digest, Synced, TreeKeeper, derive_secret, member};
@@ -262,7 +263,7 @@ fn the_feed_is_read_on_its_own_timer() {
     assert_eq!(keeper.period(), TreeKeeper::MIN_PERIOD_MS);
     assert_eq!(
         query_of(&keeper),
-        (vos_credentials::wire::method::FEED, 0u64.encode()),
+        (vos_credentials::msg::Feed::ID, 0u64.encode()),
         "refused proof after proof with no change read between: read from the start"
     );
     keeper.ingest(&answer(&writes.page(0, end)), 2_000).unwrap();

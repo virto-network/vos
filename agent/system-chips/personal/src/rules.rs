@@ -91,7 +91,7 @@ impl Personal {
     /// the agent; delivered once the step commits.
     pub(crate) fn tell_home<M: Method<Chip = Homes>>(&self, message: M) {
         if let Some((agent, instance)) = self.home.get() {
-            vos_chip::host::send(agent, instance, M::ID, &message.encode());
+            vos_chip::host::send(agent, instance, M::ID.0, &message.encode());
         }
     }
 
@@ -475,7 +475,7 @@ impl Personal {
                     self.carried(index, candidate.epoch);
                 }
                 if let Some(device) = candidate.added.and_then(|added| self.devices.get(&added)) {
-                    self.tell_home(home::Record {
+                    self.tell_home(home::msg::Record {
                         nullifier: device.keys.nullifier,
                     });
                 }

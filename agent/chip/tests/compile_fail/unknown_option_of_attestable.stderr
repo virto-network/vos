@@ -1,0 +1,5 @@
+error: expected `name = "..."`, `gas = N`, `venue_bound`, `device`, `reference = path` or `headroom = k`
+  --> tests/compile_fail/unknown_option_of_attestable.rs:10:18
+   |
+10 |     #[attestable(size = 1)]
+   |                  ^^^^

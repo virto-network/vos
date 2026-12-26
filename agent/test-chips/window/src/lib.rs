@@ -143,7 +143,7 @@ impl Window {
         salt: [u8; 16],
     ) -> Result<Settlement, AttestError> {
         let ids = aggregates(&peer, currency).map(|pseudo| pseudo.id().0);
-        ctx.attest_at_cut(window::Settle {
+        ctx.attest_at_cut(msg::Settle {
             peer,
             currency,
             c_prev,
@@ -165,7 +165,7 @@ impl Window {
         salt: [u8; 16],
         reads: Vec<[u8; 16]>,
     ) -> Result<Settlement, AttestError> {
-        ctx.attest_at_cut(window::Settle {
+        ctx.attest_at_cut(msg::Settle {
             peer,
             currency,
             c_prev,

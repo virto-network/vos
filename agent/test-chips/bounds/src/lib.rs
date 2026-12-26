@@ -20,7 +20,7 @@ impl Bounds {
     ) -> u64 {
         let mut echoed = 0;
         for _ in 0..count {
-            let echo = bounds::Echo {
+            let echo = msg::Echo {
                 padding: vec![7; padding as usize],
                 output,
             };
@@ -38,7 +38,7 @@ impl Bounds {
     /// Attest `spin` for `rounds`: its word.
     #[msg]
     pub async fn spun(&mut self, ctx: &mut Command<Self>, rounds: u32) -> u64 {
-        ctx.attest(bounds::Spin { rounds }).await.unwrap_or(0)
+        ctx.attest(msg::Spin { rounds }).await.unwrap_or(0)
     }
 
     /// A word mixed `rounds` times, within a small gas limit.

@@ -14,6 +14,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use vos_chip::context::Message;
 
 use vos_light::group::Alarm;
 use vos_light::space::{
@@ -21,7 +22,7 @@ use vos_light::space::{
 };
 use vos_light_testkit::spaces::CREDENTIALS;
 use vos_light_testkit::{Death, Phone, Reach, Step, World, artifacts, policy};
-use vos_personal::wire::method;
+use vos_personal::msg;
 use vos_personal::wire::{KitKind, PersonalError, Policy, Standing};
 
 const HOME: [u8; 32] = [0x61; 32];
@@ -200,7 +201,7 @@ fn an_open_claim_refused_behind_the_phrase_shows_new_words() {
     let first = device(&world, 0x13);
     world.refuse(
         0x13,
-        Step::call(vos_credentials::wire::method::CLAIM_OPEN),
+        Step::call(vos_credentials::msg::ClaimOpen::ID),
         PersonalError::NotAdmitted,
         1,
     );
@@ -355,7 +356,7 @@ fn a_lost_evidence_post_is_made_again_by_the_next_pass() {
     first.claim(&world, home);
     let second = device(&world, 0x42);
     let id = first.pair(&second);
-    world.kill(0x41, Step::call(method::EVIDENCE), 1, Death::Before);
+    world.kill(0x41, Step::call(msg::Evidence::ID), 1, Death::Before);
     first.space.remove(&first.phone, id).unwrap_err();
     world.revive(0x41);
     first.pass();
@@ -375,7 +376,7 @@ fn an_evidence_refused_is_posted_until_the_log_holds_it() {
     let first = device(&world, 0x4d);
     first.claim(&world, home);
     let id = first.pair(&device(&world, 0x4e));
-    let evidence = Step::call(method::EVIDENCE);
+    let evidence = Step::call(msg::Evidence::ID);
     let refuse = |times| world.refuse(0x4d, evidence, PersonalError::Mismatch, times);
     let refused = |error| assert_eq!(error, Error::AgentRefused(PersonalError::Mismatch));
     // The removal's own post and a pass's.
@@ -402,7 +403,7 @@ fn a_call_is_evidenced_where_the_log_holds_it() {
     let first = device(&world, 0x51);
     first.claim(&world, home);
     let id = first.pair(&device(&world, 0x52));
-    world.misplace(0x51, Step::call(method::REMOVE));
+    world.misplace(0x51, Step::call(msg::Remove::ID));
     first.space.remove(&first.phone, id).unwrap_err();
     let removal = first.space.remove(&first.phone, id).unwrap();
     let operations = first.space.operations().unwrap();
@@ -430,7 +431,7 @@ fn a_commit_is_evidenced_where_the_log_holds_it() {
     first.pair(&second);
     after(1_000);
     second.pass();
-    world.misplace(0x58, Step::call(method::COMMIT));
+    world.misplace(0x58, Step::call(msg::Commit::ID));
     first.space.update(&first.phone).unwrap_err();
     first.pass();
     second.pass();
@@ -453,7 +454,7 @@ fn a_veto_answered_at_another_place_is_not_dropped() {
     let id = first.pair(&second);
     after(1_000);
     let removal = first.space.remove(&first.phone, id).unwrap();
-    world.misplace(0x5d, Step::call(method::VETO));
+    world.misplace(0x5d, Step::call(msg::Veto::ID));
     second.space.veto(&second.phone, removal.index).unwrap_err();
     let passed = second.pass();
     // The entry where it was answered.
@@ -474,7 +475,7 @@ fn a_call_taken_and_answered_refused_is_evidenced() {
     first.claim(&world, home);
     let id = first.pair(&device(&world, 0x5f));
     let refusal = PersonalError::NotAdmitted;
-    world.deny(0x5e, Step::call(method::REMOVE), refusal);
+    world.deny(0x5e, Step::call(msg::Remove::ID), refusal);
     let error = first.space.remove(&first.phone, id).unwrap_err();
     assert_eq!(error, Error::AgentRefused(refusal));
     first.pass();
@@ -500,7 +501,7 @@ fn a_commit_taken_and_answered_refused_is_evidenced() {
     first.space.remove(&first.phone, third).unwrap();
     after(suite().operation_delay_ms);
     let refusal = PersonalError::EpochTaken;
-    world.deny(0x60, Step::call(method::COMMIT), refusal);
+    world.deny(0x60, Step::call(msg::Commit::ID), refusal);
     let error = first.space.update(&first.phone).unwrap_err();
     assert_eq!(error, Error::AgentRefused(refusal));
     first.pass();
@@ -518,7 +519,7 @@ fn a_commit_the_log_never_holds_is_dropped() {
     let home = world.home(HOME, 2, 1);
     let first = device(&world, 0x62);
     first.claim(&world, home);
-    world.forge(0x62, Step::call(method::COMMIT));
+    world.forge(0x62, Step::call(msg::Commit::ID));
     first.space.update(&first.phone).unwrap_err();
     // Its session is left at the next: the agent never counted the call
     // made up.
@@ -535,7 +536,7 @@ fn a_call_the_log_never_holds_is_not_evidenced() {
     let first = device(&world, 0x56);
     first.claim(&world, home);
     let id = first.pair(&device(&world, 0x57));
-    let evidence = Step::call(method::EVIDENCE);
+    let evidence = Step::call(msg::Evidence::ID);
     let posted = || {
         world
             .trace(0x56)
@@ -543,7 +544,7 @@ fn a_call_the_log_never_holds_is_not_evidenced() {
             .filter(|step| **step == evidence)
             .count()
     };
-    world.forge(0x56, Step::call(method::REMOVE));
+    world.forge(0x56, Step::call(msg::Remove::ID));
     first.space.remove(&first.phone, id).unwrap_err();
     let before = posted();
     first.pass();
@@ -567,7 +568,7 @@ fn a_commits_evidence_that_does_not_get_through_is_posted_by_its_follow() {
     let id = first.pair(&device(&world, 0x50));
     first.space.remove(&first.phone, id).unwrap();
     after(suite().operation_delay_ms);
-    let evidence = Step::call(method::EVIDENCE);
+    let evidence = Step::call(msg::Evidence::ID);
     // Each made up, so the wake between them is refused for its session:
     // the first goes again in another, the second fails the post.
     world.refuse(0x4f, evidence, PersonalError::Settling, 2);
@@ -620,7 +621,7 @@ fn a_pairing_killed_at_its_evidence_owes_its_enrollments_still() {
     *first.space.host().enrollments.lock().unwrap() = vec![elsewhere.clone()];
     let second = device(&world, 0x44);
     let code = first.space.pair_offer().unwrap();
-    world.kill(0x43, Step::call(method::EVIDENCE), 1, Death::Before);
+    world.kill(0x43, Step::call(msg::Evidence::ID), 1, Death::Before);
     let first = std::thread::scope(|scope| {
         let joiner = scope.spawn(|| {
             second
@@ -714,7 +715,7 @@ fn a_phone_enrolled_in_another_space_is_revoked_there_once_removed() {
     assert_eq!(first.space.recorded(1), 0, "not enrolled there yet");
 
     let owed = first.space.memberships().unwrap()[0];
-    let enroll = Step::proven(vos_credentials::wire::method::ENROLL_DEVICE);
+    let enroll = Step::proven(vos_credentials::msg::EnrollDevice::ID);
     world.kill(0x49, enroll, 1, Death::After);
     let lost = first.space.enroll_device(&first.phone, owed).unwrap_err();
     assert!(matches!(lost, Error::Unreachable(_)), "{lost:?}");
@@ -735,7 +736,7 @@ fn a_phone_enrolled_in_another_space_is_revoked_there_once_removed() {
     assert_eq!(confirm[0].owed, Owed::Confirm);
     enrolls(&second, enrolled_at(&world, &second.phone, agent));
     let confirms = || second.space.confirm_device(&second.phone, confirm[0]);
-    let confirmation = Step::proven(vos_credentials::wire::method::CONFIRM_DEVICE);
+    let confirmation = Step::proven(vos_credentials::msg::ConfirmDevice::ID);
     world.kill(0x4a, confirmation, 1, Death::After);
     let lost = confirms().unwrap_err();
     assert!(matches!(lost, Error::Unreachable(_)), "{lost:?}");
@@ -769,7 +770,7 @@ fn a_veto_the_operators_drop_is_seen() {
     let id = first.pair(&second);
     after(1_000);
     let removal = first.space.remove(&first.phone, id).unwrap();
-    world.forge(0x52, Step::call(method::VETO));
+    world.forge(0x52, Step::call(msg::Veto::ID));
     // Its evidence is refused: the log holds no call there.
     second.space.veto(&second.phone, removal.index).unwrap_err();
     // The next entry logged takes the place the agent named the veto's.
@@ -842,17 +843,17 @@ fn an_admin_call_is_signed_again_only_for_its_place() {
     let second = device(&world, 0x56);
     let third = device(&world, 0x57);
     let (two, three) = (first.pair(&second), first.pair(&third));
-    world.renew_before(0x55, Step::call(method::REMOVE));
+    world.renew_before(0x55, Step::call(msg::Remove::ID));
     world.trace_from_now(0x55);
     let removal = first.space.remove(&first.phone, two).unwrap();
     let calls = world.trace(0x55);
     let removes = calls
         .iter()
-        .filter(|step| **step == Step::call(method::REMOVE));
+        .filter(|step| **step == Step::call(msg::Remove::ID));
     assert_eq!(removes.count(), 1, "signed once: {calls:?}");
     world.refuse(
         0x55,
-        Step::call(method::REMOVE),
+        Step::call(msg::Remove::ID),
         PersonalError::StaleHead,
         3,
     );
@@ -884,7 +885,7 @@ fn a_removal_maturing_before_the_commit_call_is_read_again() {
     first.space.remove(&first.phone, id).unwrap();
     world.pass_at(
         0x61,
-        Step::call(method::COMMIT),
+        Step::call(msg::Commit::ID),
         suite().operation_delay_ms + 1,
     );
     first.space.update(&first.phone).unwrap();
@@ -903,7 +904,7 @@ fn the_kits_evidence_is_posted_until_the_log_holds_it() {
     let id = first.pair(&device(&world, 0x54));
     let fresh = device(&world, 0x55);
     fresh.phone.will_enter(words);
-    let evidence = Step::call(method::EVIDENCE);
+    let evidence = Step::call(msg::Evidence::ID);
     let remove = || {
         let home = world.home_of(home);
         let kind = KitKind::Phrase;
@@ -942,7 +943,7 @@ fn a_kits_call_taken_and_answered_stale_is_evidenced() {
         let kind = KitKind::Phrase;
         fresh.space.remove_by_kit(&fresh.phone, home, kind, id)
     };
-    world.deny(0x65, Step::call(method::REMOVE), PersonalError::StaleHead);
+    world.deny(0x65, Step::call(msg::Remove::ID), PersonalError::StaleHead);
     remove().unwrap_err();
     remove().unwrap();
     first.pass();
@@ -957,7 +958,7 @@ fn a_restores_evidence_is_posted_until_the_log_holds_it() {
     let words = device(&world, 0x5a).claim_phrase(&world, home);
     let fresh = device(&world, 0x5b);
     fresh.phone.will_enter(words);
-    let evidence = Step::call(method::EVIDENCE);
+    let evidence = Step::call(msg::Evidence::ID);
     let restore = || {
         let claim = ClaimRequest {
             home: world.home_of(home),
@@ -968,7 +969,7 @@ fn a_restores_evidence_is_posted_until_the_log_holds_it() {
     };
     // Taken, and answered as if the log had moved on: signed again, which
     // the agent refuses while that one is open.
-    world.deny(0x5b, Step::call(method::RESTORE), PersonalError::StaleHead);
+    world.deny(0x5b, Step::call(msg::Restore::ID), PersonalError::StaleHead);
     restore().unwrap_err();
     world.refuse(0x5b, evidence, PersonalError::Evidenced, 1);
     restore().unwrap_err();
@@ -991,7 +992,7 @@ fn a_restore_called_again_is_the_one_opened() {
     let restore = |fresh: &Device| restore(&world, home, fresh);
     world.refuse(
         0x5d,
-        Step::call(method::RESTORE),
+        Step::call(msg::Restore::ID),
         PersonalError::Mismatch,
         1,
     );
@@ -1033,7 +1034,7 @@ fn a_restore_cut_short_as_it_finishes_is_finished_again() {
     fresh.phone.will_enter(words);
     restore(&world, home, &fresh).unwrap();
     after(suite().kit_delay_ms);
-    let read = Step::query(method::RECOVERY);
+    let read = Step::query(msg::Recovery::ID);
     world.refuse(0x75, read, PersonalError::NotAdmitted, 1);
     fresh.space.restored(&fresh.phone).unwrap_err();
     fresh.space.restored(&fresh.phone).unwrap();
@@ -1049,7 +1050,7 @@ fn a_restore_evidenced_too_late_is_opened_anew() {
     let words = device(&world, 0x76).claim_phrase(&world, home);
     let fresh = device(&world, 0x77);
     fresh.phone.will_enter(words);
-    let evidence = Step::call(method::EVIDENCE);
+    let evidence = Step::call(msg::Evidence::ID);
     world.refuse(0x77, evidence, PersonalError::Mismatch, 1);
     restore(&world, home, &fresh).unwrap_err();
     after(suite().kit_delay_ms);
@@ -1094,7 +1095,7 @@ fn the_kits_next_call_posts_a_restores_evidence() {
         };
         fresh.space.restore(&fresh.phone, claim, KitKind::Phrase)
     };
-    let evidence = Step::call(method::EVIDENCE);
+    let evidence = Step::call(msg::Evidence::ID);
     world.refuse(0x5f, evidence, PersonalError::Mismatch, 1);
     restore().unwrap_err();
     let posts = || {
@@ -1304,7 +1305,7 @@ fn a_refusal_on_the_route_turns_no_phone_away() {
     first.claim(&world, home);
     world.refuse(
         0x86,
-        Step::query(method::LOG),
+        Step::query(msg::Log::ID),
         PersonalError::NotAdmitted,
         1,
     );
@@ -1333,7 +1334,7 @@ fn a_refused_slot_read_on_the_route_does_not_end_a_pairing() {
     let joiner = device(&world, 0x88);
     world.refuse(
         0x88,
-        Step::query(method::INBOX),
+        Step::query(msg::Inbox::ID),
         PersonalError::NotAdmitted,
         2,
     );
@@ -1357,7 +1358,7 @@ fn a_joiner_cut_short_pairs_again_on_the_same_phone() {
     let code = first.space.pair_offer().unwrap();
     // The joiner's puts: the handshake's second message, its hello, its
     // acknowledgement.
-    world.kill(0x92, Step::call(method::PUT), 3, Death::Before);
+    world.kill(0x92, Step::call(msg::Put::ID), 3, Death::Before);
     std::thread::scope(|scope| {
         let opener = scope.spawn(|| first.space.pair_await(&first.phone));
         joiner
@@ -1404,7 +1405,7 @@ fn a_pairing_hands_nothing_over_until_its_check_is_confirmed() {
     let puts = world
         .trace(0xa1)
         .into_iter()
-        .filter(|step| *step == Step::call(method::PUT))
+        .filter(|step| *step == Step::call(msg::Put::ID))
         .count();
     assert_eq!(
         puts, 2,
@@ -1446,7 +1447,7 @@ fn a_cosigns_lost_evidence_is_posted_after_the_maturity_it_caused() {
     }
     let removal = first.space.remove(&first.phone, target).unwrap();
     second.pass();
-    world.kill(0xb2, Step::call(method::EVIDENCE), 1, Death::Before);
+    world.kill(0xb2, Step::call(msg::Evidence::ID), 1, Death::Before);
     second
         .space
         .cosign(&second.phone, removal.index)
@@ -1633,7 +1634,7 @@ fn a_leave_cut_short_is_finished_by_a_pass() {
     // Read after the removal's call, at its batch time, past the probation.
     staying.space.remove(&staying.phone, id).unwrap();
     assert_eq!(staying.standing(id), Some(Standing::Active));
-    world.kill(0x96, Step::call(method::EVIDENCE), 1, Death::Before);
+    world.kill(0x96, Step::call(msg::Evidence::ID), 1, Death::Before);
     assert!(matches!(
         leaving.space.leave(&leaving.phone),
         Err(Error::Unreachable(_))

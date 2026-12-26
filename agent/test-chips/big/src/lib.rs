@@ -2,4 +2,4 @@
 //! pages: what a chip pays for in every invocation, so only the tests
 //! that need it install it.
 
-vos_chip::program!(shop::shop, heap = 12 << 20);
+vos_chip::program!(shop, heap = 12 << 20);
