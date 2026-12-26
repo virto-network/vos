@@ -9,6 +9,7 @@
 //! ledger, filling every column as the chip's own trace does, and the
 //! ledger must still refuse it.
 
+use crate::forge::traced;
 use stwo::core::channel::Blake2sM31Channel;
 use stwo::core::fields::m31::BaseField;
 use vos_pvm::PVM_REGISTER_COUNT;
@@ -144,9 +145,7 @@ fn ledger(rows: &[Row]) -> ComponentTrace {
             core::array::from_fn(|bit| BaseField::from(((delta >> bit) & 1) as u32));
         trace.fill_columns_base_field(row, &bits, Ledger::OrderBits);
     }
-    let preprocessed = RegisterMemoryChip
-        .generate_component_trace(&mut side_note())
-        .preprocessed_trace;
+    let preprocessed = traced(&RegisterMemoryChip, &side_note()).preprocessed_trace;
     ComponentTrace {
         log_size,
         preprocessed_trace: preprocessed,
@@ -259,8 +258,8 @@ fn padding_between_the_ledgers_real_rows_is_harmless() {
     );
     let mut tracer = TracingPvm::new(pvm);
     assert_eq!(tracer.run(), vos_pvm::ExitReason::Panic);
-    let mut sn = SideNote::new(tracer.into_trace(), code, bitmask).with_initial_regs(registers);
-    let honest = RegisterMemoryChip.generate_component_trace(&mut sn);
+    let sn = SideNote::new(tracer.into_trace(), code, bitmask).with_initial_regs(registers);
+    let honest = traced(&RegisterMemoryChip, &sn);
     assert_ledger(&honest);
     let rows = 1usize << honest.log_size;
     let stored: Vec<usize> = (0..rows)

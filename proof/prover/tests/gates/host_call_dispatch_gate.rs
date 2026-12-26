@@ -8,6 +8,7 @@
 //! selector, and omit the handler-chip row while retaining the sequential
 //! continuation.
 
+use crate::forge::traced;
 use stwo::core::channel::Blake2sM31Channel;
 use stwo::core::fields::m31::BaseField;
 use vos_pvm::instruction::Opcode;
@@ -117,9 +118,9 @@ fn assert_cpu(chip: &CpuChip, trace: &ComponentTrace) -> Result<(), String> {
 #[test]
 fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
     for (selector_index, &(id, selector_column)) in PRECOMPILE_SELECTORS.iter().enumerate() {
-        let mut side_note = traced_side_note(id);
+        let side_note = traced_side_note(id);
         let chip = CpuChip;
-        let trace = chip.generate_component_trace(&mut side_note);
+        let trace = traced(&chip, &side_note);
         assert_cpu(&chip, &trace)
             .unwrap_or_else(|error| panic!("honest acknowledged Ecalli {id}: {error}"));
 
@@ -179,9 +180,9 @@ fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
 /// selector and dispatch agree, yet the CPU AIR must reject it.
 #[test]
 fn non_ecalli_row_cannot_be_acknowledged() {
-    let mut side_note = traced_side_note(ECALL_BLAKE2B_COMPRESS);
+    let side_note = traced_side_note(ECALL_BLAKE2B_COMPRESS);
     let chip = CpuChip;
-    let trace = chip.generate_component_trace(&mut side_note);
+    let trace = traced(&chip, &side_note);
     assert_cpu(&chip, &trace).expect("honest trace");
 
     let opcode = Column::Opcode.offset();

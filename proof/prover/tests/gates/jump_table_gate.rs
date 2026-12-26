@@ -16,7 +16,6 @@ use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::JumpTableChip;
 use vos_pvm_prover::chips::jump_table::{Column, PreprocessedColumn as Preprocessed};
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::harness::MachineProverComponent;
 
 /// `JumpInd φ0` through the table's one entry, to pc 3, then a trap.
 fn side_note() -> SideNote {
@@ -41,9 +40,9 @@ fn side_note() -> SideNote {
 /// JumpInd row's paired lookups of `(0, 0)` would.
 #[test]
 fn a_padding_row_is_no_entry() {
-    let mut side_note = side_note();
+    let side_note = side_note();
     let chip = JumpTableChip;
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&chip, &side_note);
     assert_chip(&chip, &trace);
     if !in_child!("a_padding_row_is_no_entry") {
         return;

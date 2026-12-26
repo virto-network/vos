@@ -46,8 +46,7 @@ pub struct JumpTableChip;
 #[columns(Column)]
 pub struct Row<F> {
     /// Number of CpuChip JumpInd steps that dispatched through this row.
-    /// Filled from `side_note.jump_table_counts[N]` where N is the row
-    /// index.  CpuChip's per-step JumpInd consumer emits 2 paired
+    /// CpuChip's per-step JumpInd consumer emits 2 paired
     /// lookups, so this multiplicity is doubled at fill time.
     pub multiplicity: F,
 }

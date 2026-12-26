@@ -49,8 +49,9 @@ pub mod device_chip {
 const _: () = assert!(device_chip::SHARED_COUNT <= 32);
 
 /// A device shape's chips in commitment and generation order: every
-/// consumer of a table before it, the producers (the CPU, BLAKE2b, the
-/// Poseidon2 chip, the witness input) before the range table.
+/// chip before the tables it looks up, those that count range lookups (the
+/// CPU, BLAKE2b, the Poseidon2 chip, the witness input) before the range
+/// table.
 pub const DEVICE_ORDER: [usize; 23] = {
     use device_chip::*;
     [

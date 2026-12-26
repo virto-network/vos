@@ -14,8 +14,8 @@ use crate::{
 /// 16×16 `BitwiseLookupChip`; the byte-ness of `a`/`b` comes free from table
 /// membership, so the per-nibble witness columns those chips carried die.
 ///
-/// Row `a·256 + b` holds `(a, b, a & b)` — the same index
-/// `side_note.bitwise_and_byte_counts` is keyed by.
+/// Row `a·256 + b` holds `(a, b, a & b)` — where
+/// `Counts::bitwise_and_byte` counts it.
 #[derive(Clone, Copy)]
 pub struct BitwiseAndByteChip;
 

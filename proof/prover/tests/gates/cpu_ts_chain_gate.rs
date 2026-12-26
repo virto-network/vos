@@ -30,7 +30,6 @@ use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::CpuChip;
 use vos_pvm_prover::core::step::NUM_REGS;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::harness::MachineProverComponent;
 
 use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
@@ -78,9 +77,9 @@ fn side_note() -> SideNote {
 fn forged_next_timestamp_is_rejected() {
     use vos_pvm_prover::chips::cpu::Column;
 
-    let mut sn = side_note();
+    let sn = side_note();
     let chip = CpuChip;
-    let mut trace = chip.generate_component_trace(&mut sn);
+    let mut trace = traced(&chip, &sn);
 
     let timestamp = Column::Timestamp.offset();
     let next_ts = Column::NextTimestamp.offset();

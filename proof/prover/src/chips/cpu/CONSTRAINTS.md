@@ -64,9 +64,9 @@ the producer chip (`BitwiseLookupChip`, `RangeMultiplicity256`,
 `PowerOfTwoChip`, …) is charged a matching multiplicity in its trace fill.
 
 **Rule.** Every new `add_to_relation` on a CpuChip row is mirrored in the
-row's trace fill by the matching `side_note.<x>_counts` update (e.g.
-`bitwise_and_counts`, `range256_counts`). See the `if se_active { … }`
-block in `trace_fill/bitmanip.rs`.
+row's trace fill, which counts it (`Counts`: `add_range256`,
+`add_sign_bit`, …). See the `if se_active { … }` block in
+`trace_fill/bitmanip.rs`.
 
 ## 5. Negative tests are mandatory
 

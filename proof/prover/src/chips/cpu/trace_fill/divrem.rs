@@ -17,8 +17,8 @@ pub(super) struct DivRem {
 pub(super) fn divrem(out: &mut Sinks, s: Step, ops: &Operands) -> DivRem {
     let Sinks {
         trace,
-        side_note,
         range_bytes,
+        counts,
         ..
     } = out;
     let Step { row, flags, .. } = s;
@@ -88,7 +88,7 @@ pub(super) fn divrem(out: &mut Sinks, s: Step, ops: &Operands) -> DivRem {
 
     if let Some(entry) = divrem_entry {
         range_bytes.extend(crate::chips::divrem::range_checked_bytes(&entry));
-        side_note.divrem_entries.push(entry);
+        counts.divrem_entries.push(entry);
     }
     DivRem {
         div_remainder,

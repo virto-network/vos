@@ -34,8 +34,7 @@ pub fn active_components(
 }
 
 /// Per-chip activity flags inferred from `side_note.steps`
-/// alone (no entries-vec dependency), so the predicate can run BEFORE
-/// CpuChip's trace_fill populates side_note's per-family entries.
+/// alone, so they are known before any chip fills its trace.
 ///
 /// Each flag: "is there ≥ 1 step with a corresponding opcode in the
 /// trace?".  Uses `classify_opcode` for opcode-class detection plus

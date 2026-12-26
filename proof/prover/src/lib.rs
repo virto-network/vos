@@ -143,6 +143,8 @@ pub mod shape;
 pub mod page_merkle;
 
 #[cfg(feature = "prover")]
+pub mod counts;
+#[cfg(feature = "prover")]
 pub mod side_note;
 
 #[cfg(feature = "prover")]

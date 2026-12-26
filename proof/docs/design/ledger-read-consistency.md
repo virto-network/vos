@@ -45,9 +45,9 @@ reads.
 ## (B) Sortedness by bit decomposition
 
 The ordering delta is decomposed into 28 boolean bits (`OrderBits`,
-`Σ bits·2^i = delta`): no lookup, because the consumer pass runs on an
-immutable `&SideNote` and cannot bump the shared range table's
-multiplicities.
+`Σ bits·2^i = delta`): no lookup, so the ledger counts nothing in the
+shared range table and fills with the chips that only read the counts
+(`Fill::Reading`).
 
 ```
 both_real   = (1 − is_pad_cur) · (1 − is_pad_next)

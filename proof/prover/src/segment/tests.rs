@@ -206,8 +206,8 @@ fn threaded_trace() -> SideNote {
 /// apply the identical write set, so even `replay_writes`' resize growth
 /// must agree byte-for-byte, no root-level indirection needed), the
 /// entering registers, the filtered call/mem-op streams, the
-/// program-static fields, and the counts, entries and payloads a proof
-/// fills later, all still empty.
+/// program-static fields, and the payloads a proof fills later, still
+/// empty.
 fn assert_windows_equal(left: &SideNote, right: &SideNote) {
     assert_eq!(left.steps, right.steps);
     assert_eq!(left.code, right.code);
@@ -217,27 +217,15 @@ fn assert_windows_equal(left: &SideNote, right: &SideNote) {
     assert_eq!(left.initial_regs, right.initial_regs);
     assert_eq!(left.final_regs, right.final_regs);
     assert_eq!(left.jump_table, right.jump_table);
-    assert_eq!(left.jump_table_counts, right.jump_table_counts);
     assert_eq!(left.blake2b_calls, right.blake2b_calls);
     assert_eq!(left.blake2b_mem_ops, right.blake2b_mem_ops);
     assert_eq!(left.poseidon2_ops, right.poseidon2_ops);
     assert_eq!(left.merkle_blake2b_calls, right.merkle_blake2b_calls);
     assert_eq!(left.merkle_blake2b_mults, right.merkle_blake2b_mults);
-    assert_eq!(left.range256_counts, right.range256_counts);
-    assert_eq!(left.bitwise_and_counts, right.bitwise_and_counts);
-    assert_eq!(left.bitwise_and_byte_counts, right.bitwise_and_byte_counts);
-    assert_eq!(left.power_of_two_counts, right.power_of_two_counts);
-    assert_eq!(left.popcount_counts, right.popcount_counts);
-    assert_eq!(left.bitcount_counts, right.bitcount_counts);
-    assert_eq!(left.byte_to_bits_counts, right.byte_to_bits_counts);
-    assert_eq!(left.program_memory_counts, right.program_memory_counts);
-    assert_eq!(left.num_initial_mem_entries, right.num_initial_mem_entries);
     assert_eq!(left.closing_chip_active, right.closing_chip_active);
     assert_eq!(left.cpu_rows_local, right.cpu_rows_local);
     assert_eq!(left.memory_layout(), right.memory_layout());
     for window in [left, right] {
-        assert!(window.mul_entries.is_empty() && window.bitwise_entries.is_empty());
-        assert!(window.compare_entries.is_empty() && window.divrem_entries.is_empty());
         assert!(window.memory_pages.is_none() && window.device.is_none());
     }
 }

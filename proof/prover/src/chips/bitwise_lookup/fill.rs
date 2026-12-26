@@ -1,7 +1,8 @@
 //! The chip's trace generation, the prover's half.
 
 use super::*;
-use crate::framework::BuiltInProverComponent;
+use crate::counts::Counts;
+use crate::framework::{BuiltInProverComponent, Fill};
 use crate::side_note::SideNote;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::core::fields::m31::BaseField;
@@ -9,7 +10,7 @@ use stwo::core::fields::m31::BaseField;
 const BITWISE_LOG_SIZE: u32 = 8; // 2^8 = 256 rows = 16×16
 
 impl BuiltInProverComponent for BitwiseLookupChip {
-    const IS_PRODUCER: bool = false;
+    const FILL: Fill = Fill::Reading(fill);
 
     fn generate_preprocessed_trace(&self, log_size: u32, _side_note: &SideNote) -> FinalizedTrace {
         let log_size = super::super::table_log_size(BITWISE_LOG_SIZE, log_size);
@@ -27,29 +28,21 @@ impl BuiltInProverComponent for BitwiseLookupChip {
 
         trace.finalize_bit_reversed()
     }
+}
 
-    fn generate_main_trace_immut_min(
-        &self,
-        side_note: &SideNote,
-        min_log_size: u32,
-    ) -> FinalizedTrace {
-        let log_size = super::super::table_log_size(BITWISE_LOG_SIZE, min_log_size);
-        let mut trace = TraceBuilder::<Column>::new(log_size);
-        let num_rows = trace.num_rows();
+fn fill(_: &SideNote, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
+    let log_size = super::super::table_log_size(BITWISE_LOG_SIZE, min_log_size);
+    let mut trace = TraceBuilder::<Column>::new(log_size);
+    let num_rows = trace.num_rows();
 
-        for row in 0..num_rows {
-            if row < 256 {
-                let a = (row / 16) as u8;
-                let b = (row % 16) as u8;
-                let mult = side_note
-                    .bitwise_and_counts
-                    .get(&(a, b))
-                    .copied()
-                    .unwrap_or(0);
-                trace.fill_columns(row, BaseField::from(mult), Column::Multiplicity);
-            }
+    for row in 0..num_rows {
+        if row < 256 {
+            let a = (row / 16) as u8;
+            let b = (row % 16) as u8;
+            let mult = counts.bitwise_and.get(&(a, b)).copied().unwrap_or(0);
+            trace.fill_columns(row, BaseField::from(mult), Column::Multiplicity);
         }
-
-        trace.finalize_bit_reversed()
     }
+
+    trace.finalize_bit_reversed()
 }

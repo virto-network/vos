@@ -22,6 +22,7 @@ use vos_pvm_prover::chips::program_memory::Column as ProgramMemory;
 use vos_pvm_prover::chips::register_memory::Column as Ledger;
 use vos_pvm_prover::chips::{CpuChip, ProgramMemoryChip};
 use vos_pvm_prover::core::tracing::{ECALL_BLAKE2B_COMPRESS, TracingPvm};
+use vos_pvm_prover::counts::Counts;
 use vos_pvm_prover::harness::{MachineProverComponent, base_components};
 use vos_pvm_prover::trace::component::ComponentTrace;
 
@@ -129,8 +130,8 @@ fn forge(test_name: &str, pc: u32, edit: impl FnOnce(&mut ComponentTrace, usize)
     });
 }
 
-fn forge_with(test_name: &str, mut side_note: SideNote, edit: impl FnOnce(&mut ComponentTrace)) {
-    let mut trace = CpuChip.generate_component_trace(&mut side_note);
+fn forge_with(test_name: &str, side_note: SideNote, edit: impl FnOnce(&mut ComponentTrace)) {
+    let mut trace = traced(&CpuChip, &side_note);
     assert_chip(&CpuChip, &trace);
     if !in_child!(test_name) {
         return;
@@ -400,9 +401,10 @@ fn a_compression_s_pointers_are_32_bit() {
 /// that only advances its pc.
 #[test]
 fn only_an_instruction_start_is_fetched() {
-    let mut side_note = side_note();
-    let _ = CpuChip.generate_component_trace(&mut side_note);
-    let mut trace = ProgramMemoryChip.generate_component_trace(&mut side_note);
+    let side_note = side_note();
+    let mut counts = Counts::of(&side_note);
+    CpuChip.trace(&side_note, &mut counts);
+    let mut trace = ProgramMemoryChip.trace(&side_note, &mut counts);
     assert_chip(&ProgramMemoryChip, &trace);
     if !in_child!("only_an_instruction_start_is_fetched") {
         return;
@@ -445,12 +447,9 @@ fn fallthrough_side_note() -> SideNote {
 /// the logup balance of the whole trace.
 #[test]
 fn a_timestamp_s_limbs_are_bytes() {
-    let mut side_note = fallthrough_side_note();
+    let side_note = fallthrough_side_note();
     let components = base_components();
-    let mut traces: Vec<ComponentTrace> = components
-        .iter()
-        .map(|component| component.generate_component_trace(&mut side_note))
-        .collect();
+    let mut traces = traced_all(components, &side_note);
     assert!(accepts(components, &traces), "the honest trace");
     if !in_child!("a_timestamp_s_limbs_are_bytes") {
         return;

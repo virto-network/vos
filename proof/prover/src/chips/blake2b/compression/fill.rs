@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 
 use crate::air_column::AirColumn;
-use crate::side_note::SideNote;
+use crate::counts::Counts;
 use crate::trace::builder::TraceBuilder;
 
 use super::ScheduleColumns;
@@ -108,7 +108,7 @@ pub(in crate::chips::blake2b) fn build_compression_rows(
 /// chip's own.
 pub(in crate::chips::blake2b) fn fill_compression_trace<C: AirColumn>(
     trace: &mut TraceBuilder<C>,
-    side_note: &mut SideNote,
+    counts: &mut Counts,
     rows: &[GRow],
     step: fn(StepColumn) -> C,
     gate: fn(GateColumn) -> C,
@@ -244,19 +244,19 @@ pub(in crate::chips::blake2b) fn fill_compression_trace<C: AirColumn>(
         // multiplicity table stays in sync with the constraint-side
         // derivation.  Same story for And4 A-side (b1).
         for i in 0..8 {
-            side_note.add_bitwise_and_byte(r.d_in[i], r.a1[i]);
-            side_note.add_bitwise_and_byte(r.b_in[i], r.c1[i]);
+            counts.add_bitwise_and_byte(r.d_in[i], r.a1[i]);
+            counts.add_bitwise_and_byte(r.b_in[i], r.c1[i]);
             let k3 = (i + 4) % 8;
             let d1_i = r.d_in[k3] ^ r.a1[k3];
-            side_note.add_bitwise_and_byte(d1_i, r.a_out[i]);
+            counts.add_bitwise_and_byte(d1_i, r.a_out[i]);
             let k4 = (i + 3) % 8;
             let b1_i = r.b_in[k4] ^ r.c1[k4];
-            side_note.add_bitwise_and_byte(b1_i, r.c_out[i]);
+            counts.add_bitwise_and_byte(b1_i, r.c_out[i]);
             // Initial-state XOR witnesses: IV[4]/IV[5] are constants.
             let iv4 = IV[4].to_le_bytes();
             let iv5 = IV[5].to_le_bytes();
-            side_note.add_bitwise_and_byte(iv4[i], r.t[i]);
-            side_note.add_bitwise_and_byte(iv5[i], r.t[8 + i]);
+            counts.add_bitwise_and_byte(iv4[i], r.t[i]);
+            counts.add_bitwise_and_byte(iv5[i], r.t[8 + i]);
         }
 
         // Range-check the inputs/outputs that are not covered by an AND
@@ -266,11 +266,11 @@ pub(in crate::chips::blake2b) fn fill_compression_trace<C: AirColumn>(
         //   A_in, C_in, Mx, My — add-chain operands read by the prover
         //   B_out — rotation output derived from xor4
         for i in 0..8 {
-            side_note.add_range256(r.a_in[i]);
-            side_note.add_range256(r.c_in[i]);
-            side_note.add_range256(r.mx[i]);
-            side_note.add_range256(r.my[i]);
-            side_note.add_range256(r.b_out[i]);
+            counts.add_range256(r.a_in[i]);
+            counts.add_range256(r.c_in[i]);
+            counts.add_range256(r.mx[i]);
+            counts.add_range256(r.my[i]);
+            counts.add_range256(r.b_out[i]);
         }
 
         // Output-derivation AND counts — only at the last row of each compression.
@@ -284,8 +284,8 @@ pub(in crate::chips::blake2b) fn fill_compression_trace<C: AirColumn>(
                     let v1 = v_after[word][byte];
                     let v2 = v_after[word + 8][byte];
                     let xor1 = h_b ^ v1;
-                    side_note.add_bitwise_and_byte(h_b, v1);
-                    side_note.add_bitwise_and_byte(xor1, v2);
+                    counts.add_bitwise_and_byte(h_b, v1);
+                    counts.add_bitwise_and_byte(xor1, v2);
                 }
             }
         }

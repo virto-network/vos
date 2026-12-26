@@ -44,9 +44,7 @@ pub(super) fn memory_flags(out: &mut Sinks, s: Step) {
 /// The memory access: its address, bytes and carries, and the protected-zone
 /// witness; and the next timestamp.
 pub(super) fn memory(out: &mut Sinks, s: Step, ops: &Operands) {
-    let Sinks {
-        trace, side_note, ..
-    } = out;
+    let Sinks { trace, counts, .. } = out;
     let Step { row, step, flags } = s;
     let Operands {
         val_b,
@@ -75,19 +73,10 @@ pub(super) fn memory(out: &mut Sinks, s: Step, ops: &Operands) {
         0
     };
     let load_sign_bit: u8 = (load_sign_src >> 7) & 1;
-    let load_sign_hi: u8 = load_sign_src >> 4;
-    let load_sign_lo: u8 = load_sign_src & 0xF;
     trace.fill_columns(row, load_sign_src, Column::LoadSignSrc);
     trace.fill_columns(row, load_sign_bit, Column::LoadSignBit);
-    trace.fill_columns(row, load_sign_hi, Column::LoadSignHiNib);
-    *side_note
-        .bitwise_and_counts
-        .entry((load_sign_hi, 8))
-        .or_insert(0) += 1;
-    *side_note
-        .bitwise_and_counts
-        .entry((load_sign_lo, 0xF))
-        .or_insert(0) += 1;
+    trace.fill_columns(row, load_sign_src >> 4, Column::LoadSignHiNib);
+    counts.add_sign_bit(load_sign_src);
     let mem = step.mem_read.as_ref().or(step.mem_write.as_ref());
     if let Some(m) = mem {
         trace.fill_columns_bytes(row, &m.address.to_le_bytes(), Column::MemAddr);

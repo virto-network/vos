@@ -3,6 +3,7 @@
 
 use stwo::core::channel::Blake2sM31Channel;
 
+use crate::counts::Counts;
 use crate::framework::MachineProverComponent;
 use crate::lookups::AllLookupElements;
 use crate::pcs::FsChannel;
@@ -14,17 +15,18 @@ use crate::side_note::SideNote;
 /// an empty transcript. Each chip's claimed sum is printed; whether the sums
 /// cancel, so whether the chips' lookups agree, is not checked.
 pub fn debug_assert_constraints_explicit(
-    side_note: &mut SideNote,
+    side_note: &SideNote,
     components: &[&dyn MachineProverComponent],
 ) {
     let mut channel = Blake2sM31Channel::default();
     let mut relations = AllLookupElements::default();
     // In the chips' order: a table counts the lookups of the traces made
     // before its own.
+    let mut counts = Counts::of(side_note);
     let mut traces = Vec::with_capacity(components.len());
     for chip in components {
         chip.draw_lookup_elements(&mut relations, channel.as_ref_channel());
-        traces.push(chip.generate_component_trace(side_note));
+        traces.push(chip.trace(side_note, &mut counts));
     }
     for (position, (chip, trace)) in components.iter().zip(&traces).enumerate() {
         let (fractions, sum) = chip.generate_interaction_trace(trace, &relations);

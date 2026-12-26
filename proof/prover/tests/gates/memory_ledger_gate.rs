@@ -19,7 +19,6 @@ use vos_pvm_prover::chips::memory::Column as Ledger;
 use vos_pvm_prover::chips::memory_page::Column as Page;
 use vos_pvm_prover::chips::{MemoryChip, MemoryPageChip};
 use vos_pvm_prover::core::tracing::{ECALL_BLAKE2B_COMPRESS, TracingPvm};
-use vos_pvm_prover::harness::MachineProverComponent;
 use vos_pvm_prover::trace::component::ComponentTrace;
 
 const H: u64 = 0x2_0000;
@@ -87,9 +86,9 @@ fn set_order_delta(trace: &mut ComponentTrace, row: usize, delta: u32) {
 /// timestamps alone, or from `2·ts + is_write`.
 #[test]
 fn a_read_cannot_follow_its_step_s_write() {
-    let mut side_note = side_note();
+    let side_note = side_note();
     let chip = MemoryChip;
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&chip, &side_note);
     assert_chip(&chip, &trace);
     if !in_child!("a_read_cannot_follow_its_step_s_write") {
         return;
@@ -126,9 +125,9 @@ fn a_read_cannot_follow_its_step_s_write() {
 /// inject their bytes, but its last block, padding, produces no leaf.
 #[test]
 fn a_page_is_real_on_all_its_rows() {
-    let mut side_note = side_note();
+    let side_note = side_note();
     let chip = MemoryPageChip;
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&chip, &side_note);
     assert_chip(&chip, &trace);
     if !in_child!("a_page_is_real_on_all_its_rows") {
         return;
@@ -156,15 +155,9 @@ fn a_page_is_real_on_all_its_rows() {
 fn a_page_is_listed_once() {
     use vos_pvm_prover::harness::base_components;
     let components = base_components();
-    let traces_of = |side_note: &mut SideNote| -> Vec<ComponentTrace> {
-        components
-            .iter()
-            .map(|component| component.generate_component_trace(side_note))
-            .collect()
-    };
     let honest = {
-        let mut side_note = side_note();
-        let traces = traces_of(&mut side_note);
+        let side_note = side_note();
+        let traces = traced_all(components, &side_note);
         accepts(components, &traces)
     };
     assert!(honest, "the honest trace");
@@ -173,7 +166,7 @@ fn a_page_is_listed_once() {
         let pages = &mut side_note.memory_pages.as_mut().expect("listed pages").pages;
         let first = pages[0].clone();
         pages.push(first);
-        traces_of(&mut side_note)
+        traced_all(components, &side_note)
     };
     // The prover's fill takes the doubled set: a refusal below is the AIR's.
     let _ = listed_twice();

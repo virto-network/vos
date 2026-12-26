@@ -22,7 +22,6 @@ use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::CpuChip;
 use vos_pvm_prover::chips::cpu::Column as Cpu;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::harness::MachineProverComponent;
 use vos_pvm_prover::trace::component::ComponentTrace;
 
 /// φ1 = 100 and φ2 = 7, then one instruction of each shape:
@@ -139,8 +138,8 @@ fn set_result(trace: &mut ComponentTrace, row: usize, value: u64) {
 
 /// Forge the row of the step at `opcode` with `edit`; CpuChip refuses it.
 fn forge(test_name: &str, opcode: Opcode, edit: impl FnOnce(&mut ComponentTrace, usize)) {
-    let mut side_note = side_note();
-    let mut trace = CpuChip.generate_component_trace(&mut side_note);
+    let side_note = side_note();
+    let mut trace = traced(&CpuChip, &side_note);
     assert_chip(&CpuChip, &trace);
     if !in_child!(test_name) {
         return;

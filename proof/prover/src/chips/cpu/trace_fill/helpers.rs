@@ -9,7 +9,7 @@ pub(super) fn helpers(
     ops: &Operands,
     cmp: &Compare,
     div: &DivRem,
-    counts: &BitCounts,
+    bit_counts: &BitCounts,
     branch_taken: bool,
 ) {
     let Sinks { trace, .. } = out;
@@ -37,7 +37,7 @@ pub(super) fn helpers(
         val_d_partial_nz_msb,
         val_d_partial_nz_msb_lo,
         ..
-    } = *counts;
+    } = *bit_counts;
     let signs_diff_b = (sign_bit_b ^ sign_bit_d) != 0;
     trace.fill_columns(row, signs_diff_b, Column::SignsDiffH);
     let vd_zero_b = val_d == 0;
@@ -379,7 +379,13 @@ pub(super) fn selectors(
 }
 
 /// The remaining helpers.
-pub(super) fn residual(out: &mut Sinks, s: Step, shift: &Shift, div: &DivRem, counts: &BitCounts) {
+pub(super) fn residual(
+    out: &mut Sinks,
+    s: Step,
+    shift: &Shift,
+    div: &DivRem,
+    bit_counts: &BitCounts,
+) {
     let Sinks { trace, .. } = out;
     let Step { row, step, flags } = s;
     let Shift {
@@ -393,7 +399,7 @@ pub(super) fn residual(out: &mut Sinks, s: Step, shift: &Shift, div: &DivRem, co
         val_r_partial_nz,
         ..
     } = *div;
-    let BitCounts { byte_popcount, .. } = *counts;
+    let BitCounts { byte_popcount, .. } = *bit_counts;
     // ── Residual helper fills ──
     trace.fill_columns(row, flags.is_trap, Column::IsRealTrapH);
     // Is64bitPopcountHiH = (1 - is_32bit) · (popcount[4]+...+popcount[7]).

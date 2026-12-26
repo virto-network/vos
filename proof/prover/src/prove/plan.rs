@@ -260,8 +260,8 @@ mod tests {
                 .with_memory_layout(crate::memory_layout::MemoryLayout::writable());
             let sizes = page_sizes(&mut window);
             for (chip, size) in sizes {
-                let trace =
-                    crate::BASE_COMPONENTS[chip].generate_component_trace_min(&mut window, 0);
+                let mut counts = crate::counts::Counts::of(&window);
+                let trace = crate::BASE_COMPONENTS[chip].trace(&window, &mut counts);
                 assert_eq!(
                     trace.log_size(),
                     size,

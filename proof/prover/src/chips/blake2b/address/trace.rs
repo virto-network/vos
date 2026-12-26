@@ -1,7 +1,7 @@
 //! The address limbs' trace generation, the prover's half.
 
 use crate::chips::blake2b::columns::Column;
-use crate::{side_note::SideNote, trace::builder::TraceBuilder};
+use crate::{counts::Counts, trace::builder::TraceBuilder};
 
 /// The limbs of `ptr + i` for `i < N`: limb 0 and its carry out, limbs 1..3.
 fn limbs<const N: usize>(ptr: u32) -> ([u8; N], [u8; N], [[u8; N]; 3]) {
@@ -77,14 +77,14 @@ pub(in crate::chips::blake2b) fn fill<const N: usize>(
 /// Count the Range256 lookups of `ptr + i` for `i < N`, `uses` times (the
 /// rows of a compression that emit them).
 pub(in crate::chips::blake2b) fn count_range_lookups<const N: usize>(
-    side_note: &mut SideNote,
+    counts: &mut Counts,
     ptr: u32,
     uses: usize,
 ) {
     let (limbs0, _, _) = limbs::<N>(ptr);
     for _ in 0..uses {
         for &limb in limbs0.iter().chain(&increment(ptr)) {
-            side_note.add_range256(limb);
+            counts.add_range256(limb);
         }
     }
 }

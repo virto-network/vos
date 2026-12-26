@@ -16,8 +16,9 @@ pub(super) struct HostCall {
 pub(super) fn host_call(out: &mut Sinks, s: Step, ops: &Operands) -> HostCall {
     let Sinks {
         trace,
-        side_note,
         range_bytes,
+        side_note,
+        counts,
         ..
     } = out;
     let Step { row, step, .. } = s;
@@ -62,15 +63,13 @@ pub(super) fn host_call(out: &mut Sinks, s: Step, ops: &Operands) -> HostCall {
         }
         // CompareChip range-checks its subtraction's bytes.
         range_bytes.extend_from_slice(&cmp_sub_result);
-        side_note
-            .compare_entries
-            .push(crate::side_note::CompareEntry {
-                val_b: capacity,
-                val_d: count,
-                cmp_lt_flag: 1 - cmp_carry[WORD_SIZE - 1],
-                cmp_sub_result,
-                cmp_carry,
-            });
+        counts.compare_entries.push(crate::counts::CompareEntry {
+            val_b: capacity,
+            val_d: count,
+            cmp_lt_flag: 1 - cmp_carry[WORD_SIZE - 1],
+            cmp_sub_result,
+            cmp_carry,
+        });
     }
     // Under the per-program CPU's fill, the pointer slots on a precompile
     // call's row alone, which reads them, and the counter and flag slots

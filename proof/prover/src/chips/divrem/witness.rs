@@ -1,7 +1,7 @@
 //! DivRemChip's witness: a division row's quotient, remainder and chains.
 
 use crate::core::step::WORD_SIZE;
-use crate::side_note::DivRemEntry;
+use crate::counts::DivRemEntry;
 
 /// The quotient and remainder a division row proves (`d ≠ 0`), as the PVM
 /// defines them: truncated signed division, with `MIN / −1 = MIN` (the

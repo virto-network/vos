@@ -263,8 +263,8 @@ fn cpuchip_constraints_hold_for_add64() {
     assert_eq!(exit, vos_pvm::ExitReason::Panic);
     let steps = tracing.into_trace();
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
+    let side_note = SideNote::new(steps, code, bitmask);
     let components: &[&'static dyn MachineProverComponent] = &[&chips::CpuChip];
 
-    vos_pvm_prover::debug_assert_constraints_explicit(&mut side_note, components);
+    vos_pvm_prover::debug_assert_constraints_explicit(&side_note, components);
 }

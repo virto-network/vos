@@ -21,7 +21,10 @@ pub(super) struct Compare {
 /// equality flags.
 pub(super) fn compare(out: &mut Sinks, s: Step, ops: &Operands) -> Compare {
     let Sinks {
-        trace, side_note, ..
+        trace,
+        side_note,
+        counts,
+        ..
     } = out;
     let Step { row, flags, .. } = s;
     let Operands {
@@ -33,7 +36,7 @@ pub(super) fn compare(out: &mut Sinks, s: Step, ops: &Operands) -> Compare {
     } = *ops;
     // ── Compare auxiliary (populated for is_compare OR is_branch) ──
     // CmpCarry + CmpSubResult are witnessed on CompareChip;
-    // CompareChip mirrors via side_note.compare_entries.
+    // it proves them from the entry counted here.
     let mut cmp_carry = [0u8; WORD_SIZE];
     let mut cmp_sub_result = [0u8; WORD_SIZE];
     let mut cmp_lt_flag: u8 = 0;
@@ -48,15 +51,13 @@ pub(super) fn compare(out: &mut Sinks, s: Step, ops: &Operands) -> Compare {
         }
         // a - b via a + ~b + 1: carry_out=1 means a>=b, carry_out=0 means a<b
         cmp_lt_flag = 1 - cmp_carry[WORD_SIZE - 1];
-        side_note
-            .compare_entries
-            .push(crate::side_note::CompareEntry {
-                val_b,
-                val_d,
-                cmp_lt_flag,
-                cmp_sub_result,
-                cmp_carry,
-            });
+        counts.compare_entries.push(crate::counts::CompareEntry {
+            val_b,
+            val_d,
+            cmp_lt_flag,
+            cmp_sub_result,
+            cmp_carry,
+        });
     }
     trace.fill_columns(row, cmp_lt_flag, Column::CmpLtFlag);
     let val_d_is_zero: u8 = if val_d == 0 { 1 } else { 0 };
@@ -166,9 +167,7 @@ pub(super) fn compare(out: &mut Sinks, s: Step, ops: &Operands) -> Compare {
 
 /// The sign bits' nibble lookups, and the result's sign.
 pub(super) fn sign_nibbles(out: &mut Sinks, s: Step, ops: &Operands, cmp: &Compare, div: &DivRem) {
-    let Sinks {
-        trace, side_note, ..
-    } = out;
+    let Sinks { trace, counts, .. } = out;
     let Step { row, .. } = s;
     let Operands { result_bytes, .. } = *ops;
     let Compare {
@@ -181,40 +180,23 @@ pub(super) fn sign_nibbles(out: &mut Sinks, s: Step, ops: &Operands, cmp: &Compa
         sign_src_r,
         ..
     } = *div;
-    // Hi nibbles + BitwiseLookupChip charges for the 8 sign-bit
-    // pinning lookups emitted on every real row.
-    let hi_b = sign_src_b >> 4;
-    let lo_b = sign_src_b & 0xF;
-    let hi_d = sign_src_d >> 4;
-    let lo_d = sign_src_d & 0xF;
-    let hi_q = sign_src_q >> 4;
-    let lo_q = sign_src_q & 0xF;
-    let hi_r = sign_src_r >> 4;
-    let lo_r = sign_src_r & 0xF;
-    trace.fill_columns(row, hi_b, Column::SignBHiNib);
-    trace.fill_columns(row, hi_d, Column::SignDHiNib);
-    trace.fill_columns(row, hi_q, Column::SignQHiNib);
-    trace.fill_columns(row, hi_r, Column::SignRHiNib);
-    *side_note.bitwise_and_counts.entry((hi_b, 8)).or_insert(0) += 1;
-    *side_note.bitwise_and_counts.entry((lo_b, 0xF)).or_insert(0) += 1;
-    *side_note.bitwise_and_counts.entry((hi_d, 8)).or_insert(0) += 1;
-    *side_note.bitwise_and_counts.entry((lo_d, 0xF)).or_insert(0) += 1;
-    *side_note.bitwise_and_counts.entry((hi_q, 8)).or_insert(0) += 1;
-    *side_note.bitwise_and_counts.entry((lo_q, 0xF)).or_insert(0) += 1;
-    *side_note.bitwise_and_counts.entry((hi_r, 8)).or_insert(0) += 1;
-    *side_note.bitwise_and_counts.entry((lo_r, 0xF)).or_insert(0) += 1;
+    // Each sign source's high nibble, and its sign bit's lookups, which
+    // every real row makes.
+    for (source, column) in [
+        (sign_src_b, Column::SignBHiNib),
+        (sign_src_d, Column::SignDHiNib),
+        (sign_src_q, Column::SignQHiNib),
+        (sign_src_r, Column::SignRHiNib),
+    ] {
+        trace.fill_columns(row, source >> 4, column);
+        counts.add_sign_bit(source);
+    }
 
     // SignBitResult / ResultHiNib pinning.  On padding rows
     // result_bytes = 0 so SignBitResult = 0 (consistent with
     // the lookup).
     let sign_bit_result = (result_bytes[3] >> 7) & 1;
-    let hi_res = result_bytes[3] >> 4;
-    let lo_res = result_bytes[3] & 0xF;
     trace.fill_columns(row, sign_bit_result, Column::SignBitResult);
-    trace.fill_columns(row, hi_res, Column::ResultHiNib);
-    *side_note.bitwise_and_counts.entry((hi_res, 8)).or_insert(0) += 1;
-    *side_note
-        .bitwise_and_counts
-        .entry((lo_res, 0xF))
-        .or_insert(0) += 1;
+    trace.fill_columns(row, result_bytes[3] >> 4, Column::ResultHiNib);
+    counts.add_sign_bit(result_bytes[3]);
 }

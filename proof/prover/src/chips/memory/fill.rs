@@ -1,7 +1,8 @@
 //! The chip's trace generation, the prover's half.
 
 use super::*;
-use crate::framework::BuiltInProverComponent;
+use crate::counts::Counts;
+use crate::framework::{BuiltInProverComponent, Fill};
 use crate::side_note::SideNote;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::prover::backend::simd::m31::LOG_N_LANES;
@@ -108,163 +109,7 @@ pub(crate) fn access_entries(side_note: &SideNote) -> Vec<MemEntry> {
 }
 
 impl BuiltInProverComponent for MemoryChip {
-    const IS_PRODUCER: bool = false;
-
-    fn generate_main_trace_immut_min(
-        &self,
-        side_note: &SideNote,
-        min_log_size: u32,
-    ) -> FinalizedTrace {
-        let mut entries = access_entries(side_note);
-
-        // Inject the per-page Merkle boundary entries (design §2): for every
-        // byte of every listed page, a `ts=0` boundary write carrying the
-        // ENTERING image byte and a closing read carrying the EXIT image byte.
-        // Read-consistency + (addr, ts) sortedness then force the closing read
-        // to chain to the byte's last written value (or, for never-written
-        // bytes, to the ts=0 write so `after == before`), and the
-        // group-start/group-end constraints force every accessed address into a
-        // listed page.  Subsumes the old read-before-write ts=0 injection
-        // (MemoryBoundaryChip is deleted); the producers are MemoryPageChip.
-        let closing_ts = crate::chips::register_memory_closing::closing_ts_for(side_note);
-        if let Some(payload) = &side_note.memory_pages {
-            for page in &payload.pages {
-                let base = page.page_idx as u64 * crate::page_merkle::PAGE_SIZE as u64;
-                for i in 0..crate::page_merkle::PAGE_SIZE {
-                    let addr = (base + i as u64) as u32;
-                    entries.push(MemEntry {
-                        address: addr,
-                        value: page.before[i],
-                        timestamp: 0,
-                        is_write: true,
-                    });
-                    entries.push(MemEntry {
-                        address: addr,
-                        value: page.after[i],
-                        timestamp: closing_ts,
-                        is_write: false,
-                    });
-                }
-            }
-        }
-
-        if entries.is_empty() {
-            let log_size = LOG_N_LANES.max(min_log_size);
-            let mut trace = TraceBuilder::<Column>::new(log_size);
-            for row in 0..trace.num_rows() {
-                trace.fill_columns(row, true, Column::IsPadding);
-            }
-            return trace.finalize_bit_reversed();
-        }
-
-        // Sort by (address, timestamp, is_write): initial writes at ts=0
-        // come first per address, and at one ts its reads precede its writes.
-        entries.sort_by_key(|e| (e.address, e.timestamp, e.is_write));
-
-        let num_entries = entries.len();
-        let mut log_size = crate::trace::utils::ceil_log2_at_least_lanes(num_entries);
-        // Guarantee ≥ 1 padding row so the cyclic last→row-0 wraparound is
-        // always a padding row (the sortedness gadget must not fire across it).
-        if (1usize << log_size) == num_entries {
-            log_size += 1;
-        }
-        let log_size = log_size.max(min_log_size);
-        let mut trace = TraceBuilder::<Column>::new(log_size);
-        let num_rows = trace.num_rows();
-
-        // Pass 1: base columns; track (addr, ts, is_same_addr) per row so the
-        // ordering helpers (pass 2) can read the cyclic next row.
-        let mut addrs = vec![0u32; num_rows];
-        let mut keys = vec![0u64; num_rows];
-        let mut same_addr = vec![false; num_rows];
-        let layout = side_note.layout();
-        let permission_of =
-            |address: u32| layout.permission(address / crate::page_merkle::PAGE_SIZE as u32);
-        for (row, entry) in entries.iter().enumerate() {
-            trace.fill_columns_bytes(row, &entry.address.to_le_bytes(), Column::Address);
-            trace.fill_columns(row, entry.value, Column::Value);
-            trace.fill_columns(row, entry.timestamp, Column::Timestamp);
-            trace.fill_columns(row, entry.is_write, Column::IsWrite);
-
-            let prev_value: u8 = if row > 0 && entries[row - 1].address == entry.address {
-                entries[row - 1].value
-            } else {
-                0
-            };
-            trace.fill_columns(row, prev_value, Column::PrevValue);
-
-            let same_addr_next = row + 1 < num_entries && entries[row + 1].address == entry.address;
-            trace.fill_columns(row, same_addr_next, Column::IsSameAddrNext);
-            trace.fill_columns(row, false, Column::IsPadding);
-
-            // Closing read = the per-page exit-byte read at `closing_ts` (the
-            // unique max ts, one per byte).  No real step / precompile entry
-            // shares it (they sit at ts ≤ last_step.ts), so ts-equality is an
-            // exact closing-row marker; guard the empty-trace `closing_ts == 0`
-            // collision with the ts=0 boundary writes.
-            let is_closing = closing_ts != 0 && entry.timestamp == closing_ts;
-            trace.fill_columns(row, is_closing, Column::IsClosing);
-
-            // The page's permission, as MemoryPageChip proves it, held
-            // along the address's group; on its start, also the tuple's.
-            use crate::memory_layout::Permission;
-            let permission = permission_of(entry.address);
-            trace.fill_columns(row, permission >= Permission::Readable, Column::Readable);
-            trace.fill_columns(row, permission == Permission::Writable, Column::Writable);
-            let is_start = row == 0 || entries[row - 1].address != entry.address;
-            trace.fill_columns(row, is_start, Column::IsStart);
-            trace.fill_columns(
-                row,
-                if is_start { permission as u8 } else { 0 },
-                Column::PermissionH,
-            );
-
-            addrs[row] = entry.address;
-            keys[row] = 2 * entry.timestamp + u64::from(entry.is_write);
-            same_addr[row] = same_addr_next;
-        }
-        for row in num_entries..num_rows {
-            trace.fill_columns(row, true, Column::IsPadding);
-        }
-
-        // Pass 2: ordering helpers, reading the cyclic next = (row+1) % num_rows.
-        //   AdvLoH / AdvHiH: which 16-bit half advances (when not same address).
-        //   OrderBits: 28-bit decomposition of OrderDelta = same·key_diff +
-        //   lo·(lo_diff−1) + hi·(hi_diff−1), all ≥ 0.
-        for row in 0..num_rows {
-            let next = (row + 1) % num_rows;
-            let both_real = row < num_entries && next < num_entries;
-            let hi_eq = (addrs[row] >> 16) == (addrs[next] >> 16);
-            let adv_lo = both_real && !same_addr[row] && hi_eq;
-            let adv_hi = both_real && !same_addr[row] && !hi_eq;
-            trace.fill_columns(row, adv_lo, Column::AdvLoH);
-            trace.fill_columns(row, adv_hi, Column::AdvHiH);
-
-            // Group boundary helpers: a row ends a group iff it is real and the
-            // next address differs (or next is padding); the NEXT row starts a
-            // group iff it is real and the address differs from this row (or
-            // this row is padding — the cyclic wrap covers natural row 0).
-            let next_real = next < num_entries;
-            let is_group_start = next_real && !same_addr[row];
-            let is_group_end = row < num_entries && !same_addr[row];
-            trace.fill_columns(row, is_group_start, Column::IsGroupStart);
-            trace.fill_columns(row, is_group_end, Column::IsGroupEnd);
-
-            let order_delta: u64 = if same_addr[row] {
-                keys[next] - keys[row]
-            } else if adv_lo {
-                ((addrs[next] & 0xFFFF) - (addrs[row] & 0xFFFF)) as u64 - 1
-            } else if adv_hi {
-                ((addrs[next] >> 16) - (addrs[row] >> 16)) as u64 - 1
-            } else {
-                0
-            };
-            let bits = super::super::ordering::bits("memory", order_delta);
-            trace.fill_columns_base_field(row, &bits, Column::OrderBits);
-        }
-
-        trace.finalize_bit_reversed()
-    }
+    const FILL: Fill = Fill::Reading(fill);
 }
 
 /// A single byte-level memory access entry.
@@ -274,6 +119,158 @@ pub(crate) struct MemEntry {
     pub(crate) value: u8,
     pub(crate) timestamp: u64,
     pub(crate) is_write: bool,
+}
+
+fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+    let mut entries = access_entries(side_note);
+
+    // Inject the per-page Merkle boundary entries (design §2): for every
+    // byte of every listed page, a `ts=0` boundary write carrying the
+    // ENTERING image byte and a closing read carrying the EXIT image byte.
+    // Read-consistency + (addr, ts) sortedness then force the closing read
+    // to chain to the byte's last written value (or, for never-written
+    // bytes, to the ts=0 write so `after == before`), and the
+    // group-start/group-end constraints force every accessed address into a
+    // listed page.  Subsumes the old read-before-write ts=0 injection
+    // (MemoryBoundaryChip is deleted); the producers are MemoryPageChip.
+    let closing_ts = crate::chips::register_memory_closing::closing_ts_for(side_note);
+    if let Some(payload) = &side_note.memory_pages {
+        for page in &payload.pages {
+            let base = page.page_idx as u64 * crate::page_merkle::PAGE_SIZE as u64;
+            for i in 0..crate::page_merkle::PAGE_SIZE {
+                let addr = (base + i as u64) as u32;
+                entries.push(MemEntry {
+                    address: addr,
+                    value: page.before[i],
+                    timestamp: 0,
+                    is_write: true,
+                });
+                entries.push(MemEntry {
+                    address: addr,
+                    value: page.after[i],
+                    timestamp: closing_ts,
+                    is_write: false,
+                });
+            }
+        }
+    }
+
+    if entries.is_empty() {
+        let log_size = LOG_N_LANES.max(min_log_size);
+        let mut trace = TraceBuilder::<Column>::new(log_size);
+        for row in 0..trace.num_rows() {
+            trace.fill_columns(row, true, Column::IsPadding);
+        }
+        return trace.finalize_bit_reversed();
+    }
+
+    // Sort by (address, timestamp, is_write): initial writes at ts=0
+    // come first per address, and at one ts its reads precede its writes.
+    entries.sort_by_key(|e| (e.address, e.timestamp, e.is_write));
+
+    let num_entries = entries.len();
+    let mut log_size = crate::trace::utils::ceil_log2_at_least_lanes(num_entries);
+    // Guarantee ≥ 1 padding row so the cyclic last→row-0 wraparound is
+    // always a padding row (the sortedness gadget must not fire across it).
+    if (1usize << log_size) == num_entries {
+        log_size += 1;
+    }
+    let log_size = log_size.max(min_log_size);
+    let mut trace = TraceBuilder::<Column>::new(log_size);
+    let num_rows = trace.num_rows();
+
+    // Pass 1: base columns; track (addr, ts, is_same_addr) per row so the
+    // ordering helpers (pass 2) can read the cyclic next row.
+    let mut addrs = vec![0u32; num_rows];
+    let mut keys = vec![0u64; num_rows];
+    let mut same_addr = vec![false; num_rows];
+    let layout = side_note.layout();
+    let permission_of =
+        |address: u32| layout.permission(address / crate::page_merkle::PAGE_SIZE as u32);
+    for (row, entry) in entries.iter().enumerate() {
+        trace.fill_columns_bytes(row, &entry.address.to_le_bytes(), Column::Address);
+        trace.fill_columns(row, entry.value, Column::Value);
+        trace.fill_columns(row, entry.timestamp, Column::Timestamp);
+        trace.fill_columns(row, entry.is_write, Column::IsWrite);
+
+        let prev_value: u8 = if row > 0 && entries[row - 1].address == entry.address {
+            entries[row - 1].value
+        } else {
+            0
+        };
+        trace.fill_columns(row, prev_value, Column::PrevValue);
+
+        let same_addr_next = row + 1 < num_entries && entries[row + 1].address == entry.address;
+        trace.fill_columns(row, same_addr_next, Column::IsSameAddrNext);
+        trace.fill_columns(row, false, Column::IsPadding);
+
+        // Closing read = the per-page exit-byte read at `closing_ts` (the
+        // unique max ts, one per byte).  No real step / precompile entry
+        // shares it (they sit at ts ≤ last_step.ts), so ts-equality is an
+        // exact closing-row marker; guard the empty-trace `closing_ts == 0`
+        // collision with the ts=0 boundary writes.
+        let is_closing = closing_ts != 0 && entry.timestamp == closing_ts;
+        trace.fill_columns(row, is_closing, Column::IsClosing);
+
+        // The page's permission, as MemoryPageChip proves it, held
+        // along the address's group; on its start, also the tuple's.
+        use crate::memory_layout::Permission;
+        let permission = permission_of(entry.address);
+        trace.fill_columns(row, permission >= Permission::Readable, Column::Readable);
+        trace.fill_columns(row, permission == Permission::Writable, Column::Writable);
+        let is_start = row == 0 || entries[row - 1].address != entry.address;
+        trace.fill_columns(row, is_start, Column::IsStart);
+        trace.fill_columns(
+            row,
+            if is_start { permission as u8 } else { 0 },
+            Column::PermissionH,
+        );
+
+        addrs[row] = entry.address;
+        keys[row] = 2 * entry.timestamp + u64::from(entry.is_write);
+        same_addr[row] = same_addr_next;
+    }
+    for row in num_entries..num_rows {
+        trace.fill_columns(row, true, Column::IsPadding);
+    }
+
+    // Pass 2: ordering helpers, reading the cyclic next = (row+1) % num_rows.
+    //   AdvLoH / AdvHiH: which 16-bit half advances (when not same address).
+    //   OrderBits: 28-bit decomposition of OrderDelta = same·key_diff +
+    //   lo·(lo_diff−1) + hi·(hi_diff−1), all ≥ 0.
+    for row in 0..num_rows {
+        let next = (row + 1) % num_rows;
+        let both_real = row < num_entries && next < num_entries;
+        let hi_eq = (addrs[row] >> 16) == (addrs[next] >> 16);
+        let adv_lo = both_real && !same_addr[row] && hi_eq;
+        let adv_hi = both_real && !same_addr[row] && !hi_eq;
+        trace.fill_columns(row, adv_lo, Column::AdvLoH);
+        trace.fill_columns(row, adv_hi, Column::AdvHiH);
+
+        // Group boundary helpers: a row ends a group iff it is real and the
+        // next address differs (or next is padding); the NEXT row starts a
+        // group iff it is real and the address differs from this row (or
+        // this row is padding — the cyclic wrap covers natural row 0).
+        let next_real = next < num_entries;
+        let is_group_start = next_real && !same_addr[row];
+        let is_group_end = row < num_entries && !same_addr[row];
+        trace.fill_columns(row, is_group_start, Column::IsGroupStart);
+        trace.fill_columns(row, is_group_end, Column::IsGroupEnd);
+
+        let order_delta: u64 = if same_addr[row] {
+            keys[next] - keys[row]
+        } else if adv_lo {
+            ((addrs[next] & 0xFFFF) - (addrs[row] & 0xFFFF)) as u64 - 1
+        } else if adv_hi {
+            ((addrs[next] >> 16) - (addrs[row] >> 16)) as u64 - 1
+        } else {
+            0
+        };
+        let bits = super::super::ordering::bits("memory", order_delta);
+        trace.fill_columns_base_field(row, &bits, Column::OrderBits);
+    }
+
+    trace.finalize_bit_reversed()
 }
 
 /// Decompose a multi-byte access into individual byte entries.

@@ -1,7 +1,8 @@
 //! The chip's trace generation, the prover's half.
 
 use super::*;
-use crate::framework::BuiltInProverComponent;
+use crate::counts::Counts;
+use crate::framework::{BuiltInProverComponent, Fill};
 use crate::side_note::SideNote;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::core::fields::m31::BaseField;
@@ -10,7 +11,7 @@ use stwo::core::fields::m31::BaseField;
 const RANGE_LOG_SIZE: u32 = u8::BITS;
 
 impl BuiltInProverComponent for RangeMultiplicity256 {
-    const IS_PRODUCER: bool = false;
+    const FILL: Fill = Fill::Reading(fill);
 
     fn generate_preprocessed_trace(&self, log_size: u32, _side_note: &SideNote) -> FinalizedTrace {
         let log_size = super::super::table_log_size(RANGE_LOG_SIZE, log_size);
@@ -21,17 +22,13 @@ impl BuiltInProverComponent for RangeMultiplicity256 {
         }
         trace.finalize_bit_reversed()
     }
+}
 
-    fn generate_main_trace_immut_min(
-        &self,
-        side_note: &SideNote,
-        min_log_size: u32,
-    ) -> FinalizedTrace {
-        let log_size = super::super::table_log_size(RANGE_LOG_SIZE, min_log_size);
-        let mut trace = TraceBuilder::<Column>::new(log_size);
-        for (row, &lookups) in side_note.range256_counts.iter().enumerate() {
-            trace.fill_columns(row, BaseField::from(lookups), Column::Multiplicity);
-        }
-        trace.finalize_bit_reversed()
+fn fill(_: &SideNote, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
+    let log_size = super::super::table_log_size(RANGE_LOG_SIZE, min_log_size);
+    let mut trace = TraceBuilder::<Column>::new(log_size);
+    for (row, &lookups) in counts.range256.iter().enumerate() {
+        trace.fill_columns(row, BaseField::from(lookups), Column::Multiplicity);
     }
+    trace.finalize_bit_reversed()
 }
