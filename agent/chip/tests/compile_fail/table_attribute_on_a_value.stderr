@@ -4,11 +4,11 @@ error[E0277]: `u64` is no handle on rows
 7 |     value: u64,
   |            ^^^ the trait `vos_chip::table::Bind` is not implemented for `u64`
   |
-  = note: a chip's field is a `Table`, a `Cell`, a `CommittedMap` or a merge field (`crdt::...`), whose rows `#[table(name = "...")]` names
+  = note: a chip's field is a `Table`, a `Datum`, a `CommittedMap` or a merge field (`crdt::...`), whose rows `#[table(name = "...")]` names
   = help: the following other types implement trait `vos_chip::table::Bind`:
             CommittedMap<K, V, T>
+            Datum<T>
             GSet<T, X>
             Set<T, X>
             vos_chip::crdt::Map<K, V, X>
-            vos_chip::table::Cell<T>
             vos_chip::table::Table<K, V, T>

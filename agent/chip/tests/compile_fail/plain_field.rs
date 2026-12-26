@@ -1,7 +1,7 @@
 use vos_chip::prelude::*;
 
 /// A chip's state is its rows: a value in the struct is refused, a
-/// `Cell<u64>` taken.
+/// `Datum<u64>` taken.
 #[chip]
 pub struct Counter {
     value: u64,

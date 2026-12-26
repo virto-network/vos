@@ -6,7 +6,7 @@ use vos_chip::prelude::*;
 
 #[chip]
 pub struct Caller {
-    calls: Cell<u64>,
+    calls: Datum<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]

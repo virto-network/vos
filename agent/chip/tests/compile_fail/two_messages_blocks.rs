@@ -4,7 +4,7 @@ use vos_chip::prelude::*;
 
 #[chip]
 pub struct Shop {
-    sold: Cell<u64>,
+    sold: Datum<u64>,
 }
 
 #[messages]

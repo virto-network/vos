@@ -16,7 +16,7 @@ const DEADLINE: Duration = Duration::from_secs(1800);
 #[chip]
 pub struct Rounds {
     /// The amounts tallied, added up.
-    total: Cell<u64>,
+    total: Datum<u64>,
     /// How often each amount was tallied.
     tallies: Table<u64, u64>,
 }

@@ -748,18 +748,18 @@ fn the_ring_keeps_a_root_a_batch_from_its_time() {
     };
     let key = vos_agent_abi::keys::row(CREDENTIALS, rows, &[tables::RING_KEY]).unwrap();
     let ring: Ring = chip.node.value(&key).expect("the ring's row");
-    // A cell's row is its table's row under the one-byte key 0.
-    let cell = |name: &str| -> u64 {
+    // A datum's row is its table's row under the one-byte key 0.
+    let datum = |name: &str| -> u64 {
         let rows = vos_agent_abi::abi::Rows::Table {
             tag: vos_testkit::programs::table_tag(name),
             transform: vos_agent_abi::keys::Transform::Hashed,
         };
         let key = vos_agent_abi::keys::row(CREDENTIALS, rows, &[0]).unwrap();
-        chip.node.value(&key).expect("the cell's row")
+        chip.node.value(&key).expect("the datum's row")
     };
-    assert_eq!(cell(tables::COUNT), chip.query::<(), u64>("count", ()));
-    assert_eq!(cell(tables::NEXT), cell(tables::COUNT), "no slot freed");
-    assert_eq!(cell(tables::CHANGED), chip.feed_from(0).1);
+    assert_eq!(datum(tables::COUNT), chip.query::<(), u64>("count", ()));
+    assert_eq!(datum(tables::NEXT), datum(tables::COUNT), "no slot freed");
+    assert_eq!(datum(tables::CHANGED), chip.feed_from(0).1);
     assert_eq!(ring.0.len(), RING);
     assert_eq!(
         ring.0.iter().map(|entry| entry.root).collect::<Vec<_>>(),

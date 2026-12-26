@@ -26,7 +26,7 @@ impl Notes {
     }
 
     #[msg(merge)]
-    pub async fn stamp(&mut self, ctx: &mut MergeContext<Self>, key: u64) -> u64 {
+    pub async fn stamp(&mut self, ctx: &mut Merge<Self>, key: u64) -> u64 {
         let now = ctx.now();
         self.titles.insert(&key, &String::from("stamped"));
         self.titles.remove(&(key + 1));

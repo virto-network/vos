@@ -30,7 +30,7 @@ use vos_agent_abi::{Decode, Encode};
 use crate::host;
 use crate::table::{
     Bind, DefaultTransform, FixedKey, Iter, KeyTransform, Ordered, Prefix, Prefixed, TableKey, Tag,
-    encoded,
+    encoded, value,
 };
 
 /// The register of a merge field of tag `tag`, kept as `keep` says.
@@ -177,11 +177,10 @@ impl<K: TableKey, V: Encode + Decode, X: KeyTransform> Map<K, V, X> {
         host::delete_raw(self.rows(), &encoded(key));
     }
 
-    /// `key`'s value: in a query. A value that does not decode reads as
-    /// absent.
+    /// `key`'s value: in a query. One that does not decode traps, as a
+    /// table's row does.
     pub fn get(&self, key: &K) -> Option<V> {
-        let bytes = host::get_raw(self.rows(), &encoded(key))?;
-        V::decode(&bytes).ok().map(|(value, _)| value)
+        host::get_raw(self.rows(), &encoded(key)).map(|bytes| value(&bytes))
     }
 
     /// Whether `key` has a value: in a query.

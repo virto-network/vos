@@ -1,4 +1,4 @@
-error: a #[msg(merge)] handler takes `&mut MergeContext<Self>`
+error: a #[msg(merge)] handler takes `&mut Merge<Self>`
   --> tests/compile_fail/merge_with_command_context.rs:12:38
    |
 12 |     pub async fn tag(&mut self, ctx: &mut Command<Self>, tag: u64) {

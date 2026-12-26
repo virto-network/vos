@@ -344,11 +344,11 @@ impl<A> Command<A> {
 /// reads state or reaches another instance: a merge handler's effects are
 /// its operation's alone (`core-model.md` §9.2), its writes its merge
 /// fields'.
-pub struct MergeContext<A> {
+pub struct Merge<A> {
     _chip: PhantomData<fn() -> A>,
 }
 
-impl<A> MergeContext<A> {
+impl<A> Merge<A> {
     #[doc(hidden)]
     pub const fn new() -> Self {
         Self { _chip: PhantomData }

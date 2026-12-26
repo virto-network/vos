@@ -2,6 +2,6 @@ error: #[messages] goes on a chip's impl block, or on a trait declaring a peer c
  --> tests/compile_fail/messages_on_a_struct.rs:5:1
   |
 5 | / pub struct Bank {
-6 | |     total: Cell<u64>,
+6 | |     total: Datum<u64>,
 7 | | }
   | |_^

@@ -2,7 +2,7 @@ use vos_chip::prelude::*;
 
 #[chip]
 pub struct Poll {
-    votes: Cell<u64>,
+    votes: Datum<u64>,
 }
 
 #[messages]

@@ -137,7 +137,7 @@ cuts carry no report of it, so a window only it saw is not anchored. A
 read whose window's close does not come by `B_{w+2}` fails `NotClosed`;
 its caller asks again.
 
-## A row that does not decode
+## A close's row that does not decode
 
 A row of a window's close that does not decode (an agent's report mark,
 the representative's close mark or its last report of an agent, a held

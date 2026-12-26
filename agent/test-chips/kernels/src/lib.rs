@@ -8,7 +8,7 @@ use vos_chip::prelude::*;
 
 #[chip]
 pub struct Kernels {
-    checks: Cell<u64>,
+    checks: Datum<u64>,
 }
 
 /// A shape, called through its vtable.

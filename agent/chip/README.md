@@ -13,7 +13,7 @@ use vos_chip::prelude::*;
 
 #[chip]
 pub struct Counter {
-    count: Cell<u64>,
+    count: Datum<u64>,
 }
 
 #[messages]
@@ -44,7 +44,7 @@ hold more than a program's memory.
 #[chip]
 pub struct Shop {
     /// One value.
-    total: Cell<u64>,
+    total: Datum<u64>,
     /// Rows by key. `Ordered` keeps them in key order: here each seller's
     /// sales, by time.
     sales: Table<(u32, u64), Sale, Ordered>,
@@ -57,6 +57,8 @@ for (time, sale) in self.sales.prefix(&seller).after(&yesterday) {
 }
 ```
 
+- **A `Datum` is one value,** as the word is the singular of data: `get`,
+  `set` or `update` it.
 - **A table is hashed unless it says `Ordered`:** its rows are found by
   key, and `iter()` gives them in no useful order. `prefix` is an ordered
   table's.
@@ -66,6 +68,9 @@ for (time, sale) in self.sales.prefix(&seller).after(&yesterday) {
   wrote apart from each other, in a chip that runs on the devices.
 - **A field's name finds its rows.** To rename a field and keep them, give
   it the old name: `#[table(name = "sales")]`.
+- **A value's type reads its rows, for good.** To change a type that has
+  rows, add a field of the new type and keep the old one: a method that
+  reads a row its type cannot decode fails, and writes nothing.
 
 ## Its handlers
 
@@ -77,7 +82,7 @@ What a method takes says how it runs, and what its context can do:
 | `#[msg] async fn f(&mut self)` | a command, one at a time in the agent's order | `&mut Command<Self>` |
 | `#[workflow] async fn f()` | over many steps: it sleeps, and waits for other agents | `&mut Workflow<Self>`, which also reaches the state (`read`, `update`) |
 | `#[attestable] fn f()`, or `f(&self)` | as a program of its own, for a proof of its answer; with `&self` it reads the chip's committed maps | none |
-| `#[msg(merge)] async fn f(&mut self)` | on each of a user's devices, in any order | `&mut MergeContext<Self>` |
+| `#[msg(merge)] async fn f(&mut self)` | on each of a user's devices, in any order | `&mut Merge<Self>` |
 
 ```rust
 /// Give back the last sale of `seller`, which a manager alone may.

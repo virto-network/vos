@@ -17,7 +17,7 @@ pub enum ShopError {
 #[chip]
 pub struct Shop {
     /// One value.
-    total: Cell<u64>,
+    total: Datum<u64>,
     /// Rows by key. `Ordered` keeps them in key order: here each seller's
     /// sales, by time.
     sales: Table<(u32, u64), Sale, Ordered>,

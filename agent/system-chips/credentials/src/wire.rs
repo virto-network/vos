@@ -46,16 +46,16 @@ pub const REGISTRAR: &str = "registrar";
 
 /// The chip's tables, by name: each tagged
 /// `derive_id("vos/table/", name)`, plain rows. A table of one row is a
-/// cell of the chip's (`vos_chip::table::Cell`), its row under
-/// [`RING_KEY`](tables::RING_KEY), the key of every cell.
+/// datum of the chip's (`vos_chip::table::Datum`), its row under
+/// [`RING_KEY`](tables::RING_KEY), the key of every datum.
 pub mod tables {
-    /// One row, a cell: the space's handle, 32 bytes, once founded.
+    /// One row, a datum: the space's handle, 32 bytes, once founded.
     pub const HANDLE: &str = "handle";
-    /// One row, a cell: the lowest slot never used, a `u64`.
+    /// One row, a datum: the lowest slot never used, a `u64`.
     pub const NEXT: &str = "next";
-    /// One row, a cell: the members enrolled, a `u64`.
+    /// One row, a datum: the members enrolled, a `u64`.
     pub const COUNT: &str = "count";
-    /// One row, a cell: the tree's writes, the feed's length, a `u64`.
+    /// One row, a datum: the tree's writes, the feed's length, a `u64`.
     pub const CHANGED: &str = "changed";
     /// A `member` digest → its slot, a `u32`.
     pub const SLOTS: &str = "slots";
@@ -70,7 +70,7 @@ pub mod tables {
     /// One row, under [`RING_KEY`]: the ring of roots
     /// ([`vos_wire::credentials::Ring`]).
     pub const RING: &str = vos_wire::credentials::RING_TABLE;
-    /// The ring's row's key, one byte: a cell's.
+    /// The ring's row's key, one byte: a datum's.
     pub const RING_KEY: u8 = vos_wire::credentials::RING_KEY;
     /// One row, under [`RING_KEY`]: the open claim's terms and its period's
     /// count, once the registrar opened it.

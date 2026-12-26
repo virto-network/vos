@@ -356,7 +356,7 @@ credential guards the methods of the agent its chip lives in.
     its person; the next person's id;
   - `onions`: the space's gateways' onions, each its key and SSH host key
     (`light-node.md` §6.1);
-  - its cells: `handle`, `next` (the lowest slot never used) and `count`
+  - its datums: `handle`, `next` (the lowest slot never used) and `count`
     (the members enrolled).
 - **The ring:** a write whose batch time equals the newest entry's `since`
   replaces that entry's root; any other appends one, dropping the oldest

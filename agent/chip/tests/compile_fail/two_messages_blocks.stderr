@@ -26,19 +26,9 @@ error[E0425]: cannot find type `Sell` in module `super::msg`
   --> tests/compile_fail/two_messages_blocks.rs:18:1
    |
 18 | #[messages]
-   | ^^^^^^^^^^^
-   |
-  ::: src/table.rs
-   |
-   | pub struct Cell<T> {
-   | ------------------ similarly named struct `Cell` defined here
+   | ^^^^^^^^^^^ not found in `super::msg`
    |
    = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)
-help: a struct with a similar name exists
-   |
-18 - #[messages]
-18 + Cell
-   |
 
 error[E0119]: conflicting implementations of trait `vos_chip::testing::Program` for type `Shop`
   --> tests/compile_fail/two_messages_blocks.rs:18:1

@@ -4,7 +4,7 @@ use vos_chip::prelude::*;
 
 #[chip]
 pub struct Ledger {
-    total: Cell<u64>,
+    total: Datum<u64>,
     #[table(name = "balances")]
     accounts: Table<u64, u64, Ordered>,
 }

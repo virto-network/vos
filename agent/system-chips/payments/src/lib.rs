@@ -62,8 +62,8 @@ pub struct Payments {
     /// The external ids of the transfers made under a payer's key.
     keyed: Table<[u8; 32], ()>,
     /// The accounts and transfers made, each id the count before it.
-    opened: Cell<u64>,
-    paid: Cell<u64>,
+    opened: Datum<u64>,
+    paid: Datum<u64>,
 }
 
 fn named(name: &[u8]) -> Result<(), PaymentError> {

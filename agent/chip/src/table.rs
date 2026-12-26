@@ -1,4 +1,4 @@
-//! Tables, cells and committed maps: an instance's rows under a tag
+//! Tables, datums and committed maps: an instance's rows under a tag
 //! derived from the field's name, each keyed under the table's transform.
 //! A chip's state is these rows and nothing else: its struct holds the
 //! handles, never a value.
@@ -6,11 +6,12 @@
 //! **A stored row's layout is its field's name, its key's encoding and its
 //! value's encoding, for good.** An install replaces the program and
 //! touches no row, and the codec has no optional tail: a value type with a
-//! field added, removed or reordered does not decode the rows an earlier
-//! version wrote ([`Table::get`] reads such a row as absent; an iteration
-//! traps). A new version adds tables and cells, each under a new name; a
-//! value whose shape must change goes to a new field of a new type, the
-//! old rows read through the old field for as long as they matter.
+//! field added or removed does not decode the rows an earlier version wrote,
+//! and every read of such a row traps, so its step writes nothing (one of
+//! as many bytes may decode, to a wrong value). A new version adds tables
+//! and datums, each under a new name; a value whose shape must change goes
+//! to a new field of a new type, the old rows read through the old field
+//! for as long as they matter.
 //!
 //! A table chooses its key transform by its third type parameter,
 //! [`DefaultTransform`] when it names none: [`Hashed`] iterates in hash
@@ -268,7 +269,7 @@ pub struct Tag(pub u32);
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is no handle on rows",
-    note = "a chip's field is a `Table`, a `Cell`, a `CommittedMap` or a merge field \
+    note = "a chip's field is a `Table`, a `Datum`, a `CommittedMap` or a merge field \
             (`crdt::...`), whose rows `#[table(name = \"...\")]` names"
 )]
 pub trait Bind {
@@ -318,11 +319,9 @@ macro_rules! rows_handle {
         }
 
         impl<K: TableKey, V: Encode + Decode, T: KeyTransform> $name<K, V, T> {
-            /// The row under `key`. A row that does not decode reads as
-            /// absent.
+            /// The row under `key`. One that does not decode traps.
             pub fn get(&self, key: &K) -> Option<V> {
-                let bytes = host::get(self.rows(), &encoded(key))?;
-                V::decode(&bytes).ok().map(|(value, _)| value)
+                host::get(self.rows(), &encoded(key)).map(|bytes| value(&bytes))
             }
 
             pub fn contains(&self, key: &K) -> bool {
@@ -388,20 +387,20 @@ rows_handle!(
     Committed
 );
 
-/// The one key a [`Cell`]'s row is stored under: `0u8`, its table's only
+/// The one key a [`Datum`]'s row is stored under: `0u8`, its table's only
 /// key.
-const CELL_KEY: u8 = 0;
+const DATUM_KEY: u8 = 0;
 
 /// A single value of a chip's state: one row of a table, under the
 /// field's tag and the default transform, at the key `0u8`. Its row is
-/// the row a `Table<u8, T>` keeps under key `0`, so a cell reads the rows
+/// the row a `Table<u8, T>` keeps under key `0`, so a datum reads the rows
 /// such a table wrote.
-pub struct Cell<T> {
+pub struct Datum<T> {
     table: Table<u8, T>,
 }
 
 /// An unbound handle, until the chip's state binds it to its tag.
-impl<T> Default for Cell<T> {
+impl<T> Default for Datum<T> {
     fn default() -> Self {
         Self {
             table: Table::default(),
@@ -409,7 +408,7 @@ impl<T> Default for Cell<T> {
     }
 }
 
-impl<T: Encode + Decode> Bind for Cell<T> {
+impl<T: Encode + Decode> Bind for Datum<T> {
     fn bound(tag: Tag) -> Self {
         Self {
             table: Table::new(tag),
@@ -417,37 +416,36 @@ impl<T: Encode + Decode> Bind for Cell<T> {
     }
 }
 
-impl<T> Cell<T> {
-    /// The rows the agent reaches for this cell: its table's.
+impl<T> Datum<T> {
+    /// The rows the agent reaches for this datum: its table's.
     #[doc(hidden)]
     pub const fn rows(&self) -> Rows {
         self.table.rows()
     }
 }
 
-impl<T: Encode + Decode> Cell<T> {
-    /// Its value; `None` when none was set, or when its row does not
-    /// decode.
+impl<T: Encode + Decode> Datum<T> {
+    /// Its value; `None` when none was set. One that does not decode traps.
     pub fn get(&self) -> Option<T> {
-        self.table.get(&CELL_KEY)
+        self.table.get(&DATUM_KEY)
     }
 
     /// Whether a value is set.
     pub fn is_set(&self) -> bool {
-        self.table.contains(&CELL_KEY)
+        self.table.contains(&DATUM_KEY)
     }
 
     pub fn set(&mut self, value: &T) {
-        self.table.insert(&CELL_KEY, value);
+        self.table.insert(&DATUM_KEY, value);
     }
 
-    /// Its value cleared: [`Cell::get`] is `None` again.
+    /// Its value cleared: [`Datum::get`] is `None` again.
     pub fn clear(&mut self) {
-        self.table.remove(&CELL_KEY);
+        self.table.remove(&DATUM_KEY);
     }
 }
 
-impl<T: Encode + Decode + Default> Cell<T> {
+impl<T: Encode + Decode + Default> Datum<T> {
     /// Its value, or `T`'s default when none is set.
     pub fn get_or_default(&self) -> T {
         self.get().unwrap_or_default()
@@ -506,11 +504,10 @@ impl<K, V, T: KeyTransform> ServedMap<K, V, T> {
 
 impl<K: TableKey, V: Decode, T: KeyTransform> ServedMap<K, V, T> {
     /// The served row under `key`: its value at the cut, or `None` when it
-    /// was absent there. A row that does not decode reads as absent, as a
-    /// committed map's does; a key the read did not name traps.
+    /// was absent there. A row that does not decode traps, as a committed
+    /// map's does, and so does a key the read did not name.
     pub fn get(&self, key: &K) -> Option<V> {
-        let bytes = self.held(key)?;
-        V::decode(bytes).ok().map(|(value, _)| value)
+        self.held(key).map(value)
     }
 
     /// Whether the row under `key` was present at the cut; a key the read
@@ -617,12 +614,17 @@ impl Fetched {
     }
 }
 
-/// A row as its types read it. One that does not decode traps: state the
-/// chip cannot read is a fault, not a row to skip.
-fn decoded<K: TableKey, V: Decode>(key: &[u8], value: &[u8]) -> (K, V) {
+/// A row's value as its type reads it. One that does not decode, or has
+/// bytes left over, traps: state the chip cannot read is a fault, not a row
+/// to skip, nor one to write over as if it were absent.
+pub(crate) fn value<V: Decode>(bytes: &[u8]) -> V {
+    V::decode_exact(bytes).expect("an undecodable table row")
+}
+
+/// A row as its types read it.
+fn decoded<K: TableKey, V: Decode>(key: &[u8], bytes: &[u8]) -> (K, V) {
     let key = K::decode_key(key).expect("an undecodable table key");
-    let (value, _) = V::decode(value).expect("an undecodable table row");
-    (key, value)
+    (key, value(bytes))
 }
 
 /// The rows of a table or committed map, in its transform's order.

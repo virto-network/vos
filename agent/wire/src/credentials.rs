@@ -21,7 +21,7 @@ pub const RING: usize = 64;
 /// [`RING_KEY`].
 pub const RING_TABLE: &str = "ring";
 
-/// The ring's row's key, one byte: a cell's.
+/// The ring's row's key, one byte: a datum's.
 pub const RING_KEY: u8 = 0;
 
 /// One root of the ring: a root and the batch time it became the tree's.

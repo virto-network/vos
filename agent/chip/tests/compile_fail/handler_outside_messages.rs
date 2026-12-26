@@ -2,7 +2,7 @@ use vos_chip::prelude::*;
 
 #[chip]
 pub struct Counter {
-    value: Cell<u64>,
+    value: Datum<u64>,
 }
 
 /// Its handlers' marks mean something under `#[messages]` alone.

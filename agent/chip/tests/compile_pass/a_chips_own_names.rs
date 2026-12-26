@@ -14,7 +14,7 @@ mod game {
 
 #[chip]
 pub struct Table1 {
-    played: Cell<u64>,
+    played: Datum<u64>,
 }
 
 #[messages]

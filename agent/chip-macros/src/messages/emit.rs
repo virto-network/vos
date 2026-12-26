@@ -316,7 +316,7 @@ pub(super) fn handler_arm(
     let context = match (handler.kind, handler.has_context) {
         (Kind::Query, true) => own!(&::vos_chip::context::Query::new(),),
         (Kind::Command, true) => own!(&mut ::vos_chip::context::Command::new(),),
-        (Kind::Merge, true) => own!(&mut ::vos_chip::context::MergeContext::new(),),
+        (Kind::Merge, true) => own!(&mut ::vos_chip::context::Merge::new(),),
         _ => own!(),
     };
     let state = match handler.kind {

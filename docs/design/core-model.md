@@ -99,9 +99,9 @@ every host call natively.
 ### 6.2 The chip framework
 
 ```rust
-#[chip(role = LedgerRole)]
+#[chip]
 pub struct Ledger {
-    owner: Cell<PrincipalId>,                     // Linear, one row
+    owner: Datum<PrincipalId>,                    // Linear, one row
     accounts: CommittedMap<AccountId, Account>,   // Linear, committed: attestable reads
 }
 
@@ -110,9 +110,9 @@ impl Ledger {
     #[msg]                                   // query: any replica, applied state
     async fn balance(&self, ctx: &Query<Self>, id: AccountId) -> u64 { /* ... */ }
 
-    #[msg(role = LedgerRole::Member)]        // command: through the log, atomic
+    #[msg(role = "member")]                  // command: through the log, atomic
     async fn transfer(&mut self, ctx: &mut Command<Self>, req: Transfer) -> Result<Receipt, Error> {
-        let fee = ctx.call(FEES, Quote(req.amount)).await?; // same agent: nested
+        let fee = ctx.call(FEES, Quote { amount: req.amount }).await?; // same agent: nested
         /* ... */
     }
 
@@ -125,11 +125,12 @@ impl Ledger {
 ```
 
 - Handlers are `async fn`s on `&self` (a query) or `&mut self` (a
-  command). `#[msg(role = ...)]` names the role a caller needs, checked by
-  the agent before dispatch; `#[msg(linearizable)]` makes a query read
-  after a Raft read index; `#[msg(merge)]` marks a merge handler (§9.4).
-  `#[messages]` generates a module with a type per handler
-  (`ledger::Transfer`), sent to a `Ref<Ledger>`.
+  command). `#[msg(role = "...")]` names the role a caller needs, checked by
+  the agent before dispatch: an install maps each name to a number, and
+  one that leaves a name unmapped is refused; `#[msg(linearizable)]` makes
+  a query read after a Raft read index; `#[msg(merge)]` marks a merge
+  handler (§9.4). `#[messages]` generates the module `msg`, a type per
+  handler (`ledger::msg::Transfer`), sent to a `Ref<Ledger>`.
 - **The context is the chip's whole ABI,** typed per handler kind so a
   query cannot reach a mutating operation: `Query<A>` (`caller`, `me`,
   `myself`, `now`, `random`, `log`, `call` to a query of the same agent);
@@ -137,7 +138,7 @@ impl Ledger {
   agent after commit, `attest`); `Workflow<A>` (`call`,
   `send`, `request` to another agent, awaited, `start` and `result` of
   workflows, `sleep`, attests at a window's cut, sections on its
-  chip's state); `MergeContext<A>` (`now`, `random`, `me`, `log`). A
+  chip's state); `Merge<A>` (`now`, `random`, `me`, `log`). A
   merge handler takes no role, and no handler calls one.
 - A call returns `CallError::Failed` (the callee's error), `Forbidden` (a
   role refusal) or `Undecodable`; any other callee failure fails the
@@ -390,7 +391,7 @@ a version it has seen (read-your-writes through followers); at most
 ### 9.1 Lanes per field
 
 **State is rows; the struct holds handles only** (`vos_chip::table`):
-every field is a `Table`, a `Cell<T>` (a one-row table), a `CommittedMap`
+every field is a `Table`, a `Datum<T>` (a one-row table), a `CommittedMap`
 or a merge field (`crdt::GSet`, `Set`, `Map`); `#[chip]` refuses any other.
 A new instance has no rows.
 
@@ -399,7 +400,8 @@ and value encoding, and an install never touches a row. The codec has no
 optional tail, so a changed value type needs a new field, the old rows
 read through the old one; a renamed field keeps its rows with
 `#[table(name = "...")]`. Why: an optional tail would make every row's
-decode depend on which versions wrote it.
+decode depend on which versions wrote it. A row its type does not decode
+fails the step that reads it: read as absent, it would be written over.
 
 ### 9.2 Handler modes
 
@@ -577,7 +579,7 @@ batch switches to it.
 - **Private inputs:** its arguments and, for `&self`, a served witness (the
   rows read, a multiproof against the agent root at the window's cut, the
   representative's root and salt, the path to the space root), inline in
-  the `Resume` input. Tables and cells have no root, so the macro refuses
+  the `Resume` input. Tables and datums have no root, so the macro refuses
   them.
 - **Public output:** the statement (program id, space, `#[public]`
   arguments, output, the roots read; `proving.md` §3.6).

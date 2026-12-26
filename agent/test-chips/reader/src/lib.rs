@@ -13,7 +13,7 @@ fn entries(reader: &Reader, keys: &[u64]) -> Vec<Read> {
 
 #[chip]
 pub struct Reader {
-    statements: Cell<u64>,
+    statements: Datum<u64>,
     notes: Table<u32, u32>,
     /// Each noted read's end, by its tag: 0 served, else its error's code.
     outcomes: Table<u64, u32>,
