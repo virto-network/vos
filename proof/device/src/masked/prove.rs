@@ -13,7 +13,8 @@ use vos_pvm_prover::device::{
 use vos_pvm_prover::format::Format;
 use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::masked::{
-    DeviceComponents, DeviceSizes, MaskedDeviceTrace, device_preprocessed, masked_device_trace,
+    DeviceComponents, DeviceSizes, MaskedDeviceTrace, device_preprocessed, device_table_sizes,
+    masked_device_trace,
 };
 use vos_pvm_prover::run::Run;
 use vos_pvm_prover::units::CpuColumns;
@@ -31,7 +32,9 @@ use crate::Error;
 /// reach, and a log size each at least `reference`'s run needs and at least
 /// its floor ([`device_floors`]). `reference` is a traced run of the kernel
 /// (its witness any); the sizes it needs are the program's when the kernel
-/// is branch-free.
+/// is branch-free. A kernel whose code, jump table or data alone needs a
+/// unit past `DEVICE_MAX_LOG_SIZE` is refused before anything is traced
+/// ([`Error::Ceiling`]), as its install would refuse it.
 pub fn device_shape(
     format: &Format,
     blob: &[u8],
@@ -45,6 +48,14 @@ pub fn device_shape(
         cpu: CpuColumns::of_code(&reference.code, &reference.bitmask),
     };
     let floors = device_floors(format, shape).ok_or(Error::Masking)?;
+    let tables = device_table_sizes(reference, &layout, shape).map_err(|_| Error::Trace)?;
+    if let Some((unit, &needs)) = tables
+        .iter()
+        .enumerate()
+        .find(|(_, size)| **size > DEVICE_MAX_LOG_SIZE)
+    {
+        return Err(Error::Ceiling { unit, needs });
+    }
     let trace = masked_device_trace(reference, &layout, shape, DeviceSizes::AtLeast(&floors))
         .map_err(|_| Error::Trace)?;
     Ok((active, trace.log_sizes.clone()))

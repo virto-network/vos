@@ -50,7 +50,7 @@ mod trace;
 #[cfg(feature = "prover")]
 pub use trace::{
     DeviceSizes, Evaluations, MaskedDeviceTrace, UnitTraces, device_preprocessed,
-    masked_device_trace, wipe_column,
+    device_table_sizes, masked_device_trace, wipe_column,
 };
 
 /// A unit's evaluation as the masked segment proves it: the unit's

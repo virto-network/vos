@@ -199,24 +199,9 @@ pub fn device_preprocessed(
         return Err(SegmentError::MalformedShape);
     }
     check_transfers(code)?;
-    let mut run = Run::new(Vec::new(), code.code.to_vec(), code.bitmask.to_vec())
-        .with_jump_table(code.jump_table.to_vec());
-    run.device = Some(alloc::sync::Arc::new(crate::device::DeviceRun::empty(
-        layout.clone(),
-    )));
-    use crate::device::device_unit;
+    let run = empty_device_run(code, layout);
     for (&unit, &log_size) in units.iter().zip(log_sizes) {
-        let fixed = crate::shape::FIXED_TABLES
-            .iter()
-            .find(|&&(table, _)| table == unit)
-            .map_or(0, |&(_, least)| u32::from(least));
-        let table = match unit {
-            device_unit::PROGRAM_MEMORY => crate::units::program_memory::table_log_size(&run),
-            device_unit::JUMP_TABLE => crate::units::jump_table::table_log_size(&run),
-            device_unit::DATA_TABLE => crate::units::word_memory::data::table_log_size(&run),
-            _ => fixed,
-        };
-        if table > log_size {
+        if table_log_size(unit, &run) > log_size {
             return Err(SegmentError::Shape {
                 unit,
                 overflow: true,
@@ -230,6 +215,50 @@ pub fn device_preprocessed(
             crate::device_component(unit).generate_preprocessed_trace(log_size, &run)
         })
         .collect())
+}
+
+/// The log size each unit of `shape` needs for its table alone, as a
+/// device program fixes it before any run: the code, the jump table and
+/// the data of `code` (a run of its kernel, its steps not read) laid out as
+/// `layout`, a fixed table's entries ([`crate::shape::FIXED_TABLES`]), and
+/// 0 for a unit of no table. No column is generated.
+pub fn device_table_sizes(
+    code: &Run,
+    layout: &crate::device::DeviceLayout,
+    shape: crate::device::DeviceShape,
+) -> Result<Vec<u32>, SegmentError> {
+    let units = super::DeviceComponents::units(shape).ok_or(SegmentError::MalformedShape)?;
+    let run = empty_device_run(code, layout);
+    Ok(units
+        .iter()
+        .map(|&unit| table_log_size(unit, &run))
+        .collect())
+}
+
+/// The run of no step of the device program whose kernel `code` runs,
+/// laid out as `layout`: what its tables are read from.
+fn empty_device_run(code: &Run, layout: &crate::device::DeviceLayout) -> Run {
+    let mut run = Run::new(Vec::new(), code.code.to_vec(), code.bitmask.to_vec())
+        .with_jump_table(code.jump_table.to_vec());
+    run.device = Some(alloc::sync::Arc::new(crate::device::DeviceRun::empty(
+        layout.clone(),
+    )));
+    run
+}
+
+/// The log size device unit `unit` needs for its table alone in `run`, a
+/// device program's empty run: 0 for a unit of none.
+fn table_log_size(unit: usize, run: &Run) -> u32 {
+    use crate::device::device_unit;
+    match unit {
+        device_unit::PROGRAM_MEMORY => crate::units::program_memory::table_log_size(run),
+        device_unit::JUMP_TABLE => crate::units::jump_table::table_log_size(run),
+        device_unit::DATA_TABLE => crate::units::word_memory::data::table_log_size(run),
+        _ => crate::shape::FIXED_TABLES
+            .iter()
+            .find(|&&(table, _)| table == unit)
+            .map_or(0, |&(_, least)| u32::from(least)),
+    }
 }
 
 impl UnitTraces {
