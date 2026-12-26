@@ -8,33 +8,24 @@ use crate::core::step::WORD_SIZE;
 
 /// The Add, Sub and 32-bit Mul selector helpers.
 pub(in crate::chips::cpu) fn selector_helpers<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
-    let is_64bit = E::F::one() - row.is32_bit[0].clone();
+    let is_64bit = E::F::one() - row.is32_bit.clone();
     // ── Selector helpers (Add/Sub/Mul-sign-ext) ──
     // Helper-defining constraints (deg 2 each).
-    eval.add_constraint(row.is_add64bit_h[0].clone() - row.is_add[0].clone() * is_64bit.clone());
+    eval.add_constraint(row.is_add64bit_h.clone() - row.is_add.clone() * is_64bit.clone());
+    eval.add_constraint(row.is_add32bit_h.clone() - row.is_add.clone() * row.is32_bit.clone());
     eval.add_constraint(
-        row.is_add32bit_h[0].clone() - row.is_add[0].clone() * row.is32_bit[0].clone(),
+        row.is_sub_not_negadd_h.clone()
+            - row.is_sub.clone() * (E::F::one() - row.is_neg_add.clone()),
+    );
+    eval.add_constraint(row.is_sub_negadd_h.clone() - row.is_sub.clone() * row.is_neg_add.clone());
+    eval.add_constraint(
+        row.is_sub64_not_negadd_h.clone() - row.is_sub_not_negadd_h.clone() * is_64bit.clone(),
     );
     eval.add_constraint(
-        row.is_sub_not_negadd_h[0].clone()
-            - row.is_sub[0].clone() * (E::F::one() - row.is_neg_add[0].clone()),
+        row.is_sub64_negadd_h.clone() - row.is_sub_negadd_h.clone() * is_64bit.clone(),
     );
-    eval.add_constraint(
-        row.is_sub_negadd_h[0].clone() - row.is_sub[0].clone() * row.is_neg_add[0].clone(),
-    );
-    eval.add_constraint(
-        row.is_sub64_not_negadd_h[0].clone()
-            - row.is_sub_not_negadd_h[0].clone() * is_64bit.clone(),
-    );
-    eval.add_constraint(
-        row.is_sub64_negadd_h[0].clone() - row.is_sub_negadd_h[0].clone() * is_64bit.clone(),
-    );
-    eval.add_constraint(
-        row.is_sub32bit_h[0].clone() - row.is_sub[0].clone() * row.is32_bit[0].clone(),
-    );
-    eval.add_constraint(
-        row.is_mul32bit_h[0].clone() - row.is_mul[0].clone() * row.is32_bit[0].clone(),
-    );
+    eval.add_constraint(row.is_sub32bit_h.clone() - row.is_sub.clone() * row.is32_bit.clone());
+    eval.add_constraint(row.is_mul32bit_h.clone() - row.is_mul.clone() * row.is32_bit.clone());
 }
 
 /// Add: a byte-wise carry chain, sign-extended on 32-bit rows.
@@ -57,16 +48,16 @@ pub(in crate::chips::cpu) fn add<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
             - row.val_d[i].clone()
             - carry_in;
         if i < 4 {
-            eval.add_constraint(row.is_add[0].clone() * c);
+            eval.add_constraint(row.is_add.clone() * c);
         } else {
-            eval.add_constraint(row.is_add64bit_h[0].clone() * c);
+            eval.add_constraint(row.is_add64bit_h.clone() * c);
         }
     }
     // `result[4..8] = 0xFF · SignBitResult` on 32-bit Add rows.
     for i in 4..WORD_SIZE {
         eval.add_constraint(
-            row.is_add32bit_h[0].clone()
-                * (row.result[i].clone() - ff.clone() * row.sign_bit_result[0].clone()),
+            row.is_add32bit_h.clone()
+                * (row.result[i].clone() - ff.clone() * row.sign_bit_result.clone()),
         );
     }
 }
@@ -93,17 +84,17 @@ pub(in crate::chips::cpu) fn sub<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
             + row.val_b[i].clone()
             - carry_in;
         if i < 4 {
-            eval.add_constraint(row.is_sub_not_negadd_h[0].clone() * c_normal);
-            eval.add_constraint(row.is_sub_negadd_h[0].clone() * c_neg);
+            eval.add_constraint(row.is_sub_not_negadd_h.clone() * c_normal);
+            eval.add_constraint(row.is_sub_negadd_h.clone() * c_neg);
         } else {
-            eval.add_constraint(row.is_sub64_not_negadd_h[0].clone() * c_normal);
-            eval.add_constraint(row.is_sub64_negadd_h[0].clone() * c_neg);
+            eval.add_constraint(row.is_sub64_not_negadd_h.clone() * c_normal);
+            eval.add_constraint(row.is_sub64_negadd_h.clone() * c_neg);
         }
     }
     for i in 4..WORD_SIZE {
         eval.add_constraint(
-            row.is_sub32bit_h[0].clone()
-                * (row.result[i].clone() - ff.clone() * row.sign_bit_result[0].clone()),
+            row.is_sub32bit_h.clone()
+                * (row.result[i].clone() - ff.clone() * row.sign_bit_result.clone()),
         );
     }
 }
@@ -121,8 +112,8 @@ pub(in crate::chips::cpu) fn mul<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
     // (sign-extension).
     for i in 4..WORD_SIZE {
         eval.add_constraint(
-            row.is_mul32bit_h[0].clone()
-                * (row.result[i].clone() - ff.clone() * row.sign_bit_result[0].clone()),
+            row.is_mul32bit_h.clone()
+                * (row.result[i].clone() - ff.clone() * row.sign_bit_result.clone()),
         );
     }
 }
@@ -146,24 +137,23 @@ pub(in crate::chips::cpu) fn imm_alt_operands<E: EvalAtRow>(eval: &mut E, row: &
         //     the sign-extended bytes from step.imm.to_le_bytes()).
         // Helpers for the 3-factor selectors below.
         eval.add_constraint(
-            row.is_imm_alt_not_trunc_h[0].clone()
-                - row.is_imm_alt[0].clone() * (E::F::one() - row.is_truncated[0].clone()),
+            row.is_imm_alt_not_trunc_h.clone()
+                - row.is_imm_alt.clone() * (E::F::one() - row.is_truncated.clone()),
         );
         eval.add_constraint(
-            row.is_imm_alt_trunc_h[0].clone()
-                - row.is_imm_alt[0].clone() * row.is_truncated[0].clone(),
+            row.is_imm_alt_trunc_h.clone() - row.is_imm_alt.clone() * row.is_truncated.clone(),
         );
         for i in 0..4 {
             eval.add_constraint(
-                row.is_imm_alt[0].clone() * (row.val_b[i].clone() - row.imm_bytes[i].clone()),
+                row.is_imm_alt.clone() * (row.val_b[i].clone() - row.imm_bytes[i].clone()),
             );
         }
         for i in 4..WORD_SIZE {
             eval.add_constraint(
-                row.is_imm_alt_not_trunc_h[0].clone()
+                row.is_imm_alt_not_trunc_h.clone()
                     * (row.val_b[i].clone() - row.imm_bytes[i].clone()),
             );
-            eval.add_constraint(row.is_imm_alt_trunc_h[0].clone() * row.val_b[i].clone());
+            eval.add_constraint(row.is_imm_alt_trunc_h.clone() * row.val_b[i].clone());
         }
 
         // Pin val_d high 4 bytes = 0 on ALL 32-bit shift-constrained
@@ -180,11 +170,10 @@ pub(in crate::chips::cpu) fn imm_alt_operands<E: EvalAtRow>(eval: &mut E, row: &
         // and their Imm/ImmAlt variants as well as RotL32/RotR32).
         // Lift `is_32bit · is_shift_c` to a deg-1 helper.
         eval.add_constraint(
-            row.is32_shift_ch[0].clone()
-                - row.is32_bit[0].clone() * row.is_shift_constrained[0].clone(),
+            row.is32_shift_c_h.clone() - row.is32_bit.clone() * row.is_shift_constrained.clone(),
         );
         for i in 4..WORD_SIZE {
-            eval.add_constraint(row.is32_shift_ch[0].clone() * row.val_d[i].clone());
+            eval.add_constraint(row.is32_shift_c_h.clone() * row.val_d[i].clone());
         }
     }
 }
@@ -192,8 +181,6 @@ pub(in crate::chips::cpu) fn imm_alt_operands<E: EvalAtRow>(eval: &mut E, row: &
 /// Move: the result is `val_d`.
 pub(in crate::chips::cpu) fn move_reg<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
     for i in 0..WORD_SIZE {
-        eval.add_constraint(
-            row.is_move[0].clone() * (row.result[i].clone() - row.val_d[i].clone()),
-        );
+        eval.add_constraint(row.is_move.clone() * (row.result[i].clone() - row.val_d[i].clone()));
     }
 }

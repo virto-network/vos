@@ -30,7 +30,7 @@ is the one freely chosen value. Each attack needs its own fix:
 ## (A) Cross-row value binding
 
 `PrevValue`, the key, the timestamp, `IsWrite` and `IsPadding` carry
-`#[mask_next_row]`; `IsSame{Reg,Addr}Next` (`key_same`) is a bound boolean,
+`#[next_row]`; `IsSame{Reg,Addr}Next` (`key_same`) is a bound boolean,
 1 iff the next row is real and has the same key. At row i:
 
 ```

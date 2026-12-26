@@ -33,7 +33,7 @@ use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::framework::BuiltInComponent;
 use crate::lookups::{
     Blake2bCompressionLookupElements, MemoryAccessLookupElements, MerkleNodeLookupElements,
@@ -49,107 +49,83 @@ pub struct MemoryPageChip;
 const BLOCK_BYTES: usize = 128;
 const BLOCKS_PER_PAGE: usize = 32;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// Entering-image bytes of this block (leaf-compression message AND the
     /// ts=0-write values).
-    #[size = 128]
-    Before,
+    pub before: [F; 128],
     /// Exit-image bytes of this block (after-pass message AND closing-read
     /// values).
-    #[size = 128]
-    After,
-    /// Before-pass leaf chaining state ENTERING this block (`#[mask_next_row]`
+    pub after: [F; 128],
+    /// Before-pass leaf chaining state ENTERING this block (`#[next_row]`
     /// so the chain constraint can require `h_in` of block `k+1` to equal
     /// `h_out` of block `k`).
-    #[size = 64]
-    #[mask_next_row]
-    HInBefore,
+    #[next_row]
+    pub h_in_before: [F; 64],
     /// After-pass leaf chaining state entering this block.
-    #[size = 64]
-    #[mask_next_row]
-    HInAfter,
+    #[next_row]
+    pub h_in_after: [F; 64],
     /// Before-pass leaf chaining state LEAVING this block; first 32 bytes of
     /// the last block are the entering leaf digest.
-    #[size = 64]
-    HOutBefore,
+    pub h_out_before: [F; 64],
     /// After-pass leaf chaining state leaving this block.
-    #[size = 64]
-    HOutAfter,
+    pub h_out_after: [F; 64],
     /// Closing-read timestamp, 8 LE limbs: a witness, bound to no final
     /// state; the ledger takes the one closing read as its group's last
-    /// row. One value on every row, padding included (`#[mask_next_row]`):
+    /// row. One value on every row, padding included (`#[next_row]`):
     /// every page closes at the same timestamp.
-    #[size = 8]
-    #[mask_next_row]
-    ClosingTs,
+    #[next_row]
+    pub closing_ts: [F; 8],
     /// 20-bit boolean decomposition of the page index (so `idx < 2^DEPTH`);
-    /// constant across the page's 32 rows (`#[mask_next_row]` replication).
-    #[size = 20]
-    #[mask_next_row]
-    IdxBits,
+    /// constant across the page's 32 rows (`#[next_row]` replication).
+    #[next_row]
+    pub idx_bits: [F; 20],
     /// 1 on real rows, 0 on padding; constant across a page's 32 rows
-    /// (`#[mask_next_row]` replication), so every real page produces its
+    /// (`#[next_row]` replication), so every real page produces its
     /// leaf from block 0's `h_in` on.
-    #[size = 1]
-    #[mask_next_row]
-    IsReal,
-    /// BOUND helper `(1 − IsLastBlock) · IsReal`: gates the leaf chain
+    #[next_row]
+    pub is_real: F,
+    /// BOUND helper `(1 − is_last_block) · is_real`: gates the leaf chain
     /// continuity + page-index replication (degree-1 so they stay degree 2).
-    #[size = 1]
-    ChainGateH,
-    /// BOUND helper `IsBlock0 · IsReal`: gates the block-0 `h_in` init.
-    #[size = 1]
-    Block0GateH,
-    /// BOUND helper `IsLastBlock · IsReal`: gates the leaf `MerkleNode` produce.
-    #[size = 1]
-    LastBlockGateH,
+    pub chain_gate_h: F,
+    /// BOUND helper `is_block_0 · is_real`: gates the block-0 `h_in` init.
+    pub block0_gate_h: F,
+    /// BOUND helper `is_last_block · is_real`: gates the leaf `MerkleNode` produce.
+    pub last_block_gate_h: F,
     /// 1 on the region the page lies in, at most one: the page's
     /// permission, unmapped when none.
-    #[size = 4]
-    RegionSelect,
-    /// The selected region's first page, `Σ RegionSelect·RegionFirst`.
-    #[size = 1]
-    RegionFirstH,
-    /// The selected region's end page, `Σ RegionSelect·RegionEnd`.
-    #[size = 1]
-    RegionEndH,
+    pub region_select: [F; 4],
+    /// The selected region's first page, `Σ region_select·region_first`.
+    pub region_first_h: F,
+    /// The selected region's end page, `Σ region_select·region_end`.
+    pub region_end_h: F,
     /// `page − first` on a selected region, as 20 bits: non-negative.
-    #[size = 20]
-    FromFirstBits,
+    pub from_first_bits: [F; 20],
     /// `end − 1 − page` on a selected region, as 20 bits: non-negative.
-    #[size = 20]
-    ToEndBits,
+    pub to_end_bits: [F; 20],
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "mempage"]
-pub enum PreprocessedColumn {
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "mempage")]
+pub struct Fixed<F> {
     /// 1 iff `row % 32 == 0`.
-    #[size = 1]
-    IsBlock0,
+    pub is_block_0: F,
     /// 1 iff `row % 32 == 31`.
-    #[size = 1]
-    IsLastBlock,
+    pub is_last_block: F,
     /// Low bit of the block index (`(row % 32) & 1`) — address bit 7.
-    #[size = 1]
-    BlockLo,
+    pub block_lo: F,
     /// High 4 bits of the block index (`(row % 32) >> 1`) — address bits 8..12.
-    #[size = 1]
-    BlockHi,
+    pub block_hi: F,
     /// `t` counter of THIS block's leaf compression (`128·(block+2)`), 8 LE
     /// limbs.
-    #[size = 8]
-    TBlock,
+    pub t_block: [F; 8],
     /// `f` flag of this block's leaf compression (`(block == 31)`).
-    #[size = 1]
-    FBlock,
+    pub f_block: F,
     /// The layout's regions' first pages, constant on every row.
-    #[size = 4]
-    RegionFirst,
+    pub region_first: [F; 4],
     /// The layout's regions' end pages (exclusive), constant on every row.
-    #[size = 4]
-    RegionEnd,
+    pub region_end: [F; 4],
 }
 
 impl BuiltInComponent for MemoryPageChip {
@@ -175,36 +151,9 @@ impl BuiltInComponent for MemoryPageChip {
     ) {
         let (mem_lookup, compression_lookup, merkle_lookup) = lookup_elements;
 
-        let before = crate::trace::trace_eval!(trace_eval, Column::Before);
-        let after = crate::trace::trace_eval!(trace_eval, Column::After);
-        let hin_b = crate::trace::trace_eval!(trace_eval, Column::HInBefore);
-        let hin_a = crate::trace::trace_eval!(trace_eval, Column::HInAfter);
-        let hin_b_next = crate::trace::trace_eval_next_row!(trace_eval, Column::HInBefore);
-        let hin_a_next = crate::trace::trace_eval_next_row!(trace_eval, Column::HInAfter);
-        let hout_b = crate::trace::trace_eval!(trace_eval, Column::HOutBefore);
-        let hout_a = crate::trace::trace_eval!(trace_eval, Column::HOutAfter);
-        let closing_ts = crate::trace::trace_eval!(trace_eval, Column::ClosingTs);
-        let closing_ts_next = crate::trace::trace_eval_next_row!(trace_eval, Column::ClosingTs);
-        let idx_bits = crate::trace::trace_eval!(trace_eval, Column::IdxBits);
-        let idx_bits_next = crate::trace::trace_eval_next_row!(trace_eval, Column::IdxBits);
-        let is_real = crate::trace::trace_eval!(trace_eval, Column::IsReal);
-        let is_real_next = crate::trace::trace_eval_next_row!(trace_eval, Column::IsReal);
-        let chain_gate = crate::trace::trace_eval!(trace_eval, Column::ChainGateH);
-        let block0_gate = crate::trace::trace_eval!(trace_eval, Column::Block0GateH);
-        let last_gate = crate::trace::trace_eval!(trace_eval, Column::LastBlockGateH);
-
-        let is_block0 =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::IsBlock0);
-        let is_last_block =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::IsLastBlock);
-        let block_lo =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::BlockLo);
-        let block_hi =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::BlockHi);
-        let t_block =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::TBlock);
-        let f_block =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::FBlock);
+        let row = trace_eval.row();
+        let next = trace_eval.next_row();
+        let fixed = trace_eval.fixed();
 
         let one = E::F::one();
         let two = E::F::from(BaseField::from(2u32));
@@ -213,33 +162,38 @@ impl BuiltInComponent for MemoryPageChip {
         let cst = |b: u8| E::F::from(BaseField::from(b as u32));
 
         // ── Booleans ──────────────────────────────────────────────
-        eval.add_constraint(is_real[0].clone() * (is_real[0].clone() - one.clone()));
-        for b in &idx_bits {
+        eval.add_constraint(row.is_real.clone() * (row.is_real.clone() - one.clone()));
+        for b in &row.idx_bits {
             eval.add_constraint(b.clone() * (b.clone() - one.clone()));
         }
 
         // ── One closing timestamp on every row (degree 1) ─────────
-        for (next, ts) in closing_ts_next.iter().zip(&closing_ts) {
-            eval.add_constraint(next.clone() - ts.clone());
+        for (after, ts) in next.closing_ts.iter().zip(&row.closing_ts) {
+            eval.add_constraint(after.clone() - ts.clone());
         }
 
         // ── Gate helper definitions (degree 2) ────────────────────
         eval.add_constraint(
-            chain_gate[0].clone() - (one.clone() - is_last_block[0].clone()) * is_real[0].clone(),
+            row.chain_gate_h.clone()
+                - (one.clone() - fixed.is_last_block.clone()) * row.is_real.clone(),
         );
-        eval.add_constraint(block0_gate[0].clone() - is_block0[0].clone() * is_real[0].clone());
-        eval.add_constraint(last_gate[0].clone() - is_last_block[0].clone() * is_real[0].clone());
+        eval.add_constraint(
+            row.block0_gate_h.clone() - fixed.is_block_0.clone() * row.is_real.clone(),
+        );
+        eval.add_constraint(
+            row.last_block_gate_h.clone() - fixed.is_last_block.clone() * row.is_real.clone(),
+        );
 
         // ── Realness replication within a page (degree 2) ─────────
         eval.add_constraint(
-            (one.clone() - is_last_block[0].clone())
-                * (is_real_next[0].clone() - is_real[0].clone()),
+            (one.clone() - fixed.is_last_block.clone())
+                * (next.is_real.clone() - row.is_real.clone()),
         );
 
         // ── Page-index replication within a page (degree 2) ───────
         for k in 0..20 {
             eval.add_constraint(
-                chain_gate[0].clone() * (idx_bits_next[k].clone() - idx_bits[k].clone()),
+                row.chain_gate_h.clone() * (next.idx_bits[k].clone() - row.idx_bits[k].clone()),
             );
         }
 
@@ -249,37 +203,43 @@ impl BuiltInComponent for MemoryPageChip {
         let leaf_tag =
             crate::page_merkle::state_to_bytes(&crate::page_merkle::h_after_leaf_tag_words());
         for i in 0..64 {
-            eval.add_constraint(block0_gate[0].clone() * (hin_b[i].clone() - cst(leaf_tag[i])));
-            eval.add_constraint(block0_gate[0].clone() * (hin_a[i].clone() - cst(leaf_tag[i])));
             eval.add_constraint(
-                chain_gate[0].clone() * (hin_b_next[i].clone() - hout_b[i].clone()),
+                row.block0_gate_h.clone() * (row.h_in_before[i].clone() - cst(leaf_tag[i])),
             );
             eval.add_constraint(
-                chain_gate[0].clone() * (hin_a_next[i].clone() - hout_a[i].clone()),
+                row.block0_gate_h.clone() * (row.h_in_after[i].clone() - cst(leaf_tag[i])),
+            );
+            eval.add_constraint(
+                row.chain_gate_h.clone()
+                    * (next.h_in_before[i].clone() - row.h_out_before[i].clone()),
+            );
+            eval.add_constraint(
+                row.chain_gate_h.clone()
+                    * (next.h_in_after[i].clone() - row.h_out_after[i].clone()),
             );
         }
 
         // ── Address-byte expressions (degree 1 in IdxBits) ────────
         // idx = Σ bit_i·2^i; nibbles n0..n4; addr_base = idx·4096 + block·128.
         let nibble = |lo: usize| -> E::F {
-            idx_bits[lo].clone()
-                + idx_bits[lo + 1].clone() * two.clone()
-                + idx_bits[lo + 2].clone() * cst(4)
-                + idx_bits[lo + 3].clone() * cst(8)
+            row.idx_bits[lo].clone()
+                + row.idx_bits[lo + 1].clone() * two.clone()
+                + row.idx_bits[lo + 2].clone() * cst(4)
+                + row.idx_bits[lo + 3].clone() * cst(8)
         };
         let n0 = nibble(0);
         let n1 = nibble(4);
         let n2 = nibble(8);
         let n3 = nibble(12);
         let n4 = nibble(16);
-        let addr1 = block_hi[0].clone() + n0 * c16.clone();
+        let addr1 = fixed.block_hi.clone() + n0 * c16.clone();
         let addr2 = n1 + n2 * c16.clone();
         let addr3 = n3 + n4 * c16.clone();
-        let addr0_base = block_lo[0].clone() * c128.clone();
+        let addr0_base = fixed.block_lo.clone() * c128.clone();
 
         let mut idx_value = E::F::zero();
         let mut pow = E::F::one();
-        for b in &idx_bits {
+        for b in &row.idx_bits {
             idx_value += b.clone() * pow.clone();
             pow *= two.clone();
         }
@@ -288,35 +248,28 @@ impl BuiltInComponent for MemoryPageChip {
         // At most one region selected; on it, `first ≤ page < end` as two
         // non-negative 20-bit distances (the page and the bounds lie below
         // 2^20, so a negative distance, near p, has no decomposition).
-        let select = crate::trace::trace_eval!(trace_eval, Column::RegionSelect);
-        let first_h = crate::trace::trace_eval!(trace_eval, Column::RegionFirstH);
-        let end_h = crate::trace::trace_eval!(trace_eval, Column::RegionEndH);
-        let from_first = crate::trace::trace_eval!(trace_eval, Column::FromFirstBits);
-        let to_end = crate::trace::trace_eval!(trace_eval, Column::ToEndBits);
-        let region_first =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::RegionFirst);
-        let region_end =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::RegionEnd);
         let mut selected = E::F::zero();
         let mut first = E::F::zero();
         let mut end = E::F::zero();
         let mut readable = E::F::zero();
         let mut writable = E::F::zero();
         for k in 0..REGIONS {
-            eval.add_constraint(select[k].clone() * (select[k].clone() - one.clone()));
-            selected += select[k].clone();
-            first += select[k].clone() * region_first[k].clone();
-            end += select[k].clone() * region_end[k].clone();
+            eval.add_constraint(
+                row.region_select[k].clone() * (row.region_select[k].clone() - one.clone()),
+            );
+            selected += row.region_select[k].clone();
+            first += row.region_select[k].clone() * fixed.region_first[k].clone();
+            end += row.region_select[k].clone() * fixed.region_end[k].clone();
             if k < FIRST_WRITABLE {
-                readable += select[k].clone();
+                readable += row.region_select[k].clone();
             } else {
-                writable += select[k].clone();
+                writable += row.region_select[k].clone();
             }
         }
         eval.add_constraint(selected.clone() * (selected.clone() - one.clone()));
-        eval.add_constraint(first_h[0].clone() - first);
-        eval.add_constraint(end_h[0].clone() - end);
-        for bit in from_first.iter().chain(&to_end) {
+        eval.add_constraint(row.region_first_h.clone() - first);
+        eval.add_constraint(row.region_end_h.clone() - end);
+        for bit in row.from_first_bits.iter().chain(&row.to_end_bits) {
             eval.add_constraint(bit.clone() * (bit.clone() - one.clone()));
         }
         let bits_value = |bits: &[E::F]| -> E::F {
@@ -329,11 +282,12 @@ impl BuiltInComponent for MemoryPageChip {
             value
         };
         eval.add_constraint(
-            bits_value(&from_first) - (selected.clone() * idx_value.clone() - first_h[0].clone()),
+            bits_value(&row.from_first_bits)
+                - (selected.clone() * idx_value.clone() - row.region_first_h.clone()),
         );
         eval.add_constraint(
-            bits_value(&to_end)
-                - (end_h[0].clone() - selected.clone() - selected * idx_value.clone()),
+            bits_value(&row.to_end_bits)
+                - (row.region_end_h.clone() - selected.clone() - selected * idx_value.clone()),
         );
         // The ts=0 writes' last field: 2·permission, the permission 0
         // unmapped, 1 readable, 2 writable.
@@ -348,7 +302,7 @@ impl BuiltInComponent for MemoryPageChip {
             tuple.push(addr1.clone());
             tuple.push(addr2.clone());
             tuple.push(addr3.clone());
-            tuple.push(before[i].clone());
+            tuple.push(row.before[i].clone());
             for _ in 0..8 {
                 tuple.push(E::F::zero()); // ts = 0
             }
@@ -356,7 +310,7 @@ impl BuiltInComponent for MemoryPageChip {
             tuple.push(permission_field.clone()); // not closing: 2·permission
             eval.add_to_relation(RelationEntry::new(
                 mem_lookup,
-                is_real[0].clone().into(),
+                row.is_real.clone().into(),
                 &tuple,
             ));
         }
@@ -367,15 +321,15 @@ impl BuiltInComponent for MemoryPageChip {
             tuple.push(addr1.clone());
             tuple.push(addr2.clone());
             tuple.push(addr3.clone());
-            tuple.push(after[i].clone());
-            for limb in &closing_ts {
+            tuple.push(row.after[i].clone());
+            for limb in &row.closing_ts {
                 tuple.push(limb.clone());
             }
             tuple.push(E::F::zero()); // is_write = 0
             tuple.push(one.clone()); // is_closing = 1
             eval.add_to_relation(RelationEntry::new(
                 mem_lookup,
-                is_real[0].clone().into(),
+                row.is_real.clone().into(),
                 &tuple,
             ));
         }
@@ -390,10 +344,10 @@ impl BuiltInComponent for MemoryPageChip {
             for v in m.iter().take(128) {
                 t.push(v.clone());
             }
-            for limb in &t_block {
+            for limb in &fixed.t_block {
                 t.push(limb.clone());
             }
-            t.push(f_block[0].clone());
+            t.push(fixed.f_block.clone());
             for v in h_out.iter().take(64) {
                 t.push(v.clone());
             }
@@ -401,28 +355,28 @@ impl BuiltInComponent for MemoryPageChip {
         };
         eval.add_to_relation(RelationEntry::new(
             compression_lookup,
-            (-is_real[0].clone()).into(),
-            &comp_tuple(&hin_b, &before, &hout_b),
+            (-row.is_real.clone()).into(),
+            &comp_tuple(&row.h_in_before, &row.before, &row.h_out_before),
         ));
         eval.add_to_relation(RelationEntry::new(
             compression_lookup,
-            (-is_real[0].clone()).into(),
-            &comp_tuple(&hin_a, &after, &hout_a),
+            (-row.is_real.clone()).into(),
+            &comp_tuple(&row.h_in_after, &row.after, &row.h_out_after),
         ));
 
         // 5) leaf MerkleNode PRODUCE on the last block.
         let mut leaf: Vec<E::F> = Vec::with_capacity(66);
         leaf.push(cst(DEPTH as u8));
         leaf.push(idx_value);
-        for v in hout_b.iter().take(32) {
+        for v in row.h_out_before.iter().take(32) {
             leaf.push(v.clone());
         }
-        for v in hout_a.iter().take(32) {
+        for v in row.h_out_after.iter().take(32) {
             leaf.push(v.clone());
         }
         eval.add_to_relation(RelationEntry::new(
             merkle_lookup,
-            last_gate[0].clone().into(),
+            row.last_block_gate_h.clone().into(),
             &leaf,
         ));
     }

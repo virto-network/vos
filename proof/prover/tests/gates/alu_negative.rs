@@ -606,7 +606,7 @@ fn div_s32_negative_result_forged_high_bytes_rejected() {
 // ── DivS sign-of-r uniqueness ─────────────────────────────────────────────
 //
 // `sign(r) = sign(b)` when r ≠ 0 (PVM round-toward-zero rule), pinned via
-// `is_div_s · ¬div_by_zero · ValRPartialNZ[7] · (SignBitR − SignBitB) = 0`.
+// `is_div_s · ¬div_by_zero · ValRPartialNz[7] · (SignBitR − SignBitB) = 0`.
 // Without it, prover could swap the honest (q, r) pair for (q − 1, r + d)
 // when sign(r) and sign(d) disagree AND |r + d| < |d|.
 

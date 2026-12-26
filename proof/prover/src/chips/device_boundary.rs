@@ -22,7 +22,7 @@ use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::core::step::WORD_SIZE;
 use crate::device::ENTRY_PC;
 use crate::framework::{BuiltInComponent, Logup};
@@ -38,39 +38,32 @@ pub const IO_REGISTERS: core::ops::Range<usize> = 9..13;
 #[derive(Clone, Copy)]
 pub struct DeviceBoundaryChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// The register's value at the halt, 8 LE limbs.
-    #[size = 8]
-    FinalValue,
+    pub final_value: [F; 8],
     /// The halt's timestamp, 8 LE limbs, equal on every register's row
-    /// (`#[mask_next_row]`).
-    #[size = 8]
-    #[mask_next_row]
-    FinalTs,
+    /// (`#[next_row]`).
+    #[next_row]
+    pub final_ts: [F; 8],
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "devbound"]
-pub enum PreprocessedColumn {
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "devbound")]
+pub struct Fixed<F> {
     /// 1 on the registers' rows, 0..13.
-    #[size = 1]
-    IsRegister,
+    pub is_register: F,
     /// The row's register.
-    #[size = 1]
-    Register,
+    pub register: F,
     /// Its value at the entry, the layout's, 8 LE limbs.
-    #[size = 8]
-    InitialValue,
+    pub initial_value: [F; 8],
     /// 1 on φ9..12's rows.
-    #[size = 1]
-    IsIo,
+    pub is_io: F,
     /// 1 on row 0.
-    #[size = 1]
-    IsFirst,
+    pub is_first: F,
     /// 1 on rows 0..12, whose successor holds the same final timestamp.
-    #[size = 1]
-    IsChained,
+    pub is_chained: F,
 }
 
 /// A timestamp's or a pc's LE limbs as constants.
@@ -94,44 +87,33 @@ impl BuiltInComponent for DeviceBoundaryChip {
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
         (registers, execution, io): &Self::LookupElements,
     ) {
-        let final_value = crate::trace::trace_eval!(trace_eval, Column::FinalValue);
-        let final_ts = crate::trace::trace_eval!(trace_eval, Column::FinalTs);
-        let final_ts_next = crate::trace::trace_eval_next_row!(trace_eval, Column::FinalTs);
-        let is_register =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::IsRegister);
-        let register =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Register);
-        let initial =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::InitialValue);
-        let is_io = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::IsIo);
-        let is_first =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::IsFirst);
-        let is_chained =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::IsChained);
+        let row = trace_eval.row();
+        let next = trace_eval.next_row();
+        let fixed = trace_eval.fixed();
 
-        for (now, next) in final_ts.iter().zip(&final_ts_next) {
-            eval.add_constraint(is_chained[0].clone() * (next.clone() - now.clone()));
+        for (ts, after) in row.final_ts.iter().zip(&next.final_ts) {
+            eval.add_constraint(fixed.is_chained.clone() * (after.clone() - ts.clone()));
         }
 
         // The register's entry write and its closing read at the halt.
         let mut write: Vec<E::F> = Vec::with_capacity(18);
-        write.push(register[0].clone());
-        write.extend(initial.iter().cloned());
+        write.push(fixed.register.clone());
+        write.extend(fixed.initial_value.iter().cloned());
         write.extend((0..WORD_SIZE).map(|_| E::F::zero()));
         write.push(E::F::one());
         eval.add_to_relation(RelationEntry::new(
             registers,
-            is_register[0].clone().into(),
+            fixed.is_register.clone().into(),
             &write,
         ));
         let mut close: Vec<E::F> = Vec::with_capacity(18);
-        close.push(register[0].clone());
-        close.extend(final_value.iter().cloned());
-        close.extend(final_ts.iter().cloned());
+        close.push(fixed.register.clone());
+        close.extend(row.final_value.iter().cloned());
+        close.extend(row.final_ts.iter().cloned());
         close.push(E::F::zero());
         eval.add_to_relation(RelationEntry::new(
             registers,
-            is_register[0].clone().into(),
+            fixed.is_register.clone().into(),
             &close,
         ));
 
@@ -140,44 +122,46 @@ impl BuiltInComponent for DeviceBoundaryChip {
         entry.extend(limbs::<E::F, 4>(u64::from(ENTRY_PC)));
         eval.add_to_relation(RelationEntry::new(
             execution,
-            is_first[0].clone().into(),
+            fixed.is_first.clone().into(),
             &entry,
         ));
-        let mut halt: Vec<E::F> = final_ts.to_vec();
+        let mut halt: Vec<E::F> = row.final_ts.to_vec();
         halt.extend(limbs::<E::F, 4>(u64::from(HALT_PC)));
         eval.add_to_relation(RelationEntry::new(
             execution,
-            (-is_first[0].clone()).into(),
+            (-fixed.is_first.clone()).into(),
             &halt,
         ));
 
         // φ9..12 at the halt, the io-hash DeviceIoChip states.
         let mut output: Vec<E::F> = Vec::with_capacity(1 + WORD_SIZE);
-        output.push(register[0].clone());
-        output.extend(final_value.iter().cloned());
-        eval.add_to_relation(RelationEntry::new(io, (-is_io[0].clone()).into(), &output));
+        output.push(fixed.register.clone());
+        output.extend(row.final_value.iter().cloned());
+        eval.add_to_relation(RelationEntry::new(
+            io,
+            (-fixed.is_io.clone()).into(),
+            &output,
+        ));
     }
 }
 
 #[derive(Clone, Copy)]
 pub struct DeviceIoChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum IoColumn {
+#[derive(Columns)]
+#[columns(IoColumn)]
+pub struct IoRow<F> {
     /// The register's value, 8 LE limbs.
-    #[size = 8]
-    Value,
+    pub value: [F; 8],
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "devio"]
-pub enum IoPreprocessedColumn {
+#[derive(Columns)]
+#[columns(IoPreprocessedColumn, ids = "devio")]
+pub struct IoFixed<F> {
     /// 1 on rows 0..4.
-    #[size = 1]
-    IsIo,
+    pub is_io: F,
     /// The row's register, `9 + row`.
-    #[size = 1]
-    Register,
+    pub register: F,
 }
 
 impl BuiltInComponent for DeviceIoChip {
@@ -192,14 +176,12 @@ impl BuiltInComponent for DeviceIoChip {
         trace_eval: TraceEval<IoPreprocessedColumn, IoColumn, E>,
         io: &IoHashLookupElements,
     ) {
-        let value = crate::trace::trace_eval!(trace_eval, IoColumn::Value);
-        let is_io = crate::trace::preprocessed_trace_eval!(trace_eval, IoPreprocessedColumn::IsIo);
-        let register =
-            crate::trace::preprocessed_trace_eval!(trace_eval, IoPreprocessedColumn::Register);
+        let row = trace_eval.row();
+        let fixed = trace_eval.fixed();
         let mut output: Vec<E::F> = Vec::with_capacity(1 + WORD_SIZE);
-        output.push(register[0].clone());
-        output.extend(value.iter().cloned());
-        eval.add_to_relation(RelationEntry::new(io, is_io[0].clone().into(), &output));
+        output.push(fixed.register.clone());
+        output.extend(row.value.iter().cloned());
+        eval.add_to_relation(RelationEntry::new(io, fixed.is_io.clone().into(), &output));
     }
 }
 

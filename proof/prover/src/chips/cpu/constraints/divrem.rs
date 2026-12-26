@@ -26,7 +26,7 @@ pub(in crate::chips::cpu) fn zero_divisor_helpers<E: EvalAtRow>(eval: &mut E, ro
                     + row.val_d[i].clone(),
             );
         }
-        // PartNZTimesIndH[i - 1] = PartialNZ[i-1] · ByteIndicator[i] for i ≥ 1.
+        // PartNzTimesIndH[i - 1] = PartialNZ[i-1] · ByteIndicator[i] for i ≥ 1.
         for i in 1..WORD_SIZE {
             eval.add_constraint(
                 row.part_nz_times_ind_h[i - 1].clone()
@@ -35,21 +35,20 @@ pub(in crate::chips::cpu) fn zero_divisor_helpers<E: EvalAtRow>(eval: &mut E, ro
         }
     }
     eval.add_constraint(
-        row.is_div_rem_times_vdz_h[0].clone()
-            - row.is_div_rem[0].clone() * row.val_d_is_zero[0].clone(),
+        row.is_div_rem_times_vdz_h.clone() - row.is_div_rem.clone() * row.val_d_is_zero.clone(),
     );
     eval.add_constraint(
-        row.dbz_active_h[0].clone() - row.is_div_rem[0].clone() * row.div_by_zero[0].clone(),
+        row.dbz_active_h.clone() - row.is_div_rem.clone() * row.div_by_zero.clone(),
     );
     eval.add_constraint(
-        row.dbz_active_quot_h[0].clone() - row.dbz_active_h[0].clone() * row.gate_div_h[0].clone(),
+        row.dbz_active_quot_h.clone() - row.dbz_active_h.clone() * row.gate_div_h.clone(),
     );
     eval.add_constraint(
-        row.dbz_active_rem_h[0].clone() - row.dbz_active_h[0].clone() * row.gate_rem_h[0].clone(),
+        row.dbz_active_rem_h.clone() - row.dbz_active_h.clone() * row.gate_rem_h.clone(),
     );
     eval.add_constraint(
-        row.dbz_active_rem64_h[0].clone()
-            - row.dbz_active_rem_h[0].clone() * (E::F::one() - row.is32_bit[0].clone()),
+        row.dbz_active_rem64_h.clone()
+            - row.dbz_active_rem_h.clone() * (E::F::one() - row.is32_bit.clone()),
     );
 }
 
@@ -72,24 +71,22 @@ pub(in crate::chips::cpu) fn divrem<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>)
     // For div ops (op ∈ {0, 1}): result = quotient.
     for i in 0..WORD_SIZE {
         eval.add_constraint(
-            row.div_active_quot_h[0].clone()
-                * (row.result[i].clone() - row.div_quotient[i].clone()),
+            row.div_active_quot_h.clone() * (row.result[i].clone() - row.div_quotient[i].clone()),
         );
     }
 
     // For rem ops (op ∈ {2, 3}): result = remainder.
     for i in 0..WORD_SIZE {
         eval.add_constraint(
-            row.div_active_rem_h[0].clone()
-                * (row.result[i].clone() - row.div_remainder[i].clone()),
+            row.div_active_rem_h.clone() * (row.result[i].clone() - row.div_remainder[i].clone()),
         );
     }
 
     // 32-bit: upper result limbs match the sign-extension pattern.
     for i in 4..WORD_SIZE {
         eval.add_constraint(
-            row.is_div_rem32bit_h[0].clone()
-                * (row.result[i].clone() - ff.clone() * row.sign_bit_result[0].clone()),
+            row.is_div_rem32bit_h.clone()
+                * (row.result[i].clone() - ff.clone() * row.sign_bit_result.clone()),
         );
     }
 
@@ -102,7 +99,7 @@ pub(in crate::chips::cpu) fn divrem<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>)
 
 /// The byte-wise zero check of `val_d` and the division-by-zero result.
 pub(in crate::chips::cpu) fn zero_divisor<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
-    let is_real = E::F::one() - row.is_padding[0].clone();
+    let is_real = E::F::one() - row.is_padding.clone();
     // Byte-wise val_d zero-check + DivByZero result binding
     //
     // Binds two related values with shared infrastructure:
@@ -137,7 +134,7 @@ pub(in crate::chips::cpu) fn zero_divisor<E: EvalAtRow>(eval: &mut E, row: &Row<
             eval.add_constraint(is_real.clone() * row.val_d_byte_ind_minus1_h[i].clone());
         }
 
-        // PartialNZ recurrence — flattened via PartNZTimesIndH.
+        // PartialNZ recurrence — flattened via PartNzTimesIndH.
         // PartialNZ[0] = ByteIndicator[0].
         eval.add_constraint(
             is_real.clone()
@@ -146,7 +143,7 @@ pub(in crate::chips::cpu) fn zero_divisor<E: EvalAtRow>(eval: &mut E, row: &Row<
         for i in 1..WORD_SIZE {
             // OR(PartialNZ[i-1], Ind[i]) = PartialNZ[i-1] + Ind[i] -
             //                              PartialNZ[i-1]·Ind[i]
-            // The product term is PartNZTimesIndH[i - 1] (deg 1 helper).
+            // The product term is PartNzTimesIndH[i - 1] (deg 1 helper).
             eval.add_constraint(
                 is_real.clone()
                     * (row.val_d_partial_nz[i].clone()
@@ -159,34 +156,34 @@ pub(in crate::chips::cpu) fn zero_divisor<E: EvalAtRow>(eval: &mut E, row: &Row<
         // ValDIsZero = 1 − PartialNZ[7].  (deg 2, unchanged)
         eval.add_constraint(
             is_real.clone()
-                * (row.val_d_is_zero[0].clone() + row.val_d_partial_nz[WORD_SIZE - 1].clone()
+                * (row.val_d_is_zero.clone() + row.val_d_partial_nz[WORD_SIZE - 1].clone()
                     - E::F::one()),
         );
 
         // DivByZero = is_div_rem · ValDIsZero — flattened via IsDivRemTimesVdzH.
         eval.add_constraint(
-            is_real.clone() * (row.div_by_zero[0].clone() - row.is_div_rem_times_vdz_h[0].clone()),
+            is_real.clone() * (row.div_by_zero.clone() - row.is_div_rem_times_vdz_h.clone()),
         );
 
         // DivByZero result binding — flattened via DbzActiveQuotH/RemH.
         let ff: E::F = E::F::from(BaseField::from(255));
         for i in 0..WORD_SIZE {
             eval.add_constraint(
-                row.dbz_active_quot_h[0].clone() * (row.result[i].clone() - ff.clone()),
+                row.dbz_active_quot_h.clone() * (row.result[i].clone() - ff.clone()),
             );
             let gate = if i < 4 {
                 &row.dbz_active_rem_h
             } else {
                 &row.dbz_active_rem64_h
             };
-            eval.add_constraint(gate[0].clone() * (row.result[i].clone() - row.val_b[i].clone()));
+            eval.add_constraint(gate.clone() * (row.result[i].clone() - row.val_b[i].clone()));
         }
     }
 }
 
 /// DivS: the remainder takes the dividend's sign when non-zero.
 pub(in crate::chips::cpu) fn remainder_sign<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
-    let is_real = E::F::one() - row.is_padding[0].clone();
+    let is_real = E::F::one() - row.is_padding.clone();
     // The full DivS |r|<|d| chain lives in DivRemChip.
     // AbsD/AbsDCarry/AbsR/AbsRCarry + AbsCmpDiff/AbsCmpCarry are
     // DivRemChip-internal columns; the chains run on the narrower
@@ -200,7 +197,7 @@ pub(in crate::chips::cpu) fn remainder_sign<E: EvalAtRow>(eval: &mut E, row: &Ro
     // div_remainder ≠ 0.
     //
     // Final constraint:
-    //   is_div_s · ¬div_by_zero · ValRPartialNZ[7] ·
+    //   is_div_s · ¬div_by_zero · ValRPartialNz[7] ·
     //                                  (SignBitR − SignBitB) = 0
     // forces SignBitR = SignBitB whenever the remainder is non-
     // zero, matching PVM's round-toward-zero convention where
@@ -228,8 +225,7 @@ pub(in crate::chips::cpu) fn remainder_sign<E: EvalAtRow>(eval: &mut E, row: &Ro
         }
         // Sign-of-r constraint.
         eval.add_constraint(
-            row.div_s_active_partial_h[0].clone()
-                * (row.sign_bit_r[0].clone() - row.sign_bit_b[0].clone()),
+            row.div_s_active_partial_h.clone() * (row.sign_bit_r.clone() - row.sign_bit_b.clone()),
         );
     }
 }

@@ -1,5 +1,6 @@
 use stwo_constraint_framework::EvalAtRow;
 
+use crate::air_column::NoColumn;
 use crate::trace::eval::TraceEval;
 
 use crate::framework::BuiltInComponent;
@@ -23,7 +24,6 @@ mod tuples;
 #[cfg(feature = "prover")]
 pub(crate) use classify::classify_opcode_for_program_memory;
 pub use columns::Column;
-use columns::PreprocessedColumn;
 pub use cut::{CPU_COLUMN_WORDS, CpuColumns, ProgramCpuChip};
 #[cfg(feature = "prover")]
 pub(crate) use reg_access::{static_destination, step_reg_accesses};
@@ -43,17 +43,17 @@ impl BuiltInComponent for CpuChip {
     /// as on the Blake2b, Mul and DivRem chips.
     const LOG_CONSTRAINT_DEGREE_BOUND: u32 = 1;
 
-    type PreprocessedColumn = PreprocessedColumn;
+    type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
     type LookupElements = constraints::Lookups;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
-        trace_eval: TraceEval<PreprocessedColumn, Column, E>,
+        trace_eval: TraceEval<NoColumn, Column, E>,
         lookups: &constraints::Lookups,
     ) {
-        constraints::all(eval, &columns::Row::new(&trace_eval), lookups);
+        constraints::all(eval, &trace_eval.row(), &trace_eval.next_row(), lookups);
     }
 }
 

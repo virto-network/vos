@@ -25,7 +25,7 @@
 use crate::prelude::*;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
@@ -36,37 +36,28 @@ use crate::{
 #[derive(Clone, Copy)]
 pub struct ByteToBitsChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// Multiplicity: how many CpuChip emissions hit this byte.  Zero
     /// when wired with no consumers; populated by the CpuChip-side
     /// consumer's per-row flag-byte decomposition emissions otherwise.
-    #[size = 1]
-    Multiplicity,
+    pub multiplicity: F,
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "byte_to_bits"]
-pub enum PreprocessedColumn {
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "byte_to_bits")]
+pub struct Fixed<F> {
     /// Byte value (0..255).
-    #[size = 1]
-    Byte,
-    #[size = 1]
-    Bit0,
-    #[size = 1]
-    Bit1,
-    #[size = 1]
-    Bit2,
-    #[size = 1]
-    Bit3,
-    #[size = 1]
-    Bit4,
-    #[size = 1]
-    Bit5,
-    #[size = 1]
-    Bit6,
-    #[size = 1]
-    Bit7,
+    pub byte: F,
+    pub bit_0: F,
+    pub bit_1: F,
+    pub bit_2: F,
+    pub bit_3: F,
+    pub bit_4: F,
+    pub bit_5: F,
+    pub bit_6: F,
+    pub bit_7: F,
 }
 
 impl BuiltInComponent for ByteToBitsChip {
@@ -81,31 +72,23 @@ impl BuiltInComponent for ByteToBitsChip {
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
         lookup_elements: &ByteToBitsLookupElements,
     ) {
-        let byte = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Byte);
-        let b0 = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Bit0);
-        let b1 = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Bit1);
-        let b2 = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Bit2);
-        let b3 = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Bit3);
-        let b4 = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Bit4);
-        let b5 = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Bit5);
-        let b6 = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Bit6);
-        let b7 = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Bit7);
-        let mult = crate::trace::trace_eval!(trace_eval, Column::Multiplicity);
+        let row = trace_eval.row();
+        let fixed = trace_eval.fixed();
 
         let tuple = vec![
-            byte[0].clone(),
-            b0[0].clone(),
-            b1[0].clone(),
-            b2[0].clone(),
-            b3[0].clone(),
-            b4[0].clone(),
-            b5[0].clone(),
-            b6[0].clone(),
-            b7[0].clone(),
+            fixed.byte.clone(),
+            fixed.bit_0.clone(),
+            fixed.bit_1.clone(),
+            fixed.bit_2.clone(),
+            fixed.bit_3.clone(),
+            fixed.bit_4.clone(),
+            fixed.bit_5.clone(),
+            fixed.bit_6.clone(),
+            fixed.bit_7.clone(),
         ];
         eval.add_to_relation(RelationEntry::new(
             lookup_elements,
-            (-mult[0].clone()).into(),
+            (-row.multiplicity.clone()).into(),
             &tuple,
         ));
     }

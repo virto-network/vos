@@ -206,7 +206,7 @@ pub(crate) struct OpcodeFlags {
     pub is_lzb: bool,
     /// 1 iff this opcode is `TrailingZeroBits64` or
     /// `TrailingZeroBits32`.  Symmetric to is_lzb but using the
-    /// LSB-direction first-non-zero indicator (ValDPartialNZ).
+    /// LSB-direction first-non-zero indicator (ValDPartialNz).
     pub is_tzb: bool,
     /// 1 iff this opcode is `RotR64` / `RotR64Imm`.
     /// PVM defines `RotR64(a, n) = (a >> n) | (a << (64 − n))` for

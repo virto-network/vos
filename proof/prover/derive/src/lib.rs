@@ -1,47 +1,50 @@
-//! `AirColumn` and `PreprocessedAirColumn`, derived on the enum that names a
-//! chip's columns in one tree:
+//! `Columns`, derived on the struct that declares a chip's columns in one
+//! tree, a value a column, as its constraints read them at a row:
 //!
 //! ```text
-//! #[derive(Clone, Copy, Debug, AirColumn)]
-//! #[row = "Row"]
-//! enum Column {
+//! #[derive(Columns)]
+//! #[columns(Column)]
+//! pub struct Row<F> {
 //!     /// A word, a limb a column.
-//!     #[size = 8]
-//!     Value,
+//!     pub value: [F; 8],
 //!     /// Read at the next row as well.
-//!     #[size = 1]
-//!     #[mask_next_row]
-//!     IsReal,
+//!     #[next_row]
+//!     pub is_real: F,
 //! }
 //! ```
 //!
-//! The columns are committed in the order the variants are declared.
-//! `#[row]` also derives the view of a whole row; a preprocessed
-//! enum takes `#[preprocessed_prefix]`, what its columns' ids start with.
+//! The columns are committed in the order the fields are declared. The
+//! derive makes the enum `#[columns]` names, a variant a field (`Value`,
+//! `IsReal`), which the trace is filled by, and the struct of the fields
+//! read at the next row, `Next` before the struct's own name (`NextRow<F>`).
+//!
+//! A field is one column (`F`) or an array of them, whose lengths are
+//! written as numbers, for a reader to count the columns by. An array of
+//! arrays names its columns by their place in each.
+//!
+//! The columns fixed before a run take `#[columns(Column, ids = "prefix")]`.
+//! A column's id is part of a program's identity, and says its field and its
+//! place in each of the field's arrays: `prefix_value_3` in a `[F; 8]`,
+//! `prefix_value_3_0` in a `[[F; 1]; 8]`, `prefix_value_0` in an `F`.
+//!
+//! A field may be another such struct, a group of columns several chips lay
+//! out alike: `#[columns(GroupColumn)] group: Group<F>`, whose variant holds
+//! the group's own name for a column. Marked `#[next_row]`, the columns the
+//! group reads at the next row are read there.
 
 #![forbid(unsafe_code)]
 
-mod columns;
+mod declared;
 mod expand;
-mod rows;
 
-use columns::Columns;
+use declared::Declared;
 use proc_macro::TokenStream;
 
-#[proc_macro_derive(AirColumn, attributes(size, mask_next_row, row))]
-pub fn derive_air_column(input: TokenStream) -> TokenStream {
+#[proc_macro_derive(Columns, attributes(columns, next_row))]
+pub fn derive_columns(input: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(input as syn::DeriveInput);
-    Columns::main(&input)
-        .and_then(|columns| expand::main(&columns))
-        .unwrap_or_else(|error| error.to_compile_error())
-        .into()
-}
-
-#[proc_macro_derive(PreprocessedAirColumn, attributes(size, preprocessed_prefix))]
-pub fn derive_preprocessed_air_column(input: TokenStream) -> TokenStream {
-    let input = syn::parse_macro_input!(input as syn::DeriveInput);
-    Columns::preprocessed(&input)
-        .and_then(|(columns, prefix)| expand::preprocessed(&columns, &prefix))
+    Declared::read(&input)
+        .and_then(|declared| expand::columns(&declared))
         .unwrap_or_else(|error| error.to_compile_error())
         .into()
 }

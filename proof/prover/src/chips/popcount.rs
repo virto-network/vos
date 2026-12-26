@@ -12,7 +12,7 @@
 use crate::prelude::*;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
@@ -23,22 +23,20 @@ use crate::{
 #[derive(Clone, Copy)]
 pub struct PopcountChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// Multiplicity: how many CpuChip emissions hit this byte.
-    #[size = 1]
-    Multiplicity,
+    pub multiplicity: F,
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "popcount"]
-pub enum PreprocessedColumn {
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "popcount")]
+pub struct Fixed<F> {
     /// Byte value (0..255).
-    #[size = 1]
-    Byte,
+    pub byte: F,
     /// `byte.count_ones()` (0..8).
-    #[size = 1]
-    Popcount,
+    pub popcount: F,
 }
 
 impl BuiltInComponent for PopcountChip {
@@ -53,16 +51,14 @@ impl BuiltInComponent for PopcountChip {
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
         lookup_elements: &PopcountLookupElements,
     ) {
-        let byte = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Byte);
-        let popcount =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Popcount);
-        let mult = crate::trace::trace_eval!(trace_eval, Column::Multiplicity);
+        let row = trace_eval.row();
+        let fixed = trace_eval.fixed();
 
         // Tuple shape: (byte, popcount).
-        let tuple = vec![byte[0].clone(), popcount[0].clone()];
+        let tuple = vec![fixed.byte.clone(), fixed.popcount.clone()];
         eval.add_to_relation(RelationEntry::new(
             lookup_elements,
-            (-mult[0].clone()).into(),
+            (-row.multiplicity.clone()).into(),
             &tuple,
         ));
     }

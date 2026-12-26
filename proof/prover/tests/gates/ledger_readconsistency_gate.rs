@@ -5,7 +5,7 @@
 //! The register (`RegisterMemoryChip`) and RAM (`MemoryChip`) ledgers enforce
 //! read-after-write via `is_read · (value − prev_value) = 0`.  That constraint
 //! alone is insufficient: were `prev_value` a FREE witness column — nothing
-//! (`#[mask_next_row]`) tying it to the previous ledger row's value, and no
+//! (`#[next_row]`) tying it to the previous ledger row's value, and no
 //! `(key, ts)` sortedness check — a from-scratch prover could fill a read row
 //! with a lie `L` and set the same row's `prev_value := L`, so read-consistency
 //! holds (`L − L = 0`) while the *actual* previous ledger row carries a

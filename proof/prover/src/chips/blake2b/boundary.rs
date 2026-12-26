@@ -3,14 +3,13 @@
 //! design), WITHOUT the memory-ledger / CPU-call bindings the main
 //! `Blake2bChip` carries.  It reuses the shared compression arithmetic core
 //! (`add_compression_core` / the trace fill / the schedule fill) over its
-//! OWN main `BoundaryColumn` — the shared `Column` layout minus the
-//! ECALL-binding columns only the main chip constrains, plus `EmitMult` —
-//! and:
+//! OWN [`Row`] — the core's columns without the ECALL-binding ones only the
+//! main chip constrains, and `emit_mult` — and:
 //!
-//! - carries its OWN `PreprocessedColumn` (distinct `preprocessed_prefix`):
+//! - carries its OWN preprocessed columns (distinct ids):
 //!   stwo dedups preprocessed columns by id while the prover commits each
 //!   component's preprocessed trace positionally, so two active components
-//!   sharing preprocessed ids would desync — distinct prefixes are required;
+//!   sharing preprocessed ids would desync;
 //! - carries the **IsReal anchor** the main chip carries too (boolean,
 //!   constant within a compression): without it a prover lights up only
 //!   the row-95 production and forges `h_out`.  It needs no tail guard: a
@@ -23,184 +22,52 @@ use crate::prelude::*;
 use num_traits::One;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::framework::BuiltInComponent;
 use crate::lookups::{
     BitwiseAndByteLookupElements, Blake2bCompressionLookupElements, Range256LookupElements,
 };
 use crate::trace::eval::TraceEval;
 
-use super::columns::{CompressionColumns, compression_columns};
-use super::compression::{ScheduleColumns, add_compression_core, read_schedule};
+use super::columns::{GateColumn, Gates, HelperColumn, Helpers, Step, StepColumn};
+use super::compression::{Core, Schedule, add_compression_core};
 
 #[derive(Clone, Copy)]
 pub struct Blake2bBoundaryChip;
 
-/// Structurally identical to `blake2b::PreprocessedColumn` but under the
-/// distinct `"blake2bnd"` prefix, plus `ContinuityGate`.  `ContinuityGate`
-/// is 1 exactly on rows where the IsReal-continuity constraint must hold
-/// (interior of a compression, never the row-95 block boundary nor the
-/// cyclic last→0 mask wrap).
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "blake2bnd"]
-pub enum PreprocessedColumn {
-    #[size = 1]
-    IsGIdx0,
-    #[size = 1]
-    IsGIdx1,
-    #[size = 1]
-    IsGIdx2,
-    #[size = 1]
-    IsGIdx3,
-    #[size = 1]
-    IsGIdx4,
-    #[size = 1]
-    IsGIdx5,
-    #[size = 1]
-    IsGIdx6,
-    #[size = 1]
-    IsGIdx7,
-    #[size = 1]
-    IsLastOfCompression,
-    #[size = 1]
-    IsFirstOfCompression,
-    #[size = 1]
-    IsMxSlot0,
-    #[size = 1]
-    IsMxSlot1,
-    #[size = 1]
-    IsMxSlot2,
-    #[size = 1]
-    IsMxSlot3,
-    #[size = 1]
-    IsMxSlot4,
-    #[size = 1]
-    IsMxSlot5,
-    #[size = 1]
-    IsMxSlot6,
-    #[size = 1]
-    IsMxSlot7,
-    #[size = 1]
-    IsMxSlot8,
-    #[size = 1]
-    IsMxSlot9,
-    #[size = 1]
-    IsMxSlot10,
-    #[size = 1]
-    IsMxSlot11,
-    #[size = 1]
-    IsMxSlot12,
-    #[size = 1]
-    IsMxSlot13,
-    #[size = 1]
-    IsMxSlot14,
-    #[size = 1]
-    IsMxSlot15,
-    #[size = 1]
-    IsMySlot0,
-    #[size = 1]
-    IsMySlot1,
-    #[size = 1]
-    IsMySlot2,
-    #[size = 1]
-    IsMySlot3,
-    #[size = 1]
-    IsMySlot4,
-    #[size = 1]
-    IsMySlot5,
-    #[size = 1]
-    IsMySlot6,
-    #[size = 1]
-    IsMySlot7,
-    #[size = 1]
-    IsMySlot8,
-    #[size = 1]
-    IsMySlot9,
-    #[size = 1]
-    IsMySlot10,
-    #[size = 1]
-    IsMySlot11,
-    #[size = 1]
-    IsMySlot12,
-    #[size = 1]
-    IsMySlot13,
-    #[size = 1]
-    IsMySlot14,
-    #[size = 1]
-    IsMySlot15,
-    /// 1 iff the IsReal-continuity constraint applies from this row to the
+/// The schedule selectors of the ECALL chip's preprocessed columns under
+/// this chip's own ids, and `continuity_gate`.
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "blake2bnd")]
+pub struct Fixed<F> {
+    pub is_g_idx: [[F; 1]; 8],
+    pub is_last_of_compression: F,
+    pub is_first_of_compression: F,
+    pub is_mx_slot: [[F; 1]; 16],
+    pub is_my_slot: [[F; 1]; 16],
+    /// 1 iff the `is_real` continuity constraint applies from this row to the
     /// next: `r % 96 != 95` (not a compression boundary) AND `r` is not the
     /// last trace row (the cyclic `next` of which wraps to row 0).
-    #[size = 1]
-    ContinuityGate,
+    pub continuity_gate: F,
 }
 
-impl ScheduleColumns for PreprocessedColumn {
-    const IS_FIRST: Self = PreprocessedColumn::IsFirstOfCompression;
-    const IS_LAST: Self = PreprocessedColumn::IsLastOfCompression;
-    const IS_GIDX: [Self; 8] = [
-        PreprocessedColumn::IsGIdx0,
-        PreprocessedColumn::IsGIdx1,
-        PreprocessedColumn::IsGIdx2,
-        PreprocessedColumn::IsGIdx3,
-        PreprocessedColumn::IsGIdx4,
-        PreprocessedColumn::IsGIdx5,
-        PreprocessedColumn::IsGIdx6,
-        PreprocessedColumn::IsGIdx7,
-    ];
-    const IS_MX_SLOT: [Self; 16] = [
-        PreprocessedColumn::IsMxSlot0,
-        PreprocessedColumn::IsMxSlot1,
-        PreprocessedColumn::IsMxSlot2,
-        PreprocessedColumn::IsMxSlot3,
-        PreprocessedColumn::IsMxSlot4,
-        PreprocessedColumn::IsMxSlot5,
-        PreprocessedColumn::IsMxSlot6,
-        PreprocessedColumn::IsMxSlot7,
-        PreprocessedColumn::IsMxSlot8,
-        PreprocessedColumn::IsMxSlot9,
-        PreprocessedColumn::IsMxSlot10,
-        PreprocessedColumn::IsMxSlot11,
-        PreprocessedColumn::IsMxSlot12,
-        PreprocessedColumn::IsMxSlot13,
-        PreprocessedColumn::IsMxSlot14,
-        PreprocessedColumn::IsMxSlot15,
-    ];
-    const IS_MY_SLOT: [Self; 16] = [
-        PreprocessedColumn::IsMySlot0,
-        PreprocessedColumn::IsMySlot1,
-        PreprocessedColumn::IsMySlot2,
-        PreprocessedColumn::IsMySlot3,
-        PreprocessedColumn::IsMySlot4,
-        PreprocessedColumn::IsMySlot5,
-        PreprocessedColumn::IsMySlot6,
-        PreprocessedColumn::IsMySlot7,
-        PreprocessedColumn::IsMySlot8,
-        PreprocessedColumn::IsMySlot9,
-        PreprocessedColumn::IsMySlot10,
-        PreprocessedColumn::IsMySlot11,
-        PreprocessedColumn::IsMySlot12,
-        PreprocessedColumn::IsMySlot13,
-        PreprocessedColumn::IsMySlot14,
-        PreprocessedColumn::IsMySlot15,
-    ];
-}
-
-compression_columns! {
-    /// The boundary chip's own main-column set: the compression core's,
-    /// without `Column`'s ECALL-binding columns (`HPtr`/`MPtr`/`CallTs` and
-    /// the address columns of `address.rs`). Those bind guest-RAM
-    /// reads/writes and the CPU ECALL step, meaningless for multiproof
-    /// compressions, which hash page images and node pairs that never touch
-    /// the memory ledger. `EmitMult`, which `Column` lacks, carries the
-    /// row-95 production multiplicity.
-    pub enum BoundaryColumn {
-        binding {}
-        gated {
-            #[size = 1]
-            EmitMult,
-        }
-    }
+/// The boundary chip's own main columns: the compression core's, without the
+/// ECALL chip's binding columns. Those bind guest-RAM reads/writes and the
+/// CPU ECALL step, meaningless for multiproof compressions, which hash page
+/// images and node pairs that never touch the memory ledger.
+#[derive(Columns)]
+#[columns(BoundaryColumn)]
+pub struct Row<F> {
+    #[columns(StepColumn)]
+    #[next_row]
+    pub step: Step<F>,
+    #[columns(GateColumn)]
+    #[next_row]
+    pub gates: Gates<F>,
+    /// The row-95 production multiplicity.
+    pub emit_mult: F,
+    #[columns(HelperColumn)]
+    pub helpers: Helpers<F>,
 }
 
 impl BuiltInComponent for Blake2bBoundaryChip {
@@ -226,11 +93,10 @@ impl BuiltInComponent for Blake2bBoundaryChip {
     ) {
         let (range256_lookup, bitwise_lookup, compression_lookup) = lookup_elements;
 
-        let is_real = crate::trace::trace_eval!(trace_eval, BoundaryColumn::IsReal);
-        let is_real_next = crate::trace::trace_eval_next_row!(trace_eval, BoundaryColumn::IsReal);
-        let t_e = crate::trace::trace_eval!(trace_eval, BoundaryColumn::T);
-        let continuity_gate =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::ContinuityGate);
+        let row = trace_eval.row();
+        let next = trace_eval.next_row();
+        let fixed = trace_eval.fixed();
+        let is_real = &row.gates.is_real;
 
         // ── IsReal anchor (the §3.1 BREAK fix) ──────────────────
         // Without the dropped CPU-call binding, a prover could light up only
@@ -245,64 +111,43 @@ impl BuiltInComponent for Blake2bBoundaryChip {
         // harness (the AssertEvaluator's LogupAtRow carries no pending state
         // yet, avoiding the finalize-on-drop double-panic).
         let f1 = E::F::one();
-        eval.add_constraint(is_real[0].clone() * (is_real[0].clone() - f1.clone()));
+        eval.add_constraint(is_real.clone() * (is_real.clone() - f1.clone()));
         // ContinuityGate is 0 at the row-95 boundary (so IsReal may change
         // between compressions) and at the last trace row (so the cyclic
         // last→0 wrap doesn't force IsReal[0] == IsReal[last]).
         eval.add_constraint(
-            continuity_gate[0].clone() * (is_real_next[0].clone() - is_real[0].clone()),
+            fixed.continuity_gate.clone() * (next.gates.is_real.clone() - is_real.clone()),
         );
         // EmitMult may light up only on a real row 95 (the production row);
         // its VALUE there is free — the logup balance alone pins it to the
         // compression's true consumption count.  OutputGateH is itself
         // pinned to IsReal·IsLast by its definition constraint in the
         // shared core.
-        let output_gate_h = crate::trace::trace_eval!(trace_eval, BoundaryColumn::OutputGateH);
-        let emit_mult = crate::trace::trace_eval!(trace_eval, BoundaryColumn::EmitMult);
-        eval.add_constraint((f1.clone() - output_gate_h[0].clone()) * emit_mult[0].clone());
+        eval.add_constraint((f1.clone() - row.gates.output_gate_h.clone()) * row.emit_mult.clone());
         // T[8..16] = 0 — domain constraint (pins V[13]'s init); retained since
         // the tuple only carries t[0..8].
         for i in 8..16 {
-            eval.add_constraint(is_real[0].clone() * t_e[i].clone());
+            eval.add_constraint(is_real.clone() * row.step.t[i].clone());
         }
 
         // Shared compression arithmetic (G-function, V-chain, output
         // derivation, BitwiseAnd / Range256 lookups, the gate-helper
         // definitions).  The schedule selectors come from this chip's own
         // "blake2bnd"-prefixed preprocessed columns.
-        let sched = read_schedule(&trace_eval);
-        add_compression_core(eval, &trace_eval, &sched, range256_lookup, bitwise_lookup);
-
-        let f_e = crate::trace::trace_eval!(trace_eval, BoundaryColumn::F);
-        let output_e = crate::trace::trace_eval!(trace_eval, BoundaryColumn::Output);
-        let h_cols: [_; 8] = [
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::H0),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::H1),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::H2),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::H3),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::H4),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::H5),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::H6),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::H7),
-        ];
-        let m_cols: [_; 16] = [
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M0),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M1),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M2),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M3),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M4),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M5),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M6),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M7),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M8),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M9),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M10),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M11),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M12),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M13),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M14),
-            crate::trace::trace_eval!(trace_eval, BoundaryColumn::M15),
-        ];
+        let core = Core {
+            step: &row.step,
+            next: &next.step,
+            gates: &row.gates,
+            helpers: &row.helpers,
+            schedule: Schedule {
+                is_first: &fixed.is_first_of_compression,
+                is_last: &fixed.is_last_of_compression,
+                is_g_idx: &fixed.is_g_idx,
+                is_mx_slot: &fixed.is_mx_slot,
+                is_my_slot: &fixed.is_my_slot,
+            },
+        };
+        add_compression_core(eval, &core, range256_lookup, bitwise_lookup);
 
         // ── Blake2bCompression producer ─────────────────────────
         // (h_in[64], m[128], t[8], f[1], h_out[64]); +EmitMult at row 95 —
@@ -311,26 +156,14 @@ impl BuiltInComponent for Blake2bBoundaryChip {
         // RangeMultiplicity256 pattern, producer-side).  The gate pinning
         // EmitMult to real row-95s is emitted with the IsReal anchor above.
         let mut tuple: Vec<E::F> = Vec::with_capacity(265);
-        for w in 0..8 {
-            for b in 0..8 {
-                tuple.push(h_cols[w][b].clone());
-            }
-        }
-        for w in 0..16 {
-            for b in 0..8 {
-                tuple.push(m_cols[w][b].clone());
-            }
-        }
-        for i in 0..8 {
-            tuple.push(t_e[i].clone());
-        }
-        tuple.push(f_e[0].clone());
-        for i in 0..64 {
-            tuple.push(output_e[i].clone());
-        }
+        tuple.extend_from_slice(row.step.h.as_flattened());
+        tuple.extend_from_slice(row.step.m.as_flattened());
+        tuple.extend_from_slice(&row.step.t[..8]);
+        tuple.push(row.step.f.clone());
+        tuple.extend_from_slice(&row.step.output);
         eval.add_to_relation(RelationEntry::new(
             compression_lookup,
-            emit_mult[0].clone().into(),
+            row.emit_mult.clone().into(),
             &tuple,
         ));
     }

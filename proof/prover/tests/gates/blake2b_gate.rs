@@ -22,7 +22,7 @@ use stwo::core::fields::m31::BaseField;
 use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::Blake2bChip;
-use vos_pvm_prover::chips::blake2b::{Blake2bCall, Column};
+use vos_pvm_prover::chips::blake2b::{Blake2bCall, Column, GateColumn, HelperColumn, StepColumn};
 use vos_pvm_prover::core::tracing::Blake2bMemOp;
 use vos_pvm_prover::harness::MachineProverComponent;
 use vos_pvm_prover::trace::component::ComponentTrace;
@@ -75,15 +75,20 @@ fn honest(sn: &mut SideNote) -> ComponentTrace {
     trace
 }
 
+/// Where a column of the compression's step is.
+fn step(column: StepColumn) -> usize {
+    Column::Step(column).offset()
+}
+
 /// Make logical row `row` a padding row as far as the gates see it.
 fn unreal(trace: &mut ComponentTrace, row: usize) {
     for column in [
-        Column::IsReal,
-        Column::GateH,
-        Column::InitGateH,
-        Column::OutputGateH,
+        GateColumn::IsReal,
+        GateColumn::GateH,
+        GateColumn::InitGateH,
+        GateColumn::OutputGateH,
     ] {
-        set(trace, column.offset(), row, 0);
+        set(trace, Column::Gates(column).offset(), row, 0);
     }
 }
 
@@ -98,10 +103,15 @@ fn copy_row(trace: &mut ComponentTrace, from: usize, to: usize) {
 
 // ── Addresses ────────────────────────────────────────────────────────────
 
+/// The address limb `k + 1` of the first `h` byte.
+fn h_addr_limb(k: usize) -> usize {
+    Column::HAddrLimbs.offset() + k * 64
+}
+
 /// The address limb 2 of `h` byte `i`, which the digest's write reads on
 /// row 95.
 fn write_addr_b2(i: usize) -> usize {
-    Column::HAddrB2.offset() + i
+    h_addr_limb(1) + i
 }
 
 /// Claim address `addr` for `h` byte `i` on logical row `row`: limbs 1..3
@@ -113,11 +123,8 @@ fn forge_h_addr(trace: &mut ComponentTrace, row: usize, i: usize, addr: u32) {
     let carry = (BaseField::from(ptr0 + i as u32) - BaseField::from(limbs[0] as u32))
         * BaseField::from(256u32).inverse();
     set_field(trace, Column::HAddrCarry.offset() + i, row, carry);
-    for (k, column) in [Column::HAddrB1, Column::HAddrB2, Column::HAddrB3]
-        .into_iter()
-        .enumerate()
-    {
-        set(trace, column.offset() + i, row, limbs[k + 1] as u32);
+    for k in 0..3 {
+        set(trace, h_addr_limb(k) + i, row, limbs[k + 1] as u32);
     }
 }
 
@@ -140,13 +147,12 @@ fn move_h_ptr(trace: &mut ComponentTrace, row: usize, ptr: u32) {
         row,
         (e0 && p[2] == 0xff) as u32,
     );
-    let upper = [Column::HAddrB1, Column::HAddrB2, Column::HAddrB3];
     for i in 0..64 {
         let carry = p[0] as usize + i >= 256;
         set(trace, Column::HAddrCarry.offset() + i, row, carry as u32);
         for k in 0..3 {
             let limb = if carry { inc[k] } else { p[k + 1] };
-            set(trace, upper[k].offset() + i, row, limb as u32);
+            set(trace, h_addr_limb(k) + i, row, limb as u32);
         }
     }
 }
@@ -161,7 +167,7 @@ fn a_wrong_digest_byte_is_refused() {
     if !in_child!("a_wrong_digest_byte_is_refused") {
         return;
     }
-    let out = Column::Output.offset();
+    let out = step(StepColumn::Output);
     let v = get(&trace, out, 95);
     set(&mut trace, out, 95, v ^ 1);
     assert_chip(&Blake2bChip, &trace);
@@ -208,42 +214,14 @@ fn a_lone_last_row_cannot_write() {
     // so the row is self-consistent.
     move_h_ptr(&mut trace, 95, 0x0DAD_BE40);
     set(&mut trace, Column::CallTs.offset(), 95, 99);
-    let h_cols = [
-        Column::H0,
-        Column::H1,
-        Column::H2,
-        Column::H3,
-        Column::H4,
-        Column::H5,
-        Column::H6,
-        Column::H7,
-    ];
-    let v_cols = [
-        Column::V0,
-        Column::V1,
-        Column::V2,
-        Column::V3,
-        Column::V4,
-        Column::V5,
-        Column::V6,
-        Column::V7,
-        Column::V8,
-        Column::V9,
-        Column::V10,
-        Column::V11,
-        Column::V12,
-        Column::V13,
-        Column::V14,
-        Column::V15,
-    ];
     // At row 95 the G-call touches slots 3, 4, 9 and 14.
     let v_after = |trace: &ComponentTrace, k: usize, b: usize| -> u32 {
         match k {
-            3 => get(trace, Column::AOut.offset() + b, 95),
-            4 => get(trace, Column::BOut.offset() + b, 95),
-            9 => get(trace, Column::COut.offset() + b, 95),
-            14 => get(trace, Column::DOut.offset() + b, 95),
-            _ => get(trace, v_cols[k].offset() + b, 95),
+            3 => get(trace, step(StepColumn::AOut) + b, 95),
+            4 => get(trace, step(StepColumn::BOut) + b, 95),
+            9 => get(trace, step(StepColumn::COut) + b, 95),
+            14 => get(trace, step(StepColumn::DOut) + b, 95),
+            _ => get(trace, step(StepColumn::V) + k * 8 + b, 95),
         }
     };
     for w in 0..8 {
@@ -252,17 +230,22 @@ fn a_lone_last_row_cannot_write() {
             let v1 = v_after(&trace, w, b);
             let v2 = v_after(&trace, w + 8, b);
             let xor1 = h ^ v1;
-            set(&mut trace, h_cols[w].offset() + b, 95, h);
-            set(&mut trace, Column::OutAnd1.offset() + w * 8 + b, 95, h & v1);
+            set(&mut trace, step(StepColumn::H) + w * 8 + b, 95, h);
             set(
                 &mut trace,
-                Column::OutAnd2.offset() + w * 8 + b,
+                step(StepColumn::OutAnd1) + w * 8 + b,
+                95,
+                h & v1,
+            );
+            set(
+                &mut trace,
+                step(StepColumn::OutAnd2) + w * 8 + b,
                 95,
                 xor1 & v2,
             );
             set(
                 &mut trace,
-                Column::Output.offset() + w * 8 + b,
+                step(StepColumn::Output) + w * 8 + b,
                 95,
                 xor1 ^ v2,
             );
@@ -311,13 +294,14 @@ fn a_tail_block_cannot_consume_a_call() {
         unreal(&mut trace, row);
     }
     // Row 0's message selectors are round 0's, row 64's round 8's.
-    let m0 = Column::M0.offset();
-    let m1 = Column::M1.offset();
+    let m0 = step(StepColumn::M);
+    let m1 = m0 + 8;
+    let slot_sum = |column| Column::Helpers(column).offset();
     for b in 0..8 {
         let mx = get(&trace, m0 + b, 0);
         let my = get(&trace, m1 + b, 0);
-        set(&mut trace, Column::MxSlotSum.offset() + b, 0, mx);
-        set(&mut trace, Column::MySlotSum.offset() + b, 0, my);
+        set(&mut trace, slot_sum(HelperColumn::MxSlotSum) + b, 0, mx);
+        set(&mut trace, slot_sum(HelperColumn::MySlotSum) + b, 0, my);
     }
     assert_chip(&Blake2bChip, &trace);
 }
@@ -332,13 +316,14 @@ fn is_real_two_is_refused() {
     }
     for row in 0..96 {
         for column in [
-            Column::IsReal,
-            Column::GateH,
-            Column::InitGateH,
-            Column::OutputGateH,
+            GateColumn::IsReal,
+            GateColumn::GateH,
+            GateColumn::InitGateH,
+            GateColumn::OutputGateH,
         ] {
-            let v = get(&trace, column.offset(), row);
-            set(&mut trace, column.offset(), row, v * 2);
+            let column = Column::Gates(column).offset();
+            let v = get(&trace, column, row);
+            set(&mut trace, column, row, v * 2);
         }
     }
     assert_chip(&Blake2bChip, &trace);
@@ -414,8 +399,8 @@ fn the_increment_is_pinned_on_the_writing_row() {
     set(&mut trace, Column::HPtrInc.offset(), 95, 0x12);
     for i in 16..64 {
         assert_eq!(get(&trace, Column::HAddrCarry.offset() + i, 95), 1);
-        assert_eq!(get(&trace, Column::HAddrB1.offset() + i, 95), 0x11);
-        set(&mut trace, Column::HAddrB1.offset() + i, 95, 0x12);
+        assert_eq!(get(&trace, h_addr_limb(0) + i, 95), 0x11);
+        set(&mut trace, h_addr_limb(0) + i, 95, 0x12);
     }
     assert_chip(&Blake2bChip, &trace);
 }

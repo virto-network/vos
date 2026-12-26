@@ -49,7 +49,7 @@ use vos_pvm_poseidon2::{
     apply_external_round_matrix, apply_internal_round_matrix,
 };
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::{Columns, NoColumn};
 use crate::framework::{BuiltInComponent, Logup};
 use crate::lookups::{
     MemoryAccessLookupElements, Poseidon2CallLookupElements, Range256LookupElements,
@@ -71,63 +71,44 @@ const RANGE_CHECKS: usize = 2 * INPUT_BYTES / 4 + OUTPUT_BYTES + OUTPUT_BYTES / 
 /// `3·255 + 127`: a word's bytes' sum exactly when the word is p.
 const P_BYTE_SUM: u32 = 3 * 255 + 127;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// The call's timestamp, 8 LE limbs.
-    #[size = 8]
-    Ts,
+    pub ts: [F; 8],
     /// φ7, the input's address, 4 LE limbs.
-    #[size = 4]
-    InPtr,
+    pub in_ptr: [F; 4],
     /// φ8, the output's address, 4 LE limbs.
-    #[size = 4]
-    OutPtr,
+    pub out_ptr: [F; 4],
     /// The input's bytes.
-    #[size = 64]
-    Input,
+    pub input: [F; 64],
     /// The output's bytes.
-    #[size = 32]
-    Output,
+    pub output: [F; 32],
     /// Each S-box's `a = y²` and `out = a²·y`, in the permutation's order:
     /// the first half of the S-boxes' columns, then the second.
-    #[size = 142]
-    SboxLow,
-    #[size = 142]
-    SboxHigh,
+    pub sbox_low: [F; 142],
+    pub sbox_high: [F; 142],
     /// The carry out of limb 0 of `φ7 + i`.
-    #[size = 64]
-    InCarry,
+    pub in_carry: [F; 64],
     /// The carry out of limb 0 of `φ8 + j`.
-    #[size = 32]
-    OutCarry,
+    pub out_carry: [F; 32],
     /// Limbs 0..3 of `(φ7 >> 8) + 1`.
-    #[size = 3]
-    InInc,
+    pub in_inc: [F; 3],
     /// The carries out of that increment's limbs 0 and 1.
-    #[size = 2]
-    InIncCarry,
+    pub in_inc_carry: [F; 2],
     /// Limbs 0..3 of `(φ8 >> 8) + 1`.
-    #[size = 3]
-    OutInc,
+    pub out_inc: [F; 3],
     /// The carries out of that increment's limbs 0 and 1.
-    #[size = 2]
-    OutIncCarry,
+    pub out_inc_carry: [F; 2],
     /// Each input word's `1 / (bytes' sum − P_BYTE_SUM)`.
-    #[size = 16]
-    InputNotP,
+    pub input_not_p: [F; 16],
     /// Each output word's `1 / (bytes' sum − P_BYTE_SUM)`.
-    #[size = 8]
-    OutputNotP,
+    pub output_not_p: [F; 8],
     /// 1 on a call's row, 0 on padding.
-    #[size = 1]
-    IsReal,
+    pub is_real: F,
 }
 
 const _: () = assert!(2 * SBOXES == 284);
-
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "p2call"]
-pub enum PreprocessedColumn {}
 
 /// `ptr + i` for `i < N` as byte limbs, over values of type `F`.
 struct Addresses<F, const N: usize> {
@@ -234,7 +215,7 @@ impl BuiltInComponent for Poseidon2Chip {
         singles: INPUT_BYTES + OUTPUT_BYTES,
         total: INPUT_BYTES + OUTPUT_BYTES + 1 + RANGE_CHECKS,
     };
-    type PreprocessedColumn = PreprocessedColumn;
+    type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
     type LookupElements = (
         Poseidon2CallLookupElements,
@@ -245,94 +226,79 @@ impl BuiltInComponent for Poseidon2Chip {
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
-        trace_eval: TraceEval<PreprocessedColumn, Column, E>,
+        trace_eval: TraceEval<NoColumn, Column, E>,
         (call, memory, range): &Self::LookupElements,
     ) {
-        let ts = crate::trace::trace_eval!(trace_eval, Column::Ts);
-        let in_ptr = crate::trace::trace_eval!(trace_eval, Column::InPtr);
-        let out_ptr = crate::trace::trace_eval!(trace_eval, Column::OutPtr);
-        let input = crate::trace::trace_eval!(trace_eval, Column::Input);
-        let output = crate::trace::trace_eval!(trace_eval, Column::Output);
-        let sboxes: Vec<E::F> = crate::trace::trace_eval!(trace_eval, Column::SboxLow)
-            .into_iter()
-            .chain(crate::trace::trace_eval!(trace_eval, Column::SboxHigh))
-            .collect();
-        let in_carry = crate::trace::trace_eval!(trace_eval, Column::InCarry);
-        let out_carry = crate::trace::trace_eval!(trace_eval, Column::OutCarry);
-        let in_inc = crate::trace::trace_eval!(trace_eval, Column::InInc);
-        let in_inc_carry = crate::trace::trace_eval!(trace_eval, Column::InIncCarry);
-        let out_inc = crate::trace::trace_eval!(trace_eval, Column::OutInc);
-        let out_inc_carry = crate::trace::trace_eval!(trace_eval, Column::OutIncCarry);
-        let input_not_p = crate::trace::trace_eval!(trace_eval, Column::InputNotP);
-        let output_not_p = crate::trace::trace_eval!(trace_eval, Column::OutputNotP);
-        let [is_real] = crate::trace::trace_eval!(trace_eval, Column::IsReal);
+        let row = trace_eval.row();
+        let sboxes = [row.sbox_low.as_slice(), &row.sbox_high].concat();
 
         let one = E::F::one();
         let constant = |value: u32| E::F::from(BaseField::from(value));
-        for bit in core::iter::once(&is_real)
-            .chain(&in_carry)
-            .chain(&out_carry)
-            .chain(&in_inc_carry)
-            .chain(&out_inc_carry)
+        for bit in core::iter::once(&row.is_real)
+            .chain(&row.in_carry)
+            .chain(&row.out_carry)
+            .chain(&row.in_inc_carry)
+            .chain(&row.out_inc_carry)
         {
             eval.add_constraint(bit.clone() * (bit.clone() - one.clone()));
         }
         // `(ptr >> 8) + 1`, exactly, on a call's row.
         for (ptr, inc, carry) in [
-            (&in_ptr, &in_inc, &in_inc_carry),
-            (&out_ptr, &out_inc, &out_inc_carry),
+            (&row.in_ptr, &row.in_inc, &row.in_inc_carry),
+            (&row.out_ptr, &row.out_inc, &row.out_inc_carry),
         ] {
             eval.add_constraint(
-                is_real.clone()
+                row.is_real.clone()
                     * (inc[0].clone() + constant(256) * carry[0].clone()
                         - ptr[1].clone()
                         - one.clone()),
             );
             eval.add_constraint(
-                is_real.clone()
+                row.is_real.clone()
                     * (inc[1].clone() + constant(256) * carry[1].clone()
                         - ptr[2].clone()
                         - carry[0].clone()),
             );
             eval.add_constraint(
-                is_real.clone() * (inc[2].clone() - ptr[3].clone() - carry[1].clone()),
+                row.is_real.clone() * (inc[2].clone() - ptr[3].clone() - carry[1].clone()),
             );
         }
 
         // The permutation of the input's words; its output's first eight
         // words are the output bytes', each canonical.
-        let words: [E::F; N_STATE] = from_fn(|j| word(&input[4 * j..4 * j + 4]));
+        let words: [E::F; N_STATE] = from_fn(|j| word(&row.input[4 * j..4 * j + 4]));
         let state = permutation(eval, words, &sboxes);
         for j in 0..OUTPUT_BYTES / 4 {
             eval.add_constraint(
-                is_real.clone() * (word(&output[4 * j..4 * j + 4]) - state[j].clone()),
+                row.is_real.clone() * (word(&row.output[4 * j..4 * j + 4]) - state[j].clone()),
             );
         }
-        for (bytes, not_p) in input
+        for (bytes, not_p) in row
+            .input
             .chunks_exact(4)
-            .zip(&input_not_p)
-            .chain(output.chunks_exact(4).zip(&output_not_p))
+            .zip(&row.input_not_p)
+            .chain(row.output.chunks_exact(4).zip(&row.output_not_p))
         {
             eval.add_constraint(
-                is_real.clone()
+                row.is_real.clone()
                     * ((byte_sum(bytes) - constant(P_BYTE_SUM)) * not_p.clone() - one.clone()),
             );
         }
 
         // The input's reads and the output's writes; the call; the bytes'
         // ranges.
-        let mut call_tuple: Vec<E::F> = ts.to_vec();
-        call_tuple.extend(in_ptr.iter().cloned());
-        call_tuple.extend(out_ptr.iter().cloned());
+        let mut call_tuple: Vec<E::F> = row.ts.to_vec();
+        call_tuple.extend(row.in_ptr.iter().cloned());
+        call_tuple.extend(row.out_ptr.iter().cloned());
         let reads = Addresses::<E::F, INPUT_BYTES> {
-            ptr: in_ptr,
-            carry: in_carry,
-            inc: in_inc,
+            ptr: row.in_ptr,
+            carry: row.in_carry,
+            inc: row.in_inc,
         };
         let writes = Addresses::<E::F, OUTPUT_BYTES> {
-            ptr: out_ptr,
-            carry: out_carry,
-            inc: out_inc,
+            ptr: row.out_ptr,
+            carry: row.out_carry,
+            inc: row.out_inc,
         };
         // The addresses' limbs are bytes by their carry identity
         // (`Addresses`, as BLAKE2b's), which the word ledger's group test by
@@ -340,36 +306,48 @@ impl BuiltInComponent for Poseidon2Chip {
         let access = |address: [E::F; 4], value: &E::F, is_write: bool| -> Vec<E::F> {
             let mut tuple = address.to_vec();
             tuple.push(value.clone());
-            tuple.extend(ts.iter().cloned());
+            tuple.extend(row.ts.iter().cloned());
             tuple.push(if is_write { E::F::one() } else { E::F::zero() });
             tuple.push(E::F::zero());
             tuple
         };
-        for (i, byte) in input.iter().enumerate() {
+        for (i, byte) in row.input.iter().enumerate() {
             let tuple = access(reads.address(i), byte, false);
-            eval.add_to_relation(RelationEntry::new(memory, is_real.clone().into(), &tuple));
+            eval.add_to_relation(RelationEntry::new(
+                memory,
+                row.is_real.clone().into(),
+                &tuple,
+            ));
         }
-        for (j, byte) in output.iter().enumerate() {
+        for (j, byte) in row.output.iter().enumerate() {
             let tuple = access(writes.address(j), byte, true);
-            eval.add_to_relation(RelationEntry::new(memory, is_real.clone().into(), &tuple));
+            eval.add_to_relation(RelationEntry::new(
+                memory,
+                row.is_real.clone().into(),
+                &tuple,
+            ));
         }
         eval.add_to_relation(RelationEntry::new(
             call,
-            (-is_real.clone()).into(),
+            (-row.is_real.clone()).into(),
             &call_tuple,
         ));
         for (from_output, byte, plus_128) in range_checks() {
             let byte = if from_output {
-                &output[byte]
+                &row.output[byte]
             } else {
-                &input[byte]
+                &row.input[byte]
             };
             let value = if plus_128 {
                 byte.clone() + constant(128)
             } else {
                 byte.clone()
             };
-            eval.add_to_relation(RelationEntry::new(range, is_real.clone().into(), &[value]));
+            eval.add_to_relation(RelationEntry::new(
+                range,
+                row.is_real.clone().into(),
+                &[value],
+            ));
         }
     }
 }

@@ -6,14 +6,18 @@ use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use super::{Lookups, Row};
+use super::{Lookups, NextRow, Row};
 use crate::chips::cpu::tuples::BLAKE2B_CALL_REGS;
 use crate::core::step::WORD_SIZE;
 
 /// Host-call continuation: an acknowledged call selects exactly one of the
 /// precompile relations, BLAKE2b's (dispatch 100), the witness input's
 /// (101) or Poseidon2's (102).
-pub(in crate::chips::cpu) fn host_call_continuation<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
+pub(in crate::chips::cpu) fn host_call_continuation<E: EvalAtRow>(
+    eval: &mut E,
+    row: &Row<E::F>,
+    next: &NextRow<E::F>,
+) {
     let f256 = E::F::from(BaseField::from(256u32));
     // ── Host-call continuation ──
     //
@@ -22,18 +26,15 @@ pub(in crate::chips::cpu) fn host_call_continuation<E: EvalAtRow>(eval: &mut E, 
     // either remains at its cause PC and terminates the trace, or carries
     // an explicit acknowledgment and advances sequentially.
     {
-        let soft_host = row.is_exit[0].clone()
-            - row.is_trap[0].clone()
-            - row.is_jump_ind[0].clone()
-            - row.is_load_imm_jump_ind[0].clone();
+        let soft_host = row.is_exit.clone()
+            - row.is_trap.clone()
+            - row.is_jump_ind.clone()
+            - row.is_load_imm_jump_ind.clone();
 
         eval.add_constraint(
-            row.host_call_acknowledged[0].clone()
-                * (E::F::one() - row.host_call_acknowledged[0].clone()),
+            row.host_call_acknowledged.clone() * (E::F::one() - row.host_call_acknowledged.clone()),
         );
-        eval.add_constraint(
-            row.host_call_acknowledged[0].clone() * (E::F::one() - soft_host.clone()),
-        );
+        eval.add_constraint(row.host_call_acknowledged.clone() * (E::F::one() - soft_host.clone()));
 
         // ProgramMemory commits the exact cryptographic dispatch ID, which
         // is non-zero only for an ECALLI identifier the proof runtime
@@ -41,21 +42,19 @@ pub(in crate::chips::cpu) fn host_call_continuation<E: EvalAtRow>(eval: &mut E, 
         // relation, and its weighted selector must equal that
         // authenticated ID, so only a supported call can be acknowledged.
         // A call that is not acknowledged selects no relation.
-        let precompile_selector_sum = row.is_blake_ecall[0].clone()
-            + row.is_witness_ecall[0].clone()
-            + row.is_p2_ecall[0].clone();
-        eval.add_constraint(precompile_selector_sum - row.host_call_acknowledged[0].clone());
-        let selected_dispatch = row.is_blake_ecall[0].clone() * E::F::from(BaseField::from(100u32))
-            + row.is_witness_ecall[0].clone() * E::F::from(BaseField::from(101u32))
-            + row.is_p2_ecall[0].clone() * E::F::from(BaseField::from(102u32));
+        let precompile_selector_sum =
+            row.is_blake_ecall.clone() + row.is_witness_ecall.clone() + row.is_p2_ecall.clone();
+        eval.add_constraint(precompile_selector_sum - row.host_call_acknowledged.clone());
+        let selected_dispatch = row.is_blake_ecall.clone() * E::F::from(BaseField::from(100u32))
+            + row.is_witness_ecall.clone() * E::F::from(BaseField::from(101u32))
+            + row.is_p2_ecall.clone() * E::F::from(BaseField::from(102u32));
         eval.add_constraint(
             selected_dispatch
-                - row.host_call_acknowledged[0].clone()
-                    * row.host_call_precompile_dispatch[0].clone(),
+                - row.host_call_acknowledged.clone() * row.host_call_precompile_dispatch.clone(),
         );
 
         let seq_pc = [
-            row.pc[0].clone() + E::F::one() + row.skip_len[0].clone()
+            row.pc[0].clone() + E::F::one() + row.skip_len.clone()
                 - row.pc_carry[0].clone() * f256.clone(),
             row.pc[1].clone() + row.pc_carry[0].clone() - row.pc_carry[1].clone() * f256.clone(),
             row.pc[2].clone() + row.pc_carry[1].clone() - row.pc_carry[2].clone() * f256.clone(),
@@ -64,8 +63,7 @@ pub(in crate::chips::cpu) fn host_call_continuation<E: EvalAtRow>(eval: &mut E, 
         for i in 0..4 {
             eval.add_constraint(
                 soft_host.clone() * (row.next_pc[i].clone() - row.pc[i].clone())
-                    - row.host_call_acknowledged[0].clone()
-                        * (seq_pc[i].clone() - row.pc[i].clone()),
+                    - row.host_call_acknowledged.clone() * (seq_pc[i].clone() - row.pc[i].clone()),
             );
         }
 
@@ -81,8 +79,8 @@ pub(in crate::chips::cpu) fn host_call_continuation<E: EvalAtRow>(eval: &mut E, 
         // host's policy tells a pending call from the panic, and a
         // kernel's proof is read only to its halt.
         eval.add_constraint(
-            (soft_host - row.host_call_acknowledged[0].clone())
-                * (E::F::one() - row.is_padding_next[0].clone()),
+            (soft_host - row.host_call_acknowledged.clone())
+                * (E::F::one() - next.is_padding.clone()),
         );
     }
 }
@@ -111,7 +109,7 @@ pub(in crate::chips::cpu) fn blake2b_call<E: EvalAtRow>(
             tuple.push(E::F::from(BaseField::from(0u32))); // is_write = 0 (read)
             eval.add_to_relation(RelationEntry::new(
                 reg_lookup,
-                row.is_blake_ecall[0].clone().into(),
+                row.is_blake_ecall.clone().into(),
                 &tuple,
             ));
         }
@@ -124,11 +122,11 @@ pub(in crate::chips::cpu) fn blake2b_call<E: EvalAtRow>(
             .flag
             .iter()
             .fold(E::F::zero(), |sum, byte| sum + byte.clone());
-        eval.add_constraint(row.real_not_flag_bool_h[0].clone() * flag_sum);
+        eval.add_constraint(row.real_not_flag_bool_h.clone() * flag_sum);
         // If FlagBool = 1, then Flag · FlagInv = 1 — body lifted into
         // FlagTimesInvH so the gate × body is deg 2.
         eval.add_constraint(
-            row.real_flag_bool_h[0].clone() * (row.flag_times_inv_h[0].clone() - E::F::one()),
+            row.real_flag_bool_h.clone() * (row.flag_times_inv_h.clone() - E::F::one()),
         );
     }
 
@@ -144,13 +142,13 @@ pub(in crate::chips::cpu) fn blake2b_call<E: EvalAtRow>(
         for i in 0..WORD_SIZE {
             tuple.push(row.t_low[i].clone());
         }
-        tuple.push(row.flag_bool[0].clone());
+        tuple.push(row.flag_bool.clone());
         for i in 0..WORD_SIZE {
             tuple.push(row.timestamp[i].clone());
         }
         eval.add_to_relation(RelationEntry::new(
             blake2b_call_lookup,
-            row.is_blake_ecall[0].clone().into(),
+            row.is_blake_ecall.clone().into(),
             &tuple,
         ));
 
@@ -158,8 +156,8 @@ pub(in crate::chips::cpu) fn blake2b_call<E: EvalAtRow>(
         // φ7 or φ8 is past 2^32, and the call tuple carries their low
         // four bytes only.
         for i in 4..WORD_SIZE {
-            eval.add_constraint(row.is_blake_ecall[0].clone() * row.h_ptr[i].clone());
-            eval.add_constraint(row.is_blake_ecall[0].clone() * row.m_ptr[i].clone());
+            eval.add_constraint(row.is_blake_ecall.clone() * row.h_ptr[i].clone());
+            eval.add_constraint(row.is_blake_ecall.clone() * row.m_ptr[i].clone());
         }
 
         // FlagBool and IsBlakeEcall are boolean on every row
@@ -195,7 +193,7 @@ pub(in crate::chips::cpu) fn witness_input_reads<E: EvalAtRow>(
             tuple.push(E::F::from(BaseField::from(0u32))); // is_write = 0 (read)
             eval.add_to_relation(RelationEntry::new(
                 reg_lookup,
-                row.is_witness_ecall[0].clone().into(),
+                row.is_witness_ecall.clone().into(),
                 &tuple,
             ));
         }
@@ -230,38 +228,36 @@ pub(in crate::chips::cpu) fn witness_input<E: EvalAtRow>(
         // The count is φ7's write, and below 2^24, so it is its own
         // field value.
         eval.add_constraint(
-            row.is_witness_ecall[0].clone() * (E::F::one() - row.result_is_reg[0].clone()),
+            row.is_witness_ecall.clone() * (E::F::one() - row.result_is_reg.clone()),
         );
         eval.add_constraint(
-            row.is_witness_ecall[0].clone()
-                * (row.result_reg_idx[0].clone() - E::F::from(BaseField::from(7u32))),
+            row.is_witness_ecall.clone()
+                * (row.result_reg_idx.clone() - E::F::from(BaseField::from(7u32))),
         );
         for byte in &row.result[3..WORD_SIZE] {
-            eval.add_constraint(row.is_witness_ecall[0].clone() * byte.clone());
+            eval.add_constraint(row.is_witness_ecall.clone() * byte.clone());
         }
         // A call that writes bytes writes them below 2^32; one that
         // writes none may name any destination, as the live call does.
         for byte in &row.h_ptr[4..WORD_SIZE] {
-            eval.add_constraint(row.witness_non_empty[0].clone() * byte.clone());
+            eval.add_constraint(row.witness_non_empty.clone() * byte.clone());
         }
         // WitnessNonEmpty: a witness row's count is non-zero exactly
         // when it is set.
         eval.add_constraint(
-            row.witness_non_empty[0].clone() * (E::F::one() - row.witness_non_empty[0].clone()),
+            row.witness_non_empty.clone() * (E::F::one() - row.witness_non_empty.clone()),
         );
         eval.add_constraint(
-            row.witness_non_empty[0].clone() * (E::F::one() - row.is_witness_ecall[0].clone()),
+            row.witness_non_empty.clone() * (E::F::one() - row.is_witness_ecall.clone()),
         );
         eval.add_constraint(
-            (row.is_witness_ecall[0].clone() - row.witness_non_empty[0].clone()) * count.clone(),
+            (row.is_witness_ecall.clone() - row.witness_non_empty.clone()) * count.clone(),
         );
         eval.add_constraint(
-            row.witness_count_times_inv_h[0].clone()
-                - count.clone() * row.witness_count_inv[0].clone(),
+            row.witness_count_times_inv_h.clone() - count.clone() * row.witness_count_inv.clone(),
         );
         eval.add_constraint(
-            row.witness_non_empty[0].clone()
-                * (row.witness_count_times_inv_h[0].clone() - E::F::one()),
+            row.witness_non_empty.clone() * (row.witness_count_times_inv_h.clone() - E::F::one()),
         );
 
         // count ≤ capacity: CompareChip proves capacity < count false.
@@ -272,7 +268,7 @@ pub(in crate::chips::cpu) fn witness_input<E: EvalAtRow>(
         for _ in 0..2 {
             eval.add_to_relation(RelationEntry::new(
                 compare_lookup,
-                row.is_witness_ecall[0].clone().into(),
+                row.is_witness_ecall.clone().into(),
                 &compare,
             ));
         }
@@ -284,7 +280,7 @@ pub(in crate::chips::cpu) fn witness_input<E: EvalAtRow>(
         for _ in 0..2 {
             eval.add_to_relation(RelationEntry::new(
                 witness_call_lookup,
-                row.witness_non_empty[0].clone().into(),
+                row.witness_non_empty.clone().into(),
                 &call,
             ));
         }
@@ -299,7 +295,7 @@ pub(in crate::chips::cpu) fn poseidon2_call<E: EvalAtRow>(
     row: &Row<E::F>,
     lookups: &Lookups,
 ) {
-    let is_p2 = row.is_p2_ecall[0].clone();
+    let is_p2 = row.is_p2_ecall.clone();
     eval.add_constraint(is_p2.clone() * (E::F::one() - is_p2.clone()));
     for i in 4..WORD_SIZE {
         eval.add_constraint(is_p2.clone() * row.h_ptr[i].clone());

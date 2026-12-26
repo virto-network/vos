@@ -24,7 +24,7 @@ use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::Blake2bBoundaryChip;
 use vos_pvm_prover::chips::Blake2bCall;
-use vos_pvm_prover::chips::blake2b::BoundaryColumn;
+use vos_pvm_prover::chips::blake2b::{BoundaryColumn, GateColumn};
 use vos_pvm_prover::harness::MachineProverComponent;
 
 use crate::forge::*;
@@ -53,8 +53,8 @@ fn boundary_isreal_anchor_rejects_lit_only_at_row95() {
     let chip = Blake2bBoundaryChip;
     let mut trace = chip.generate_component_trace(&mut side_note);
 
-    let is_real = BoundaryColumn::IsReal.offset();
-    let output_gate_h = BoundaryColumn::OutputGateH.offset();
+    let is_real = BoundaryColumn::Gates(GateColumn::IsReal).offset();
+    let output_gate_h = BoundaryColumn::Gates(GateColumn::OutputGateH).offset();
 
     // Control: the honest trace satisfies every constraint.
     check_chip(&chip, &trace).expect("honest Blake2bBoundary trace must satisfy all constraints");

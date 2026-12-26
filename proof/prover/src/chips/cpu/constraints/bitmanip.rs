@@ -13,10 +13,8 @@ pub(in crate::chips::cpu) fn msb_helpers<E: EvalAtRow>(eval: &mut E, row: &Row<E
         // sign_ext_bit boolean enforced unconditionally.  Trace fills 0
         // on non-sign-ext rows so 0·(1-0)=0 holds; a gated
         // `is_sign_ext · bool_h = 0` form would be redundant.
-        eval.add_constraint(
-            row.sign_ext_bit[0].clone() * (E::F::one() - row.sign_ext_bit[0].clone()),
-        );
-        // PartNZMsbTimesIndH[i] = PartialNZMsb[i+1] · ByteIndicator[i] for i ∈ 0..7.
+        eval.add_constraint(row.sign_ext_bit.clone() * (E::F::one() - row.sign_ext_bit.clone()));
+        // PartNzMsbTimesIndH[i] = PartialNZMsb[i+1] · ByteIndicator[i] for i ∈ 0..7.
         for i in 0..7 {
             eval.add_constraint(
                 row.part_nz_msb_times_ind_h[i].clone()
@@ -24,7 +22,7 @@ pub(in crate::chips::cpu) fn msb_helpers<E: EvalAtRow>(eval: &mut E, row: &Row<E
                         * row.val_d_byte_indicator_h[i].clone(),
             );
         }
-        // PartNZMsbLoTimesIndH[i] = PartialNZMsbLo[i+1] · ByteIndicator[i] for i ∈ 0..3.
+        // PartNzMsbLoTimesIndH[i] = PartialNZMsbLo[i+1] · ByteIndicator[i] for i ∈ 0..3.
         for i in 0..3 {
             eval.add_constraint(
                 row.part_nz_msb_lo_times_ind_h[i].clone()
@@ -39,25 +37,21 @@ pub(in crate::chips::cpu) fn msb_helpers<E: EvalAtRow>(eval: &mut E, row: &Row<E
 pub(in crate::chips::cpu) fn byte_ops<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
     for i in 0..WORD_SIZE {
         eval.add_constraint(
-            row.is_reverse_bytes[0].clone()
+            row.is_reverse_bytes.clone()
                 * (row.result[i].clone() - row.val_d[WORD_SIZE - 1 - i].clone()),
         );
     }
 
-    eval.add_constraint(
-        row.is_zero_ext16[0].clone() * (row.result[0].clone() - row.val_d[0].clone()),
-    );
-    eval.add_constraint(
-        row.is_zero_ext16[0].clone() * (row.result[1].clone() - row.val_d[1].clone()),
-    );
+    eval.add_constraint(row.is_zero_ext16.clone() * (row.result[0].clone() - row.val_d[0].clone()));
+    eval.add_constraint(row.is_zero_ext16.clone() * (row.result[1].clone() - row.val_d[1].clone()));
     for i in 2..WORD_SIZE {
-        eval.add_constraint(row.is_zero_ext16[0].clone() * row.result[i].clone());
+        eval.add_constraint(row.is_zero_ext16.clone() * row.result[i].clone());
     }
 
     // BITMANIP — SIGN_EXTEND_8 / SIGN_EXTEND_16  (ground constraints only;
     // the sign-bit-pinning AND lookups are `sign_extend_nibbles`, emitted
     // last, before finalize_logup).
-    let is_sign_ext = row.is_sign_ext8[0].clone() + row.is_sign_ext16[0].clone();
+    let is_sign_ext = row.is_sign_ext8.clone() + row.is_sign_ext16.clone();
     let ff_se: E::F = E::F::from(BaseField::from(255));
 
     // SignExtBit ∈ {0, 1} is enforced unconditionally above.  An
@@ -67,21 +61,19 @@ pub(in crate::chips::cpu) fn byte_ops<E: EvalAtRow>(eval: &mut E, row: &Row<E::F
     // SE8 + SE16 both copy byte 0.
     eval.add_constraint(is_sign_ext.clone() * (row.result[0].clone() - row.val_d[0].clone()));
     // SE16 also copies byte 1.
-    eval.add_constraint(
-        row.is_sign_ext16[0].clone() * (row.result[1].clone() - row.val_d[1].clone()),
-    );
+    eval.add_constraint(row.is_sign_ext16.clone() * (row.result[1].clone() - row.val_d[1].clone()));
     // SE8: bytes 1..8 = 0xFF · sign_bit.
     for i in 1..WORD_SIZE {
         eval.add_constraint(
-            row.is_sign_ext8[0].clone()
-                * (row.result[i].clone() - ff_se.clone() * row.sign_ext_bit[0].clone()),
+            row.is_sign_ext8.clone()
+                * (row.result[i].clone() - ff_se.clone() * row.sign_ext_bit.clone()),
         );
     }
     // SE16: bytes 2..8 = 0xFF · sign_bit.
     for i in 2..WORD_SIZE {
         eval.add_constraint(
-            row.is_sign_ext16[0].clone()
-                * (row.result[i].clone() - ff_se.clone() * row.sign_ext_bit[0].clone()),
+            row.is_sign_ext16.clone()
+                * (row.result[i].clone() - ff_se.clone() * row.sign_ext_bit.clone()),
         );
     }
 }
@@ -108,12 +100,12 @@ pub(in crate::chips::cpu) fn count_set_bits<E: EvalAtRow>(eval: &mut E, row: &Ro
     // result[0] - that_sum = 0, gated on is_count_set_bits.
     // Route `is_64bit · sum_hi4` through Is64bitPopcountHiH.
     eval.add_constraint(
-        row.is_count_set_bits[0].clone()
-            * (row.result[0].clone() - sum_lo4 - row.is64bit_popcount_hi_h[0].clone()),
+        row.is_count_set_bits.clone()
+            * (row.result[0].clone() - sum_lo4 - row.is64bit_popcount_hi_h.clone()),
     );
     // High bytes of result are zero on CSB rows (popcount ≤ 64 fits in result[0]).
     for i in 1..WORD_SIZE {
-        eval.add_constraint(row.is_count_set_bits[0].clone() * row.result[i].clone());
+        eval.add_constraint(row.is_count_set_bits.clone() * row.result[i].clone());
     }
 }
 
@@ -122,15 +114,15 @@ pub(in crate::chips::cpu) fn leading_trailing_zeros_helpers<E: EvalAtRow>(
     eval: &mut E,
     row: &Row<E::F>,
 ) {
-    let is_real = E::F::one() - row.is_padding[0].clone();
-    let is_64bit = E::F::one() - row.is32_bit[0].clone();
+    let is_real = E::F::one() - row.is_padding.clone();
+    let is_64bit = E::F::one() - row.is32_bit.clone();
     // BITMANIP LeadingZeroBits / TrailingZeroBits 32 / 64.
     //
     // Per-byte LZ/TZ are bound via a separate (byte, lz, tz) lookup
     // (BitcountChip, 256-row preprocessed table).  The result formula
-    // uses `ValDPartialNZ` (LSB-direction prefix-OR) for TZ, and
-    // `ValDPartialNZMsb[8]` (MSB-direction prefix-OR) plus
-    // `ValDPartialNZMsbLo[4]` (MSB over low-4-bytes only) for LZ.  All
+    // uses `ValDPartialNz` (LSB-direction prefix-OR) for TZ, and
+    // `ValDPartialNzMsb[8]` (MSB-direction prefix-OR) plus
+    // `ValDPartialNzMsbLo[4]` (MSB over low-4-bytes only) for LZ.  All
     // three chains piggyback on `ValDByteInv` to compute byte
     // indicators.
     //
@@ -154,9 +146,9 @@ pub(in crate::chips::cpu) fn leading_trailing_zeros_helpers<E: EvalAtRow>(
     //                       + LzByte[i])
     //                     + (1 − partial_msb_lo[0]) · 32
 
-    // ── ValDPartialNZMsb[8] recurrence ──
+    // ── ValDPartialNzMsb[8] recurrence ──
     // PartialNZMsb[7] = ByteIndicator[7]; for i < 7, OR-recurrence
-    // routed through PartNZMsbTimesIndH[i] body helper.
+    // routed through PartNzMsbTimesIndH[i] body helper.
     eval.add_constraint(
         is_real.clone()
             * (row.val_d_partial_nz_msb[7].clone() - row.val_d_byte_indicator_h[7].clone()),
@@ -173,7 +165,7 @@ pub(in crate::chips::cpu) fn leading_trailing_zeros_helpers<E: EvalAtRow>(
         );
     }
 
-    // ── ValDPartialNZMsbLo[4] recurrence ──
+    // ── ValDPartialNzMsbLo[4] recurrence ──
     eval.add_constraint(
         is_real.clone()
             * (row.val_d_partial_nz_msb_lo[3].clone() - row.val_d_byte_indicator_h[3].clone()),
@@ -209,8 +201,8 @@ pub(in crate::chips::cpu) fn leading_trailing_zeros_helpers<E: EvalAtRow>(
                 tz_hi4_expr += term;
             }
         }
-        eval.add_constraint(row.tz_lo4_h[0].clone() - tz_lo4_expr);
-        eval.add_constraint(row.tz_hi4_h[0].clone() - tz_hi4_expr);
+        eval.add_constraint(row.tz_lo4_h.clone() - tz_lo4_expr);
+        eval.add_constraint(row.tz_hi4_h.clone() - tz_hi4_expr);
         // Lz64H = sum_{i<8} (PartialNZMsb[i] - PartialNZMsb[i+1]) · (8(7-i) + LzByte[i]).
         let mut lz64_expr = E::F::zero();
         for i in 0..WORD_SIZE {
@@ -224,7 +216,7 @@ pub(in crate::chips::cpu) fn leading_trailing_zeros_helpers<E: EvalAtRow>(
             lz64_expr += is_first_nz_msb
                 * (E::F::from(BaseField::from(pos_weight)) + row.bit_op_lz_byte[i].clone());
         }
-        eval.add_constraint(row.lz64_h[0].clone() - lz64_expr);
+        eval.add_constraint(row.lz64_h.clone() - lz64_expr);
         // Lz32H = sum_{i<4} (PartialNZMsbLo[i] - PartialNZMsbLo[i+1]) · (8(3-i) + LzByte[i]).
         let mut lz32_expr = E::F::zero();
         for i in 0..4 {
@@ -238,16 +230,12 @@ pub(in crate::chips::cpu) fn leading_trailing_zeros_helpers<E: EvalAtRow>(
             lz32_expr += is_first_nz_msb_lo
                 * (E::F::from(BaseField::from(pos_weight)) + row.bit_op_lz_byte[i].clone());
         }
-        eval.add_constraint(row.lz32_h[0].clone() - lz32_expr);
+        eval.add_constraint(row.lz32_h.clone() - lz32_expr);
         // Is{Tzb,Lzb}{64,32}H selectors.
-        eval.add_constraint(row.is_tzb64_h[0].clone() - row.is_tzb[0].clone() * is_64bit.clone());
-        eval.add_constraint(
-            row.is_tzb32_h[0].clone() - row.is_tzb[0].clone() * row.is32_bit[0].clone(),
-        );
-        eval.add_constraint(row.is_lzb64_h[0].clone() - row.is_lzb[0].clone() * is_64bit.clone());
-        eval.add_constraint(
-            row.is_lzb32_h[0].clone() - row.is_lzb[0].clone() * row.is32_bit[0].clone(),
-        );
+        eval.add_constraint(row.is_tzb64_h.clone() - row.is_tzb.clone() * is_64bit.clone());
+        eval.add_constraint(row.is_tzb32_h.clone() - row.is_tzb.clone() * row.is32_bit.clone());
+        eval.add_constraint(row.is_lzb64_h.clone() - row.is_lzb.clone() * is_64bit.clone());
+        eval.add_constraint(row.is_lzb32_h.clone() - row.is_lzb.clone() * row.is32_bit.clone());
     }
 }
 
@@ -263,9 +251,9 @@ pub(in crate::chips::cpu) fn leading_trailing_zeros<E: EvalAtRow>(eval: &mut E, 
     let tz_default_32_lin =
         E::F::from(BaseField::from(32u32)) * (E::F::one() - row.val_d_partial_nz[3].clone());
     eval.add_constraint(
-        row.is_tzb[0].clone() * (row.result[0].clone() - row.tz_lo4_h[0].clone())
-            - row.is_tzb64_h[0].clone() * (row.tz_hi4_h[0].clone() + tz_default_64_lin)
-            - row.is_tzb32_h[0].clone() * tz_default_32_lin,
+        row.is_tzb.clone() * (row.result[0].clone() - row.tz_lo4_h.clone())
+            - row.is_tzb64_h.clone() * (row.tz_hi4_h.clone() + tz_default_64_lin)
+            - row.is_tzb32_h.clone() * tz_default_32_lin,
     );
     // Main LZ constraint flattened similarly.
     let lz_default_64_lin =
@@ -273,16 +261,14 @@ pub(in crate::chips::cpu) fn leading_trailing_zeros<E: EvalAtRow>(eval: &mut E, 
     let lz_default_32_lin =
         E::F::from(BaseField::from(32u32)) * (E::F::one() - row.val_d_partial_nz_msb_lo[0].clone());
     eval.add_constraint(
-        row.is_lzb[0].clone() * row.result[0].clone()
-            - row.is_lzb64_h[0].clone() * (row.lz64_h[0].clone() + lz_default_64_lin)
-            - row.is_lzb32_h[0].clone() * (row.lz32_h[0].clone() + lz_default_32_lin),
+        row.is_lzb.clone() * row.result[0].clone()
+            - row.is_lzb64_h.clone() * (row.lz64_h.clone() + lz_default_64_lin)
+            - row.is_lzb32_h.clone() * (row.lz32_h.clone() + lz_default_32_lin),
     );
 
     // High bytes of result are zero on LZ/TZ rows.
     for i in 1..WORD_SIZE {
-        eval.add_constraint(
-            (row.is_lzb[0].clone() + row.is_tzb[0].clone()) * row.result[i].clone(),
-        );
+        eval.add_constraint((row.is_lzb.clone() + row.is_tzb.clone()) * row.result[i].clone());
     }
 }
 
@@ -312,35 +298,35 @@ pub(in crate::chips::cpu) fn sign_extend_nibbles<E: EvalAtRow>(
         // (2a)
         eval.add_to_relation(RelationEntry::new(
             bitwise_and_lookup,
-            row.is_sign_ext8[0].clone().into(),
+            row.is_sign_ext8.clone().into(),
             &[
-                row.sign_ext_src_hi_nib[0].clone(),
+                row.sign_ext_src_hi_nib.clone(),
                 eight_se.clone(),
-                row.sign_ext_bit[0].clone() * eight_se.clone(),
+                row.sign_ext_bit.clone() * eight_se.clone(),
             ],
         ));
         // (2b)
         eval.add_to_relation(RelationEntry::new(
             bitwise_and_lookup,
-            row.is_sign_ext16[0].clone().into(),
+            row.is_sign_ext16.clone().into(),
             &[
-                row.sign_ext_src_hi_nib[0].clone(),
+                row.sign_ext_src_hi_nib.clone(),
                 eight_se.clone(),
-                row.sign_ext_bit[0].clone() * eight_se,
+                row.sign_ext_bit.clone() * eight_se,
             ],
         ));
         // (3a)
-        let lo_8 = row.val_d[0].clone() - row.sign_ext_src_hi_nib[0].clone() * sixteen_se.clone();
+        let lo_8 = row.val_d[0].clone() - row.sign_ext_src_hi_nib.clone() * sixteen_se.clone();
         eval.add_to_relation(RelationEntry::new(
             bitwise_and_lookup,
-            row.is_sign_ext8[0].clone().into(),
+            row.is_sign_ext8.clone().into(),
             &[lo_8.clone(), fifteen_se.clone(), lo_8],
         ));
         // (3b)
-        let lo_16 = row.val_d[1].clone() - row.sign_ext_src_hi_nib[0].clone() * sixteen_se;
+        let lo_16 = row.val_d[1].clone() - row.sign_ext_src_hi_nib.clone() * sixteen_se;
         eval.add_to_relation(RelationEntry::new(
             bitwise_and_lookup,
-            row.is_sign_ext16[0].clone().into(),
+            row.is_sign_ext16.clone().into(),
             &[lo_16.clone(), fifteen_se, lo_16],
         ));
     }

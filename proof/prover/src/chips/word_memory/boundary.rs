@@ -29,7 +29,7 @@ use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::device::{WORD_BYTES, region};
 use crate::framework::{BuiltInComponent, Logup};
 use crate::lookups::{DataWordLookupElements, MemoryWordLookupElements};
@@ -47,49 +47,38 @@ const PAGE_BITS: usize = 20;
 /// The address bits below a page's.
 const OFFSET_BITS: usize = 12;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// The word's address bits 3..32, least significant first.
-    #[size = 29]
-    AddressBits,
+    pub address_bits: [F; 29],
     /// The bytes its first touch reads.
-    #[size = 8]
-    Initial,
+    pub initial: [F; 8],
     /// The bytes it holds at the halt.
-    #[size = 8]
-    Last,
+    pub last: [F; 8],
     /// The closing read's timestamp, 8 LE limbs.
-    #[size = 8]
-    ClosingTs,
+    pub closing_ts: [F; 8],
     /// 1 on a word's row, 0 on padding.
-    #[size = 1]
-    IsReal,
+    pub is_real: F,
     /// 1 on the region the address lies in: exactly one on a real row.
-    #[size = 5]
-    RegionSelect,
+    pub region_select: [F; 5],
     /// The selected region's first page.
-    #[size = 1]
-    RegionFirstH,
+    pub region_first_h: F,
     /// The selected region's end page.
-    #[size = 1]
-    RegionEndH,
+    pub region_end_h: F,
     /// `page − first`, as 20 bits.
-    #[size = 20]
-    FromFirstBits,
+    pub from_first_bits: [F; 20],
     /// `end − 1 − page`, as 20 bits.
-    #[size = 20]
-    ToEndBits,
+    pub to_end_bits: [F; 20],
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "devwmem"]
-pub enum PreprocessedColumn {
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "devwmem")]
+pub struct Fixed<F> {
     /// The layout's regions' first pages, constant on every row.
-    #[size = 5]
-    RegionFirst,
+    pub region_first: [F; 5],
     /// The layout's regions' end pages (exclusive), constant on every row.
-    #[size = 5]
-    RegionEnd,
+    pub region_end: [F; 5],
 }
 
 const _: () = assert!(region::COUNT == 5 && ADDRESS_BITS == 29 && WORD_BYTES == 8);
@@ -106,29 +95,22 @@ impl BuiltInComponent for DeviceWordMemoryChip {
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
         (memory, data): &(MemoryWordLookupElements, DataWordLookupElements),
     ) {
-        let bits = crate::trace::trace_eval!(trace_eval, Column::AddressBits);
-        let initial = crate::trace::trace_eval!(trace_eval, Column::Initial);
-        let last = crate::trace::trace_eval!(trace_eval, Column::Last);
-        let closing_ts = crate::trace::trace_eval!(trace_eval, Column::ClosingTs);
-        let is_real = crate::trace::trace_eval!(trace_eval, Column::IsReal);
-        let select = crate::trace::trace_eval!(trace_eval, Column::RegionSelect);
-        let first_h = crate::trace::trace_eval!(trace_eval, Column::RegionFirstH);
-        let end_h = crate::trace::trace_eval!(trace_eval, Column::RegionEndH);
-        let from_first = crate::trace::trace_eval!(trace_eval, Column::FromFirstBits);
-        let to_end = crate::trace::trace_eval!(trace_eval, Column::ToEndBits);
-        let region_first =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::RegionFirst);
-        let region_end =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::RegionEnd);
+        let row = trace_eval.row();
+        let fixed = trace_eval.fixed();
 
         let one = E::F::one();
         let boolean = |eval: &mut E, bit: &E::F| {
             eval.add_constraint(bit.clone() * (bit.clone() - E::F::one()));
         };
-        for bit in bits.iter().chain(&from_first).chain(&to_end) {
+        for bit in row
+            .address_bits
+            .iter()
+            .chain(&row.from_first_bits)
+            .chain(&row.to_end_bits)
+        {
             boolean(eval, bit);
         }
-        boolean(eval, &is_real[0]);
+        boolean(eval, &row.is_real);
         // The value of `bits` as the address bits from `low` on.
         let value = |bits: &[E::F], low: usize| {
             let mut value = E::F::zero();
@@ -142,10 +124,13 @@ impl BuiltInComponent for DeviceWordMemoryChip {
         // Address bit `k` is `bits[k − WORD_BITS]`, the low ones zero.
         let limbs: [E::F; 4] = core::array::from_fn(|k| {
             let low = (8 * k).max(WORD_BITS);
-            value(&bits[low - WORD_BITS..8 * k + 8 - WORD_BITS], low - 8 * k)
+            value(
+                &row.address_bits[low - WORD_BITS..8 * k + 8 - WORD_BITS],
+                low - 8 * k,
+            )
         });
         let page = value(
-            &bits[OFFSET_BITS - WORD_BITS..OFFSET_BITS - WORD_BITS + PAGE_BITS],
+            &row.address_bits[OFFSET_BITS - WORD_BITS..OFFSET_BITS - WORD_BITS + PAGE_BITS],
             0,
         );
 
@@ -157,33 +142,35 @@ impl BuiltInComponent for DeviceWordMemoryChip {
         let mut data_region = E::F::zero();
         let mut zero_region = E::F::zero();
         for k in 0..region::COUNT {
-            boolean(eval, &select[k]);
-            selected += select[k].clone();
-            first += select[k].clone() * region_first[k].clone();
-            end += select[k].clone() * region_end[k].clone();
+            boolean(eval, &row.region_select[k]);
+            selected += row.region_select[k].clone();
+            first += row.region_select[k].clone() * fixed.region_first[k].clone();
+            end += row.region_select[k].clone() * fixed.region_end[k].clone();
             if region::READABLE_ONLY[k] {
-                readable_only += select[k].clone();
+                readable_only += row.region_select[k].clone();
             } else {
-                writable += select[k].clone();
+                writable += row.region_select[k].clone();
             }
             if region::DATA[k] {
-                data_region += select[k].clone();
+                data_region += row.region_select[k].clone();
             } else {
-                zero_region += select[k].clone();
+                zero_region += row.region_select[k].clone();
             }
         }
-        eval.add_constraint(selected.clone() - is_real[0].clone());
-        eval.add_constraint(first_h[0].clone() - first);
-        eval.add_constraint(end_h[0].clone() - end);
+        eval.add_constraint(selected.clone() - row.is_real.clone());
+        eval.add_constraint(row.region_first_h.clone() - first);
+        eval.add_constraint(row.region_end_h.clone() - end);
         eval.add_constraint(
-            value(&from_first, 0) - (selected.clone() * page.clone() - first_h[0].clone()),
+            value(&row.from_first_bits, 0)
+                - (selected.clone() * page.clone() - row.region_first_h.clone()),
         );
         eval.add_constraint(
-            value(&to_end, 0) - (end_h[0].clone() - selected.clone() - selected * page),
+            value(&row.to_end_bits, 0)
+                - (row.region_end_h.clone() - selected.clone() - selected * page),
         );
 
         // A first touch outside the data regions reads zeros.
-        for byte in &initial {
+        for byte in &row.initial {
             eval.add_constraint(zero_region.clone() * byte.clone());
         }
 
@@ -192,27 +179,27 @@ impl BuiltInComponent for DeviceWordMemoryChip {
         let two = one.clone() + one.clone();
         let permission = readable_only + writable.clone() + writable;
         let mut write: Vec<E::F> = limbs.to_vec();
-        write.extend_from_slice(&initial);
+        write.extend_from_slice(&row.initial);
         write.extend((0..8).map(|_| E::F::zero()));
         write.push(one.clone());
         write.push(two * permission);
         eval.add_to_relation(RelationEntry::new(
             memory,
-            is_real[0].clone().into(),
+            row.is_real.clone().into(),
             &write,
         ));
         let mut close: Vec<E::F> = limbs.to_vec();
-        close.extend_from_slice(&last);
-        close.extend(closing_ts.iter().cloned());
+        close.extend_from_slice(&row.last);
+        close.extend(row.closing_ts.iter().cloned());
         close.push(E::F::zero());
         close.push(one);
         eval.add_to_relation(RelationEntry::new(
             memory,
-            is_real[0].clone().into(),
+            row.is_real.clone().into(),
             &close,
         ));
         let mut word: Vec<E::F> = limbs.to_vec();
-        word.extend_from_slice(&initial);
+        word.extend_from_slice(&row.initial);
         eval.add_to_relation(RelationEntry::new(data, data_region.into(), &word));
     }
 }

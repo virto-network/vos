@@ -48,9 +48,7 @@ impl ProgramMemoryChip {
                 );
                 // Pack the canonical flags into their bytes (bit i of byte
                 // k = flag[8*k + i]).
-                for (column, byte) in FLAG_BYTES.into_iter().zip(pack_flags(&d.flags)) {
-                    trace.fill_columns(row, byte, column);
-                }
+                trace.fill_columns(row, pack_flags(&d.flags), PreprocessedColumn::FlagByte);
             }
             // Non-BBS / padding rows: opcode/skip_len/regs/imm/flag_bytes stay at 0.
         }

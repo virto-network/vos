@@ -79,7 +79,7 @@ skip = [
     # chacha20poly1305 0.10 and blake2 0.10 users on the older), arti's and
     # ratatui's own pins and the Windows crates of those; and a few of our
     # own pins an upgrade would remove (lz4_flex 0.11 in the PVM bench,
-    # convert_case 0.7 in the proof derive, getrandom 0.2 taken directly).
+    # getrandom 0.2 taken directly).
     # Listed 2026-12-01.
     { crate = "aead@0.5.2", reason = "chacha20poly1305 0.10 takes 0.5.2; aes-gcm 0.11, chacha20poly1305 0.11, mls-rs-crypto-rustcrypto 0.24 and 1 more take 0.6.1." },
     { crate = "atomic@0.5.3", reason = "postage 0.5 takes 0.5.3; figment 0.10, uuid 1.29 take 0.6.1." },
@@ -89,7 +89,6 @@ skip = [
     { crate = "chacha20poly1305@0.10.1", reason = "vos-light 0.1 takes 0.10.1; mls-rs-crypto-rustcrypto 0.24 takes 0.11.0." },
     { crate = "cipher@0.4.4", reason = "chacha20 0.9, chacha20poly1305 0.10, ssh-cipher-fork-arti 0.2 take 0.4.4; aes 0.9, aes-gcm 0.11, blowfish 0.10 and 11 more take 0.5.2." },
     { crate = "const-oid@0.9.6", reason = "der 0.7, digest 0.10, rsa 0.9 take 0.9.6; der 0.8, digest 0.11 take 0.10.2." },
-    { crate = "convert_case@0.7.1", reason = "vos-pvm-prover-derive 0.1 takes 0.7.1; derive_more-impl 2.1 takes 0.10.0." },
     { crate = "darling@0.14.4", reason = "derive_builder_core_fork_arti 0.11 takes 0.14.4; instability 0.3, serde_with_macros 3.25 take 0.24.1." },
     { crate = "darling@0.20.11", reason = "mls-rs-codec-derive 0.2 takes 0.20.11; instability 0.3, serde_with_macros 3.25 take 0.24.1." },
     { crate = "darling@0.21.3", reason = "enumset_derive 0.15 takes 0.21.3; instability 0.3, serde_with_macros 3.25 take 0.24.1." },

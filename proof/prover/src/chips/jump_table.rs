@@ -31,7 +31,7 @@ use crate::prelude::*;
 use num_traits::One;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
@@ -42,31 +42,28 @@ use crate::{
 #[derive(Clone, Copy)]
 pub struct JumpTableChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// Number of CpuChip JumpInd steps that dispatched through this row.
     /// Filled from `side_note.jump_table_counts[N]` where N is the row
     /// index.  CpuChip's per-step JumpInd consumer emits 2 paired
     /// lookups, so this multiplicity is doubled at fill time.
-    #[size = 1]
-    Multiplicity,
+    pub multiplicity: F,
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "jumptable"]
-pub enum PreprocessedColumn {
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "jumptable")]
+pub struct Fixed<F> {
     /// Virtual jump address at this row, as 4 little-endian bytes.
     /// Row N: `Addr = 2*(N+1)` (so addr=2 → idx 0, addr=4 → idx 1, …)
     /// for valid entries.  Padding rows: `Addr = 0`.
-    #[size = 4]
-    Addr,
+    pub addr: [F; 4],
     /// `jump_table[N]` as 4 little-endian bytes.  0 on padding rows.
-    #[size = 4]
-    Target,
+    pub target: [F; 4],
     /// 1 on the table's entries, 0 on its padding rows, whose `(0, 0)`
     /// tuple no dynamic jump may use: a jump to address 0 panics.
-    #[size = 1]
-    IsEntry,
+    pub is_entry: F,
 }
 
 impl BuiltInComponent for JumpTableChip {
@@ -81,21 +78,18 @@ impl BuiltInComponent for JumpTableChip {
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
         lookup_elements: &JumpTableLookupElements,
     ) {
-        let addr = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Addr);
-        let target = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Target);
-        let is_entry =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::IsEntry);
-        let mult = crate::trace::trace_eval!(trace_eval, Column::Multiplicity);
-        eval.add_constraint((E::F::one() - is_entry[0].clone()) * mult[0].clone());
+        let row = trace_eval.row();
+        let fixed = trace_eval.fixed();
+        eval.add_constraint((E::F::one() - fixed.is_entry.clone()) * row.multiplicity.clone());
 
         // Tuple: (addr[4], target[4]) — 8 limbs.
-        let mut tuple: Vec<E::F> = addr.to_vec();
-        tuple.extend_from_slice(&target);
+        let mut tuple: Vec<E::F> = fixed.addr.to_vec();
+        tuple.extend_from_slice(&fixed.target);
 
         // Producer (negative multiplicity).
         eval.add_to_relation(RelationEntry::new(
             lookup_elements,
-            (-mult[0].clone()).into(),
+            (-row.multiplicity.clone()).into(),
             &tuple,
         ));
     }

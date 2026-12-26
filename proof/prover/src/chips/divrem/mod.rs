@@ -35,7 +35,7 @@
 //! preprocessed code, a table's entry, or the CPU's bytes over these (a
 //! low word and its sign's extension).
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 
 mod constraints;
 #[cfg(feature = "prover")]
@@ -51,157 +51,105 @@ pub use witness::{range_checked_bytes, witness};
 #[derive(Clone, Copy)]
 pub struct DivRemChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
-    #[size = 8]
-    ValB,
-    #[size = 8]
-    ValD,
-    #[size = 8]
-    DivQuotient,
-    #[size = 8]
-    DivRemainder,
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
+    pub val_b: [F; 8],
+    pub val_d: [F; 8],
+    pub div_quotient: [F; 8],
+    pub div_remainder: [F; 8],
     /// High half `H` of the schoolbook `q·d + r = b + 2^W·H`.
-    #[size = 8]
-    DivCorrHi,
+    pub div_corr_hi: [F; 8],
     /// Per-position low byte of the schoolbook carry (16 positions).
-    #[size = 16]
-    DivMulCarry,
-    /// Per-position high byte; full carry = DivMulCarry + 256·DivMulCarryHi.
-    #[size = 16]
-    DivMulCarryHi,
-    #[size = 1]
-    IsDivRem,
-    #[size = 1]
-    DivByZero,
-    #[size = 1]
-    Is32Bit,
+    pub div_mul_carry: [F; 16],
+    /// Per-position high byte; full carry = div_mul_carry + 256·div_mul_carry_hi.
+    pub div_mul_carry_hi: [F; 16],
+    pub is_div_rem: F,
+    pub div_by_zero: F,
+    pub is32_bit: F,
     /// Signed division or remainder (flowed via the lookup tuple).
-    #[size = 1]
-    IsDivS,
+    pub is_div_s: F,
     /// Arithmetic right shift (flowed via the lookup tuple): floor
     /// division by `d = 2^n`.
-    #[size = 1]
-    IsSharR,
+    pub is_shar_r: F,
     /// 1 on the signed division `MIN / −1` alone: the true quotient
     /// `2^(W−1)` does not fit, and the PVM's `MIN` exceeds the schoolbook's
     /// high half by one.
-    #[size = 1]
-    DivOverflow,
+    pub div_overflow: F,
     /// Per-byte `val_d + ~div_remainder` chain witness (`r < d`).
-    #[size = 8]
-    DivCmpDiff,
+    pub div_cmp_diff: [F; 8],
     /// Per-byte boolean carry of the chain.
-    #[size = 8]
-    DivCmpCarry,
+    pub div_cmp_carry: [F; 8],
     /// Per-byte carry of the signed correction chain, in {0, 1, 2}.
-    #[size = 8]
-    DivCorrCarry,
+    pub div_corr_carry: [F; 8],
     /// 4 sign bits flowed from CpuChip via the lookup tuple.
-    #[size = 1]
-    SignBitB,
-    #[size = 1]
-    SignBitD,
-    #[size = 1]
-    SignBitQ,
-    #[size = 1]
-    SignBitR,
+    pub sign_bit_b: F,
+    pub sign_bit_d: F,
+    pub sign_bit_q: F,
+    pub sign_bit_r: F,
     /// |val_d| via two's-complement negation gated on sign_bit_d, of the
     /// sign-extended low word on a 32-bit row.
-    #[size = 8]
-    AbsD,
-    #[size = 8]
-    AbsDCarry,
+    pub abs_d: [F; 8],
+    pub abs_d_carry: [F; 8],
     /// |div_remainder| via two's-complement negation gated on sign_bit_r.
-    #[size = 8]
-    AbsR,
-    #[size = 8]
-    AbsRCarry,
+    pub abs_r: [F; 8],
+    pub abs_r_carry: [F; 8],
     /// Per-byte `abs_d + ~abs_r` chain witness.  Top carry forced to 1 on
     /// signed div rows.
-    #[size = 8]
-    AbsCmpDiff,
-    #[size = 8]
-    AbsCmpCarry,
-    #[size = 1]
-    IsPadding,
+    pub abs_cmp_diff: [F; 8],
+    pub abs_cmp_carry: [F; 8],
+    pub is_padding: F,
 
     // ── Degree-flatten helpers ──
     //
     // Each materialises a multi-flag selector or a quadratic body term so
     // every gated constraint factors into (deg 1 column ref) × (deg 1 body).
-    /// `IsDivRem · (1 - DivByZero)` — div is "active" (non-zero divisor).
-    #[size = 1]
-    DivActiveH,
-    /// `(1 - IsPadding) · DivActiveH` — real row + active div.
-    #[size = 1]
-    NotPaddingDivH,
-    /// `NotPaddingDivH · Is64Bit` (Is64Bit = 1 - Is32Bit).
-    #[size = 1]
-    DivActive64H,
-    /// `NotPaddingDivH · Is32Bit`.
-    #[size = 1]
-    DivActive32H,
-    /// `NotPaddingDivH · (1 - IsDivS)` — the unsigned `r < d` chain's gate.
-    #[size = 1]
-    DivUActiveH,
-    /// `DivUActiveH · Is64Bit`, `DivUActiveH · Is32Bit` — where the
+    /// `is_div_rem · (1 - div_by_zero)` — div is "active" (non-zero divisor).
+    pub div_active_h: F,
+    /// `(1 - is_padding) · div_active_h` — real row + active div.
+    pub not_padding_div_h: F,
+    /// `not_padding_div_h · Is64Bit` (Is64Bit = 1 - is32_bit).
+    pub div_active64_h: F,
+    /// `not_padding_div_h · is32_bit`.
+    pub div_active32_h: F,
+    /// `not_padding_div_h · (1 - is_div_s)` — the unsigned `r < d` chain's gate.
+    pub div_u_active_h: F,
+    /// `div_u_active_h · Is64Bit`, `div_u_active_h · is32_bit` — where the
     /// `r < d` chain's deciding carry sits (byte 7, byte 3).
-    #[size = 1]
-    DivU64H,
-    #[size = 1]
-    DivU32H,
-    /// `NotPaddingDivH · IsDivS` — signed division (`|r| < |d|`).
-    #[size = 1]
-    DivSActiveH,
-    /// `NotPaddingDivH · (IsDivS + IsSharR)` — rows whose high half the
+    pub div_u64_h: F,
+    pub div_u32_h: F,
+    /// `not_padding_div_h · is_div_s` — signed division (`|r| < |d|`).
+    pub div_s_active_h: F,
+    /// `not_padding_div_h · (is_div_s + is_shar_r)` — rows whose high half the
     /// signed correction chain pins, and its per-width gates.
-    #[size = 1]
-    SignChainH,
-    #[size = 1]
-    SignChain64H,
-    #[size = 1]
-    SignChain32H,
-    /// `NotPaddingDivH · (1 - IsDivS - IsSharR)` — unsigned rows, whose
+    pub sign_chain_h: F,
+    pub sign_chain64_h: F,
+    pub sign_chain32_h: F,
+    /// `not_padding_div_h · (1 - is_div_s - is_shar_r)` — unsigned rows, whose
     /// high half is zero.
-    #[size = 1]
-    ZeroHighH,
-    /// `(1 - IsPadding) · (1 - SignBitD)` and `(1 - IsPadding) · SignBitD`
-    /// — split AbsD chain gates by the conditional-negation case.
-    #[size = 1]
-    RealNotSdH,
-    #[size = 1]
-    RealSdH,
-    /// Same shape on SignBitR for the AbsR chain.
-    #[size = 1]
-    RealNotSrH,
-    #[size = 1]
-    RealSrH,
-    /// `DivOverflow · Is64Bit`.
-    #[size = 1]
-    DivOverflow64H,
-    /// `SignBitD · IsDivS`: the divisor's sign as signed division reads
+    pub zero_high_h: F,
+    /// `(1 - is_padding) · (1 - sign_bit_d)` and `(1 - is_padding) · sign_bit_d`
+    /// — split abs_d chain gates by the conditional-negation case.
+    pub real_not_sd_h: F,
+    pub real_sd_h: F,
+    /// Same shape on sign_bit_r for the abs_r chain.
+    pub real_not_sr_h: F,
+    pub real_sr_h: F,
+    /// `div_overflow · Is64Bit`.
+    pub div_overflow64_h: F,
+    /// `sign_bit_d · is_div_s`: the divisor's sign as signed division reads
     /// it (an arithmetic shift's divisor `2^n` is unsigned).
-    #[size = 1]
-    SignDDivSH,
+    pub sign_d_div_s_h: F,
 
-    /// 64-bit schoolbook partial-sum helper: `DivPartialSum64[k] :=
-    /// Σ_{i+j=k, i,j<8} DivQuotient[i] · ValD[j]` (deg 2 def).  k=0..16.
-    #[size = 16]
-    DivPartialSum64,
+    /// 64-bit schoolbook partial-sum helper: `div_partial_sum64[k] :=
+    /// Σ_{i+j=k, i,j<8} div_quotient[i] · val_d[j]` (deg 2 def).  k=0..16.
+    pub div_partial_sum64: [F; 16],
     /// 32-bit schoolbook partial-sum helper, k=0..8 with i,j<4.
-    #[size = 8]
-    DivPartialSum32,
+    pub div_partial_sum32: [F; 8],
 
     /// Signed chain body helpers.
-    /// `SignQValDH[i] := SignBitQ · ValD[i]`
-    #[size = 8]
-    SignQValDH,
-    /// `SignDQuotH[i] := SignDDivSH · DivQuotient[i]`
-    #[size = 8]
-    SignDQuotH,
+    /// `sign_q_val_d_h[i] := sign_bit_q · val_d[i]`
+    pub sign_q_val_d_h: [F; 8],
+    /// `sign_d_quot_h[i] := sign_d_div_s_h · div_quotient[i]`
+    pub sign_d_quot_h: [F; 8],
 }
-
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "divrem"]
-pub enum PreprocessedColumn {}

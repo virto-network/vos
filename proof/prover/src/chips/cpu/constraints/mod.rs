@@ -24,8 +24,9 @@ use core::ops::Add;
 use stwo::core::channel::Channel;
 use stwo_constraint_framework::EvalAtRow;
 
+use crate::air_column::AirColumn;
 use crate::chips::cpu::columns::Column;
-pub(super) use crate::chips::cpu::columns::Row;
+pub(super) use crate::chips::cpu::columns::{NextRow, Row};
 use crate::chips::cpu::tuples::{BITWISE_FLAGS, BRANCH_FLAGS, COMPARE_FLAGS, STORE_FLAGS};
 use crate::lookups::{
     AllLookupElements, BitcountLookupElements, BitwiseAndLookupElements, BitwiseLookupElements,
@@ -84,7 +85,12 @@ lookups! {
 }
 
 /// Every constraint and relation entry of the CPU chip, in the AIR's order.
-pub(super) fn all<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>, lookups: &Lookups) {
+pub(super) fn all<E: EvalAtRow>(
+    eval: &mut E,
+    row: &Row<E::F>,
+    next: &NextRow<E::F>,
+    lookups: &Lookups,
+) {
     row::padding(eval, row);
     row::timestamp_chain(eval, row);
     memory::address_validity(eval, row);
@@ -111,7 +117,7 @@ pub(super) fn all<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>, lookups: &Lookups
     bitmanip::leading_trailing_zeros(eval, row);
     control::next_pc(eval, row);
     control::branch_conditions(eval, row);
-    host_call::host_call_continuation(eval, row);
+    host_call::host_call_continuation(eval, row, next);
     memory::result_bytes(eval, row, lookups);
     memory::memory_access(eval, row, lookups);
     memory::active_bytes(eval, row);
@@ -123,9 +129,9 @@ pub(super) fn all<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>, lookups: &Lookups
     bitmanip::sign_extend_nibbles(eval, row, lookups);
     program::program_memory(eval, row, lookups);
     program::flag_bits(eval, row, lookups);
-    control::trap_terminal(eval, row);
-    control::jump_ind(eval, row, lookups);
-    control::load_imm_jump_ind(eval, row, lookups);
+    control::trap_terminal(eval, row, next);
+    control::jump_ind(eval, row, next, lookups);
+    control::load_imm_jump_ind(eval, row, next, lookups);
     memory::load_result(eval, row);
     memory::direct_store_value(eval, row);
     memory::indirect_store_value(eval, row);
@@ -148,7 +154,7 @@ pub(super) fn all<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>, lookups: &Lookups
 pub(super) fn values<F: Clone>(row: &Row<F>, columns: &[Column]) -> Vec<F> {
     columns
         .iter()
-        .flat_map(|&column| row.column(column).iter().cloned())
+        .flat_map(|&column| column.of(row).iter().cloned())
         .collect()
 }
 
@@ -156,7 +162,7 @@ pub(super) fn values<F: Clone>(row: &Row<F>, columns: &[Column]) -> Vec<F> {
 pub(super) fn sum<F: Clone + Add<Output = F>>(row: &Row<F>, columns: &[Column]) -> F {
     columns
         .iter()
-        .map(|&column| row.column(column)[0].clone())
+        .map(|&column| column.of(row)[0].clone())
         .reduce(|sum, flag| sum + flag)
         .expect("a sum of flags names at least one")
 }

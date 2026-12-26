@@ -39,10 +39,11 @@ pub use boundary::{Blake2bBoundaryChip, BoundaryColumn};
 pub use call::Blake2bCall;
 pub use sw::blake2b_compress;
 
-use columns::{CompressionColumns, PreprocessedColumn};
-// Re-exported (gate tests reach `Column::IsReal`/`Output` offsets to tamper).
-pub use columns::Column;
-use compression::{add_compression_core, read_schedule};
+use address::Addresses;
+use columns::{Gates, PreprocessedColumn};
+// Re-exported (gate tests tamper with a trace by its columns' offsets).
+pub use columns::{Column, GateColumn, HelperColumn, StepColumn};
+use compression::{Core, Schedule, add_compression_core};
 
 #[derive(Clone, Copy)]
 pub struct Blake2bChip;
@@ -75,6 +76,9 @@ impl BuiltInComponent for Blake2bChip {
     ) {
         let (range256_lookup, bitwise_lookup, mem_lookup, blake2b_call_lookup) = lookup_elements;
         let one = E::F::one();
+        let row = trace_eval.row();
+        let next = trace_eval.next_row();
+        let fixed = trace_eval.fixed();
 
         // ── IsReal anchor ──────────────────────────────────────────────
         // A compression's first row consumes the CPU's call and reads `h`
@@ -88,60 +92,72 @@ impl BuiltInComponent for Blake2bChip {
         // These and the address relations are emitted before the first
         // lookup, so a violation unwinds before the evaluator holds pending
         // logup state.
-        let is_real = crate::trace::trace_eval!(trace_eval, Column::IsReal);
-        let is_real_next = crate::trace::trace_eval_next_row!(trace_eval, Column::IsReal);
-        let continuity_gate =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::ContinuityGate);
-        let is_tail =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::IsTail);
-        eval.add_constraint(is_real[0].clone() * (is_real[0].clone() - one.clone()));
+        let is_real = &row.gates.is_real;
+        eval.add_constraint(is_real.clone() * (is_real.clone() - one.clone()));
         eval.add_constraint(
-            continuity_gate[0].clone() * (is_real_next[0].clone() - is_real[0].clone()),
+            fixed.continuity_gate.clone() * (next.gates.is_real.clone() - is_real.clone()),
         );
-        eval.add_constraint(is_tail[0].clone() * is_real[0].clone());
+        eval.add_constraint(fixed.is_tail.clone() * is_real.clone());
 
         // ── Addresses: `h_ptr + i`, `m_ptr + k` as u32 byte limbs ─────
-        let h_addr = address::Addresses::<E, 64>::read(&trace_eval, address::H);
-        let m_addr = address::Addresses::<E, 128>::read(&trace_eval, address::M);
-        h_addr.constrain(eval, &is_real[0]);
-        m_addr.constrain(eval, &is_real[0]);
+        let h_addr = Addresses::<E, 64> {
+            ptr: &row.h_ptr,
+            carry: &row.h_addr_carry,
+            limbs: &row.h_addr_limbs,
+            inc: &row.h_ptr_inc,
+            inc_carry: &row.h_ptr_inc_carry,
+        };
+        let m_addr = Addresses::<E, 128> {
+            ptr: &row.m_ptr,
+            carry: &row.m_addr_carry,
+            limbs: &row.m_addr_limbs,
+            inc: &row.m_ptr_inc,
+            inc_carry: &row.m_ptr_inc_carry,
+        };
+        h_addr.constrain(eval, is_real);
+        m_addr.constrain(eval, is_real);
 
         // T[8..16] = 0 — the ECALL handler only uses the low 8 bytes of t,
         // so the upper half must be zero for the binding to CpuChip TLow
         // to be unambiguous.  Gated by is_real so padding rows are inert.
-        let t_e = crate::trace::trace_eval!(trace_eval, Column::T);
         for i in 8..16 {
-            eval.add_constraint(is_real[0].clone() * t_e[i].clone());
+            eval.add_constraint(is_real.clone() * row.step.t[i].clone());
         }
 
         // Arithmetic compression core (G-function, V-chain, output
         // derivation, BitwiseAnd / Range256 lookups, the GateH / InitGateH /
         // OutputGateH helper definitions) — shared with Blake2bBoundaryChip.
-        let sched = read_schedule(&trace_eval);
-        add_compression_core(eval, &trace_eval, &sched, range256_lookup, bitwise_lookup);
+        let core = Core {
+            step: &row.step,
+            next: &next.step,
+            gates: &row.gates,
+            helpers: &row.helpers,
+            schedule: Schedule {
+                is_first: &fixed.is_first_of_compression,
+                is_last: &fixed.is_last_of_compression,
+                is_g_idx: &fixed.is_g_idx,
+                is_mx_slot: &fixed.is_mx_slot,
+                is_my_slot: &fixed.is_my_slot,
+            },
+        };
+        add_compression_core(eval, &core, range256_lookup, bitwise_lookup);
 
-        let init_gate = crate::trace::trace_eval!(trace_eval, Column::InitGateH)[0].clone();
-        let output_gate = crate::trace::trace_eval!(trace_eval, Column::OutputGateH)[0].clone();
-        let gate = crate::trace::trace_eval!(trace_eval, Column::GateH)[0].clone();
-        let output_e = crate::trace::trace_eval!(trace_eval, Column::Output);
-        let h_cols: [_; 8] = Column::H.map(|col| trace_eval.column_eval::<8>(col));
-        let m_cols: [_; 16] = Column::M.map(|col| trace_eval.column_eval::<8>(col));
+        let Gates {
+            gate_h: gate,
+            init_gate_h: init_gate,
+            output_gate_h: output_gate,
+            ..
+        } = &row.gates;
 
         // ── ECALL memory binding ──────────────────────
         // HPtr / MPtr / CallTs are witnessed per row and constant within a
         // compression.
-        let h_ptr_e = crate::trace::trace_eval!(trace_eval, Column::HPtr);
-        let m_ptr_e = crate::trace::trace_eval!(trace_eval, Column::MPtr);
-        let call_ts_e = crate::trace::trace_eval!(trace_eval, Column::CallTs);
-        let h_ptr_next = crate::trace::trace_eval_next_row!(trace_eval, Column::HPtr);
-        let m_ptr_next = crate::trace::trace_eval_next_row!(trace_eval, Column::MPtr);
-        let call_ts_next = crate::trace::trace_eval_next_row!(trace_eval, Column::CallTs);
         for i in 0..4 {
-            eval.add_constraint(gate.clone() * (h_ptr_next[i].clone() - h_ptr_e[i].clone()));
-            eval.add_constraint(gate.clone() * (m_ptr_next[i].clone() - m_ptr_e[i].clone()));
+            eval.add_constraint(gate.clone() * (next.h_ptr[i].clone() - row.h_ptr[i].clone()));
+            eval.add_constraint(gate.clone() * (next.m_ptr[i].clone() - row.m_ptr[i].clone()));
         }
         for i in 0..8 {
-            eval.add_constraint(gate.clone() * (call_ts_next[i].clone() - call_ts_e[i].clone()));
+            eval.add_constraint(gate.clone() * (next.call_ts[i].clone() - row.call_ts[i].clone()));
         }
 
         // Limb 0 of every address and the increments are bytes on the rows
@@ -151,7 +167,7 @@ impl BuiltInComponent for Blake2bChip {
             range256_lookup,
             &(init_gate.clone() + output_gate.clone()),
         );
-        m_addr.add_range_lookups(eval, range256_lookup, &init_gate);
+        m_addr.add_range_lookups(eval, range256_lookup, init_gate);
 
         // ── Memory-access tuples (addr[4], value, ts[8], is_write, is_closing) ──
         // Their address limbs are bytes by the addresses' carry identity and
@@ -162,7 +178,7 @@ impl BuiltInComponent for Blake2bChip {
             let mut tuple: Vec<E::F> = Vec::with_capacity(15);
             tuple.extend(addr);
             tuple.push(value);
-            tuple.extend(call_ts_e.iter().cloned());
+            tuple.extend_from_slice(&row.call_ts);
             tuple.push(is_write);
             tuple.push(f_zero.clone()); // is_closing = 0
             eval.add_to_relation(RelationEntry::new(mem_lookup, mult.clone().into(), &tuple));
@@ -171,17 +187,17 @@ impl BuiltInComponent for Blake2bChip {
         for i in 0..64usize {
             access(
                 h_addr.address(i),
-                h_cols[i / 8][i % 8].clone(),
+                row.step.h[i / 8][i % 8].clone(),
                 f_zero.clone(),
-                &init_gate,
+                init_gate,
             );
         }
         for k in 0..128usize {
             access(
                 m_addr.address(k),
-                m_cols[k / 8][k % 8].clone(),
+                row.step.m[k / 8][k % 8].clone(),
                 f_zero.clone(),
-                &init_gate,
+                init_gate,
             );
         }
         // 64 digest writes on the last row, at that row's `h` addresses
@@ -189,9 +205,9 @@ impl BuiltInComponent for Blake2bChip {
         for i in 0..64usize {
             access(
                 h_addr.address(i),
-                output_e[i].clone(),
+                row.step.output[i].clone(),
                 one.clone(),
-                &output_gate,
+                output_gate,
             );
         }
 
@@ -199,16 +215,15 @@ impl BuiltInComponent for Blake2bChip {
         // Tuple (h_ptr[0..4], m_ptr[0..4], T[0..8], F, CallTs[0..8]) = 25 limbs,
         // multiplicity −InitGateH so CpuChip's producer (+is_blake_ecall)
         // balances.
-        let f_col_e = crate::trace::trace_eval!(trace_eval, Column::F);
         let mut tuple: Vec<E::F> = Vec::with_capacity(25);
-        tuple.extend(h_ptr_e.iter().cloned());
-        tuple.extend(m_ptr_e.iter().cloned());
-        tuple.extend(t_e[..8].iter().cloned());
-        tuple.push(f_col_e[0].clone());
-        tuple.extend(call_ts_e.iter().cloned());
+        tuple.extend_from_slice(&row.h_ptr);
+        tuple.extend_from_slice(&row.m_ptr);
+        tuple.extend_from_slice(&row.step.t[..8]);
+        tuple.push(row.step.f.clone());
+        tuple.extend_from_slice(&row.call_ts);
         eval.add_to_relation(RelationEntry::new(
             blake2b_call_lookup,
-            (-init_gate).into(),
+            (-init_gate.clone()).into(),
             &tuple,
         ));
     }

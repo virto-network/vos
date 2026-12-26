@@ -1,6 +1,6 @@
 //! The address limbs' trace generation, the prover's half.
 
-use super::*;
+use crate::chips::blake2b::columns::Column;
 use crate::{side_note::SideNote, trace::builder::TraceBuilder};
 
 /// The limbs of `ptr + i` for `i < N`: limb 0 and its carry out, limbs 1..3.
@@ -30,6 +30,33 @@ fn increment(ptr: u32) -> [u8; 3] {
     [inc[0], inc[1], inc[2]]
 }
 
+/// One pointer's address columns.
+#[derive(Clone, Copy)]
+pub(in crate::chips::blake2b) struct AddressColumns {
+    /// `c_i`, the carry out of limb 0 of `ptr + i`.
+    carry: Column,
+    /// Limbs 1, 2 and 3 of `ptr + i`.
+    limbs: Column,
+    /// Limbs 0..3 of `(ptr >> 8) + 1`.
+    inc: Column,
+    /// The carries out of the increment's limbs 0 and 1.
+    inc_carry: Column,
+}
+
+pub(in crate::chips::blake2b) const H: AddressColumns = AddressColumns {
+    carry: Column::HAddrCarry,
+    limbs: Column::HAddrLimbs,
+    inc: Column::HPtrInc,
+    inc_carry: Column::HPtrIncCarry,
+};
+
+pub(in crate::chips::blake2b) const M: AddressColumns = AddressColumns {
+    carry: Column::MAddrCarry,
+    limbs: Column::MAddrLimbs,
+    inc: Column::MPtrInc,
+    inc_carry: Column::MPtrIncCarry,
+};
+
 /// Fill `ptr + i` for `i < N` on one row.
 pub(in crate::chips::blake2b) fn fill<const N: usize>(
     trace: &mut TraceBuilder<Column>,
@@ -40,9 +67,7 @@ pub(in crate::chips::blake2b) fn fill<const N: usize>(
     let p = ptr.to_le_bytes();
     let (_, carry, upper) = limbs::<N>(ptr);
     trace.fill_columns_bytes(row, &carry, cols.carry);
-    for k in 0..3 {
-        trace.fill_columns_bytes(row, &upper[k], cols.limbs[k]);
-    }
+    trace.fill_columns_bytes(row, upper.as_flattened(), cols.limbs);
     let e0 = p[1] == 0xff;
     let e1 = e0 && p[2] == 0xff;
     trace.fill_columns_bytes(row, &increment(ptr), cols.inc);

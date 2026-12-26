@@ -15,7 +15,7 @@ use crate::prelude::*;
 use num_traits::{One, Zero};
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::{Columns, NoColumn};
 use crate::trace::eval::TraceEval;
 
 use crate::{
@@ -26,57 +26,49 @@ use crate::{
 #[derive(Clone, Copy)]
 pub struct MemoryRootBoundaryChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// Entering (root-before) Merkle root, 32 bytes.
-    #[size = 32]
-    HashBefore,
+    pub hash_before: [F; 32],
     /// Exit (root-after) Merkle root, 32 bytes.
-    #[size = 32]
-    HashAfter,
+    pub hash_after: [F; 32],
     /// 1 on the single real row, 0 on padding.
-    #[size = 1]
-    IsReal,
+    pub is_real: F,
 }
-
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "memrootbnd"]
-pub enum PreprocessedColumn {}
 
 impl BuiltInComponent for MemoryRootBoundaryChip {
     const LOGUP: Logup = Logup::Single;
-    type PreprocessedColumn = PreprocessedColumn;
+    type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
     type LookupElements = MerkleNodeLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
-        trace_eval: TraceEval<PreprocessedColumn, Column, E>,
+        trace_eval: TraceEval<NoColumn, Column, E>,
         lookup_elements: &MerkleNodeLookupElements,
     ) {
-        let hash_before = crate::trace::trace_eval!(trace_eval, Column::HashBefore);
-        let hash_after = crate::trace::trace_eval!(trace_eval, Column::HashAfter);
-        let is_real = crate::trace::trace_eval!(trace_eval, Column::IsReal);
+        let row = trace_eval.row();
 
         // A row consumes the root once or not at all.
-        eval.add_constraint(is_real[0].clone() * (is_real[0].clone() - E::F::one()));
+        eval.add_constraint(row.is_real.clone() * (row.is_real.clone() - E::F::one()));
 
         // Tuple: (level=0, index=0, hash_before[32], hash_after[32]) — 66 limbs.
         let mut tuple: Vec<E::F> = Vec::with_capacity(66);
         tuple.push(E::F::zero()); // level
         tuple.push(E::F::zero()); // index
-        for c in &hash_before {
+        for c in &row.hash_before {
             tuple.push(c.clone());
         }
-        for c in &hash_after {
+        for c in &row.hash_after {
             tuple.push(c.clone());
         }
 
         // Consume the root (negative multiplicity).
         eval.add_to_relation(RelationEntry::new(
             lookup_elements,
-            (-is_real[0].clone()).into(),
+            (-row.is_real.clone()).into(),
             &tuple,
         ));
     }

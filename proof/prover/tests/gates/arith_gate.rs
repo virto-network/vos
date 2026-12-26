@@ -322,13 +322,13 @@ fn forge_cpu_quotient(trace: &mut ComponentTrace, side_note: &mut SideNote, q: u
         if i > 0 {
             set(
                 trace,
-                Cpu::ValRPartNZTimesIndH,
+                Cpu::ValRPartNzTimesIndH,
                 i - 1,
                 f(partial_nz * indicator),
             );
         }
         partial_nz |= indicator;
-        set(trace, Cpu::ValRPartialNZ, i, f(partial_nz));
+        set(trace, Cpu::ValRPartialNz, i, f(partial_nz));
     }
     let gate = get(trace, Cpu::IsDivSNotDbzH, 0);
     set(trace, Cpu::DivSActivePartialH, 0, gate * f(partial_nz));

@@ -120,7 +120,7 @@ All four are always active.
    is boolean and, by a preprocessed-gated continuity constraint, constant
    across each 96-row compression, so a row-95 production implies the
    whole V-chain. It keeps the core's `is_real · T[i] = 0` for i ∈ 8..16,
-   has its own preprocessed prefix (`blake2bnd`), shares only the
+   has its own preprocessed ids (`blake2bnd_…`), shares only the
    arithmetic core with Blake2bChip (every relation emission stays local)
    and is a producer (its fill bumps the table multiplicities).
 2. **MemoryPageChip:** a row per (listed page, 128-byte block), with the

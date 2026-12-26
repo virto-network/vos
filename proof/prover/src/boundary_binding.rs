@@ -39,12 +39,12 @@
 //!
 //! - **pc / timestamp: fully bound.** `ProgramBoundaryChip`'s
 //!   (init_pc, init_ts) / (final_pc, final_ts) columns are pinned to the
-//!   trace by CpuChip's `#[mask_next_row]` program-execution chaining +
+//!   trace by CpuChip's `#[next_row]` program-execution chaining +
 //!   telescoping. So pc/timestamp are genuine bound public inputs.
 //! - **registers: fully bound.** The
 //!   `RegisterMemory{Boundary,Closing}Chip` register columns are pinned
 //!   to the trace by `RegisterMemoryChip` read-consistency, which is
-//!   sound against a from-scratch prover: a cross-row `#[mask_next_row]`
+//!   sound against a from-scratch prover: a cross-row `#[next_row]`
 //!   `prev_value` binding, a range-checked `(reg, ts)` sortedness gadget,
 //!   and an `is_write` tuple limb together force the closing read's value
 //!   — and hence the program io-hash in `final_state.registers[9..13]` —
