@@ -50,11 +50,11 @@ fn stored_row_0(log_size: u32) -> usize {
 fn is_real_two_is_refused() {
     let mut sn = side_note();
     let mut trace = MemoryRootBoundaryChip.generate_component_trace(&mut sn);
-    assert_chip(&MemoryRootBoundaryChip, &trace, &sn);
+    assert_chip(&MemoryRootBoundaryChip, &trace);
     if !in_child!("is_real_two_is_refused") {
         return;
     }
     let at = stored_row_0(trace.log_size);
     trace.original_trace[Root::IsReal.offset()].as_mut_slice()[at] = BaseField::from(2u32);
-    assert_chip(&MemoryRootBoundaryChip, &trace, &sn);
+    assert_chip(&MemoryRootBoundaryChip, &trace);
 }

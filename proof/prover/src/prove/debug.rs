@@ -11,8 +11,8 @@ use crate::side_note::SideNote;
 /// Panics at the first row of `components`' traces that breaks a
 /// constraint, naming both (`row #X, constraint #Y`): what a prove refused
 /// with `ConstraintsNotSatisfied` calls for. The relations are drawn from
-/// an empty transcript. Each chip's claimed sum is held to its own rows and
-/// printed; whether the sums cancel is not checked.
+/// an empty transcript. Each chip's claimed sum is printed; whether the sums
+/// cancel, so whether the chips' lookups agree, is not checked.
 pub fn debug_assert_constraints_explicit(
     side_note: &mut SideNote,
     components: &[&dyn MachineProverComponent],
@@ -27,7 +27,7 @@ pub fn debug_assert_constraints_explicit(
         traces.push(chip.generate_component_trace(side_note));
     }
     for (position, (chip, trace)) in components.iter().zip(&traces).enumerate() {
-        let (fractions, sum) = chip.generate_interaction_trace(trace, side_note, &relations);
+        let (fractions, sum) = chip.generate_interaction_trace(trace, &relations);
         eprintln!("  [{position}] asserting constraints (claimed_sum={sum:?})…");
         chip.debug_assert_constraints(trace, &fractions, &relations, sum);
         eprintln!("  [{position}] all constraints OK");

@@ -132,7 +132,7 @@ pub(in crate::chips::cpu) fn blake2b_call<E: EvalAtRow>(
         );
     }
 
-    // Blake2b call binding: mirror of the prover-side producer.
+    // Blake2b call binding.
     {
         let mut tuple: Vec<E::F> = Vec::with_capacity(25);
         for i in 0..4 {

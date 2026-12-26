@@ -232,8 +232,7 @@ pub(in crate::chips::blake2b) fn fill_compression_trace<C: CompressionColumns>(
         trace.fill_columns(row_idx, is_last, C::OUTPUT_GATE_H);
 
         // Emit per-byte AND counts into the BitwiseAndByteChip table — one
-        // increment per byte lookup (the constraint / interaction sides emit
-        // one byte lookup per AND).
+        // increment per byte lookup (the constraints emit one per AND).
         //
         // And3 A-side is d1[k] = (d^a1 rotated right 32) = xor byte at
         // position (k+4)%8.  We reconstruct the true byte value from the

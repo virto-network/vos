@@ -2,12 +2,8 @@
 
 use super::*;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::core::fields::m31::BaseField;
 
 const POW2_LOG_SIZE: u32 = 6; // 2^6 = 64 rows
@@ -51,32 +47,5 @@ impl BuiltInProverComponent for PowerOfTwoChip {
         }
 
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-
-        let pow2_lookup: &PowerOfTwoLookupElements = lookup_elements.as_ref();
-        let shift_amount = crate::trace::preprocessed_base_column!(
-            component_trace,
-            PreprocessedColumn::ShiftAmount
-        );
-        let power_val =
-            crate::trace::preprocessed_base_column!(component_trace, PreprocessedColumn::PowerVal);
-        let mult = crate::trace::original_base_column!(component_trace, Column::Multiplicity);
-
-        // Consumer side (negative multiplicity)
-        let mut tuple: Vec<_> = vec![shift_amount[0].clone()];
-        tuple.extend_from_slice(&power_val);
-
-        logup.add_to_relation_with(pow2_lookup, [mult[0].clone()], |[m]| (-m).into(), &tuple);
-
-        logup.finalize()
     }
 }

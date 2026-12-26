@@ -2,12 +2,8 @@
 
 use super::*;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::core::fields::m31::BaseField;
 
 const BITCOUNT_LOG_SIZE: u32 = 8; // 2^8 = 256 rows
@@ -53,29 +49,5 @@ impl BuiltInProverComponent for BitcountChip {
         }
 
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-
-        let bitcount: &BitcountLookupElements = lookup_elements.as_ref();
-        let byte =
-            crate::trace::preprocessed_base_column!(component_trace, PreprocessedColumn::Byte);
-        let lz =
-            crate::trace::preprocessed_base_column!(component_trace, PreprocessedColumn::LzByte);
-        let tz =
-            crate::trace::preprocessed_base_column!(component_trace, PreprocessedColumn::TzByte);
-        let mult = crate::trace::original_base_column!(component_trace, Column::Multiplicity);
-
-        let tuple = vec![byte[0].clone(), lz[0].clone(), tz[0].clone()];
-        logup.add_to_relation_with(bitcount, [mult[0].clone()], |[m]| (-m).into(), &tuple);
-
-        logup.finalize()
     }
 }

@@ -71,7 +71,7 @@ fn words_to_bytes<const N: usize>(words: &[u64]) -> [u8; N] {
 /// An honest trace, already checked to satisfy the chip.
 fn honest(sn: &mut SideNote) -> ComponentTrace {
     let trace = Blake2bChip.generate_component_trace(sn);
-    assert_chip(&Blake2bChip, &trace, sn);
+    assert_chip(&Blake2bChip, &trace);
     trace
 }
 
@@ -164,7 +164,7 @@ fn a_wrong_digest_byte_is_refused() {
     let out = Column::Output.offset();
     let v = get(&trace, out, 95);
     set(&mut trace, out, 95, v ^ 1);
-    assert_chip(&Blake2bChip, &trace, &sn);
+    assert_chip(&Blake2bChip, &trace);
 }
 
 /// Honest pointers whose ranges carry out of limb 0, and out of limbs 1
@@ -185,7 +185,7 @@ fn a_range_wrapping_2_32_is_unprovable() {
     }
     let mut sn = side_note_at(1, 0xFFFF_FFF0, M_PTR);
     let trace = Blake2bChip.generate_component_trace(&mut sn);
-    assert_chip(&Blake2bChip, &trace, &sn);
+    assert_chip(&Blake2bChip, &trace);
 }
 
 // ── G4-1 / G4-6: IsReal ──────────────────────────────────────────────────
@@ -268,7 +268,7 @@ fn a_lone_last_row_cannot_write() {
             );
         }
     }
-    assert_chip(&Blake2bChip, &trace, &sn);
+    assert_chip(&Blake2bChip, &trace);
 }
 
 /// G4-1. `IsReal` lit on row 0 alone: the call is consumed and `h`, `m`
@@ -284,7 +284,7 @@ fn a_lone_first_row_cannot_drop_the_write() {
     for row in 1..96 {
         unreal(&mut trace, row);
     }
-    assert_chip(&Blake2bChip, &trace, &sn);
+    assert_chip(&Blake2bChip, &trace);
 }
 
 /// G4-1. The trace's last 64 rows are a partial block with no row 95. A
@@ -319,7 +319,7 @@ fn a_tail_block_cannot_consume_a_call() {
         set(&mut trace, Column::MxSlotSum.offset() + b, 0, mx);
         set(&mut trace, Column::MySlotSum.offset() + b, 0, my);
     }
-    assert_chip(&Blake2bChip, &trace, &sn);
+    assert_chip(&Blake2bChip, &trace);
 }
 
 /// G4-6. `IsReal = 2` with every gate doubled scales the block's lookups.
@@ -341,7 +341,7 @@ fn is_real_two_is_refused() {
             set(&mut trace, column.offset(), row, v * 2);
         }
     }
-    assert_chip(&Blake2bChip, &trace, &sn);
+    assert_chip(&Blake2bChip, &trace);
 }
 
 // ── G4-2: the write address ──────────────────────────────────────────────
@@ -360,7 +360,7 @@ fn the_write_address_is_pinned_on_the_writing_row() {
         let b2 = get(&trace, write_addr_b2(i), 95);
         set(&mut trace, write_addr_b2(i), 95, (b2 + 1) & 0xff);
     }
-    assert_chip(&Blake2bChip, &trace, &sn);
+    assert_chip(&Blake2bChip, &trace);
 }
 
 /// G4-2. The writing row's `CallTs` one past the call's: the digest
@@ -375,7 +375,7 @@ fn the_write_timestamp_is_the_call_s() {
     }
     let ts = get(&trace, Column::CallTs.offset(), 95);
     set(&mut trace, Column::CallTs.offset(), 95, ts + 1);
-    assert_chip(&Blake2bChip, &trace, &sn);
+    assert_chip(&Blake2bChip, &trace);
 }
 
 // ── G4-3: addresses are u32, not field elements ──────────────────────────
@@ -393,7 +393,7 @@ fn an_address_aliased_by_p_is_refused() {
     assert_eq!(aliased, 0x8000_0FFF);
     forge_h_addr(&mut trace, 0, 0, aliased);
     forge_h_addr(&mut trace, 95, 0, aliased);
-    assert_chip(&Blake2bChip, &trace, &sn);
+    assert_chip(&Blake2bChip, &trace);
 }
 
 /// G4-3. The pointer `0x10F0` carries out of limb 0 for `h` bytes 16..64,
@@ -417,5 +417,5 @@ fn the_increment_is_pinned_on_the_writing_row() {
         assert_eq!(get(&trace, Column::HAddrB1.offset() + i, 95), 0x11);
         set(&mut trace, Column::HAddrB1.offset() + i, 95, 0x12);
     }
-    assert_chip(&Blake2bChip, &trace, &sn);
+    assert_chip(&Blake2bChip, &trace);
 }

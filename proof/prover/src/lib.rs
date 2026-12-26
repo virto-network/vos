@@ -56,7 +56,7 @@
 //!   [`sparse_memory`], [`segment`], [`air_column`], [`trace`]: the
 //!   boundary and memory-root binding, the page tree's hashes, the memory's
 //!   layout and its sparse image, a segment's cut, the column derives'
-//!   traits, the interaction trace's columns.
+//!   traits, a chip's columns as its constraints read them.
 //! - [`framework_access`]: the Stwo glue the verifiers outside the crate
 //!   read (the device's, the recursion's).
 //!

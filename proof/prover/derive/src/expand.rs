@@ -21,15 +21,15 @@ fn prover() -> Result<TokenStream> {
     }
 }
 
-/// `AirColumn`, and the row views where one is named.
+/// `AirColumn`, and the row view where one is named.
 pub fn main(columns: &Columns) -> Result<TokenStream> {
     let prover = prover()?;
     let air_column = air_column(columns, &prover);
-    let rows = columns
+    let row = columns
         .row
         .as_ref()
-        .map(|row| rows::views(columns, &prover, row));
-    Ok(quote!(#air_column #rows))
+        .map(|row| rows::view(columns, &prover, row));
+    Ok(quote!(#air_column #row))
 }
 
 /// `AirColumn` and `PreprocessedAirColumn`: part `i` of a variant has the id

@@ -2,12 +2,8 @@
 
 use super::*;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 impl BuiltInProverComponent for Poseidon2Chip {
     fn generate_main_trace_min(
@@ -108,97 +104,5 @@ impl BuiltInProverComponent for Poseidon2Chip {
             side_note.add_range256(value);
         }
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        use stwo::prover::backend::simd::m31::PackedBaseField;
-
-        let Logup::SingleThenPairs { singles, .. } = Self::LOGUP else {
-            unreachable!("the chip's batching")
-        };
-        let mut logup = LogupTraceBuilder::single_then_pairs(component_trace.log_size(), singles);
-        let call: &Poseidon2CallLookupElements = lookup_elements.as_ref();
-        let memory: &MemoryAccessLookupElements = lookup_elements.as_ref();
-        let range: &Range256LookupElements = lookup_elements.as_ref();
-        let column = |column: Column| -> Vec<crate::trace::component::FinalizedColumn<'_>> {
-            component_trace.original_columns(column).collect()
-        };
-        let ts = column(Column::Ts);
-        let in_ptr = column(Column::InPtr);
-        let out_ptr = column(Column::OutPtr);
-        let input = column(Column::Input);
-        let output = column(Column::Output);
-        let in_carry = column(Column::InCarry);
-        let out_carry = column(Column::OutCarry);
-        let in_inc = column(Column::InInc);
-        let out_inc = column(Column::OutInc);
-        let is_real = column(Column::IsReal);
-
-        let mut call_tuple = ts.clone();
-        call_tuple.extend(in_ptr.iter().cloned());
-        call_tuple.extend(out_ptr.iter().cloned());
-
-        for (ptr, carry, inc, values, is_write) in [
-            (&in_ptr, &in_carry, &in_inc, &input, false),
-            (&out_ptr, &out_carry, &out_inc, &output, true),
-        ] {
-            for i in 0..values.len() {
-                let (ptr, carry, inc, value, ts) = (
-                    ptr.clone(),
-                    carry[i].clone(),
-                    inc.clone(),
-                    values[i].clone(),
-                    ts.clone(),
-                );
-                logup.add_to_relation_computed(
-                    memory,
-                    [is_real[0].clone()],
-                    |[r]| r.into(),
-                    15,
-                    move |v| {
-                        let addresses = Addresses::<PackedBaseField, 1> {
-                            ptr: from_fn(|k| ptr[k].at(v)),
-                            carry: [carry.at(v)],
-                            inc: from_fn(|k| inc[k].at(v)),
-                        };
-                        let mut address = addresses.address(0);
-                        address[0] += PackedBaseField::broadcast(BaseField::from(i as u32));
-                        let mut tuple = address.to_vec();
-                        tuple.push(value.at(v));
-                        tuple.extend(ts.iter().map(|limb| limb.at(v)));
-                        tuple.push(if is_write {
-                            PackedBaseField::one()
-                        } else {
-                            PackedBaseField::zero()
-                        });
-                        tuple.push(PackedBaseField::zero());
-                        tuple
-                    },
-                );
-            }
-        }
-        logup.add_to_relation_with(call, [is_real[0].clone()], |[r]| (-r).into(), &call_tuple);
-        for (from_output, byte, plus_128) in range_checks() {
-            let column = if from_output {
-                output[byte].clone()
-            } else {
-                input[byte].clone()
-            };
-            let shift =
-                PackedBaseField::broadcast(BaseField::from(if plus_128 { 128u32 } else { 0 }));
-            logup.add_to_relation_computed(
-                range,
-                [is_real[0].clone()],
-                |[r]| r.into(),
-                1,
-                move |v| vec![column.at(v) + shift],
-            );
-        }
-        logup.finalize()
     }
 }

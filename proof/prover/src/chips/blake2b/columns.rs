@@ -681,10 +681,9 @@ pub enum PreprocessedColumn {
 }
 
 /// The main-column handles the shared blake2b compression core reads and
-/// writes (`add_compression_core`, `add_compression_interaction_core`,
-/// `fill_compression_trace`).  `Column` implements it over the full
-/// ECALL-binding layout; the boundary chip's `BoundaryColumn` implements it
-/// without the ECALL-binding columns (`HPtr`/`MPtr`/`CallTs` and the
+/// writes (`add_compression_core`, `fill_compression_trace`).  `Column`
+/// implements it over the full ECALL-binding layout; the boundary chip's
+/// `BoundaryColumn` implements it without the ECALL-binding columns (`HPtr`/`MPtr`/`CallTs` and the
 /// address columns) that only `Blake2bChip`'s memory-ledger / CPU-call
 /// bindings reference.
 ///

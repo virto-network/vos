@@ -3,12 +3,8 @@
 use super::*;
 use crate::core::step::NUM_REGS;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 impl BuiltInProverComponent for DeviceBoundaryChip {
     const IS_PRODUCER: bool = false;
@@ -30,58 +26,6 @@ impl BuiltInProverComponent for DeviceBoundaryChip {
             trace.fill_columns(row, final_ts, Column::FinalTs);
         }
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        use crate::trace::component::FinalizedColumn;
-        let mut logup = LogupTraceBuilder::new(component_trace.log_size());
-        let registers: &RegisterMemoryLookupElements = lookup_elements.as_ref();
-        let execution: &ProgramExecutionLookupElements = lookup_elements.as_ref();
-        let io: &IoHashLookupElements = lookup_elements.as_ref();
-        let final_value = crate::trace::original_base_column!(component_trace, Column::FinalValue);
-        let final_ts = crate::trace::original_base_column!(component_trace, Column::FinalTs);
-        let pre = |column: PreprocessedColumn| -> Vec<FinalizedColumn<'_>> {
-            let offset = column.offset();
-            component_trace.preprocessed_trace[offset..offset + column.size()]
-                .iter()
-                .map(FinalizedColumn::Column)
-                .collect()
-        };
-        let is_register = pre(PreprocessedColumn::IsRegister);
-        let register = pre(PreprocessedColumn::Register);
-        let is_first = pre(PreprocessedColumn::IsFirst);
-        let is_io = pre(PreprocessedColumn::IsIo);
-        let constant = |value: BaseField| FinalizedColumn::Constant(value);
-
-        let mut write = register.clone();
-        write.extend(pre(PreprocessedColumn::InitialValue));
-        write.extend((0..WORD_SIZE).map(|_| constant(BaseField::zero())));
-        write.push(constant(BaseField::one()));
-        logup.add_to_relation_with(registers, [is_register[0].clone()], |[r]| r.into(), &write);
-        let mut close = register.clone();
-        close.extend(final_value.iter().cloned());
-        close.extend(final_ts.iter().cloned());
-        close.push(constant(BaseField::zero()));
-        logup.add_to_relation_with(registers, [is_register[0].clone()], |[r]| r.into(), &close);
-
-        let mut entry: Vec<FinalizedColumn<'_>> = limbs::<BaseField, WORD_SIZE>(ENTRY_TIMESTAMP)
-            .map(constant)
-            .to_vec();
-        entry.extend(limbs::<BaseField, 4>(u64::from(ENTRY_PC)).map(constant));
-        logup.add_to_relation_with(execution, [is_first[0].clone()], |[f]| f.into(), &entry);
-        let mut halt: Vec<FinalizedColumn<'_>> = final_ts.to_vec();
-        halt.extend(limbs::<BaseField, 4>(u64::from(HALT_PC)).map(constant));
-        logup.add_to_relation_with(execution, [is_first[0].clone()], |[f]| (-f).into(), &halt);
-
-        let mut output = register;
-        output.extend(final_value.iter().cloned());
-        logup.add_to_relation_with(io, [is_io[0].clone()], |[i]| (-i).into(), &output);
-        logup.finalize()
     }
 }
 
@@ -113,26 +57,5 @@ impl BuiltInProverComponent for DeviceIoChip {
             trace.fill_columns(row, side_note.final_regs[register], IoColumn::Value);
         }
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        let mut logup = LogupTraceBuilder::new(component_trace.log_size());
-        let io: &IoHashLookupElements = lookup_elements.as_ref();
-        let value = crate::trace::original_base_column!(component_trace, IoColumn::Value);
-        let is_io =
-            crate::trace::preprocessed_base_column!(component_trace, IoPreprocessedColumn::IsIo);
-        let register = crate::trace::preprocessed_base_column!(
-            component_trace,
-            IoPreprocessedColumn::Register
-        );
-        let mut output = register.to_vec();
-        output.extend(value.iter().cloned());
-        logup.add_to_relation_with(io, [is_io[0].clone()], |[i]| i.into(), &output);
-        logup.finalize()
     }
 }

@@ -64,12 +64,11 @@ fn assert_ledger(
         preprocessed_trace: preprocessed,
         original_trace: original,
     };
-    let side_note = side_note();
     let mut lookup_elements = AllLookupElements::default();
     let channel = &mut Blake2sM31Channel::default();
     WordMemoryChip.draw_lookup_elements(&mut lookup_elements, channel.into());
     let (interaction_trace, claimed_sum) =
-        WordMemoryChip.generate_interaction_trace(&trace, &side_note, &lookup_elements);
+        WordMemoryChip.generate_interaction_trace(&trace, &lookup_elements);
     WordMemoryChip.debug_assert_constraints(
         &trace,
         &interaction_trace,

@@ -5,6 +5,7 @@ use super::*;
 use stwo::prover::{ComponentProver, backend::simd::SimdBackend};
 
 use crate::framework::traits::builtin::BuiltInProverComponent;
+use crate::lookups::fractions::{ReadColumns, interaction_trace};
 use crate::side_note::SideNote;
 use crate::trace::{
     builder::FinalizedTrace,
@@ -53,11 +54,11 @@ pub trait MachineProverComponent: MachineComponent {
         self.generate_component_trace_immut_min(side_note, 0)
     }
 
-    /// The columns of the chip's fractions, and their sum.
+    /// The columns of the fractions the chip's constraints add over
+    /// `component_trace`, and their sum.
     fn generate_interaction_trace(
         &self,
         component_trace: &ComponentTrace,
-        side_note: &SideNote,
         lookup_elements: &AllLookupElements,
     ) -> InteractionTrace;
 
@@ -135,10 +136,9 @@ where
     fn generate_interaction_trace(
         &self,
         trace: &ComponentTrace,
-        side_note: &SideNote,
         drawn: &AllLookupElements,
     ) -> InteractionTrace {
-        BuiltInProverComponent::generate_interaction_trace(self, trace, side_note, drawn)
+        interaction_trace(self, &ReadColumns::of(trace), drawn)
     }
 
     fn to_component_prover<'a>(

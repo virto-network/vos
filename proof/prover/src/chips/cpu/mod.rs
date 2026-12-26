@@ -16,10 +16,6 @@ mod constraints;
 mod cut;
 #[cfg(feature = "prover")]
 mod reg_access;
-// trace fill + interaction-trace generation live in their own files;
-// add_constraints (the AIR) stays in mod.rs.
-#[cfg(feature = "prover")]
-mod interaction;
 #[cfg(feature = "prover")]
 mod trace_fill;
 mod tuples;

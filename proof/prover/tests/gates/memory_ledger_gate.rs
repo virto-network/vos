@@ -90,7 +90,7 @@ fn a_read_cannot_follow_its_step_s_write() {
     let mut side_note = side_note();
     let chip = MemoryChip;
     let mut trace = chip.generate_component_trace(&mut side_note);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
     if !in_child!("a_read_cannot_follow_its_step_s_write") {
         return;
     }
@@ -119,7 +119,7 @@ fn a_read_cannot_follow_its_step_s_write() {
         let before = order_delta(&trace, read - 1);
         set_order_delta(&mut trace, read - 1, before + 1);
     }
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
 }
 
 /// The first listed page, real on its first 16 rows only: its rows still
@@ -129,7 +129,7 @@ fn a_page_is_real_on_all_its_rows() {
     let mut side_note = side_note();
     let chip = MemoryPageChip;
     let mut trace = chip.generate_component_trace(&mut side_note);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
     if !in_child!("a_page_is_real_on_all_its_rows") {
         return;
     }
@@ -144,7 +144,7 @@ fn a_page_is_real_on_all_its_rows() {
             set(&mut trace, column.offset(), row, 0);
         }
     }
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
 }
 
 /// The first listed page listed a second time, every chip's trace generated
@@ -165,7 +165,7 @@ fn a_page_is_listed_once() {
     let honest = {
         let mut side_note = side_note();
         let traces = traces_of(&mut side_note);
-        accepts(components, &traces, &side_note)
+        accepts(components, &traces)
     };
     assert!(honest, "the honest trace");
     let listed_twice = || {
@@ -173,14 +173,12 @@ fn a_page_is_listed_once() {
         let pages = &mut side_note.memory_pages.as_mut().expect("listed pages").pages;
         let first = pages[0].clone();
         pages.push(first);
-        let traces = traces_of(&mut side_note);
-        (side_note, traces)
+        traces_of(&mut side_note)
     };
     // The prover's fill takes the doubled set: a refusal below is the AIR's.
     let _ = listed_twice();
     if !in_child!("a_page_is_listed_once") {
         return;
     }
-    let (side_note, traces) = listed_twice();
-    assert!(accepts(components, &traces, &side_note));
+    assert!(accepts(components, &listed_twice()));
 }

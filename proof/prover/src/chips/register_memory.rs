@@ -245,8 +245,7 @@ impl BuiltInComponent for RegisterMemoryChip {
 
         // ── Consumer emission ───────────────────────────────────────────
         // One access per real row: (reg_addr[1], value[8], ts[8],
-        // is_write[1]). EMISSION ORDER MUST MATCH
-        // `generate_interaction_trace` exactly.
+        // is_write[1]).
         let mut tuple: Vec<E::F> = Vec::with_capacity(18);
         tuple.push(reg_addr[0].clone());
         tuple.extend_from_slice(&value);

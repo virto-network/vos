@@ -2,10 +2,10 @@
 //! memory-page Merkle boundary multiproof (§3 of the memory-merkle-binding
 //! design), WITHOUT the memory-ledger / CPU-call bindings the main
 //! `Blake2bChip` carries.  It reuses the shared compression arithmetic core
-//! (`add_compression_core` / `add_compression_interaction_core` / the trace
-//! fill / the schedule fill) over its OWN main `BoundaryColumn` — the shared
-//! `Column` layout minus the ECALL-binding columns only the main chip
-//! constrains, plus `EmitMult` — and:
+//! (`add_compression_core` / the trace fill / the schedule fill) over its
+//! OWN main `BoundaryColumn` — the shared `Column` layout minus the
+//! ECALL-binding columns only the main chip constrains, plus `EmitMult` —
+//! and:
 //!
 //! - carries its OWN `PreprocessedColumn` (distinct `preprocessed_prefix`):
 //!   stwo dedups preprocessed columns by id while the prover commits each

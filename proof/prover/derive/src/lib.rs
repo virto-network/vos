@@ -16,7 +16,7 @@
 //! ```
 //!
 //! The columns are committed in the order the variants are declared.
-//! `#[row]` also derives the views of a whole row; a preprocessed
+//! `#[row]` also derives the view of a whole row; a preprocessed
 //! enum takes `#[preprocessed_prefix]`, what its columns' ids start with.
 
 #![forbid(unsafe_code)]

@@ -61,15 +61,13 @@ pub enum Column {
     #[size = 1]
     IsMul,
     // IsBitwise is the sum (IsAnd + IsOr + IsXor + IsAndInv + IsOrInv +
-    // IsXnor).  Verifier-side gates use the sum expression; the prover-
-    // side prog_mem closure overrides the slot.  The lookup balance pins
-    // the sum to the canonical IsBitwise.
+    // IsXnor), no column: the lookup balance pins the sum to the canonical
+    // IsBitwise.
     #[size = 1]
     IsShift,
     // IsCompare is the 8-sub-flag sum (IsSetLtU + IsSetLtS + IsCmovIz +
-    // IsCmovNz + IsMinS + IsMinU + IsMaxS + IsMaxU).  Verifier-side gates
-    // use the sum expression; the prover-side prog_mem closure overrides
-    // the slot.  The lookup balance pins the sub-flag sum to canonical.
+    // IsCmovNz + IsMinS + IsMinU + IsMaxS + IsMaxU), no column: the lookup
+    // balance pins the sum to the canonical IsCompare.
     #[size = 1]
     IsMove,
     #[size = 1]
@@ -92,10 +90,8 @@ pub enum Column {
     // The schoolbook + sign-correction + result-variant binding all live
     // on MulChip's narrower trace.  CpuChip's `result` on mul rows binds
     // to MulChip's `result` via the 35-limb lookup tuple.
-    // IsMulUpper is the sum (IsMulUpperUU + IsMulUpperSU + IsMulUpperSS).
-    // Verifier-side reads use the sum expression directly; prover-side
-    // prog_mem tuple emission overrides the sum slot in its closure (see
-    // cpu/interaction.rs).
+    // IsMulUpper is the sum (IsMulUpperUU + IsMulUpperSU + IsMulUpperSS),
+    // no column.
     // CpuChip's `result` on bitwise rows binds to BitwiseChip's `result`
     // via the BitwiseLookup tuple (30 limbs); BitwiseChip's AIR proves the
     // per-op result identity (AND/OR/XOR/AndInv/OrInv/Xnor) and emits the
@@ -187,10 +183,8 @@ pub enum Column {
     ShiftQuotient,
     // ── Control flow ──
     // IsBranch is the 10-sub-flag sum (IsBrEq + IsBrNe + IsBrLtU + IsBrGeU
-    // + IsBrLeU + IsBrGtU + IsBrLtS + IsBrGeS + IsBrLeS + IsBrGtS).
-    // Verifier-side gates use the sum expression; the prover-side prog_mem
-    // closure overrides the slot.  The lookup balance forces sum ==
-    // canonical.
+    // + IsBrLeU + IsBrGtU + IsBrLtS + IsBrGeS + IsBrLeS + IsBrGtS), no
+    // column: the lookup balance pins the sum to the canonical IsBranch.
     /// Branch comparison type flags (exactly one is set when IsBranch=1)
     #[size = 1]
     IsBrEq,
@@ -243,10 +237,9 @@ pub enum Column {
     IsExit,
     #[size = 1]
     IsLoad,
-    // IsStore is the sum (IsStoreDirect + IsStoreImmAny + IsStoreInd).
-    // Verifier-side gates use the sum expression; the prover-side prog_mem
-    // closure overrides the tuple slot.  The byte-level memory access
-    // lookup uses the same sum as its is_write column.
+    // IsStore is the sum (IsStoreDirect + IsStoreImmAny + IsStoreInd), no
+    // column.  The byte-level memory access lookup uses the same sum as its
+    // is_write column.
     /// Memory address (4 limbs, u32) — only valid when IsLoad or IsStore
     #[size = 4]
     MemAddr,

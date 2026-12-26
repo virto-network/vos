@@ -122,8 +122,7 @@ fn standard_exact_zone_boundary_satisfies_cpu_air() {
     let mut side_note = store_load_u64_side_note(PVM_ZONE_SIZE);
     let chip = CpuChip;
     let trace = chip.generate_component_trace(&mut side_note);
-    check_chip(&chip, &trace, &side_note)
-        .expect("an access beginning exactly at 0x10000 must be accepted");
+    check_chip(&chip, &trace).expect("an access beginning exactly at 0x10000 must be accepted");
 }
 
 #[test]
@@ -133,7 +132,7 @@ fn standard_forged_completed_low_zone_access_is_rejected() {
     let chip = CpuChip;
     let trace = chip.generate_component_trace(&mut side_note);
     assert!(
-        check_chip(&chip, &trace, &side_note).is_err(),
+        check_chip(&chip, &trace).is_err(),
         "SOUNDNESS GAP: CpuChip accepted a completed Standard access below 0x10000"
     );
 }
@@ -201,7 +200,7 @@ fn standard_indirect_address_cannot_hide_low_zone_in_noncanonical_limbs() {
     );
 
     assert!(
-        check_chip(&chip, &trace, &side_note).is_err(),
+        check_chip(&chip, &trace).is_err(),
         "SOUNDNESS GAP: CpuChip accepted a low-zone access hidden in noncanonical address limbs"
     );
 }
@@ -213,7 +212,7 @@ fn standard_forged_completed_wrapping_access_is_rejected() {
     let chip = CpuChip;
     let trace = chip.generate_component_trace(&mut side_note);
     assert!(
-        check_chip(&chip, &trace, &side_note).is_err(),
+        check_chip(&chip, &trace).is_err(),
         "SOUNDNESS GAP: CpuChip accepted a completed Standard u64 access wrapping through zero"
     );
 }
@@ -227,8 +226,7 @@ fn standard_nonwrapping_lower_24_bit_carry_satisfies_cpu_air() {
     forge_completed_address(&mut side_note, 0x00ff_ffff);
     let chip = CpuChip;
     let trace = chip.generate_component_trace(&mut side_note);
-    check_chip(&chip, &trace, &side_note)
-        .expect("a lower-24-bit carry without u32 wrap must remain valid");
+    check_chip(&chip, &trace).expect("a lower-24-bit carry without u32 wrap must remain valid");
 }
 
 /// An honest low-zone store panics without completing. The prover proves
@@ -243,7 +241,7 @@ fn standard_low_zone_access_is_not_provable() {
     let chip = CpuChip;
     let trace = chip.generate_component_trace(&mut side_note);
     assert!(
-        check_chip(&chip, &trace, &side_note).is_err(),
+        check_chip(&chip, &trace).is_err(),
         "the CPU AIR accepted a low-zone store"
     );
     let mut side_note = store_load_u64_side_note(0x2000);

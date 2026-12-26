@@ -1,5 +1,5 @@
 //! The compression core `Blake2bChip` and `Blake2bBoundaryChip` share: its
-//! schedule, constraints, interaction trace and witness.
+//! schedule, constraints and witness.
 
 use stwo_constraint_framework::EvalAtRow;
 
@@ -10,14 +10,10 @@ use crate::trace::eval::TraceEval;
 mod constraints;
 #[cfg(feature = "prover")]
 mod fill;
-#[cfg(feature = "prover")]
-mod interaction;
 
 pub(super) use constraints::add_compression_core;
 #[cfg(feature = "prover")]
 pub(super) use fill::{build_compression_rows, fill_compression_trace, fill_schedule_preprocessed};
-#[cfg(feature = "prover")]
-pub(super) use interaction::add_compression_interaction_core;
 
 /// The row-index-derived schedule selectors the compression core needs,
 /// pulled out of the preprocessed trace by the caller so the core is

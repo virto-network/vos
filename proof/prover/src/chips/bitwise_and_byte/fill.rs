@@ -2,12 +2,8 @@
 
 use super::*;
 use crate::framework::BuiltInProverComponent;
-use crate::lookups::{AllLookupElements, LogupTraceBuilder};
 use crate::side_note::SideNote;
-use crate::trace::{
-    builder::{FinalizedTrace, TraceBuilder},
-    component::{ComponentTrace, InteractionTrace},
-};
+use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::core::fields::m31::BaseField;
 
 const BITWISE_BYTE_LOG_SIZE: u32 = 16; // 2^16 = 256×256 rows
@@ -50,32 +46,5 @@ impl BuiltInProverComponent for BitwiseAndByteChip {
         }
 
         trace.finalize_bit_reversed()
-    }
-
-    fn generate_interaction_trace(
-        &self,
-        component_trace: &ComponentTrace,
-        _side_note: &SideNote,
-        lookup_elements: &AllLookupElements,
-    ) -> InteractionTrace {
-        let log_size = component_trace.log_size();
-        let mut logup = LogupTraceBuilder::new(log_size);
-
-        let bitwise_byte: &BitwiseAndByteLookupElements = lookup_elements.as_ref();
-        let a = crate::trace::preprocessed_base_column!(component_trace, PreprocessedColumn::A);
-        let b = crate::trace::preprocessed_base_column!(component_trace, PreprocessedColumn::B);
-        let and_result =
-            crate::trace::preprocessed_base_column!(component_trace, PreprocessedColumn::AndResult);
-        let mult = crate::trace::original_base_column!(component_trace, Column::Multiplicity);
-
-        // Consumer side (negative multiplicity).
-        logup.add_to_relation_with(
-            bitwise_byte,
-            [mult[0].clone()],
-            |[m]| (-m).into(),
-            &[a[0].clone(), b[0].clone(), and_result[0].clone()],
-        );
-
-        logup.finalize()
     }
 }

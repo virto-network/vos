@@ -262,7 +262,6 @@ where
 {
     device_format(format, program, &program.header()).ok_or(Error::Sizes)?;
     let mut trace = device_trace(program, side_note)?;
-    let side_note: &SideNote = side_note;
     tamper(&mut trace);
     let public = trace.public();
     let interaction = |relations: &AllLookupElements, blinding: &[FirstRowFraction]| {
@@ -272,7 +271,7 @@ where
             .iter()
             .map(|fraction| (fraction.numerator, fraction.denominator))
             .collect();
-        trace.interaction(side_note, relations, &fractions)
+        trace.interaction(relations, &fractions)
     };
     let masked = MaskedTrace {
         active: program.shape(),

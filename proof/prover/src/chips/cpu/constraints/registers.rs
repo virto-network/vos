@@ -91,7 +91,7 @@ pub(in crate::chips::cpu) fn register_helpers<E: EvalAtRow>(eval: &mut E, row: &
     }
 }
 
-/// The register-memory producers, in the interaction trace's order.
+/// The register-memory producers.
 pub(in crate::chips::cpu) fn register_accesses<E: EvalAtRow>(
     eval: &mut E,
     row: &Row<E::F>,
@@ -99,9 +99,8 @@ pub(in crate::chips::cpu) fn register_accesses<E: EvalAtRow>(
 ) {
     let reg_lookup = &lookups.reg_lookup;
     let is_real = E::F::one() - row.is_padding[0].clone();
-    // Register-memory producers: mirror of the interaction trace
-    // emissions in the same order (ValB read → ValD read → Result
-    // write) so finalize_logup_in_pairs pairs correctly.
+    // Register-memory producers: ValB's read, ValD's read, the result's
+    // write.
     {
         // RegValB carries the full u64 register value; ValB may be
         // truncated (for 32-bit ALU ops).  Producer uses RegValB.

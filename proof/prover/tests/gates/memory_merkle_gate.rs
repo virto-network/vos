@@ -99,8 +99,7 @@ fn entering_boundary_write_forgery_rejected() {
     let is_same = Column::IsSameAddrNext.offset();
     let is_pad = Column::IsPadding.offset();
 
-    check_chip(&chip, &trace, &side_note)
-        .expect("honest per-page memory ledger must satisfy all constraints");
+    check_chip(&chip, &trace).expect("honest per-page memory ledger must satisfy all constraints");
 
     // A `ts=0` boundary write whose successor is the same address (its closing
     // read / first step access) — so the cross-row prev_value binding is live.
@@ -114,7 +113,7 @@ fn entering_boundary_write_forgery_rejected() {
     let honest = trace.original_trace[value].as_slice()[row];
     trace.original_trace[value].as_mut_slice()[row] = honest + BaseField::from(1u32);
 
-    let res = check_chip(&chip, &trace, &side_note);
+    let res = check_chip(&chip, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a forged entering `ts=0` boundary-write byte (while its \
@@ -143,8 +142,7 @@ fn closing_read_exit_forgery_rejected() {
     let is_write = Column::IsWrite.offset();
     let is_pad = Column::IsPadding.offset();
 
-    check_chip(&chip, &trace, &side_note)
-        .expect("honest per-page memory ledger must satisfy all constraints");
+    check_chip(&chip, &trace).expect("honest per-page memory ledger must satisfy all constraints");
 
     let row = find_row(&trace, |at| {
         at(is_pad) == BaseField::from(0u32)
@@ -155,7 +153,7 @@ fn closing_read_exit_forgery_rejected() {
     let honest = trace.original_trace[value].as_slice()[row];
     trace.original_trace[value].as_mut_slice()[row] = honest + BaseField::from(1u32);
 
-    let res = check_chip(&chip, &trace, &side_note);
+    let res = check_chip(&chip, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a forged closing-read (exit image) byte was ACCEPTED — \
@@ -176,8 +174,7 @@ fn omitted_touched_page_rejected() {
 
     let side_note = paged_side_note();
     let trace = chip.generate_component_trace_immut(&side_note);
-    check_chip(&chip, &trace, &side_note)
-        .expect("honest per-page memory ledger must satisfy all constraints");
+    check_chip(&chip, &trace).expect("honest per-page memory ledger must satisfy all constraints");
 
     let mut sn = paged_side_note();
     let dropped = sn
@@ -195,7 +192,7 @@ fn omitted_touched_page_rejected() {
     );
 
     let forged = chip.generate_component_trace_immut(&sn);
-    let res = check_chip(&chip, &forged, &sn);
+    let res = check_chip(&chip, &forged);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a touched page omitted from the listed set was ACCEPTED — \
@@ -223,8 +220,7 @@ fn merge_witness_after_tamper_rejected() {
     let is_wr = Column::IsWitnessRight.offset();
     let right_after = Column::RightAfter.offset();
 
-    check_chip(&chip, &trace, &side_note)
-        .expect("honest merge schedule must satisfy all constraints");
+    check_chip(&chip, &trace).expect("honest merge schedule must satisfy all constraints");
 
     // Page 0 sits at index 0 (always the left child), so the combined subtree's
     // siblings are witnesses on the RIGHT.
@@ -235,7 +231,7 @@ fn merge_witness_after_tamper_rejected() {
     let honest = trace.original_trace[right_after].as_slice()[row];
     trace.original_trace[right_after].as_mut_slice()[row] = honest + BaseField::from(1u32);
 
-    let res = check_chip(&chip, &trace, &side_note);
+    let res = check_chip(&chip, &trace);
     assert!(
         res.is_err(),
         "SOUNDNESS GAP: a witness sibling's after-hash forged to differ from its \

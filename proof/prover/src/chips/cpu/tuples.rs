@@ -1,6 +1,5 @@
 //! The tuples the CPU chip's rows send the arithmetic chips, and the flag
-//! sums their multiplicities are, as lists of its columns: the constraints
-//! and the interaction trace read the same lists, in the same order.
+//! sums their multiplicities are, as lists of its columns.
 
 use super::columns::Column::{self, *};
 
@@ -188,8 +187,3 @@ pub(super) const FLAG_BYTES: [(Column, [&[Column]; 8]); 6] = [
 /// pointer, φ[8] the message's, φ[9] the counter's low word. The precompile shim's
 /// a0..a3 are φ[7..=10] after the transpiler's register map.
 pub(super) const BLAKE2B_CALL_REGS: [u32; 4] = [10, 7, 8, 9];
-
-#[cfg(feature = "prover")]
-mod fill;
-#[cfg(feature = "prover")]
-pub(super) use fill::width;

@@ -154,12 +154,12 @@ fn ledger(rows: &[Row]) -> ComponentTrace {
     }
 }
 
-fn assert_ledger(trace: &ComponentTrace, side_note: &SideNote) {
+fn assert_ledger(trace: &ComponentTrace) {
     let mut lookup_elements = AllLookupElements::default();
     let channel = &mut Blake2sM31Channel::default();
     RegisterMemoryChip.draw_lookup_elements(&mut lookup_elements, channel.into());
     let (interaction_trace, claimed_sum) =
-        RegisterMemoryChip.generate_interaction_trace(trace, side_note, &lookup_elements);
+        RegisterMemoryChip.generate_interaction_trace(trace, &lookup_elements);
     RegisterMemoryChip.debug_assert_constraints(
         trace,
         &interaction_trace,
@@ -193,7 +193,7 @@ fn the_refilled_honest_ledger_passes() {
         .into_iter()
         .map(Row::Entry)
         .collect();
-    assert_ledger(&ledger(&padded(rows)), &side_note);
+    assert_ledger(&ledger(&padded(rows)));
 }
 
 /// The stale reads in their place in the sorted ledger, after the write of
@@ -209,14 +209,13 @@ fn a_read_returns_its_register_s_latest_write() {
     if !in_child!("a_read_returns_its_register_s_latest_write") {
         return;
     }
-    assert_ledger(&forged, &side_note);
+    assert_ledger(&forged);
 }
 
 /// The stale reads past a padding row, after the honest ledger: there no
 /// predecessor binds their previous value.
 #[test]
 fn a_read_follows_its_register_s_writes() {
-    let side_note = side_note();
     let (kept, stale) = entries();
     let mut rows: Vec<Row> = kept.into_iter().map(Row::Entry).collect();
     rows.push(Row::Padding);
@@ -225,7 +224,7 @@ fn a_read_follows_its_register_s_writes() {
     if !in_child!("a_read_follows_its_register_s_writes") {
         return;
     }
-    assert_ledger(&forged, &side_note);
+    assert_ledger(&forged);
 }
 
 /// Padding between the register ledger's real rows is harmless: the honest
@@ -262,7 +261,7 @@ fn padding_between_the_ledgers_real_rows_is_harmless() {
     assert_eq!(tracer.run(), vos_pvm::ExitReason::Panic);
     let mut sn = SideNote::new(tracer.into_trace(), code, bitmask).with_initial_regs(registers);
     let honest = RegisterMemoryChip.generate_component_trace(&mut sn);
-    assert_ledger(&honest, &sn);
+    assert_ledger(&honest);
     let rows = 1usize << honest.log_size;
     let stored: Vec<usize> = (0..rows)
         .map(|row| crate::forge::stored(honest.log_size, row))
@@ -291,5 +290,5 @@ fn padding_between_the_ledgers_real_rows_is_harmless() {
             column.as_mut_slice()[stored[row]] = values[turn(row)];
         }
     }
-    assert_ledger(&turned, &sn);
+    assert_ledger(&turned);
 }

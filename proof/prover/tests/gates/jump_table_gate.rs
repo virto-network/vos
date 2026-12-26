@@ -44,7 +44,7 @@ fn a_padding_row_is_no_entry() {
     let mut side_note = side_note();
     let chip = JumpTableChip;
     let mut trace = chip.generate_component_trace(&mut side_note);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
     if !in_child!("a_padding_row_is_no_entry") {
         return;
     }
@@ -56,5 +56,5 @@ fn a_padding_row_is_no_entry() {
         .expect("a padding row");
     trace.original_trace[Column::Multiplicity.offset()].as_mut_slice()[padding] =
         BaseField::from(2u32);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
 }

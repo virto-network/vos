@@ -29,8 +29,8 @@ pub use crate::trace::component::Evaluations;
 pub struct ChipTraces {
     components: Vec<&'static dyn MachineProverComponent>,
     traces: Vec<ComponentTrace>,
-    /// The per-program CPU the first chip is, its cut columns zeroed in its
-    /// trace; `None` for the full CPU.
+    /// The per-program CPU the first chip is, of whose trace only the
+    /// columns it commits are read; `None` for the full CPU.
     cpu: Option<crate::chips::ProgramCpuChip>,
 }
 
@@ -104,8 +104,7 @@ pub enum DeviceSizes<'a> {
 /// as `layout`, over the chips `shape` names (a device mask) and its CPU,
 /// each at its log size in `sizes`: the program's shape, never the run's.
 /// The run is taken whole: its first touches are the layout's, its
-/// registers at entry the layout's. A per-program CPU's cut columns are
-/// zeroed in its trace.
+/// registers at entry the layout's.
 pub fn masked_device_trace(
     side_note: &mut SideNote,
     layout: &crate::device::DeviceLayout,
@@ -142,20 +141,16 @@ pub fn masked_device_trace(
             overflow: true,
         });
     }
-    let mut traces = generate_component_traces(side_note, &components, log_sizes, pinned).map_err(
+    let traces = generate_component_traces(side_note, &components, log_sizes, pinned).map_err(
         |(position, log_size)| SegmentError::Shape {
             chip: chips[position],
             overflow: log_size > log_sizes[position],
         },
     )?;
-    if let Some(cpu) = &cpu {
-        assert_eq!(
-            chips.first(),
-            Some(&chip_idx::CPU),
-            "the CPU is the first chip"
-        );
-        cpu.cut(&mut traces[0]);
-    }
+    assert!(
+        cpu.is_none() || chips.first() == Some(&chip_idx::CPU),
+        "the CPU is the first chip"
+    );
     if let DeviceSizes::Pinned(log_sizes) = sizes
         && let Some((&chip, (trace, &pinned))) = chips
             .iter()
@@ -260,7 +255,7 @@ impl ChipTraces {
     /// Each chip's main columns, in bit-reversed order, to change: what a
     /// forged trace starts from. The soundness gates' seam alone. A cut
     /// CPU's columns are its full trace's: a change to a cut column reaches
-    /// its interaction trace but not its commitment.
+    /// no proof.
     #[cfg(feature = "seeded-masks")]
     pub fn main_columns_mut(&mut self) -> impl Iterator<Item = &mut Vec<BaseColumn>> {
         self.traces
@@ -284,7 +279,6 @@ impl ChipTraces {
     /// share of the shift on every row.
     pub fn interaction(
         &self,
-        side_note: &SideNote,
         relations: &AllLookupElements,
         blinding: &[(SecureField, SecureField)],
     ) -> Vec<(Evaluations, SecureField)> {
@@ -295,7 +289,7 @@ impl ChipTraces {
             .map(|(index, (component, trace))| {
                 let (columns, claimed_sum) = match &self.cpu {
                     Some(cpu) if index == 0 => cpu.interaction_trace(trace, relations),
-                    _ => component.generate_interaction_trace(trace, side_note, relations),
+                    _ => component.generate_interaction_trace(trace, relations),
                 };
                 let blind = blinding
                     .get(index)

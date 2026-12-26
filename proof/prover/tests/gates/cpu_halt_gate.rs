@@ -117,7 +117,7 @@ fn non_halt_jump_ind_cannot_forge_the_halt_selector() {
     let mut side_note = one_step_jump_ind();
     let chip = CpuChip;
     let mut trace = chip.generate_component_trace(&mut side_note);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
     if !in_child!("non_halt_jump_ind_cannot_forge_the_halt_selector") {
         return;
     }
@@ -131,7 +131,7 @@ fn non_halt_jump_ind_cannot_forge_the_halt_selector() {
         Column::ValB,
         Column::ImmBytes,
     );
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn non_halt_load_imm_jump_ind_cannot_forge_the_halt_selector() {
     let mut side_note = one_step_load_imm_jump_ind();
     let chip = CpuChip;
     let mut trace = chip.generate_component_trace(&mut side_note);
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
     if !in_child!("non_halt_load_imm_jump_ind_cannot_forge_the_halt_selector") {
         return;
     }
@@ -153,5 +153,5 @@ fn non_halt_load_imm_jump_ind_cannot_forge_the_halt_selector() {
         Column::ValD,
         Column::ImmYBytes,
     );
-    assert_chip(&chip, &trace, &side_note);
+    assert_chip(&chip, &trace);
 }
