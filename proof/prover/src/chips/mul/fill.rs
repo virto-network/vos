@@ -61,9 +61,9 @@ impl BuiltInProverComponent for MulChip {
             trace.fill_columns(row, e.is_shlo_r, Column::IsShloR);
             trace.fill_columns(row, e.shift_zero, Column::ShiftZero);
             trace.fill_columns(row, e.is_mul_lo, Column::IsMulLo);
-            trace.fill_columns(row, e.is_mul_upper_uu, Column::IsMulUpperUU);
-            trace.fill_columns(row, e.is_mul_upper_su, Column::IsMulUpperSU);
-            trace.fill_columns(row, e.is_mul_upper_ss, Column::IsMulUpperSS);
+            trace.fill_columns(row, e.is_mul_upper_uu, Column::IsMulUpperUu);
+            trace.fill_columns(row, e.is_mul_upper_su, Column::IsMulUpperSu);
+            trace.fill_columns(row, e.is_mul_upper_ss, Column::IsMulUpperSs);
             trace.fill_columns(row, e.is_32bit, Column::Is32Bit);
             trace.fill_columns(row, false, Column::IsPadding);
 

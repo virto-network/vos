@@ -5,6 +5,7 @@ use num_traits::One;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
 use super::{Lookups, Row, is_bitwise, is_branch, is_compare, values};
+use crate::air_column::AirColumn;
 use crate::chips::cpu::tuples::{BITWISE, COMPARE, DIVREM, MUL_HEAD, MUL_TAIL, MUL_UPPER};
 use crate::core::step::WORD_SIZE;
 
@@ -32,30 +33,29 @@ pub(in crate::chips::cpu) fn table_lookups<E: EvalAtRow>(
     // right shifts and RotL64 / RotL32 rows use the first emission with
     // ShiftAmount = n_real.
     {
-        let mut tuple: Vec<E::F> = vec![row.shift_amount[0].clone()];
+        let mut tuple: Vec<E::F> = vec![row.shift_amount.clone()];
         tuple.extend_from_slice(&row.val_d);
         // Route the gate through ShiftAmountPow2H so the lookup
         // multiplicity stays at deg 1.
         eval.add_constraint(
-            row.shift_amount_pow2_h[0].clone()
-                - row.is_shift_constrained[0].clone()
+            row.shift_amount_pow2_h.clone()
+                - row.is_shift_constrained.clone()
                     * (E::F::one()
-                        - row.is_rotate_r64[0].clone()
-                        - row.is_rotate_r32[0].clone()
-                        - row.is_shlo_r[0].clone()),
+                        - row.is_rotate_r64.clone()
+                        - row.is_rotate_r32.clone()
+                        - row.is_shlo_r.clone()),
         );
         eval.add_to_relation(RelationEntry::new(
             pow2_lookup,
-            row.shift_amount_pow2_h[0].clone().into(),
+            row.shift_amount_pow2_h.clone().into(),
             &tuple,
         ));
     }
     // The second PowerOfTwo emission, keyed on ShiftAmountCompl.
     {
-        let mut tuple: Vec<E::F> = vec![row.shift_amount_compl[0].clone()];
+        let mut tuple: Vec<E::F> = vec![row.shift_amount_compl.clone()];
         tuple.extend_from_slice(&row.val_d);
-        let mult =
-            row.is_rotate_r64[0].clone() + row.is_rotate_r32[0].clone() + row.is_shlo_r[0].clone();
+        let mult = row.is_rotate_r64.clone() + row.is_rotate_r32.clone() + row.is_shlo_r.clone();
         eval.add_to_relation(RelationEntry::new(pow2_lookup, mult.into(), &tuple));
     }
 
@@ -70,7 +70,7 @@ pub(in crate::chips::cpu) fn table_lookups<E: EvalAtRow>(
             let tuple = vec![row.val_d[i].clone(), row.byte_popcount[i].clone()];
             eval.add_to_relation(RelationEntry::new(
                 popcount_lookup,
-                row.is_count_set_bits[0].clone().into(),
+                row.is_count_set_bits.clone().into(),
                 &tuple,
             ));
         }
@@ -88,7 +88,7 @@ pub(in crate::chips::cpu) fn table_lookups<E: EvalAtRow>(
             ];
             eval.add_to_relation(RelationEntry::new(
                 bitcount_lookup,
-                (row.is_lzb[0].clone() + row.is_tzb[0].clone()).into(),
+                (row.is_lzb.clone() + row.is_tzb.clone()).into(),
                 &tuple,
             ));
         }
@@ -112,8 +112,8 @@ pub(in crate::chips::cpu) fn mul_lookup<E: EvalAtRow>(
     //     from upl and mul_high by the rotate and right-shift flags.
     let is_mul_lo = MUL_UPPER
         .iter()
-        .fold(row.is_mul[0].clone(), |is_mul_lo, &upper| {
-            is_mul_lo - row.column(upper)[0].clone()
+        .fold(row.is_mul.clone(), |is_mul_lo, &upper| {
+            is_mul_lo - upper.of(row)[0].clone()
         });
     let mut tuple = values(row, &MUL_HEAD);
     tuple.push(is_mul_lo);
@@ -121,7 +121,7 @@ pub(in crate::chips::cpu) fn mul_lookup<E: EvalAtRow>(
     for _ in 0..2 {
         eval.add_to_relation(RelationEntry::new(
             &lookups.mul_lookup,
-            row.is_mul[0].clone().into(),
+            row.is_mul.clone().into(),
             &tuple,
         ));
     }
@@ -145,7 +145,7 @@ pub(in crate::chips::cpu) fn divrem_lookup<E: EvalAtRow>(
     for _ in 0..2 {
         eval.add_to_relation(RelationEntry::new(
             &lookups.divrem_lookup,
-            row.is_div_rem[0].clone().into(),
+            row.is_div_rem.clone().into(),
             &tuple,
         ));
     }

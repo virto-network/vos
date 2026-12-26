@@ -68,8 +68,8 @@ pub(super) fn bit_counts(out: &mut Sinks, s: Step, ops: &Operands) -> BitCounts 
     }
     // LeadingZeroBits / TrailingZeroBits witnesses.
     // Per-byte LZ/TZ (8 if byte = 0, else byte.leading_zeros() /
-    // trailing_zeros()).  ValDPartialNZMsb (MSB-direction OR over
-    // 8 bytes) and ValDPartialNZMsbLo (MSB-direction OR over the
+    // trailing_zeros()).  ValDPartialNzMsb (MSB-direction OR over
+    // 8 bytes) and ValDPartialNzMsbLo (MSB-direction OR over the
     // low 4 bytes only — for LZ32).
     trace.fill_columns(row, flags.is_lzb, Column::IsLzb);
     trace.fill_columns(row, flags.is_tzb, Column::IsTzb);
@@ -86,7 +86,7 @@ pub(super) fn bit_counts(out: &mut Sinks, s: Step, ops: &Operands) -> BitCounts 
     }
     trace.fill_columns_bytes(row, &bit_op_lz, Column::BitOpLzByte);
     trace.fill_columns_bytes(row, &bit_op_tz, Column::BitOpTzByte);
-    // ValDPartialNZMsb: cumulative-OR from byte 7 down.
+    // ValDPartialNzMsb: cumulative-OR from byte 7 down.
     let mut val_d_partial_nz_msb = [0u8; WORD_SIZE];
     let mut running_msb: u8 = 0;
     for i in (0..WORD_SIZE).rev() {
@@ -94,8 +94,8 @@ pub(super) fn bit_counts(out: &mut Sinks, s: Step, ops: &Operands) -> BitCounts 
         running_msb |= nz;
         val_d_partial_nz_msb[i] = running_msb;
     }
-    trace.fill_columns_bytes(row, &val_d_partial_nz_msb, Column::ValDPartialNZMsb);
-    // ValDPartialNZMsbLo: cumulative-OR from byte 3 down (low 4 only).
+    trace.fill_columns_bytes(row, &val_d_partial_nz_msb, Column::ValDPartialNzMsb);
+    // ValDPartialNzMsbLo: cumulative-OR from byte 3 down (low 4 only).
     let mut val_d_partial_nz_msb_lo = [0u8; 4];
     let mut running_msb_lo: u8 = 0;
     for i in (0..4).rev() {
@@ -103,7 +103,7 @@ pub(super) fn bit_counts(out: &mut Sinks, s: Step, ops: &Operands) -> BitCounts 
         running_msb_lo |= nz;
         val_d_partial_nz_msb_lo[i] = running_msb_lo;
     }
-    trace.fill_columns_bytes(row, &val_d_partial_nz_msb_lo, Column::ValDPartialNZMsbLo);
+    trace.fill_columns_bytes(row, &val_d_partial_nz_msb_lo, Column::ValDPartialNzMsbLo);
     // Charge bitcount_counts for the 8 emissions when this is an
     // LZ/TZ row.  Mutually exclusive — at most one of is_lzb / is_tzb.
     if flags.is_lzb || flags.is_tzb {

@@ -2,42 +2,48 @@
 
 use alloc::vec::Vec;
 
+use crate::air_column::AirColumn;
 use crate::side_note::SideNote;
 use crate::trace::builder::TraceBuilder;
 
 use super::ScheduleColumns;
 use crate::chips::blake2b::Blake2bCall;
-use crate::chips::blake2b::columns::CompressionColumns;
+use crate::chips::blake2b::columns::{GateColumn, HelperColumn, StepColumn};
 use crate::chips::blake2b::consts::{G_INDICES, IV, SIGMA};
 use crate::chips::blake2b::trace::{GRow, fill_output_witnesses, g_traced, row_v_after};
 
 /// Fill the deterministic compression schedule into a chip's preprocessed
 /// trace builder: `r mod 8` picks the G-index, `r mod 96` the position in a
 /// compression, SIGMA the Mx/My message-slot selectors.  Generic over the
-/// chip's `PreprocessedColumn` so Blake2bChip and Blake2bBoundaryChip emit
-/// the same schedule under their own distinct prefixes.  Does NOT finalize —
+/// chip's preprocessed columns so Blake2bChip and Blake2bBoundaryChip emit
+/// the same schedule under their own distinct ids.  Does NOT finalize —
 /// the caller may add further preprocessed columns (e.g. the boundary chip's
 /// ContinuityGate) before finalizing.
-pub(in crate::chips::blake2b) fn fill_schedule_preprocessed<P: ScheduleColumns>(
+pub(in crate::chips::blake2b) fn fill_schedule_preprocessed<P: AirColumn>(
     trace: &mut TraceBuilder<P>,
+    columns: ScheduleColumns<P>,
 ) {
+    /// The selector of `at` among `N`.
+    fn select<const N: usize>(at: usize) -> [bool; N] {
+        core::array::from_fn(|place| place == at)
+    }
     let num_rows = trace.num_rows();
     for row in 0..num_rows {
         let g_idx = row % 8;
-        trace.fill_columns(row, true, P::IS_GIDX[g_idx]);
+        trace.fill_columns(row, select::<8>(g_idx), columns.is_g_idx);
         let pos_in_compression = row % 96;
         if pos_in_compression == 0 {
-            trace.fill_columns(row, true, P::IS_FIRST);
+            trace.fill_columns(row, true, columns.is_first);
         }
         if pos_in_compression == 95 {
-            trace.fill_columns(row, true, P::IS_LAST);
+            trace.fill_columns(row, true, columns.is_last);
         }
         // Derive mx_idx / my_idx from SIGMA: round = (r%96)/8, g_idx = r%8.
         let round = pos_in_compression / 8;
         let mx_idx = SIGMA[round][2 * g_idx];
         let my_idx = SIGMA[round][2 * g_idx + 1];
-        trace.fill_columns(row, true, P::IS_MX_SLOT[mx_idx]);
-        trace.fill_columns(row, true, P::IS_MY_SLOT[my_idx]);
+        trace.fill_columns(row, select::<16>(mx_idx), columns.is_mx_slot);
+        trace.fill_columns(row, select::<16>(my_idx), columns.is_my_slot);
     }
 }
 
@@ -98,56 +104,55 @@ pub(in crate::chips::blake2b) fn build_compression_rows(
     rows
 }
 
-pub(in crate::chips::blake2b) fn fill_compression_trace<C: CompressionColumns>(
+/// Fills the core's columns, which are `step`, `gate` and `helper` of the
+/// chip's own.
+pub(in crate::chips::blake2b) fn fill_compression_trace<C: AirColumn>(
     trace: &mut TraceBuilder<C>,
     side_note: &mut SideNote,
     rows: &[GRow],
+    step: fn(StepColumn) -> C,
+    gate: fn(GateColumn) -> C,
+    helper: fn(HelperColumn) -> C,
 ) {
     for (row_idx, r) in rows.iter().enumerate() {
-        trace.fill_columns_bytes(row_idx, &r.a_in, C::A_IN);
-        trace.fill_columns_bytes(row_idx, &r.b_in, C::B_IN);
-        trace.fill_columns_bytes(row_idx, &r.c_in, C::C_IN);
-        trace.fill_columns_bytes(row_idx, &r.d_in, C::D_IN);
-        trace.fill_columns_bytes(row_idx, &r.mx, C::MX);
-        trace.fill_columns_bytes(row_idx, &r.my, C::MY);
-        trace.fill_columns_bytes(row_idx, &r.a1, C::A1);
-        trace.fill_columns_bytes(row_idx, &r.carry1, C::CARRY1);
-        trace.fill_columns_bytes(row_idx, &r.and1, C::AND1);
-        trace.fill_columns_bytes(row_idx, &r.c1, C::C1);
-        trace.fill_columns_bytes(row_idx, &r.carry2, C::CARRY2);
-        trace.fill_columns_bytes(row_idx, &r.and2, C::AND2);
-        trace.fill_columns_bytes(row_idx, &r.a_out, C::A_OUT);
-        trace.fill_columns_bytes(row_idx, &r.carry3, C::CARRY3);
-        trace.fill_columns_bytes(row_idx, &r.and3, C::AND3);
-        trace.fill_columns_bytes(row_idx, &r.c_out, C::C_OUT);
-        trace.fill_columns_bytes(row_idx, &r.carry4, C::CARRY4);
-        trace.fill_columns_bytes(row_idx, &r.and4, C::AND4);
-        trace.fill_columns_bytes(row_idx, &r.b_out, C::B_OUT);
-        trace.fill_columns_bytes(row_idx, &r.rot63_carry, C::ROT63_CARRY);
-        trace.fill_columns_bytes(row_idx, &r.d_out, C::D_OUT);
-        for k in 0..16 {
-            trace.fill_columns_bytes(row_idx, &r.v[k], C::V[k]);
-        }
-        for k in 0..16 {
-            trace.fill_columns_bytes(row_idx, &r.m[k], C::M[k]);
-        }
+        trace.fill_columns_bytes(row_idx, &r.a_in, step(StepColumn::AIn));
+        trace.fill_columns_bytes(row_idx, &r.b_in, step(StepColumn::BIn));
+        trace.fill_columns_bytes(row_idx, &r.c_in, step(StepColumn::CIn));
+        trace.fill_columns_bytes(row_idx, &r.d_in, step(StepColumn::DIn));
+        trace.fill_columns_bytes(row_idx, &r.mx, step(StepColumn::Mx));
+        trace.fill_columns_bytes(row_idx, &r.my, step(StepColumn::My));
+        trace.fill_columns_bytes(row_idx, &r.a1, step(StepColumn::A1));
+        trace.fill_columns_bytes(row_idx, &r.carry1, step(StepColumn::Carry1));
+        trace.fill_columns_bytes(row_idx, &r.and1, step(StepColumn::And1));
+        trace.fill_columns_bytes(row_idx, &r.c1, step(StepColumn::C1));
+        trace.fill_columns_bytes(row_idx, &r.carry2, step(StepColumn::Carry2));
+        trace.fill_columns_bytes(row_idx, &r.and2, step(StepColumn::And2));
+        trace.fill_columns_bytes(row_idx, &r.a_out, step(StepColumn::AOut));
+        trace.fill_columns_bytes(row_idx, &r.carry3, step(StepColumn::Carry3));
+        trace.fill_columns_bytes(row_idx, &r.and3, step(StepColumn::And3));
+        trace.fill_columns_bytes(row_idx, &r.c_out, step(StepColumn::COut));
+        trace.fill_columns_bytes(row_idx, &r.carry4, step(StepColumn::Carry4));
+        trace.fill_columns_bytes(row_idx, &r.and4, step(StepColumn::And4));
+        trace.fill_columns_bytes(row_idx, &r.b_out, step(StepColumn::BOut));
+        trace.fill_columns_bytes(row_idx, &r.rot63_carry, step(StepColumn::Rot63Carry));
+        trace.fill_columns_bytes(row_idx, &r.d_out, step(StepColumn::DOut));
+        trace.fill_columns_bytes(row_idx, r.v.as_flattened(), step(StepColumn::V));
+        trace.fill_columns_bytes(row_idx, r.m.as_flattened(), step(StepColumn::M));
         // Compression-level inputs.
-        for k in 0..8 {
-            trace.fill_columns_bytes(row_idx, &r.h[k], C::H[k]);
-        }
-        trace.fill_columns_bytes(row_idx, &r.t, C::T);
-        trace.fill_columns(row_idx, r.f, C::F);
-        trace.fill_columns_bytes(row_idx, &r.and_t_lo, C::AND_T_LO);
-        trace.fill_columns_bytes(row_idx, &r.and_t_hi, C::AND_T_HI);
+        trace.fill_columns_bytes(row_idx, r.h.as_flattened(), step(StepColumn::H));
+        trace.fill_columns_bytes(row_idx, &r.t, step(StepColumn::T));
+        trace.fill_columns(row_idx, r.f, step(StepColumn::F));
+        trace.fill_columns_bytes(row_idx, &r.and_t_lo, step(StepColumn::AndTLo));
+        trace.fill_columns_bytes(row_idx, &r.and_t_hi, step(StepColumn::AndTHi));
         // Output-derivation witnesses (0 on non-last rows).
-        trace.fill_columns_bytes(row_idx, &r.output, C::OUTPUT);
-        trace.fill_columns_bytes(row_idx, &r.out_and1, C::OUT_AND1);
-        trace.fill_columns_bytes(row_idx, &r.out_and2, C::OUT_AND2);
-        trace.fill_columns(row_idx, true, C::IS_REAL);
+        trace.fill_columns_bytes(row_idx, &r.output, step(StepColumn::Output));
+        trace.fill_columns_bytes(row_idx, &r.out_and1, step(StepColumn::OutAnd1));
+        trace.fill_columns_bytes(row_idx, &r.out_and2, step(StepColumn::OutAnd2));
+        trace.fill_columns(row_idx, true, gate(GateColumn::IsReal));
 
         // Carry-bound helpers.  Carries c ∈ {0,1,2}
-        // for Carry1/3 and ∈ {0,1} for Carry2/4/Rot63 — see DESIGN
-        // notes on `C::CARRY1_XCM1` etc.  XcM1 = c·(c-1) is 0 for
+        // for Carry1/3 and ∈ {0,1} for Carry2/4/Rot63 — see
+        // [`Helpers`].  XcM1 = c·(c-1) is 0 for
         // c ∈ {0,1} and 2 for c=2.  Full = XcM1·(c-2) is 0 for any
         // valid c (so the runtime values are always 0; the helpers
         // exist purely to flatten the constraint degree).  All math
@@ -176,30 +181,30 @@ pub(in crate::chips::blake2b) fn fill_compression_trace<C: CompressionColumns>(
             c4_xcm1[i] = xcm1(r.carry4[i]);
             rot_xcm1[i] = xcm1(r.rot63_carry[i]);
         }
-        trace.fill_columns_bytes(row_idx, &c1_xcm1, C::CARRY1_XCM1);
-        trace.fill_columns_bytes(row_idx, &c1_full, C::CARRY1_FULL);
-        trace.fill_columns_bytes(row_idx, &c3_xcm1, C::CARRY3_XCM1);
-        trace.fill_columns_bytes(row_idx, &c3_full, C::CARRY3_FULL);
-        trace.fill_columns_bytes(row_idx, &c2_xcm1, C::CARRY2_XCM1);
-        trace.fill_columns_bytes(row_idx, &c4_xcm1, C::CARRY4_XCM1);
-        trace.fill_columns_bytes(row_idx, &rot_xcm1, C::ROT63_XCM1);
+        trace.fill_columns_bytes(row_idx, &c1_xcm1, helper(HelperColumn::Carry1Xcm1));
+        trace.fill_columns_bytes(row_idx, &c1_full, helper(HelperColumn::Carry1Full));
+        trace.fill_columns_bytes(row_idx, &c3_xcm1, helper(HelperColumn::Carry3Xcm1));
+        trace.fill_columns_bytes(row_idx, &c3_full, helper(HelperColumn::Carry3Full));
+        trace.fill_columns_bytes(row_idx, &c2_xcm1, helper(HelperColumn::Carry2Xcm1));
+        trace.fill_columns_bytes(row_idx, &c4_xcm1, helper(HelperColumn::Carry4Xcm1));
+        trace.fill_columns_bytes(row_idx, &rot_xcm1, helper(HelperColumn::Rot63Xcm1));
 
         // F-bound helper.  F ∈ {0,1} ⇒ F·(F-1) = 0.
-        trace.fill_columns(row_idx, false, C::F_BOUND_H);
+        trace.fill_columns(row_idx, false, helper(HelperColumn::FBoundH));
 
         // Input-match sum helpers.  Exactly one
         // `IsGIdx[j_active] = 1` per row, so the sum equals the active
         // V slot's byte — which is what `r.{a,b,c,d}_in` already hold.
-        trace.fill_columns_bytes(row_idx, &r.a_in, C::IN_MATCH_A);
-        trace.fill_columns_bytes(row_idx, &r.b_in, C::IN_MATCH_B);
-        trace.fill_columns_bytes(row_idx, &r.c_in, C::IN_MATCH_C);
-        trace.fill_columns_bytes(row_idx, &r.d_in, C::IN_MATCH_D);
+        trace.fill_columns_bytes(row_idx, &r.a_in, helper(HelperColumn::InMatchA));
+        trace.fill_columns_bytes(row_idx, &r.b_in, helper(HelperColumn::InMatchB));
+        trace.fill_columns_bytes(row_idx, &r.c_in, helper(HelperColumn::InMatchC));
+        trace.fill_columns_bytes(row_idx, &r.d_in, helper(HelperColumn::InMatchD));
 
         // Mx / My slot-selection helpers.  Exactly
         // one IsMxSlot[k_mx] = 1 per row (k_mx = SIGMA[round][2·g_idx]),
         // so MxSlotSum[i] = M[k_mx][i] = mx[i].  Same shape for My.
-        trace.fill_columns_bytes(row_idx, &r.mx, C::MX_SLOT_SUM);
-        trace.fill_columns_bytes(row_idx, &r.my, C::MY_SLOT_SUM);
+        trace.fill_columns_bytes(row_idx, &r.mx, helper(HelperColumn::MxSlotSum));
+        trace.fill_columns_bytes(row_idx, &r.my, helper(HelperColumn::MySlotSum));
 
         // V_next sum helpers.  At row r with
         // j_active = row_idx % 8, the sum collapses to v_after[k][i]
@@ -212,9 +217,8 @@ pub(in crate::chips::blake2b) fn fill_compression_trace<C: CompressionColumns>(
         v_after_bytes[bi_v] = r.b_out;
         v_after_bytes[ci_v] = r.c_out;
         v_after_bytes[di_v] = r.d_out;
-        for k in 0..16 {
-            trace.fill_columns_bytes(row_idx, &v_after_bytes[k], C::V_NEXT_SUM[k]);
-        }
+        let v_after_bytes = v_after_bytes.as_flattened();
+        trace.fill_columns_bytes(row_idx, v_after_bytes, helper(HelperColumn::VNextSum));
 
         // Gate helpers.  Each row, IsReal=1 here, so
         // the helper values reduce to the preprocessed selector value:
@@ -227,9 +231,9 @@ pub(in crate::chips::blake2b) fn fill_compression_trace<C: CompressionColumns>(
         let pos = row_idx % 96;
         let is_first = pos == 0;
         let is_last = pos == 95;
-        trace.fill_columns(row_idx, !is_last, C::GATE_H);
-        trace.fill_columns(row_idx, is_first, C::INIT_GATE_H);
-        trace.fill_columns(row_idx, is_last, C::OUTPUT_GATE_H);
+        trace.fill_columns(row_idx, !is_last, gate(GateColumn::GateH));
+        trace.fill_columns(row_idx, is_first, gate(GateColumn::InitGateH));
+        trace.fill_columns(row_idx, is_last, gate(GateColumn::OutputGateH));
 
         // Emit per-byte AND counts into the BitwiseAndByteChip table — one
         // increment per byte lookup (the constraints emit one per AND).

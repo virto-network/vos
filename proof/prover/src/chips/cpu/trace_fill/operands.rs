@@ -213,9 +213,9 @@ pub(super) fn flag_columns(out: &mut Sinks, s: Step) {
     // The helpers that also read the operands, the comparison or the
     // division are `helpers`'.
     // IsMulUpper is the (mu_uu+mu_su+mu_ss) sum — no column to fill.
-    trace.fill_columns(row, flags.is_mul_upper_uu, Column::IsMulUpperUU);
-    trace.fill_columns(row, flags.is_mul_upper_su, Column::IsMulUpperSU);
-    trace.fill_columns(row, flags.is_mul_upper_ss, Column::IsMulUpperSS);
+    trace.fill_columns(row, flags.is_mul_upper_uu, Column::IsMulUpperUu);
+    trace.fill_columns(row, flags.is_mul_upper_su, Column::IsMulUpperSu);
+    trace.fill_columns(row, flags.is_mul_upper_ss, Column::IsMulUpperSs);
     trace.fill_columns(row, flags.is_div_s, Column::IsDivS);
     trace.fill_columns(row, flags.is_shar_r, Column::IsSharR);
     trace.fill_columns(row, flags.is_shlo_r, Column::IsShloR);
@@ -355,9 +355,9 @@ pub(super) fn flag_bytes(out: &mut Sinks, s: Step) {
     // canonical 48-flag layout in `classify_opcode_for_program_memory`.
     // Per-row byte-to-bits lookups (`constraints::program::flag_bits`) bind individual
     // flag columns / sum-of-sub-flags expressions to these bytes.
-    // ProgramMemoryChip's preprocessed FlagByte0..5 columns hold
-    // the canonical packing for each PC; the prog_mem lookup
-    // balance pins each FlagByteI on CpuChip to canonical.
+    // ProgramMemoryChip's fixed `flag_byte` columns hold the canonical
+    // packing for each PC, which the prog_mem lookup's balance pins
+    // these to.
     let canonical_flags =
         crate::chips::cpu::classify::classify_opcode_for_program_memory(step.opcode);
     let flag_bytes = crate::chips::program_memory::pack_flags(&canonical_flags);

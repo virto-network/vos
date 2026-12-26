@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
@@ -19,22 +19,20 @@ pub struct PowerOfTwoChip;
 
 /// The table's entries are its preprocessed columns, which the verifier
 /// commits; the main trace holds only their multiplicities.
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// Multiplicity: how many times this entry was used
-    #[size = 1]
-    Multiplicity,
+    pub multiplicity: F,
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "pow2"]
-pub enum PreprocessedColumn {
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "pow2")]
+pub struct Fixed<F> {
     /// Shift amount (preprocessed, known)
-    #[size = 1]
-    ShiftAmount,
+    pub shift_amount: F,
     /// Power value (preprocessed, known)
-    #[size = 8]
-    PowerVal,
+    pub power_val: [F; 8],
 }
 
 impl BuiltInComponent for PowerOfTwoChip {
@@ -49,18 +47,15 @@ impl BuiltInComponent for PowerOfTwoChip {
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
         lookup_elements: &PowerOfTwoLookupElements,
     ) {
-        let shift_amount =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::ShiftAmount);
-        let power_val =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::PowerVal);
-        let mult = crate::trace::trace_eval!(trace_eval, Column::Multiplicity);
+        let row = trace_eval.row();
+        let fixed = trace_eval.fixed();
 
-        let mut tuple: Vec<E::F> = vec![shift_amount[0].clone()];
-        tuple.extend_from_slice(&power_val);
+        let mut tuple: Vec<E::F> = vec![fixed.shift_amount.clone()];
+        tuple.extend_from_slice(&fixed.power_val);
 
         eval.add_to_relation(RelationEntry::new(
             lookup_elements,
-            (-mult[0].clone()).into(),
+            (-row.multiplicity.clone()).into(),
             &tuple,
         ));
     }

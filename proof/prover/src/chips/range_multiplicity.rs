@@ -1,6 +1,6 @@
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
@@ -15,18 +15,17 @@ pub struct RangeMultiplicity256;
 
 /// The table's entries are its preprocessed column, which the verifier
 /// commits; the main trace holds only their multiplicities.
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// How often the chips look the row's byte up.
-    #[size = 1]
-    Multiplicity,
+    pub multiplicity: F,
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "range256"]
-pub enum PreprocessedColumn {
-    #[size = 1]
-    Value,
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "range256")]
+pub struct Fixed<F> {
+    pub value: F,
 }
 
 impl BuiltInComponent for RangeMultiplicity256 {
@@ -41,11 +40,11 @@ impl BuiltInComponent for RangeMultiplicity256 {
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
         lookup_elements: &Range256LookupElements,
     ) {
-        let byte = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Value);
-        let [lookups] = crate::trace::trace_eval!(trace_eval, Column::Multiplicity);
+        let row = trace_eval.row();
+        let fixed = trace_eval.fixed();
         // The table takes back what the chips add.
-        let taken = E::EF::from(-lookups);
-        eval.add_to_relation(RelationEntry::new(lookup_elements, taken, &byte));
+        let taken = E::EF::from(-row.multiplicity);
+        eval.add_to_relation(RelationEntry::new(lookup_elements, taken, &[fixed.value]));
     }
 }
 

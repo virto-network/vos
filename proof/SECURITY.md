@@ -503,7 +503,7 @@ whose `packed` module is the prover's), the JAM statements service
 anything of `vos-pvm-recursion`), the segment's native verifier
 (`prover/src/standalone.rs`, with the segment AIR's chips, its proof,
 format, PCS, security, shape, program-id and boundary-binding modules) and
-the column derives (`prover/derive/src/`); for 41 and 32, the circuit
+the columns' derive (`prover/derive/src/`); for 41 and 32, the circuit
 builders and compiler in `recursion/src/`. Stwo's verifier core, at the
 pin, is § Stwo's verify path, audited.
 

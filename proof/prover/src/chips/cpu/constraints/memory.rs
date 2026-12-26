@@ -26,14 +26,14 @@ pub(in crate::chips::cpu) fn address_validity<E: EvalAtRow>(eval: &mut E, row: &
     // The product is at most 65535 * 256, strictly below the M31 modulus,
     // so it cannot vanish by field reduction.
     {
-        let is_memory = row.is_load[0].clone() + is_store(row);
-        eval.add_constraint(row.is_standard_mem_h[0].clone() - is_memory);
+        let is_memory = row.is_load.clone() + is_store(row);
+        eval.add_constraint(row.is_standard_mem_h.clone() - is_memory);
 
-        let selected_last_carry = row.is_mem_size1[0].clone() * row.mem_byte_addr_carry3[0].clone()
-            + row.is_mem_size2[0].clone() * row.mem_byte_addr_carry3[1].clone()
-            + row.is_mem_size4[0].clone() * row.mem_byte_addr_carry3[3].clone()
-            + row.is_mem_size8[0].clone() * row.mem_byte_addr_carry3[7].clone();
-        eval.add_constraint(row.mem_last_addr_carry_h[0].clone() - selected_last_carry);
+        let selected_last_carry = row.is_mem_size1.clone() * row.mem_byte_addr_carry3[0].clone()
+            + row.is_mem_size2.clone() * row.mem_byte_addr_carry3[1].clone()
+            + row.is_mem_size4.clone() * row.mem_byte_addr_carry3[3].clone()
+            + row.is_mem_size8.clone() * row.mem_byte_addr_carry3[7].clone();
+        eval.add_constraint(row.mem_last_addr_carry_h.clone() - selected_last_carry);
 
         // Derive the high word from the canonical byte-0 memory-lookup
         // address, rather than the raw MemAddr limbs. Indirect-address
@@ -47,14 +47,14 @@ pub(in crate::chips::cpu) fn address_validity<E: EvalAtRow>(eval: &mut E, row: &
             + row.mem_byte_addr_carry2[0].clone()
             + f256.clone() * row.mem_addr[3].clone();
         let no_wrap_factor =
-            f256.clone() - row.mem_addr[3].clone() - row.mem_last_addr_carry_h[0].clone();
-        eval.add_constraint(row.mem_range_product_h[0].clone() - high_word * no_wrap_factor);
+            f256.clone() - row.mem_addr[3].clone() - row.mem_last_addr_carry_h.clone();
+        eval.add_constraint(row.mem_range_product_h.clone() - high_word * no_wrap_factor);
         eval.add_constraint(
-            row.mem_range_times_inv_h[0].clone()
-                - row.mem_range_product_h[0].clone() * row.mem_range_inv[0].clone(),
+            row.mem_range_times_inv_h.clone()
+                - row.mem_range_product_h.clone() * row.mem_range_inv.clone(),
         );
         eval.add_constraint(
-            row.is_standard_mem_h[0].clone() * (row.mem_range_times_inv_h[0].clone() - E::F::one()),
+            row.is_standard_mem_h.clone() * (row.mem_range_times_inv_h.clone() - E::F::one()),
         );
     }
 }
@@ -69,7 +69,7 @@ pub(in crate::chips::cpu) fn result_bytes<E: EvalAtRow>(
     lookups: &Lookups,
 ) {
     let range256_lookup = &lookups.range256_lookup;
-    let is_real = E::F::one() - row.is_padding[0].clone();
+    let is_real = E::F::one() - row.is_padding.clone();
     for i in 0..WORD_SIZE {
         eval.add_to_relation(RelationEntry::new(
             range256_lookup,
@@ -171,7 +171,7 @@ pub(in crate::chips::cpu) fn active_bytes<E: EvalAtRow>(eval: &mut E, row: &Row<
         for i in 0..WORD_SIZE {
             active_sum += row.mem_byte_active[i].clone();
         }
-        eval.add_constraint(row.mem_size[0].clone() - active_sum);
+        eval.add_constraint(row.mem_size.clone() - active_sum);
         // Pin MemSize to opcode-canonical width via per-size flags
         // pinned by ProgramMemoryChip.  A flag-based formulation keeps
         // the degree at 1 (a direct degree-6 valid-size polynomial
@@ -179,11 +179,11 @@ pub(in crate::chips::cpu) fn active_bytes<E: EvalAtRow>(eval: &mut E, row: &Row<
         // canonical opcode decoding via the ProgramMemory tuple, and
         // exactly one is set on a memory-op row (load OR store), all
         // zero on non-memory rows.
-        let canonical_size = row.is_mem_size1[0].clone()
-            + row.is_mem_size2[0].clone() * E::F::from(BaseField::from(2u32))
-            + row.is_mem_size4[0].clone() * E::F::from(BaseField::from(4u32))
-            + row.is_mem_size8[0].clone() * E::F::from(BaseField::from(8u32));
-        eval.add_constraint(row.mem_size[0].clone() - canonical_size);
+        let canonical_size = row.is_mem_size1.clone()
+            + row.is_mem_size2.clone() * E::F::from(BaseField::from(2u32))
+            + row.is_mem_size4.clone() * E::F::from(BaseField::from(4u32))
+            + row.is_mem_size8.clone() * E::F::from(BaseField::from(8u32));
+        eval.add_constraint(row.mem_size.clone() - canonical_size);
     }
 }
 
@@ -205,7 +205,7 @@ pub(in crate::chips::cpu) fn load_result<E: EvalAtRow>(eval: &mut E, row: &Row<E
     // the pinning + per-byte equality constraint.
     for i in 0..WORD_SIZE {
         eval.add_constraint(
-            row.is_load[0].clone()
+            row.is_load.clone()
                 * row.mem_byte_active[i].clone()
                 * (row.result[i].clone() - row.mem_value[i].clone()),
         );
@@ -232,7 +232,7 @@ pub(in crate::chips::cpu) fn direct_store_value<E: EvalAtRow>(eval: &mut E, row:
     {
         for i in 0..WORD_SIZE {
             eval.add_constraint(
-                row.is_store_direct[0].clone()
+                row.is_store_direct.clone()
                     * row.mem_byte_active[i].clone()
                     * (row.mem_value[i].clone() - row.val_b[i].clone()),
             );
@@ -257,7 +257,7 @@ pub(in crate::chips::cpu) fn indirect_store_value<E: EvalAtRow>(eval: &mut E, ro
     {
         for i in 0..WORD_SIZE {
             eval.add_constraint(
-                row.is_store_ind[0].clone()
+                row.is_store_ind.clone()
                     * row.mem_byte_active[i].clone()
                     * (row.mem_value[i].clone() - row.reg_val_a[i].clone()),
             );
@@ -289,9 +289,9 @@ pub(in crate::chips::cpu) fn direct_address<E: EvalAtRow>(eval: &mut E, row: &Ro
         // This also covers StoreImm direct (TwoImm with `addr = imm_x`).
         // step.imm = imm_x for TwoImm, so ImmBytes already pins the
         // address bytes.
-        let direct_mem_active = row.is_load_direct[0].clone()
-            + row.is_store_direct[0].clone()
-            + row.is_store_imm_direct[0].clone();
+        let direct_mem_active = row.is_load_direct.clone()
+            + row.is_store_direct.clone()
+            + row.is_store_imm_direct.clone();
         for i in 0..4 {
             eval.add_constraint(
                 direct_mem_active.clone() * (row.mem_addr[i].clone() - row.imm_bytes[i].clone()),
@@ -320,7 +320,7 @@ pub(in crate::chips::cpu) fn immediate_store_value<E: EvalAtRow>(eval: &mut E, r
     {
         for i in 0..WORD_SIZE {
             eval.add_constraint(
-                row.is_store_imm_any[0].clone()
+                row.is_store_imm_any.clone()
                     * row.mem_byte_active[i].clone()
                     * (row.mem_value[i].clone() - row.imm_y_bytes[i.min(4)].clone()),
             );
@@ -361,7 +361,7 @@ pub(in crate::chips::cpu) fn indirect_address<E: EvalAtRow>(eval: &mut E, row: &
                 row.mem_addr_carry[i - 1].clone()
             };
             eval.add_constraint(
-                row.is_mem_indirect[0].clone()
+                row.is_mem_indirect.clone()
                     * (row.mem_addr[i].clone() + row.mem_addr_carry[i].clone() * f256.clone()
                         - row.val_b[i].clone()
                         - row.imm_bytes[i].clone()
@@ -391,7 +391,7 @@ pub(in crate::chips::cpu) fn signed_load_extension<E: EvalAtRow>(eval: &mut E, r
     {
         // Boolean witnesses + at-most-one-active.
         for f in [&row.is_load_i8, &row.is_load_i16, &row.is_load_i32] {
-            eval.add_constraint(f[0].clone() * (E::F::one() - f[0].clone()));
+            eval.add_constraint(f.clone() * (E::F::one() - f.clone()));
         }
         // Mutex: sum ≤ 1.  Combined with each being boolean and
         // gated to only fire on signed-load opcodes (via the
@@ -400,10 +400,10 @@ pub(in crate::chips::cpu) fn signed_load_extension<E: EvalAtRow>(eval: &mut E, r
 
         // LoadSignSrc multiplex.
         eval.add_constraint(
-            row.load_sign_src[0].clone()
-                - row.is_load_i8[0].clone() * row.result[0].clone()
-                - row.is_load_i16[0].clone() * row.result[1].clone()
-                - row.is_load_i32[0].clone() * row.result[3].clone(),
+            row.load_sign_src.clone()
+                - row.is_load_i8.clone() * row.result[0].clone()
+                - row.is_load_i16.clone() * row.result[1].clone()
+                - row.is_load_i32.clone() * row.result[3].clone(),
         );
 
         // Inactive-byte binding for all loads: result[i] = 0xFF · LoadSignBit
@@ -414,7 +414,7 @@ pub(in crate::chips::cpu) fn signed_load_extension<E: EvalAtRow>(eval: &mut E, r
         for i in 1..WORD_SIZE {
             eval.add_constraint(
                 row.is_load_local_not_active_h[i].clone()
-                    * (row.result[i].clone() - ff.clone() * row.load_sign_bit[0].clone()),
+                    * (row.result[i].clone() - ff.clone() * row.load_sign_bit.clone()),
             );
         }
     }

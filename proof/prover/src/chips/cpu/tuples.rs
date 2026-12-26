@@ -22,11 +22,11 @@ pub(super) const MUL_HEAD: [Column; 11] = [
 
 /// The multiplication's upper-half flags. IsMulLo, the tuple's limb after
 /// [`MUL_HEAD`], is no column: it is `IsMul` less these.
-pub(super) const MUL_UPPER: [Column; 3] = [IsMulUpperUU, IsMulUpperSU, IsMulUpperSS];
+pub(super) const MUL_UPPER: [Column; 3] = [IsMulUpperUu, IsMulUpperSu, IsMulUpperSs];
 
 /// MultiplicationLookup's tuple after IsMulLo: the upper-half flags and the
 /// width.
-pub(super) const MUL_TAIL: [Column; 4] = [IsMulUpperUU, IsMulUpperSU, IsMulUpperSS, Is32Bit];
+pub(super) const MUL_TAIL: [Column; 4] = [IsMulUpperUu, IsMulUpperSu, IsMulUpperSs, Is32Bit];
 
 /// DivRemLookup's tuple: the operands, the quotient, the remainder, the
 /// four signs, the operation's flags and whether the divisor is zero.
@@ -138,14 +138,14 @@ pub(super) const FLAG_BYTES: [(Column, [&[Column]; 8]); 6] = [
             &[IsTrap],
             &[IsJumpInd],
             &[IsLoadImmJumpInd],
-            &[IsMulUpperUU],
+            &[IsMulUpperUu],
         ],
     ),
     (
         FlagByte3,
         [
-            &[IsMulUpperSU],
-            &[IsMulUpperSS],
+            &[IsMulUpperSu],
+            &[IsMulUpperSs],
             &[IsDivS],
             &[IsLoadI8],
             &[IsLoadI16],

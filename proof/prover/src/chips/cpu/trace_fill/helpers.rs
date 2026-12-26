@@ -119,7 +119,7 @@ pub(super) fn helpers(
     }
     trace.fill_columns_base_field(row, &indicator, Column::ValDByteIndicatorH);
     trace.fill_columns_base_field(row, &ind_minus1, Column::ValDByteIndMinus1H);
-    trace.fill_columns_base_field(row, &part_nz_times_ind, Column::PartNZTimesIndH);
+    trace.fill_columns_base_field(row, &part_nz_times_ind, Column::PartNzTimesIndH);
     // is_div_rem · val_d_is_zero (booleans).
     trace.fill_columns(
         row,
@@ -155,7 +155,7 @@ pub(super) fn helpers(
     );
 
     // ── Partial-NZ (MSB direction) times-indicator helpers ──
-    // PartNZMsbTimesIndH[i] = PartialNZMsb[i+1] · ByteIndicator[i] for i ∈ 0..7.
+    // PartNzMsbTimesIndH[i] = PartialNZMsb[i+1] · ByteIndicator[i] for i ∈ 0..7.
     // The MSB-direction partial ORs, as `bit_counts` computes them.
     let mut pnz_msb = [0u8; 8];
     let mut running_msb: u8 = 0;
@@ -176,13 +176,13 @@ pub(super) fn helpers(
         let pnz_next = BaseField::from(pnz_msb[i + 1] as u32);
         pnz_msb_times_ind[i] = pnz_next * indicator[i];
     }
-    trace.fill_columns_base_field(row, &pnz_msb_times_ind, Column::PartNZMsbTimesIndH);
+    trace.fill_columns_base_field(row, &pnz_msb_times_ind, Column::PartNzMsbTimesIndH);
     let mut pnz_msb_lo_times_ind = [BaseField::from(0u32); 3];
     for i in 0..3 {
         let pnz_next = BaseField::from(pnz_msb_lo[i + 1] as u32);
         pnz_msb_lo_times_ind[i] = pnz_next * indicator[i];
     }
-    trace.fill_columns_base_field(row, &pnz_msb_lo_times_ind, Column::PartNZMsbLoTimesIndH);
+    trace.fill_columns_base_field(row, &pnz_msb_lo_times_ind, Column::PartNzMsbLoTimesIndH);
 
     // ── TZ/LZ result-binding helpers ──
     // is_first_nz[i] = partial[i] - partial[i-1] (i ∈ 0..8)
@@ -436,11 +436,11 @@ pub(super) fn residual(out: &mut Sinks, s: Step, shift: &Shift, div: &DivRem, co
     }
     trace.fill_columns_base_field(row, &vr_indicator, Column::ValRByteIndicatorH);
     trace.fill_columns_base_field(row, &[BaseField::from(0u32); 8], Column::ValRByteIndMinus1H);
-    trace.fill_columns_base_field(row, &vr_part_nz_times_ind, Column::ValRPartNZTimesIndH);
+    trace.fill_columns_base_field(row, &vr_part_nz_times_ind, Column::ValRPartNzTimesIndH);
     // DivS remainder-sign helpers.
     let div_s_not_dbz_b = flags.is_div_s && (div_by_zero == 0);
     trace.fill_columns(row, div_s_not_dbz_b, Column::IsDivSNotDbzH);
-    // DivSActivePartialH = (IsDivSNotDbz) · ValRPartialNZ[7].
+    // DivSActivePartialH = (IsDivSNotDbz) · ValRPartialNz[7].
     let dsap_v: u32 = if div_s_not_dbz_b {
         val_r_partial_nz[7] as u32
     } else {

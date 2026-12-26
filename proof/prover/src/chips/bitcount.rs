@@ -18,7 +18,7 @@
 use crate::prelude::*;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
@@ -29,25 +29,22 @@ use crate::{
 #[derive(Clone, Copy)]
 pub struct BitcountChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// Multiplicity: how many CpuChip emissions hit this byte.
-    #[size = 1]
-    Multiplicity,
+    pub multiplicity: F,
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "bitcount"]
-pub enum PreprocessedColumn {
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "bitcount")]
+pub struct Fixed<F> {
     /// Byte value (0..255).
-    #[size = 1]
-    Byte,
+    pub byte: F,
     /// `byte.leading_zeros()` (0..8); 8 iff byte = 0.
-    #[size = 1]
-    LzByte,
+    pub lz_byte: F,
     /// `byte.trailing_zeros()` (0..8); 8 iff byte = 0.
-    #[size = 1]
-    TzByte,
+    pub tz_byte: F,
 }
 
 impl BuiltInComponent for BitcountChip {
@@ -62,15 +59,17 @@ impl BuiltInComponent for BitcountChip {
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
         lookup_elements: &BitcountLookupElements,
     ) {
-        let byte = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Byte);
-        let lz = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::LzByte);
-        let tz = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::TzByte);
-        let mult = crate::trace::trace_eval!(trace_eval, Column::Multiplicity);
+        let row = trace_eval.row();
+        let fixed = trace_eval.fixed();
 
-        let tuple = vec![byte[0].clone(), lz[0].clone(), tz[0].clone()];
+        let tuple = vec![
+            fixed.byte.clone(),
+            fixed.lz_byte.clone(),
+            fixed.tz_byte.clone(),
+        ];
         eval.add_to_relation(RelationEntry::new(
             lookup_elements,
-            (-mult[0].clone()).into(),
+            (-row.multiplicity.clone()).into(),
             &tuple,
         ));
     }

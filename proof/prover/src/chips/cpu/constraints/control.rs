@@ -5,7 +5,7 @@ use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use super::{Lookups, Row, is_branch, is_compare};
+use super::{Lookups, NextRow, Row, is_branch, is_compare};
 use crate::core::step::WORD_SIZE;
 
 /// Distinguished dynamic-jump target that terminates a PVM normally.
@@ -30,25 +30,22 @@ pub(in crate::chips::cpu) fn branch_helpers<E: EvalAtRow>(eval: &mut E, row: &Ro
             let diff = row.val_b[i].clone() - row.val_d[i].clone();
             sum += diff.clone() * diff;
         }
-        eval.add_constraint(row.eq_diff_squares_h[0].clone() - sum);
+        eval.add_constraint(row.eq_diff_squares_h.clone() - sum);
         eval.add_constraint(
-            row.eq_diff_squares_times_inv_h[0].clone()
-                - row.eq_diff_squares_h[0].clone() * row.eq_diff_squares_inv[0].clone(),
+            row.eq_diff_squares_times_inv_h.clone()
+                - row.eq_diff_squares_h.clone() * row.eq_diff_squares_inv.clone(),
         );
         eval.add_constraint(
             is_cmp_or_branch.clone()
-                * (E::F::one()
-                    - row.eq_flag[0].clone()
-                    - row.eq_diff_squares_times_inv_h[0].clone()),
+                * (E::F::one() - row.eq_flag.clone() - row.eq_diff_squares_times_inv_h.clone()),
         );
         // EqFlag boolean enforced unconditionally.
-        eval.add_constraint(row.eq_flag[0].clone() * (E::F::one() - row.eq_flag[0].clone()));
+        eval.add_constraint(row.eq_flag.clone() * (E::F::one() - row.eq_flag.clone()));
         eval.add_constraint(
-            row.is_cmp_or_branch_eq_h[0].clone()
-                - is_cmp_or_branch.clone() * row.eq_flag[0].clone(),
+            row.is_cmp_or_branch_eq_h.clone() - is_cmp_or_branch.clone() * row.eq_flag.clone(),
         );
         eval.add_constraint(
-            row.is_branch_taken_h[0].clone() - is_branch(row) * row.branch_taken[0].clone(),
+            row.is_branch_taken_h.clone() - is_branch(row) * row.branch_taken.clone(),
         );
     }
 }
@@ -59,9 +56,7 @@ pub(in crate::chips::cpu) fn control_flow_helpers<E: EvalAtRow>(eval: &mut E, ro
     {
         // branch_taken/mem_byte_active boolean enforced unconditionally.
         // Trace fills both as 0 on padding/non-mem rows.
-        eval.add_constraint(
-            row.branch_taken[0].clone() * (E::F::one() - row.branch_taken[0].clone()),
-        );
+        eval.add_constraint(row.branch_taken.clone() * (E::F::one() - row.branch_taken.clone()));
         for i in 0..WORD_SIZE {
             eval.add_constraint(
                 row.mem_byte_active[i].clone() * (E::F::one() - row.mem_byte_active[i].clone()),
@@ -79,7 +74,7 @@ pub(in crate::chips::cpu) fn next_pc<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>
     // For unconditional jumps: next_pc = branch_target
     for i in 0..4 {
         eval.add_constraint(
-            row.is_jump[0].clone() * (row.next_pc[i].clone() - row.branch_target[i].clone()),
+            row.is_jump.clone() * (row.next_pc[i].clone() - row.branch_target[i].clone()),
         );
     }
 
@@ -88,8 +83,7 @@ pub(in crate::chips::cpu) fn next_pc<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>
     // Gate via IsBranchTakenH (defined above).
     for i in 0..4 {
         eval.add_constraint(
-            row.is_branch_taken_h[0].clone()
-                * (row.next_pc[i].clone() - row.branch_target[i].clone()),
+            row.is_branch_taken_h.clone() * (row.next_pc[i].clone() - row.branch_target[i].clone()),
         );
     }
 
@@ -102,37 +96,34 @@ pub(in crate::chips::cpu) fn branch_conditions<E: EvalAtRow>(eval: &mut E, row: 
     // ── Branch condition constraints ──
     // Equal: taken exactly when the operands are equal; not equal:
     // exactly when they differ. EqFlag is their equality both ways.
+    eval.add_constraint(row.is_br_eq.clone() * (row.branch_taken.clone() - row.eq_flag.clone()));
     eval.add_constraint(
-        row.is_br_eq[0].clone() * (row.branch_taken[0].clone() - row.eq_flag[0].clone()),
-    );
-    eval.add_constraint(
-        row.is_br_ne[0].clone()
-            * (row.branch_taken[0].clone() + row.eq_flag[0].clone() - E::F::one()),
+        row.is_br_ne.clone() * (row.branch_taken.clone() + row.eq_flag.clone() - E::F::one()),
     );
 
     // Unsigned Lt: branch_taken = cmp_lt_flag
     eval.add_constraint(
-        row.is_br_lt_u[0].clone() * (row.branch_taken[0].clone() - row.cmp_lt_flag[0].clone()),
+        row.is_br_lt_u.clone() * (row.branch_taken.clone() - row.cmp_lt_flag.clone()),
     );
     // Unsigned Ge: branch_taken = 1 - cmp_lt_flag
     eval.add_constraint(
-        row.is_br_ge_u[0].clone()
-            * (row.branch_taken[0].clone() - (E::F::one() - row.cmp_lt_flag[0].clone())),
+        row.is_br_ge_u.clone()
+            * (row.branch_taken.clone() - (E::F::one() - row.cmp_lt_flag.clone())),
     );
     // Signed Lt: branch_taken = cmp_lt_s_flag
     eval.add_constraint(
-        row.is_br_lt_s[0].clone() * (row.branch_taken[0].clone() - row.cmp_lt_s_flag[0].clone()),
+        row.is_br_lt_s.clone() * (row.branch_taken.clone() - row.cmp_lt_s_flag.clone()),
     );
     // Signed Ge: branch_taken = 1 - cmp_lt_s_flag
     eval.add_constraint(
-        row.is_br_ge_s[0].clone()
-            * (row.branch_taken[0].clone() - (E::F::one() - row.cmp_lt_s_flag[0].clone())),
+        row.is_br_ge_s.clone()
+            * (row.branch_taken.clone() - (E::F::one() - row.cmp_lt_s_flag.clone())),
     );
     // EqFlag = 1 ⇒ val_b[i] = val_d[i] (byte-wise) — gate via
     // IsCmpOrBranchEqH; its converse is the squares' inverse above.
     for i in 0..WORD_SIZE {
         eval.add_constraint(
-            row.is_cmp_or_branch_eq_h[0].clone() * (row.val_b[i].clone() - row.val_d[i].clone()),
+            row.is_cmp_or_branch_eq_h.clone() * (row.val_b[i].clone() - row.val_d[i].clone()),
         );
     }
     // Le/Gt: (≤) = (<) or (=), the two exclusive, so taken = lt + eq.
@@ -141,27 +132,27 @@ pub(in crate::chips::cpu) fn branch_conditions<E: EvalAtRow>(eval: &mut E, row: 
     // Simpler since cmp_lt_flag and eq_flag can't both be 1 (if lt, not equal):
     // branch_taken = cmp_lt_flag + eq_flag
     eval.add_constraint(
-        row.is_br_le_u[0].clone()
-            * (row.branch_taken[0].clone() - row.cmp_lt_flag[0].clone() - row.eq_flag[0].clone()),
+        row.is_br_le_u.clone()
+            * (row.branch_taken.clone() - row.cmp_lt_flag.clone() - row.eq_flag.clone()),
     );
     // Unsigned Gt: branch_taken = 1 - (cmp_lt_flag + eq_flag)
     eval.add_constraint(
-        row.is_br_gt_u[0].clone()
-            * (row.branch_taken[0].clone() - E::F::one()
-                + row.cmp_lt_flag[0].clone()
-                + row.eq_flag[0].clone()),
+        row.is_br_gt_u.clone()
+            * (row.branch_taken.clone() - E::F::one()
+                + row.cmp_lt_flag.clone()
+                + row.eq_flag.clone()),
     );
     // Signed Le: branch_taken = cmp_lt_s_flag + eq_flag
     eval.add_constraint(
-        row.is_br_le_s[0].clone()
-            * (row.branch_taken[0].clone() - row.cmp_lt_s_flag[0].clone() - row.eq_flag[0].clone()),
+        row.is_br_le_s.clone()
+            * (row.branch_taken.clone() - row.cmp_lt_s_flag.clone() - row.eq_flag.clone()),
     );
     // Signed Gt: branch_taken = 1 - (cmp_lt_s_flag + eq_flag)
     eval.add_constraint(
-        row.is_br_gt_s[0].clone()
-            * (row.branch_taken[0].clone() - E::F::one()
-                + row.cmp_lt_s_flag[0].clone()
-                + row.eq_flag[0].clone()),
+        row.is_br_gt_s.clone()
+            * (row.branch_taken.clone() - E::F::one()
+                + row.cmp_lt_s_flag.clone()
+                + row.eq_flag.clone()),
     );
 
     // Sequential PC: next_pc = pc + 1 + skip_len (4-byte addition with carry)
@@ -178,10 +169,10 @@ pub(in crate::chips::cpu) fn branch_conditions<E: EvalAtRow>(eval: &mut E, row: 
         // Route is_branch · branch_taken through IsBranchTakenH so
         // is_sequential stays at deg 1.
         let is_sequential = E::F::one()
-            - row.is_padding[0].clone()
-            - row.is_jump[0].clone()
-            - row.is_branch_taken_h[0].clone()
-            - row.is_exit[0].clone();
+            - row.is_padding.clone()
+            - row.is_jump.clone()
+            - row.is_branch_taken_h.clone()
+            - row.is_exit.clone();
         for c in row.pc_carry.iter() {
             eval.add_constraint(c.clone() * (E::F::one() - c.clone()));
         }
@@ -192,7 +183,7 @@ pub(in crate::chips::cpu) fn branch_conditions<E: EvalAtRow>(eval: &mut E, row: 
                 * (row.next_pc[0].clone() + row.pc_carry[0].clone() * f256.clone()
                     - row.pc[0].clone()
                     - E::F::one()
-                    - row.skip_len[0].clone()),
+                    - row.skip_len.clone()),
         );
         // Bytes 1,2: next_pc[i] + carry[i]*256 = pc[i] + carry[i-1]
         for i in 1..3 {
@@ -218,7 +209,7 @@ pub(in crate::chips::cpu) fn program_execution<E: EvalAtRow>(
     lookups: &Lookups,
 ) {
     let prog_exec_lookup = &lookups.prog_exec_lookup;
-    let is_real = E::F::one() - row.is_padding[0].clone();
+    let is_real = E::F::one() - row.is_padding.clone();
     {
         // Consume (timestamp, pc)
         let mut consume_tuple: Vec<E::F> = row.timestamp.to_vec();
@@ -241,7 +232,11 @@ pub(in crate::chips::cpu) fn program_execution<E: EvalAtRow>(
 }
 
 /// No real row follows a Trap.
-pub(in crate::chips::cpu) fn trap_terminal<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
+pub(in crate::chips::cpu) fn trap_terminal<E: EvalAtRow>(
+    eval: &mut E,
+    row: &Row<E::F>,
+    next: &NextRow<E::F>,
+) {
     // Terminal-row constraint gated on per-opcode IsTrap
     //
     // Forbids a real successor row after Trap.  Gating on IsExit would
@@ -250,21 +245,19 @@ pub(in crate::chips::cpu) fn trap_terminal<E: EvalAtRow>(eval: &mut E, row: &Row
     // LoadImmJumpInd (dynamic dispatch — also has successors).  The
     // narrower IsTrap flag fires only on Opcode::Trap.
     //
-    // Reads the *next* row's IsPadding (`Row::is_padding_next`: the
-    // IsPadding column is `#[mask_next_row]`).  When the current row is
+    // Reads the *next* row's IsPadding (`NextRow::is_padding`: the
+    // column is `#[next_row]`).  When the current row is
     // a real Trap, the next row's IsPadding must be 1.
     {
         // Boolean witness.
-        eval.add_constraint(row.is_trap[0].clone() * (E::F::one() - row.is_trap[0].clone()));
+        eval.add_constraint(row.is_trap.clone() * (E::F::one() - row.is_trap.clone()));
         // Terminal: real Trap forbids successor real row.
-        eval.add_constraint(
-            row.is_real_trap_h[0].clone() * (E::F::one() - row.is_padding_next[0].clone()),
-        );
+        eval.add_constraint(row.is_real_trap_h.clone() * (E::F::one() - next.is_padding.clone()));
         // A trap stays at its pc: no other constraint binds a Trap's
         // next pc, which a segment ending at it publishes as its final
         // pc, and only a halt continues at the halt address.
-        for (next, pc) in row.next_pc.iter().zip(&row.pc) {
-            eval.add_constraint(row.is_trap[0].clone() * (next.clone() - pc.clone()));
+        for (next_pc, pc) in row.next_pc.iter().zip(&row.pc) {
+            eval.add_constraint(row.is_trap.clone() * (next_pc.clone() - pc.clone()));
         }
     }
 }
@@ -273,6 +266,7 @@ pub(in crate::chips::cpu) fn trap_terminal<E: EvalAtRow>(eval: &mut E, row: &Row
 pub(in crate::chips::cpu) fn jump_ind<E: EvalAtRow>(
     eval: &mut E,
     row: &Row<E::F>,
+    next: &NextRow<E::F>,
     lookups: &Lookups,
 ) {
     let jump_table_lookup = &lookups.jump_table_lookup;
@@ -303,15 +297,11 @@ pub(in crate::chips::cpu) fn jump_ind<E: EvalAtRow>(
         // (`kernel::kernel_side_note`), so none is the halt address and a
         // segment's `pc_out` is the halt address exactly when it ends at a
         // halt.
+        eval.add_constraint(row.is_jump_ind.clone() * (E::F::one() - row.is_jump_ind.clone()));
         eval.add_constraint(
-            row.is_jump_ind[0].clone() * (E::F::one() - row.is_jump_ind[0].clone()),
+            row.is_halt_jump_ind.clone() * (E::F::one() - row.is_halt_jump_ind.clone()),
         );
-        eval.add_constraint(
-            row.is_halt_jump_ind[0].clone() * (E::F::one() - row.is_halt_jump_ind[0].clone()),
-        );
-        eval.add_constraint(
-            row.is_halt_jump_ind[0].clone() * (E::F::one() - row.is_jump_ind[0].clone()),
-        );
+        eval.add_constraint(row.is_halt_jump_ind.clone() * (E::F::one() - row.is_jump_ind.clone()));
         for i in 0..4 {
             let carry_in: E::F = if i == 0 {
                 E::F::zero()
@@ -327,26 +317,24 @@ pub(in crate::chips::cpu) fn jump_ind<E: EvalAtRow>(
                 row.jump_ind_carry[i].clone() * (E::F::one() - row.jump_ind_carry[i].clone()),
             );
             eval.add_constraint(
-                row.is_jump_ind[0].clone()
+                row.is_jump_ind.clone()
                     * (row.jump_ind_addr[i].clone() + row.jump_ind_carry[i].clone() * f256.clone()
                         - row.val_b[i].clone()
                         - row.imm_bytes[i].clone()
                         - carry_in),
             );
             eval.add_constraint(
-                row.is_halt_jump_ind[0].clone()
+                row.is_halt_jump_ind.clone()
                     * (row.jump_ind_addr[i].clone()
                         - E::F::from(BaseField::from(PVM_HALT_ADDR_BYTES[i] as u32))),
             );
             eval.add_constraint(
-                row.is_halt_jump_ind[0].clone()
+                row.is_halt_jump_ind.clone()
                     * (row.next_pc[i].clone()
                         - E::F::from(BaseField::from(PVM_HALT_ADDR_BYTES[i] as u32))),
             );
         }
-        eval.add_constraint(
-            row.is_halt_jump_ind[0].clone() * (E::F::one() - row.is_padding_next[0].clone()),
-        );
+        eval.add_constraint(row.is_halt_jump_ind.clone() * (E::F::one() - next.is_padding.clone()));
         // Paired JumpTable consumer (mult = is_jump_ind on each emission;
         // ProgramMemory-style pair doubling so the per-pair degree stays
         // bounded).  Tuple = (jump_ind_addr[4], next_pc[4]) — pinned to
@@ -355,12 +343,12 @@ pub(in crate::chips::cpu) fn jump_ind<E: EvalAtRow>(
         jt_tuple.extend_from_slice(&row.next_pc);
         eval.add_to_relation(RelationEntry::new(
             jump_table_lookup,
-            (row.is_jump_ind[0].clone() - row.is_halt_jump_ind[0].clone()).into(),
+            (row.is_jump_ind.clone() - row.is_halt_jump_ind.clone()).into(),
             &jt_tuple,
         ));
         eval.add_to_relation(RelationEntry::new(
             jump_table_lookup,
-            (row.is_jump_ind[0].clone() - row.is_halt_jump_ind[0].clone()).into(),
+            (row.is_jump_ind.clone() - row.is_halt_jump_ind.clone()).into(),
             &jt_tuple,
         ));
     }
@@ -370,6 +358,7 @@ pub(in crate::chips::cpu) fn jump_ind<E: EvalAtRow>(
 pub(in crate::chips::cpu) fn load_imm_jump_ind<E: EvalAtRow>(
     eval: &mut E,
     row: &Row<E::F>,
+    next: &NextRow<E::F>,
     lookups: &Lookups,
 ) {
     let jump_table_lookup = &lookups.jump_table_lookup;
@@ -390,22 +379,21 @@ pub(in crate::chips::cpu) fn load_imm_jump_ind<E: EvalAtRow>(
     {
         for (result_byte, imm_byte) in row.result.iter().zip(&row.imm_bytes) {
             eval.add_constraint(
-                row.is_load_imm_jump_ind[0].clone() * (result_byte.clone() - imm_byte.clone()),
+                row.is_load_imm_jump_ind.clone() * (result_byte.clone() - imm_byte.clone()),
             );
         }
         // Boolean witnesses and the same terminal-halt binding as
         // JumpInd above.
         eval.add_constraint(
-            row.is_load_imm_jump_ind[0].clone()
-                * (E::F::one() - row.is_load_imm_jump_ind[0].clone()),
+            row.is_load_imm_jump_ind.clone() * (E::F::one() - row.is_load_imm_jump_ind.clone()),
         );
         eval.add_constraint(
-            row.is_halt_load_imm_jump_ind[0].clone()
-                * (E::F::one() - row.is_halt_load_imm_jump_ind[0].clone()),
+            row.is_halt_load_imm_jump_ind.clone()
+                * (E::F::one() - row.is_halt_load_imm_jump_ind.clone()),
         );
         eval.add_constraint(
-            row.is_halt_load_imm_jump_ind[0].clone()
-                * (E::F::one() - row.is_load_imm_jump_ind[0].clone()),
+            row.is_halt_load_imm_jump_ind.clone()
+                * (E::F::one() - row.is_load_imm_jump_ind.clone()),
         );
         // Carry chain: lij_addr = val_d + imm_y_bytes (low 32 bits).
         for i in 0..4 {
@@ -419,7 +407,7 @@ pub(in crate::chips::cpu) fn load_imm_jump_ind<E: EvalAtRow>(
                     * (E::F::one() - row.load_imm_jump_ind_carry[i].clone()),
             );
             eval.add_constraint(
-                row.is_load_imm_jump_ind[0].clone()
+                row.is_load_imm_jump_ind.clone()
                     * (row.load_imm_jump_ind_addr[i].clone()
                         + row.load_imm_jump_ind_carry[i].clone() * f256.clone()
                         - row.val_d[i].clone()
@@ -427,31 +415,30 @@ pub(in crate::chips::cpu) fn load_imm_jump_ind<E: EvalAtRow>(
                         - carry_in),
             );
             eval.add_constraint(
-                row.is_halt_load_imm_jump_ind[0].clone()
+                row.is_halt_load_imm_jump_ind.clone()
                     * (row.load_imm_jump_ind_addr[i].clone()
                         - E::F::from(BaseField::from(PVM_HALT_ADDR_BYTES[i] as u32))),
             );
             eval.add_constraint(
-                row.is_halt_load_imm_jump_ind[0].clone()
+                row.is_halt_load_imm_jump_ind.clone()
                     * (row.next_pc[i].clone()
                         - E::F::from(BaseField::from(PVM_HALT_ADDR_BYTES[i] as u32))),
             );
         }
         eval.add_constraint(
-            row.is_halt_load_imm_jump_ind[0].clone()
-                * (E::F::one() - row.is_padding_next[0].clone()),
+            row.is_halt_load_imm_jump_ind.clone() * (E::F::one() - next.is_padding.clone()),
         );
         // Paired JumpTable consumer.
         let mut lij_tuple: Vec<E::F> = row.load_imm_jump_ind_addr.to_vec();
         lij_tuple.extend_from_slice(&row.next_pc);
         eval.add_to_relation(RelationEntry::new(
             jump_table_lookup,
-            (row.is_load_imm_jump_ind[0].clone() - row.is_halt_load_imm_jump_ind[0].clone()).into(),
+            (row.is_load_imm_jump_ind.clone() - row.is_halt_load_imm_jump_ind.clone()).into(),
             &lij_tuple,
         ));
         eval.add_to_relation(RelationEntry::new(
             jump_table_lookup,
-            (row.is_load_imm_jump_ind[0].clone() - row.is_halt_load_imm_jump_ind[0].clone()).into(),
+            (row.is_load_imm_jump_ind.clone() - row.is_halt_load_imm_jump_ind.clone()).into(),
             &lij_tuple,
         ));
     }

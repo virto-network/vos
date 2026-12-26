@@ -1,7 +1,7 @@
 //! The chip's trace generation, the prover's half.
 
 use super::super::compression::{
-    build_compression_rows, fill_compression_trace, fill_schedule_preprocessed,
+    ScheduleColumns, build_compression_rows, fill_compression_trace, fill_schedule_preprocessed,
 };
 use super::*;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
@@ -13,7 +13,16 @@ impl BuiltInProverComponent for Blake2bBoundaryChip {
 
     fn generate_preprocessed_trace(&self, log_size: u32, _side_note: &SideNote) -> FinalizedTrace {
         let mut trace = TraceBuilder::<PreprocessedColumn>::new(log_size);
-        fill_schedule_preprocessed(&mut trace);
+        fill_schedule_preprocessed(
+            &mut trace,
+            ScheduleColumns {
+                is_first: PreprocessedColumn::IsFirstOfCompression,
+                is_last: PreprocessedColumn::IsLastOfCompression,
+                is_g_idx: PreprocessedColumn::IsGIdx,
+                is_mx_slot: PreprocessedColumn::IsMxSlot,
+                is_my_slot: PreprocessedColumn::IsMySlot,
+            },
+        );
         let num_rows = trace.num_rows();
         for row in 0..num_rows {
             let gate = (row % 96 != 95) && (row != num_rows - 1);
@@ -39,7 +48,12 @@ impl BuiltInProverComponent for Blake2bBoundaryChip {
         let num_rows = rows.len();
         let log_size = crate::trace::utils::ceil_log2_at_least_lanes(num_rows).max(min_log_size);
         let mut trace = TraceBuilder::<BoundaryColumn>::new(log_size);
-        fill_compression_trace(&mut trace, side_note, &rows);
+        let (step, gate, helper) = (
+            BoundaryColumn::Step,
+            BoundaryColumn::Gates,
+            BoundaryColumn::Helpers,
+        );
+        fill_compression_trace(&mut trace, side_note, &rows, step, gate, helper);
         // Production multiplicity at each compression's row 95: the unique
         // compression's in-circuit consumption count (a hand-built side note
         // without mults defaults to one consumer per call).

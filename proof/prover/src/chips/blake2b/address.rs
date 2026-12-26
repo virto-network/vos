@@ -17,70 +17,29 @@
 use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use super::columns::{Column, PreprocessedColumn};
 use crate::lookups::Range256LookupElements;
-use crate::trace::eval::TraceEval;
-
-/// One pointer's address columns.
-#[derive(Clone, Copy)]
-pub(super) struct AddressColumns {
-    /// The pointer's four limbs, constant across the compression.
-    pub ptr: Column,
-    /// `c_i`, the carry out of limb 0 of `ptr + i`.
-    pub carry: Column,
-    /// Limbs 1, 2 and 3 of `ptr + i`.
-    pub limbs: [Column; 3],
-    /// Limbs 0..3 of `(ptr >> 8) + 1`.
-    pub inc: Column,
-    /// The carries out of the increment's limbs 0 and 1.
-    pub inc_carry: Column,
-}
-
-pub(super) const H: AddressColumns = AddressColumns {
-    ptr: Column::HPtr,
-    carry: Column::HAddrCarry,
-    limbs: [Column::HAddrB1, Column::HAddrB2, Column::HAddrB3],
-    inc: Column::HPtrInc,
-    inc_carry: Column::HPtrIncCarry,
-};
-
-pub(super) const M: AddressColumns = AddressColumns {
-    ptr: Column::MPtr,
-    carry: Column::MAddrCarry,
-    limbs: [Column::MAddrB1, Column::MAddrB2, Column::MAddrB3],
-    inc: Column::MPtrInc,
-    inc_carry: Column::MPtrIncCarry,
-};
 
 /// `ptr + i` for `i < N`, at one row, as AIR expressions.
-pub(super) struct Addresses<E: EvalAtRow, const N: usize> {
-    ptr: [E::F; 4],
-    carry: [E::F; N],
-    limbs: [[E::F; N]; 3],
-    inc: [E::F; 3],
-    inc_carry: [E::F; 2],
+pub(super) struct Addresses<'a, E: EvalAtRow, const N: usize> {
+    /// The pointer's four limbs, constant across the compression.
+    pub ptr: &'a [E::F; 4],
+    /// `c_i`, the carry out of limb 0 of `ptr + i`.
+    pub carry: &'a [E::F; N],
+    /// Limbs 1, 2 and 3 of `ptr + i`.
+    pub limbs: &'a [[E::F; N]; 3],
+    /// Limbs 0..3 of `(ptr >> 8) + 1`.
+    pub inc: &'a [E::F; 3],
+    /// The carries out of the increment's limbs 0 and 1.
+    pub inc_carry: &'a [E::F; 2],
 }
 
-impl<E: EvalAtRow, const N: usize> Addresses<E, N> {
-    pub fn read(
-        trace_eval: &TraceEval<PreprocessedColumn, Column, E>,
-        cols: AddressColumns,
-    ) -> Self {
-        Self {
-            ptr: trace_eval.column_eval::<4>(cols.ptr),
-            carry: trace_eval.column_eval::<N>(cols.carry),
-            limbs: cols.limbs.map(|col| trace_eval.column_eval::<N>(col)),
-            inc: trace_eval.column_eval::<3>(cols.inc),
-            inc_carry: trace_eval.column_eval::<2>(cols.inc_carry),
-        }
-    }
-
+impl<E: EvalAtRow, const N: usize> Addresses<'_, E, N> {
     /// Booleanity of every carry, the increment on real rows, and limbs 1..3
     /// of every address on every row (zero on padding, where `c_i = 0`).
     pub fn constrain(&self, eval: &mut E, is_real: &E::F) {
         let one = E::F::from(BaseField::from(1u32));
         let b256 = E::F::from(BaseField::from(256u32));
-        for c in self.carry.iter().chain(&self.inc_carry) {
+        for c in self.carry.iter().chain(self.inc_carry) {
             eval.add_constraint(c.clone() * (c.clone() - one.clone()));
         }
         let [inc0, inc1, inc2] = self.inc.clone();
@@ -125,4 +84,4 @@ impl<E: EvalAtRow, const N: usize> Addresses<E, N> {
 #[cfg(feature = "prover")]
 mod trace;
 #[cfg(feature = "prover")]
-pub(super) use trace::{count_range_lookups, fill};
+pub(super) use trace::{H, M, count_range_lookups, fill};

@@ -7,7 +7,7 @@ use super::{Lookups, Row};
 
 /// The sign bits' source bytes.
 pub(in crate::chips::cpu) fn sign_sources<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
-    let is_real = E::F::one() - row.is_padding[0].clone();
+    let is_real = E::F::one() - row.is_padding.clone();
     // Pin SignBitB / SignBitD / SignBitQ / SignBitR to bit 7
     // of their respective source bytes via nibble-AND lookups.
     // Without this tie those four sign bits would be prover-witnessed
@@ -40,26 +40,26 @@ pub(in crate::chips::cpu) fn sign_sources<E: EvalAtRow>(eval: &mut E, row: &Row<
         // Route `is_real · is_32bit` through the Real32bitH helper.
         // `is_real · (1 - is_32bit) · X` → `(is_real - Real32bitH) · X`,
         // and `is_real · is_32bit · X` → `Real32bitH · X`.
-        let real_minus_32 = is_real.clone() - row.real32bit_h[0].clone();
+        let real_minus_32 = is_real.clone() - row.real32bit_h.clone();
         eval.add_constraint(
-            is_real.clone() * row.sign_src_b[0].clone()
+            is_real.clone() * row.sign_src_b.clone()
                 - real_minus_32.clone() * row.val_b[7].clone()
-                - row.real32bit_h[0].clone() * row.val_b[3].clone(),
+                - row.real32bit_h.clone() * row.val_b[3].clone(),
         );
         eval.add_constraint(
-            is_real.clone() * row.sign_src_d[0].clone()
+            is_real.clone() * row.sign_src_d.clone()
                 - real_minus_32.clone() * row.val_d[7].clone()
-                - row.real32bit_h[0].clone() * row.val_d[3].clone(),
+                - row.real32bit_h.clone() * row.val_d[3].clone(),
         );
         eval.add_constraint(
-            is_real.clone() * row.sign_src_q[0].clone()
+            is_real.clone() * row.sign_src_q.clone()
                 - real_minus_32.clone() * row.div_quotient[7].clone()
-                - row.real32bit_h[0].clone() * row.div_quotient[3].clone(),
+                - row.real32bit_h.clone() * row.div_quotient[3].clone(),
         );
         eval.add_constraint(
-            is_real.clone() * row.sign_src_r[0].clone()
+            is_real.clone() * row.sign_src_r.clone()
                 - real_minus_32 * row.div_remainder[7].clone()
-                - row.real32bit_h[0].clone() * row.div_remainder[3].clone(),
+                - row.real32bit_h.clone() * row.div_remainder[3].clone(),
         );
     }
 }
@@ -71,7 +71,7 @@ pub(in crate::chips::cpu) fn sign_nibbles<E: EvalAtRow>(
     lookups: &Lookups,
 ) {
     let bitwise_and_lookup = &lookups.bitwise_and_lookup;
-    let is_real = E::F::one() - row.is_padding[0].clone();
+    let is_real = E::F::one() - row.is_padding.clone();
     // Sign-bit nibble lookups (last lookup block before finalize).
     {
         let eight: E::F = E::F::from(BaseField::from(8));
@@ -83,12 +83,12 @@ pub(in crate::chips::cpu) fn sign_nibbles<E: EvalAtRow>(
             bitwise_and_lookup,
             is_real.clone().into(),
             &[
-                row.sign_b_hi_nib[0].clone(),
+                row.sign_b_hi_nib.clone(),
                 eight.clone(),
-                row.sign_bit_b[0].clone() * eight.clone(),
+                row.sign_bit_b.clone() * eight.clone(),
             ],
         ));
-        let lo_b = row.sign_src_b[0].clone() - row.sign_b_hi_nib[0].clone() * sixteen.clone();
+        let lo_b = row.sign_src_b.clone() - row.sign_b_hi_nib.clone() * sixteen.clone();
         eval.add_to_relation(RelationEntry::new(
             bitwise_and_lookup,
             is_real.clone().into(),
@@ -100,12 +100,12 @@ pub(in crate::chips::cpu) fn sign_nibbles<E: EvalAtRow>(
             bitwise_and_lookup,
             is_real.clone().into(),
             &[
-                row.sign_d_hi_nib[0].clone(),
+                row.sign_d_hi_nib.clone(),
                 eight.clone(),
-                row.sign_bit_d[0].clone() * eight.clone(),
+                row.sign_bit_d.clone() * eight.clone(),
             ],
         ));
-        let lo_d = row.sign_src_d[0].clone() - row.sign_d_hi_nib[0].clone() * sixteen.clone();
+        let lo_d = row.sign_src_d.clone() - row.sign_d_hi_nib.clone() * sixteen.clone();
         eval.add_to_relation(RelationEntry::new(
             bitwise_and_lookup,
             is_real.clone().into(),
@@ -118,12 +118,12 @@ pub(in crate::chips::cpu) fn sign_nibbles<E: EvalAtRow>(
             bitwise_and_lookup,
             is_real.clone().into(),
             &[
-                row.sign_q_hi_nib[0].clone(),
+                row.sign_q_hi_nib.clone(),
                 eight.clone(),
-                row.sign_bit_q[0].clone() * eight.clone(),
+                row.sign_bit_q.clone() * eight.clone(),
             ],
         ));
-        let lo_q = row.sign_src_q[0].clone() - row.sign_q_hi_nib[0].clone() * sixteen.clone();
+        let lo_q = row.sign_src_q.clone() - row.sign_q_hi_nib.clone() * sixteen.clone();
         eval.add_to_relation(RelationEntry::new(
             bitwise_and_lookup,
             is_real.clone().into(),
@@ -135,12 +135,12 @@ pub(in crate::chips::cpu) fn sign_nibbles<E: EvalAtRow>(
             bitwise_and_lookup,
             is_real.clone().into(),
             &[
-                row.sign_r_hi_nib[0].clone(),
+                row.sign_r_hi_nib.clone(),
                 eight.clone(),
-                row.sign_bit_r[0].clone() * eight.clone(),
+                row.sign_bit_r.clone() * eight.clone(),
             ],
         ));
-        let lo_r = row.sign_src_r[0].clone() - row.sign_r_hi_nib[0].clone() * sixteen.clone();
+        let lo_r = row.sign_src_r.clone() - row.sign_r_hi_nib.clone() * sixteen.clone();
         eval.add_to_relation(RelationEntry::new(
             bitwise_and_lookup,
             is_real.clone().into(),
@@ -157,12 +157,12 @@ pub(in crate::chips::cpu) fn sign_nibbles<E: EvalAtRow>(
             bitwise_and_lookup,
             is_real.clone().into(),
             &[
-                row.result_hi_nib[0].clone(),
+                row.result_hi_nib.clone(),
                 eight.clone(),
-                row.sign_bit_result[0].clone() * eight.clone(),
+                row.sign_bit_result.clone() * eight.clone(),
             ],
         ));
-        let lo_res = row.result[3].clone() - row.result_hi_nib[0].clone() * sixteen.clone();
+        let lo_res = row.result[3].clone() - row.result_hi_nib.clone() * sixteen.clone();
         eval.add_to_relation(RelationEntry::new(
             bitwise_and_lookup,
             is_real.clone().into(),
@@ -174,13 +174,12 @@ pub(in crate::chips::cpu) fn sign_nibbles<E: EvalAtRow>(
             bitwise_and_lookup,
             is_real.clone().into(),
             &[
-                row.load_sign_hi_nib[0].clone(),
+                row.load_sign_hi_nib.clone(),
                 eight.clone(),
-                row.load_sign_bit[0].clone() * eight.clone(),
+                row.load_sign_bit.clone() * eight.clone(),
             ],
         ));
-        let lo_load =
-            row.load_sign_src[0].clone() - row.load_sign_hi_nib[0].clone() * sixteen.clone();
+        let lo_load = row.load_sign_src.clone() - row.load_sign_hi_nib.clone() * sixteen.clone();
         eval.add_to_relation(RelationEntry::new(
             bitwise_and_lookup,
             is_real.clone().into(),

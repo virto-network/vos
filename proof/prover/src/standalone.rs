@@ -289,7 +289,7 @@ fn verify_on<MC: PcsStack>(
     // prover. pc/timestamp columns are pinned to the trace by CpuChip
     // program-execution chaining; the register columns (and the io-hash read
     // from `final_state.registers[9..13]`) are pinned to the trace by
-    // `RegisterMemoryChip` read-consistency (a cross-row `#[mask_next_row]`
+    // `RegisterMemoryChip` read-consistency (a cross-row `#[next_row]`
     // `prev_value` binding, a range-checked `(reg, ts)` sortedness gadget,
     // and an `is_write` tuple limb), which is sound against a from-scratch
     // prover (gate: `proof/prover/tests/gates/ledger_readconsistency_gate.rs`;

@@ -1,6 +1,6 @@
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
@@ -19,25 +19,22 @@ use crate::{
 #[derive(Clone, Copy)]
 pub struct BitwiseAndByteChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// Multiplicity: how many times this `(a, b)` pair was used.
-    #[size = 1]
-    Multiplicity,
+    pub multiplicity: F,
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "bitandbyte"]
-pub enum PreprocessedColumn {
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "bitandbyte")]
+pub struct Fixed<F> {
     /// Byte value a (preprocessed, known to verifier).
-    #[size = 1]
-    A,
+    pub a: F,
     /// Byte value b (preprocessed).
-    #[size = 1]
-    B,
+    pub b: F,
     /// a & b (preprocessed).
-    #[size = 1]
-    AndResult,
+    pub and_result: F,
 }
 
 impl BuiltInComponent for BitwiseAndByteChip {
@@ -52,17 +49,14 @@ impl BuiltInComponent for BitwiseAndByteChip {
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
         lookup_elements: &BitwiseAndByteLookupElements,
     ) {
-        let a = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::A);
-        let b = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::B);
-        let and_result =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::AndResult);
-        let mult = crate::trace::trace_eval!(trace_eval, Column::Multiplicity);
+        let row = trace_eval.row();
+        let fixed = trace_eval.fixed();
 
         // Consumer/receiver side: negative multiplicity.
         eval.add_to_relation(RelationEntry::new(
             lookup_elements,
-            (-mult[0].clone()).into(),
-            &[a[0].clone(), b[0].clone(), and_result[0].clone()],
+            (-row.multiplicity.clone()).into(),
+            &[fixed.a.clone(), fixed.b.clone(), fixed.and_result.clone()],
         ));
     }
 }

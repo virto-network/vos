@@ -3,7 +3,7 @@ use num_traits::One;
 use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::{Columns, NoColumn};
 use crate::trace::eval::TraceEval;
 
 use crate::{
@@ -49,59 +49,49 @@ use crate::{
 #[derive(Clone, Copy)]
 pub struct RegisterMemoryClosingChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// Register index 0..NUM_REGS-1.
-    #[size = 1]
-    RegAddr,
+    pub reg_addr: F,
     /// Final u64 value as 8 LE bytes — `side_note.final_regs[reg]`.
-    #[size = 8]
-    RegVal,
+    pub reg_val: [F; 8],
     /// Closing timestamp as 8 LE bytes (same on every real row).
     /// One past `side_note.steps.last().unwrap().timestamp` so the
     /// synthetic closing-read entry sorts after every real access
     /// for the same register.
-    #[size = 8]
-    Ts,
+    pub ts: [F; 8],
     /// 1 for real entries (0..NUM_REGS), 0 for padding rows.
-    #[size = 1]
-    IsReal,
+    pub is_real: F,
 }
-
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "regclose"]
-pub enum PreprocessedColumn {}
 
 impl BuiltInComponent for RegisterMemoryClosingChip {
     const LOGUP: Logup = Logup::Single;
-    type PreprocessedColumn = PreprocessedColumn;
+    type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
     type LookupElements = RegisterMemoryLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
-        trace_eval: TraceEval<PreprocessedColumn, Column, E>,
+        trace_eval: TraceEval<NoColumn, Column, E>,
         lookup_elements: &RegisterMemoryLookupElements,
     ) {
-        let reg_addr = crate::trace::trace_eval!(trace_eval, Column::RegAddr);
-        let reg_val = crate::trace::trace_eval!(trace_eval, Column::RegVal);
-        let ts = crate::trace::trace_eval!(trace_eval, Column::Ts);
-        let is_real = crate::trace::trace_eval!(trace_eval, Column::IsReal);
+        let row = trace_eval.row();
 
         // IsReal is boolean: a row emits its tuple once or not at all.
-        eval.add_constraint(is_real[0].clone() * (is_real[0].clone() - E::F::one()));
+        eval.add_constraint(row.is_real.clone() * (row.is_real.clone() - E::F::one()));
 
         // Tuple shape: (reg_addr[1], reg_val[8], timestamp[8], is_write[1]) =
         // 18 limbs.  Mirrors the boundary chip's emission so consumers see the
         // same shape; differs in that `ts` is a runtime value here (per-row
         // column) instead of a hardcoded zero, and `is_write = 0` (a read).
         let mut tuple: Vec<E::F> = Vec::with_capacity(18);
-        tuple.push(reg_addr[0].clone());
-        for col in &reg_val {
+        tuple.push(row.reg_addr.clone());
+        for col in &row.reg_val {
             tuple.push(col.clone());
         }
-        for col in &ts {
+        for col in &row.ts {
             tuple.push(col.clone());
         }
         // is_write = 0 (the closing entries are synthetic register reads).
@@ -115,7 +105,7 @@ impl BuiltInComponent for RegisterMemoryClosingChip {
         // actual last value of the register in the trace.
         eval.add_to_relation(RelationEntry::new(
             lookup_elements,
-            is_real[0].clone().into(),
+            row.is_real.clone().into(),
             &tuple,
         ));
     }

@@ -65,7 +65,7 @@ pub(super) fn compare(out: &mut Sinks, s: Step, ops: &Operands) -> Compare {
     // Byte-wise val_d zero-check infrastructure.
     //   - ValDByteInv[i] = 1/val_d[i] in M31 when val_d[i] ≠ 0;
     //     0 (or any value) when val_d[i] = 0.
-    //   - ValDPartialNZ[i] = OR(val_d[0..=i] != 0) as a 0/1 byte.
+    //   - ValDPartialNz[i] = OR(val_d[0..=i] != 0) as a 0/1 byte.
     // The constraint forces ByteIndicator[i] = val_d[i]·ByteInv[i]
     // to equal 1 whenever val_d[i] ≠ 0, so the cumulative OR
     // accumulates correctly.
@@ -81,7 +81,7 @@ pub(super) fn compare(out: &mut Sinks, s: Step, ops: &Operands) -> Compare {
         val_d_partial_nz[i] = running_nz;
     }
     trace.fill_columns_base_field(row, &val_d_byte_inv, Column::ValDByteInv);
-    trace.fill_columns_bytes(row, &val_d_partial_nz, Column::ValDPartialNZ);
+    trace.fill_columns_bytes(row, &val_d_partial_nz, Column::ValDPartialNz);
     // SignBitB/D are pinned to bit 7 of the multiplexed source
     // byte (val_b[7] in 64-bit, val_b[3] in 32-bit) via nibble-AND
     // lookups (`constraints::signs::sign_nibbles`).

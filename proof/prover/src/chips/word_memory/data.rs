@@ -10,7 +10,7 @@
 use crate::prelude::*;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::Columns;
 use crate::framework::{BuiltInComponent, Logup};
 use crate::lookups::DataWordLookupElements;
 use crate::trace::eval::TraceEval;
@@ -18,22 +18,20 @@ use crate::trace::eval::TraceEval;
 #[derive(Clone, Copy)]
 pub struct DataWordTableChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// The first touches that read the row's word.
-    #[size = 1]
-    Multiplicity,
+    pub multiplicity: F,
 }
 
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "devdataw"]
-pub enum PreprocessedColumn {
+#[derive(Columns)]
+#[columns(PreprocessedColumn, ids = "devdataw")]
+pub struct Fixed<F> {
     /// The word's address, four LE limbs.
-    #[size = 4]
-    Address,
+    pub address: [F; 4],
     /// The word's bytes.
-    #[size = 8]
-    Value,
+    pub value: [F; 8],
 }
 
 impl BuiltInComponent for DataWordTableChip {
@@ -48,15 +46,13 @@ impl BuiltInComponent for DataWordTableChip {
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
         lookup_elements: &DataWordLookupElements,
     ) {
-        let address =
-            crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Address);
-        let value = crate::trace::preprocessed_trace_eval!(trace_eval, PreprocessedColumn::Value);
-        let multiplicity = crate::trace::trace_eval!(trace_eval, Column::Multiplicity);
-        let mut tuple: Vec<E::F> = address.to_vec();
-        tuple.extend_from_slice(&value);
+        let row = trace_eval.row();
+        let fixed = trace_eval.fixed();
+        let mut tuple: Vec<E::F> = fixed.address.to_vec();
+        tuple.extend_from_slice(&fixed.value);
         eval.add_to_relation(RelationEntry::new(
             lookup_elements,
-            (-multiplicity[0].clone()).into(),
+            (-row.multiplicity.clone()).into(),
             &tuple,
         ));
     }

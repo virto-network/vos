@@ -25,7 +25,7 @@ use num_traits::{One, Zero};
 use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
-use crate::air_column::{AirColumn, PreprocessedAirColumn};
+use crate::air_column::{Columns, NoColumn};
 use crate::lookups::{Blake2bCompressionLookupElements, MerkleNodeLookupElements};
 use crate::trace::eval::TraceEval;
 
@@ -34,97 +34,71 @@ use crate::framework::BuiltInComponent;
 #[derive(Clone, Copy)]
 pub struct MemoryMerkleChip;
 
-#[derive(Debug, Copy, Clone, AirColumn)]
-pub enum Column {
+#[derive(Columns)]
+#[columns(Column)]
+pub struct Row<F> {
     /// Left child hash, entering pass (32 bytes).
-    #[size = 32]
-    LeftBefore,
+    pub left_before: [F; 32],
     /// Right child hash, entering pass.
-    #[size = 32]
-    RightBefore,
+    pub right_before: [F; 32],
     /// Left child hash, exit pass.
-    #[size = 32]
-    LeftAfter,
+    pub left_after: [F; 32],
     /// Right child hash, exit pass.
-    #[size = 32]
-    RightAfter,
+    pub right_after: [F; 32],
     /// Full 64-byte node compression output, entering pass (first 32 bytes =
     /// the produced parent hash).
-    #[size = 64]
-    HOutBefore,
+    pub h_out_before: [F; 64],
     /// Full 64-byte node compression output, exit pass.
-    #[size = 64]
-    HOutAfter,
+    pub h_out_after: [F; 64],
     /// Produced node level (single M31 limb), range-checked to `[0, 19]`.
-    #[size = 1]
-    Level,
+    pub level: F,
     /// Produced node index at `level` (single M31 limb); children sit at
     /// `2·index` / `2·index + 1`.  NOT range-checked (design §1).
-    #[size = 1]
-    Index,
+    pub index: F,
     /// 5-bit decomposition of `Level` for the `[0, 19]` range check.
-    #[size = 5]
-    LevelBits,
+    pub level_bits: [F; 5],
     /// 1 iff the left child is a witness sibling (untouched subtree).
-    #[size = 1]
-    IsWitnessLeft,
+    pub is_witness_left: F,
     /// 1 iff the right child is a witness sibling.
-    #[size = 1]
-    IsWitnessRight,
+    pub is_witness_right: F,
     /// 1 on real merge rows, 0 on padding.
-    #[size = 1]
-    IsReal,
-    /// BOUND helper `(1 − IsWitnessLeft) · IsReal` — the left-child consume
+    pub is_real: F,
+    /// BOUND helper `(1 − is_witness_left) · is_real` — the left-child consume
     /// multiplicity (degree 1 so the logup stays degree 2).
-    #[size = 1]
-    ComputedLeftH,
-    /// BOUND helper `(1 − IsWitnessRight) · IsReal`.
-    #[size = 1]
-    ComputedRightH,
+    pub computed_left_h: F,
+    /// BOUND helper `(1 − is_witness_right) · is_real`.
+    pub computed_right_h: F,
 }
-
-#[derive(Debug, Copy, Clone, PreprocessedAirColumn)]
-#[preprocessed_prefix = "memmerkle"]
-pub enum PreprocessedColumn {}
 
 impl BuiltInComponent for MemoryMerkleChip {
     const LOG_CONSTRAINT_DEGREE_BOUND: u32 = 1;
 
-    type PreprocessedColumn = PreprocessedColumn;
+    type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
     type LookupElements = (MerkleNodeLookupElements, Blake2bCompressionLookupElements);
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
-        trace_eval: TraceEval<PreprocessedColumn, Column, E>,
+        trace_eval: TraceEval<NoColumn, Column, E>,
         lookup_elements: &(MerkleNodeLookupElements, Blake2bCompressionLookupElements),
     ) {
         let (merkle_lookup, compression_lookup) = lookup_elements;
 
-        let left_b = crate::trace::trace_eval!(trace_eval, Column::LeftBefore);
-        let right_b = crate::trace::trace_eval!(trace_eval, Column::RightBefore);
-        let left_a = crate::trace::trace_eval!(trace_eval, Column::LeftAfter);
-        let right_a = crate::trace::trace_eval!(trace_eval, Column::RightAfter);
-        let hout_b = crate::trace::trace_eval!(trace_eval, Column::HOutBefore);
-        let hout_a = crate::trace::trace_eval!(trace_eval, Column::HOutAfter);
-        let level = crate::trace::trace_eval!(trace_eval, Column::Level);
-        let index = crate::trace::trace_eval!(trace_eval, Column::Index);
-        let level_bits = crate::trace::trace_eval!(trace_eval, Column::LevelBits);
-        let is_wl = crate::trace::trace_eval!(trace_eval, Column::IsWitnessLeft);
-        let is_wr = crate::trace::trace_eval!(trace_eval, Column::IsWitnessRight);
-        let is_real = crate::trace::trace_eval!(trace_eval, Column::IsReal);
-        let comp_l = crate::trace::trace_eval!(trace_eval, Column::ComputedLeftH);
-        let comp_r = crate::trace::trace_eval!(trace_eval, Column::ComputedRightH);
+        let row = trace_eval.row();
 
         let one = E::F::one();
         let two = E::F::from(BaseField::from(2u32));
 
         // ── Booleans ──────────────────────────────────────────────
-        eval.add_constraint(is_real[0].clone() * (is_real[0].clone() - one.clone()));
-        eval.add_constraint(is_wl[0].clone() * (is_wl[0].clone() - one.clone()));
-        eval.add_constraint(is_wr[0].clone() * (is_wr[0].clone() - one.clone()));
-        for b in &level_bits {
+        eval.add_constraint(row.is_real.clone() * (row.is_real.clone() - one.clone()));
+        eval.add_constraint(
+            row.is_witness_left.clone() * (row.is_witness_left.clone() - one.clone()),
+        );
+        eval.add_constraint(
+            row.is_witness_right.clone() * (row.is_witness_right.clone() - one.clone()),
+        );
+        for b in &row.level_bits {
             eval.add_constraint(b.clone() * (b.clone() - one.clone()));
         }
 
@@ -134,26 +108,34 @@ impl BuiltInComponent for MemoryMerkleChip {
         // bit2=bit3=0; 20..31 set bit4 with bit2 or bit3).
         let mut rec = E::F::zero();
         let mut pow = E::F::one();
-        for b in &level_bits {
+        for b in &row.level_bits {
             rec += b.clone() * pow.clone();
             pow *= two.clone();
         }
-        eval.add_constraint(rec - level[0].clone());
-        eval.add_constraint(level_bits[4].clone() * level_bits[2].clone());
-        eval.add_constraint(level_bits[4].clone() * level_bits[3].clone());
+        eval.add_constraint(rec - row.level.clone());
+        eval.add_constraint(row.level_bits[4].clone() * row.level_bits[2].clone());
+        eval.add_constraint(row.level_bits[4].clone() * row.level_bits[3].clone());
 
         // ── Witness shared-value (untouched-subtree reuse rule) ────
         for i in 0..32 {
-            eval.add_constraint(is_wl[0].clone() * (left_b[i].clone() - left_a[i].clone()));
-            eval.add_constraint(is_wr[0].clone() * (right_b[i].clone() - right_a[i].clone()));
+            eval.add_constraint(
+                row.is_witness_left.clone()
+                    * (row.left_before[i].clone() - row.left_after[i].clone()),
+            );
+            eval.add_constraint(
+                row.is_witness_right.clone()
+                    * (row.right_before[i].clone() - row.right_after[i].clone()),
+            );
         }
 
         // ── Computed-child multiplicity helpers ───────────────────
         eval.add_constraint(
-            comp_l[0].clone() - (one.clone() - is_wl[0].clone()) * is_real[0].clone(),
+            row.computed_left_h.clone()
+                - (one.clone() - row.is_witness_left.clone()) * row.is_real.clone(),
         );
         eval.add_constraint(
-            comp_r[0].clone() - (one.clone() - is_wr[0].clone()) * is_real[0].clone(),
+            row.computed_right_h.clone()
+                - (one.clone() - row.is_witness_right.clone()) * row.is_real.clone(),
         );
 
         // ── Emissions (fixed order; finalize_logup_in_pairs) ───────
@@ -189,65 +171,65 @@ impl BuiltInComponent for MemoryMerkleChip {
         };
 
         // 1 + 2: blake2b node compressions (before / after) — CONSUME.
-        let tuple_before = build_node_tuple(&left_b, &right_b, &hout_b);
+        let tuple_before = build_node_tuple(&row.left_before, &row.right_before, &row.h_out_before);
         eval.add_to_relation(RelationEntry::new(
             compression_lookup,
-            (-is_real[0].clone()).into(),
+            (-row.is_real.clone()).into(),
             &tuple_before,
         ));
-        let tuple_after = build_node_tuple(&left_a, &right_a, &hout_a);
+        let tuple_after = build_node_tuple(&row.left_after, &row.right_after, &row.h_out_after);
         eval.add_to_relation(RelationEntry::new(
             compression_lookup,
-            (-is_real[0].clone()).into(),
+            (-row.is_real.clone()).into(),
             &tuple_after,
         ));
 
         // 3: parent node — PRODUCE.
         let mut parent: Vec<E::F> = Vec::with_capacity(66);
-        parent.push(level[0].clone());
-        parent.push(index[0].clone());
-        for v in hout_b.iter().take(32) {
+        parent.push(row.level.clone());
+        parent.push(row.index.clone());
+        for v in row.h_out_before.iter().take(32) {
             parent.push(v.clone());
         }
-        for v in hout_a.iter().take(32) {
+        for v in row.h_out_after.iter().take(32) {
             parent.push(v.clone());
         }
         eval.add_to_relation(RelationEntry::new(
             merkle_lookup,
-            is_real[0].clone().into(),
+            row.is_real.clone().into(),
             &parent,
         ));
 
         // 4 + 5: children — CONSUME (computed children only; witness mult = 0).
-        let child_level = level[0].clone() + one.clone();
-        let two_index = index[0].clone() * two.clone();
+        let child_level = row.level.clone() + one.clone();
+        let two_index = row.index.clone() * two.clone();
         let mut child_left: Vec<E::F> = Vec::with_capacity(66);
         child_left.push(child_level.clone());
         child_left.push(two_index.clone());
-        for v in left_b.iter() {
+        for v in row.left_before.iter() {
             child_left.push(v.clone());
         }
-        for v in left_a.iter() {
+        for v in row.left_after.iter() {
             child_left.push(v.clone());
         }
         eval.add_to_relation(RelationEntry::new(
             merkle_lookup,
-            (-comp_l[0].clone()).into(),
+            (-row.computed_left_h.clone()).into(),
             &child_left,
         ));
 
         let mut child_right: Vec<E::F> = Vec::with_capacity(66);
         child_right.push(child_level);
         child_right.push(two_index + one);
-        for v in right_b.iter() {
+        for v in row.right_before.iter() {
             child_right.push(v.clone());
         }
-        for v in right_a.iter() {
+        for v in row.right_after.iter() {
             child_right.push(v.clone());
         }
         eval.add_to_relation(RelationEntry::new(
             merkle_lookup,
-            (-comp_r[0].clone()).into(),
+            (-row.computed_right_h.clone()).into(),
             &child_right,
         ));
     }

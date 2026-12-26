@@ -55,8 +55,8 @@
 //! - [`boundary_binding`], [`page_merkle`], [`memory_layout`],
 //!   [`sparse_memory`], [`segment`], [`air_column`], [`trace`]: the
 //!   boundary and memory-root binding, the page tree's hashes, the memory's
-//!   layout and its sparse image, a segment's cut, the column derives'
-//!   traits, a chip's columns as its constraints read them.
+//!   layout and its sparse image, a segment's cut, the traits the columns'
+//!   derive implements, a chip's columns as its constraints read them.
 //! - [`framework_access`]: the Stwo glue the verifiers outside the crate
 //!   read (the device's, the recursion's).
 //!
@@ -89,7 +89,7 @@
 //! [`format`](mod@format), [`shape`], [`program_id`] and [`kernel`]. Items marked
 //! `#[doc(hidden)]` and the AIR's modules ([`chips`], [`core`], [`trace`],
 //! [`proof`]'s internals) are the stack's own: public for the recursion,
-//! the device and the column derives, their shapes free to change.
+//! the device and the columns' derive, their shapes free to change.
 
 // One volatile wipe (`masked::wipe_column`) is this crate's only unsafe
 // code; it is allowed there alone.
@@ -152,8 +152,7 @@ mod prove;
 #[cfg(feature = "prover")]
 mod verify;
 
-// Re-export AirColumn + PreprocessedAirColumn at crate root so the derive-
-// generated impls (which target `::vos_pvm_prover::AirColumn`) resolve correctly.
+// At the crate's root, where the derived impls name them.
 pub use air_column::{AirColumn, PreprocessedAirColumn};
 
 pub use chips::table::chip_idx;

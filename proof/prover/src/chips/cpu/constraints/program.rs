@@ -6,6 +6,7 @@ use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
 use super::{Lookups, Row, sum, values};
+use crate::air_column::AirColumn;
 use crate::chips::cpu::columns::Column;
 use crate::chips::cpu::tuples::{FLAG_BYTES, PROGRAM_MEMORY};
 
@@ -16,7 +17,7 @@ pub(in crate::chips::cpu) fn program_memory<E: EvalAtRow>(
     lookups: &Lookups,
 ) {
     let prog_mem_lookup = &lookups.prog_mem_lookup;
-    let is_real = E::F::one() - row.is_padding[0].clone();
+    let is_real = E::F::one() - row.is_padding.clone();
     // Program-memory consumer (pc + opcode + regs + imm
     //                          + 10 packed flag bytes
     //                          + imm_y + branch_target)
@@ -78,7 +79,7 @@ pub(in crate::chips::cpu) fn flag_bits<E: EvalAtRow>(
     {
         let tuples = FLAG_BYTES.map(|(byte, bits)| {
             let mut tuple = Vec::with_capacity(9);
-            tuple.push(row.column(byte)[0].clone());
+            tuple.push(byte.of(row)[0].clone());
             tuple.extend(bits.map(|flags| sum(row, flags)));
             tuple
         });
@@ -92,7 +93,7 @@ pub(in crate::chips::cpu) fn flag_bits<E: EvalAtRow>(
         // a witness-input call's count), the division's remainder bit
         // (DivRemOp = 2·is_rem + IsDivS), the operand swaps, and the
         // compare, branch and bitwise sub-operations.
-        let col = |column: Column| row.column(column)[0].clone();
+        let col = |column: Column| column.of(row)[0].clone();
         let result_bit = col(Column::ResultIsReg) + col(Column::IsCmovIz)
             - col(Column::IsCmovIzVdzH)
             + col(Column::IsCmovNz)

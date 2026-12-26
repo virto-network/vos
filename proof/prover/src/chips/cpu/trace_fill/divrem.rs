@@ -61,7 +61,7 @@ pub(super) fn divrem(out: &mut Sinks, s: Step, ops: &Operands) -> DivRem {
         val_r_partial_nz[i] = running_nz;
     }
     trace.fill_columns_base_field(row, &val_r_byte_inv, Column::ValRByteInv);
-    trace.fill_columns_bytes(row, &val_r_partial_nz, Column::ValRPartialNZ);
+    trace.fill_columns_bytes(row, &val_r_partial_nz, Column::ValRPartialNz);
 
     // SignBitQ / SignBitR are pinned to bit 7 of the multiplexed
     // source byte (div_quotient[7] in 64-bit, div_quotient[3] in

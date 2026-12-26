@@ -4,6 +4,7 @@ use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
 use super::{Lookups, Row};
+use crate::air_column::AirColumn;
 use crate::chips::cpu::columns::Column;
 use crate::core::step::WORD_SIZE;
 
@@ -16,7 +17,7 @@ pub(in crate::chips::cpu) fn padding<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>
     // remaining gates (the memory bytes, the precompile selectors, the
     // result write) follow from the flags below. So a padding row
     // emits nothing, wherever it sits.
-    eval.add_constraint(row.is_padding[0].clone() * (row.is_padding[0].clone() - E::F::one()));
+    eval.add_constraint(row.is_padding.clone() * (row.is_padding.clone() - E::F::one()));
     for byte in [
         Column::FlagByte0,
         Column::FlagByte1,
@@ -29,13 +30,13 @@ pub(in crate::chips::cpu) fn padding<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>
         Column::FlagByte8,
         Column::FlagByte9,
     ] {
-        eval.add_constraint(row.is_padding[0].clone() * row.column(byte)[0].clone());
+        eval.add_constraint(row.is_padding.clone() * byte.of(row)[0].clone());
     }
 }
 
 /// Step-timestamp chaining: `NextTimestamp = Timestamp + 1`, limb by limb.
 pub(in crate::chips::cpu) fn timestamp_chain<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
-    let is_real = E::F::one() - row.is_padding[0].clone();
+    let is_real = E::F::one() - row.is_padding.clone();
     // ── Step-timestamp chaining: NextTimestamp = Timestamp + 1 ──
     // Limb-canonical via a boolean carry chain.  The program-execution
     // lookup (further down) sequences steps as a multiset permutation
@@ -83,14 +84,12 @@ pub(in crate::chips::cpu) fn timestamp_chain<E: EvalAtRow>(eval: &mut E, row: &R
 
 /// Helpers other classes read: the Trap row, the address carries, the high popcount, a load's inactive bytes and the DivS remainder's sign.
 pub(in crate::chips::cpu) fn shared_helpers<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
-    let is_real = E::F::one() - row.is_padding[0].clone();
-    let is_64bit = E::F::one() - row.is32_bit[0].clone();
+    let is_real = E::F::one() - row.is_padding.clone();
+    let is_64bit = E::F::one() - row.is32_bit.clone();
     // ── Residual helpers ──
     {
         // Trap helper.
-        eval.add_constraint(
-            row.is_real_trap_h[0].clone() - is_real.clone() * row.is_trap[0].clone(),
-        );
+        eval.add_constraint(row.is_real_trap_h.clone() - is_real.clone() * row.is_trap.clone());
         // MemAddrCarry boolean per byte, enforced unconditionally.
         for i in 0..4 {
             eval.add_constraint(
@@ -102,12 +101,12 @@ pub(in crate::chips::cpu) fn shared_helpers<E: EvalAtRow>(eval: &mut E, row: &Ro
         for i in 5..WORD_SIZE {
             pop_hi_sum += row.byte_popcount[i].clone();
         }
-        eval.add_constraint(row.is64bit_popcount_hi_h[0].clone() - is_64bit.clone() * pop_hi_sum);
+        eval.add_constraint(row.is64bit_popcount_hi_h.clone() - is_64bit.clone() * pop_hi_sum);
         // IsLoadLocal × (1 - MemByteActive[i]) per byte.
         for i in 0..WORD_SIZE {
             eval.add_constraint(
                 row.is_load_local_not_active_h[i].clone()
-                    - row.is_load[0].clone() * (E::F::one() - row.mem_byte_active[i].clone()),
+                    - row.is_load.clone() * (E::F::one() - row.mem_byte_active[i].clone()),
             );
         }
         // ValRByteIndicator + ByteIndMinus1 + PartNZTimesInd.
@@ -132,12 +131,12 @@ pub(in crate::chips::cpu) fn shared_helpers<E: EvalAtRow>(eval: &mut E, row: &Ro
         // IsDivSNotDbzH = is_div_s · (1 - div_by_zero)         (deg 2 def)
         // DivSActivePartialH = IsDivSNotDbzH · val_r_partial_nz[7]  (deg 2 def)
         eval.add_constraint(
-            row.is_div_s_not_dbz_h[0].clone()
-                - row.is_div_s[0].clone() * (E::F::one() - row.div_by_zero[0].clone()),
+            row.is_div_s_not_dbz_h.clone()
+                - row.is_div_s.clone() * (E::F::one() - row.div_by_zero.clone()),
         );
         eval.add_constraint(
-            row.div_s_active_partial_h[0].clone()
-                - row.is_div_s_not_dbz_h[0].clone() * row.val_r_partial_nz[WORD_SIZE - 1].clone(),
+            row.div_s_active_partial_h.clone()
+                - row.is_div_s_not_dbz_h.clone() * row.val_r_partial_nz[WORD_SIZE - 1].clone(),
         );
     }
 }
@@ -149,7 +148,7 @@ pub(in crate::chips::cpu) fn next_timestamp_bytes<E: EvalAtRow>(
     lookups: &Lookups,
 ) {
     let range256_lookup = &lookups.range256_lookup;
-    let is_real = E::F::one() - row.is_padding[0].clone();
+    let is_real = E::F::one() - row.is_padding.clone();
     // ── The next timestamp's limbs are bytes ──
     // The carry chain fixes the timestamp's field value, not its limbs:
     // a withheld carry leaves a limb of 256 that a successor carries on.

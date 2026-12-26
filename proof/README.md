@@ -48,7 +48,7 @@ classes and proved to one final proof:
 | Package | Directory | Purpose |
 |---|---|---|
 | `vos-pvm-prover` | `prover/` | the segment AIR: trace, prove, the format registry, the device chips; without its `prover` feature, the segment's native verifier, `no_std` |
-| `vos-pvm-prover-derive` | `prover/derive/` | the AIR columns' derives |
+| `vos-pvm-prover-derive` | `prover/derive/` | the AIR columns' derive |
 | `vos-pvm-recursion-air` | `recursion-air/` | the recursion AIR's columns and constraints (the masking's among them), and the format registry's plain data, `no_std` |
 | `vos-pvm-recursion` | `recursion/` | the recursion: leaves, folds, the wrap, the masked prover |
 | `vos-pvm-device` | `device/` | a device program: made from its kernel or its release artifact, proved, verified |

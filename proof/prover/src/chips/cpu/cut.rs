@@ -31,9 +31,9 @@ use stwo::core::fields::qm31::SecureField;
 use stwo_constraint_framework::preprocessed_columns::PreProcessedColumnId;
 use stwo_constraint_framework::{EvalAtRow, Relation, RelationEntry};
 
-use super::columns::{Column, PreprocessedColumn, Row};
+use super::columns::Column;
 use super::constraints::{self, Lookups};
-use crate::air_column::AirColumn;
+use crate::air_column::{AirColumn, NoColumn};
 use crate::framework::BuiltInComponent;
 use crate::lookups::ComponentLookupElements;
 use crate::trace::eval::TraceEval;
@@ -133,11 +133,11 @@ impl ProgramCpuChip {
     /// not identically zero once every other column is.
     pub fn new(columns: CpuColumns) -> Self {
         let mut zero = Zeros::default();
-        let trace_eval =
-            TraceEval::<PreprocessedColumn, Column, Zeros>::with_columns(&mut zero, |column| {
-                columns.contains(column)
-            });
-        constraints::all(&mut zero, &Row::new(&trace_eval), &Lookups::dummy());
+        let trace_eval = TraceEval::<NoColumn, Column, Zeros>::with_columns(&mut zero, |column| {
+            columns.contains(column)
+        });
+        let (row, next) = (trace_eval.row(), trace_eval.next_row());
+        constraints::all(&mut zero, &row, &next, &Lookups::dummy());
         Self {
             columns,
             constraints: zero.constraints,
@@ -168,18 +168,18 @@ impl BuiltInComponent for ProgramCpuChip {
     const LOG_CONSTRAINT_DEGREE_BOUND: u32 =
         <super::CpuChip as BuiltInComponent>::LOG_CONSTRAINT_DEGREE_BOUND;
 
-    type PreprocessedColumn = PreprocessedColumn;
+    type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
     type LookupElements = Lookups;
 
-    fn trace_eval<E: EvalAtRow>(&self, eval: &mut E) -> TraceEval<PreprocessedColumn, Column, E> {
+    fn trace_eval<E: EvalAtRow>(&self, eval: &mut E) -> TraceEval<NoColumn, Column, E> {
         TraceEval::with_columns(eval, |column| self.columns.contains(column))
     }
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
-        trace_eval: TraceEval<PreprocessedColumn, Column, E>,
+        trace_eval: TraceEval<NoColumn, Column, E>,
         lookups: &Lookups,
     ) {
         let mut kept = Kept {
@@ -189,7 +189,8 @@ impl BuiltInComponent for ProgramCpuChip {
             constraint: 0,
             fraction: 0,
         };
-        constraints::all(&mut kept, &Row::new(&trace_eval), lookups);
+        let (row, next) = (trace_eval.row(), trace_eval.next_row());
+        constraints::all(&mut kept, &row, &next, lookups);
     }
 }
 
@@ -1014,11 +1015,12 @@ mod tests {
                     constraints: Vec::new(),
                     numerators: Vec::new(),
                 };
-                let trace_eval = TraceEval::<PreprocessedColumn, Column, AtRandom>::with_columns(
-                    &mut random,
-                    |column| columns.contains(column),
-                );
-                constraints::all(&mut random, &Row::new(&trace_eval), &Lookups::dummy());
+                let trace_eval =
+                    TraceEval::<NoColumn, Column, AtRandom>::with_columns(&mut random, |column| {
+                        columns.contains(column)
+                    });
+                let (row, next) = (trace_eval.row(), trace_eval.next_row());
+                constraints::all(&mut random, &row, &next, &Lookups::dummy());
                 assert!(!random.constraints.is_empty());
                 for (index, value) in random.constraints.iter().enumerate() {
                     let kept = chip.constraints[index / 64] >> (index % 64) & 1 == 1;
