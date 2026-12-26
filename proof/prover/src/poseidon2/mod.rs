@@ -1,13 +1,14 @@
 //! Poseidon2 over M31, width 16, on Stwo: the Merkle hasher and the
 //! Fiat-Shamir channel.
 //!
-//! The recursion verifier-AIR commits inner proofs under an **M31-algebraic**
-//! hash so the Merkle-decommit paths are cheap to re-express as constraints,
-//! and replays an M31-algebraic Fiat-Shamir transcript so no Blake2s appears on
-//! the commit/transcript path. This module adapts `vos_pvm_poseidon2`'s
-//! permutation and modes to Stwo — the [`MerkleHasherLifted`] commitment hash
-//! and the [`Channel`] transcript — which the formats on the Poseidon2-M31
-//! channel ([`crate::format`]) select at run time.
+//! The recursion (`vos-pvm-recursion`) verifies proofs in a circuit, so those
+//! proofs commit under an **M31-algebraic** hash, whose Merkle-decommit paths
+//! are cheap to express as constraints, and run an M31-algebraic Fiat-Shamir
+//! transcript, so no Blake2s appears on the commit/transcript path. This
+//! module adapts `vos_pvm_poseidon2`'s permutation and modes to Stwo — the
+//! [`MerkleHasherLifted`] commitment hash and the [`Channel`] transcript —
+//! which the formats on the Poseidon2-M31 channel ([`crate::format`]) select
+//! at run time.
 //!
 //! **The prover's hashing** runs sixteen permutations at once on the widest
 //! SIMD the build targets ([`packed`]); the scalar [`permute`] is the
@@ -85,9 +86,9 @@ impl From<P2Hash> for vos_pvm_poseidon2::Digest {
 
 impl P2Hash {
     /// The canonical 32-byte serialization: the 8 M31 limbs as little-endian
-    /// `u32`s. Inverse of [`P2Hash::from`] for canonical limbs (`< p`), which is
-    /// always the case for a real commitment. This is the 32-byte wire form the
-    /// program-commitment allowlist bakes (mirrors `Blake2sHash`'s `[u8; 32]`).
+    /// `u32`s. `ProofHash::from_bytes` inverts it for canonical limbs (`< p`),
+    /// which is always the case for a real commitment. This is the 32-byte form
+    /// `Commitment::to_bytes` gives (mirrors `Blake2sHash`'s `[u8; 32]`).
     pub fn to_bytes(&self) -> [u8; 8 * 4] {
         let mut out = [0u8; 32];
         for (i, limb) in self.0.iter().enumerate() {
@@ -142,8 +143,8 @@ impl<'de> Deserialize<'de> for P2MerkleHasher {
 // ── Poseidon2-M31 Fiat-Shamir channel (no Blake2s on commit OR transcript) ─
 
 /// One width-16 permutation as the transcript drove it: its full input + output
-/// state and which op invoked it. The ground truth the channel-replay AIR must
-/// reproduce row-for-row.
+/// state and which op invoked it. The recursion reads a transcript's draws from
+/// these: the order its relations are drawn in, and its query positions.
 ///
 /// `first_chunk` is `false` only for the continuation chunks of a multi-chunk
 /// absorption (where the rate half carries the previous chunk's permuted
@@ -184,8 +185,8 @@ impl Observer for Recorder<'_> {
 ///
 /// When a `recorder` is attached (via [`Poseidon2M31Channel::recording`]) every
 /// permutation the transcript performs is appended to it, in caller order — this
-/// is how the native-recursion verifier-AIR pins the exact op sequence the stwo
-/// verifier drives over a real segment proof. Default (no recorder) is
+/// is how the recursion reads what a verifier draws over a proof
+/// ([`PermRecord`]). Default (no recorder) is
 /// zero-overhead, so the production transcript is unaffected.
 #[derive(Clone, Debug, Default)]
 pub struct Poseidon2M31Channel {

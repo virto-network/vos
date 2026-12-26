@@ -45,13 +45,19 @@ impl Verifier {
     /// The verifier of the program `release` names, from its CPU's column
     /// words `cpu` and its preprocessed root `circuit` as a build with the
     /// prover computed them ([`Verifier::cpu`], [`Verifier::circuit`]): no
-    /// prover, no transpiler and no tree committed, each part held to the
-    /// release's id, which hashes them all. What a build without the
-    /// `prover` feature, ingress's, verifies with. Refused when this build
-    /// verifies no such format, the kernel's layout is not a device's, the
-    /// units are not a device mask or the CPU's words name no column, a log
-    /// size is under its floor or past the format's ceiling, or the id is
-    /// not the release's.
+    /// prover, no transpiler and no tree committed. What a build without the
+    /// `prover` feature verifies with.
+    ///
+    /// The release's id binds the format, the units, the log sizes, the
+    /// CPU's columns, the word ledger's tag and `circuit`. It does not hash
+    /// the kernel, whose layout alone is read here, nor the ELF hash, nor
+    /// the method; and the release carries the id itself, so a caller must
+    /// have the id from a source it trusts.
+    ///
+    /// Refused when this build verifies no such format, the kernel's layout is
+    /// not a device's, the units are not a device mask or the CPU's words name
+    /// no column, a log size is under its floor or past the format's ceiling,
+    /// or the id is not the release's.
     pub fn of_release(
         release: &super::Release,
         cpu: [u64; vos_pvm_prover::units::CPU_COLUMN_WORDS],

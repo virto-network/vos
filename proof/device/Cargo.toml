@@ -39,7 +39,7 @@ default = ["prover"]
 # The prover: a program from its kernel or a release, its runs traced and
 # proved masked. Without it the crate is the device verifier alone
 # (`Verifier::of_release`), linking neither the prover, nor the runtime and
-# its recompiler, nor rayon (`just check-device-verifier`): ingress's build.
+# its recompiler, nor rayon (`just check-device-verifier`).
 prover = [
     "dep:vos-pvm-recursion",
     "vos-pvm-prover/prover",

@@ -109,9 +109,10 @@ pub(crate) trait UnitVisitor {
 // counts. The arithmetic units may follow the tables they look up: the CPU's
 // fill counts their lookups.
 //
-// The `unit_idx::OPTIONAL` units are skipped when no step needs them. Both
-// prover and verifier must agree on inclusion — `active_components` is the
-// single source of truth and is deterministic from `Run`.
+// The `unit_idx::OPTIONAL` units are skipped when no step needs them:
+// `active_components`, deterministic from `Run`, says which a run's proof
+// holds, and `verify`, which has the run, refuses another set. The standalone
+// verifier has no run and reads the set from the proof's `component_mask`.
 units! {
     CPU = super::CpuUnit,
     /// Optional: the BLAKE2b precompile's calls.
@@ -160,9 +161,9 @@ units! {
     /// Optional: DivRemLookup's consumer.
     DIVREM = super::DivRemUnit,
     /// 2^16-row byte-wide AND table.  Placed last: it is a receiver whose
-    /// multiplicity counts are accumulated by the two blake2b units during
-    /// their trace-gen (idx 1/2), so it must be generated after all its
-    /// consumers (the ordering rule).
+    /// multiplicity counts are accumulated by the two blake2b units
+    /// (`BLAKE2B` and `BLAKE2B_BOUNDARY`) during their trace-gen, so it must
+    /// be generated after all its consumers (the ordering rule).
     BITWISE_AND_BYTE = super::BitwiseAndByteUnit,
 }
 

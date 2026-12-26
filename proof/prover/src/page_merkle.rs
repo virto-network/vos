@@ -42,7 +42,8 @@ pub const ADDR_BITS: u32 = 32;
 /// Tree depth = leaves at page granularity over the full `u32` address space.
 pub const DEPTH: u32 = ADDR_BITS - PAGE_BITS;
 
-// Index soundness (see design §1): internal merge-row indices are NOT
+// Index soundness (see `memory-merkle-binding.md` §1): internal merge-row
+// indices are NOT
 // range-checked in the circuit — a wrapped/huge index is unreachable from the
 // pinned root `(0, 0)` by child doubling and is orphaned by logup balance.
 // That argument is exact only while doubling cannot wrap mod the M31 prime

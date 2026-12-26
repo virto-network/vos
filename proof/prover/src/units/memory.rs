@@ -74,7 +74,8 @@ pub struct Row<F> {
     /// 100M-gas program-proof budget plus the 16-bit half diffs. `2^28 < p/4`, so a
     /// field-wrapped negative cannot alias a valid small positive.
     pub order_bits: [F; 28],
-    /// 1 iff this is a per-page closing read (the §2 boundary injection),
+    /// 1 iff this is a per-page closing read (the boundary injection,
+    /// `proof/docs/design/memory-merkle-binding.md` §2),
     /// produced only by MemoryPageUnit; 0 for every step / precompile /
     /// ts=0-write entry.  Part of the logup tuple (so producers and consumer
     /// agree) and gates the group-end constraint.  `#[next_row]`: an
@@ -90,7 +91,8 @@ pub struct Row<F> {
     /// BOUND helper: `is_group_end = is_real · (1 − is_same_addr_next)` — 1 iff THIS
     /// real row ends its address group (next row is a different address or
     /// padding).  The group-end constraint forces such a row to be a closing
-    /// read, so every accessed address lands in a listed page (design §2).
+    /// read, so every accessed address lands in a listed page
+    /// (`memory-merkle-binding.md` §2).
     pub is_group_end: F,
     /// 1 iff this real row starts its address group: the previous row's
     /// `is_group_start`.  `#[next_row]` so that row can set it.
@@ -218,7 +220,7 @@ impl Unit for MemoryUnit {
             row.is_same_addr_next.clone() * (next.prev_value.clone() - row.value.clone()),
         );
 
-        // ── Per-page boundary group constraints (design §2) ──────────────
+        // ── Per-page boundary group constraints (`memory-merkle-binding.md` §2) ──
         // The per-page ledger injection (MemoryPageUnit producers) puts a
         // `ts=0` boundary write and a closing read on EVERY byte of every
         // listed page.  After (addr, ts) sorting each address group is

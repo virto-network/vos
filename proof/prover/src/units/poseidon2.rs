@@ -300,9 +300,9 @@ impl Unit for Poseidon2Unit {
             carry: row.out_carry,
             inc: row.out_inc,
         };
-        // The addresses' limbs are bytes by their carry identity
-        // (`Addresses`, as BLAKE2b's), which the word ledger's group test by
-        // 16-bit halves rests on (`word_memory`).
+        // The addresses' 16-bit halves are the true address's or no group's
+        // by their carry identity (`Addresses`), which the word ledger's
+        // group test rests on (`word_memory`); the limbs need not be bytes.
         let access = |address: [E::F; 4], value: &E::F, is_write: bool| -> Vec<E::F> {
             let mut tuple = address.to_vec();
             tuple.push(value.clone());

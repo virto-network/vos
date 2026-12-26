@@ -338,9 +338,7 @@ pub fn prepare_run(run: &mut Run) {
 /// non-zero initial state (segment slicers set it explicitly).
 pub(crate) fn backfill_initial_regs(run: &mut Run) {
     if !run.steps.is_empty() && run.initial_regs.iter().all(|&r| r == 0) {
-        let first = &run.steps[0];
-        let n = crate::core::step::NUM_REGS.min(first.regs_before.len());
-        run.initial_regs[..n].copy_from_slice(&first.regs_before[..n]);
+        run.initial_regs = run.steps[0].regs_before;
     }
 }
 
@@ -348,11 +346,8 @@ pub(crate) fn backfill_initial_regs(run: &mut Run) {
 /// overwrites (not gated on all-zero like `initial_regs`) so a stale
 /// value can never ship as the claimed final state.
 pub(crate) fn backfill_final_regs(run: &mut Run) {
-    if !run.steps.is_empty() {
-        let last = &run.steps[run.steps.len() - 1];
-        let n = crate::core::step::NUM_REGS.min(last.regs_after.len());
-        run.final_regs = [0u64; crate::core::step::NUM_REGS];
-        run.final_regs[..n].copy_from_slice(&last.regs_after[..n]);
+    if let Some(last) = run.steps.last() {
+        run.final_regs = last.regs_after;
     }
 }
 

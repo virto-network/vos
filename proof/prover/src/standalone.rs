@@ -293,13 +293,14 @@ fn verify_on<MC: PcsStack>(
     // prover (gate: `proof/prover/tests/gates/ledger_readconsistency_gate.rs`;
     // `crate::boundary_binding`, `units/register_memory_closing.rs`). A mask
     // missing any binding unit cannot bind its boundary states and is
-    // refused outright (all three are active in every production proof).
+    // refused outright (all four are active in every production proof).
     let Some(boundary_positions) =
         crate::boundary_binding::boundary_positions_in_mask(proof.component_mask)
     else {
         return Err(VerificationError::InvalidStructure(
             "component_mask lacks a boundary-binding unit \
-             (RegisterMemoryBoundary / RegisterMemoryClosing / ProgramBoundary)"
+             (RegisterMemoryBoundary / RegisterMemoryClosing / ProgramBoundary / \
+             MemoryRootBoundary)"
                 .to_string(),
         ));
     };
@@ -322,18 +323,13 @@ fn verify_on<MC: PcsStack>(
     );
     let components_ref: Vec<&dyn Component> = verifier_components.iter().map(|c| &**c).collect();
 
-    let sampled_queries = crate::proof::expected_fiat_shamir_query_count::<MC>(
+    crate::proof::check_fiat_shamir_queries::<MC>(
         verifier_channel,
         stark,
         &config,
         protocol_shape,
         &log_sizes,
     )?;
-    if sampled_queries != protocol_shape.query_count {
-        return Err(VerificationError::InvalidStructure(
-            "queried-value rows differ from Fiat-Shamir query positions".to_string(),
-        ));
-    }
 
     let stark_proof = MC::from_any(proof.stark_proof).expect("the channel checked above");
     stwo::core::verifier::verify(

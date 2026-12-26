@@ -214,8 +214,8 @@ and the fold converges at once (§3.4).
   the same rows over leaves or folds [measured, 2026-10-18]. A child could
   grow by about 3,200 columns before the fold outgrows the shape.
 - **Depth:** the root's shape does not depend on depth; only proving time
-  reveals the segment count, and statements are published at the window
-  cadence.
+  reveals the segment count: a statement is submitted once its proof is
+  made and its root anchored, held to no cadence.
 
 ### 3.5 The final wrap
 
@@ -326,7 +326,9 @@ pub struct Statement {
 decades.** *Conjectured* bits are PoW + queries × log₂ blowup, the
 ethSTARK up-to-capacity conjecture, refuted as stated in 2025
 (Diamond–Gruen; Crites–Stewart); its salvaged fixed-rate form costs 3–15%
-more queries, and the parameters carry at least 5% of that margin.
+more queries. A format's queries are past what its conjectured floor
+needs by 5.3% (41), 10.0% (32), 11.9% (47) and 2.6% (39, 8.1% over 100
+bits): a cost above that leaves its count under the floor.
 *Proven* bits are the Johnson-bound count with the DEEP, ALI and logup
 terms, the least term taken (soundcalc's rule), for one proof at its
 format's reference shape; `proof/SECURITY.md`'s format table gives the
@@ -422,8 +424,11 @@ composition's value is published). Nothing else: DEEP quotients follow
 from these, claimed sums are blinded (R2), unopened leaves salted,
 preprocessed columns public, the composition's coordinate columns at
 `π(z)` determined by the columns' conjugated samples, and FRI's values
-hidden by `R` (R3; at least 32,768 coefficients for the smallest device
-shape against about 10³ functionals). So a column reveals at most `4|O| +
+hidden by `R` (R3; FRI sees `R`'s columns as one QM31 polynomial, of
+4,096 coefficients for the smallest device shape, against about 616 QM31
+functionals: FRI's at most 565 values, and the polynomial at the 47
+queries and at `z`'s four conjugates; their independence is generic in
+the challenges and unchecked). So a column reveals at most `4|O| +
 q(|O| + 1)` rows. If they are linearly independent over M31, `r ↦
 (L_p(r))_p` is onto and the revealed values are uniform and independent
 of `f`; with R2, R3 and the salts a simulator samples the transcript from
@@ -450,8 +455,9 @@ proof ×1.12–1.30 [measured]: every column at `2N`, the composition at
 `4N` (held there by 36 cubic gates), every tree a level higher. On the
 wrap no re-LDE (a test pins that (c) lifts no constraint past the
 blowup), ×2.6–2.9 in time, ×1.41 in memory, verify ×1.20, bytes ×1.31
-[measured, blowup 64]. **What still leaks:** proving time (published at
-the window cadence) and the public fields a kernel declares.
+[measured, blowup 64]. **What still leaks:** proving time (a statement
+is submitted once proved, held to no cadence) and the public fields a
+kernel declares.
 
 ## 6. Verifiers
 
@@ -674,7 +680,12 @@ the whole tree from the feed and computes the member's path locally
 alone, so a read links to no client key.
 `Threads::Auto` pins one thread to each core of the fastest core classes
 (on the phone the four big cores; unpinned ×1.20 slower, all eight ×1.3
-[measured]). Secrets and witnesses are zeroized or wiped, never logged.
+[measured]). Nothing of a secret or a witness is logged. Wiped as they
+are dropped: the mask seeds and streams, the finalized main columns, the
+unmasked coefficients, and the light node's arguments once proved. Freed
+as they are: the run's steps and accesses, the trace's row-order copy,
+the kernel's copy of its arguments, and the masked columns the
+commitment scheme holds, which equal the witness on the trace domain.
 
 ### 8.2 The device profile
 

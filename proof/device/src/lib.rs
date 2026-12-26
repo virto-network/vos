@@ -4,8 +4,8 @@
 //! channel, a proof's bytes, and the auth statement's arguments and
 //! io-hash. A space's ingress and a member's device both take it; it links
 //! the masked prover without the recursion, and without its `prover`
-//! feature it is the verifier alone ([`Verifier::of_release`]), ingress's
-//! build, which links neither the prover, nor the runtime, nor rayon.
+//! feature it is the verifier alone ([`Verifier::of_release`]), which links
+//! neither the prover, nor the runtime, nor rayon.
 //!
 //! - **The program** ([`Program`]) is computed from the kernel alone: the
 //!   units its code reaches (`device_units_of_code`), and a log size each
@@ -26,8 +26,10 @@
 //!   one program, its proof's shape the same.
 //! - **The id** ([`DeviceProgramId`]) is what a binding names: BLAKE2b-256
 //!   of a domain, the format's number and parameters, the units, the log
-//!   sizes and the preprocessed root, every one of which the transcript
-//!   also mixes.
+//!   sizes, the CPU's column words when the CPU is cut, the word ledger's
+//!   tag and the preprocessed root. The transcript mixes the same program;
+//!   of the format, its number and its PCS configuration, the number naming
+//!   the other parameters.
 //! - **A proof's bytes** ([`encode`], [`decode`]) are the masked proof's
 //!   postcard encoding, at most [`MAX_PROOF_BYTES`] and canonical. They
 //!   hold no io-hash: the verifier takes the io-hash from the caller, who
@@ -126,7 +128,8 @@ pub fn format(number: u32) -> Option<&'static Format> {
     FORMATS.iter().find(|format| format.number == number)
 }
 
-/// The longest device proof a decode reads, in bytes: ingress's cap.
+/// The longest device proof, in bytes: the verifier's pre-check and
+/// [`decode`] refuse a longer one, and a node's host the call that holds it.
 pub const MAX_PROOF_BYTES: usize = 1536 << 10;
 
 /// The bytes of auth's public arguments: the kind byte and four digests.

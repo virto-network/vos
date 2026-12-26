@@ -447,19 +447,20 @@ pub fn preflight_proof_dimensions<H: MerkleHasherLifted>(
 }
 
 /// Safely replay the Stwo verifier transcript from the point immediately
-/// after the interaction-tree commitment and return the exact number of
-/// sorted/deduplicated FRI queries. All proof-owned vector dimensions must
+/// after the interaction-tree commitment, and hold the sorted, deduplicated
+/// FRI queries it draws to the shape's count and the preprocessed tree's
+/// queried values to them. All proof-owned vector dimensions must
 /// first pass [`preflight_proof_structure`] and
 /// [`preflight_proof_dimensions`]. This closes the remaining upstream
 /// `MerkleVerifierLifted` assumption that every queried-value column has
 /// exactly one value per deduplicated query.
-pub fn expected_fiat_shamir_query_count<MC: MerkleChannel>(
+pub fn check_fiat_shamir_queries<MC: MerkleChannel>(
     transcript_after_interaction: &MC::C,
     stark_proof: &StarkProof<MC::H>,
     config: &PcsConfig,
     shape: ProofProtocolShape,
     expected_log_sizes: &[alloc::vec::Vec<u32>],
-) -> Result<usize, Malformed> {
+) -> Result<(), Malformed> {
     use stwo::core::pcs::utils::prepare_preprocessed_query_positions;
 
     let positions = replay_query_positions::<MC>(
@@ -485,8 +486,7 @@ pub fn expected_fiat_shamir_query_count<MC: MerkleChannel>(
         shape.lifting_log_size,
         preprocessed_height,
     );
-    validate_preprocessed_query_values(&remapped, &stark_proof.queried_values[0])?;
-    Ok(positions.len())
+    validate_preprocessed_query_values(&remapped, &stark_proof.queried_values[0])
 }
 
 /// Replay the pinned Stwo verifier's transcript on `channel`, from just after

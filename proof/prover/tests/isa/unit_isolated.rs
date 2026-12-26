@@ -7,8 +7,8 @@
 //! and check the expected accept (self-balancing lookups) or open-chain
 //! reject (producer with no consumer in scope).
 //!
-//! The smoke test below uses only bound-1 units (already at degree ≤ 2)
-//! on the lifted protocol.  If it fails, the harness wiring itself is
+//! The smoke test below uses one unit, a lookup table, at bound 1 (which
+//! admits degree ≤ 3).  If it fails, the harness wiring itself is
 //! broken and no unit-isolated validation can proceed.
 
 use vos_pvm_prover::{
@@ -16,9 +16,9 @@ use vos_pvm_prover::{
     verify_with_explicit_components,
 };
 
-/// Minimal bound-1-only configuration.  These units all declare
-/// `LOG_CONSTRAINT_DEGREE_BOUND = 1` (default) so they work on the v2.x
-/// lifted protocol without any rewrites.
+/// Minimal bound-1-only configuration: a unit at the default
+/// `LOG_CONSTRAINT_DEGREE_BOUND = 1`, which admits constraints of
+/// degree ≤ 3.
 ///
 /// Picked for: simple boundary semantics, no cross-unit lookup
 /// dependencies that need closure with an empty run.
@@ -33,13 +33,13 @@ const BOUND1_HARNESS_COMPONENTS: &[&'static dyn AnyUnitProver] = &[&units::Range
 ///
 /// What this validates:
 /// - `prove_with_explicit_components` wires the explicit slice through
-///   to `prove_impl_with_components` correctly.
+///   to the prover (`prove_with`) correctly.
 /// - `verify_with_explicit_components` re-runs preprocessing and
 ///   verifies the same slice.
 /// - Stwo accepts a bound-1 AIR cleanly.
 ///
 /// What this does NOT validate:
-/// - High-bound unit flattening (Blake2b/Mul/DivRem/Cpu are
+/// - The other units' constraints (Blake2b, its boundary and Cpu are
 ///   covered by their own isolated harnesses).
 /// - Lookup balance closure across units (that needs sink components —
 ///   out of scope for this smoke test).
@@ -63,7 +63,8 @@ fn harness_smoke_bound1_only() {
 /// Blake2bUnit-isolated harness.  Asserts:
 ///
 /// - `prove_with_explicit_components([&Blake2bUnit], ...)` SUCCEEDS
-///   (the unit's algebraic constraints are all degree ≤ 2).
+///   (the unit's algebraic constraints are all degree ≤ 3, what bound 1
+///   admits).
 /// - `verify_with_explicit_components(...)` REJECTS with
 ///   `the claimed sums do not cancel` because the unit emits
 ///   bitwise/range/mem/blake2b_call lookup contributions with no
@@ -76,7 +77,7 @@ fn harness_smoke_bound1_only() {
 ///   sanity check fires on `ConstraintsNotSatisfied` before lookup
 ///   balance is even checked).
 /// - Sink-unit closure adds ~100+ lines of test-only unit code per
-///   high-bound unit — trades reviewable scope for marginal extra
+///   unit — trades reviewable scope for marginal extra
 ///   validation (lookup tuple correctness, which the full-system
 ///   integration tests already cover).
 /// - The full-system path (`prove_add64`) checks lookup correctness
@@ -108,7 +109,7 @@ fn harness_blake2b_isolated() {
 
     let proof = prove_with_explicit_components(&mut run, components).expect(
         "Blake2bUnit harness: prove failed — unit-flatten regression \
-                 (the OODS sanity check fired; degree ≥ 3 constraint slipped in)",
+                 (the OODS sanity check fired; degree > 3 constraint slipped in)",
     );
 
     let verifier_components: Vec<&dyn vos_pvm_prover::harness::AnyUnit> = components

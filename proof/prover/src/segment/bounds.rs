@@ -13,21 +13,21 @@ use crate::core::tracing::{Blake2bMemOp, Poseidon2Op};
 /// `max_pages` distinct touched memory pages. Distinct pages size the
 /// entering/exiting page-Merkle multiproof and with it
 /// `Blake2bBoundaryUnit`'s row count — the widest unit in the AIR — so
-/// step-only windowing leaves every window padded to the chain's worst
-/// window (canonical forcing) no matter how small `max_steps` gets.
+/// a window cut by steps alone may need more page-boundary rows than its
+/// class pins, whatever its step count.
 /// Budgeted cuts give memory-dense stretches short windows and
-/// plain-CPU stretches long ones, landing every window's canonical
-/// floors near the budget.
+/// plain-CPU stretches long ones.
 ///
-/// Deterministic in `(trace, budgets)` — the prover and the catalog
-/// measurement MUST cut identically or the pinned allowlist misses the
-/// live shapes. Page counting mirrors
+/// `plan_kernel` cuts a kernel's run with it, at the steps and the pages
+/// of one of its shape's classes, then cuts in half each window whose page
+/// boundary no class holds.
+///
+/// Deterministic in `(trace, budgets)`. Page counting mirrors
 /// [`crate::page_merkle::touched_pages`] (same streams, same
 /// `add_range` granularity), so a window's budget holds by the
 /// multiproof's own definition. A single step may exceed `max_pages`
 /// on its own and still forms a one-step window — the budget is a
-/// cost target, not a soundness bound (floors are measured over the
-/// actual windows).
+/// cost target, not a soundness bound.
 ///
 /// Panics if either budget is zero.
 pub fn segment_bounds_budgeted<S: TraceStep>(

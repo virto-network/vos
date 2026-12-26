@@ -344,11 +344,12 @@ pub(super) fn range_checks(out: &mut Sinks, s: Step, ops: &Operands, cmp: &Compa
 pub(super) fn flag_bytes(out: &mut Sinks, s: Step) {
     let Sinks { trace, counts, .. } = out;
     let Step { row, step, .. } = s;
-    // ── Pack the 48 individual flags into 6 bytes ──
+    // ── Pack the 80 individual flags into 10 bytes ──
     // The packing matches `program_memory::pack_flags` and the
-    // canonical 48-flag layout in `classify_opcode_for_program_memory`.
-    // Per-row byte-to-bits lookups (`constraints::program::flag_bits`) bind individual
-    // flag columns / sum-of-sub-flags expressions to these bytes.
+    // canonical 80-flag layout in `classify_opcode_for_program_memory`.
+    // `constraints::program::flag_bits` binds individual flag columns /
+    // sum-of-sub-flags expressions to these bytes: bytes 0..5 by per-row
+    // byte-to-bits lookups, bytes 6..9 by its own recomposition.
     // ProgramMemoryUnit's fixed `flag_byte` columns hold the canonical
     // packing for each PC, which the prog_mem lookup's balance pins
     // these to.

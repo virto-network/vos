@@ -20,7 +20,7 @@ pub use transcript::{
 };
 mod preflight;
 pub use preflight::{
-    ProofProtocolShape, derive_protocol_degree_shape, expected_fiat_shamir_query_count,
+    ProofProtocolShape, check_fiat_shamir_queries, derive_protocol_degree_shape,
     preflight_proof_dimensions, preflight_proof_structure, preflight_proof_structure_readonly,
     proof_owned_bytes, stark_fields_are_canonical,
 };

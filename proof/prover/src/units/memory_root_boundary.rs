@@ -1,5 +1,6 @@
 //! MemoryRootBoundaryUnit — the single root sink of the in-AIR memory-page
-//! Merkle trie (design §3.4).  Mirrors `register_memory_boundary.rs` but on the
+//! Merkle trie (`proof/docs/design/memory-merkle-binding.md` §3).  Mirrors
+//! `register_memory_boundary.rs` but on the
 //! `MerkleNode` relation: one real row that CONSUMES exactly one tuple
 //! `(level=0, index=0, initial_root[32], final_root[32])` with multiplicity −1.
 //!

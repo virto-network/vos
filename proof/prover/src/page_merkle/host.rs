@@ -140,10 +140,9 @@ pub(super) fn node_call(left: &[u8; 32], right: &[u8; 32]) -> crate::units::Blak
 /// same-level default-subtree merges — and each consumer (page / merge
 /// unit row) emits −1 into the compression relation, so the boundary unit
 /// produces each unique compression ONCE with the count as its logup
-/// multiplicity (`EmitMult`): the balance the one-block-per-consumption
-/// scheme held, at a fraction of the rows.  Order is first occurrence —
-/// deterministic in the multiproof, which prover and re-measurement both
-/// derive from the trace.
+/// multiplicity (`EmitMult`), and the relation balances.  Order is first
+/// occurrence — deterministic in the multiproof, which prover and
+/// re-measurement both derive from the trace.
 pub fn boundary_blake2b_calls(
     mp: &MerkleMultiproof,
     entering: &[u8],
@@ -430,7 +429,7 @@ pub(crate) fn add_range(set: &mut BTreeSet<u32>, ptr: u32, len: u32) {
 }
 
 /// The set of pages a segment touches: the union of all real RAM byte accesses
-/// — step reads/writes, witness-input writes and BLAKE2b mem-ops — mapped to page
+/// — step reads/writes, witness-input writes, BLAKE2b and Poseidon2 mem-ops — mapped to page
 /// granularity.  This is the single source of truth the ledger's per-page
 /// boundary injection and the boundary multiproof must agree on; it enumerates
 /// exactly the address sources that [`crate::units::memory`]'s ledger builder
@@ -477,7 +476,7 @@ pub fn sparse_boundary_blake2b_calls(
 /// recompute both roots.
 pub fn segment_multiproof(run: &crate::run::Run) -> MerkleMultiproof {
     let mut touched = touched_pages(run);
-    touched.insert(0); // never-empty page set (design §0)
+    touched.insert(0); // never-empty page set (`memory-merkle-binding.md` §0)
     match &run.sparse_initial_memory {
         Some(entering) => {
             let exiting = crate::segment::replay_sparse_writes(run, None);

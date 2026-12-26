@@ -61,7 +61,9 @@ differs from this copy; every figure is rounded down:
 
 - **Two models.** **Conjectured** bits are PoW plus queries times log
   blowup (the ethSTARK conjecture, refuted as stated in 2025; the
-  parameters carry a margin for its salvaged form). **Proven** bits are
+  queries past what each format's conjectured floor needs are 5.3% for
+  41, 10.0% for 32, 11.9% for 47 and 2.6% for 39, the room its salvaged
+  form has). **Proven** bits are
   the Johnson-bound count (BCHKS25's proximity gaps) with the query, DEEP
   batching, FRI fold, ALI, DEEP and logup terms, each the `-log2` of a
   soundness error, at the integer multiplicity `m ≥ 3` the column names
@@ -87,6 +89,12 @@ differs from this copy; every figure is rounded down:
   segment shape batches 11,107 values; 41's query term binds. The masked
   device reference (every device unit at 2^17 rows) batches 7,470, and
   47 batches affinely.
+- **The logup term takes no list size.** It is soundcalc's `N·S/|F|`,
+  where the ALI and DEEP terms take `L`. The relation challenges are
+  drawn after the main tree, so a count in the list-decoding regime
+  would take `L` there too: the term is then 86.59 for 41, 101.78 for 32,
+  87.18 for 47 and 100.76 for 39, each far over its format's least term,
+  so no counted figure rests on it.
 - **What a verifier checks of the format.** It rejects a number the
   registry does not admit (`format::lookup`) and a proof on another
   channel than its format's; the proof's configuration must equal the
@@ -199,7 +207,8 @@ lookup tables. In outline:
   decoding; static targets are `pc + offset`, dynamic jumps a
   `JumpTableUnit` lookup; step `n`'s `next_pc` is step `n+1`'s pc; each
   step's timestamp is the last plus one by a range-checked carry chain;
-  a trap allows no successor real row.
+  the row below a trap is padding, and a real row that follows it in the
+  step chain fetches the same pc, the trap again.
 - **Boundary binding:** the verifier recomputes each boundary unit's
   claimed sum from the proof's boundary states and requires it equal to
   the proof's, so the public states are the committed boundary columns,
@@ -222,8 +231,11 @@ and the boundary binding's metadata half have tamper gates).
 ### Its limits
 
 - **Honest runs that cannot be proved:** an invalid dynamic jump; a run
-  past 2^27 − 1 steps; a BLAKE2b pointer within 256 bytes of 2^32. Each
-  refuses an honest run's proof, never admits a false one. The 2^27 limit
+  past 2^27 − 1 steps; a BLAKE2b pointer within 256 bytes of 2^32; a run
+  whose gas does not buy its segments (`SegmentError::Segments`), as one
+  that walks pages; a step touching more pages than the largest class
+  holds (`SegmentError::Shape`). Each refuses an honest run's proof, never
+  admits a false one. The 2^27 limit
   bounds a run's length, not only the gap between two accesses: every
   ledger chain of a segment starts at a `ts = 0` write and the ordering
   delta has 28 bits, so no segment whose timestamps pass 2^27 proves. A
@@ -235,8 +247,9 @@ and the boundary binding's metadata half have tamper gates).
   or `0x402` leaves every register unchanged, so φ7 still holds the first
   argument, a pointer (`0x401` writes its count there). A call a VOS node
   does not serve is no answer: the run exits to the host at the call
-  (`ExitReason::HostCall`), and the proof ends the run there too (an
-  unacknowledged call has no real successor row,
+  (`ExitReason::HostCall`), and the proof ends the run there too (the row
+  below an unacknowledged call is padding, and a real row that follows it
+  in the step chain is the same call,
   `prover/src/units/cpu/constraints/host_call.rs`). The JAM-only host
   answers Gray Paper `WHAT` in φ7 and the run goes on. The guest library's
   `call` (`precompiles/src/ecalls.rs`) computes in software on `WHAT`, and
@@ -444,8 +457,8 @@ the cut columns zero, over each opcode's, each precompile's and random
 programs' cuts and random column sets, and finds every dropped constraint
 and fraction numerator zero.
 
-**Columns bound by tuple equality alone.** A few columns are never range
-checked themselves: the word boundary's `Initial` and `Last`,
+**Columns bound by tuple equality alone.** Some columns are never range
+checked themselves, among them the word boundary's `Initial` and `Last`,
 DeviceBoundaryUnit's `FinalValue`, DeviceIoUnit's `Value`, and the word
 ledger's `Address`, `Value` and `Timestamp`. Each is bound only by the
 relation tuples it shares with another unit: the data table's
@@ -458,9 +471,15 @@ own checks is a change to these columns' soundness. The word ledger ties
 an inner row's address to its group by 16-bit halves (`lo_diff`,
 `hi_diff` in `prover/src/units/word_memory/mod.rs`, each half `lo + 256·hi`
 of two limbs), so two rows are one word only because every producer's
-address limbs are bytes, by its own carry identity (the CPU's loads and
-stores, the BLAKE2b and Poseidon2 calls', the witness input's): a new
-producer of word accesses must have one.
+address halves are its address's or no group's, by its own carry identity:
+the BLAKE2b calls' and the witness input's limbs are range-checked bytes,
+the CPU's loads and stores' and the Poseidon2 calls' need not be. A new
+producer of word accesses must have one. Two timestamps are bound
+otherwise: the word boundary's `ClosingTs` is a witness bound to no final
+state, limited by the ledger's ordering delta alone, and its closing
+read's value holds by read consistency whatever it is;
+DeviceBoundaryUnit's `FinalTs` is the timestamp of the program's halt, by
+the execution tuple it consumes.
 
 **The program id** (`DeviceProgramId::of`, `device/src/verify.rs`)
 hashes the format's number and every parameter of it (blowup, queries,
@@ -589,8 +608,9 @@ panic-free on every input by construction:
   program's allocator, `vos-pvm-poseidon2`'s `packed` module, the
   prover's alone) is in place with the reason it cannot fail. No lint
   covers `assert!`: outside their tests the crates hold `M31::new`'s,
-  whose callers pass constants and 16-bit limbs, and three
-  `debug_assert!`s compiled out of a release build; `split_at` and
+  whose callers pass constants and 16-bit limbs, and `debug_assert!`s
+  compiled out of a release build, three in `recursion-air/src/p2.rs` and
+  one in the `packed` module; `split_at` and
   `copy_from_slice`, which no lint covers either, appear at lengths equal
   by construction.
 - **Stwo's code at the pin:** every index, `unwrap`, `expect`, `zip_eq`,
@@ -832,7 +852,10 @@ at `m+2` adds one FRI layer. The constraint degree bound (3, or 4 at
 below); R2, the claimed sums blinded, one blinding QM31 a component on
 one row through `BlindRelation`; R3, the FRI mask's rank: `R`'s 8 columns
 take independent affine coefficients, which span M31^4 except with
-probability about 2^-155, so it holds by construction with no check; R4,
+probability about 2^-155, so FRI sees them as one uniform QM31
+polynomial by construction; that the values FRI publishes are
+independent on its coefficients is generic in the challenges, with no
+check; R4,
 hedged randomness: each attempt's stream is seeded with
 `BLAKE2b-256("vos/mask/seed/v1" ‖ 32 OS bytes ‖ witness digest ‖
 attempt)`, so a witness proved again from a replayed OS state never
@@ -1086,8 +1109,8 @@ the prover role.
 - **Liveness:** a prover may refuse to prove; a missing proof is not a
   refused one.
 - **Side channels:** the prover is not constant-time, and its time reveals
-  the trace's size. Statements are published at the window cadence for
-  that reason.
+  the trace's size: a statement is submitted once its proof is made and
+  its root anchored, held to no cadence.
 - **Cost:** no gas and no step count is proved (§ Three boundaries).
 
 ## Deployment checklist

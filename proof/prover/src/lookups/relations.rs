@@ -3,10 +3,11 @@ use stwo::core::fields::qm31::SecureField;
 use crate::core::step::WORD_SIZE;
 
 /// `(z, alpha)` of the three boundary-binding relations, in order
-/// `[register_memory, program_execution, merkle_node]`. The native-recursion
-/// verifier-AIR binds each relation's challenges to its Fiat-Shamir draw squeeze
-/// to recompute the boundary units' claimed sums in-circuit. The wrapped
-/// `LookupElements` field is private to this module, so this accessor lives here.
+/// `[register_memory, program_execution, merkle_node]`. The recursion's segment
+/// verifier (`vos-pvm-recursion`'s `SegmentShape`) finds each among the relations
+/// the transcript draws by its `z`, to recompute the boundary units' claimed sums
+/// in-circuit. The wrapped `LookupElements` field is private to this module, so
+/// this accessor lives here.
 pub fn boundary_relation_challenges(
     elements: &super::Relations,
 ) -> [(SecureField, SecureField); 3] {
@@ -101,7 +102,8 @@ const REL_JUMP_TABLE_LOOKUP_SIZE: usize = PC_SIZE + PC_SIZE;
 stwo_constraint_framework::relation!(JumpTableLookupElements, REL_JUMP_TABLE_LOOKUP_SIZE);
 
 // Byte-level: (addr[4], value[1], timestamp[8], is_write[1], is_closing[1]).
-// is_closing distinguishes the §2 per-page closing read (emitted only by
+// is_closing distinguishes the per-page closing read
+// (`memory-merkle-binding.md` §2; emitted only by
 // MemoryPageUnit) from every other entry (which emit 0), so MemoryUnit's
 // group-end constraint can require each address group to end on a closing row.
 const REL_MEMORY_ACCESS_LOOKUP_SIZE: usize = PC_SIZE + 1 + TS_SIZE + 1 + 1;
@@ -231,7 +233,8 @@ stwo_constraint_framework::relation!(
 );
 
 // (level[1], index[1], hash_before[32], hash_after[32]) — one tuple per node
-// of the in-AIR memory-page Merkle trie (design §1).  `index` is a SINGLE M31
+// of the in-AIR memory-page Merkle trie
+// (`proof/docs/design/memory-merkle-binding.md` §1).  `index` is a SINGLE M31
 // limb (2^DEPTH − 1 < p), NOT byte limbs — logup tuples match per-limb and a
 // byte-limbed index would break the degree-1 child doubling on merge rows.
 // MemoryPageUnit PRODUCES one leaf tuple `(DEPTH, page_idx, leaf_before,

@@ -173,12 +173,14 @@ impl Unit for WordMemoryUnit {
         eval.add_constraint(fixed.is_last.clone() * is_real.clone());
 
         // A row's address is held to its group's by 16-bit halves, not limb
-        // by limb: two addresses agree here when their halves do, so the
-        // ledger rests on every producer's limbs being bytes, each by its own
-        // carry identity (the CPU's `memory_access`, BLAKE2b's and
-        // Poseidon2's `Addresses`, the witness input's range checks and
-        // `address + 1` carries). A new producer of `MemoryAccess` tuples
-        // must bind its own.
+        // by limb: two addresses agree here when their halves do, whatever
+        // their limbs. So the ledger rests on every producer's halves being
+        // its address's or no group's, each by its own carry identity:
+        // BLAKE2b's `Addresses` and the witness input's `address + 1`
+        // carries, whose limbs are range-checked bytes; the CPU's
+        // `memory_access` and Poseidon2's `Addresses`, whose limbs need not
+        // be bytes. A new producer of `MemoryAccess` tuples must bind its
+        // own.
         let b256 = E::F::from(BaseField::from(256u32));
         let half = |lo: &E::F, hi: &E::F| lo.clone() + hi.clone() * b256.clone();
         let lo_diff =

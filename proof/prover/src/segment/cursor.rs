@@ -29,10 +29,10 @@ use super::window::{
 /// each `*_mem_ops` stream being ts-sorted — the tracer appends in step
 /// order, the same invariant [`segment_bounds_budgeted`](super::segment_bounds_budgeted) leans on.
 ///
-/// Windows may be SKIPPED: requesting only a sparse subset (e.g. the
-/// allowlist-coverage probe set) advances the image across the gap
-/// without building the intervening `Run`s, so a sparse pass costs
-/// the same O(N) replay plus only the requested windows' assembly.
+/// Windows may be SKIPPED: requesting only a sparse subset advances the
+/// image across the gap without building the intervening `Run`s, so a
+/// sparse pass costs the same O(N) replay plus only the requested
+/// windows' assembly.
 ///
 /// The register file is threaded forward alike: a window of a run of
 /// compact steps (a kernel's, [`crate::kernel::trace_kernel`]) is expanded

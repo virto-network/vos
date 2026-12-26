@@ -133,8 +133,9 @@ pub struct KernelSegment {
 /// the largest class's (24, or 17 for a shape holding the Poseidon2 unit),
 /// as a witness-input call writing more than about 64 KiB at once.
 ///
-/// Host work beside the proofs: each window's page multiproof, built twice
-/// (planned, proved), hashes the window's pages and every nonzero page of
+/// Host work beside the proofs: each window's page multiproof, built as the
+/// run is planned, as the window's classes are chosen and at each class it
+/// is proved at, hashes the window's pages and every nonzero page of
 /// the memory image entering it, whose pages are the kernel's data or pages
 /// its gas wrote.
 pub fn prove_kernel<S: TraceStep>(

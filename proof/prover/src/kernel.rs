@@ -181,7 +181,7 @@ pub fn trace_kernel(blob: &[u8], input: &[u8], gas: u64) -> Result<KernelTrace, 
 
 /// [`trace_kernel`] held to `max_steps` steps: a run that takes more is
 /// stopped at them and refused ([`KernelTraceError::Steps`]). The trace's
-/// memory is in its steps, about a hundred bytes each beside the calls'
+/// memory is in its steps, about 144 bytes each beside the calls'
 /// records, and the steps a gas are the gas model's (a block's price is
 /// its pipeline's cycles, several instructions a cycle): `max_steps` bounds
 /// it whatever `gas` is.

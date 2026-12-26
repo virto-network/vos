@@ -8,23 +8,23 @@ use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 use super::{Lookups, Row, is_store};
 use crate::core::step::WORD_SIZE;
 
-/// Scalar-memory address validity: no access below the initialization zone, none wrapping through 2^32.
+/// Scalar-memory address validity: no access below the initialization zone. That none wraps through
+/// 2^32 is the memory ledger's to hold (`memory_access`).
 pub(in crate::units::cpu) fn address_validity<E: EvalAtRow>(eval: &mut E, row: &Row<E::F>) {
     let f256 = E::F::from(BaseField::from(256u32));
 
     // ── Scalar-memory address validity ──
     //
     // A load/store must touch no address below the 64-KiB
-    // initialization zone.  With scalar widths in {1,2,4,8}, this
-    // is equivalent to both:
-    //   1. the base high word is nonzero (`addr >= 0x1_0000`), and
-    //   2. the final active byte does not wrap through 2^32.
+    // initialization zone: the base high word is nonzero
+    // (`addr >= 0x1_0000`), which the nonzero product below proves.
     //
-    // We prove both predicates with one nonzero product.  `last_carry`
-    // is the carry into address byte 3 while adding `width - 1`; hence
-    // `256 - addr[3] - last_carry` is zero exactly on top-of-u32 wrap.
-    // The product is at most 65535 * 256, strictly below the M31 modulus,
-    // so it cannot vanish by field reduction.
+    // The product's second factor, `256 - addr[3] - last_carry`,
+    // constrains nothing: `last_carry` is a carry into address byte 3,
+    // any boolean (`memory_access`).  That no access wraps through 2^32
+    // follows from the ledger instead: the high 16-bit half of every
+    // active byte's address must equal a listed byte's, and no group has
+    // a half of 0x1_0000.
     {
         let is_memory = row.is_load.clone() + is_store(row);
         eval.add_constraint(row.is_standard_mem_h.clone() - is_memory);
@@ -35,14 +35,15 @@ pub(in crate::units::cpu) fn address_validity<E: EvalAtRow>(eval: &mut E, row: &
             + row.is_mem_size8.clone() * row.mem_byte_addr_carry3[7].clone();
         eval.add_constraint(row.mem_last_addr_carry_h.clone() - selected_last_carry);
 
-        // Derive the high word from the canonical byte-0 memory-lookup
-        // address, rather than the raw MemAddr limbs. Indirect-address
+        // Derive the high word from the byte-0 memory-lookup address,
+        // rather than the raw MemAddr limbs. Indirect-address
         // addition constrains those limbs algebraically but does not
         // range-check them individually. The byte-0 lookup contributes
         //   b2 = MemAddr[2] + carry2[0] - 256*carry3[0]
         //   b3 = MemAddr[3] + carry3[0]
-        // so b2 + 256*b3 simplifies to the expression below while still
-        // being authenticated by the canonical MemoryUnit ledger tuple.
+        // so b2 + 256*b3 simplifies to the expression below, whatever
+        // carry3[0] is: the high half of byte 0's address, which the
+        // ledger holds to a listed byte's.
         let high_word = row.mem_addr[2].clone()
             + row.mem_byte_addr_carry2[0].clone()
             + f256.clone() * row.mem_addr[3].clone();
@@ -89,24 +90,28 @@ pub(in crate::units::cpu) fn memory_access<E: EvalAtRow>(
     // IsStore folded — `is_store(row)` is the sum.
     let f256 = E::F::from(BaseField::from(256));
 
-    // Byte-level memory lookups: one per byte offset. The address is the
-    // canonical little-endian decomposition of `MemAddr + byte_idx` with
-    // carry propagation across address bytes (MemByteAddrCarry{1,2,3}) —
-    // a misaligned multi-byte access can cross a 256/65536/16M boundary,
-    // so adding the offset to the low byte alone would mismatch the
-    // MemoryUnit ledger's canonical address and the memory logup wouldn't
-    // balance. The carries telescope (numeric address is always
-    // `base + byte_idx`), and matching the canonical ledger bytes pins
-    // them; the booleanity constraints below keep them in {0,1}. The word
-    // ledger's group test by 16-bit halves rests on these limbs being bytes
-    // (`word_memory`).
+    // Byte-level memory lookups: one per byte offset. The address is
+    // `MemAddr + byte_idx` in four limbs, with carry propagation across
+    // them (MemByteAddrCarry{1,2,3}): a misaligned multi-byte access can
+    // cross a 256/65536/16M boundary. The carries telescope (numeric
+    // address is always `base + byte_idx`), and the booleanity constraints
+    // below keep them in {0,1}.
+    //
+    // The ledgers hold a row's address to its group's by 16-bit halves,
+    // in which carries 1 and 3 cancel. So, given MemAddr, an active
+    // byte's group fixes its carry 2 alone (on an indirect access, whose
+    // MemAddr is the add's witness, the sum of that carry and the add's
+    // second); carries 1 and 3 are any booleans, and the limbs need not
+    // be bytes. The halves still name the byte, and no access wraps
+    // through 2^32: the high half of every active byte must equal a listed
+    // byte's, and no group has a half of 0x1_0000.
     for byte_idx in 0..WORD_SIZE {
         let byte_offset = E::F::from(BaseField::from(byte_idx as u32));
         let c1 = row.mem_byte_addr_carry1[byte_idx].clone();
         let c2 = row.mem_byte_addr_carry2[byte_idx].clone();
         let c3 = row.mem_byte_addr_carry3[byte_idx].clone();
         let mut tuple: Vec<E::F> = Vec::with_capacity(15);
-        // Canonical bytes of MemAddr + byte_idx, with carry.
+        // The limbs of MemAddr + byte_idx, with carry.
         tuple.push(row.mem_addr[0].clone() + byte_offset - f256.clone() * c1.clone());
         tuple.push(row.mem_addr[1].clone() + c1.clone() - f256.clone() * c2.clone());
         tuple.push(row.mem_addr[2].clone() + c2.clone() - f256.clone() * c3.clone());
@@ -129,7 +134,8 @@ pub(in crate::units::cpu) fn memory_access<E: EvalAtRow>(
 
     // Booleanity of the per-byte address carries (unconditional; the
     // carries are 0 on non-memory rows). The honest values are the true
-    // carry bits; ledger-match pins them to the canonical decomposition.
+    // carry bits; of an active byte's, the ledger fixes carry 2 alone,
+    // given MemAddr.
     for byte_idx in 0..WORD_SIZE {
         for c in [
             row.mem_byte_addr_carry1[byte_idx].clone(),

@@ -3,7 +3,7 @@
 //! interaction and composition trees.
 
 use super::preflight::{
-    ProofProtocolShape, derive_protocol_degree_shape, expected_fiat_shamir_query_count,
+    ProofProtocolShape, check_fiat_shamir_queries, derive_protocol_degree_shape,
     replay_query_positions,
 };
 use crate::pcs::PcsStack;
@@ -219,14 +219,8 @@ where
         query_count,
     };
     assert_eq!(
-        expected_fiat_shamir_query_count::<MC>(
-            &after_interaction,
-            &proof,
-            &config,
-            shape,
-            &log_sizes
-        ),
-        Ok(query_count)
+        check_fiat_shamir_queries::<MC>(&after_interaction, &proof, &config, shape, &log_sizes),
+        Ok(())
     );
 }
 
@@ -336,13 +330,7 @@ where
         query_count,
     };
     assert_eq!(
-        expected_fiat_shamir_query_count::<MC>(
-            &after_interaction,
-            &proof,
-            &config,
-            shape,
-            &log_sizes
-        ),
-        Ok(query_count)
+        check_fiat_shamir_queries::<MC>(&after_interaction, &proof, &config, shape, &log_sizes),
+        Ok(())
     );
 }
