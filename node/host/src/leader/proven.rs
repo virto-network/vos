@@ -1,5 +1,5 @@
 //! Statements this node's prover proved, recorded in their agent: the
-//! leader proposes `Input::Proven` for each the worker handed over that
+//! leader proposes `Input::Proof` for each the worker handed over that
 //! the agent does not hold recorded, once this node holds its proof (one a
 //! replica sent is fetched from it), from its replica's state, never
 //! queued.
@@ -41,7 +41,7 @@ impl Leader {
                 continue;
             }
             if due.len() < PROVEN {
-                due.push(Pending::Duty(Input::Proven {
+                due.push(Pending::Duty(Input::Proof {
                     window,
                     id: id.0,
                     proof,

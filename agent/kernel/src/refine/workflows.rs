@@ -21,7 +21,7 @@ use vos_agent_abi::records::{Snapshot, Workflow, WorkflowState};
 use vos_agent_abi::result::{Attested, InputRef, Outcome, Outgoing, Page, Run};
 use vos_agent_abi::{Decode, Encode};
 use vos_pvm_program::REGISTER_COUNT;
-use vos_wire::defaults;
+use vos_wire::{defaults, reserves};
 
 use super::base::Base;
 use super::batch::{Batched, Stepped};
@@ -53,7 +53,7 @@ fn paid(base: &Base, id: WorkflowId) -> Result<Option<(Workflow, u64)>, Failure>
         Some(value) => value.as_ref().map_or(0, |value| value.len() + 1),
         None => base.stored_len(&key).unwrap_or(0),
     } as u64;
-    if !base.meter.take(defaults::RECORD_BYTE * len) {
+    if !base.meter.take(reserves::RECORD_BYTE * len) {
         return Err(Failure::OutOfGas);
     }
     Ok(record(base, id).map(|workflow| (workflow, len)))
@@ -104,7 +104,7 @@ pub(crate) enum Resume {
 /// What the agent keeps of the meter for a step of `workflow`, and takes
 /// for it, beside its gas limit: its own work, arming every page the
 /// program may write, and restoring every page it holds. Each page the step
-/// writes is taken before it opens ([`defaults::WRITTEN_PAGE`]). `None`
+/// writes is taken before it opens ([`reserves::WRITTEN_PAGE`]). `None`
 /// when the step could never run in a batch of this budget: behind a
 /// sweep, its record of `bytes` read, with room for a page past what a
 /// sweep's due steps leave the batch's inputs ([`Floor`]).
@@ -113,15 +113,15 @@ pub(crate) fn kept(base: &Base, workflow: &Workflow, bytes: u64) -> Option<(u64,
         .snapshot
         .as_ref()
         .map_or(0, |snapshot| snapshot.pages.len());
-    let reserve = defaults::WORKFLOW_RESERVE
-        + u64::from(workflow.writable) * defaults::ARM_PAGE
-        + held as u64 * defaults::RESTORED_PAGE;
+    let reserve = reserves::WORKFLOW_RESERVE
+        + u64::from(workflow.writable) * reserves::ARM_PAGE
+        + held as u64 * reserves::RESTORED_PAGE;
     let whole = reserve
         + workflow.gas
-        + defaults::FINISH_RESERVE
-        + defaults::SWEEP_RESERVE
-        + defaults::RECORD_BYTE * bytes
-        + 2 * defaults::WRITTEN_PAGE;
+        + reserves::FINISH_RESERVE
+        + reserves::SWEEP_RESERVE
+        + reserves::RECORD_BYTE * bytes
+        + 2 * reserves::WRITTEN_PAGE;
     (whole <= base.budget).then_some((reserve, workflow.gas))
 }
 
@@ -299,7 +299,7 @@ pub(crate) fn due(
     id: WorkflowId,
     floor: &mut Floor,
 ) -> bool {
-    let quick = defaults::INPUT_RESERVE + defaults::FINISH_RESERVE;
+    let quick = reserves::INPUT_RESERVE + reserves::FINISH_RESERVE;
     if !base.meter.try_keep(quick + floor.now()) {
         return false;
     }
@@ -320,7 +320,7 @@ pub(crate) fn due(
                     return false;
                 }
                 let run = collect(input, id, &workflow);
-                (Stepped::ran(run), defaults::INPUT_RESERVE, false)
+                (Stepped::ran(run), reserves::INPUT_RESERVE, false)
             }
             state => {
                 let resume = match state {
@@ -335,9 +335,9 @@ pub(crate) fn due(
                 let kept = kept(base, &workflow, bytes);
                 let (keep, reserve, handler) = match kept {
                     Some((reserve, limit)) => {
-                        (reserve + limit + defaults::FINISH_RESERVE, reserve, true)
+                        (reserve + limit + reserves::FINISH_RESERVE, reserve, true)
                     }
-                    None => (quick, defaults::INPUT_RESERVE, false),
+                    None => (quick, reserves::INPUT_RESERVE, false),
                 };
                 let Some(floor) = keeps(base, floor, keep) else {
                     return false;
@@ -356,7 +356,7 @@ pub(crate) fn due(
             let mut rows = Overlay::new();
             unfile_due(&mut rows, id, at);
             run.writes = split_writes(rows).0;
-            (Stepped::ran(run), defaults::INPUT_RESERVE, false)
+            (Stepped::ran(run), reserves::INPUT_RESERVE, false)
         }
     };
     batched.take(base, stepped, reserve, handler).is_some()

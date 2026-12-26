@@ -3,7 +3,6 @@
 use alloc::vec::Vec;
 use scale::{Decode, Encode};
 
-use crate::ingress::Grant;
 use vos_agent_abi::ids::{
     AgentId, InstanceId, MethodId, Principal, ProgramHash, RequestId, Session,
 };
@@ -104,7 +103,10 @@ pub struct Batch {
     /// From the leader's operating system. The work result carries both,
     /// so a replay reads them and never draws them again.
     pub seed: [u8; 32],
-    /// The gas the node runs the refine with.
+    /// The gas its steps and finishing the result may take. A host runs
+    /// the refine with it and what decoding the batch takes,
+    /// [`crate::reserves::batch_start`], and the agent traps when less than
+    /// it is left once it decoded.
     pub budget: u64,
     pub inputs: Vec<Input>,
 }
@@ -198,7 +200,7 @@ pub enum Input {
     /// alone. The prover, the agent's leader, puts it in a batch once the
     /// proof is stored.
     #[codec(index = 9)]
-    Proven {
+    Proof {
         window: u64,
         id: [u8; 32],
         proof: [u8; 32],
@@ -289,6 +291,13 @@ pub struct AgentPath {
     pub agent: AgentId,
     pub salt: [u8; 16],
     pub path: Vec<u8>,
+}
+
+/// A principal's role in the agent, or (`None`) none.
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct Grant {
+    pub principal: Principal,
+    pub role: Option<u8>,
 }
 
 /// An operator command, applied through the log like any input.

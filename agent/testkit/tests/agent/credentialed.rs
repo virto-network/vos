@@ -612,7 +612,7 @@ fn a_credentialed_calls_own_work_is_within_a_steps_reserve() {
              ring, {one}"
         );
         assert!(
-            each <= (vos_wire::defaults::STEP_RESERVE * 4 / 5) as i64,
+            each <= (vos_wire::reserves::STEP_RESERVE * 4 / 5) as i64,
             "{host}: {each}"
         );
     }

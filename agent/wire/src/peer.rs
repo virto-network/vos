@@ -165,7 +165,7 @@ pub enum PeerMessage {
     /// A replica of `agent` that proved its statement `id` of window
     /// `window`'s cut, the proof the blob `proof`, of the attest whose
     /// record's digest is `attested`, no longer leading it: its leader
-    /// records it ([`crate::batch::Input::Proven`]), and fetches the proof
+    /// records it ([`crate::batch::Input::Proof`]), and fetches the proof
     /// from the replicas when it submits.
     #[codec(index = 18)]
     Proved {

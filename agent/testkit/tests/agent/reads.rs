@@ -28,7 +28,7 @@ use vos_testkit::model::{Model, run_kernel};
 use vos_testkit::programs::{derived, kernel, method};
 use vos_tree::{BatchProof, Blake2b, MemStore};
 use vos_wire::batch::{Input, Message};
-use vos_wire::defaults;
+use vos_wire::{defaults, reserves};
 
 use crate::common::{AGENT, ALICE, Install, Node, Sessions, Shadow, ended, follow, ran, run_of};
 

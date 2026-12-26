@@ -16,12 +16,12 @@ fn keep(flows: &Flows, id: u64) -> u64 {
         .as_ref()
         .map_or(0, |snapshot| snapshot.pages.len());
     let stored = flows.node.state[&keys::workflow(WorkflowId(id))].len() as u64;
-    defaults::RECORD_BYTE * stored
-        + defaults::WORKFLOW_RESERVE
-        + u64::from(record.writable) * defaults::ARM_PAGE
-        + held as u64 * defaults::RESTORED_PAGE
+    reserves::RECORD_BYTE * stored
+        + reserves::WORKFLOW_RESERVE
+        + u64::from(record.writable) * reserves::ARM_PAGE
+        + held as u64 * reserves::RESTORED_PAGE
         + record.gas
-        + defaults::FINISH_RESERVE
+        + reserves::FINISH_RESERVE
 }
 
 /// A long computation with no await in it: its share preempts it at the
@@ -88,8 +88,8 @@ fn a_computation_moves_past_what_one_step_can_write() {
             let held = flows.record(1).snapshot.unwrap().pages.len();
             assert!((500..=cap::HELD_PAGES).contains(&held), "{held} held");
             // What restoring them leaves the budget for pages written.
-            let room = (defaults::REFINE_GAS - defaults::SWEEP_RESERVE - keep(&flows, 1))
-                / defaults::WRITTEN_PAGE;
+            let room = (defaults::REFINE_GAS - reserves::SWEEP_RESERVE - keep(&flows, 1))
+                / reserves::WRITTEN_PAGE;
             assert!(room < held as u64, "{room} pages of room");
             let sweep = flows.sweeping(1);
             let result = flows.unmodelled(1, vec![sweep]);
@@ -284,7 +284,7 @@ fn an_unpaid_input_waits_for_its_pages() {
         let mut results = Vec::new();
 
         // Room for a few pages, not the fifteen the answer lands on.
-        flows.budget = keep(&flows, 0) + 8 * defaults::WRITTEN_PAGE;
+        flows.budget = keep(&flows, 0) + 8 * reserves::WRITTEN_PAGE;
         results.push(flows.unmodelled(1, vec![reply]));
         let record = flows.record(0);
         assert_eq!(record.state, WorkflowState::Preempted(answer.encode()));
@@ -294,10 +294,10 @@ fn an_unpaid_input_waits_for_its_pages() {
         // Behind a handler, the sweep's head with room for a few pages, half
         // of them its floor's: the `Input` waits, unserved and unmoved.
         let installed = flows.node.state[&keys::installed(COUNTER)].len() as u64;
-        let handler = defaults::STEP_RESERVE + defaults::RECORD_BYTE * installed;
+        let handler = reserves::STEP_RESERVE + reserves::RECORD_BYTE * installed;
         let unknown = flows.sessions.request(ALICE, COUNTER, MethodId(999), ());
         flows.budget =
-            handler + defaults::SWEEP_RESERVE + keep(&flows, 0) + 4 * defaults::WRITTEN_PAGE;
+            handler + reserves::SWEEP_RESERVE + keep(&flows, 0) + 4 * reserves::WRITTEN_PAGE;
         let sweep = flows.sweeping(1);
         let result = flows.unmodelled(1, vec![unknown, sweep]);
         assert_eq!(result.steps.len(), 2, "the step waits behind the handler");
@@ -326,7 +326,7 @@ fn an_unpaid_input_waits_for_its_pages() {
         // least budget its step fits: its floor leaves it less than a
         // page, so its first store waits, unmoved.
         let unknown = flows.sessions.request(ALICE, COUNTER, MethodId(999), ());
-        flows.budget = keep(&flows, 1) + defaults::SWEEP_RESERVE + 2 * defaults::WRITTEN_PAGE;
+        flows.budget = keep(&flows, 1) + reserves::SWEEP_RESERVE + 2 * reserves::WRITTEN_PAGE;
         let sweep = flows.sweeping(1);
         let result = flows.unmodelled(1, vec![unknown, sweep]);
         assert_eq!(
@@ -426,7 +426,7 @@ fn a_compression_whose_output_the_meter_cannot_pay_waits_unserved() {
         let start = flows.start("absorb", rounds);
         let mut results = vec![flows.unmodelled(1, vec![start])];
         let pending = |flows: &Flows, pages: u64| {
-            let budget = keep(flows, 0) + defaults::SWEEP_RESERVE + pages * defaults::WRITTEN_PAGE;
+            let budget = keep(flows, 0) + reserves::SWEEP_RESERVE + pages * reserves::WRITTEN_PAGE;
             let work =
                 flows
                     .node
@@ -444,7 +444,7 @@ fn a_compression_whose_output_the_meter_cannot_pay_waits_unserved() {
         let room = (1..16)
             .find(|&pages| pending(&flows, pages) == Some(precompile::POSEIDON2))
             .expect("a room that takes the step to its compression");
-        flows.budget = keep(&flows, 0) + defaults::SWEEP_RESERVE + room * defaults::WRITTEN_PAGE;
+        flows.budget = keep(&flows, 0) + reserves::SWEEP_RESERVE + room * reserves::WRITTEN_PAGE;
         let sweep = flows.sweeping(1);
         results.push(flows.unmodelled(1, vec![sweep]));
         let snapshot = flows.record(0).snapshot.unwrap();
@@ -490,7 +490,7 @@ fn a_call_whose_reply_the_meter_cannot_pay_waits_unserved() {
         let room = (1..64)
             .find(|&pages| {
                 let budget =
-                    keep(&flows, 0) + defaults::SWEEP_RESERVE + pages * defaults::WRITTEN_PAGE;
+                    keep(&flows, 0) + reserves::SWEEP_RESERVE + pages * reserves::WRITTEN_PAGE;
                 let work = flows.node.budgeted_work(
                     flows.time + 1,
                     [0; 32],
@@ -504,7 +504,7 @@ fn a_call_whose_reply_the_meter_cannot_pay_waits_unserved() {
                     .is_some_and(|snapshot| snapshot.pending == Some(Op::Call.id()))
             })
             .expect("a room that takes the step to its call");
-        flows.budget = keep(&flows, 0) + defaults::SWEEP_RESERVE + room * defaults::WRITTEN_PAGE;
+        flows.budget = keep(&flows, 0) + reserves::SWEEP_RESERVE + room * reserves::WRITTEN_PAGE;
         let sweep = flows.sweeping(1);
         results.push(flows.unmodelled(1, vec![sweep]));
         let snapshot = flows.record(0).snapshot.unwrap();

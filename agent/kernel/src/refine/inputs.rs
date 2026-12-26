@@ -181,7 +181,7 @@ pub(crate) fn proven(
     id: [u8; 32],
     (proof, attested): ([u8; 32], [u8; 32]),
 ) -> Run {
-    let input = InputRef::Proven {
+    let input = InputRef::Proof {
         window,
         id,
         attested,

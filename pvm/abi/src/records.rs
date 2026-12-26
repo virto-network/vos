@@ -144,7 +144,7 @@ pub mod segment_chip {
 const _: () = assert!(segment_chip::BITWISE_AND_BYTE + 1 == SEGMENT_CHIPS);
 
 /// The most classes a kernel's shape has: what decoding a kernel's record
-/// within `vos_wire::defaults::DECODE_KERNEL` covers.
+/// within `vos_wire::reserves::DECODE_KERNEL` covers.
 pub const MAX_CLASSES: usize = 4;
 
 impl Derivation {

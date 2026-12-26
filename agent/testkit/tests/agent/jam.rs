@@ -25,9 +25,9 @@ use vos_pvm::PvmBackend;
 use vos_testkit::programs::{chip, method};
 use vos_tree::{Blake2b, Hash, Hasher, empty_root};
 use vos_wire::batch::{Admin, Input, Request, Work};
-use vos_wire::defaults;
 use vos_wire::package::slot_of;
 use vos_wire::package::{Opened, Package};
+use vos_wire::{defaults, reserves};
 
 mod agreement;
 mod cuts;

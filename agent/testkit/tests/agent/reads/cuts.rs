@@ -308,13 +308,13 @@ fn a_close_sends_each_path_once() {
     );
 }
 
-/// A statement's proof is recorded once: the first `Proven` of an id
+/// A statement's proof is recorded once: the first `Proof` of an id
 /// writes its row, a second of the id, another proof, writes nothing, and
 /// another id its own.
 #[test]
 fn a_statement_is_recorded_proven_once() {
     let mut reads = Reads::with(&[(1, 10)]);
-    let proven = |id: u8, proof: u8| Input::Proven {
+    let proven = |id: u8, proof: u8| Input::Proof {
         window: 4,
         id: [id; 32],
         proof: [proof; 32],
