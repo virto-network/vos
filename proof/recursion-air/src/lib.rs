@@ -273,9 +273,12 @@ mod tests {
     /// The lifted tree binds a column to its size only by the periodicity
     /// value of a column sampled at two points (`SECURITY.md`, "Masking"):
     /// every main and interaction column of the recursion AIR is sampled at
-    /// one or two points, a preprocessed column at most one.
+    /// one or two points, a preprocessed column at most one. And a column
+    /// sampled once is sampled at the point itself: a row reads another
+    /// row's value only of a column that has a periodicity value.
     #[test]
     fn every_recursion_column_is_sampled_at_one_or_two_points() {
+        let point = stwo::core::circle::CirclePoint::<SecureField>::get_point(1);
         let log_sizes = [16, 17, 16];
         let components = Components::new(
             &GateRelation::dummy(),
@@ -286,12 +289,14 @@ mod tests {
             components: components.as_dyn().to_vec(),
             n_preprocessed_columns: preprocessed_ids().len(),
         }
-        .mask_points(
-            stwo::core::circle::CirclePoint::<SecureField>::get_point(1),
-            19,
-            false,
-        );
+        .mask_points(point, 19, false);
         assert!(samples[0].iter().all(|column| column.len() <= 1));
+        assert!(
+            samples
+                .iter()
+                .flatten()
+                .all(|column| column.len() != 1 || column[0] == point)
+        );
         for tree in 1..3 {
             assert_eq!(
                 samples[tree].len(),

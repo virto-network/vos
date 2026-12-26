@@ -52,10 +52,26 @@ fn segment_air_shape(log_size: u32, format: &Format) -> SecurityShape {
 /// The lifted tree binds a column to its size only by the periodicity
 /// value of a column sampled at two points (`SECURITY.md`, "Masking"):
 /// every main and interaction column of the segment AIR is sampled at one
-/// or two points, a preprocessed column at most one.
+/// or two points, a preprocessed column at most one. And a column sampled
+/// once is sampled at the point itself: a row reads another row's value
+/// only of a column that has a periodicity value.
 #[test]
 fn every_segment_column_is_sampled_at_one_or_two_points() {
-    let samples = with_segment_air(10, &SEGMENT, |layout, _| layout.samples.clone());
+    let point = stwo::core::circle::CirclePoint::<SecureField>::get_point(1);
+    let (samples, points) = with_segment_air(10, &SEGMENT, |layout, refs| {
+        let points = stwo::core::air::Components {
+            components: refs.to_vec(),
+            n_preprocessed_columns: layout.samples[0].len(),
+        }
+        .mask_points(point, layout.max_log_degree_bound, false);
+        (layout.samples.clone(), points)
+    });
+    assert!(
+        points
+            .iter()
+            .flatten()
+            .all(|column| column.len() != 1 || column[0] == point)
+    );
     assert!(samples[0].iter().all(|&n| n <= 1), "{:?}", samples[0]);
     for tree in &samples[1..3] {
         assert!(!tree.is_empty());
