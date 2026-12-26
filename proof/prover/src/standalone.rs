@@ -5,8 +5,8 @@
 //! it makes (`docs/design/proving.md` A.1), and the recursion's tests hold
 //! the leaf to it, but for the boundary timestamps' bound
 //! ([`TIMESTAMP_BOUND`]), which the leaf takes from the fold chain instead.
-//! [`crate::verify`] (the prover's, with the side note) is this verifier
-//! against the root it commits again from the side note.
+//! [`crate::verify`] (the prover's, with the run) is this verifier
+//! against the root it commits again from the run.
 //! [`verify_kernel_segment`] and [`verify_kernel_chain`] add a kernel's
 //! shape and entry, its program id's preimage. No production path calls
 //! them: a node verifies a kernel's segments inside its leaves, and a venue
@@ -29,9 +29,7 @@ use stwo::core::{
 use stwo_constraint_framework::{PREPROCESSED_TRACE_IDX, TraceLocationAllocator};
 
 use crate::format::Format;
-use crate::framework_access::{
-    AllLookupElements, create_verifier_components, draw_all_lookup_elements,
-};
+use crate::framework_access::{Relations, create_verifier_components, draw_all_relations};
 use crate::pcs::{Commitment, PcsStack, ProofHash};
 use crate::program_id::{ENTRY_TIMESTAMP, HALT_PC, KernelEntry, KernelProgram};
 use crate::proof::{MAX_PROOF_LOG_SIZE, Proof};
@@ -147,9 +145,9 @@ fn shape<MC: PcsStack>(
         ));
     }
     expected_log_sizes[0] = preprocessed_sizes;
-    let mut dummy_lookup = AllLookupElements::default();
+    let mut dummy_lookup = Relations::default();
     let mut dummy_channel = MC::C::default();
-    draw_all_lookup_elements(&mut dummy_lookup, &mut dummy_channel, component_mask);
+    draw_all_relations(&mut dummy_lookup, &mut dummy_channel, component_mask);
     let dummy_allocator = &mut TraceLocationAllocator::default();
     let shape_components = create_verifier_components::components(
         dummy_allocator,
@@ -265,7 +263,7 @@ fn verify_on<MC: PcsStack>(
     // boundary states.
     let verifier_channel = &mut MC::C::default();
     let commitment_scheme = &mut CommitmentSchemeVerifier::<MC>::new(config);
-    let lookup_elements = crate::proof::replay_prefix::<MC>(
+    let relations = crate::proof::replay_prefix::<MC>(
         &proof,
         stark,
         format,
@@ -273,9 +271,9 @@ fn verify_on<MC: PcsStack>(
         verifier_channel,
         commitment_scheme,
         |channel| {
-            let mut lookup_elements = AllLookupElements::default();
-            draw_all_lookup_elements(&mut lookup_elements, channel, proof.component_mask);
-            lookup_elements
+            let mut relations = Relations::default();
+            draw_all_relations(&mut relations, channel, proof.component_mask);
+            relations
         },
     )?;
 
@@ -308,7 +306,7 @@ fn verify_on<MC: PcsStack>(
     crate::boundary_binding::check_boundary_claimed_sums(
         &proof.initial_state,
         &proof.final_state,
-        &lookup_elements,
+        &relations,
         &proof.claimed_sums,
         &boundary_positions,
     )
@@ -317,7 +315,7 @@ fn verify_on<MC: PcsStack>(
     let tree_span_provider = &mut TraceLocationAllocator::default();
     let verifier_components: Vec<Box<dyn Component>> = create_verifier_components::components(
         tree_span_provider,
-        &lookup_elements,
+        &relations,
         &proof.log_sizes,
         &proof.claimed_sums,
         proof.component_mask,

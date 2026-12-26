@@ -3,14 +3,14 @@
 
 use super::*;
 use crate::device::WORD_BYTES;
-use crate::side_note::SideNote;
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 impl DataWordTableChip {
-    /// The preprocessed columns at `log_size`, `side_note` the program's
-    /// (`BuiltInProverComponent::generate_preprocessed_trace`).
-    pub(super) fn preprocessed_trace(&self, log_size: u32, side_note: &SideNote) -> FinalizedTrace {
-        let entries = entries(side_note);
+    /// The preprocessed columns at `log_size`, `run` the program's
+    /// (`ChipProver::fill_preprocessed`).
+    pub(super) fn preprocessed_trace(&self, log_size: u32, run: &Run) -> FinalizedTrace {
+        let entries = entries(run);
         let mut trace = TraceBuilder::<PreprocessedColumn>::new(log_size);
         for row in 0..trace.num_rows() {
             let (address, value) = entries[row % entries.len()];
@@ -23,14 +23,14 @@ impl DataWordTableChip {
 
 /// The least log size whose rows hold the table: a smaller one cannot pin
 /// it.
-pub(crate) fn table_log_size(side_note: &SideNote) -> u32 {
-    crate::trace::utils::ceil_log2_at_least_lanes(entries(side_note).len())
+pub(crate) fn table_log_size(run: &Run) -> u32 {
+    crate::trace::utils::ceil_log2_at_least_lanes(entries(run).len())
 }
 
 /// The table's entries: the data's words, or address 0's zeros when there
 /// is none.
-pub(super) fn entries(side_note: &SideNote) -> Vec<(u32, [u8; WORD_BYTES])> {
-    let layout = &crate::chips::device_run(side_note).layout;
+pub(super) fn entries(run: &Run) -> Vec<(u32, [u8; WORD_BYTES])> {
+    let layout = &crate::chips::device_run(run).layout;
     let entries: Vec<(u32, [u8; WORD_BYTES])> = layout
         .data
         .iter()

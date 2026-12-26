@@ -22,7 +22,7 @@ use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::BitcountLookupElements,
 };
 
@@ -47,17 +47,17 @@ pub struct Fixed<F> {
     pub tz_byte: F,
 }
 
-impl BuiltInComponent for BitcountChip {
+impl Chip for BitcountChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = BitcountLookupElements;
+    type Relations = BitcountLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
-        lookup_elements: &BitcountLookupElements,
+        relations: &BitcountLookupElements,
     ) {
         let row = trace_eval.row();
         let fixed = trace_eval.fixed();
@@ -68,7 +68,7 @@ impl BuiltInComponent for BitcountChip {
             fixed.tz_byte.clone(),
         ];
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-row.multiplicity.clone()).into(),
             &tuple,
         ));

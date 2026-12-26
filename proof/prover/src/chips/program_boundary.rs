@@ -5,7 +5,7 @@ use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 use crate::air_column::{Columns, NoColumn};
 use crate::trace::eval::TraceEval;
 
-use crate::{framework::BuiltInComponent, lookups::ProgramExecutionLookupElements};
+use crate::{framework::Chip, lookups::ProgramExecutionLookupElements};
 
 /// ProgramBoundaryChip: closes the program execution lookup loop.
 ///
@@ -34,16 +34,16 @@ pub struct Row<F> {
     pub is_real: F,
 }
 
-impl BuiltInComponent for ProgramBoundaryChip {
+impl Chip for ProgramBoundaryChip {
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = ProgramExecutionLookupElements;
+    type Relations = ProgramExecutionLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &ProgramExecutionLookupElements,
+        relations: &ProgramExecutionLookupElements,
     ) {
         let row = trace_eval.row();
 
@@ -54,7 +54,7 @@ impl BuiltInComponent for ProgramBoundaryChip {
         let mut produce_tuple: Vec<E::F> = row.initial_timestamp.to_vec();
         produce_tuple.extend_from_slice(&row.initial_pc);
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             row.is_real.clone().into(),
             &produce_tuple,
         ));
@@ -63,7 +63,7 @@ impl BuiltInComponent for ProgramBoundaryChip {
         let mut consume_tuple: Vec<E::F> = row.final_next_timestamp.to_vec();
         consume_tuple.extend_from_slice(&row.final_next_pc);
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-row.is_real.clone()).into(),
             &consume_tuple,
         ));

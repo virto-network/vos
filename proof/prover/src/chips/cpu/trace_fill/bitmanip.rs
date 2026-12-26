@@ -38,10 +38,7 @@ pub(super) fn sign_extend(out: &mut Sinks, s: Step, ops: &Operands) {
 /// The bit counts: the bytes' popcounts and leading and trailing zeros.
 pub(super) fn bit_counts(out: &mut Sinks, s: Step, ops: &Operands) -> BitCounts {
     let Sinks {
-        trace,
-        side_note,
-        counts,
-        ..
+        trace, run, counts, ..
     } = out;
     let Step { row, flags, .. } = s;
     let Operands { val_d_bytes, .. } = *ops;
@@ -50,7 +47,7 @@ pub(super) fn bit_counts(out: &mut Sinks, s: Step, ops: &Operands) -> BitCounts 
     // active emission so PopcountChip's multiplicity column balances.
     trace.fill_columns(row, flags.is_count_set_bits, Column::IsCountSetBits);
     // On a count's row alone under the per-program CPU's fill.
-    let local = side_note.cpu_rows_local;
+    let local = run.cpu_rows_local;
     let mut byte_popcount = [0u8; WORD_SIZE];
     if flags.is_count_set_bits || !local {
         for i in 0..WORD_SIZE {

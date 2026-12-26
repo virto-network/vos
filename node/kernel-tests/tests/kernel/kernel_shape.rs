@@ -21,7 +21,7 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm_compiler::shape as derived_shape;
 use vos_pvm_prover::chip_idx;
 use vos_pvm_prover::format::SEGMENT;
-use vos_pvm_prover::kernel::{KernelTrace, kernel_side_note, trace_kernel};
+use vos_pvm_prover::kernel::{KernelTrace, empty_run, trace_kernel};
 use vos_pvm_prover::program_id::{ENTRY_TIMESTAMP, HALT_PC};
 use vos_pvm_prover::program_id::{KernelEntry, KernelProgram, LeafCircuits};
 use vos_pvm_prover::segment::SegmentCursor;
@@ -56,10 +56,10 @@ impl Kernel {
     /// Its program, each class's preprocessed root computed from its code.
     fn program(&self) -> KernelProgram {
         let shape = self.shape();
-        let side_note = kernel_side_note(&self.blob).expect("a standard program");
+        let run = empty_run(&self.blob).expect("a standard program");
         let preprocessed_roots = (0..shape.classes.len())
             .map(|class| {
-                program_commitment_for_shape(&side_note, &shape.segment(class).unwrap(), &SEGMENT)
+                program_commitment_for_shape(&run, &shape.segment(class).unwrap(), &SEGMENT)
                     .expect("the class's root")
             })
             .collect();
@@ -75,9 +75,9 @@ impl Kernel {
     }
 
     /// The whole run as one segment.
-    fn whole(&self) -> vos_pvm_prover::SideNote {
-        let steps = self.trace.side_note.steps.len();
-        SegmentCursor::new(&self.trace.side_note).side_note(0, steps)
+    fn whole(&self) -> vos_pvm_prover::Run {
+        let steps = self.trace.run.steps.len();
+        SegmentCursor::new(&self.trace.run).window(0, steps)
     }
 }
 
@@ -184,7 +184,7 @@ fn kernels_prove_and_verify_over_their_shapes() {
     for name in ["digest", "areas"] {
         let kernel = kernel(name, &values);
         let program = kernel.program();
-        let segments = prove_kernel(&kernel.trace.side_note, &program.shape, 0, &SEGMENT)
+        let segments = prove_kernel(&kernel.trace.run, &program.shape, 0, &SEGMENT)
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         assert!(!segments.is_empty());
         for segment in &segments {
@@ -348,7 +348,7 @@ fn a_segment_past_its_class_is_refused() {
 fn a_kernels_entry_is_its_loaders() {
     let (kernel, program, _) = areas();
     let entry = kernel.entry();
-    let first = &kernel.trace.side_note.steps[0];
+    let first = &kernel.trace.run.steps[0];
     assert_eq!((first.pc, first.timestamp), (entry.pc, ENTRY_TIMESTAMP));
     assert_eq!(entry.registers[0], u64::from(HALT_PC));
     assert_eq!(HALT_PC, vos_pvm::PVM_HALT_ADDR as u32);
@@ -364,8 +364,8 @@ fn a_kernels_entry_is_its_loaders() {
 fn a_chain_not_from_the_entry_is_refused() {
     let (kernel, program, shape) = areas();
     let entry = kernel.entry();
-    let steps = kernel.trace.side_note.steps.len();
-    let mut tail = SegmentCursor::new(&kernel.trace.side_note).side_note(2, steps);
+    let steps = kernel.trace.run.steps.len();
+    let mut tail = SegmentCursor::new(&kernel.trace.run).window(2, steps);
     let proof = prove_shaped(&mut tail, &shape, &SEGMENT).unwrap();
     assert_eq!(verify_kernel_segment(proof.clone(), &program).unwrap(), 0);
     let error = verify_kernel_chain(vec![proof], &program, &entry).unwrap_err();
@@ -393,8 +393,8 @@ fn a_chain_not_from_the_entry_is_refused() {
 #[test]
 fn a_chain_not_ending_at_the_halt_is_refused() {
     let (kernel, program, shape) = areas();
-    let steps = kernel.trace.side_note.steps.len();
-    let mut head = SegmentCursor::new(&kernel.trace.side_note).side_note(0, steps - 1);
+    let steps = kernel.trace.run.steps.len();
+    let mut head = SegmentCursor::new(&kernel.trace.run).window(0, steps - 1);
     let proof = prove_shaped(&mut head, &shape, &SEGMENT).unwrap();
     assert_ne!(proof.final_state.pc, HALT_PC);
     assert_eq!(verify_kernel_segment(proof.clone(), &program).unwrap(), 0);
@@ -455,7 +455,7 @@ fn the_predicate_wraps() {
         &SEGMENT,
     )
     .expect("the kernel's program");
-    let steps = kernel.trace.side_note.steps.len();
+    let steps = kernel.trace.run.steps.len();
     let cuts = [
         (0, steps / 3),
         (steps / 3, 2 * steps / 3),
@@ -463,12 +463,11 @@ fn the_predicate_wraps() {
     ];
     let word = FoldCircuit::word();
     let mut totals = common::Totals::default();
-    let mut cursor = SegmentCursor::new(&kernel.trace.side_note);
+    let mut cursor = SegmentCursor::new(&kernel.trace.run);
     let mut leaves = Vec::with_capacity(cuts.len());
     for (position, &(a, b)) in cuts.iter().enumerate() {
-        let (proof, segment, segment_peak) = common::measured(|| {
-            prove_shaped(&mut cursor.side_note(a, b), &shape, &SEGMENT).unwrap()
-        });
+        let (proof, segment, segment_peak) =
+            common::measured(|| prove_shaped(&mut cursor.window(a, b), &shape, &SEGMENT).unwrap());
         let leaf = common::prove_leaf(&program, &entry, 0, &proof, position as u32, word);
         eprintln!(
             "areas: segment {position} ({a}..{b}) proved in {:.2}s, its peak heap {segment_peak} \

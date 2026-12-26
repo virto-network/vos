@@ -8,14 +8,14 @@ use crate::core::step::NUM_REGS;
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::RegisterMemoryLookupElements,
 };
 
 /// RegisterMemoryChip: PVM register-file ledger, analogous to MemoryChip but
 /// indexed by register number (0..NUM_REGS-1) and valued as full u64s.
 ///
-/// The initial-state writes (ts=0, from SideNote.initial_regs) and the CpuChip
+/// The initial-state writes (ts=0, from Run.initial_regs) and the CpuChip
 /// register-access emissions populate the ledger.  The ledger entries are
 /// sorted by (reg_addr, timestamp, is_write) and the read-consistency
 /// constraint fires when a read is preceded by a same-register entry (forcing
@@ -62,10 +62,11 @@ pub struct Row<F> {
     pub is_padding: F,
     /// 28-bit little-endian decomposition of the per-transition ordering delta
     /// `OrderDelta = both_real · (is_same_reg_next·(2·ts_diff + is_write_diff) +
-    /// (1−is_same_reg_next)·(reg_diff−1))`.  Each bit is constrained boolean and recomposed; this is
-    /// a SELF-CONTAINED non-negativity range-check (no Range256 lookup, which
-    /// the chip would have to count, `Fill::Counting`).  28 bits covers every timestamp admitted by the
-    /// canonical 100M-gas program-proof budget and `reg_diff − 1 < NUM_REGS`.
+    /// (1−is_same_reg_next)·(reg_diff−1))`.  Each bit is constrained boolean and
+    /// recomposed; this is a SELF-CONTAINED non-negativity range-check (no
+    /// Range256 lookup, which the chip would have to count, `Fill::Counting`).
+    /// 28 bits covers every timestamp admitted by the canonical 100M-gas
+    /// program-proof budget and `reg_diff − 1 < NUM_REGS`.
     /// `2^28 < p/4`, so a field-wrapped negative (≈ p − small) cannot alias a
     /// valid positive in the admitted range.
     pub order_bits: [F; 28],
@@ -92,17 +93,17 @@ pub struct Row<F> {
     // 1·0=0 holds.
 }
 
-impl BuiltInComponent for RegisterMemoryChip {
+impl Chip for RegisterMemoryChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = RegisterMemoryLookupElements;
+    type Relations = RegisterMemoryLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &RegisterMemoryLookupElements,
+        relations: &RegisterMemoryLookupElements,
     ) {
         let row = trace_eval.row();
         let next = trace_eval.next_row();
@@ -228,7 +229,7 @@ impl BuiltInComponent for RegisterMemoryChip {
         // masquerade as a write to skip read-consistency).
         tuple.push(row.is_write.clone());
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-is_real.clone()).into(),
             &tuple,
         ));
@@ -241,4 +242,4 @@ const _: [(); (NUM_REGS <= u8::MAX as usize) as usize - 1] = [];
 #[cfg(feature = "prover")]
 mod fill;
 #[cfg(feature = "prover")]
-pub use fill::{RegEntry, build_entries_from_side_note};
+pub use fill::{RegEntry, build_entries};

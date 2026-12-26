@@ -24,7 +24,7 @@ use crate::core::step::WORD_SIZE;
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::BuiltInComponent,
+    framework::Chip,
     lookups::{CompareLookupElements, Range256LookupElements},
 };
 
@@ -48,18 +48,18 @@ pub struct Row<F> {
     // are enforced unconditionally as `X·(1-X)=0`.
 }
 
-impl BuiltInComponent for CompareChip {
+impl Chip for CompareChip {
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = (CompareLookupElements, Range256LookupElements);
+    type Relations = (CompareLookupElements, Range256LookupElements);
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &(CompareLookupElements, Range256LookupElements),
+        relations: &(CompareLookupElements, Range256LookupElements),
     ) {
-        let (compare_lookup, range256_lookup) = lookup_elements;
+        let (compare_lookup, range256_lookup) = relations;
         let row = trace_eval.row();
 
         // Boolean constraint on padding.

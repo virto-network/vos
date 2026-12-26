@@ -20,10 +20,10 @@ use vos_pvm_prover::core::ecall::{
     ECALL_POSEIDON2, ECALL_WITNESS_INPUT, proof_precompile_dispatch_id,
 };
 use vos_pvm_prover::core::tracing::{ECALL_BLAKE2B_COMPRESS, TracingPvm};
-use vos_pvm_prover::framework_access::AllLookupElements;
-use vos_pvm_prover::harness::{MachineComponent, MachineProverComponent};
+use vos_pvm_prover::framework_access::Relations;
+use vos_pvm_prover::harness::{AnyChip, AnyChipProver};
 use vos_pvm_prover::trace::component::ComponentTrace;
-use vos_pvm_prover::{AirColumn, SideNote};
+use vos_pvm_prover::{AirColumn, Run};
 
 const ARG0_ADDR: u64 = PVM_ZONE_SIZE as u64 + 0x1000;
 const ARG1_ADDR: u64 = ARG0_ADDR + 0x100;
@@ -35,7 +35,7 @@ const PRECOMPILE_SELECTORS: [(u32, Column); 3] = [
     (ECALL_POSEIDON2, Column::IsP2Ecall),
 ];
 
-fn traced_side_note(id: u32) -> SideNote {
+fn traced_run(id: u32) -> Run {
     // The host-call id as a four-byte little-endian immediate.
     let mut code = vec![Opcode::Ecalli as u8];
     code.extend_from_slice(&id.to_le_bytes());
@@ -59,10 +59,10 @@ fn traced_side_note(id: u32) -> SideNote {
         .with_witness_input(vec![1, 2, 3])
         .expect("a small witness input");
     assert_eq!(tracing.run_with_precompiles(), ExitReason::Panic);
-    SideNote::new(tracing.into_trace(), code, bitmask).with_memory(memory)
+    Run::new(tracing.into_trace(), code, bitmask).with_memory(memory)
 }
 
-fn blake_side_note() -> SideNote {
+fn blake_run() -> Run {
     let [id_lo, id_hi, ..] = ECALL_BLAKE2B_COMPRESS.to_le_bytes();
     let code = vec![Opcode::Ecalli as u8, id_lo, id_hi, Opcode::Trap as u8];
     let bitmask = vec![1, 0, 0, 1];
@@ -75,13 +75,13 @@ fn blake_side_note() -> SideNote {
     let mut tracing = TracingPvm::new(pvm);
     assert_eq!(tracing.run_with_precompiles(), ExitReason::Panic);
     assert_eq!(tracing.blake2b_records.len(), 1);
-    let side_note = tracing.into_side_note().with_memory(memory);
-    assert!(side_note.steps[0].host_call_acknowledged);
-    assert_eq!((side_note.steps[0].pc, side_note.steps[0].next_pc), (0, 3));
-    side_note
+    let run = tracing.into_run().with_memory(memory);
+    assert!(run.steps[0].host_call_acknowledged);
+    assert_eq!((run.steps[0].pc, run.steps[0].next_pc), (0, 3));
+    run
 }
 
-fn poseidon2_side_note() -> SideNote {
+fn poseidon2_run() -> Run {
     let [id_lo, id_hi, ..] = ECALL_POSEIDON2.to_le_bytes();
     let code = vec![Opcode::Ecalli as u8, id_lo, id_hi, Opcode::Trap as u8];
     let bitmask = vec![1, 0, 0, 1];
@@ -92,19 +92,19 @@ fn poseidon2_side_note() -> SideNote {
     let pvm = Interpreter::new(code, bitmask, vec![], regs, memory.clone(), 10_000);
     let mut tracing = TracingPvm::new(pvm);
     assert_eq!(tracing.run_with_precompiles(), ExitReason::Panic);
-    let side_note = tracing.into_side_note().with_memory(memory);
-    assert_eq!(side_note.poseidon2_ops.len(), 1);
-    assert!(side_note.steps[0].host_call_acknowledged);
-    side_note
+    let run = tracing.into_run().with_memory(memory);
+    assert_eq!(run.poseidon2_ops.len(), 1);
+    assert!(run.steps[0].host_call_acknowledged);
+    run
 }
 
 fn assert_cpu(chip: &CpuChip, trace: &ComponentTrace) -> Result<(), String> {
-    let mut lookup_elements = AllLookupElements::default();
+    let mut relations = Relations::default();
     let channel = &mut Blake2sM31Channel::default();
-    chip.draw_lookup_elements(&mut lookup_elements, channel.into());
-    let (interaction_trace, claimed_sum) = chip.generate_interaction_trace(trace, &lookup_elements);
+    chip.draw_relations(&mut relations, channel.into());
+    let (interaction_trace, claimed_sum) = chip.generate_interaction_trace(trace, &relations);
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        chip.debug_assert_constraints(trace, &interaction_trace, &lookup_elements, claimed_sum);
+        chip.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
     }))
     .map_err(|panic| {
         panic
@@ -118,9 +118,9 @@ fn assert_cpu(chip: &CpuChip, trace: &ComponentTrace) -> Result<(), String> {
 #[test]
 fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
     for (selector_index, &(id, selector_column)) in PRECOMPILE_SELECTORS.iter().enumerate() {
-        let side_note = traced_side_note(id);
+        let run = traced_run(id);
         let chip = CpuChip;
-        let trace = traced(&chip, &side_note);
+        let trace = traced(&chip, &run);
         assert_cpu(&chip, &trace)
             .unwrap_or_else(|error| panic!("honest acknowledged Ecalli {id}: {error}"));
 
@@ -180,9 +180,9 @@ fn acknowledged_precompile_cannot_clear_or_swap_exact_dispatch_selector() {
 /// selector and dispatch agree, yet the CPU AIR must reject it.
 #[test]
 fn non_ecalli_row_cannot_be_acknowledged() {
-    let side_note = traced_side_note(ECALL_BLAKE2B_COMPRESS);
+    let run = traced_run(ECALL_BLAKE2B_COMPRESS);
     let chip = CpuChip;
-    let trace = traced(&chip, &side_note);
+    let trace = traced(&chip, &run);
     assert_cpu(&chip, &trace).expect("honest trace");
 
     let opcode = Column::Opcode.offset();
@@ -218,11 +218,11 @@ fn non_ecalli_row_cannot_be_acknowledged() {
 fn acknowledged_blake_call_cannot_omit_handler_record() {
     // Control: the complete record proves. This also prevents the negative
     // half from passing merely because the compact test program is invalid.
-    let mut honest = blake_side_note();
+    let mut honest = blake_run();
     let proof = vos_pvm_prover::prove(&mut honest).expect("complete acknowledged precompile prove");
     vos_pvm_prover::verify(proof, &honest).expect("complete acknowledged precompile verify");
 
-    let mut forged = blake_side_note();
+    let mut forged = blake_run();
     assert_eq!(forged.blake2b_calls.len(), 1);
     assert_eq!(forged.blake2b_mem_ops.len(), 1);
     forged.blake2b_calls.clear();
@@ -242,11 +242,11 @@ fn acknowledged_blake_call_cannot_omit_handler_record() {
 /// accesses gone, is refused; the complete record proves.
 #[test]
 fn acknowledged_poseidon2_call_cannot_omit_handler_record() {
-    let mut honest = poseidon2_side_note();
+    let mut honest = poseidon2_run();
     let proof = vos_pvm_prover::prove(&mut honest).expect("complete Poseidon2 call prove");
     vos_pvm_prover::verify(proof, &honest).expect("complete Poseidon2 call verify");
 
-    let mut forged = poseidon2_side_note();
+    let mut forged = poseidon2_run();
     forged.poseidon2_ops.clear();
     let rejected = match vos_pvm_prover::prove(&mut forged) {
         Err(_) => true,

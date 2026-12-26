@@ -598,9 +598,9 @@ fn prove_reverse_bytes() {
     assert_eq!(exit, vos_pvm::ExitReason::Panic);
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 0x0807060504030201);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 // CountSetBits (CSB64 / CSB32) via PopcountChip.
@@ -623,9 +623,9 @@ fn prove_count_set_bits_64_smoke() {
     assert_eq!(tracing.run(), vos_pvm::ExitReason::Panic);
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 32);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -646,9 +646,9 @@ fn prove_count_set_bits_64_full() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 64);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -669,9 +669,9 @@ fn prove_count_set_bits_64_zero() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 0);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -693,9 +693,9 @@ fn prove_count_set_bits_32_smoke() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 8);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 // LeadingZeroBits / TrailingZeroBits via BitcountChip.
@@ -717,9 +717,9 @@ fn prove_leading_zero_bits_64_smoke() {
     assert_eq!(tracing.run(), vos_pvm::ExitReason::Panic);
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 47);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -740,9 +740,9 @@ fn prove_leading_zero_bits_64_zero() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 64);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -763,9 +763,9 @@ fn prove_leading_zero_bits_64_msb() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 0);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -787,9 +787,9 @@ fn prove_leading_zero_bits_32_smoke() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 31);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -811,9 +811,9 @@ fn prove_leading_zero_bits_32_zero_low() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 32);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -834,9 +834,9 @@ fn prove_trailing_zero_bits_64_smoke() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 20);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -857,9 +857,9 @@ fn prove_trailing_zero_bits_64_zero() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 64);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -880,9 +880,9 @@ fn prove_trailing_zero_bits_64_lsb() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 0);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -904,9 +904,9 @@ fn prove_trailing_zero_bits_32_zero_low() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 32);
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -927,9 +927,9 @@ fn prove_sign_extend_8() {
     tracing.run();
     let steps = tracing.into_trace();
     assert_eq!(steps[0].regs_after[1], 0xFFFFFFFFFFFFFF80); // sign-extended
-    let mut side_note = vos_pvm_prover::SideNote::new(steps, code, bitmask);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 // ── CmovIz/CmovNz tests ──

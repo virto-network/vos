@@ -16,11 +16,11 @@
 
 use stwo::core::channel::Blake2sM31Channel;
 use stwo::core::fields::m31::BaseField;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::WordMemoryChip;
 use vos_pvm_prover::chips::word_memory::{Column, PreprocessedColumn};
-use vos_pvm_prover::framework_access::AllLookupElements;
-use vos_pvm_prover::harness::{MachineComponent, MachineProverComponent};
+use vos_pvm_prover::framework_access::Relations;
+use vos_pvm_prover::harness::{AnyChip, AnyChipProver};
 use vos_pvm_prover::trace::builder::TraceBuilder;
 use vos_pvm_prover::trace::component::ComponentTrace;
 
@@ -50,8 +50,8 @@ fn all_real() -> Vec<stwo::prover::backend::simd::column::BaseColumn> {
     trace.finalize_bit_reversed().cols
 }
 
-fn side_note() -> SideNote {
-    SideNote::new(Vec::new(), Vec::new(), Vec::new())
+fn run() -> Run {
+    Run::new(Vec::new(), Vec::new(), Vec::new())
 }
 
 /// The chip's constraints on `original` against `preprocessed`.
@@ -64,17 +64,12 @@ fn assert_ledger(
         preprocessed_trace: preprocessed,
         original_trace: original,
     };
-    let mut lookup_elements = AllLookupElements::default();
+    let mut relations = Relations::default();
     let channel = &mut Blake2sM31Channel::default();
-    WordMemoryChip.draw_lookup_elements(&mut lookup_elements, channel.into());
+    WordMemoryChip.draw_relations(&mut relations, channel.into());
     let (interaction_trace, claimed_sum) =
-        WordMemoryChip.generate_interaction_trace(&trace, &lookup_elements);
-    WordMemoryChip.debug_assert_constraints(
-        &trace,
-        &interaction_trace,
-        &lookup_elements,
-        claimed_sum,
-    );
+        WordMemoryChip.generate_interaction_trace(&trace, &relations);
+    WordMemoryChip.debug_assert_constraints(&trace, &interaction_trace, &relations, claimed_sum);
 }
 
 /// Against an `IsLast` of no last row, the all-real ledger satisfies every
@@ -91,7 +86,7 @@ fn the_all_real_ledger_holds_every_other_constraint() {
 #[test]
 fn an_all_real_ledger_is_refused() {
     let preprocessed = WordMemoryChip
-        .generate_preprocessed_trace(LOG_SIZE, &side_note())
+        .generate_preprocessed_trace(LOG_SIZE, &run())
         .into_iter()
         .map(|evaluation| evaluation.values)
         .collect();

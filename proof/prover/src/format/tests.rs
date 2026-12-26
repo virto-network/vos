@@ -1,7 +1,7 @@
 use super::reference::SEGMENT_RELATION_WIDTH;
 use super::*;
 use crate::framework_access::{
-    AllLookupElements, air_layout, create_verifier_components, draw_all_lookup_elements,
+    Relations, air_layout, create_verifier_components, draw_all_relations,
 };
 use alloc::vec::Vec;
 use num_traits::Zero;
@@ -24,8 +24,8 @@ fn with_segment_air<R>(
         create_verifier_components::trace_and_preprocessed_sizes(&log_sizes, mask);
     let mut trees = TreeVec::concat_cols(trace_sizes.into_iter());
     trees[0] = preprocessed;
-    let mut lookups = AllLookupElements::default();
-    draw_all_lookup_elements(
+    let mut lookups = Relations::default();
+    draw_all_relations(
         &mut lookups,
         &mut stwo::core::channel::Blake2sM31Channel::default(),
         mask,

@@ -106,9 +106,7 @@ fn attest(blob: &[u8]) -> Attest {
 #[test]
 fn a_page_walk_past_its_gas_is_refused_before_any_proving() {
     let blob = page_walk(16, 1000);
-    let run = trace_kernel(&blob, &[], RERUN_GAS)
-        .expect("halts")
-        .side_note;
+    let run = trace_kernel(&blob, &[], RERUN_GAS).expect("halts").run;
     let refused = StatementError::Bound("the run takes more segments than its gas buys");
     assert_eq!(plan(&blob, &run).err(), Some(refused.clone()));
     let prover = MaskedProver::new();
@@ -123,7 +121,7 @@ fn a_page_walk_past_its_gas_is_refused_before_any_proving() {
 fn a_copy_plans_within_its_gas() {
     let blob = copy(64);
     let trace = trace_kernel(&blob, &[], RERUN_GAS).expect("halts");
-    let plan = plan(&blob, &trace.side_note).expect("the run's gas buys its segments");
+    let plan = plan(&blob, &trace.run).expect("the run's gas buys its segments");
     assert!(plan.segments.len() > 1, "{} segments", plan.segments.len());
     assert!(plan.segments.len() <= max_segments(plan.gas));
     assert!(plan.gas / plan.segments.len() as u64 > 100 * SEGMENT_GAS);

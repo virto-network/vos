@@ -29,7 +29,7 @@ use crate::air_column::{Columns, NoColumn};
 use crate::lookups::{Blake2bCompressionLookupElements, MerkleNodeLookupElements};
 use crate::trace::eval::TraceEval;
 
-use crate::framework::BuiltInComponent;
+use crate::framework::Chip;
 
 #[derive(Clone, Copy)]
 pub struct MemoryMerkleChip;
@@ -70,20 +70,20 @@ pub struct Row<F> {
     pub computed_right_h: F,
 }
 
-impl BuiltInComponent for MemoryMerkleChip {
+impl Chip for MemoryMerkleChip {
     const LOG_CONSTRAINT_DEGREE_BOUND: u32 = 1;
 
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = (MerkleNodeLookupElements, Blake2bCompressionLookupElements);
+    type Relations = (MerkleNodeLookupElements, Blake2bCompressionLookupElements);
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &(MerkleNodeLookupElements, Blake2bCompressionLookupElements),
+        relations: &(MerkleNodeLookupElements, Blake2bCompressionLookupElements),
     ) {
-        let (merkle_lookup, compression_lookup) = lookup_elements;
+        let (merkle_lookup, compression_lookup) = relations;
 
         let row = trace_eval.row();
 

@@ -35,7 +35,7 @@ mod imp {
     use vos_pvm_prover::kernel::{KernelTrace, trace_kernel};
     use vos_pvm_prover::segment::{SegmentCursor, segment_bounds_budgeted};
     use vos_pvm_prover::shape::KernelShape;
-    use vos_pvm_prover::{SideNote, prove_kernel};
+    use vos_pvm_prover::{Run, prove_kernel};
 
     /// The kernel looping `iterations` times (see the module's note).
     fn blob(iterations: i32) -> Vec<u8> {
@@ -131,7 +131,7 @@ mod imp {
         let shape = KernelShape::try_from(&record(&blob).shape).expect("a kernel shape");
         let started = Instant::now();
         let trace = trace_kernel(&blob, &witness(iterations), 1 << 40).expect("halts");
-        let full = &trace.side_note;
+        let full = &trace.run;
         eprintln!(
             "  {} iterations: {} steps, {} BLAKE2b and {} Poseidon2 calls",
             iterations,
@@ -151,21 +151,21 @@ mod imp {
     }
 
     /// The bounds the cut class's budgets give `full`.
-    fn bounds(full: &SideNote<CompactStep>, shape: &KernelShape) -> Vec<(usize, usize)> {
+    fn bounds(full: &Run<CompactStep>, shape: &KernelShape) -> Vec<(usize, usize)> {
         let class = &shape.classes[cut(shape)];
         segment_bounds_budgeted(full, 1 << class.log_steps, usize::from(class.pages))
     }
 
-    /// A long run's windows, each side note built once, none proved.
+    /// A long run's windows, each built once, none proved.
     fn windows() {
         let (_, trace, shape) = traced(120_000);
-        let full = &trace.side_note;
+        let full = &trace.run;
         let started = Instant::now();
         let bounds = bounds(full, &shape);
         let mut cursor = SegmentCursor::new(full);
         let mut digest = 0xcbf2_9ce4_8422_2325u64;
         for &(a, b) in &bounds {
-            let window = cursor.side_note(a, b);
+            let window = cursor.window(a, b);
             digest = fnv(digest, &window.initial_regs.map(u64::to_le_bytes).concat());
             digest = fnv(digest, &(window.steps.len() as u64).to_le_bytes());
             digest = fnv(digest, &(window.blake2b_calls.len() as u64).to_le_bytes());
@@ -178,7 +178,7 @@ mod imp {
     /// A run's segments proved, each verified against its program.
     fn prove() {
         let (blob, trace, shape) = traced(6_000);
-        let full = &trace.side_note;
+        let full = &trace.run;
         let started = Instant::now();
         let segments = prove_kernel(full, &shape, cut(&shape), &SEGMENT).expect("proves");
         let took = started.elapsed();

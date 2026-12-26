@@ -20,7 +20,7 @@ use stwo_constraint_framework::preprocessed_columns::PreProcessedColumnId;
 use stwo_constraint_framework::{
     FrameworkEval, INTERACTION_TRACE_IDX, InfoEvaluator, ORIGINAL_TRACE_IDX,
 };
-use vos_pvm_prover::framework_access::{AllLookupElements, drive_chip_oods};
+use vos_pvm_prover::framework_access::{Relations, drive_chip_oods};
 
 use super::Input;
 use super::dag::{Dag, Node};
@@ -51,7 +51,7 @@ impl Recording {
     /// The constraints of the segment AIR's chip `chip_idx` at `log_size`
     /// rows. The recording names each relation's challenges, so `lookup`'s
     /// values do not matter; it must hold every relation the chip uses.
-    pub fn chip(chip_idx: usize, log_size: u32, lookup: &AllLookupElements) -> Self {
+    pub fn chip(chip_idx: usize, log_size: u32, lookup: &Relations) -> Self {
         Self::new(
             vos_pvm_prover::chip_idx::NAMES[chip_idx],
             log_size,

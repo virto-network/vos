@@ -68,10 +68,10 @@ fn prove_blake2b_precompile() {
     );
     let mut tracing = TracingPvm::new(pvm);
     let _exit = tracing.run_with_precompiles();
-    let mut side_note = tracing.into_side_note().with_memory(flat_mem);
+    let mut run = tracing.into_run().with_memory(flat_mem);
 
-    let proof = vos_pvm_prover::prove(&mut side_note).expect("blake2b proving failed");
-    vos_pvm_prover::verify(proof, &side_note).expect("blake2b verification failed");
+    let proof = vos_pvm_prover::prove(&mut run).expect("blake2b proving failed");
+    vos_pvm_prover::verify(proof, &run).expect("blake2b verification failed");
     eprintln!("Blake2b precompile: PROVED!");
 }
 
@@ -100,11 +100,11 @@ fn prove_vos_halt_jump_without_a_program_jump_table() {
     );
     let mut tracing = TracingPvm::new(interpreter);
     assert_eq!(tracing.run_with_precompiles(), vos_pvm::ExitReason::Halt);
-    let mut side_note = tracing.into_side_note();
-    assert!(side_note.jump_table.is_empty());
+    let mut run = tracing.into_run();
+    assert!(run.jump_table.is_empty());
 
-    let proof = vos_pvm_prover::prove(&mut side_note).expect("the terminal halt jump must prove");
-    vos_pvm_prover::verify(proof, &side_note)
+    let proof = vos_pvm_prover::prove(&mut run).expect("the terminal halt jump must prove");
+    vos_pvm_prover::verify(proof, &run)
         .expect("the terminal halt jump must verify without a jump-table row");
 }
 
@@ -184,13 +184,12 @@ fn prove_blake2b_via_ecall() {
     let blake2b_records = tracing.blake2b_records.clone();
     let blake2b_mem_ops = tracing.blake2b_mem_ops.clone();
 
-    // Build SideNote with blake2b calls
-    let mut side_note =
-        vos_pvm_prover::SideNote::new(steps, code.clone(), bitmask.clone()).with_memory(flat_mem);
+    // Build Run with blake2b calls
+    let mut run =
+        vos_pvm_prover::Run::new(steps, code.clone(), bitmask.clone()).with_memory(flat_mem);
 
     for rec in &blake2b_records {
-        side_note
-            .blake2b_calls
+        run.blake2b_calls
             .push(vos_pvm_prover::chips::blake2b::Blake2bCall {
                 h: rec.h,
                 m: rec.m,
@@ -198,13 +197,13 @@ fn prove_blake2b_via_ecall() {
                 f: rec.f,
             });
     }
-    side_note.blake2b_mem_ops = blake2b_mem_ops;
+    run.blake2b_mem_ops = blake2b_mem_ops;
 
-    let proof = vos_pvm_prover::prove(&mut side_note).expect("proving failed");
-    vos_pvm_prover::verify(proof, &side_note).expect("verification failed");
+    let proof = vos_pvm_prover::prove(&mut run).expect("proving failed");
+    vos_pvm_prover::verify(proof, &run).expect("verification failed");
     eprintln!(
         "Blake2b via ECALL: PROVED! ({} CPU steps + {} chip rows)",
-        side_note.steps.len(),
+        run.steps.len(),
         blake2b_records.len() * 96
     );
 }

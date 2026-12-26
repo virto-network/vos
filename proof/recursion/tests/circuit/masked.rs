@@ -14,9 +14,7 @@ use stwo::core::pcs::quotients::deep_values_of_column;
 use stwo_constraint_framework::expr::ExprEvaluator;
 use stwo_constraint_framework::{FrameworkEval, InfoEvaluator, Relation};
 use vos_pvm_prover::format::{MASKED_WRAP, MASKED_WRAP_REFERENCE, SEGMENT_REFERENCE};
-use vos_pvm_prover::framework_access::{
-    AllLookupElements, draw_all_lookup_elements, drive_chip_oods,
-};
+use vos_pvm_prover::framework_access::{Relations, draw_all_relations, drive_chip_oods};
 use vos_pvm_prover::security::{SecurityShape, proven_count};
 use vos_pvm_recursion_air::format::MASKED_WRAP_MASKING;
 use vos_pvm_recursion_air::gate::{GATE_WIDTH, GateRelation};
@@ -138,8 +136,8 @@ fn the_segment_chips_pass_the_degree_audit_under_c() {
     let count = vos_pvm_prover::chip_idx::COUNT;
     assert_eq!(count, 26);
     let mask = ((1u64 << count) - 1) as u32;
-    let mut lookups = AllLookupElements::default();
-    draw_all_lookup_elements(&mut lookups, &mut Blake2sM31Channel::default(), mask);
+    let mut lookups = Relations::default();
+    draw_all_relations(&mut lookups, &mut Blake2sM31Channel::default(), mask);
     let mut degrees = Vec::new();
     for chip in 0..count {
         let name = vos_pvm_prover::chip_idx::NAMES[chip];

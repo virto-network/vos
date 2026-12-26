@@ -11,7 +11,7 @@ use crate::pcs::{FsChannel, PcsStack, ProofHash};
 use crate::trace::eval::PREPROCESSED_TRACE_IDX;
 
 use super::Proof;
-use crate::{lookups::AllLookupElements, side_note::SideNote};
+use crate::{lookups::Relations, run::Run};
 
 #[cfg(feature = "chip-isolated")]
 mod explicit;
@@ -26,19 +26,19 @@ pub use recursion::{
 /// The per-component log size cap `verify` applies, the protocol's.
 pub use crate::proof::MAX_PROOF_LOG_SIZE as DEFAULT_MAX_LOG_SIZE;
 
-/// Verify a proof against a `side_note` describing the SAME program +
+/// Verify a proof against a `run` describing the SAME program +
 /// segment the prover ran: [`crate::standalone::verify_standalone`]'s
-/// checks, at the preprocessed root committed again from the side note.
+/// checks, at the preprocessed root committed again from the run.
 ///
-/// The side note supplies the program (its preprocessed trace is re-committed
+/// The run supplies the program (its preprocessed trace is re-committed
 /// and compared) and the component set its steps select, which the proof's
 /// mask must name; the boundary states come from the proof, which the
 /// verifier mixes and binds.
-pub fn verify(proof: Proof, side_note: &SideNote) -> Result<(), VerificationError> {
-    let expected_component_mask = super::active_component_mask(side_note);
+pub fn verify(proof: Proof, run: &Run) -> Result<(), VerificationError> {
+    let expected_component_mask = super::active_component_mask(run);
     if proof.component_mask != expected_component_mask {
         return Err(VerificationError::InvalidStructure(format!(
-            "proof component mask {:#x} differs from SideNote-derived mask {expected_component_mask:#x}",
+            "proof component mask {:#x} differs from the run's {expected_component_mask:#x}",
             proof.component_mask,
         )));
     }
@@ -51,15 +51,15 @@ pub fn verify(proof: Proof, side_note: &SideNote) -> Result<(), VerificationErro
                 crate::proof::MAX_RECOMMIT_LOG_BLOWUP,
             )));
         }
-        if side_note.memory_layout().is_none() {
+        if run.memory_layout().is_none() {
             return Err(VerificationError::InvalidStructure(
                 "a sparse memory image without its program's layout".to_string(),
             ));
         }
-        let components = super::active_components(side_note);
+        let components = super::active_components(run);
         let config = format.verifier_config(&proof.pcs_config);
         crate::with_stack!(format.channel, Stack => Ok(crate::prove::preprocessed_root::<Stack>(
-            side_note,
+            run,
             &components,
             &proof.log_sizes,
             config,
@@ -76,9 +76,9 @@ pub fn verify(proof: Proof, side_note: &SideNote) -> Result<(), VerificationErro
 /// `components` is the verifier-trait view of the chip set (used for the
 /// constraint check).  `prover_components` is the prover-trait view of the
 /// SAME set (used to regenerate the preprocessed trace).  In practice they
-/// point to the same underlying unit chips and `MachineProverComponent`
-/// extends `MachineComponent`, so callers usually have one slice and pass
-/// it twice (once via `as &dyn MachineComponent` upcast, once raw).
+/// point to the same underlying unit chips and `AnyChipProver`
+/// extends `AnyChip`, so callers usually have one slice and pass
+/// it twice (once via `as &dyn AnyChip` upcast, once raw).
 ///
 /// The boundary binding is SKIPPED on this path (the caller's arbitrary
 /// chip slice has no stable component positions); chip-isolated proofs are
@@ -87,17 +87,17 @@ pub fn verify(proof: Proof, side_note: &SideNote) -> Result<(), VerificationErro
 #[cfg(feature = "chip-isolated")]
 pub fn verify_with_explicit_components(
     proof: Proof,
-    side_note: &SideNote,
-    components: &[&dyn crate::framework::MachineComponent],
-    prover_components: &[&dyn crate::framework::MachineProverComponent],
+    run: &Run,
+    components: &[&dyn crate::framework::AnyChip],
+    prover_components: &[&dyn crate::framework::AnyChipProver],
 ) -> Result<(), VerificationError> {
-    explicit::verify(proof, side_note, components, prover_components)
+    explicit::verify(proof, run, components, prover_components)
 }
 
 /// Each tree's column log sizes, as `components` commit them at the proof's
 /// `log_sizes`.
 fn committed_log_sizes(
-    components: &[&dyn crate::framework::MachineComponent],
+    components: &[&dyn crate::framework::AnyChip],
     log_sizes: &[u32],
 ) -> TreeVec<Vec<u32>> {
     let chips = || components.iter().zip(log_sizes);
@@ -113,7 +113,7 @@ fn committed_log_sizes(
 /// What the transcript prefix draws: the relation elements and the
 /// components bound to them.
 struct TranscriptPrefix<'a> {
-    lookup_elements: AllLookupElements,
+    relations: Relations,
     verifier_components: Vec<Box<dyn Component + 'a>>,
 }
 
@@ -124,12 +124,12 @@ fn transcript_prefix<'a, MC: PcsStack>(
     proof: &Proof,
     stark: &stwo::core::proof::StarkProof<MC::H>,
     format: &Format,
-    components: &[&'a dyn crate::framework::MachineComponent],
+    components: &[&'a dyn crate::framework::AnyChip],
     log_sizes: &TreeVec<Vec<u32>>,
     channel: &mut MC::C,
     commitment_scheme: &mut CommitmentSchemeVerifier<MC>,
 ) -> Result<TranscriptPrefix<'a>, VerificationError> {
-    let lookup_elements = crate::proof::replay_prefix::<MC>(
+    let relations = crate::proof::replay_prefix::<MC>(
         proof,
         stark,
         format,
@@ -137,11 +137,11 @@ fn transcript_prefix<'a, MC: PcsStack>(
         channel,
         commitment_scheme,
         |channel| {
-            let mut lookup_elements = AllLookupElements::default();
+            let mut relations = Relations::default();
             for component in components {
-                component.draw_lookup_elements(&mut lookup_elements, channel.as_ref_channel());
+                component.draw_relations(&mut relations, channel.as_ref_channel());
             }
-            lookup_elements
+            relations
         },
     )?;
     let allocator = &mut TraceLocationAllocator::default();
@@ -150,11 +150,11 @@ fn transcript_prefix<'a, MC: PcsStack>(
         .iter()
         .zip(claims)
         .map(|(chip, (&log_size, &claimed_sum))| {
-            chip.to_component(allocator, &lookup_elements, log_size, claimed_sum)
+            chip.to_component(allocator, &relations, log_size, claimed_sum)
         })
         .collect();
     Ok(TranscriptPrefix {
-        lookup_elements,
+        relations,
         verifier_components,
     })
 }

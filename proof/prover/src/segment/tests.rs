@@ -1,7 +1,7 @@
 use super::*;
 use crate::core::step::{CompactStep, MemAccess, NUM_REGS, PvmStep, WitnessWrite};
 use crate::page_merkle;
-use crate::side_note::SideNote;
+use crate::run::Run;
 use vos_pvm::instruction::Opcode;
 
 /// Split `[0, total)` into consecutive `[a, b)` ranges of at most
@@ -55,7 +55,7 @@ fn step(ts: u64, write: Option<(u32, u8)>) -> PvmStep {
 }
 
 /// 12 steps: 0-3 write page 0, 4-7 spray pages 10..14, 8-11 write page 1.
-fn spray_trace() -> SideNote {
+fn spray_trace() -> Run {
     let mut steps = Vec::new();
     for i in 0..12u64 {
         let addr = match i {
@@ -65,7 +65,7 @@ fn spray_trace() -> SideNote {
         };
         steps.push(step(i + 1, Some((addr, 8))));
     }
-    SideNote::new(steps, vec![Opcode::Trap as u8], vec![1]).with_memory(vec![0u8; 1 << 16])
+    Run::new(steps, vec![Opcode::Trap as u8], vec![1]).with_memory(vec![0u8; 1 << 16])
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn budgeted_bounds_partition_and_hold_budgets() {
     }
     // Budget holds by the multiproof's own page definition.
     for &(a, b) in &bounds {
-        let slice = segment_side_note(&full, a, b);
+        let slice = window_of(&full, a, b);
         let pages = page_merkle::touched_pages(&slice);
         assert!(
             pages.len() <= 2 || b - a == 1,
@@ -121,7 +121,7 @@ fn huge_page_budget_degenerates_to_step_cut() {
 /// through per-step `reg_write`s that rotate across indices, with one
 /// no-write step and one taken branch), so every step has a distinct
 /// file.
-fn threaded_trace() -> SideNote {
+fn threaded_trace() -> Run {
     use crate::chips::blake2b::Blake2bCall;
     use crate::core::tracing::Blake2bMemOp;
 
@@ -167,19 +167,19 @@ fn threaded_trace() -> SideNote {
         }
         steps.push(s);
     }
-    let mut sn = SideNote::new(steps, vec![Opcode::Trap as u8], vec![1])
+    let mut run = Run::new(steps, vec![Opcode::Trap as u8], vec![1])
         .with_memory(vec![0u8; 4096])
         .with_jump_table(vec![2, 4]);
 
     // One compression in each window: ts 2, 5 and 9.
     for (ts, h_ptr, seed) in [(2, 4090, 0xA0u8), (5, 0x180, 0x30), (9, 0x2C0, 0x60)] {
-        sn.blake2b_calls.push(Blake2bCall {
+        run.blake2b_calls.push(Blake2bCall {
             h: [1; 8],
             m: [2; 16],
             t: 3,
             f: true,
         });
-        sn.blake2b_mem_ops.push(Blake2bMemOp {
+        run.blake2b_mem_ops.push(Blake2bMemOp {
             h_ptr,
             m_ptr: 0x300,
             ts,
@@ -190,7 +190,7 @@ fn threaded_trace() -> SideNote {
     }
     // A Poseidon2 call in each of the first two windows: ts 3 and 7.
     for (ts, out_ptr, seed) in [(3, 0x200, 0x11u8), (7, 0x240, 0x22)] {
-        sn.poseidon2_ops.push(crate::core::tracing::Poseidon2Op {
+        run.poseidon2_ops.push(crate::core::tracing::Poseidon2Op {
             in_ptr: 0x340,
             out_ptr,
             ts,
@@ -198,7 +198,7 @@ fn threaded_trace() -> SideNote {
             output: core::array::from_fn(|i| seed ^ i as u8),
         });
     }
-    sn
+    run
 }
 
 /// Field-by-field equality of two windows over every field a window
@@ -208,7 +208,7 @@ fn threaded_trace() -> SideNote {
 /// entering registers, the filtered call/mem-op streams, the
 /// program-static fields, and the payloads a proof fills later, still
 /// empty.
-fn assert_windows_equal(left: &SideNote, right: &SideNote) {
+fn assert_windows_equal(left: &Run, right: &Run) {
     assert_eq!(left.steps, right.steps);
     assert_eq!(left.code, right.code);
     assert_eq!(left.bitmask, right.bitmask);
@@ -234,11 +234,11 @@ fn assert_windows_equal(left: &SideNote, right: &SideNote) {
 /// steps' own `regs_before`, the program's code, bitmask and jump table
 /// copied, and every precompile record tested against the window by its
 /// timestamp. The oracle the windows are held to.
-fn copied_window(full: &SideNote, a: usize, b: usize) -> SideNote {
+fn copied_window(full: &Run, a: usize, b: usize) -> Run {
     let ts_lo = full.steps[a].timestamp;
     let ts_hi = full.steps.get(b).map(|s| s.timestamp).unwrap_or(u64::MAX);
     let in_window = |ts: u64| ts >= ts_lo && ts < ts_hi;
-    let sn = SideNote::new(
+    let run = Run::new(
         full.steps[a..b].to_vec(),
         full.code.to_vec(),
         full.bitmask.to_vec(),
@@ -246,29 +246,29 @@ fn copied_window(full: &SideNote, a: usize, b: usize) -> SideNote {
     .with_jump_table(full.jump_table.to_vec())
     .with_initial_regs(full.steps[a].regs_before)
     .with_memory(replay_writes(full, Some(ts_lo)));
-    let mut sn = match full.memory_layout() {
-        Some(layout) => sn.with_memory_layout(layout),
-        None => sn,
+    let mut run = match full.memory_layout() {
+        Some(layout) => run.with_memory_layout(layout),
+        None => run,
     };
     for (call, op) in full.blake2b_calls.iter().zip(&full.blake2b_mem_ops) {
         if in_window(op.ts) {
-            sn.blake2b_calls.push(call.clone());
-            sn.blake2b_mem_ops.push(op.clone());
+            run.blake2b_calls.push(call.clone());
+            run.blake2b_mem_ops.push(op.clone());
         }
     }
-    sn.poseidon2_ops = full
+    run.poseidon2_ops = full
         .poseidon2_ops
         .iter()
         .filter(|op| in_window(op.ts))
         .cloned()
         .collect();
-    sn
+    run
 }
 
 /// `full`'s run as the tracer records it: its steps compact, its register
 /// file entering them in `initial_regs`.
-fn compact(full: &SideNote) -> SideNote<CompactStep> {
-    let mut run = SideNote::new(
+fn compact(full: &Run) -> Run<CompactStep> {
+    let mut run = Run::new(
         full.steps.iter().map(PvmStep::to_compact).collect(),
         full.code.to_vec(),
         full.bitmask.to_vec(),
@@ -296,8 +296,8 @@ fn windows_at_every_cut_are_the_copied_construction() {
     for a in 0..n {
         for b in a + 1..=n {
             let oracle = copied_window(&full, a, b);
-            let from_full = segment_side_note(&full, a, b);
-            let from_run = segment_side_note(&run, a, b);
+            let from_full = window_of(&full, a, b);
+            let from_run = window_of(&run, a, b);
             assert_windows_equal(&from_full, &oracle);
             assert_windows_equal(&from_run, &oracle);
             assert!(alloc::sync::Arc::ptr_eq(&from_full.code, &full.code));
@@ -313,8 +313,8 @@ fn windows_at_every_cut_are_the_copied_construction() {
             for (lo, hi) in [(0, a), (a, b), (b, n)] {
                 if lo < hi {
                     let oracle = copied_window(&full, lo, hi);
-                    assert_windows_equal(&over_full.side_note(lo, hi), &oracle);
-                    assert_windows_equal(&over_run.side_note(lo, hi), &oracle);
+                    assert_windows_equal(&over_full.window(lo, hi), &oracle);
+                    assert_windows_equal(&over_run.window(lo, hi), &oracle);
                 }
             }
         }
@@ -323,7 +323,7 @@ fn windows_at_every_cut_are_the_copied_construction() {
     let witness = full.steps.iter().position(|s| s.witness.is_some());
     assert_eq!(witness, Some(5));
     assert!(full.steps.iter().filter(|s| s.reg_write.is_some()).count() > 6);
-    let entering = segment_side_note(&run, 6, 12);
+    let entering = window_of(&run, 6, 12);
     assert_eq!(
         entering.initial_memory[0x400..0x446],
         full.steps[5].witness.as_ref().unwrap().bytes[..]
@@ -342,25 +342,25 @@ fn unsorted_records_are_refused() {
 }
 
 #[test]
-fn cursor_matches_segment_side_note_on_a_full_pass() {
+fn cursor_matches_window_of_on_a_full_pass() {
     let full = threaded_trace();
     let bounds = segment_bounds(full.steps.len(), 4);
     assert_eq!(bounds.len(), 3);
     let mut cursor = crate::segment::SegmentCursor::new(&full);
     for &(a, b) in &bounds {
-        assert_windows_equal(&cursor.side_note(a, b), &segment_side_note(&full, a, b));
+        assert_windows_equal(&cursor.window(a, b), &window_of(&full, a, b));
     }
 
     // Fixture non-vacuity — the properties the equivalence is ABOUT:
     // window 1's entering image carries window 0's blake2b output,
     // including the resize past the original 4096-byte image...
-    let w1 = segment_side_note(&full, 4, 8);
+    let w1 = window_of(&full, 4, 8);
     assert_eq!(w1.initial_memory.len(), 4090 + 64);
     let blake_out: [u8; 64] = core::array::from_fn(|i| 0xA0 ^ i as u8);
     assert_eq!(w1.initial_memory[4090..4154], blake_out);
     // ...and window 2's entering image sees window 1's output too,
     // but not its own.
-    let w2 = segment_side_note(&full, 8, 12);
+    let w2 = window_of(&full, 8, 12);
     let second_out: [u8; 64] = core::array::from_fn(|i| 0x30 ^ i as u8);
     assert_eq!(w2.initial_memory[0x180..0x1C0], second_out);
     assert_eq!(w2.initial_memory[0x2C0..0x300], [0u8; 64]);
@@ -396,8 +396,8 @@ fn sparse_direct_cursor_and_chain_roots_match_at_high_pages() {
     let mut cursor = SegmentCursor::new(&full);
     let mut previous_root = None;
     for &(start, end) in &bounds {
-        let direct = segment_side_note(&full, start, end);
-        let via_cursor = cursor.side_note(start, end);
+        let direct = window_of(&full, start, end);
+        let via_cursor = cursor.window(start, end);
         assert_windows_equal(&direct, &via_cursor);
         assert!(direct.initial_memory.is_empty());
         assert_eq!(
@@ -427,7 +427,7 @@ fn cursor_skips_windows_without_building_them() {
     // land in the carried image without materializing those windows.
     let (a, b) = bounds[2];
     let mut cursor = crate::segment::SegmentCursor::new(&full);
-    assert_windows_equal(&cursor.side_note(a, b), &segment_side_note(&full, a, b));
+    assert_windows_equal(&cursor.window(a, b), &window_of(&full, a, b));
 }
 
 #[test]
@@ -435,6 +435,6 @@ fn cursor_skips_windows_without_building_them() {
 fn cursor_rejects_backward_windows() {
     let full = threaded_trace();
     let mut cursor = crate::segment::SegmentCursor::new(&full);
-    cursor.side_note(4, 8);
-    cursor.side_note(0, 4);
+    cursor.window(4, 8);
+    cursor.window(0, 4);
 }

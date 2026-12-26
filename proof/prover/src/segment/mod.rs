@@ -1,4 +1,4 @@
-//! Trace segmentation: slice a fully-traced `SideNote` into bounded
+//! Trace segmentation: slice a fully-traced `Run` into bounded
 //! step-range segments that prove independently in bounded memory.
 //!
 //! A single proof's peak memory scales with the trace's largest chip
@@ -30,7 +30,7 @@ pub use bounds::segment_bounds_budgeted;
 #[cfg(feature = "prover")]
 pub use cursor::SegmentCursor;
 #[cfg(feature = "prover")]
-pub use window::segment_side_note;
+pub use window::window_of;
 #[cfg(feature = "prover")]
 pub(crate) use window::{replay_sparse_writes, replay_writes};
 

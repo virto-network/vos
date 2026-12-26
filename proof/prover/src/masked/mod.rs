@@ -41,8 +41,8 @@ use vos_pvm_recursion_air::masking::{
 };
 
 use crate::device::DeviceShape;
-use crate::framework::{BuiltInComponent, MachineComponent};
-use crate::lookups::{AllLookupElements, ComponentLookupElements};
+use crate::framework::{AnyChip, Chip};
+use crate::lookups::{ChipRelations, Relations};
 use crate::{ChipVisitor, chip_idx};
 
 #[cfg(feature = "prover")]
@@ -56,27 +56,22 @@ pub use trace::{
 /// A chip's evaluation as the masked segment proves it: the chip's
 /// constraints and fractions, its blinding columns and their fraction joined
 /// to its last batch, at the bound `log_size + 2`.
-pub struct MaskedChipEval<C: BuiltInComponent + 'static> {
+pub struct MaskedChipEval<C: Chip + 'static> {
     chip: C,
     log_size: u32,
-    lookup_elements: C::LookupElements,
+    relations: C::Relations,
     blind: BlindRelation,
     /// The batch of each of the chip's fractions a row, then of the
     /// blinding's, joined to the last.
     batching: Vec<usize>,
 }
 
-impl<C: BuiltInComponent + Copy + 'static> MaskedChipEval<C> {
-    fn new(
-        chip: &C,
-        log_size: u32,
-        lookup_elements: C::LookupElements,
-        blind: &BlindRelation,
-    ) -> Self {
+impl<C: Chip + Copy + 'static> MaskedChipEval<C> {
+    fn new(chip: &C, log_size: u32, relations: C::Relations, blind: &BlindRelation) -> Self {
         Self {
             chip: *chip,
             log_size,
-            lookup_elements,
+            relations,
             blind: blind.clone(),
             batching: C::LOGUP.batches(fractions(chip), 1),
         }
@@ -86,16 +81,16 @@ impl<C: BuiltInComponent + Copy + 'static> MaskedChipEval<C> {
 /// The fractions `chip` adds a row: at least one for every segment chip,
 /// each reading a relation (`Logup::batches` and the interaction's blinding
 /// both take the last batch to exist).
-fn fractions<C: BuiltInComponent>(chip: &C) -> usize {
+fn fractions<C: Chip>(chip: &C) -> usize {
     let mut info = InfoEvaluator::empty();
     let trace_eval = chip.trace_eval(&mut info);
-    chip.add_constraints(&mut info, trace_eval, &C::LookupElements::dummy());
+    chip.add_constraints(&mut info, trace_eval, &C::Relations::dummy());
     let n = info.logup.fracs.len();
     C::LOGUP.finalize(&mut info);
     n
 }
 
-impl<C: BuiltInComponent + 'static> FrameworkEval for MaskedChipEval<C> {
+impl<C: Chip + 'static> FrameworkEval for MaskedChipEval<C> {
     fn log_size(&self) -> u32 {
         self.log_size
     }
@@ -107,7 +102,7 @@ impl<C: BuiltInComponent + 'static> FrameworkEval for MaskedChipEval<C> {
     fn evaluate<E: EvalAtRow>(&self, mut eval: E) -> E {
         let trace_eval = self.chip.trace_eval(&mut eval);
         self.chip
-            .add_constraints(&mut eval, trace_eval, &self.lookup_elements);
+            .add_constraints(&mut eval, trace_eval, &self.relations);
         let b: [E::F; BLIND_COLUMNS] = from_fn(|_| eval.next_trace_mask());
         eval.add_to_relation(RelationEntry::new(
             &self.blind,
@@ -162,7 +157,7 @@ fn visit<V: ChipVisitor>(active: DeviceShape, index: usize, visitor: V) -> V::Ou
 /// A chip masked, its columns allocated after those before it.
 struct Build<'a> {
     allocator: &'a mut TraceLocationAllocator,
-    relations: &'a AllLookupElements,
+    relations: &'a Relations,
     blind: &'a BlindRelation,
     log_size: u32,
     claimed_sum: SecureField,
@@ -173,15 +168,15 @@ impl ChipVisitor for Build<'_> {
 
     fn visit<C>(self, chip: &C) -> Boxed
     where
-        C: BuiltInComponent + Copy + Sync + 'static,
-        C::LookupElements: Sync + 'static,
+        C: Chip + Copy + Sync + 'static,
+        C::Relations: Sync + 'static,
     {
         Box::new(FrameworkComponent::new(
             self.allocator,
             MaskedChipEval::new(
                 chip,
                 self.log_size,
-                C::LookupElements::get(self.relations),
+                C::Relations::get(self.relations),
                 self.blind,
             ),
             self.claimed_sum,
@@ -191,7 +186,7 @@ impl ChipVisitor for Build<'_> {
 
 /// A chip's relations drawn from a channel, those already drawn kept.
 struct Draw<'a, Ch> {
-    relations: &'a mut AllLookupElements,
+    relations: &'a mut Relations,
     channel: &'a mut Ch,
 }
 
@@ -200,10 +195,10 @@ impl<Ch: Channel> ChipVisitor for Draw<'_, Ch> {
 
     fn visit<C>(self, _: &C)
     where
-        C: BuiltInComponent + Copy + Sync + 'static,
-        C::LookupElements: Sync + 'static,
+        C: Chip + Copy + Sync + 'static,
+        C::Relations: Sync + 'static,
     {
-        C::LookupElements::draw(self.relations, self.channel);
+        C::Relations::draw(self.relations, self.channel);
     }
 }
 
@@ -213,7 +208,7 @@ impl DeviceComponents {
     /// mask's.
     pub fn build(
         active: DeviceShape,
-        relations: &AllLookupElements,
+        relations: &Relations,
         blind: &BlindRelation,
         log_sizes: &[u32],
         claimed_sums: &[SecureField],
@@ -250,11 +245,11 @@ impl DeviceComponents {
 }
 
 impl MaskedComponents for DeviceComponents {
-    type Relations = AllLookupElements;
+    type Relations = Relations;
     type Active = DeviceShape;
 
-    fn draw_relations(active: DeviceShape, channel: &mut impl Channel) -> AllLookupElements {
-        let mut relations = AllLookupElements::default();
+    fn draw_relations(active: DeviceShape, channel: &mut impl Channel) -> Relations {
+        let mut relations = Relations::default();
         for chip in Self::chips(active).unwrap_or_default() {
             visit(
                 active,
@@ -270,7 +265,7 @@ impl MaskedComponents for DeviceComponents {
 
     fn new(
         active: DeviceShape,
-        relations: &AllLookupElements,
+        relations: &Relations,
         blind: &BlindRelation,
         log_sizes: &[u32],
         claimed_sums: &[SecureField],
@@ -309,7 +304,7 @@ impl MaskedComponents for DeviceComponents {
             .into_iter()
             .zip(&self.log_sizes)
             .flat_map(|(chip, &log_size)| {
-                MachineComponent::preprocessed_trace_sizes(crate::device_component(chip), log_size)
+                AnyChip::preprocessed_trace_sizes(crate::device_component(chip), log_size)
             })
             .collect()
     }
@@ -323,7 +318,7 @@ impl MaskedComponents for DeviceComponents {
 
     fn bind<'a>(
         &'a self,
-        relations: &AllLookupElements,
+        relations: &Relations,
         blind: &BlindRelation,
         claimed_sums: &[SecureField],
     ) -> Option<Vec<Box<dyn Component + 'a>>> {
@@ -351,7 +346,7 @@ pub fn device_public_values(io: &[u8; 32]) -> Vec<SecureField> {
 pub fn device_bound_sums(
     active: u32,
     io: &[u8; 32],
-    relations: &AllLookupElements,
+    relations: &Relations,
     claimed_sums: &[SecureField],
 ) -> bool {
     device_io_position(active)
@@ -370,13 +365,13 @@ pub fn drive_masked_device_chip<E: EvalAtRow>(
     shape: DeviceShape,
     chip: usize,
     log_size: u32,
-    relations: &AllLookupElements,
+    relations: &Relations,
     blind: &BlindRelation,
     eval: E,
 ) -> E {
     struct Drive<'a, E> {
         log_size: u32,
-        relations: &'a AllLookupElements,
+        relations: &'a Relations,
         blind: &'a BlindRelation,
         eval: E,
     }
@@ -386,13 +381,13 @@ pub fn drive_masked_device_chip<E: EvalAtRow>(
 
         fn visit<C>(self, chip: &C) -> E
         where
-            C: BuiltInComponent + Copy + Sync + 'static,
-            C::LookupElements: Sync + 'static,
+            C: Chip + Copy + Sync + 'static,
+            C::Relations: Sync + 'static,
         {
             MaskedChipEval::new(
                 chip,
                 self.log_size,
-                C::LookupElements::get(self.relations),
+                C::Relations::get(self.relations),
                 self.blind,
             )
             .evaluate(self.eval)

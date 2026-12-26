@@ -3,20 +3,20 @@
 use super::pin::chip_log_size;
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
-impl BuiltInProverComponent for ProgramMemoryChip {
+impl ChipProver for ProgramMemoryChip {
     const FILL: Fill = Fill::Reading(fill);
 
-    fn generate_preprocessed_trace(&self, log_size: u32, side_note: &SideNote) -> FinalizedTrace {
-        self.preprocessed_trace(log_size, side_note)
+    fn fill_preprocessed(&self, log_size: u32, run: &Run) -> FinalizedTrace {
+        self.preprocessed_trace(log_size, run)
     }
 }
 
-fn fill(side_note: &SideNote, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
-    let log_size = chip_log_size(side_note.code.len()).max(min_log_size);
+fn fill(run: &Run, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
+    let log_size = chip_log_size(run.code.len()).max(min_log_size);
     let mut trace = TraceBuilder::<Column>::new(log_size);
     let num_rows = trace.num_rows();
 

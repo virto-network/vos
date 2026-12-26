@@ -11,7 +11,7 @@ use common::prove_and_verify;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm::{ExitReason, PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::core::tracing::{ECALL_BLAKE2B_COMPRESS, TracingPvm};
 
 /// Guest memory: the protected zone plus one page holding the compression's
@@ -46,25 +46,25 @@ fn tracer(id: u32) -> (Vec<u8>, Vec<u8>, TracingPvm) {
     (code, bitmask, TracingPvm::new(pvm))
 }
 
-fn prove_and_verify_side_note(mut side_note: SideNote) {
-    let proof = vos_pvm_prover::prove(&mut side_note).expect("proving failed");
-    vos_pvm_prover::verify(proof, &side_note).expect("verification failed");
+fn prove_and_verify_run(mut run: Run) {
+    let proof = vos_pvm_prover::prove(&mut run).expect("proving failed");
+    vos_pvm_prover::verify(proof, &run).expect("verification failed");
 }
 
 /// One acknowledged precompile row, with its call relation and memory.
-fn acknowledged_precompile() -> SideNote {
+fn acknowledged_precompile() -> Run {
     let (_, _, mut tracing) = tracer(ECALL_BLAKE2B_COMPRESS);
     assert_eq!(tracing.step_with_precompiles(), None);
-    let side_note = tracing.into_side_note().with_memory(vec![0; MEMORY_LEN]);
-    assert_eq!(side_note.steps.len(), 1);
-    assert!(side_note.steps[0].host_call_acknowledged);
-    assert_eq!((side_note.steps[0].pc, side_note.steps[0].next_pc), (0, 3));
-    side_note
+    let run = tracing.into_run().with_memory(vec![0; MEMORY_LEN]);
+    assert_eq!(run.steps.len(), 1);
+    assert!(run.steps[0].host_call_acknowledged);
+    assert_eq!((run.steps[0].pc, run.steps[0].next_pc), (0, 3));
+    run
 }
 
 #[test]
 fn acknowledged_host_call_segment_proves_at_resume_pc() {
-    prove_and_verify_side_note(acknowledged_precompile());
+    prove_and_verify_run(acknowledged_precompile());
 }
 
 #[test]
@@ -81,17 +81,17 @@ fn unhandled_host_call_segment_proves_at_cause_pc() {
 #[test]
 #[should_panic(expected = "failed")]
 fn acknowledged_host_call_rejects_forged_next_pc() {
-    let mut side_note = acknowledged_precompile();
-    side_note.steps[0].next_pc = 2;
-    prove_and_verify_side_note(side_note);
+    let mut run = acknowledged_precompile();
+    run.steps[0].next_pc = 2;
+    prove_and_verify_run(run);
 }
 
 #[test]
 #[should_panic(expected = "failed")]
 fn acknowledged_host_call_rejects_forged_unacknowledged_disposition() {
-    let mut side_note = acknowledged_precompile();
-    side_note.steps[0].host_call_acknowledged = false;
-    prove_and_verify_side_note(side_note);
+    let mut run = acknowledged_precompile();
+    run.steps[0].host_call_acknowledged = false;
+    prove_and_verify_run(run);
 }
 
 #[test]
@@ -150,10 +150,10 @@ fn failed_blake2b_call() -> (Vec<u8>, Vec<u8>, Vec<vos_pvm_prover::core::step::P
 #[test]
 fn a_failed_blake2b_call_ends_its_segment_at_the_cause_pc() {
     let (code, bitmask, steps) = failed_blake2b_call();
-    let mut side_note = SideNote::new(steps, code, bitmask);
-    let proof = vos_pvm_prover::prove(&mut side_note).expect("proving failed");
+    let mut run = Run::new(steps, code, bitmask);
+    let proof = vos_pvm_prover::prove(&mut run).expect("proving failed");
     assert_eq!(proof.final_state.pc, 0);
-    vos_pvm_prover::verify(proof, &side_note).expect("verification failed");
+    vos_pvm_prover::verify(proof, &run).expect("verification failed");
 }
 
 /// The failed call continued at its successor without an acknowledgment.

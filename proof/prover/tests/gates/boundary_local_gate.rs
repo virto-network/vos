@@ -11,15 +11,15 @@
 
 use crate::forge::*;
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::{
     MemoryPageChip, ProgramBoundaryChip, RegisterMemoryBoundaryChip, RegisterMemoryClosingChip,
 };
-use vos_pvm_prover::harness::MachineProverComponent;
+use vos_pvm_prover::harness::AnyChipProver;
 
 /// A byte stored at `0x2_0000`, an addition and a trap: every boundary chip
 /// has real rows, the page chip two pages (page 0 and the store's).
-fn side_note() -> SideNote {
+fn run() -> Run {
     use vos_pvm::instruction::Opcode;
     let memory = vec![0u8; 0x3_0000];
     let code = vec![
@@ -48,17 +48,17 @@ fn side_note() -> SideNote {
     );
     let mut tracer = vos_pvm_prover::core::tracing::TracingPvm::new(pvm);
     let _ = tracer.run_with_precompiles();
-    let mut side_note = tracer.into_side_note().with_memory(memory);
-    vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
-    side_note.ingest_memory_pages();
-    side_note
+    let mut run = tracer.into_run().with_memory(memory);
+    vos_pvm_prover::prepare_run(&mut run);
+    run.ingest_memory_pages();
+    run
 }
 
 /// `chip`'s first real row with `IsReal = 2`: the honest trace holds, the
 /// forged one is refused by the chip's booleanity constraint.
-fn doubled_row_is_refused<C: MachineProverComponent>(chip: &C, is_real: usize, test: &str) {
-    let side_note = side_note();
-    let mut trace = traced(chip, &side_note);
+fn doubled_row_is_refused<C: AnyChipProver>(chip: &C, is_real: usize, test: &str) {
+    let run = run();
+    let mut trace = traced(chip, &run);
     assert_chip(chip, &trace);
     assert_eq!(get(&trace, is_real, 0), 1, "row 0 is real");
     if !crate::forge::in_child(module_path!(), test) {
@@ -104,9 +104,9 @@ fn the_register_closing_s_is_real_is_boolean() {
 #[test]
 fn every_page_closes_at_one_timestamp() {
     use vos_pvm_prover::chips::memory_page::Column as Page;
-    let side_note = side_note();
+    let run = run();
     let chip = MemoryPageChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
     assert_chip(&chip, &trace);
     assert_eq!(get(&trace, Page::IsReal.offset(), 32), 1, "two pages");
     if !in_child!("every_page_closes_at_one_timestamp") {

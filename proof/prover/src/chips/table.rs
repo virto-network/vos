@@ -82,9 +82,9 @@ macro_rules! chips {
 /// A chip as the chip tables hold it: the verifier's trait object, or under
 /// `prover` the prover's, which verification upcasts.
 #[cfg(feature = "prover")]
-pub(crate) type DynChip = dyn framework::MachineProverComponent;
+pub(crate) type DynChip = dyn framework::AnyChipProver;
 #[cfg(not(feature = "prover"))]
-pub(crate) type DynChip = dyn framework::MachineComponent;
+pub(crate) type DynChip = dyn framework::AnyChip;
 
 /// A chip as Stwo's components the masked set holds: the verifier's
 /// `Component`, or under `prover` the prover's, which verification upcasts.
@@ -99,18 +99,19 @@ pub(crate) trait ChipVisitor {
     type Output;
     fn visit<C>(self, chip: &C) -> Self::Output
     where
-        C: framework::BuiltInComponent + Copy + Sync + 'static,
-        C::LookupElements: Sync + 'static;
+        C: framework::Chip + Copy + Sync + 'static,
+        C::Relations: Sync + 'static;
 }
 
-// Ordering rule: all consumers of a lookup table must be listed BEFORE the
-// table chip itself. Table chips populate their multiplicity column by
-// reading counts that consumers accumulate into SideNote during trace
-// generation.
+// Ordering rule: every chip that counts lookups (`Fill::Counting`) is listed
+// BEFORE the tables it counts them in, so that chips filled one by one in this
+// order have counted what a table is asked for before its own fill reads the
+// counts. The arithmetic chips may follow the tables they look up: the CPU's
+// fill counts their lookups.
 //
 // The `chip_idx::OPTIONAL` chips are skipped when no step needs them. Both
 // prover and verifier must agree on inclusion — `active_components` is the
-// single source of truth and is deterministic from `SideNote`.
+// single source of truth and is deterministic from `Run`.
 chips! {
     CPU = super::CpuChip,
     /// Optional: the BLAKE2b precompile's calls.

@@ -41,7 +41,7 @@ use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::ProgramMemoryLookupElements,
 };
 
@@ -111,17 +111,17 @@ pub struct Fixed<F> {
     pub is_instruction: F,
 }
 
-impl BuiltInComponent for ProgramMemoryChip {
+impl Chip for ProgramMemoryChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = ProgramMemoryLookupElements;
+    type Relations = ProgramMemoryLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
-        lookup_elements: &ProgramMemoryLookupElements,
+        relations: &ProgramMemoryLookupElements,
     ) {
         let row = trace_eval.row();
         let fixed = trace_eval.fixed();
@@ -147,7 +147,7 @@ impl BuiltInComponent for ProgramMemoryChip {
 
         // Producer: negative multiplicity.
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-row.multiplicity.clone()).into(),
             &tuple,
         ));

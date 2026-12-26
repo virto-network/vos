@@ -3,13 +3,13 @@
 
 use vos_pvm_prover::counts::Counts;
 use vos_pvm_prover::shape::ProofShape;
-use vos_pvm_prover::{Proof, SideNote, chip_idx, format::Format};
+use vos_pvm_prover::{Proof, Run, chip_idx, format::Format};
 
 /// The segment `segment` makes, called once to size its chips and once to
 /// prove it, proved under `format` over every chip ([`chip_idx::ALL`]).
-pub fn prove_every_chip(segment: impl Fn() -> SideNote, format: &'static Format) -> Proof {
+pub fn prove_every_chip(segment: impl Fn() -> Run, format: &'static Format) -> Proof {
     let mut sized = segment();
-    vos_pvm_prover::prepare_side_note_for_verification(&mut sized);
+    vos_pvm_prover::prepare_run(&mut sized);
     sized.ingest_memory_pages();
     let mut counts = Counts::of(&sized);
     let log_sizes = vos_pvm_prover::all_components()

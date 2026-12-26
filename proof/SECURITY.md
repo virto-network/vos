@@ -297,7 +297,7 @@ The preflight, the format checks, the boundary timestamps' range, the root
 against `hash`, the logup sum, the boundary binding, then Stwo's verifier,
 in that order. The checks are written once (`prover/src/standalone.rs`); the
 prover-side `vos_pvm_prover::verify` runs them at the root it commits again
-from its side note.
+from its run.
 
 ## Trust boundary: a statement
 
@@ -528,9 +528,9 @@ it. Read as trusted: `prover/src/program_id.rs` (ungated: a kernel's entry
 state and id, run by `verify_kernel_chain` and the leaf); the CPU cut's
 `pin.rs` (`CpuColumns::of_code`); `device_chips_of_code` with
 `opcode_component_mask`; `preprocessed_root` and every chip's
-`generate_preprocessed_trace` (the six that read the program in their
-chip's `pin.rs`: program memory, jump table, memory page, device
-boundary, the word ledger's data and boundary); `kernel_side_note`,
+`fill_preprocessed` (the six that read the program in their chip's
+`pin.rs`: program memory, jump table, memory page, device
+boundary, the word ledger's data and boundary); `empty_run`,
 `program_commitment_for_shape`, `device_preprocessed` and the
 recursion's `kernel_program`; `vos-pvm-device`'s `Program::from_kernel`,
 `sized_for`, `from_release` and `verifier`, and `DeviceProgramId::of`; and
@@ -1026,7 +1026,7 @@ the prover role.
 
 ### Program installation and continuity
 
-- **The installer's check:** `kernel::kernel_side_note`, which every
+- **The installer's check:** `kernel::empty_run`, which every
   install's pin starts from, and `derive` refuse a program any of whose
   control transfers (static jump, branch, jump-table entry) lands on no
   basic-block start (`vos_pvm::interpreter::bad_transfer`), the halt
@@ -1035,7 +1035,7 @@ the prover role.
   transfers the machine takes: a program id pinned without it would admit
   runs the machine never makes.
 - **The loader's bounds:** the proof tracer's loader
-  (`kernel::trace_kernel`, `trace_program`, `kernel_side_note`) accepts
+  (`kernel::trace_kernel`, `trace_program`, `empty_run`) accepts
   every program the Gray Paper reader and validation accept, with no
   executor code bound, but for the reader's one host bound: a zero-width
   jump table of more entries than its blob has bytes. It refuses code

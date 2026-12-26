@@ -4,7 +4,7 @@
 use stwo::core::vcs_lifted::blake2_merkle::Blake2sM31MerkleChannel;
 use vos_pvm_prover::format::Format;
 use vos_pvm_prover::kernel::KernelTraceError;
-use vos_pvm_prover::side_note::SideNote;
+use vos_pvm_prover::run::Run;
 
 use super::verify::{Masked, Verifier, encode, masked, verify};
 use super::{
@@ -222,8 +222,8 @@ impl ReferenceProgram<'_> {
 
 /// `kernel`'s run on `arguments`, traced to its halt within `gas` and
 /// [`STEPS`], `longer` its refusal past them.
-fn trace(kernel: &[u8], arguments: &[u8], gas: u64, longer: Error) -> Result<SideNote, Error> {
-    trace_run(kernel, arguments, gas, STEPS, longer).map(|trace| trace.side_note.expand())
+fn trace(kernel: &[u8], arguments: &[u8], gas: u64, longer: Error) -> Result<Run, Error> {
+    trace_run(kernel, arguments, gas, STEPS, longer).map(|trace| trace.run.expand())
 }
 
 /// [`trace`], the whole run, within `steps`: [`Error::Layout`] for a blob

@@ -20,7 +20,7 @@ use crate::core::step::WORD_SIZE;
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::BuiltInComponent,
+    framework::Chip,
     lookups::{BitwiseAndLookupElements, BitwiseLookupElements},
 };
 
@@ -49,20 +49,20 @@ pub struct Row<F> {
     pub is_padding: F,
 }
 
-impl BuiltInComponent for BitwiseChip {
+impl Chip for BitwiseChip {
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
     /// Depends on both BitwiseLookup (for the row-level
     /// consumer) and BitwiseAndLookup (for the 16 nibble emissions).
-    type LookupElements = (BitwiseLookupElements, BitwiseAndLookupElements);
+    type Relations = (BitwiseLookupElements, BitwiseAndLookupElements);
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &(BitwiseLookupElements, BitwiseAndLookupElements),
+        relations: &(BitwiseLookupElements, BitwiseAndLookupElements),
     ) {
-        let (bitwise_lookup, bitwise_and_lookup) = lookup_elements;
+        let (bitwise_lookup, bitwise_and_lookup) = relations;
         let row = trace_eval.row();
 
         // Boolean constraints on flag columns.

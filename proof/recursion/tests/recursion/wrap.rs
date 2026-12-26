@@ -80,10 +80,7 @@ impl Run {
         let segments: Vec<Proof> = cuts
             .iter()
             .map(|&(a, b)| {
-                prove_every_chip(
-                    || SegmentCursor::new(&trace.side_note).side_note(a, b),
-                    &SEGMENT,
-                )
+                prove_every_chip(|| SegmentCursor::new(&trace.run).window(a, b), &SEGMENT)
             })
             .collect();
         let leaves: Vec<LeafCircuit> = segments

@@ -50,7 +50,7 @@ use vos_pvm_poseidon2::{
 };
 
 use crate::air_column::{Columns, NoColumn};
-use crate::framework::{BuiltInComponent, Logup};
+use crate::framework::{Chip, Logup};
 use crate::lookups::{
     MemoryAccessLookupElements, Poseidon2CallLookupElements, Range256LookupElements,
 };
@@ -210,14 +210,14 @@ fn permutation<E: EvalAtRow>(
     state
 }
 
-impl BuiltInComponent for Poseidon2Chip {
+impl Chip for Poseidon2Chip {
     const LOGUP: Logup = Logup::SingleThenPairs {
         singles: INPUT_BYTES + OUTPUT_BYTES,
         total: INPUT_BYTES + OUTPUT_BYTES + 1 + RANGE_CHECKS,
     };
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = (
+    type Relations = (
         Poseidon2CallLookupElements,
         MemoryAccessLookupElements,
         Range256LookupElements,
@@ -227,7 +227,7 @@ impl BuiltInComponent for Poseidon2Chip {
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        (call, memory, range): &Self::LookupElements,
+        (call, memory, range): &Self::Relations,
     ) {
         let row = trace_eval.row();
         let sboxes = [row.sbox_low.as_slice(), &row.sbox_high].concat();

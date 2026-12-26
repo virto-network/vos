@@ -18,7 +18,7 @@
 //! assert the chip's AIR constraints REJECT it.  The cross-row `prev_value`
 //! binding + `(key, ts)` sortedness are what make the AIR reject that forgery
 //! directly.  Unlike `register_ledger_negative.rs` /
-//! `memory_negative.rs` — which forge the side-note then run the honest filler,
+//! `memory_negative.rs` — which forge the run, then fill it honestly,
 //! so they exercise the *filler*, not the *constraint* — these tamper the
 //! finalized trace directly, which is exactly what a from-scratch prover does.
 //!
@@ -30,7 +30,7 @@ use vos_pvm::interpreter::Interpreter;
 use vos_pvm::{PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
 
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::{MemoryChip, RegisterMemoryChip};
 use vos_pvm_prover::core::step::NUM_REGS;
 use vos_pvm_prover::core::tracing::TracingPvm;
@@ -46,7 +46,7 @@ const TEST_MEMORY_ADDR: u64 = PVM_ZONE_SIZE as u64 + 0x1000;
 /// `φ3 = φ2 + φ2` (reads φ2=12 at ts=2).  φ2's ledger is therefore
 /// `[(φ2,0,ts0,W_init), (φ2,12,ts1,W), (φ2,12,ts2,R)]` — a clean
 /// write-then-read to forge.
-fn register_side_note() -> SideNote {
+fn register_run() -> Run {
     use vos_pvm_prover::core::step::PvmStep;
     let mut regs = [0u64; PVM_REGISTER_COUNT];
     regs[0] = 5;
@@ -75,18 +75,18 @@ fn register_side_note() -> SideNote {
     assert_eq!(steps[0].regs_after[2], 12);
     assert_eq!(steps[1].regs_before[2], 12);
 
-    let mut sn = SideNote::new(steps, code, bitmask);
-    // Mirror `prepare_side_note_for_verification`: engage the closing chip
+    let mut run = Run::new(steps, code, bitmask);
+    // Mirror `prepare_run`: engage the closing chip
     // ledger augmentation + seed initial/final register state exactly as the
     // production prove path does.
-    sn.closing_chip_active = true;
-    let first = &sn.steps[0];
-    let last = &sn.steps[sn.steps.len() - 1];
+    run.closing_chip_active = true;
+    let first = &run.steps[0];
+    let last = &run.steps[run.steps.len() - 1];
     for i in 0..NUM_REGS {
-        sn.initial_regs[i] = first.regs_before[i];
-        sn.final_regs[i] = last.regs_after[i];
+        run.initial_regs[i] = first.regs_before[i];
+        run.final_regs[i] = last.regs_after[i];
     }
-    sn
+    run
 }
 
 // Asserts a forged read is rejected: the cross-row prev_value binding +
@@ -96,9 +96,9 @@ fn register_side_note() -> SideNote {
 fn register_forged_read_value_is_rejected() {
     use vos_pvm_prover::chips::register_memory::Column;
 
-    let side_note = register_side_note();
+    let run = register_run();
     let chip = RegisterMemoryChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
 
     let regaddr = Column::RegAddr.offset();
     let value = Column::Value.offset();
@@ -146,7 +146,7 @@ fn register_forged_read_value_is_rejected() {
 /// StoreIndU8 `0x42 → [TEST_MEMORY_ADDR]` (write at ts=1), then LoadIndU8
 /// `[TEST_MEMORY_ADDR]` (read 0x42 at ts=2). The address is write-first, so the
 /// byte ledger contains the matching write/read pair.
-fn memory_side_note() -> SideNote {
+fn memory_run() -> Run {
     use vos_pvm_prover::core::step::PvmStep;
     let mut regs = [0u64; PVM_REGISTER_COUNT];
     regs[0] = 0x42; // value
@@ -179,12 +179,12 @@ fn memory_side_note() -> SideNote {
     assert_eq!(tr.run(), vos_pvm::ExitReason::Panic);
     let steps: Vec<PvmStep> = tr.into_trace();
     assert_eq!(steps[1].regs_after[2], 0x42);
-    let mut sn = SideNote::new(steps, code, bitmask);
+    let mut run = Run::new(steps, code, bitmask);
     // MemoryChip injects the per-page `ts=0` boundary writes + closing reads
     // and enforces the group-start/group-end constraints, so the honest trace
     // requires the memory-page payload the prove path builds.
-    sn.ingest_memory_pages();
-    sn
+    run.ingest_memory_pages();
+    run
 }
 
 // Asserts a forged read is rejected: the cross-row prev_value binding +
@@ -194,9 +194,9 @@ fn memory_side_note() -> SideNote {
 fn memory_forged_read_value_is_rejected() {
     use vos_pvm_prover::chips::memory::Column;
 
-    let side_note = memory_side_note();
+    let run = memory_run();
     let chip = MemoryChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
 
     let addr = Column::Address.offset(); // 4 bytes LE
     let value = Column::Value.offset(); // 1 byte
@@ -247,7 +247,7 @@ fn memory_forged_read_value_is_rejected() {
 fn ledgers_accept_timestamp_deltas_above_the_retired_24_bit_ceiling() {
     let base = (1u64 << 24) + 17;
 
-    let mut registers = register_side_note();
+    let mut registers = register_run();
     for (offset, step) in registers.steps.iter_mut().enumerate() {
         step.timestamp = base + offset as u64;
     }
@@ -256,7 +256,7 @@ fn ledgers_accept_timestamp_deltas_above_the_retired_24_bit_ceiling() {
     check_chip(&register_chip, &register_trace)
         .expect("28-bit register-ledger ordering must cover the program-proof budget");
 
-    let mut memory = memory_side_note();
+    let mut memory = memory_run();
     for (offset, step) in memory.steps.iter_mut().enumerate() {
         step.timestamp = base + offset as u64;
     }

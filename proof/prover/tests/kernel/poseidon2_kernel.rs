@@ -13,7 +13,7 @@ use crate::common;
 use vos_abi::ids::{MethodId, ProgramHash};
 use vos_abi::records::Kernel;
 use vos_pvm_compiler::assembler::{Assembler, Reg};
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chip_idx;
 use vos_pvm_prover::core::ecall::{ECALL_BLAKE2B_COMPRESS, ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
 use vos_pvm_prover::core::step::CompactStep;
@@ -94,14 +94,12 @@ fn witness() -> Vec<u8> {
 }
 
 /// The kernel's run, its witness input `input`.
-fn run_on(blob: &[u8], input: &[u8]) -> SideNote<CompactStep> {
-    trace_kernel(blob, input, 100_000_000)
-        .expect("halts")
-        .side_note
+fn run_on(blob: &[u8], input: &[u8]) -> Run<CompactStep> {
+    trace_kernel(blob, input, 100_000_000).expect("halts").run
 }
 
 /// The kernel's run.
-fn run(blob: &[u8]) -> SideNote<CompactStep> {
+fn run(blob: &[u8]) -> Run<CompactStep> {
     run_on(blob, &witness())
 }
 
@@ -209,7 +207,7 @@ fn a_node_kernels_run_proves_to_its_final_proof() {
     .expect("the kernel's program");
     let trace = trace_kernel(&blob, &witness(), 100_000_000).expect("halts");
     let (bytes, stats) =
-        vos_pvm_recursion::tree::prove_final(&program, &entry, &trace.side_note).expect("proves");
+        vos_pvm_recursion::tree::prove_final(&program, &entry, &trace.run).expect("proves");
     eprintln!(
         "prove_final: {} segments, {} leaves, {} folds in {:.2}s (the wrap {:.2}s), {} bytes",
         stats.segments,
@@ -237,17 +235,17 @@ fn a_node_kernels_run_proves_to_its_final_proof() {
 
 /// A forged run proved over the full chip set is refused, by the prover or
 /// by the verifier.
-fn refused(mut side_note: SideNote, what: &str) {
-    let rejected = match vos_pvm_prover::prove(&mut side_note) {
+fn refused(mut run: Run, what: &str) {
+    let rejected = match vos_pvm_prover::prove(&mut run) {
         Err(_) => true,
-        Ok(proof) => vos_pvm_prover::verify(proof, &side_note).is_err(),
+        Ok(proof) => vos_pvm_prover::verify(proof, &run).is_err(),
     };
     assert!(rejected, "SOUNDNESS GAP: {what} verified on a node segment");
 }
 
 /// The kernel's run up to its first call and the two steps after it: a
 /// segment holding that call alone.
-fn short_run() -> SideNote {
+fn short_run() -> Run {
     let full = run(&blob());
     let first = full.poseidon2_ops[0].ts;
     let end = full
@@ -256,9 +254,9 @@ fn short_run() -> SideNote {
         .position(|step| step.timestamp > first)
         .expect("steps past the first call")
         + 2;
-    let side_note = vos_pvm_prover::segment::SegmentCursor::new(&full).side_note(0, end);
-    assert_eq!(side_note.poseidon2_ops.len(), 1);
-    side_note
+    let run = vos_pvm_prover::segment::SegmentCursor::new(&full).window(0, end);
+    assert_eq!(run.poseidon2_ops.len(), 1);
+    run
 }
 
 /// The honest segment proves; its first call's output byte changed (the
@@ -276,17 +274,17 @@ fn a_poseidon2_output_not_the_permutations_is_refused_on_a_node_segment() {
 /// The run with its first call's first input word `word`: the witness
 /// input's bytes and the call's, its output the permutation's of the word
 /// as the field reads it, so only the word's range is wrong.
-fn with_input_word(word: u32) -> SideNote {
+fn with_input_word(word: u32) -> Run {
     use vos_pvm_poseidon2::{M31, N_STATE, P};
-    let mut side_note = short_run();
+    let mut run = short_run();
     let bytes = word.to_le_bytes();
-    let step = side_note
+    let step = run
         .steps
         .iter_mut()
         .find(|step| step.witness.is_some())
         .expect("the witness input's step");
     step.witness.as_mut().expect("its bytes").bytes[..4].copy_from_slice(&bytes);
-    let op = &mut side_note.poseidon2_ops[0];
+    let op = &mut run.poseidon2_ops[0];
     op.input[..4].copy_from_slice(&bytes);
     let mut state: [M31; N_STATE] = core::array::from_fn(|j| {
         M31::new(u32::from_le_bytes(op.input[4 * j..4 * j + 4].try_into().unwrap()) % P)
@@ -295,7 +293,7 @@ fn with_input_word(word: u32) -> SideNote {
     for (bytes, word) in op.output.chunks_exact_mut(4).zip(&state) {
         bytes.copy_from_slice(&word.value().to_le_bytes());
     }
-    side_note
+    run
 }
 
 /// An input word at or above p is refused, p itself included.

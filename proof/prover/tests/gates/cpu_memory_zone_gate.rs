@@ -16,9 +16,9 @@ use vos_pvm_prover::chips::cpu::Column;
 use vos_pvm_prover::core::step::NUM_REGS;
 use vos_pvm_prover::core::tracing::TracingPvm;
 use vos_pvm_prover::trace::component::ComponentTrace;
-use vos_pvm_prover::{AirColumn, SideNote};
+use vos_pvm_prover::{AirColumn, Run};
 
-fn store_load_u64_side_note(address: u32) -> SideNote {
+fn store_load_u64_run(address: u32) -> Run {
     let code = vec![
         Opcode::StoreIndU64 as u8,
         0x10,
@@ -51,15 +51,15 @@ fn store_load_u64_side_note(address: u32) -> SideNote {
     let steps = tracing.into_trace();
     let last = steps.len() - 1;
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
+    let mut run = Run::new(steps, code, bitmask);
     for index in 0..NUM_REGS {
-        side_note.initial_regs[index] = side_note.steps[0].regs_before[index];
-        side_note.final_regs[index] = side_note.steps[last].regs_after[index];
+        run.initial_regs[index] = run.steps[0].regs_before[index];
+        run.final_regs[index] = run.steps[last].regs_after[index];
     }
-    side_note
+    run
 }
 
-fn load_u8_offset_one_side_note() -> SideNote {
+fn load_u8_offset_one_run() -> Run {
     let code = vec![
         Opcode::LoadIndU8 as u8,
         0x12,
@@ -85,12 +85,12 @@ fn load_u8_offset_one_side_note() -> SideNote {
     let steps = tracing.into_trace();
     assert_eq!(steps.len(), 2, "load and terminal instruction");
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
+    let mut run = Run::new(steps, code, bitmask);
     for index in 0..NUM_REGS {
-        side_note.initial_regs[index] = side_note.steps[0].regs_before[index];
-        side_note.final_regs[index] = side_note.steps[1].regs_after[index];
+        run.initial_regs[index] = run.steps[0].regs_before[index];
+        run.final_regs[index] = run.steps[1].regs_after[index];
     }
-    side_note
+    run
 }
 
 fn set_trace_cell(trace: &mut ComponentTrace, column: Column, index: usize, value: BaseField) {
@@ -101,8 +101,8 @@ fn set_trace_cell(trace: &mut ComponentTrace, column: Column, index: usize, valu
 /// completed at `address`.  Starting from an honest above-zone execution keeps
 /// opcode decoding, PC flow, values and widths canonical; rewriting the base
 /// register and access records makes the address equation self-consistent.
-fn forge_completed_address(side_note: &mut SideNote, address: u32) {
-    for step in &mut side_note.steps {
+fn forge_completed_address(run: &mut Run, address: u32) {
+    for step in &mut run.steps {
         step.regs_before[1] = u64::from(address);
         step.regs_after[1] = u64::from(address);
         if let Some(read) = &mut step.mem_read {
@@ -112,24 +112,24 @@ fn forge_completed_address(side_note: &mut SideNote, address: u32) {
             write.address = address;
         }
     }
-    side_note.initial_regs[1] = u64::from(address);
-    side_note.final_regs[1] = u64::from(address);
+    run.initial_regs[1] = u64::from(address);
+    run.final_regs[1] = u64::from(address);
 }
 
 #[test]
 fn standard_exact_zone_boundary_satisfies_cpu_air() {
-    let side_note = store_load_u64_side_note(PVM_ZONE_SIZE);
+    let run = store_load_u64_run(PVM_ZONE_SIZE);
     let chip = CpuChip;
-    let trace = traced(&chip, &side_note);
+    let trace = traced(&chip, &run);
     check_chip(&chip, &trace).expect("an access beginning exactly at 0x10000 must be accepted");
 }
 
 #[test]
 fn standard_forged_completed_low_zone_access_is_rejected() {
-    let mut side_note = store_load_u64_side_note(PVM_ZONE_SIZE);
-    forge_completed_address(&mut side_note, PVM_ZONE_SIZE - 8);
+    let mut run = store_load_u64_run(PVM_ZONE_SIZE);
+    forge_completed_address(&mut run, PVM_ZONE_SIZE - 8);
     let chip = CpuChip;
-    let trace = traced(&chip, &side_note);
+    let trace = traced(&chip, &run);
     assert!(
         check_chip(&chip, &trace).is_err(),
         "SOUNDNESS GAP: CpuChip accepted a completed Standard access below 0x10000"
@@ -138,9 +138,9 @@ fn standard_forged_completed_low_zone_access_is_rejected() {
 
 #[test]
 fn standard_indirect_address_cannot_hide_low_zone_in_noncanonical_limbs() {
-    let side_note = load_u8_offset_one_side_note();
+    let run = load_u8_offset_one_run();
     let chip = CpuChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
 
     // Forge the field-valued indirect-address chain for
     // 0xffff_ffff + 1 = 0 while keeping the byte-level MemoryAccess tuple
@@ -206,10 +206,10 @@ fn standard_indirect_address_cannot_hide_low_zone_in_noncanonical_limbs() {
 
 #[test]
 fn standard_forged_completed_wrapping_access_is_rejected() {
-    let mut side_note = store_load_u64_side_note(PVM_ZONE_SIZE);
-    forge_completed_address(&mut side_note, u32::MAX - 3);
+    let mut run = store_load_u64_run(PVM_ZONE_SIZE);
+    forge_completed_address(&mut run, u32::MAX - 3);
     let chip = CpuChip;
-    let trace = traced(&chip, &side_note);
+    let trace = traced(&chip, &run);
     assert!(
         check_chip(&chip, &trace).is_err(),
         "SOUNDNESS GAP: CpuChip accepted a completed Standard u64 access wrapping through zero"
@@ -218,13 +218,13 @@ fn standard_forged_completed_wrapping_access_is_rejected() {
 
 #[test]
 fn standard_nonwrapping_lower_24_bit_carry_satisfies_cpu_air() {
-    let mut side_note = store_load_u64_side_note(PVM_ZONE_SIZE);
+    let mut run = store_load_u64_run(PVM_ZONE_SIZE);
     // Adding width - 1 carries from address byte 2 into byte 3, but does not
     // wrap the u32 address space. This distinguishes MemByteAddrCarry3 from
     // the final carry out of byte 3.
-    forge_completed_address(&mut side_note, 0x00ff_ffff);
+    forge_completed_address(&mut run, 0x00ff_ffff);
     let chip = CpuChip;
-    let trace = traced(&chip, &side_note);
+    let trace = traced(&chip, &run);
     check_chip(&chip, &trace).expect("a lower-24-bit carry without u32 wrap must remain valid");
 }
 
@@ -234,15 +234,15 @@ fn standard_nonwrapping_lower_24_bit_carry_satisfies_cpu_air() {
 /// (`memory_negative::faulting_memory_step_is_rejected_before_proof_construction`).
 #[test]
 fn standard_low_zone_access_is_not_provable() {
-    let side_note = store_load_u64_side_note(0x2000);
-    assert_eq!(side_note.steps.len(), 1, "the store panics");
-    assert!(side_note.steps[0].mem_write.is_none());
+    let run = store_load_u64_run(0x2000);
+    assert_eq!(run.steps.len(), 1, "the store panics");
+    assert!(run.steps[0].mem_write.is_none());
     let chip = CpuChip;
-    let trace = traced(&chip, &side_note);
+    let trace = traced(&chip, &run);
     assert!(
         check_chip(&chip, &trace).is_err(),
         "the CPU AIR accepted a low-zone store"
     );
-    let mut side_note = store_load_u64_side_note(0x2000);
-    assert!(vos_pvm_prover::prove(&mut side_note).is_err());
+    let mut run = store_load_u64_run(0x2000);
+    assert!(vos_pvm_prover::prove(&mut run).is_err());
 }

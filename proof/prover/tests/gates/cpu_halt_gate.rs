@@ -15,7 +15,7 @@ use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::CpuChip;
 use vos_pvm_prover::chips::cpu::Column;
 use vos_pvm_prover::core::tracing::TracingPvm;
@@ -33,7 +33,7 @@ fn find_real_row(trace: &ComponentTrace, opcode_selector: Column) -> usize {
         .expect("dynamic-jump row")
 }
 
-fn one_step_jump_ind() -> SideNote {
+fn one_step_jump_ind() -> Run {
     let mut regs = [0u64; PVM_REGISTER_COUNT];
     regs[0] = 2; // jump_table[0] -> pc 3, emphatically not HALT.
     let code = vec![Opcode::JumpInd as u8, 0, 0, Opcode::Trap as u8];
@@ -51,10 +51,10 @@ fn one_step_jump_ind() -> SideNote {
     let first = tracing.into_trace().remove(0);
     assert_eq!(first.opcode, Opcode::JumpInd);
     assert!(!first.exit);
-    SideNote::new(vec![first], code, bitmask).with_jump_table(vec![3])
+    Run::new(vec![first], code, bitmask).with_jump_table(vec![3])
 }
 
-fn one_step_load_imm_jump_ind() -> SideNote {
+fn one_step_load_imm_jump_ind() -> Run {
     let mut regs = [0u64; PVM_REGISTER_COUNT];
     regs[0] = 2;
     let code = vec![Opcode::LoadImmJumpInd as u8, 0x01, 0, Opcode::Trap as u8];
@@ -72,7 +72,7 @@ fn one_step_load_imm_jump_ind() -> SideNote {
     let first = tracing.into_trace().remove(0);
     assert_eq!(first.opcode, Opcode::LoadImmJumpInd);
     assert!(!first.exit);
-    SideNote::new(vec![first], code, bitmask).with_jump_table(vec![3])
+    Run::new(vec![first], code, bitmask).with_jump_table(vec![3])
 }
 
 /// Forge a non-HALT dynamic-jump row into the algebraic shape that was
@@ -113,9 +113,9 @@ fn forge_halt_selector(
 
 #[test]
 fn non_halt_jump_ind_cannot_forge_the_halt_selector() {
-    let side_note = one_step_jump_ind();
+    let run = one_step_jump_ind();
     let chip = CpuChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
     assert_chip(&chip, &trace);
     if !in_child!("non_halt_jump_ind_cannot_forge_the_halt_selector") {
         return;
@@ -135,9 +135,9 @@ fn non_halt_jump_ind_cannot_forge_the_halt_selector() {
 
 #[test]
 fn non_halt_load_imm_jump_ind_cannot_forge_the_halt_selector() {
-    let side_note = one_step_load_imm_jump_ind();
+    let run = one_step_load_imm_jump_ind();
     let chip = CpuChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
     assert_chip(&chip, &trace);
     if !in_child!("non_halt_load_imm_jump_ind_cannot_forge_the_halt_selector") {
         return;

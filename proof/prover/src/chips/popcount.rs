@@ -16,7 +16,7 @@ use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::PopcountLookupElements,
 };
 
@@ -39,17 +39,17 @@ pub struct Fixed<F> {
     pub popcount: F,
 }
 
-impl BuiltInComponent for PopcountChip {
+impl Chip for PopcountChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = PopcountLookupElements;
+    type Relations = PopcountLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
-        lookup_elements: &PopcountLookupElements,
+        relations: &PopcountLookupElements,
     ) {
         let row = trace_eval.row();
         let fixed = trace_eval.fixed();
@@ -57,7 +57,7 @@ impl BuiltInComponent for PopcountChip {
         // Tuple shape: (byte, popcount).
         let tuple = vec![fixed.byte.clone(), fixed.popcount.clone()];
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-row.multiplicity.clone()).into(),
             &tuple,
         ));

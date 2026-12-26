@@ -6,15 +6,15 @@ use stwo::core::fields::m31::BaseField;
 use super::{Column, DivRemChip};
 use crate::core::step::WORD_SIZE;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
-impl BuiltInProverComponent for DivRemChip {
+impl ChipProver for DivRemChip {
     const FILL: Fill = Fill::Reading(fill);
 }
 
-fn fill(_: &SideNote, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn fill(_: &Run, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
     let entries = &counts.divrem_entries;
     let log_size = crate::trace::utils::ceil_log2_at_least_lanes(entries.len())
         .max(crate::chips::MIN_ARITHMETIC_LOG_SIZE)

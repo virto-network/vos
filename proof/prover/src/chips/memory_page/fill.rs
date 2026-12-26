@@ -2,37 +2,37 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 /// The bits of a page index, and of a page's distance to its region's ends.
 const PAGE_BITS: usize = DEPTH as usize;
 
-impl BuiltInProverComponent for MemoryPageChip {
+impl ChipProver for MemoryPageChip {
     const FILL: Fill = Fill::Reading(fill);
 
-    fn generate_preprocessed_trace(&self, log_size: u32, side_note: &SideNote) -> FinalizedTrace {
-        self.preprocessed_trace(log_size, side_note)
+    fn fill_preprocessed(&self, log_size: u32, run: &Run) -> FinalizedTrace {
+        self.preprocessed_trace(log_size, run)
     }
 }
 
-fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn fill(run: &Run, _: &Counts, min_log_size: u32) -> FinalizedTrace {
     use crate::page_merkle::{leaf_block_outputs, state_to_bytes};
 
     let empty = Vec::new();
-    let pages = match &side_note.memory_pages {
+    let pages = match &run.memory_pages {
         Some(p) => &p.pages,
         None => &empty,
     };
-    let closing_ts = crate::chips::register_memory_closing::closing_ts_for(side_note);
+    let closing_ts = crate::chips::register_memory_closing::closing_ts_for(run);
     let leaf_tag = state_to_bytes(&crate::page_merkle::h_after_leaf_tag_words());
 
     let num_rows_real = pages.len() * BLOCKS_PER_PAGE;
     let log_size =
         crate::trace::utils::ceil_log2_at_least_lanes(num_rows_real.max(1)).max(min_log_size);
     let mut trace = TraceBuilder::<Column>::new(log_size);
-    let layout = side_note.layout();
+    let layout = run.layout();
 
     for (pi, page) in pages.iter().enumerate() {
         let before_arr: &[u8; crate::page_merkle::PAGE_SIZE] =

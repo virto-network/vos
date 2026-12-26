@@ -17,7 +17,7 @@ use vos_pvm_prover::kernel::trace_kernel;
 use vos_pvm_prover::program_id::{KernelEntry, KernelProgram};
 use vos_pvm_prover::segment::SegmentCursor;
 use vos_pvm_prover::standalone::verify_kernel_chain;
-use vos_pvm_prover::{Proof, SegmentError, SideNote, prove_shaped};
+use vos_pvm_prover::{Proof, Run, SegmentError, prove_shaped};
 
 const ITERATIONS: i32 = 2;
 
@@ -80,7 +80,7 @@ fn program(blob: &[u8]) -> KernelProgram {
 }
 
 /// `window` proved at the first class of `program` that holds it.
-fn proved(program: &KernelProgram, window: impl Fn() -> SideNote) -> Proof {
+fn proved(program: &KernelProgram, window: impl Fn() -> Run) -> Proof {
     for class in 0..program.shape.classes.len() {
         let shape = program.shape.segment(class).expect("a class");
         match prove_shaped(&mut window(), &shape, &SEGMENT) {
@@ -101,7 +101,7 @@ fn windows(cuts: &[usize], steps: usize) -> Vec<(usize, usize)> {
     points.windows(2).map(|pair| (pair[0], pair[1])).collect()
 }
 
-fn assert_same_window(compact: &SideNote, expanded: &SideNote) {
+fn assert_same_window(compact: &Run, expanded: &Run) {
     assert_eq!(compact.steps, expanded.steps);
     assert_eq!(compact.initial_regs, expanded.initial_regs);
     assert_eq!(
@@ -121,10 +121,10 @@ fn windows_cut_at_each_kind_of_step_prove_and_chain() {
     let entry = KernelEntry::of(&program, &blob).expect("the kernel's entry");
     let run = trace_kernel(&blob, &witness(), 1_000_000)
         .expect("halts")
-        .side_note;
+        .run;
     let full = trace_kernel(&blob, &witness(), 1_000_000)
         .expect("halts")
-        .side_note
+        .run
         .expand();
     let steps = full.steps.len();
     assert_eq!(run.steps.len(), steps);
@@ -153,12 +153,10 @@ fn windows_cut_at_each_kind_of_step_prove_and_chain() {
         let mut over_full = SegmentCursor::new(&full);
         let mut proofs = Vec::new();
         for &(a, b) in &windows {
-            let window = over_run.side_note(a, b);
-            assert_same_window(&window, &over_full.side_note(a, b));
+            let window = over_run.window(a, b);
+            assert_same_window(&window, &over_full.window(a, b));
             assert_eq!(window.initial_regs, full.steps[a].regs_before);
-            proofs.push(proved(&program, || {
-                SegmentCursor::new(&run).side_note(a, b)
-            }));
+            proofs.push(proved(&program, || SegmentCursor::new(&run).window(a, b)));
         }
         let registers = verify_kernel_chain(proofs, &program, &entry).expect("the chain verifies");
         assert_eq!(&registers[9..13], &[0x11, 0x22, 0x33, 0x44]);

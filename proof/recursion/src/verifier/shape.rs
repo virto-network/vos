@@ -28,7 +28,7 @@ use stwo::core::pcs::PcsConfig;
 use vos_pvm_prover::boundary_binding::{BoundaryChipPositions, boundary_positions_in_mask};
 use vos_pvm_prover::format::{Format, Status};
 use vos_pvm_prover::framework_access::boundary_relation_challenges;
-use vos_pvm_prover::framework_access::{AllLookupElements, draw_all_lookup_elements};
+use vos_pvm_prover::framework_access::{Relations, draw_all_relations};
 use vos_pvm_prover::pcs::Commitment;
 use vos_pvm_prover::poseidon2::{P2Hash, PermKind, Poseidon2M31Channel};
 use vos_pvm_prover::proof::{MIN_PROOF_LOG_SIZE, check_format_security};
@@ -264,12 +264,12 @@ fn preprocessed_root(proof: &Proof) -> Option<P2Hash> {
 
 /// The relations a mask draws, in the channel's order, and the drawn
 /// elements: a recording channel's squeezes, each a relation's `z` and `α`.
-fn draw_order(component_mask: u32) -> (Vec<String>, AllLookupElements) {
+fn draw_order(component_mask: u32) -> (Vec<String>, Relations) {
     let records = Rc::new(RefCell::new(Vec::new()));
     let mut channel = Poseidon2M31Channel::recording(records.clone());
     channel.mix_u64(1);
-    let mut lookup = AllLookupElements::default();
-    draw_all_lookup_elements(&mut lookup, &mut channel, component_mask);
+    let mut lookup = Relations::default();
+    draw_all_relations(&mut lookup, &mut channel, component_mask);
     let challenges = lookup.relation_challenges();
     let names = records
         .borrow()

@@ -14,7 +14,7 @@ use stwo::core::fields::qm31::SecureField;
 use vos_pvm_compiler::leaf::{self, CHIPS, FINALIZE, Mask, RELATIONS};
 use vos_pvm_prover::chip_idx;
 use vos_pvm_prover::format::SEGMENT;
-use vos_pvm_prover::framework_access::{AllLookupElements, draw_all_lookup_elements};
+use vos_pvm_prover::framework_access::{Relations, draw_all_relations};
 use vos_pvm_prover::poseidon2::{P2Hash, PermKind, Poseidon2M31Channel};
 use vos_pvm_prover::recursion::sample_layout;
 use vos_pvm_recursion::compile::{self, Recording};
@@ -23,12 +23,12 @@ use vos_pvm_recursion::verifier::SegmentShape;
 use vos_pvm_recursion::{Context, NoValue};
 
 /// The relations `mask`'s chips draw, by name, in draw order.
-fn drawn(mask: u32) -> (Vec<String>, AllLookupElements) {
+fn drawn(mask: u32) -> (Vec<String>, Relations) {
     let records = Rc::new(RefCell::new(Vec::new()));
     let mut channel = Poseidon2M31Channel::recording(records.clone());
     channel.mix_u64(1);
-    let mut lookup = AllLookupElements::default();
-    draw_all_lookup_elements(&mut lookup, &mut channel, mask);
+    let mut lookup = Relations::default();
+    draw_all_relations(&mut lookup, &mut channel, mask);
     let challenges = lookup.relation_challenges();
     let names = records
         .borrow()

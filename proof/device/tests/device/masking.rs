@@ -24,7 +24,7 @@ use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::chips::{range_multiplicity, register_memory};
 use vos_pvm_prover::device::{DeviceShape, device_chip, device_chips_of_mask};
 use vos_pvm_prover::format::{ChannelKind, Format};
-use vos_pvm_prover::framework_access::AllLookupElements;
+use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::masked::{DeviceComponents, MaskedDeviceTrace};
 use vos_pvm_prover::poseidon2::P2MerkleChannel;
 use vos_pvm_recursion::masked::{Checks, MaskRng};
@@ -129,7 +129,7 @@ fn bump(trace: &mut MaskedDeviceTrace, position: usize, column: usize, row: isiz
 fn forced(
     seed: u64,
     tamper: impl FnOnce(&mut MaskedDeviceTrace),
-    blind: impl Fn(&AllLookupElements, &mut [FirstRowFraction]),
+    blind: impl Fn(&Relations, &mut [FirstRowFraction]),
     checked: bool,
 ) -> Result<Proof<P2>, vos_pvm_device::Error> {
     let checks = Checks {
@@ -195,7 +195,7 @@ fn an_unbalanced_relation_cancelled_by_the_blinding_is_refused() {
     let imbalance: SecureField = unbalanced.proof.claimed_sums.iter().copied().sum();
     assert!(!imbalance.is_zero());
     let cpu = position(device_chip::CPU);
-    let cancel = |_: &AllLookupElements, fractions: &mut [FirstRowFraction]| {
+    let cancel = |_: &Relations, fractions: &mut [FirstRowFraction]| {
         let cpu = &mut fractions[cpu];
         cpu.numerator -= imbalance * cpu.denominator;
     };

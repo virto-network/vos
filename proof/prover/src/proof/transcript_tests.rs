@@ -2,9 +2,7 @@
 
 use super::*;
 use crate::format::SEGMENT;
-use crate::framework_access::{
-    AllLookupElements, boundary_relation_challenges, draw_all_lookup_elements,
-};
+use crate::framework_access::{Relations, boundary_relation_challenges, draw_all_relations};
 use crate::poseidon2::Poseidon2M31Channel;
 use stwo::core::channel::Channel;
 use stwo::core::fields::m31::{BaseField, P};
@@ -28,8 +26,8 @@ fn challenges(
 ) -> [(SecureField, SecureField); 3] {
     let channel = &mut Poseidon2M31Channel::default();
     mix_boundary_states(channel, initial, final_state);
-    let mut lookups = AllLookupElements::default();
-    draw_all_lookup_elements(&mut lookups, channel, u32::MAX);
+    let mut lookups = Relations::default();
+    draw_all_relations(&mut lookups, channel, u32::MAX);
     boundary_relation_challenges(&lookups)
 }
 

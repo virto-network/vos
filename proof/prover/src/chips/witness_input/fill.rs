@@ -3,8 +3,8 @@
 use super::*;
 use crate::{
     counts::Counts,
-    framework::{BuiltInProverComponent, Fill},
-    side_note::SideNote,
+    framework::{ChipProver, Fill},
+    run::Run,
     trace::builder::{FinalizedTrace, TraceBuilder},
 };
 use stwo::prover::backend::simd::m31::LOG_N_LANES;
@@ -19,9 +19,9 @@ struct ByteRow {
 }
 
 /// Every witness-input call's bytes, call by call in step order.
-fn byte_rows(side_note: &SideNote) -> Vec<ByteRow> {
+fn byte_rows(run: &Run) -> Vec<ByteRow> {
     let mut rows = Vec::new();
-    for step in &side_note.steps {
+    for step in &run.steps {
         let Some(write) = &step.witness else {
             continue;
         };
@@ -39,12 +39,12 @@ fn byte_rows(side_note: &SideNote) -> Vec<ByteRow> {
     rows
 }
 
-impl BuiltInProverComponent for WitnessInputChip {
+impl ChipProver for WitnessInputChip {
     const FILL: Fill = Fill::Counting(fill);
 }
 
-fn fill(side_note: &SideNote, counts: &mut Counts, min_log_size: u32) -> FinalizedTrace {
-    let rows = byte_rows(side_note);
+fn fill(run: &Run, counts: &mut Counts, min_log_size: u32) -> FinalizedTrace {
+    let rows = byte_rows(run);
     let log_size = crate::trace::utils::ceil_log2_at_least_lanes(rows.len().max(1))
         .max(LOG_N_LANES)
         .max(min_log_size);

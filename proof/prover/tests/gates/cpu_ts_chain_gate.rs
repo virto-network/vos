@@ -26,7 +26,7 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::CpuChip;
 use vos_pvm_prover::core::step::NUM_REGS;
 use vos_pvm_prover::core::tracing::TracingPvm;
@@ -35,7 +35,7 @@ use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
 
 /// Two Add64 steps then Trap: timestamps 1, 2, 3 — a clean chained ts run.
-fn side_note() -> SideNote {
+fn run() -> Run {
     use vos_pvm_prover::core::step::PvmStep;
     let mut regs = [0u64; PVM_REGISTER_COUNT];
     regs[0] = 5;
@@ -62,24 +62,24 @@ fn side_note() -> SideNote {
     assert_eq!(tr.run(), vos_pvm::ExitReason::Panic);
     let steps: Vec<PvmStep> = tr.into_trace();
 
-    let mut sn = SideNote::new(steps, code, bitmask);
-    sn.closing_chip_active = true;
-    let first = &sn.steps[0];
-    let last = &sn.steps[sn.steps.len() - 1];
+    let mut run = Run::new(steps, code, bitmask);
+    run.closing_chip_active = true;
+    let first = &run.steps[0];
+    let last = &run.steps[run.steps.len() - 1];
     for i in 0..NUM_REGS {
-        sn.initial_regs[i] = first.regs_before[i];
-        sn.final_regs[i] = last.regs_after[i];
+        run.initial_regs[i] = first.regs_before[i];
+        run.final_regs[i] = last.regs_after[i];
     }
-    sn
+    run
 }
 
 #[test]
 fn forged_next_timestamp_is_rejected() {
     use vos_pvm_prover::chips::cpu::Column;
 
-    let sn = side_note();
+    let run = run();
     let chip = CpuChip;
-    let mut trace = traced(&chip, &sn);
+    let mut trace = traced(&chip, &run);
 
     let timestamp = Column::Timestamp.offset();
     let next_ts = Column::NextTimestamp.offset();

@@ -20,9 +20,9 @@ use stwo::prover::backend::simd::{
 };
 use stwo_constraint_framework::{EvalAtRow, FrameworkEval, PREPROCESSED_TRACE_IDX};
 
-use super::AllLookupElements;
-use crate::framework::BuiltInComponent;
-use crate::framework::eval::BuiltInComponentEval;
+use super::Relations;
+use crate::framework::Chip;
+use crate::framework::eval::ChipEval;
 use crate::trace::component::{ComponentTrace, InteractionTrace, evaluations};
 
 /// The columns a chip's constraints read, in the order they read them.
@@ -57,13 +57,13 @@ const PARTS: usize = 64;
 pub(crate) fn interaction_trace<C>(
     chip: &C,
     read: &ReadColumns<'_>,
-    drawn: &AllLookupElements,
+    drawn: &Relations,
 ) -> InteractionTrace
 where
-    C: BuiltInComponent + Sync,
-    C::LookupElements: Sync,
+    C: Chip + Sync,
+    C::Relations: Sync,
 {
-    let eval = BuiltInComponentEval::new(chip, read.log_size, drawn);
+    let eval = ChipEval::new(chip, read.log_size, drawn);
     let vectors = 1usize << (read.log_size - LOG_N_LANES);
     let mut sample = Batches::default();
     let read_of = eval.evaluate(RowsEval::new(read, 0, &mut sample)).next;

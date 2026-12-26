@@ -3,23 +3,23 @@
 use alloc::vec::Vec;
 
 use crate::core::step::{NUM_REGS, PvmStep, TraceStep};
-use crate::side_note::SideNote;
+use crate::run::Run;
 
 use super::window::{
     PendingWrite, SegmentMemory, apply_sparse_writes, apply_writes, build_segment, check_sorted,
     write_of_bytes, writes_of_step,
 };
 
-/// Streaming segment driver: yields [`segment_side_note`](super::segment_side_note)-identical
-/// `SideNote`s for windows visited in ascending step order, threading
+/// Streaming segment driver: yields [`window_of`](super::window_of)-identical
+/// `Run`s for windows visited in ascending step order, threading
 /// the entering memory image FORWARD across windows. Where
-/// `segment_side_note` re-replays the full write prefix per call (O(N²)
+/// `window_of` re-replays the full write prefix per call (O(N²)
 /// total replay over a chain — see its note), the cursor applies each
 /// write exactly once, so a full pass over a chain's windows costs O(N)
 /// replay work in the trace length.
 ///
 /// Equivalence: the segment assembly is `build_segment`, the same
-/// code `segment_side_note` runs; only the entering image's provenance
+/// code `window_of` runs; only the entering image's provenance
 /// differs. The threaded image equals the per-call replay because
 /// advancing to a window start `ts_lo` applies exactly the writes with
 /// `ts` in `[previous ts_lo, ts_lo)`, in timestamp order — the batches
@@ -31,7 +31,7 @@ use super::window::{
 ///
 /// Windows may be SKIPPED: requesting only a sparse subset (e.g. the
 /// allowlist-coverage probe set) advances the image across the gap
-/// without building the intervening `SideNote`s, so a sparse pass costs
+/// without building the intervening `Run`s, so a sparse pass costs
 /// the same O(N) replay plus only the requested windows' assembly.
 ///
 /// The register file is threaded forward alike: a window of a run of
@@ -42,7 +42,7 @@ use super::window::{
 /// Panics if a window starts before one already yielded (the image
 /// cannot rewind); use a fresh cursor for a second pass.
 pub struct SegmentCursor<'a, S: TraceStep = PvmStep> {
-    full: &'a SideNote<S>,
+    full: &'a Run<S>,
     /// The carried image: `full.initial_memory` with every write at
     /// `ts < applied_upto` applied.
     mem: SegmentMemory,
@@ -62,7 +62,7 @@ pub struct SegmentCursor<'a, S: TraceStep = PvmStep> {
 impl<'a, S: TraceStep> SegmentCursor<'a, S> {
     /// Start a pass over `full`'s windows from its initial memory. Panics
     /// if its precompile streams are not in timestamp order.
-    pub fn new(full: &'a SideNote<S>) -> Self {
+    pub fn new(full: &'a Run<S>) -> Self {
         check_sorted(full);
         let mem = full.sparse_initial_memory.as_ref().map_or_else(
             || SegmentMemory::Dense(full.initial_memory.clone()),
@@ -79,10 +79,10 @@ impl<'a, S: TraceStep> SegmentCursor<'a, S> {
         }
     }
 
-    /// The segment `SideNote` for `[a, b)` — byte-identical to
-    /// `segment_side_note(full, a, b)`. Panics on an invalid range or a
+    /// The segment `Run` for `[a, b)` — byte-identical to
+    /// `window_of(full, a, b)`. Panics on an invalid range or a
     /// window starting before one already yielded.
-    pub fn side_note(&mut self, a: usize, b: usize) -> SideNote {
+    pub fn window(&mut self, a: usize, b: usize) -> Run {
         assert!(
             a < b && b <= self.full.steps.len(),
             "invalid segment range [{a}, {b}) over {} steps",

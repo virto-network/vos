@@ -1,24 +1,24 @@
 //! The host verifier's verdict on a production proof does not depend on the
-//! side note's `closing_chip_active` flag.
+//! run's `closing_chip_active` flag.
 //!
 //! The flag tells the prover whether to fill the closing chip and add the
-//! register ledger's closing reads; the verifier reads only the side note's
+//! register ledger's closing reads; the verifier reads only the run's
 //! program and component set, mixes every proof's boundary states, and binds
 //! them to the boundary chips' claimed sums. So:
-//! - an honest proof verifies against a side note with the flag cleared;
+//! - an honest proof verifies against a run with the flag cleared;
 //! - an honest proof whose final registers are edited after proving is
 //!   refused: the transcript draws other relation elements, and the claimed
 //!   sums no longer match the shipped states;
 //! - a proof made with the flag cleared, whose closing chip carries no rows,
 //!   is refused under the production mask, its final registers edited or not,
-//!   against either side note.
+//!   against either run.
 
 use crate::common;
 
 use common::*;
 use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
-use vos_pvm_prover::{SideNote, active_components, prove, verify};
+use vos_pvm_prover::{Run, active_components, prove, verify};
 
 #[test]
 fn the_closing_flag_has_no_say_in_verification() {
@@ -28,10 +28,10 @@ fn the_closing_flag_has_no_say_in_verification() {
     let (code, bitmask) = three_reg_program(Opcode::Add64, 9, 1, 2);
     let steps = trace_until_opcode_zero(code.clone(), bitmask.clone(), regs);
 
-    let mut honest_note = SideNote::new(steps.clone(), code.clone(), bitmask.clone());
+    let mut honest_note = Run::new(steps.clone(), code.clone(), bitmask.clone());
     let honest = prove(&mut honest_note).expect("honest prove");
     assert!(honest_note.closing_chip_active);
-    let mut cleared_note = SideNote::new(steps, code, bitmask);
+    let mut cleared_note = Run::new(steps, code, bitmask);
     assert!(!cleared_note.closing_chip_active);
     verify(honest.clone(), &cleared_note).expect("an honest proof verifies under a cleared flag");
 

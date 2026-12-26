@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::prover::backend::simd::m31::LOG_N_LANES;
 
@@ -22,15 +22,15 @@ struct Row {
 /// `ts = 0` write, its accesses' rows by `(timestamp, is_write)`, one a
 /// `(word, timestamp, is_write)` whose lanes each take one byte tuple, and
 /// its closing read.
-fn rows(side_note: &SideNote) -> Vec<Row> {
-    let run = crate::chips::device_run(side_note);
-    let closing_ts = crate::chips::register_memory_closing::closing_ts_for(side_note);
+fn rows(run: &Run) -> Vec<Row> {
+    let device = crate::chips::device_run(run);
+    let closing_ts = crate::chips::register_memory_closing::closing_ts_for(run);
     let word_of = |address: u32| address & !(WORD_BYTES as u32 - 1);
-    let mut entries = crate::chips::memory::access_entries(side_note);
+    let mut entries = crate::chips::memory::access_entries(run);
     entries.sort_by_key(|entry| (word_of(entry.address), entry.timestamp, entry.is_write));
     let mut entries = entries.into_iter().peekable();
     let mut rows = Vec::new();
-    for word in &run.words {
+    for word in &device.words {
         let mut value = word.initial;
         let row = |timestamp, is_write, value, is_closing| Row {
             address: word.address,
@@ -64,10 +64,10 @@ fn rows(side_note: &SideNote) -> Vec<Row> {
     rows
 }
 
-impl BuiltInProverComponent for WordMemoryChip {
+impl ChipProver for WordMemoryChip {
     const FILL: Fill = Fill::Reading(fill);
 
-    fn generate_preprocessed_trace(&self, log_size: u32, _: &SideNote) -> FinalizedTrace {
+    fn fill_preprocessed(&self, log_size: u32, _: &Run) -> FinalizedTrace {
         let mut trace = TraceBuilder::<PreprocessedColumn>::new(log_size);
         let last = trace.num_rows() - 1;
         trace.fill_columns(last, true, PreprocessedColumn::IsLast);
@@ -75,8 +75,8 @@ impl BuiltInProverComponent for WordMemoryChip {
     }
 }
 
-fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
-    let rows = rows(side_note);
+fn fill(run: &Run, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+    let rows = rows(run);
     let n = rows.len();
     // At least one padding row, so the cyclic wrap to row 0 is a group
     // start and the gadget never fires across it.
@@ -85,11 +85,11 @@ fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
         .max(min_log_size);
     let mut trace = TraceBuilder::<Column>::new(log_size);
     let num_rows = trace.num_rows();
-    let run = crate::chips::device_run(side_note);
+    let device = crate::chips::device_run(run);
     // The region's permission, 1 readable only, 2 writable, as
     // DeviceWordMemoryChip proves it; 0 off every region, which the AIR
     // refuses.
-    let permission = |address: u32| match run.layout.region_of(address) {
+    let permission = |address: u32| match device.layout.region_of(address) {
         None => 0u8,
         Some(region) if crate::device::region::READABLE_ONLY[region] => 1,
         Some(_) => 2,

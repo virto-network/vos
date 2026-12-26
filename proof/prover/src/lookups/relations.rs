@@ -8,7 +8,7 @@ use crate::core::step::WORD_SIZE;
 /// to recompute the boundary chips' claimed sums in-circuit. The wrapped
 /// `LookupElements` field is private to this module, so this accessor lives here.
 pub fn boundary_relation_challenges(
-    elements: &super::AllLookupElements,
+    elements: &super::Relations,
 ) -> [(SecureField, SecureField); 3] {
     let reg: &RegisterMemoryLookupElements = elements.as_ref();
     let prog: &ProgramExecutionLookupElements = elements.as_ref();

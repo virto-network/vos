@@ -29,11 +29,11 @@ use vos_pvm_prover::chips::cpu::Column as Cpu;
 use vos_pvm_prover::chips::divrem::{self, Column as Div};
 use vos_pvm_prover::chips::mul::{self, Column as Mul};
 use vos_pvm_prover::counts::Counts;
-use vos_pvm_prover::framework_access::AllLookupElements;
-use vos_pvm_prover::harness::{MachineComponent, MachineProverComponent};
+use vos_pvm_prover::framework_access::Relations;
+use vos_pvm_prover::harness::{AnyChip, AnyChipProver};
 use vos_pvm_prover::pcs::ChannelRef;
 use vos_pvm_prover::trace::component::{ComponentTrace, Evaluations, InteractionTrace};
-use vos_pvm_prover::{AirColumn, SideNote};
+use vos_pvm_prover::{AirColumn, Run};
 
 // ── A chip whose trace the adversary rewrites ────────────────────────────
 
@@ -49,11 +49,11 @@ enum Patch {
 
 /// `inner`, with its main trace rewritten by `patch` after generation.
 struct Forged {
-    inner: &'static dyn MachineProverComponent,
+    inner: &'static dyn AnyChipProver,
     patch: Patch,
 }
 
-impl MachineComponent for Forged {
+impl AnyChip for Forged {
     fn max_constraint_log_degree_bound(&self, log_size: u32) -> u32 {
         self.inner.max_constraint_log_degree_bound(log_size)
     }
@@ -63,36 +63,32 @@ impl MachineComponent for Forged {
     fn preprocessed_trace_sizes(&self, log_size: u32) -> Vec<u32> {
         self.inner.preprocessed_trace_sizes(log_size)
     }
-    fn draw_lookup_elements(
-        &self,
-        lookup_elements: &mut AllLookupElements,
-        channel: ChannelRef<'_>,
-    ) {
-        self.inner.draw_lookup_elements(lookup_elements, channel)
+    fn draw_relations(&self, relations: &mut Relations, channel: ChannelRef<'_>) {
+        self.inner.draw_relations(relations, channel)
     }
     fn to_component<'a>(
         &'a self,
         tree_span_provider: &mut TraceLocationAllocator,
-        lookup_elements: &AllLookupElements,
+        relations: &Relations,
         log_size: u32,
         claimed_sum: SecureField,
     ) -> Box<dyn Component + 'a> {
         self.inner
-            .to_component(tree_span_provider, lookup_elements, log_size, claimed_sum)
+            .to_component(tree_span_provider, relations, log_size, claimed_sum)
     }
 }
 
-impl MachineProverComponent for Forged {
-    fn generate_preprocessed_trace(&self, log_size: u32, side_note: &SideNote) -> Evaluations {
-        self.inner.generate_preprocessed_trace(log_size, side_note)
+impl AnyChipProver for Forged {
+    fn generate_preprocessed_trace(&self, log_size: u32, run: &Run) -> Evaluations {
+        self.inner.generate_preprocessed_trace(log_size, run)
     }
     fn counting_trace(
         &self,
-        side_note: &SideNote,
+        run: &Run,
         counts: &mut Counts,
         min_log_size: u32,
     ) -> Option<ComponentTrace> {
-        let mut trace = self.inner.counting_trace(side_note, counts, min_log_size)?;
+        let mut trace = self.inner.counting_trace(run, counts, min_log_size)?;
         match &self.patch {
             Patch::Counting(patch) => patch(&mut trace, counts),
             Patch::Reading(_) => panic!("the chip counts"),
@@ -101,11 +97,11 @@ impl MachineProverComponent for Forged {
     }
     fn reading_trace(
         &self,
-        side_note: &SideNote,
+        run: &Run,
         counts: &Counts,
         min_log_size: u32,
     ) -> Option<ComponentTrace> {
-        let mut trace = self.inner.reading_trace(side_note, counts, min_log_size)?;
+        let mut trace = self.inner.reading_trace(run, counts, min_log_size)?;
         match &self.patch {
             Patch::Reading(patch) => patch(&mut trace),
             Patch::Counting(_) => panic!("the chip counts nothing"),
@@ -115,40 +111,40 @@ impl MachineProverComponent for Forged {
     fn generate_interaction_trace(
         &self,
         component_trace: &ComponentTrace,
-        lookup_elements: &AllLookupElements,
+        relations: &Relations,
     ) -> InteractionTrace {
         self.inner
-            .generate_interaction_trace(component_trace, lookup_elements)
+            .generate_interaction_trace(component_trace, relations)
     }
     fn to_component_prover<'a>(
         &'a self,
         tree_span_provider: &mut TraceLocationAllocator,
-        lookup_elements: &AllLookupElements,
+        relations: &Relations,
         log_size: u32,
         claimed_sum: SecureField,
     ) -> Box<dyn ComponentProver<SimdBackend> + 'a> {
         self.inner
-            .to_component_prover(tree_span_provider, lookup_elements, log_size, claimed_sum)
+            .to_component_prover(tree_span_provider, relations, log_size, claimed_sum)
     }
     #[cfg(feature = "debug-internals")]
     fn debug_assert_constraints(
         &self,
         component_trace: &ComponentTrace,
         interaction_trace: &Evaluations,
-        lookup_elements: &AllLookupElements,
+        relations: &Relations,
         claimed_sum: SecureField,
     ) {
         self.inner.debug_assert_constraints(
             component_trace,
             interaction_trace,
-            lookup_elements,
+            relations,
             claimed_sum,
         )
     }
 }
 
 /// The AIR's chips in their canonical order.
-fn real_chips() -> Vec<&'static dyn MachineProverComponent> {
+fn real_chips() -> Vec<&'static dyn AnyChipProver> {
     vos_pvm_prover::all_components().to_vec()
 }
 
@@ -165,8 +161,8 @@ fn prove_forged(
     bitmask: &[u8],
     forged: Vec<(usize, Patch)>,
 ) -> Result<(), String> {
-    let mut side_note = SideNote::new(steps, code.to_vec(), bitmask.to_vec());
-    vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
+    let mut run = Run::new(steps, code.to_vec(), bitmask.to_vec());
+    vos_pvm_prover::prepare_run(&mut run);
     let real = real_chips();
     let mut provers = real.clone();
     for (index, patch) in forged {
@@ -176,18 +172,17 @@ fn prove_forged(
         }));
         provers[index] = chip;
     }
-    let provers: &'static [&'static dyn MachineProverComponent] = Box::leak(provers.into());
+    let provers: &'static [&'static dyn AnyChipProver] = Box::leak(provers.into());
     let proved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        vos_pvm_prover::prove_with_explicit_components(&mut side_note, provers)
+        vos_pvm_prover::prove_with_explicit_components(&mut run, provers)
     }));
     let proof = match proved {
         Ok(Ok(proof)) => proof,
         Ok(Err(e)) => return Err(format!("prover refused: {e:?}")),
         Err(_) => return Err("prover panicked".into()),
     };
-    let verifiers: Vec<&dyn MachineComponent> =
-        real.iter().map(|c| *c as &dyn MachineComponent).collect();
-    vos_pvm_prover::verify_with_explicit_components(proof, &side_note, &verifiers, &real)
+    let verifiers: Vec<&dyn AnyChip> = real.iter().map(|c| *c as &dyn AnyChip).collect();
+    vos_pvm_prover::verify_with_explicit_components(proof, &run, &verifiers, &real)
         .map_err(|e| format!("verifier refused: {e:?}"))
 }
 

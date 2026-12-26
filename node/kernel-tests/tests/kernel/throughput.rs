@@ -67,9 +67,8 @@ fn prove(name: &str, chip: &str, attest: &Attest) -> Proved {
         )
         .expect("the kernel's program");
         let took = started.elapsed();
-        let (proof, stats) =
-            vos_pvm_recursion::tree::prove_final(&program, &entry, &trace.side_note)
-                .expect("the statement proves");
+        let (proof, stats) = vos_pvm_recursion::tree::prove_final(&program, &entry, &trace.run)
+            .expect("the statement proves");
         let id = program.id();
         (proof, rerun, took, stats, id)
     });

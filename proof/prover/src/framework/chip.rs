@@ -5,7 +5,7 @@ use stwo_constraint_framework::EvalAtRow;
 use crate::air_column::{AirColumn, PreprocessedAirColumn};
 use crate::trace::eval::TraceEval;
 
-use crate::lookups::ComponentLookupElements;
+use crate::lookups::ChipRelations;
 
 /// How a chip's fractions are finalized: in pairs, each pair one
 /// interaction column (the default), each fraction its own column, or of
@@ -57,7 +57,7 @@ impl Logup {
 /// lookup-element bag, and the constraint emitter.  Compiled both prover-
 /// and verifier-side; in a no_std verifier build this is the only chip
 /// trait that gets included.
-pub trait BuiltInComponent {
+pub trait Chip {
     /// The constraints are evaluated on a domain `2^bound` times the
     /// trace's; their quotient by the trace domain's vanishing polynomial,
     /// of degree about `(d − 1)·N` for a constraint of degree `d`, must fit
@@ -72,7 +72,7 @@ pub trait BuiltInComponent {
     type MainColumn: AirColumn;
     // A crate-private trait: no one outside implements a chip.
     #[allow(private_bounds)]
-    type LookupElements: ComponentLookupElements;
+    type Relations: ChipRelations;
 
     /// The chip's columns at a row, read from `eval`: every main column by
     /// default; a chip whose instance commits fewer reads the others as zero
@@ -90,11 +90,11 @@ pub trait BuiltInComponent {
         &self,
         eval: &mut E,
         trace_eval: TraceEval<Self::PreprocessedColumn, Self::MainColumn, E>,
-        lookup_elements: &Self::LookupElements,
+        relations: &Self::Relations,
     );
 }
 
 #[cfg(feature = "prover")]
 mod prover;
 #[cfg(feature = "prover")]
-pub use prover::{BuiltInProverComponent, Fill};
+pub use prover::{ChipProver, Fill};

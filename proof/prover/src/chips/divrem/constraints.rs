@@ -10,26 +10,26 @@ use crate::air_column::NoColumn;
 use crate::core::step::WORD_SIZE;
 use crate::trace::eval::TraceEval;
 use crate::{
-    framework::BuiltInComponent,
+    framework::Chip,
     lookups::{DivRemLookupElements, Range256LookupElements},
 };
 
-impl BuiltInComponent for DivRemChip {
+impl Chip for DivRemChip {
     /// Every degree-3+ constraint is lifted via helper columns, so the
     /// chip's actual algebraic degree is ≤ 2.
     const LOG_CONSTRAINT_DEGREE_BOUND: u32 = 1;
 
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = (DivRemLookupElements, Range256LookupElements);
+    type Relations = (DivRemLookupElements, Range256LookupElements);
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &(DivRemLookupElements, Range256LookupElements),
+        relations: &(DivRemLookupElements, Range256LookupElements),
     ) {
-        let (divrem_lookup, range256_lookup) = lookup_elements;
+        let (divrem_lookup, range256_lookup) = relations;
         let row = trace_eval.row();
 
         // ── Degree-flatten helpers ──

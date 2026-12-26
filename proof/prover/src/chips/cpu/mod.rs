@@ -3,7 +3,7 @@ use stwo_constraint_framework::EvalAtRow;
 use crate::air_column::NoColumn;
 use crate::trace::eval::TraceEval;
 
-use crate::framework::BuiltInComponent;
+use crate::framework::Chip;
 
 // Opcode classification + register-access derivation consume `vos_pvm`
 // types (`Opcode`, `InstructionCategory`) and `PvmStep` witnesses, all of
@@ -35,7 +35,7 @@ pub(crate) use reg_access::{static_destination, step_reg_accesses};
 #[derive(Clone, Copy)]
 pub struct CpuChip;
 
-impl BuiltInComponent for CpuChip {
+impl Chip for CpuChip {
     /// Bound 1 admits algebraic degree ≤ 3, which the paired logup
     /// constraints use (see `CONSTRAINTS.md`). The body constraints stay
     /// at degree ≤ 2: multi-flag selector chains and quadratic bodies are
@@ -45,7 +45,7 @@ impl BuiltInComponent for CpuChip {
 
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = constraints::Lookups;
+    type Relations = constraints::Lookups;
 
     fn add_constraints<E: EvalAtRow>(
         &self,

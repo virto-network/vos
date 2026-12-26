@@ -34,7 +34,7 @@ use crate::core::step::WORD_SIZE;
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::BuiltInComponent,
+    framework::Chip,
     lookups::{MultiplicationLookupElements, Range256LookupElements},
 };
 
@@ -144,21 +144,21 @@ pub struct Row<F> {
     pub sign_d_b: [F; 8],
 }
 
-impl BuiltInComponent for MulChip {
+impl Chip for MulChip {
     // Degree ≤ 3; the helpers above keep the body at degree ≤ 2.
     const LOG_CONSTRAINT_DEGREE_BOUND: u32 = 1;
 
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = (MultiplicationLookupElements, Range256LookupElements);
+    type Relations = (MultiplicationLookupElements, Range256LookupElements);
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &(MultiplicationLookupElements, Range256LookupElements),
+        relations: &(MultiplicationLookupElements, Range256LookupElements),
     ) {
-        let (lookup_elements, range256_lookup) = lookup_elements;
+        let (relations, range256_lookup) = relations;
         let row = trace_eval.row();
 
         // ── Degree-flatten helpers ──
@@ -454,7 +454,7 @@ impl BuiltInComponent for MulChip {
 
         for _ in 0..2 {
             eval.add_to_relation(RelationEntry::new(
-                lookup_elements,
+                relations,
                 (-is_real.clone()).into(),
                 &tuple,
             ));

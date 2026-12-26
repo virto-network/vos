@@ -2,14 +2,14 @@
 //! root a verifier holds commits.
 
 use super::*;
-use crate::side_note::SideNote;
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 impl ProgramMemoryChip {
-    /// The preprocessed columns at `log_size`, `side_note` the program's
-    /// (`BuiltInProverComponent::generate_preprocessed_trace`).
-    pub(super) fn preprocessed_trace(&self, log_size: u32, side_note: &SideNote) -> FinalizedTrace {
-        let log_size = chip_log_size(side_note.code.len()).max(log_size);
+    /// The preprocessed columns at `log_size`, `run` the program's
+    /// (`ChipProver::fill_preprocessed`).
+    pub(super) fn preprocessed_trace(&self, log_size: u32, run: &Run) -> FinalizedTrace {
+        let log_size = chip_log_size(run.code.len()).max(log_size);
         let mut trace = TraceBuilder::<PreprocessedColumn>::new(log_size);
         let num_rows = trace.num_rows();
 
@@ -20,11 +20,10 @@ impl ProgramMemoryChip {
             // (pc, 0, 0, 0, 0, 0, 0); consumers never demand them.
             trace.fill_columns_bytes(row, &pc.to_le_bytes(), PreprocessedColumn::Pc);
 
-            let bbs = (row < side_note.code.len())
-                && side_note.bitmask.get(row).copied().unwrap_or(0) == 1;
+            let bbs = (row < run.code.len()) && run.bitmask.get(row).copied().unwrap_or(0) == 1;
             if bbs {
                 trace.fill_columns(row, true, PreprocessedColumn::IsInstruction);
-                let d = decode_at(&side_note.code, &side_note.bitmask, row);
+                let d = decode_at(&run.code, &run.bitmask, row);
                 trace.fill_columns(row, d.opcode, PreprocessedColumn::Opcode);
                 trace.fill_columns(row, d.skip_len, PreprocessedColumn::SkipLen);
                 trace.fill_columns(row, d.ra, PreprocessedColumn::RegA);
@@ -59,8 +58,8 @@ impl ProgramMemoryChip {
 
 /// The least log size whose rows hold the table: a smaller one cannot pin
 /// it.
-pub(crate) fn table_log_size(side_note: &SideNote) -> u32 {
-    chip_log_size(side_note.code.len())
+pub(crate) fn table_log_size(run: &Run) -> u32 {
+    chip_log_size(run.code.len())
 }
 
 /// Compute the chip's log_size: at least LOG_N_LANES, large enough to hold

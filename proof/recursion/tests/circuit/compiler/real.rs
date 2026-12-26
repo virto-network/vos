@@ -13,11 +13,11 @@ struct Real {
 
 fn real(proof: &Proof) -> Real {
     let oods = reconstruct_oods_for_recursion(proof);
-    let relations = oods.lookup_elements.relation_challenges();
+    let relations = oods.relations.relation_challenges();
     let recordings: Vec<Recording> = oods
         .comps
         .iter()
-        .map(|&(chip, log_size, _)| Recording::chip(chip, log_size, &oods.lookup_elements))
+        .map(|&(chip, log_size, _)| Recording::chip(chip, log_size, &oods.relations))
         .collect();
     let compiled = compile::compile(&recordings, &compile::relations_of(&relations));
     let points = oods
@@ -74,7 +74,7 @@ fn check_real(proof: &Proof) {
 
     for (c, (recording, point)) in recordings.iter().zip(points).enumerate() {
         let (chip, ..) = oods.comps[c];
-        let drive = drive_at(chip, recording.log_size, &oods.lookup_elements);
+        let drive = drive_at(chip, recording.log_size, &oods.relations);
         let alone = compile::compile(
             std::slice::from_ref(recording),
             &compile::relations_of(relations),

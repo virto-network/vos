@@ -368,7 +368,7 @@ pub fn full_shape_proof() -> &'static vos_pvm_prover::Proof {
         let started = std::time::Instant::now();
         let proof = vos_pvm_prover_testkit::every_chip::prove_every_chip(
             || {
-                vos_pvm_prover::SideNote::new(steps.clone(), code.clone(), bitmask.clone())
+                vos_pvm_prover::Run::new(steps.clone(), code.clone(), bitmask.clone())
                     .with_memory(memory.clone())
             },
             &vos_pvm_prover::format::SEGMENT,

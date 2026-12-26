@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::prover::backend::simd::m31::LOG_N_LANES;
 
@@ -16,16 +16,16 @@ pub struct RegEntry {
     pub is_write: bool,
 }
 
-impl BuiltInProverComponent for RegisterMemoryChip {
+impl ChipProver for RegisterMemoryChip {
     const FILL: Fill = Fill::Reading(fill);
 }
 
 /// Build the (reg, ts)-sorted list of register-memory ledger entries that
-/// `generate_main_trace_immut_min` fills, one per row; the gates build it too.
-pub fn build_entries_from_side_note(side_note: &crate::side_note::SideNote) -> Vec<RegEntry> {
+/// `fill` writes, one per row; the gates build it too.
+pub fn build_entries(run: &crate::run::Run) -> Vec<RegEntry> {
     let mut entries: Vec<RegEntry> = Vec::new();
 
-    for (i, &val) in side_note.initial_regs.iter().enumerate() {
+    for (i, &val) in run.initial_regs.iter().enumerate() {
         entries.push(RegEntry {
             reg_addr: i as u8,
             value: val,
@@ -34,7 +34,7 @@ pub fn build_entries_from_side_note(side_note: &crate::side_note::SideNote) -> V
         });
     }
 
-    for step in &side_note.steps {
+    for step in &run.steps {
         let acc = crate::chips::cpu::step_reg_accesses(step);
         if let Some((reg_idx, val)) = acc.val_b_read {
             entries.push(RegEntry {
@@ -89,7 +89,7 @@ pub fn build_entries_from_side_note(side_note: &crate::side_note::SideNote) -> V
     // emissions to consume them; read-consistency in this chip then
     // forces each row's value to equal the previous ledger row's
     // value (= the actual last write/initial value of that register),
-    // pinning `side_note.final_regs` to the trace's true final state.
+    // pinning `run.final_regs` to the trace's true final state.
     //
     // No-op for empty traces (no steps ⇒ no closing chip producers
     // ⇒ no consumers needed) and for chip-isolated harnesses that
@@ -98,9 +98,9 @@ pub fn build_entries_from_side_note(side_note: &crate::side_note::SideNote) -> V
     // cancel"). Otherwise `closing_ts > step.timestamp` for every real
     // step, so the synthetic entries sort strictly after every real
     // access and the prev_value chain works.
-    if side_note.closing_chip_active && !side_note.steps.is_empty() {
-        let closing_ts = crate::chips::register_memory_closing::closing_ts_for(side_note);
-        for (i, &val) in side_note.final_regs.iter().enumerate() {
+    if run.closing_chip_active && !run.steps.is_empty() {
+        let closing_ts = crate::chips::register_memory_closing::closing_ts_for(run);
+        for (i, &val) in run.final_regs.iter().enumerate() {
             entries.push(RegEntry {
                 reg_addr: i as u8,
                 value: val,
@@ -114,9 +114,9 @@ pub fn build_entries_from_side_note(side_note: &crate::side_note::SideNote) -> V
     entries
 }
 
-fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn fill(run: &Run, _: &Counts, min_log_size: u32) -> FinalizedTrace {
     // The (reg, ts)-sorted single-entry ledger.
-    let entries = build_entries_from_side_note(side_note);
+    let entries = build_entries(run);
 
     if entries.is_empty() {
         let log_size = LOG_N_LANES.max(min_log_size);

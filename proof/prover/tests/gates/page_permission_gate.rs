@@ -13,7 +13,7 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::{Interpreter, Memory, PERM_NONE, PERM_RO, PERM_RW};
 use vos_pvm::{ExitReason, PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::MemoryPageChip;
 use vos_pvm_prover::chips::memory_page::Column as Page;
 use vos_pvm_prover::core::tracing::TracingPvm;
@@ -82,19 +82,19 @@ fn layout(readable: bool) -> MemoryLayout {
 }
 
 /// The run on a machine with A's page writable, its trace with `layout`.
-fn writable_run(layout: MemoryLayout) -> SideNote {
+fn writable_run(layout: MemoryLayout) -> Run {
     let (pvm, code, bitmask, memory) = machine(PERM_RW);
     let mut tracer = TracingPvm::new(pvm);
     assert_eq!(tracer.run(), ExitReason::Panic);
-    SideNote::new(tracer.into_trace(), code, bitmask)
+    Run::new(tracer.into_trace(), code, bitmask)
         .with_memory(memory)
         .with_memory_layout(layout)
 }
 
-fn refused(mut side_note: SideNote) -> bool {
-    match vos_pvm_prover::prove(&mut side_note) {
+fn refused(mut run: Run) -> bool {
+    match vos_pvm_prover::prove(&mut run) {
         Err(_) => true,
-        Ok(proof) => vos_pvm_prover::verify(proof, &side_note).is_err(),
+        Ok(proof) => vos_pvm_prover::verify(proof, &run).is_err(),
     }
 }
 
@@ -115,14 +115,14 @@ fn a_store_to_a_read_only_page_is_refused() {
             "SOUNDNESS GAP: the run on a writable page proved (readable: {readable})"
         );
     }
-    let mut side_note = writable_run(MemoryLayout::writable());
-    let proof = vos_pvm_prover::prove(&mut side_note).expect("proving failed");
-    vos_pvm_prover::verify(proof, &side_note).expect("verification failed");
+    let mut run = writable_run(MemoryLayout::writable());
+    let proof = vos_pvm_prover::prove(&mut run).expect("proving failed");
+    vos_pvm_prover::verify(proof, &run).expect("verification failed");
     let regions = |layout: MemoryLayout| -> Vec<Vec<BaseField>> {
-        let mut side_note = writable_run(layout);
-        vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
-        side_note.ingest_memory_pages();
-        traced(&MemoryPageChip, &side_note)
+        let mut run = writable_run(layout);
+        vos_pvm_prover::prepare_run(&mut run);
+        run.ingest_memory_pages();
+        traced(&MemoryPageChip, &run)
             .preprocessed_trace
             .iter()
             .map(|column| column.as_slice().to_vec())
@@ -165,11 +165,11 @@ fn a_read_of_a_read_only_page_proves() {
     assert_eq!(tracer.run(), ExitReason::Panic);
     let steps = tracer.into_trace();
     assert_eq!(steps[0].regs_after[2], u64::from(V));
-    let mut side_note = SideNote::new(steps, code, bitmask)
+    let mut run = Run::new(steps, code, bitmask)
         .with_memory(memory)
         .with_memory_layout(layout(true));
-    let proof = vos_pvm_prover::prove(&mut side_note).expect("proving failed");
-    vos_pvm_prover::verify(proof, &side_note).expect("verification failed");
+    let proof = vos_pvm_prover::prove(&mut run).expect("proving failed");
+    vos_pvm_prover::verify(proof, &run).expect("verification failed");
 }
 
 fn get(trace: &ComponentTrace, offset: usize, row: usize) -> BaseField {
@@ -181,10 +181,10 @@ fn get(trace: &ComponentTrace, offset: usize, row: usize) -> BaseField {
 /// the bits standing for it.
 #[test]
 fn a_page_lies_in_the_region_it_claims() {
-    let mut side_note = writable_run(layout(true));
-    vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
-    side_note.ingest_memory_pages();
-    let mut trace = traced(&MemoryPageChip, &side_note);
+    let mut run = writable_run(layout(true));
+    vos_pvm_prover::prepare_run(&mut run);
+    run.ingest_memory_pages();
+    let mut trace = traced(&MemoryPageChip, &run);
     assert_chip(&MemoryPageChip, &trace);
     if !in_child!("a_page_lies_in_the_region_it_claims") {
         return;
@@ -258,11 +258,11 @@ fn a_load_from_an_unmapped_page_is_refused() {
     );
     let mut tracer = TracingPvm::new(pvm);
     assert_eq!(tracer.run(), ExitReason::Panic);
-    let side_note = SideNote::new(tracer.into_trace(), code, bitmask)
+    let run = Run::new(tracer.into_trace(), code, bitmask)
         .with_memory(memory)
         .with_memory_layout(layout(false));
     assert!(
-        refused(side_note),
+        refused(run),
         "SOUNDNESS GAP: a load from an unmapped page proved"
     );
 }
@@ -301,13 +301,13 @@ fn a_blake2b_write_to_a_read_only_page_is_refused() {
             page(h_page + 1, 1 << 20),
         ],
     };
-    let side_note = tracer
-        .into_side_note()
+    let run = tracer
+        .into_run()
         .with_initial_regs(registers)
         .with_memory(memory.clone())
         .with_memory_layout(read_only_h);
     assert!(
-        refused(side_note),
+        refused(run),
         "SOUNDNESS GAP: a BLAKE2b write to a read-only page proved"
     );
 }
@@ -316,7 +316,7 @@ fn a_blake2b_write_to_a_read_only_page_is_refused() {
 
 /// A trap on a sparse memory holding one page at A, the image a kernel's
 /// run starts from.
-fn sparse_run() -> SideNote {
+fn sparse_run() -> Run {
     let code = vec![Opcode::Trap as u8];
     let bitmask = vec![1];
     let mut memory = Memory::sparse(1u64 << 32);
@@ -332,7 +332,7 @@ fn sparse_run() -> SideNote {
     );
     let mut tracer = TracingPvm::new(pvm);
     assert_eq!(tracer.run(), ExitReason::Panic);
-    SideNote::new(tracer.into_trace(), code, bitmask).with_sparse_memory(image)
+    Run::new(tracer.into_trace(), code, bitmask).with_sparse_memory(image)
 }
 
 /// A sparse image without its program's layout is neither proven nor
@@ -346,11 +346,11 @@ fn a_sparse_image_without_its_layout_is_refused() {
         vos_pvm_prover::prove(&mut bare),
         Err(vos_pvm_prover::SegmentError::NoMemoryLayout)
     ));
-    let mut side_note = sparse_run().with_memory_layout(MemoryLayout::writable());
-    let proof = vos_pvm_prover::prove(&mut side_note).expect("proving failed");
-    vos_pvm_prover::prepare_side_note_for_verification(&mut bare);
+    let mut run = sparse_run().with_memory_layout(MemoryLayout::writable());
+    let proof = vos_pvm_prover::prove(&mut run).expect("proving failed");
+    vos_pvm_prover::prepare_run(&mut bare);
     assert!(vos_pvm_prover::verify(proof.clone(), &bare).is_err());
-    vos_pvm_prover::verify(proof, &side_note).expect("verification failed");
+    vos_pvm_prover::verify(proof, &run).expect("verification failed");
 }
 
 /// Regions are disjoint, or a page in two could select the permissive one.

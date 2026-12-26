@@ -20,10 +20,7 @@ pub(super) struct Operands {
 /// The row's instruction, its operands and its result.
 pub(super) fn operands(out: &mut Sinks, s: Step) -> Operands {
     let Sinks {
-        trace,
-        side_note,
-        counts,
-        ..
+        trace, run, counts, ..
     } = out;
     let Step { row, step, flags } = s;
     trace.fill_columns(row, step.timestamp, Column::Timestamp);
@@ -32,11 +29,7 @@ pub(super) fn operands(out: &mut Sinks, s: Step) -> Operands {
     // Commit the exact encoded byte, not the semantic enum: invalid
     // bytes must not alias canonical Trap in the public program
     // commitment.
-    let encoded_opcode = side_note
-        .code
-        .get(step.pc as usize)
-        .copied()
-        .unwrap_or_default();
+    let encoded_opcode = run.code.get(step.pc as usize).copied().unwrap_or_default();
     trace.fill_columns(row, encoded_opcode, Column::Opcode);
     trace.fill_columns(row, step.skip_len as u8, Column::SkipLen);
     // 8-byte immediate witness for the ProgramMemory lookup.

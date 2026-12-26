@@ -4,7 +4,7 @@ use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::BitwiseAndByteLookupElements,
 };
 
@@ -37,24 +37,24 @@ pub struct Fixed<F> {
     pub and_result: F,
 }
 
-impl BuiltInComponent for BitwiseAndByteChip {
+impl Chip for BitwiseAndByteChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = BitwiseAndByteLookupElements;
+    type Relations = BitwiseAndByteLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
-        lookup_elements: &BitwiseAndByteLookupElements,
+        relations: &BitwiseAndByteLookupElements,
     ) {
         let row = trace_eval.row();
         let fixed = trace_eval.fixed();
 
         // Consumer/receiver side: negative multiplicity.
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-row.multiplicity.clone()).into(),
             &[fixed.a.clone(), fixed.b.clone(), fixed.and_result.clone()],
         ));

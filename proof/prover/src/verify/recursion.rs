@@ -13,7 +13,7 @@ use stwo::core::{
 };
 
 use super::Proof;
-use crate::lookups::AllLookupElements;
+use crate::lookups::Relations;
 use crate::pcs::PcsStack;
 use crate::trace::eval::{INTERACTION_TRACE_IDX, ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX};
 
@@ -39,7 +39,7 @@ pub struct OodsReconstruction {
     /// Per-active-component OODS mask, sliced from the proof's `sampled_values`.
     pub component_masks: alloc::vec::Vec<ComponentOodsMask>,
     /// The relation elements drawn from the replayed transcript.
-    pub lookup_elements: AllLookupElements,
+    pub relations: Relations,
     pub random_coeff: SecureField,
     pub denom_inverse: SecureField,
     pub oods_x_doubled: SecureField,
@@ -52,7 +52,7 @@ pub struct OodsReconstruction {
 /// Replay a real segment proof's verifier transcript to the OODS point
 /// and return everything the verifier-AIR needs to re-evaluate the inner
 /// composition in-AIR (the per-component masks sliced from `sampled_values`, the
-/// drawn `lookup_elements`/`random_coeff`/`oods_point`-derived scalars, the
+/// drawn `relations`/`random_coeff`/`oods_point`-derived scalars, the
 /// per-component `claimed_sum`/`log_size`) plus the proof's own composition value.
 ///
 /// This is the read-only reconstruction the recursion harness drives its
@@ -95,7 +95,7 @@ fn reconstruct_oods_on<MC: PcsStack>(proof: &Proof) -> OodsReconstruction {
     let components = &ctx.components;
     let log_sizes = &ctx.log_sizes;
     let verifier_components = &ctx.verifier_components;
-    let lookup_elements = ctx.lookup_elements.clone();
+    let relations = ctx.relations.clone();
     let active_indices = &ctx.active_indices;
 
     // ── stwo verifier head: random_coeff, composition commit, oods_point ────
@@ -173,7 +173,7 @@ fn reconstruct_oods_on<MC: PcsStack>(proof: &Proof) -> OodsReconstruction {
     OodsReconstruction {
         comps,
         component_masks,
-        lookup_elements,
+        relations,
         random_coeff,
         denom_inverse,
         oods_x_doubled,
@@ -185,10 +185,10 @@ fn reconstruct_oods_on<MC: PcsStack>(proof: &Proof) -> OodsReconstruction {
 /// The verifier-side state the recursion seams build through the transcript
 /// prefix ([`super::transcript_prefix`]).
 struct RecursionVerifyContext {
-    components: alloc::vec::Vec<&'static dyn crate::framework::MachineComponent>,
+    components: alloc::vec::Vec<&'static dyn crate::framework::AnyChip>,
     active_indices: alloc::vec::Vec<usize>,
     log_sizes: TreeVec<alloc::vec::Vec<u32>>,
-    lookup_elements: AllLookupElements,
+    relations: Relations,
     verifier_components: alloc::vec::Vec<alloc::boxed::Box<dyn Component>>,
 }
 
@@ -218,16 +218,15 @@ fn recursion_verify_prefix<MC: PcsStack>(
     );
 
     // Select components by the PROOF's component_mask: a canonical proof
-    // forces every chip (padding inactive ones), so a side note's natural
+    // forces every chip (padding inactive ones), so a run's natural
     // active set would not match the proof's trace layout.
     let active_indices: alloc::vec::Vec<usize> = (0..crate::chip_idx::COUNT)
         .filter(|&i| proof.component_mask & (1 << i) != 0)
         .collect();
-    let components: alloc::vec::Vec<&'static dyn crate::framework::MachineComponent> =
-        active_indices
-            .iter()
-            .map(|&i| crate::BASE_COMPONENTS[i] as &dyn crate::framework::MachineComponent)
-            .collect();
+    let components: alloc::vec::Vec<&'static dyn crate::framework::AnyChip> = active_indices
+        .iter()
+        .map(|&i| crate::BASE_COMPONENTS[i] as &dyn crate::framework::AnyChip)
+        .collect();
     let log_sizes = super::committed_log_sizes(&components, &proof.log_sizes);
     let prefix = super::transcript_prefix::<MC>(
         proof,
@@ -244,7 +243,7 @@ fn recursion_verify_prefix<MC: PcsStack>(
         components,
         active_indices,
         log_sizes,
-        lookup_elements: prefix.lookup_elements,
+        relations: prefix.relations,
         verifier_components: prefix.verifier_components,
     }
 }
@@ -345,7 +344,7 @@ pub struct RecursionData {
     /// The relation elements drawn after the boundary-state mix (the `z`/`alpha`
     /// the boundary-binding + OODS-embed consumers combine over) — the same set
     /// [`reconstruct_oods_for_recursion`] returns.
-    pub lookup_elements: AllLookupElements,
+    pub relations: Relations,
     /// The FRI first-layer domain log size (= composition tree height).
     pub lifting_log_size: u32,
     /// `lifting_log_size - log_blowup_factor` (the OODS vanishing-domain log size).
@@ -418,7 +417,7 @@ pub fn extract_recursion_data(proof: &Proof) -> RecursionData {
         &recorder,
         channel,
         commitment_scheme,
-        ctx.lookup_elements,
+        ctx.relations,
     )
 }
 
@@ -426,7 +425,7 @@ pub fn extract_recursion_data(proof: &Proof) -> RecursionData {
 /// Poseidon2-M31 channel: Stwo's verifier head and `verify_values` over
 /// `components`, on `channel` (recording into `recorder`) and
 /// `commitment_scheme`, which have run the AIR's own prefix through the
-/// interaction tree's root. `lookup_elements` are the relation elements
+/// interaction tree's root. `relations` are the relation elements
 /// that prefix drew, a segment's; another AIR's take the default.
 ///
 /// Panics if the proof does not verify.
@@ -436,7 +435,7 @@ pub fn replay_stark(
     recorder: &alloc::rc::Rc<core::cell::RefCell<alloc::vec::Vec<crate::poseidon2::PermRecord>>>,
     channel: &mut crate::poseidon2::Poseidon2M31Channel,
     commitment_scheme: &mut CommitmentSchemeVerifier<crate::poseidon2::P2MerkleChannel>,
-    lookup_elements: AllLookupElements,
+    relations: Relations,
 ) -> RecursionData {
     use core::iter::zip;
     use stwo::core::air::Components;
@@ -628,7 +627,7 @@ pub fn replay_stark(
         query_positions,
         preprocessed_query_positions,
         first_layer_evals,
-        lookup_elements,
+        relations,
         lifting_log_size,
         max_log_degree_bound,
         tree_heights: commitment_scheme.trees.iter().map(|t| t.height).collect(),
@@ -698,14 +697,14 @@ pub fn sample_layout(
         .filter(|&i| component_mask & (1 << i) != 0)
         .collect();
     assert_eq!(active.len(), log_sizes.len(), "one log size a component");
-    let components: alloc::vec::Vec<&'static dyn crate::framework::MachineComponent> = active
+    let components: alloc::vec::Vec<&'static dyn crate::framework::AnyChip> = active
         .iter()
-        .map(|&i| crate::BASE_COMPONENTS[i] as &dyn crate::framework::MachineComponent)
+        .map(|&i| crate::BASE_COMPONENTS[i] as &dyn crate::framework::AnyChip)
         .collect();
-    let mut lookup = AllLookupElements::default();
+    let mut lookup = Relations::default();
     let mut channel = crate::poseidon2::Poseidon2M31Channel::default();
     for component in &components {
-        component.draw_lookup_elements(
+        component.draw_relations(
             &mut lookup,
             crate::pcs::FsChannel::as_ref_channel(&mut channel),
         );

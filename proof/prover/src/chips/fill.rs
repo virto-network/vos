@@ -4,13 +4,12 @@
 /// division, comparison and the bitwise operations).
 pub(super) const MIN_ARITHMETIC_LOG_SIZE: u32 = 5;
 
-/// The device run a device chip's trace is generated from.
+/// The records of a device run, which a device chip fills its trace from.
 ///
 /// # Panics
-/// On a side note of no device run: the device chips are in no node shape.
-pub(crate) fn device_run(side_note: &crate::side_note::SideNote) -> &crate::device::DeviceRun {
-    side_note
-        .device
+/// On any other run: the device chips are in no node shape.
+pub(crate) fn device_run(run: &crate::run::Run) -> &crate::device::DeviceRun {
+    run.device
         .as_deref()
         .expect("a device chip's trace needs the device run")
 }

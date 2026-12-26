@@ -18,7 +18,7 @@ use vos_pvm_prover::device::{WORD_BYTES, device_chip, device_chips_of_mask};
 use vos_pvm_prover::format::Format;
 use vos_pvm_prover::masked::MaskedDeviceTrace;
 use vos_pvm_prover::poseidon2::P2MerkleChannel;
-use vos_pvm_prover::side_note::SideNote;
+use vos_pvm_prover::run::Run;
 use vos_pvm_recursion::masked::{Checks, MaskRng};
 use vos_pvm_wrap_verifier::Error;
 
@@ -112,10 +112,10 @@ fn mixed() -> Vec<u8> {
 }
 
 /// [`mixed`]'s run.
-fn mixed_run() -> SideNote {
+fn mixed_run() -> Run {
     vos_pvm_prover::kernel::trace_kernel(&mixed(), &[], 10_000)
         .expect("halts")
-        .side_note
+        .run
         .expand()
 }
 
@@ -130,10 +130,10 @@ fn mixed_program(format: &Format) -> Program {
 /// byte tuple it puts, its register and every
 /// step that reads the register until the halt clears it, so the CPU's
 /// rows hold and only the memory ledger's read is wrong.
-fn forged_load(k: usize) -> SideNote {
-    let mut side_note = mixed_run();
+fn forged_load(k: usize) -> Run {
+    let mut run = mixed_run();
     let (_, address) = LOADS[k];
-    let at = side_note
+    let at = run
         .steps
         .iter()
         .position(|step| {
@@ -142,36 +142,32 @@ fn forged_load(k: usize) -> SideNote {
                 .is_some_and(|read| read.address == address && step.reg_write.is_some())
         })
         .expect("the load's step");
-    let register = side_note.steps[at].reg_write.expect("its register");
-    let read = side_note.steps[at].mem_read.as_mut().expect("its read");
+    let register = run.steps[at].reg_write.expect("its register");
+    let read = run.steps[at].mem_read.as_mut().expect("its read");
     read.value ^= 1;
-    let forged = side_note.steps[at].regs_after[register] ^ 1;
-    side_note.steps[at].regs_after[register] = forged;
-    for step in &mut side_note.steps[at + 1..] {
+    let forged = run.steps[at].regs_after[register] ^ 1;
+    run.steps[at].regs_after[register] = forged;
+    for step in &mut run.steps[at + 1..] {
         step.regs_before[register] = forged;
         if step.reg_write == Some(register) {
             break;
         }
         step.regs_after[register] = forged;
     }
-    side_note
+    run
 }
 
 /// A forged run whose trace breaks a constraint under `format`: the honest
 /// prover refuses it, and its proof forced past the prover's check is
 /// refused by the verifier.
-fn refused_as_a_broken_constraint(
-    format: &Format,
-    program: &Program,
-    side_note: impl Fn() -> SideNote,
-) {
-    let error = prove_device::<P2>(format, program, &mut side_note(), MaskRng::Seeded(7))
+fn refused_as_a_broken_constraint(format: &Format, program: &Program, run: impl Fn() -> Run) {
+    let error = prove_device::<P2>(format, program, &mut run(), MaskRng::Seeded(7))
         .expect_err("the prover refuses");
     assert!(
         matches!(error, vos_pvm_device::Error::Unsatisfied),
         "{error:?}"
     );
-    let proof = forced(format, program, &mut side_note(), |_| {});
+    let proof = forced(format, program, &mut run(), |_| {});
     let outcome = verify_device::<P2>(format, program, &proof);
     assert!(
         matches!(
@@ -182,18 +178,18 @@ fn refused_as_a_broken_constraint(
     );
 }
 
-/// `side_note`'s run proved under `program` with the prover's check of the
+/// `run` proved under `program` with the prover's check of the
 /// constraints off, its trace through `tamper` first.
 fn forced(
     format: &Format,
     program: &Program,
-    side_note: &mut SideNote,
+    run: &mut Run,
     tamper: impl FnOnce(&mut MaskedDeviceTrace),
 ) -> crate::support::Proof<P2> {
     prove_device_forced::<P2>(
         format,
         program,
-        side_note,
+        run,
         MaskRng::Seeded(7),
         tamper,
         |_, _| {},
@@ -497,7 +493,7 @@ fn an_untouched_byte_of_a_touched_word_is_bound() {
             memory.init_copy(AREA + 46, &[1]);
         })
         .expect("halts")
-        .side_note
+        .run
         .expand()
     };
     assert!(

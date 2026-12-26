@@ -1,12 +1,13 @@
+mod any_chip;
+mod chip;
 pub(crate) mod eval;
-mod traits;
 
-pub(crate) use traits::builtin::{BuiltInComponent, Logup};
-// `MachineComponent` is re-exported through `crate::harness` for the
+pub(crate) use chip::{Chip, Logup};
+// `AnyChip` is re-exported through `crate::harness` for the
 // chip-isolated prove API.
-pub use traits::erased::MachineComponent;
+pub use any_chip::AnyChip;
 
 #[cfg(feature = "prover")]
-pub(crate) use traits::builtin::{BuiltInProverComponent, Fill};
+pub use any_chip::AnyChipProver;
 #[cfg(feature = "prover")]
-pub use traits::erased::MachineProverComponent;
+pub(crate) use chip::{ChipProver, Fill};

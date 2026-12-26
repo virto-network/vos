@@ -435,8 +435,8 @@ fn the_window_proves_and_verifies_over_its_shape() {
     eprintln!(
         "window: {} steps, {} compressions, witness input {} B, kernel {} B, chips {:#x} ({} of \
          {}) ({:.1}s)",
-        trace.side_note.steps.len(),
-        trace.side_note.blake2b_calls.len(),
+        trace.run.steps.len(),
+        trace.run.blake2b_calls.len(),
         attest.witness_input.len(),
         blob.len(),
         shape.components,
@@ -452,7 +452,7 @@ fn the_window_proves_and_verifies_over_its_shape() {
     }
 
     let started = Instant::now();
-    let segments = prove_kernel(&trace.side_note, shape, CUT, &SEGMENT).expect("proves");
+    let segments = prove_kernel(&trace.run, shape, CUT, &SEGMENT).expect("proves");
     eprintln!(
         "proved {} segments in {:.1}s",
         segments.len(),
@@ -536,16 +536,13 @@ fn the_windows_leaves_and_folds_prove_and_verify() {
         &program.id().to_bytes()[..8]
     );
     let class = &program.shape.classes[CUT];
-    let bounds = segment_bounds_budgeted(
-        &trace.side_note,
-        1 << class.log_steps,
-        usize::from(class.pages),
-    );
+    let bounds =
+        segment_bounds_budgeted(&trace.run, 1 << class.log_steps, usize::from(class.pages));
     assert!(bounds.len() >= 2, "{bounds:?}");
     let fold = vos_pvm_recursion::fold::FoldCircuit::new();
     let (word, elapsed, _) = common::measured(|| fold.hash());
     eprintln!("the fold circuit's hash in {:.1}s", elapsed.as_secs_f64());
-    let mut cursor = SegmentCursor::new(&trace.side_note);
+    let mut cursor = SegmentCursor::new(&trace.run);
     let mut leaves = Vec::new();
     let mut slowest = std::time::Duration::ZERO;
     for (position, &bound) in bounds.iter().enumerate() {
@@ -791,11 +788,11 @@ fn proved_window() -> (Statement, Vec<u8>, [u8; 32], [u8; 32]) {
     drop((live, cut));
     let (blob, record) = cut::kernel_of("window", &attest);
     let trace = traced(&attest, &blob);
-    let steps = trace.side_note.steps.len();
+    let steps = trace.run.steps.len();
     eprintln!(
         "the window: {steps} steps, {} compressions, witness input {} B; the path: {} \
          compressions (+1 for S_w), {path_bytes} B",
-        trace.side_note.blake2b_calls.len(),
+        trace.run.blake2b_calls.len(),
         attest.witness_input.len(),
         path_compressions - 1.0,
     );

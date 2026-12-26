@@ -21,10 +21,7 @@ pub(super) struct Compare {
 /// equality flags.
 pub(super) fn compare(out: &mut Sinks, s: Step, ops: &Operands) -> Compare {
     let Sinks {
-        trace,
-        side_note,
-        counts,
-        ..
+        trace, run, counts, ..
     } = out;
     let Step { row, flags, .. } = s;
     let Operands {
@@ -111,7 +108,7 @@ pub(super) fn compare(out: &mut Sinks, s: Step, ops: &Operands) -> Compare {
     // Signed lt: if signs differ, negative is smaller. If same, use unsigned compare.
     // On a compare's or a branch's row alone, as the unsigned flag is,
     // under the per-program CPU's fill.
-    let cmp_lt_s_flag: u8 = if side_note.cpu_rows_local && !(flags.is_compare || flags.is_branch) {
+    let cmp_lt_s_flag: u8 = if run.cpu_rows_local && !(flags.is_compare || flags.is_branch) {
         0
     } else if sign_bit_b != sign_bit_d {
         sign_bit_b // b is negative (sign=1) → b < d

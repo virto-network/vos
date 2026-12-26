@@ -24,7 +24,7 @@
 //! # fn example(blob: &[u8], arguments: &[u8], shape: &KernelShape) {
 //! // `gas` bounds the run.
 //! let trace = trace_kernel(blob, arguments, 1_000_000_000).expect("a halting run");
-//! let segments = prove_kernel(&trace.side_note, shape, 0, &SEGMENT).expect("proofs");
+//! let segments = prove_kernel(&trace.run, shape, 0, &SEGMENT).expect("proofs");
 //! # }
 //! ```
 //!
@@ -63,11 +63,12 @@
 //! The prover half, behind `prover`:
 //! - [`kernel`]: a kernel's run traced from the loader's layout, its steps
 //!   compact, each window expanded on its own.
-//! - [`side_note`]: a run's whole trace, the chips' inputs.
+//! - [`run`]: what a chip fills its trace from: a run's steps, program and
+//!   memory; and [`counts`], what the chips ask of one another as they fill.
 //! - [`prove_kernel`], [`prove_shaped`], [`prove`], [`prove_format`]: a
 //!   kernel's run over its shape, a segment over one class, and a segment
 //!   over the chips its steps select (the tests' and the gates').
-//! - [`verify`]: the verifier with the side note, [`standalone`]'s checks at
+//! - [`verify`]: the verifier with the run, [`standalone`]'s checks at
 //!   the root it commits again.
 //! - `recursion`: the seams the recursion's in-AIR verifier reads a segment
 //!   proof through, hidden.
@@ -145,7 +146,7 @@ pub mod page_merkle;
 #[cfg(feature = "prover")]
 pub mod counts;
 #[cfg(feature = "prover")]
-pub mod side_note;
+pub mod run;
 
 #[cfg(feature = "prover")]
 pub mod kernel;
@@ -192,18 +193,15 @@ pub use prove::{
 pub use prove::prove_with_explicit_components;
 #[doc(hidden)]
 #[cfg(feature = "prover")]
-pub use prove::{
-    ProveProfile, install_thread_pool, on_prover_pool, prepare_side_note_for_verification,
-    prove_profiled,
-};
+pub use prove::{ProveProfile, install_thread_pool, on_prover_pool, prepare_run, prove_profiled};
 #[cfg(feature = "debug-internals")]
 pub use prove::{debug_assert_constraints_explicit, prove_chip_isolated_format};
 #[cfg(feature = "prover")]
-pub use side_note::SideNote;
+pub use run::Run;
 pub use stwo::core::fri::FriConfig;
 pub use stwo::core::pcs::PcsConfig;
-// ── Verify (prover-side, with the SideNote): the stable surface ───────
-// The side-note-free verifier is `standalone::verify_standalone`, no_std,
+// ── Verify (prover-side, with the Run): the stable surface ───────
+// The verifier without the run is `standalone::verify_standalone`, no_std,
 // with no prover dependency.
 #[cfg(feature = "prover")]
 pub use verify::{DEFAULT_MAX_LOG_SIZE, verify};
@@ -231,16 +229,16 @@ pub mod recursion {
 /// `prove_with_explicit_components` / `verify_with_explicit_components`.
 /// Intended only for chip-isolated tests; production code should use
 /// `prove` / `verify`.  Callers build their own
-/// `&[&dyn MachineProverComponent]` slice from the chip structs in
+/// `&[&dyn AnyChipProver]` slice from the chip structs in
 /// `crate::chips`. A test seam (`chip-isolated`).
 #[cfg(any(test, feature = "chip-isolated"))]
 pub mod harness {
-    pub use crate::framework::{MachineComponent, MachineProverComponent};
+    pub use crate::framework::{AnyChip, AnyChipProver};
 
     /// Every chip, in proving order: what a gate checks a forged trace
     /// against when its refusal is a lookup's, not one chip's constraint.
     #[cfg(feature = "debug-internals")]
-    pub fn base_components() -> &'static [&'static dyn MachineProverComponent] {
+    pub fn base_components() -> &'static [&'static dyn AnyChipProver] {
         crate::BASE_COMPONENTS
     }
 }

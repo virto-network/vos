@@ -1,10 +1,9 @@
 //! The chip's trace generation, the prover's half.
 
 use super::*;
-use crate::counts::Counts;
-use crate::counts::MulEntry;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::counts::{Counts, MulEntry};
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 /// The Range256 values a row emits, as a multiset.
@@ -19,11 +18,11 @@ pub fn range_checked_bytes(e: &MulEntry) -> impl Iterator<Item = u8> + '_ {
         .chain(e.mul_corr_carry)
 }
 
-impl BuiltInProverComponent for MulChip {
+impl ChipProver for MulChip {
     const FILL: Fill = Fill::Reading(fill);
 }
 
-fn fill(_: &SideNote, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn fill(_: &Run, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
     let entries = &counts.mul_entries;
     let log_size = crate::trace::utils::ceil_log2_at_least_lanes(entries.len())
         .max(super::super::MIN_ARITHMETIC_LOG_SIZE)

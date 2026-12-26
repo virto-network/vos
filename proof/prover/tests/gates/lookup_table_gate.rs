@@ -11,16 +11,16 @@
 use std::collections::BTreeSet;
 
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::{
     BitcountChip, BitwiseAndByteChip, BitwiseLookupChip, ByteToBitsChip, PopcountChip,
     PowerOfTwoChip, RangeMultiplicity256,
 };
 use vos_pvm_prover::counts::Counts;
-use vos_pvm_prover::harness::MachineProverComponent;
+use vos_pvm_prover::harness::AnyChipProver;
 
 /// One addition, then a trap: every table at its own size.
-fn side_note() -> SideNote {
+fn run() -> Run {
     use vos_pvm::instruction::Opcode;
     let code = vec![Opcode::Add64 as u8, 0x10, 2, Opcode::Trap as u8];
     let bitmask = vec![1, 0, 0, 1];
@@ -34,15 +34,15 @@ fn side_note() -> SideNote {
     );
     let mut tracer = vos_pvm_prover::core::tracing::TracingPvm::new(pvm);
     let _ = tracer.run();
-    let mut side_note = tracer.into_side_note();
-    vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
-    side_note
+    let mut run = tracer.into_run();
+    vos_pvm_prover::prepare_run(&mut run);
+    run
 }
 
 /// `chip`'s preprocessed rows, each its columns' values in column order.
-fn table<C: MachineProverComponent>(chip: &C) -> Vec<Vec<u32>> {
-    let side_note = side_note();
-    let trace = chip.trace(&side_note, &mut Counts::of(&side_note));
+fn table<C: AnyChipProver>(chip: &C) -> Vec<Vec<u32>> {
+    let run = run();
+    let trace = chip.trace(&run, &mut Counts::of(&run));
     let columns = &trace.preprocessed_trace;
     assert!(!columns.is_empty(), "a table has preprocessed columns");
     (0..columns[0].as_slice().len())

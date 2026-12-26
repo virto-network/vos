@@ -34,7 +34,7 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::pcs::{CommitmentSchemeVerifier, PcsConfig, TreeVec};
 use vos_pvm_prover::format::LEAF_FOLD_LOG_SIZES;
 use vos_pvm_prover::format::mix_statement_header;
-use vos_pvm_prover::framework_access::{AllLookupElements, air_layout};
+use vos_pvm_prover::framework_access::{Relations, air_layout};
 use vos_pvm_prover::poseidon2::{P2MerkleChannel, Poseidon2M31Channel};
 use vos_pvm_prover::proof::{check_format_security, check_interaction_pow};
 use vos_pvm_prover::recursion::{RecursionData, SampleLayout, sample_layout_of};
@@ -216,7 +216,7 @@ pub fn recursion_data(
         &recorder,
         channel,
         scheme,
-        AllLookupElements::default(),
+        Relations::default(),
     ))
 }
 

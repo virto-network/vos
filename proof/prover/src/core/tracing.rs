@@ -482,25 +482,25 @@ impl TracingPvm {
     ///
     /// This is an analysis-level escape hatch: the returned steps do not carry
     /// the precompile records. Proof-building callers should use
-    /// [`Self::into_side_note`].
+    /// [`Self::into_run`].
     pub fn into_trace(self) -> Vec<PvmStep> {
         let regs = self.initial_regs();
         expand_steps(&self.steps, regs)
     }
 
-    /// Consume this trace into its run's side note as recorded: the compact
+    /// Consume this trace into its run as recorded: the compact
     /// steps, the register file entering them in `initial_regs`, every
     /// precompile record and the interpreter's program. What a run's windows
     /// are cut from ([`crate::segment::SegmentCursor`]), each expanded to full
     /// steps on its own, so the whole run is never held in both forms;
-    /// [`crate::SideNote::expand`] expands it whole. Attach the saved
-    /// entering image as [`Self::into_side_note`]'s caller does.
-    pub fn into_run(self) -> crate::SideNote<CompactStep> {
+    /// [`crate::Run::expand`] expands it whole. Attach the saved
+    /// entering image as [`Self::into_run`]'s caller does.
+    pub fn into_compact_run(self) -> crate::Run<CompactStep> {
         let regs = self.initial_regs();
         let code = self.pvm.code.to_vec();
         let bitmask = self.pvm.bitmask.to_vec();
         let jump_table = self.pvm.jump_table.to_vec();
-        let mut run = crate::SideNote::new(self.steps, code, bitmask)
+        let mut run = crate::Run::new(self.steps, code, bitmask)
             .with_jump_table(jump_table)
             .with_initial_regs(regs);
         run.blake2b_calls = self.blake2b_records;
@@ -509,24 +509,24 @@ impl TracingPvm {
         run
     }
 
-    /// Consume this trace into a proof [`crate::SideNote`], preserving every
+    /// Consume this trace into a proof [`crate::Run`], preserving every
     /// recorded precompile boundary.
     ///
     /// Program bytes, instruction starts and jump table come from the
     /// interpreter itself, so a caller cannot accidentally pair the recorded
     /// steps with a different static program view. Initial memory remains
     /// explicit because the interpreter contains the post-execution image;
-    /// attach the saved entering image with `SideNote::with_memory`.
-    pub fn into_side_note(self) -> crate::SideNote {
+    /// attach the saved entering image with `Run::with_memory`.
+    pub fn into_run(self) -> crate::Run {
         let code = self.pvm.code.to_vec();
         let bitmask = self.pvm.bitmask.to_vec();
         let jump_table = self.pvm.jump_table.to_vec();
         let steps = self.trace();
-        let mut side_note = crate::SideNote::new(steps, code, bitmask).with_jump_table(jump_table);
-        side_note.blake2b_calls = self.blake2b_records;
-        side_note.blake2b_mem_ops = self.blake2b_mem_ops;
-        side_note.poseidon2_ops = self.poseidon2_ops;
-        side_note
+        let mut run = crate::Run::new(steps, code, bitmask).with_jump_table(jump_table);
+        run.blake2b_calls = self.blake2b_records;
+        run.blake2b_mem_ops = self.blake2b_mem_ops;
+        run.poseidon2_ops = self.poseidon2_ops;
+        run
     }
 
     /// Return recorded blake2b calls for the precompile chip.

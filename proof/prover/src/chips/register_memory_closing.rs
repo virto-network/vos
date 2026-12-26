@@ -7,19 +7,19 @@ use crate::air_column::{Columns, NoColumn};
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::RegisterMemoryLookupElements,
 };
 
 /// RegisterMemoryClosingChip: produces 13 register-memory logup entries
-/// for the **final** register state at `ts = closing_ts_for(side_note)`
+/// for the **final** register state at `ts = closing_ts_for(run)`
 /// (one past the last real step). Mirrors `RegisterMemoryBoundaryChip`
 /// at the other end of the trace.
 ///
 /// Why it exists: it pins the trace's final register state inside the
 /// constraint system. The chip produces (reg, final_val_column,
 /// closing_ts) into the register-memory relation; the augmented ledger
-/// (`build_entries_from_side_note` appends 13 synthetic closing reads —
+/// (`build_entries` appends 13 synthetic closing reads —
 /// see `chips/register_memory.rs`) consumes the same tuples AND forces
 /// `value == prev_value` via the read-consistency constraint, where
 /// `prev_value` is the previous ledger row for that register (= the
@@ -54,10 +54,10 @@ pub struct RegisterMemoryClosingChip;
 pub struct Row<F> {
     /// Register index 0..NUM_REGS-1.
     pub reg_addr: F,
-    /// Final u64 value as 8 LE bytes — `side_note.final_regs[reg]`.
+    /// Final u64 value as 8 LE bytes — `run.final_regs[reg]`.
     pub reg_val: [F; 8],
     /// Closing timestamp as 8 LE bytes (same on every real row).
-    /// One past `side_note.steps.last().unwrap().timestamp` so the
+    /// One past `run.steps.last().unwrap().timestamp` so the
     /// synthetic closing-read entry sorts after every real access
     /// for the same register.
     pub ts: [F; 8],
@@ -65,17 +65,17 @@ pub struct Row<F> {
     pub is_real: F,
 }
 
-impl BuiltInComponent for RegisterMemoryClosingChip {
+impl Chip for RegisterMemoryClosingChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = RegisterMemoryLookupElements;
+    type Relations = RegisterMemoryLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &RegisterMemoryLookupElements,
+        relations: &RegisterMemoryLookupElements,
     ) {
         let row = trace_eval.row();
 
@@ -104,7 +104,7 @@ impl BuiltInComponent for RegisterMemoryClosingChip {
         // ledger then forces *that* to equal the prev_value =
         // actual last value of the register in the trace.
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             row.is_real.clone().into(),
             &tuple,
         ));

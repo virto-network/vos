@@ -9,12 +9,12 @@ use stwo::prover::poly::twiddles::TwiddleTree;
 use stwo::prover::{CommitmentSchemeProver, poly::circle::PolyOps};
 
 use crate::pcs::PcsStack;
-use crate::side_note::SideNote;
+use crate::run::Run;
 
 /// The twiddles a commitment scheme over `components` at `log_sizes`
 /// takes: to their largest constraint-degree bound, blown up.
 pub(crate) fn twiddles_for(
-    components: &[&dyn crate::framework::MachineProverComponent],
+    components: &[&dyn crate::framework::AnyChipProver],
     log_sizes: &[u32],
     config: &PcsConfig,
 ) -> TwiddleTree<SimdBackend> {
@@ -28,11 +28,11 @@ pub(crate) fn twiddles_for(
 }
 
 /// The root of the preprocessed trace of `components` at `log_sizes` for
-/// the program `side_note` holds. It does not depend on the channel the
+/// the program `run` holds. It does not depend on the channel the
 /// commitment is mixed into.
 pub(crate) fn preprocessed_root<MC: PcsStack>(
-    side_note: &SideNote,
-    components: &[&dyn crate::framework::MachineProverComponent],
+    run: &Run,
+    components: &[&dyn crate::framework::AnyChipProver],
     log_sizes: &[u32],
     config: PcsConfig,
 ) -> <MC::H as MerkleHasherLifted>::Hash
@@ -44,7 +44,7 @@ where
     let columns = components
         .iter()
         .zip(log_sizes)
-        .map(|(chip, &log_size)| chip.generate_preprocessed_trace(log_size, side_note));
+        .map(|(chip, &log_size)| chip.generate_preprocessed_trace(log_size, run));
     super::commit_tree(&mut scheme, &mut MC::C::default(), columns);
     scheme.roots()[0]
 }

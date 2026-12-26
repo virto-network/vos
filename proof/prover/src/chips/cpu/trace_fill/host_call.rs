@@ -17,7 +17,7 @@ pub(super) fn host_call(out: &mut Sinks, s: Step, ops: &Operands) -> HostCall {
     let Sinks {
         trace,
         range_bytes,
-        side_note,
+        run,
         counts,
         ..
     } = out;
@@ -74,7 +74,7 @@ pub(super) fn host_call(out: &mut Sinks, s: Step, ops: &Operands) -> HostCall {
     // Under the per-program CPU's fill, the pointer slots on a precompile
     // call's row alone, which reads them, and the counter and flag slots
     // on a BLAKE2b call's.
-    let local = side_note.cpu_rows_local;
+    let local = run.cpu_rows_local;
     let pointers = is_blake_ecall || is_p2_ecall || is_witness;
     let slot = |on: bool, register: usize| {
         if on || !local {

@@ -18,7 +18,7 @@ use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::BuiltInComponent,
+    framework::Chip,
     lookups::{
         BitwiseAndByteLookupElements, Blake2bCallLookupElements, MemoryAccessLookupElements,
         Range256LookupElements,
@@ -48,7 +48,7 @@ use compression::{Core, Schedule, add_compression_core};
 #[derive(Clone, Copy)]
 pub struct Blake2bChip;
 
-impl BuiltInComponent for Blake2bChip {
+impl Chip for Blake2bChip {
     // The carries' bounds, `is_real · c · (c-1) · (c-2)` and its kin, are
     // flattened to degree 2 by helper columns (`compression::constraints`'s
     // `carry_bounds`), within the bound CpuChip uses.
@@ -56,7 +56,7 @@ impl BuiltInComponent for Blake2bChip {
 
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = (
+    type Relations = (
         Range256LookupElements,
         BitwiseAndByteLookupElements,
         MemoryAccessLookupElements,
@@ -67,14 +67,14 @@ impl BuiltInComponent for Blake2bChip {
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
-        lookup_elements: &(
+        relations: &(
             Range256LookupElements,
             BitwiseAndByteLookupElements,
             MemoryAccessLookupElements,
             Blake2bCallLookupElements,
         ),
     ) {
-        let (range256_lookup, bitwise_lookup, mem_lookup, blake2b_call_lookup) = lookup_elements;
+        let (range256_lookup, bitwise_lookup, mem_lookup, blake2b_call_lookup) = relations;
         let one = E::F::one();
         let row = trace_eval.row();
         let next = trace_eval.next_row();

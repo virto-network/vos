@@ -1,6 +1,6 @@
 //! The relations the chips meet on: what a chip draws and reads of them
-//! ([`ComponentLookupElements`]), the ones a proof has drawn
-//! ([`AllLookupElements`]) and the interaction trace they give a chip
+//! ([`ChipRelations`]), the ones a proof has drawn
+//! ([`Relations`]) and the interaction trace they give a chip
 //! (`fractions`).
 
 use alloc::{string::String, sync::Arc, vec, vec::Vec};
@@ -101,11 +101,11 @@ single_relations![
 
 /// The drawn relations, in the order the channel drew them: the leaf
 /// circuits, so a kernel's program id, are compiled over
-/// [`AllLookupElements::relation_challenges`]'s order.
+/// [`Relations::relation_challenges`]'s order.
 #[derive(Default, Debug, Clone)]
-pub struct AllLookupElements(Vec<Arc<dyn AnyRelation>>);
+pub struct Relations(Vec<Arc<dyn AnyRelation>>);
 
-impl AllLookupElements {
+impl Relations {
     fn find<R: SingleRelation>(&self) -> Option<&R> {
         self.0.iter().find_map(|relation| {
             let relation: &dyn Any = &**relation;
@@ -122,7 +122,7 @@ impl AllLookupElements {
     }
 }
 
-impl<R: SingleRelation> AsRef<R> for AllLookupElements {
+impl<R: SingleRelation> AsRef<R> for Relations {
     /// The relation of type `R`, which a chip must have drawn.
     fn as_ref(&self) -> &R {
         self.find()
@@ -161,49 +161,49 @@ impl RelationChallenges {
 }
 
 /// The relations a chip enters: one, or a tuple of them.
-pub(crate) trait ComponentLookupElements {
+pub(crate) trait ChipRelations {
     /// Fixed challenges, for what does not depend on them.
     fn dummy() -> Self;
 
     /// The chip's relations among the drawn ones.
-    fn get(lookup_elements: &AllLookupElements) -> Self;
+    fn get(relations: &Relations) -> Self;
 
     /// Draws, in the order the chip names them, those not drawn yet.
-    fn draw(lookup_elements: &mut AllLookupElements, channel: &mut impl Channel);
+    fn draw(relations: &mut Relations, channel: &mut impl Channel);
 }
 
-impl<R: SingleRelation> ComponentLookupElements for R {
+impl<R: SingleRelation> ChipRelations for R {
     fn dummy() -> Self {
         R::undrawn()
     }
 
-    fn get(lookup_elements: &AllLookupElements) -> Self {
-        let relation: &R = lookup_elements.as_ref();
+    fn get(relations: &Relations) -> Self {
+        let relation: &R = relations.as_ref();
         relation.clone()
     }
 
-    fn draw(lookup_elements: &mut AllLookupElements, channel: &mut impl Channel) {
-        if lookup_elements.find::<R>().is_none() {
-            lookup_elements.0.push(Arc::new(R::drawn(channel)));
+    fn draw(relations: &mut Relations, channel: &mut impl Channel) {
+        if relations.find::<R>().is_none() {
+            relations.0.push(Arc::new(R::drawn(channel)));
         }
     }
 }
 
 macro_rules! relation_tuples {
     ($(($($relation:ident),*))*) => {
-        $(impl<$($relation: ComponentLookupElements),*> ComponentLookupElements
+        $(impl<$($relation: ChipRelations),*> ChipRelations
             for ($($relation,)*)
         {
             fn dummy() -> Self {
                 ($($relation::dummy(),)*)
             }
 
-            fn get(lookup_elements: &AllLookupElements) -> Self {
-                ($($relation::get(lookup_elements),)*)
+            fn get(relations: &Relations) -> Self {
+                ($($relation::get(relations),)*)
             }
 
-            fn draw(lookup_elements: &mut AllLookupElements, channel: &mut impl Channel) {
-                $($relation::draw(lookup_elements, channel);)*
+            fn draw(relations: &mut Relations, channel: &mut impl Channel) {
+                $($relation::draw(relations, channel);)*
             }
         })*
     };

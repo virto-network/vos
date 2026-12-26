@@ -21,7 +21,7 @@ use vos_pvm::interpreter::{Interpreter, PERM_NONE};
 pub use vos_pvm::interpreter::{Memory, PERM_RO, PERM_RW};
 use vos_pvm::precompile::WitnessRead;
 
-use crate::SideNote;
+use crate::Run;
 use crate::core::step::CompactStep;
 use crate::core::tracing::TracingPvm;
 use crate::sparse_memory::SparseMemoryImage;
@@ -29,10 +29,10 @@ use crate::sparse_memory::SparseMemoryImage;
 /// A kernel's run, traced: what a proof of it starts from and proves, and
 /// what it ended with.
 pub struct KernelTrace {
-    /// The trace as the tracer records it ([`TracingPvm::into_run`]), its
+    /// The trace as the tracer records it ([`TracingPvm::into_compact_run`]), its
     /// precompile calls and its initial memory: what the segments are cut
-    /// from, each expanded on its own; [`SideNote::expand`] expands it whole.
-    pub side_note: SideNote<CompactStep>,
+    /// from, each expanded on its own; [`Run::expand`] expands it whole.
+    pub run: Run<CompactStep>,
     /// The initial memory, whose page-tree root is the kernel's image root.
     pub image: SparseMemoryImage,
     /// Its output, by the halt convention: φ7's address, φ8's length.
@@ -155,25 +155,19 @@ fn load(
 /// program's one encoding ([`KernelTraceError::NotCanonical`]), or if any
 /// of its control transfers lands on no basic block start
 /// ([`KernelTraceError::Transfer`]).
-pub fn kernel_side_note(blob: &[u8]) -> Result<SideNote, KernelTraceError> {
+pub fn empty_run(blob: &[u8]) -> Result<Run, KernelTraceError> {
     let (machine, image, permissions) = load(blob, &[], 0, |_| {})?;
     if vos_pvm_program::parse_canonical_standard_program(blob).is_none() {
         return Err(KernelTraceError::NotCanonical);
     }
-    let side_note = TracingPvm::new(machine)
-        .into_side_note()
+    let run = TracingPvm::new(machine)
+        .into_run()
         .with_sparse_memory(image)
         .with_memory_layout(permissions);
-    if vos_pvm::interpreter::bad_transfer(
-        &side_note.code,
-        &side_note.bitmask,
-        &side_note.jump_table,
-    )
-    .is_some()
-    {
+    if vos_pvm::interpreter::bad_transfer(&run.code, &run.bitmask, &run.jump_table).is_some() {
         return Err(KernelTraceError::Transfer);
     }
-    Ok(side_note)
+    Ok(run)
 }
 
 /// Run kernel `blob` with `gas` on `input`, its witness input, as the
@@ -253,22 +247,22 @@ pub fn trace_program(
     )
 }
 
-/// [`trace_kernel`] run to whatever exit it reaches, a trap included: its
-/// side note and how it stopped, what a forged trace of a run that does not
+/// [`trace_kernel`] run to whatever exit it reaches, a trap included:
+/// the run and how it stopped, what a forged trace of a run that does not
 /// halt starts from. The tests' dev edge alone (`seeded-masks`).
 #[cfg(feature = "seeded-masks")]
 pub fn trace_kernel_to_exit(
     blob: &[u8],
     input: &[u8],
     gas: u64,
-) -> Result<(SideNote, ExitReason), KernelTraceError> {
+) -> Result<(Run, ExitReason), KernelTraceError> {
     let (mut tracer, image, permissions) = start(blob, &[], Some(input), gas, |_| {})?;
     let exit = tracer.run_with_precompiles();
-    let side_note = tracer
-        .into_side_note()
+    let run = tracer
+        .into_run()
         .with_sparse_memory(image)
         .with_memory_layout(permissions);
-    Ok((side_note, exit))
+    Ok((run, exit))
 }
 
 /// `blob` loaded on `arguments` with `gas`, `forge` applied, its tracer at
@@ -343,12 +337,12 @@ fn trace(
         bytes.copy_from_slice(&word.to_le_bytes());
     }
     let reads = core::mem::take(&mut tracer.witness_reads);
-    let side_note = tracer
-        .into_run()
+    let run = tracer
+        .into_compact_run()
         .with_sparse_memory(image.clone())
         .with_memory_layout(permissions);
     Ok(KernelTrace {
-        side_note,
+        run,
         image,
         output,
         io_hash,
@@ -360,7 +354,7 @@ fn trace(
 mod tests {
     use vos_pvm_compiler::assembler::{Assembler, Reg};
 
-    use super::{KernelTraceError, kernel_side_note, trace_kernel, trace_program};
+    use super::{KernelTraceError, empty_run, trace_kernel, trace_program};
 
     /// `asm`'s program with jump table `table`.
     fn with_table(asm: &Assembler, table: &[u32]) -> Vec<u8> {
@@ -379,10 +373,10 @@ mod tests {
         asm.load_imm(Reg::T0, 2).jump_ind(Reg::T0, 0);
         let halt = vos_pvm::PVM_HALT_ADDR as u32;
         assert_eq!(
-            kernel_side_note(&with_table(&asm, &[halt])).err(),
+            empty_run(&with_table(&asm, &[halt])).err(),
             Some(KernelTraceError::Transfer)
         );
-        assert!(kernel_side_note(&with_table(&asm, &[0])).is_ok());
+        assert!(empty_run(&with_table(&asm, &[0])).is_ok());
     }
 
     /// A branch to an instruction inside a block is refused; with a
@@ -404,10 +398,10 @@ mod tests {
             asm.build()
         };
         assert_eq!(
-            kernel_side_note(&blob(false)).err(),
+            empty_run(&blob(false)).err(),
             Some(KernelTraceError::Transfer)
         );
-        assert!(kernel_side_note(&blob(true)).is_ok());
+        assert!(empty_run(&blob(true)).is_ok());
     }
 
     /// A program that halts with φ7 `address` and φ8 `len`.
@@ -490,7 +484,7 @@ mod tests {
         asm.set_stack_pages(1);
         asm.load_imm(Reg::T0, 2).jump_ind(Reg::T0, 0);
         let canonical = with_table(&asm, &[0]);
-        assert!(kernel_side_note(&canonical).is_ok());
+        assert!(empty_run(&canonical).is_ok());
         // The compact code follows the header, the data (none) and its
         // four-byte length: `E(1) ⌢ E_1(1) ⌢ ...`; widen the table to 2.
         let at = vos_pvm_program::StandardHeader::LEN + 4;
@@ -503,10 +497,7 @@ mod tests {
         let length = (wide.len() - at) as u32;
         wide[at - 4..at].copy_from_slice(&length.to_le_bytes());
         assert!(vos_pvm::spi::parse_standard_program(&wide).is_some());
-        assert_eq!(
-            kernel_side_note(&wide).err(),
-            Some(KernelTraceError::NotCanonical)
-        );
+        assert_eq!(empty_run(&wide).err(), Some(KernelTraceError::NotCanonical));
     }
 
     /// Code past what a proof's program memory holds is the prover's own

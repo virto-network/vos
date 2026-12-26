@@ -11,11 +11,11 @@ use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
 use vos_pvm::instruction::Opcode;
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::MemoryRootBoundaryChip;
 use vos_pvm_prover::chips::memory_root_boundary::Column as Root;
 
-fn side_note() -> SideNote {
+fn run() -> Run {
     let code = vec![Opcode::Trap as u8];
     let bitmask = vec![1];
     let pvm = vos_pvm::interpreter::Interpreter::new(
@@ -28,9 +28,9 @@ fn side_note() -> SideNote {
     );
     let mut tracer = vos_pvm_prover::core::tracing::TracingPvm::new(pvm);
     tracer.run();
-    let mut sn = SideNote::new(tracer.into_trace(), code, bitmask).with_memory(vec![0u8; 0x2_0000]);
-    sn.ingest_memory_pages();
-    sn
+    let mut run = Run::new(tracer.into_trace(), code, bitmask).with_memory(vec![0u8; 0x2_0000]);
+    run.ingest_memory_pages();
+    run
 }
 
 /// The real row's position in the bit-reversed storage order.
@@ -47,8 +47,8 @@ fn stored_row_0(log_size: u32) -> usize {
 /// G2-4. `IsReal = 2` consumes the root twice.
 #[test]
 fn is_real_two_is_refused() {
-    let sn = side_note();
-    let mut trace = traced(&MemoryRootBoundaryChip, &sn);
+    let run = run();
+    let mut trace = traced(&MemoryRootBoundaryChip, &run);
     assert_chip(&MemoryRootBoundaryChip, &trace);
     if !in_child!("is_real_two_is_refused") {
         return;

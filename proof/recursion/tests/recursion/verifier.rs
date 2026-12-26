@@ -96,7 +96,7 @@ impl Real {
     /// drew them: `z` its challenges', `α` the rest of its squeeze (a
     /// one-limb relation never powers it).
     fn challenges(&self) -> Vec<[SecureField; 2]> {
-        let native = self.data.lookup_elements.relation_challenges();
+        let native = self.data.relations.relation_challenges();
         let records = &self.data.transcript.records;
         self.shape
             .stark

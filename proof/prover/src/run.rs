@@ -8,13 +8,13 @@ use crate::core::step::{CompactStep, NUM_REGS, PvmStep};
 ///
 /// A segment's, the one a proof fills its traces from, holds full
 /// [`PvmStep`]s. A kernel's whole run ([`crate::kernel::trace_kernel`],
-/// [`crate::core::tracing::TracingPvm::into_run`]) holds the tracer's
+/// [`crate::core::tracing::TracingPvm::into_compact_run`]) holds the tracer's
 /// [`CompactStep`]s, its register file entering its first step in
 /// `initial_regs`: its windows are cut from it
 /// ([`crate::segment::SegmentCursor`], [`crate::prove_kernel`]), each
-/// expanded to full steps on its own, and [`SideNote::expand`] expands it
+/// expanded to full steps on its own, and [`Run::expand`] expands it
 /// whole.
-pub struct SideNote<S = PvmStep> {
+pub struct Run<S = PvmStep> {
     /// The execution trace steps.
     pub steps: Vec<S>,
     /// Program bytecode.
@@ -49,7 +49,7 @@ pub struct SideNote<S = PvmStep> {
     pub merkle_blake2b_calls: Vec<crate::chips::blake2b::Blake2bCall>,
     /// Logup multiplicity per entry of `merkle_blake2b_calls` (parallel,
     /// 1:1) — the `EmitMult` value the boundary chip fills at that
-    /// compression's row 95.  A missing entry (hand-built side notes)
+    /// compression's row 95.  A missing entry (hand-built runs)
     /// defaults to 1.
     pub merkle_blake2b_mults: Vec<u32>,
     /// Initial register state at the start of the traced execution.  Seeds
@@ -95,7 +95,7 @@ pub struct SideNote<S = PvmStep> {
     /// against that table, balancing dispatch-by-runtime-index.
     pub jump_table: Arc<[u32]>,
     /// Memory-page Merkle boundary payload, built on the prove path by
-    /// [`SideNote::ingest_memory_pages`].  Holds the listed pages' entering /
+    /// [`Run::ingest_memory_pages`].  Holds the listed pages' entering /
     /// exit images, the boundary multiproof (leaves + merge schedule + roots),
     /// and seeds `merkle_blake2b_calls`.  `MemoryChip` reads it to inject the
     /// per-page ts=0 boundary writes + closing reads, `MemoryPageChip` produces
@@ -136,21 +136,21 @@ pub struct MemoryPagePayload {
     pub multiproof: crate::page_merkle::MerkleMultiproof,
 }
 
-impl SideNote<CompactStep> {
+impl Run<CompactStep> {
     /// The whole run as full steps, threaded from `initial_regs` (see
     /// [`CompactStep`]): what proving it as one segment, or forging one of
     /// its steps, takes.
-    pub fn expand(self) -> SideNote {
+    pub fn expand(self) -> Run {
         self.map_steps(crate::core::step::expand_steps)
     }
 }
 
-impl<S> SideNote<S> {
+impl<S> Run<S> {
     pub fn new(steps: Vec<S>, code: Vec<u8>, bitmask: Vec<u8>) -> Self {
         Self::new_shared(steps, code.into(), bitmask.into())
     }
 
-    /// Construct a side note while sharing immutable program artifacts.
+    /// Construct a run while sharing immutable program artifacts.
     /// Refine uses this across machine slices so repeated boundaries retain
     /// one program allocation rather than one copy per child proof.
     pub(crate) fn new_shared(steps: Vec<S>, code: Arc<[u8]>, bitmask: Arc<[u8]>) -> Self {
@@ -177,7 +177,7 @@ impl<S> SideNote<S> {
     }
 }
 
-impl SideNote {
+impl Run {
     /// Build the memory-page Merkle boundary payload for this segment
     /// (design §0–§3).  Enumerates the touched pages (always adding page 0, so
     /// the listed set is never empty and the new chips stay unconditionally
@@ -247,8 +247,8 @@ impl SideNote {
     }
 }
 
-impl<S> SideNote<S> {
-    /// Builder-style setter: attach a program's jump_table to this side note.
+impl<S> Run<S> {
+    /// Builder-style setter: attach a program's jump_table to this run.
     /// Used by tests and prove paths to seed JumpTableChip's preprocessed
     /// table.  No-op for programs that don't use JumpInd / LoadImmJumpInd
     /// (the chip then has zero-multiplicity rows).
@@ -286,7 +286,7 @@ impl<S> SideNote<S> {
     }
 
     /// [`Self::memory_layout`] where the prove and verify paths have
-    /// already refused a side note without one.
+    /// already refused a run without one.
     pub(crate) fn layout(&self) -> crate::memory_layout::MemoryLayout {
         self.memory_layout()
             .expect("a sparse memory image without its layout")
@@ -314,10 +314,10 @@ impl<S> SideNote<S> {
         self.steps.len()
     }
 
-    /// The same side note over steps `f` makes of `self`'s and its
+    /// The same run over steps `f` makes of `self`'s and its
     /// entering register file.
-    fn map_steps<T>(self, f: impl FnOnce(&[S], [u64; NUM_REGS]) -> Vec<T>) -> SideNote<T> {
-        SideNote {
+    fn map_steps<T>(self, f: impl FnOnce(&[S], [u64; NUM_REGS]) -> Vec<T>) -> Run<T> {
+        Run {
             steps: f(&self.steps, self.initial_regs),
             code: self.code,
             bitmask: self.bitmask,

@@ -35,9 +35,9 @@ fn diverse_guest_proves_end_to_end() {
 
         let trace = trace_program(&program, &args, GAS).expect("trace");
         assert_eq!(trace.output, expected, "traced output");
-        let mut side_note = trace.side_note.expand();
-        let proof = prove(&mut side_note).expect("prove");
+        let mut run = trace.run.expand();
+        let proof = prove(&mut run).expect("prove");
         assert_eq!(proof.format_version, format::SEGMENT.number);
-        verify(proof, &side_note).expect("verify");
+        verify(proof, &run).expect("verify");
     }
 }

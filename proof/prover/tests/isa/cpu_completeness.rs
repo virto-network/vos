@@ -140,23 +140,23 @@ fn a_compression_flag_of_the_modulus_proves() {
     let mut tracer = TracingPvm::new(pvm);
     let _ = tracer.run_with_precompiles();
     assert!(tracer.blake2b_records[0].f, "a non-zero flag finalizes");
-    let mut side_note = tracer
-        .into_side_note()
+    let mut run = tracer
+        .into_run()
         .with_initial_regs(registers)
         .with_memory(memory);
-    let proof = vos_pvm_prover::prove(&mut side_note).expect("proving failed");
-    vos_pvm_prover::verify(proof, &side_note).expect("verification failed");
+    let proof = vos_pvm_prover::prove(&mut run).expect("proving failed");
+    vos_pvm_prover::verify(proof, &run).expect("verification failed");
 }
 
 /// `code` (every byte an instruction start unless `bitmask` says) run with
 /// `registers` and `gas` to its stop, as a raw run on the protected zone
-/// and one page past it: how it stopped, and its side note.
+/// and one page past it: how it stopped, and its trace.
 fn stopped(
     code: &[u8],
     bitmask: &[u8],
     registers: &[u64],
     gas: vos_pvm::Gas,
-) -> (vos_pvm::ExitReason, vos_pvm_prover::SideNote) {
+) -> (vos_pvm::ExitReason, vos_pvm_prover::Run) {
     let memory = vec![0u8; vos_pvm::PVM_ZONE_SIZE as usize + 4096];
     let mut initial = [0u64; PVM_REGISTER_COUNT];
     initial[..registers.len()].copy_from_slice(registers);
@@ -170,7 +170,7 @@ fn stopped(
     );
     let mut tracer = TracingPvm::new(pvm);
     let exit = tracer.run_with_precompiles();
-    (exit, tracer.into_side_note().with_memory(memory))
+    (exit, tracer.into_run().with_memory(memory))
 }
 
 /// A run that stops at an instruction it does not complete is refused as
@@ -273,14 +273,14 @@ fn a_run_stopped_where_no_proof_ends_is_refused() {
             Panic,
         ),
     ] {
-        let (stop, mut side_note) = stopped(&code, &bitmask, &registers, gas);
+        let (stop, mut run) = stopped(&code, &bitmask, &registers, gas);
         assert_eq!(stop, exit, "{name}");
-        let last = side_note.steps.last().expect(name);
+        let last = run.steps.last().expect(name);
         assert!(last.exit, "{name}");
         assert_eq!(last.pc, at, "{name}");
         assert!(
             matches!(
-                vos_pvm_prover::prove(&mut side_note),
+                vos_pvm_prover::prove(&mut run),
                 Err(vos_pvm_prover::SegmentError::Stop)
             ),
             "{name}"
@@ -332,9 +332,9 @@ fn a_run_stopped_where_a_proof_ends_proves() {
             OutOfGas,
         ),
     ] {
-        let (stop, mut side_note) = stopped(&code, &bitmask, &registers, gas);
+        let (stop, mut run) = stopped(&code, &bitmask, &registers, gas);
         assert_eq!(stop, exit, "{name}");
-        let proof = vos_pvm_prover::prove(&mut side_note).expect(name);
-        vos_pvm_prover::verify(proof, &side_note).expect(name);
+        let proof = vos_pvm_prover::prove(&mut run).expect(name);
+        vos_pvm_prover::verify(proof, &run).expect(name);
     }
 }

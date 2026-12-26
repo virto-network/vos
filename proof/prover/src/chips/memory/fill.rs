@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::prover::backend::simd::m31::LOG_N_LANES;
 
@@ -27,9 +27,9 @@ fn witness_entries(
 
 /// The ledger's accesses, one entry per byte: every step's read, write and
 /// witness input, and the Blake2b precompile's reads and writes, unsorted.
-pub(crate) fn access_entries(side_note: &SideNote) -> Vec<MemEntry> {
+pub(crate) fn access_entries(run: &Run) -> Vec<MemEntry> {
     let mut entries: Vec<MemEntry> = Vec::new();
-    for step in &side_note.steps {
+    for step in &run.steps {
         if let Some(ref r) = step.mem_read {
             entries.extend(decompose_access(
                 r.address,
@@ -59,7 +59,7 @@ pub(crate) fn access_entries(side_note: &SideNote) -> Vec<MemEntry> {
     // reads at m_ptr + 64 byte writes back at h_ptr, all at the ECALL
     // step's ts.  The ledger's order puts the reads before the writes
     // at the same (addr, ts) pair, as the AIR requires.
-    for op in &side_note.blake2b_mem_ops {
+    for op in &run.blake2b_mem_ops {
         for (i, &b) in op.h_bytes.iter().enumerate() {
             entries.push(MemEntry {
                 address: op.h_ptr.wrapping_add(i as u32),
@@ -87,7 +87,7 @@ pub(crate) fn access_entries(side_note: &SideNote) -> Vec<MemEntry> {
     }
     // Poseidon2 calls: 64 byte reads at in_ptr, 32 byte writes at out_ptr,
     // at the call step's ts; `Poseidon2Chip` produces their tuples.
-    for op in &side_note.poseidon2_ops {
+    for op in &run.poseidon2_ops {
         for (i, &value) in op.input.iter().enumerate() {
             entries.push(MemEntry {
                 address: op.in_ptr.wrapping_add(i as u32),
@@ -108,7 +108,7 @@ pub(crate) fn access_entries(side_note: &SideNote) -> Vec<MemEntry> {
     entries
 }
 
-impl BuiltInProverComponent for MemoryChip {
+impl ChipProver for MemoryChip {
     const FILL: Fill = Fill::Reading(fill);
 }
 
@@ -121,8 +121,8 @@ pub(crate) struct MemEntry {
     pub(crate) is_write: bool,
 }
 
-fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
-    let mut entries = access_entries(side_note);
+fn fill(run: &Run, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+    let mut entries = access_entries(run);
 
     // Inject the per-page Merkle boundary entries (design §2): for every
     // byte of every listed page, a `ts=0` boundary write carrying the
@@ -133,8 +133,8 @@ fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
     // group-start/group-end constraints force every accessed address into a
     // listed page.  Subsumes the old read-before-write ts=0 injection
     // (MemoryBoundaryChip is deleted); the producers are MemoryPageChip.
-    let closing_ts = crate::chips::register_memory_closing::closing_ts_for(side_note);
-    if let Some(payload) = &side_note.memory_pages {
+    let closing_ts = crate::chips::register_memory_closing::closing_ts_for(run);
+    if let Some(payload) = &run.memory_pages {
         for page in &payload.pages {
             let base = page.page_idx as u64 * crate::page_merkle::PAGE_SIZE as u64;
             for i in 0..crate::page_merkle::PAGE_SIZE {
@@ -184,7 +184,7 @@ fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
     let mut addrs = vec![0u32; num_rows];
     let mut keys = vec![0u64; num_rows];
     let mut same_addr = vec![false; num_rows];
-    let layout = side_note.layout();
+    let layout = run.layout();
     let permission_of =
         |address: u32| layout.permission(address / crate::page_merkle::PAGE_SIZE as u32);
     for (row, entry) in entries.iter().enumerate() {

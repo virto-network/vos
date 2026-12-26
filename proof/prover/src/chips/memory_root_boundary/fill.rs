@@ -2,19 +2,19 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
-impl BuiltInProverComponent for MemoryRootBoundaryChip {
+impl ChipProver for MemoryRootBoundaryChip {
     const FILL: Fill = Fill::Reading(fill);
 }
 
-fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn fill(run: &Run, _: &Counts, min_log_size: u32) -> FinalizedTrace {
     let log_size = stwo::prover::backend::simd::m31::LOG_N_LANES.max(min_log_size);
     let mut trace = TraceBuilder::<Column>::new(log_size);
 
-    let (root_before, root_after) = match &side_note.memory_pages {
+    let (root_before, root_after) = match &run.memory_pages {
         Some(p) => (p.multiproof.root_before, p.multiproof.root_after),
         None => ([0u8; 32], [0u8; 32]),
     };

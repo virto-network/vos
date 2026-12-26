@@ -1,48 +1,46 @@
 //! The chips a trace activates: which of the segment AIR's chips a run's
 //! steps, or an opcode, select, and the chip set as prover components.
 
-use crate::{BASE_COMPONENTS, chip_idx, chips_of_mask, framework, side_note};
+use crate::{BASE_COMPONENTS, chip_idx, chips_of_mask, framework, run};
 
 /// Diagnostics: the full BASE_COMPONENTS slice (no activity filter).
 /// Returns ALL chips, in declaration order. Test harnesses use this
 /// to bisect ConstraintsNotSatisfied failures — force a chip to be
 /// active even when its activity flag would normally drop it.
 #[doc(hidden)]
-pub fn all_components() -> &'static [&'static dyn framework::MachineProverComponent] {
+pub fn all_components() -> &'static [&'static dyn framework::AnyChipProver] {
     BASE_COMPONENTS
 }
 
-/// Deterministic, side-note-driven filter on `BASE_COMPONENTS`.
+/// The filter on `BASE_COMPONENTS`, which the run alone decides.
 /// Returns the components active for THIS trace, in declaration order.
 ///
 /// Both prover and verifier MUST construct the same list.  The predicate
-/// reads only `SideNote` fields the verifier also has access to (the
-/// public side_note is an input to `verify`).
+/// reads only `Run` fields the verifier also has access to (the
+/// public run is an input to `verify`).
 ///
 /// Skipping a chip is safe iff all of its lookup producers and consumers
 /// have multiplicity 0 across the trace. For Blake2bChip: no calls in
-/// `side_note.blake2b_calls` ⇒ no Blake2b producers/consumers fire on
+/// `run.blake2b_calls` ⇒ no Blake2b producers/consumers fire on
 /// CpuChip or MemoryChip ⇒ all relevant lookup balances stay 0=0. Each
 /// `chip_idx::OPTIONAL` chip has its arm in `ChipActivity::is_active`.
 #[doc(hidden)]
-pub fn active_components(
-    side_note: &side_note::SideNote,
-) -> alloc::vec::Vec<&'static dyn framework::MachineProverComponent> {
-    chips_of_mask(active_component_mask(side_note))
+pub fn active_components(run: &run::Run) -> alloc::vec::Vec<&'static dyn framework::AnyChipProver> {
+    chips_of_mask(active_component_mask(run))
         .map(|chip| BASE_COMPONENTS[chip])
         .collect()
 }
 
-/// Per-chip activity flags inferred from `side_note.steps`
+/// Per-chip activity flags inferred from `run.steps`
 /// alone, so they are known before any chip fills its trace.
 ///
 /// Each flag: "is there ≥ 1 step with a corresponding opcode in the
 /// trace?".  Uses `classify_opcode` for opcode-class detection plus
 /// direct `(opcode, imm)` matching for the blake2b ECALL.
-fn activity_from_steps(side_note: &side_note::SideNote) -> ChipActivity {
+fn activity_from_steps(run: &run::Run) -> ChipActivity {
     use crate::core::ecall::{ECALL_BLAKE2B_COMPRESS, ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
     let mut a = ChipActivity::default();
-    for step in &side_note.steps {
+    for step in &run.steps {
         // A precompile call counts only when served
         // (`PvmStep::served_ecall`).
         let ecall = step.served_ecall();
@@ -137,12 +135,12 @@ impl ChipActivity {
 
 /// Bitmask of active chips (bit i ⇔ BASE_COMPONENTS[i] is
 /// included).  Embedded in `Proof::component_mask` so the standalone
-/// verifier can reconstruct the active set without a SideNote.
+/// verifier can reconstruct the active set without a Run.
 /// The chips every proof holds are among them: the least set a segment of
 /// the trace proves over.
 #[doc(hidden)]
-pub fn active_component_mask(side_note: &side_note::SideNote) -> u32 {
-    activity_from_steps(side_note).mask()
+pub fn active_component_mask(run: &run::Run) -> u32 {
+    activity_from_steps(run).mask()
 }
 
 /// The chips a step of opcode `op` activates, the chips every proof holds

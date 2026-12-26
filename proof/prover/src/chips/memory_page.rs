@@ -34,7 +34,7 @@ use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
 use crate::air_column::Columns;
-use crate::framework::BuiltInComponent;
+use crate::framework::Chip;
 use crate::lookups::{
     Blake2bCompressionLookupElements, MemoryAccessLookupElements, MerkleNodeLookupElements,
 };
@@ -128,12 +128,12 @@ pub struct Fixed<F> {
     pub region_end: [F; 4],
 }
 
-impl BuiltInComponent for MemoryPageChip {
+impl Chip for MemoryPageChip {
     const LOG_CONSTRAINT_DEGREE_BOUND: u32 = 1;
 
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = (
+    type Relations = (
         MemoryAccessLookupElements,
         Blake2bCompressionLookupElements,
         MerkleNodeLookupElements,
@@ -143,13 +143,13 @@ impl BuiltInComponent for MemoryPageChip {
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
-        lookup_elements: &(
+        relations: &(
             MemoryAccessLookupElements,
             Blake2bCompressionLookupElements,
             MerkleNodeLookupElements,
         ),
     ) {
-        let (mem_lookup, compression_lookup, merkle_lookup) = lookup_elements;
+        let (mem_lookup, compression_lookup, merkle_lookup) = relations;
 
         let row = trace_eval.row();
         let next = trace_eval.next_row();

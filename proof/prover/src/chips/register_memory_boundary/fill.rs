@@ -3,19 +3,19 @@
 use super::*;
 use crate::core::step::NUM_REGS;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
-impl BuiltInProverComponent for RegisterMemoryBoundaryChip {
+impl ChipProver for RegisterMemoryBoundaryChip {
     const FILL: Fill = Fill::Reading(fill);
 }
 
-fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn fill(run: &Run, _: &Counts, min_log_size: u32) -> FinalizedTrace {
     let log_size = crate::trace::utils::ceil_log2_at_least_lanes(NUM_REGS).max(min_log_size);
     let mut trace = TraceBuilder::<Column>::new(log_size);
 
-    for (row, &val) in side_note.initial_regs.iter().enumerate() {
+    for (row, &val) in run.initial_regs.iter().enumerate() {
         trace.fill_columns(row, row as u8, Column::RegAddr);
         trace.fill_columns(row, val, Column::RegVal);
         trace.fill_columns(row, true, Column::IsReal);

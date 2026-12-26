@@ -23,7 +23,7 @@ use num_traits::One;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
 use crate::air_column::Columns;
-use crate::framework::BuiltInComponent;
+use crate::framework::Chip;
 use crate::lookups::{
     BitwiseAndByteLookupElements, Blake2bCompressionLookupElements, Range256LookupElements,
 };
@@ -70,12 +70,12 @@ pub struct Row<F> {
     pub helpers: Helpers<F>,
 }
 
-impl BuiltInComponent for Blake2bBoundaryChip {
+impl Chip for Blake2bBoundaryChip {
     const LOG_CONSTRAINT_DEGREE_BOUND: u32 = 1;
 
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = BoundaryColumn;
-    type LookupElements = (
+    type Relations = (
         Range256LookupElements,
         BitwiseAndByteLookupElements,
         Blake2bCompressionLookupElements,
@@ -85,13 +85,13 @@ impl BuiltInComponent for Blake2bBoundaryChip {
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, BoundaryColumn, E>,
-        lookup_elements: &(
+        relations: &(
             Range256LookupElements,
             BitwiseAndByteLookupElements,
             Blake2bCompressionLookupElements,
         ),
     ) {
-        let (range256_lookup, bitwise_lookup, compression_lookup) = lookup_elements;
+        let (range256_lookup, bitwise_lookup, compression_lookup) = relations;
 
         let row = trace_eval.row();
         let next = trace_eval.next_row();

@@ -6,23 +6,23 @@ use stwo_constraint_framework::{
     EvalAtRow, FrameworkComponent, FrameworkEval, TraceLocationAllocator,
 };
 
-use super::BuiltInComponent;
-use crate::lookups::{AllLookupElements, ComponentLookupElements};
+use super::Chip;
+use crate::lookups::{ChipRelations, Relations};
 
 /// The chip `C` at `2^log_size` rows.
-pub struct BuiltInComponentEval<'a, C: BuiltInComponent> {
+pub struct ChipEval<'a, C: Chip> {
     chip: &'a C,
     log_size: u32,
-    relations: C::LookupElements,
+    relations: C::Relations,
 }
 
-impl<'a, C: BuiltInComponent> BuiltInComponentEval<'a, C> {
+impl<'a, C: Chip> ChipEval<'a, C> {
     /// `chip` over the relations of `drawn` it reads.
-    pub(crate) fn new(chip: &'a C, log_size: u32, drawn: &AllLookupElements) -> Self {
+    pub(crate) fn new(chip: &'a C, log_size: u32, drawn: &Relations) -> Self {
         Self {
             chip,
             log_size,
-            relations: C::LookupElements::get(drawn),
+            relations: C::Relations::get(drawn),
         }
     }
 
@@ -32,7 +32,7 @@ impl<'a, C: BuiltInComponent> BuiltInComponentEval<'a, C> {
         Self {
             chip,
             log_size: 0,
-            relations: C::LookupElements::dummy(),
+            relations: C::Relations::dummy(),
         }
     }
 
@@ -47,7 +47,7 @@ impl<'a, C: BuiltInComponent> BuiltInComponentEval<'a, C> {
     }
 }
 
-impl<C: BuiltInComponent> FrameworkEval for BuiltInComponentEval<'_, C> {
+impl<C: Chip> FrameworkEval for ChipEval<'_, C> {
     fn log_size(&self) -> u32 {
         self.log_size
     }

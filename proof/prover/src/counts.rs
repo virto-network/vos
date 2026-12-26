@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::side_note::SideNote;
+use crate::run::Run;
 
 /// How often each row of a lookup table is asked for, and the rows the
 /// arithmetic chips are to prove: what some chips record as they fill their
@@ -44,8 +44,8 @@ pub struct Counts {
 }
 
 impl Counts {
-    /// Nothing asked for yet, over the program `side_note` holds.
-    pub fn of(side_note: &SideNote) -> Self {
+    /// Nothing asked for yet, over the program `run` holds.
+    pub fn of(run: &Run) -> Self {
         Self {
             range256: vec![0; 256],
             bitwise_and: HashMap::new(),
@@ -55,7 +55,7 @@ impl Counts {
             bitcount: vec![0; 256],
             byte_to_bits: vec![0; 256],
             program_memory: HashMap::new(),
-            jump_table: vec![0; side_note.jump_table.len()],
+            jump_table: vec![0; run.jump_table.len()],
             mul_entries: Vec::new(),
             bitwise_entries: Vec::new(),
             compare_entries: Vec::new(),

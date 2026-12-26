@@ -32,7 +32,7 @@ use stwo::core::fields::m31::BaseField;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
 use crate::air_column::{Columns, NoColumn};
-use crate::framework::BuiltInComponent;
+use crate::framework::Chip;
 use crate::lookups::{
     MemoryAccessLookupElements, Range256LookupElements, WitnessCallLookupElements,
 };
@@ -73,10 +73,10 @@ pub struct Row<F> {
     pub carry: [F; 3],
 }
 
-impl BuiltInComponent for WitnessInputChip {
+impl Chip for WitnessInputChip {
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = (
+    type Relations = (
         WitnessCallLookupElements,
         MemoryAccessLookupElements,
         Range256LookupElements,
@@ -86,13 +86,13 @@ impl BuiltInComponent for WitnessInputChip {
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &(
+        relations: &(
             WitnessCallLookupElements,
             MemoryAccessLookupElements,
             Range256LookupElements,
         ),
     ) {
-        let (call_lookup, mem_lookup, range256_lookup) = lookup_elements;
+        let (call_lookup, mem_lookup, range256_lookup) = relations;
         let row = trace_eval.row();
         let next = trace_eval.next_row();
 

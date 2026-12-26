@@ -1,6 +1,6 @@
 //! Public access to framework types for the segment's native verifier
 //! ([`crate::standalone`]) and the recursion's in-AIR verifier
-//! (`vos-pvm-recursion`'s fold child), without the `SideNote` or the trace
+//! (`vos-pvm-recursion`'s fold child), without the `Run` or the trace
 //! generation.
 
 use crate::prelude::*;
@@ -17,7 +17,7 @@ use crate::security::SecurityShape;
 use stwo_constraint_framework::TraceLocationAllocator;
 
 pub use crate::lookups::{
-    AllLookupElements, MAX_RELATION_WIDTH, RelationChallenges, boundary_relation_challenges,
+    MAX_RELATION_WIDTH, RelationChallenges, Relations, boundary_relation_challenges,
 };
 use crate::pcs::FsChannel;
 
@@ -156,41 +156,41 @@ fn active_indices_from_mask(mask: u32) -> alloc::vec::Vec<usize> {
 }
 
 /// Draw all lookup elements from the channel (same order as prover).
-pub fn draw_all_lookup_elements(
-    lookup_elements: &mut AllLookupElements,
+pub fn draw_all_relations(
+    relations: &mut Relations,
     channel: &mut impl FsChannel,
     component_mask: u32,
 ) {
     let indices = active_indices_from_mask(component_mask);
     for &i in &indices {
-        BASE_COMPONENTS[i].draw_lookup_elements(lookup_elements, channel.as_ref_channel());
+        BASE_COMPONENTS[i].draw_relations(relations, channel.as_ref_channel());
     }
 }
 
 /// Re-evaluate one canonical chip's constraints through a caller-supplied
 /// `EvalAtRow` — the recursion OODS-embed seam.
 ///
-/// `BuiltInComponentEval` and the per-chip lookup-element tuples are
+/// `ChipEval` and the per-chip lookup-element tuples are
 /// crate-private, so a chip's `add_constraints` can only be driven with an
 /// arbitrary evaluator from inside the crate. The verifier-AIR uses this to
 /// walk each canonical component's own generic `evaluate` at the OODS point and
 /// re-derive its composition contribution in-AIR. `chip_idx` is its index in
 /// `BASE_COMPONENTS` (= [`crate::chip_idx`]); `lookup` must carry the same
 /// relation elements the proof was produced under (draw them with
-/// [`draw_all_lookup_elements`]).
+/// [`draw_all_relations`]).
 pub fn drive_chip_oods<E: stwo_constraint_framework::EvalAtRow>(
     chip_idx: usize,
     log_size: u32,
-    lookup: &AllLookupElements,
+    lookup: &Relations,
     eval: E,
 ) -> E {
-    use crate::framework::BuiltInComponent;
-    use crate::framework::eval::BuiltInComponentEval;
+    use crate::framework::Chip;
+    use crate::framework::eval::ChipEval;
     use stwo_constraint_framework::FrameworkEval;
 
     struct Drive<'a, E> {
         log_size: u32,
-        lookup: &'a AllLookupElements,
+        lookup: &'a Relations,
         eval: E,
     }
 
@@ -199,10 +199,10 @@ pub fn drive_chip_oods<E: stwo_constraint_framework::EvalAtRow>(
 
         fn visit<C>(self, chip: &C) -> E
         where
-            C: BuiltInComponent + Copy + Sync + 'static,
-            C::LookupElements: Sync + 'static,
+            C: Chip + Copy + Sync + 'static,
+            C::Relations: Sync + 'static,
         {
-            BuiltInComponentEval::new(chip, self.log_size, self.lookup).evaluate(self.eval)
+            ChipEval::new(chip, self.log_size, self.lookup).evaluate(self.eval)
         }
     }
 
@@ -242,7 +242,7 @@ pub mod create_verifier_components {
     /// Create verifier components (`Box<dyn Component>`) from proof data.
     pub fn components<'a>(
         tree_span_provider: &mut TraceLocationAllocator,
-        lookup_elements: &AllLookupElements,
+        relations: &Relations,
         log_sizes: &[u32],
         claimed_sums: &[SecureField],
         component_mask: u32,
@@ -255,7 +255,7 @@ pub mod create_verifier_components {
             .map(|((&i, claimed_sum), &log_size)| {
                 BASE_COMPONENTS[i].to_component(
                     tree_span_provider,
-                    lookup_elements,
+                    relations,
                     log_size,
                     *claimed_sum,
                 )

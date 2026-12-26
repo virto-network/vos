@@ -18,7 +18,7 @@ use vos_pvm::interpreter::Interpreter;
 
 use vos_pvm_prover::core::step::PvmStep;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::{SideNote, prove};
+use vos_pvm_prover::{Run, prove};
 
 /// Build a Store-then-Load program: store regs[0]'s low byte at addr=regs[1],
 /// then load that byte into regs[2].  Trap follows.
@@ -219,10 +219,10 @@ fn forged_completed_standard_low_zone_access_is_rejected_by_air() {
         }
     }
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
-    assert!(prove(&mut side_note).is_err());
+    let mut run = Run::new(steps, code, bitmask);
+    assert!(prove(&mut run).is_err());
     assert!(
-        side_note.memory_pages.is_some(),
+        run.memory_pages.is_some(),
         "the low-zone forgery must reach and fail the proof constraints, not only host prevalidation"
     );
 }
@@ -326,10 +326,10 @@ fn faulting_memory_step_is_rejected_before_proof_construction() {
     let steps = tracing.into_trace();
     assert!(steps[0].mem_read.is_none());
 
-    let mut side_note = SideNote::new(steps, code, bitmask).with_memory(initial_memory);
-    assert!(prove(&mut side_note).is_err());
+    let mut run = Run::new(steps, code, bitmask).with_memory(initial_memory);
+    assert!(prove(&mut run).is_err());
     assert!(
-        side_note.memory_pages.is_none(),
+        run.memory_pages.is_none(),
         "fault trace must fail before page-boundary witness construction"
     );
 }
@@ -340,10 +340,10 @@ fn wrapped_wide_mem_access_is_rejected_before_proof_construction() {
         trace_store_load_u64(0x8877_6655_4433_2211, 2 * vos_pvm::PVM_ZONE_SIZE);
     steps[0].mem_write.as_mut().expect("store access").address = u32::MAX - 3;
 
-    let mut side_note = SideNote::new(steps, code, bitmask).with_memory(vec![0u8; 4 * 1024 * 1024]);
-    assert!(prove(&mut side_note).is_err());
+    let mut run = Run::new(steps, code, bitmask).with_memory(vec![0u8; 4 * 1024 * 1024]);
+    assert!(prove(&mut run).is_err());
     assert!(
-        side_note.memory_pages.is_none(),
+        run.memory_pages.is_none(),
         "wrapped access must fail before page-boundary witness construction"
     );
 }

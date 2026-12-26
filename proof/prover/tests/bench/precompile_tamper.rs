@@ -11,21 +11,21 @@ use vos_pvm_prover::{prove, verify};
 /// Whether a proof of the possibly tampered trace is produced and verifies
 /// against the honest trace. A prover panic counts as a rejection.
 fn accepted(
-    tamper: impl FnOnce(&mut vos_pvm_prover::SideNote),
+    tamper: impl FnOnce(&mut vos_pvm_prover::Run),
     program: &[u8],
     arguments: &[u8],
 ) -> bool {
     let trace = || {
         trace_program(program, arguments, GAS)
             .expect("trace")
-            .side_note
+            .run
             .expand()
     };
     let honest = trace();
-    let mut side_note = trace();
-    tamper(&mut side_note);
+    let mut run = trace();
+    tamper(&mut run);
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        prove(&mut side_note)
+        prove(&mut run)
             .ok()
             .is_some_and(|proof| verify(proof, &honest).is_ok())
     }))

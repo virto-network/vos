@@ -21,7 +21,7 @@
 //! blake2b_boundary_gate`.
 
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::Blake2bBoundaryChip;
 use vos_pvm_prover::chips::Blake2bCall;
 use vos_pvm_prover::chips::blake2b::{BoundaryColumn, GateColumn};
@@ -29,16 +29,16 @@ use vos_pvm_prover::chips::blake2b::{BoundaryColumn, GateColumn};
 use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
 
-fn boundary_side_note() -> SideNote {
-    let mut sn = SideNote::new(Vec::new(), Vec::new(), Vec::new());
+fn boundary_run() -> Run {
+    let mut run = Run::new(Vec::new(), Vec::new(), Vec::new());
     // One synthetic Merkle compression — arbitrary (h, m, t, f).
-    sn.merkle_blake2b_calls.push(Blake2bCall {
+    run.merkle_blake2b_calls.push(Blake2bCall {
         h: [0u64; 8],
         m: [0u64; 16],
         t: 0,
         f: true,
     });
-    sn
+    run
 }
 
 /// IsReal anchor: forge the row-95 production by zeroing IsReal there (kept
@@ -48,9 +48,9 @@ fn boundary_side_note() -> SideNote {
 /// can catch the discontinuity — this asserts it does.
 #[test]
 fn boundary_isreal_anchor_rejects_lit_only_at_row95() {
-    let side_note = boundary_side_note();
+    let run = boundary_run();
     let chip = Blake2bBoundaryChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
 
     let is_real = BoundaryColumn::Gates(GateColumn::IsReal).offset();
     let output_gate_h = BoundaryColumn::Gates(GateColumn::OutputGateH).offset();

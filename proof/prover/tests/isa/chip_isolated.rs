@@ -12,7 +12,7 @@
 //! broken and no chip-isolated validation can proceed.
 
 use vos_pvm_prover::{
-    SideNote, chips, harness::MachineProverComponent, prove_with_explicit_components,
+    Run, chips, harness::AnyChipProver, prove_with_explicit_components,
     verify_with_explicit_components,
 };
 
@@ -21,9 +21,8 @@ use vos_pvm_prover::{
 /// lifted protocol without any rewrites.
 ///
 /// Picked for: simple boundary semantics, no cross-chip lookup
-/// dependencies that need closure with an empty side_note.
-const BOUND1_HARNESS_COMPONENTS: &[&'static dyn MachineProverComponent] =
-    &[&chips::RangeMultiplicity256];
+/// dependencies that need closure with an empty run.
+const BOUND1_HARNESS_COMPONENTS: &[&'static dyn AnyChipProver] = &[&chips::RangeMultiplicity256];
 
 /// Smoke test: prove + verify a no-op trace through the harness API.
 ///
@@ -46,25 +45,19 @@ const BOUND1_HARNESS_COMPONENTS: &[&'static dyn MachineProverComponent] =
 ///   out of scope for this smoke test).
 #[test]
 fn harness_smoke_bound1_only() {
-    let mut side_note = SideNote::new(Vec::new(), Vec::new(), Vec::new());
+    let mut run = Run::new(Vec::new(), Vec::new(), Vec::new());
 
-    let proof = prove_with_explicit_components(&mut side_note, BOUND1_HARNESS_COMPONENTS)
+    let proof = prove_with_explicit_components(&mut run, BOUND1_HARNESS_COMPONENTS)
         .expect("harness smoke: prove failed on bound-1 AIR — wiring bug");
 
     // Build the verifier-trait slice via upcast.
-    let verifier_components: Vec<&dyn vos_pvm_prover::harness::MachineComponent> =
-        BOUND1_HARNESS_COMPONENTS
-            .iter()
-            .map(|c| *c as &dyn vos_pvm_prover::harness::MachineComponent)
-            .collect();
+    let verifier_components: Vec<&dyn vos_pvm_prover::harness::AnyChip> = BOUND1_HARNESS_COMPONENTS
+        .iter()
+        .map(|c| *c as &dyn vos_pvm_prover::harness::AnyChip)
+        .collect();
 
-    verify_with_explicit_components(
-        proof,
-        &side_note,
-        &verifier_components,
-        BOUND1_HARNESS_COMPONENTS,
-    )
-    .expect("harness smoke: verify failed on bound-1 AIR — wiring bug");
+    verify_with_explicit_components(proof, &run, &verifier_components, BOUND1_HARNESS_COMPONENTS)
+        .expect("harness smoke: verify failed on bound-1 AIR — wiring bug");
 }
 
 /// Blake2bChip-isolated harness.  Asserts:
@@ -97,34 +90,34 @@ fn harness_smoke_bound1_only() {
 fn harness_blake2b_isolated() {
     use vos_pvm_prover::chips::Blake2bCall;
 
-    let mut side_note = SideNote::new(Vec::new(), Vec::new(), Vec::new());
+    let mut run = Run::new(Vec::new(), Vec::new(), Vec::new());
 
     // One synthetic compression call.  Inputs are arbitrary — the
     // harness validates Blake2bChip's algebra (carry bounds, byte
     // permutations, V-state chain, output derivation), not the
     // specific output value.  Any well-formed (h, m, t, f) drives
     // the chip's full constraint surface.
-    side_note.blake2b_calls.push(Blake2bCall {
+    run.blake2b_calls.push(Blake2bCall {
         h: [0u64; 8],
         m: [0u64; 16],
         t: 0,
         f: true,
     });
 
-    let components: &[&'static dyn MachineProverComponent] = &[&chips::Blake2bChip];
+    let components: &[&'static dyn AnyChipProver] = &[&chips::Blake2bChip];
 
-    let proof = prove_with_explicit_components(&mut side_note, components).expect(
+    let proof = prove_with_explicit_components(&mut run, components).expect(
         "Blake2bChip harness: prove failed — chip-flatten regression \
                  (the OODS sanity check fired; degree ≥ 3 constraint slipped in)",
     );
 
-    let verifier_components: Vec<&dyn vos_pvm_prover::harness::MachineComponent> = components
+    let verifier_components: Vec<&dyn vos_pvm_prover::harness::AnyChip> = components
         .iter()
-        .map(|c| *c as &dyn vos_pvm_prover::harness::MachineComponent)
+        .map(|c| *c as &dyn vos_pvm_prover::harness::AnyChip)
         .collect();
 
     let verify_result =
-        verify_with_explicit_components(proof, &side_note, &verifier_components, components);
+        verify_with_explicit_components(proof, &run, &verifier_components, components);
 
     // Expect open-chain rejection (lookups don't close without producer chips).
     use stwo::core::verifier::VerificationError;
@@ -151,31 +144,31 @@ fn harness_blake2b_isolated() {
 fn harness_blake2b_boundary_isolated() {
     use vos_pvm_prover::chips::Blake2bCall;
 
-    let mut side_note = SideNote::new(Vec::new(), Vec::new(), Vec::new());
+    let mut run = Run::new(Vec::new(), Vec::new(), Vec::new());
 
     // One synthetic Merkle compression — arbitrary (h, m, t, f); the harness
     // validates the boundary chip's algebra, not the specific hash value.
-    side_note.merkle_blake2b_calls.push(Blake2bCall {
+    run.merkle_blake2b_calls.push(Blake2bCall {
         h: [0u64; 8],
         m: [0u64; 16],
         t: 0,
         f: true,
     });
 
-    let components: &[&'static dyn MachineProverComponent] = &[&chips::Blake2bBoundaryChip];
+    let components: &[&'static dyn AnyChipProver] = &[&chips::Blake2bBoundaryChip];
 
-    let proof = prove_with_explicit_components(&mut side_note, components).expect(
+    let proof = prove_with_explicit_components(&mut run, components).expect(
         "Blake2bBoundaryChip harness: prove failed — IsReal anchor / production / \
          shared-core-under-distinct-prefix regression (OODS sanity check fired)",
     );
 
-    let verifier_components: Vec<&dyn vos_pvm_prover::harness::MachineComponent> = components
+    let verifier_components: Vec<&dyn vos_pvm_prover::harness::AnyChip> = components
         .iter()
-        .map(|c| *c as &dyn vos_pvm_prover::harness::MachineComponent)
+        .map(|c| *c as &dyn vos_pvm_prover::harness::AnyChip)
         .collect();
 
     let verify_result =
-        verify_with_explicit_components(proof, &side_note, &verifier_components, components);
+        verify_with_explicit_components(proof, &run, &verifier_components, components);
 
     use stwo::core::verifier::VerificationError;
     match verify_result {
@@ -224,15 +217,15 @@ fn harness_cpuchip_isolated_add64() {
     assert_eq!(exit, vos_pvm::ExitReason::Panic);
     let steps = tracing.into_trace();
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
+    let mut run = Run::new(steps, code, bitmask);
 
     // Just CpuChip — if its flatten is OK, prove succeeds and verify
     // rejects on lookup imbalance.  If its flatten has a degree or
     // witness-fill bug, prove fails with ConstraintsNotSatisfied at
     // OODS sanity check.
-    let components: &[&'static dyn MachineProverComponent] = &[&chips::CpuChip];
+    let components: &[&'static dyn AnyChipProver] = &[&chips::CpuChip];
 
-    prove_with_explicit_components(&mut side_note, components)
+    prove_with_explicit_components(&mut run, components)
         .expect("CpuChip-only prove failed — chip flatten regression");
 }
 
@@ -263,8 +256,8 @@ fn cpuchip_constraints_hold_for_add64() {
     assert_eq!(exit, vos_pvm::ExitReason::Panic);
     let steps = tracing.into_trace();
 
-    let side_note = SideNote::new(steps, code, bitmask);
-    let components: &[&'static dyn MachineProverComponent] = &[&chips::CpuChip];
+    let run = Run::new(steps, code, bitmask);
+    let components: &[&'static dyn AnyChipProver] = &[&chips::CpuChip];
 
-    vos_pvm_prover::debug_assert_constraints_explicit(&side_note, components);
+    vos_pvm_prover::debug_assert_constraints_explicit(&run, components);
 }

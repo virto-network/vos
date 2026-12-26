@@ -15,7 +15,7 @@ use stwo::core::fields::m31::BaseField;
 use crate::core::ecall::{ECALL_BLAKE2B_COMPRESS, ECALL_WITNESS_INPUT};
 use crate::core::step::{PvmStep, WORD_SIZE};
 use crate::counts::Counts;
-use crate::side_note::SideNote;
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 use super::classify::{OpcodeFlags, classify_opcode, dest_reg, uses_immediate};
@@ -44,7 +44,7 @@ use shift::Shift;
 /// and records, and the lookups counted once the rows are filled.
 struct Sinks<'a> {
     trace: &'a mut TraceBuilder<Column>,
-    side_note: &'a SideNote,
+    run: &'a Run,
     counts: &'a mut Counts,
     range_bytes: &'a mut Vec<u8>,
     bitwise_and_bytes: &'a mut Vec<(u8, u8)>,
@@ -71,8 +71,8 @@ fn fill_ts_carry(trace: &mut TraceBuilder<Column>, row: usize, ts: u64) {
     trace.fill_columns_bytes(row, &carry, Column::TsCarry);
 }
 
-pub(super) fn fill(side_note: &SideNote, counts: &mut Counts, min_log_size: u32) -> FinalizedTrace {
-    let num_steps = side_note.num_steps();
+pub(super) fn fill(run: &Run, counts: &mut Counts, min_log_size: u32) -> FinalizedTrace {
+    let num_steps = run.num_steps();
     let log_size = crate::trace::utils::ceil_log2_at_least_lanes(num_steps).max(min_log_size);
 
     let mut trace = TraceBuilder::<Column>::new(log_size);
@@ -82,12 +82,12 @@ pub(super) fn fill(side_note: &SideNote, counts: &mut Counts, min_log_size: u32)
 
     let mut out = Sinks {
         trace: &mut trace,
-        side_note,
+        run,
         counts,
         range_bytes: &mut range_bytes,
         bitwise_and_bytes: &mut bitwise_and_bytes,
     };
-    for (row, step) in side_note.steps.iter().enumerate() {
+    for (row, step) in run.steps.iter().enumerate() {
         let flags = classify_opcode(step.opcode);
         fill_row(&mut out, Step { row, step, flags });
     }
@@ -108,7 +108,7 @@ pub(super) fn fill(side_note: &SideNote, counts: &mut Counts, min_log_size: u32)
         trace.dump(0..2);
     }
 
-    let last_ts = side_note.steps.last().map(|s| s.timestamp).unwrap_or(0);
+    let last_ts = run.steps.last().map(|s| s.timestamp).unwrap_or(0);
     for row in num_steps..num_rows {
         let ts = last_ts + (row - num_steps + 1) as u64;
         trace.fill_columns(row, true, Column::IsPadding);

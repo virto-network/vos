@@ -2,22 +2,22 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::prover::backend::simd::m31::LOG_N_LANES;
 
-impl BuiltInProverComponent for ProgramBoundaryChip {
+impl ChipProver for ProgramBoundaryChip {
     const FILL: Fill = Fill::Reading(fill);
 }
 
-fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn fill(run: &Run, _: &Counts, min_log_size: u32) -> FinalizedTrace {
     let log_size = LOG_N_LANES.max(min_log_size); // one real row
     let mut trace = TraceBuilder::<Column>::new(log_size);
 
-    if !side_note.steps.is_empty() {
-        let first_step = &side_note.steps[0];
-        let last_step = side_note.steps.last().unwrap();
+    if !run.steps.is_empty() {
+        let first_step = &run.steps[0];
+        let last_step = run.steps.last().unwrap();
 
         // Row 0: the boundary — matches first step's (ts, pc) and last step's (next_ts, next_pc)
         trace.fill_columns_bytes(0, &first_step.pc.to_le_bytes(), Column::InitialPc);

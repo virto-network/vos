@@ -77,7 +77,7 @@ pub const MAX_FRI_QUERIES: usize = 256;
 /// M31's canonical circle coset supports log sizes only through 30.
 pub const MAX_EXTENDED_LOG_SIZE: u32 = 30;
 /// Proof-side verification regenerates the preprocessed tree from a trusted
-/// SideNote. Larger blowups turn a small hostile proof into exponential local
+/// Run. Larger blowups turn a small hostile proof into exponential local
 /// recommitment work; the segment format uses 2.
 pub const MAX_RECOMMIT_LOG_BLOWUP: u32 = 4;
 /// Protocol cap for a component's unextended trace, and every verifier's
@@ -122,7 +122,7 @@ pub struct Proof {
     pub log_sizes: Vec<u32>,
     pub num_components: usize,
     /// Bit i set ⇔ chip i in BASE_COMPONENTS was active for
-    /// this proof.  Allows the standalone verifier (no SideNote) to
+    /// this proof.  Allows the standalone verifier (no Run) to
     /// reconstruct the exact active-chip selection the prover used.
     /// `0` reads as every chip: a chip-isolated proof's, which only
     /// `verify_with_explicit_components` takes.

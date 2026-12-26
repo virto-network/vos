@@ -12,11 +12,11 @@ use vos_pvm_prover::device::{
     DEVICE_MAX_LOG_SIZE, DeviceLayout, DeviceShape, device_chips_of_code,
 };
 use vos_pvm_prover::format::Format;
-use vos_pvm_prover::framework_access::AllLookupElements;
+use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::masked::{
     DeviceComponents, DeviceSizes, MaskedDeviceTrace, device_preprocessed, masked_device_trace,
 };
-use vos_pvm_prover::side_note::SideNote;
+use vos_pvm_prover::run::Run;
 use vos_pvm_recursion::CircuitError;
 use vos_pvm_recursion::masked::{Checks, Committed, MaskRng, MaskStats, MaskedTrace};
 use vos_pvm_recursion::trace::FirstRowFraction;
@@ -35,7 +35,7 @@ use crate::Error;
 pub fn device_shape(
     format: &Format,
     blob: &[u8],
-    reference: &mut SideNote,
+    reference: &mut Run,
 ) -> Result<(u32, Vec<u32>), Error> {
     let layout = DeviceLayout::of_program(blob).ok_or(Error::Layout)?;
     let active =
@@ -106,7 +106,7 @@ where
         if !layout.is_disjoint() {
             return Err(Error::Layout);
         }
-        let code = vos_pvm_prover::kernel::kernel_side_note(blob).map_err(|_| Error::Layout)?;
+        let code = vos_pvm_prover::kernel::empty_run(blob).map_err(|_| Error::Layout)?;
         if active != device_chips_of_code(&code.code, &code.bitmask).ok_or(Error::Precompile)? {
             return Err(Error::Chips);
         }
@@ -166,7 +166,7 @@ where
     /// tree the install's.
     pub fn prove(
         &self,
-        side_note: &mut SideNote,
+        run: &mut Run,
         rng: MaskRng,
     ) -> Result<(DeviceProof<MC::H>, MaskStats), Error> {
         vos_pvm_prover::on_prover_pool(|| {
@@ -174,7 +174,7 @@ where
                 &self.format,
                 &self.program,
                 Some(&self.committed),
-                side_note,
+                run,
                 rng,
                 |_| {},
                 |_, _| {},
@@ -184,14 +184,14 @@ where
     }
 }
 
-/// `side_note`'s run of `program`'s kernel, traced whole, proved masked
+/// `run`, of `program`'s kernel, traced whole, proved masked
 /// under `format` on `MC`'s trees and channel at the program's shape, its
 /// masks from `rng`. A run that needs more rows than the program's shape is
 /// refused.
 pub fn prove_device<MC: MerkleChannel>(
     format: &Format,
     program: &DeviceProgram<MC::H>,
-    side_note: &mut SideNote,
+    run: &mut Run,
     rng: MaskRng,
 ) -> Result<(DeviceProof<MC::H>, MaskStats), Error>
 where
@@ -202,7 +202,7 @@ where
             format,
             program,
             None,
-            side_note,
+            run,
             rng,
             |_| {},
             |_, _| {},
@@ -219,26 +219,26 @@ where
 pub fn prove_device_forced<MC: MerkleChannel>(
     format: &Format,
     program: &DeviceProgram<MC::H>,
-    side_note: &mut SideNote,
+    run: &mut Run,
     rng: MaskRng,
     tamper: impl FnOnce(&mut MaskedDeviceTrace),
-    blind: impl Fn(&AllLookupElements, &mut [FirstRowFraction]),
+    blind: impl Fn(&Relations, &mut [FirstRowFraction]),
     checks: Checks,
 ) -> Result<(DeviceProof<MC::H>, MaskStats), Error>
 where
     SimdBackend: BackendForChannel<MC>,
 {
-    prove_device_with::<MC>(format, program, None, side_note, rng, tamper, blind, checks)
+    prove_device_with::<MC>(format, program, None, run, rng, tamper, blind, checks)
 }
 
-/// `side_note`'s run traced at `program`'s shape: what a forged trace starts
+/// `run` traced at `program`'s shape: what a forged trace starts
 /// from in the forgery gates.
 pub fn device_trace<H: MerkleHasherLifted>(
     program: &DeviceProgram<H>,
-    side_note: &mut SideNote,
+    run: &mut Run,
 ) -> Result<MaskedDeviceTrace, Error> {
     masked_device_trace(
-        side_note,
+        run,
         &program.layout,
         program.shape(),
         DeviceSizes::Pinned(&program.log_sizes),
@@ -251,20 +251,20 @@ fn prove_device_with<MC: MerkleChannel>(
     format: &Format,
     program: &DeviceProgram<MC::H>,
     committed: Option<&Committed<MC>>,
-    side_note: &mut SideNote,
+    run: &mut Run,
     rng: MaskRng,
     tamper: impl FnOnce(&mut MaskedDeviceTrace),
-    blind: impl Fn(&AllLookupElements, &mut [FirstRowFraction]),
+    blind: impl Fn(&Relations, &mut [FirstRowFraction]),
     checks: Checks,
 ) -> Result<(DeviceProof<MC::H>, MaskStats), Error>
 where
     SimdBackend: BackendForChannel<MC>,
 {
     device_format(format, program, &program.header()).ok_or(Error::Sizes)?;
-    let mut trace = device_trace(program, side_note)?;
+    let mut trace = device_trace(program, run)?;
     tamper(&mut trace);
     let public = trace.public();
-    let interaction = |relations: &AllLookupElements, blinding: &[FirstRowFraction]| {
+    let interaction = |relations: &Relations, blinding: &[FirstRowFraction]| {
         let mut fractions = blinding.to_vec();
         blind(relations, &mut fractions);
         let fractions: Vec<(SecureField, SecureField)> = fractions

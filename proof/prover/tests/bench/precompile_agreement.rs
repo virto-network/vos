@@ -22,8 +22,8 @@ fn precompile_agrees_with_software_on_every_host() {
 
         let trace = vos_pvm_prover::kernel::trace_program(&precompile, &args, GAS).expect("trace");
         assert_eq!(trace.output, expected, "traced output, {n} hashes");
-        let steps = trace.side_note.num_steps();
-        let calls = trace.side_note.blake2b_calls.len();
+        let steps = trace.run.num_steps();
+        let calls = trace.run.blake2b_calls.len();
         assert_eq!(calls as u64, n, "one chip call per hash");
         assert!(
             (steps as u64) * 10 < jam_steps,

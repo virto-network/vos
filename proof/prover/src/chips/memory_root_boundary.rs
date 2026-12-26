@@ -19,7 +19,7 @@ use crate::air_column::{Columns, NoColumn};
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::MerkleNodeLookupElements,
 };
 
@@ -37,17 +37,17 @@ pub struct Row<F> {
     pub is_real: F,
 }
 
-impl BuiltInComponent for MemoryRootBoundaryChip {
+impl Chip for MemoryRootBoundaryChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = MerkleNodeLookupElements;
+    type Relations = MerkleNodeLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &MerkleNodeLookupElements,
+        relations: &MerkleNodeLookupElements,
     ) {
         let row = trace_eval.row();
 
@@ -67,7 +67,7 @@ impl BuiltInComponent for MemoryRootBoundaryChip {
 
         // Consume the root (negative multiplicity).
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-row.is_real.clone()).into(),
             &tuple,
         ));

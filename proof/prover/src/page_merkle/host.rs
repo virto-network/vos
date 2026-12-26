@@ -435,9 +435,9 @@ pub(crate) fn add_range(set: &mut BTreeSet<u32>, ptr: u32, len: u32) {
 /// boundary injection and the boundary multiproof must agree on; it enumerates
 /// exactly the address sources that [`crate::chips::memory`]'s ledger builder
 /// consumes.
-pub fn touched_pages(side_note: &crate::side_note::SideNote) -> BTreeSet<u32> {
+pub fn touched_pages(run: &crate::run::Run) -> BTreeSet<u32> {
     let mut pages = BTreeSet::new();
-    for step in &side_note.steps {
+    for step in &run.steps {
         if let Some(ref r) = step.mem_read {
             add_range(&mut pages, r.address, r.size as u32);
         }
@@ -448,12 +448,12 @@ pub fn touched_pages(side_note: &crate::side_note::SideNote) -> BTreeSet<u32> {
             add_range(&mut pages, w.address, w.bytes.len() as u32);
         }
     }
-    for op in &side_note.blake2b_mem_ops {
+    for op in &run.blake2b_mem_ops {
         add_range(&mut pages, op.h_ptr, op.h_bytes.len() as u32);
         add_range(&mut pages, op.m_ptr, op.m_bytes.len() as u32);
         // out_bytes overwrite the h range — same pages.
     }
-    for op in &side_note.poseidon2_ops {
+    for op in &run.poseidon2_ops {
         add_range(&mut pages, op.in_ptr, op.input.len() as u32);
         add_range(&mut pages, op.out_ptr, op.output.len() as u32);
     }
@@ -469,23 +469,23 @@ pub fn sparse_boundary_blake2b_calls(
     boundary_blake2b_calls_with(mp, |page| entering.page(page), |page| exiting.page(page))
 }
 
-/// Build the boundary multiproof for a segment from its side note: enumerate
+/// Build the boundary multiproof for a segment from its run: enumerate
 /// the touched pages (always including page 0, so the listed set is never
 /// empty and the in-circuit chips stay unconditionally active), take the
-/// entering image (`side_note.initial_memory`, already threaded by
-/// `segment_side_note`) and the exit image (`replay_writes(.., None)`), and
+/// entering image (`run.initial_memory`, already threaded by
+/// `window_of`) and the exit image (`replay_writes(.., None)`), and
 /// recompute both roots.
-pub fn segment_multiproof(side_note: &crate::side_note::SideNote) -> MerkleMultiproof {
-    let mut touched = touched_pages(side_note);
+pub fn segment_multiproof(run: &crate::run::Run) -> MerkleMultiproof {
+    let mut touched = touched_pages(run);
     touched.insert(0); // never-empty page set (design §0)
-    match &side_note.sparse_initial_memory {
+    match &run.sparse_initial_memory {
         Some(entering) => {
-            let exiting = crate::segment::replay_sparse_writes(side_note, None);
+            let exiting = crate::segment::replay_sparse_writes(run, None);
             build_sparse_multiproof(entering, &exiting, &touched)
         }
         None => {
-            let exiting = crate::segment::replay_writes(side_note, None);
-            build_multiproof(&side_note.initial_memory, &exiting, &touched)
+            let exiting = crate::segment::replay_writes(run, None);
+            build_multiproof(&run.initial_memory, &exiting, &touched)
         }
     }
 }

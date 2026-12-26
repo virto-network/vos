@@ -24,7 +24,7 @@ use vos_pvm_prover::pcs::Commitment;
 use vos_pvm_prover::poseidon2::P2Hash;
 use vos_pvm_prover::recursion::{RecursionData, extract_recursion_data};
 use vos_pvm_prover::{
-    Proof, SideNote, chip_idx, prove_chip_isolated_format, verify_with_explicit_components,
+    Proof, Run, chip_idx, prove_chip_isolated_format, verify_with_explicit_components,
 };
 use vos_pvm_recursion::verifier::{SegmentShape, SegmentValues, verify_segment};
 use vos_pvm_recursion::{Context, NoValue};
@@ -58,10 +58,9 @@ struct Compare {
 fn compare() -> &'static Compare {
     static COMPARE: OnceLock<Compare> = OnceLock::new();
     COMPARE.get_or_init(|| {
-        let mut side_note = SideNote::new(Vec::new(), Vec::new(), Vec::new());
-        let proof =
-            prove_chip_isolated_format(&mut side_note, &SEGMENT, COMPARE_MASK, &COMPARE_FLOORS)
-                .expect("proves");
+        let mut run = Run::new(Vec::new(), Vec::new(), Vec::new());
+        let proof = prove_chip_isolated_format(&mut run, &SEGMENT, COMPARE_MASK, &COMPARE_FLOORS)
+            .expect("proves");
         assert_eq!(proof.format_version, SEGMENT.number);
         assert_eq!(proof.log_sizes, [8, 12]);
 
@@ -69,11 +68,11 @@ fn compare() -> &'static Compare {
             .filter(|&chip| COMPARE_MASK & 1 << chip != 0)
             .map(|chip| vos_pvm_prover::all_components()[chip])
             .collect();
-        let verifier: Vec<&dyn vos_pvm_prover::harness::MachineComponent> = components
+        let verifier: Vec<&dyn vos_pvm_prover::harness::AnyChip> = components
             .iter()
-            .map(|&c| c as &dyn vos_pvm_prover::harness::MachineComponent)
+            .map(|&c| c as &dyn vos_pvm_prover::harness::AnyChip)
             .collect();
-        verify_with_explicit_components(proof.clone(), &side_note, &verifier, &components)
+        verify_with_explicit_components(proof.clone(), &run, &verifier, &components)
             .expect("verifies natively");
 
         let Some(Commitment::Poseidon2M31(root)) = proof.preprocessed_commitment() else {

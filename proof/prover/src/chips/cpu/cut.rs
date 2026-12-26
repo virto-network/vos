@@ -19,7 +19,7 @@
 //!   not hold is refused by the full AIR as by the cut one; a cut that drops
 //!   a column the program's run sets is a run the prover cannot prove (its
 //!   constraints fail at the prover's own check), never a proof. The
-//!   per-program CPU's fill (`SideNote::cpu_rows_local`) sets a column on
+//!   per-program CPU's fill (`Run::cpu_rows_local`) sets a column on
 //!   its instructions' rows alone, so an honest run's cut columns are
 //!   already zero and its cut trace is a full-CPU trace of the run.
 
@@ -34,8 +34,8 @@ use stwo_constraint_framework::{EvalAtRow, Relation, RelationEntry};
 use super::columns::Column;
 use super::constraints::{self, Lookups};
 use crate::air_column::{AirColumn, NoColumn};
-use crate::framework::BuiltInComponent;
-use crate::lookups::ComponentLookupElements;
+use crate::framework::Chip;
+use crate::lookups::ChipRelations;
 use crate::trace::eval::TraceEval;
 
 /// The CPU's column variants.
@@ -164,13 +164,12 @@ impl ProgramCpuChip {
     }
 }
 
-impl BuiltInComponent for ProgramCpuChip {
-    const LOG_CONSTRAINT_DEGREE_BOUND: u32 =
-        <super::CpuChip as BuiltInComponent>::LOG_CONSTRAINT_DEGREE_BOUND;
+impl Chip for ProgramCpuChip {
+    const LOG_CONSTRAINT_DEGREE_BOUND: u32 = <super::CpuChip as Chip>::LOG_CONSTRAINT_DEGREE_BOUND;
 
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = Lookups;
+    type Relations = Lookups;
 
     fn trace_eval<E: EvalAtRow>(&self, eval: &mut E) -> TraceEval<NoColumn, Column, E> {
         TraceEval::with_columns(eval, |column| self.columns.contains(column))
@@ -501,9 +500,9 @@ mod tests {
     use crate::core::ecall::{ECALL_BLAKE2B_COMPRESS, ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
     use crate::core::tracing::TracingPvm;
     use crate::counts::Counts;
-    use crate::framework::{MachineComponent, MachineProverComponent};
-    use crate::lookups::AllLookupElements;
-    use crate::side_note::SideNote;
+    use crate::framework::{AnyChip, AnyChipProver};
+    use crate::lookups::Relations;
+    use crate::run::Run;
 
     /// Where the runs' data lies: past the protected zone.
     const BASE: u64 = vos_pvm::PVM_ZONE_SIZE as u64 + 0x1000;
@@ -626,7 +625,7 @@ mod tests {
     /// A run of one instruction of `op` on operands from `rng`, then a trap
     /// at its fallthrough and one at its target, traced whole with the
     /// precompiles served.
-    fn run(op: Opcode, category: InstructionCategory, rng: &mut Rng) -> SideNote {
+    fn run(op: Opcode, category: InstructionCategory, rng: &mut Rng) -> Run {
         let reg = |rng: &mut Rng| (rng.next() % 13) as u8;
         let regs = [reg(rng), reg(rng), reg(rng)];
         let call = [
@@ -670,7 +669,7 @@ mod tests {
             .with_witness_input(input)
             .expect("an input under the cap");
         tracer.run_with_precompiles();
-        tracer.into_side_note()
+        tracer.into_run()
     }
 
     /// The values of a row's constraints over main columns in Stwo's
@@ -728,7 +727,7 @@ mod tests {
 
     /// The first row and constraint of `chip`'s that `columns`, its main
     /// trace at `log_size`, fails, with the constraint's form.
-    fn violation<C: BuiltInComponent>(
+    fn violation<C: Chip>(
         chip: &C,
         log_size: u32,
         columns: Vec<&BaseColumn>,
@@ -743,11 +742,11 @@ mod tests {
                 values: Vec::new(),
             };
             let trace_eval = chip.trace_eval(&mut check);
-            chip.add_constraints(&mut check, trace_eval, &C::LookupElements::dummy());
+            chip.add_constraints(&mut check, trace_eval, &C::Relations::dummy());
             if let Some(index) = check.values.iter().position(|value| !value.is_zero()) {
                 let mut forms = stwo_constraint_framework::expr::ExprEvaluator::new();
                 let trace_eval = chip.trace_eval(&mut forms);
-                chip.add_constraints(&mut forms, trace_eval, &C::LookupElements::dummy());
+                chip.add_constraints(&mut forms, trace_eval, &C::Relations::dummy());
                 let mut form = forms.constraints[index].simplify_and_format();
                 for (at, name) in names.iter().enumerate().rev() {
                     form = form.replace(&format!("trace_1_column_{at}_offset_0"), name);
@@ -767,16 +766,16 @@ mod tests {
             .collect()
     }
 
-    /// The per-program CPU of `side_note`'s code over its run, when the full
-    /// CPU proves the run: its row-local fill a trace of the full CPU, its
+    /// The per-program CPU of `run`'s code over it, when the full CPU
+    /// proves it: its row-local fill a trace of the full CPU, its
     /// cut columns already zero (so a program of many instructions is cut
     /// as each of them alone), the cut trace satisfies the cut constraints
     /// and states the full CPU's claimed sum. `Ok(false)` for a
     /// run the full CPU refuses (a fault the tracer records).
-    fn check(side_note: &mut SideNote) -> Result<bool, String> {
-        let columns = CpuColumns::of_code(&side_note.code, &side_note.bitmask);
+    fn check(run: &mut Run) -> Result<bool, String> {
+        let columns = CpuColumns::of_code(&run.code, &run.bitmask);
         let chip = ProgramCpuChip::new(columns);
-        let full = CpuChip.trace(side_note, &mut Counts::of(side_note));
+        let full = CpuChip.trace(run, &mut Counts::of(run));
         if violation(
             &CpuChip,
             full.log_size,
@@ -787,12 +786,12 @@ mod tests {
         {
             return Ok(false);
         }
-        let mut relations = AllLookupElements::default();
-        CpuChip.draw_lookup_elements(&mut relations, (&mut Blake2sM31Channel::default()).into());
+        let mut relations = Relations::default();
+        CpuChip.draw_relations(&mut relations, (&mut Blake2sM31Channel::default()).into());
         let (_, full_sum) = CpuChip.generate_interaction_trace(&full, &relations);
-        side_note.cpu_rows_local = true;
-        let full = CpuChip.trace(side_note, &mut Counts::of(side_note));
-        side_note.cpu_rows_local = false;
+        run.cpu_rows_local = true;
+        let full = CpuChip.trace(run, &mut Counts::of(run));
+        run.cpu_rows_local = false;
         if let Some(violation) = violation(
             &CpuChip,
             full.log_size,
@@ -846,16 +845,16 @@ mod tests {
             };
             let mut proved = 0;
             for _ in 0..48 {
-                let mut side_note = run(op, category, &mut rng);
-                if side_note.steps.is_empty() {
+                let mut run = run(op, category, &mut rng);
+                if run.steps.is_empty() {
                     continue;
                 }
-                let calls: Vec<u64> = side_note
+                let calls: Vec<u64> = run
                     .steps
                     .iter()
                     .filter_map(|step| step.served_ecall())
                     .collect();
-                match check(&mut side_note) {
+                match check(&mut run) {
                     Ok(true) => {
                         proved += 1;
                         served.extend(calls);
@@ -911,7 +910,7 @@ mod tests {
     #[test]
     fn the_full_cpu_keeps_everything() {
         let full = ProgramCpuChip::new(CpuColumns::ALL);
-        let info = |chip: &dyn MachineComponent| chip.trace_sizes(10).0;
+        let info = |chip: &dyn AnyChip| chip.trace_sizes(10).0;
         assert_eq!(info(&full), info(&CpuChip));
         assert_eq!(CpuColumns::ALL.width(), Column::COLUMNS_NUM);
     }

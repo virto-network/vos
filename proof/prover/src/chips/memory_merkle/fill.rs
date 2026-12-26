@@ -2,19 +2,19 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
-impl BuiltInProverComponent for MemoryMerkleChip {
+impl ChipProver for MemoryMerkleChip {
     const FILL: Fill = Fill::Reading(fill);
 }
 
-fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn fill(run: &Run, _: &Counts, min_log_size: u32) -> FinalizedTrace {
     use crate::page_merkle::{Child, node_full_output};
 
     let empty = Vec::new();
-    let merges = match &side_note.memory_pages {
+    let merges = match &run.memory_pages {
         Some(p) => &p.multiproof.merges,
         None => &empty,
     };

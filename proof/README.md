@@ -71,7 +71,7 @@ gives the rules for adding a constraint or a lookup.
 use vos_pvm_prover::{format::SEGMENT, kernel::trace_kernel, prove_kernel};
 
 let trace = trace_kernel(&blob, &arguments, gas).expect("a halting run");
-let segments = prove_kernel(&trace.side_note, &shape, 0, &SEGMENT).expect("proofs");
+let segments = prove_kernel(&trace.run, &shape, 0, &SEGMENT).expect("proofs");
 let proofs: Vec<_> = segments.into_iter().map(|segment| segment.proof).collect();
 vos_pvm_prover::standalone::verify_kernel_chain(proofs, &program, &entry).expect("valid");
 ```

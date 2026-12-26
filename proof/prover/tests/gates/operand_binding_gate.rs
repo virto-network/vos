@@ -18,7 +18,7 @@ use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::CpuChip;
 use vos_pvm_prover::chips::cpu::Column as Cpu;
 use vos_pvm_prover::core::tracing::TracingPvm;
@@ -38,7 +38,7 @@ use vos_pvm_prover::trace::component::ComponentTrace;
 ///   LoadImmJump φ11 = 9, to the next instruction
 ///   Trap
 /// ```
-fn side_note() -> SideNote {
+fn run() -> Run {
     let instructions: [&[u8]; 10] = [
         &[Opcode::Add64 as u8, 0x21, 3],
         &[Opcode::LoadImm as u8, 4, 42],
@@ -77,7 +77,7 @@ fn side_note() -> SideNote {
     assert_eq!(steps[5].regs_after[8], 100 << 7);
     assert_eq!(steps[6].regs_after[9], 800);
     assert_eq!(steps[8].regs_after[11], 9);
-    SideNote::new(steps, code, bitmask).with_initial_regs(registers)
+    Run::new(steps, code, bitmask).with_initial_regs(registers)
 }
 
 fn get(trace: &ComponentTrace, offset: usize, row: usize) -> BaseField {
@@ -138,8 +138,8 @@ fn set_result(trace: &mut ComponentTrace, row: usize, value: u64) {
 
 /// Forge the row of the step at `opcode` with `edit`; CpuChip refuses it.
 fn forge(test_name: &str, opcode: Opcode, edit: impl FnOnce(&mut ComponentTrace, usize)) {
-    let side_note = side_note();
-    let mut trace = traced(&CpuChip, &side_note);
+    let run = run();
+    let mut trace = traced(&CpuChip, &run);
     assert_chip(&CpuChip, &trace);
     if !in_child!(test_name) {
         return;

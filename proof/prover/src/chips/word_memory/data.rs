@@ -11,7 +11,7 @@ use crate::prelude::*;
 use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
 use crate::air_column::Columns;
-use crate::framework::{BuiltInComponent, Logup};
+use crate::framework::{Chip, Logup};
 use crate::lookups::DataWordLookupElements;
 use crate::trace::eval::TraceEval;
 
@@ -34,24 +34,24 @@ pub struct Fixed<F> {
     pub value: [F; 8],
 }
 
-impl BuiltInComponent for DataWordTableChip {
+impl Chip for DataWordTableChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = DataWordLookupElements;
+    type Relations = DataWordLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
-        lookup_elements: &DataWordLookupElements,
+        relations: &DataWordLookupElements,
     ) {
         let row = trace_eval.row();
         let fixed = trace_eval.fixed();
         let mut tuple: Vec<E::F> = fixed.address.to_vec();
         tuple.extend_from_slice(&fixed.value);
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-row.multiplicity.clone()).into(),
             &tuple,
         ));

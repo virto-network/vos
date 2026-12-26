@@ -4,9 +4,8 @@
 use stwo::core::fields::m31::BaseField;
 #[cfg(feature = "debug-internals")]
 use {
-    stwo::core::channel::Blake2sM31Channel, vos_pvm_prover::SideNote,
-    vos_pvm_prover::counts::Counts, vos_pvm_prover::framework_access::AllLookupElements,
-    vos_pvm_prover::harness::MachineProverComponent,
+    stwo::core::channel::Blake2sM31Channel, vos_pvm_prover::Run, vos_pvm_prover::counts::Counts,
+    vos_pvm_prover::framework_access::Relations, vos_pvm_prover::harness::AnyChipProver,
     vos_pvm_prover::trace::component::ComponentTrace,
 };
 
@@ -46,38 +45,35 @@ pub fn in_child(module: &str, test: &str) -> bool {
     false
 }
 
-/// `chip`'s trace of the run `side_note` holds, its table's counts and its
-/// records those of no other chip: a table's multiplicities are zero.
+/// `chip`'s trace of `run` with no other chip's before it: what it reads of
+/// the others' counts is zero.
 #[cfg(feature = "debug-internals")]
-pub fn traced<C: MachineProverComponent>(chip: &C, side_note: &SideNote) -> ComponentTrace {
-    chip.trace(side_note, &mut Counts::of(side_note))
+pub fn traced<C: AnyChipProver>(chip: &C, run: &Run) -> ComponentTrace {
+    chip.trace(run, &mut Counts::of(run))
 }
 
-/// Every one of `chips`' traces of the run, in their order.
+/// Every one of `chips`' traces of `run`, one after another.
 #[cfg(feature = "debug-internals")]
-pub fn traced_all(
-    chips: &[&dyn MachineProverComponent],
-    side_note: &SideNote,
-) -> Vec<ComponentTrace> {
-    let mut counts = Counts::of(side_note);
-    let traces = chips.iter().map(|chip| chip.trace(side_note, &mut counts));
+pub fn traced_all(chips: &[&dyn AnyChipProver], run: &Run) -> Vec<ComponentTrace> {
+    let mut counts = Counts::of(run);
+    let traces = chips.iter().map(|chip| chip.trace(run, &mut counts));
     traces.collect()
 }
 
 /// `chip`'s constraints over `trace`: a panic on a violation. What it looks
 /// up is checked against the other chips' ([`accepts`]).
 #[cfg(feature = "debug-internals")]
-pub fn assert_chip<C: MachineProverComponent + ?Sized>(chip: &C, trace: &ComponentTrace) {
-    let mut lookup_elements = AllLookupElements::default();
+pub fn assert_chip<C: AnyChipProver + ?Sized>(chip: &C, trace: &ComponentTrace) {
+    let mut relations = Relations::default();
     let channel = &mut Blake2sM31Channel::default();
-    chip.draw_lookup_elements(&mut lookup_elements, channel.into());
-    let (interaction_trace, claimed_sum) = chip.generate_interaction_trace(trace, &lookup_elements);
-    chip.debug_assert_constraints(trace, &interaction_trace, &lookup_elements, claimed_sum);
+    chip.draw_relations(&mut relations, channel.into());
+    let (interaction_trace, claimed_sum) = chip.generate_interaction_trace(trace, &relations);
+    chip.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
 }
 
 /// [`assert_chip`], its violation returned as the panic's message.
 #[cfg(feature = "debug-internals")]
-pub fn check_chip<C: MachineProverComponent + ?Sized>(
+pub fn check_chip<C: AnyChipProver + ?Sized>(
     chip: &C,
     trace: &ComponentTrace,
 ) -> Result<(), String> {
@@ -141,23 +137,18 @@ pub fn find_row(
 /// Whether every chip's constraints hold on `traces`, a panic where one
 /// does not, and the logup sums of the whole trace balance.
 #[cfg(feature = "debug-internals")]
-pub fn accepts(components: &[&dyn MachineProverComponent], traces: &[ComponentTrace]) -> bool {
+pub fn accepts(components: &[&dyn AnyChipProver], traces: &[ComponentTrace]) -> bool {
     use num_traits::Zero;
-    let mut lookup_elements = AllLookupElements::default();
+    let mut relations = Relations::default();
     let channel = &mut Blake2sM31Channel::default();
     for component in components {
-        component.draw_lookup_elements(&mut lookup_elements, channel.into());
+        component.draw_relations(&mut relations, channel.into());
     }
     let mut total = stwo::core::fields::qm31::SecureField::zero();
     for (component, trace) in components.iter().zip(traces) {
         let (interaction_trace, claimed_sum) =
-            component.generate_interaction_trace(trace, &lookup_elements);
-        component.debug_assert_constraints(
-            trace,
-            &interaction_trace,
-            &lookup_elements,
-            claimed_sum,
-        );
+            component.generate_interaction_trace(trace, &relations);
+        component.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
         total += claimed_sum;
     }
     total.is_zero()

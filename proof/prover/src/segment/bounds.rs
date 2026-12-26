@@ -4,7 +4,7 @@ use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use crate::core::step::TraceStep;
-use crate::side_note::SideNote;
+use crate::run::Run;
 
 use crate::core::tracing::{Blake2bMemOp, Poseidon2Op};
 
@@ -31,7 +31,7 @@ use crate::core::tracing::{Blake2bMemOp, Poseidon2Op};
 ///
 /// Panics if either budget is zero.
 pub fn segment_bounds_budgeted<S: TraceStep>(
-    full: &SideNote<S>,
+    full: &Run<S>,
     max_steps: usize,
     max_pages: usize,
 ) -> Vec<(usize, usize)> {

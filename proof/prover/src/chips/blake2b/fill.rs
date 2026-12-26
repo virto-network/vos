@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use compression::{
     ScheduleColumns, build_compression_rows, fill_compression_trace, fill_schedule_preprocessed,
@@ -32,10 +32,10 @@ fn fill_ecall_binding_trace(trace: &mut TraceBuilder<Column>, counts: &mut Count
     }
 }
 
-impl BuiltInProverComponent for Blake2bChip {
+impl ChipProver for Blake2bChip {
     const FILL: Fill = Fill::Counting(fill);
 
-    fn generate_preprocessed_trace(&self, log_size: u32, _side_note: &SideNote) -> FinalizedTrace {
+    fn fill_preprocessed(&self, log_size: u32, _run: &Run) -> FinalizedTrace {
         let mut trace = TraceBuilder::<PreprocessedColumn>::new(log_size);
         fill_schedule_preprocessed(
             &mut trace,
@@ -58,14 +58,14 @@ impl BuiltInProverComponent for Blake2bChip {
     }
 }
 
-fn fill(side_note: &SideNote, counts: &mut Counts, min_log_size: u32) -> FinalizedTrace {
-    if side_note.blake2b_calls.is_empty() {
+fn fill(run: &Run, counts: &mut Counts, min_log_size: u32) -> FinalizedTrace {
+    if run.blake2b_calls.is_empty() {
         // Canonical-shape: forced present-but-empty (all-padding, is_real=0).
         let log_size = LOG_N_LANES.max(min_log_size);
         let trace = TraceBuilder::<Column>::new(log_size);
         return trace.finalize_bit_reversed();
     }
-    let rows = build_compression_rows(&side_note.blake2b_calls, &side_note.blake2b_mem_ops);
+    let rows = build_compression_rows(&run.blake2b_calls, &run.blake2b_mem_ops);
     let num_rows = rows.len();
     let log_size = crate::trace::utils::ceil_log2_at_least_lanes(num_rows).max(min_log_size);
     let mut trace = TraceBuilder::<Column>::new(log_size);

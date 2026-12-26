@@ -41,7 +41,7 @@ use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 
 use crate::air_column::Columns;
 use crate::device::WORD_BYTES;
-use crate::framework::{BuiltInComponent, Logup};
+use crate::framework::{Chip, Logup};
 use crate::lookups::{MemoryAccessLookupElements, MemoryWordLookupElements};
 use crate::trace::eval::TraceEval;
 
@@ -116,11 +116,11 @@ pub struct Fixed<F> {
 
 const _: () = assert!(WORD_BYTES == 8);
 
-impl BuiltInComponent for WordMemoryChip {
+impl Chip for WordMemoryChip {
     const LOGUP: Logup = Logup::Pairs;
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = (MemoryAccessLookupElements, MemoryWordLookupElements);
+    type Relations = (MemoryAccessLookupElements, MemoryWordLookupElements);
 
     fn add_constraints<E: EvalAtRow>(
         &self,

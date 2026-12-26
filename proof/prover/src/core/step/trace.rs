@@ -232,7 +232,7 @@ impl PvmStep {
     }
 }
 
-/// A step as a run's side note holds it: a full [`PvmStep`] (a hand-built
+/// A step as a [`Run`](crate::run::Run) holds it: a full [`PvmStep`] (a hand-built
 /// trace, a forged one, the tracer's expanded) or a [`CompactStep`] (the
 /// tracer's own record). What a run is cut by
 /// ([`crate::segment::segment_bounds_budgeted`]) and its windows built from

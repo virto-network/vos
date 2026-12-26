@@ -7,7 +7,7 @@ use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
 use vos_pvm_prover::device::{DEVICE_MAX_LOG_SIZE, DeviceShape};
 use vos_pvm_prover::format::Format;
-use vos_pvm_prover::framework_access::AllLookupElements;
+use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::masked::{DeviceComponents, device_bound_sums, device_public_values};
 use vos_pvm_recursion_air::masking::MaskedComponents;
 use vos_pvm_wrap_verifier::Error;
@@ -107,8 +107,8 @@ pub fn verify_device_in<MC: MerkleChannel>(
     let layout =
         DeviceComponents::layout(program.shape(), &program.log_sizes).ok_or(Error::Format)?;
     let public = device_public_values(&proof.io);
-    let zero = |_: &AllLookupElements| SecureField::zero();
-    let bound = |relations: &AllLookupElements, sums: &[SecureField]| {
+    let zero = |_: &Relations| SecureField::zero();
+    let bound = |relations: &Relations, sums: &[SecureField]| {
         device_bound_sums(program.active, &proof.io, relations, sums)
     };
     let claim = Claim {

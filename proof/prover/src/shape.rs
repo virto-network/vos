@@ -412,10 +412,10 @@ mod tests {
     #[cfg(feature = "prover")]
     #[test]
     fn the_fixed_tables_are_their_chips_sizes() {
-        let side_note = crate::SideNote::new(vec![], vec![0], vec![1]);
-        let mut counts = crate::counts::Counts::of(&side_note);
+        let run = crate::Run::new(vec![], vec![0], vec![1]);
+        let mut counts = crate::counts::Counts::of(&run);
         for (chip, least) in FIXED_TABLES {
-            let trace = crate::BASE_COMPONENTS[chip].trace(&side_note, &mut counts);
+            let trace = crate::BASE_COMPONENTS[chip].trace(&run, &mut counts);
             assert_eq!(trace.log_size(), u32::from(least), "chip {chip}");
         }
     }

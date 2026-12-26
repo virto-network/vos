@@ -36,7 +36,7 @@ use stwo_constraint_framework::{
 use vos_pvm_prover::Proof;
 use vos_pvm_prover::chip_idx;
 use vos_pvm_prover::framework_access::{
-    AllLookupElements, RelationChallenges, draw_all_lookup_elements, drive_chip_oods,
+    RelationChallenges, Relations, draw_all_relations, drive_chip_oods,
 };
 use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
 use vos_pvm_prover::recursion::reconstruct_oods_for_recursion;
@@ -67,17 +67,17 @@ const PINNED: [usize; chip_idx::COUNT] = BASELINE;
 /// once, then the relations' `α` powers.
 const PINNED_SHAPE: (usize, usize) = (34293, 589);
 
-fn lookup(seed: u64) -> AllLookupElements {
+fn lookup(seed: u64) -> Relations {
     let mut channel = Poseidon2M31Channel::default();
     channel.mix_u64(seed);
-    let mut lookup = AllLookupElements::default();
-    draw_all_lookup_elements(&mut lookup, &mut channel, chip_idx::ALL);
+    let mut lookup = Relations::default();
+    draw_all_relations(&mut lookup, &mut channel, chip_idx::ALL);
     lookup
 }
 
 /// Every chip recorded, and compiled alone.
 struct Chips {
-    lookup: AllLookupElements,
+    lookup: Relations,
     relations: Vec<RelationChallenges>,
     chips: Vec<(Recording, Compiled)>,
 }
@@ -318,7 +318,7 @@ fn native(
 
 fn drive_chip(
     chip: usize,
-    lookup: &AllLookupElements,
+    lookup: &Relations,
 ) -> impl Fn(PointEvaluator<'_>) -> PointEvaluator<'_> + '_ {
     drive_at(chip, LOG_SIZES[chip], lookup)
 }
@@ -326,7 +326,7 @@ fn drive_chip(
 fn drive_at(
     chip: usize,
     log_size: u32,
-    lookup: &AllLookupElements,
+    lookup: &Relations,
 ) -> impl Fn(PointEvaluator<'_>) -> PointEvaluator<'_> + '_ {
     move |eval| drive_chip_oods(chip, log_size, lookup, eval)
 }

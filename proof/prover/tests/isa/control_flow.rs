@@ -244,10 +244,9 @@ fn load_imm_jump_ind_positive_smoke() {
     assert_eq!(steps[0].opcode, Opcode::LoadImmJumpInd);
     assert_eq!(steps[0].next_pc, 3);
 
-    let mut side_note =
-        vos_pvm_prover::SideNote::new(steps, code, bitmask).with_jump_table(vec![3u32, 5u32]);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask).with_jump_table(vec![3u32, 5u32]);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 /// `load_imm_jump_ind` with its load register its base: the jump reads the
@@ -286,10 +285,9 @@ fn load_imm_jump_ind_through_its_own_link_register() {
     );
     assert_eq!(steps[0].regs_after[0], 2, "then the load writes it");
 
-    let mut side_note =
-        vos_pvm_prover::SideNote::new(steps, code, bitmask).with_jump_table(vec![4u32, 5u32]);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask).with_jump_table(vec![4u32, 5u32]);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -325,10 +323,9 @@ fn load_imm_jump_ind_forged_target_rejected() {
     steps[0].next_pc = 5;
     steps[1].pc = 5;
 
-    let mut side_note =
-        vos_pvm_prover::SideNote::new(steps, code, bitmask).with_jump_table(vec![3u32, 5u32]);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask).with_jump_table(vec![3u32, 5u32]);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -360,10 +357,9 @@ fn jump_ind_positive_smoke() {
     assert_eq!(steps[0].opcode, Opcode::JumpInd);
     assert_eq!(steps[0].next_pc, 3);
 
-    let mut side_note =
-        vos_pvm_prover::SideNote::new(steps, code, bitmask).with_jump_table(vec![3u32, 5u32]);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask).with_jump_table(vec![3u32, 5u32]);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 #[test]
@@ -402,10 +398,9 @@ fn jump_ind_forged_target_rejected() {
     steps[0].next_pc = 5;
     steps[1].pc = 5;
 
-    let mut side_note =
-        vos_pvm_prover::SideNote::new(steps, code, bitmask).with_jump_table(vec![3u32, 5u32]);
-    let proof = prove(&mut side_note).expect("proving failed");
-    verify(proof, &side_note).expect("verification failed");
+    let mut run = vos_pvm_prover::Run::new(steps, code, bitmask).with_jump_table(vec![3u32, 5u32]);
+    let proof = prove(&mut run).expect("proving failed");
+    verify(proof, &run).expect("verification failed");
 }
 
 // ProgramMemoryChip publishes the canonical absolute branch target as a

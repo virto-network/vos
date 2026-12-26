@@ -69,8 +69,8 @@ use stwo::core::fields::qm31::SecureField;
 use stwo_constraint_framework::Relation;
 
 use crate::lookups::{
-    AllLookupElements, MerkleNodeLookupElements, ProgramExecutionLookupElements,
-    RegisterMemoryLookupElements,
+    MerkleNodeLookupElements, ProgramExecutionLookupElements, RegisterMemoryLookupElements,
+    Relations,
 };
 use crate::proof::SegmentState;
 
@@ -144,12 +144,12 @@ pub fn boundary_positions_in_mask(mask: u32) -> Option<BoundaryChipPositions> {
 pub fn check_boundary_claimed_sums(
     initial: &SegmentState,
     final_state: &SegmentState,
-    lookup_elements: &AllLookupElements,
+    relations: &Relations,
     claimed_sums: &[SecureField],
     positions: &BoundaryChipPositions,
 ) -> Result<(), &'static str> {
-    let reg_elements: &RegisterMemoryLookupElements = lookup_elements.as_ref();
-    let prog_elements: &ProgramExecutionLookupElements = lookup_elements.as_ref();
+    let reg_elements: &RegisterMemoryLookupElements = relations.as_ref();
+    let prog_elements: &ProgramExecutionLookupElements = relations.as_ref();
 
     let claimed = |pos: usize| -> Result<SecureField, &'static str> {
         claimed_sums
@@ -181,7 +181,7 @@ pub fn check_boundary_claimed_sums(
         return Err("boundary pc/timestamp do not match the committed program-boundary columns");
     }
 
-    let merkle_elements: &MerkleNodeLookupElements = lookup_elements.as_ref();
+    let merkle_elements: &MerkleNodeLookupElements = relations.as_ref();
     let expected = expected_memory_root_sum(
         &initial.memory_root,
         &final_state.memory_root,

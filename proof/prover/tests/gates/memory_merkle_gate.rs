@@ -31,7 +31,7 @@ use vos_pvm::interpreter::Interpreter;
 use vos_pvm::{PVM_REGISTER_COUNT, PVM_ZONE_SIZE};
 
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::{MemoryChip, MemoryMerkleChip};
 use vos_pvm_prover::core::tracing::TracingPvm;
 
@@ -43,10 +43,10 @@ const TEST_MEMORY_PAGE: u32 = TEST_MEMORY_ADDR as u32 / 4096;
 
 /// Trace `StoreIndU8 0x42 → [TEST_MEMORY_ADDR]` + Trap, then ingest the
 /// memory-page Merkle payload exactly as the prove path does.  The resulting
-/// SideNote lists page 0 and the above-zone test page with a real multiproof
+/// Run lists page 0 and the above-zone test page with a real multiproof
 /// (merge rows carrying witness siblings) and a MemoryChip ledger holding the
 /// per-page `ts=0` boundary writes + closing reads.
-fn paged_side_note() -> SideNote {
+fn paged_run() -> Run {
     use vos_pvm_prover::core::step::PvmStep;
     let mut regs = [0u64; PVM_REGISTER_COUNT];
     regs[0] = 0x42; // value
@@ -72,9 +72,9 @@ fn paged_side_note() -> SideNote {
     let mut tr = TracingPvm::new(pvm);
     assert_eq!(tr.run(), vos_pvm::ExitReason::Panic);
     let steps: Vec<PvmStep> = tr.into_trace();
-    let mut sn = SideNote::new(steps, code, bitmask);
-    sn.ingest_memory_pages();
-    sn
+    let mut run = Run::new(steps, code, bitmask);
+    run.ingest_memory_pages();
+    run
 }
 
 // ── Entering-image forgery (entry boundary) ──────────────────────────────────
@@ -88,9 +88,9 @@ fn paged_side_note() -> SideNote {
 fn entering_boundary_write_forgery_rejected() {
     use vos_pvm_prover::chips::memory::Column;
 
-    let side_note = paged_side_note();
+    let run = paged_run();
     let chip = MemoryChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
 
     let value = Column::Value.offset();
     let ts = Column::Timestamp.offset();
@@ -132,9 +132,9 @@ fn entering_boundary_write_forgery_rejected() {
 fn closing_read_exit_forgery_rejected() {
     use vos_pvm_prover::chips::memory::Column;
 
-    let side_note = paged_side_note();
+    let run = paged_run();
     let chip = MemoryChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
 
     let value = Column::Value.offset();
     let is_closing = Column::IsClosing.offset();
@@ -171,12 +171,12 @@ fn closing_read_exit_forgery_rejected() {
 fn omitted_touched_page_rejected() {
     let chip = MemoryChip;
 
-    let side_note = paged_side_note();
-    let trace = traced(&chip, &side_note);
+    let run = paged_run();
+    let trace = traced(&chip, &run);
     check_chip(&chip, &trace).expect("honest per-page memory ledger must satisfy all constraints");
 
-    let mut sn = paged_side_note();
-    let dropped = sn
+    let mut run = paged_run();
+    let dropped = run
         .memory_pages
         .as_mut()
         .map(|p| {
@@ -190,7 +190,7 @@ fn omitted_touched_page_rejected() {
         "expected the store to list the above-zone test page as touched"
     );
 
-    let forged = traced(&chip, &sn);
+    let forged = traced(&chip, &run);
     let res = check_chip(&chip, &forged);
     assert!(
         res.is_err(),
@@ -211,9 +211,9 @@ fn omitted_touched_page_rejected() {
 fn merge_witness_after_tamper_rejected() {
     use vos_pvm_prover::chips::memory_merkle::Column;
 
-    let side_note = paged_side_note();
+    let run = paged_run();
     let chip = MemoryMerkleChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
 
     let is_real = Column::IsReal.offset();
     let is_wr = Column::IsWitnessRight.offset();

@@ -7,7 +7,7 @@ use crate::air_column::{Columns, NoColumn};
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::RegisterMemoryLookupElements,
 };
 
@@ -30,17 +30,17 @@ pub struct Row<F> {
     pub is_real: F,
 }
 
-impl BuiltInComponent for RegisterMemoryBoundaryChip {
+impl Chip for RegisterMemoryBoundaryChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = RegisterMemoryLookupElements;
+    type Relations = RegisterMemoryLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &RegisterMemoryLookupElements,
+        relations: &RegisterMemoryLookupElements,
     ) {
         let row = trace_eval.row();
 
@@ -59,7 +59,7 @@ impl BuiltInComponent for RegisterMemoryBoundaryChip {
         tuple.push(E::F::from(BaseField::from(1u32)));
 
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             row.is_real.clone().into(),
             &tuple,
         ));

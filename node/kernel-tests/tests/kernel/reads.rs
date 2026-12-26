@@ -146,14 +146,14 @@ fn reads_at_a_cut_measure() {
     let (sixteen, sixteen_served, sixteen_kernel) = read(cut, "window_at_cut", ids.encode());
     let one_trace = traced(&one, &one_kernel);
     let sixteen_trace = traced(&sixteen, &sixteen_kernel);
-    let steps = |trace: &KernelTrace| trace.side_note.steps.len();
-    let compressions = |trace: &KernelTrace| trace.side_note.blake2b_calls.len();
+    let steps = |trace: &KernelTrace| trace.run.steps.len();
+    let compressions = |trace: &KernelTrace| trace.run.blake2b_calls.len();
     let row_compressions = (compressions(&sixteen_trace) - compressions(&one_trace)) as f64 / 15.0;
     let row_bytes = (sixteen.witness_input.len() - one.witness_input.len()) as f64 / 15.0;
     let row_steps = (steps(&sixteen_trace) - steps(&one_trace)) as f64 / 15.0;
     let path_compressions = cut::path_compressions(&one_served) as f64;
     let path_bytes = cut::path_bytes(&one_served) as f64;
-    let bounds = segment_bounds_budgeted(&sixteen_trace.side_note, 1 << LOG_STEPS, PAGES);
+    let bounds = segment_bounds_budgeted(&sixteen_trace.run, 1 << LOG_STEPS, PAGES);
     let short = bounds[..bounds.len() - 1]
         .iter()
         .filter(|(from, to)| to - from < 1 << LOG_STEPS)

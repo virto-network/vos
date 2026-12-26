@@ -169,12 +169,7 @@ fn a_fold_child_of_a_circuit_outside_the_program_is_refused() {
     let trace = trace_kernel(&blob, &[], 1_000).expect("halts");
     let entry = entry(&blob);
     let segments: Vec<_> = [(0, 3), (3, 6)]
-        .map(|(a, b)| {
-            prove_every_chip(
-                || SegmentCursor::new(&trace.side_note).side_note(a, b),
-                &SEGMENT,
-            )
-        })
+        .map(|(a, b)| prove_every_chip(|| SegmentCursor::new(&trace.run).window(a, b), &SEGMENT))
         .into();
     let leaves: Vec<LeafCircuit> = segments
         .iter()

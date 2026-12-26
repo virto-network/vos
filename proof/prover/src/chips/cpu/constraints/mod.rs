@@ -29,13 +29,12 @@ use crate::chips::cpu::columns::Column;
 pub(super) use crate::chips::cpu::columns::{NextRow, Row};
 use crate::chips::cpu::tuples::{BITWISE_FLAGS, BRANCH_FLAGS, COMPARE_FLAGS, STORE_FLAGS};
 use crate::lookups::{
-    AllLookupElements, BitcountLookupElements, BitwiseAndLookupElements, BitwiseLookupElements,
-    Blake2bCallLookupElements, ByteToBitsLookupElements, CompareLookupElements,
-    ComponentLookupElements, DivRemLookupElements, JumpTableLookupElements,
-    MemoryAccessLookupElements, MultiplicationLookupElements, PopcountLookupElements,
-    Poseidon2CallLookupElements, PowerOfTwoLookupElements, ProgramExecutionLookupElements,
-    ProgramMemoryLookupElements, Range256LookupElements, RegisterMemoryLookupElements,
-    WitnessCallLookupElements,
+    BitcountLookupElements, BitwiseAndLookupElements, BitwiseLookupElements,
+    Blake2bCallLookupElements, ByteToBitsLookupElements, ChipRelations, CompareLookupElements,
+    DivRemLookupElements, JumpTableLookupElements, MemoryAccessLookupElements,
+    MultiplicationLookupElements, PopcountLookupElements, Poseidon2CallLookupElements,
+    PowerOfTwoLookupElements, ProgramExecutionLookupElements, ProgramMemoryLookupElements,
+    Range256LookupElements, RegisterMemoryLookupElements, Relations, WitnessCallLookupElements,
 };
 
 /// The relations the CPU chip's rows enter, drawn in field order: the
@@ -47,17 +46,17 @@ macro_rules! lookups {
             $(pub $field: $relation,)*
         }
 
-        impl ComponentLookupElements for Lookups {
+        impl ChipRelations for Lookups {
             fn dummy() -> Self {
-                Self { $($field: <$relation as ComponentLookupElements>::dummy(),)* }
+                Self { $($field: <$relation as ChipRelations>::dummy(),)* }
             }
 
-            fn get(lookup_elements: &AllLookupElements) -> Self {
-                Self { $($field: <$relation as ComponentLookupElements>::get(lookup_elements),)* }
+            fn get(relations: &Relations) -> Self {
+                Self { $($field: <$relation as ChipRelations>::get(relations),)* }
             }
 
-            fn draw(lookup_elements: &mut AllLookupElements, channel: &mut impl Channel) {
-                $(<$relation as ComponentLookupElements>::draw(lookup_elements, channel);)*
+            fn draw(relations: &mut Relations, channel: &mut impl Channel) {
+                $(<$relation as ChipRelations>::draw(relations, channel);)*
             }
         }
     };

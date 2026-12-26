@@ -12,13 +12,13 @@ use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::JumpTableChip;
 use vos_pvm_prover::chips::jump_table::{Column, PreprocessedColumn as Preprocessed};
 use vos_pvm_prover::core::tracing::TracingPvm;
 
 /// `JumpInd φ0` through the table's one entry, to pc 3, then a trap.
-fn side_note() -> SideNote {
+fn run() -> Run {
     let mut registers = [0u64; PVM_REGISTER_COUNT];
     registers[0] = 2;
     let code = vec![Opcode::JumpInd as u8, 0, 0, Opcode::Trap as u8];
@@ -33,16 +33,16 @@ fn side_note() -> SideNote {
     );
     let mut tracer = TracingPvm::new(pvm);
     let _ = tracer.run();
-    SideNote::new(tracer.into_trace(), code, bitmask).with_jump_table(vec![3])
+    Run::new(tracer.into_trace(), code, bitmask).with_jump_table(vec![3])
 }
 
 /// The table's last row, padding past its one entry, consumed twice, as a
 /// JumpInd row's paired lookups of `(0, 0)` would.
 #[test]
 fn a_padding_row_is_no_entry() {
-    let side_note = side_note();
+    let run = run();
     let chip = JumpTableChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
     assert_chip(&chip, &trace);
     if !in_child!("a_padding_row_is_no_entry") {
         return;

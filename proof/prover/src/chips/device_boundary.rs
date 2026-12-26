@@ -25,7 +25,7 @@ use stwo_constraint_framework::{EvalAtRow, RelationEntry};
 use crate::air_column::Columns;
 use crate::core::step::WORD_SIZE;
 use crate::device::ENTRY_PC;
-use crate::framework::{BuiltInComponent, Logup};
+use crate::framework::{Chip, Logup};
 use crate::lookups::{
     IoHashLookupElements, ProgramExecutionLookupElements, RegisterMemoryLookupElements,
 };
@@ -71,11 +71,11 @@ fn limbs<F: From<BaseField>, const N: usize>(value: u64) -> [F; N] {
     core::array::from_fn(|i| F::from(BaseField::from(((value >> (8 * i)) & 0xff) as u32)))
 }
 
-impl BuiltInComponent for DeviceBoundaryChip {
+impl Chip for DeviceBoundaryChip {
     const LOGUP: Logup = Logup::Pairs;
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = (
+    type Relations = (
         RegisterMemoryLookupElements,
         ProgramExecutionLookupElements,
         IoHashLookupElements,
@@ -85,7 +85,7 @@ impl BuiltInComponent for DeviceBoundaryChip {
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
-        (registers, execution, io): &Self::LookupElements,
+        (registers, execution, io): &Self::Relations,
     ) {
         let row = trace_eval.row();
         let next = trace_eval.next_row();
@@ -164,11 +164,11 @@ pub struct IoFixed<F> {
     pub register: F,
 }
 
-impl BuiltInComponent for DeviceIoChip {
+impl Chip for DeviceIoChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = IoPreprocessedColumn;
     type MainColumn = IoColumn;
-    type LookupElements = IoHashLookupElements;
+    type Relations = IoHashLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,

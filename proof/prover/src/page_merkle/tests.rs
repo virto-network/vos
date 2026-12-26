@@ -260,17 +260,17 @@ fn touched_pages_match_ledger_and_segment_multiproof_round_trips() {
     let mut tr = TracingPvm::new(pvm);
     assert_eq!(tr.run(), vos_pvm::ExitReason::Panic);
     let steps = tr.into_trace();
-    let sn = crate::side_note::SideNote::new(steps, code, bitmask);
+    let run = crate::run::Run::new(steps, code, bitmask);
 
     // The store/load both hit address 0x1_0000 → page 16.
-    let pages = touched_pages(&sn);
+    let pages = touched_pages(&run);
     assert!(
         pages.contains(&16),
         "expected page 16 (addr 0x1_0000) touched"
     );
 
     // The pages are the ledger's: every page an access touches.
-    let ledger_pages: BTreeSet<u32> = crate::chips::memory::access_entries(&sn)
+    let ledger_pages: BTreeSet<u32> = crate::chips::memory::access_entries(&run)
         .iter()
         .map(|e| e.address / PAGE_SIZE as u32)
         .collect();
@@ -280,9 +280,9 @@ fn touched_pages_match_ledger_and_segment_multiproof_round_trips() {
     );
 
     // segment_multiproof recomputes the entering/exit roots in-the-large.
-    let mp = segment_multiproof(&sn);
-    let exiting = crate::segment::replay_writes(&sn, None);
-    assert_eq!(mp.root_before, image_root(&sn.initial_memory));
+    let mp = segment_multiproof(&run);
+    let exiting = crate::segment::replay_writes(&run, None);
+    assert_eq!(mp.root_before, image_root(&run.initial_memory));
     assert_eq!(mp.root_after, image_root(&exiting));
 }
 
@@ -409,8 +409,8 @@ fn boundary_calls_reproduce_all_multiproof_hashes() {
 #[test]
 fn dedup_multiplicities_balance_in_fraction_space() {
     use crate::chips::Blake2bBoundaryChip;
-    use crate::harness::MachineComponent;
-    use crate::lookups::{AllLookupElements, Blake2bCompressionLookupElements};
+    use crate::harness::AnyChip;
+    use crate::lookups::{Blake2bCompressionLookupElements, Relations};
     use stwo::core::channel::Blake2sM31Channel;
     use stwo::core::fields::FieldExpOps;
     use stwo::core::fields::m31::BaseField;
@@ -436,9 +436,9 @@ fn dedup_multiplicities_balance_in_fraction_space() {
     }
     assert!(calls.len() < raw.len(), "the fixture must actually dedup");
 
-    let mut all = AllLookupElements::default();
+    let mut all = Relations::default();
     let channel = &mut Blake2sM31Channel::default();
-    Blake2bBoundaryChip.draw_lookup_elements(&mut all, channel.into());
+    Blake2bBoundaryChip.draw_relations(&mut all, channel.into());
     let el: &Blake2bCompressionLookupElements = all.as_ref();
     // (h_in[64] ‖ m[128] ‖ t[8] ‖ f[1] ‖ h_out[64]) as byte limbs — the
     // tuple shape both producer and consumers emit.

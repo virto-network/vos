@@ -12,7 +12,7 @@ use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
 use vos_pvm_program::{StandardProgram, build_standard_program};
 use vos_pvm_prover::AirColumn;
-use vos_pvm_prover::SideNote;
+use vos_pvm_prover::Run;
 use vos_pvm_prover::chips::cpu::Column as Cpu;
 use vos_pvm_prover::chips::witness_input::Column as Witness;
 use vos_pvm_prover::chips::{CpuChip, WitnessInputChip};
@@ -23,7 +23,7 @@ const RW: u64 = 0x3_0000;
 
 /// Two witness-input calls, of three and two bytes, each count stored,
 /// then a halt with an empty output.
-fn side_note() -> SideNote {
+fn run() -> Run {
     let load_imm =
         |register: u8, value: u64| [&[51, register][..], &(value as u32).to_le_bytes()].concat();
     let mut instructions = Vec::new();
@@ -48,7 +48,7 @@ fn side_note() -> SideNote {
     .unwrap();
     trace_kernel(&blob, &[1, 2, 3, 4, 5], 1_000_000)
         .expect("halts")
-        .side_note
+        .run
         .expand()
 }
 
@@ -66,9 +66,9 @@ fn witness_row(trace: &ComponentTrace) -> usize {
 /// Forge the CPU's witness-input row with `edit`; its constraints refuse
 /// it.
 fn forge_cpu(test_name: &str, edit: impl FnOnce(&mut ComponentTrace, usize)) {
-    let side_note = side_note();
+    let run = run();
     let chip = CpuChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
     assert_chip(&chip, &trace);
     if !in_child!(test_name) {
         return;
@@ -80,9 +80,9 @@ fn forge_cpu(test_name: &str, edit: impl FnOnce(&mut ComponentTrace, usize)) {
 
 /// Forge WitnessInputChip's trace with `edit`; its constraints refuse it.
 fn forge_bytes(test_name: &str, edit: impl FnOnce(&mut ComponentTrace)) {
-    let side_note = side_note();
+    let run = run();
     let chip = WitnessInputChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
     assert_chip(&chip, &trace);
     if !in_child!(test_name) {
         return;
@@ -189,10 +189,10 @@ fn a_byte_outside_every_call() {
 fn forge_chain(test_name: &str, edit: impl Fn(&mut ComponentTrace)) {
     use vos_pvm_prover::harness::base_components;
     let components = base_components();
-    let mut side_note = side_note();
-    vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
-    side_note.ingest_memory_pages();
-    let mut traces = traced_all(components, &side_note);
+    let mut run = run();
+    vos_pvm_prover::prepare_run(&mut run);
+    run.ingest_memory_pages();
+    let mut traces = traced_all(components, &run);
     assert!(accepts(components, &traces), "the honest trace");
     let witness = &mut traces[vos_pvm_prover::chip_idx::WITNESS_INPUT];
     assert_eq!(
@@ -240,7 +240,7 @@ fn a_chain_is_a_cpu_call_s() {
 
 /// `Add64 φ2 = φ2 + φ1`, reading and writing φ2 at one timestamp, then a
 /// trap.
-fn add_in_place() -> SideNote {
+fn add_in_place() -> Run {
     use vos_pvm::instruction::Opcode;
     let code = vec![Opcode::Add64 as u8, 0x12, 2, Opcode::Trap as u8];
     let bitmask = vec![1, 0, 0, 1];
@@ -257,7 +257,7 @@ fn add_in_place() -> SideNote {
     );
     let mut tracer = vos_pvm_prover::core::tracing::TracingPvm::new(pvm);
     let _ = tracer.run();
-    SideNote::new(tracer.into_trace(), code, bitmask).with_initial_regs(registers)
+    Run::new(tracer.into_trace(), code, bitmask).with_initial_regs(registers)
 }
 
 /// A step that reads and writes one register reads the value from before
@@ -270,9 +270,9 @@ fn add_in_place() -> SideNote {
 fn a_read_cannot_follow_its_step_s_write() {
     use vos_pvm_prover::chips::RegisterMemoryChip;
     use vos_pvm_prover::chips::register_memory::Column as Ledger;
-    let side_note = add_in_place();
+    let run = add_in_place();
     let chip = RegisterMemoryChip;
-    let mut trace = traced(&chip, &side_note);
+    let mut trace = traced(&chip, &run);
     assert_chip(&chip, &trace);
     if !in_child!("a_read_cannot_follow_its_step_s_write") {
         return;

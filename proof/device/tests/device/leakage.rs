@@ -279,9 +279,7 @@ fn every_opening_is_fresh() {
 }
 
 /// The relations a device proof's transcript draws.
-fn drawn_relations(
-    proof: &Proof<P2MerkleChannel>,
-) -> vos_pvm_prover::framework_access::AllLookupElements {
+fn drawn_relations(proof: &Proof<P2MerkleChannel>) -> vos_pvm_prover::framework_access::Relations {
     let format = format();
     let program = the_program();
     let mut channel = <P2MerkleChannel as MerkleChannel>::C::default();
@@ -313,9 +311,9 @@ fn a_right_guess_reproduces_the_public_sum_only() {
         prove::<P2MerkleChannel>(&format, program, &blob(), &input, MaskRng::default())
             .expect("proves");
     let relations = drawn_relations(&proof);
-    let mut side_note = run(&blob(), &input);
+    let mut run = run(&blob(), &input);
     let trace = masked_device_trace(
-        &mut side_note,
+        &mut run,
         &program.layout,
         program.shape(),
         DeviceSizes::Pinned(&program.log_sizes),

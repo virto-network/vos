@@ -7,7 +7,7 @@ use super::{SegmentState, Target};
 /// boundary states the forgery seam ships instead of the trace's.
 pub(crate) struct ProveRequest<'a> {
     pub target: Target,
-    pub components: &'a [&'a dyn crate::framework::MachineProverComponent],
+    pub components: &'a [&'a dyn crate::framework::AnyChipProver],
     pub component_mask: u32,
     pub sizes: Sizes<'a>,
     pub profile: bool,
@@ -19,7 +19,7 @@ impl<'a> ProveRequest<'a> {
     /// the trace's boundary states.
     pub(crate) fn new(
         target: Target,
-        components: &'a [&'a dyn crate::framework::MachineProverComponent],
+        components: &'a [&'a dyn crate::framework::AnyChipProver],
         component_mask: u32,
         sizes: Sizes<'a>,
     ) -> Self {

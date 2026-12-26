@@ -142,7 +142,7 @@ All four are always active.
 - A mask missing any of the four chips is refused
   (`boundary_positions_in_mask`), and `check_boundary_claimed_sums` checks
   the root equality beside the other boundary chips'.
-- The side note's page payload (`ingest_memory_pages`) is rebuilt on the
+- The run's page payload (`ingest_memory_pages`) is rebuilt on the
   prove path only; verifying needs none of it.
 - `verify_kernel_chain(proofs, program, entry)` checks the first segment's
   `initial_root` against the kernel's image root (`program.image_root`);

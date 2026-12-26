@@ -5,7 +5,7 @@
 //! (regs[reg_a] + imm) mod 2^32` and dispatches to
 //! `jump_table[addr/2 - 1]`.  The AIR can't reproduce that lookup
 //! row-locally because jump_table[] is program-defined (not opcode-
-//! defined); it lives in the side-note alongside `code` and `bitmask`.
+//! defined); the run holds it beside `code` and `bitmask`.
 //!
 //! Soundness chain
 //!   - The preprocessed columns `(Addr, Target)` are committed by the
@@ -35,7 +35,7 @@ use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::JumpTableLookupElements,
 };
 
@@ -65,17 +65,17 @@ pub struct Fixed<F> {
     pub is_entry: F,
 }
 
-impl BuiltInComponent for JumpTableChip {
+impl Chip for JumpTableChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = JumpTableLookupElements;
+    type Relations = JumpTableLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
-        lookup_elements: &JumpTableLookupElements,
+        relations: &JumpTableLookupElements,
     ) {
         let row = trace_eval.row();
         let fixed = trace_eval.fixed();
@@ -87,7 +87,7 @@ impl BuiltInComponent for JumpTableChip {
 
         // Producer (negative multiplicity).
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-row.multiplicity.clone()).into(),
             &tuple,
         ));

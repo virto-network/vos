@@ -27,12 +27,12 @@ use vos_pvm_prover::chips::poseidon2;
 use vos_pvm_prover::core::ecall::ECALL_WITNESS_INPUT;
 use vos_pvm_prover::device::{device_chip, device_chips_of_mask};
 use vos_pvm_prover::format::{ChannelKind, Format};
-use vos_pvm_prover::framework_access::AllLookupElements;
+use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::kernel::{PERM_RW, trace_forged_kernel, trace_kernel_to_exit};
 use vos_pvm_prover::masked::{DeviceComponents, device_bound_sums, device_public_values};
 use vos_pvm_prover::poseidon2::P2MerkleChannel;
+use vos_pvm_prover::run::Run;
 use vos_pvm_prover::segment::SegmentCursor;
-use vos_pvm_prover::side_note::SideNote;
 use vos_pvm_recursion::masked::{Checks, MaskRng};
 use vos_pvm_recursion_air::masking::MaskedComponents;
 use vos_pvm_wrap_verifier::Error;
@@ -45,18 +45,18 @@ use crate::support::{
 
 type P2 = P2MerkleChannel;
 
-/// `side_note`'s run proved under `program` with the prover's check of the
+/// `run` proved under `program` with the prover's check of the
 /// constraints off, `blind` changing the blinding fractions: a forged proof.
 fn forced(
     program: &DeviceProgram<<P2 as MerkleChannel>::H>,
-    side_note: &mut SideNote,
-    blind: impl Fn(&AllLookupElements, &mut [vos_pvm_recursion::trace::FirstRowFraction]),
+    run: &mut Run,
+    blind: impl Fn(&Relations, &mut [vos_pvm_recursion::trace::FirstRowFraction]),
     checks: Checks,
 ) -> Proof<P2> {
     prove_device_forced::<P2>(
         &format(),
         program,
-        side_note,
+        run,
         MaskRng::Seeded(7),
         |_| {},
         blind,
@@ -76,15 +76,15 @@ const UNCHECKED: Checks = Checks {
 /// it, and its forced proof is refused by the verifier.
 fn refused_as_a_broken_constraint(
     program: &DeviceProgram<<P2 as MerkleChannel>::H>,
-    side_note: impl Fn() -> SideNote,
+    run: impl Fn() -> Run,
 ) {
-    let error = prove_device::<P2>(&format(), program, &mut side_note(), MaskRng::Seeded(7))
+    let error = prove_device::<P2>(&format(), program, &mut run(), MaskRng::Seeded(7))
         .expect_err("the prover refuses");
     assert!(
         matches!(error, vos_pvm_device::Error::Unsatisfied),
         "{error:?}"
     );
-    let proof = forced(program, &mut side_note(), |_, _| {}, UNCHECKED);
+    let proof = forced(program, &mut run(), |_, _| {}, UNCHECKED);
     assert!(
         matches!(
             verify_device::<P2>(&format(), program, &proof),
@@ -97,11 +97,8 @@ fn refused_as_a_broken_constraint(
 
 /// A forged run whose trace holds every constraint but unbalances a
 /// relation: its proof is refused by the verifier's logup total.
-fn refused_as_unbalanced(
-    program: &DeviceProgram<<P2 as MerkleChannel>::H>,
-    mut side_note: SideNote,
-) {
-    let (proof, _) = prove_device::<P2>(&format(), program, &mut side_note, MaskRng::Seeded(7))
+fn refused_as_unbalanced(program: &DeviceProgram<<P2 as MerkleChannel>::H>, mut run: Run) {
+    let (proof, _) = prove_device::<P2>(&format(), program, &mut run, MaskRng::Seeded(7))
         .expect("the constraints hold");
     assert!(
         matches!(
@@ -114,10 +111,10 @@ fn refused_as_unbalanced(
 }
 
 /// [`blob`]'s run on witness 1 with its machine's memory changed first.
-fn forged_run(blob: &[u8], forge: impl FnOnce(&mut vos_pvm_prover::kernel::Memory)) -> SideNote {
+fn forged_run(blob: &[u8], forge: impl FnOnce(&mut vos_pvm_prover::kernel::Memory)) -> Run {
     trace_forged_kernel(blob, &witness(1), 10_000, forge)
         .expect("halts")
-        .side_note
+        .run
         .expand()
 }
 
@@ -318,13 +315,13 @@ fn an_unused_chip_proves_at_its_pinned_size() {
     let kernel = asm.build();
     let program = program_of(&kernel);
     assert_ne!(program.active & 1 << device_chip::MUL, 0);
-    let mut side_note = vos_pvm_prover::kernel::trace_kernel(&kernel, &[], 10_000)
+    let mut run = vos_pvm_prover::kernel::trace_kernel(&kernel, &[], 10_000)
         .expect("halts")
-        .side_note
+        .run
         .expand();
-    assert!(side_note.steps.iter().all(|step| step.opcode as u8 != 202));
-    let (proof, _) = prove_device::<P2>(&format(), &program, &mut side_note, MaskRng::Seeded(9))
-        .expect("proves");
+    assert!(run.steps.iter().all(|step| step.opcode as u8 != 202));
+    let (proof, _) =
+        prove_device::<P2>(&format(), &program, &mut run, MaskRng::Seeded(9)).expect("proves");
     verify_device::<P2>(&format(), &program, &proof).expect("verifies");
 }
 
@@ -345,7 +342,7 @@ fn a_run_past_the_programs_shape_is_refused() {
     let short = |len: usize| {
         vos_pvm_prover::kernel::trace_kernel(&kernel, &vec![7; len], 1_000_000)
             .expect("halts")
-            .side_note
+            .run
             .expand()
     };
     let (active, log_sizes) = device_shape(&format, &kernel, &mut short(16)).expect("a shape");
@@ -362,8 +359,8 @@ fn a_run_past_the_programs_shape_is_refused() {
 /// read-only byte the kernel reads, changed in its machine before the run.
 #[test]
 fn a_data_byte_other_than_the_tables_is_refused() {
-    let side_note = forged_run(&blob(), |memory| memory.init_copy(RO_BASE + 3, &[0x99]));
-    refused_as_unbalanced(the_program(), side_note);
+    let run = forged_run(&blob(), |memory| memory.init_copy(RO_BASE + 3, &[0x99]));
+    refused_as_unbalanced(the_program(), run);
 }
 
 /// A nonzero first touch of the stack or the heap is refused: a stack byte
@@ -394,15 +391,15 @@ fn a_touch_outside_the_regions_is_refused() {
     io_and_halt(&mut asm);
     let kernel = asm.build();
     let program = program_of(&kernel);
-    let side_note = || {
+    let run = || {
         trace_forged_kernel(&kernel, &[], 10_000, |memory| {
             assert!(memory.set_page_range(0x20, 1, PERM_RW));
         })
         .expect("halts")
-        .side_note
+        .run
         .expand()
     };
-    refused_as_a_broken_constraint(&program, side_note);
+    refused_as_a_broken_constraint(&program, run);
 }
 
 /// A write to a read-only page is refused: a kernel storing into its
@@ -417,15 +414,15 @@ fn a_write_to_a_read_only_page_is_refused() {
     io_and_halt(&mut asm);
     let kernel = asm.build();
     let program = program_of(&kernel);
-    let side_note = || {
+    let run = || {
         trace_forged_kernel(&kernel, &[], 10_000, |memory| {
             assert!(memory.set_page_range((RO_BASE / 0x1000) as usize, 1, PERM_RW));
         })
         .expect("halts")
-        .side_note
+        .run
         .expand()
     };
-    refused_as_a_broken_constraint(&program, side_note);
+    refused_as_a_broken_constraint(&program, run);
 }
 
 /// A kernel's program from a run on no input: the forgery gates' small
@@ -441,7 +438,7 @@ fn program_of(kernel: &[u8]) -> DeviceProgram<<P2 as MerkleChannel>::H> {
             })
             .expect("halts")
         })
-        .side_note
+        .run
         .expand();
     let (active, log_sizes) = device_shape(&format, kernel, &mut reference).expect("a shape");
     install::<P2>(&format, kernel, active, &log_sizes).expect("installs")
@@ -460,7 +457,7 @@ fn a_second_segment_is_refused() {
         .iter()
         .position(|step| step.timestamp == full.poseidon2_ops[0].ts)
         .expect("the call's step");
-    let second = || SegmentCursor::new(&full).side_note(call + 1, steps);
+    let second = || SegmentCursor::new(&full).window(call + 1, steps);
     let result = prove_device::<P2>(&format(), the_program(), &mut second(), MaskRng::Seeded(7));
     if let Ok((proof, _)) = result {
         assert!(matches!(
@@ -486,9 +483,9 @@ fn a_trapping_run_is_refused() {
     asm.trap();
     let kernel = asm.build();
     let trapped = || {
-        let (side_note, exit) = trace_kernel_to_exit(&kernel, &[], 10_000).expect("runs");
+        let (run, exit) = trace_kernel_to_exit(&kernel, &[], 10_000).expect("runs");
         assert_eq!(exit, vos_pvm::ExitReason::Panic);
-        side_note
+        run
     };
     let format = format();
     let (active, log_sizes) = device_shape(&format, &kernel, &mut trapped()).expect("a shape");
@@ -501,9 +498,9 @@ fn a_trapping_run_is_refused() {
 #[test]
 fn a_poseidon2_output_not_the_permutations_is_refused() {
     refused_as_a_broken_constraint(the_program(), || {
-        let mut side_note = run(&blob(), &witness(1));
-        side_note.poseidon2_ops[0].output[0] ^= 1;
-        side_note
+        let mut run = run(&blob(), &witness(1));
+        run.poseidon2_ops[0].output[0] ^= 1;
+        run
     });
 }
 
@@ -525,11 +522,11 @@ fn a_non_canonical_poseidon2_output_word_is_refused() {
     .expect("proves");
     verify_device::<P2>(&format(), the_program(), &proof).expect("verifies");
     refused_as_a_broken_constraint(the_program(), || {
-        let mut side_note = run(&blob(), &input);
-        let output = &mut side_note.poseidon2_ops[0].output;
+        let mut run = run(&blob(), &input);
+        let output = &mut run.poseidon2_ops[0].output;
         assert_eq!(output[..4], [0; 4]);
         output[..4].copy_from_slice(&P.to_le_bytes());
-        side_note
+        run
     });
 }
 
@@ -623,8 +620,8 @@ fn input_whose_first_output_word_is_zero() -> Vec<u8> {
 #[test]
 fn a_wrong_address_carry_is_refused() {
     let program = the_program();
-    let side_note = || run(&blob(), &witness(1));
-    assert!(side_note().poseidon2_ops[0].in_ptr & 0xff < 0x100 - 64);
+    let run = || run(&blob(), &witness(1));
+    assert!(run().poseidon2_ops[0].in_ptr & 0xff < 0x100 - 64);
     let position = device_chips_of_mask(program.active)
         .position(|chip| chip == device_chip::POSEIDON2)
         .expect("the Poseidon2 chip");
@@ -637,7 +634,7 @@ fn a_wrong_address_carry_is_refused() {
     let (proof, _) = prove_device_forced::<P2>(
         &format(),
         program,
-        &mut side_note(),
+        &mut run(),
         MaskRng::Seeded(7),
         tamper,
         |_, _| {},
@@ -651,17 +648,17 @@ fn a_wrong_address_carry_is_refused() {
 /// The run with its Poseidon2 call's first input word `word`: the witness
 /// input's bytes, the call's and its output the permutation's of the word
 /// as the field reads it, so only the word's range is wrong.
-fn with_input_word(word: u32) -> SideNote {
+fn with_input_word(word: u32) -> Run {
     use vos_pvm_poseidon2::{M31, N_STATE, P};
-    let mut side_note = run(&blob(), &witness(1));
+    let mut run = run(&blob(), &witness(1));
     let bytes = word.to_le_bytes();
-    let step = side_note
+    let step = run
         .steps
         .iter_mut()
         .find(|step| step.witness.is_some())
         .expect("the witness input's step");
     step.witness.as_mut().expect("its bytes").bytes[..4].copy_from_slice(&bytes);
-    let op = &mut side_note.poseidon2_ops[0];
+    let op = &mut run.poseidon2_ops[0];
     op.input[..4].copy_from_slice(&bytes);
     let mut state: [M31; N_STATE] = core::array::from_fn(|j| {
         M31::new(u32::from_le_bytes(op.input[4 * j..4 * j + 4].try_into().unwrap()) % P)
@@ -670,7 +667,7 @@ fn with_input_word(word: u32) -> SideNote {
     for (bytes, word) in op.output.chunks_exact_mut(4).zip(&state) {
         bytes.copy_from_slice(&word.value().to_le_bytes());
     }
-    side_note
+    run
 }
 
 /// An input word at or above p is refused, p itself included: p, whose
@@ -685,9 +682,9 @@ fn an_input_word_at_or_above_p_is_refused() {
 /// acknowledged by the CPU, the chip's row (and its memory accesses) gone.
 #[test]
 fn a_call_without_its_row_is_refused() {
-    let mut side_note = run(&blob(), &witness(1));
-    side_note.poseidon2_ops.clear();
-    refused_as_unbalanced(the_program(), side_note);
+    let mut run = run(&blob(), &witness(1));
+    run.poseidon2_ops.clear();
+    refused_as_unbalanced(the_program(), run);
 }
 
 /// The public sums: an io-hash other than the run's is refused, and so is a
@@ -839,8 +836,8 @@ fn the_program_is_mixed_into_the_transcript() {
     let verify_under = |header: &[u64]| {
         let (masked, layout) = device_format(&format, program, header).expect("the format");
         let public = device_public_values(&proof.io);
-        let zero = |_: &AllLookupElements| SecureField::zero();
-        let bound = |relations: &AllLookupElements, sums: &[SecureField]| {
+        let zero = |_: &Relations| SecureField::zero();
+        let bound = |relations: &Relations, sums: &[SecureField]| {
             device_bound_sums(program.active, &proof.io, relations, sums)
         };
         let claim = Claim {
@@ -1049,26 +1046,26 @@ fn a_logical_right_shifts_forged_result_is_refused() {
     let honest = || {
         vos_pvm_prover::kernel::trace_kernel(&kernel, &[], 10_000)
             .expect("halts")
-            .side_note
+            .run
             .expand()
     };
     prove_device::<P2>(&format(), &program, &mut honest(), MaskRng::Seeded(7))
         .expect("the honest run proves");
     for register in [Reg::A2 as usize, Reg::A3 as usize] {
         refused_as_a_broken_constraint(&program, || {
-            let mut side_note = honest();
-            let at = side_note
+            let mut run = honest();
+            let at = run
                 .steps
                 .iter()
                 .position(|step| step.reg_write == Some(register))
                 .expect("the shift's step");
-            let forged = side_note.steps[at].regs_after[register] ^ 1 << 40;
-            side_note.steps[at].regs_after[register] = forged;
-            for step in &mut side_note.steps[at + 1..] {
+            let forged = run.steps[at].regs_after[register] ^ 1 << 40;
+            run.steps[at].regs_after[register] = forged;
+            for step in &mut run.steps[at + 1..] {
                 step.regs_before[register] = forged;
                 step.regs_after[register] = forged;
             }
-            side_note
+            run
         });
     }
 }

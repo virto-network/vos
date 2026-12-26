@@ -4,7 +4,7 @@
 //!
 //! A window's page-boundary chips (the boundary compressions, the merges and
 //! the listed pages' blocks) take rows its pages alone fix: their multiproof,
-//! built from the window's side note without a trace. A class whose sizes do
+//! built from the window without a trace. A class whose sizes do
 //! not hold them is passed over before any trace is generated, and a window
 //! no class holds is cut in half before any proving, so the plan counts what
 //! the page boundary does to a run. Its other chips (the memory ledger, the
@@ -17,9 +17,9 @@ use alloc::vec::Vec;
 use super::SegmentError;
 use crate::chip_idx;
 use crate::core::step::TraceStep;
+use crate::run::Run;
 use crate::segment::SegmentCursor;
 use crate::shape::KernelShape;
-use crate::side_note::SideNote;
 
 /// The gas a run pays for each segment past its first: [`max_segments`].
 ///
@@ -67,7 +67,7 @@ pub struct KernelPlan {
 /// `full`, a kernel's whole run, planned under `shape` as [`super::prove_kernel`]
 /// proves it: cut by class `cut`'s budgets, each window held by the classes
 /// whose page boundary takes it and cut in half while none does, down to one
-/// step. No trace is generated: each window's side note is built and its
+/// step. No trace is generated: each window is built and its
 /// page multiproof computed, host work in its pages and its memory image.
 /// Refused as [`SegmentError::RunLength`] past [`super::MAX_RUN_STEPS`],
 /// [`SegmentError::MalformedShape`] on a shape [`KernelShape::check`]
@@ -76,7 +76,7 @@ pub struct KernelPlan {
 /// its gas (the windows counted before any multiproof), and
 /// [`SegmentError::Shape`] on a step no class's page boundary holds.
 pub fn plan_kernel<S: TraceStep>(
-    full: &SideNote<S>,
+    full: &Run<S>,
     shape: &KernelShape,
     cut: usize,
 ) -> Result<KernelPlan, SegmentError> {
@@ -101,7 +101,7 @@ pub fn plan_kernel<S: TraceStep>(
     for (a, b) in bounds {
         let mut pending = alloc::vec![(a, b)];
         while let Some((a, b)) = pending.pop() {
-            match holding(&mut cursor.side_note(a, b), b - a, shape) {
+            match holding(&mut cursor.window(a, b), b - a, shape) {
                 Ok(classes) => segments.push(PlannedSegment {
                     steps: (a, b),
                     classes,
@@ -142,7 +142,7 @@ const PAGE_ROWS: usize = 32;
 
 /// The page-boundary chips' log sizes `window`'s pages take, a window of
 /// a run (its multiproof computed now when it is not yet).
-pub(crate) fn page_sizes(window: &mut SideNote) -> [(usize, u32); 3] {
+pub(crate) fn page_sizes(window: &mut Run) -> [(usize, u32); 3] {
     use crate::trace::utils::ceil_log2_at_least_lanes as lanes;
     if window.memory_pages.is_none() {
         window.ingest_memory_pages();
@@ -167,7 +167,7 @@ pub(crate) fn page_sizes(window: &mut SideNote) -> [(usize, u32); 3] {
 /// the one the last class fitting the steps overflows (the CPU when none
 /// does).
 pub(crate) fn holding(
-    window: &mut SideNote,
+    window: &mut Run,
     steps: usize,
     shape: &KernelShape,
 ) -> Result<u8, SegmentError> {
@@ -255,7 +255,7 @@ mod tests {
             let steps: Vec<PvmStep> = (0..16u32)
                 .map(|i| store(u64::from(i) + 1, page(i % 8) << 12))
                 .collect();
-            let mut window = SideNote::new(steps, vec![Opcode::Trap as u8], vec![1])
+            let mut window = Run::new(steps, vec![Opcode::Trap as u8], vec![1])
                 .with_sparse_memory(image)
                 .with_memory_layout(crate::memory_layout::MemoryLayout::writable());
             let sizes = page_sizes(&mut window);

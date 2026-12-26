@@ -294,7 +294,7 @@ pub(in crate::chips::cpu) fn jump_ind<E: EvalAtRow>(
         // continues at that target, outside the program's code, and
         // forbids a successor row. The pin refuses a program whose static
         // targets or jump-table entries are no basic block start
-        // (`kernel::kernel_side_note`), so none is the halt address and a
+        // (`kernel::empty_run`), so none is the halt address and a
         // segment's `pc_out` is the halt address exactly when it ends at a
         // halt.
         eval.add_constraint(row.is_jump_ind.clone() * (E::F::one() - row.is_jump_ind.clone()));

@@ -29,7 +29,7 @@ use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::ByteToBitsLookupElements,
 };
 
@@ -60,17 +60,17 @@ pub struct Fixed<F> {
     pub bit_7: F,
 }
 
-impl BuiltInComponent for ByteToBitsChip {
+impl Chip for ByteToBitsChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = ByteToBitsLookupElements;
+    type Relations = ByteToBitsLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
-        lookup_elements: &ByteToBitsLookupElements,
+        relations: &ByteToBitsLookupElements,
     ) {
         let row = trace_eval.row();
         let fixed = trace_eval.fixed();
@@ -87,7 +87,7 @@ impl BuiltInComponent for ByteToBitsChip {
             fixed.bit_7.clone(),
         ];
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-row.multiplicity.clone()).into(),
             &tuple,
         ));

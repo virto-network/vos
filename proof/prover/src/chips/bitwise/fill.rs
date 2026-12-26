@@ -2,15 +2,15 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
-impl BuiltInProverComponent for BitwiseChip {
+impl ChipProver for BitwiseChip {
     const FILL: Fill = Fill::Reading(fill);
 }
 
-fn fill(_: &SideNote, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn fill(_: &Run, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
     let entries = &counts.bitwise_entries;
     let log_size = crate::trace::utils::ceil_log2_at_least_lanes(entries.len())
         .max(super::super::MIN_ARITHMETIC_LOG_SIZE)

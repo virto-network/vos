@@ -60,7 +60,7 @@ fn dividing() -> Vec<u8> {
 #[test]
 fn a_per_program_cpu_proves_its_kernel() {
     let narrow = program::<B2>(&per_program(), &blob());
-    let code = vos_pvm_prover::kernel::kernel_side_note(&blob()).expect("a kernel");
+    let code = vos_pvm_prover::kernel::empty_run(&blob()).expect("a kernel");
     assert_eq!(narrow.cpu, CpuColumns::of_code(&code.code, &code.bitmask));
     assert!(narrow.cpu.width() < CpuColumns::ALL.width());
     for seed in [1, 2] {
@@ -155,7 +155,7 @@ fn an_instruction_outside_the_programs_cpu_is_refused() {
         cpu: narrow,
         ..honest.clone()
     };
-    let side_note = || run(&dividing(), &witness(1));
+    let run = || run(&dividing(), &witness(1));
     if let Ok((proof, _)) = prove::<B2>(
         &per_program(),
         &forged,
@@ -168,7 +168,7 @@ fn an_instruction_outside_the_programs_cpu_is_refused() {
     let (proof, _) = prove_device_forced::<B2>(
         &per_program(),
         &forged,
-        &mut side_note(),
+        &mut run(),
         MaskRng::Seeded(7),
         |_| {},
         |_, _| {},

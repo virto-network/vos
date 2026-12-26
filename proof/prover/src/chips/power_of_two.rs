@@ -5,7 +5,7 @@ use crate::air_column::Columns;
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::PowerOfTwoLookupElements,
 };
 
@@ -35,17 +35,17 @@ pub struct Fixed<F> {
     pub power_val: [F; 8],
 }
 
-impl BuiltInComponent for PowerOfTwoChip {
+impl Chip for PowerOfTwoChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = PreprocessedColumn;
     type MainColumn = Column;
-    type LookupElements = PowerOfTwoLookupElements;
+    type Relations = PowerOfTwoLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<PreprocessedColumn, Column, E>,
-        lookup_elements: &PowerOfTwoLookupElements,
+        relations: &PowerOfTwoLookupElements,
     ) {
         let row = trace_eval.row();
         let fixed = trace_eval.fixed();
@@ -54,7 +54,7 @@ impl BuiltInComponent for PowerOfTwoChip {
         tuple.extend_from_slice(&fixed.power_val);
 
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-row.multiplicity.clone()).into(),
             &tuple,
         ));

@@ -6,7 +6,7 @@
 
 use vos_pvm_prover::chip_idx;
 use vos_pvm_prover::device::{device_chip, device_chips_of_code};
-use vos_pvm_prover::kernel::{kernel_side_note, trace_kernel};
+use vos_pvm_prover::kernel::{empty_run, trace_kernel};
 use vos_testkit::programs::{derived, kernel};
 
 /// The `auth` kernel's device chips: Poseidon2's and the witness input's,
@@ -17,7 +17,7 @@ use vos_testkit::programs::{derived, kernel};
 fn a_device_kernels_shape_holds_no_blake2b() {
     let blob = kernel("device", "auth");
     assert!(!derived("device").devices.is_empty());
-    let code = kernel_side_note(&blob).unwrap();
+    let code = empty_run(&blob).unwrap();
     let chips = device_chips_of_code(&code.code, &code.bitmask).expect("a code without BLAKE2b");
     assert_eq!(
         chips & (1 << chip_idx::BLAKE2B | 1 << chip_idx::BITWISE_AND_BYTE),
@@ -38,7 +38,7 @@ fn a_device_kernels_shape_holds_no_blake2b() {
     );
     // Under 2^11 steps the CPU takes 2^11 rows, twice the masking's floor
     // (4h rows, 2^10 at h = 256).
-    let steps = trace.side_note.steps.len();
+    let steps = trace.run.steps.len();
     assert!(steps < 1 << 11, "auth: {steps} steps");
     println!("auth: {steps} steps");
 }
@@ -102,7 +102,7 @@ fn every_path_shape_proves_under_one_device_program() {
 /// io-hash's encoding of `public` and no output, its io-hash the Poseidon2
 /// one, and its shape holding neither BLAKE2b nor the AND table.
 fn device_steps(blob: &[u8], input: &[u8], public: &[u8]) -> usize {
-    let code = kernel_side_note(blob).unwrap();
+    let code = empty_run(blob).unwrap();
     let chips = device_chips_of_code(&code.code, &code.bitmask).expect("a code without BLAKE2b");
     assert_eq!(
         chips & (1 << chip_idx::BLAKE2B | 1 << chip_idx::BITWISE_AND_BYTE),
@@ -118,7 +118,7 @@ fn device_steps(blob: &[u8], input: &[u8], public: &[u8]) -> usize {
         Some(trace.io_hash),
         vos_pvm_precompiles::compute_device_io_hash(public, &[], &[])
     );
-    trace.side_note.steps.len()
+    trace.run.steps.len()
 }
 
 /// The credential statements written with vos-chip (`light-node.md` §4.2,

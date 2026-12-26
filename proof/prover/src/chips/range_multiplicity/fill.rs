@@ -2,18 +2,18 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::core::fields::m31::BaseField;
 
 /// A row a byte.
 const RANGE_LOG_SIZE: u32 = u8::BITS;
 
-impl BuiltInProverComponent for RangeMultiplicity256 {
+impl ChipProver for RangeMultiplicity256 {
     const FILL: Fill = Fill::Reading(fill);
 
-    fn generate_preprocessed_trace(&self, log_size: u32, _side_note: &SideNote) -> FinalizedTrace {
+    fn fill_preprocessed(&self, log_size: u32, _run: &Run) -> FinalizedTrace {
         let log_size = super::super::table_log_size(RANGE_LOG_SIZE, log_size);
         let mut trace = TraceBuilder::<PreprocessedColumn>::new(log_size);
         // A trace past the bytes begins them again, for no lookup.
@@ -24,7 +24,7 @@ impl BuiltInProverComponent for RangeMultiplicity256 {
     }
 }
 
-fn fill(_: &SideNote, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn fill(_: &Run, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
     let log_size = super::super::table_log_size(RANGE_LOG_SIZE, min_log_size);
     let mut trace = TraceBuilder::<Column>::new(log_size);
     for (row, &lookups) in counts.range256.iter().enumerate() {

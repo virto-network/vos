@@ -2,17 +2,17 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::core::fields::m31::BaseField;
 
 const BITWISE_LOG_SIZE: u32 = 8; // 2^8 = 256 rows = 16×16
 
-impl BuiltInProverComponent for BitwiseLookupChip {
+impl ChipProver for BitwiseLookupChip {
     const FILL: Fill = Fill::Reading(fill);
 
-    fn generate_preprocessed_trace(&self, log_size: u32, _side_note: &SideNote) -> FinalizedTrace {
+    fn fill_preprocessed(&self, log_size: u32, _run: &Run) -> FinalizedTrace {
         let log_size = super::super::table_log_size(BITWISE_LOG_SIZE, log_size);
         let mut trace = TraceBuilder::<PreprocessedColumn>::new(log_size);
         let num_rows = trace.num_rows();
@@ -30,7 +30,7 @@ impl BuiltInProverComponent for BitwiseLookupChip {
     }
 }
 
-fn fill(_: &SideNote, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn fill(_: &Run, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
     let log_size = super::super::table_log_size(BITWISE_LOG_SIZE, min_log_size);
     let mut trace = TraceBuilder::<Column>::new(log_size);
     let num_rows = trace.num_rows();

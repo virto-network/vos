@@ -2,16 +2,16 @@
 
 use super::*;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
-impl BuiltInProverComponent for Poseidon2Chip {
+impl ChipProver for Poseidon2Chip {
     const FILL: Fill = Fill::Counting(fill);
 }
 
-fn fill(side_note: &SideNote, counts: &mut Counts, min_log_size: u32) -> FinalizedTrace {
-    let ops = &side_note.poseidon2_ops;
+fn fill(run: &Run, counts: &mut Counts, min_log_size: u32) -> FinalizedTrace {
+    let ops = &run.poseidon2_ops;
     let log_size = crate::trace::utils::ceil_log2_at_least_lanes(ops.len()).max(min_log_size);
     let mut trace = TraceBuilder::<Column>::new(log_size);
     let mut columns = [vos_pvm_poseidon2::M31::ZERO; vos_pvm_recursion_air::p2::main::M];

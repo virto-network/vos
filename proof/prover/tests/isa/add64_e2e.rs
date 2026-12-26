@@ -5,7 +5,7 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::{SideNote, prove, verify};
+use vos_pvm_prover::{Run, prove, verify};
 
 #[test]
 fn prove_verify_add64() {
@@ -50,12 +50,12 @@ fn prove_verify_add64() {
     // φ[rd] = φ[ra] + φ[rb] => φ[2] = φ[0] + φ[1] = 300
     assert_eq!(steps[0].regs_after[2], 300);
 
-    let mut side_note = SideNote::new(steps, code, bitmask);
+    let mut run = Run::new(steps, code, bitmask);
     eprintln!("Starting prove...");
-    match prove(&mut side_note) {
+    match prove(&mut run) {
         Ok(proof) => {
             eprintln!("Proof generated. Verifying...");
-            match verify(proof, &side_note) {
+            match verify(proof, &run) {
                 Ok(()) => eprintln!("Verification passed!"),
                 Err(e) => panic!("verification failed: {e:?}"),
             }

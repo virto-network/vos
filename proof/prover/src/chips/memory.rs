@@ -7,7 +7,7 @@ use crate::air_column::{Columns, NoColumn};
 use crate::trace::eval::TraceEval;
 
 use crate::{
-    framework::{BuiltInComponent, Logup},
+    framework::{Chip, Logup},
     lookups::MemoryAccessLookupElements,
 };
 
@@ -69,7 +69,7 @@ pub struct Row<F> {
     /// 28-bit little-endian decomposition of the per-transition ordering delta
     /// `OrderDelta = is_same_addr_next·key_diff + adv_lo_h·(lo_diff−1) +
     /// adv_hi_h·(hi_diff−1)`, a SELF-CONTAINED non-negativity range-check (no
-    /// Range256 lookup — the consumer pass runs with an immutable `&SideNote`).
+    /// Range256 lookup, which the chip would have to count, `Fill::Counting`).
     /// 28 bits covers twice every timestamp admitted by the canonical
     /// 100M-gas program-proof budget plus the 16-bit half diffs. `2^28 < p/4`, so a
     /// field-wrapped negative cannot alias a valid small positive.
@@ -114,17 +114,17 @@ pub struct Row<F> {
     // stronger unconditional form holds.
 }
 
-impl BuiltInComponent for MemoryChip {
+impl Chip for MemoryChip {
     const LOGUP: Logup = Logup::Single;
     type PreprocessedColumn = NoColumn;
     type MainColumn = Column;
-    type LookupElements = MemoryAccessLookupElements;
+    type Relations = MemoryAccessLookupElements;
 
     fn add_constraints<E: EvalAtRow>(
         &self,
         eval: &mut E,
         trace_eval: TraceEval<NoColumn, Column, E>,
-        lookup_elements: &MemoryAccessLookupElements,
+        relations: &MemoryAccessLookupElements,
     ) {
         let row = trace_eval.row();
         let next = trace_eval.next_row();
@@ -299,7 +299,7 @@ impl BuiltInComponent for MemoryChip {
         tuple.push(row.is_closing.clone() + row.permission_h.clone() + row.permission_h.clone());
 
         eval.add_to_relation(RelationEntry::new(
-            lookup_elements,
+            relations,
             (-is_real.clone()).into(),
             &tuple,
         ));

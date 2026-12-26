@@ -85,14 +85,11 @@ fn run() -> &'static Run {
     RUN.get_or_init(|| {
         let blob = blob();
         let trace = trace_kernel(&blob, &[], 1_000).expect("halts");
-        let steps = trace.side_note.steps.len();
+        let steps = trace.run.steps.len();
         assert_eq!(steps, 6);
         let entry = entry(&blob);
         let [whole, head, tail] = [(0, steps), (0, 3), (3, steps)].map(|(a, b)| {
-            let proof = prove_every_chip(
-                || SegmentCursor::new(&trace.side_note).side_note(a, b),
-                &SEGMENT,
-            );
+            let proof = prove_every_chip(|| SegmentCursor::new(&trace.run).window(a, b), &SEGMENT);
             Segment::new(proof, entry)
         });
         Run {

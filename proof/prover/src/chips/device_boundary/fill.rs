@@ -3,22 +3,22 @@
 use super::*;
 use crate::core::step::NUM_REGS;
 use crate::counts::Counts;
-use crate::framework::{BuiltInProverComponent, Fill};
-use crate::side_note::SideNote;
+use crate::framework::{ChipProver, Fill};
+use crate::run::Run;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
-impl BuiltInProverComponent for DeviceBoundaryChip {
+impl ChipProver for DeviceBoundaryChip {
     const FILL: Fill = Fill::Reading(boundary);
 
-    fn generate_preprocessed_trace(&self, log_size: u32, side_note: &SideNote) -> FinalizedTrace {
-        self.preprocessed_trace(log_size, side_note)
+    fn fill_preprocessed(&self, log_size: u32, run: &Run) -> FinalizedTrace {
+        self.preprocessed_trace(log_size, run)
     }
 }
 
-impl BuiltInProverComponent for DeviceIoChip {
+impl ChipProver for DeviceIoChip {
     const FILL: Fill = Fill::Reading(io);
 
-    fn generate_preprocessed_trace(&self, log_size: u32, _side_note: &SideNote) -> FinalizedTrace {
+    fn fill_preprocessed(&self, log_size: u32, _run: &Run) -> FinalizedTrace {
         let mut trace = TraceBuilder::<IoPreprocessedColumn>::new(log_size);
         for (row, register) in IO_REGISTERS.enumerate() {
             trace.fill_columns(row, true, IoPreprocessedColumn::IsIo);
@@ -32,21 +32,21 @@ impl BuiltInProverComponent for DeviceIoChip {
     }
 }
 
-fn io(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn io(run: &Run, _: &Counts, min_log_size: u32) -> FinalizedTrace {
     let log_size =
         crate::trace::utils::ceil_log2_at_least_lanes(IO_REGISTERS.len()).max(min_log_size);
     let mut trace = TraceBuilder::<IoColumn>::new(log_size);
     for (row, register) in IO_REGISTERS.enumerate() {
-        trace.fill_columns(row, side_note.final_regs[register], IoColumn::Value);
+        trace.fill_columns(row, run.final_regs[register], IoColumn::Value);
     }
     trace.finalize_bit_reversed()
 }
 
-fn boundary(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+fn boundary(run: &Run, _: &Counts, min_log_size: u32) -> FinalizedTrace {
     let log_size = crate::trace::utils::ceil_log2_at_least_lanes(NUM_REGS).max(min_log_size);
     let mut trace = TraceBuilder::<Column>::new(log_size);
-    let final_ts = crate::chips::register_memory_closing::closing_ts_for(side_note);
-    for (row, &value) in side_note.final_regs.iter().enumerate() {
+    let final_ts = crate::chips::register_memory_closing::closing_ts_for(run);
+    for (row, &value) in run.final_regs.iter().enumerate() {
         trace.fill_columns(row, value, Column::FinalValue);
         trace.fill_columns(row, final_ts, Column::FinalTs);
     }
