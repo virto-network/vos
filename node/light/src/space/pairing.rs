@@ -6,7 +6,7 @@ use vos_agent_abi::Encode;
 use vos_chip::context::Message;
 use vos_credential_book::wire::DeviceHandle;
 use vos_personal::msg;
-use vos_personal::wire::{AdminClass, InboxItem, Overview, PersonalError};
+use vos_personal::wire::{AdminClass, PersonalError};
 use zeroize::Zeroizing;
 
 use super::link::Signer;
@@ -77,7 +77,7 @@ impl<H: Host> Personal<H> {
         if let Some(Pairing::Declined { slot }) = held.pairing.take() {
             // Gone already if it expired: the agent answers `NoSlot`.
             self.with_link(&mut held, Purpose::Personal, |link, _| {
-                Ok(link.call::<u64>(msg::CloseSlot::ID, slot.encode()))
+                Ok(link.call(&msg::CloseSlot { slot }))
             })?
             .ok();
         }
@@ -92,7 +92,7 @@ impl<H: Host> Personal<H> {
         let (mut opener, drawn) =
             Opener::open(agent.1, offer.clone(), item_bytes).map_err(failed)?;
         let at = self.with_link(&mut held, Purpose::Personal, |link, _| {
-            answered(link.call::<u64>(msg::OpenSlot::ID, drawn.slot.arguments()))
+            answered(link.call(&drawn.open))
         })?;
         let expires = at + ttl;
         let code = opener.code(
@@ -201,14 +201,14 @@ impl<H: Host> Personal<H> {
                 self.close_slot(held, opener)?;
                 return Err(Error::Cancelled);
             }
-            let items: Vec<InboxItem> = self.with_link(held, Purpose::Personal, |link, _| {
-                answered(link.query(msg::Inbox::ID, Option::<(u64, [u8; 16])>::None))
+            let items = self.with_link(held, Purpose::Personal, |link, _| {
+                answered(link.query(&msg::Inbox { after: None }))
             })?;
             match opener.read(&items).map_err(failed)? {
                 Opened::Waiting => self.host.sleep(POLL),
                 Opened::Check { check, put } => {
                     prompts.stage(super::Stage::Scanned);
-                    self.put(held, &put.arguments())?;
+                    self.put(held, &put)?;
                     // Nothing more, the offer included, leaves until the
                     // user confirms the new device shows this check.
                     // Declined, the joiner reads it in the slot, which
@@ -218,12 +218,12 @@ impl<H: Host> Personal<H> {
                         held.pairing = Some(Pairing::Declined {
                             slot: opener.slot(),
                         });
-                        self.put(held, &put.arguments())?;
+                        self.put(held, &put)?;
                         return Err(Error::Declined);
                     }
                     prompts.stage(super::Stage::Checked);
                     let put = opener.offer().map_err(failed)?;
-                    self.put(held, &put.arguments())?;
+                    self.put(held, &put)?;
                 }
                 Opened::Hello(heard) => {
                     prompts.stage(super::Stage::HandingOver);
@@ -245,7 +245,7 @@ impl<H: Host> Personal<H> {
                         .map_err(failed)?;
                     *prepared = Some(made);
                     for put in opener.hand_over(&pairing).map_err(failed)? {
-                        self.put(held, &put.arguments())?;
+                        self.put(held, &put)?;
                     }
                     hello = Some(heard);
                 }
@@ -272,7 +272,7 @@ impl<H: Host> Personal<H> {
     fn close_slot(&self, held: &mut Locked, opener: &Opener) -> Result<(), Error> {
         let slot = opener.slot();
         self.with_link(held, Purpose::Personal, |link, _| {
-            answered(link.call::<u64>(msg::CloseSlot::ID, slot.encode())).map(drop)
+            answered(link.call(&msg::CloseSlot { slot })).map(drop)
         })
     }
 
@@ -314,8 +314,8 @@ impl<H: Host> Personal<H> {
         if !held.group.as_ref().is_some_and(DeviceGroup::pending) {
             return Ok(());
         }
-        let overview: Overview = self.with_link(held, Purpose::Personal, |link, _| {
-            answered(link.query(msg::Overview::ID, ()))
+        let overview = self.with_link(held, Purpose::Personal, |link, _| {
+            answered(link.query(&msg::Overview {}))
         })?;
         if overview.candidate.is_none()
             && let Some(group) = held.group.as_mut()
@@ -327,9 +327,9 @@ impl<H: Host> Personal<H> {
     }
 
     /// An item put in the pairing slot under the sync key.
-    fn put(&self, held: &mut Locked, arguments: &[u8]) -> Result<(), Error> {
+    fn put(&self, held: &mut Locked, put: &msg::Put) -> Result<(), Error> {
         self.with_link(held, Purpose::Personal, |link, _| {
-            answered(link.call::<u64>(msg::Put::ID, arguments.to_vec())).map(drop)
+            answered(link.call(put)).map(drop)
         })
     }
 
@@ -386,11 +386,11 @@ impl<H: Host> Personal<H> {
         let mut slot_signer = Signer::new(slot.verifying_key().to_bytes());
         let agent = (code.agent, code.identity);
         let (mut joiner, put) = Joiner::scan(&code).map_err(failed)?;
-        let slot_put = |signer: &mut Signer, arguments: Vec<u8>| -> Result<(), Error> {
+        let slot_put = |signer: &mut Signer, put: &msg::Put| -> Result<(), Error> {
             let mut link = self.link(&kept, Purpose::Personal, agent, &slot, signer);
-            answered(link.call::<u64>(msg::Put::ID, arguments)).map(drop)
+            answered(link.call(put)).map(drop)
         };
-        slot_put(&mut slot_signer, put.arguments())?;
+        slot_put(&mut slot_signer, &put)?;
         prompts.stage(super::Stage::Scanned);
         let mut home = None;
         let until = code.expires;
@@ -403,12 +403,9 @@ impl<H: Host> Personal<H> {
             if home.is_none() && self.waiting.cancelled() {
                 return Err(Error::Cancelled);
             }
-            let items: Vec<InboxItem> = {
+            let items = {
                 let mut link = self.link(&kept, Purpose::Personal, agent, &slot, &mut slot_signer);
-                match link
-                    .query(msg::Inbox::ID, Option::<(u64, [u8; 16])>::None)
-                    .map_err(unreached)?
-                {
+                match link.query(&msg::Inbox { after: None }).map_err(unreached)? {
                     Ok(items) => items,
                     // The slot's key admitted no more: closed, or a word
                     // nobody signed. Only the opener's decline over the
@@ -462,7 +459,7 @@ impl<H: Host> Personal<H> {
                             handles,
                         })
                         .map_err(failed)?;
-                    slot_put(&mut slot_signer, put.arguments())?;
+                    slot_put(&mut slot_signer, &put)?;
                     prompts.stage(super::Stage::HandingOver);
                     home = Some((offer, device));
                 }
@@ -493,7 +490,7 @@ impl<H: Host> Personal<H> {
             agent,
             slot: code.slot_key().to_bytes(),
             expires: code.expires,
-            ack: ack.arguments(),
+            ack: ack.encode(),
         });
         let mut rows = next.rows();
         rows.extend(memberships::expected(&offer.memberships));
@@ -502,7 +499,7 @@ impl<H: Host> Personal<H> {
         held.group = Some(group);
         self.adopt(&mut held, next);
         held.sync = Signer::new(held.light.sync_key().verifying_key().to_bytes());
-        slot_put(&mut slot_signer, ack.arguments())?;
+        slot_put(&mut slot_signer, &ack)?;
         prompts.stage(super::Stage::Approving);
         held.state.acked = None;
         self.keep(&held.light, &held.state)?;
@@ -563,7 +560,7 @@ impl<H: Host> Personal<H> {
             let mut signer = Signer::new(slot.verifying_key().to_bytes());
             let mut link = self.link(&kept, Purpose::Personal, acked.agent, &slot, &mut signer);
             match link
-                .call::<u64>(msg::Put::ID, acked.ack.clone())
+                .call_encoded::<u64>(msg::Put::ID, acked.ack.clone())
                 .map_err(unreached)?
             {
                 Ok(_) => Ok(()),

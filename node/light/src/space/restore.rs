@@ -3,11 +3,8 @@
 //! device of the set answers `alive`; then the archive recovered and the
 //! group started from what the agent holds.
 
-use vos_chip::context::Message;
 use vos_personal::msg;
-use vos_personal::wire::{
-    DeviceView, KitKind, NewDevice, Overview, PersonalError, RECOVERY, RecoveryView,
-};
+use vos_personal::wire::{DeviceView, KitKind, NewDevice, PersonalError, RECOVERY};
 
 use super::kit::Asked;
 use super::link::Signer;
@@ -130,27 +127,26 @@ impl<H: Host> Personal<H> {
     /// it: `None` with none kept, or one cancelled since (an `alive`, a
     /// veto, no evidence), which is kept no more.
     fn open_restore(&self, kit: &KitSecret, home: &KnownHome) -> Result<Option<Posted>, Error> {
-        let (arguments, agent) = match self.held().state.restoring_at(&home.home.handle) {
-            Some((restoring, agent)) => (restoring.arguments.clone(), agent),
+        let (restore, agent) = match self.held().state.restoring_at(&home.home.handle) {
+            Some((restoring, agent)) => (restoring.call(), agent),
             None => return Ok(None),
         };
         // Nothing due is settled before the log is read: a restore matured
         // replaces this kit, whose key the agent admits no more.
         let logged = self.with_kit(home, kit, Some(agent), |link, identity| {
-            let restore = msg::Restore::ID;
-            let (entries, made) = self.made_by_kit(link, kit, identity, restore, &arguments)?;
+            let (entries, made) = self.made_by_kit(link, kit, identity, &restore)?;
             match made {
                 Asked::Logged(logged) => Ok(Some(logged)),
                 Asked::Cancelled => Ok(None),
                 Asked::New => self
-                    .sign_by_kit(link, kit, identity, &entries, restore, &arguments)
+                    .sign_by_kit(link, kit, identity, &entries, &restore)
                     .map(Some),
             }
         })?;
         let mut held = self.held();
         let restoring = held.state.restoring.as_mut();
         // Unless the device keeps another by now, or none.
-        if let Some(restoring) = restoring.filter(|kept| kept.arguments == arguments) {
+        if let Some(restoring) = restoring.filter(|kept| kept.is(&restore)) {
             match logged {
                 Some(logged) => restoring.matures = logged.matures.unwrap_or(0),
                 None => {
@@ -209,23 +205,21 @@ impl<H: Host> Personal<H> {
                 Read::Devices,
                 Read::Log(0),
             ]);
-            let view: RecoveryView = answered(link.query(msg::Recovery::ID, ()))?;
-            let mut envelopes = Vec::new();
+            let view = answered(link.query(&msg::Recovery {}))?;
+            let mut envelopes: Vec<vos_personal::wire::Envelope> = Vec::new();
             loop {
-                let after = envelopes
-                    .last()
-                    .map_or(0, |envelope: &vos_personal::wire::Envelope| {
-                        envelope.position
-                    });
-                let page: Vec<vos_personal::wire::Envelope> =
-                    answered(link.query(msg::Since::ID, (RECOVERY, after)))?;
+                let since = msg::Since {
+                    scope: RECOVERY,
+                    position: envelopes.last().map_or(0, |last| last.position),
+                };
+                let page = answered(link.query(&since))?;
                 if page.is_empty() {
                     break;
                 }
                 envelopes.extend(page);
             }
-            let overview: Overview = answered(link.query(msg::Overview::ID, ()))?;
-            let devices: Vec<DeviceView> = answered(link.query(msg::Devices::ID, ()))?;
+            let overview = answered(link.query(&msg::Overview {}))?;
+            let devices = answered(link.query(&msg::Devices {}))?;
             // The log's policy, as every device of the set follows it.
             let entries = logged(&mut link, 0)?;
             let read: Vec<_> = entries

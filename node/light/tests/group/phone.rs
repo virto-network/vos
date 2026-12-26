@@ -144,7 +144,7 @@ impl Phone {
 
     /// Post the evidence of an admin call.
     pub fn evidence(&mut self, home: &mut Home, evidence: &Evidence) {
-        let reply = home.call(&self.sync, "evidence", evidence.arguments());
+        let reply = home.call(&self.sync, "evidence", evidence.encode());
         self.group().called(reply.at);
     }
 
@@ -157,7 +157,7 @@ impl Phone {
         prepared: &Prepared,
     ) -> Result<Candidacy, PersonalError> {
         let reply = loop {
-            let signed = home.sign(&self.admin, "commit", prepared.arguments());
+            let signed = home.sign(&self.admin, "commit", prepared.call().arguments);
             self.group()
                 .signed_commit(signed.message.clone(), signed.signature)
                 .unwrap();

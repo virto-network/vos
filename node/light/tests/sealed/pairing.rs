@@ -22,7 +22,9 @@ use vos_light::memberships::{self, Enrollment};
 use vos_light::pairing::{
     Code, Hello, Joined, Joiner, Membership, Offer, Opened, Opener, PairError, Put,
 };
-use vos_personal::wire::{Attached, DeviceView, InboxItem, PersonalError, Recorded, Status};
+use vos_personal::wire::{
+    Attached, DeviceView, InboxItem, PersonalError, Recipient, Recorded, Status,
+};
 use vos_testkit::programs;
 
 use crate::home::{Home, PERSONAL};
@@ -86,9 +88,7 @@ fn inbox(home: &Home, key: [u8; 32]) -> Vec<InboxItem> {
 
 /// Leave `put` in the slot under `key`.
 fn leave(home: &mut Home, key: &SigningKey, put: &Put) {
-    home.call(key, "put", put.arguments())
-        .answer::<u64>()
-        .unwrap();
+    home.call(key, "put", put.encode()).answer::<u64>().unwrap();
 }
 
 /// An opener's slot opened at the home, and the QR code's bytes.
@@ -105,7 +105,7 @@ fn open_in(
 ) -> (Opener, Vec<u8>) {
     let (mut side, drawn) = Opener::open(home.identity, offer, item_bytes).unwrap();
     let at = home
-        .call(&opener.sync, "open_slot", drawn.slot.arguments())
+        .call(&opener.sync, "open_slot", drawn.open.encode())
         .answer::<u64>()
         .unwrap();
     let code = side.code(
@@ -286,13 +286,13 @@ fn a_phone_is_paired_through_the_slot_and_reads_at_once() {
 
     // The slot closed with the add: its key admitted no more.
     let stray = Put {
-        slot: code.slot,
+        to: Recipient::Slot(code.slot),
         id: [0; 16],
         expires: code.expires,
         bytes: vec![1],
     };
     let refused = home
-        .call(&code.slot_key(), "put", stray.arguments())
+        .call(&code.slot_key(), "put", stray.encode())
         .answer::<u64>();
     assert_eq!(refused, Err(PersonalError::NotAdmitted));
 

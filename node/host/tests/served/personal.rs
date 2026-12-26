@@ -429,7 +429,7 @@ impl Phone {
         evidence: &Evidence,
     ) {
         personal
-            .call::<Recorded>(sockets, &mut self.sync, "evidence", evidence.arguments())
+            .call::<Recorded>(sockets, &mut self.sync, "evidence", evidence.encode())
             .0
             .unwrap();
     }
@@ -451,7 +451,7 @@ impl Phone {
                 next: overview.next,
                 chain: overview.chain,
             };
-            let arguments = place.arguments(&prepared.arguments());
+            let arguments = place.arguments(&prepared.call().arguments);
             let (call, message) = personal.sign(sockets, &mut self.admin, "commit", arguments);
             self.group().signed_commit(message, call.signature).unwrap();
             let outcome = personal.submit(sockets, &mut self.admin, &call);
@@ -508,7 +508,7 @@ pub(crate) fn inbox(sockets: &mut Sockets, personal: Personal, key: &SigningKey)
 
 pub(crate) fn leave(sockets: &mut Sockets, personal: Personal, signer: &mut Signer, put: &Put) {
     personal
-        .call::<u64>(sockets, signer, "put", put.arguments())
+        .call::<u64>(sockets, signer, "put", put.encode())
         .0
         .unwrap();
 }
@@ -638,7 +638,7 @@ fn a_personal_space_is_claimed_paired_and_its_first_phone_retired() {
             &mut sockets,
             &mut first.sync,
             "open_slot",
-            drawn.slot.arguments(),
+            drawn.open.encode(),
         )
         .0
         .unwrap();

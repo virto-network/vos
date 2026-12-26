@@ -162,7 +162,7 @@ fn read(personal: &mut Personal, phone: &mut Phone) {
                     outcome::<Voted>(answer).unwrap().at
                 }
                 Event::Evidence(evidence) => {
-                    let arguments = evidence.arguments();
+                    let arguments = evidence.encode();
                     let answer = personal.call(&mut phone.sync, "evidence", arguments).1;
                     outcome::<Recorded>(answer).unwrap().at
                 }
@@ -237,7 +237,7 @@ fn household(agent: &[u8]) -> (Personal, Phone, Phone) {
         )
         .unwrap(),
     );
-    let arguments = personal.placed(&first.keys.sync, &prepared.arguments());
+    let arguments = personal.placed(&first.keys.sync, &prepared.call().arguments);
     let (call, answer) = personal.call(&mut first.admin, "commit", arguments);
     first
         .group()
@@ -245,7 +245,7 @@ fn household(agent: &[u8]) -> (Personal, Phone, Phone) {
         .unwrap();
     let candidacy: Candidacy = outcome(answer).unwrap();
     let evidence = first.group().called_commit(candidacy.index).unwrap();
-    let answer = personal.call(&mut first.sync, "evidence", evidence.arguments());
+    let answer = personal.call(&mut first.sync, "evidence", evidence.encode());
     outcome::<Recorded>(answer.1).unwrap();
     read(&mut personal, &mut first);
     personal

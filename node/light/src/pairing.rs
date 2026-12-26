@@ -14,7 +14,7 @@
 //! | the add | [`Opened::Received`]: only now is the commit sent | |
 //!
 //! Sans I/O: each side's caller puts the items it is given
-//! ([`Put::arguments`], `Personal::put` to the slot, the opener under its
+//! ([`Put`], its message to the agent, the opener under its
 //! sync key, the joiner under the slot key) and hands each side the slot's
 //! items it reads (`Personal::inbox`, every page of it: a handover of more
 //! than a few items spans pages). A side lives in memory. A pairing cut
@@ -34,6 +34,7 @@ use vos_agent_abi::ids::InstanceId;
 use vos_agent_abi::{Decode, Encode};
 use vos_credential_book::wire::{DeviceHandle, Space};
 use vos_credentials::wire::Onion;
+use vos_personal::msg::OpenSlot;
 use vos_personal::wire::{Author, InboxItem, NewDevice, Recipient, Scope};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -183,26 +184,8 @@ impl core::fmt::Debug for Hello {
     }
 }
 
-/// An inbox item to leave in the slot: its id, its expiry (the slot's) and
-/// its bytes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Put {
-    pub slot: Scope,
-    pub id: [u8; 16],
-    pub expires: u64,
-    pub bytes: Vec<u8>,
-}
-
-impl Put {
-    /// `Personal::put`'s arguments.
-    pub fn arguments(&self) -> Vec<u8> {
-        (
-            (Recipient::Slot(self.slot), self.id),
-            (self.expires, self.bytes.clone()),
-        )
-            .encode()
-    }
-}
+/// An inbox item to leave in the slot, its expiry the slot's.
+pub use vos_personal::msg::Put;
 
 /// Why a pairing fails: it starts again with a new slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -391,23 +374,11 @@ pub struct Opener {
     state: Opening,
 }
 
-/// The slot `Opener::open` draws: `Personal::open_slot`'s arguments.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Slot {
-    pub slot: Scope,
-    pub key: [u8; 32],
-}
-
-impl Slot {
-    pub fn arguments(&self) -> Vec<u8> {
-        (self.slot, self.key).encode()
-    }
-}
-
 /// The slot, its key and the code an opener draws: what its QR code
 /// shows once the agent answers its `open_slot`.
 pub struct Drawn {
-    pub slot: Slot,
+    /// What opens it at the agent.
+    pub open: OpenSlot,
     seed: Zeroizing<[u8; 32]>,
     code: Zeroizing<[u8; 16]>,
     ephemeral: [u8; FIRST],
@@ -418,7 +389,7 @@ impl Opener {
     /// and the handshake's first message; `offer` goes first over the
     /// channel, and
     /// the handover in items of at most `item_bytes` (the agent's
-    /// policy's). Open the slot with [`Slot::arguments`], then show
+    /// policy's). Open the slot with [`Drawn::open`], then show
     /// [`Opener::code`].
     pub fn open(
         identity: [u8; 32],
@@ -444,7 +415,7 @@ impl Opener {
             state: Opening::Shown(Box::new(state)),
         };
         let drawn = Drawn {
-            slot: Slot { slot, key },
+            open: OpenSlot { slot, key },
             seed,
             code,
             ephemeral: first,
@@ -472,7 +443,7 @@ impl Opener {
             agent,
             identity: self.identity,
             instance,
-            slot: drawn.slot.slot,
+            slot: drawn.open.slot,
             key: *drawn.seed,
             expires,
             ephemeral: drawn.ephemeral,
@@ -528,7 +499,7 @@ impl Opener {
 
     fn put(&self, n: u32, bytes: Vec<u8>) -> Put {
         Put {
-            slot: self.slot,
+            to: Recipient::Slot(self.slot),
             id: item_id(&self.slot, Side::Opener, n),
             expires: self.expires,
             bytes,
@@ -686,7 +657,7 @@ impl Joiner {
 
     fn put(&self, n: u32, bytes: Vec<u8>) -> Put {
         Put {
-            slot: self.slot,
+            to: Recipient::Slot(self.slot),
             id: item_id(&self.slot, Side::Joiner, n),
             expires: self.expires,
             bytes,

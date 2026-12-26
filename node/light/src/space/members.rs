@@ -112,11 +112,11 @@ impl<H: Host> Personal<H> {
                     })
                     .collect(),
             };
-            let join = light.call(
-                CREDENTIAL_BOOK,
-                credential_book::Join::ID,
-                (enrollment.space, entry).encode(),
-            );
+            let join = credential_book::Join {
+                space: enrollment.space,
+                enrolled: entry,
+            };
+            let join = light.call(CREDENTIAL_BOOK, credential_book::Join::ID, join.encode());
             if join.is_ok() {
                 let _ = memberships::record(
                     light,

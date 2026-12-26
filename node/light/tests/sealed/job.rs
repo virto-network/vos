@@ -8,9 +8,11 @@
 //! the next pass finishes from, every phone converging and nothing stored
 //! twice (§2.2, D6).
 
+use vos_chip::context::Method;
 use vos_light::group::Alarm;
 use vos_light::job::{self, Commit, Control, Kind, Notice, Pass, Post};
 use vos_light::kit::KitSecret;
+use vos_personal::msg;
 use vos_personal::wire::{Cancel, DeviceView, Entry, OpState, Operation, Overview};
 
 use super::kit::{household_with, open_restore, operate};
@@ -171,12 +173,11 @@ impl Control for JobLink<'_> {
     }
 
     fn post(&mut self, post: &Post) -> AgentAnswer<u64, Killed> {
-        self.request(|home, sync| {
-            let reply = home.call(sync, named(post.method()), post.arguments());
-            match &reply.outcome {
-                Outcome::Done(bytes) => Ok(post.at(bytes).expect("the reply decodes")),
-                _ => Err(reply.answer::<()>().unwrap_err()),
-            }
+        self.request(|home, sync| match post {
+            Post::Confirm(confirm) => once(home, sync, confirm).map(|voted| voted.at),
+            Post::Nack(nack) => once(home, sync, nack).map(|voted| voted.at),
+            Post::Evidence(evidence) => once(home, sync, evidence).map(|recorded| recorded.at),
+            Post::Alive => once(home, sync, &msg::Alive {}).map(|recorded| recorded.at),
         })
     }
 }
@@ -612,11 +613,11 @@ fn an_alarm_outlives_the_request_failed_after_it() {
     assert!(next.pass.alarms.contains(&stale), "{:?}", next.pass.alarms);
 }
 
-/// The name of `Personal`'s method `id`, as the world calls it.
-fn named(id: vos_agent_abi::ids::MethodId) -> &'static str {
-    vos_personal::msg::METHODS
-        .iter()
-        .find(|(_, method)| *method == id)
-        .map(|(name, _)| *name)
-        .expect("a method of `Personal`")
+/// The answer of `home`'s agent to `message`, sent by `sync`.
+fn once<M: Method<Error = PersonalError>>(
+    home: &mut Home,
+    sync: &SigningKey,
+    message: &M,
+) -> Result<M::Reply, PersonalError> {
+    home.call(sync, M::NAME, message.encode()).answer()
 }

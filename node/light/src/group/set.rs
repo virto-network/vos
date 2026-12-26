@@ -4,15 +4,13 @@
 //! evidence supports it: its delay passed unvetoed, or a second signature,
 //! or a resolution, each verified; a leave, by its evidence alone.
 
-use vos_agent_abi::Encode;
 use vos_agent_abi::ids::MethodId;
-use vos_chip::context::Message;
 use vos_personal::msg;
-use vos_personal::wire::{AdminCall, AdminClass, DeviceId, Op, Place, Signer};
+use vos_personal::wire::{AdminCall, AdminClass, DeviceId, Op, Signer};
 use vos_wire::ingress::CallMessage;
 
 use super::follow::verifies;
-use super::{Act, Alarm, Call, Check, DeviceGroup, Event, GroupError, Maturity, Support};
+use super::{Act, Alarm, Call, Check, DeviceGroup, Event, GroupError, Maturity, Support, Unplaced};
 use crate::kit::KitKey;
 
 /// Whether a key is its signer's at a time: an active device's admin key
@@ -23,19 +21,6 @@ pub(super) enum Holds {
     Yes,
     No,
     Awaiting(u64),
-}
-
-/// The method an operation's admin call names, and its arguments as the
-/// agent encodes them.
-fn signed_as(op: &Op) -> (MethodId, Vec<u8>) {
-    match op {
-        Op::Add(device) => (msg::Add::ID, device.encode()),
-        Op::Remove(target) => (msg::Remove::ID, target.encode()),
-        Op::Replace { device, admin } => (msg::Replace::ID, (*device, admin.clone()).encode()),
-        Op::Rotate(kit) => (msg::Rotate::ID, kit.encode()),
-        Op::Regroup(named) => (msg::Regroup::ID, named.encode()),
-        Op::Restore { device, kit } => (msg::Restore::ID, (device.clone(), kit.clone()).encode()),
-    }
 }
 
 /// The devices an operation removes when it matures, a restore's every
@@ -138,9 +123,8 @@ impl DeviceGroup {
     /// and kept until it closes.
     pub(super) fn call(&mut self, index: u64, at: u64, call: AdminCall, by: Signer, act: Act) {
         let policy = &self.state.policy;
-        let (name, arguments, allowed) = match &act {
+        let (signed, allowed) = match &act {
             Act::Op { op, matures } => {
-                let (name, arguments) = signed_as(op);
                 let delay = match (by, op) {
                     (Signer::Kit(_), _) => policy.kit_delay_ms,
                     (_, Op::Replace { .. }) => policy.probation_ms,
@@ -157,28 +141,30 @@ impl DeviceGroup {
                 } && (leaves(by, op)
                     || device.is_none_or(|device| !targets(op).contains(&device)))
                     && *matures >= at.saturating_add(delay);
-                (name, arguments, allowed)
+                (Unplaced::from(op.clone()), allowed)
             }
             // No one vetoes or cosigns a leave: the agent logs neither.
-            Act::Veto(op) => (
-                msg::Veto::ID,
-                op.encode(),
-                matches!(by, Signer::Device(_)) && !self.leave_at(*op),
+            &Act::Veto(op) => (
+                Unplaced::of(|place| msg::Veto { place, op }),
+                matches!(by, Signer::Device(_)) && !self.leave_at(op),
             ),
-            Act::Cosign(op) => (msg::Cosign::ID, op.encode(), !self.leave_at(*op)),
-            Act::Resolve { op, upheld } => (msg::Resolve::ID, (*op, *upheld).encode(), true),
+            &Act::Cosign(op) => (
+                Unplaced::of(|place| msg::Cosign { place, op }),
+                !self.leave_at(op),
+            ),
+            &Act::Resolve { op, upheld } => (
+                Unplaced::of(|place| msg::Resolve { place, op, upheld }),
+                true,
+            ),
         };
         let leaving = matches!(&act, Act::Op { op, .. } if leaves(by, op));
         let holds = self.holds_as(by, &call.origin, at, leaving);
-        let evidence = if allowed
-            && call.method == name.0
-            && Place::split(&call.arguments).is_some_and(|(_, signed)| signed == arguments)
-            && holds != Holds::No
-        {
-            Check::Missing
-        } else {
-            Check::Invalid
-        };
+        let evidence =
+            if allowed && signed.is(MethodId(call.method), &call.arguments) && holds != Holds::No {
+                Check::Missing
+            } else {
+                Check::Invalid
+            };
         let awaits = match holds {
             Holds::Awaiting(replacement) => Some(replacement),
             _ => None,

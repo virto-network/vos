@@ -20,10 +20,6 @@ use super::{
 use crate::store::StoreError;
 use vos_personal::msg;
 
-/// A commit call's arguments after its place: its epoch, effect,
-/// handshake and Welcome's hash.
-type CommitArguments = ((u64, Effect), (Vec<u8>, Option<[u8; 32]>));
-
 /// The admin call an entry logs, if it logs one.
 pub(crate) fn admin_call(body: &Body) -> Option<&AdminCall> {
     match body {
@@ -307,9 +303,8 @@ impl DeviceGroup {
             }
             self.stick(pending.epoch, pending.by, events)?;
         }
-        let decoded = Place::split(&call.arguments)
-            .and_then(|(_, arguments)| CommitArguments::decode_exact(arguments))
-            .filter(|((named, _), _)| *named == epoch && call.method == msg::Commit::ID.0);
+        let decoded = msg::Commit::decode_exact(&call.arguments)
+            .filter(|commit| commit.epoch == epoch && call.method == msg::Commit::ID.0);
         let fresh = self.state.set.fresh;
         let regroup = fresh.is_some() && fresh == self.state.id && fresh == Some(by);
         if matches!(self.state.course, Course::Stuck { .. }) && !regroup {
@@ -317,16 +312,21 @@ impl DeviceGroup {
             // regroup's: it follows the others' epochs and the removals
             // they carry by the agent's word, which moves no key.
             self.state.confirmed = self.state.confirmed.max(epoch.saturating_sub(1));
-            self.state.passing = decoded.map(|((_, effect), _)| Passing {
+            self.state.passing = decoded.map(|commit| Passing {
                 epoch,
                 at,
                 added,
-                effect,
+                effect: commit.effect,
             });
             return Ok(());
         }
         let (mut evidence, effect, handshake, welcome_hash) = match decoded {
-            Some(((_, effect), (handshake, hash))) => (Check::Missing, effect, handshake, hash),
+            Some(commit) => (
+                Check::Missing,
+                commit.effect,
+                commit.handshake,
+                commit.welcome_hash,
+            ),
             None => (Check::Invalid, Effect::default(), Vec::new(), None),
         };
         // The committer has a voice past its probation and its admin key

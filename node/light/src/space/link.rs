@@ -30,7 +30,7 @@
 //! caller is the one that retries.
 
 use std::time::Instant;
-use vos_chip::context::Message;
+use vos_chip::context::{Message, Method, QueryMethod};
 
 use super::Host;
 use crate::job::{Control, Post, Read};
@@ -51,6 +51,12 @@ use vos_personal::wire::{
 };
 use vos_wire::defaults::SESSION_EXPIRY_MS;
 use vos_wire::ingress::{self, Consistency, Rejection, Response};
+
+/// A message of `Personal`'s that a link sends: its answer is the method's
+/// reply or `Personal`'s error.
+pub trait PersonalMessage: Method<Chip = vos_personal::Personal, Error = PersonalError> {}
+
+impl<M: Method<Chip = vos_personal::Personal, Error = PersonalError>> PersonalMessage for M {}
 
 /// A signature over a call's message by a key the link does not hold: the
 /// admin key's, made in the UI process.
@@ -198,6 +204,18 @@ struct Ahead {
     arguments: Vec<u8>,
     scope: Option<Scope>,
     answer: Result<Outcome, String>,
+}
+
+impl Ahead {
+    /// The read `message`, not answered yet; `scope` the one it reads.
+    fn of<M: PersonalMessage + QueryMethod>(message: &M, scope: Option<Scope>) -> Self {
+        Self {
+            method: M::ID,
+            arguments: message.encode(),
+            scope,
+            answer: Err(String::new()),
+        }
+    }
 }
 
 impl<'a, H: Host> AgentLink<'a, H> {
@@ -352,9 +370,15 @@ impl<'a, H: Host> AgentLink<'a, H> {
         }
     }
 
-    /// The sync key's call of `method`, sent again after a `wake` while the
-    /// agent answers `Settling`, at most `WAKES` times.
-    pub fn call<T: Decode>(
+    /// `message` sent by the sync key, again after a `wake` while the agent
+    /// answers `Settling`, at most `WAKES` times.
+    pub fn call<M: PersonalMessage>(&mut self, message: &M) -> AgentAnswer<M::Reply, String> {
+        self.call_encoded(M::ID, message.encode())
+    }
+
+    /// [`AgentLink::call`] of `method` with its message encoded, as a device
+    /// keeps one.
+    pub(super) fn call_encoded<T: Decode>(
         &mut self,
         method: MethodId,
         arguments: Vec<u8>,
@@ -371,6 +395,13 @@ impl<'a, H: Host> AgentLink<'a, H> {
         Err("the agent is still settling".into())
     }
 
+    /// `message` sent once by the sync key.
+    fn once<M: PersonalMessage>(&mut self, message: &M) -> AgentAnswer<M::Reply, String> {
+        let arguments = message.encode();
+        let called = self.signed(&mut Key::Sync, M::ID, arguments, &mut |_, _| Ok(()))?;
+        answer(&called.outcome)
+    }
+
     /// What fell due settled at the agent, through a bounded number of wakes.
     pub fn settle(&mut self) -> AgentAnswer<(), String> {
         for _ in 0..WAKES {
@@ -382,26 +413,29 @@ impl<'a, H: Host> AgentLink<'a, H> {
         Ok(Ok(()))
     }
 
-    /// The sync key's query of `name` with `arguments`: the answer asked
-    /// ahead for it, if one is kept, or one asked now.
-    pub fn query<T: Decode>(
+    /// The sync key's query `message`: the answer asked ahead for it, if
+    /// one is kept, or one asked now.
+    pub fn query<M: PersonalMessage + QueryMethod>(
         &mut self,
-        method: MethodId,
-        arguments: impl Encode,
-    ) -> AgentAnswer<T, String> {
-        let arguments = arguments.encode();
+        message: &M,
+    ) -> AgentAnswer<M::Reply, String> {
+        answer(&self.read(M::ID, message.encode())?)
+    }
+
+    /// The outcome of the sync key's query of `method` with `arguments`,
+    /// asked ahead or now.
+    fn read(&mut self, method: MethodId, arguments: Vec<u8>) -> Result<Outcome, String> {
         let kept = self
             .ahead
             .iter()
             .position(|ahead| ahead.method == method && ahead.arguments == arguments);
-        let outcome = match kept {
-            Some(at) => self.ahead.remove(at).answer?,
+        match kept {
+            Some(at) => self.ahead.remove(at).answer,
             None => {
                 let request = self.query_request(method, arguments)?;
-                wire::outcome(&self.send(&request)?).map_err(|error| error.to_string())?
+                wire::outcome(&self.send(&request)?).map_err(|error| error.to_string())
             }
-        };
-        answer(&outcome)
+        }
     }
 
     /// The request of the sync key's query of `method` with `arguments`,
@@ -452,13 +486,8 @@ impl<H: Host> Link for AgentLink<'_, H> {
         // agent and pushes the rest again.
         let mut answers = Vec::with_capacity(envelopes.len());
         for envelope in envelopes {
-            let called = self.signed(
-                &mut Key::Sync,
-                msg::Push::ID,
-                envelope.encode(),
-                &mut |_, _| Ok(()),
-            )?;
-            let pushed = answer::<Pushed>(&called.outcome)?;
+            let envelope = envelope.clone();
+            let pushed = self.once(&msg::Push { envelope })?;
             let settling = pushed == Err(PersonalError::Settling);
             answers.push(pushed);
             if settling {
@@ -469,21 +498,15 @@ impl<H: Host> Link for AgentLink<'_, H> {
     }
 
     fn since(&mut self, scope: Scope, position: u64) -> AgentAnswer<Vec<Envelope>, String> {
-        self.query(msg::Since::ID, (scope, position))
+        self.query(&msg::Since { scope, position })
     }
 
     fn wake(&mut self) -> AgentAnswer<Woken, String> {
-        let called = self.signed(
-            &mut Key::Sync,
-            msg::Wake::ID,
-            Vec::new(),
-            &mut |_, _| Ok(()),
-        )?;
-        answer(&called.outcome)
+        self.once(&msg::Wake {})
     }
 
     fn frontier(&mut self, device: u32) -> AgentAnswer<Frontier, String> {
-        self.query(msg::Frontier::ID, device)
+        self.query(&msg::Frontier { device })
     }
 }
 
@@ -491,27 +514,22 @@ impl<H: Host> Control for AgentLink<'_, H> {
     fn ahead(&mut self, reads: &[Read]) {
         let mut asked = Vec::with_capacity(reads.len());
         for read in reads {
-            let (method, arguments, scope) = match read {
-                Read::Log(from) => (msg::Log::ID, from.encode(), None),
-                Read::Overview => (msg::Overview::ID, ().encode(), None),
-                Read::Devices => (msg::Devices::ID, ().encode(), None),
-                Read::Recovery => (msg::Recovery::ID, ().encode(), None),
+            let ahead = match *read {
+                Read::Log(from) => Ahead::of(&msg::Log { from }, None),
+                Read::Overview => Ahead::of(&msg::Overview {}, None),
+                Read::Devices => Ahead::of(&msg::Devices {}, None),
+                Read::Recovery => Ahead::of(&msg::Recovery {}, None),
                 Read::Since(scope, position) => {
-                    (msg::Since::ID, (*scope, *position).encode(), Some(*scope))
+                    Ahead::of(&msg::Since { scope, position }, Some(scope))
                 }
             };
             let kept = self
                 .ahead
                 .iter()
                 .chain(&asked)
-                .any(|ahead| ahead.method == method && ahead.arguments == arguments);
+                .any(|kept| kept.method == ahead.method && kept.arguments == ahead.arguments);
             if !kept {
-                asked.push(Ahead {
-                    method,
-                    arguments,
-                    scope,
-                    answer: Err(String::new()),
-                });
+                asked.push(ahead);
             }
         }
         // A link that cannot build the queries asks nothing ahead: each
@@ -532,31 +550,25 @@ impl<H: Host> Control for AgentLink<'_, H> {
     }
 
     fn log(&mut self, from: u64) -> AgentAnswer<Vec<(u64, Entry)>, String> {
-        self.query(msg::Log::ID, from)
+        self.query(&msg::Log { from })
     }
 
     fn overview(&mut self) -> AgentAnswer<Overview, String> {
-        self.query(msg::Overview::ID, ())
+        self.query(&msg::Overview {})
     }
 
     fn devices(&mut self) -> AgentAnswer<Vec<DeviceView>, String> {
-        self.query(msg::Devices::ID, ())
+        self.query(&msg::Devices {})
     }
 
     /// Sent once: [`crate::job`] wakes the agent and posts again while it
     /// answers `Settling`.
     fn post(&mut self, post: &Post) -> AgentAnswer<u64, String> {
-        let called = self.signed(
-            &mut Key::Sync,
-            post.method(),
-            post.arguments(),
-            &mut |_, _| Ok(()),
-        )?;
-        Ok(match &called.outcome {
-            Outcome::Done(reply) => {
-                Ok(post.at(reply).ok_or("the agent's reply does not decode")?)
-            }
-            outcome => Err(answer::<()>(outcome)?.expect_err("a refusal")),
+        Ok(match post {
+            Post::Confirm(confirm) => self.once(confirm)?.map(|voted| voted.at),
+            Post::Nack(nack) => self.once(nack)?.map(|voted| voted.at),
+            Post::Evidence(evidence) => self.once(evidence)?.map(|recorded| recorded.at),
+            Post::Alive => self.once(&msg::Alive {})?.map(|recorded| recorded.at),
         })
     }
 }
@@ -717,6 +729,18 @@ mod tests {
         AgentLink::new(host, [0; 32], Purpose::Personal, agent, sync, signer)
     }
 
+    /// What the host answers the link's query `message`: how many queries
+    /// it had been asked by then.
+    fn asked<M: PersonalMessage + QueryMethod>(
+        link: &mut AgentLink<'_, Recording>,
+        message: &M,
+    ) -> u64 {
+        match link.read(M::ID, message.encode()).unwrap() {
+            Outcome::Done(reply) => u64::decode_exact(&reply).unwrap(),
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn a_call_woken_through_settling_and_a_wake_never_reuse_a_sequence() {
         let host = Recording::new(1);
@@ -724,7 +748,10 @@ mod tests {
         let mut signer = Signer::new(sync.verifying_key().to_bytes());
         let mut link = link(&host, &sync, &mut signer);
         link.wake().unwrap().unwrap();
-        let put: u64 = link.call(msg::Put::ID, Vec::new()).unwrap().unwrap();
+        let put: u64 = link
+            .call_encoded(msg::Put::ID, Vec::new())
+            .unwrap()
+            .unwrap();
         assert_eq!(put, 0);
         link.wake().unwrap().unwrap();
         assert_eq!(signer.next, 6);
@@ -831,13 +858,38 @@ mod tests {
         let mut link = link(&host, &sync, &mut signer);
         link.ahead(&[Read::Log(3), Read::Overview, Read::Log(3)]);
         assert_eq!(host.queries.lock().unwrap().len(), 2);
-        let first: u64 = link.query(msg::Log::ID, 3u64).unwrap().unwrap();
-        assert_eq!(first, 1);
-        let again: u64 = link.query(msg::Log::ID, 3u64).unwrap().unwrap();
+        assert_eq!(asked(&mut link, &msg::Log { from: 3 }), 1);
+        let again = asked(&mut link, &msg::Log { from: 3 });
         assert_eq!(again, 3, "taken once, then asked anew");
         link.wake().unwrap().unwrap();
-        let overview: u64 = link.query(msg::Overview::ID, ()).unwrap().unwrap();
+        let overview = asked(&mut link, &msg::Overview {});
         assert_eq!(overview, 4, "a call dropped the overview asked ahead");
+    }
+
+    /// Each read asked ahead is the one its message asks in its turn.
+    #[test]
+    fn every_read_asked_ahead_is_taken_by_its_message() {
+        let host = Recording::new(0);
+        let sync = SigningKey::from_bytes(&[7; 32]);
+        let mut signer = Signer::new(sync.verifying_key().to_bytes());
+        let mut link = link(&host, &sync, &mut signer);
+        let (scope, position) = ([5; 16], 9);
+        link.ahead(&[
+            Read::Log(3),
+            Read::Overview,
+            Read::Devices,
+            Read::Since(scope, position),
+            Read::Recovery,
+        ]);
+        let taken = [
+            asked(&mut link, &msg::Log { from: 3 }),
+            asked(&mut link, &msg::Overview {}),
+            asked(&mut link, &msg::Devices {}),
+            asked(&mut link, &msg::Since { scope, position }),
+            asked(&mut link, &msg::Recovery {}),
+        ];
+        assert_eq!(taken, [1, 2, 3, 4, 5]);
+        assert_eq!(host.queries.lock().unwrap().len(), 5, "none asked again");
     }
 
     /// A call is sent at most `WAKES + 1` times, a wake between each two;
@@ -848,7 +900,7 @@ mod tests {
         let sync = SigningKey::from_bytes(&[7; 32]);
         let mut signer = Signer::new(sync.verifying_key().to_bytes());
         let mut link = link(&host, &sync, &mut signer);
-        let put = link.call::<u64>(msg::Put::ID, Vec::new());
+        let put = link.call_encoded::<u64>(msg::Put::ID, Vec::new());
         assert_eq!(put, Err("the agent is still settling".into()));
         assert_eq!(
             Control::post(&mut link, &Post::Alive),

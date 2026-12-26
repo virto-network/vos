@@ -3,13 +3,10 @@
 //! the kit or by another device, and a commit now.
 
 use ed25519_dalek::Signer as _;
-use vos_agent_abi::Encode;
-use vos_agent_abi::ids::MethodId;
-use vos_chip::context::Message;
 use vos_personal::msg;
 use vos_personal::wire::{
-    AdminClass, Attached, Attestation, Candidacy, DeviceView, NewAdmin, Overview, PersonalError,
-    Place, Recorded, Standing, Status,
+    AdminClass, Attached, Attestation, Candidacy, DeviceView, NewAdmin, Op, PersonalError, Place,
+    Recorded, Standing, Status,
 };
 
 use super::link::{AgentLink, Called, Hold, Key, Signer, answer};
@@ -18,7 +15,7 @@ use super::{
     AdminKey, Approval, Error, Host, Locked, Personal, Posted, Prompts, answered, failed, logged,
     synced, unreached,
 };
-use crate::group::{Evidence, GroupError, Prepared};
+use crate::group::{Evidence, GroupError, Prepared, Unplaced};
 use crate::job::{Post, post_settled};
 use crate::route::Purpose;
 
@@ -143,8 +140,8 @@ impl<H: Host> Personal<H> {
             .as_ref()
             .is_some_and(|group| group.course() == crate::group::Course::Out);
         let now = self.host.now();
-        let overview: Overview = self.with_link(&mut held, Purpose::Personal, |link, _| {
-            answered(link.query(msg::Overview::ID, ()))
+        let overview = self.with_link(&mut held, Purpose::Personal, |link, _| {
+            answered(link.query(&msg::Overview {}))
         })?;
         if overview.at.saturating_add(crate::job::STALE_MS) < now {
             self.wake(&mut held)?;
@@ -178,7 +175,7 @@ impl<H: Host> Personal<H> {
     /// The device set as the agent shows it.
     fn views(&self, held: &mut Locked) -> Result<Vec<DeviceView>, Error> {
         self.with_link(held, Purpose::Personal, |link, _| {
-            answered(link.query(msg::Devices::ID, ()))
+            answered(link.query(&msg::Devices {}))
         })
     }
 
@@ -237,13 +234,8 @@ impl<H: Host> Personal<H> {
     /// lost): it matures after the policy's delay unless vetoed, and the
     /// next commit carries it.
     pub fn remove(&self, prompts: &dyn Prompts, device: u32) -> Result<Posted, Error> {
-        self.operate(
-            &mut self.held(),
-            prompts,
-            msg::Remove::ID,
-            device.encode(),
-            None,
-        )
+        let remove = Op::Remove(device).into();
+        self.operate(&mut self.held(), prompts, &remove, None)
     }
 
     /// This device leaves the personal space: its own removal, signed by
@@ -288,7 +280,8 @@ impl<H: Host> Personal<H> {
         if adding? {
             return Err(Error::AwaitsVotes);
         }
-        if let Err(error) = self.operate(&mut held, prompts, msg::Remove::ID, me.encode(), None) {
+        let leave = Op::Remove(me).into();
+        if let Err(error) = self.operate(&mut held, prompts, &leave, None) {
             // Read out by its own leave, maybe in an earlier sitting.
             if out(&held) {
                 return self.forget(&mut held);
@@ -314,24 +307,14 @@ impl<H: Host> Personal<H> {
 
     /// An operation open vetoed, by the admin key.
     pub fn veto(&self, prompts: &dyn Prompts, index: u64) -> Result<Posted, Error> {
-        self.operate(
-            &mut self.held(),
-            prompts,
-            msg::Veto::ID,
-            index.encode(),
-            None,
-        )
+        let veto = Unplaced::of(|place| msg::Veto { place, op: index });
+        self.operate(&mut self.held(), prompts, &veto, None)
     }
 
     /// An operation open cosigned, which makes it immediate.
     pub fn cosign(&self, prompts: &dyn Prompts, index: u64) -> Result<Posted, Error> {
-        self.operate(
-            &mut self.held(),
-            prompts,
-            msg::Cosign::ID,
-            index.encode(),
-            None,
-        )
+        let cosign = Unplaced::of(|place| msg::Cosign { place, op: index });
+        self.operate(&mut self.held(), prompts, &cosign, None)
     }
 
     /// A contested operation upheld or dropped.
@@ -341,13 +324,12 @@ impl<H: Host> Personal<H> {
         index: u64,
         upheld: bool,
     ) -> Result<Posted, Error> {
-        self.operate(
-            &mut self.held(),
-            prompts,
-            msg::Resolve::ID,
-            (index, upheld).encode(),
-            None,
-        )
+        let resolve = Unplaced::of(|place| msg::Resolve {
+            place,
+            op: index,
+            upheld,
+        });
+        self.operate(&mut self.held(), prompts, &resolve, None)
     }
 
     /// A new kit of `kind`, `R` split anew for it, the old kit admitted no
@@ -362,13 +344,8 @@ impl<H: Host> Personal<H> {
         let kit = new_kit(prompts, kind, &kept, None)?;
         let group = held.group.as_mut().ok_or(Error::NoSpace)?;
         let split = group.rotate(&[kit.key()]).map_err(failed)?;
-        self.operate(
-            &mut held,
-            prompts,
-            msg::Rotate::ID,
-            split.kit.encode(),
-            Some(*split.r2()),
-        )
+        let rotate = Op::Rotate(split.kit.clone()).into();
+        self.operate(&mut held, prompts, &rotate, Some(*split.r2()))
     }
 
     /// A new admin key for this device, made in the UI's keystore, its
@@ -395,13 +372,8 @@ impl<H: Host> Personal<H> {
         let agent = held.state.agent.ok_or(Error::NoSpace)?;
         drop(held);
         // The kit's call, kept as signed until the log holds its evidence.
-        let posted = self.kit_call(
-            &kit,
-            kept,
-            Some(agent),
-            msg::Replace::ID,
-            (me, admin).encode(),
-        )?;
+        let replace = Op::Replace { device: me, admin }.into();
+        let posted = self.kit_call(&kit, kept, Some(agent), &replace)?;
         self.posted(
             &mut self.held(),
             Recorded {
@@ -495,13 +467,9 @@ impl<H: Host> Personal<H> {
             hardware: offer.hardware,
             verified_boot: offer.verified_boot,
         });
-        self.operate(
-            &mut self.held(),
-            prompts,
-            msg::Replace::ID,
-            (offer.device, admin).encode(),
-            None,
-        )
+        let device = offer.device;
+        let replace = Op::Replace { device, admin }.into();
+        self.operate(&mut self.held(), prompts, &replace, None)
     }
 
     /// Every other live device of the set removed and a new group started
@@ -519,7 +487,8 @@ impl<H: Host> Personal<H> {
             .filter(|view| view.id != me && view.device.status == Status::Live)
             .map(|view| view.id)
             .collect();
-        self.operate(&mut held, prompts, msg::Regroup::ID, remove.encode(), None)
+        let regroup = Op::Regroup(remove).into();
+        self.operate(&mut held, prompts, &regroup, None)
     }
 
     /// A commit now, carrying every matured removal and this device's leaf
@@ -569,12 +538,12 @@ impl<H: Host> Personal<H> {
         Ok(removed)
     }
 
-    /// The admin call of `method` with `arguments`, placed at the log's
-    /// head this device read just before (the call names it first, and the
-    /// agent takes it there alone), signed by the admin key at its prompt
-    /// and held in the group before it leaves, its evidence posted under
-    /// the sync key with `r2` beside it: an evidence post that fails on the
-    /// way is posted again by the next pass, from the held call
+    /// The admin call `call`, placed at the log's head this device read just
+    /// before (the call names it first, and the agent takes it there alone),
+    /// signed by the admin key at its prompt and held in the group before it
+    /// leaves, its evidence posted under the sync key with `r2` beside it: an
+    /// evidence post that fails on the way is posted again by the next pass,
+    /// from the held call
     /// ([`crate::group::DeviceGroup::sending`]). Refused because the log
     /// moved past the head (another device's entry meanwhile) or `Settling`
     /// (a wake first), the log is read again and the call signed there, a
@@ -583,8 +552,7 @@ impl<H: Host> Personal<H> {
         &self,
         held: &mut Locked,
         prompts: &dyn Prompts,
-        method: MethodId,
-        arguments: Vec<u8>,
+        call: &Unplaced,
         r2: Option<[u8; 32]>,
     ) -> Result<Posted, Error> {
         self.settle(held)?;
@@ -596,7 +564,7 @@ impl<H: Host> Personal<H> {
             let read = read_to_head(link, group)?;
             // The same call made before and taken, its evidence not in the
             // log: posted, never signed again at another place.
-            if let Some((at, evidence)) = group.taken(method, &arguments) {
+            if let Some((at, evidence)) = group.taken(call) {
                 let index = evidence.index;
                 post_held(link, evidence)?;
                 return Ok(Recorded { at, index });
@@ -617,8 +585,7 @@ impl<H: Host> Personal<H> {
             let called = call_placed(
                 link,
                 &mut Key::Lent(&mut signer, &sign),
-                method,
-                &arguments,
+                call,
                 &mut head,
                 &mut hold,
             )?;
@@ -685,8 +652,7 @@ impl<H: Host> Personal<H> {
             let called = call_placed(
                 link,
                 &mut Key::Lent(&mut signer, &group_sign),
-                msg::Commit::ID,
-                &prepared.arguments(),
+                &prepared.call(),
                 &mut head,
                 &mut hold,
             )?;
@@ -723,18 +689,16 @@ impl<H: Host> Personal<H> {
     }
 }
 
-/// The admin call of `method` with `arguments`, signed by `key` at the
-/// place `head` reads, the log's head, before each signature, each message
-/// given to `hold` before its call leaves ([`AgentLink::signed`]): signed
-/// again at the head read anew while the agent refuses it for a head the
-/// log moved past (an entry logged between the reading and the call) or,
-/// after a wake, `Settling`, at most [`PLACINGS`] signatures in all. The
-/// last call's answer.
+/// The admin call `call`, signed by `key` at the place `head` reads, the
+/// log's head, before each signature, each message given to `hold` before
+/// its call leaves ([`AgentLink::signed`]): signed again at the head read
+/// anew while the agent refuses it for a head the log moved past (an entry
+/// logged between the reading and the call) or, after a wake, `Settling`, at
+/// most [`PLACINGS`] signatures in all. The last call's answer.
 pub(super) fn call_placed<H: Host>(
     link: &mut AgentLink<'_, H>,
     key: &mut Key<'_>,
-    method: MethodId,
-    arguments: &[u8],
+    call: &Unplaced,
     head: &mut dyn FnMut(&mut AgentLink<'_, H>) -> Result<Place, Error>,
     hold: Hold<'_>,
 ) -> Result<Called, Error> {
@@ -742,7 +706,7 @@ pub(super) fn call_placed<H: Host>(
     loop {
         let place = head(link)?;
         let called = link
-            .signed(key, method, place.arguments(arguments), &mut *hold)
+            .signed(key, call.method, call.at(place), &mut *hold)
             .map_err(unreached)?;
         let again = match answer::<()>(&called.outcome) {
             Ok(Err(PersonalError::Settling)) => {

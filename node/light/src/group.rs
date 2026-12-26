@@ -31,17 +31,18 @@ mod follow;
 mod pins;
 mod set;
 mod state;
+mod unplaced;
 
 use std::collections::BTreeMap;
 
 use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest};
 use vmls::{Mls, Namespace};
-use vos_agent_abi::ids::{InstanceId, MethodId};
+use vos_agent_abi::ids::InstanceId;
 use vos_agent_abi::{Decode, Encode};
+use vos_personal::msg;
 use vos_personal::wire::{
-    Attached, DeviceId, DeviceView, Effect, NewDevice, Op, Place, Policy, Scope, Signer, Status,
-    Vote, welcome_hash,
+    DeviceId, DeviceView, Effect, NewDevice, Op, Policy, Scope, Signer, Status, Vote, welcome_hash,
 };
 use vos_wire::ingress::CallMessage;
 use zeroize::Zeroize;
@@ -58,6 +59,10 @@ pub(crate) use state::{
     Act, Call, Check, Known, Made, Maturity, Named, Own, Passing, Pending, Sent, Set, State,
     Support, signs,
 };
+pub use unplaced::Unplaced;
+/// The evidence of an admin call: what its signer posts once the agent
+/// took it.
+pub use vos_personal::msg::Evidence;
 
 /// The confirmation hash's domain.
 pub const CONFIRM: &[u8] = b"vos/personal/confirm";
@@ -226,26 +231,6 @@ pub enum Event {
     Alarm(Alarm),
 }
 
-/// The evidence of an admin call: what its signer posts once the agent
-/// took it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Evidence {
-    /// The call's log index.
-    pub index: u64,
-    /// The call as its key signed it.
-    pub message: Vec<u8>,
-    pub signature: [u8; 64],
-    pub attached: Attached,
-}
-
-impl Evidence {
-    /// The arguments of `Personal::evidence`.
-    pub fn arguments(&self) -> Vec<u8> {
-        let signed = (self.signature, self.attached.clone());
-        ((self.index, self.message.clone()), signed).encode()
-    }
-}
-
 /// A commit this device made, held: what its admin call carries; its `R2`,
 /// when it re-seals the kit, rides in the evidence.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -258,16 +243,15 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    /// The commit call's arguments after its place, which the call names
-    /// first ([`vos_personal::wire::Place::arguments`]), as
-    /// `Personal::commit` takes them.
-    pub fn arguments(&self) -> Vec<u8> {
-        let hash = self.welcome.as_deref().map(welcome_hash);
-        (
-            (self.epoch, self.effect.clone()),
-            (self.handshake.clone(), hash),
-        )
-            .encode()
+    /// The commit's admin call.
+    pub fn call(&self) -> Unplaced {
+        Unplaced::of(|place| msg::Commit {
+            place,
+            epoch: self.epoch,
+            effect: self.effect.clone(),
+            handshake: self.handshake.clone(),
+            welcome_hash: self.welcome.as_deref().map(welcome_hash),
+        })
     }
 }
 
@@ -1014,16 +998,17 @@ impl DeviceGroup {
         Ok(())
     }
 
-    /// This device's admin call of `method` with `arguments` (its place
-    /// aside) that the log holds open with its evidence still to post. Its
-    /// batch time, and that evidence.
-    pub fn taken(&self, method: MethodId, arguments: &[u8]) -> Option<(u64, Evidence)> {
+    /// This device's admin call `asked`, wherever it was placed, that the
+    /// log holds open with its evidence still to post. Its batch time, and
+    /// that evidence.
+    pub fn taken(&self, asked: &Unplaced) -> Option<(u64, Evidence)> {
         self.state.sent.iter().find_map(|sent| {
             let evidence = sent.evidence()?;
             let signed = CallMessage::parse(&sent.message)?;
-            let (_, unplaced) = Place::split(&signed.arguments)?;
             let call = self.state.call_at(evidence.index)?;
-            (signed.method == method && unplaced == arguments).then_some((call.at, evidence))
+            asked
+                .is(signed.method, &signed.arguments)
+                .then_some((call.at, evidence))
         })
     }
 
@@ -1267,7 +1252,8 @@ impl DeviceGroup {
                     handshake: commit.handshake.clone(),
                     welcome: commit.welcome.clone(),
                 }
-                .arguments(),
+                .call()
+                .arguments,
                 signed: None,
                 r2,
                 index: None,
@@ -1289,9 +1275,8 @@ impl DeviceGroup {
     /// Commit at `now` for the epoch after the confirmed one: adding `add`
     /// (a device's keys and its key package), and carrying every matured
     /// removal; an update with neither. Held, with the record of it, before
-    /// this returns: then make the admin call with
-    /// [`Prepared::arguments`] placed at the log's head, and give its log
-    /// index to [`DeviceGroup::called_commit`], or
+    /// this returns: then make its admin call ([`Prepared::call`]) at the
+    /// log's head, and give its log index to [`DeviceGroup::called_commit`], or
     /// [`DeviceGroup::abandon`] it if the agent refused it.
     pub fn commit(
         &mut self,

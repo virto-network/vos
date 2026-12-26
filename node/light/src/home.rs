@@ -25,8 +25,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use vos_chip::context::Message;
 
 use vos_agent_abi::credentials::Digest as Bytes;
-use vos_agent_abi::ids::{InstanceId, MethodId};
+use vos_agent_abi::ids::InstanceId;
 use vos_agent_abi::{Decode, Encode};
+use vos_credentials::msg::ClaimOpen;
 use vos_credentials::wire::{meets, open_work};
 use vos_personal::wire::{Body, Entry, Kit, NewDevice};
 use zeroize::Zeroize;
@@ -73,18 +74,18 @@ impl Home {
         nullifier(secret, &self.space, self.agent, self.homes.0)
     }
 
-    fn call(
+    /// `message` to its `Homes`.
+    fn call<M: Message<Chip = vos_homes::Homes>>(
         &self,
-        method: MethodId,
-        arguments: Vec<u8>,
+        message: &M,
         expires_ms: u64,
     ) -> Result<Call, DeviceError> {
         Call::new(
             self.space,
             self.agent,
             self.homes.0,
-            method.0,
-            arguments,
+            M::ID.0,
+            message.encode(),
             expires_ms,
         )
     }
@@ -100,12 +101,14 @@ pub fn open_claim(
     nonce: u64,
     now: u64,
 ) -> Result<Vec<u8>, DeviceError> {
+    let member = *member;
+    let claim = ClaimOpen { member, nonce };
     crate::wire::call_request(
         home.agent,
         &home.identity,
         home.credentials.0,
-        vos_credentials::msg::ClaimOpen::ID,
-        (*member, nonce).encode(),
+        ClaimOpen::ID,
+        claim.encode(),
         now,
     )
 }
@@ -253,11 +256,13 @@ impl Claim {
     /// answer was lost and the agent may be assigned already: read its
     /// log and call [`Claim::claimed`], never [`Claim::abandon`].
     pub fn call(&self, home: &Home, expires_ms: u64) -> Result<Call, DeviceError> {
-        let mut arguments = self.0.device.encode();
-        self.0.kit.encode_to(&mut arguments);
-        self.0.agent.encode_to(&mut arguments);
-        let call = home.call(vos_homes::msg::Claim::ID, arguments.clone(), expires_ms);
-        arguments.zeroize();
+        let mut claim = vos_homes::msg::Claim {
+            device: self.0.device.clone(),
+            kit: self.0.kit.clone(),
+            agent: self.0.agent,
+        };
+        let call = home.call(&claim, expires_ms);
+        claim.kit.r2.zeroize();
         call
     }
 
