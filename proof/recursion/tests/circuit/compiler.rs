@@ -423,6 +423,30 @@ fn each_units_combination_is_the_verifiers_at_random_points() {
     }
 }
 
+/// A unit compiled under one draw of the relations' challenges is the
+/// verifier's under another: its rows hold no challenge's value, each one
+/// an input.
+#[test]
+fn a_unit_compiled_under_one_draw_is_the_verifiers_under_another() {
+    let units = units();
+    let other = lookup(2);
+    let relations = other.relation_challenges();
+    assert_ne!(relations[0].z, units.relations[0].z, "the two draws differ");
+    let mut rng = Rng::new(14);
+    for (unit, (recording, compiled)) in units.units.iter().enumerate() {
+        let point = random_point(recording, &mut rng, false);
+        let coeff = rng.qm31();
+        let inputs = input_values(compiled, std::slice::from_ref(&point), &relations);
+        let combination = compose_values(None, coeff, &compiled.evaluate(&inputs)[0]);
+        assert_eq!(
+            combination.unwrap(),
+            native(recording, &point, coeff, &drive_unit(unit, &other)),
+            "{}",
+            recording.name
+        );
+    }
+}
+
 /// At random points, every input a unit reads moves its combination: no
 /// read column is lost in compiling. Every sample a unit's mask holds is
 /// read: the AIR carries no column, and no next-row mask, that no
