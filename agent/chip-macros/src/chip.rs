@@ -12,9 +12,9 @@
 //! field to.
 
 use proc_macro2::TokenStream as Tokens;
-use quote::{format_ident, quote};
+use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
-use syn::{Attribute, Error, Fields, ItemStruct, Meta, PathArguments, Type};
+use syn::{Attribute, Error, ItemStruct, Meta, PathArguments, Type};
 
 use vos_agent_abi::schema::ADMITTED;
 
@@ -30,7 +30,23 @@ pub(crate) struct Marks {
     pub(crate) heap: Option<syn::Expr>,
 }
 
-pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Tokens> {
+/// Every error found, reported together.
+#[derive(Default)]
+pub(crate) struct Refused(Option<Error>);
+
+impl Refused {
+    pub(crate) fn add(&mut self, error: Error) {
+        match &mut self.0 {
+            Some(errors) => errors.combine(error),
+            None => self.0 = Some(error),
+        }
+    }
+}
+
+/// The chip `input` declares. One that is `refused`, by its marks or here,
+/// is still declared beside its errors, so the code around it says nothing
+/// more.
+pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks, mut refused: Refused) -> Tokens {
     let Marks {
         credentials,
         known_keys,
@@ -39,19 +55,21 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Toke
     } = marks;
     let heap = heap.map(|heap| quote!(const HEAP: usize = #heap;));
     let name = input.ident.clone();
-    let Fields::Named(fields) = &mut input.fields else {
-        return Err(Error::new(
-            input.ident.span(),
+    let mut fields: Vec<_> = input.fields.iter_mut().collect();
+    if fields.iter().any(|field| field.ident.is_none()) {
+        refused.add(Error::new(
+            name.span(),
             "#[chip] needs a struct with named fields",
         ));
-    };
+        fields.clear();
+    }
     let mut tags = Ids::new("table");
     let mut binds = Vec::new();
     let mut views = Vec::new();
     let mut viewed = Vec::new();
     let mut admitted = false;
     let mut idents = Vec::new();
-    for field in &mut fields.named {
+    for field in fields {
         let ident = field.ident.clone().expect("named field");
         let mut table_name = None;
         let mut explicit = false;
@@ -60,14 +78,15 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Toke
             if attribute.path().is_ident("table") {
                 explicit = true;
                 if let Meta::List(_) = attribute.meta {
-                    attribute.parse_nested_meta(|meta| {
+                    let read = attribute.parse_nested_meta(|meta| {
                         if meta.path.is_ident("name") {
                             table_name = Some(string_arg(&meta)?);
                             Ok(())
                         } else {
                             Err(meta.error("expected `name = \"...\"`"))
                         }
-                    })?;
+                    });
+                    read.unwrap_or_else(|error| refused.add(error));
                 }
             } else {
                 kept.push(attribute);
@@ -80,17 +99,18 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Toke
             || is_named(&field.ty, "CommittedMap")
             || is_merge_field(&field.ty))
         {
-            return Err(Error::new(
+            refused.add(Error::new(
                 field.ty.span(),
                 "a chip's state is its rows: a single value is a `Cell<T>`, and every field \
                  a `Table`, a `Cell`, a `CommittedMap` or a merge field (`crdt::...`)",
             ));
+            continue;
         }
         idents.push(ident.clone());
         let table_name = table_name.unwrap_or_else(|| ident.to_string());
         if known_keys && table_name == ADMITTED {
             if !admitted_table(&field.ty) {
-                return Err(Error::new(
+                refused.add(Error::new(
                     field.ty.span(),
                     "`known_keys` reads `admitted` as a `Table<[u8; 32], V>` of the default \
                      transform: ingress looks a key up by its 32 bytes",
@@ -98,10 +118,19 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Toke
             }
             admitted = true;
         }
-        let tag = tags.take("vos/table/", &table_name, field.span())?;
-        binds.push(quote! {
-            self.#ident = ::vos_chip::table::Bind::bound(::vos_chip::table::Tag(#tag));
-        });
+        let tag = match tags.take("vos/table/", &table_name, field.span()) {
+            Ok(tag) => tag,
+            Err(error) => {
+                refused.add(error);
+                continue;
+            }
+        };
+        // A type that is no handle, or a key that is none, is refused where
+        // the field names it.
+        let bound = quote_spanned! {field.ty.span()=>
+            ::vos_chip::table::Bind::bound(::vos_chip::table::Tag(#tag))
+        };
+        binds.push(quote!(self.#ident = #bound;));
         if is_named(&field.ty, "CommittedMap") {
             let vis = &field.vis;
             let ty = served_map(&field.ty);
@@ -112,7 +141,7 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Toke
         }
     }
     if known_keys && !admitted {
-        return Err(Error::new(
+        refused.add(Error::new(
             name.span(),
             "`known_keys` needs a table `admitted: Table<[u8; 32], V>`, whose rows ingress \
              reads as the admitted keys",
@@ -126,14 +155,21 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Toke
         "The view of [`{name}`] an attestable `&self` method reads: its committed maps, \
          as served at a window's cut."
     );
-    Ok(quote! {
+    let (error, unbound) = match refused.0 {
+        Some(error) => (error.into_compile_error(), quote!(::core::unreachable!())),
+        None => (
+            quote!(),
+            quote!(Self { #(#idents: ::core::default::Default::default(),)* }),
+        ),
+    };
+    quote! {
+        #error
+
         #input
 
         impl ::vos_chip::state::New for #name {
             fn new() -> Self {
-                Self {
-                    #(#idents: ::core::default::Default::default(),)*
-                }
+                #unbound
             }
         }
 
@@ -167,7 +203,7 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks) -> syn::Result<Toke
                 }
             }
         }
-    })
+    }
 }
 
 /// Whether `ty` is a merge field: `crdt::GSet`, `crdt::Set` or `crdt::Map`,

@@ -39,3 +39,14 @@ help: a struct with a similar name exists
 18 - #[messages]
 18 + Cell
    |
+
+error[E0119]: conflicting implementations of trait `vos_chip::testing::Program` for type `Shop`
+  --> tests/compile_fail/two_messages_blocks.rs:18:1
+   |
+10 | #[messages]
+   | ----------- first implementation here
+...
+18 | #[messages]
+   | ^^^^^^^^^^^ conflicting implementation for `Shop`
+   |
+   = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,5 +1,3 @@
-use alloc::vec::Vec;
-
 use scale::{Decode, Encode};
 
 use super::price;
@@ -27,6 +25,8 @@ pub const SCAN: usize = KEY + VALUE + 16;
 /// a hashed key of `KEY` zero bytes escaped and terminated, and a value
 /// at its cap after the format byte and a committed map's version.
 pub const STORED_ROW: usize = 8 + crate::keys::TABLE_PREFIX + 16 + 2 * KEY + 2 + 1 + 8 + VALUE;
+/// A log's message.
+pub const LOG: usize = 4096;
 pub const MESSAGES: usize = 16;
 pub const MESSAGE: usize = 64 << 10;
 pub const ATTESTS: usize = 16;

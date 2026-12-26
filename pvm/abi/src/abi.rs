@@ -1,8 +1,6 @@
 //! The bounds a program's derivation lays its memory out by, and the kinds
 //! of invocation its methods declare.
 
-use alloc::vec::Vec;
-
 use scale::{Decode, Encode};
 
 /// The bytes from the start of a chip's heap arena that a handler's or a

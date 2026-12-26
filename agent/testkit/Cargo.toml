@@ -29,6 +29,10 @@ ed25519-dalek = "3"
 tempfile = "3"
 
 [dev-dependencies]
+# The test chips whose handlers `memory` runs natively.
+caller = { path = "../test-chips/caller" }
+counter = { path = "../test-chips/counter" }
+ledger = { path = "../test-chips/ledger" }
 vos-payments = { workspace = true }
 vos-credentials = { workspace = true }
 lz4_flex = "0.13"

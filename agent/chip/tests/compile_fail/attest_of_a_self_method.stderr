@@ -1,4 +1,4 @@
-error[E0277]: the trait bound `msg::Entry: AttestableMethod` is not satisfied
+error[E0277]: `msg::Entry` is not an #[attestable] method a node attests by its arguments alone
   --> tests/compile_fail/attest_of_a_self_method.rs:13:20
    |
 13 |         ctx.attest(msg::Entry { key }).await.unwrap_or(0)
@@ -11,6 +11,7 @@ help: the trait `AttestableMethod` is not implemented for `msg::Entry`
    |
  8 | #[messages]
    | ^^^^^^^^^^^
+   = note: one that takes `&self` is attested at a window's cut (`Workflow::attest_at_cut`), and a device kernel is proved by the device
 note: required by a bound in `vos_chip::context::Command::<A>::attest`
   --> src/context.rs
    |
@@ -18,7 +19,7 @@ note: required by a bound in `vos_chip::context::Command::<A>::attest`
    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Command::<A>::attest`
    = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: the trait bound `msg::Entry: AttestableMethod` is not satisfied
+error[E0277]: `msg::Entry` is not an #[attestable] method a node attests by its arguments alone
   --> tests/compile_fail/attest_of_a_self_method.rs:13:9
    |
 13 |         ctx.attest(msg::Entry { key }).await.unwrap_or(0)
@@ -29,6 +30,7 @@ help: the trait `AttestableMethod` is not implemented for `msg::Entry`
    |
  8 | #[messages]
    | ^^^^^^^^^^^
+   = note: one that takes `&self` is attested at a window's cut (`Workflow::attest_at_cut`), and a device kernel is proved by the device
 note: required by a bound in `vos_chip::context::Command::<A>::attest`
   --> src/context.rs
    |
@@ -36,7 +38,7 @@ note: required by a bound in `vos_chip::context::Command::<A>::attest`
    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Command::<A>::attest`
    = note: this error originates in the attribute macro `messages` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: the trait bound `msg::Entry: AttestableMethod` is not satisfied
+error[E0277]: `msg::Entry` is not an #[attestable] method a node attests by its arguments alone
   --> tests/compile_fail/attest_of_a_self_method.rs:13:40
    |
 13 |         ctx.attest(msg::Entry { key }).await.unwrap_or(0)
@@ -47,6 +49,7 @@ help: the trait `AttestableMethod` is not implemented for `msg::Entry`
    |
  8 | #[messages]
    | ^^^^^^^^^^^
+   = note: one that takes `&self` is attested at a window's cut (`Workflow::attest_at_cut`), and a device kernel is proved by the device
 note: required by a bound in `vos_chip::context::Command::<A>::attest`
   --> src/context.rs
    |

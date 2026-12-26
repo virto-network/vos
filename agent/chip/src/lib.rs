@@ -4,29 +4,45 @@
 //! machine. This crate is its side of the chip ABI ([`vos_agent_abi::abi`]).
 //!
 //! A chip crate starts with `use vos_chip::prelude::*;`: the derived
-//! encodings name `scale` and `Vec`, which the prelude brings into scope.
+//! encodings name `scale`, which the prelude brings into scope.
 
 #![no_std]
 
 extern crate alloc;
+#[cfg(not(target_arch = "riscv64"))]
+extern crate std;
 // `#[derive(InPlace)]` names this crate `::vos_chip`, here too.
 extern crate self as vos_chip;
 
 pub mod context;
 pub mod crdt;
 pub mod device;
-pub mod heap;
-pub mod host;
-pub mod mem;
 pub mod p2;
-pub mod runtime;
-pub mod state;
 pub mod table;
+#[cfg(not(target_arch = "riscv64"))]
+pub mod testing;
 
+// What the macros' code names, and a chip's does not: the calls an agent
+// answers, the program's entry and allocator, and how its state is loaded.
+#[doc(hidden)]
+pub mod heap;
+#[doc(hidden)]
+pub mod host;
+#[doc(hidden)]
+pub mod mem;
+#[doc(hidden)]
+pub mod runtime;
+#[doc(hidden)]
+pub mod state;
+#[doc(hidden)]
 pub use alloc::vec::Vec;
+#[doc(hidden)]
+pub use vos_agent_abi::{abi, keys, schema, served};
+
+pub use vos_agent_abi::abi::cap;
 pub use vos_agent_abi::vos_anchor::VenueId;
-pub use vos_agent_abi::{Decode, Encode, abi, credentials, ids, keys, scale, schema, served};
-pub use vos_chip_macros::{chip, messages};
+pub use vos_agent_abi::{Decode, Encode, credentials, ids, scale};
+pub use vos_chip_macros::{attestable, chip, messages, msg, workflow};
 
 /// What a chip crate needs in scope: the macros, the contexts, tables,
 /// cells and committed maps, the names the derived encodings use, and the
@@ -45,7 +61,7 @@ pub mod prelude {
     };
     pub use crate::crdt;
     pub use crate::table::{Cell, CommittedMap, Hashed, Ordered, Table};
-    pub use crate::{Decode, Encode, chip, messages, scale};
+    pub use crate::{Decode, Encode, attestable, chip, messages, msg, scale, workflow};
     pub use vos_agent_abi::abi::AttestError;
     pub use vos_agent_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};
     pub use vos_agent_abi::vos_anchor::VenueId;

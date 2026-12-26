@@ -1,0 +1,302 @@
+//! Chips run in the test's own agent (`vos_chip::testing`): what it keeps,
+//! admits and refuses. `vos-testkit`'s `memory` holds it to an agent that
+//! runs the chips' programs.
+
+use vos_chip::context::Message;
+use vos_chip::prelude::*;
+use vos_chip::testing::Agent;
+
+mod till {
+    use vos_chip::prelude::*;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+    pub enum TillError {
+        #[codec(index = 0)]
+        Short,
+    }
+
+    #[chip]
+    pub struct Till {
+        total: Cell<u64>,
+        pub sales: Table<u64, String, Ordered>,
+    }
+
+    #[messages]
+    impl Till {
+        /// Record a sale at the time it is made, and tell `agent`'s till.
+        #[msg]
+        pub async fn sell(&mut self, ctx: &mut Command<Self>, amount: u64, what: String) -> u64 {
+            let total = self.total.get_or_default() + amount;
+            self.total.set(&total);
+            self.sales.insert(&ctx.now(), &what);
+            ctx.send(AgentId(9), Ref::<Till>::new(InstanceId(1)), msg::Total {});
+            total
+        }
+
+        /// Take `amount` out, written before it is checked.
+        #[msg]
+        pub async fn take(&mut self, amount: u64) -> Result<u64, TillError> {
+            let total = self.total.get_or_default();
+            self.total.set(&0);
+            let left = total.checked_sub(amount).ok_or(TillError::Short)?;
+            self.total.set(&left);
+            Ok(left)
+        }
+
+        #[msg(role = "manager")]
+        pub async fn clear(&mut self) {
+            self.total.clear();
+        }
+
+        #[msg(credential = Owner)]
+        pub async fn owner(&mut self, ctx: &mut Command<Self>) -> Option<[u8; 32]> {
+            ctx.owner()
+        }
+
+        /// Rate the shop, once a member, which `stars` of 0 fails.
+        #[msg(credential = Auth("rate"), once)]
+        pub async fn rate(&mut self, stars: u8) -> Result<(), TillError> {
+            (stars > 0).then_some(()).ok_or(TillError::Short)
+        }
+
+        #[msg]
+        pub async fn total(&self) -> u64 {
+            self.total.get_or_default()
+        }
+
+        #[msg]
+        pub async fn drawn(&self, ctx: &Query<Self>) -> ([u8; 32], [u8; 32]) {
+            (ctx.random(), ctx.random())
+        }
+
+        /// A value past its cap.
+        #[msg]
+        pub async fn overfill(&mut self) {
+            self.sales.insert(&0, &"x".repeat(vos_chip::cap::VALUE));
+        }
+    }
+}
+
+mod desk {
+    use super::till::{self, Till, TillError};
+    use vos_chip::prelude::*;
+
+    #[chip]
+    pub struct Desk {
+        asked: Cell<u64>,
+    }
+
+    #[messages]
+    impl Desk {
+        /// Take `amounts` out of the till at `till`, each taken or not.
+        #[msg]
+        pub async fn drain(
+            &mut self,
+            ctx: &mut Command<Self>,
+            till: u32,
+            amounts: Vec<u64>,
+        ) -> Vec<bool> {
+            let till = Ref::<Till>::new(InstanceId(till));
+            let mut taken = Vec::new();
+            for amount in amounts {
+                self.asked.set(&(self.asked.get_or_default() + 1));
+                let result = ctx.call(till, till::msg::Take { amount }).await;
+                assert!(matches!(
+                    result,
+                    Ok(_) | Err(CallError::Failed(TillError::Short))
+                ));
+                taken.push(result.is_ok());
+            }
+            taken
+        }
+
+        #[msg]
+        pub async fn clear(&mut self, ctx: &mut Command<Self>, till: u32) -> bool {
+            let till = Ref::<Till>::new(InstanceId(till));
+            ctx.call(till, till::msg::Clear {}).await == Err(CallError::Forbidden)
+        }
+    }
+}
+
+use desk::Desk;
+use till::{Till, TillError};
+
+fn sale(amount: u64) -> till::msg::Sell {
+    till::msg::Sell {
+        amount,
+        what: format!("sale of {amount}"),
+    }
+}
+
+#[test]
+fn a_chip_keeps_its_rows_and_its_messages() {
+    let mut agent = Agent::default();
+    let till = agent.install::<Till>();
+    for (now, amount, total) in [(300, 5, 5), (2, 7, 12), (70_000, 1, 13)] {
+        agent.now = now;
+        assert_eq!(agent.call(till, sale(amount)), Ok(total));
+    }
+    let sales = agent.read(till, |till| till.sales.iter(None).collect::<Vec<_>>());
+    let expected = [(2, "sale of 7"), (300, "sale of 5"), (70_000, "sale of 1")];
+    assert_eq!(sales, expected.map(|(at, what)| (at, what.to_string())));
+
+    let sent = agent.take_sent();
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[0].agent, AgentId(9));
+    assert_eq!(sent[0].method, till::msg::Total::ID);
+    assert!(sent[0].message::<till::msg::Total>().is_some());
+    assert!(sent[0].message::<till::msg::Sell>().is_none());
+    assert_eq!(agent.take_sent(), []);
+}
+
+#[test]
+fn a_test_sets_a_chips_state_up() {
+    let mut agent = Agent::default();
+    let (till, other) = (agent.install::<Till>(), agent.install::<Till>());
+    agent.update(till, |till| till.sales.insert(&1, &"a".to_string()));
+    let sales = |till: &Till| till.sales.iter(None).count();
+    assert_eq!(agent.read(till, sales), 1);
+    assert_eq!(agent.read(other, sales), 0);
+}
+
+#[test]
+fn an_error_takes_back_its_calls_writes_alone() {
+    let mut agent = Agent::default();
+    let (till, desk) = (agent.install::<Till>(), agent.install::<Desk>());
+    agent.call(till, sale(10)).unwrap();
+    let short = agent.call(till, till::msg::Take { amount: 11 });
+    assert_eq!(short, Err(CallError::Failed(TillError::Short)));
+    assert_eq!(agent.call(till, till::msg::Total {}), Ok(10));
+
+    let drain = desk::msg::Drain {
+        till: till.instance.0,
+        amounts: vec![4, 7, 6],
+    };
+    assert_eq!(agent.call(desk, drain), Ok(vec![true, false, true]));
+    assert_eq!(agent.call(till, till::msg::Total {}), Ok(0));
+}
+
+#[test]
+fn a_method_runs_for_those_it_admits() {
+    let mut agent = Agent::default();
+    let (till, desk) = (agent.install::<Till>(), agent.install::<Desk>());
+    let manager = Principal::Client([7; 32]);
+    agent.grant(manager, "manager");
+    let refused = Err(CallError::Forbidden);
+    assert_eq!(agent.call(till, till::msg::Clear {}), refused);
+    agent.caller = manager;
+    assert_eq!(agent.call(till, till::msg::Clear {}), Ok(()));
+    // The desk calls as itself, whoever called it.
+    let clear = desk::msg::Clear {
+        till: till.instance.0,
+    };
+    assert_eq!(agent.call(desk, clear), Ok(true));
+
+    assert_eq!(
+        agent.call(till, till::msg::Owner {}),
+        Err(CallError::Forbidden)
+    );
+    agent.caller = Principal::Owner([3; 32]);
+    assert_eq!(agent.call(till, till::msg::Owner {}), Ok(Some([3; 32])));
+    // An owner's proof is of the methods that ask one alone.
+    assert_eq!(
+        agent.call(till, till::msg::Total {}),
+        Err(CallError::Forbidden)
+    );
+}
+
+#[test]
+fn a_once_guard_admits_a_nullifier_once_it_ran() {
+    let mut agent = Agent::default();
+    let till = agent.install::<Till>();
+    let member = |scope, nullifier| Principal::Anonymous {
+        scope: [scope; 32],
+        nullifier: [nullifier; 32],
+    };
+    let mut rate = |caller, stars| {
+        agent.caller = caller;
+        agent.call(till, till::msg::Rate { stars })
+    };
+    let failed = Err(CallError::Failed(TillError::Short));
+    assert_eq!(rate(member(1, 1), 0), failed);
+    assert_eq!(rate(member(1, 1), 5), Ok(()));
+    assert_eq!(rate(member(1, 1), 4), Err(CallError::Forbidden));
+    assert_eq!(rate(member(1, 2), 4), Ok(()));
+    assert_eq!(rate(member(2, 1), 4), Ok(()));
+}
+
+#[test]
+fn a_role_is_given_and_taken() {
+    let mut agent = Agent::default();
+    let till = agent.install::<Till>();
+    agent.grant(agent.caller, "manager");
+    assert_eq!(agent.call(till, till::msg::Clear {}), Ok(()));
+    let caller = agent.caller;
+    agent.revoke(&caller);
+    let refused = Err(CallError::Forbidden);
+    assert_eq!(agent.call(till, till::msg::Clear {}), refused);
+}
+
+#[test]
+fn each_draw_is_its_own() {
+    let mut agent = Agent::default();
+    let till = agent.install::<Till>();
+    let (a, b) = agent.call(till, till::msg::Drawn {}).unwrap();
+    let (c, _) = agent.call(till, till::msg::Drawn {}).unwrap();
+    assert!(a != b && b != c && a != c);
+}
+
+#[test]
+#[should_panic(expected = "a value past its cap")]
+fn what_fails_a_step_fails_the_test() {
+    let mut agent = Agent::default();
+    let till = agent.install::<Till>();
+    let _ = agent.call(till, till::msg::Overfill {});
+}
+
+#[test]
+#[should_panic(expected = "Put from a Query")]
+fn a_query_writes_nothing() {
+    let mut agent = Agent::default();
+    let till = agent.install::<Till>();
+    // Through the raw operations, which the macros' types keep a query from.
+    agent.read(till, |_| {
+        vos_chip::host::put(vos_chip::abi::Rows::Struct, &[], &[1]);
+    });
+}
+
+#[test]
+#[should_panic(expected = "a handler runs in a `vos_chip::testing::Agent`")]
+fn a_handler_outside_an_agent_says_where_it_runs() {
+    vos_chip::state::load::<Till>().sales.get(&1);
+}
+
+#[test]
+fn a_step_that_panics_changes_nothing() {
+    let mut agent = Agent::default();
+    let (till, desk) = (agent.install::<Till>(), agent.install::<Desk>());
+    agent.call(till, sale(10)).unwrap();
+    // The first take is made before the instance no chip is at is called.
+    let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        agent.update(till, |till| till.sales.remove(&0));
+        agent.update(desk, |_| {
+            let _ = vos_chip::host::call(till.instance.0, till::msg::Take::ID.0, &4u64.encode());
+            let _ = vos_chip::host::call(9, till::msg::Take::ID.0, &[]);
+        });
+    }));
+    assert!(step.is_err());
+    assert_eq!(agent.call(till, till::msg::Total {}), Ok(10));
+}
+
+#[test]
+fn one_agents_step_reads_anothers() {
+    let (mut one, mut other) = (Agent::default(), Agent::default());
+    let (till, far) = (one.install::<Till>(), other.install::<Till>());
+    other.call(far, sale(3)).unwrap();
+    let sum = one.update(till, |till| {
+        let count = other.read(far, |far| far.sales.iter(None).count());
+        till.sales.insert(&1, &count.to_string());
+        till.sales.iter(None).count() + count
+    });
+    assert_eq!(sum, 2);
+}

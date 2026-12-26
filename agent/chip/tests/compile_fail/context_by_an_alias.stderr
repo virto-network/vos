@@ -1,0 +1,5 @@
+error: a `&mut self` handler takes its arguments by value, `String` for `&str`, and its context by its type's own name, `&mut Command<Self>`
+  --> tests/compile_fail/context_by_an_alias.rs:14:40
+   |
+14 |     pub async fn stamp(&mut self, ctx: &mut Ctx) {
+   |                                        ^^^^^^^^

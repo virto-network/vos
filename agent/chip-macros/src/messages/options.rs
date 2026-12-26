@@ -251,15 +251,22 @@ pub(super) fn resolve(
 /// Whether an attribute marks a chip's method: `#[msg]`, `#[attestable]` or
 /// `#[workflow]`.
 pub(super) fn marks(attribute: &Attribute) -> bool {
-    attribute.path().is_ident("msg") || mark(attribute).is_some()
+    is_mark(attribute, "msg") || mark(attribute).is_some()
+}
+
+/// Whether an attribute is the mark `name`, by itself or by its path,
+/// `#[vos_chip::msg]`.
+fn is_mark(attribute: &Attribute, name: &str) -> bool {
+    let last = attribute.path().segments.last();
+    last.is_some_and(|segment| segment.ident == name)
 }
 
 /// The kind an attribute marks a method to run as, apart from a handler:
 /// `#[attestable]` or `#[workflow]`.
 pub(super) fn mark(attribute: &Attribute) -> Option<Kind> {
-    if attribute.path().is_ident("attestable") {
+    if is_mark(attribute, "attestable") {
         Some(Kind::Attestable)
-    } else if attribute.path().is_ident("workflow") {
+    } else if is_mark(attribute, "workflow") {
         Some(Kind::Workflow)
     } else {
         None

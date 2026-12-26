@@ -1,0 +1,5 @@
+error: a handler's `Result` names both its types, `Result<T, E>`: an `E` discards its writes
+  --> tests/compile_fail/result_of_one_type.rs:18:45
+   |
+18 |     pub async fn add(&mut self, by: u64) -> Result<u64> {
+   |                                             ^^^^^^^^^^^

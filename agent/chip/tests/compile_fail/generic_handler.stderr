@@ -1,0 +1,5 @@
+error: a handler's arguments have one type each: its message has one encoding
+  --> tests/compile_fail/generic_handler.rs:12:23
+   |
+12 |     pub async fn keep<T: Encode>(&mut self, value: T) {
+   |                       ^^^^^^^^^

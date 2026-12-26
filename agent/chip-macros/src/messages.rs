@@ -8,8 +8,8 @@ use quote::{format_ident, quote};
 use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{
-    Attribute, Error, Expr, ExprLit, FnArg, Ident, ImplItem, ImplItemFn, ItemImpl, Lit, LitStr,
-    Meta, Pat, PathArguments, ReturnType, Type,
+    Attribute, Error, Expr, ExprLit, FnArg, GenericArgument, GenericParam, Ident, ImplItem,
+    ImplItemFn, ItemImpl, Lit, LitStr, Meta, Pat, PathArguments, ReturnType, Type, TypeReference,
 };
 use vos_agent_abi::abi::Kind;
 use vos_agent_abi::ids::MethodId;
@@ -73,22 +73,78 @@ fn in_place(ty: &Type) -> Option<&Type> {
     }
 }
 
-/// `T` and `Some(E)` for `Result<T, E>`, else the type and `None`.
-fn reply_and_error(output: &ReturnType) -> (Type, Option<Type>) {
+/// `T` and `Some(E)` for `Result<T, E>`, else the type and `None`: a
+/// `Result` of no argument is a type of the chip's own.
+fn reply_and_error(output: &ReturnType) -> syn::Result<(Type, Option<Type>)> {
     let ty: Type = match output {
         ReturnType::Default => syn::parse_quote!(()),
         ReturnType::Type(_, ty) => (**ty).clone(),
     };
-    if let Some(segment) = last_segment(&ty)
-        && segment.ident == "Result"
-        && let PathArguments::AngleBracketed(arguments) = &segment.arguments
-        && arguments.args.len() == 2
-        && let (syn::GenericArgument::Type(ok), syn::GenericArgument::Type(err)) =
+    let Some(PathArguments::AngleBracketed(arguments)) = last_segment(&ty)
+        .filter(|segment| segment.ident == "Result")
+        .map(|segment| &segment.arguments)
+    else {
+        return Ok((ty, None));
+    };
+    if arguments.args.len() == 2
+        && let (GenericArgument::Type(ok), GenericArgument::Type(err)) =
             (&arguments.args[0], &arguments.args[1])
     {
-        return (ok.clone(), Some(err.clone()));
+        return Ok((ok.clone(), Some(err.clone())));
     }
-    (ty, None)
+    Err(Error::new(
+        ty.span(),
+        "a handler's `Result` names both its types, `Result<T, E>`: an `E` discards its writes",
+    ))
+}
+
+/// Why a method with a generic argument is refused.
+const NOT_GENERIC: &str = "a handler's arguments have one type each: its message has one encoding";
+
+/// The context a method takes.
+struct Context {
+    /// The methods that take it.
+    taker: &'static str,
+    name: &'static str,
+    mutable: bool,
+}
+
+impl Context {
+    /// What a method of `kind` takes, if it takes one.
+    fn of(kind: Kind) -> Option<Self> {
+        let (taker, name, mutable) = match kind {
+            Kind::Query => ("a `&self` handler", "Query", false),
+            Kind::Command => ("a `&mut self` handler", "Command", true),
+            Kind::Workflow => ("a #[workflow]", "Workflow", true),
+            Kind::Merge => ("a #[msg(merge)] handler", "MergeContext", true),
+            Kind::Attestable | Kind::Stating | Kind::Reading | Kind::Device => return None,
+        };
+        Some(Self {
+            taker,
+            name,
+            mutable,
+        })
+    }
+
+    fn is(&self, reference: &TypeReference) -> bool {
+        is_named(&reference.elem, self.name) && reference.mutability.is_some() == self.mutable
+    }
+
+    /// Its type as a method writes it.
+    fn written(&self) -> String {
+        format!(
+            "`&{}{}<Self>`",
+            if self.mutable { "mut " } else { "" },
+            self.name
+        )
+    }
+}
+
+/// Whether `ty` names some method's context.
+fn names_context(ty: &Type) -> bool {
+    ["Query", "Command", "Workflow", "MergeContext"]
+        .iter()
+        .any(|context| is_named(ty, context))
 }
 
 fn handler(
@@ -98,6 +154,10 @@ fn handler(
     ids: &mut Ids,
 ) -> syn::Result<Handler> {
     let mut options = msg_options(attribute)?;
+    let mut parameters = method.sig.generics.params.iter();
+    if let Some(parameter) = parameters.find(|one| !matches!(one, GenericParam::Lifetime(_))) {
+        return Err(Error::new(parameter.span(), NOT_GENERIC));
+    }
     let function = method.sig.ident.unraw().to_string();
     let name = options.name.take().unwrap_or(function);
     if marked == Some(Kind::Attestable)
@@ -162,7 +222,8 @@ fn handler(
             if kind == Kind::Workflow {
                 return Err(Error::new(
                     receiver.span(),
-                    "a #[workflow] takes no `self`: it holds only its own memory",
+                    "a #[workflow] takes no `self`: it holds only its own memory, and reads \
+                     its instance's state in a section, `ctx.read(|state| ..)`",
                 ));
             }
             if let Some(span) = options.device_kernel {
@@ -229,13 +290,14 @@ fn handler(
         arguments,
         public,
     } = arguments(inputs, kind, &options)?;
-    let (reply, error) = reply_and_error(&method.sig.output);
-    if kind == Kind::Attestable && error.is_some() {
+    let returned = reply_and_error(&method.sig.output);
+    if kind == Kind::Attestable && !matches!(returned, Ok((_, None))) {
         return Err(Error::new(
             method.sig.output.span(),
             "an #[attestable] method cannot fail: return its output",
         ));
     }
+    let (reply, error) = returned?;
     // An attestable method's kind says what its kernel returns, and whether
     // it reads at a window's cut.
     let kind = match kind {
@@ -306,36 +368,28 @@ fn arguments<'a>(
                 "only an #[attestable] method's arguments are `#[public]`",
             ));
         }
-        if index == 0
-            && let Type::Reference(reference) = &*typed.ty
-            && ["Query", "Command", "Workflow", "MergeContext"]
-                .iter()
-                .any(|context| is_named(&reference.elem, context))
+        // A device kernel's later arguments by reference are read in place,
+        // of the chip's own types.
+        let of_a_kernel = options.device_kernel.is_some() && index > 0;
+        if let Type::Reference(reference) = &*typed.ty
+            && names_context(&reference.elem)
+            && !of_a_kernel
         {
-            let mutable = reference.mutability.is_some();
-            let expected = match kind {
-                Kind::Query => is_named(&reference.elem, "Query") && !mutable,
-                Kind::Command => is_named(&reference.elem, "Command") && mutable,
-                Kind::Workflow => is_named(&reference.elem, "Workflow") && mutable,
-                Kind::Merge => is_named(&reference.elem, "MergeContext") && mutable,
-                Kind::Attestable | Kind::Stating | Kind::Reading | Kind::Device => false,
+            let refused = match Context::of(kind) {
+                None => "an #[attestable] method takes no context".to_owned(),
+                Some(context) if !context.is(reference) => {
+                    format!("{} takes {}", context.taker, context.written())
+                }
+                Some(_) if index > 0 => "a method's context comes before its arguments".to_owned(),
+                Some(_) => {
+                    has_context = true;
+                    continue;
+                }
             };
-            if !expected {
-                return Err(Error::new(
-                    typed.ty.span(),
-                    match kind {
-                        Kind::Query => "a `&self` handler takes `&Query<Self>`",
-                        Kind::Command => "a `&mut self` handler takes `&mut Command<Self>`",
-                        Kind::Attestable | Kind::Stating | Kind::Reading | Kind::Device => {
-                            "an #[attestable] method takes no context"
-                        }
-                        Kind::Workflow => "a #[workflow] takes `&mut Workflow<Self>`",
-                        Kind::Merge => "a #[msg(merge)] handler takes `&mut MergeContext<Self>`",
-                    },
-                ));
-            }
-            has_context = true;
-            continue;
+            return Err(Error::new(typed.ty.span(), refused));
+        }
+        if let Type::ImplTrait(ty) = &*typed.ty {
+            return Err(Error::new(ty.span(), NOT_GENERIC));
         }
         let Pat::Ident(pattern) = &*typed.pat else {
             return Err(Error::new(
@@ -353,8 +407,17 @@ fn arguments<'a>(
             if options.device_kernel.is_none() {
                 return Err(Error::new(
                     typed.ty.span(),
-                    "only an #[attestable(device)] method takes an argument by reference, read \
-                     in place",
+                    match Context::of(kind) {
+                        None => "only an #[attestable(device)] method takes an argument by \
+                                 reference, read in place"
+                            .to_owned(),
+                        Some(context) => format!(
+                            "{} takes its arguments by value, `String` for `&str`, and its \
+                             context by its type's own name, {}",
+                            context.taker,
+                            context.written()
+                        ),
+                    },
                 ));
             }
             if reference.mutability.is_some() || reference.lifetime.is_some() {
@@ -530,6 +593,16 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
         }
 
         #messages
+
+        // Off the guest target, where a test's agent runs the chip.
+        #[cfg(not(target_arch = "riscv64"))]
+        impl ::vos_chip::testing::Program for #chip {
+            const SCHEMA: &'static [::core::primitive::u8] = &__vos::SCHEMA;
+
+            fn dispatch(method: ::core::primitive::u32) {
+                __vos::dispatch(method)
+            }
+        }
 
         /// What `vos_chip::program!` makes the chip's program of.
         #[doc(hidden)]

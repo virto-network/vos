@@ -423,7 +423,7 @@ impl<'a> Invocation<'a> {
                 machine.set_register(7, code::OK);
             }
             Op::Log => {
-                read(machine, r[8], r[9], 4096)?;
+                read(machine, r[8], r[9], cap::LOG)?;
                 machine.set_register(7, code::OK);
             }
             Op::Caller => {

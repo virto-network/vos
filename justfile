@@ -356,10 +356,13 @@ build-program package:
 # the fixed path (`_at-fixed-path`), alone, its features never unified with
 # another's: its library built as a binary, the crate `no_main` and alone
 # given `vos_program`, under which its entry is emitted (a chip's, by
-# `#[messages]`). Its ELF is named after the package.
+# `#[messages]`). Its ELF is named after the package. Its standard library
+# is built from source, asked here and not in the workspace's configuration,
+# where a chip's own `cargo test` would build its host's so too.
 _program dir package:
     just _at-fixed-path {{dir}} rustc --release -p {{package}} --lib --crate-type bin \
-        --target ../../pvm/guest/riscv64em-vos.json -- -Zcrate-attr=no_main --cfg vos_program
+        --target ../../pvm/guest/riscv64em-vos.json -Zbuild-std=core,alloc,compiler_builtins \
+        -Zbuild-std-features=compiler-builtins-mem -- -Zcrate-attr=no_main --cfg vos_program
     let release = "{{dir}}/target/riscv64em-vos/release"; let built = ("{{package}}" | str replace -a "-" "_"); \
         if $built != "{{package}}" { cp $"($release)/($built).elf" $"($release)/{{package}}.elf" }
 
@@ -374,6 +377,11 @@ build-statement-service: (_venue-guest "vos-statement-service" "statement-servic
 # it links the model judge, whose pinned program and state its input
 # carries, and is deployed nowhere.
 build-model-judge: (_venue-guest "vos-statement" "model-judge" "pvm-guest")
+
+# A chip crate's own tests, by plain `cargo test` inside its guest
+# workspace, as its author runs them (`vos_chip::testing`).
+test-chips:
+    cd agent/test-chips; cargo test --locked -p counter
 
 # Every guest blob `blobs.lock` pins, its hash then its path from the
 # repository's root: the venue's programs, the agent's guest programs
@@ -1058,10 +1066,9 @@ check base="origin/master": fmt-check
 # each its own harness, which nextest cannot list; the recursion AIR's
 # suites that share their proofs in one process; the proof crate's library
 # tests, its native verifier's and its doc tests; the guests' heap peak;
-# the doc tests; then the suites outside the workspace's default build
-# (the gateway's onion and SSH ports, the light node's Tor
-# client), the reads at a cut and the slow
-# fault runs.
+# the doc tests; a chip crate's own tests; then the suites outside the
+# workspace's default build (the gateway's onion and SSH ports, the light
+# node's Tor client), the reads at a cut and the slow fault runs.
 gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
     cargo nextest run --profile gate --workspace --exclude vos-light-testkit --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
@@ -1071,6 +1078,7 @@ gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers che
     cargo test -p vos-pvm-prover --doc
     cargo nextest run --profile gate -p vos-statement --features heap-peak --test heap
     cargo test --workspace --exclude vos-light-testkit --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-pvm-recursion --exclude vos-pvm-device --exclude vos-pvm-fuzz-corpus --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures --doc
+    just test-chips
     just test-gateway-onion
     just test-light-tor
     just test-gateway-ssh

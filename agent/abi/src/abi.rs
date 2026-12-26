@@ -42,8 +42,6 @@
 
 mod codes;
 
-use alloc::vec::Vec;
-
 use scale::{Decode, Encode};
 
 pub use codes::{AttestError, Failure, Refusal, code};

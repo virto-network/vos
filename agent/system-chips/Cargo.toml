@@ -3,8 +3,7 @@
 # and the agent kernel, which they share one lock with. The
 # programs `programs.toml` names, which `just check-programs` holds these
 # members to. One lockfile, toolchain, target configuration and release
-# profile for them all; no `.cargo/config.toml` above it, whose `build-std`
-# would reach the host crates under `agent/`.
+# profile for them all.
 [workspace]
 resolver = "3"
 members = [

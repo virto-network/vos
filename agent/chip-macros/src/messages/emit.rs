@@ -1,6 +1,16 @@
 //! The code each handler generates: its dispatch arms and entry bodies.
 
+use quote::quote_spanned;
+
 use super::*;
+
+/// `quote!` of the macro's own code: no argument of a handler's takes the
+/// name of one of its locals.
+macro_rules! own {
+    ($($code:tt)*) => {
+        quote_spanned!(Span::mixed_site()=> $($code)*)
+    };
+}
 
 /// An attestable method's entry, `__vos_attest_<name>`, the root its
 /// kernel is derived from, and the entry's row in the program's table.
@@ -29,7 +39,7 @@ pub(super) fn attestable_entry(
     } else if handler.kind != Kind::Attestable {
         parts_body(handler, view, module, message)
     } else {
-        quote! {
+        own! {
             let ::core::result::Result::Ok((#module::#message { #(#names),* }, _)) =
                 <#module::#message as ::vos_chip::Decode>::decode(input)
             else {
@@ -40,7 +50,7 @@ pub(super) fn attestable_entry(
             unsafe { ::vos_chip::runtime::attested_output(output, io_hash) }
         }
     };
-    let function = quote! {
+    let function = own! {
         /// Run this method on its encoded arguments, `len` bytes at
         /// `arguments`, leaving its encoded output where the result
         /// says and its io-hash at `io_hash`: the root of its kernel,
@@ -63,11 +73,11 @@ pub(super) fn attestable_entry(
         }
     };
     let word = match handler.kind {
-        Kind::Reading => quote!(#id as u64 | ::vos_chip::runtime::READS_SERVED),
-        Kind::Device => quote!(#id as u64 | ::vos_chip::runtime::DEVICE),
-        _ => quote!(#id as u64),
+        Kind::Reading => own!(#id as u64 | ::vos_chip::runtime::READS_SERVED),
+        Kind::Device => own!(#id as u64 | ::vos_chip::runtime::DEVICE),
+        _ => own!(#id as u64),
     };
-    let row = quote! {
+    let row = own! {
         ::vos_chip::runtime::Attestable {
             method: #word,
             entry: super::#chip::#entry,
@@ -97,10 +107,11 @@ pub(super) fn reference_entry(
         .expect("a device kernel names its reference");
     let headroom = handler.options.headroom.map_or(0, |(headroom, _)| headroom);
     // A reference of another type is refused where it is named.
-    let reference = quote::quote_spanned! {path.span()=>
-        let reference: #module::#message = #path();
+    let given = Ident::new("reference", Span::mixed_site());
+    let reference = quote_spanned! {path.span()=>
+        let #given: #module::#message = #path();
     };
-    let function = quote! {
+    let function = own! {
         /// The device kernel's reference arguments, encoded as its witness
         /// input reads them, returned as this entry's output with their
         /// io-hash at `io_hash`: the root of the reference program, whose
@@ -118,12 +129,12 @@ pub(super) fn reference_entry(
         ) -> ::vos_chip::runtime::Output {
             #reference
             let mut parts = ::vos_chip::device::DeviceReturn::new();
-            ::vos_chip::Encode::encode_to(&reference, parts.output());
+            ::vos_chip::Encode::encode_to(&#given, parts.output());
             // SAFETY: the caller's contract.
             unsafe { parts.end(io_hash) }
         }
     };
-    let row = quote! {
+    let row = own! {
         ::vos_chip::runtime::Attestable {
             method: #id as u64
                 | ::vos_chip::runtime::DEVICE
@@ -151,10 +162,10 @@ pub(super) fn device_body(handler: &Handler, module: &Ident, message: &Ident) ->
         .arguments
         .iter()
         .map(|(name, ty)| match in_place(ty) {
-            Some(inner) => quote! {
+            Some(inner) => own! {
                 let #name: &#inner = ::vos_chip::p2::in_place::<#inner>(input, &mut at);
             },
-            None => quote! {
+            None => own! {
                 let #name: #ty = match <#ty as ::vos_chip::Decode>::decode(&input[at..]) {
                     ::core::result::Result::Ok((value, used)) => {
                         at += used;
@@ -171,21 +182,21 @@ pub(super) fn device_body(handler: &Handler, module: &Ident, message: &Ident) ->
         .filter(|(_, public)| **public)
         .map(|((name, ty), _)| {
             let value = if in_place(ty).is_some() {
-                quote!(#name)
+                own!(#name)
             } else {
-                quote!(&#name)
+                own!(&#name)
             };
-            quote!(::vos_chip::Encode::encode_to(#value, parts.public_args());)
+            own!(::vos_chip::Encode::encode_to(#value, parts.public_args());)
         });
     // With no argument by reference, the message decoded whole.
     let decode = if by_reference {
-        quote! {
+        own! {
             let mut at = 0usize;
             #(#decodes)*
             let _ = at;
         }
     } else {
-        quote! {
+        own! {
             let ::core::result::Result::Ok((#module::#message { #(#names),* }, _)) =
                 <#module::#message as ::vos_chip::Decode>::decode(input)
             else {
@@ -193,7 +204,7 @@ pub(super) fn device_body(handler: &Handler, module: &Ident, message: &Ident) ->
             };
         }
     };
-    quote! {
+    own! {
         #decode
         let mut parts = ::vos_chip::device::DeviceReturn::new();
         #(#publics)*
@@ -214,37 +225,37 @@ pub(super) fn parts_body(
 ) -> Tokens {
     let method = &handler.method.sig.ident;
     let names = handler.names();
-    let venue = handler.options.venue_bound.map(|_| quote!(venue,));
+    let venue = handler.options.venue_bound.map(|_| own!(venue,));
     let bound = handler
         .options
         .venue_bound
-        .map(|_| quote!(::vos_chip::Encode::encode_to(&venue, &mut public_args);));
+        .map(|_| own!(::vos_chip::Encode::encode_to(&venue, &mut public_args);));
     let publics = handler
         .arguments
         .iter()
         .zip(&handler.public)
         .filter(|(_, public)| **public)
-        .map(|((name, _), _)| quote!(::vos_chip::Encode::encode_to(&#name, &mut public_args);));
+        .map(|((name, _), _)| own!(::vos_chip::Encode::encode_to(&#name, &mut public_args);));
     let (served, reader, call, roots) = if handler.kind == Kind::Reading {
         (
-            quote! {
+            own! {
                 let served = ::vos_chip::runtime::served(&input[used..]);
                 let root = ::vos_chip::runtime::verify_served(served);
                 let view = <#view as ::vos_chip::state::View>::served(served);
             },
-            quote!(::vos_chip::Encode::encode_to(&(served.agent, served.instance), &mut public_args);),
-            quote!(view.#method(#(#names),*)),
-            quote!(::vos_chip::Vec::from([root])),
+            own!(::vos_chip::Encode::encode_to(&(served.agent, served.instance), &mut public_args);),
+            own!(view.#method(#(#names),*)),
+            own!(::vos_chip::Vec::from([root])),
         )
     } else {
         (
-            quote!(let _ = used;),
-            quote!(),
-            quote!(Self::#method(#(#names),*)),
-            quote!(::vos_chip::Vec::new()),
+            own!(let _ = used;),
+            own!(),
+            own!(Self::#method(#(#names),*)),
+            own!(::vos_chip::Vec::new()),
         )
     };
-    quote! {
+    own! {
         let ::core::result::Result::Ok((#module::#message { #venue #(#names),* }, used)) =
             <#module::#message as ::vos_chip::Decode>::decode(input)
         else {
@@ -274,17 +285,14 @@ pub(super) fn workflow_arm(
     let names = handler.names();
     let (context, argument) = if handler.has_context {
         (
-            quote!(let mut context = ::vos_chip::context::Workflow::<super::#chip>::new();),
-            quote!(&mut context,),
+            own!(let mut context = ::vos_chip::context::Workflow::<super::#chip>::new();),
+            own!(&mut context,),
         )
     } else {
-        (quote!(), quote!())
+        (own!(), own!())
     };
-    let outcome = outcome(
-        handler,
-        quote!(super::#chip::#method(#argument #(#names),*)),
-    );
-    quote! {
+    let outcome = outcome(handler, own!(super::#chip::#method(#argument #(#names),*)));
+    own! {
         #id => {
             ::vos_chip::heap::whole_arena();
             let super::#module::#message { #(#names),* } = ::vos_chip::runtime::arguments();
@@ -306,27 +314,27 @@ pub(super) fn handler_arm(
     let id = handler.id;
     let names = handler.names();
     let context = match (handler.kind, handler.has_context) {
-        (Kind::Query, true) => quote!(&::vos_chip::context::Query::new(),),
-        (Kind::Command, true) => quote!(&mut ::vos_chip::context::Command::new(),),
-        (Kind::Merge, true) => quote!(&mut ::vos_chip::context::MergeContext::new(),),
-        _ => quote!(),
+        (Kind::Query, true) => own!(&::vos_chip::context::Query::new(),),
+        (Kind::Command, true) => own!(&mut ::vos_chip::context::Command::new(),),
+        (Kind::Merge, true) => own!(&mut ::vos_chip::context::MergeContext::new(),),
+        _ => own!(),
     };
     let state = match handler.kind {
         Kind::Command | Kind::Merge => {
-            quote!(let mut state = ::vos_chip::state::load::<super::#chip>();)
+            own!(let mut state = ::vos_chip::state::load::<super::#chip>();)
         }
-        _ => quote!(let state = ::vos_chip::state::load::<super::#chip>();),
+        _ => own!(let state = ::vos_chip::state::load::<super::#chip>();),
     };
     // A kernel guard's claim, unwrapped from its own part.
     let arguments = names
         .iter()
         .enumerate()
         .map(|(at, name)| match handler.claimed && at == 0 {
-            true => quote!(message.#name.0),
-            false => quote!(message.#name),
+            true => own!(message.#name.0),
+            false => own!(message.#name),
         });
-    let outcome = outcome(handler, quote!(state.#method(#context #(#arguments),*)));
-    quote! {
+    let outcome = outcome(handler, own!(state.#method(#context #(#arguments),*)));
+    own! {
         #id => {
             let message = ::vos_chip::runtime::arguments::<super::#module::#message>();
             #state
@@ -340,16 +348,16 @@ pub(super) fn handler_arm(
 /// replies.
 pub(super) fn outcome(handler: &Handler, call: Tokens) -> Tokens {
     let call = if handler.method.sig.asyncness.is_some() {
-        quote!(::vos_chip::runtime::block_on(#call))
+        own!(::vos_chip::runtime::block_on(#call))
     } else {
         call
     };
     let result = if handler.error.is_some() {
         call
     } else {
-        quote!(::core::result::Result::<_, ::vos_chip::context::Never>::Ok(#call))
+        own!(::core::result::Result::<_, ::vos_chip::context::Never>::Ok(#call))
     };
-    quote! {
+    own! {
         match #result {
             ::core::result::Result::Ok(reply) => {
                 ::vos_chip::host::reply(&::vos_chip::Encode::encode(&reply));

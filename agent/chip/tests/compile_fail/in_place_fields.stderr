@@ -4,12 +4,13 @@ error: an in-place struct takes no generics
 21 | pub struct Generic<T: Copy> {
    |                   ^^^^^^^^^
 
-error[E0277]: the trait bound `bool: InPlace` is not satisfied
+error[E0277]: `bool` is not read in place
  --> tests/compile_fail/in_place_fields.rs:4:23
   |
 4 | #[derive(Clone, Copy, InPlace)]
   |                       ^^^^^^^ the trait `InPlace` is not implemented for `bool`
   |
+  = note: in place are an unsigned integer, a `Digest`, a `Path`, an array of these and a `#[derive(InPlace)]` struct of them
   = help: the following other types implement trait `InPlace`:
             Digest
             Flagged
@@ -32,12 +33,13 @@ error[E0080]: evaluation panicked: an in-place struct holds no padding
 4 | #[derive(Clone, Copy, InPlace)]
   |                       ^^^^^^^ evaluation of `_` failed here
 
-error[E0277]: the trait bound `bool: InPlace` is not satisfied
+error[E0277]: `bool` is not read in place
  --> tests/compile_fail/in_place_fields.rs:4:23
   |
 4 | #[derive(Clone, Copy, InPlace)]
   |                       ^^^^^^^ the trait `InPlace` is not implemented for `bool`
   |
+  = note: in place are an unsigned integer, a `Digest`, a `Path`, an array of these and a `#[derive(InPlace)]` struct of them
   = help: the following other types implement trait `InPlace`:
             Digest
             Flagged
@@ -64,12 +66,13 @@ note: required by a bound in `encode_in_place`
   |                           ^^^^^^^ required by this bound in `encode_in_place`
   = note: this error originates in the derive macro `InPlace` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: the trait bound `bool: InPlace` is not satisfied
+error[E0277]: `bool` is not read in place
  --> tests/compile_fail/in_place_fields.rs:4:23
   |
 4 | #[derive(Clone, Copy, InPlace)]
   |                       ^^^^^^^ the trait `InPlace` is not implemented for `bool`
   |
+  = note: in place are an unsigned integer, a `Digest`, a `Path`, an array of these and a `#[derive(InPlace)]` struct of them
   = help: the following other types implement trait `InPlace`:
             Digest
             Flagged

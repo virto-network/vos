@@ -22,5 +22,3 @@ trim-paths = "all"
 [unstable]
 json-target-spec = true
 trim-paths = true
-build-std = ["core", "alloc", "compiler_builtins"]
-build-std-features = ["compiler-builtins-mem"]

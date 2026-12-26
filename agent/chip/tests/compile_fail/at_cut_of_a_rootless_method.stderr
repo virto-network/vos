@@ -1,4 +1,4 @@
-error[E0277]: the trait bound `Double: AtCutMethod` is not satisfied
+error[E0277]: `Double` is not an #[attestable] method that takes `&self`
   --> tests/compile_fail/at_cut_of_a_rootless_method.rs:13:27
    |
 13 |         ctx.attest_at_cut(msg::Double { by }).await
@@ -11,6 +11,7 @@ help: the trait `AtCutMethod` is not implemented for `Double`
    |
  8 | #[messages]
    | ^^^^^^^^^^^
+   = note: one that reads no state is attested by its arguments alone (`attest`)
 note: required by a bound in `vos_chip::context::Workflow::<A>::attest_at_cut`
   --> src/context.rs
    |
