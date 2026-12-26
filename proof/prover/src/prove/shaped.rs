@@ -123,15 +123,13 @@ pub struct KernelSegment {
 /// refused before any proof when its gas does not buy its segments
 /// ([`SegmentError::Segments`], [`super::max_segments`]). Each segment is
 /// then proved at the first class that holds it. A class is tried by
-/// proving at it: the window is built anew for each class tried
-/// (its steps expanded, its records sliced, its program shared, not
-/// copied), a class whose page boundary does not take the window passed
-/// over before any trace, the others' traces generated once, at the class's
-/// sizes, and a chip whose rows need more refuses it before any commitment;
-/// a class of fewer steps than the window's is skipped, as its CPU holds a
-/// row a step. A window none holds is cut in half, down to one step, and
-/// the segments so added are held to the same gas; a step no class holds
-/// is refused with [`SegmentError::Shape`]: one touching more pages than
+/// proving at it: a class whose page boundary does not take the window is
+/// passed over before any trace, the others' traces generated once, at the
+/// class's sizes, and a chip whose rows need more refuses it before any
+/// commitment; a class of fewer steps than the window's is skipped, as its
+/// CPU holds a row a step. A window none holds is cut in half, down to one
+/// step, and the segments so added are held to the same gas; a step no class
+/// holds is refused with [`SegmentError::Shape`]: one touching more pages than
 /// the largest class's (24, or 17 for a shape holding the Poseidon2 chip),
 /// as a witness-input call writing more than about 64 KiB at once.
 ///
@@ -186,8 +184,8 @@ fn prove_at_first_class<S: TraceStep>(
     shape: &KernelShape,
     format: &'static Format,
 ) -> Result<(usize, Proof), SegmentError> {
-    let mut window = Some(cursor.window(a, b));
-    let holding = super::plan::holding(window.as_mut().expect("a window"), b - a, shape)?;
+    let mut window = cursor.window(a, b);
+    let holding = super::plan::holding(&mut window, b - a, shape)?;
     let mut overflow = SegmentError::Shape {
         chip: crate::chip_idx::CPU,
         overflow: true,
@@ -197,8 +195,7 @@ fn prove_at_first_class<S: TraceStep>(
             continue;
         }
         let segment = shape.segment(index).ok_or(SegmentError::MalformedShape)?;
-        let mut run = window.take().unwrap_or_else(|| cursor.window(a, b));
-        match prove_shaped(&mut run, &segment, format) {
+        match prove_shaped(&mut window, &segment, format) {
             Ok(proof) => return Ok((index, proof)),
             Err(error @ SegmentError::Shape { overflow: true, .. }) => overflow = error,
             Err(error) => return Err(error),

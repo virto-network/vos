@@ -5,20 +5,24 @@ use vos_pvm_prover::counts::Counts;
 use vos_pvm_prover::shape::ProofShape;
 use vos_pvm_prover::{Proof, Run, chip_idx, format::Format};
 
-/// The segment `segment` makes, called once to size its chips and once to
-/// prove it, proved under `format` over every chip ([`chip_idx::ALL`]).
-pub fn prove_every_chip(segment: impl Fn() -> Run, format: &'static Format) -> Proof {
-    let mut sized = segment();
-    vos_pvm_prover::prepare_run(&mut sized);
-    sized.ingest_memory_pages();
-    let mut counts = Counts::of(&sized);
+/// Every chip ([`chip_idx::ALL`]) at the log size `segment`'s rows take.
+pub fn shape_of(mut segment: Run) -> ProofShape {
+    vos_pvm_prover::prepare_run(&mut segment);
+    segment.ingest_memory_pages();
+    let mut counts = Counts::of(&segment);
     let log_sizes = vos_pvm_prover::all_components()
         .iter()
-        .map(|chip| chip.trace(&sized, &mut counts).log_size())
+        .map(|chip| chip.trace(&segment, &mut counts).log_size())
         .collect();
-    let shape = ProofShape {
+    ProofShape {
         components: chip_idx::ALL,
         log_sizes,
-    };
+    }
+}
+
+/// The segment `segment` makes, called once to size its chips and once to
+/// prove it, proved under `format` over every chip.
+pub fn prove_every_chip(segment: impl Fn() -> Run, format: &'static Format) -> Proof {
+    let shape = shape_of(segment());
     vos_pvm_prover::prove_shaped(&mut segment(), &shape, format).expect("proves")
 }

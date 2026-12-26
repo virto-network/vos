@@ -19,7 +19,7 @@ use vos_pvm_prover::pcs::PcsStack;
 use vos_pvm_prover::poseidon2::{P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use vos_pvm_prover::security::SecurityBits;
 use vos_pvm_prover::standalone::{proof_security_bits, verify_standalone};
-use vos_pvm_prover::{Proof, Run};
+use vos_pvm_prover::{Proof, Run, SegmentError, chip_idx, prove_shaped};
 
 /// Six chained Add64s and a trap: seven steps over 4 MiB of memory.
 fn run() -> Run {
@@ -106,6 +106,34 @@ fn every_admitted_format_round_trips() {
         vos_pvm_prover::verify(decoded, run)
             .unwrap_or_else(|error| panic!("format {}: {error}", format.number));
     }
+}
+
+/// A run refused at a shape too small for it proves at the next, to the proof
+/// of a run no shape has refused: what the first try counted is not in it.
+#[test]
+fn a_run_refused_at_one_shape_proves_at_the_next() {
+    let shape = every_chip::shape_of(run());
+    let mut small = shape.clone();
+    small.log_sizes[chip_idx::MEMORY] -= 1;
+    let prove = |run: &mut Run, shape| prove_shaped(run, shape, &format::SEGMENT);
+
+    let mut refused = run();
+    match prove(&mut refused, &small) {
+        Err(SegmentError::Shape {
+            chip: chip_idx::MEMORY,
+            overflow: true,
+        }) => {}
+        Err(error) => panic!("refused for another reason: {error}"),
+        Ok(_) => panic!("proved at a shape too small"),
+    }
+    let proof = prove(&mut refused, &shape).expect("proves");
+    let fresh = prove(&mut run(), &shape).expect("proves");
+    assert_eq!(
+        postcard::to_allocvec(&proof).unwrap(),
+        postcard::to_allocvec(&fresh).unwrap()
+    );
+    let commitment = proof.preprocessed_commitment().unwrap();
+    verify_standalone(proof, commitment).expect("verifies");
 }
 
 /// A proof is refused under every other number: a registered format the
