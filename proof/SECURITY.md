@@ -858,8 +858,10 @@ independent on its coefficients is generic in the challenges, with no
 check; R4,
 hedged randomness: each attempt's stream is seeded with
 `BLAKE2b-256("vos/mask/seed/v1" ‖ 32 OS bytes ‖ witness digest ‖
-attempt)`, so a witness proved again from a replayed OS state never
-reuses a mask. The witness digest is `BLAKE2b-256("vos/mask/witness/v1"
+attempt ‖ transcript)`, the transcript what the channel would draw once
+the program's words and the preprocessed root are mixed, so a witness
+proved again from a replayed OS state, under the same program or
+another, never reuses a mask. The witness digest is `BLAKE2b-256("vos/mask/witness/v1"
 ‖ statement ‖ each main column's hash)`, the statement the transcript's
 header and the public values, the columns in commitment order
 (`recursion/src/masked/rng.rs` gives the encoding); every private value

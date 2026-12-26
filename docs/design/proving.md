@@ -408,7 +408,8 @@ requirements as the code names them (`vos_pvm_recursion::masked`):
   with probability about 2^-155;
 - **R4** hedged randomness: each attempt seeded with
   `BLAKE2b-256("vos/mask/seed/v1" ‖ 32 OS bytes ‖ witness digest ‖
-  attempt)` into ChaCha20 (`MaskRng`); a seeded stream only under the
+  attempt ‖ transcript)` into ChaCha20 (`MaskRng`), the transcript the
+  program's and its preprocessed root's; a seeded stream only under the
   tests' `seeded-masks`, which no production build enables;
 - **R5** a degree audit (degree ≤ 3 with paired logup, so (c) applies);
   **R6** parameters pinned in the format; **R7** every carrier audited

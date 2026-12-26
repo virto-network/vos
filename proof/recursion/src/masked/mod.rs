@@ -501,9 +501,7 @@ where
         check_constraints: checks.constraints,
     };
     for attempt in 0..MAX_ATTEMPTS {
-        let mut stream = rng.attempt(&witness, attempt)?;
-        let proved = prove_once::<MC, C>(&setup, &preprocessed, &mut stream);
-        rng::wipe_stream(&mut stream);
+        let proved = prove_once::<MC, C>(&setup, &preprocessed, rng, &witness, attempt);
         if let Some((proof, r1)) = proved? {
             let stats = MaskStats {
                 attempts: attempt + 1,
@@ -556,11 +554,17 @@ struct R1 {
 /// transcript.
 type Attempt<H> = Option<(MaskedProof<H>, R1)>;
 
-/// One attempt from `rng`'s stream.
+/// Attempt `attempt`: the header, the program's words and the preprocessed
+/// tree mixed, then the attempt's stream keyed from `rng`, the witness
+/// digest `witness` and the transcript so far ([`MaskRng::attempt`]), and
+/// the rest proved from it ([`prove_from`]). The stream is wiped when the
+/// attempt ends.
 fn prove_once<'a, MC: MerkleChannel, C: MaskedProvers>(
     setup: &Setup<'a, '_, C::Relations, C::Active>,
     preprocessed: &Preprocessed<'a, MC>,
-    rng: &mut ChaCha20Rng,
+    rng: MaskRng,
+    witness: &[u8; 32],
+    attempt: u32,
 ) -> Result<Attempt<MC::H>, CircuitError>
 where
     SimdBackend: BackendForChannel<MC>,
@@ -584,6 +588,26 @@ where
         Preprocessed::Committed(tree) => scheme.commit_tree(MaybeOwned::Borrowed(tree), channel),
     }
 
+    // What a fork of the transcript draws here names the statement's
+    // header, the program and its preprocessed tree.
+    let transcript = channel.clone().draw_u32s();
+    let mut stream = rng.attempt(witness, &transcript, attempt)?;
+    let proved = prove_from::<MC, C>(setup, scheme, channel, &mut stream);
+    rng::wipe_stream(&mut stream);
+    proved
+}
+
+/// The rest of an attempt, from the main tree on, its randomness `rng`'s.
+fn prove_from<'a, MC: MerkleChannel, C: MaskedProvers>(
+    setup: &Setup<'a, '_, C::Relations, C::Active>,
+    mut scheme: Scheme<'a, MC>,
+    channel: &mut MC::C,
+    rng: &mut ChaCha20Rng,
+) -> Result<Attempt<MC::H>, CircuitError>
+where
+    SimdBackend: BackendForChannel<MC>,
+{
+    let format = setup.format;
     let blinding = commit_main(setup, &mut scheme, rng, channel)?;
 
     channel.mix_felts(setup.public);

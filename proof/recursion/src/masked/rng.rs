@@ -3,14 +3,17 @@
 //! masks.
 //!
 //! Each attempt's stream is ChaCha20 seeded with
-//! `BLAKE2b-256("vos/mask/seed/v1" ‖ 32 OS bytes ‖ witness digest ‖ attempt as u32 LE)`,
+//! `BLAKE2b-256("vos/mask/seed/v1" ‖ 32 OS bytes ‖ witness digest ‖ attempt as u32 LE ‖ transcript)`,
 //! the witness digest binding the statement (the format, its configuration
 //! and masking, its channel, the log sizes, the public values) and the
-//! main columns. Two proofs from one replayed OS state differ when their
-//! witnesses or their statements do, so one witness proved under two formats
-//! or channels never reuses a mask; two proofs of one witness differ when the
-//! OS bytes do. Every mask, salt, `R` column and blinding value of the attempt
-//! is drawn from that stream.
+//! main columns, and the transcript what a fork of the channel draws once
+//! the header, the program's words and the preprocessed root are mixed
+//! (its words, 4 bytes little-endian each, after their count). Two proofs
+//! from one replayed OS state differ when their witnesses, their
+//! statements or their programs do, so one witness proved under two
+//! formats, channels or programs never reuses a mask; two proofs of one
+//! witness differ when the OS bytes do. Every mask, salt, `R` column and
+//! blinding value of the attempt is drawn from that stream.
 
 use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest};
@@ -46,10 +49,13 @@ pub enum MaskRng {
 }
 
 impl MaskRng {
-    /// The stream of attempt `attempt` over the witness digest `witness`.
+    /// The stream of attempt `attempt` over the witness digest `witness`
+    /// and `transcript`, what the channel would draw once the program and
+    /// its preprocessed root are mixed.
     pub(crate) fn attempt(
         self,
         witness: &[u8; 32],
+        transcript: &[u32],
         attempt: u32,
     ) -> Result<ChaCha20Rng, CircuitError> {
         let mut entropy = [0u8; 32];
@@ -59,12 +65,16 @@ impl MaskRng {
             Self::Seeded(seed) => entropy[..8].copy_from_slice(&seed.to_le_bytes()),
         }
         let mut seed = [0u8; 32];
-        Blake2b256::new()
+        let mut hasher = Blake2b256::new()
             .chain_update(SEED_DOMAIN)
             .chain_update(entropy)
             .chain_update(witness)
             .chain_update(attempt.to_le_bytes())
-            .finalize_into((&mut seed).into());
+            .chain_update((transcript.len() as u32).to_le_bytes());
+        for word in transcript {
+            hasher.update(word.to_le_bytes());
+        }
+        hasher.finalize_into((&mut seed).into());
         super::drawn::note("an attempt's entropy", &entropy);
         super::drawn::note("an attempt's seed", &seed);
         let rng = ChaCha20Rng::from_seed(seed);
@@ -193,8 +203,9 @@ mod tests {
 
     /// R4 against a replayed state: one OS state hedged with two witnesses
     /// differing in one value, or with one witness under two channels,
-    /// public values, log sizes, format numbers or masks' heights, seeds
-    /// two other streams; the same witness and state seed one.
+    /// public values, log sizes, format numbers, masks' heights or
+    /// transcripts, seeds two other streams; the same witness, state and
+    /// transcript seed one.
     #[test]
     fn a_replayed_state_draws_other_masks_for_another_witness() {
         use rand::RngCore;
@@ -242,12 +253,13 @@ mod tests {
                 &column(&values),
             ),
         ];
-        let first_word = |digest: &[u8; 32], attempt| {
+        let drawn = |digest: &[u8; 32], transcript: &[u32], attempt| {
             MaskRng::Seeded(5)
-                .attempt(digest, attempt)
+                .attempt(digest, transcript, attempt)
                 .unwrap()
                 .next_u64()
         };
+        let first_word = |digest: &[u8; 32], attempt| drawn(digest, &[7, 8], attempt);
         let words: Vec<u64> = digests.iter().map(|digest| first_word(digest, 0)).collect();
         for (i, a) in words.iter().enumerate() {
             for b in &words[i + 1..] {
@@ -256,5 +268,8 @@ mod tests {
         }
         assert_eq!(first_word(&digests[0], 0), words[0]);
         assert_ne!(first_word(&digests[0], 1), words[0]);
+        for transcript in [&[7, 9][..], &[7], &[7, 8, 0]] {
+            assert_ne!(drawn(&digests[0], transcript, 0), words[0]);
+        }
     }
 }
