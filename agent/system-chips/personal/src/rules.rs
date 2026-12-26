@@ -89,9 +89,9 @@ impl Personal {
 
     /// Tell the home's `Homes` `message`, if a claim through it assigned
     /// the agent; delivered once the step commits.
-    pub(crate) fn tell_home<M: Method<Chip = Homes>>(&self, message: M) {
-        if let Some((agent, instance)) = self.home.get() {
-            vos_chip::host::send(agent, instance, M::ID.0, &message.encode());
+    pub(crate) fn tell_home<M: Method<Chip = Homes>>(&self, ctx: &mut Command<Self>, message: M) {
+        if let Some((agent, homes)) = self.home.get() {
+            ctx.send(agent, homes, message);
         }
     }
 
@@ -261,8 +261,9 @@ impl Personal {
     /// Settle what batch time decided since the last call, refusing with
     /// `Settling` while operations are left due: a call runs only on the
     /// device set as of its batch time. Answers `now`.
-    pub(crate) fn settle(&mut self, now: u64) -> Result<u64, PersonalError> {
-        if self.settle_some(now) {
+    pub(crate) fn settle(&mut self, ctx: &mut Command<Self>) -> Result<u64, PersonalError> {
+        let now = ctx.now();
+        if self.settle_some(ctx, now) {
             Ok(now)
         } else {
             Err(PersonalError::Settling)
@@ -273,8 +274,8 @@ impl Personal {
     /// admitted no more, each logged) and, once none is left due, a few
     /// slots and inbox items that expired and the pending candidate's
     /// timeout: whether none is left due.
-    pub(crate) fn settle_some(&mut self, now: u64) -> bool {
-        if !self.mature_due(now, crate::devices::SETTLE) {
+    pub(crate) fn settle_some(&mut self, ctx: &mut Command<Self>, now: u64) -> bool {
+        if !self.mature_due(ctx, now, crate::devices::SETTLE) {
             return false;
         }
         for _ in 0..crate::SWEEP {
@@ -296,7 +297,7 @@ impl Personal {
                 .saturating_add(self.policy().confirm_window_ms)
                 <= now
         {
-            self.decide(now, Verdict::Void(Void::Timeout));
+            self.decide(ctx, now, Verdict::Void(Void::Timeout));
         }
         true
     }
@@ -316,7 +317,7 @@ impl Personal {
         }
         let items: Vec<((u64, [u8; 16]), Item)> = self
             .inbox
-            .iter(None)
+            .iter()
             .filter(|(_, item)| item.to == Recipient::Slot(slot))
             .collect();
         for (key, item) in items {
@@ -328,7 +329,7 @@ impl Personal {
     pub(crate) fn close_slots_of(&mut self, opener: DeviceId) {
         let open: Vec<(Scope, Slot)> = self
             .slots
-            .iter(None)
+            .iter()
             .filter(|(_, slot)| slot.opener == opener)
             .collect();
         for (slot, row) in open {
@@ -345,7 +346,7 @@ impl Personal {
         }
         let owed: BTreeSet<DeviceId> = self
             .removals
-            .iter(None)
+            .iter()
             .filter(|(device, removal)| {
                 removal.committed.is_none()
                     && self
@@ -369,7 +370,7 @@ impl Personal {
     pub(crate) fn confirming_set(&self, now: u64, removing: &[DeviceId]) -> Vec<DeviceId> {
         let since = now.saturating_sub(self.policy().confirm_window_ms);
         self.live
-            .iter(None)
+            .iter()
             .map(|(id, ())| id)
             .filter(|id| {
                 !removing.contains(id) && self.seen.get(id).is_some_and(|seen| seen >= since)
@@ -386,7 +387,7 @@ impl Personal {
         vote: Vote,
         signature: [u8; 64],
     ) -> Result<Voted, PersonalError> {
-        let now = self.settle(ctx.now())?;
+        let now = self.settle(ctx)?;
         self.assigned()?;
         let device = self.sync_caller(ctx.caller(), now)?;
         let candidate = self
@@ -414,7 +415,7 @@ impl Personal {
         );
         let verdict = self.verdict(now);
         if let Some(verdict) = verdict {
-            self.decide(now, verdict);
+            self.decide(ctx, now, verdict);
         }
         Ok(Voted {
             at: now,
@@ -457,7 +458,7 @@ impl Personal {
     /// Apply `verdict` to the pending candidate: confirmed, its epoch is
     /// the confirmed one and its removals and add operation are carried;
     /// void, the epoch is free again and a device it added is dropped.
-    pub(crate) fn decide(&mut self, now: u64, verdict: Verdict) {
+    pub(crate) fn decide(&mut self, ctx: &mut Command<Self>, now: u64, verdict: Verdict) {
         let mut group = self.group();
         let Some(candidate) = group.candidate.take() else {
             return;
@@ -466,18 +467,20 @@ impl Personal {
             Verdict::Confirmed(_) => {
                 group.confirmed = candidate.epoch;
                 for device in &candidate.removes {
-                    if let Some(mut removal) = self.removals.get(device) {
+                    self.removals.update(device, |removal| {
                         removal.committed = Some(candidate.epoch);
-                        self.removals.insert(device, &removal);
-                    }
+                    });
                 }
                 if let Some(index) = candidate.carries {
                     self.carried(index, candidate.epoch);
                 }
                 if let Some(device) = candidate.added.and_then(|added| self.devices.get(&added)) {
-                    self.tell_home(home::msg::Record {
-                        nullifier: device.keys.nullifier,
-                    });
+                    self.tell_home(
+                        ctx,
+                        home::msg::Record {
+                            nullifier: device.keys.nullifier,
+                        },
+                    );
                 }
                 // The previous R2 is released until the restore's device
                 // commits a group of its own.
@@ -593,7 +596,7 @@ impl Personal {
     /// The devices in probation or active, once a call settled what was
     /// due.
     pub(crate) fn live_devices(&self) -> usize {
-        self.live.iter(None).count()
+        self.live.iter().count()
     }
 
     /// Delete a few expired inbox items, their bytes released.
@@ -613,15 +616,14 @@ impl Personal {
     fn drop_item(&mut self, key: (u64, [u8; 16]), item: &Item) {
         self.inbox.remove(&key);
         let bytes = item.bytes.len() as u64;
-        let mut usage = self.usage();
-        usage.bytes = usage.bytes.saturating_sub(bytes);
-        usage.items = usage.items.saturating_sub(1);
-        self.usage.set(&usage);
-        if let Author::Device(device) = item.from
-            && let Some(mut share) = self.shares.get(&device)
-        {
-            share.bytes = share.bytes.saturating_sub(bytes);
-            self.shares.insert(&device, &share);
+        self.usage.update(|usage| {
+            usage.bytes = usage.bytes.saturating_sub(bytes);
+            usage.items = usage.items.saturating_sub(1);
+        });
+        if let Author::Device(device) = item.from {
+            self.shares.update(&device, |share| {
+                share.bytes = share.bytes.saturating_sub(bytes);
+            });
         }
     }
 
@@ -629,7 +631,7 @@ impl Personal {
     /// a second live device from now, and a share counts what its device
     /// adds while it has.
     pub(crate) fn restart_shares(&mut self) {
-        let shares: Vec<(DeviceId, Share)> = self.shares.iter(None).collect();
+        let shares: Vec<(DeviceId, Share)> = self.shares.iter().collect();
         for (device, share) in shares {
             self.shares.insert(&device, &Share { bytes: 0, ..share });
         }

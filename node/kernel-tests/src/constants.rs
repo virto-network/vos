@@ -16,12 +16,12 @@
 /// The window kernel's program id: the `window` test chip's `settle`,
 /// eight M31 words.
 pub const WINDOW_PROGRAM: [u32; 8] = [
-    1695977084, 2003781425, 1225201896, 1347287621, 2083474648, 721249224, 1933776814, 1702371234,
+    762172949, 1110919727, 937619615, 1361297352, 1552184541, 1152670101, 1143079196, 973086816,
 ];
 
 /// The balance kernel's: the `balance` test chip's `at_least`.
 pub const BALANCE_PROGRAM: [u32; 8] = [
-    71659725, 908394372, 577459130, 1958997936, 1249533340, 2121401658, 702113782, 1019420556,
+    1461226309, 1670223603, 1025405673, 1514529786, 560701650, 1810921123, 1098023624, 1014848690,
 ];
 
 /// The solvency predicate's: the `kernels` test chip's `areas`.

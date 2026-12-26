@@ -8,9 +8,12 @@
 //!   kernel is derived from.
 //! - `#[derive(InPlace)]` on a `#[repr(C)]` struct of in-place fields: read
 //!   in place, its encoding its bytes (`vos_chip::p2`).
+//! - `#[derive(TableKey)]` and `#[derive(FixedKey)]` on a struct of keys: a
+//!   table's key, its fields' one after the other (`vos_chip::table`).
 
 mod chip;
 mod in_place;
+mod key;
 mod messages;
 mod names;
 mod outside;
@@ -21,6 +24,7 @@ use syn::{DeriveInput, Error, Ident, Item, ItemStruct, LitStr, Type, parse_macro
 
 use chip::chip_impl;
 use in_place::in_place_impl;
+use key::{fixed_key_impl, table_key_impl};
 use messages::{messages_impl, peer_impl};
 
 pub(crate) fn last_segment(ty: &Type) -> Option<&syn::PathSegment> {
@@ -250,6 +254,29 @@ fn misplaced(mark: &str, item: TokenStream) -> TokenStream {
 pub fn in_place(item: TokenStream) -> TokenStream {
     let input = parse_macro_input!(item as DeriveInput);
     in_place_impl(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+// ===== #[derive(TableKey, FixedKey)] =====
+
+/// A struct of keys as a table's key: its fields' encodings one after the
+/// other, so its rows are in its first field's order, then its second's.
+/// Each field but the last is a `FixedKey`. A table is scanned by the first
+/// parts of a key (`prefix`) when it is a tuple, not a struct.
+#[proc_macro_derive(TableKey)]
+pub fn table_key(item: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(item as DeriveInput);
+    table_key_impl(&input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// The length of a struct's key, whose every field is a `FixedKey`.
+#[proc_macro_derive(FixedKey)]
+pub fn fixed_key(item: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(item as DeriveInput);
+    fixed_key_impl(&input)
         .unwrap_or_else(Error::into_compile_error)
         .into()
 }

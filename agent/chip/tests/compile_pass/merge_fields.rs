@@ -39,8 +39,8 @@ impl Notes {
         let _ = self.titles.get(&key);
         (
             self.tags.contains(&String::from("home")),
-            self.items.iter(None).collect(),
-            self.titles.iter(Some(&key)).collect(),
+            self.items.iter().collect(),
+            self.titles.iter().after(&key).collect(),
         )
     }
 }

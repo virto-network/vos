@@ -26,15 +26,15 @@ help: the trait `TableKey` is not implemented for `Account`
   |
 4 | pub struct Account(pub u32);
   | ^^^^^^^^^^^^^^^^^^
-  = note: a key is an unsigned integer, `[u8; N]`, `String`, `Vec<u8>`, or a pair of keys whose first has one length; or it implements `TableKey`
+  = note: a key is an integer, an id, `[u8; N]`, `String`, `Vec<u8>`, or two or three keys of which only the last varies in length; a struct of them derives `TableKey`
   = help: the following other types implement trait `TableKey`:
             (A, B)
+            (A, B, C)
+            AgentId
+            InstanceId
+            MethodId
             String
             Vec<u8>
-            [u8; N]
-            u128
-            u16
-            u32
-            u64
-            u8
+            WorkflowId
+          and $N others
   = note: required for `vos_chip::table::Table<Account, u64>` to implement `vos_chip::table::Bind`

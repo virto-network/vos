@@ -142,7 +142,7 @@ impl Counter {
     /// The keys of `blobs`, a hashed table, in its order.
     #[msg(gas = 50_000_000)]
     pub async fn blob_keys(&self) -> Vec<u32> {
-        self.blobs.iter(None).map(|(key, _)| key).collect()
+        self.blobs.iter().map(|(key, _)| key).collect()
     }
 
     /// Put or, with no value, delete each entry of the committed map.
@@ -165,7 +165,7 @@ impl Counter {
     /// The committed map's entries in its order, after `after` when given.
     #[msg]
     pub async fn entries(&self, after: Option<u64>) -> Vec<(u64, u64)> {
-        self.entries.iter(after.as_ref()).collect()
+        self.entries.iter().after(after.as_ref()).collect()
     }
 
     /// Its arguments back: a reply as large as a request.

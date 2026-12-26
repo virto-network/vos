@@ -165,7 +165,7 @@ pub struct Personal {
     /// Open slots by their expiry.
     closing: Table<(u64, Scope), (), Ordered>,
     /// The home's `Homes` that claimed the agent: its agent and instance.
-    home: Cell<(u32, u32)>,
+    home: Cell<(AgentId, Ref<home::Homes>)>,
     /// Each device's latest resolution of a contest, by the contest's
     /// lower operation: its call's log index. It counts in `resolutions`
     /// once its evidence is posted, and a later one replaces it.
@@ -201,7 +201,7 @@ impl Personal {
             return Err(PersonalError::NotAdmitted);
         };
         let to = Ref::<home::Homes>::new(InstanceId(homes));
-        let again = self.home.get() == Some((agent.0, homes))
+        let again = self.home.get() == Some((agent, to))
             && self
                 .devices
                 .get(&0)
@@ -215,7 +215,7 @@ impl Personal {
         match self.take(ctx.now(), device, kit) {
             Ok(_) => {
                 self.append(ctx.now(), Body::Configured(policy));
-                self.home.set(&(agent.0, homes));
+                self.home.set(&(agent, to));
                 ctx.send(agent, to, home::msg::Assigned {});
             }
             Err(error) => {
@@ -386,7 +386,7 @@ impl Personal {
         op: u64,
     ) -> Result<Recorded, PersonalError> {
         self.placed(place)?;
-        let now = self.settle(ctx.now())?;
+        let now = self.settle(ctx)?;
         self.assigned()?;
         if let Some((_, Holder::Kit(_))) = self.holder(ctx.caller()) {
             return Err(PersonalError::KitVeto);
@@ -444,7 +444,7 @@ impl Personal {
         welcome_hash: Option<[u8; 32]>,
     ) -> Result<Candidacy, PersonalError> {
         self.placed(place)?;
-        let now = self.settle(ctx.now())?;
+        let now = self.settle(ctx)?;
         self.assigned()?;
         let (origin, by) = self.admin_caller(ctx.caller(), now)?;
         let id = commit_id(&handshake);
@@ -576,7 +576,7 @@ impl Personal {
         signature: [u8; 64],
         attached: Attached,
     ) -> Result<Recorded, PersonalError> {
-        let now = self.settle(ctx.now())?;
+        let now = self.settle(ctx)?;
         self.assigned()?;
         let caller = match self.holder(ctx.caller()) {
             Some((_, Holder::Kit(entry))) => Signer::Kit(entry),
@@ -656,7 +656,7 @@ impl Personal {
             },
         );
         self.evidenced.insert(&index, &at);
-        self.evidenced_call(index, now);
+        self.evidenced_call(ctx, index, now);
         Ok(Recorded { at: now, index: at })
     }
 
@@ -691,7 +691,7 @@ impl Personal {
     /// it is posted.
     #[msg(gas = 40_000_000)]
     pub async fn alive(&mut self, ctx: &mut Command<Self>) -> Result<Recorded, PersonalError> {
-        let now = self.settle(ctx.now())?;
+        let now = self.settle(ctx)?;
         self.assigned()?;
         let device = self.sync_caller(ctx.caller(), now)?;
         self.seen.insert(&device, &now);
@@ -716,7 +716,7 @@ impl Personal {
         ctx: &mut Command<Self>,
         envelope: Vec<u8>,
     ) -> Result<Pushed, PersonalError> {
-        let now = self.settle(ctx.now())?;
+        let now = self.settle(ctx)?;
         self.assigned()?;
         let device = self.sync_caller(ctx.caller(), now)?;
         if envelope.len() > MAX_ENVELOPE {
@@ -770,7 +770,7 @@ impl Personal {
         position: u64,
         hash: [u8; 32],
     ) -> Result<u64, PersonalError> {
-        let now = self.settle(ctx.now())?;
+        let now = self.settle(ctx)?;
         self.assigned()?;
         let device = self.sync_caller(ctx.caller(), now)?;
         if position == 0 || position > self.scopes.get(&scope).unwrap_or(0) {
@@ -791,7 +791,7 @@ impl Personal {
         slot: Scope,
         key: [u8; 32],
     ) -> Result<u64, PersonalError> {
-        let now = self.settle(ctx.now())?;
+        let now = self.settle(ctx)?;
         self.assigned()?;
         let opener = self.sync_caller(ctx.caller(), now)?;
         if self.lapsed(now) {
@@ -799,7 +799,7 @@ impl Personal {
         }
         let open: Vec<Slot> = self
             .slots
-            .iter(None)
+            .iter()
             .map(|(_, open)| open)
             .filter(|open| open.expires > now)
             .collect();
@@ -833,7 +833,7 @@ impl Personal {
         ctx: &mut Command<Self>,
         slot: Scope,
     ) -> Result<u64, PersonalError> {
-        let now = self.settle(ctx.now())?;
+        let now = self.settle(ctx)?;
         self.assigned()?;
         let device = self.sync_caller(ctx.caller(), now)?;
         let open = self.slots.get(&slot).ok_or(PersonalError::NoSlot)?;
@@ -854,7 +854,7 @@ impl Personal {
         expires: u64,
         bytes: Vec<u8>,
     ) -> Result<u64, PersonalError> {
-        let now = self.settle(ctx.now())?;
+        let now = self.settle(ctx)?;
         self.assigned()?;
         let from = match self.holder(ctx.caller()) {
             Some((_, Holder::Sync(_))) => Author::Device(self.sync_caller(ctx.caller(), now)?),
@@ -931,7 +931,7 @@ impl Personal {
             Some((_, Holder::Kit(_))) => {}
             _ => return Err(PersonalError::NotAdmitted),
         }
-        let settled = self.settle_some(now);
+        let settled = self.settle_some(ctx, now);
         Ok(Woken { at: now, settled })
     }
 
@@ -968,7 +968,7 @@ impl Personal {
         self.reader(ctx.caller(), now)?.device_or_kit()?;
         Ok(self
             .devices
-            .iter(None)
+            .iter()
             .map(|(id, device)| DeviceView {
                 id,
                 standing: self.standing(id, &device, now),
@@ -991,7 +991,8 @@ impl Personal {
         self.reader(ctx.caller(), ctx.now())?.device_or_kit()?;
         let rows = self
             .open
-            .iter(after.as_ref())
+            .iter()
+            .after(after.as_ref())
             .filter_map(|(index, ())| Some((index, self.operations.get(&index)?)));
         Ok(rules::bounded(rows, |row| row.encode().len()))
     }
@@ -1023,7 +1024,7 @@ impl Personal {
             .filter(|(device, _)| reader == rules::Reader::Device(*device))
             .map(|(_, r2)| r2);
         Ok(RecoveryView {
-            entries: self.kit.iter(None).map(|(_, entry)| entry).collect(),
+            entries: self.kit.iter().map(|(_, entry)| entry).collect(),
             from: recovery.from,
             previous: if released.is_some() {
                 recovery.previous
@@ -1079,17 +1080,14 @@ impl Personal {
             }
             _ => return Err(PersonalError::NotAdmitted),
         };
-        let rows = self
-            .envelopes
-            .iter(Some(&(scope, position)))
-            .take_while(|((at, _), _)| *at == scope);
+        let rows = self.envelopes.prefix(&scope).after(&position);
         let taken = rules::bounded(rows, |(_, stored)| Envelope::FRAMING + stored.len as usize);
         Ok(taken
             .into_iter()
-            .map(|(key, stored)| Envelope {
-                position: key.1,
+            .map(|(position, stored)| Envelope {
+                position,
                 id: stored.id,
-                bytes: self.bodies.get(&key).unwrap_or_default(),
+                bytes: self.bodies.get(&(scope, position)).unwrap_or_default(),
             })
             .collect())
     }
@@ -1110,7 +1108,8 @@ impl Personal {
         };
         let rows = self
             .inbox
-            .iter(after.as_ref())
+            .iter()
+            .after(after.as_ref())
             .filter(|((expires, _), item)| {
                 *expires > now && slot.is_none_or(|slot| item.to == Recipient::Slot(slot))
             })
@@ -1127,15 +1126,13 @@ impl Personal {
         after: u64,
     ) -> Result<Vec<Acknowledged>, PersonalError> {
         self.reader(ctx.caller(), ctx.now())?.device_or_kit()?;
-        let rows = self
-            .acks
-            .iter(Some(&(scope, (after, DeviceId::MAX))))
-            .take_while(|((at, _), _)| *at == scope)
-            .map(|((_, (position, device)), hash)| Acknowledged {
+        let rows = self.acks.prefix(&scope).after(&(after, DeviceId::MAX)).map(
+            |((position, device), hash)| Acknowledged {
                 position,
                 device,
                 hash,
-            });
+            },
+        );
         Ok(rules::bounded(rows, |row| row.encode().len()))
     }
 
@@ -1148,12 +1145,8 @@ impl Personal {
         device: DeviceId,
     ) -> Result<Vec<(Scope, u64)>, PersonalError> {
         self.reader(ctx.caller(), ctx.now())?.device_or_kit()?;
-        let after = device.checked_sub(1).map(|before| (before, [0xff; 16]));
-        let rows = self
-            .pushed
-            .iter(after.as_ref())
-            .take_while(|((at, _), _)| *at == device)
-            .map(|((_, scope), position)| (scope, position));
-        Ok(rules::bounded(rows, |row| row.encode().len()))
+        Ok(rules::bounded(self.pushed.prefix(&device), |row| {
+            row.encode().len()
+        }))
     }
 }

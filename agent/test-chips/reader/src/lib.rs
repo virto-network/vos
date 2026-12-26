@@ -125,9 +125,9 @@ impl Reader {
             .attest_at_cut(msg::SumEntries { keys })
             .reads(|reader: &Reader| entries(reader, &reads))
             .await?;
-        let (_, me) = ctx.me();
+        let me = ctx.myself();
         let made = ctx
-            .call(Ref::<Reader>::new(me), msg::AttestMany { count })
+            .call(me, msg::AttestMany { count })
             .await
             .unwrap_or_default();
         Ok((sum, made))

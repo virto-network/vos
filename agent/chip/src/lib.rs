@@ -60,7 +60,7 @@ pub mod prelude {
         CallError, Command, Level, MergeContext, Query, Ref, RequestError, Workflow,
     };
     pub use crate::crdt;
-    pub use crate::table::{Cell, CommittedMap, Hashed, Ordered, Table};
+    pub use crate::table::{Cell, CommittedMap, FixedKey, Hashed, Ordered, Table, TableKey};
     pub use crate::{Decode, Encode, attestable, chip, messages, msg, scale, workflow};
     pub use vos_agent_abi::abi::AttestError;
     pub use vos_agent_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};

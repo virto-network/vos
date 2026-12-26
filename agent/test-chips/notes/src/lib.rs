@@ -105,7 +105,7 @@ impl Notes {
     /// The tags, in their order.
     #[msg(gas = 50_000_000)]
     pub async fn tags(&self) -> Vec<String> {
-        self.tags.iter(None).collect()
+        self.tags.iter().collect()
     }
 
     #[msg]
@@ -115,7 +115,7 @@ impl Notes {
 
     #[msg(gas = 50_000_000)]
     pub async fn items(&self) -> Vec<u64> {
-        self.items.iter(None).collect()
+        self.items.iter().collect()
     }
 
     #[msg]
@@ -125,7 +125,7 @@ impl Notes {
 
     #[msg(gas = 50_000_000)]
     pub async fn titles(&self) -> Vec<(u64, String)> {
-        self.titles.iter(None).collect()
+        self.titles.iter().collect()
     }
 
     #[msg]
@@ -139,7 +139,12 @@ impl Notes {
     pub async fn counted(&self, after: Option<u64>, limit: u32) -> (u32, Option<u64>) {
         let mut seen = 0;
         let mut last = None;
-        for (key, _) in self.counts.iter(after.as_ref()).take(limit as usize) {
+        for (key, _) in self
+            .counts
+            .iter()
+            .after(after.as_ref())
+            .take(limit as usize)
+        {
             seen += 1;
             last = Some(key);
         }

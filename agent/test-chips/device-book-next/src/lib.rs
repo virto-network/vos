@@ -61,21 +61,17 @@ impl DeviceBook {
 
     #[msg(gas = 50_000_000)]
     pub async fn labels(&self) -> Vec<(u32, String)> {
-        self.labels.iter(None).collect()
+        self.labels.iter().collect()
     }
 
     #[msg(gas = 50_000_000)]
     pub async fn settings(&self, device: u32) -> Vec<(String, Vec<u8>)> {
-        self.settings
-            .iter(Some(&(device, String::new())))
-            .take_while(|((at, _), _)| *at == device)
-            .map(|((_, name), value)| (name, value))
-            .collect()
+        self.settings.prefix(&device).collect()
     }
 
     /// The devices retired.
     #[msg(gas = 50_000_000)]
     pub async fn retired(&self) -> Vec<u32> {
-        self.retired.iter(None).collect()
+        self.retired.iter().collect()
     }
 }

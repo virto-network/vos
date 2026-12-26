@@ -108,10 +108,10 @@ impl Homes {
             self.agents.insert(agent, &held);
             self.pool.insert(agent, &());
         }
-        let mut counts = self.counts.get_or_default();
-        counts.pooled += fresh.len() as u32;
-        self.counts.set(&counts);
-        Ok(counts.pooled)
+        Ok(self.counts.update(|counts| {
+            counts.pooled += fresh.len() as u32;
+            counts.pooled
+        }))
     }
 
     /// Release `agent`, sent a claim its `Personal` never answered (its
@@ -212,10 +212,10 @@ impl Homes {
                 kit: indexes,
             },
         );
-        let mut counts = self.counts.get_or_default();
-        counts.pooled -= 1;
-        counts.claimed += 1;
-        self.counts.set(&counts);
+        self.counts.update(|counts| {
+            counts.pooled -= 1;
+            counts.claimed += 1;
+        });
         ctx.send(AgentId(agent), personal, claim);
         Ok(agent)
     }
@@ -249,10 +249,10 @@ impl Homes {
         let (agent, mut held) = self.claimed_by(ctx.caller())?;
         held.standing = Standing::Assigned;
         self.agents.insert(&agent, &held);
-        let mut counts = self.counts.get_or_default();
-        counts.claimed -= 1;
-        counts.assigned += 1;
-        self.counts.set(&counts);
+        self.counts.update(|counts| {
+            counts.claimed -= 1;
+            counts.assigned += 1;
+        });
         Ok(())
     }
 
@@ -387,7 +387,7 @@ impl Homes {
     /// keeper's upgrade walks them.
     #[msg]
     pub async fn agents(&self, after: Option<u32>) -> AgentsPage {
-        let mut rows = self.agents.iter(after.as_ref());
+        let mut rows = self.agents.iter().after(after.as_ref());
         let agents: Vec<(u32, Standing)> = rows
             .by_ref()
             .take(PAGE)

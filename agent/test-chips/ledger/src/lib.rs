@@ -65,7 +65,7 @@ impl Ledger {
     #[msg]
     pub async fn holders(&self) -> Vec<(u64, u64)> {
         self.accounts
-            .iter(None)
+            .iter()
             .filter(|(_, balance)| *balance > 0)
             .collect()
     }

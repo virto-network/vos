@@ -100,14 +100,14 @@ impl CredentialBook {
     /// Every membership, by space.
     #[msg(gas = 50_000_000)]
     pub async fn spaces(&self) -> Vec<(Space, Enrolled)> {
-        self.spaces.iter(None).collect()
+        self.spaces.iter().collect()
     }
 
     /// The devices' handles in `space`, by device.
     #[msg(gas = 50_000_000)]
     pub async fn handles(&self, space: Space) -> Vec<(u32, DeviceHandle)> {
         self.handles
-            .iter(None)
+            .iter()
             .filter(|((at, _), _)| *at == space)
             .map(|((_, device), handle)| (device, handle))
             .collect()
@@ -117,7 +117,7 @@ impl CredentialBook {
     #[msg(gas = 50_000_000)]
     pub async fn pins(&self, space: Space) -> Vec<Pinned> {
         self.pins
-            .iter(None)
+            .iter()
             .filter(|((at, _), _)| *at == space)
             .map(|((_, (agent, (instance, method))), guard)| Pinned {
                 at: Location { agent, instance },

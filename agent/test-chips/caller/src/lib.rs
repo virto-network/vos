@@ -130,9 +130,9 @@ impl Caller {
     /// Call this very instance: a cycle, which fails the step.
     #[msg]
     pub async fn recurse(&mut self, ctx: &mut Command<Self>) -> u64 {
-        let (_, me) = ctx.me();
+        let me = ctx.myself();
         self.calls.set(&(self.calls.get_or_default() + 1));
-        let _ = ctx.call(Ref::<Caller>::new(me), msg::Recurse {}).await;
+        let _ = ctx.call(me, msg::Recurse {}).await;
         self.calls.get_or_default()
     }
 }
