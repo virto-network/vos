@@ -58,10 +58,17 @@ impl<V: Value> Context<V> {
         sizes: &[usize],
     ) -> Result<(), WiringError> {
         for ((&component, &rows), &size) in components.iter().zip(rows).zip(sizes) {
-            if rows > size || size < MIN_ROWS || !size.is_power_of_two() {
+            if size < MIN_ROWS || !size.is_power_of_two() {
                 return Err(WiringError::Size {
                     component,
                     rows: size,
+                });
+            }
+            if rows > size {
+                return Err(WiringError::Outgrown {
+                    component,
+                    rows,
+                    size,
                 });
             }
         }

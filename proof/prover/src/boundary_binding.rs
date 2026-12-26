@@ -154,6 +154,14 @@ pub fn check_boundary_claimed_sums(
 ) -> Result<(), &'static str> {
     let reg_elements: &RegisterMemoryLookupElements = relations.as_ref();
     let prog_elements: &ProgramExecutionLookupElements = relations.as_ref();
+    // Every position by name, none skipped: a boundary unit added to them
+    // is held to its public term below, or this does not compile.
+    let BoundaryUnitPositions {
+        register_boundary,
+        register_closing,
+        program_boundary,
+        memory_root_boundary,
+    } = *positions;
 
     let claimed = |pos: usize| -> Result<SecureField, &'static str> {
         claimed_sums
@@ -164,7 +172,7 @@ pub fn check_boundary_claimed_sums(
 
     let expected = expected_register_file_sum(&initial.registers, 0, 1, reg_elements)
         .ok_or("degenerate lookup combination for initial register state")?;
-    if claimed(positions.register_boundary)? != expected {
+    if claimed(register_boundary)? != expected {
         return Err("initial_state.registers do not match the committed boundary columns");
     }
 
@@ -175,13 +183,13 @@ pub fn check_boundary_claimed_sums(
         reg_elements,
     )
     .ok_or("degenerate lookup combination for final register state")?;
-    if claimed(positions.register_closing)? != expected {
+    if claimed(register_closing)? != expected {
         return Err("final_state registers/timestamp do not match the committed closing columns");
     }
 
     let expected = expected_program_boundary_sum(initial, final_state, prog_elements)
         .ok_or("degenerate lookup combination for boundary pc/timestamp")?;
-    if claimed(positions.program_boundary)? != expected {
+    if claimed(program_boundary)? != expected {
         return Err("boundary pc/timestamp do not match the committed program-boundary columns");
     }
 
@@ -192,7 +200,7 @@ pub fn check_boundary_claimed_sums(
         merkle_elements,
     )
     .ok_or("degenerate lookup combination for boundary memory roots")?;
-    if claimed(positions.memory_root_boundary)? != expected {
+    if claimed(memory_root_boundary)? != expected {
         return Err("boundary memory roots do not match the committed root-boundary columns");
     }
 

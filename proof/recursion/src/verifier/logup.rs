@@ -146,6 +146,14 @@ pub fn check<V: Value>(
     relations: &BoundaryRelations,
 ) {
     check_total(context, claimed_sums);
+    // Every position by name, none skipped: a boundary unit added to them
+    // is bound below, or this does not compile.
+    let BoundaryUnitPositions {
+        register_boundary,
+        register_closing,
+        program_boundary,
+        memory_root_boundary,
+    } = *positions;
 
     // Register file in: (r, value, 0, 1); out: (r, value, ts_out, 0).
     let expected = register_file(
@@ -156,7 +164,7 @@ pub fn check<V: Value>(
         None,
         1,
     );
-    context.assert_eq(expected, claimed_sums[positions.register_boundary]);
+    context.assert_eq(expected, claimed_sums[register_boundary]);
     let expected = register_file(
         context,
         relations.register_memory,
@@ -165,7 +173,7 @@ pub fn check<V: Value>(
         Some(TS_OUT),
         0,
     );
-    context.assert_eq(expected, claimed_sums[positions.register_closing]);
+    context.assert_eq(expected, claimed_sums[register_closing]);
 
     // Program boundary: (ts, pc) produced in, consumed out.
     let produced: Vec<Limb> = bytes(TS_IN, 8).chain(bytes(PC_IN, 4)).collect();
@@ -181,7 +189,7 @@ pub fn check<V: Value>(
         Some(produced),
         Some(consumed),
         None,
-        claimed_sums[positions.program_boundary],
+        claimed_sums[program_boundary],
     );
 
     // Memory roots: (0, 0, root_in, root_out) consumed.
@@ -199,6 +207,6 @@ pub fn check<V: Value>(
         Some(consumed),
         None,
         None,
-        claimed_sums[positions.memory_root_boundary],
+        claimed_sums[memory_root_boundary],
     );
 }

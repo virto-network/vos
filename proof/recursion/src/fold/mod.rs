@@ -292,10 +292,17 @@ impl FoldCircuit {
     }
 
     /// [`FoldCircuit::hash`] of the fold circuit over the padded shape,
-    /// computed once: `H_fold`, the wrap's constant.
+    /// kept once computed: `H_fold`, the wrap's constant.
     pub fn word() -> P2Hash {
         static WORD: OnceLock<P2Hash> = OnceLock::new();
-        *WORD.get_or_init(|| Self::new().hash())
+        if let Some(word) = WORD.get() {
+            return *word;
+        }
+        // Outside the cell: the hash's work is shared over a pool, whose
+        // waiting thread may be handed another call of this, which would
+        // wait on the cell its own caller holds.
+        let word = Self::new().hash();
+        *WORD.get_or_init(|| word)
     }
 
     /// The values of a fold of `left` and `right`, valid proofs of the
@@ -306,8 +313,9 @@ impl FoldCircuit {
     /// hash equals, or W; one that is neither sets no bit, which the circuit
     /// refuses.
     ///
-    /// # Panics
-    /// When a proof does not verify natively.
+    /// # Errors
+    /// [`WitnessError::Unverified`] when a proof does not verify natively; a
+    /// shape mismatch first.
     pub fn values(
         &self,
         left: Proved<'_>,
@@ -339,8 +347,9 @@ impl FoldChild<SecureField> {
     /// its hash equals, or W; one that is neither sets no bit, which a
     /// circuit refuses.
     ///
-    /// # Panics
-    /// When the proof does not verify natively.
+    /// # Errors
+    /// [`WitnessError::Unverified`] when the proof does not verify natively;
+    /// a shape mismatch first.
     pub fn of(
         shape: &ChildShape,
         proved: Proved<'_>,

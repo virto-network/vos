@@ -272,8 +272,10 @@ impl KernelProgram {
     /// Whether it is one a venue may pin: a well-formed shape, a segment
     /// format the registry knows, each class's proofs meeting its security
     /// floor (in a prover build, which builds the leaves), and a root per
-    /// class in its channel. A program it accepts builds its leaves without
-    /// a panic.
+    /// class in its channel. It does not count a leaf's rows: a shape whose
+    /// leaf outgrows the padded shape is refused where it is derived
+    /// (`vos_pvm_compiler`'s `DeriveError::Leaf`), and building that leaf
+    /// panics.
     pub fn check(&self) -> Result<(), KernelError> {
         self.shape.check().map_err(KernelError::Shape)?;
         let format = crate::format::lookup(self.format)
