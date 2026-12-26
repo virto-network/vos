@@ -425,7 +425,8 @@ fn a_tampered_root_proof_is_refused() {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Format,
-    Shape,
+    /// The shape check, by what it names.
+    Shape(&'static str),
     InteractionPow,
     Logup,
     /// The PoW over the transcript, which every value mixed before the
@@ -445,7 +446,7 @@ impl Refusal {
     pub fn of(error: &Error) -> Self {
         match error {
             Error::Format => Self::Format,
-            Error::Shape(_) => Self::Shape,
+            Error::Shape(what) => Self::Shape(what),
             Error::InteractionPow => Self::InteractionPow,
             Error::Logup => Self::Logup,
             Error::Stark(VerificationError::ProofOfWork) => Self::Pow,
@@ -471,10 +472,16 @@ impl Refusal {
 /// root, a Merkle witness, a queried value, the PoW and interaction nonces,
 /// a sampled value).
 ///
-/// A FRI layer's root and the last layer are mixed before the queries are
-/// drawn, so the PoW refuses them: FRI's comparison of the folded queries
-/// with the last layer takes a proof made over that layer, and Stwo's own
-/// tests hold it.
+/// A value the transcript mixes is refused by the check that next reads
+/// the transcript, before the one that opens it: the main trace's root at
+/// the interaction PoW, the composition root at the out-of-domain values, a
+/// FRI layer's root and the last layer at the PoW. FRI's comparison of the
+/// folded queries with the last layer takes a proof made over that layer,
+/// and Stwo's own tests hold it.
+///
+/// The interaction PoW is 8 bits: a moved transcript or nonce passes it one
+/// time in 256, and the case is then refused further on. The seeded proof
+/// fixes which, so a case here moves only with the proof.
 #[test]
 fn the_wrap_verifier_refuses_a_tampered_wrap() {
     let one = one_segment();

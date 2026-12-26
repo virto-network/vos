@@ -425,7 +425,8 @@ fn each_units_combination_is_the_verifiers_at_random_points() {
 
 /// A unit compiled under one draw of the relations' challenges is the
 /// verifier's under another: its rows hold no challenge's value, each one
-/// an input.
+/// an input. And so is each unit of the full shape, compiled into one
+/// circuit with what the units share counted once, evaluated and emitted.
 #[test]
 fn a_unit_compiled_under_one_draw_is_the_verifiers_under_another() {
     let units = units();
@@ -442,6 +443,33 @@ fn a_unit_compiled_under_one_draw_is_the_verifiers_under_another() {
             combination.unwrap(),
             native(recording, &point, coeff, &drive_unit(unit, &other)),
             "{}",
+            recording.name
+        );
+    }
+    let recordings: Vec<Recording> = (0..unit_idx::COUNT)
+        .map(|unit| Recording::unit(unit, LOG_SIZES[unit], &units.lookup))
+        .collect();
+    let shape = compile::compile(&recordings, &compile::relations_of(&units.relations));
+    let mut points: Vec<Point> = recordings
+        .iter()
+        .map(|recording| random_point(recording, &mut rng, false))
+        .collect();
+    // A preprocessed column two units read is one input: one value.
+    let mut by_id: HashMap<String, SecureField> = HashMap::new();
+    for (recording, point) in recordings.iter().zip(&mut points) {
+        for (id, value) in recording.preprocessed.iter().zip(&mut point.preprocessed) {
+            *value = *by_id.entry(id.id.clone()).or_insert(*value);
+        }
+    }
+    let coeff = rng.qm31();
+    let inputs = input_values(&shape, &points, &relations);
+    let values = shape.evaluate(&inputs);
+    assert_eq!(emitted(&shape, &inputs), values, "the full shape, emitted");
+    for (unit, (recording, point)) in recordings.iter().zip(&points).enumerate() {
+        assert_eq!(
+            compose_values(None, coeff, &values[unit]).unwrap(),
+            native(recording, point, coeff, &drive_unit(unit, &other)),
+            "{} in the full shape",
             recording.name
         );
     }

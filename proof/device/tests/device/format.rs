@@ -89,25 +89,22 @@ fn shape_of(set_shape: DeviceShape, log_size: u32) -> SecurityShape {
 /// value of a column sampled at two points (`SECURITY.md`, "Masking"):
 /// every committed column of the device set, every unit a device program
 /// may hold, is sampled at one or two points, but the preprocessed columns
-/// no unit reads and the salts, at none. And a main or interaction column
-/// sampled once is sampled at the preprocessed columns' point: a row reads
-/// another row's value only of a column that has a periodicity value.
+/// no unit reads and the salts, at none. And a preprocessed, main or
+/// interaction column sampled once is sampled at the point itself: a row
+/// reads another row's value only of a column that has a periodicity value.
 #[test]
 fn every_device_column_is_sampled_at_one_or_two_points() {
     let pins = DEVICE_PROOF.masking.unwrap();
     let units = device_units_of_mask(DEVICE_ALL).count();
     let set = DeviceComponents::layout(DEVICE_ALL.into(), &vec![10; units]).unwrap();
-    let points = sample_points(&set, CirclePoint::<SecureField>::get_point(1), &pins).unwrap();
+    let point = CirclePoint::<SecureField>::get_point(1);
+    let points = sample_points(&set, point, &pins).unwrap();
     assert!(points[0].iter().all(|column| column.len() <= 1));
-    let shared = points[0]
-        .iter()
-        .find_map(|column| column.first())
-        .expect("a preprocessed column a unit reads");
     assert!(
-        points[1..3]
+        points[..3]
             .iter()
             .flatten()
-            .all(|column| column.len() != 1 || column[0] == *shared)
+            .all(|column| column.len() != 1 || column[0] == point)
     );
     for tree in 1..4 {
         let salts = pins.salt_columns;
