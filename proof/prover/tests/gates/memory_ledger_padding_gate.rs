@@ -28,7 +28,6 @@ use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::MemoryChip;
 use vos_pvm_prover::chips::memory::Column as Ledger;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::harness::MachineProverComponent;
 use vos_pvm_prover::page_merkle::PAGE_SIZE;
 use vos_pvm_prover::trace::builder::TraceBuilder;
 use vos_pvm_prover::trace::component::ComponentTrace;
@@ -226,8 +225,8 @@ fn refilled(honest: &ComponentTrace, rows: &[Row], sn: &SideNote) -> ComponentTr
 /// Control: the honest rows, refilled, satisfy MemoryChip.
 #[test]
 fn the_refilled_honest_ledger_passes() {
-    let mut sn = side_note();
-    let honest = MemoryChip.generate_component_trace(&mut sn);
+    let sn = side_note();
+    let honest = traced(&MemoryChip, &sn);
     assert_chip(&MemoryChip, &honest);
     assert_chip(&MemoryChip, &refilled(&honest, &read_rows(&honest), &sn));
 }
@@ -237,8 +236,8 @@ fn the_refilled_honest_ledger_passes() {
 /// CPU's load of `L` and the closing read then return `V_FORGED`.
 #[test]
 fn a_padding_flag_of_two_cannot_mint_a_write() {
-    let mut sn = side_note();
-    let honest = MemoryChip.generate_component_trace(&mut sn);
+    let sn = side_note();
+    let honest = traced(&MemoryChip, &sn);
     assert_chip(&MemoryChip, &honest);
     if !in_child!("a_padding_flag_of_two_cannot_mint_a_write") {
         return;
@@ -294,8 +293,8 @@ fn a_padding_flag_of_two_cannot_mint_a_write() {
 /// the device's gate (`device::memory`), on the same chip.
 #[test]
 fn padding_between_the_ledgers_real_rows_is_harmless() {
-    let mut sn = side_note();
-    let honest = MemoryChip.generate_component_trace(&mut sn);
+    let sn = side_note();
+    let honest = traced(&MemoryChip, &sn);
     let rows = 1usize << honest.log_size;
     let stored = stored_index(honest.log_size);
     let natural: Vec<Vec<BaseField>> = honest

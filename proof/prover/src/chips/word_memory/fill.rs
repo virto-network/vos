@@ -1,7 +1,8 @@
 //! The chip's trace generation, the prover's half.
 
 use super::*;
-use crate::framework::BuiltInProverComponent;
+use crate::counts::Counts;
+use crate::framework::{BuiltInProverComponent, Fill};
 use crate::side_note::SideNote;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::prover::backend::simd::m31::LOG_N_LANES;
@@ -64,7 +65,7 @@ fn rows(side_note: &SideNote) -> Vec<Row> {
 }
 
 impl BuiltInProverComponent for WordMemoryChip {
-    const IS_PRODUCER: bool = false;
+    const FILL: Fill = Fill::Reading(fill);
 
     fn generate_preprocessed_trace(&self, log_size: u32, _: &SideNote) -> FinalizedTrace {
         let mut trace = TraceBuilder::<PreprocessedColumn>::new(log_size);
@@ -72,89 +73,85 @@ impl BuiltInProverComponent for WordMemoryChip {
         trace.fill_columns(last, true, PreprocessedColumn::IsLast);
         trace.finalize_bit_reversed()
     }
+}
 
-    fn generate_main_trace_immut_min(
-        &self,
-        side_note: &SideNote,
-        min_log_size: u32,
-    ) -> FinalizedTrace {
-        let rows = rows(side_note);
-        let n = rows.len();
-        // At least one padding row, so the cyclic wrap to row 0 is a group
-        // start and the gadget never fires across it.
-        let log_size = crate::trace::utils::ceil_log2_at_least_lanes(n + 1)
-            .max(LOG_N_LANES)
-            .max(min_log_size);
-        let mut trace = TraceBuilder::<Column>::new(log_size);
-        let num_rows = trace.num_rows();
-        let run = crate::chips::device_run(side_note);
-        // The region's permission, 1 readable only, 2 writable, as
-        // DeviceWordMemoryChip proves it; 0 off every region, which the AIR
-        // refuses.
-        let permission = |address: u32| match run.layout.region_of(address) {
-            None => 0u8,
-            Some(region) if crate::device::region::READABLE_ONLY[region] => 1,
-            Some(_) => 2,
+fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+    let rows = rows(side_note);
+    let n = rows.len();
+    // At least one padding row, so the cyclic wrap to row 0 is a group
+    // start and the gadget never fires across it.
+    let log_size = crate::trace::utils::ceil_log2_at_least_lanes(n + 1)
+        .max(LOG_N_LANES)
+        .max(min_log_size);
+    let mut trace = TraceBuilder::<Column>::new(log_size);
+    let num_rows = trace.num_rows();
+    let run = crate::chips::device_run(side_note);
+    // The region's permission, 1 readable only, 2 writable, as
+    // DeviceWordMemoryChip proves it; 0 off every region, which the AIR
+    // refuses.
+    let permission = |address: u32| match run.layout.region_of(address) {
+        None => 0u8,
+        Some(region) if crate::device::region::READABLE_ONLY[region] => 1,
+        Some(_) => 2,
+    };
+    let same_next = |row: usize| row + 1 < n && rows[row + 1].address == rows[row].address;
+    for (index, row) in rows.iter().enumerate() {
+        let is_start = index == 0 || rows[index - 1].address != row.address;
+        let prev = if is_start {
+            [0; WORD_BYTES]
+        } else {
+            rows[index - 1].value
         };
-        let same_next = |row: usize| row + 1 < n && rows[row + 1].address == rows[row].address;
-        for (index, row) in rows.iter().enumerate() {
-            let is_start = index == 0 || rows[index - 1].address != row.address;
-            let prev = if is_start {
-                [0; WORD_BYTES]
-            } else {
-                rows[index - 1].value
-            };
-            trace.fill_columns_bytes(index, &row.address.to_le_bytes(), Column::Address);
-            trace.fill_columns_bytes(index, &row.value, Column::Value);
-            trace.fill_columns_bytes(index, &prev, Column::PrevValue);
-            trace.fill_columns(index, row.timestamp, Column::Timestamp);
-            trace.fill_columns(index, row.is_write, Column::IsWrite);
-            let active = row.active.map(|lane| BaseField::from(u32::from(lane)));
-            trace.fill_columns_base_field(index, &active, Column::Active);
-            trace.fill_columns(index, same_next(index), Column::IsSameAddrNext);
-            trace.fill_columns(index, false, Column::IsPadding);
-            trace.fill_columns(index, row.is_closing, Column::IsClosing);
-            trace.fill_columns(index, is_start, Column::IsStart);
-            let permission = permission(row.address);
-            trace.fill_columns(index, permission == 2, Column::Writable);
-            trace.fill_columns(
-                index,
-                if is_start { permission } else { 0 },
-                Column::PermissionH,
-            );
-            let taken = row.active.iter().filter(|&&lane| lane).count() as u32;
-            if taken > 0 {
-                trace.fill_columns(index, BaseField::from(taken).inverse(), Column::LaneInv);
-            }
+        trace.fill_columns_bytes(index, &row.address.to_le_bytes(), Column::Address);
+        trace.fill_columns_bytes(index, &row.value, Column::Value);
+        trace.fill_columns_bytes(index, &prev, Column::PrevValue);
+        trace.fill_columns(index, row.timestamp, Column::Timestamp);
+        trace.fill_columns(index, row.is_write, Column::IsWrite);
+        let active = row.active.map(|lane| BaseField::from(u32::from(lane)));
+        trace.fill_columns_base_field(index, &active, Column::Active);
+        trace.fill_columns(index, same_next(index), Column::IsSameAddrNext);
+        trace.fill_columns(index, false, Column::IsPadding);
+        trace.fill_columns(index, row.is_closing, Column::IsClosing);
+        trace.fill_columns(index, is_start, Column::IsStart);
+        let permission = permission(row.address);
+        trace.fill_columns(index, permission == 2, Column::Writable);
+        trace.fill_columns(
+            index,
+            if is_start { permission } else { 0 },
+            Column::PermissionH,
+        );
+        let taken = row.active.iter().filter(|&&lane| lane).count() as u32;
+        if taken > 0 {
+            trace.fill_columns(index, BaseField::from(taken).inverse(), Column::LaneInv);
         }
-        for index in n..num_rows {
-            trace.fill_columns(index, true, Column::IsPadding);
-        }
-        for index in 0..num_rows {
-            let next = (index + 1) % num_rows;
-            let (real, next_real) = (index < n, next < n);
-            let same = real && same_next(index);
-            let address = |row: usize| rows.get(row).map_or(0, |row| row.address);
-            let hi_eq = address(index) >> 16 == address(next) >> 16;
-            let adv_lo = real && next_real && !same && hi_eq;
-            let adv_hi = real && next_real && !same && !hi_eq;
-            trace.fill_columns(index, adv_lo, Column::AdvLoH);
-            trace.fill_columns(index, adv_hi, Column::AdvHiH);
-            trace.fill_columns(index, next_real && !same, Column::IsGroupStart);
-            trace.fill_columns(index, real && !same, Column::IsGroupEnd);
-            let key = |row: &Row| 2 * row.timestamp + u64::from(row.is_write);
-            let delta: u64 = if same {
-                key(&rows[next]) - key(&rows[index])
-            } else if adv_lo {
-                u64::from((address(next) & 0xffff) - (address(index) & 0xffff)) - 1
-            } else if adv_hi {
-                u64::from((address(next) >> 16) - (address(index) >> 16)) - 1
-            } else {
-                0
-            };
-            let bits = crate::chips::ordering::bits("word memory", delta);
-            trace.fill_columns_base_field(index, &bits, Column::OrderBits);
-        }
-        trace.finalize_bit_reversed()
     }
+    for index in n..num_rows {
+        trace.fill_columns(index, true, Column::IsPadding);
+    }
+    for index in 0..num_rows {
+        let next = (index + 1) % num_rows;
+        let (real, next_real) = (index < n, next < n);
+        let same = real && same_next(index);
+        let address = |row: usize| rows.get(row).map_or(0, |row| row.address);
+        let hi_eq = address(index) >> 16 == address(next) >> 16;
+        let adv_lo = real && next_real && !same && hi_eq;
+        let adv_hi = real && next_real && !same && !hi_eq;
+        trace.fill_columns(index, adv_lo, Column::AdvLoH);
+        trace.fill_columns(index, adv_hi, Column::AdvHiH);
+        trace.fill_columns(index, next_real && !same, Column::IsGroupStart);
+        trace.fill_columns(index, real && !same, Column::IsGroupEnd);
+        let key = |row: &Row| 2 * row.timestamp + u64::from(row.is_write);
+        let delta: u64 = if same {
+            key(&rows[next]) - key(&rows[index])
+        } else if adv_lo {
+            u64::from((address(next) & 0xffff) - (address(index) & 0xffff)) - 1
+        } else if adv_hi {
+            u64::from((address(next) >> 16) - (address(index) >> 16)) - 1
+        } else {
+            0
+        };
+        let bits = crate::chips::ordering::bits("word memory", delta);
+        trace.fill_columns_base_field(index, &bits, Column::OrderBits);
+    }
+    trace.finalize_bit_reversed()
 }

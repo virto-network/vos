@@ -2,43 +2,13 @@
 
 use super::*;
 use crate::core::step::NUM_REGS;
-use crate::framework::BuiltInProverComponent;
+use crate::counts::Counts;
+use crate::framework::{BuiltInProverComponent, Fill};
 use crate::side_note::SideNote;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
 impl BuiltInProverComponent for RegisterMemoryClosingChip {
-    const IS_PRODUCER: bool = false;
-
-    fn generate_main_trace_immut_min(
-        &self,
-        side_note: &SideNote,
-        min_log_size: u32,
-    ) -> FinalizedTrace {
-        let log_size = crate::trace::utils::ceil_log2_at_least_lanes(NUM_REGS).max(min_log_size);
-        let mut trace = TraceBuilder::<Column>::new(log_size);
-
-        // Gate emissions on the same condition the ledger augmentation
-        // uses (see `chips/register_memory.rs`'s
-        // `build_entries_from_side_note`). When either gate fails — no
-        // execution steps to bind a final state to, or the caller's
-        // chip slice didn't opt into closing-chip semantics — the chip
-        // produces zero rows (all-padding, IsReal=0) so the lookup
-        // sum-to-zero check holds without matching consumers.
-        if side_note.closing_chip_active && !side_note.steps.is_empty() {
-            let closing_ts = closing_ts_for(side_note);
-            for (row, &val) in side_note.final_regs.iter().enumerate() {
-                trace.fill_columns(row, row as u8, Column::RegAddr);
-                trace.fill_columns(row, val, Column::RegVal);
-                trace.fill_columns(row, closing_ts, Column::Ts);
-                trace.fill_columns(row, true, Column::IsReal);
-            }
-        }
-        // Padding rows (row >= NUM_REGS, or every row when the gate is
-        // off) keep all columns = 0 by default; IsReal=0 gates the
-        // relation emission off.
-
-        trace.finalize_bit_reversed()
-    }
+    const FILL: Fill = Fill::Reading(fill);
 }
 
 /// Closing-read timestamp for `side_note`'s synthetic register-final and
@@ -71,4 +41,31 @@ pub fn closing_ts_for(side_note: &SideNote) -> u64 {
             }
         }
     }
+}
+
+fn fill(side_note: &SideNote, _: &Counts, min_log_size: u32) -> FinalizedTrace {
+    let log_size = crate::trace::utils::ceil_log2_at_least_lanes(NUM_REGS).max(min_log_size);
+    let mut trace = TraceBuilder::<Column>::new(log_size);
+
+    // Gate emissions on the same condition the ledger augmentation
+    // uses (see `chips/register_memory.rs`'s
+    // `build_entries_from_side_note`). When either gate fails — no
+    // execution steps to bind a final state to, or the caller's
+    // chip slice didn't opt into closing-chip semantics — the chip
+    // produces zero rows (all-padding, IsReal=0) so the lookup
+    // sum-to-zero check holds without matching consumers.
+    if side_note.closing_chip_active && !side_note.steps.is_empty() {
+        let closing_ts = closing_ts_for(side_note);
+        for (row, &val) in side_note.final_regs.iter().enumerate() {
+            trace.fill_columns(row, row as u8, Column::RegAddr);
+            trace.fill_columns(row, val, Column::RegVal);
+            trace.fill_columns(row, closing_ts, Column::Ts);
+            trace.fill_columns(row, true, Column::IsReal);
+        }
+    }
+    // Padding rows (row >= NUM_REGS, or every row when the gate is
+    // off) keep all columns = 0 by default; IsReal=0 gates the
+    // relation emission off.
+
+    trace.finalize_bit_reversed()
 }

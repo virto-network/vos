@@ -16,6 +16,7 @@ use vos_pvm_prover::chips::{
     BitcountChip, BitwiseAndByteChip, BitwiseLookupChip, ByteToBitsChip, PopcountChip,
     PowerOfTwoChip, RangeMultiplicity256,
 };
+use vos_pvm_prover::counts::Counts;
 use vos_pvm_prover::harness::MachineProverComponent;
 
 /// One addition, then a trap: every table at its own size.
@@ -40,8 +41,8 @@ fn side_note() -> SideNote {
 
 /// `chip`'s preprocessed rows, each its columns' values in column order.
 fn table<C: MachineProverComponent>(chip: &C) -> Vec<Vec<u32>> {
-    let mut side_note = side_note();
-    let trace = chip.generate_component_trace(&mut side_note);
+    let side_note = side_note();
+    let trace = chip.trace(&side_note, &mut Counts::of(&side_note));
     let columns = &trace.preprocessed_trace;
     assert!(!columns.is_empty(), "a table has preprocessed columns");
     (0..columns[0].as_slice().len())

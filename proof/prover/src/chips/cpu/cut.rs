@@ -500,6 +500,7 @@ mod tests {
     use crate::chips::CpuChip;
     use crate::core::ecall::{ECALL_BLAKE2B_COMPRESS, ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
     use crate::core::tracing::TracingPvm;
+    use crate::counts::Counts;
     use crate::framework::{MachineComponent, MachineProverComponent};
     use crate::lookups::AllLookupElements;
     use crate::side_note::SideNote;
@@ -775,7 +776,7 @@ mod tests {
     fn check(side_note: &mut SideNote) -> Result<bool, String> {
         let columns = CpuColumns::of_code(&side_note.code, &side_note.bitmask);
         let chip = ProgramCpuChip::new(columns);
-        let full = CpuChip.generate_component_trace(side_note);
+        let full = CpuChip.trace(side_note, &mut Counts::of(side_note));
         if violation(
             &CpuChip,
             full.log_size,
@@ -790,7 +791,7 @@ mod tests {
         CpuChip.draw_lookup_elements(&mut relations, (&mut Blake2sM31Channel::default()).into());
         let (_, full_sum) = CpuChip.generate_interaction_trace(&full, &relations);
         side_note.cpu_rows_local = true;
-        let full = CpuChip.generate_component_trace(side_note);
+        let full = CpuChip.trace(side_note, &mut Counts::of(side_note));
         side_note.cpu_rows_local = false;
         if let Some(violation) = violation(
             &CpuChip,

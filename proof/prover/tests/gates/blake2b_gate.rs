@@ -24,7 +24,6 @@ use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::Blake2bChip;
 use vos_pvm_prover::chips::blake2b::{Blake2bCall, Column, GateColumn, HelperColumn, StepColumn};
 use vos_pvm_prover::core::tracing::Blake2bMemOp;
-use vos_pvm_prover::harness::MachineProverComponent;
 use vos_pvm_prover::trace::component::ComponentTrace;
 
 const P: u32 = (1u32 << 31) - 1;
@@ -69,8 +68,8 @@ fn words_to_bytes<const N: usize>(words: &[u64]) -> [u8; N] {
 }
 
 /// An honest trace, already checked to satisfy the chip.
-fn honest(sn: &mut SideNote) -> ComponentTrace {
-    let trace = Blake2bChip.generate_component_trace(sn);
+fn honest(sn: &SideNote) -> ComponentTrace {
+    let trace = traced(&Blake2bChip, sn);
     assert_chip(&Blake2bChip, &trace);
     trace
 }
@@ -162,8 +161,8 @@ fn move_h_ptr(trace: &mut ComponentTrace, row: usize, ptr: u32) {
 /// The harness refuses a wrong digest byte on an honest compression.
 #[test]
 fn a_wrong_digest_byte_is_refused() {
-    let mut sn = side_note(1);
-    let mut trace = honest(&mut sn);
+    let sn = side_note(1);
+    let mut trace = honest(&sn);
     if !in_child!("a_wrong_digest_byte_is_refused") {
         return;
     }
@@ -178,8 +177,8 @@ fn a_wrong_digest_byte_is_refused() {
 /// satisfy the chip.
 #[test]
 fn ranges_carrying_across_limbs_are_accepted() {
-    let mut sn = side_note_at(1, 0x00FF_FFE0, 0x1_FFC0);
-    honest(&mut sn);
+    let sn = side_note_at(1, 0x00FF_FFE0, 0x1_FFC0);
+    honest(&sn);
 }
 
 /// A range wrapping 2^32 has no satisfying row: the runtime refuses such a
@@ -189,8 +188,8 @@ fn a_range_wrapping_2_32_is_unprovable() {
     if !in_child!("a_range_wrapping_2_32_is_unprovable") {
         return;
     }
-    let mut sn = side_note_at(1, 0xFFFF_FFF0, M_PTR);
-    let trace = Blake2bChip.generate_component_trace(&mut sn);
+    let sn = side_note_at(1, 0xFFFF_FFF0, M_PTR);
+    let trace = traced(&Blake2bChip, &sn);
     assert_chip(&Blake2bChip, &trace);
 }
 
@@ -201,8 +200,8 @@ fn a_range_wrapping_2_32_is_unprovable() {
 /// writes of a forged digest at a forged address and timestamp.
 #[test]
 fn a_lone_last_row_cannot_write() {
-    let mut sn = side_note(1);
-    let mut trace = honest(&mut sn);
+    let sn = side_note(1);
+    let mut trace = honest(&sn);
     if !in_child!("a_lone_last_row_cannot_write") {
         return;
     }
@@ -259,8 +258,8 @@ fn a_lone_last_row_cannot_write() {
 /// precompile leaves memory untouched.
 #[test]
 fn a_lone_first_row_cannot_drop_the_write() {
-    let mut sn = side_note(1);
-    let mut trace = honest(&mut sn);
+    let sn = side_note(1);
+    let mut trace = honest(&sn);
     if !in_child!("a_lone_first_row_cannot_drop_the_write") {
         return;
     }
@@ -277,8 +276,8 @@ fn a_lone_first_row_cannot_drop_the_write() {
 /// row chains into.
 #[test]
 fn a_tail_block_cannot_consume_a_call() {
-    let mut sn = side_note(2);
-    let mut trace = honest(&mut sn);
+    let sn = side_note(2);
+    let mut trace = honest(&sn);
     if !in_child!("a_tail_block_cannot_consume_a_call") {
         return;
     }
@@ -309,8 +308,8 @@ fn a_tail_block_cannot_consume_a_call() {
 /// G4-6. `IsReal = 2` with every gate doubled scales the block's lookups.
 #[test]
 fn is_real_two_is_refused() {
-    let mut sn = side_note(1);
-    let mut trace = honest(&mut sn);
+    let sn = side_note(1);
+    let mut trace = honest(&sn);
     if !in_child!("is_real_two_is_refused") {
         return;
     }
@@ -336,8 +335,8 @@ fn is_real_two_is_refused() {
 /// stale bytes.
 #[test]
 fn the_write_address_is_pinned_on_the_writing_row() {
-    let mut sn = side_note(1);
-    let mut trace = honest(&mut sn);
+    let sn = side_note(1);
+    let mut trace = honest(&sn);
     if !in_child!("the_write_address_is_pinned_on_the_writing_row") {
         return;
     }
@@ -353,8 +352,8 @@ fn the_write_address_is_pinned_on_the_writing_row() {
 /// call's columns are chained across the block.
 #[test]
 fn the_write_timestamp_is_the_call_s() {
-    let mut sn = side_note(1);
-    let mut trace = honest(&mut sn);
+    let sn = side_note(1);
+    let mut trace = honest(&sn);
     if !in_child!("the_write_timestamp_is_the_call_s") {
         return;
     }
@@ -369,8 +368,8 @@ fn the_write_timestamp_is_the_call_s() {
 /// `h_ptr` modulo p: the read of `h[0]` and its write claimed there.
 #[test]
 fn an_address_aliased_by_p_is_refused() {
-    let mut sn = side_note(1);
-    let mut trace = honest(&mut sn);
+    let sn = side_note(1);
+    let mut trace = honest(&sn);
     if !in_child!("an_address_aliased_by_p_is_refused") {
         return;
     }
@@ -390,8 +389,8 @@ fn an_address_aliased_by_p_is_refused() {
 /// real row, refuses it.
 #[test]
 fn the_increment_is_pinned_on_the_writing_row() {
-    let mut sn = side_note_at(1, 0x0000_10F0, M_PTR);
-    let mut trace = honest(&mut sn);
+    let sn = side_note_at(1, 0x0000_10F0, M_PTR);
+    let mut trace = honest(&sn);
     if !in_child!("the_increment_is_pinned_on_the_writing_row") {
         return;
     }

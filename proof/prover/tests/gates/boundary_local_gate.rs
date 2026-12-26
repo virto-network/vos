@@ -57,8 +57,8 @@ fn side_note() -> SideNote {
 /// `chip`'s first real row with `IsReal = 2`: the honest trace holds, the
 /// forged one is refused by the chip's booleanity constraint.
 fn doubled_row_is_refused<C: MachineProverComponent>(chip: &C, is_real: usize, test: &str) {
-    let mut side_note = side_note();
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let side_note = side_note();
+    let mut trace = traced(chip, &side_note);
     assert_chip(chip, &trace);
     assert_eq!(get(&trace, is_real, 0), 1, "row 0 is real");
     if !crate::forge::in_child(module_path!(), test) {
@@ -104,9 +104,9 @@ fn the_register_closing_s_is_real_is_boolean() {
 #[test]
 fn every_page_closes_at_one_timestamp() {
     use vos_pvm_prover::chips::memory_page::Column as Page;
-    let mut side_note = side_note();
+    let side_note = side_note();
     let chip = MemoryPageChip;
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&chip, &side_note);
     assert_chip(&chip, &trace);
     assert_eq!(get(&trace, Page::IsReal.offset(), 32), 1, "two pages");
     if !in_child!("every_page_closes_at_one_timestamp") {

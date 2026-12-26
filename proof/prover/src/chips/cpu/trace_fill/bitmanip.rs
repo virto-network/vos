@@ -14,9 +14,7 @@ pub(super) struct BitCounts {
 
 /// The sign extensions' source byte and sign bit.
 pub(super) fn sign_extend(out: &mut Sinks, s: Step, ops: &Operands) {
-    let Sinks {
-        trace, side_note, ..
-    } = out;
+    let Sinks { trace, counts, .. } = out;
     let Step { row, flags, .. } = s;
     let Operands { val_d_bytes, .. } = *ops;
     // Sign-extend witnesses: high nibble + bit-7 of the
@@ -30,26 +28,25 @@ pub(super) fn sign_extend(out: &mut Sinks, s: Step, ops: &Operands) {
         (0u8, false)
     };
     if se_active {
-        let hi = se_src_byte >> 4;
-        let lo = se_src_byte & 0xF;
         let bit = (se_src_byte >> 7) & 1;
-        trace.fill_columns(row, hi, Column::SignExtSrcHiNib);
+        trace.fill_columns(row, se_src_byte >> 4, Column::SignExtSrcHiNib);
         trace.fill_columns(row, bit, Column::SignExtBit);
-        // Charge BitwiseLookupChip for the two nibble lookups this row emits.
-        *side_note.bitwise_and_counts.entry((hi, 8)).or_insert(0) += 1;
-        *side_note.bitwise_and_counts.entry((lo, 0xF)).or_insert(0) += 1;
+        counts.add_sign_bit(se_src_byte);
     }
 }
 
 /// The bit counts: the bytes' popcounts and leading and trailing zeros.
 pub(super) fn bit_counts(out: &mut Sinks, s: Step, ops: &Operands) -> BitCounts {
     let Sinks {
-        trace, side_note, ..
+        trace,
+        side_note,
+        counts,
+        ..
     } = out;
     let Step { row, flags, .. } = s;
     let Operands { val_d_bytes, .. } = *ops;
     // CountSetBits — fill IsCountSetBits flag and the 8
-    // BytePopcount witnesses, and charge popcount_counts for each
+    // BytePopcount witnesses, and count a popcount lookup for each
     // active emission so PopcountChip's multiplicity column balances.
     trace.fill_columns(row, flags.is_count_set_bits, Column::IsCountSetBits);
     // On a count's row alone under the per-program CPU's fill.
@@ -63,7 +60,7 @@ pub(super) fn bit_counts(out: &mut Sinks, s: Step, ops: &Operands) -> BitCounts 
     trace.fill_columns_bytes(row, &byte_popcount, Column::BytePopcount);
     if flags.is_count_set_bits {
         for i in 0..WORD_SIZE {
-            side_note.popcount_counts[val_d_bytes[i] as usize] += 1;
+            counts.popcount[val_d_bytes[i] as usize] += 1;
         }
     }
     // LeadingZeroBits / TrailingZeroBits witnesses.
@@ -104,11 +101,11 @@ pub(super) fn bit_counts(out: &mut Sinks, s: Step, ops: &Operands) -> BitCounts 
         val_d_partial_nz_msb_lo[i] = running_msb_lo;
     }
     trace.fill_columns_bytes(row, &val_d_partial_nz_msb_lo, Column::ValDPartialNzMsbLo);
-    // Charge bitcount_counts for the 8 emissions when this is an
+    // Count the 8 bitcount lookups when this is an
     // LZ/TZ row.  Mutually exclusive — at most one of is_lzb / is_tzb.
     if flags.is_lzb || flags.is_tzb {
         for i in 0..WORD_SIZE {
-            side_note.bitcount_counts[val_d_bytes[i] as usize] += 1;
+            counts.bitcount[val_d_bytes[i] as usize] += 1;
         }
     }
     BitCounts {

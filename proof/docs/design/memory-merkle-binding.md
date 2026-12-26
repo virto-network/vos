@@ -122,7 +122,7 @@ All four are always active.
    whole V-chain. It keeps the core's `is_real · T[i] = 0` for i ∈ 8..16,
    has its own preprocessed ids (`blake2bnd_…`), shares only the
    arithmetic core with Blake2bChip (every relation emission stays local)
-   and is a producer (its fill bumps the table multiplicities).
+   and counts its lookups in the tables as it fills (`Fill::Counting`).
 2. **MemoryPageChip:** a row per (listed page, 128-byte block), with the
    block schedule preprocessed; `before[128]`, `after[128]` and the two
    passes' chaining values; the page index decomposed and range-checked

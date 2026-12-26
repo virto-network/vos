@@ -25,7 +25,6 @@ use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::Blake2bBoundaryChip;
 use vos_pvm_prover::chips::Blake2bCall;
 use vos_pvm_prover::chips::blake2b::{BoundaryColumn, GateColumn};
-use vos_pvm_prover::harness::MachineProverComponent;
 
 use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
@@ -49,9 +48,9 @@ fn boundary_side_note() -> SideNote {
 /// can catch the discontinuity — this asserts it does.
 #[test]
 fn boundary_isreal_anchor_rejects_lit_only_at_row95() {
-    let mut side_note = boundary_side_note();
+    let side_note = boundary_side_note();
     let chip = Blake2bBoundaryChip;
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&chip, &side_note);
 
     let is_real = BoundaryColumn::Gates(GateColumn::IsReal).offset();
     let output_gate_h = BoundaryColumn::Gates(GateColumn::OutputGateH).offset();

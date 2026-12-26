@@ -34,7 +34,6 @@ use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::{MemoryChip, MemoryMerkleChip};
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::harness::MachineProverComponent;
 
 use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
@@ -91,7 +90,7 @@ fn entering_boundary_write_forgery_rejected() {
 
     let side_note = paged_side_note();
     let chip = MemoryChip;
-    let mut trace = chip.generate_component_trace_immut(&side_note);
+    let mut trace = traced(&chip, &side_note);
 
     let value = Column::Value.offset();
     let ts = Column::Timestamp.offset();
@@ -135,7 +134,7 @@ fn closing_read_exit_forgery_rejected() {
 
     let side_note = paged_side_note();
     let chip = MemoryChip;
-    let mut trace = chip.generate_component_trace_immut(&side_note);
+    let mut trace = traced(&chip, &side_note);
 
     let value = Column::Value.offset();
     let is_closing = Column::IsClosing.offset();
@@ -173,7 +172,7 @@ fn omitted_touched_page_rejected() {
     let chip = MemoryChip;
 
     let side_note = paged_side_note();
-    let trace = chip.generate_component_trace_immut(&side_note);
+    let trace = traced(&chip, &side_note);
     check_chip(&chip, &trace).expect("honest per-page memory ledger must satisfy all constraints");
 
     let mut sn = paged_side_note();
@@ -191,7 +190,7 @@ fn omitted_touched_page_rejected() {
         "expected the store to list the above-zone test page as touched"
     );
 
-    let forged = chip.generate_component_trace_immut(&sn);
+    let forged = traced(&chip, &sn);
     let res = check_chip(&chip, &forged);
     assert!(
         res.is_err(),
@@ -214,7 +213,7 @@ fn merge_witness_after_tamper_rejected() {
 
     let side_note = paged_side_note();
     let chip = MemoryMerkleChip;
-    let mut trace = chip.generate_component_trace_immut(&side_note);
+    let mut trace = traced(&chip, &side_note);
 
     let is_real = Column::IsReal.offset();
     let is_wr = Column::IsWitnessRight.offset();

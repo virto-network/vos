@@ -14,7 +14,6 @@ use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::MemoryRootBoundaryChip;
 use vos_pvm_prover::chips::memory_root_boundary::Column as Root;
-use vos_pvm_prover::harness::MachineProverComponent;
 
 fn side_note() -> SideNote {
     let code = vec![Opcode::Trap as u8];
@@ -48,8 +47,8 @@ fn stored_row_0(log_size: u32) -> usize {
 /// G2-4. `IsReal = 2` consumes the root twice.
 #[test]
 fn is_real_two_is_refused() {
-    let mut sn = side_note();
-    let mut trace = MemoryRootBoundaryChip.generate_component_trace(&mut sn);
+    let sn = side_note();
+    let mut trace = traced(&MemoryRootBoundaryChip, &sn);
     assert_chip(&MemoryRootBoundaryChip, &trace);
     if !in_child!("is_real_two_is_refused") {
         return;

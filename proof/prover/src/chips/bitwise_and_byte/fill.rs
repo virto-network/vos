@@ -1,7 +1,8 @@
 //! The chip's trace generation, the prover's half.
 
 use super::*;
-use crate::framework::BuiltInProverComponent;
+use crate::counts::Counts;
+use crate::framework::{BuiltInProverComponent, Fill};
 use crate::side_note::SideNote;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 use stwo::core::fields::m31::BaseField;
@@ -9,7 +10,7 @@ use stwo::core::fields::m31::BaseField;
 const BITWISE_BYTE_LOG_SIZE: u32 = 16; // 2^16 = 256×256 rows
 
 impl BuiltInProverComponent for BitwiseAndByteChip {
-    const IS_PRODUCER: bool = false;
+    const FILL: Fill = Fill::Reading(fill);
 
     fn generate_preprocessed_trace(&self, log_size: u32, _side_note: &SideNote) -> FinalizedTrace {
         let log_size = super::super::table_log_size(BITWISE_BYTE_LOG_SIZE, log_size);
@@ -26,25 +27,17 @@ impl BuiltInProverComponent for BitwiseAndByteChip {
 
         trace.finalize_bit_reversed()
     }
+}
 
-    fn generate_main_trace_immut_min(
-        &self,
-        side_note: &SideNote,
-        min_log_size: u32,
-    ) -> FinalizedTrace {
-        let log_size = super::super::table_log_size(BITWISE_BYTE_LOG_SIZE, min_log_size);
-        let mut trace = TraceBuilder::<Column>::new(log_size);
-        let num_rows = trace.num_rows();
+fn fill(_: &SideNote, counts: &Counts, min_log_size: u32) -> FinalizedTrace {
+    let log_size = super::super::table_log_size(BITWISE_BYTE_LOG_SIZE, min_log_size);
+    let mut trace = TraceBuilder::<Column>::new(log_size);
+    let num_rows = trace.num_rows();
 
-        for row in 0..num_rows {
-            let mult = side_note
-                .bitwise_and_byte_counts
-                .get(row)
-                .copied()
-                .unwrap_or(0);
-            trace.fill_columns(row, BaseField::from(mult), Column::Multiplicity);
-        }
-
-        trace.finalize_bit_reversed()
+    for row in 0..num_rows {
+        let mult = counts.bitwise_and_byte.get(row).copied().unwrap_or(0);
+        trace.fill_columns(row, BaseField::from(mult), Column::Multiplicity);
     }
+
+    trace.finalize_bit_reversed()
 }

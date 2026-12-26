@@ -63,9 +63,8 @@ pub struct Row<F> {
     /// 28-bit little-endian decomposition of the per-transition ordering delta
     /// `OrderDelta = both_real · (is_same_reg_next·(2·ts_diff + is_write_diff) +
     /// (1−is_same_reg_next)·(reg_diff−1))`.  Each bit is constrained boolean and recomposed; this is
-    /// a SELF-CONTAINED non-negativity range-check (no Range256 lookup — the
-    /// consumer pass runs with an immutable `&SideNote` and cannot bump
-    /// multiplicities).  28 bits covers every timestamp admitted by the
+    /// a SELF-CONTAINED non-negativity range-check (no Range256 lookup, which
+    /// the chip would have to count, `Fill::Counting`).  28 bits covers every timestamp admitted by the
     /// canonical 100M-gas program-proof budget and `reg_diff − 1 < NUM_REGS`.
     /// `2^28 < p/4`, so a field-wrapped negative (≈ p − small) cannot alias a
     /// valid positive in the admitted range.
@@ -174,8 +173,7 @@ impl BuiltInComponent for RegisterMemoryChip {
         );
 
         // OrderDelta = BothRealH · OrderValH, range-checked ≥ 0 via a 28-bit
-        // decomposition (self-contained — no Range256 lookup, the consumer pass
-        // runs with an immutable `&SideNote`; 28 bits < p/4 so a field-wrapped
+        // decomposition (self-contained, no Range256 lookup; 28 bits < p/4 so a field-wrapped
         // negative cannot alias a valid small positive).  Then:
         //   key_same=1 ⇒ (ts, is_write) non-decreasing (2·ts_diff +
         //     is_write_diff ≥ 0), so a write never precedes a read at its ts.

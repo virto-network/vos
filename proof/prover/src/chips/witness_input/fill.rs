@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::{
-    framework::BuiltInProverComponent,
+    counts::Counts,
+    framework::{BuiltInProverComponent, Fill},
     side_note::SideNote,
     trace::builder::{FinalizedTrace, TraceBuilder},
 };
@@ -39,44 +40,42 @@ fn byte_rows(side_note: &SideNote) -> Vec<ByteRow> {
 }
 
 impl BuiltInProverComponent for WitnessInputChip {
-    fn generate_main_trace_min(
-        &self,
-        side_note: &mut SideNote,
-        min_log_size: u32,
-    ) -> FinalizedTrace {
-        let rows = byte_rows(side_note);
-        let log_size = crate::trace::utils::ceil_log2_at_least_lanes(rows.len().max(1))
-            .max(LOG_N_LANES)
-            .max(min_log_size);
-        let mut trace = TraceBuilder::<Column>::new(log_size);
-        for (row, byte) in rows.iter().enumerate() {
-            let last = byte.left == 1;
-            let address = byte.address.to_le_bytes();
-            trace.fill_columns(row, true, Column::IsReal);
-            trace.fill_columns(row, byte.first, Column::IsFirst);
-            trace.fill_columns(row, last, Column::IsLast);
-            trace.fill_columns(row, !last, Column::Cont);
-            trace.fill_columns(row, !byte.first, Column::Follows);
-            trace.fill_columns(row, byte.ts, Column::Ts);
-            trace.fill_columns_bytes(row, &address, Column::Addr);
-            trace.fill_columns(row, byte.value, Column::Value);
-            trace.fill_columns_base_field(row, &[BaseField::from(byte.left)], Column::Left);
-            if !last {
-                // The carries of `address + 1`, byte by byte.
-                let mut carries = [0u8; 3];
-                let mut carry_in = 1u16;
-                for (i, carry) in carries.iter_mut().enumerate() {
-                    let sum = address[i] as u16 + carry_in;
-                    *carry = (sum >> 8) as u8;
-                    carry_in = *carry as u16;
-                }
-                trace.fill_columns_bytes(row, &carries, Column::Carry);
+    const FILL: Fill = Fill::Counting(fill);
+}
+
+fn fill(side_note: &SideNote, counts: &mut Counts, min_log_size: u32) -> FinalizedTrace {
+    let rows = byte_rows(side_note);
+    let log_size = crate::trace::utils::ceil_log2_at_least_lanes(rows.len().max(1))
+        .max(LOG_N_LANES)
+        .max(min_log_size);
+    let mut trace = TraceBuilder::<Column>::new(log_size);
+    for (row, byte) in rows.iter().enumerate() {
+        let last = byte.left == 1;
+        let address = byte.address.to_le_bytes();
+        trace.fill_columns(row, true, Column::IsReal);
+        trace.fill_columns(row, byte.first, Column::IsFirst);
+        trace.fill_columns(row, last, Column::IsLast);
+        trace.fill_columns(row, !last, Column::Cont);
+        trace.fill_columns(row, !byte.first, Column::Follows);
+        trace.fill_columns(row, byte.ts, Column::Ts);
+        trace.fill_columns_bytes(row, &address, Column::Addr);
+        trace.fill_columns(row, byte.value, Column::Value);
+        trace.fill_columns_base_field(row, &[BaseField::from(byte.left)], Column::Left);
+        if !last {
+            // The carries of `address + 1`, byte by byte.
+            let mut carries = [0u8; 3];
+            let mut carry_in = 1u16;
+            for (i, carry) in carries.iter_mut().enumerate() {
+                let sum = address[i] as u16 + carry_in;
+                *carry = (sum >> 8) as u8;
+                carry_in = *carry as u16;
             }
-            side_note.add_range256(byte.value);
-            for byte in address {
-                side_note.add_range256(byte);
-            }
+            trace.fill_columns_bytes(row, &carries, Column::Carry);
         }
-        trace.finalize_bit_reversed()
+        counts.add_range256(byte.value);
+        for byte in address {
+            counts.add_range256(byte);
+        }
     }
+    trace.finalize_bit_reversed()
 }

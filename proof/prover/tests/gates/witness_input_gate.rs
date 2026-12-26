@@ -16,7 +16,6 @@ use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::cpu::Column as Cpu;
 use vos_pvm_prover::chips::witness_input::Column as Witness;
 use vos_pvm_prover::chips::{CpuChip, WitnessInputChip};
-use vos_pvm_prover::harness::MachineProverComponent;
 use vos_pvm_prover::kernel::trace_kernel;
 use vos_pvm_prover::trace::component::ComponentTrace;
 
@@ -67,9 +66,9 @@ fn witness_row(trace: &ComponentTrace) -> usize {
 /// Forge the CPU's witness-input row with `edit`; its constraints refuse
 /// it.
 fn forge_cpu(test_name: &str, edit: impl FnOnce(&mut ComponentTrace, usize)) {
-    let mut side_note = side_note();
+    let side_note = side_note();
     let chip = CpuChip;
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&chip, &side_note);
     assert_chip(&chip, &trace);
     if !in_child!(test_name) {
         return;
@@ -81,9 +80,9 @@ fn forge_cpu(test_name: &str, edit: impl FnOnce(&mut ComponentTrace, usize)) {
 
 /// Forge WitnessInputChip's trace with `edit`; its constraints refuse it.
 fn forge_bytes(test_name: &str, edit: impl FnOnce(&mut ComponentTrace)) {
-    let mut side_note = side_note();
+    let side_note = side_note();
     let chip = WitnessInputChip;
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&chip, &side_note);
     assert_chip(&chip, &trace);
     if !in_child!(test_name) {
         return;
@@ -193,10 +192,7 @@ fn forge_chain(test_name: &str, edit: impl Fn(&mut ComponentTrace)) {
     let mut side_note = side_note();
     vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
     side_note.ingest_memory_pages();
-    let mut traces: Vec<ComponentTrace> = components
-        .iter()
-        .map(|component| component.generate_component_trace(&mut side_note))
-        .collect();
+    let mut traces = traced_all(components, &side_note);
     assert!(accepts(components, &traces), "the honest trace");
     let witness = &mut traces[vos_pvm_prover::chip_idx::WITNESS_INPUT];
     assert_eq!(
@@ -274,9 +270,9 @@ fn add_in_place() -> SideNote {
 fn a_read_cannot_follow_its_step_s_write() {
     use vos_pvm_prover::chips::RegisterMemoryChip;
     use vos_pvm_prover::chips::register_memory::Column as Ledger;
-    let mut side_note = add_in_place();
+    let side_note = add_in_place();
     let chip = RegisterMemoryChip;
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&chip, &side_note);
     assert_chip(&chip, &trace);
     if !in_child!("a_read_cannot_follow_its_step_s_write") {
         return;

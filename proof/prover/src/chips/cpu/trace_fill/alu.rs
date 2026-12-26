@@ -178,8 +178,8 @@ pub(super) fn mul(s: Step, ops: &Operands) -> MulWitness {
 /// The bitwise operation's BitwiseChip row and AND lookups.
 pub(super) fn bitwise(out: &mut Sinks, s: Step, ops: &Operands) {
     let Sinks {
-        side_note,
         bitwise_and_bytes,
+        counts,
         ..
     } = out;
     let Step { flags, .. } = s;
@@ -205,31 +205,29 @@ pub(super) fn bitwise(out: &mut Sinks, s: Step, ops: &Operands) {
             val_d_hi_nib[i] = val_d_bytes[i] >> 4;
             and_result_hi_nib[i] = and_result[i] >> 4;
         }
-        side_note
-            .bitwise_entries
-            .push(crate::side_note::BitwiseEntry {
-                val_b,
-                val_d,
-                result,
-                and_result,
-                val_b_hi_nib,
-                val_d_hi_nib,
-                and_result_hi_nib,
-                is_and: flags.is_and,
-                is_or: flags.is_or,
-                is_xor: flags.is_xor,
-                is_and_inv: flags.is_and_inv,
-                is_or_inv: flags.is_or_inv,
-                is_xnor: flags.is_xnor,
-            });
+        counts.bitwise_entries.push(crate::counts::BitwiseEntry {
+            val_b,
+            val_d,
+            result,
+            and_result,
+            val_b_hi_nib,
+            val_d_hi_nib,
+            and_result_hi_nib,
+            is_and: flags.is_and,
+            is_or: flags.is_or,
+            is_xor: flags.is_xor,
+            is_and_inv: flags.is_and_inv,
+            is_or_inv: flags.is_or_inv,
+            is_xnor: flags.is_xnor,
+        });
     }
 }
 
 /// MulChip's row for a multiplication.
 pub(super) fn mul_entry(out: &mut Sinks, s: Step, ops: &Operands, mul: &MulWitness, cmp: &Compare) {
     let Sinks {
-        side_note,
         range_bytes,
+        counts,
         ..
     } = out;
     let Step { flags, .. } = s;
@@ -260,7 +258,7 @@ pub(super) fn mul_entry(out: &mut Sinks, s: Step, ops: &Operands, mul: &MulWitne
         let mul_high_u64 = u64::from_le_bytes(mul_high);
         let unsigned_product_low_u64 = u64::from_le_bytes(unsigned_product_low_bytes);
         let unsigned_product_hi_u64 = u64::from_le_bytes(unsigned_product_hi_bytes);
-        let entry = crate::side_note::MulEntry {
+        let entry = crate::counts::MulEntry {
             val_b,
             val_d,
             result,
@@ -287,6 +285,6 @@ pub(super) fn mul_entry(out: &mut Sinks, s: Step, ops: &Operands, mul: &MulWitne
             is_32bit: flags.is_32bit,
         };
         range_bytes.extend(crate::chips::mul::range_checked_bytes(&entry));
-        side_note.mul_entries.push(entry);
+        counts.mul_entries.push(entry);
     }
 }

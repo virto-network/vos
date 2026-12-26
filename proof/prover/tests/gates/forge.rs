@@ -4,7 +4,8 @@
 use stwo::core::fields::m31::BaseField;
 #[cfg(feature = "debug-internals")]
 use {
-    stwo::core::channel::Blake2sM31Channel, vos_pvm_prover::framework_access::AllLookupElements,
+    stwo::core::channel::Blake2sM31Channel, vos_pvm_prover::SideNote,
+    vos_pvm_prover::counts::Counts, vos_pvm_prover::framework_access::AllLookupElements,
     vos_pvm_prover::harness::MachineProverComponent,
     vos_pvm_prover::trace::component::ComponentTrace,
 };
@@ -43,6 +44,24 @@ pub fn in_child(module: &str, test: &str) -> bool {
         "SOUNDNESS GAP: the forgery of {name} was accepted"
     );
     false
+}
+
+/// `chip`'s trace of the run `side_note` holds, its table's counts and its
+/// records those of no other chip: a table's multiplicities are zero.
+#[cfg(feature = "debug-internals")]
+pub fn traced<C: MachineProverComponent>(chip: &C, side_note: &SideNote) -> ComponentTrace {
+    chip.trace(side_note, &mut Counts::of(side_note))
+}
+
+/// Every one of `chips`' traces of the run, in their order.
+#[cfg(feature = "debug-internals")]
+pub fn traced_all(
+    chips: &[&dyn MachineProverComponent],
+    side_note: &SideNote,
+) -> Vec<ComponentTrace> {
+    let mut counts = Counts::of(side_note);
+    let traces = chips.iter().map(|chip| chip.trace(side_note, &mut counts));
+    traces.collect()
 }
 
 /// `chip`'s constraints over `trace`: a panic on a violation. What it looks

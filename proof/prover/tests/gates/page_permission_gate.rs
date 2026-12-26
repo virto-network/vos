@@ -17,7 +17,6 @@ use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::MemoryPageChip;
 use vos_pvm_prover::chips::memory_page::Column as Page;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::harness::MachineProverComponent;
 use vos_pvm_prover::memory_layout::{MemoryLayout, PageRange};
 use vos_pvm_prover::trace::component::ComponentTrace;
 
@@ -123,8 +122,7 @@ fn a_store_to_a_read_only_page_is_refused() {
         let mut side_note = writable_run(layout);
         vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
         side_note.ingest_memory_pages();
-        MemoryPageChip
-            .generate_component_trace(&mut side_note)
+        traced(&MemoryPageChip, &side_note)
             .preprocessed_trace
             .iter()
             .map(|column| column.as_slice().to_vec())
@@ -186,7 +184,7 @@ fn a_page_lies_in_the_region_it_claims() {
     let mut side_note = writable_run(layout(true));
     vos_pvm_prover::prepare_side_note_for_verification(&mut side_note);
     side_note.ingest_memory_pages();
-    let mut trace = MemoryPageChip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&MemoryPageChip, &side_note);
     assert_chip(&MemoryPageChip, &trace);
     if !in_child!("a_page_lies_in_the_region_it_claims") {
         return;

@@ -28,6 +28,7 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm_prover::chips::cpu::Column as Cpu;
 use vos_pvm_prover::chips::divrem::{self, Column as Div};
 use vos_pvm_prover::chips::mul::{self, Column as Mul};
+use vos_pvm_prover::counts::Counts;
 use vos_pvm_prover::framework_access::AllLookupElements;
 use vos_pvm_prover::harness::{MachineComponent, MachineProverComponent};
 use vos_pvm_prover::pcs::ChannelRef;
@@ -36,38 +37,20 @@ use vos_pvm_prover::{AirColumn, SideNote};
 
 // ── A chip whose trace the adversary rewrites ────────────────────────────
 
-type ProducerPatch = Box<dyn Fn(&mut ComponentTrace, &mut SideNote) + Send + Sync>;
-type ConsumerPatch = Box<dyn Fn(&mut ComponentTrace, &SideNote) + Send + Sync>;
+type CountingPatch = Box<dyn Fn(&mut ComponentTrace, &mut Counts) + Send + Sync>;
+type ReadingPatch = Box<dyn Fn(&mut ComponentTrace) + Send + Sync>;
 
 enum Patch {
-    /// For a chip that writes the side note (the CpuChip): may rewrite the
-    /// entries and lookup multiplicities the chips after it read.
-    Producer(ProducerPatch),
-    Consumer(ConsumerPatch),
+    /// For a chip that counts what it looks up (the CpuChip): may rewrite
+    /// the entries and the counts the chips after it read.
+    Counting(CountingPatch),
+    Reading(ReadingPatch),
 }
 
 /// `inner`, with its main trace rewritten by `patch` after generation.
 struct Forged {
     inner: &'static dyn MachineProverComponent,
     patch: Patch,
-}
-
-impl Forged {
-    fn apply(&self, mut trace: ComponentTrace, side_note: &mut SideNote) -> ComponentTrace {
-        match &self.patch {
-            Patch::Producer(patch) => patch(&mut trace, side_note),
-            Patch::Consumer(patch) => patch(&mut trace, side_note),
-        }
-        trace
-    }
-
-    fn apply_immut(&self, mut trace: ComponentTrace, side_note: &SideNote) -> ComponentTrace {
-        match &self.patch {
-            Patch::Producer(_) => panic!("a producer's trace is generated with the side note"),
-            Patch::Consumer(patch) => patch(&mut trace, side_note),
-        }
-        trace
-    }
 }
 
 impl MachineComponent for Forged {
@@ -103,28 +86,31 @@ impl MachineProverComponent for Forged {
     fn generate_preprocessed_trace(&self, log_size: u32, side_note: &SideNote) -> Evaluations {
         self.inner.generate_preprocessed_trace(log_size, side_note)
     }
-    fn is_producer(&self) -> bool {
-        self.inner.is_producer()
-    }
-    fn generate_component_trace_min(
-        &self,
-        side_note: &mut SideNote,
-        min_log_size: u32,
-    ) -> ComponentTrace {
-        let trace = self
-            .inner
-            .generate_component_trace_min(side_note, min_log_size);
-        self.apply(trace, side_note)
-    }
-    fn generate_component_trace_immut_min(
+    fn counting_trace(
         &self,
         side_note: &SideNote,
+        counts: &mut Counts,
         min_log_size: u32,
-    ) -> ComponentTrace {
-        let trace = self
-            .inner
-            .generate_component_trace_immut_min(side_note, min_log_size);
-        self.apply_immut(trace, side_note)
+    ) -> Option<ComponentTrace> {
+        let mut trace = self.inner.counting_trace(side_note, counts, min_log_size)?;
+        match &self.patch {
+            Patch::Counting(patch) => patch(&mut trace, counts),
+            Patch::Reading(_) => panic!("the chip counts"),
+        }
+        Some(trace)
+    }
+    fn reading_trace(
+        &self,
+        side_note: &SideNote,
+        counts: &Counts,
+        min_log_size: u32,
+    ) -> Option<ComponentTrace> {
+        let mut trace = self.inner.reading_trace(side_note, counts, min_log_size)?;
+        match &self.patch {
+            Patch::Reading(patch) => patch(&mut trace),
+            Patch::Counting(_) => panic!("the chip counts nothing"),
+        }
+        Some(trace)
     }
     fn generate_interaction_trace(
         &self,
@@ -285,7 +271,7 @@ fn inv256() -> BaseField {
 /// Rewrite the first CpuChip row's quotient and remainder, with every
 /// column derived from them: the remainder's zero test, and the sign pins
 /// with their nibble lookups' multiplicities.
-fn forge_cpu_quotient(trace: &mut ComponentTrace, side_note: &mut SideNote, q: u64, r: u64) {
+fn forge_cpu_quotient(trace: &mut ComponentTrace, counts: &mut Counts, q: u64, r: u64) {
     let is_32bit = get(trace, Cpu::Is32Bit, 0).0 == 1;
     let src = if is_32bit { 3 } else { 7 };
     let (q, r) = (q.to_le_bytes(), r.to_le_bytes());
@@ -294,7 +280,7 @@ fn forge_cpu_quotient(trace: &mut ComponentTrace, side_note: &mut SideNote, q: u
     for (old, new) in [(old_q[src] as u8, q[src]), (old_r[src] as u8, r[src])] {
         for (hi_lo, delta) in [(old, -1i64), (new, 1)] {
             for key in [(hi_lo >> 4, 8u8), (hi_lo & 0xF, 0xF)] {
-                let count = side_note.bitwise_and_counts.entry(key).or_insert(0);
+                let count = counts.bitwise_and.entry(key).or_insert(0);
                 *count = (*count as i64 + delta) as u32;
             }
         }
@@ -353,12 +339,12 @@ fn compare_chain(x: [u8; 8], y: [u8; 8]) -> ([u8; 8], [u8; 8]) {
 /// magnitude, the Range256 multiplicities moved with the values the chip
 /// emits, so every byte-valued emission balances.
 fn rewitness_entry(
-    side_note: &mut SideNote,
+    counts: &mut Counts,
     (q, r): (u64, u64),
     high: Option<[u8; 8]>,
     abs_r: Option<[u8; 8]>,
 ) {
-    let e = &side_note.divrem_entries[0];
+    let e = &counts.divrem_entries[0];
     let before: Vec<u8> = divrem::range_checked_bytes(e).collect();
     let mut e = divrem::witness(
         e.val_b,
@@ -378,26 +364,26 @@ fn rewitness_entry(
         (e.abs_cmp_diff, e.abs_cmp_carry) = compare_chain(e.abs_d, e.abs_r);
     }
     for b in before {
-        side_note.range256_counts[b as usize] -= 1;
+        counts.range256[b as usize] -= 1;
     }
     for b in divrem::range_checked_bytes(&e) {
-        side_note.range256_counts[b as usize] += 1;
+        counts.range256[b as usize] += 1;
     }
-    side_note.divrem_entries[0] = e;
+    counts.divrem_entries[0] = e;
 }
 
 /// The MulChip entry's low product taken from the forged result, with the
 /// Range256 multiplicities moved to match.
-fn forge_mul_entry(_: &mut ComponentTrace, side_note: &mut SideNote) {
-    let e = &mut side_note.mul_entries[0];
+fn forge_mul_entry(_: &mut ComponentTrace, counts: &mut Counts) {
+    let e = &mut counts.mul_entries[0];
     let before: Vec<u8> = mul::range_checked_bytes(e).collect();
     e.unsigned_product_low = e.result;
     let after: Vec<u8> = mul::range_checked_bytes(e).collect();
     for b in before {
-        side_note.range256_counts[b as usize] -= 1;
+        counts.range256[b as usize] -= 1;
     }
     for b in after {
-        side_note.range256_counts[b as usize] += 1;
+        counts.range256[b as usize] += 1;
     }
 }
 
@@ -453,19 +439,19 @@ fn solve_abs_r_in_m31(trace: &mut ComponentTrace) {
     }
 }
 
-fn producer(patch: impl Fn(&mut ComponentTrace, &mut SideNote) + Send + Sync + 'static) -> Patch {
-    Patch::Producer(Box::new(patch))
+fn counting(patch: impl Fn(&mut ComponentTrace, &mut Counts) + Send + Sync + 'static) -> Patch {
+    Patch::Counting(Box::new(patch))
 }
 
-fn consumer(patch: impl Fn(&mut ComponentTrace, &SideNote) + Send + Sync + 'static) -> Patch {
-    Patch::Consumer(Box::new(patch))
+fn reading(patch: impl Fn(&mut ComponentTrace) + Send + Sync + 'static) -> Patch {
+    Patch::Reading(Box::new(patch))
 }
 
 // ── MulChip ──────────────────────────────────────────────────────────────
 
 /// Take the forged result as the low product and solve the 64-bit
 /// schoolbook carries in M31.
-fn forge_mul_low_product(trace: &mut ComponentTrace, _: &SideNote) {
+fn forge_mul_low_product(trace: &mut ComponentTrace) {
     let result = bytes(trace, Mul::Result, 8);
     let high = bytes(trace, Mul::MulHigh, 8);
     let psum: Vec<BaseField> = (0..16).map(|k| get(trace, Mul::PartialSum64, k)).collect();
@@ -490,8 +476,8 @@ fn mul64_carries_solved_in_m31_refused() {
         &code,
         &bitmask,
         vec![
-            (CPU, producer(forge_mul_entry)),
-            (MUL, consumer(forge_mul_low_product)),
+            (CPU, counting(forge_mul_entry)),
+            (MUL, reading(forge_mul_low_product)),
         ],
     ));
 }
@@ -505,8 +491,8 @@ fn shlo_l64_carries_solved_in_m31_refused() {
         &code,
         &bitmask,
         vec![
-            (CPU, producer(forge_mul_entry)),
-            (MUL, consumer(forge_mul_low_product)),
+            (CPU, counting(forge_mul_entry)),
+            (MUL, reading(forge_mul_low_product)),
         ],
     ));
 }
@@ -525,12 +511,12 @@ fn divu64_carries_solved_in_m31_refused() {
         vec![
             (
                 CPU,
-                producer(|trace, side_note| {
-                    forge_cpu_quotient(trace, side_note, 13, 2);
-                    rewitness_entry(side_note, (13, 2), Some([0; 8]), None);
+                counting(|trace, counts| {
+                    forge_cpu_quotient(trace, counts, 13, 2);
+                    rewitness_entry(counts, (13, 2), Some([0; 8]), None);
                 }),
             ),
-            (DIVREM, consumer(|trace, _| solve_schoolbook_in_m31(trace))),
+            (DIVREM, reading(solve_schoolbook_in_m31)),
         ],
     ));
 }
@@ -548,9 +534,9 @@ fn divu64_quotient_top_bits_refused() {
         &bitmask,
         vec![(
             CPU,
-            producer(move |trace, side_note| {
-                forge_cpu_quotient(trace, side_note, forged, 0);
-                rewitness_entry(side_note, (forged, 0), None, None);
+            counting(move |trace, counts| {
+                forge_cpu_quotient(trace, counts, forged, 0);
+                rewitness_entry(counts, (forged, 0), None, None);
             }),
         )],
     ));
@@ -571,10 +557,10 @@ fn shlo_r64_amount_claimed_zero_refused() {
         &bitmask,
         vec![(
             CPU,
-            producer(|trace, side_note| {
+            counting(|trace, counts| {
                 set(trace, Cpu::ShiftZero, 0, f(1));
                 set(trace, Cpu::ShiftComplInv, 0, f(0));
-                side_note.mul_entries[0].shift_zero = true;
+                counts.mul_entries[0].shift_zero = true;
             }),
         )],
     ));
@@ -593,9 +579,9 @@ fn shar_r64_sign_dropped_refused() {
         &bitmask,
         vec![(
             CPU,
-            producer(move |trace, side_note| {
-                forge_cpu_quotient(trace, side_note, logical, 0);
-                rewitness_entry(side_note, (logical, 0), None, None);
+            counting(move |trace, counts| {
+                forge_cpu_quotient(trace, counts, logical, 0);
+                rewitness_entry(counts, (logical, 0), None, None);
             }),
         )],
     ));
@@ -615,12 +601,12 @@ fn rems64_magnitude_carries_solved_in_m31_refused() {
         vec![
             (
                 CPU,
-                producer(move |trace, side_note| {
-                    forge_cpu_quotient(trace, side_note, q, r);
-                    rewitness_entry(side_note, (q, r), None, Some([0; 8]));
+                counting(move |trace, counts| {
+                    forge_cpu_quotient(trace, counts, q, r);
+                    rewitness_entry(counts, (q, r), None, Some([0; 8]));
                 }),
             ),
-            (DIVREM, consumer(|trace, _| solve_abs_r_in_m31(trace))),
+            (DIVREM, reading(solve_abs_r_in_m31)),
         ],
     ));
 }
@@ -639,15 +625,12 @@ fn divs64_correction_carries_solved_in_m31_refused() {
         vec![
             (
                 CPU,
-                producer(move |trace, side_note| {
-                    forge_cpu_quotient(trace, side_note, q, r);
-                    rewitness_entry(side_note, (q, r), None, None);
+                counting(move |trace, counts| {
+                    forge_cpu_quotient(trace, counts, q, r);
+                    rewitness_entry(counts, (q, r), None, None);
                 }),
             ),
-            (
-                DIVREM,
-                consumer(|trace, _| solve_signed_chain_in_m31(trace)),
-            ),
+            (DIVREM, reading(solve_signed_chain_in_m31)),
         ],
     ));
 }
@@ -666,9 +649,9 @@ fn divs32_negative_divisor_magnitude_refused() {
         &bitmask,
         vec![(
             CPU,
-            producer(move |trace, side_note| {
-                forge_cpu_quotient(trace, side_note, q, r);
-                rewitness_entry(side_note, (q, r), None, None);
+            counting(move |trace, counts| {
+                forge_cpu_quotient(trace, counts, q, r);
+                rewitness_entry(counts, (q, r), None, None);
             }),
         )],
     ));
@@ -685,9 +668,9 @@ fn divu64_remainder_not_below_divisor_refused() {
         &bitmask,
         vec![(
             CPU,
-            producer(|trace, side_note| {
-                forge_cpu_quotient(trace, side_note, 13, 9);
-                rewitness_entry(side_note, (13, 9), None, None);
+            counting(|trace, counts| {
+                forge_cpu_quotient(trace, counts, 13, 9);
+                rewitness_entry(counts, (13, 9), None, None);
             }),
         )],
     ));
@@ -711,9 +694,9 @@ fn divs32_remainder_high_word_zeroed_refused() {
         &bitmask,
         vec![(
             CPU,
-            producer(move |trace, side_note| {
-                forge_cpu_quotient(trace, side_note, q, r);
-                rewitness_entry(side_note, (q, r), None, None);
+            counting(move |trace, counts| {
+                forge_cpu_quotient(trace, counts, q, r);
+                rewitness_entry(counts, (q, r), None, None);
             }),
         )],
     ));
@@ -734,9 +717,9 @@ fn shar_r32_sign_dropped_refused() {
         &bitmask,
         vec![(
             CPU,
-            producer(move |trace, side_note| {
-                forge_cpu_quotient(trace, side_note, logical, 0);
-                rewitness_entry(side_note, (logical, 0), None, None);
+            counting(move |trace, counts| {
+                forge_cpu_quotient(trace, counts, logical, 0);
+                rewitness_entry(counts, (logical, 0), None, None);
             }),
         )],
     ));
@@ -757,20 +740,20 @@ fn shar_r64_flag_cleared_refused() {
         &bitmask,
         vec![(
             CPU,
-            producer(move |trace, side_note| {
+            counting(move |trace, counts| {
                 assert_eq!(get(trace, Cpu::IsSharR, 0), f(1));
                 set(trace, Cpu::IsSharR, 0, f(0));
-                forge_cpu_quotient(trace, side_note, logical, 0);
-                let e = &side_note.divrem_entries[0];
+                forge_cpu_quotient(trace, counts, logical, 0);
+                let e = &counts.divrem_entries[0];
                 let before: Vec<u8> = divrem::range_checked_bytes(e).collect();
                 let e = divrem::witness(e.val_b, e.val_d, logical, 0, false, false, false, false);
                 for b in before {
-                    side_note.range256_counts[b as usize] -= 1;
+                    counts.range256[b as usize] -= 1;
                 }
                 for b in divrem::range_checked_bytes(&e) {
-                    side_note.range256_counts[b as usize] += 1;
+                    counts.range256[b as usize] += 1;
                 }
-                side_note.divrem_entries[0] = e;
+                counts.divrem_entries[0] = e;
             }),
         )],
     ));
@@ -791,20 +774,20 @@ fn shar_r64_flag_moved_to_shlo_r_refused() {
         &bitmask,
         vec![(
             CPU,
-            producer(move |trace, side_note| {
+            counting(move |trace, counts| {
                 set(trace, Cpu::IsSharR, 0, f(0));
                 set(trace, Cpu::IsShloR, 0, f(1));
-                forge_cpu_quotient(trace, side_note, logical, 0);
-                let e = &side_note.divrem_entries[0];
+                forge_cpu_quotient(trace, counts, logical, 0);
+                let e = &counts.divrem_entries[0];
                 let before: Vec<u8> = divrem::range_checked_bytes(e).collect();
                 let e = divrem::witness(e.val_b, e.val_d, logical, 0, false, false, false, false);
                 for b in before {
-                    side_note.range256_counts[b as usize] -= 1;
+                    counts.range256[b as usize] -= 1;
                 }
                 for b in divrem::range_checked_bytes(&e) {
-                    side_note.range256_counts[b as usize] += 1;
+                    counts.range256[b as usize] += 1;
                 }
-                side_note.divrem_entries[0] = e;
+                counts.divrem_entries[0] = e;
             }),
         )],
     ));
@@ -824,9 +807,9 @@ fn remu32_quotient_high_word_is_its_sign_extension() {
         &bitmask,
         vec![(
             CPU,
-            producer(move |trace, side_note| {
-                forge_cpu_quotient(trace, side_note, q, 5);
-                rewitness_entry(side_note, (q, 5), None, None);
+            counting(move |trace, counts| {
+                forge_cpu_quotient(trace, counts, q, 5);
+                rewitness_entry(counts, (q, 5), None, None);
             }),
         )],
     ));
@@ -846,9 +829,9 @@ fn divu32_remainder_high_word_is_its_sign_extension() {
         &bitmask,
         vec![(
             CPU,
-            producer(move |trace, side_note| {
-                forge_cpu_quotient(trace, side_note, q, r);
-                rewitness_entry(side_note, (q, r), None, None);
+            counting(move |trace, counts| {
+                forge_cpu_quotient(trace, counts, q, r);
+                rewitness_entry(counts, (q, r), None, None);
             }),
         )],
     ));
@@ -874,9 +857,9 @@ fn divu64_quotient_low_bits_refused() {
         &bitmask,
         vec![(
             CPU,
-            producer(|trace, side_note| {
-                forge_cpu_quotient(trace, side_note, 2, 0);
-                rewitness_entry(side_note, (2, 0), None, None);
+            counting(|trace, counts| {
+                forge_cpu_quotient(trace, counts, 2, 0);
+                rewitness_entry(counts, (2, 0), None, None);
             }),
         )],
     ));
@@ -895,9 +878,9 @@ fn divs32_honest_remainder_through_the_harness_proves() {
         &bitmask,
         vec![(
             CPU,
-            producer(move |trace, side_note| {
-                forge_cpu_quotient(trace, side_note, q, r);
-                rewitness_entry(side_note, (q, r), None, None);
+            counting(move |trace, counts| {
+                forge_cpu_quotient(trace, counts, q, r);
+                rewitness_entry(counts, (q, r), None, None);
             }),
         )],
     )
@@ -917,7 +900,7 @@ fn honest_execution_through_the_harness_proves() {
         steps,
         &code,
         &bitmask,
-        vec![(CPU, producer(|_, _| {})), (DIVREM, consumer(|_, _| {}))],
+        vec![(CPU, counting(|_, _| {})), (DIVREM, reading(|_| {}))],
     )
     .expect("an honest execution proves through the harness");
 }

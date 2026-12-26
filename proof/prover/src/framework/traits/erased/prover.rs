@@ -4,7 +4,8 @@
 use super::*;
 use stwo::prover::{ComponentProver, backend::simd::SimdBackend};
 
-use crate::framework::traits::builtin::BuiltInProverComponent;
+use crate::counts::Counts;
+use crate::framework::traits::builtin::{BuiltInProverComponent, Fill};
 use crate::lookups::fractions::{ReadColumns, interaction_trace};
 use crate::side_note::SideNote;
 use crate::trace::{
@@ -18,40 +19,30 @@ pub trait MachineProverComponent: MachineComponent {
     /// The chip's preprocessed columns at `2^log_size` rows.
     fn generate_preprocessed_trace(&self, log_size: u32, side_note: &SideNote) -> Evaluations;
 
-    /// Whether the chip writes the side note as it fills its trace
-    /// ([`BuiltInProverComponent::IS_PRODUCER`]).
-    fn is_producer(&self) -> bool;
-
-    /// The chip's traces, of `2^min_log_size` rows at least
-    /// ([`BuiltInProverComponent::generate_main_trace_min`]): the
-    /// preprocessed one is made at the main one's height, forced or not.
-    fn generate_component_trace_min(
-        &self,
-        side_note: &mut SideNote,
-        min_log_size: u32,
-    ) -> ComponentTrace;
-
-    /// [`generate_component_trace_min`] of a chip that writes nothing to the
-    /// side note, so that many fill at once; a producer's panics.
-    ///
-    /// [`generate_component_trace_min`]: Self::generate_component_trace_min
-    fn generate_component_trace_immut_min(
+    /// The chip's traces, of `2^min_log_size` rows at least, what it looks
+    /// up added to `counts`: its preprocessed one is made at its main one's
+    /// height. `None` for a chip that counts nothing ([`Fill::Reading`]).
+    fn counting_trace(
         &self,
         side_note: &SideNote,
+        counts: &mut Counts,
         min_log_size: u32,
-    ) -> ComponentTrace;
+    ) -> Option<ComponentTrace>;
 
-    /// The chip's traces at their natural height.
-    fn generate_component_trace(&self, side_note: &mut SideNote) -> ComponentTrace {
-        self.generate_component_trace_min(side_note, 0)
-    }
+    /// The traces of a chip that counts nothing, once the others have;
+    /// `None` for one that counts ([`Fill::Counting`]).
+    fn reading_trace(
+        &self,
+        side_note: &SideNote,
+        counts: &Counts,
+        min_log_size: u32,
+    ) -> Option<ComponentTrace>;
 
-    /// [`generate_component_trace`] of a chip that writes nothing to the
-    /// side note.
-    ///
-    /// [`generate_component_trace`]: Self::generate_component_trace
-    fn generate_component_trace_immut(&self, side_note: &SideNote) -> ComponentTrace {
-        self.generate_component_trace_immut_min(side_note, 0)
+    /// The chip's traces at their natural height, whichever it is.
+    fn trace(&self, side_note: &SideNote, counts: &mut Counts) -> ComponentTrace {
+        let counting = self.counting_trace(side_note, counts, 0);
+        let trace = counting.or_else(|| self.reading_trace(side_note, counts, 0));
+        trace.expect("a chip counts, or reads")
     }
 
     /// The columns of the fractions the chip's constraints add over
@@ -111,26 +102,30 @@ where
         evaluations(log_size, trace.cols)
     }
 
-    fn is_producer(&self) -> bool {
-        C::IS_PRODUCER
-    }
-
-    fn generate_component_trace_min(
-        &self,
-        side_note: &mut SideNote,
-        min_log_size: u32,
-    ) -> ComponentTrace {
-        let main = self.generate_main_trace_min(side_note, min_log_size);
-        component_trace(self, main, side_note)
-    }
-
-    fn generate_component_trace_immut_min(
+    fn counting_trace(
         &self,
         side_note: &SideNote,
+        counts: &mut Counts,
         min_log_size: u32,
-    ) -> ComponentTrace {
-        let main = self.generate_main_trace_immut_min(side_note, min_log_size);
-        component_trace(self, main, side_note)
+    ) -> Option<ComponentTrace> {
+        let Fill::Counting(fill) = C::FILL else {
+            return None;
+        };
+        let main = fill(side_note, counts, min_log_size);
+        Some(component_trace(self, main, side_note))
+    }
+
+    fn reading_trace(
+        &self,
+        side_note: &SideNote,
+        counts: &Counts,
+        min_log_size: u32,
+    ) -> Option<ComponentTrace> {
+        let Fill::Reading(fill) = C::FILL else {
+            return None;
+        };
+        let main = fill(side_note, counts, min_log_size);
+        Some(component_trace(self, main, side_note))
     }
 
     fn generate_interaction_trace(

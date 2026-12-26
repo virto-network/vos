@@ -48,9 +48,7 @@ pub(super) fn branch(out: &mut Sinks, s: Step, cmp: &Compare) -> bool {
 
 /// The dynamic jumps: their halt flags, addresses and jump-table counts.
 pub(super) fn jumps(out: &mut Sinks, s: Step, ops: &Operands) {
-    let Sinks {
-        trace, side_note, ..
-    } = out;
+    let Sinks { trace, counts, .. } = out;
     let Step { row, step, flags } = s;
     let Operands { val_b, val_d, .. } = *ops;
     trace.fill_columns(row, flags.is_jump_ind, Column::IsJumpInd);
@@ -70,8 +68,7 @@ pub(super) fn jumps(out: &mut Sinks, s: Step, ops: &Operands) {
     // Per-byte add-with-carry chain for JumpIndAddr =
     // (val_b + step.imm) mod 2^32.  The constraint is gated by
     // IsJumpInd, so on non-JumpInd rows the columns are left at
-    // zero (default fill).  The runtime addr feeds JumpTableChip's
-    // multiplicity counter via side_note.jump_table_counts.
+    // zero (default fill).
     if flags.is_jump_ind {
         let val_b_lo = (val_b as u32).to_le_bytes();
         let imm_lo = (step.imm as u32).to_le_bytes();
@@ -87,15 +84,8 @@ pub(super) fn jumps(out: &mut Sinks, s: Step, ops: &Operands) {
         trace.fill_columns_bytes(row, &addr_bytes, Column::JumpIndAddr);
         trace.fill_columns_bytes(row, &carry_bytes, Column::JumpIndCarry);
 
-        // Count this dispatch in side_note.jump_table_counts so
-        // JumpTableChip's producer multiplicity matches.  Index =
-        // addr/2 - 1 (mirrors the runtime djump indexing).
-        let addr = u32::from_le_bytes(addr_bytes);
-        if !is_halt_jump_ind && addr >= 2 && addr.is_multiple_of(2) {
-            let idx = (addr / 2 - 1) as usize;
-            if let Some(counts) = side_note.jump_table_counts.get_mut(idx) {
-                *counts += 1;
-            }
+        if !is_halt_jump_ind {
+            counts.add_dispatch(u32::from_le_bytes(addr_bytes));
         }
     }
     // LoadImmJumpInd carry chain for
@@ -115,12 +105,8 @@ pub(super) fn jumps(out: &mut Sinks, s: Step, ops: &Operands) {
         trace.fill_columns_bytes(row, &addr_bytes, Column::LoadImmJumpIndAddr);
         trace.fill_columns_bytes(row, &carry_bytes, Column::LoadImmJumpIndCarry);
 
-        let addr = u32::from_le_bytes(addr_bytes);
-        if !is_halt_load_imm_jump_ind && addr >= 2 && addr.is_multiple_of(2) {
-            let idx = (addr / 2 - 1) as usize;
-            if let Some(counts) = side_note.jump_table_counts.get_mut(idx) {
-                *counts += 1;
-            }
+        if !is_halt_load_imm_jump_ind {
+            counts.add_dispatch(u32::from_le_bytes(addr_bytes));
         }
     }
 }

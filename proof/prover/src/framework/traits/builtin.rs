@@ -97,4 +97,4 @@ pub trait BuiltInComponent {
 #[cfg(feature = "prover")]
 mod prover;
 #[cfg(feature = "prover")]
-pub use prover::BuiltInProverComponent;
+pub use prover::{BuiltInProverComponent, Fill};

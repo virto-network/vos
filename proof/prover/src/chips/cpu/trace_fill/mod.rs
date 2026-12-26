@@ -6,16 +6,15 @@
 //! one-to-one — if you add a column there, the fill for it lives
 //! here.
 //!
-//! Lookup multiplicities (`SideNote::range256_counts`,
-//! `bitwise_and_counts`, `power_of_two_counts`, `popcount_counts`,
-//! `bitcount_counts`, `program_memory_counts`, `jump_table_counts`)
-//! are charged here as a side-effect of writing the consumer rows;
-//! the producer chips read them in `generate_main_trace`.
+//! What a row looks up is counted as the row is written ([`Counts`]),
+//! and the arithmetic it leaves to another chip recorded there; the
+//! chips that answer fill their traces from it.
 
 use stwo::core::fields::m31::BaseField;
 
 use crate::core::ecall::{ECALL_BLAKE2B_COMPRESS, ECALL_WITNESS_INPUT};
 use crate::core::step::{PvmStep, WORD_SIZE};
+use crate::counts::Counts;
 use crate::side_note::SideNote;
 use crate::trace::builder::{FinalizedTrace, TraceBuilder};
 
@@ -41,11 +40,12 @@ use host_call::HostCall;
 use operands::Operands;
 use shift::Shift;
 
-/// What a row's fill writes: the trace, the side note's records and
-/// counts, and the lookups counted once the rows are filled.
+/// The run a row's fill reads, and what it writes: the trace, the counts
+/// and records, and the lookups counted once the rows are filled.
 struct Sinks<'a> {
     trace: &'a mut TraceBuilder<Column>,
-    side_note: &'a mut SideNote,
+    side_note: &'a SideNote,
+    counts: &'a mut Counts,
     range_bytes: &'a mut Vec<u8>,
     bitwise_and_bytes: &'a mut Vec<(u8, u8)>,
 }
@@ -71,7 +71,7 @@ fn fill_ts_carry(trace: &mut TraceBuilder<Column>, row: usize, ts: u64) {
     trace.fill_columns_bytes(row, &carry, Column::TsCarry);
 }
 
-pub(super) fn generate_main_trace(side_note: &mut SideNote, min_log_size: u32) -> FinalizedTrace {
+pub(super) fn fill(side_note: &SideNote, counts: &mut Counts, min_log_size: u32) -> FinalizedTrace {
     let num_steps = side_note.num_steps();
     let log_size = crate::trace::utils::ceil_log2_at_least_lanes(num_steps).max(min_log_size);
 
@@ -80,24 +80,23 @@ pub(super) fn generate_main_trace(side_note: &mut SideNote, min_log_size: u32) -
     let mut range_bytes: Vec<u8> = Vec::new();
     let mut bitwise_and_bytes: Vec<(u8, u8)> = Vec::new();
 
-    let steps = core::mem::take(&mut side_note.steps);
     let mut out = Sinks {
         trace: &mut trace,
         side_note,
+        counts,
         range_bytes: &mut range_bytes,
         bitwise_and_bytes: &mut bitwise_and_bytes,
     };
-    for (row, step) in steps.iter().enumerate() {
+    for (row, step) in side_note.steps.iter().enumerate() {
         let flags = classify_opcode(step.opcode);
         fill_row(&mut out, Step { row, step, flags });
     }
-    side_note.steps = steps;
 
     for &b in &range_bytes {
-        side_note.add_range256(b);
+        counts.add_range256(b);
     }
     for &(a, b) in &bitwise_and_bytes {
-        side_note.add_bitwise_and(a, b);
+        counts.add_bitwise_and(a, b);
     }
 
     // With `CPU_DUMP` set, rows 0 and 1 on stderr, to spot-check the
@@ -120,7 +119,7 @@ pub(super) fn generate_main_trace(side_note: &mut SideNote, min_log_size: u32) -
         trace.fill_columns(row, ts + 1, Column::NextTimestamp);
         fill_ts_carry(&mut trace, row, ts);
         // Its six zero flag bytes, looked up as every row's are.
-        side_note.byte_to_bits_counts[0] += 6;
+        counts.byte_to_bits[0] += 6;
         // GateDivH = (DivRemOp - 2)·(DivRemOp - 3).  Constraint is
         // unconditional (no is_real gate); on padding rows DivRemOp = 0,
         // so GateDivH must be filled with (0 - 2)·(0 - 3) = 6.  Other
@@ -158,15 +157,15 @@ fn fill_row(out: &mut Sinks, s: Step) {
     let div = divrem::divrem(out, s, &ops);
     compare::sign_nibbles(out, s, &ops, &cmp, &div);
     memory::memory_flags(out, s);
-    let counts = bitmanip::bit_counts(out, s, &ops);
+    let bit_counts = bitmanip::bit_counts(out, s, &ops);
     memory::memory(out, s, &ops);
     let host = host_call::host_call(out, s, &ops);
     let accesses = operands::register_accesses(out, s, &ops);
-    helpers::helpers(out, s, &ops, &cmp, &div, &counts, branch_taken);
+    helpers::helpers(out, s, &ops, &cmp, &div, &bit_counts, branch_taken);
     let is_truncated = operands::register_values(out, s, &shift, &accesses);
     operands::range_checks(out, s, &ops, &cmp);
     operands::flag_bytes(out, s);
     helpers::selectors(out, s, &shift, &host, &accesses, is_truncated);
-    helpers::residual(out, s, &shift, &div, &counts);
+    helpers::residual(out, s, &shift, &div, &bit_counts);
     host_call::disposition(out, s);
 }

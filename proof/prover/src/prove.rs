@@ -14,7 +14,7 @@ use crate::trace::{
     eval::{ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX},
 };
 
-use crate::{lookups::AllLookupElements, side_note::SideNote};
+use crate::{counts::Counts, lookups::AllLookupElements, side_note::SideNote};
 
 pub use crate::proof::{Proof, SegmentState};
 
@@ -480,54 +480,39 @@ pub fn prove_chip_isolated_format(
     Ok(proof)
 }
 
-/// The components' main traces: the producers in order, filling the side
-/// note's multiplicities, then the consumers in parallel. With `pinned`, each
-/// at exactly its size in `min_log_sizes`: the position and log size of the
-/// first producer of another size are returned as soon as it is traced,
-/// before any later chip's; a consumer's is the caller's to compare.
+/// The components' traces: those that count what they look up in order, then
+/// the others in parallel, from the counts ([`Fill`](crate::framework::Fill)).
+/// With `pinned`, each at exactly its size in `min_log_sizes`: the position
+/// and log size of the first counting chip of another size are returned as
+/// soon as it is traced, before any later chip's; a reading one's is the
+/// caller's to compare.
 pub(crate) fn generate_component_traces(
-    side_note: &mut SideNote,
+    side_note: &SideNote,
     components: &[&dyn crate::framework::MachineProverComponent],
     min_log_sizes: &[u32],
     pinned: bool,
 ) -> Result<Vec<ComponentTrace>, (usize, u32)> {
-    let mut traces: Vec<Option<ComponentTrace>> = (0..components.len()).map(|_| None).collect();
+    use rayon::prelude::*;
+    let least = |index: usize| min_log_sizes.get(index).copied().unwrap_or(0);
+    let mut counts = Counts::of(side_note);
+    let mut traces = Vec::with_capacity(components.len());
     for (index, component) in components.iter().enumerate() {
-        if component.is_producer() {
-            let min_log_size = min_log_sizes.get(index).copied().unwrap_or(0);
-            let trace = component.generate_component_trace_min(side_note, min_log_size);
-            if pinned && trace.log_size() != min_log_size {
-                return Err((index, trace.log_size()));
-            }
-            traces[index] = Some(trace);
+        let trace = component.counting_trace(side_note, &mut counts, least(index));
+        if let Some(trace) = &trace
+            && pinned
+            && trace.log_size() != least(index)
+        {
+            return Err((index, trace.log_size()));
         }
+        traces.push(trace);
     }
-    {
-        use rayon::prelude::*;
-        let consumer_indices: Vec<usize> = components
-            .iter()
-            .enumerate()
-            .filter_map(|(index, component)| (!component.is_producer()).then_some(index))
-            .collect();
-        let side_note_ref: &SideNote = side_note;
-        let consumer_traces: Vec<(usize, ComponentTrace)> = consumer_indices
-            .par_iter()
-            .map(|&index| {
-                let min_log_size = min_log_sizes.get(index).copied().unwrap_or(0);
-                (
-                    index,
-                    components[index]
-                        .generate_component_trace_immut_min(side_note_ref, min_log_size),
-                )
-            })
-            .collect();
-        for (index, trace) in consumer_traces {
-            traces[index] = Some(trace);
-        }
-    }
+    let traces = traces.into_par_iter().zip(components).enumerate();
     Ok(traces
-        .into_iter()
-        .map(|trace| trace.expect("every component is classified as producer or consumer"))
+        .map(|(index, (trace, component))| {
+            trace
+                .or_else(|| component.reading_trace(side_note, &counts, least(index)))
+                .expect("a chip counts, or reads")
+        })
         .collect())
 }
 

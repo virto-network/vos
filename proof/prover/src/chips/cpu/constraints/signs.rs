@@ -30,8 +30,7 @@ pub(in crate::chips::cpu) fn sign_sources<E: EvalAtRow>(eval: &mut E, row: &Row<
     //
     // Multiplicity = is_real on every row (8 emissions × is_real).
     // Tuple shape stays degree-1, so we hit the BitwiseLookupChip with
-    // 8 emissions per real row; bitwise_and_counts is charged
-    // accordingly.  Even-emission block, placed last → no pair-shape
+    // 8 emissions per real row, which the fill counts.  Even-emission block, placed last → no pair-shape
     // reshuffle (CONSTRAINTS.md rule 2).
     //
     // Ground constraint: pin SignSrcB / SignSrcD / SignSrcQ /

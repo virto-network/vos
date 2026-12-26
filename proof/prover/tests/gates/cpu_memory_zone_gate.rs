@@ -15,7 +15,6 @@ use vos_pvm_prover::chips::CpuChip;
 use vos_pvm_prover::chips::cpu::Column;
 use vos_pvm_prover::core::step::NUM_REGS;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::harness::MachineProverComponent;
 use vos_pvm_prover::trace::component::ComponentTrace;
 use vos_pvm_prover::{AirColumn, SideNote};
 
@@ -119,9 +118,9 @@ fn forge_completed_address(side_note: &mut SideNote, address: u32) {
 
 #[test]
 fn standard_exact_zone_boundary_satisfies_cpu_air() {
-    let mut side_note = store_load_u64_side_note(PVM_ZONE_SIZE);
+    let side_note = store_load_u64_side_note(PVM_ZONE_SIZE);
     let chip = CpuChip;
-    let trace = chip.generate_component_trace(&mut side_note);
+    let trace = traced(&chip, &side_note);
     check_chip(&chip, &trace).expect("an access beginning exactly at 0x10000 must be accepted");
 }
 
@@ -130,7 +129,7 @@ fn standard_forged_completed_low_zone_access_is_rejected() {
     let mut side_note = store_load_u64_side_note(PVM_ZONE_SIZE);
     forge_completed_address(&mut side_note, PVM_ZONE_SIZE - 8);
     let chip = CpuChip;
-    let trace = chip.generate_component_trace(&mut side_note);
+    let trace = traced(&chip, &side_note);
     assert!(
         check_chip(&chip, &trace).is_err(),
         "SOUNDNESS GAP: CpuChip accepted a completed Standard access below 0x10000"
@@ -139,9 +138,9 @@ fn standard_forged_completed_low_zone_access_is_rejected() {
 
 #[test]
 fn standard_indirect_address_cannot_hide_low_zone_in_noncanonical_limbs() {
-    let mut side_note = load_u8_offset_one_side_note();
+    let side_note = load_u8_offset_one_side_note();
     let chip = CpuChip;
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&chip, &side_note);
 
     // Forge the field-valued indirect-address chain for
     // 0xffff_ffff + 1 = 0 while keeping the byte-level MemoryAccess tuple
@@ -210,7 +209,7 @@ fn standard_forged_completed_wrapping_access_is_rejected() {
     let mut side_note = store_load_u64_side_note(PVM_ZONE_SIZE);
     forge_completed_address(&mut side_note, u32::MAX - 3);
     let chip = CpuChip;
-    let trace = chip.generate_component_trace(&mut side_note);
+    let trace = traced(&chip, &side_note);
     assert!(
         check_chip(&chip, &trace).is_err(),
         "SOUNDNESS GAP: CpuChip accepted a completed Standard u64 access wrapping through zero"
@@ -225,7 +224,7 @@ fn standard_nonwrapping_lower_24_bit_carry_satisfies_cpu_air() {
     // the final carry out of byte 3.
     forge_completed_address(&mut side_note, 0x00ff_ffff);
     let chip = CpuChip;
-    let trace = chip.generate_component_trace(&mut side_note);
+    let trace = traced(&chip, &side_note);
     check_chip(&chip, &trace).expect("a lower-24-bit carry without u32 wrap must remain valid");
 }
 
@@ -235,11 +234,11 @@ fn standard_nonwrapping_lower_24_bit_carry_satisfies_cpu_air() {
 /// (`memory_negative::faulting_memory_step_is_rejected_before_proof_construction`).
 #[test]
 fn standard_low_zone_access_is_not_provable() {
-    let mut side_note = store_load_u64_side_note(0x2000);
+    let side_note = store_load_u64_side_note(0x2000);
     assert_eq!(side_note.steps.len(), 1, "the store panics");
     assert!(side_note.steps[0].mem_write.is_none());
     let chip = CpuChip;
-    let trace = chip.generate_component_trace(&mut side_note);
+    let trace = traced(&chip, &side_note);
     assert!(
         check_chip(&chip, &trace).is_err(),
         "the CPU AIR accepted a low-zone store"

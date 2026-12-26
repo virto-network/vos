@@ -1,10 +1,10 @@
 use alloc::sync::Arc;
-use std::collections::HashMap;
 
 use crate::core::step::{CompactStep, NUM_REGS, PvmStep};
 
-/// What the chips fill their traces from: a run's steps and its program,
-/// and how often each lookup table's rows are asked for.
+/// What the chips fill their traces from: a run's steps, its program and
+/// its memory. What they ask of one another as they fill is apart
+/// ([`Counts`](crate::counts::Counts)).
 ///
 /// A segment's, the one a proof fills its traces from, holds full
 /// [`PvmStep`]s. A kernel's whole run ([`crate::kernel::trace_kernel`],
@@ -21,17 +21,6 @@ pub struct SideNote<S = PvmStep> {
     pub code: Arc<[u8]>,
     /// Bitmask for instruction validation.
     pub bitmask: Arc<[u8]>,
-    /// Range check accumulator: counts of each byte value 0..255.
-    pub range256_counts: Vec<u32>,
-    /// Bitwise AND nibble lookup counts: (a, b) → multiplicity, for the
-    /// 16×16 `BitwiseLookupChip` (CpuChip / ALU BitwiseChip consumers).
-    pub bitwise_and_counts: HashMap<(u8, u8), u32>,
-    /// Byte-wide bitwise AND lookup counts for the 2^16-row
-    /// `BitwiseAndByteChip`, indexed `(a as usize) << 8 | b as usize`.  The two
-    /// blake2b chips consume this table (one byte lookup per AND) instead of
-    /// two nibble lookups; the byte-ness of `a`/`b` comes free from table
-    /// membership.
-    pub bitwise_and_byte_counts: Vec<u32>,
     /// Initial memory state (flat_mem from the PVM interpreter).
     /// The MemoryChip injects synthetic writes at timestamp 0 for addresses
     /// that are read without a prior write.
@@ -41,20 +30,6 @@ pub struct SideNote<S = PvmStep> {
     /// ([`crate::kernel`]) takes this form, so the high stack and argument
     /// pages never imply a dense 4 GiB allocation.
     pub sparse_initial_memory: Option<crate::SparseMemoryImage>,
-    /// Number of initial memory entries injected (set by MemoryChip).
-    pub num_initial_mem_entries: usize,
-    /// Power-of-two lookup counts: shift_amount → multiplicity (set by CpuChip).
-    pub power_of_two_counts: Vec<u32>,
-    /// Popcount lookup counts: byte → multiplicity (set by CpuChip
-    /// on CountSetBits32 / CountSetBits64 rows).
-    pub popcount_counts: Vec<u32>,
-    /// Bitcount (lz, tz) lookup counts: byte → multiplicity (set
-    /// by CpuChip on LeadingZeroBits / TrailingZeroBits rows).
-    pub bitcount_counts: Vec<u32>,
-    /// Byte-to-bits decomposition lookup counts, set by CpuChip's
-    /// per-row flag-byte decomposition emissions.  When no consumer
-    /// emits, all entries are zero.
-    pub byte_to_bits_counts: Vec<u32>,
     /// Blake2b compression calls to prove via the Blake2bChip.
     pub blake2b_calls: Vec<crate::chips::blake2b::Blake2bCall>,
     /// Per-byte memory operations for each blake2b ECALL (reads for h, m;
@@ -112,11 +87,6 @@ pub struct SideNote<S = PvmStep> {
     /// sets is zero on every row. The full CPU's fill sets some columns of
     /// one instruction family on every row, as its proofs always have.
     pub cpu_rows_local: bool,
-    /// Per-PC count of CpuChip steps that fetched the instruction
-    /// at that PC.  Populated once CpuChip emits the ProgramMemory
-    /// consumer; until then the chip has zero multiplicity everywhere
-    /// (its claimed_sum is 0).
-    pub program_memory_counts: HashMap<u32, u32>,
     /// Program's jump_table — the set of valid dynamic-dispatch
     /// targets used by JumpInd / LoadImmJumpInd.  Empty for programs that
     /// don't use indirect jumps (most negative tests).  JumpTableChip
@@ -124,26 +94,6 @@ pub struct SideNote<S = PvmStep> {
     /// JumpInd consumer demands `(addr=val_b+imm, target=next_pc)`
     /// against that table, balancing dispatch-by-runtime-index.
     pub jump_table: Arc<[u32]>,
-    /// Per-jump-table-index count of JumpInd dispatches.  Indexed
-    /// by `addr/2 - 1` where `addr = (regs[reg_a] + imm) mod 2^32`; entry N
-    /// = number of times the program dispatched through `jump_table[N]`.
-    /// Set by CpuChip's trace fill from the JumpInd steps; consumed by
-    /// JumpTableChip's main-trace fill as Multiplicity.
-    pub jump_table_counts: Vec<u32>,
-    /// Per-mul-row witness pushed by CpuChip's trace_fill so
-    /// MulChip's main trace mirrors CpuChip's val_b/val_d/result/mul_high
-    /// exactly.  Must match the column values CpuChip writes — see
-    /// chips/mul.rs's collect path.
-    pub mul_entries: Vec<MulEntry>,
-    /// Per-bitwise-row witness pushed by CpuChip's trace_fill
-    /// so BitwiseChip's main trace mirrors CpuChip's val_b/val_d/result
-    /// + and_result + nibble decompositions exactly.
-    pub bitwise_entries: Vec<BitwiseEntry>,
-    /// Per-compare-or-branch-row witness pushed by CpuChip
-    /// so CompareChip's AIR can re-prove the unsigned-LT carry chain.
-    pub compare_entries: Vec<CompareEntry>,
-    /// Per-divrem-row witness for DivRemChip.
-    pub divrem_entries: Vec<DivRemEntry>,
     /// Memory-page Merkle boundary payload, built on the prove path by
     /// [`SideNote::ingest_memory_pages`].  Holds the listed pages' entering /
     /// exit images, the boundary multiproof (leaves + merge schedule + roots),
@@ -186,120 +136,6 @@ pub struct MemoryPagePayload {
     pub multiproof: crate::page_merkle::MerkleMultiproof,
 }
 
-/// Single divrem-row witness for DivRemChip: the DivRemLookup tuple's
-/// fields and the chip's internal chains (see `chips::divrem::witness`).
-#[derive(Clone, Debug)]
-pub struct DivRemEntry {
-    pub val_b: u64,
-    pub val_d: u64,
-    pub div_quotient: u64,
-    pub div_remainder: u64,
-    /// High half of the schoolbook `q·d + r = b + 2^W·H`.
-    pub div_corr_hi: [u8; 8],
-    /// Per-byte carry of the signed correction chain.
-    pub div_corr_carry: [u8; 8],
-    pub div_mul_carry: [u8; 16],
-    pub div_mul_carry_hi: [u8; 16],
-    pub div_by_zero: bool,
-    pub is_32bit: bool,
-    pub is_div_s: bool,
-    /// Arithmetic right shift: floor division by `2^n`.
-    pub is_shar_r: bool,
-    /// The signed division `MIN / −1`, whose true quotient overflows.
-    pub div_overflow: bool,
-    /// `val_d + ~div_remainder` chain (`r < d` on unsigned rows), filled
-    /// on every row.
-    pub div_cmp_diff: [u8; 8],
-    pub div_cmp_carry: [u8; 8],
-    /// The 4 sign bits CpuChip pins and flows through the tuple.
-    pub sign_bit_b: u8,
-    pub sign_bit_d: u8,
-    pub sign_bit_q: u8,
-    pub sign_bit_r: u8,
-    /// |val_d| / |div_remainder| via two's-complement conditional
-    /// negation, and their comparison chain.
-    pub abs_d: [u8; 8],
-    pub abs_d_carry: [u8; 8],
-    pub abs_r: [u8; 8],
-    pub abs_r_carry: [u8; 8],
-    pub abs_cmp_diff: [u8; 8],
-    pub abs_cmp_carry: [u8; 8],
-}
-
-/// Single compare-or-branch-row witness for the
-/// CompareLookup balance.
-#[derive(Clone, Debug)]
-pub struct CompareEntry {
-    pub val_b: u64,
-    pub val_d: u64,
-    pub cmp_lt_flag: u8,
-    /// Per-byte witness for the val_b + ~val_d + 1 chain.
-    pub cmp_sub_result: [u8; 8],
-    pub cmp_carry: [u8; 8],
-}
-
-/// Single bitwise-row witness for the BitwiseLookup balance.
-#[derive(Clone, Debug)]
-pub struct BitwiseEntry {
-    pub val_b: u64,
-    pub val_d: u64,
-    pub result: u64,
-    pub and_result: [u8; 8],
-    pub val_b_hi_nib: [u8; 8],
-    pub val_d_hi_nib: [u8; 8],
-    pub and_result_hi_nib: [u8; 8],
-    pub is_and: bool,
-    pub is_or: bool,
-    pub is_xor: bool,
-    pub is_and_inv: bool,
-    pub is_or_inv: bool,
-    pub is_xnor: bool,
-}
-
-/// Single mul-row witness for the MultiplicationLookup balance.
-#[derive(Clone, Debug)]
-pub struct MulEntry {
-    pub val_b: u64,
-    pub val_d: u64,
-    pub result: u64,
-    pub mul_high: u64,
-    /// Schoolbook low/high outputs (separate from `result`,
-    /// which differs per variant — see CpuChip's result-binding logic
-    /// for non-rotate Mul64 / RotL64 / MulUpper variants).
-    pub unsigned_product_low: u64,
-    pub unsigned_product_hi: u64,
-    /// Per-position carry of the schoolbook chain (16 bytes).
-    /// `mul_carry + 256·mul_carry_hi` reconstructs the full ≤16-bit
-    /// carry; busiest at position k=3 for 0xFFFF_FFFF² ≈ 0x3FB.
-    pub mul_carry: [u8; 16],
-    pub mul_carry_hi: [u8; 16],
-    /// Sign-correction terms.
-    /// `term_a` = sa·val_d for SU/SS, 0 for UU.
-    /// `term_b` = sb·val_b for SS, 0 elsewhere.
-    pub mul_corr_term_a: [u8; 8],
-    pub mul_corr_term_b: [u8; 8],
-    /// Per-byte carry chain for `result + term_a + term_b ≡
-    /// unsigned_product_hi (mod 2^64)` on is_mul_upper rows.
-    pub mul_corr_carry: [u8; 8],
-    /// Bit 7 of val_b's MSB (val_b\[7\] for 64-bit, val_b\[3\]
-    /// for 32-bit).  Used by sign correction.
-    pub sign_bit_b: u8,
-    pub sign_bit_d: u8,
-    /// Rotate-class flags driving result-variant dispatch.
-    pub is_rotate_l64: bool,
-    pub is_rotate_r64: bool,
-    pub is_rotate_l32: bool,
-    pub is_rotate_r32: bool,
-    /// A logical right shift, and whether its amount is 0.
-    pub is_shlo_r: bool,
-    pub shift_zero: bool,
-    pub is_mul_lo: bool,
-    pub is_mul_upper_uu: bool,
-    pub is_mul_upper_su: bool,
-    pub is_mul_upper_ss: bool,
-    pub is_32bit: bool,
-}
-
 impl SideNote<CompactStep> {
     /// The whole run as full steps, threaded from `initial_regs` (see
     /// [`CompactStep`]): what proving it as one segment, or forging one of
@@ -322,16 +158,8 @@ impl<S> SideNote<S> {
             steps,
             code,
             bitmask,
-            range256_counts: vec![0u32; 256],
-            bitwise_and_counts: HashMap::new(),
-            bitwise_and_byte_counts: vec![0u32; 1 << 16],
             initial_memory: Vec::new(),
             sparse_initial_memory: None,
-            num_initial_mem_entries: 0,
-            power_of_two_counts: vec![0u32; 64],
-            popcount_counts: vec![0u32; 256],
-            bitcount_counts: vec![0u32; 256],
-            byte_to_bits_counts: vec![0u32; 256],
             blake2b_calls: Vec::new(),
             blake2b_mem_ops: Vec::new(),
             poseidon2_ops: Vec::new(),
@@ -341,13 +169,7 @@ impl<S> SideNote<S> {
             final_regs: [0u64; NUM_REGS],
             closing_chip_active: false,
             cpu_rows_local: false,
-            program_memory_counts: HashMap::new(),
             jump_table: Arc::from([]),
-            jump_table_counts: Vec::new(),
-            mul_entries: Vec::new(),
-            bitwise_entries: Vec::new(),
-            compare_entries: Vec::new(),
-            divrem_entries: Vec::new(),
             memory_pages: None,
             memory_layout: None,
             device: None,
@@ -436,7 +258,6 @@ impl<S> SideNote<S> {
     }
 
     pub(crate) fn with_shared_jump_table(mut self, jump_table: Arc<[u32]>) -> Self {
-        self.jump_table_counts = vec![0u32; jump_table.len()];
         self.jump_table = jump_table;
         self
     }
@@ -500,16 +321,8 @@ impl<S> SideNote<S> {
             steps: f(&self.steps, self.initial_regs),
             code: self.code,
             bitmask: self.bitmask,
-            range256_counts: self.range256_counts,
-            bitwise_and_counts: self.bitwise_and_counts,
-            bitwise_and_byte_counts: self.bitwise_and_byte_counts,
             initial_memory: self.initial_memory,
             sparse_initial_memory: self.sparse_initial_memory,
-            num_initial_mem_entries: self.num_initial_mem_entries,
-            power_of_two_counts: self.power_of_two_counts,
-            popcount_counts: self.popcount_counts,
-            bitcount_counts: self.bitcount_counts,
-            byte_to_bits_counts: self.byte_to_bits_counts,
             blake2b_calls: self.blake2b_calls,
             blake2b_mem_ops: self.blake2b_mem_ops,
             poseidon2_ops: self.poseidon2_ops,
@@ -519,39 +332,10 @@ impl<S> SideNote<S> {
             final_regs: self.final_regs,
             closing_chip_active: self.closing_chip_active,
             cpu_rows_local: self.cpu_rows_local,
-            program_memory_counts: self.program_memory_counts,
             jump_table: self.jump_table,
-            jump_table_counts: self.jump_table_counts,
-            mul_entries: self.mul_entries,
-            bitwise_entries: self.bitwise_entries,
-            compare_entries: self.compare_entries,
-            divrem_entries: self.divrem_entries,
             memory_pages: self.memory_pages,
             memory_layout: self.memory_layout,
             device: self.device,
         }
-    }
-}
-
-impl SideNote {
-    pub fn add_range256(&mut self, value: u8) {
-        self.range256_counts[value as usize] += 1;
-    }
-
-    pub fn add_bitwise_and(&mut self, a: u8, b: u8) {
-        // Split each byte into nibbles for the 16×16 lookup table
-        let a_lo = a & 0x0F;
-        let a_hi = (a >> 4) & 0x0F;
-        let b_lo = b & 0x0F;
-        let b_hi = (b >> 4) & 0x0F;
-        *self.bitwise_and_counts.entry((a_lo, b_lo)).or_insert(0) += 1;
-        *self.bitwise_and_counts.entry((a_hi, b_hi)).or_insert(0) += 1;
-    }
-
-    /// One byte-wide AND lookup into the `BitwiseAndByteChip` table — used by
-    /// the blake2b chips (one emission per byte AND, vs the two nibble
-    /// emissions `add_bitwise_and` records).
-    pub fn add_bitwise_and_byte(&mut self, a: u8, b: u8) {
-        self.bitwise_and_byte_counts[((a as usize) << 8) | b as usize] += 1;
     }
 }

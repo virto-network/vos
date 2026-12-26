@@ -34,7 +34,6 @@ use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::{MemoryChip, RegisterMemoryChip};
 use vos_pvm_prover::core::step::NUM_REGS;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::harness::MachineProverComponent;
 
 use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
@@ -99,7 +98,7 @@ fn register_forged_read_value_is_rejected() {
 
     let side_note = register_side_note();
     let chip = RegisterMemoryChip;
-    let mut trace = chip.generate_component_trace_immut(&side_note);
+    let mut trace = traced(&chip, &side_note);
 
     let regaddr = Column::RegAddr.offset();
     let value = Column::Value.offset();
@@ -197,7 +196,7 @@ fn memory_forged_read_value_is_rejected() {
 
     let side_note = memory_side_note();
     let chip = MemoryChip;
-    let mut trace = chip.generate_component_trace_immut(&side_note);
+    let mut trace = traced(&chip, &side_note);
 
     let addr = Column::Address.offset(); // 4 bytes LE
     let value = Column::Value.offset(); // 1 byte
@@ -253,7 +252,7 @@ fn ledgers_accept_timestamp_deltas_above_the_retired_24_bit_ceiling() {
         step.timestamp = base + offset as u64;
     }
     let register_chip = RegisterMemoryChip;
-    let register_trace = register_chip.generate_component_trace_immut(&registers);
+    let register_trace = traced(&register_chip, &registers);
     check_chip(&register_chip, &register_trace)
         .expect("28-bit register-ledger ordering must cover the program-proof budget");
 
@@ -265,7 +264,7 @@ fn ledgers_accept_timestamp_deltas_above_the_retired_24_bit_ceiling() {
     // deliberately idempotent and replaces the earlier payload.
     memory.ingest_memory_pages();
     let memory_chip = MemoryChip;
-    let memory_trace = memory_chip.generate_component_trace_immut(&memory);
+    let memory_trace = traced(&memory_chip, &memory);
     check_chip(&memory_chip, &memory_trace)
         .expect("28-bit RAM-ledger ordering must cover the program-proof budget");
 }

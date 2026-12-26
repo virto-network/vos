@@ -20,7 +20,10 @@ pub(super) struct Operands {
 /// The row's instruction, its operands and its result.
 pub(super) fn operands(out: &mut Sinks, s: Step) -> Operands {
     let Sinks {
-        trace, side_note, ..
+        trace,
+        side_note,
+        counts,
+        ..
     } = out;
     let Step { row, step, flags } = s;
     trace.fill_columns(row, step.timestamp, Column::Timestamp);
@@ -52,7 +55,7 @@ pub(super) fn operands(out: &mut Sinks, s: Step) -> Operands {
     // charge ProgramMemoryChip for this step's instruction
     // fetch.  Two consumer emissions per step (paired) → producer
     // multiplicity = 2 · count_at_pc.
-    *side_note.program_memory_counts.entry(step.pc).or_insert(0) += 2;
+    *counts.program_memory.entry(step.pc).or_insert(0) += 2;
     // PC carry for sequential next_pc = pc + 1 + skip_len
     {
         let pc_bytes = step.pc.to_le_bytes();
@@ -138,10 +141,10 @@ pub(super) fn operands(out: &mut Sinks, s: Step) -> Operands {
             // RegValD[0] + compl = 32·k, k's bits in ShiftQuotientCompl.
             saved_shift_quotient_compl = ((val_d & 0xff) + compl) / 32;
             val_d = 1u64 << compl;
-            side_note.power_of_two_counts[compl as usize] += 1;
+            counts.power_of_two[compl as usize] += 1;
         } else {
             val_d = 1u64 << shift;
-            side_note.power_of_two_counts[shift as usize] += 1;
+            counts.power_of_two[shift as usize] += 1;
         }
     }
 
@@ -346,9 +349,7 @@ pub(super) fn range_checks(out: &mut Sinks, s: Step, ops: &Operands, cmp: &Compa
 
 /// The instruction's flags packed into bytes.
 pub(super) fn flag_bytes(out: &mut Sinks, s: Step) {
-    let Sinks {
-        trace, side_note, ..
-    } = out;
+    let Sinks { trace, counts, .. } = out;
     let Step { row, step, .. } = s;
     // ── Pack the 48 individual flags into 6 bytes ──
     // The packing matches `program_memory::pack_flags` and the
@@ -373,6 +374,6 @@ pub(super) fn flag_bytes(out: &mut Sinks, s: Step) {
     trace.fill_columns(row, flag_bytes[9], Column::FlagByte9);
     // 6 byte-to-bits emissions per real row, one per byte 0..5.
     for &fb in &flag_bytes[..6] {
-        side_note.byte_to_bits_counts[fb as usize] += 1;
+        counts.byte_to_bits[fb as usize] += 1;
     }
 }

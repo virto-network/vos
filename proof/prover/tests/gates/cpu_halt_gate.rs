@@ -19,7 +19,6 @@ use vos_pvm_prover::SideNote;
 use vos_pvm_prover::chips::CpuChip;
 use vos_pvm_prover::chips::cpu::Column;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::harness::MachineProverComponent;
 use vos_pvm_prover::trace::component::ComponentTrace;
 
 fn find_real_row(trace: &ComponentTrace, opcode_selector: Column) -> usize {
@@ -114,9 +113,9 @@ fn forge_halt_selector(
 
 #[test]
 fn non_halt_jump_ind_cannot_forge_the_halt_selector() {
-    let mut side_note = one_step_jump_ind();
+    let side_note = one_step_jump_ind();
     let chip = CpuChip;
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&chip, &side_note);
     assert_chip(&chip, &trace);
     if !in_child!("non_halt_jump_ind_cannot_forge_the_halt_selector") {
         return;
@@ -136,9 +135,9 @@ fn non_halt_jump_ind_cannot_forge_the_halt_selector() {
 
 #[test]
 fn non_halt_load_imm_jump_ind_cannot_forge_the_halt_selector() {
-    let mut side_note = one_step_load_imm_jump_ind();
+    let side_note = one_step_load_imm_jump_ind();
     let chip = CpuChip;
-    let mut trace = chip.generate_component_trace(&mut side_note);
+    let mut trace = traced(&chip, &side_note);
     assert_chip(&chip, &trace);
     if !in_child!("non_halt_load_imm_jump_ind_cannot_forge_the_halt_selector") {
         return;
