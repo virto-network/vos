@@ -250,13 +250,11 @@ pub struct Personal<H: Host> {
 }
 
 /// What one pass found: the device set's notices, the group's alarms
-/// among them, each device's last call the agent took, and why it stopped
-/// short, if it did.
+/// among them, and why it stopped short, if it did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Passed {
     pub notices: Vec<crate::job::Notice>,
     pub alarms: Vec<Alarm>,
-    pub seen: Vec<(u32, u64)>,
     pub stopped: Option<String>,
 }
 
@@ -481,7 +479,6 @@ impl<H: Host> Personal<H> {
         Ok(Passed {
             notices: pass.notices(),
             alarms: pass.alarms.clone(),
-            seen: pass.seen.clone(),
             stopped: stopped(&failures),
         })
     }

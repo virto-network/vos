@@ -11,8 +11,7 @@
 //! its envelopes read by its cursor, the log followed again where a push or
 //! a page waits for an epoch, the archive read where a page waits for a
 //! key; the archive and the recovery envelopes kept; a sample of each
-//! scope's own pushes audited; the device set read for each device's last
-//! call.
+//! scope's own pushes audited.
 //!
 //! **A pass killed at any point leaves the store consistent:** every
 //! change it makes is one of the device group's or sealed sync's batches,
@@ -24,8 +23,8 @@
 //! finishes the work.
 //!
 //! **A device that cannot follow** (stuck, or out of the group) reads the
-//! log, the overview and the device set, and leaves its scopes alone: it
-//! is removed and pairs again, or regroups, first. A removed device reads
+//! log and the overview, and leaves its scopes alone: it is removed and
+//! pairs again, or regroups, first. A removed device reads
 //! the log through its removal (the agent serves a removed sync key that
 //! far) and is out once its own reading of the evidence says so; a
 //! refusal alone (`NotAdmitted`, unsigned) turns no device away, the pass
@@ -45,9 +44,7 @@
 use ed25519_dalek::Signer as _;
 use vos_agent_abi::ids::InstanceId;
 use vos_personal::msg;
-use vos_personal::wire::{
-    Body, DeviceId, DeviceView, Entry, Op, Overview, PersonalError, Signer, Vote,
-};
+use vos_personal::wire::{Body, DeviceId, Entry, Op, Overview, PersonalError, Signer, Vote};
 
 use crate::group::{self, Alarm, DeviceGroup, Event, Evidence, Open};
 use crate::light::Light;
@@ -84,15 +81,16 @@ pub enum Post {
 pub enum Read {
     Log(u64),
     Overview,
-    Devices,
     Since(vos_personal::wire::Scope, u64),
-    /// The recovery scope's view, which a restore's finish reads.
+    /// The device set and the recovery scope's view, which a restore's
+    /// finish reads.
+    Devices,
     Recovery,
 }
 
 /// A connection to the personal agent with what a pass reads and posts
-/// beyond sealed sync's: the control log, the overview, the device set,
-/// and the posts. Each method one round trip.
+/// beyond sealed sync's: the control log, the overview and the posts.
+/// Each method one round trip.
 pub trait Control: Link {
     /// `reads` asked now, all in one round trip, each answer kept for the
     /// read that asks it in its turn while nothing the link sends since
@@ -105,9 +103,6 @@ pub trait Control: Link {
 
     /// `overview()`: the epochs, the log's head, the lease.
     fn overview(&mut self) -> AgentAnswer<Overview, Self::Error>;
-
-    /// `devices()`: the device set, each device's standing and last call.
-    fn devices(&mut self) -> AgentAnswer<Vec<DeviceView>, Self::Error>;
 
     /// `post` under the sync key in the link's session, sent once (the pass
     /// wakes the agent and posts again while it answers `Settling`): the
@@ -226,9 +221,6 @@ pub struct Pass {
     pub bytes: usize,
     /// A scope's reading still waiting when the pass ended.
     pub waiting: Vec<(InstanceId, Waiting)>,
-    /// Each device's last call the agent took, by its batch time (0 before
-    /// any).
-    pub seen: Vec<(DeviceId, u64)>,
     /// The agent's batch time.
     pub at: u64,
     /// Where the device is after the pass.
@@ -389,7 +381,7 @@ impl<L: Control> Running<'_, L> {
         // with it: a device out or stuck reads the log alone first.
         if self.group.course() == group::Course::Following {
             let log = Read::Log(self.group.cursor());
-            self.link.ahead(&[log, Read::Overview, Read::Devices]);
+            self.link.ahead(&[log, Read::Overview]);
         }
         self.follow()?;
         if self.out() {
@@ -425,8 +417,6 @@ impl<L: Control> Running<'_, L> {
         if self.group.course() == group::Course::Following {
             self.sealed()?;
         }
-        let views = answer(self.link.devices())?;
-        self.pass.seen = views.into_iter().map(|view| (view.id, view.seen)).collect();
         Ok(())
     }
 
