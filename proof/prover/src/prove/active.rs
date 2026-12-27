@@ -115,8 +115,8 @@ impl UnitActivity {
 
     fn is_active(&self, idx: usize) -> bool {
         // Indices are pinned by `unit_idx` (`units/table.rs`).
-        // Always-active units fall through to the default arm — only the
-        // optional units (`unit_idx::OPTIONAL`) need an explicit arm.
+        // The units of `unit_idx::ALWAYS` share an arm; each unit of
+        // `unit_idx::OPTIONAL` has its own.
         match idx {
             unit_idx::BLAKE2B => self.blake2b,
             unit_idx::POSEIDON2 => self.poseidon2,
@@ -128,7 +128,11 @@ impl UnitActivity {
             unit_idx::BITWISE => self.bitwise,
             unit_idx::COMPARE => self.compare,
             unit_idx::DIVREM => self.divrem,
-            _ => true,
+            _ if unit_idx::ALWAYS & 1 << idx != 0 => true,
+            _ => unreachable!(
+                "the optional unit {} has no activity arm",
+                unit_idx::NAMES[idx]
+            ),
         }
     }
 }

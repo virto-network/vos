@@ -69,6 +69,8 @@ The segment AIR's constraints start at `CpuUnit::add_constraints`
 says what each column binds, and
 [prover/src/units/cpu/CONSTRAINTS.md](prover/src/units/cpu/CONSTRAINTS.md)
 gives the rules for adding a constraint or a lookup.
+[prover/src/units/ADDING.md](prover/src/units/ADDING.md) lists the steps of
+a new unit, and what catches a mistake in each.
 
 ## Prove and verify a kernel's segments
 

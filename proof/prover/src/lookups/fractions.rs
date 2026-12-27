@@ -68,7 +68,12 @@ where
     let mut sample = Batches::default();
     let read_of = eval.evaluate(RowsEval::new(read, 0, &mut sample)).next;
     let given = [read.preprocessed.len(), read.main.len()];
-    assert_eq!(read_of, given, "the columns read and those given");
+    assert_eq!(
+        read_of,
+        given,
+        "the preprocessed and main columns {} reads, and those given",
+        crate::framework::unit_name::<C>()
+    );
     let batches = sample.numerators.len();
 
     let mut columns: Vec<BaseColumn> = (0..batches * SECURE_EXTENSION_DEGREE)

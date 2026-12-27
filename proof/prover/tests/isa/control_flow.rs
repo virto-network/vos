@@ -4,8 +4,11 @@ use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 
+use vos_pvm_prover::core::step::PvmStep;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::{prove, verify};
+use vos_pvm_prover::{
+    Run, active_components, prepare_run, prove, prove_with_explicit_components, verify,
+};
 
 use crate::common::prove_and_verify;
 
@@ -123,6 +126,16 @@ fn prove_fallthrough() {
     prove_and_verify(steps, &code, &bitmask);
 }
 
+/// Proves `steps` over the units they need, whether their lookups balance
+/// or not: a forged next pc breaks the chain of steps too, which `prove`
+/// refuses before any constraint is checked.
+fn prove_unbalanced(steps: Vec<PvmStep>, code: &[u8], bitmask: &[u8]) {
+    let mut run = Run::new(steps, code.to_vec(), bitmask.to_vec());
+    prepare_run(&mut run);
+    let components = active_components(&run);
+    prove_with_explicit_components(&mut run, &components).expect("proving failed");
+}
+
 // Fallthrough is classified with no special control-
 // flow flags (is_branch=is_jump=is_exit=0), so the sequential-PC constraint
 // (next_pc = pc + 1 + skip_len) must fire on it.  If the constraint is missing
@@ -161,7 +174,7 @@ fn fallthrough_forged_next_pc_rejected() {
 
     // Honest proving must fail: the AIR's sequential-PC constraint catches the
     // mismatch between (pc + 1 + skip_len) and the forged next_pc.
-    prove_and_verify(steps, &code, &bitmask);
+    prove_unbalanced(steps, &code, &bitmask);
 }
 
 #[test]
@@ -586,7 +599,7 @@ fn unlikely_forged_next_pc_rejected() {
     assert_eq!(steps[0].opcode, Opcode::Unlikely);
     steps[0].next_pc = 2;
 
-    prove_and_verify(steps, &code, &bitmask);
+    prove_unbalanced(steps, &code, &bitmask);
 }
 
 // ── Branch taken ──

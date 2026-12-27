@@ -267,6 +267,7 @@ fn not_proved(error: &SegmentError) -> StatementError {
         SegmentError::Segments => Bound("the run takes more segments than its gas buys"),
         SegmentError::RunLength => Bound("the run is past a proof's steps"),
         SegmentError::Stwo(_) => Failed("a segment does not prove"),
+        SegmentError::Unbalanced => Failed("a segment's lookups do not balance"),
         SegmentError::FormatNotAdmitted(_) => Failed("the segment format is not admitted"),
         SegmentError::NoMemoryLayout => Failed("a segment has no memory layout"),
     }

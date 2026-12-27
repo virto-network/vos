@@ -257,8 +257,8 @@ fn cpuunit_constraints_hold_for_add64() {
     assert_eq!(exit, vos_pvm::ExitReason::Panic);
     let steps = tracing.into_trace();
 
-    let run = Run::new(steps, code, bitmask);
+    let mut run = Run::new(steps, code, bitmask);
     let components: &[&'static dyn AnyUnitProver] = &[&units::CpuUnit];
 
-    vos_pvm_prover::debug_assert_constraints_explicit(&run, components);
+    vos_pvm_prover::debug_assert_constraints_explicit(&mut run, components);
 }

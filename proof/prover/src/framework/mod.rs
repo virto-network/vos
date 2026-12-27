@@ -11,3 +11,10 @@ pub use any_unit::AnyUnit;
 pub use any_unit::AnyUnitProver;
 #[cfg(feature = "prover")]
 pub(crate) use unit::{Fill, UnitProver};
+
+/// The name of the unit type `C`, without its path.
+#[cfg(feature = "prover")]
+pub(crate) fn unit_name<C>() -> &'static str {
+    let path = core::any::type_name::<C>();
+    path.rsplit("::").next().unwrap_or(path)
+}

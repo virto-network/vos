@@ -18,7 +18,7 @@ use crate::{counts::Counts, lookups::Relations, run::Run};
 pub use crate::proof::{Proof, SegmentState};
 
 pub(crate) mod active;
-#[cfg(feature = "debug-internals")]
+#[cfg(any(test, feature = "debug-internals"))]
 mod debug;
 mod preprocessed;
 pub(crate) use preprocessed::preprocessed_root;
@@ -28,7 +28,7 @@ mod request;
 mod shaped;
 
 #[cfg(feature = "debug-internals")]
-pub use debug::debug_assert_constraints_explicit;
+pub use debug::{UnbalancedTuple, debug_assert_constraints_explicit, debug_unbalanced_lookups};
 pub use plan::{KernelPlan, PlannedSegment, SEGMENT_GAS, max_segments, plan_kernel};
 pub use profile::ProveProfile;
 pub(crate) use request::{ProveRequest, Sizes};
@@ -41,6 +41,13 @@ pub use shaped::{
 pub enum SegmentError {
     /// Stwo's refusal, or a trace whose constraints cannot hold.
     Stwo(stwo::prover::ProvingError),
+    /// The units' claimed sums do not cancel: some tuple is sent and taken
+    /// an unequal number of times, so no verifier would accept the proof.
+    /// Refused before the interaction trace is committed. For an honest run
+    /// over every unit it needs, the units' fault: a lookup one unit adds and
+    /// no fill counts, or the reverse. `debug_unbalanced_lookups` (`debug-internals`) names the
+    /// relation, the tuple and the units.
+    Unbalanced,
     /// The registry does not admit the format, or its channel is not the
     /// segments', Poseidon2-M31: the prover produces only what a verifier
     /// accepts.
@@ -93,6 +100,10 @@ impl core::fmt::Display for SegmentError {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Stwo(error) => error.fmt(formatter),
+            Self::Unbalanced => formatter.write_str(
+                "the units' lookups do not balance (`debug_unbalanced_lookups`, \
+                 under `debug-internals`, names the relation)",
+            ),
             Self::FormatNotAdmitted(number) => {
                 write!(formatter, "the prover does not produce format {number}")
             }
@@ -102,11 +113,17 @@ impl core::fmt::Display for SegmentError {
             Self::Shape {
                 unit,
                 overflow: true,
-            } => write!(formatter, "unit {unit} needs more rows than its shape"),
+            } => {
+                let unit = crate::device::device_unit_name(*unit);
+                write!(formatter, "unit {unit} needs more rows than its shape")
+            }
             Self::Shape {
                 unit,
                 overflow: false,
-            } => write!(formatter, "unit {unit} is another size than its shape"),
+            } => {
+                let unit = crate::device::device_unit_name(*unit);
+                write!(formatter, "unit {unit} is another size than its shape")
+            }
             Self::MalformedShape => formatter.write_str("the shape is not one of the segment AIR"),
             Self::Transfer => formatter.write_str("the code jumps statically to the halt address"),
             Self::RunLength => {
@@ -439,7 +456,8 @@ fn prove_impl(
 /// validation harness to prove a single high-bound unit + its lookup
 /// closure without dragging in always-active CpuUnit.  Proofs produced here have
 /// `component_mask = 0` and are not verifiable via `verify_standalone`;
-/// pair only with `verify_with_explicit_components`. A test seam
+/// pair only with `verify_with_explicit_components`. A slice's lookups may
+/// go unanswered, so its claimed sums are not held to cancel. A test seam
 /// (`unit-isolated`).
 #[cfg(feature = "unit-isolated")]
 pub fn prove_with_explicit_components(
@@ -447,7 +465,10 @@ pub fn prove_with_explicit_components(
     components: &[&'static dyn crate::framework::AnyUnitProver],
 ) -> Result<Proof, SegmentError> {
     install_thread_pool();
-    let request = ProveRequest::new(Target::SEGMENT, components, 0, Sizes::NATURAL);
+    let request = ProveRequest {
+        complete: false,
+        ..ProveRequest::new(Target::SEGMENT, components, 0, Sizes::NATURAL)
+    };
     let (proof, _) = prove_with(run, request)?;
     Ok(proof)
 }
@@ -470,12 +491,15 @@ pub fn prove_unit_isolated_format(
         crate::units_of_mask(component_mask)
             .map(|unit| crate::BASE_COMPONENTS[unit])
             .collect();
-    let request = ProveRequest::new(
-        Target::of(format)?,
-        &components,
-        component_mask,
-        Sizes::Floors(min_log_sizes),
-    );
+    let request = ProveRequest {
+        complete: false,
+        ..ProveRequest::new(
+            Target::of(format)?,
+            &components,
+            component_mask,
+            Sizes::Floors(min_log_sizes),
+        )
+    };
     let (proof, _) = prove_with(run, request)?;
     Ok(proof)
 }
@@ -611,6 +635,7 @@ fn prove_on(
         target,
         components,
         component_mask,
+        complete,
         sizes,
         profile,
         boundary_override,
@@ -707,6 +732,9 @@ fn prove_on(
     let t = Instant::now();
     let (fractions, claimed_sums) = fractions_of(components, traces, &relations);
     let interaction_gen = t.elapsed();
+    if complete {
+        crate::proof::check_balance(&claimed_sums).map_err(|_| SegmentError::Unbalanced)?;
+    }
 
     let t = Instant::now();
     prover_channel.mix_felts(&claimed_sums);
@@ -869,6 +897,9 @@ fn commit_tree(
     tree.commit(channel);
     committed
 }
+
+#[cfg(test)]
+mod balance_tests;
 
 #[cfg(test)]
 mod tests {

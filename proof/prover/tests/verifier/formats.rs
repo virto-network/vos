@@ -18,7 +18,10 @@ use vos_pvm_prover::format::{self, Format};
 use vos_pvm_prover::poseidon2::{P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use vos_pvm_prover::security::SecurityBits;
 use vos_pvm_prover::standalone::{proof_security_bits, verify_standalone};
-use vos_pvm_prover::{Proof, Run, SegmentError, prove_shaped, unit_idx};
+use vos_pvm_prover::{
+    Proof, Run, SegmentError, active_component_mask, all_components, prepare_run, prove_shaped,
+    prove_with_explicit_components, unit_idx,
+};
 
 /// Six chained Add64s and a trap: seven steps over 4 MiB of memory.
 fn run() -> Run {
@@ -133,6 +136,23 @@ fn a_run_refused_at_one_shape_proves_at_the_next() {
     );
     let commitment = proof.preprocessed_commitment().unwrap();
     verify_standalone(proof, commitment).expect("verifies");
+}
+
+/// A proof lacking a unit its run looks tuples up in, its mask saying so, is
+/// refused for its claimed sums: the prover's own refusal of it is no part
+/// of the verifier's.
+#[test]
+fn a_proof_whose_sums_do_not_cancel_is_refused() {
+    let mut run = run();
+    prepare_run(&mut run);
+    let mask = active_component_mask(&run) & !(1 << unit_idx::RANGE_MULTIPLICITY_256);
+    let components: Vec<_> = (0..unit_idx::COUNT)
+        .filter(|unit| mask & 1 << unit != 0)
+        .map(|unit| all_components()[unit])
+        .collect();
+    let mut proof = prove_with_explicit_components(&mut run, &components).expect("proves");
+    proof.component_mask = mask;
+    refused_standalone(proof, "the claimed sums do not cancel");
 }
 
 /// A proof is refused under every other number: a registered format the

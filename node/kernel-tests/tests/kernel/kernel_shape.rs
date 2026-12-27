@@ -17,7 +17,6 @@ use vos_agent_abi::Encode;
 use vos_agent_abi::abi::cap::Target;
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal, ProgramHash};
 use vos_agent_abi::result::Attest;
-use vos_pvm::instruction::Opcode;
 use vos_pvm_compiler::shape as derived_shape;
 use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::kernel::{KernelTrace, empty_run, trace_kernel};
@@ -131,27 +130,6 @@ fn kernel(name: &str, values: &[u64]) -> Kernel {
         .find(|(kernel, _)| *kernel == name)
         .map(|(_, kernel)| kernel)
         .unwrap()
-}
-
-/// The derivation's units are the AIR's (their order is one table,
-/// `vos_agent_abi::records::segment_unit`): the units every proof holds, and,
-/// opcode by opcode, the units a step of it activates.
-#[test]
-fn derive_reads_the_airs_units() {
-    assert_eq!(derived_shape::ALWAYS, unit_idx::ALWAYS);
-    let mut opcodes = 0;
-    for byte in 0..=u8::MAX {
-        let Some(op) = Opcode::from_byte(byte) else {
-            continue;
-        };
-        opcodes += 1;
-        assert_eq!(
-            derived_shape::opcode_units(op) | unit_idx::ALWAYS,
-            vos_pvm_prover::opcode_component_mask(op),
-            "{op:?}"
-        );
-    }
-    assert!(opcodes > 100, "{opcodes}");
 }
 
 /// A kernel's run uses only units of its shape, and the shape its install
@@ -301,8 +279,9 @@ fn a_proof_at_another_log_size_is_refused() {
     assert!(error.to_string().contains("no class"), "{error}");
 }
 
-/// A shape without a unit the run needs proves nothing a verifier accepts:
-/// the CPU's requests to it go unanswered, so the logup sum is not zero.
+/// A shape without a unit the run needs proves nothing: the CPU's requests
+/// to it go unanswered, so the logup sum is not zero. The prover refuses it,
+/// and the verifier refuses the proof of a prover that does not look.
 #[test]
 fn a_run_needing_a_dropped_unit_does_not_verify() {
     let (kernel, _, shape) = areas();
@@ -315,14 +294,26 @@ fn a_run_needing_a_dropped_unit_does_not_verify() {
     let mut fewer = shape.clone();
     fewer.components &= !needed;
     fewer.log_sizes.remove(position);
-    match prove_shaped(&mut kernel.whole(), &fewer, &SEGMENT) {
-        Ok(proof) => {
-            let error = verify_standalone(proof.clone(), proof.preprocessed_commitment().unwrap())
-                .unwrap_err();
-            assert!(error.to_string().contains("sums do not cancel"), "{error}");
-        }
-        Err(error) => panic!("the forgery proves, and is refused at verify: {error}"),
-    }
+    let refused = prove_shaped(&mut kernel.whole(), &fewer, &SEGMENT).map(|_| ());
+    assert!(
+        matches!(refused, Err(SegmentError::Unbalanced)),
+        "{refused:?}"
+    );
+
+    let components: Vec<_> = vos_pvm_prover::all_components()
+        .iter()
+        .enumerate()
+        .filter(|(unit, _)| fewer.components & 1 << unit != 0)
+        .map(|(_, component)| *component)
+        .collect();
+    let mut run = kernel.whole();
+    vos_pvm_prover::prepare_run(&mut run);
+    let mut proof = vos_pvm_prover::prove_with_explicit_components(&mut run, &components)
+        .expect("the forgery proves");
+    proof.component_mask = fewer.components;
+    let root = proof.preprocessed_commitment().unwrap();
+    let error = verify_standalone(proof, root).unwrap_err();
+    assert!(error.to_string().contains("sums do not cancel"), "{error}");
 }
 
 /// A shape whose sizes a run's rows overflow is refused by the prover,

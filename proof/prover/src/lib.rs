@@ -81,7 +81,8 @@
 //!   (`vos_abi::records::Shape`), and the unit indices held to the ABI's.
 //! - `debug-internals`: the environment's debug outputs, the first failing
 //!   constraint of a trace that does not prove
-//!   (`debug_assert_constraints_explicit`) and a unit's proof alone
+//!   (`debug_assert_constraints_explicit`), the lookups its units do not
+//!   agree on (`debug_unbalanced_lookups`) and a unit's proof alone
 //!   (`prove_unit_isolated_format`). No production build enables it, nor
 //!   the test seams `unit-isolated` and `seeded-masks` (`just
 //!   check-no-leaks`).
@@ -195,7 +196,10 @@ pub use prove::prove_with_explicit_components;
 #[cfg(feature = "prover")]
 pub use prove::{ProveProfile, install_thread_pool, on_prover_pool, prepare_run, prove_profiled};
 #[cfg(feature = "debug-internals")]
-pub use prove::{debug_assert_constraints_explicit, prove_unit_isolated_format};
+pub use prove::{
+    UnbalancedTuple, debug_assert_constraints_explicit, debug_unbalanced_lookups,
+    prove_unit_isolated_format,
+};
 #[cfg(feature = "prover")]
 pub use run::Run;
 pub use stwo::core::fri::FriConfig;
