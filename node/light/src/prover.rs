@@ -61,6 +61,12 @@ impl Prover {
         self.pool.current_num_threads()
     }
 
+    /// `op` once on each of the pool's threads: where an allocator that
+    /// keeps a thread's free memory with the thread is told to hand it back.
+    pub fn on_each_thread(&self, op: impl Fn() + Sync) {
+        self.pool.broadcast(|_| op());
+    }
+
     /// Proves with the stock `auth` kernel `program` that `secret`'s member
     /// holds the leaf `witness` places under its root, and its nullifier in
     /// the scope of the guard named `name`, for `call`, the binding naming
