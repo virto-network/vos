@@ -74,7 +74,7 @@ pub(in crate::units::cpu) fn flag_bits<E: EvalAtRow>(
     // row's zero flag bytes pin its flags.
     //
     // Bit layout per byte (matches `pack_flags` in
-    // units/program_memory.rs and the canonical 48-flag layout in
+    // units/program_memory.rs and the canonical 80-flag layout in
     // `classify_opcode_for_program_memory`).
     {
         let tuples = FLAG_BYTES.map(|(byte, bits)| {

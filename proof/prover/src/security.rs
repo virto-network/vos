@@ -48,7 +48,9 @@
 //! - **logup** (`lookups/logup.py`, univariate): `N · S / |F|`, `N` the
 //!   fractions over all rows and `S` the widest relation, times
 //!   `2^-interaction_pow_bits`, the grind drawn before the relation
-//!   challenges.
+//!   challenges. `soundcalc`'s term takes no list size, where its ALI and
+//!   DEEP terms take `L`; with `L` it stays far over the least term at
+//!   every format's reference shape, so no counted figure rests on it.
 //!
 //! `ε_lin(k)` is Theorem 4.2 of BCHKS25 (Ben-Sasson, Carmon, Haböck, Kopparty,
 //! Saraf, "On Proximity Gaps for Reed–Solomon Codes", eprint 2025/2055), as

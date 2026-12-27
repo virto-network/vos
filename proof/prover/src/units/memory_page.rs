@@ -1,4 +1,5 @@
-//! MemoryPageUnit — one row per `(listed page, 128-byte block)` (design §3.2).
+//! MemoryPageUnit — one row per `(listed page, 128-byte block)`
+//! (`proof/docs/design/memory-merkle-binding.md` §3).
 //! It is the bottom of the in-AIR memory-page Merkle trie and the producer of
 //! the per-page RAM boundary entries.  Per row it:
 //!
@@ -13,7 +14,8 @@
 //!   `(DEPTH, page_idx, leaf_before, leaf_after)`.
 //!
 //! The page index is a 20-bit boolean decomposition (so leaf indices are
-//! `< 2^DEPTH`, the one load-bearing index range-check — design §1) held
+//! `< 2^DEPTH`, the one load-bearing index range-check —
+//! `memory-merkle-binding.md` §1) held
 //! constant across the page's 32 rows; ledger byte addresses are degree-1 in
 //! it (`addr = idx·4096 + block·128 + cell`).
 //!

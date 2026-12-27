@@ -159,7 +159,7 @@ impl TracingPvm {
         );
 
         // Decode register indices and immediate from args
-        let (reg_a, reg_b, reg_d) = decode_reg_indices(opcode, &decoded_args);
+        let (reg_a, reg_b, reg_d) = decode_reg_indices(&decoded_args);
         let imm = decode_immediate(&decoded_args);
         let imm_y = decode_imm_y(&decoded_args);
         let branch_target = decode_branch_target(&decoded_args);
@@ -528,11 +528,6 @@ impl TracingPvm {
         run.poseidon2_ops = self.poseidon2_ops;
         run
     }
-
-    /// Return recorded blake2b calls for the precompile unit.
-    pub fn blake2b_calls(&self) -> &[Blake2bCall] {
-        &self.blake2b_records
-    }
 }
 
 /// Extract immediate value from decoded args (0 if none).
@@ -688,10 +683,7 @@ pub(crate) fn recorded_write(
 }
 
 /// Decode register indices from decoded instruction arguments.
-pub(crate) fn decode_reg_indices(
-    _opcode: Opcode,
-    decoded_args: &args::Args,
-) -> (usize, usize, usize) {
+pub(crate) fn decode_reg_indices(decoded_args: &args::Args) -> (usize, usize, usize) {
     match decoded_args {
         args::Args::ThreeReg { ra, rb, rd } => (*ra, *rb, *rd),
         args::Args::TwoReg { rd, ra } => (*rd, *ra, 0),

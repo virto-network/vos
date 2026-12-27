@@ -23,8 +23,8 @@ pub(in crate::units::cpu) fn host_call_continuation<E: EvalAtRow>(
     //
     // IsExit also covers Trap and dynamic jumps. Subtracting their
     // authenticated per-opcode flags leaves exactly Ecalli. A host call
-    // either remains at its cause PC and terminates the trace, or carries
-    // an explicit acknowledgment and advances sequentially.
+    // either remains at its cause PC, or carries an explicit
+    // acknowledgment and advances sequentially.
     {
         let soft_host = row.is_exit.clone()
             - row.is_trap.clone()
@@ -68,8 +68,13 @@ pub(in crate::units::cpu) fn host_call_continuation<E: EvalAtRow>(
         }
 
         // A Standard host call not acknowledged by the committed proof
-        // runtime is a real exit, so it cannot be followed by another
-        // real row. Acknowledged rows may end a segment at resume_pc.
+        // runtime is a real exit: the next trace row is padding. The rule
+        // is on row order, not on the chain of steps: execution order is
+        // the `ProgramExecution` lookup, and padding may sit anywhere. The
+        // call stays at its cause PC and writes nothing, so a real row
+        // after it in the chain fetches the same call, which again writes
+        // nothing or, acknowledged, is served there. Acknowledged rows may
+        // end a segment at resume_pc.
         //
         // A precompile call may stay unacknowledged: an inner machine's
         // is left to its agent, and a host without precompiles answers

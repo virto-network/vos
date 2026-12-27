@@ -1,5 +1,6 @@
 //! MemoryMerkleUnit — the internal merge rows of the in-AIR memory-page Merkle
-//! boundary multiproof (design §1 / §3.3).  Each row is one `MergeNode`: it
+//! boundary multiproof (`proof/docs/design/memory-merkle-binding.md` §1, §3).
+//! Each row is one `MergeNode`: it
 //! recomputes a parent node hash from its two children over BOTH the entering
 //! ("before") and exit ("after") passes, driving one blake2b node compression
 //! per pass, and balances the `MerkleNode` relation so the trie schedule is
@@ -14,11 +15,12 @@
 //! - CONSUMES each COMPUTED child `(level+1, 2·index+bit, child_before,
 //!   child_after)`; a WITNESS child is NOT consumed but its before/after
 //!   hashes are forced equal (`IsWitness·(before − after) = 0`), the
-//!   untouched-subtree-reuse rule (design §1 — without it a prover could forge
-//!   `final_root` over an untouched subtree).
+//!   untouched-subtree-reuse rule (`memory-merkle-binding.md` §1 — without it
+//!   a prover could forge `final_root` over an untouched subtree).
 //! - `level` is range-checked to `[0, 19]`; internal `index` is deliberately
 //!   NOT range-checked (a wrapped/huge index is unreachable from the pinned
-//!   root `(0, 0)` and is orphaned by logup balance — design §1).
+//!   root `(0, 0)` and is orphaned by logup balance —
+//!   `memory-merkle-binding.md` §1).
 
 use crate::prelude::*;
 use num_traits::{One, Zero};
@@ -53,7 +55,8 @@ pub struct Row<F> {
     /// Produced node level (single M31 limb), range-checked to `[0, 19]`.
     pub level: F,
     /// Produced node index at `level` (single M31 limb); children sit at
-    /// `2·index` / `2·index + 1`.  NOT range-checked (design §1).
+    /// `2·index` / `2·index + 1`.  NOT range-checked
+    /// (`memory-merkle-binding.md` §1).
     pub index: F,
     /// 5-bit decomposition of `Level` for the `[0, 19]` range check.
     pub level_bits: [F; 5],

@@ -160,8 +160,8 @@ impl Unit for WitnessInputUnit {
             ));
         }
         // The address limbs are bytes (range-checked below, and each next
-        // address by its carries), which the word ledger's group test by
-        // 16-bit halves rests on (`word_memory`).
+        // address by its carries), so their 16-bit halves are the address's,
+        // which the word ledger's group test rests on (`word_memory`).
         let mut write: Vec<E::F> = Vec::with_capacity(15);
         write.extend_from_slice(&row.addr);
         write.push(row.value.clone());

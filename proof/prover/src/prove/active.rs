@@ -15,9 +15,9 @@ pub fn all_components() -> &'static [&'static dyn framework::AnyUnitProver] {
 /// The filter on `BASE_COMPONENTS`, which the run alone decides.
 /// Returns the components active for THIS trace, in declaration order.
 ///
-/// Both prover and verifier MUST construct the same list.  The predicate
-/// reads only `Run` fields the verifier also has access to (the
-/// public run is an input to `verify`).
+/// `verify`, which takes a run, computes the same mask from it and refuses
+/// a proof of another.  The standalone verifier has no run: it takes the
+/// units from the proof's `component_mask`.
 ///
 /// Skipping a unit is safe iff all of its lookup producers and consumers
 /// have multiplicity 0 across the trace. For Blake2bUnit: no calls in
@@ -114,7 +114,7 @@ impl UnitActivity {
     }
 
     fn is_active(&self, idx: usize) -> bool {
-        // Indices are pinned by `unit_idx` (see lib.rs `mod unit_idx`).
+        // Indices are pinned by `unit_idx` (`units/table.rs`).
         // Always-active units fall through to the default arm — only the
         // optional units (`unit_idx::OPTIONAL`) need an explicit arm.
         match idx {

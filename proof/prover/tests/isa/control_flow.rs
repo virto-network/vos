@@ -461,7 +461,7 @@ fn jump_forged_branch_target_rejected_by_prog_mem_lookup() {
 // Trap has a per-opcode `IsTrap` flag (distinct from `IsExit`, which
 // also covers Ecalli/JumpInd that legitimately have successors).  The
 // terminal-row constraint `is_real · is_trap · (1 - is_padding_next) = 0`
-// forbids any successor real row after Trap.
+// forbids a real row right after a Trap's in the trace.
 //
 // This test forges a "second Trap" after the real one with all continuity
 // fields (timestamp, pc, gas, regs) carefully consistent — even with the

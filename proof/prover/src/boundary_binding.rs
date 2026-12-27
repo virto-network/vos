@@ -1,15 +1,17 @@
 //! Boundary public-input binding: verifier-side recomputation of the
 //! boundary units' logup claimed sums from `proof.{initial,final}_state`.
 //!
-//! `RegisterMemoryBoundaryUnit`, `RegisterMemoryClosingUnit` and
-//! `ProgramBoundaryUnit` emit ONLY boundary tuples into their relations,
-//! so each one's per-component claimed sum is a closed-form function of
-//! the public boundary states and the Fiat-Shamir-drawn lookup elements:
+//! `RegisterMemoryBoundaryUnit`, `RegisterMemoryClosingUnit`,
+//! `ProgramBoundaryUnit` and `MemoryRootBoundaryUnit` emit ONLY boundary
+//! tuples into their relations, so each one's per-component claimed sum is
+//! a closed-form function of the public boundary states and the
+//! Fiat-Shamir-drawn lookup elements:
 //!
 //! ```text
 //! program_boundary  = 1/⟨z,(init_ts, init_pc)⟩ − 1/⟨z,(final_ts, final_pc)⟩
 //! register_boundary = Σ_r 1/⟨z,(r, initial_regs[r], 0)⟩
 //! register_closing  = Σ_r 1/⟨z,(r, final_regs[r],  final_ts)⟩
+//! memory_root       = −1/⟨z,(0, 0, initial_root, final_root)⟩
 //! ```
 //!
 //! Equating each unit's `proof.claimed_sums` entry against these values
@@ -105,7 +107,7 @@ pub fn boundary_state_bytes(
     bytes
 }
 
-/// Positions of the three boundary-binding units within a proof's
+/// Positions of the four boundary-binding units within a proof's
 /// ACTIVE component order (the order `claimed_sums` is indexed by).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BoundaryUnitPositions {
@@ -117,12 +119,14 @@ pub struct BoundaryUnitPositions {
     pub memory_root_boundary: usize,
 }
 
-/// Locate the three boundary-binding units in a proof's active-component
-/// order from its `component_mask` (bit i ⇔ `BASE_COMPONENTS[i]` active;
-/// position = rank among set bits). Returns `None` when any of the three
-/// is missing — such a proof cannot bind its boundary states and must be
-/// rejected by verifiers that read them. All three units are
-/// unconditionally active in the production prove path.
+/// Locate the four boundary-binding units — `RegisterMemoryBoundaryUnit`,
+/// `RegisterMemoryClosingUnit`, `ProgramBoundaryUnit` and
+/// `MemoryRootBoundaryUnit` — in a proof's active-component order from
+/// its `component_mask` (bit i ⇔ `BASE_COMPONENTS[i]` active; position =
+/// rank among set bits). Returns `None` when any of the four is missing —
+/// such a proof cannot bind its boundary states and must be rejected by
+/// verifiers that read them. All four units are unconditionally active in
+/// the production prove path.
 pub fn boundary_positions_in_mask(mask: u32) -> Option<BoundaryUnitPositions> {
     let pos = |idx: usize| -> Option<usize> {
         (mask & (1u32 << idx) != 0).then(|| (mask & ((1u32 << idx) - 1)).count_ones() as usize)

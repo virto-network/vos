@@ -101,9 +101,10 @@ pub struct Fixed<F> {
     /// tuple lookup, so a prover can't forge a static-jump destination.
     pub branch_target_canon: [F; 4],
     /// Exact precompile dispatch identifier for an ECALLI instruction
-    /// (100 or 101), or zero for any other instruction or
-    /// identifier. Non-zero exactly for the calls the proof runtime handles,
-    /// so it also commits the host-dispatch policy.
+    /// (100 for BLAKE2b, 101 for the witness input, 102 for Poseidon2), or
+    /// zero for any other instruction or identifier. Non-zero exactly for the
+    /// calls the proof runtime handles, so it also commits the host-dispatch
+    /// policy.
     pub host_call_precompile_dispatch: F,
     /// 1 iff an instruction starts at this PC. Only such a row is
     /// fetched: every other holds the zero tuple, which a step of opcode 0

@@ -1,6 +1,6 @@
 //! A kernel's run cut into windows and proved, with precompiles: wall time
-//! and peak resident memory of tracing, of preparing every window's side
-//! note and of proving the run's segments.
+//! and peak resident memory of tracing, of building every window's `Run`
+//! and of proving the run's segments.
 //!
 //! The kernel loops: each iteration reads eight witness bytes, loads them,
 //! adds them into a register, stores the sum, makes a Poseidon2 call and a

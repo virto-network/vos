@@ -1,6 +1,7 @@
 #![cfg(feature = "debug-internals")]
 
-//! GATE tests for the in-AIR memory-page Merkle binding gadget (design §7).
+//! GATE tests for the in-AIR memory-page Merkle binding gadget
+//! (`proof/docs/design/memory-merkle-binding.md` §6).
 //!
 //! These mirror `ledger_readconsistency_gate.rs` / `blake2b_boundary_gate.rs`:
 //! build an HONEST single-unit component trace, tamper the finalized trace (or

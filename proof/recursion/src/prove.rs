@@ -76,8 +76,6 @@ pub enum VerifyError {
     Circuit,
     /// The claimed sums and the public terms do not add to zero.
     Logup,
-    /// The queried rows are not the Fiat–Shamir query positions.
-    Queries,
     /// The shared preflight's refusal.
     Malformed(vos_pvm_prover::proof::Malformed),
     /// The format's security floor not met at the proof's shape.
@@ -95,9 +93,6 @@ impl core::fmt::Display for VerifyError {
             Self::Noncanonical => f.write_str("the proof has a noncanonical M31 limb"),
             Self::Circuit => f.write_str("the proof is of another circuit"),
             Self::Logup => f.write_str("the claimed sums and the public terms do not add to zero"),
-            Self::Queries => {
-                f.write_str("queried-value rows differ from the Fiat-Shamir query positions")
-            }
             Self::Malformed(refusal) => refusal.fmt(f),
             Self::Security(refusal) => refusal.fmt(f),
             Self::Stwo(error) => write!(f, "Stwo verification: {error}"),
@@ -561,7 +556,7 @@ pub fn verify(proof: RecursionProof, circuit_hash: &Digest) -> Result<(), Verify
         return Err(VerifyError::Logup);
     }
 
-    let queries = vos_pvm_prover::proof::expected_fiat_shamir_query_count::<P2MerkleChannel>(
+    vos_pvm_prover::proof::check_fiat_shamir_queries::<P2MerkleChannel>(
         channel,
         stark,
         &config,
@@ -573,9 +568,6 @@ pub fn verify(proof: RecursionProof, circuit_hash: &Digest) -> Result<(), Verify
             vec![protocol.max_log_degree_bound; 8],
         ],
     )?;
-    if queries != protocol.query_count {
-        return Err(VerifyError::Queries);
-    }
 
     let components = Components::new(&relation, &log_sizes, &proof.claimed_sums);
     stwo::core::verifier::verify(&components.as_dyn(), channel, scheme, proof.stark_proof)

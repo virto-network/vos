@@ -124,15 +124,15 @@ pub(crate) struct MemEntry {
 fn fill(run: &Run, _: &Counts, min_log_size: u32) -> FinalizedTrace {
     let mut entries = access_entries(run);
 
-    // Inject the per-page Merkle boundary entries (design §2): for every
+    // Inject the per-page Merkle boundary entries
+    // (`proof/docs/design/memory-merkle-binding.md` §2): for every
     // byte of every listed page, a `ts=0` boundary write carrying the
     // ENTERING image byte and a closing read carrying the EXIT image byte.
     // Read-consistency + (addr, ts) sortedness then force the closing read
     // to chain to the byte's last written value (or, for never-written
     // bytes, to the ts=0 write so `after == before`), and the
     // group-start/group-end constraints force every accessed address into a
-    // listed page.  Subsumes the old read-before-write ts=0 injection
-    // (MemoryBoundaryUnit is deleted); the producers are MemoryPageUnit.
+    // listed page.  The producers are MemoryPageUnit.
     let closing_ts = crate::units::register_memory_closing::closing_ts_for(run);
     if let Some(payload) = &run.memory_pages {
         for page in &payload.pages {

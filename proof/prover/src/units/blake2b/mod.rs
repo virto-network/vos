@@ -171,8 +171,8 @@ impl Unit for Blake2bUnit {
 
         // ── Memory-access tuples (addr[4], value, ts[8], is_write, is_closing) ──
         // Their address limbs are bytes by the addresses' carry identity and
-        // range checks above, which the word ledger's group test by 16-bit
-        // halves rests on (`word_memory`).
+        // range checks above, so their 16-bit halves are the address's, which
+        // the word ledger's group test rests on (`word_memory`).
         let f_zero = E::F::zero();
         let mut access = |addr: [E::F; 4], value: E::F, is_write: E::F, mult: &E::F| {
             let mut tuple: Vec<E::F> = Vec::with_capacity(15);

@@ -115,18 +115,13 @@ where
 
     crate::proof::check_balance(&proof.claimed_sums)?;
 
-    let sampled_queries = crate::proof::expected_fiat_shamir_query_count::<MC>(
+    crate::proof::check_fiat_shamir_queries::<MC>(
         verifier_channel,
         stark,
         &config,
         protocol_shape,
         &expected_log_sizes,
     )?;
-    if sampled_queries != protocol_shape.query_count {
-        return Err(VerificationError::InvalidStructure(
-            "queried-value rows differ from Fiat-Shamir query positions".to_string(),
-        ));
-    }
 
     let units: Vec<&dyn Component> = verifier_components.iter().map(AsRef::as_ref).collect();
     let stark = MC::from_any(proof.stark_proof).expect("the channel checked above");

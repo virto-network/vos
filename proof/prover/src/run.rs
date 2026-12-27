@@ -101,7 +101,7 @@ pub struct Run<S = PvmStep> {
     /// per-page ts=0 boundary writes + closing reads, `MemoryPageUnit` produces
     /// the leaf hashes, `MemoryMerkleUnit` the merge rows, and
     /// `MemoryRootBoundaryUnit` consumes the root.  `None` until ingested (and
-    /// on the verify path, which never needs it — the new units are
+    /// on the verify path, which never needs it — the page-boundary units are
     /// unconditionally active and their preprocessed traces are row-index pure).
     pub memory_pages: Option<MemoryPagePayload>,
     /// The pages the program may touch, and how: `MemoryPageUnit`'s
@@ -125,7 +125,8 @@ pub struct MemoryPageImage {
     pub after: Vec<u8>,
 }
 
-/// Per-segment memory-page Merkle boundary payload (design §1–§3).
+/// Per-segment memory-page Merkle boundary payload
+/// (`proof/docs/design/memory-merkle-binding.md` §1–§3).
 #[derive(Clone, Debug)]
 pub struct MemoryPagePayload {
     /// Listed pages with entering/exit images, sorted ascending by page index;
@@ -151,8 +152,8 @@ impl<S> Run<S> {
     }
 
     /// Construct a run while sharing immutable program artifacts.
-    /// Refine uses this across machine slices so repeated boundaries retain
-    /// one program allocation rather than one copy per child proof.
+    /// A run's segments are built with it, so they retain one program
+    /// allocation rather than one copy per segment.
     pub(crate) fn new_shared(steps: Vec<S>, code: Arc<[u8]>, bitmask: Arc<[u8]>) -> Self {
         Self {
             steps,
@@ -179,17 +180,19 @@ impl<S> Run<S> {
 
 impl Run {
     /// Build the memory-page Merkle boundary payload for this segment
-    /// (design §0–§3).  Enumerates the touched pages (always adding page 0, so
-    /// the listed set is never empty and the new units stay unconditionally
-    /// active), takes the entering image (`initial_memory`) and the exit image
-    /// (`replay_writes(.., None)`), recomputes both roots via a boundary
-    /// multiproof, and seeds `merkle_blake2b_calls` with the exact compressions
-    /// the `Blake2bBoundaryUnit` must prove (one per in-circuit consumption,
-    /// duplicates kept).  Prove-path only; idempotent (rebuilds from scratch).
+    /// (`memory-merkle-binding.md` §0–§3). Enumerates the touched pages (always
+    /// adding page 0, so the listed set is never empty and the page-boundary
+    /// units stay unconditionally active), takes the entering image
+    /// (`initial_memory`) and the exit image (`replay_writes(.., None)`),
+    /// recomputes both roots via a boundary multiproof, and seeds
+    /// `merkle_blake2b_calls` with the exact compressions the
+    /// `Blake2bBoundaryUnit` must prove (each unique one once, its in-circuit
+    /// consumption count in `merkle_blake2b_mults`).
+    /// Prove-path only; idempotent (rebuilds from scratch).
     pub fn ingest_memory_pages(&mut self) {
         use crate::page_merkle;
         let mut touched = page_merkle::touched_pages(self);
-        touched.insert(0); // never-empty page set (design §0)
+        touched.insert(0); // never-empty page set (`memory-merkle-binding.md` §0)
         let sparse_exiting = self
             .sparse_initial_memory
             .as_ref()
@@ -209,8 +212,8 @@ impl Run {
         };
         // Unique compressions with per-consumption multiplicities: the
         // page/merge units emit −1 per consumption, the boundary unit
-        // produces +EmitMult per unique compression — same balance design
-        // §4's one-block-per-consumption scheme held, at far fewer rows.
+        // produces +EmitMult per unique compression
+        // (`memory-merkle-binding.md` §3).
         let (calls, mults) = match (&self.sparse_initial_memory, &sparse_exiting) {
             (Some(entering), Some(exiting)) => {
                 page_merkle::sparse_boundary_blake2b_calls(&mp, entering, exiting)

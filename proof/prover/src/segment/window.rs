@@ -150,8 +150,8 @@ pub(crate) fn replay_writes<S: TraceStep>(run: &Run<S>, ts_upper: Option<u64>) -
     mem
 }
 
-/// Replay writes over a canonical sparse entering image. This is the
-/// Refine proof path's equivalent of [`replay_writes`] and never grows a
+/// Replay writes over a canonical sparse entering image: [`replay_writes`]
+/// for a run that holds one, as a kernel's does. It never grows a
 /// dense vector to a high guest address.
 pub(crate) fn replay_sparse_writes<S: TraceStep>(
     run: &Run<S>,

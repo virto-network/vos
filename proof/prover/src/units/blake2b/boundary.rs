@@ -98,7 +98,7 @@ impl Unit for Blake2bBoundaryUnit {
         let fixed = trace_eval.fixed();
         let is_real = &row.gates.is_real;
 
-        // ── IsReal anchor (the §3.1 BREAK fix) ──────────────────
+        // ── IsReal anchor (`memory-merkle-binding.md` §3) ───────
         // Without the dropped CPU-call binding, a prover could light up only
         // the row-95 production (making the V-chain vacuous on rows 0..94 and
         // freeing `h_out`).  Anchor IsReal: (1) boolean, (2) constant within

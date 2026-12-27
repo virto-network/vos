@@ -168,16 +168,17 @@ pub fn draw_all_relations(
 }
 
 /// Re-evaluate one canonical unit's constraints through a caller-supplied
-/// `EvalAtRow` — the recursion OODS-embed seam.
+/// `EvalAtRow` — the seam the recursion's gate compiler reads a unit through.
 ///
 /// `UnitEval` and the per-unit lookup-element tuples are
 /// crate-private, so a unit's `add_constraints` can only be driven with an
-/// arbitrary evaluator from inside the crate. The verifier-AIR uses this to
-/// walk each canonical component's own generic `evaluate` at the OODS point and
-/// re-derive its composition contribution in-AIR. `unit_idx` is its index in
-/// `BASE_COMPONENTS` (= [`crate::unit_idx`]); `lookup` must carry the same
-/// relation elements the proof was produced under (draw them with
-/// [`draw_all_relations`]).
+/// arbitrary evaluator from inside the crate. The compiler
+/// (`vos-pvm-recursion`'s `compile::Recording`) drives Stwo's recording
+/// evaluators with it, and compiles the constraints they record to the rows
+/// that evaluate them at the OODS point in-circuit. `unit_idx` is its index in
+/// `BASE_COMPONENTS` (= [`crate::unit_idx`]); `lookup` must hold every
+/// relation the unit uses (draw them with [`draw_all_relations`]), whose
+/// values matter only to an evaluator that computes with them.
 pub fn drive_unit_oods<E: stwo_constraint_framework::EvalAtRow>(
     unit_idx: usize,
     log_size: u32,

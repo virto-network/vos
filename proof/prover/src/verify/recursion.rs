@@ -1,8 +1,8 @@
-//! The recursion seams: a real segment proof's verifier transcript replayed
-//! and recorded, and the data the in-AIR verifier re-checks (the OODS masks
-//! and scalars, the DEEP batches, the FRI fold challenges and query
-//! positions) extracted from it. Not trust boundaries: each assumes a
-//! well-formed, valid proof and panics otherwise.
+//! The recursion seams: a segment proof's verifier transcript replayed and
+//! recorded, and what a verifier circuit's witness takes from it (the
+//! out-of-domain masks and scalars, the FRI fold challenges, the query
+//! positions and the first layer's values). Not trust boundaries: each
+//! assumes a well-formed, valid proof and panics otherwise.
 
 use stwo::core::{
     air::Component,
@@ -17,9 +17,9 @@ use crate::lookups::Relations;
 use crate::pcs::PcsStack;
 use crate::trace::eval::{INTERACTION_TRACE_IDX, ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX};
 
-/// One active component's OODS mask, sliced from a real proof's `sampled_values`
-/// for the recursion verifier-AIR — the unit's columns in read order, ready
-/// to drive the auto-witnessing evaluator. `mask[interaction][column][offset]`;
+/// One active component's OODS mask, sliced from a proof's `sampled_values`:
+/// the unit's columns in the order its constraints read them.
+/// `mask[interaction][column][offset]`;
 /// the preprocessed tree (`mask[0]`) is the FULL column set, indexed through
 /// `preproc_indices` (stwo's preprocessed remap).
 pub struct ComponentOodsMask {
@@ -27,11 +27,11 @@ pub struct ComponentOodsMask {
     pub preproc_indices: alloc::vec::Vec<usize>,
 }
 
-/// The OODS data reconstructed from a real segment proof by replaying
-/// the verifier's Fiat-Shamir transcript (the channel-affecting steps of
-/// `crate::standalone`'s verifier + the stwo verifier head) — the
-/// inputs the recursion verifier-AIR re-evaluates the inner composition against,
-/// plus the proof's own `composition_oods_eval` (the DEEP-ALI ground truth).
+/// The OODS data reconstructed from a segment proof by replaying the
+/// verifier's Fiat-Shamir transcript (the channel-affecting steps of
+/// `crate::standalone`'s verifier and the stwo verifier head): what an
+/// evaluation of the composition at the point takes, and the proof's own
+/// `composition_oods_eval`, which it must give.
 pub struct OodsReconstruction {
     /// `(unit_idx, log_size, claimed_sum)` per active component, in
     /// `BASE_COMPONENTS` order.
@@ -42,21 +42,18 @@ pub struct OodsReconstruction {
     pub relations: Relations,
     pub random_coeff: SecureField,
     pub denom_inverse: SecureField,
-    pub oods_x_doubled: SecureField,
-    /// The composition-trace OODS mask (the DEEP-ALI recombination inputs).
-    pub comp_mask: [SecureField; 8],
-    /// The proof's `composition_oods_eval` — what the in-AIR re-eval must match.
+    /// The proof's `composition_oods_eval`, what a re-evaluation must match.
     pub composition_value: SecureField,
 }
 
-/// Replay a real segment proof's verifier transcript to the OODS point
-/// and return everything the verifier-AIR needs to re-evaluate the inner
-/// composition in-AIR (the per-component masks sliced from `sampled_values`, the
-/// drawn `relations`/`random_coeff`/`oods_point`-derived scalars, the
-/// per-component `claimed_sum`/`log_size`) plus the proof's own composition value.
+/// Replay a segment proof's verifier transcript to the OODS point and
+/// return everything a re-evaluation of its composition there takes (the
+/// per-component masks sliced from `sampled_values`, the drawn
+/// `relations`/`random_coeff`/`oods_point`-derived scalars, the
+/// per-component `claimed_sum`/`log_size`) and the proof's own composition
+/// value.
 ///
-/// This is the read-only reconstruction the recursion harness drives its
-/// auto-witnessing evaluator against: the verifier's transcript prefix
+/// The reconstruction is the verifier's transcript prefix
 /// ([`crate::proof::replay_prefix`]) followed by the stwo verifier head (draw
 /// `random_coeff`, commit the composition tree, draw `oods_point`).
 ///
@@ -114,7 +111,7 @@ fn reconstruct_oods_on<MC: PcsStack>(proof: &Proof) -> OodsReconstruction {
     let random_coeff = verifier_channel.draw_secure_felt();
     let n_comp_cols = sp.sampled_values.last().unwrap().len();
     // COMPOSITION_LOG_SPLIT = 1 ⇒ 2·SECURE_EXTENSION_DEGREE = 8 composition
-    // columns; the `comp_mask`/recombination below depend on exactly that shape.
+    // columns; the recombination below depends on exactly that shape.
     assert_eq!(n_comp_cols, 8, "expected an 8-column composition tree");
     commitment_scheme.commit(
         *sp.commitments.last().unwrap(),
@@ -130,9 +127,9 @@ fn reconstruct_oods_on<MC: PcsStack>(proof: &Proof) -> OodsReconstruction {
 
     // The proof's composition_oods_eval = the recombined composition mask
     // (`left + oods_x_doubled · right`). The verifier checked this equals
-    // `eval_composition_polynomial_at_point`, so it is the DEEP-ALI ground truth
-    // the in-AIR re-eval must reproduce — computed directly here (no second
-    // PointEvaluator pass over the components).
+    // `eval_composition_polynomial_at_point`, so it is what a re-evaluation
+    // must reproduce, computed directly here (no second PointEvaluator pass
+    // over the components).
     let left =
         SecureField::from_partial_evals([comp_mask[0], comp_mask[1], comp_mask[2], comp_mask[3]]);
     let right =
@@ -176,8 +173,6 @@ fn reconstruct_oods_on<MC: PcsStack>(proof: &Proof) -> OodsReconstruction {
         relations,
         random_coeff,
         denom_inverse,
-        oods_x_doubled,
-        comp_mask,
         composition_value,
     }
 }
@@ -249,11 +244,10 @@ fn recursion_verify_prefix<MC: PcsStack>(
 }
 
 /// The full Fiat-Shamir transcript of a real segment proof's
-/// verification, recorded as an ordered Poseidon2 permutation sequence — the
-/// ground truth the native-recursion verifier-AIR's in-AIR `ChannelUnit` replay
-/// reproduces row-for-row, and the source of every channel-derived challenge
-/// (composition `random_coeff`, OODS point, DEEP `random_coeff`, per-FRI-layer
-/// fold alphas, query positions) the downstream consumers latch.
+/// verification, recorded as an ordered Poseidon2 permutation sequence: the
+/// permutations a verifier circuit's channel repeats, and the source of
+/// every channel-derived challenge (composition `random_coeff`, OODS point,
+/// DEEP `random_coeff`, per-FRI-layer fold alphas, query positions).
 pub struct RecursionTranscript {
     /// Every permutation the verifier transcript performed, in caller order.
     pub records: alloc::vec::Vec<crate::poseidon2::PermRecord>,
@@ -311,8 +305,8 @@ pub fn record_canonical_transcript(proof: &Proof) -> RecursionTranscript {
     }
 }
 
-/// Every transcript-derived datum the per-child verifier-AIR's FRI / DEEP-quotient
-/// / Merkle-decommit consumers need from a real segment proof, extracted
+/// Every transcript-derived datum a verifier circuit's witness takes from
+/// a proof, extracted
 /// by replaying stwo's `verify` head + `verify_values` step by step via PUBLIC
 /// stwo calls (so each challenge / query set is captured as it is drawn, rather
 /// than fished out of the raw record stream). The raw per-tree / per-FRI-layer
@@ -336,57 +330,25 @@ pub struct RecursionData {
     /// The drawn FRI query positions on the first-layer domain (sorted + deduped;
     /// `len() <= n_queries`). Trace trees 1..4 decommit at these.
     pub query_positions: alloc::vec::Vec<usize>,
-    /// The preprocessed tree's remapped query positions (tree 0 decommits here).
-    pub preprocessed_query_positions: alloc::vec::Vec<usize>,
-    /// The first-layer FRI eval per query position (`fri_answers` — the DEEP
-    /// quotients), the input the in-AIR FRI fold chain folds down to the last layer.
+    /// The first-layer FRI eval per query position (`fri_answers`, the DEEP
+    /// quotients), which the FRI folds take down to the last layer.
     pub first_layer_evals: alloc::vec::Vec<SecureField>,
-    /// The relation elements drawn after the boundary-state mix (the `z`/`alpha`
-    /// the boundary-binding + OODS-embed consumers combine over) — the same set
-    /// [`reconstruct_oods_for_recursion`] returns.
+    /// The relation elements drawn after the boundary-state mix, the same
+    /// set [`reconstruct_oods_for_recursion`] returns.
     pub relations: Relations,
     /// The FRI first-layer domain log size (= composition tree height).
     pub lifting_log_size: u32,
     /// `lifting_log_size - log_blowup_factor` (the OODS vanishing-domain log size).
     pub max_log_degree_bound: u32,
     /// The Merkle height of each committed trace tree (preprocessed, main,
-    /// interaction, composition), in tree order — the number of `hash_children`
-    /// levels the streamed per-tree decommit re-hashes. Trees 1.. decommit at
-    /// `query_positions`; tree 0 (preprocessed) at `preprocessed_query_positions`.
+    /// interaction, composition), in tree order. Trees 1.. decommit at
+    /// `query_positions`; tree 0 (preprocessed) at those positions remapped
+    /// to its height.
     pub tree_heights: alloc::vec::Vec<u32>,
-    /// Per-tree committed column log sizes, in COMMIT order (the order the columns
-    /// appear in `queried_values`). The lifted Merkle leaf hashes the row of all a
-    /// tree's columns sorted ASCENDING by log size (stable) — so the streamed
-    /// decommit must order its leaf row by these.
-    pub tree_column_log_sizes: alloc::vec::Vec<alloc::vec::Vec<u32>>,
-    /// The DEEP-quotient (`fri_answers`) decomposition in AIR-friendly form: the
-    /// sample batches (grouped by sample point), each carrying per-column the
-    /// FLATTENED column index (into `queried_values.flatten()`) + the
-    /// complex-conjugate line coefficients `(a, b, c)`. The in-AIR FRI layer-0
-    /// input is, per query at domain point `p`,
-    /// `Σ_batch (1/line(z, z̄)(p)) · Σ_col (queried[col]·c − (a·p.y + b))` — this
-    /// binds the trace-decommit leaves to the OODS samples.
-    pub deep_batches: alloc::vec::Vec<DeepBatch>,
 }
 
-/// One DEEP-quotient sample batch: a sample point and the columns sampled there,
-/// each with its flattened column index + line coefficients. See
-/// [`RecursionData::deep_batches`].
-pub struct DeepBatch {
-    pub point: stwo::core::circle::CirclePoint<SecureField>,
-    /// `(flattened column index, a, b, c)` per column in this batch.
-    pub cols: alloc::vec::Vec<(usize, SecureField, SecureField, SecureField)>,
-    /// Per column (parallel to `cols`): the OODS `sample_value` `v` and the DEEP
-    /// random-coeff power `α^i`. These DERIVE `(a, b, c)` via
-    /// `complex_conjugate_line_coeffs` (`a=α^i(v̄−v)`, `c=α^i(z̄.y−z.y)`,
-    /// `b=α^i(v·c′−a′·z.y)`), so the in-AIR `(a,b,c)` derivation (step 4) reads these
-    /// rather than trusting `(a,b,c)` as free host values. `v` is the same OODS mask
-    /// the embed routes ⇒ the leaf↔OODS coupling binds through it.
-    pub col_samples: alloc::vec::Vec<(SecureField, SecureField)>,
-}
-
-/// Extract every transcript-derived datum the per-child verifier-AIR needs from a
-/// real segment proof (see [`RecursionData`]). Replays stwo's `verify`
+/// Extract every transcript-derived datum a verifier circuit's witness takes
+/// from a segment proof (see [`RecursionData`]). Replays stwo's `verify`
 /// head + `verify_values` via PUBLIC stwo calls on a recording channel, capturing
 /// the composition/DEEP coeffs, the OODS point, the per-FRI-layer fold alphas (by
 /// bracketing `FriVerifier::commit`), the query positions, and the first-layer FRI
@@ -559,48 +521,6 @@ pub fn replay_stark(
                 .collect::<alloc::vec::Vec<_>>()
         });
 
-    // DEEP-quotient decomposition (the AIR's `fri_answers` spec): batches grouped
-    // by sample point, each carrying per-column the flattened index + line coeffs.
-    // Computed from clones BEFORE `fri_answers` consumes `samples`/`column_log_sizes`.
-    let deep_batches = {
-        use stwo::core::pcs::quotients::{
-            ColumnSampleBatch, build_samples_with_randomness_and_periodicity, column_line_coeffs,
-        };
-        let cls: alloc::vec::Vec<_> = column_log_sizes
-            .0
-            .iter()
-            .map(|t| t.clone().into_iter())
-            .collect();
-        let swr = build_samples_with_randomness_and_periodicity(
-            &samples,
-            cls,
-            lifting_log_size,
-            deep_coeff,
-        );
-        let flat: alloc::vec::Vec<_> = swr.iter().flatten().collect();
-        let batches = ColumnSampleBatch::new_vec(&flat);
-        let lcs = column_line_coeffs(&batches)
-            .expect("a verified proof's sample points have conjugate lines: y outside CM31");
-        batches
-            .iter()
-            .zip(lcs)
-            .map(|(b, lc)| DeepBatch {
-                point: b.point,
-                cols: b
-                    .cols_vals_randpows
-                    .iter()
-                    .zip(lc)
-                    .map(|(nd, (a, bb, c))| (nd.column_index, a, bb, c))
-                    .collect(),
-                col_samples: b
-                    .cols_vals_randpows
-                    .iter()
-                    .map(|nd| (nd.sample_value, nd.random_coeff))
-                    .collect(),
-            })
-            .collect::<alloc::vec::Vec<_>>()
-    };
-
     let first_layer_evals = fri_answers(
         column_log_sizes,
         samples,
@@ -625,18 +545,11 @@ pub fn replay_stark(
         oods_point,
         fold_alphas,
         query_positions,
-        preprocessed_query_positions,
         first_layer_evals,
         relations,
         lifting_log_size,
         max_log_degree_bound,
         tree_heights: commitment_scheme.trees.iter().map(|t| t.height).collect(),
-        tree_column_log_sizes: commitment_scheme
-            .trees
-            .iter()
-            .map(|t| t.column_log_sizes.clone())
-            .collect(),
-        deep_batches,
     }
 }
 

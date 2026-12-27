@@ -186,12 +186,12 @@ pub struct Row<F> {
     /// an 8-byte store at `…fb`). `MemByteAddrCarry{1,2,3}[i]` are the carries
     /// out of address bytes 0,1,2 when adding `i` — so the emitted byte
     /// address is `(mem_addr[0]+i−256·c1, mem_addr[1]+c1−256·c2,
-    /// mem_addr[2]+c2−256·c3, mem_addr[3]+c3)`. The carries telescope (the
-    /// numeric address is always `base+i` for any boolean choice), and
-    /// matching the MemoryUnit ledger's canonical bytes pins them. Without
-    /// this, byte addresses past a 256-boundary would mismatch the ledger and
-    /// the memory logup would not balance; aligned accesses never overflow, so
-    /// this only matters for misaligned cross-boundary accesses.
+    /// mem_addr[2]+c2−256·c3, mem_addr[3]+c3)`. The carries telescope: the
+    /// numeric address is always `base+i`, for any boolean choice. The
+    /// ledgers hold an address to its group's by 16-bit halves, in which
+    /// carries 1 and 3 cancel: given `mem_addr`, an active byte's group
+    /// fixes its carry 2 alone, and carries 1 and 3 are any booleans. An
+    /// aligned access needs none.
     pub mem_byte_addr_carry1: [F; 8],
     pub mem_byte_addr_carry2: [F; 8],
     pub mem_byte_addr_carry3: [F; 8],
@@ -874,8 +874,8 @@ pub struct Row<F> {
     pub mem_last_addr_carry_h: F,
     /// `canonical_high_word · (256 - addr[3] - last_carry)`, where the
     /// high word is derived from the authenticated byte-0 memory lookup.
-    /// Nonzero exactly when the base is at least 0x10000 and the final active
-    /// byte does not wrap through 2^32.
+    /// Nonzero, it proves the high word nonzero, a base of at least 0x10000.
+    /// The second factor constrains nothing: `last_carry` is any boolean.
     pub mem_range_product_h: F,
     /// M31 inverse of `mem_range_product_h` when nonzero, otherwise zero.
     pub mem_range_inv: F,

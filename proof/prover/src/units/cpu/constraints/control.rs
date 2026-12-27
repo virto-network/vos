@@ -231,7 +231,7 @@ pub(in crate::units::cpu) fn program_execution<E: EvalAtRow>(
     }
 }
 
-/// No real row follows a Trap.
+/// The trace row after a Trap's is padding, and a Trap stays at its pc.
 pub(in crate::units::cpu) fn trap_terminal<E: EvalAtRow>(
     eval: &mut E,
     row: &Row<E::F>,
@@ -239,11 +239,16 @@ pub(in crate::units::cpu) fn trap_terminal<E: EvalAtRow>(
 ) {
     // Terminal-row constraint gated on per-opcode IsTrap
     //
-    // Forbids a real successor row after Trap.  Gating on IsExit would
-    // be wrong: that flag is shared with Ecalli (which legitimately has
-    // successors after blake2b hostcalls) and with JumpInd /
-    // LoadImmJumpInd (dynamic dispatch — also has successors).  The
-    // narrower IsTrap flag fires only on Opcode::Trap.
+    // Forbids a real row right after a Trap's in the trace.  The rule is
+    // on row order, not on the chain of steps: execution order is the
+    // `ProgramExecution` lookup, and padding may sit anywhere.  What ends
+    // the run is that the Trap stays at its pc (below): a real row after
+    // it in the chain fetches the same Trap, which writes nothing.
+    //
+    // Gating on IsExit would be wrong: that flag is shared with Ecalli
+    // (which legitimately has successors after blake2b hostcalls) and
+    // with JumpInd / LoadImmJumpInd (dynamic dispatch — also has
+    // successors). The narrower IsTrap flag fires only on Opcode::Trap.
     //
     // Reads the *next* row's IsPadding (`NextRow::is_padding`: the
     // column is `#[next_row]`).  When the current row is
@@ -251,7 +256,7 @@ pub(in crate::units::cpu) fn trap_terminal<E: EvalAtRow>(
     {
         // Boolean witness.
         eval.add_constraint(row.is_trap.clone() * (E::F::one() - row.is_trap.clone()));
-        // Terminal: real Trap forbids successor real row.
+        // A real Trap's next trace row is padding.
         eval.add_constraint(row.is_real_trap_h.clone() * (E::F::one() - next.is_padding.clone()));
         // A trap stays at its pc: no other constraint binds a Trap's
         // next pc, which a segment ending at it publishes as its final
@@ -292,7 +297,10 @@ pub(in crate::units::cpu) fn jump_ind<E: EvalAtRow>(
         // Boolean witnesses. A halt selector is only valid on JumpInd,
         // pins the computed address to the distinguished halt target,
         // continues at that target, outside the program's code, and
-        // forbids a successor row. The pin refuses a program whose static
+        // forbids a real row right after it in the trace. What ends the
+        // run is the target: no instruction is there to fetch, so no real
+        // row follows in the `ProgramExecution` chain, wherever padding
+        // sits. The pin refuses a program whose static
         // targets or jump-table entries are no basic block start
         // (`kernel::empty_run`), so none is the halt address and a
         // segment's `pc_out` is the halt address exactly when it ends at a
