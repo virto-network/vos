@@ -26,6 +26,10 @@ derive_elf	derived
 device_verify_bytes	Decode
 device_verify_bytes	Format
 device_verify_bytes	InteractionPow
+device_verify_bytes	Logup
+device_verify_bytes	Noncanonical
+device_verify_bytes	Shape
+device_verify_bytes	Stark
 device_verify_bytes	accepted
 device_verify_bytes	shorter than an io-hash
 device_verify_mutate	Format
@@ -49,15 +53,24 @@ final_verifier_bytes	39: Circuit
 final_verifier_bytes	39: Decode
 final_verifier_bytes	39: Format
 final_verifier_bytes	39: InteractionPow
+final_verifier_bytes	39: Length
 final_verifier_bytes	39: Logup
 final_verifier_bytes	39: Noncanonical
+final_verifier_bytes	39: Shape("FRI's inner layers")
+final_verifier_bytes	39: Shape("FRI's last layer")
 final_verifier_bytes	39: Shape("a count over its bound")
+final_verifier_bytes	39: Shape("a tree's queried columns")
 final_verifier_bytes	39: Shape("a tree's sampled columns")
 final_verifier_bytes	39: Shape("four commitments")
 final_verifier_bytes	39: Shape("four decommitments")
 final_verifier_bytes	39: Shape("four trees of queried values")
 final_verifier_bytes	39: Shape("four trees of sampled values")
+final_verifier_bytes	39: Stark(Proof of work verification failed.)
 final_verifier_bytes	39: Stark(Root mismatch.)
+final_verifier_bytes	39: Stark(queries do not resolve to their commitment in inner layer 0)
+final_verifier_bytes	39: Stark(queries do not resolve to their commitment in inner layer 1)
+final_verifier_bytes	39: Stark(queries do not resolve to their commitment in inner layer 2)
+final_verifier_bytes	39: Stark(queries do not resolve to their commitment in the first layer)
 final_verifier_bytes	39: accepted
 final_verifier_mutate	39: Circuit
 final_verifier_mutate	39: Format
@@ -79,18 +92,34 @@ final_verifier_mutate	39: Stark(evaluations are invalid in inner layer 2)
 final_verifier_mutate	39: Stark(evaluations are invalid in the first layer)
 final_verifier_mutate	39: Stark(queries do not resolve to their commitment in inner layer 0)
 final_verifier_mutate	39: Stark(queries do not resolve to their commitment in inner layer 1)
+final_verifier_mutate	39: Stark(queries do not resolve to their commitment in inner layer 2)
 final_verifier_mutate	39: Stark(queries do not resolve to their commitment in the first layer)
 final_verifier_mutate	39: accepted
+masked_bytes	after the header: Circuit
 masked_bytes	after the header: Decode
+masked_bytes	after the header: InteractionPow
+masked_bytes	after the header: Length
+masked_bytes	after the header: Logup
 masked_bytes	after the header: Noncanonical
+masked_bytes	after the header: Shape("FRI's inner layers")
+masked_bytes	after the header: Shape("FRI's last layer")
 masked_bytes	after the header: Shape("a count over its bound")
+masked_bytes	after the header: Shape("a tree's queried columns")
 masked_bytes	after the header: Shape("a tree's sampled columns")
 masked_bytes	after the header: Shape("four commitments")
 masked_bytes	after the header: Shape("four decommitments")
 masked_bytes	after the header: Shape("four trees of queried values")
 masked_bytes	after the header: Shape("four trees of sampled values")
+masked_bytes	after the header: Stark(Proof of work verification failed.)
+masked_bytes	after the header: Stark(Root mismatch.)
+masked_bytes	after the header: Stark(queries do not resolve to their commitment in inner layer 0)
+masked_bytes	after the header: Stark(queries do not resolve to their commitment in inner layer 1)
+masked_bytes	after the header: Stark(queries do not resolve to their commitment in inner layer 2)
+masked_bytes	after the header: Stark(queries do not resolve to their commitment in the first layer)
+masked_bytes	after the header: accepted
 masked_bytes	whole: Decode
 masked_bytes	whole: Format
+masked_bytes	whole: Length
 masked_shape	Noncanonical
 masked_shape	Stark(Root mismatch.)
 masked_shape	Stark(The queried values do not match the committed columns or the query positions.)
@@ -106,6 +135,7 @@ masked_shape	Stark(queries do not resolve to their commitment in inner layer 2)
 masked_shape	Stark(queries do not resolve to their commitment in the first layer)
 masked_shape	accepted
 program_blob	HostCall
+program_blob	PageFault
 program_blob	Panic
 program_blob	refused: InvalidBlob
 prove_verify_roundtrip	kernel: Exit
@@ -129,6 +159,7 @@ service_item	Submit(0)
 service_item	Submit(1)
 service_item	Submit(2)
 service_item	Submit(257)
+service_item	Submit(258)
 service_item	Submit(260)
 service_item	Submit(261)
 service_item	Submit(262)
@@ -146,15 +177,29 @@ service_item	as a verdict: Short
 service_item	as a verdict: decodes
 statement_decode	Format
 statement_decode	Program
+statement_decode	Proof(Circuit)
 statement_decode	Proof(Decode)
 statement_decode	Proof(Format)
+statement_decode	Proof(InteractionPow)
+statement_decode	Proof(Length)
+statement_decode	Proof(Logup)
 statement_decode	Proof(Noncanonical)
+statement_decode	Proof(Shape("FRI's inner layers"))
+statement_decode	Proof(Shape("FRI's last layer"))
 statement_decode	Proof(Shape("a count over its bound"))
+statement_decode	Proof(Shape("a tree's queried columns"))
 statement_decode	Proof(Shape("a tree's sampled columns"))
 statement_decode	Proof(Shape("four commitments"))
 statement_decode	Proof(Shape("four decommitments"))
 statement_decode	Proof(Shape("four trees of queried values"))
 statement_decode	Proof(Shape("four trees of sampled values"))
+statement_decode	Proof(Stark(Fri(FirstLayerCommitmentInvalid { error: RootMismatch })))
+statement_decode	Proof(Stark(Fri(InnerLayerCommitmentInvalid { inner_layer: 0, error: RootMismatch })))
+statement_decode	Proof(Stark(Fri(InnerLayerCommitmentInvalid { inner_layer: 1, error: RootMismatch })))
+statement_decode	Proof(Stark(Fri(InnerLayerCommitmentInvalid { inner_layer: 2, error: RootMismatch })))
+statement_decode	Proof(Stark(Merkle(RootMismatch)))
+statement_decode	Proof(Stark(OodsNotMatching))
+statement_decode	Proof(Stark(ProofOfWork))
 statement_decode	Repeated
 statement_decode	Space
 statement_decode	Statement(Noncanonical)
