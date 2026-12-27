@@ -2,9 +2,28 @@
 //! either way, a kernel's gas, and a handler's heap against a workflow's.
 
 use vos_chip::prelude::*;
+use vos_chip::scale::DecodeError;
 
 #[chip]
 pub struct Bounds {}
+
+/// A byte written whatever it is, and read only when even.
+pub struct Even(u8);
+
+impl Encode for Even {
+    fn encode_to(&self, buf: &mut Vec<u8>) {
+        self.0.encode_to(buf);
+    }
+}
+
+impl Decode for Even {
+    fn decode(data: &[u8]) -> Result<(Self, usize), DecodeError> {
+        match u8::decode(data)? {
+            (byte, used) if byte % 2 == 0 => Ok((Self(byte), used)),
+            (byte, _) => Err(DecodeError::InvalidDiscriminator(byte)),
+        }
+    }
+}
 
 #[messages]
 impl Bounds {
@@ -49,6 +68,19 @@ impl Bounds {
             word = core::hint::black_box(word.wrapping_mul(31).wrapping_add(u64::from(round)));
         }
         word
+    }
+
+    /// Attest `even` of `byte`: its error's code, 0 when its output decodes.
+    #[msg]
+    pub async fn evened(&mut self, ctx: &mut Command<Self>, byte: u8) -> u32 {
+        let even: Result<Even, AttestError> = ctx.attest(msg::Even { byte }).await;
+        even.map_or_else(|error| error.code(), |_| 0)
+    }
+
+    /// `byte`, which decodes only when even.
+    #[attestable]
+    pub fn even(byte: u8) -> Even {
+        Even(byte)
     }
 
     /// Allocate `bytes`, touching none of them: the bytes allocated.
