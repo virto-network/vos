@@ -3,8 +3,8 @@
 //! A struct is its fields in order; an enum is its variant's index, one
 //! byte, then the variant's fields. A variant's index is its position, or
 //! the one `#[codec(index = N)]` gives it. `#[codec(named = NAME)]` names it
-//! too, as a private constant `NAME` beside the enum, for what encodes the
-//! variant from a borrowed field.
+//! too, as a private constant `NAME` beside the enum, which `Encode` emits,
+//! for what encodes the variant from a borrowed field.
 //!
 //! The code made names the codec `scale`, as its crates import it, or as
 //! the type's `#[codec(crate = path)]` does, and takes no other name from
@@ -256,6 +256,20 @@ mod tests {
                 let error = refused.expect_err("an option on a field");
                 assert_eq!(error.to_string(), "a field takes no option");
             }
+        }
+    }
+
+    #[test]
+    fn a_variant_takes_its_indexs_options_alone() {
+        let input: DeriveInput = syn::parse_quote!(
+            enum Row {
+                #[codec(skip)]
+                A(u64),
+            }
+        );
+        for refused in [encode(&input), decode(&input)] {
+            let error = refused.expect_err("an option no variant takes");
+            assert_eq!(error.to_string(), "expected `index = N` or `named = NAME`");
         }
     }
 }
