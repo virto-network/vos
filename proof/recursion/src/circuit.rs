@@ -137,11 +137,17 @@ pub struct Circuit {
 /// Why a circuit's wiring is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WiringError {
-    /// A component's rows are not a power of two of at least 16, or an
-    /// `h8` meant to be absent has rows.
+    /// A component's rows, or the size it is to be padded to, are not a
+    /// power of two of at least 16.
     Size {
         component: &'static str,
         rows: usize,
+    },
+    /// A component's rows are more than the size it is padded to.
+    Outgrown {
+        component: &'static str,
+        rows: usize,
+        size: usize,
     },
     /// A chained `p2` row in row 0, whose predecessor is the last row.
     ChainedFirstRow,
@@ -182,6 +188,11 @@ impl fmt::Display for WiringError {
                     "{component} has {rows} rows, not a power of two of at least 16"
                 )
             }
+            Self::Outgrown {
+                component,
+                rows,
+                size,
+            } => write!(f, "{component} has {rows} rows, over its {size}"),
             Self::ChainedFirstRow => write!(f, "a chained p2 row is row 0"),
             Self::Address(address) => write!(f, "address {address} is not below p"),
             Self::YieldedTwice { address } => write!(f, "address {address} is yielded twice"),
@@ -296,7 +307,7 @@ impl Circuit {
     /// `p`; every `p2` row's mode its invariants (`check_modes`); and every
     /// read bound but a guess's (`check_reads`).
     pub fn check_wiring(&self) -> Result<WiringStats, WiringError> {
-        let stats = self.check_relation(true)?;
+        let stats = self.check_relation()?;
         self.check_modes()?;
         self.check_reads()?;
         Ok(stats)
@@ -511,19 +522,14 @@ impl Circuit {
         }
     }
 
-    /// The relation's part of [`Circuit::check_wiring`], `h8` present or
-    /// empty.
-    fn check_relation(&self, h8: bool) -> Result<WiringStats, WiringError> {
+    /// The relation's part of [`Circuit::check_wiring`].
+    fn check_relation(&self) -> Result<WiringStats, WiringError> {
         for (component, rows) in [
             ("p2", self.p2.len()),
             ("qm31", self.qm31.len()),
             ("h8", self.h8.len()),
         ] {
-            let absent = component == "h8" && !h8;
-            if absent && rows != 0 {
-                return Err(WiringError::Size { component, rows });
-            }
-            if !absent && (rows < MIN_ROWS || !rows.is_power_of_two()) {
+            if rows < MIN_ROWS || !rows.is_power_of_two() {
                 return Err(WiringError::Size { component, rows });
             }
         }

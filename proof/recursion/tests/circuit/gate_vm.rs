@@ -204,6 +204,37 @@ fn the_context_runs_the_check() {
     assert!(finalized.circuit.p2.last().unwrap().mode.is_none());
 }
 
+/// A circuit of more rows than the size it is padded to is refused with its
+/// rows and that size; a size that is no power of two of at least 16 is
+/// refused as one.
+#[test]
+fn a_circuit_past_its_padded_size_is_refused() {
+    let context = random_circuit::<NoValue>(1, 300);
+    let rows = context.finalized_rows();
+    assert!(rows[1] > 16, "{rows:?}");
+    let refused = |qm31: usize| {
+        context
+            .clone()
+            .finalize_to(Some([1 << 20, qm31, 1 << 20]))
+            .map(|_| ())
+    };
+    assert_eq!(
+        refused(16),
+        Err(WiringError::Outgrown {
+            component: "qm31",
+            rows: rows[1],
+            size: 16
+        })
+    );
+    assert_eq!(
+        refused(24),
+        Err(WiringError::Size {
+            component: "qm31",
+            rows: 24
+        })
+    );
+}
+
 /// No path commits a circuit whose wiring fails the check: its commitment
 /// and its proof are refused.
 #[test]

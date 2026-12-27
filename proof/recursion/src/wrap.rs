@@ -73,13 +73,18 @@ pub struct WrapValues<V> {
 }
 
 impl WrapCircuit {
-    /// The wrap circuit, over a root of the padded shape, built once.
+    /// The wrap circuit, over a root of the padded shape, kept once built.
     pub fn get() -> &'static Self {
         static WRAP_CIRCUIT: OnceLock<WrapCircuit> = OnceLock::new();
-        WRAP_CIRCUIT.get_or_init(|| Self {
+        if let Some(circuit) = WRAP_CIRCUIT.get() {
+            return circuit;
+        }
+        // Outside the cell, as [`FoldCircuit::word`] is.
+        let circuit = Self {
             root: ChildShape::padded(),
             fold_word: FoldCircuit::word(),
-        })
+        };
+        WRAP_CIRCUIT.get_or_init(|| circuit)
     }
 
     /// The wrap's work on `values`, in `context`: the root verified, its
@@ -167,8 +172,9 @@ impl WrapCircuit {
     /// under the program whose id's preimage is `program`; and the statement
     /// its output carries, its program id and io-hash.
     ///
-    /// # Panics
-    /// When the root's proof does not verify natively.
+    /// # Errors
+    /// [`WitnessError::Unverified`] when the root's proof does not verify
+    /// natively; a shape mismatch first.
     pub fn values(
         &self,
         root: Proved<'_>,

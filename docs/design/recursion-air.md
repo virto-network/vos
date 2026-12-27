@@ -116,7 +116,8 @@ lane terms read one limb of a packed wire, so a DEEP sample outside an `h8`
 block is one row. Idioms: an inverse `a·b = 1` with `b` yielded (one row);
 an M31 constant `k_a·one` (one row), a QM31 constant at most two from
 `one`, `u`, `i = u² − 2`, `iu`; a bit `b·b = b` (one row), recomposition
-`x = 2·x' + b` (one row), a 31-bit decomposition 62; range checks by
+`x = 2·x' + b` (one row); a word's canonical 31 bits take 63 (31 bits,
+15 to recompose them, 17 to refuse all ones); range checks by
 decomposition.
 
 ### 1.5 `h8`: the DEEP accumulator

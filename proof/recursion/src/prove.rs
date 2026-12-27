@@ -1,7 +1,7 @@
 //! Native proving and verifying of a circuit on the Poseidon2-M31 channel,
 //! under `format::LEAF_FOLD`, the recursion AIR's format for leaves and
-//! folds, at its exact parameters; and proving under any format of the
-//! recursion AIR on an unmasked format on its channel ([`prove_on`]); the
+//! folds, at its exact parameters; and proving under any unmasked format of
+//! the recursion AIR, on the channel its caller names ([`prove_on`]). The
 //! wrap is proved masked (`crate::masked`).
 //!
 //! **The transcript** is the recursion AIR's
@@ -25,7 +25,9 @@ use stwo::prover::poly::circle::PolyOps;
 use stwo::prover::poly::twiddles::TwiddleTree;
 use stwo::prover::{CommitmentSchemeProver, ComponentProver, ProvingError};
 use vos_pvm_poseidon2::Digest;
-use vos_pvm_prover::format::{ChannelKind, Format, LEAF_FOLD, ProofKind, mix_statement_header};
+use vos_pvm_prover::format::{
+    ChannelKind, Format, FormatParams, LEAF_FOLD, ProofKind, mix_statement_header,
+};
 use vos_pvm_prover::pcs::ProofHash;
 use vos_pvm_prover::poseidon2::{P2Hash, P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use vos_pvm_prover::proof::{
@@ -156,16 +158,25 @@ impl core::fmt::Display for CircuitError {
 
 impl std::error::Error for CircuitError {}
 
-/// The format's parameters as the circuit hash takes them.
+/// The format's parameters as the circuit hash takes them: every one by
+/// name but its DEEP batching, which is its number's, hashed beside them.
 pub(crate) fn hashed_params(format: &Format) -> [u32; 6] {
-    let params = format.params;
+    let FormatParams {
+        log_blowup,
+        n_queries,
+        pow_bits,
+        fold_step,
+        log_last_layer,
+        interaction_pow_bits,
+        batching: _,
+    } = format.params;
     [
-        params.log_blowup,
-        params.n_queries as u32,
-        params.pow_bits,
-        params.fold_step,
-        params.log_last_layer,
-        params.interaction_pow_bits,
+        log_blowup,
+        n_queries as u32,
+        pow_bits,
+        fold_step,
+        log_last_layer,
+        interaction_pow_bits,
     ]
 }
 
