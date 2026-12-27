@@ -146,6 +146,14 @@ and the batch goes on as if it were absent; every replica's apply logs it
 at error level. The rows are kept for the operator to read; the next
 report or close writes the row afresh.
 
+## A pair mark that does not decode
+
+An agent's mark of the messages it applied from another, when it does not
+decode, stalls that pair alone: none of its messages applies, and the
+sender keeps them in its outbox and sends them again. The agent's leader
+logs it at error level, once a leadership, naming both agents. The mark is
+kept as it is, for the operator to read.
+
 ## The onion service
 
 A space's gateways serve the same SSH on an onion, and nothing else: no

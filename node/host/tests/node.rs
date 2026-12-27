@@ -14,9 +14,10 @@ use ed25519_dalek::SigningKey;
 use vos_agent_abi::abi::Refusal;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::message::Body;
-use vos_agent_abi::result::Outcome;
+use vos_agent_abi::result::{Outcome, Write};
 use vos_agent_abi::{Decode, Encode, keys};
-use vos_node::store::EntryKind;
+use vos_carrier_audit::Logs;
+use vos_node::store::{EntryKind, PersistMode};
 use vos_node::{CallError, Config, Hooks, Node, Reply};
 use vos_node_testkit::calls::{done, installed};
 use vos_node_testkit::hooks::{Gate, carries};
@@ -414,6 +415,70 @@ fn agents_exchange_messages_and_acks_clear_outboxes() {
         ),
         Some(2)
     );
+}
+
+/// A pair mark that does not decode stalls its pair alone, and the leader
+/// alerts it once: the pair's messages apply no more, however often they
+/// are sent, and the agent's other inputs run.
+#[test]
+fn a_pair_mark_that_does_not_decode_is_alerted() {
+    let programs = Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let logs = Logs::install();
+    let node = open(dir.path(), &programs);
+    let sender = counter_agent(&node, &programs);
+    let target = counter_agent(&node, &programs);
+    let forward = programs.method("forward");
+    let mut session = Requests::new();
+    let mut send = |by: u64| {
+        let call = node.call(sender, session.request(forward, (target.0, COUNTER.0, by)));
+        assert_eq!(done(smol::block_on(call)), by);
+    };
+    let alerts = || {
+        String::from_utf8_lossy(&logs.bytes())
+            .lines()
+            .filter(|line| line.contains("a pair mark does not decode"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    send(5);
+    send(7);
+    wait_until("the target applies both", || {
+        value(&node, &programs, target) == 12
+    });
+    wait_until("acks clear the outbox", || {
+        outbox_cleared(&node, sender, target, 2)
+    });
+    assert_eq!(alerts(), Vec::<String>::new());
+
+    let store = node.probes().store();
+    let mut batch = store.batch();
+    let corrupt = Write {
+        key: keys::pair_in(sender),
+        value: Some(vec![0xff]),
+    };
+    let epoch = store.snapshot().epoch(target).unwrap();
+    batch.rows(target, epoch, [&corrupt]);
+    batch.commit(PersistMode::SyncAll).unwrap();
+
+    send(11);
+    wait_until("the leader alerts it", || !alerts().is_empty());
+    send(13);
+    let increment = programs.method("increment");
+    let call = node.call(target, Requests::new().request(increment, 100u64));
+    assert_eq!(done(smol::block_on(call)), 112, "neither message applied");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(value(&node, &programs, target), 112);
+    let alerts = alerts();
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    let named = [
+        "ERROR".to_owned(),
+        format!("agent={}", target.0),
+        format!("from={}", sender.0),
+    ];
+    for part in named {
+        assert!(alerts[0].contains(&part), "{part}: {}", alerts[0]);
+    }
 }
 
 /// Stops `agent`'s leader after its commit of log index `index`, before it

@@ -18,7 +18,7 @@ mod settle;
 mod sweep;
 mod window;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,7 @@ use vos_agent_abi::result::{InputRef, Run, Step, WorkResult};
 use vos_wire::defaults;
 use vraft::Role;
 
-use crate::fault::{Fault, read};
+use crate::fault::{Fault, decoded};
 use crate::group::{Local, Shared, State};
 use crate::node::{Agent, Inner, Pending};
 use crate::store::Snapshot;
@@ -122,6 +122,8 @@ struct Leader {
     trailing: bool,
     /// Each sender's pair mark, as applied.
     marks: HashMap<AgentId, u64>,
+    /// The senders whose pair mark this leadership alerted does not decode.
+    undecodable: BTreeSet<AgentId>,
     /// What this leadership sent each target.
     windows: HashMap<AgentId, Window>,
     /// The message that last failed alone, by its sender and sequence:
@@ -205,6 +207,7 @@ impl Leader {
             cut_short: false,
             trailing: false,
             marks: HashMap::new(),
+            undecodable: BTreeSet::new(),
             windows: HashMap::new(),
             failing: None,
             max_inputs: inner.settings.max_inputs,
@@ -519,12 +522,26 @@ impl Leader {
         Some(Taken::Inputs(taken))
     }
 
-    /// A sender's pair mark, as applied.
+    /// A sender's pair mark, as applied. One that does not decode is 0, so
+    /// the pair stalls, its later messages each a gap: alerted, once a
+    /// leadership.
     fn mark(&mut self, snapshot: &Snapshot, from: AgentId) -> Result<u64, Fault> {
         if let Some(mark) = self.marks.get(&from) {
             return Ok(*mark);
         }
-        let mark = read::<u64>(snapshot, self.id, &keys::pair_in(from))?.unwrap_or(0);
+        let mark = match snapshot.get(self.id, &keys::pair_in(from))? {
+            None => 0,
+            Some(bytes) => decoded(&bytes).unwrap_or_else(|| {
+                if self.undecodable.insert(from) {
+                    tracing::error!(
+                        agent = self.id.0,
+                        from = from.0,
+                        "a pair mark does not decode: the pair stalls, none of its messages applied"
+                    );
+                }
+                0
+            }),
+        };
         self.marks.insert(from, mark);
         Ok(mark)
     }
