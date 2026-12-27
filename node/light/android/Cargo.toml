@@ -95,6 +95,16 @@ libc = "0.2"
 zeroize = "1"
 jni = { version = "0.22", optional = true }
 
+# `libvos_facility.so`'s allocator: a device proof takes and frees hundreds
+# of megabytes in large blocks, and is about 1.3 times quicker on mimalloc
+# than on Android's own allocator, at a peak about 100 MiB higher (the phone
+# bench on both, on a Fairphone 6). Its thread-locals are in the model a
+# library loaded at run time takes, and its collect call hands the heap back
+# after a proof.
+[target.'cfg(target_os = "android")'.dependencies]
+mimalloc = { version = "0.1.52", features = ["local_dynamic_tls"] }
+libmimalloc-sys = { version = "0.1.49", features = ["extended"] }
+
 [dev-dependencies]
 # The release artifacts computed from this tree's guests, which the
 # embedded ones must be; the personal agent's package the tests run.

@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use vos_light::{DeviceError, DeviceProgram};
+use vos_light::{DeviceError, DeviceProgram, Prover};
 
 use crate::lock;
 use crate::session::Kernel;
@@ -99,8 +99,8 @@ impl Warming {
 }
 
 /// The heap's free pages handed back to the system, a proof's half
-/// a gigabyte among them.
-pub(crate) fn release_heap() {
+/// a gigabyte among them: `prover`'s threads' and the calling thread's.
+pub(crate) fn release_heap(prover: &Prover) {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: glibc's own call, of no pointer.
     unsafe {
@@ -108,16 +108,16 @@ pub(crate) fn release_heap() {
     }
     #[cfg(target_os = "android")]
     {
-        unsafe extern "C" {
-            fn mallopt(param: libc::c_int, value: libc::c_int) -> libc::c_int;
-        }
-        /// Bionic's `M_PURGE`: the allocator's cached free memory released.
-        const M_PURGE: libc::c_int = -101;
-        // SAFETY: bionic's own call, of no pointer.
-        unsafe {
-            mallopt(M_PURGE, 0);
-        }
+        // mimalloc keeps a thread's free pages with the thread: each of the
+        // prover's hands back its own, then this one, which also releases
+        // the arenas' free memory at once and not after its delay.
+        // SAFETY: mimalloc's own call, of no pointer.
+        let collect = || unsafe { libmimalloc_sys::mi_collect(true) };
+        prover.on_each_thread(collect);
+        collect();
     }
+    #[cfg(not(target_os = "android"))]
+    let _ = prover;
 }
 
 /// The calling thread at a lower priority than the app's own: nice 10.

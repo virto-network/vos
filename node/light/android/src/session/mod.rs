@@ -476,7 +476,7 @@ impl Inner {
             });
             // A proof's half a gigabyte handed back, whether it was made or
             // failed.
-            warm::release_heap();
+            warm::release_heap(&prover);
             proof
         })
         .await

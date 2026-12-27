@@ -66,6 +66,13 @@ pub mod testing;
 mod waking;
 mod warm;
 
+/// mimalloc in `libvos_facility.so`, on which a device proof is quicker than
+/// on Android's allocator (`Cargo.toml`). The host's builds, the tests'
+/// among them, keep their own.
+#[cfg(target_os = "android")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 pub use personal::{Notice, Pending, Synced};
 pub use s4_credential_contract::{
     Answer, Carriage, Code, Enroll, Enrolled, EnrolledSpace, FACILITY, Field, Form, Gateway,

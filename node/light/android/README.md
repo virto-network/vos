@@ -91,7 +91,9 @@ guard proves with it: in the background, at a low priority, when the
 facility opens (skipped on a device in power-save mode or low on battery),
 at enrollment and at a session's grant. A sign-in waits for a program under
 way rather than racing it, and one proof runs at a time. After a proof the heap's free pages
-go back to the system: what stays is the programs and the pools.
+go back to the system: what stays is the programs and the pools. On Android the library
+allocates on mimalloc, on which a proof is about 1.3 times quicker than on the system's
+allocator.
 
 A request naming a space, an agent or a method enrollment did not pin is
 refused. Every text a form shows is checked free of control and bidirectional
