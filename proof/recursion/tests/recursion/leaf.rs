@@ -292,6 +292,12 @@ fn each_flags_conditions_negated_are_refused() {
     head.halt = m31(1);
     assert_eq!(refusals(&run.head.leaf, &head), ["leaf: flags"]);
 
+    // Without the flag a segment that ends at the halt states nothing about
+    // its exit.
+    let mut unflagged = values.clone();
+    unflagged.halt = m31(0);
+    assert!(refusals(&whole.leaf, &unflagged).is_empty());
+
     // A flag of two.
     let mut two = values.clone();
     two.halt = m31(2);

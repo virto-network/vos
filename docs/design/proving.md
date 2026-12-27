@@ -194,7 +194,8 @@ and the fold converges at once (§3.4).
   - **continuity** `left.exit_digest == right.entry_digest`, which orders
     the run (adjacency of the free positions binds nothing alone);
   - **the ends:** the entry flag from the left, the halt flag and io-hash
-    from the right.
+    from the right, and the left's halt flag is 0, so of a tree's leaves
+    only the last may state a halt.
 - **The wrap** checks the root's W against the true fold-circuit hash, so
   every child below is a leaf of the program or a true fold, and refuses a
   root without `first = 0`, the entry flag and the halt flag: a prefix of
@@ -211,7 +212,7 @@ and the fold converges at once (§3.4).
     segment format), FRI fold step 3 in inner proofs, `p2` at 2^17 (+70%
     cells), a per-program CPU (§9).
 - **Built:** a child's verification is 16,065 / 21,397 / 2,024 rows, the
-  fold's own work 37 `p2` and 74 `qm31`: 32,167 / 42,902 / 4,048, 49% /
+  fold's own work 37 `p2` and 75 `qm31`: 32,167 / 42,903 / 4,048, 49% /
   33% / 6% of the padded shape, proved in **1.5 s at 942 MiB** of heap,
   the same rows over leaves or folds [measured, 2026-10-18]. A child could
   grow by about 3,200 columns before the fold outgrows the shape.

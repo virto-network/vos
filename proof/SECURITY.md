@@ -25,7 +25,7 @@ Two paths verify in production, and one is a reference:
 | verifier | what an accepted proof binds | what its caller supplies or rests on |
 |---|---|---|
 | 41, a segment (`verify_standalone`) | a window of a run of the program its preprocessed root commits (code, layout, permissions, at the class's shape): the format's exact parameters, the shape, the boundary registers, pc, timestamps (both in `[1, 2^28)`) and memory roots, bound to the trace | the root, derived from the intended program and layout (§ Trust boundary: a segment proof); a window may start and stop inside a run, so whether its boundary states are the ones meant is the caller's |
-| 32, a leaf and a fold (in circuit) | a leaf: its segment's native checks, the entry constants under the entry flag and the halt pc under the halt flag; a fold: both children verified, both carrying the program id it recomputes and a circuit of that program's or the fold's, the left exit's state digest equal to the right entry's (continuity, which orders the run) | no caller outside the recursion; the two inductions (§ The leaf's binding): that boundary limbs are bytes and timestamps stay in the ledgers' range rests on the fold chain from the installed entry and on the state digest's collision resistance |
+| 32, a leaf and a fold (in circuit) | a leaf: its segment's native checks, the entry constants under the entry flag and the halt pc under the halt flag; a fold: both children verified, both carrying the program id it recomputes and a circuit of that program's or the fold's, the left exit's state digest equal to the right entry's (continuity, which orders the run), the left stating no halt | no caller outside the recursion; the two inductions (§ The leaf's binding): that boundary limbs are bytes and timestamps stay in the ledgers' range rests on the fold chain from the installed entry and on the state digest's collision resistance |
 | 39, the wrap (`vos-pvm-wrap-verifier`, judged by `vos-statement`) | a run from the program's entry to a halt (position 0, the entry and halt flags), the fold circuit pinned, the program id and the io-hash public | the program id the venue pinned, never the statement's; the venue's accepted formats, its anchored roots and its refusal of a repeated statement id (§ Trust boundary: a statement) |
 | 47, a device proof (`Verifier::verify`) | a run of the installed program's code from its entry to its halt, with io-hash `io` | the `Verifier` the node computed from the kernel at install (its program, masked format and id), and `io`, computed by ingress from the claim, never the proof's (§ Trust boundary: a device proof) |
 
@@ -333,9 +333,10 @@ from its run.
   program's classes to a halt, with that io-hash at the halt. Leaves
   re-do the native verifier's checks in circuit, the degenerate DEEP
   point's refusal among them (§ Formats and their bit counts); every fold
-  checks state continuity and that both children carry the program id it
-  recomputes and the fold circuit's hash; the wrap pins that hash and
-  refuses a root without the entry and the halt. The segments' order is
+  checks state continuity, that its left child states no halt, and that
+  both children carry the program id it recomputes and the fold circuit's
+  hash; the wrap pins that hash and refuses a root without the entry and
+  the halt. The segments' order is
   continuity's: a fold also checks its children's positions adjacent and
   the wrap a root at position 0, but a leaf's positions are its witness,
   so neither binds anything; the entry flag, whose constants the leaf

@@ -316,15 +316,15 @@ each of two children:
 - **the program:** the id recomputed from its 44-word preimage, both
   children's ids equal to it, L read from it. A leaf's id is a witness, so
   this is what binds it;
-- `left.last + 1 = right.first`, `left.exit = right.entry`; the entry flag
-  from the left, halt flag and io-hash from the right; the output preimage
-  hashed to addresses 3–4.
+- `left.last + 1 = right.first`, `left.exit = right.entry`, `left.halt =
+  0`; the entry flag from the left, halt flag and io-hash from the right;
+  the output preimage hashed to addresses 3–4.
 
 **Built** [measured]: a child's components compiled by §3 from their own
 `evaluate` (`p2` 1,935 rows, `qm31` 74, `h8` 92); its lifting height 2^19
 (`qm31` at 2^17 bounds the composition at 2^18), 17 FRI layers, 514 DEEP
 samples at 3 points: 16,065 / 21,397 / 2,024 rows a child. The fold's own
-work: 37 `p2`, 74 `qm31`. Finalized, **32,167 / 42,902 / 4,048**, 49.1% /
+work: 37 `p2`, 75 `qm31`. Finalized, **32,167 / 42,903 / 4,048**, 49.1% /
 32.7% / 6.2% of the padded shape, proved in 1.5 s at 942 MiB over leaves and
 over folds. The fixed point is reached at once; the leaf, not the fold,
 sets the shape, and a child could grow by about 3,200 columns before the
