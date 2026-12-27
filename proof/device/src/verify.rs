@@ -161,16 +161,47 @@ fn verify_unguarded(
 }
 
 /// A proof's encoding's leading fields, as [`Wire`] and its STARK proof
-/// start: what the interaction PoW is checked over.
+/// start: what the interaction PoW is checked over. Nothing is kept of
+/// them but the two words and two roots, whatever the encoding claims to
+/// hold.
 #[derive(serde::Deserialize)]
 struct Head {
     format_version: u32,
     interaction_pow: u64,
     #[allow(dead_code, reason = "read past, to reach the commitments")]
-    claimed_sums: Vec<stwo::core::fields::qm31::SecureField>,
+    claimed_sums: Seq<stwo::core::fields::qm31::SecureField>,
     #[allow(dead_code, reason = "read past, to reach the commitments")]
     config: stwo::core::pcs::PcsConfig,
-    commitments: Vec<Blake2sHash>,
+    commitments: FirstRoots,
+}
+
+/// The first two roots of a sequence of them, the preprocessed tree's and
+/// the main one's, or the fewer it holds: the rest is not read.
+struct FirstRoots(Vec<Blake2sHash>);
+
+impl<'de> serde::Deserialize<'de> for FirstRoots {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visit;
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = FirstRoots;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a sequence of roots")
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<FirstRoots, A::Error> {
+                let mut roots = Vec::with_capacity(2);
+                while roots.len() < 2
+                    && let Some(root) = seq.next_element()?
+                {
+                    roots.push(root);
+                }
+                Ok(FirstRoots(roots))
+            }
+        }
+        deserializer.deserialize_seq(Visit)
+    }
 }
 
 /// The device verifier's pre-check, before the proof is decoded whole: its
@@ -196,7 +227,7 @@ fn precheck(
     let holds = vos_pvm_wrap_verifier::masking::interaction_pow_holds::<Blake2sM31MerkleChannel>(
         masked,
         &public,
-        &head.commitments,
+        &head.commitments.0,
         head.interaction_pow,
     );
     holds.then_some(()).ok_or(Refusal::InteractionPow)

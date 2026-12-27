@@ -59,6 +59,9 @@ pub enum ShapeError {
     /// A class gives a fixed table fewer rows than its entries
     /// ([`FIXED_TABLES`]).
     Table,
+    /// A class gives the page unit fewer rows than one page's blocks
+    /// ([`PAGE_LOG_ROWS`]).
+    Page,
     /// A class whose proofs would count below its format's security
     /// floor at their shape.
     Security,
@@ -84,6 +87,7 @@ impl ShapeError {
             Self::Steps => "a class's steps are out of range or past its CPU's rows",
             Self::Pages => "a class has no page",
             Self::Table => "a class gives a fixed table fewer rows than its entries",
+            Self::Page => "a class gives the page unit fewer rows than a page's blocks",
             Self::Security => "a class's proofs count below its format's floor",
             Self::MoreUnits => "the proof holds more units than its kernel's shape",
             Self::FewerUnits => "the proof holds fewer units than its kernel's shape",
@@ -155,6 +159,11 @@ pub const FIXED_TABLES: [(usize, u8); 7] = [
     (unit_idx::BITWISE_AND_BYTE, 16),
 ];
 
+/// The least log size of the page unit: a listed page is 32 blocks, a row
+/// each, its last the one whose state is the page's hash. At fewer rows no
+/// page ends.
+pub const PAGE_LOG_ROWS: u8 = 5;
+
 /// The most classes a shape has: a kernel's record's cap
 /// (`vos_abi::records::MAX_CLASSES`).
 pub const MAX_CLASSES: usize = 4;
@@ -166,9 +175,10 @@ impl KernelShape {
     /// Whether it is a shape a verifier accepts: within the segment AIR,
     /// holding every unit of [`unit_idx::ALWAYS`], with one to
     /// [`MAX_CLASSES`] classes, each giving every unit a log size from a
-    /// lane's 2^4 rows to [`MAX_LOG_SIZE`] and each fixed table at least
-    /// its entries ([`FIXED_TABLES`]), cutting at a page or more and at
-    /// most as many steps as its CPU's rows. A shape it accepts cuts and
+    /// lane's 2^4 rows to [`MAX_LOG_SIZE`], each fixed table at least its
+    /// entries ([`FIXED_TABLES`]) and the page unit at least a page
+    /// ([`PAGE_LOG_ROWS`]), cutting at a page or more and at most as many
+    /// steps as its CPU's rows. A shape it accepts cuts and
     /// sizes without a panic; whether its proofs meet their format's
     /// security floor is [`KernelShape::check_security`]'s.
     pub fn check(&self) -> Result<(), ShapeError> {
@@ -203,13 +213,16 @@ impl KernelShape {
             if class.pages == 0 {
                 return Err(ShapeError::Pages);
             }
-            let short = FIXED_TABLES.iter().any(|&(unit, least)| {
+            let under = |unit: usize, least: u8| {
                 self.components & 1 << unit != 0
                     && class.log_sizes[(self.components & ((1 << unit) - 1)).count_ones() as usize]
                         < least
-            });
-            if short {
+            };
+            if FIXED_TABLES.iter().any(|&(unit, least)| under(unit, least)) {
                 return Err(ShapeError::Table);
+            }
+            if under(unit_idx::MEMORY_PAGE, PAGE_LOG_ROWS) {
+                return Err(ShapeError::Page);
             }
         }
         Ok(())

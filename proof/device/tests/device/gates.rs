@@ -264,6 +264,50 @@ fn a_table_past_its_units_log_size_is_refused_at_install() {
     );
 }
 
+/// A kernel whose code alone is past the device format's ceiling is
+/// refused as its shape is chosen, before its reference run is traced: with
+/// a run no trace takes, a kernel within the ceiling is refused for the
+/// run and one past it for its code.
+#[test]
+fn a_kernel_of_code_past_the_ceiling_is_refused_untraced() {
+    use vos_pvm_prover::device::DEVICE_MAX_LOG_SIZE;
+    let format = format();
+    let kernel = |code: usize| {
+        let mut asm = Assembler::new();
+        asm.set_stack_pages(1);
+        io_and_halt(&mut asm);
+        let from = asm.current_offset();
+        while ((asm.current_offset() - from) as usize) < code {
+            for _ in 0..1024 {
+                asm.move_reg(Reg::T0, Reg::T1);
+            }
+            asm.fallthrough();
+        }
+        asm.build()
+    };
+    // A run that stops at its first step, where no proof ends one.
+    let untraceable = |kernel: &[u8]| {
+        let mut run = run(kernel, &[]);
+        run.steps.truncate(1);
+        run.steps[0].exit = true;
+        run
+    };
+    let small = kernel(0);
+    assert_eq!(
+        device_shape(&format, &small, &mut untraceable(&small)),
+        Err(vos_pvm_device::Error::Trace)
+    );
+    let large = kernel(1 << DEVICE_MAX_LOG_SIZE);
+    let refused = device_shape(&format, &large, &mut untraceable(&large));
+    assert!(
+        matches!(
+            refused,
+            Err(vos_pvm_device::Error::Ceiling { needs, .. }) if needs == DEVICE_MAX_LOG_SIZE + 1
+        ),
+        "{refused:?}"
+    );
+}
+
 /// A fixed table at fewer rows than its entries is refused at install, as a
 /// release artifact naming it would be, before any column is generated: a
 /// table under its entries would neither commit nor prove.

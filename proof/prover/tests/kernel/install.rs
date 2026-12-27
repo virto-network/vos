@@ -45,7 +45,8 @@ fn changed(blob: &[u8], change: &dyn Fn(&mut SegmentClass)) -> Kernel {
 
 /// A record a venue builds its leaves from is refused, never panicked on:
 /// a class of no page, of a step shift past a word, of a fixed table short
-/// of its entries, of a code larger than its unit, or whose proofs count
+/// of its entries, of a page unit short of a page, of a code larger than
+/// its unit, or whose proofs count
 /// below the format's security floor (refused before its preprocessed
 /// root's columns are generated).
 #[test]
@@ -72,6 +73,10 @@ fn a_hostile_install_record_is_refused() {
     assert_eq!(
         refusal(&|class| class.log_sizes[unit_idx::POWER_OF_TWO] = 4),
         Err(KernelError::Shape(ShapeError::Table))
+    );
+    assert_eq!(
+        refusal(&|class| class.log_sizes[unit_idx::MEMORY_PAGE] = 4),
+        Err(KernelError::Shape(ShapeError::Page))
     );
     assert_eq!(
         refusal(&|class| class.log_sizes[unit_idx::PROGRAM_MEMORY] = 4),
