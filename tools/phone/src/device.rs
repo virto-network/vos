@@ -147,7 +147,7 @@ fn statement(dir: &Path, statement: &str) -> Statement {
         return Statement {
             kernel: device.kernel,
             input: input.to_vec(),
-            released: Some((device.chips, device.log_sizes)),
+            released: Some((device.units, device.log_sizes)),
         };
     }
     let read = |extension: &str| {
@@ -168,7 +168,7 @@ fn shape(
     format: &Format,
     kernel: &[u8],
     released: Option<(u32, Vec<u32>)>,
-    trace: impl Fn() -> vos_pvm_prover::SideNote,
+    trace: impl Fn() -> vos_pvm_prover::Run,
 ) -> (usize, u32, Vec<u32>) {
     let mut reference = trace();
     let steps = reference.steps.len();
@@ -240,7 +240,7 @@ where
     let trace = || {
         vos_pvm_prover::kernel::trace_kernel(&kernel, &input, GAS)
             .expect("the kernel runs to its halt")
-            .side_note
+            .run
             .expand()
     };
     let (_, active, log_sizes) = shape(&format, &kernel, released, trace);
@@ -294,7 +294,7 @@ fn measure<MC: MerkleChannel>(
     let trace = || {
         vos_pvm_prover::kernel::trace_kernel(&kernel, &input, GAS)
             .expect("the kernel runs to its halt")
-            .side_note
+            .run
             .expand()
     };
     let started = Instant::now();
@@ -307,11 +307,11 @@ fn measure<MC: MerkleChannel>(
     let (mut hashes, mut bytes, mut stats) = (Vec::new(), Vec::new(), None);
     for rep in 0..warmups + reps {
         let started = Instant::now();
-        let mut side_note = trace();
+        let mut run = trace();
         let traced = started.elapsed();
         let started = Instant::now();
         let (proof, made) = prover
-            .prove(&mut side_note, masks())
+            .prove(&mut run, masks())
             .expect("the device kernel proves");
         let proved = started.elapsed();
         let started = Instant::now();
@@ -359,7 +359,7 @@ fn measure<MC: MerkleChannel>(
         cells += chip_cells;
         by_chip.push(format!("[{chip_columns},{chip_cells}]"));
     }
-    let chips: Vec<usize> = vos_pvm_prover::device::device_chips_of_mask(active).collect();
+    let chips: Vec<usize> = vos_pvm_prover::device::device_units_of_mask(active).collect();
     let sorted = |values: &[f64]| {
         let mut sorted = values.to_vec();
         sorted.sort_by(f64::total_cmp);
