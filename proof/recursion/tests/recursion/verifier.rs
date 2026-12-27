@@ -30,8 +30,8 @@
 use std::sync::OnceLock;
 
 use crate::common::{
-    self, WINDOW_LOG_SIZES, WINDOW_MASK, assert_transcript_is, bump, is_refused, position_of,
-    print_rows,
+    self, Refused, WINDOW_LOG_SIZES, WINDOW_MASK, assert_transcript_is, bump, position_of,
+    print_rows, refusal_of,
 };
 use num_traits::{One, Zero};
 use stwo::core::channel::{Channel as _, MerkleChannel};
@@ -57,7 +57,7 @@ use vos_pvm_recursion::verifier::witness::digest_wires;
 use vos_pvm_recursion::verifier::{
     SegmentShape, SegmentValues, ShapeMismatch, WitnessError, deep, logup, oods, verify_segment,
 };
-use vos_pvm_recursion::{Bit, Context, NoValue, Var};
+use vos_pvm_recursion::{Bit, Context, NoValue, Var, VerifyError};
 
 /// A real proof, its circuit's shape, its values and the native verifier's
 /// record of it.
@@ -373,9 +373,10 @@ fn a_tampered_witness_proved_is_refused() {
     verify_segment(&mut context, &real.shape, &values);
     assert!(!context.mismatches().is_empty());
     let finalized = context.finalize().expect("the wiring checks");
+    let refusal = refusal_of(&finalized);
     assert!(
-        is_refused(&finalized),
-        "a tampered witness proves and verifies"
+        matches!(refusal, Some(Refused::Verifier(VerifyError::Logup))),
+        "{refusal:?}"
     );
 }
 

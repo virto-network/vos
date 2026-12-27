@@ -15,8 +15,8 @@ use stwo::core::fields::qm31::SecureField;
 use vos_pvm_recursion::gadgets::{TranscriptGadget, leaf_hash, node};
 use vos_pvm_recursion::verifier::witness::pack;
 use vos_pvm_recursion::{
-    Bit, Context, Finalized, Message, P2Handle, Qm31Op, Value, Var, circuit_commitment, prove,
-    verify,
+    Bit, CircuitError, Context, Finalized, Message, P2Handle, Qm31Op, Value, Var, VerifyError,
+    circuit_commitment, prove, verify,
 };
 
 /// SplitMix64.
@@ -311,14 +311,22 @@ pub fn prove_and_verify(
     (hash, proof)
 }
 
-/// Whether `finalized`'s witness does not prove, or its proof does not
-/// verify.
-pub fn is_refused(finalized: &Finalized<SecureField>) -> bool {
+/// Who refuses a circuit's witness once proved: the prover, which refuses
+/// a trace whose constraints fail, or the verifier.
+#[derive(Debug)]
+pub enum Refused {
+    Prover(CircuitError),
+    Verifier(VerifyError),
+}
+
+/// `finalized`'s witness proved, and its proof verified against its
+/// circuit's hash: who refuses it, or `None` when it verifies.
+pub fn refusal_of(finalized: &Finalized<SecureField>) -> Option<Refused> {
     match prove(&finalized.circuit, &finalized.witness) {
-        Err(_) => true,
+        Err(error) => Some(Refused::Prover(error)),
         Ok(proof) => {
             let (_, hash) = circuit_commitment(&finalized.circuit).expect("the wiring checks");
-            verify(proof, &hash).is_err()
+            verify(proof, &hash).err().map(Refused::Verifier)
         }
     }
 }

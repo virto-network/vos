@@ -34,7 +34,7 @@
 use crate::common::bump_m31;
 use crate::common::wrap_files::write;
 use crate::jam;
-use crate::wrap::one_segment;
+use crate::wrap::{Refusal, one_segment};
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
@@ -192,29 +192,40 @@ fn the_masked_wrap_verifies_under_the_registrys_entry() {
     }
 }
 
-/// Spike 6a's 14 tamper cases: every one refused with an error, never a
-/// panic, as a proof and through its bytes.
+/// The masked proof's tamper cases: every one refused at the check it
+/// names, never a panic, as a proof and through its bytes: each case names
+/// both, and no bytes where the fixed layout, which holds every sample,
+/// cannot hold the proof. The FRI mask enters no constraint, so its sample
+/// is refused as what it moves, the transcript, at the PoW. The interaction PoW is 8 bits, so another nonce
+/// passes it one time in 256: the seeded proof fixes the case.
 #[test]
 fn every_masked_field_tampered_is_refused() {
     let masked = masked_wrap();
     let words = masked.words;
     let one = SecureField::one();
     type Tamper = Box<dyn Fn(&mut WrapProof)>;
-    let cases: Vec<(&str, Tamper)> = vec![
+    // A case's refusal as a proof, and through its bytes where it has any.
+    type Refusals = (Refusal, Option<Refusal>);
+    let both = |refusal: Refusal| (refusal, Some(refusal));
+    let cases: Vec<(&str, Refusals, Tamper)> = vec![
         (
             "an OODS sample of a masked main column",
+            both(Refusal::Oods),
             Box::new(move |p| p.stark_proof.0.sampled_values[1][0][0] += one),
         ),
         (
             "an OODS sample of a masked interaction column",
+            both(Refusal::Oods),
             Box::new(move |p| p.stark_proof.0.sampled_values[2][0][0] += one),
         ),
         (
             "a queried main value",
+            both(Refusal::Root),
             Box::new(|p| bump_m31(&mut p.stark_proof.0.queried_values[1][0][0])),
         ),
         (
             "a queried salt (main)",
+            both(Refusal::Root),
             Box::new(|p| {
                 let tree = &mut p.stark_proof.0.queried_values[1];
                 let last = tree.len() - 1;
@@ -223,6 +234,7 @@ fn every_masked_field_tampered_is_refused() {
         ),
         (
             "a queried salt (composition)",
+            both(Refusal::Root),
             Box::new(|p| {
                 let tree = &mut p.stark_proof.0.queried_values[3];
                 let last = tree.len() - 1;
@@ -231,18 +243,22 @@ fn every_masked_field_tampered_is_refused() {
         ),
         (
             "the FRI mask's sample",
+            both(Refusal::Pow),
             Box::new(move |p| p.stark_proof.0.sampled_values[3][4][0] += one),
         ),
         (
             "a composition sample",
+            both(Refusal::Oods),
             Box::new(move |p| p.stark_proof.0.sampled_values[3][0][0] += one),
         ),
         (
             "a blinded claimed sum",
+            both(Refusal::Logup),
             Box::new(move |p| p.claimed_sums[0] += one),
         ),
         (
             "two blinded claimed sums, their total kept",
+            both(Refusal::Oods),
             Box::new(move |p| {
                 p.claimed_sums[0] += one;
                 p.claimed_sums[1] -= one;
@@ -250,40 +266,60 @@ fn every_masked_field_tampered_is_refused() {
         ),
         (
             "a salt column dropped from the main tree",
+            (
+                Refusal::Shape("a tree's queried columns are not its columns"),
+                Some(Refusal::Shape("a tree's queried columns")),
+            ),
             Box::new(|p| {
                 p.stark_proof.0.queried_values[1].pop();
             }),
         ),
         (
             "a sample dropped",
+            (
+                Refusal::Shape("a column's samples are not its sample points'"),
+                None,
+            ),
             Box::new(|p| {
                 p.stark_proof.0.sampled_values[1][0].pop();
             }),
         ),
         (
             "the FRI mask's samples dropped",
+            (
+                Refusal::Shape("a column's samples are not its sample points'"),
+                None,
+            ),
             Box::new(|p| p.stark_proof.0.sampled_values[3][4].clear()),
         ),
-        ("the interaction PoW", Box::new(|p| p.interaction_pow ^= 1)),
-        ("the format number", Box::new(|p| p.format_version = 28)),
+        (
+            "the interaction PoW",
+            both(Refusal::InteractionPow),
+            Box::new(|p| p.interaction_pow ^= 1),
+        ),
+        (
+            "the format number",
+            both(Refusal::Format),
+            Box::new(|p| p.format_version = 28),
+        ),
     ];
     let mut failures = Vec::new();
-    for (name, tamper) in &cases {
+    for (name, (as_proof, as_bytes), tamper) in &cases {
         let mut tampered = masked.proof.clone();
         tamper(&mut tampered);
         let bytes = masked::encode(&tampered);
-        let as_proof = refusal(|| masked::verify(tampered, &words));
-        let as_bytes = match &bytes {
-            Some(bytes) => refusal(|| masked::verify_bytes(bytes, &words)),
-            None => Ok(Error::Shape("no fixed layout holds it")),
-        };
-        match (as_proof, as_bytes) {
-            (Ok(proof), Ok(bytes)) => eprintln!(
-                "{name}: refused, {proof} ({:#x}); its bytes {bytes} ({:#x})",
-                proof.code(),
-                bytes.code()
-            ),
-            (proof, bytes) => failures.push(format!("{name}: {proof:?}, its bytes {bytes:?}")),
+        let proof = refusal(|| masked::verify(tampered, &words));
+        let bytes = bytes
+            .as_ref()
+            .map(|bytes| refusal(|| masked::verify_bytes(bytes, &words)));
+        let met = (
+            proof.as_ref().map(Refusal::of),
+            bytes.as_ref().map(|bytes| bytes.as_ref().map(Refusal::of)),
+        );
+        if met != (Ok(*as_proof), as_bytes.map(Ok)) {
+            failures.push(format!(
+                "{name}: {proof:?}, its bytes {bytes:?}, not {as_proof:?} and {as_bytes:?}"
+            ));
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");

@@ -183,7 +183,9 @@ mod tests {
     /// The wrap's set at the masked wrap's masking: the trees' widths
     /// 57, 381, 48 and 20 and 538 DEEP values, as pinned; the composition
     /// tree the last and at FRI's degree bound, the tallest; every column's
-    /// samples [`samples`]'.
+    /// samples [`samples`]', a single one at the point itself: a row reads
+    /// another row's value only of a column sampled twice, which has a
+    /// periodicity value.
     #[test]
     fn the_pinned_shape_is_the_wrap_components() {
         let layout = WrapComponents::layout(&LOG_SIZES);
@@ -198,6 +200,10 @@ mod tests {
                 assert_eq!(
                     points.len(),
                     samples(tree, column),
+                    "tree {tree}, column {column}"
+                );
+                assert!(
+                    points.len() != 1 || points[0] == CirclePoint::zero(),
                     "tree {tree}, column {column}"
                 );
             }
