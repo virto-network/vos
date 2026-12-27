@@ -15,7 +15,7 @@ use vos_agent_abi::records::{Derivation, DeviceRelease};
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Work {
     /// Refine returns the encoded [`vos_agent_abi::result::WorkResult`].
-    #[codec(index = 0)]
+    #[codec(index = 0, named = BATCH)]
     Batch(Batch),
     /// Refine returns the encoded [`vos_agent_abi::result::Outcome`] and nothing
     /// else: a query never writes.
@@ -24,7 +24,7 @@ pub enum Work {
     /// A batch on JAM, with the witness of the state it touches: refine
     /// returns the [`crate::package::JamOutput`], and exports the work
     /// result and its pages.
-    #[codec(index = 2)]
+    #[codec(index = 2, named = PACKAGE)]
     Package(crate::package::Package),
     /// Refine returns the encoded [`vos_agent_abi::result::WorkResult`] of the
     /// merge's one step, and an empty page section, as for a batch.
@@ -35,12 +35,12 @@ pub enum Work {
 impl Work {
     /// `Work::Batch(batch)`, encoded, `batch` neither moved nor copied.
     pub fn encode_batch(batch: &Batch) -> Vec<u8> {
-        tagged(0, batch)
+        tagged(BATCH, batch)
     }
 
     /// `Work::Package(package)`, encoded, as [`Work::encode_batch`].
     pub fn encode_package(package: &crate::package::Package) -> Vec<u8> {
-        tagged(2, package)
+        tagged(PACKAGE, package)
     }
 
     /// The batch it runs, if any.
