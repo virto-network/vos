@@ -19,19 +19,30 @@ use super::{
 use crate::circuit::{
     Circuit, Entry, H8Wiring, MIN_ROWS, P2Wiring, Qm31Op, Qm31Wiring, WiringError,
 };
+use crate::prove::CircuitError;
 use crate::value::Value;
 
 impl<V: Value> Context<V> {
     /// Fixes the constants, yields the guesses no operand yielded, pads each
     /// component to the next power of two (at least [`MIN_ROWS`]), and checks
     /// the wiring.
-    pub fn finalize(self) -> Result<Finalized<V>, WiringError> {
+    ///
+    /// # Errors
+    /// [`CircuitError::Witness`] when a gate's output differs from the wire
+    /// it must equal, the piece of the first such gate, unless the context
+    /// is lenient; [`CircuitError::Wiring`] when the wiring does
+    /// not check.
+    pub fn finalize(self) -> Result<Finalized<V>, CircuitError> {
         self.finalize_to(None)
     }
 
-    /// [`Context::finalize`], padding to `sizes` (`p2`, `qm31`, `h8`) rows.
-    pub fn finalize_to(mut self, sizes: Option<[usize; 3]>) -> Result<Finalized<V>, WiringError> {
+    /// [`Context::finalize`], padding to `sizes` (`p2`, `qm31`, `h8`) rows,
+    /// which [`CircuitError::Wiring`] refuses when the circuit outgrows them.
+    pub fn finalize_to(mut self, sizes: Option<[usize; 3]>) -> Result<Finalized<V>, CircuitError> {
         self.close();
+        if let Some(mismatch) = self.mismatches.first().filter(|_| !self.lenient) {
+            return Err(CircuitError::Witness(mismatch.piece));
+        }
         let rows = self.rows();
         let sizes = sizes.unwrap_or(rows.map(|rows| rows.next_power_of_two().max(MIN_ROWS)));
         Self::check_sizes(&["p2", "qm31", "h8"], &rows, &sizes)?;

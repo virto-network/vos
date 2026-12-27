@@ -212,15 +212,16 @@ pub use verify::record_canonical_transcript;
 pub use verify::verify_with_explicit_components;
 /// The seams the recursion's in-AIR verifier (`vos-pvm-recursion`) reads a
 /// segment proof through, and is checked against: the values its
-/// transcript draws, the sample layout of its DEEP quotients and the OODS
-/// values reconstructed.
+/// transcript draws, the sample layout of its DEEP quotients and, for the
+/// tests (`unit-isolated`), the OODS values reconstructed.
 #[doc(hidden)]
 #[cfg(feature = "prover")]
 pub mod recursion {
+    #[cfg(feature = "unit-isolated")]
+    pub use crate::verify::{OodsReconstruction, reconstruct_oods_for_recursion};
     pub use crate::verify::{
-        OodsReconstruction, RecursionData, RecursionTranscript, SampleLayout,
-        extract_recursion_data, reconstruct_oods_for_recursion, replay_stark, sample_layout,
-        sample_layout_of,
+        RecursionData, RecursionTranscript, SampleLayout, extract_recursion_data, replay_stark,
+        sample_layout, sample_layout_of,
     };
 }
 

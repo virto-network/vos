@@ -42,7 +42,9 @@ struct Proofs {
 }
 
 fn proofs_of(name: &str, root: &Node, program: &IdPreimage) -> Proofs {
-    let finalized = WrapCircuit::get().finalize(&values_of(root, program));
+    let finalized = WrapCircuit::get()
+        .finalize(&values_of(root, program))
+        .expect("the root's values satisfy the wrap");
     let started = Instant::now();
     let mut fields = Fields::default();
     let mut first = Vec::new();
@@ -65,7 +67,7 @@ fn proofs_of(name: &str, root: &Node, program: &IdPreimage) -> Proofs {
         ..vos_pvm_prover::format::MASKED_WRAP
     };
     let control =
-        prove_on::<Blake2bMerkleChannel>(&unmasked, &finalized.circuit, &finalized.witness, |_| {})
+        prove_on::<Blake2bMerkleChannel>(&unmasked, &finalized.circuit, &finalized.witness)
             .expect("proves");
     let control = published(&control.stark_proof, &control.claimed_sums);
     let mut unmasked = Fields::default();
@@ -85,7 +87,9 @@ fn gate_proofs() -> &'static (Vec<Vec<u8>>, [u32; PUBLIC_WORDS]) {
     static PROOFS: OnceLock<(Vec<Vec<u8>>, [u32; PUBLIC_WORDS])> = OnceLock::new();
     PROOFS.get_or_init(|| {
         let one = one_segment();
-        let finalized = WrapCircuit::get().finalize(&values_of(&one.root, &one.run.program));
+        let finalized = WrapCircuit::get()
+            .finalize(&values_of(&one.root, &one.run.program))
+            .expect("the root's values satisfy the wrap");
         let bytes = (1_000..1_000 + GATE_SEEDS as u64)
             .map(|seed| {
                 let (proof, _) =

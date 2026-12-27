@@ -17,10 +17,12 @@ use crate::{lookups::Relations, run::Run};
 mod explicit;
 mod recursion;
 #[cfg(feature = "unit-isolated")]
-pub use recursion::record_canonical_transcript;
 pub use recursion::{
-    OodsReconstruction, RecursionData, RecursionTranscript, SampleLayout, extract_recursion_data,
-    reconstruct_oods_for_recursion, replay_stark, sample_layout, sample_layout_of,
+    OodsReconstruction, reconstruct_oods_for_recursion, record_canonical_transcript,
+};
+pub use recursion::{
+    RecursionData, RecursionTranscript, SampleLayout, extract_recursion_data, replay_stark,
+    sample_layout, sample_layout_of,
 };
 
 /// The per-component log size cap `verify` applies, the protocol's.

@@ -23,7 +23,7 @@ use vos_pvm_recursion::leaf::{LeafCircuit, State};
 use vos_pvm_recursion::verifier::SegmentShape;
 use vos_pvm_recursion::verifier::witness::pack;
 use vos_pvm_recursion::wrap::WrapCircuit;
-use vos_pvm_recursion::{Context, Finalized, P2Mode};
+use vos_pvm_recursion::{CircuitError, Context, Finalized, P2Mode};
 
 use crate::common::kernel::{blob, entry, whole_run};
 use crate::common::{Rng, segment_fixture};
@@ -32,7 +32,7 @@ use crate::forge::{Forgery, assert_accepted, hash_of};
 /// Five values in two wires, the second's lanes 1–3 unread by the leaf
 /// that absorbs them; then `reader`'s lanes of the second wire as an M31,
 /// beside the leaf's digest, the outputs.
-fn partly_absorbed(reader: [u32; 4]) -> Result<Finalized<SecureField>, WiringError> {
+fn partly_absorbed(reader: [u32; 4]) -> Result<Finalized<SecureField>, CircuitError> {
     let mut rng = Rng::new(71);
     let mut context = Context::<SecureField>::with_outputs(3);
     let values: Vec<BaseField> = (0..5).map(|_| rng.m31()).collect();
@@ -68,7 +68,7 @@ fn unread_lanes_set(finalized: &Finalized<SecureField>) -> Forgery {
 /// reads the others.
 #[test]
 fn an_unread_lane_set_nonzero_states_nothing() {
-    let finalized = partly_absorbed([1, 0, 0, 0]).expect("the wiring checks");
+    let finalized = partly_absorbed([1, 0, 0, 0]).expect("the witness and the wiring check");
     let forgery = unread_lanes_set(&finalized);
     assert_eq!(
         forgery.outputs, finalized.witness.outputs,
@@ -88,7 +88,10 @@ fn an_unread_lane_set_nonzero_states_nothing() {
 fn a_circuit_reading_an_unread_lane_is_refused() {
     let refused = partly_absorbed([0, 1, 0, 0]).expect_err("an unread lane read");
     assert!(
-        matches!(refused, WiringError::UnreadLaneRead { lane: 1, .. }),
+        matches!(
+            refused,
+            CircuitError::Wiring(WiringError::UnreadLaneRead { lane: 1, .. })
+        ),
         "{refused:?}"
     );
 }

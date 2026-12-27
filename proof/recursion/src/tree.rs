@@ -49,6 +49,13 @@ impl Node {
 pub enum TreeError {
     /// A child's or a segment's values cannot be laid out.
     Witness(WitnessError),
+    /// A node's witness does not satisfy its circuit: the node, `leaf`,
+    /// `fold` or `wrap`, and the piece of its circuit that refuses the
+    /// witness.
+    Unsatisfied {
+        node: &'static str,
+        piece: &'static str,
+    },
     /// The circuit does not prove.
     Prove(CircuitError),
     /// A segment of the run does not prove in its program's shape.
@@ -62,6 +69,31 @@ pub enum TreeError {
     Stopped,
 }
 
+impl TreeError {
+    /// `error`, met finalizing or proving a `node`.
+    fn of(node: &'static str) -> impl Fn(CircuitError) -> Self {
+        move |error| match error {
+            CircuitError::Witness(piece) => Self::Unsatisfied { node, piece },
+            error => Self::Prove(error),
+        }
+    }
+
+    /// What failed, and nothing of the values it failed on, which an error's
+    /// `Debug` may hold: a text to log. The node and the piece of
+    /// [`TreeError::Unsatisfied`] are names, to log beside it.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::Witness(_) => "a node's values do not lay out",
+            Self::Unsatisfied { .. } => "a node's witness does not satisfy its circuit",
+            Self::Prove(_) => "a node's circuit does not prove",
+            Self::Segment(_) => "a segment does not prove",
+            Self::Empty => "the run has no step",
+            Self::Bytes => "the wrap does not fit its format's layout",
+            Self::Stopped => "the proof was stopped",
+        }
+    }
+}
+
 impl From<SegmentError> for TreeError {
     fn from(error: SegmentError) -> Self {
         Self::Segment(error)
@@ -71,12 +103,6 @@ impl From<SegmentError> for TreeError {
 impl From<WitnessError> for TreeError {
     fn from(error: WitnessError) -> Self {
         Self::Witness(error)
-    }
-}
-
-impl From<CircuitError> for TreeError {
-    fn from(error: CircuitError) -> Self {
-        Self::Prove(error)
     }
 }
 
@@ -246,7 +272,7 @@ fn run_watched(
     vos_pvm_prover::on_prover_pool(|| run_on_pool(program, entry, run, watch, go_on))
 }
 
-/// [`run_watched`] on the prover's pool.
+/// [`run_watched`], its caller on the prover's pool.
 fn run_on_pool(
     program: &KernelProgram,
     entry: &KernelEntry,
@@ -355,14 +381,17 @@ fn final_watched(
     watch: &mut (dyn FnMut(Built<'_>) + Send),
     go_on: GoOn<'_>,
 ) -> Result<(Vec<u8>, Stats), TreeError> {
-    let (root, mut stats) = run_watched(program, entry, run, watch, go_on)?;
-    let started = Instant::now();
-    let (wrapped, drawn) = drawn_in(|| wrap(&root, &program.id_preimage()));
-    let (proof, ..) = wrapped?;
-    watch(Built::Wrap(&drawn));
-    let bytes = crate::wrap::proof_bytes(&proof).ok_or(TreeError::Bytes)?;
-    stats.wrap_took = started.elapsed();
-    Ok((bytes, stats))
+    vos_pvm_prover::on_prover_pool(|| {
+        let (root, mut stats) = run_on_pool(program, entry, run, watch, go_on)?;
+        let started = Instant::now();
+        // On the pool, as the randomness is kept by the thread that draws it.
+        let (wrapped, drawn) = drawn_in(|| wrap(&root, &program.id_preimage()));
+        let (proof, ..) = wrapped?;
+        watch(Built::Wrap(&drawn));
+        let bytes = crate::wrap::proof_bytes(&proof).ok_or(TreeError::Bytes)?;
+        stats.wrap_took = started.elapsed();
+        Ok((bytes, stats))
+    })
 }
 
 /// `segment`'s leaf, `circuit`, at `position` of a run of the program
@@ -375,8 +404,9 @@ pub fn leaf(
     position: u32,
 ) -> Result<Node, TreeError> {
     let (values, output) = circuit.values(segment, program, fold_word, position)?;
-    let finalized = circuit.finalize(&values);
-    let proof = crate::prove(&finalized.circuit, &finalized.witness)?;
+    let finalized = circuit.finalize(&values).map_err(TreeError::of("leaf"))?;
+    let proof =
+        crate::prove(&finalized.circuit, &finalized.witness).map_err(TreeError::of("leaf"))?;
     Ok(Node { proof, output })
 }
 
@@ -390,8 +420,9 @@ pub fn fold(
     fold_word: P2Hash,
 ) -> Result<Node, TreeError> {
     let (values, output) = circuit.values(left.proved(), right.proved(), program, fold_word)?;
-    let finalized = circuit.finalize(&values);
-    let proof = crate::prove(&finalized.circuit, &finalized.witness)?;
+    let finalized = circuit.finalize(&values).map_err(TreeError::of("fold"))?;
+    let proof =
+        crate::prove(&finalized.circuit, &finalized.witness).map_err(TreeError::of("fold"))?;
     Ok(Node { proof, output })
 }
 
@@ -413,9 +444,9 @@ pub fn wrap_with(
 ) -> Result<(WrapProof, PublicWords, [u32; PUBLIC_WORDS]), TreeError> {
     let circuit = WrapCircuit::get();
     let (values, statement) = circuit.values(root.proved(), program)?;
-    let finalized = circuit.finalize(&values);
+    let finalized = circuit.finalize(&values).map_err(TreeError::of("wrap"))?;
     let words = wrap::public_words(&finalized);
-    let proof = prove(&finalized)?;
+    let proof = prove(&finalized).map_err(TreeError::of("wrap"))?;
     Ok((proof, statement, words))
 }
 
@@ -437,6 +468,27 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    /// A witness its circuit refuses names its node and the piece; every
+    /// other failure of a circuit is the circuit's.
+    #[test]
+    fn an_unsatisfied_witness_names_its_node_and_piece() {
+        use super::{CircuitError, TreeError};
+        let error = TreeError::of("fold")(CircuitError::Witness("fold: continuity"));
+        assert!(matches!(
+            error,
+            TreeError::Unsatisfied {
+                node: "fold",
+                piece: "fold: continuity"
+            }
+        ));
+        assert_eq!(
+            error.reason(),
+            "a node's witness does not satisfy its circuit"
+        );
+        let error = TreeError::of("wrap")(CircuitError::Entropy);
+        assert!(matches!(error, TreeError::Prove(CircuitError::Entropy)));
     }
 
     /// A run is cut by its class of the most steps, the first such: the

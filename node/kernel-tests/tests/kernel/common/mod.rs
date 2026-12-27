@@ -82,7 +82,7 @@ pub fn wrap_root(
     let finalized = circuit
         .build(&values)
         .finalize()
-        .expect("the wrap's wiring checks");
+        .expect("the wrap's witness and wiring check");
     let log_sizes = finalized.circuit.log_sizes();
     assert_eq!(log_sizes, vos_pvm_wrap_verifier::LOG_SIZES);
     assert!(log_sizes.iter().all(|&log| log <= 17));

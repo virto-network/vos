@@ -145,17 +145,18 @@ impl WrapCircuit {
 
     /// [`WrapCircuit::build`], finalized at its own sizes.
     ///
-    /// # Panics
-    /// When its wiring does not check.
-    pub fn finalize<V: Value>(&self, values: &WrapValues<V>) -> Finalized<V> {
-        self.build(values)
-            .finalize()
-            .expect("the wrap's wiring checks")
+    /// # Errors
+    /// [`CircuitError::Witness`] when the values do not satisfy the circuit,
+    /// its piece that refuses them; [`CircuitError::Wiring`] when its wiring
+    /// does not check.
+    pub fn finalize<V: Value>(&self, values: &WrapValues<V>) -> Result<Finalized<V>, CircuitError> {
+        self.build(values).finalize()
     }
 
     /// Its wiring, without values.
     pub fn topology(&self) -> Finalized<NoValue> {
         self.finalize(&WrapValues::blank(self.root))
+            .expect("the wrap's wiring checks")
     }
 
     /// Its preprocessed tree's root as `format::MASKED_WRAP` commits it,
@@ -211,18 +212,21 @@ pub fn prove(finalized: &Finalized<SecureField>) -> Result<WrapProof, CircuitErr
     prove_masked(finalized, MaskRng::default()).map(|(proof, _)| proof)
 }
 
-/// [`prove`] from `rng`; and what the prove measured.
+/// [`prove`] from `rng`; and what the prove measured. On the prover's pool
+/// ([`vos_pvm_prover::on_prover_pool`]).
 pub fn prove_masked(
     finalized: &Finalized<SecureField>,
     rng: MaskRng,
 ) -> Result<(WrapProof, MaskStats), CircuitError> {
-    let (proof, stats) = prove_masked_on::<Blake2bMerkleChannel>(
-        &MASKED_WRAP,
-        &finalized.circuit,
-        &finalized.witness,
-        rng,
-    )?;
-    Ok((wrap_proof(proof), stats))
+    vos_pvm_prover::on_prover_pool(|| {
+        let (proof, stats) = prove_masked_on::<Blake2bMerkleChannel>(
+            &MASKED_WRAP,
+            &finalized.circuit,
+            &finalized.witness,
+            rng,
+        )?;
+        Ok((wrap_proof(proof), stats))
+    })
 }
 
 fn wrap_proof(proof: RecursionProof<Blake2bMerkleHasher>) -> WrapProof {

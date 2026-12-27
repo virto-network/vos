@@ -327,6 +327,7 @@ pub fn prove_leaf(
     let mut transcript = vos_pvm_recursion::Context::<SecureField>::new();
     let verified =
         vos_pvm_recursion::verifier::verify_segment(&mut transcript, &leaf.shape, &values.segment);
+    assert!(transcript.mismatches().is_empty());
     let records = vos_pvm_prover::recursion::extract_recursion_data(proof)
         .transcript
         .records;
@@ -370,7 +371,7 @@ pub fn prove_leaf(
     assert_eq!([finalized[0], finalized[2]], [rows[0], rows[2]]);
     let filled = context
         .finalize_to(Some(PADDED_ROWS))
-        .expect("the wiring checks");
+        .expect("the witness and the wiring check");
     let (_, hash) = vos_pvm_recursion::circuit_commitment(&filled.circuit).expect("checks");
     let LeafCircuits::Hashes(hashes) = &program.leaf_circuits else {
         panic!("a program with its leaf circuits")
@@ -430,7 +431,7 @@ pub fn prove_fold(
     let finalized = context.finalized_rows();
     let filled = context
         .finalize_to(Some(PADDED_ROWS))
-        .expect("the wiring checks");
+        .expect("the witness and the wiring check");
     let (fold_proof, proving, peak_mib) =
         measured(|| vos_pvm_recursion::prove(&filled.circuit, &filled.witness).expect("proves"));
     assert_eq!(

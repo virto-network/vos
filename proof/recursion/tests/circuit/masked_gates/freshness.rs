@@ -57,7 +57,7 @@ fn a_right_guess_reproduces_an_unblinded_sum_only() {
         masking: None,
         ..format()
     };
-    let proof = prove_on::<Blake2bMerkleChannel>(&unmasked, circuit, witness, |_| {}).unwrap();
+    let proof = prove_on::<Blake2bMerkleChannel>(&unmasked, circuit, witness).unwrap();
     let relation = drawn_relation::<Blake2bMerkleChannel>(&unmasked, &proof);
     assert_eq!(guess(&relation), proof.claimed_sums, "unblinded: the guess");
 

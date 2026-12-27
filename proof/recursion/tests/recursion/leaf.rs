@@ -105,6 +105,7 @@ fn run() -> &'static Run {
 fn digest(leaf: &LeafCircuit, values: &LeafValues<SecureField>) -> [SecureField; 2] {
     let mut context = Context::<SecureField>::with_outputs(2);
     let wires = leaf.verify(&mut context, values);
+    assert!(context.mismatches().is_empty());
     wires.digest.map(|wire| context.value(wire))
 }
 
@@ -172,6 +173,7 @@ fn a_leaf_states_its_segment() {
         &segment.leaf.shape,
         &values.segment,
     );
+    assert!(transcript.mismatches().is_empty());
     assert_transcript_is(verified.channel.transcript(), &segment.data.transcript);
 
     // The leaf's own rows, past the segment's verification.
@@ -205,7 +207,7 @@ fn a_leaf_states_its_segment() {
 
     let filled = context
         .finalize_to(Some(PADDED_ROWS))
-        .expect("the wiring checks");
+        .expect("the witness and the wiring check");
     let topology = segment.leaf.topology();
     assert_eq!(
         topology.circuit, filled.circuit,
@@ -382,4 +384,29 @@ fn a_leaf_fits_the_padded_shape() {
             .zip(PADDED_ROWS)
             .all(|(&rows, padded)| rows <= padded)
     );
+}
+
+/// A leaf whose values do not satisfy it is refused by the piece of its
+/// circuit that refuses them, not a panic, and by nothing of its values:
+/// the segment fixture's, a stated io-hash limb other than its bytes', and
+/// a claimed sum moved, so that the sums do not cancel, whatever
+/// the transcript then draws.
+#[test]
+fn an_unsatisfied_leaf_is_refused_by_its_piece() {
+    use vos_pvm_recursion::CircuitError;
+    let proof = common::segment_fixture();
+    let leaf = LeafCircuit::new(SegmentShape::of(&proof), State::from(&proof.initial_state));
+    let (values, _) = leaf
+        .values(&proof, program_id(), fold_word(), 0)
+        .expect("the proof's values");
+    let refused = |values: &LeafValues<SecureField>| match leaf.finalize(values) {
+        Err(CircuitError::Witness(piece)) => piece,
+        other => panic!("{:?}", other.map(|_| ())),
+    };
+    let mut other = values.clone();
+    other.io_hash[1] += SecureField::one();
+    assert_eq!(refused(&other), "leaf: io-hash");
+    let mut other = values.clone();
+    other.segment.stark.claimed_sums[0] += SecureField::one();
+    assert_eq!(refused(&other), "logup");
 }

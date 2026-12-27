@@ -41,7 +41,12 @@ fn small() -> (Finalized<SecureField>, Var) {
     let y = context.mul(x, x);
     let z = context.add(y, x);
     context.set_outputs(&[y, z]);
-    (context.finalize().expect("the wiring checks"), x)
+    (
+        context
+            .finalize()
+            .expect("the witness and the wiring check"),
+        x,
+    )
 }
 
 /// The `qm31` row whose operands are at `addresses` (`None` for a free

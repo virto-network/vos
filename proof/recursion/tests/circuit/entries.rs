@@ -151,7 +151,9 @@ fn every_row_kind() -> Finalized<SecureField> {
     let d = context.h8(c, a, b, [a, b]);
     let e = context.h8(d, a, c, [b, a]);
     context.set_outputs(&[e, c]);
-    context.finalize().expect("the wiring checks")
+    context
+        .finalize()
+        .expect("the witness and the wiring check")
 }
 
 #[test]

@@ -77,7 +77,7 @@ use vos_pvm_wrap_verifier::masking::{Claim, replay, verifier_format, verify_mask
 fn sized(seed: u64, log_sizes: [u32; 3]) -> Finalized<SecureField> {
     random_circuit::<SecureField>(seed, 200)
         .finalize_to(Some(log_sizes.map(|log_size| 1 << log_size)))
-        .expect("the wiring checks")
+        .expect("the witness and the wiring check")
 }
 
 /// The recursion AIR's set proved masked over `circuit` and `witness`, as

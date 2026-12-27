@@ -114,7 +114,7 @@ pub(crate) fn private_circuit(witness: &Witness) -> Finalized<SecureField> {
     context.set_outputs(&[zero, one]);
     context
         .finalize_to(Some([1 << 8; 3]))
-        .expect("the wiring checks")
+        .expect("the witness and the wiring check")
 }
 
 /// `n` masked proofs of `witness`'s circuit, seed `i` for proof `i`, their
@@ -146,9 +146,8 @@ fn unmasked(witness: &Witness, n: usize) -> Fields {
         masking: None,
         ..format()
     };
-    let proof =
-        prove_on::<Blake2bMerkleChannel>(&format, &finalized.circuit, &finalized.witness, |_| {})
-            .expect("proves");
+    let proof = prove_on::<Blake2bMerkleChannel>(&format, &finalized.circuit, &finalized.witness)
+        .expect("proves");
     let fields = published(&proof.stark_proof, &proof.claimed_sums);
     let mut all = Fields::default();
     for _ in 0..n {

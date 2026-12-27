@@ -437,7 +437,9 @@ mod statements {
         context.set_output_lanes(&lanes);
         let pieces: Vec<&str> = context.mismatches().iter().map(|m| m.piece).collect();
         assert_eq!(!pieces.is_empty(), lenient, "{pieces:?}");
-        context.finalize().expect("the wrap's wiring checks")
+        context
+            .finalize()
+            .expect("the wrap's witness and wiring check")
     }
 
     /// The wrap of `root` under `format::MASKED_WRAP`, masked from the seeded seam: its

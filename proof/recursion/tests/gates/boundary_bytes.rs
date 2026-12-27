@@ -333,6 +333,7 @@ fn an_alias_misses_the_claimed_sums_under_the_proofs_challenges() {
     let terms = shape.boundary.as_ref().expect("a segment's boundary units");
     let mut context = Context::<SecureField>::new();
     let verified = verify_segment(&mut context, shape, &whole.values.segment);
+    assert!(context.mismatches().is_empty());
     let challenges: Vec<[SecureField; 2]> = verified
         .draws
         .relations
