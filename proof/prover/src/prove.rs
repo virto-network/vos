@@ -4,10 +4,9 @@ use stwo::{
 };
 use stwo_constraint_framework::TraceLocationAllocator;
 
-use stwo::prover::backend::BackendForChannel;
-
-use crate::format::{Format, Status};
-use crate::pcs::{FsChannel, PcsStack};
+use crate::format::{ChannelKind, Format, Status};
+use crate::pcs::StarkProofAny;
+use crate::poseidon2::{P2MerkleChannel, Poseidon2M31Channel};
 
 use crate::trace::{
     component::{ComponentTrace, Evaluations},
@@ -42,8 +41,9 @@ pub use shaped::{
 pub enum SegmentError {
     /// Stwo's refusal, or a trace whose constraints cannot hold.
     Stwo(stwo::prover::ProvingError),
-    /// The registry does not admit the format, or no stack implements its
-    /// channel: the prover produces only what a verifier accepts.
+    /// The registry does not admit the format, or its channel is not the
+    /// segments', Poseidon2-M31: the prover produces only what a verifier
+    /// accepts.
     FormatNotAdmitted(u32),
     /// A sparse memory image without its program's layout: its proof would
     /// carry an identity with every page writable.
@@ -260,22 +260,28 @@ pub fn on_prover_pool<R: Send>(work: impl FnOnce() -> R + Send) -> R {
 /// it uses.
 const WORKER_STACK: usize = 16 << 20;
 
-/// What the prover produces: an admitted format, at its parameters.
+/// What the prover produces: an admitted format on the Poseidon2-M31
+/// channel, at its parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct Target {
     pub format: &'static Format,
 }
 
 impl Target {
-    /// The segment format, what the default entry points produce.
-    pub const SEGMENT: Self = Self {
-        format: &crate::format::SEGMENT,
+    /// The segment format, what the default entry points produce: admitted
+    /// and on the Poseidon2-M31 channel, as [`Target::of`] holds any other
+    /// to be, or the crate does not build.
+    pub const SEGMENT: Self = {
+        let format = &crate::format::SEGMENT;
+        assert!(matches!(format.status, Status::Admitted));
+        assert!(matches!(format.channel, ChannelKind::Poseidon2M31));
+        Self { format }
     };
 
-    /// An admitted format; the prover is told only formats a verifier
-    /// accepts.
+    /// An admitted format on the Poseidon2-M31 channel; the prover is told
+    /// only formats a verifier accepts.
     pub fn of(format: &'static Format) -> Result<Self, SegmentError> {
-        if format.status != Status::Admitted {
+        if format.status != Status::Admitted || format.channel != ChannelKind::Poseidon2M31 {
             return Err(SegmentError::FormatNotAdmitted(format.number));
         }
         Ok(Self { format })
@@ -291,7 +297,7 @@ pub fn prove(run: &mut Run) -> Result<Proof, SegmentError> {
 
 /// Prove under `format`, at its parameters, over the trace's natural shape;
 /// [`SegmentError::FormatNotAdmitted`] on a format the registry does not
-/// admit.
+/// admit or whose channel is not Poseidon2-M31.
 pub fn prove_format(run: &mut Run, format: &'static Format) -> Result<Proof, SegmentError> {
     install_thread_pool();
     let (proof, _) = prove_impl(run, Target::of(format)?, false)?;
@@ -589,25 +595,18 @@ pub fn prove_with_boundary_override(
     Ok(proof)
 }
 
-/// Makes `request`'s proof on its format's channel.
+/// Makes `request`'s proof.
 pub(crate) fn prove_with(
     run: &mut Run,
     request: ProveRequest<'_>,
 ) -> Result<(Proof, ProveProfile), SegmentError> {
-    let format = request.target.format;
-    on_prover_pool(|| {
-        crate::with_stack!(format.channel, Stack => prove_on::<Stack>(run, request),
-            unbuilt => Err(SegmentError::FormatNotAdmitted(format.number)))
-    })
+    on_prover_pool(|| prove_on(run, request))
 }
 
-fn prove_on<MC: PcsStack>(
+fn prove_on(
     run: &mut Run,
     request: ProveRequest<'_>,
-) -> Result<(Proof, ProveProfile), SegmentError>
-where
-    SimdBackend: BackendForChannel<MC>,
-{
+) -> Result<(Proof, ProveProfile), SegmentError> {
     let ProveRequest {
         target,
         components,
@@ -650,10 +649,11 @@ where
 
     let twiddles = preprocessed::twiddles_for(components, &log_sizes, &config);
 
-    let prover_channel = &mut MC::C::default();
+    let prover_channel = &mut Poseidon2M31Channel::default();
     crate::format::mix_statement_header(prover_channel, format.number, &config, &log_sizes);
 
-    let mut commitment_scheme = CommitmentSchemeProver::<SimdBackend, MC>::new(config, &twiddles);
+    let mut commitment_scheme =
+        CommitmentSchemeProver::<SimdBackend, P2MerkleChannel>::new(config, &twiddles);
     // Stwo v2.x requires polynomial coefficients to be stored — without
     // this, ComponentProver::get_evaluation_on_domain panics with "The
     // polynomial's coefficients are not stored".  The toggle costs some
@@ -693,13 +693,15 @@ where
     // (see `boundary_binding`). Every proof mixes them, unit-isolated
     // harnesses' too, so the verifier replays one transcript prefix.
     crate::proof::mix_boundary_states(prover_channel, &initial_state, &final_state);
-    let interaction_pow =
-        <SimdBackend as GrindOps<MC::C>>::grind(prover_channel, format.interaction_pow_bits());
+    let interaction_pow = <SimdBackend as GrindOps<Poseidon2M31Channel>>::grind(
+        prover_channel,
+        format.interaction_pow_bits(),
+    );
     prover_channel.mix_u64(interaction_pow);
 
     let mut relations = Relations::default();
     for unit in components {
-        unit.draw_relations(&mut relations, prover_channel.as_ref_channel());
+        unit.draw_relations(&mut relations, prover_channel);
     }
 
     let t = Instant::now();
@@ -722,7 +724,11 @@ where
         })
         .collect();
     let units: Vec<&dyn ComponentProver<SimdBackend>> = units.iter().map(AsRef::as_ref).collect();
-    let proof = stwo::prover::prove::<SimdBackend, MC>(&units, prover_channel, commitment_scheme)?;
+    let proof = stwo::prover::prove::<SimdBackend, P2MerkleChannel>(
+        &units,
+        prover_channel,
+        commitment_scheme,
+    )?;
     let stark_prove = t.elapsed();
 
     let num_components = components.len();
@@ -755,7 +761,7 @@ where
     Ok((
         Proof {
             format_version: format.number,
-            stark_proof: MC::into_any(proof),
+            stark_proof: StarkProofAny::Poseidon2M31(proof),
             interaction_pow,
             claimed_sums,
             num_components,
@@ -849,14 +855,11 @@ fn fractions_of(
 
 /// Commit the scheme's next tree, the units' columns in their order: how
 /// many there are.
-fn commit_tree<MC: PcsStack>(
-    commitment_scheme: &mut CommitmentSchemeProver<'_, SimdBackend, MC>,
-    channel: &mut MC::C,
+fn commit_tree(
+    commitment_scheme: &mut CommitmentSchemeProver<'_, SimdBackend, P2MerkleChannel>,
+    channel: &mut Poseidon2M31Channel,
     units: impl IntoIterator<Item = Evaluations>,
-) -> usize
-where
-    SimdBackend: BackendForChannel<MC>,
-{
+) -> usize {
     let mut tree = commitment_scheme.tree_builder();
     let mut committed = 0;
     for columns in units {
@@ -895,5 +898,30 @@ mod tests {
         };
         assert!(program_commitment_for_shape(&halt, &shape, &crate::format::SEGMENT).is_none());
         assert!(check_transfers(&jump(5)).is_ok());
+    }
+
+    /// An admitted format on another channel than the segments', the device
+    /// proofs' and the wrap's, is refused by number and has no program
+    /// commitment.
+    #[test]
+    fn a_format_on_another_channel_is_refused() {
+        let shape = crate::shape::ProofShape {
+            components: crate::unit_idx::ALWAYS,
+            log_sizes: vec![16; crate::unit_idx::ALWAYS.count_ones() as usize],
+        };
+        let mut run = Run::new(Vec::new(), vec![Opcode::Trap as u8], vec![1]);
+        for format in [&crate::format::DEVICE_PROOF, &crate::format::MASKED_WRAP] {
+            assert_eq!(format.status, Status::Admitted);
+            for refused in [
+                prove_format(&mut run, format),
+                prove_shaped(&mut run, &shape, format),
+            ] {
+                assert!(matches!(
+                    refused,
+                    Err(SegmentError::FormatNotAdmitted(number)) if number == format.number
+                ));
+            }
+            assert!(program_commitment_for_shape(&run, &shape, format).is_none());
+        }
     }
 }

@@ -35,7 +35,7 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm_compiler::shape::kernel_shape;
 use vos_pvm_prover::format::{Format, MASKED_WRAP, SEGMENT};
 use vos_pvm_prover::kernel::trace_kernel;
-use vos_pvm_prover::pcs::{Commitment, StarkProofAny};
+use vos_pvm_prover::pcs::Commitment;
 use vos_pvm_prover::program_id::KernelProgram;
 use vos_pvm_prover::standalone::{verify_kernel_segment, verify_standalone};
 use vos_pvm_prover::{Proof, prove_kernel};
@@ -135,13 +135,8 @@ fn generate(format: &'static Format, other: u32) -> Vec<(String, Vec<u8>)> {
     let proof = segment.proof;
 
     let mut tampered = proof.clone();
-    let sample = |values: &mut Vec<Vec<Vec<SecureField>>>| {
-        values[1][0][0] += SecureField::from_u32_unchecked(1, 0, 0, 0);
-    };
-    match &mut tampered.stark_proof {
-        StarkProofAny::Poseidon2M31(stark) => sample(&mut stark.0.sampled_values.0),
-        StarkProofAny::Blake2sM31(stark) => sample(&mut stark.0.sampled_values.0),
-    }
+    tampered.stark_proof.stark_mut().0.sampled_values.0[1][0][0] +=
+        SecureField::from_u32_unchecked(1, 0, 0, 0);
     let mut wrong_format = proof.clone();
     wrong_format.format_version = other;
 

@@ -2,8 +2,7 @@ use stwo::core::proof::StarkProof;
 use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
-use vos_pvm_prover::pcs::PcsStack;
-use vos_pvm_prover::poseidon2::{P2MerkleChannel, P2MerkleHasher};
+use vos_pvm_prover::poseidon2::P2MerkleHasher;
 
 use vos_pvm_prover::Commitment;
 use vos_pvm_prover::core::tracing::TracingPvm;
@@ -12,12 +11,12 @@ use vos_pvm_prover::{Proof, Run, prove};
 
 /// The Poseidon2-M31 Stark proof of a `format::SEGMENT` proof.
 fn stark(proof: &mut Proof) -> &mut StarkProof<P2MerkleHasher> {
-    P2MerkleChannel::stark_mut(&mut proof.stark_proof).expect("a Poseidon2-M31 proof")
+    proof.stark_proof.stark_mut()
 }
 
 /// [`stark`], read only.
 fn stark_ref(proof: &Proof) -> &StarkProof<P2MerkleHasher> {
-    P2MerkleChannel::stark(&proof.stark_proof).expect("a Poseidon2-M31 proof")
+    proof.stark_proof.stark()
 }
 
 fn assert_hostile_proof_rejected_without_panic(

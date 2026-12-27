@@ -43,10 +43,7 @@ fn run() -> Run {
 fn the_seams_replay_one_transcript_on_a_format_41_proof() {
     let mut run = run();
     let proof = prove_format(&mut run, &SEGMENT).expect("proves");
-    let stark = proof.stark_proof.clone();
-    let vos_pvm_prover::StarkProofAny::Poseidon2M31(stark) = stark else {
-        panic!("format 41 proves on the Poseidon2-M31 channel");
-    };
+    let stark = proof.stark_proof.stark().clone();
 
     let recorded = record_canonical_transcript(&proof);
     let data = extract_recursion_data(&proof);

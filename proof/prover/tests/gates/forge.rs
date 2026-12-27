@@ -4,8 +4,9 @@
 use stwo::core::fields::m31::BaseField;
 #[cfg(feature = "debug-internals")]
 use {
-    stwo::core::channel::Blake2sM31Channel, vos_pvm_prover::Run, vos_pvm_prover::counts::Counts,
+    vos_pvm_prover::Run, vos_pvm_prover::counts::Counts,
     vos_pvm_prover::framework_access::Relations, vos_pvm_prover::harness::AnyUnitProver,
+    vos_pvm_prover::poseidon2::Poseidon2M31Channel,
     vos_pvm_prover::trace::component::ComponentTrace,
 };
 
@@ -65,8 +66,8 @@ pub fn traced_all(units: &[&dyn AnyUnitProver], run: &Run) -> Vec<ComponentTrace
 #[cfg(feature = "debug-internals")]
 pub fn assert_unit<C: AnyUnitProver + ?Sized>(unit: &C, trace: &ComponentTrace) {
     let mut relations = Relations::default();
-    let channel = &mut Blake2sM31Channel::default();
-    unit.draw_relations(&mut relations, channel.into());
+    let channel = &mut Poseidon2M31Channel::default();
+    unit.draw_relations(&mut relations, channel);
     let (interaction_trace, claimed_sum) = unit.generate_interaction_trace(trace, &relations);
     unit.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
 }
@@ -140,9 +141,9 @@ pub fn find_row(
 pub fn accepts(components: &[&dyn AnyUnitProver], traces: &[ComponentTrace]) -> bool {
     use num_traits::Zero;
     let mut relations = Relations::default();
-    let channel = &mut Blake2sM31Channel::default();
+    let channel = &mut Poseidon2M31Channel::default();
     for component in components {
-        component.draw_relations(&mut relations, channel.into());
+        component.draw_relations(&mut relations, channel);
     }
     let mut total = stwo::core::fields::qm31::SecureField::zero();
     for (component, trace) in components.iter().zip(traces) {

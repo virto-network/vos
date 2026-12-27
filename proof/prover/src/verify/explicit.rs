@@ -10,11 +10,8 @@ use stwo::core::{
 };
 use stwo_constraint_framework::TraceLocationAllocator;
 
-use stwo::prover::backend::{BackendForChannel, simd::SimdBackend};
-
-use crate::format::Format;
 use crate::lookups::Relations;
-use crate::pcs::{FsChannel, PcsStack};
+use crate::poseidon2::{P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use crate::run::Run;
 use crate::trace::eval::PREPROCESSED_TRACE_IDX;
 
@@ -42,34 +39,12 @@ pub(super) fn verify(
             "proof component dimensions differ from selected AIR components".to_string(),
         ));
     }
-    crate::with_stack!(format.channel, Stack => verify_on::<Stack>(
-        proof,
-        format,
-        run,
-        components,
-        prover_components,
-    ), unbuilt => Err(VerificationError::InvalidStructure(format!(
-        "format {}'s channel is not built",
-        format.number
-    ))))
-}
-
-fn verify_on<MC: PcsStack>(
-    proof: Proof,
-    format: &'static Format,
-    run: &Run,
-    components: &[&dyn crate::framework::AnyUnit],
-    prover_components: &[&dyn crate::framework::AnyUnitProver],
-) -> Result<(), VerificationError>
-where
-    SimdBackend: BackendForChannel<MC>,
-{
     let expected_log_sizes = super::committed_log_sizes(components, &proof.log_sizes);
     let mut dummy_lookup = Relations::default();
-    let mut dummy_channel = MC::C::default();
-    components.iter().for_each(|component| {
-        component.draw_relations(&mut dummy_lookup, dummy_channel.as_ref_channel())
-    });
+    let mut dummy_channel = Poseidon2M31Channel::default();
+    components
+        .iter()
+        .for_each(|component| component.draw_relations(&mut dummy_lookup, &mut dummy_channel));
     let dummy_allocator = &mut TraceLocationAllocator::default();
     let shape_components: Vec<Box<dyn Component>> = components
         .iter()
@@ -86,9 +61,7 @@ where
     // The proof's parameters with its format's DEEP batching, which a proof
     // does not carry.
     let config = format.verifier_config(&proof.pcs_config);
-    let stark = MC::stark(&proof.stark_proof).ok_or_else(|| {
-        VerificationError::InvalidStructure("Stark proof channel differs".to_string())
-    })?;
+    let stark = proof.stark_proof.stark();
     let (protocol_shape, security_shape) = crate::framework_access::preflight_component_dimensions(
         &config,
         stark,
@@ -97,13 +70,13 @@ where
     )?;
     crate::proof::check_format_security(format, &config, &security_shape)?;
 
-    verify_preprocessed_trace::<MC>(stark, run, &proof.log_sizes, &config, prover_components)?;
-    let verifier_channel = &mut MC::C::default();
-    let commitment_scheme = &mut CommitmentSchemeVerifier::<MC>::new(config);
+    verify_preprocessed_trace(stark, run, &proof.log_sizes, &config, prover_components)?;
+    let verifier_channel = &mut Poseidon2M31Channel::default();
+    let commitment_scheme = &mut CommitmentSchemeVerifier::<P2MerkleChannel>::new(config);
     let super::TranscriptPrefix {
         relations: _,
         verifier_components,
-    } = super::transcript_prefix::<MC>(
+    } = super::transcript_prefix(
         &proof,
         stark,
         format,
@@ -115,7 +88,7 @@ where
 
     crate::proof::check_balance(&proof.claimed_sums)?;
 
-    crate::proof::check_fiat_shamir_queries::<MC>(
+    crate::proof::check_fiat_shamir_queries::<P2MerkleChannel>(
         verifier_channel,
         stark,
         &config,
@@ -124,20 +97,17 @@ where
     )?;
 
     let units: Vec<&dyn Component> = verifier_components.iter().map(AsRef::as_ref).collect();
-    let stark = MC::from_any(proof.stark_proof).expect("the channel checked above");
+    let stark = proof.stark_proof.into_stark();
     stwo::core::verifier::verify(&units, verifier_channel, commitment_scheme, stark)
 }
 
-fn verify_preprocessed_trace<MC: PcsStack>(
-    proof: &stwo::core::proof::StarkProof<MC::H>,
+fn verify_preprocessed_trace(
+    proof: &stwo::core::proof::StarkProof<P2MerkleHasher>,
     run: &Run,
     log_sizes: &[u32],
     config: &PcsConfig,
     components: &[&dyn crate::framework::AnyUnitProver],
-) -> Result<(), VerificationError>
-where
-    SimdBackend: BackendForChannel<MC>,
-{
+) -> Result<(), VerificationError> {
     if run.memory_layout().is_none() {
         return Err(VerificationError::InvalidStructure(
             "a sparse memory image without its program's layout".to_string(),
@@ -145,7 +115,7 @@ where
     }
     // The prover-trait components the prover used, whose preprocessed
     // traces are generated again and committed.
-    let root = crate::prove::preprocessed_root::<MC>(run, components, log_sizes, *config);
+    let root = crate::prove::preprocessed_root(run, components, log_sizes, *config);
     let committed = proof.commitments[PREPROCESSED_TRACE_IDX];
     if committed != root {
         return Err(VerificationError::InvalidStructure(format!(

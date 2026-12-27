@@ -410,8 +410,8 @@ fn boundary_calls_reproduce_all_multiproof_hashes() {
 fn dedup_multiplicities_balance_in_fraction_space() {
     use crate::harness::AnyUnit;
     use crate::lookups::{Blake2bCompressionLookupElements, Relations};
+    use crate::poseidon2::Poseidon2M31Channel;
     use crate::units::Blake2bBoundaryUnit;
-    use stwo::core::channel::Blake2sM31Channel;
     use stwo::core::fields::FieldExpOps;
     use stwo::core::fields::m31::BaseField;
     use stwo::core::fields::qm31::SecureField;
@@ -437,8 +437,8 @@ fn dedup_multiplicities_balance_in_fraction_space() {
     assert!(calls.len() < raw.len(), "the fixture must actually dedup");
 
     let mut all = Relations::default();
-    let channel = &mut Blake2sM31Channel::default();
-    Blake2bBoundaryUnit.draw_relations(&mut all, channel.into());
+    let channel = &mut Poseidon2M31Channel::default();
+    Blake2bBoundaryUnit.draw_relations(&mut all, channel);
     let el: &Blake2bCompressionLookupElements = all.as_ref();
     // (h_in[64] ‖ m[128] ‖ t[8] ‖ f[1] ‖ h_out[64]) as byte limbs — the
     // tuple shape both producer and consumers emit.

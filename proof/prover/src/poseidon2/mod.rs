@@ -7,8 +7,8 @@
 //! transcript, so no Blake2s appears on the commit/transcript path. This
 //! module adapts `vos_pvm_poseidon2`'s permutation and modes to Stwo — the
 //! [`MerkleHasherLifted`] commitment hash and the [`Channel`] transcript —
-//! which the formats on the Poseidon2-M31 channel ([`crate::format`]) select
-//! at run time.
+//! which the formats on the Poseidon2-M31 channel ([`crate::format`]) prove
+//! and verify with.
 //!
 //! **The prover's hashing** runs sixteen permutations at once on the widest
 //! SIMD the build targets ([`packed`]); the scalar [`permute`] is the
@@ -19,13 +19,15 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 use stwo::core::channel::{Channel, MerkleChannel};
-use stwo::core::fields::m31::BaseField;
+use stwo::core::fields::m31::{BaseField, P};
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs::hash::Hash;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
 use vos_pvm_poseidon2::{LeafSponge, M31, Observer, Transcript};
 
 use core::cell::RefCell;
+
+use crate::pcs::Commitment;
 
 #[cfg(feature = "prover")]
 pub use vos_pvm_poseidon2::packed;
@@ -86,7 +88,7 @@ impl From<P2Hash> for vos_pvm_poseidon2::Digest {
 
 impl P2Hash {
     /// The canonical 32-byte serialization: the 8 M31 limbs as little-endian
-    /// `u32`s. `ProofHash::from_bytes` inverts it for canonical limbs (`< p`),
+    /// `u32`s. [`P2Hash::from_bytes`] inverts it for canonical limbs (`< p`),
     /// which is always the case for a real commitment. This is the 32-byte form
     /// `Commitment::to_bytes` gives (mirrors `Blake2sHash`'s `[u8; 32]`).
     pub fn to_bytes(&self) -> [u8; 8 * 4] {
@@ -95,6 +97,26 @@ impl P2Hash {
             out[i * 4..i * 4 + 4].copy_from_slice(&limb.0.to_le_bytes());
         }
         out
+    }
+
+    /// The inverse of [`P2Hash::to_bytes`]: `None` when a limb is not
+    /// canonical.
+    pub fn from_bytes(bytes: &[u8; 32]) -> Option<Self> {
+        let mut limbs = [BaseField::from_u32_unchecked(0); 8];
+        for (limb, word) in limbs.iter_mut().zip(bytes.chunks_exact(4)) {
+            let value = u32::from_le_bytes(word.try_into().ok()?);
+            *limb = BaseField::from_u32_unchecked(value);
+        }
+        Some(Self(limbs)).filter(Self::is_canonical)
+    }
+
+    /// Whether every limb is a canonical M31.
+    pub fn is_canonical(&self) -> bool {
+        self.0.iter().all(|limb| limb.0 < P)
+    }
+
+    pub fn into_commitment(self) -> Commitment {
+        Commitment::Poseidon2M31(self)
     }
 }
 
@@ -221,6 +243,17 @@ impl Poseidon2M31Channel {
     pub fn mix_m31s(&mut self, values: &[BaseField]) {
         let words: Vec<M31> = values.iter().map(|&value| word(value)).collect();
         self.absorb(&words);
+    }
+
+    /// Absorb `bytes` as one run, one element a byte: the lossless encoding
+    /// of a run whose length the transcript fixes (the boundary states',
+    /// 296 bytes).
+    pub fn mix_bytes(&mut self, bytes: &[u8]) {
+        let words: Vec<BaseField> = bytes
+            .iter()
+            .map(|&byte| BaseField::from_u32_unchecked(u32::from(byte)))
+            .collect();
+        self.mix_m31s(&words);
     }
 }
 

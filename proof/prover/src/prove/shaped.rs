@@ -56,17 +56,17 @@ pub fn prove_shaped(
 /// The preprocessed root of a segment over `shape` under `format`, for the
 /// program `run` holds ([`crate::kernel::empty_run`]): the
 /// root every segment of the class commits, whatever its run, which a
-/// kernel's program id pins. `None` on a format the registry does not admit,
-/// a malformed or empty shape, one whose code or jump table is larger than
-/// its unit's log size holds, a code jumping statically to the halt
-/// address, or one whose proofs would count below the format's security
-/// floor (refused before any column is generated).
+/// kernel's program id pins. `None` on a format the prover does not take
+/// ([`SegmentError::FormatNotAdmitted`]), a malformed or empty shape, one
+/// whose code or jump table is larger than its unit's log size holds, a
+/// code jumping statically to the halt address, or one whose proofs would
+/// count below the format's security floor (refused before any column is
+/// generated).
 pub fn program_commitment_for_shape(
     run: &Run,
     shape: &ProofShape,
     format: &'static Format,
 ) -> Option<Commitment> {
-    use crate::pcs::ProofHash;
     check(shape).ok()?;
     if shape.components == 0 || shape.log_sizes.contains(&0) {
         return None;
@@ -97,14 +97,10 @@ pub fn program_commitment_for_shape(
     crate::proof::check_format_security(format, &config, &layout.security_shape).ok()?;
     install_thread_pool();
     let components = selected(shape.components);
-    super::on_prover_pool(|| {
-        crate::with_stack!(format.channel, Stack => {
-            Some(
-                super::preprocessed_root::<Stack>(run, &components, &shape.log_sizes, config)
-                    .into_commitment(),
-            )
-        }, unbuilt => None)
-    })
+    let root = super::on_prover_pool(|| {
+        super::preprocessed_root(run, &components, &shape.log_sizes, config)
+    });
+    Some(root.into_commitment())
 }
 
 /// A segment of a kernel's run, proved: its steps `[a, b)`, its class and

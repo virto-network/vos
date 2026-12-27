@@ -45,8 +45,8 @@
 //! - [`core`]: the PVM step and opcode types the CPU unit constrains,
 //!   `vos_pvm`'s semantics byte for byte.
 //! - [`proof`], [`format`](mod@format), [`pcs`], [`poseidon2`], [`security`]: the proof
-//!   type and its preflight, the format registry, the commitment stacks it
-//!   selects at run time, the Poseidon2-M31 channel and the security counts.
+//!   type and its preflight, the format registry, a segment proof's
+//!   commitments, the Poseidon2-M31 channel and the security counts.
 //! - [`shape`], [`program_id`]: a kernel's shape, and its program id over
 //!   each class's preprocessed root and its entry.
 //! - [`standalone`]: the segment's verifier from a proof and its program's
@@ -127,7 +127,7 @@ pub mod units;
 pub mod standalone;
 pub mod trace;
 
-// The format registry, the PCS stacks it selects at run time, the
+// The format registry, the segment proofs' commitments, the
 // Poseidon2-M31 primitives and the security counts. All are `no_std`-clean
 // (the verifier path uses them); their prover-only pieces are child modules
 // behind the `prover` feature.

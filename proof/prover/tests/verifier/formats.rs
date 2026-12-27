@@ -15,7 +15,6 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
 use vos_pvm_prover::core::tracing::TracingPvm;
 use vos_pvm_prover::format::{self, Format};
-use vos_pvm_prover::pcs::PcsStack;
 use vos_pvm_prover::poseidon2::{P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use vos_pvm_prover::security::SecurityBits;
 use vos_pvm_prover::standalone::{proof_security_bits, verify_standalone};
@@ -83,7 +82,7 @@ fn refused_both(proof: Proof, run: &Run, expected: &str) {
 }
 
 fn poseidon2_stark(proof: &mut Proof) -> &mut StarkProof<P2MerkleHasher> {
-    P2MerkleChannel::stark_mut(&mut proof.stark_proof).expect("a Poseidon2-M31 proof")
+    proof.stark_proof.stark_mut()
 }
 
 /// Every admitted format proves, round-trips through postcard,
@@ -201,9 +200,7 @@ fn transcript_before_interaction_pow(proof: &Proof) -> Poseidon2M31Channel {
         &proof.pcs_config,
         &proof.log_sizes,
     );
-    let mut proof = proof.clone();
-    let stark = poseidon2_stark(&mut proof).clone();
-    for root in &stark.commitments[..2] {
+    for root in &proof.stark_proof.stark().commitments[..2] {
         P2MerkleChannel::mix_root(&mut channel, *root);
     }
     vos_pvm_prover::proof::mix_boundary_states(

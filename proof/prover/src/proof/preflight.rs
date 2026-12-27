@@ -17,7 +17,7 @@ use super::{
     Malformed, PROOF_COMMITMENT_TREE_COUNT, Proof, proof_format,
 };
 use crate::format::Format;
-use crate::pcs::{ProofHash, StarkProofAny};
+use crate::poseidon2::{P2Hash, P2MerkleHasher};
 
 /// Transport-independent hostile-proof preflight shared by the prover-enabled
 /// and standalone no_std verifiers.
@@ -37,21 +37,15 @@ pub fn preflight_proof_structure_readonly(
     max_log_size: u32,
 ) -> Result<(&'static Format, usize), Malformed> {
     let format = proof_format(proof)?;
-    let bytes = match &proof.stark_proof {
-        StarkProofAny::Poseidon2M31(stark) => preflight_structure(proof, stark, max_log_size),
-        StarkProofAny::Blake2sM31(stark) => preflight_structure(proof, stark, max_log_size),
-    }?;
+    let bytes = preflight_structure(proof, proof.stark_proof.stark(), max_log_size)?;
     Ok((format, bytes))
 }
 
-fn preflight_structure<H: MerkleHasherLifted>(
+fn preflight_structure(
     proof: &Proof,
-    stark: &StarkProof<H>,
+    stark: &StarkProof<P2MerkleHasher>,
     max_log_size: u32,
-) -> Result<usize, Malformed>
-where
-    H::Hash: ProofHash,
-{
+) -> Result<usize, Malformed> {
     if proof.num_components == 0 || proof.num_components > MAX_PROOF_COMPONENTS {
         return Err(Malformed::Components);
     }
@@ -143,7 +137,7 @@ where
     if fri_proof.inner_layers.len() > MAX_EXTENDED_LOG_SIZE as usize {
         return Err(Malformed::FriLayers);
     }
-    let layer_is_bounded = |layer: &stwo::core::fri::FriLayerProof<H>| {
+    let layer_is_bounded = |layer: &stwo::core::fri::FriLayerProof<P2MerkleHasher>| {
         layer.fri_witness.len() <= MAX_FRI_QUERIES
             && layer.decommitment.hash_witness.len() <= MAX_MERKLE_WITNESS_HASHES
     };
@@ -178,12 +172,9 @@ fn secure_field_is_canonical(value: &SecureField) -> bool {
     value.to_m31_array().iter().all(base_field_is_canonical)
 }
 
-fn proof_fields_are_canonical<H: MerkleHasherLifted>(proof: &Proof, stark: &StarkProof<H>) -> bool
-where
-    H::Hash: ProofHash,
-{
+fn proof_fields_are_canonical(proof: &Proof, stark: &StarkProof<P2MerkleHasher>) -> bool {
     proof.claimed_sums.iter().all(secure_field_is_canonical)
-        && stark_fields_are_canonical(stark, ProofHash::is_canonical)
+        && stark_fields_are_canonical(stark, P2Hash::is_canonical)
 }
 
 /// Whether every M31 limb a Stark proof carries is canonical, below the
@@ -238,16 +229,10 @@ pub fn stark_fields_are_canonical<H: MerkleHasherLifted>(
 /// [`MAX_PROOF_OWNED_BYTES`]. Vec headers are included so thousands of empty
 /// attacker-controlled columns are not free in the accounting.
 pub fn proof_owned_bytes(proof: &Proof) -> Option<usize> {
-    match &proof.stark_proof {
-        StarkProofAny::Poseidon2M31(stark) => proof_owned_bytes_of(proof, stark),
-        StarkProofAny::Blake2sM31(stark) => proof_owned_bytes_of(proof, stark),
-    }
+    proof_owned_bytes_of(proof, proof.stark_proof.stark())
 }
 
-fn proof_owned_bytes_of<H: MerkleHasherLifted>(
-    proof: &Proof,
-    stark: &StarkProof<H>,
-) -> Option<usize> {
+fn proof_owned_bytes_of(proof: &Proof, stark: &StarkProof<P2MerkleHasher>) -> Option<usize> {
     use core::mem::size_of;
 
     fn add<T>(total: &mut usize, len: usize) -> Option<()> {
@@ -258,7 +243,7 @@ fn proof_owned_bytes_of<H: MerkleHasherLifted>(
     let mut total = size_of::<Proof>();
     add::<SecureField>(&mut total, proof.claimed_sums.len())?;
     add::<u32>(&mut total, proof.log_sizes.len())?;
-    add::<H::Hash>(&mut total, stark.commitments.len())?;
+    add::<P2Hash>(&mut total, stark.commitments.len())?;
     add::<Vec<Vec<SecureField>>>(&mut total, stark.sampled_values.len())?;
     for tree in stark.sampled_values.iter() {
         add::<Vec<SecureField>>(&mut total, tree.len())?;
@@ -273,19 +258,19 @@ fn proof_owned_bytes_of<H: MerkleHasherLifted>(
             add::<stwo::core::fields::m31::BaseField>(&mut total, column.len())?;
         }
     }
-    add::<stwo::core::vcs_lifted::verifier::MerkleDecommitmentLifted<H>>(
+    add::<stwo::core::vcs_lifted::verifier::MerkleDecommitmentLifted<P2MerkleHasher>>(
         &mut total,
         stark.decommitments.len(),
     )?;
     for decommitment in stark.decommitments.iter() {
-        add::<H::Hash>(&mut total, decommitment.hash_witness.len())?;
+        add::<P2Hash>(&mut total, decommitment.hash_witness.len())?;
     }
     let fri = &stark.fri_proof;
     add::<SecureField>(&mut total, fri.last_layer_poly.iter().count())?;
-    add::<stwo::core::fri::FriLayerProof<H>>(&mut total, fri.inner_layers.len())?;
+    add::<stwo::core::fri::FriLayerProof<P2MerkleHasher>>(&mut total, fri.inner_layers.len())?;
     for layer in core::iter::once(&fri.first_layer).chain(&fri.inner_layers) {
         add::<SecureField>(&mut total, layer.fri_witness.len())?;
-        add::<H::Hash>(&mut total, layer.decommitment.hash_witness.len())?;
+        add::<P2Hash>(&mut total, layer.decommitment.hash_witness.len())?;
     }
     Some(total)
 }
@@ -299,14 +284,11 @@ pub fn preflight_proof_structure(
     max_log_size: u32,
 ) -> Result<&'static Format, Malformed> {
     let (format, _bounded_bytes) = preflight_proof_structure_readonly(proof, max_log_size)?;
-    match &mut proof.stark_proof {
-        StarkProofAny::Poseidon2M31(stark) => normalize_last_layer(stark),
-        StarkProofAny::Blake2sM31(stark) => normalize_last_layer(stark),
-    }
+    normalize_last_layer(proof.stark_proof.stark_mut());
     Ok(format)
 }
 
-fn normalize_last_layer<H: MerkleHasherLifted>(stark: &mut StarkProof<H>) {
+fn normalize_last_layer(stark: &mut StarkProof<P2MerkleHasher>) {
     let coefficients: Vec<SecureField> = stark.fri_proof.last_layer_poly.iter().copied().collect();
     stark.0.fri_proof.last_layer_poly = LinePoly::new(coefficients);
 }

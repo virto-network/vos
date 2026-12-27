@@ -276,14 +276,12 @@ impl LeafCircuit {
     /// starting at `entry`.
     ///
     /// # Panics
-    /// When `program` has no such class, its format is not one a segment
-    /// circuit verifies, or its root is not a Poseidon2-M31 root.
+    /// When `program` has no such class, or its format is not one a segment
+    /// circuit verifies.
     pub fn of_class(program: &KernelProgram, entry: &KernelEntry, class: usize) -> Self {
         let format = vos_pvm_prover::format::lookup(program.format).expect("a known format");
         let segment = program.shape.segment(class).expect("a class of the shape");
-        let Commitment::Poseidon2M31(root) = program.preprocessed_roots[class] else {
-            panic!("a Poseidon2-M31 preprocessed root")
-        };
+        let Commitment::Poseidon2M31(root) = program.preprocessed_roots[class];
         Self::new(
             SegmentShape::new(format, segment.components, &segment.log_sizes, root),
             entry_state(program, entry),

@@ -9,7 +9,6 @@
 //! continuation.
 
 use crate::forge::traced;
-use stwo::core::channel::Blake2sM31Channel;
 use stwo::core::fields::m31::BaseField;
 use vos_pvm::instruction::Opcode;
 use vos_pvm::interpreter::Interpreter;
@@ -20,6 +19,7 @@ use vos_pvm_prover::core::ecall::{
 use vos_pvm_prover::core::tracing::{ECALL_BLAKE2B_COMPRESS, TracingPvm};
 use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::harness::{AnyUnit, AnyUnitProver};
+use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
 use vos_pvm_prover::trace::component::ComponentTrace;
 use vos_pvm_prover::units::CpuUnit;
 use vos_pvm_prover::units::cpu::Column;
@@ -100,8 +100,8 @@ fn poseidon2_run() -> Run {
 
 fn assert_cpu(unit: &CpuUnit, trace: &ComponentTrace) -> Result<(), String> {
     let mut relations = Relations::default();
-    let channel = &mut Blake2sM31Channel::default();
-    unit.draw_relations(&mut relations, channel.into());
+    let channel = &mut Poseidon2M31Channel::default();
+    unit.draw_relations(&mut relations, channel);
     let (interaction_trace, claimed_sum) = unit.generate_interaction_trace(trace, &relations);
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         unit.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
