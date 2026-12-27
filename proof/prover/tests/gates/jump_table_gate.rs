@@ -44,7 +44,7 @@ fn a_padding_row_is_no_entry() {
     let unit = JumpTableUnit;
     let mut trace = traced(&unit, &run);
     assert_unit(&unit, &trace);
-    if !in_child!("a_padding_row_is_no_entry") {
+    if !in_child!("a_padding_row_is_no_entry", Refusal::Constraint) {
         return;
     }
     // Every row but the entry's, address 2, is padding, in whichever order

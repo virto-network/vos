@@ -9,7 +9,7 @@
 //! ledger, filling every column as the unit's own trace does, and the
 //! ledger must still refuse it.
 
-use crate::forge::{accepts, check_unit, traced};
+use crate::forge::{Refusal, accepts, assert_unit, check_unit, traced};
 use stwo::core::fields::m31::BaseField;
 use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
@@ -17,9 +17,7 @@ use vos_pvm::interpreter::Interpreter;
 use vos_pvm_prover::AirColumn;
 use vos_pvm_prover::Run;
 use vos_pvm_prover::core::tracing::TracingPvm;
-use vos_pvm_prover::framework_access::Relations;
-use vos_pvm_prover::harness::{AnyUnit, AnyUnitProver};
-use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
+use vos_pvm_prover::harness::AnyUnitProver;
 use vos_pvm_prover::trace::builder::TraceBuilder;
 use vos_pvm_prover::trace::component::ComponentTrace;
 use vos_pvm_prover::units::register_memory::{Column as Ledger, RegEntry, build_entries};
@@ -154,12 +152,7 @@ fn ledger(rows: &[Row]) -> ComponentTrace {
 }
 
 fn assert_ledger(trace: &ComponentTrace) {
-    let mut relations = Relations::default();
-    let channel = &mut Poseidon2M31Channel::default();
-    RegisterMemoryUnit.draw_relations(&mut relations, channel);
-    let (interaction_trace, claimed_sum) =
-        RegisterMemoryUnit.generate_interaction_trace(trace, &relations);
-    RegisterMemoryUnit.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
+    assert_unit(&RegisterMemoryUnit, trace);
 }
 
 /// The honest ledger's entries, the stale reads apart.
@@ -194,7 +187,10 @@ fn a_read_returns_its_register_s_latest_write() {
     let run = run();
     let rows = build_entries(&run).into_iter().map(Row::Entry).collect();
     let forged = ledger(&padded(rows));
-    if !in_child!("a_read_returns_its_register_s_latest_write") {
+    if !in_child!(
+        "a_read_returns_its_register_s_latest_write",
+        Refusal::Constraint
+    ) {
         return;
     }
     assert_ledger(&forged);
@@ -209,7 +205,7 @@ fn a_read_follows_its_register_s_writes() {
     rows.push(Row::Padding);
     rows.extend(stale.into_iter().map(Row::Entry));
     let forged = ledger(&padded(rows));
-    if !in_child!("a_read_follows_its_register_s_writes") {
+    if !in_child!("a_read_follows_its_register_s_writes", Refusal::Constraint) {
         return;
     }
     assert_ledger(&forged);

@@ -490,240 +490,17 @@ mod pin;
 #[cfg(all(test, feature = "prover"))]
 mod tests {
     use stwo::prover::backend::simd::column::BaseColumn;
-    use vos_pvm::PVM_REGISTER_COUNT;
-    use vos_pvm::instruction::{InstructionCategory, Opcode, decode_opcode_fast};
-    use vos_pvm::interpreter::Interpreter;
+    use vos_pvm::instruction::{Opcode, decode_opcode_fast};
 
     use super::*;
     use crate::core::ecall::{ECALL_BLAKE2B_COMPRESS, ECALL_POSEIDON2, ECALL_WITNESS_INPUT};
-    use crate::core::tracing::TracingPvm;
     use crate::counts::Counts;
     use crate::framework::{AnyUnit, AnyUnitProver};
     use crate::lookups::Relations;
     use crate::poseidon2::Poseidon2M31Channel;
     use crate::run::Run;
     use crate::units::CpuUnit;
-
-    /// Where the runs' data lies: past the protected zone.
-    const BASE: u64 = vos_pvm::PVM_ZONE_SIZE as u64 + 0x1000;
-
-    /// A run's memory: the zone, then 64 KiB.
-    const MEMORY: usize = vos_pvm::PVM_ZONE_SIZE as usize + 0x10000;
-
-    /// xorshift64*, for the runs' operands.
-    struct Rng(u64);
-
-    impl Rng {
-        fn next(&mut self) -> u64 {
-            self.0 ^= self.0 >> 12;
-            self.0 ^= self.0 << 25;
-            self.0 ^= self.0 >> 27;
-            self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
-        }
-
-        /// A value of the shapes the AIR special-cases, or any.
-        fn value(&mut self) -> u64 {
-            const EDGES: [u64; 14] = [
-                0,
-                1,
-                2,
-                31,
-                32,
-                63,
-                64,
-                0x7f,
-                0x80,
-                0xff,
-                0x7fff_ffff,
-                0x8000_0000,
-                0xffff_ffff,
-                u64::MAX,
-            ];
-            match self.next() % 4 {
-                0 => EDGES[(self.next() % EDGES.len() as u64) as usize],
-                1 => self.next() % 70,
-                2 => (self.next() as i64 >> (self.next() % 64)) as u64,
-                _ => self.next(),
-            }
-        }
-
-        /// An address of the run's data, or a value.
-        fn address(&mut self) -> u64 {
-            if self.next().is_multiple_of(4) {
-                self.value()
-            } else {
-                BASE + self.next() % 0x8000
-            }
-        }
-    }
-
-    /// Instruction `op` of `category` with registers `ra`, `rb` and `rd`,
-    /// immediates `x` and `y`, its offset (from its pc, 0) `target`: the
-    /// encoding `vos_pvm::args::decode_args` reads.
-    fn encode(
-        op: Opcode,
-        category: InstructionCategory,
-        regs: [u8; 3],
-        x: u32,
-        y: u32,
-        target: u32,
-    ) -> Vec<u8> {
-        use InstructionCategory::*;
-        let [ra, rb, rd] = regs;
-        let mut bytes = vec![op as u8];
-        let word = |bytes: &mut Vec<u8>, value: u32| bytes.extend_from_slice(&value.to_le_bytes());
-        match category {
-            NoArgs => {}
-            OneImm => word(&mut bytes, x),
-            OneRegExtImm => {
-                bytes.push(ra);
-                bytes.extend_from_slice(&(u64::from(x) | u64::from(y) << 32).to_le_bytes());
-            }
-            TwoImm => {
-                bytes.push(4);
-                word(&mut bytes, x);
-                word(&mut bytes, y);
-            }
-            OneOffset => word(&mut bytes, target),
-            OneRegOneImm => {
-                bytes.push(ra);
-                word(&mut bytes, x);
-            }
-            OneRegTwoImm => {
-                bytes.push(ra | 4 << 4);
-                word(&mut bytes, x);
-                word(&mut bytes, y);
-            }
-            OneRegImmOffset => {
-                bytes.push(ra | 4 << 4);
-                word(&mut bytes, x);
-                word(&mut bytes, target);
-            }
-            TwoReg => bytes.push(rd | ra << 4),
-            TwoRegOneImm => {
-                bytes.push(ra | rb << 4);
-                word(&mut bytes, x);
-            }
-            TwoRegOneOffset => {
-                bytes.push(ra | rb << 4);
-                word(&mut bytes, target);
-            }
-            TwoRegTwoImm => {
-                bytes.push(ra | rb << 4);
-                bytes.push(4);
-                word(&mut bytes, x);
-                word(&mut bytes, y);
-            }
-            ThreeReg => {
-                bytes.push(ra | rb << 4);
-                bytes.push(rd);
-            }
-        }
-        bytes
-    }
-
-    /// A run of one instruction of `op` on operands from `rng`, then a trap
-    /// at its fallthrough and one at its target, traced whole with the
-    /// precompiles served.
-    fn run(op: Opcode, category: InstructionCategory, rng: &mut Rng) -> Run {
-        let reg = |rng: &mut Rng| (rng.next() % 13) as u8;
-        let regs = [reg(rng), reg(rng), reg(rng)];
-        let call = [
-            ECALL_BLAKE2B_COMPRESS,
-            ECALL_WITNESS_INPUT,
-            ECALL_POSEIDON2,
-            rng.next() as u32,
-        ];
-        let x = match (op, rng.next() % 3) {
-            (Opcode::Ecalli, _) => call[(rng.next() % 4) as usize],
-            (_, 0) => rng.address() as u32,
-            _ => rng.value() as u32,
-        };
-        let y = rng.value() as u32;
-        let length = encode(op, category, regs, 0, 0, 0).len() as u32;
-        let target = length + 1;
-        let mut code = encode(op, category, regs, x, y, target);
-        let mut bitmask = vec![1];
-        bitmask.resize(code.len(), 0);
-        code.extend([Opcode::Trap as u8; 2]);
-        bitmask.extend([1, 1]);
-        let mut registers = [0u64; PVM_REGISTER_COUNT];
-        for (index, register) in registers.iter_mut().enumerate() {
-            *register = match index {
-                7 | 8 => rng.address(),
-                _ if rng.next().is_multiple_of(2) => rng.address(),
-                _ => rng.value(),
-            };
-        }
-        if op == Opcode::JumpInd && rng.next().is_multiple_of(2) {
-            registers[regs[0] as usize] =
-                vos_pvm::PVM_HALT_ADDR.wrapping_sub(i64::from(x as i32) as u64);
-        }
-        let mut memory = vec![0u8; MEMORY];
-        for byte in &mut memory[BASE as usize..] {
-            *byte = rng.next() as u8 & 0x3f;
-        }
-        let pvm = Interpreter::new(code, bitmask, vec![], registers, memory, 100_000);
-        let input: Vec<u8> = (0..rng.next() % 64).map(|_| rng.next() as u8).collect();
-        let mut tracer = TracingPvm::new(pvm)
-            .with_witness_input(input)
-            .expect("an input under the cap");
-        tracer.run_with_precompiles();
-        tracer.into_run()
-    }
-
-    /// The values of a row's constraints over main columns in Stwo's
-    /// storage order, the relation entries' constraints left out: the
-    /// interaction is checked by its claimed sum and by the proofs.
-    struct RowCheck<'a> {
-        columns: Vec<&'a BaseColumn>,
-        log_size: u32,
-        row: usize,
-        next: usize,
-        values: Vec<SecureField>,
-    }
-
-    impl RowCheck<'_> {
-        fn at(&self, row: usize) -> usize {
-            use stwo::core::utils::{bit_reverse_index, coset_index_to_circle_domain_index};
-            let row = row % (1 << self.log_size);
-            bit_reverse_index(
-                coset_index_to_circle_domain_index(row, self.log_size),
-                self.log_size,
-            )
-        }
-    }
-
-    impl EvalAtRow for RowCheck<'_> {
-        type F = SecureField;
-        type EF = SecureField;
-
-        fn next_interaction_mask<const N: usize>(
-            &mut self,
-            _interaction: usize,
-            offsets: [isize; N],
-        ) -> [SecureField; N] {
-            let column = self.columns[self.next];
-            self.next += 1;
-            offsets.map(|offset| {
-                let row = (self.row as isize + offset).rem_euclid(1 << self.log_size) as usize;
-                column.as_slice()[self.at(row)].into()
-            })
-        }
-
-        fn add_constraint<G>(&mut self, constraint: G)
-        where
-            SecureField: core::ops::Mul<G, Output = SecureField> + From<G>,
-        {
-            self.values.push(SecureField::from(constraint));
-        }
-
-        fn combine_ef(values: [SecureField; 4]) -> SecureField {
-            SecureField::from_partial_evals(values)
-        }
-
-        fn write_logup_frac(&mut self, _fraction: Fraction<SecureField, SecureField>) {}
-    }
+    use crate::units::sample::{self, Rng, Rows, run};
 
     /// The first row and constraint of `unit`'s that `columns`, its main
     /// trace at `log_size`, fails, with the constraint's form.
@@ -733,17 +510,10 @@ mod tests {
         columns: Vec<&BaseColumn>,
         names: &[String],
     ) -> Option<String> {
-        for row in 0..1 << log_size {
-            let mut check = RowCheck {
-                columns: columns.clone(),
-                log_size,
-                row,
-                next: 0,
-                values: Vec::new(),
-            };
-            let trace_eval = unit.trace_eval(&mut check);
-            unit.add_constraints(&mut check, trace_eval, &C::Relations::dummy());
-            if let Some(index) = check.values.iter().position(|value| !value.is_zero()) {
+        let main = Rows::of(log_size, columns);
+        for row in 0..main.len() {
+            let constraints = sample::constraints(unit, &[], main.row(row), main.row(row + 1));
+            if let Some(index) = constraints.iter().position(|constraint| !constraint.holds) {
                 let mut forms = stwo_constraint_framework::expr::ExprEvaluator::new();
                 let trace_eval = unit.trace_eval(&mut forms);
                 unit.add_constraints(&mut forms, trace_eval, &C::Relations::dummy());

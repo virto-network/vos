@@ -239,7 +239,10 @@ fn a_padding_flag_of_two_cannot_mint_a_write() {
     let run = run();
     let honest = traced(&MemoryUnit, &run);
     assert_unit(&MemoryUnit, &honest);
-    if !in_child!("a_padding_flag_of_two_cannot_mint_a_write") {
+    if !in_child!(
+        "a_padding_flag_of_two_cannot_mint_a_write",
+        Refusal::Constraint
+    ) {
         return;
     }
     let load_ts = run.steps[1].timestamp;

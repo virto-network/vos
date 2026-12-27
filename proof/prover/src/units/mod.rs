@@ -56,6 +56,11 @@ pub use register_memory_closing::RegisterMemoryClosingUnit;
 pub use witness_input::WitnessInputUnit;
 pub use word_memory::{DataWordTableUnit, DeviceWordMemoryUnit, WordMemoryUnit};
 
+#[cfg(all(test, feature = "prover"))]
+mod census;
+#[cfg(all(test, feature = "prover"))]
+mod sample;
+
 #[cfg(feature = "prover")]
 mod fill;
 #[cfg(feature = "prover")]

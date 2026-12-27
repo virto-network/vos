@@ -14,8 +14,8 @@
 //! Each test builds an honest trace, forges it the way a from-scratch prover
 //! would, and asserts the unit's own constraints refuse it. Stwo's
 //! assertion evaluator aborts on a double panic when a constraint fails
-//! after a lookup was added, so each forgery runs in a child process and
-//! refusal is that child's failure.
+//! after a lookup was added, so each forgery runs in a child process,
+//! which must fail by a constraint once its forgery is made.
 
 use crate::forge::*;
 use stwo::core::fields::m31::BaseField;
@@ -163,7 +163,7 @@ fn move_h_ptr(trace: &mut ComponentTrace, row: usize, ptr: u32) {
 fn a_wrong_digest_byte_is_refused() {
     let run = run(1);
     let mut trace = honest(&run);
-    if !in_child!("a_wrong_digest_byte_is_refused") {
+    if !in_child!("a_wrong_digest_byte_is_refused", Refusal::Constraint) {
         return;
     }
     let out = step(StepColumn::Output);
@@ -185,7 +185,7 @@ fn ranges_carrying_across_limbs_are_accepted() {
 /// call, so the AIR proves no address of it.
 #[test]
 fn a_range_wrapping_2_32_is_unprovable() {
-    if !in_child!("a_range_wrapping_2_32_is_unprovable") {
+    if !in_child!("a_range_wrapping_2_32_is_unprovable", Refusal::Constraint) {
         return;
     }
     let run = run_at(1, 0xFFFF_FFF0, M_PTR);
@@ -202,7 +202,7 @@ fn a_range_wrapping_2_32_is_unprovable() {
 fn a_lone_last_row_cannot_write() {
     let run = run(1);
     let mut trace = honest(&run);
-    if !in_child!("a_lone_last_row_cannot_write") {
+    if !in_child!("a_lone_last_row_cannot_write", Refusal::Constraint) {
         return;
     }
     for row in 0..95 {
@@ -260,7 +260,10 @@ fn a_lone_last_row_cannot_write() {
 fn a_lone_first_row_cannot_drop_the_write() {
     let run = run(1);
     let mut trace = honest(&run);
-    if !in_child!("a_lone_first_row_cannot_drop_the_write") {
+    if !in_child!(
+        "a_lone_first_row_cannot_drop_the_write",
+        Refusal::Constraint
+    ) {
         return;
     }
     for row in 1..96 {
@@ -278,7 +281,7 @@ fn a_lone_first_row_cannot_drop_the_write() {
 fn a_tail_block_cannot_consume_a_call() {
     let run = run(2);
     let mut trace = honest(&run);
-    if !in_child!("a_tail_block_cannot_consume_a_call") {
+    if !in_child!("a_tail_block_cannot_consume_a_call", Refusal::Constraint) {
         return;
     }
     assert_eq!(trace.log_size, 8, "two compressions and a 64-row tail");
@@ -310,7 +313,7 @@ fn a_tail_block_cannot_consume_a_call() {
 fn is_real_two_is_refused() {
     let run = run(1);
     let mut trace = honest(&run);
-    if !in_child!("is_real_two_is_refused") {
+    if !in_child!("is_real_two_is_refused", Refusal::Constraint) {
         return;
     }
     for row in 0..96 {
@@ -337,7 +340,10 @@ fn is_real_two_is_refused() {
 fn the_write_address_is_pinned_on_the_writing_row() {
     let run = run(1);
     let mut trace = honest(&run);
-    if !in_child!("the_write_address_is_pinned_on_the_writing_row") {
+    if !in_child!(
+        "the_write_address_is_pinned_on_the_writing_row",
+        Refusal::Constraint
+    ) {
         return;
     }
     for i in 0..64 {
@@ -354,7 +360,7 @@ fn the_write_address_is_pinned_on_the_writing_row() {
 fn the_write_timestamp_is_the_call_s() {
     let run = run(1);
     let mut trace = honest(&run);
-    if !in_child!("the_write_timestamp_is_the_call_s") {
+    if !in_child!("the_write_timestamp_is_the_call_s", Refusal::Constraint) {
         return;
     }
     let ts = get(&trace, Column::CallTs.offset(), 95);
@@ -370,7 +376,7 @@ fn the_write_timestamp_is_the_call_s() {
 fn an_address_aliased_by_p_is_refused() {
     let run = run(1);
     let mut trace = honest(&run);
-    if !in_child!("an_address_aliased_by_p_is_refused") {
+    if !in_child!("an_address_aliased_by_p_is_refused", Refusal::Constraint) {
         return;
     }
     let aliased = H_PTR.wrapping_add(P);
@@ -391,7 +397,10 @@ fn an_address_aliased_by_p_is_refused() {
 fn the_increment_is_pinned_on_the_writing_row() {
     let run = run_at(1, 0x0000_10F0, M_PTR);
     let mut trace = honest(&run);
-    if !in_child!("the_increment_is_pinned_on_the_writing_row") {
+    if !in_child!(
+        "the_increment_is_pinned_on_the_writing_row",
+        Refusal::Constraint
+    ) {
         return;
     }
     assert_eq!(get(&trace, Column::HPtrInc.offset(), 95), 0x11);

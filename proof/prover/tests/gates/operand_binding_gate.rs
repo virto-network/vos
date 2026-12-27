@@ -94,7 +94,32 @@ fn row_of(trace: &ComponentTrace, opcode: Opcode) -> usize {
         .expect("the opcode's row")
 }
 
-/// Byte `i` of ValB as `value`, with the helper that multiplies it.
+/// The operands' equality helpers, from ValB and ValD as they are: the sum
+/// of squared byte differences, its inverse (0 when the sum is 0), and their
+/// product.
+fn refill_equality(trace: &mut ComponentTrace, row: usize) {
+    let mut squares = BaseField::from(0u32);
+    for i in 0..Cpu::ValB.size() {
+        let difference =
+            get(trace, Cpu::ValB.offset() + i, row) - get(trace, Cpu::ValD.offset() + i, row);
+        squares += difference * difference;
+    }
+    let inverse = if squares == BaseField::from(0u32) {
+        squares
+    } else {
+        squares.inverse()
+    };
+    set_field(trace, Cpu::EqDiffSquaresH.offset(), row, squares);
+    set_field(trace, Cpu::EqDiffSquaresInv.offset(), row, inverse);
+    set_field(
+        trace,
+        Cpu::EqDiffSquaresTimesInvH.offset(),
+        row,
+        squares * inverse,
+    );
+}
+
+/// Byte `i` of ValB as `value`, with the helpers that follow it.
 fn set_val_b(trace: &mut ComponentTrace, row: usize, i: usize, value: u32) {
     set(trace, Cpu::ValB.offset() + i, row, value);
     let lt = get(trace, Cpu::CmpLtFlag.offset(), row);
@@ -104,10 +129,11 @@ fn set_val_b(trace: &mut ComponentTrace, row: usize, i: usize, value: u32) {
         row,
         lt * BaseField::from(value),
     );
+    refill_equality(trace, row);
 }
 
-/// Byte `i` of ValD as `value`, non-zero as it was, with the helpers that
-/// multiply it and its inverse.
+/// Byte `i` of ValD as `value`, non-zero as it was, with its inverse and the
+/// helpers that follow it.
 fn set_val_d(trace: &mut ComponentTrace, row: usize, i: usize, value: u32) {
     assert_ne!(
         get(trace, Cpu::ValD.offset() + i, row),
@@ -128,6 +154,7 @@ fn set_val_d(trace: &mut ComponentTrace, row: usize, i: usize, value: u32) {
         row,
         lt * BaseField::from(value),
     );
+    refill_equality(trace, row);
 }
 
 fn set_result(trace: &mut ComponentTrace, row: usize, value: u64) {
@@ -141,7 +168,7 @@ fn forge(test_name: &str, opcode: Opcode, edit: impl FnOnce(&mut ComponentTrace,
     let run = run();
     let mut trace = traced(&CpuUnit, &run);
     assert_unit(&CpuUnit, &trace);
-    if !in_child!(test_name) {
+    if !in_child!(test_name, Refusal::Constraint) {
         return;
     }
     let row = row_of(&trace, opcode);
@@ -213,6 +240,7 @@ fn an_immediate_operand_is_the_instruction_s() {
         "an_immediate_operand_is_the_instruction_s",
         Opcode::LoadImm,
         |trace, row| {
+            set(trace, Cpu::RegValD.offset(), row, 0x99);
             set_val_d(trace, row, 0, 0x99);
             set_result(trace, row, 0x99);
         },
@@ -264,7 +292,7 @@ fn a_division_cannot_return_its_remainder() {
 }
 
 /// `ShloL64 φ8 = φ1 << 7` shifting by 6: the shift amount's identity with
-/// φ2 solved in the field, `7 = 6 + 64·q` for q = 1/64.
+/// φ2 solved in the field, `7 = 6 + 64·q` for the quotient's bit q = 1/64.
 #[test]
 fn a_register_shift_amount_is_the_register_s() {
     forge(
@@ -277,7 +305,7 @@ fn a_register_shift_amount_is_the_register_s() {
             }
             set_field(
                 trace,
-                Cpu::ShiftQuotient.offset(),
+                Cpu::ShiftQuotient.offset() + 1,
                 row,
                 BaseField::from(64u32).inverse(),
             );
@@ -302,7 +330,8 @@ fn an_immediate_shift_amount_is_the_instruction_s() {
 }
 
 /// `CmovIzImm φ10 = 5 if φ2 = 0` dropping its immediate-operand swap, so
-/// its moved value is no longer the immediate.
+/// its moved value is no longer the immediate: 3, below φ2's 7 as the 5 is,
+/// so the row's comparison holds.
 #[test]
 fn an_operand_swap_is_the_instruction_s() {
     forge(
@@ -310,7 +339,7 @@ fn an_operand_swap_is_the_instruction_s() {
         Opcode::CmovIzImm,
         |trace, row| {
             set(trace, Cpu::IsCmovImm.offset(), row, 0);
-            set_val_b(trace, row, 0, 0x33);
+            set_val_b(trace, row, 0, 3);
         },
     );
 }

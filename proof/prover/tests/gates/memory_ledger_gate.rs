@@ -90,7 +90,7 @@ fn a_read_cannot_follow_its_step_s_write() {
     let unit = MemoryUnit;
     let mut trace = traced(&unit, &run);
     assert_unit(&unit, &trace);
-    if !in_child!("a_read_cannot_follow_its_step_s_write") {
+    if !in_child!("a_read_cannot_follow_its_step_s_write", Refusal::Constraint) {
         return;
     }
     let read = (0..(1usize << trace.log_size) - 1)
@@ -129,7 +129,7 @@ fn a_page_is_real_on_all_its_rows() {
     let unit = MemoryPageUnit;
     let mut trace = traced(&unit, &run);
     assert_unit(&unit, &trace);
-    if !in_child!("a_page_is_real_on_all_its_rows") {
+    if !in_child!("a_page_is_real_on_all_its_rows", Refusal::Constraint) {
         return;
     }
     assert_eq!(get(&trace, Page::IsReal.offset(), 31), 1);
@@ -170,8 +170,8 @@ fn a_page_is_listed_once() {
     };
     // The prover's fill takes the doubled set: a refusal below is the AIR's.
     let _ = listed_twice();
-    if !in_child!("a_page_is_listed_once") {
+    if !in_child!("a_page_is_listed_once", Refusal::Unbalanced) {
         return;
     }
-    assert!(accepts(components, &listed_twice()));
+    assert_accepted(components, &listed_twice());
 }

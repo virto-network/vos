@@ -221,8 +221,11 @@ lookup tables. In outline:
 consistent forged trace that the unfixed AIR accepts; the gates stay as
 tests (`prover/tests/gates/*_gate.rs`), with
 the `*_negative.rs` suites' forged results, run by `just test-proof`
-(behind `debug-internals`; in `just slow`, not `check` or `gate`). The
-lookup tables are held to their functions (`lookup_table_gate`).
+(behind `debug-internals`; in `just slow`, not `check` or `gate`). Every
+constraint a unit states, those Stwo adds for its lookups apart, refuses some
+change of one cell of an honest trace (`prover/src/units/census.rs`, in
+`just gate`; `ProgramCpuUnit`, whose constraints are the CPU's, is left
+out). The lookup tables are held to their functions (`lookup_table_gate`).
 Program memory's decode binding, the jump table, the Merkle unit, the
 boundary-binding argument and the segment cut and closing-flag rule have
 no forgery gate of that kind (the Merkle unit, the jump table's padding
