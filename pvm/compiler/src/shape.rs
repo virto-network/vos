@@ -9,10 +9,9 @@
 //!   boundaries, the program's memory and boundary, the page Merkle units
 //!   and the fixed tables.
 //! - **A class** is a cut: at most 2^`log_steps` steps and `pages` pages a
-//!   segment ([`CLASSES`]; [`POSEIDON2_CLASSES`] for a kernel holding the
-//!   Poseidon2 unit, whose leaf would not fit the 24-page class). Each
-//!   unit's log size is the class's capacity for it: the fixed tables' sizes, the program's code and jump table's, and for the
-//!   units whose rows a run fills, a size the cut's budgets bound or
+//!   segment ([`CLASSES`]). Each unit's log size is the class's capacity
+//!   for it: the fixed tables' sizes, the program's code and jump table's,
+//!   and for the units whose rows a run fills, a size the cut's budgets bound or
 //!   provision. A segment whose rows overflow a class proves at the next
 //!   that holds it; a prover cuts it again when none does.
 //!
@@ -50,20 +49,15 @@ pub const POLICY: u32 = Shape::POLICY;
 /// The classes a kernel's segments prove at, cheapest first, as
 /// `(log_steps, pages)`: a short segment's; the 32k cut's; and a short
 /// segment's with room for a whole argument written at once, as a kernel's
-/// prologue reads it (at most a request's 64 KiB, 17 pages), with the pages
-/// around it.
-pub const CLASSES: [(u8, u16); 3] = [(12, 8), (15, 8), (12, 24)];
-
-/// The classes of a kernel holding the Poseidon2 unit: [`CLASSES`] with the
-/// third holding 17 pages, a whole argument written at once and no more.
-/// The unit's columns, beside BLAKE2b's, take a leaf of the 24-page class
-/// past the recursion's 2^17 `qm31` rows (its page boundary at 2^18 rows);
-/// at 17 pages the boundary is at 2^17 and the leaf fits
-/// ([`crate::leaf`]). A segment of more pages is cut again.
-pub const POSEIDON2_CLASSES: [(u8, u16); 3] = [(12, 8), (15, 8), (12, 17)];
+/// prologue reads it: at most a request's 64 KiB, 17 pages, the most one
+/// witness-input call writes in the witness-input unit's 2^16 rows, a byte
+/// a row. At 17 pages the page boundary takes 2^17 rows: at 2^18 a proof
+/// takes about 1.6 times the time and 1.8 times the memory, and the leaf of
+/// a kernel holding BLAKE2b's unit and Poseidon2's passes the recursion's
+/// 2^17 `qm31` rows ([`crate::leaf`]).
+pub const CLASSES: [(u8, u16); 3] = [(12, 8), (15, 8), (12, 17)];
 
 const _: () = assert!(CLASSES.len() <= vos_abi::records::MAX_CLASSES);
-const _: () = assert!(POSEIDON2_CLASSES.len() <= vos_abi::records::MAX_CLASSES);
 
 /// The rows of a SIMD lane, the least a unit has: 2^4.
 const LOG_LANES: u8 = 4;
@@ -183,12 +177,7 @@ pub fn kernel_shape(blob: &[u8]) -> Option<Shape> {
     let program = vos_pvm_program::parse_standard_program(blob)?;
     let code = &program.code;
     let units = code_units(&code.code, &code.bitmask);
-    let classes = if units & 1 << unit::POSEIDON2 != 0 {
-        &POSEIDON2_CLASSES
-    } else {
-        &CLASSES
-    };
-    let classes = classes
+    let classes = CLASSES
         .iter()
         .map(|&(log_steps, pages)| SegmentClass {
             log_steps,
@@ -212,4 +201,34 @@ pub fn kernel_shape(blob: &[u8]) -> Option<Shape> {
         units,
         classes,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assembler::Assembler;
+
+    /// Every kernel takes the same classes, whatever its units: the third
+    /// holds 17 pages, its page boundary at 2^17 rows, and its witness
+    /// input's 2^16 rows a call of 64 KiB.
+    #[test]
+    fn every_kernels_third_class_holds_17_pages() {
+        for call in [BLAKE2B_COMPRESS, POSEIDON2, WITNESS_INPUT] {
+            let mut asm = Assembler::new();
+            asm.ecalli(call as u32).trap();
+            let shape = kernel_shape(&asm.build()).expect("a standard program");
+            assert_ne!(shape.units & host_call_units(call), 0);
+            let classes: Vec<_> = shape
+                .classes
+                .iter()
+                .map(|class| (class.log_steps, class.pages))
+                .collect();
+            assert_eq!(classes, [(12, 8), (15, 8), (12, 17)]);
+            let third = shape.classes[2].log_sizes;
+            assert_eq!(third[unit::BLAKE2B_BOUNDARY], 17);
+            if call == WITNESS_INPUT {
+                assert_eq!(third[unit::WITNESS_INPUT], 16);
+            }
+        }
+    }
 }

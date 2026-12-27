@@ -126,8 +126,8 @@ pub struct KernelSegment {
 /// CPU holds a row a step. A window none holds is cut in half, down to one
 /// step, and the segments so added are held to the same gas; a step no class
 /// holds is refused with [`SegmentError::Shape`]: one touching more pages than
-/// the largest class's (24, or 17 for a shape holding the Poseidon2 unit),
-/// as a witness-input call writing more than about 64 KiB at once.
+/// the largest class's (17, `vos_pvm_compiler::shape::CLASSES`), as a
+/// witness-input call writing more than about 64 KiB at once.
 ///
 /// Host work beside the proofs: each window's page multiproof, built as the
 /// run is planned, as the window's classes are chosen and at each class it

@@ -5,13 +5,17 @@
 use vos_abi::ids::{MethodId, ProgramHash};
 use vos_abi::records::Kernel;
 use vos_pvm_compiler::assembler::{Assembler, Reg};
+use vos_pvm_prover::core::ecall::ECALL_WITNESS_INPUT;
+use vos_pvm_prover::core::step::CompactStep;
 use vos_pvm_prover::format::SEGMENT;
 use vos_pvm_prover::kernel::{KernelTraceError, trace_kernel, trace_kernel_within};
+use vos_pvm_prover::page_merkle::touched_pages;
 use vos_pvm_prover::segment::{SegmentCursor, segment_bounds_budgeted};
 use vos_pvm_prover::shape::KernelShape;
 use vos_pvm_prover::unit_idx;
 use vos_pvm_prover::{
-    MAX_RUN_STEPS, SEGMENT_GAS, SegmentError, max_segments, plan_kernel, prove_kernel, prove_shaped,
+    MAX_RUN_STEPS, Run, SEGMENT_GAS, SegmentError, max_segments, plan_kernel, prove_kernel,
+    prove_shaped,
 };
 
 /// `build` at the heap's base, which a program of no read-only data lays
@@ -156,7 +160,7 @@ fn a_page_walk_is_refused_before_any_proof() {
 
 /// A window of eight pages far apart, each nonzero before it and rewritten
 /// in it, takes the page boundary past both 8-page classes: the plan holds
-/// it to the 24-page class alone, so proving passes over the two others
+/// it to the 17-page class alone, so proving passes over the two others
 /// untraced, where a trace generated at each would refuse it.
 #[test]
 fn far_apart_rewritten_pages_pass_over_both_eight_page_classes() {
@@ -196,6 +200,84 @@ fn far_apart_rewritten_pages_pass_over_both_eight_page_classes() {
         replanned.segments.len(),
         started.elapsed()
     );
+}
+
+/// Every page of a buffer made nonzero, then one witness-input call of
+/// `bytes` bytes over it, `offset` bytes past the heap's base.
+fn witness_call(bytes: i32, offset: i32) -> Vec<u8> {
+    let pages = (offset + bytes + 4095) / 4096;
+    at_heap(|base| {
+        let mut asm = Assembler::new();
+        asm.set_heap_pages(pages as u32 + 1).set_stack_pages(1);
+        asm.load_imm_64(Reg::S0, base)
+            .load_imm(Reg::T2, 1)
+            .fallthrough();
+        let start = asm.current_offset();
+        asm.store_ind_u64(Reg::T2, Reg::S0, 0)
+            .add_imm_64(Reg::S0, Reg::S0, 4096)
+            .add_imm_64(Reg::T2, Reg::T2, 1);
+        let here = asm.current_offset();
+        asm.branch_lt_u_imm(Reg::T2, 1 + pages, start.wrapping_sub(here))
+            .fallthrough();
+        asm.load_imm_64(Reg::A0, base + offset as u64)
+            .load_imm(Reg::A1, bytes)
+            .ecalli(ECALL_WITNESS_INPUT);
+        halt(&mut asm);
+        asm.build()
+    })
+}
+
+/// The third class's edge: the widest witness-input call the witness-input
+/// unit's 2^16 rows take, 64 KiB over 17 nonzero pages, plans to the third
+/// class alone and proves there; a call a page wider, one step no cut
+/// divides, is refused by that unit, before any commitment.
+#[test]
+fn a_witness_call_of_17_pages_proves_and_of_18_is_refused() {
+    let called = |bytes: i32| {
+        let blob = witness_call(bytes, 16);
+        let input: Vec<u8> = (0..bytes).map(|at| at as u8 | 1).collect();
+        let shape = shape(&blob);
+        assert_eq!(shape.classes[2].pages, 17);
+        let run = trace_kernel(&blob, &input, 1 << 40).expect("halts").run;
+        let call = run
+            .steps
+            .iter()
+            .position(|step| step.witness.is_some())
+            .expect("the call's step");
+        (shape, run, call)
+    };
+    let pages = |run: &Run<CompactStep>, (a, b): (usize, usize)| {
+        touched_pages(&SegmentCursor::new(run).window(a, b)).len()
+    };
+
+    let (at_third, run, call) = called(1 << 16);
+    let plan = plan_kernel(&run, &at_third, CUT).expect("a plan");
+    let window = plan
+        .segments
+        .iter()
+        .find(|segment| (segment.steps.0..segment.steps.1).contains(&call))
+        .expect("the call's window");
+    assert_eq!((window.classes, pages(&run, window.steps)), (0b100, 17));
+    let (a, b) = window.steps;
+    let class = at_third.segment(2).expect("a class");
+    prove_shaped(&mut SegmentCursor::new(&run).window(a, b), &class, &SEGMENT)
+        .expect("17 pages prove");
+
+    let (at_third, run, call) = called((1 << 16) + 4096);
+    assert_eq!(pages(&run, (call, call + 1)), 18);
+    let class = at_third.segment(2).expect("a class");
+    let refused = prove_shaped(
+        &mut SegmentCursor::new(&run).window(call, call + 1),
+        &class,
+        &SEGMENT,
+    );
+    assert!(matches!(
+        refused,
+        Err(SegmentError::Shape {
+            unit: unit_idx::WITNESS_INPUT,
+            overflow: true
+        })
+    ));
 }
 
 /// The in-tree workloads keep a margin over the segments their gas buys:

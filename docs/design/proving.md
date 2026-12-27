@@ -128,9 +128,11 @@ and the fold converges at once (§3.4).
     `IsP2Ecall` row hands `(ts, φ7, φ8)` to the Poseidon2 AIR unit (a
     permutation a row, 64 bytes read and 32 written through the memory
     ledger, each input word range-checked below p), optional, index 2 of
-    the 26 (`SEGMENT_UNITS`). A kernel holding it takes the classes (12,
-    8), (15, 8) and (12, 17) (at 24 pages its leaf would pass 2^17 `qm31`
-    rows), others 24 pages. A step touching more pages than the largest
+    the 26 (`SEGMENT_UNITS`). Every kernel takes the classes (12, 8), (15,
+    8) and (12, 17), steps as a power of two and pages: at 24 pages the leaf
+    of a kernel holding it would pass 2^17 `qm31` rows, and a third-class
+    segment takes 1.6–1.7 times the time and 1.8 times the memory [measured,
+    i5-1340P, 2026-12-27]. A step touching more pages than the largest
     class has no proof (`SegmentError::Shape`);
   - **two cuts:** the memory unit's seven zero-pinned `MemByteActiveMonoH`
     columns dropped, and logical right shifts multiplied through MUL by

@@ -528,10 +528,9 @@ pub mod precompile {
     ///
     /// **One call's pages are one segment's:** a node cuts a kernel's run
     /// before a step, never inside one, so the pages a call writes, with
-    /// the other pages of its step, must fit its shape's largest class: 24
-    /// pages, or 17 for a kernel holding the Poseidon2 AIR unit
-    /// (`vos_pvm_compiler::shape::POSEIDON2_CLASSES`), about 64 KiB written
-    /// at once. A run with a call past it attests, but its proof is refused
+    /// the other pages of its step, must fit its shape's largest class: 17
+    /// pages (`vos_pvm_compiler::shape::CLASSES`), about 64 KiB written at
+    /// once. A run with a call past it attests, but its proof is refused
     /// (`SegmentError::Shape`); a kernel reads a larger input in several
     /// calls.
     pub const WITNESS_INPUT: u64 = 0x401;

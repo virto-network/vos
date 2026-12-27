@@ -51,11 +51,10 @@
 //!
 //! **A step's pages fit a class:** a node cuts a kernel's run before a
 //! step, never inside one, so a step touching more pages than the shape's
-//! largest class (24, or 17 for a kernel holding the Poseidon2 unit,
-//! [`crate::shape::POSEIDON2_CLASSES`]) has no proof: a witness-input call
-//! writing more than about 64 KiB at once (`vos_agent_abi::abi::precompile::
-//! WITNESS_INPUT`). The derivation does not see a run's calls; a kernel
-//! reads a larger input in several.
+//! largest class (17, [`crate::shape::CLASSES`]) has no proof: a
+//! witness-input call writing more than about 64 KiB at once
+//! (`vos_agent_abi::abi::precompile::WITNESS_INPUT`). The derivation does
+//! not see a run's calls; a kernel reads a larger input in several.
 //!
 //! **A kernel's leaf fits the recursion:** each class of its shape gives a
 //! leaf whose rows, bounded from the shape alone ([`crate::leaf`]), fit the
@@ -827,9 +826,9 @@ mod tests {
         assert!(Schema::read(&section(Kind::Command, "auth")).is_err());
     }
 
-    /// The prologue's one witness-input step fits the largest class of a
-    /// kernel holding the Poseidon2 unit, 17 pages, for either input; a
-    /// shape whose classes hold fewer is refused at derive.
+    /// The prologue's one witness-input step fits the largest class, 17
+    /// pages, for either input; a shape whose classes hold fewer is refused
+    /// at derive.
     #[test]
     fn the_prologues_step_fits_the_largest_class() {
         use vos_abi::records::{SegmentClass, Shape};
@@ -848,9 +847,8 @@ mod tests {
         assert_eq!(Input::Arguments.step_pages(), 17);
         assert_eq!(Input::Served.step_pages(), 17);
         for input in [Input::Arguments, Input::Served] {
-            for classes in [&crate::shape::POSEIDON2_CLASSES, &crate::shape::CLASSES] {
-                assert!(step_fits(7, input, &shape(classes)).is_ok(), "{input:?}");
-            }
+            let classes = &crate::shape::CLASSES;
+            assert!(step_fits(7, input, &shape(classes)).is_ok(), "{input:?}");
             match step_fits(7, input, &shape(&[(12, 8), (15, 8), (12, 16)])) {
                 Err(DeriveError::StepPages {
                     method: 7,

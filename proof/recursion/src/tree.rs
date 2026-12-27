@@ -496,7 +496,7 @@ mod tests {
     /// argument, cut at the 32k one.
     #[test]
     fn a_run_is_cut_by_its_class_of_the_most_steps() {
-        assert_eq!(cut_class(&shape(&[(12, 8), (15, 8), (12, 24)])), 1);
+        assert_eq!(cut_class(&shape(&[(12, 8), (15, 8), (12, 17)])), 1);
         assert_eq!(cut_class(&shape(&[(15, 8), (15, 24)])), 0);
         assert_eq!(cut_class(&shape(&[(12, 8)])), 0);
         assert_eq!(cut_class(&shape(&[])), 0);
