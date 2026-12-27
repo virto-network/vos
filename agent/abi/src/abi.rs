@@ -238,10 +238,12 @@ operations! {
         /// after the step commits.
         Send = 0x521,
         /// φ7 an attestable method of this instance's package, φ8/φ9
-        /// arguments, φ10 output, φ11 capacity → φ7 the output's length, φ8 0
-        /// or a [`Failure`] code. The agent runs the method's kernel, derived
-        /// from the package at install, never a program the caller names. As
-        /// with `Call`, the output should hold [`cap::REPLY`] bytes.
+        /// arguments, φ10 output, φ11 capacity → φ7 the output's length, φ8
+        /// 0. A method unknown, arguments past their cap or a kernel that
+        /// fails ends the whole step, with its [`Failure`]. The agent runs
+        /// the method's kernel, derived from the package at install, never a
+        /// program the caller names. As with `Call`, the output should hold
+        /// [`cap::REPLY`] bytes.
         Attest = 0x522,
         /// → φ7 the instance, φ8 the agent.
         SelfId = 0x523,

@@ -257,8 +257,9 @@ pub fn call(instance: u32, method: u32, arguments: &[u8]) -> Result<Vec<u8>, (u3
     })
 }
 
-/// Run one of this instance's attestable methods; its output, or an
-/// error code with its detail, as [`call`].
+/// Run one of this instance's attestable methods; its output. The agent
+/// ends the step when the method is unknown, its arguments pass their cap
+/// or its kernel fails, so it returns no error code.
 pub fn attest(method: u32, arguments: &[u8]) -> Result<Vec<u8>, (u32, Vec<u8>)> {
     returned(|out| {
         ecalli!(

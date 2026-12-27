@@ -326,7 +326,9 @@ impl<A> Command<A> {
         host::send(agent.0, to.instance.0, M::ID.0, &message.encode());
     }
 
-    /// Run one of this chip's attestable methods, as its kernel.
+    /// Run one of this chip's attestable methods, as its kernel. A kernel
+    /// that fails ends the step, its [`Failure`] the step's outcome; the
+    /// only error here is an output that does not decode as the method's.
     pub async fn attest<M: AttestableMethod<Chip = A>>(
         &mut self,
         arguments: M,
