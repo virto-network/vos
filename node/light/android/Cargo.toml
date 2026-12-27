@@ -28,6 +28,13 @@ debug = "line-tables-only"
 opt-level = 1
 [profile.dev.package.ssh-key-fork-arti]
 opt-level = 1
+# `libvos_facility.so` optimized as one unit, as VOS's workspace builds its
+# own release: the library is a fifth smaller than in sixteen units, and a
+# device proof about 1.2 times quicker (the phone bench built both ways, on
+# a Fairphone 6).
+[profile.release]
+lto = "fat"
+codegen-units = 1
 [profile.release.package."sec1@0.7.3"]
 opt-level = 1
 [profile.release.package.ssh-key-fork-arti]
