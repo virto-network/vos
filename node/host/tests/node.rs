@@ -6,8 +6,8 @@
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
@@ -22,6 +22,7 @@ use vos_node::{CallError, Config, Hooks, Node, Reply};
 use vos_node_testkit::calls::{done, installed};
 use vos_node_testkit::hooks::{Gate, carries};
 use vos_node_testkit::spaces::wait_in_process as wait_until;
+use vos_node_testkit::waits::stays;
 use vos_testkit::programs::Programs;
 use vos_wire::batch::{Batch, Message, Request};
 use vos_wire::defaults;
@@ -417,68 +418,171 @@ fn agents_exchange_messages_and_acks_clear_outboxes() {
     );
 }
 
+/// Two counter agents, and what the target's leader logs of the pair. The
+/// capture is the process's, emptied by each: one runs at a time.
+struct Pair {
+    node: Node,
+    programs: Programs,
+    sender: AgentId,
+    target: AgentId,
+    session: Requests,
+    logs: Logs,
+    _dir: tempfile::TempDir,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Pair {
+    fn open() -> Self {
+        static ALONE: Mutex<()> = Mutex::new(());
+        let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+        let logs = Logs::install();
+        let programs = Programs::load();
+        let dir = tempfile::tempdir().unwrap();
+        let node = open(dir.path(), &programs);
+        let sender = counter_agent(&node, &programs);
+        let target = counter_agent(&node, &programs);
+        Self {
+            node,
+            programs,
+            sender,
+            target,
+            session: Requests::new(),
+            logs,
+            _dir: dir,
+            _alone: alone,
+        }
+    }
+
+    /// Have the sender send the target an increment by `by`.
+    fn send(&mut self, by: u64) {
+        let forward = self.programs.method("forward");
+        let request = self
+            .session
+            .request(forward, (self.target.0, COUNTER.0, by));
+        assert_eq!(
+            done(smol::block_on(self.node.call(self.sender, request))),
+            by
+        );
+    }
+
+    /// Send 5, then 7, both applied and acknowledged.
+    fn send_two(&mut self) {
+        self.send(5);
+        self.send(7);
+        wait_until("the target applies both", || self.value() == 12);
+        wait_until("acks clear the outbox", || {
+            outbox_cleared(&self.node, self.sender, self.target, 2)
+        });
+        assert_eq!(self.alerts(), Vec::<String>::new());
+    }
+
+    /// Write `row` as the target's mark of the sender's messages.
+    fn corrupt(&self, row: &[u8]) {
+        let store = self.node.probes().store();
+        let mut batch = store.batch();
+        let corrupt = Write {
+            key: keys::pair_in(self.sender),
+            value: Some(row.to_vec()),
+        };
+        let epoch = store.snapshot().epoch(self.target).unwrap();
+        batch.rows(self.target, epoch, [&corrupt]);
+        batch.commit(PersistMode::SyncAll).unwrap();
+    }
+
+    fn value(&self) -> u64 {
+        value(&self.node, &self.programs, self.target)
+    }
+
+    /// The error lines of the pair that say `what`.
+    fn logged(&self, what: &str) -> Vec<String> {
+        let named = [
+            "ERROR".to_owned(),
+            what.to_owned(),
+            format!("agent={} from={}", self.target.0, self.sender.0),
+        ];
+        String::from_utf8_lossy(&self.logs.bytes())
+            .lines()
+            .filter(|line| named.iter().all(|part| line.contains(part)))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn alerts(&self) -> Vec<String> {
+        self.logged("a pair mark does not decode")
+    }
+
+    fn refusals(&self) -> Vec<String> {
+        self.logged("a message was refused and dropped")
+    }
+}
+
+/// A row that is no stored value, and one whose value is short of a mark.
+const UNSTORED: &[u8] = &[0xff];
+const SHORT: &[u8] = &[vos_agent_abi::records::STORED, 0xff];
+
 /// A pair mark that does not decode stalls its pair alone, and the leader
 /// alerts it once: the pair's messages apply no more, however often they
 /// are sent, and the agent's other inputs run.
 #[test]
 fn a_pair_mark_that_does_not_decode_is_alerted() {
-    let programs = Programs::load();
-    let dir = tempfile::tempdir().unwrap();
-    let logs = Logs::install();
-    let node = open(dir.path(), &programs);
-    let sender = counter_agent(&node, &programs);
-    let target = counter_agent(&node, &programs);
-    let forward = programs.method("forward");
-    let mut session = Requests::new();
-    let mut send = |by: u64| {
-        let call = node.call(sender, session.request(forward, (target.0, COUNTER.0, by)));
-        assert_eq!(done(smol::block_on(call)), by);
-    };
-    let alerts = || {
-        String::from_utf8_lossy(&logs.bytes())
-            .lines()
-            .filter(|line| line.contains("a pair mark does not decode"))
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    send(5);
-    send(7);
-    wait_until("the target applies both", || {
-        value(&node, &programs, target) == 12
-    });
-    wait_until("acks clear the outbox", || {
-        outbox_cleared(&node, sender, target, 2)
-    });
-    assert_eq!(alerts(), Vec::<String>::new());
-
-    let store = node.probes().store();
-    let mut batch = store.batch();
-    let corrupt = Write {
-        key: keys::pair_in(sender),
-        value: Some(vec![0xff]),
-    };
-    let epoch = store.snapshot().epoch(target).unwrap();
-    batch.rows(target, epoch, [&corrupt]);
-    batch.commit(PersistMode::SyncAll).unwrap();
-
-    send(11);
-    wait_until("the leader alerts it", || !alerts().is_empty());
-    send(13);
-    let increment = programs.method("increment");
-    let call = node.call(target, Requests::new().request(increment, 100u64));
-    assert_eq!(done(smol::block_on(call)), 112, "neither message applied");
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(value(&node, &programs, target), 112);
-    let alerts = alerts();
-    assert_eq!(alerts.len(), 1, "{alerts:?}");
-    let named = [
-        "ERROR".to_owned(),
-        format!("agent={}", target.0),
-        format!("from={}", sender.0),
-    ];
-    for part in named {
-        assert!(alerts[0].contains(&part), "{part}: {}", alerts[0]);
+    for row in [UNSTORED, SHORT] {
+        let mut pair = Pair::open();
+        pair.send_two();
+        pair.corrupt(row);
+        pair.send(11);
+        wait_until("the leader alerts it", || !pair.alerts().is_empty());
+        pair.send(13);
+        let increment = pair.programs.method("increment");
+        let request = Requests::new().request(increment, 100u64);
+        let call = pair.node.call(pair.target, request);
+        assert_eq!(done(smol::block_on(call)), 112, "neither message applied");
+        stays(
+            "one alert, neither applied",
+            Duration::from_millis(500),
+            || pair.value() == 112 && pair.alerts().len() == 1,
+        );
     }
+}
+
+/// The pair's first message is refused each time it is sent, the mark read
+/// again for each: alerted once all the same.
+#[test]
+fn a_first_message_refused_again_is_alerted_once() {
+    let mut pair = Pair::open();
+    pair.corrupt(SHORT);
+    pair.send(5);
+    wait_until("it is refused twice", || pair.refusals().len() >= 2);
+    assert_eq!(pair.alerts().len(), 1, "{:?}", pair.alerts());
+    assert_eq!(pair.value(), 0, "never applied");
+}
+
+/// A message the leader holds as applied, sent again as when its
+/// acknowledgement was lost: the mark it would be acknowledged at does not
+/// decode, which is alerted.
+#[test]
+fn a_duplicate_past_a_mark_that_does_not_decode_is_alerted() {
+    let mut pair = Pair::open();
+    pair.send_two();
+    pair.corrupt(SHORT);
+    let duplicate = Message {
+        from: pair.sender,
+        sequence: 2,
+        body: Body::Call {
+            instance: COUNTER,
+            method: pair.programs.method("increment"),
+            arguments: 7u64.encode(),
+            awaiting: None,
+        },
+    };
+    pair.node.deliver(pair.target, duplicate.clone()).unwrap();
+    wait_until("the leader alerts it", || !pair.alerts().is_empty());
+    pair.node.deliver(pair.target, duplicate).unwrap();
+    stays(
+        "one alert, not applied again",
+        Duration::from_millis(500),
+        || pair.value() == 12 && pair.alerts().len() == 1,
+    );
+    assert_eq!(pair.refusals(), Vec::<String>::new(), "in no batch");
 }
 
 /// Stops `agent`'s leader after its commit of log index `index`, before it

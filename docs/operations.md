@@ -150,9 +150,12 @@ report or close writes the row afresh.
 
 An agent's mark of the messages it applied from another, when it does not
 decode, stalls that pair alone: none of its messages applies, and the
-sender keeps them in its outbox and sends them again. The agent's leader
-logs it at error level, once a leadership, naming both agents. The mark is
-kept as it is, for the operator to read.
+sender keeps them in its outbox and sends them again. They include the
+sender's replies and window reports, so workflows awaiting it time out. The
+agent's leader logs it at error level, once a leadership, naming both
+agents; one that holds the mark from before first logs "a message was
+refused and dropped", and this at the resend. The mark is kept as it is,
+for the operator to read.
 
 ## The onion service
 

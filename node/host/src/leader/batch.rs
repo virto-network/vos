@@ -341,7 +341,7 @@ impl Leader {
     /// is a gap, dropped, and its sender told it is behind: only each
     /// sender's next in turn goes in. Of a target's acknowledgements, the
     /// highest goes in, if above the one applied.
-    fn filter(&self, snapshot: &Snapshot, pending: Vec<Pending>) -> Vec<Pending> {
+    fn filter(&mut self, snapshot: &Snapshot, pending: Vec<Pending>) -> Vec<Pending> {
         let mut acks: HashMap<AgentId, u64> = HashMap::new();
         let mut next: HashMap<AgentId, u64> = HashMap::new();
         // Each target's acknowledgement as applied, and where the highest
@@ -411,11 +411,9 @@ impl Leader {
 
     /// `from`'s pair mark as applied, read from the store: the only mark a
     /// message is acknowledged at. None when it cannot be read.
-    fn applied_mark(&self, from: AgentId) -> Option<u64> {
+    fn applied_mark(&mut self, from: AgentId) -> Option<u64> {
         let snapshot = self.inner.store.snapshot();
-        read::<u64>(&snapshot, self.id, &keys::pair_in(from))
-            .ok()
-            .map(|mark| mark.unwrap_or(0))
+        self.read_mark(&snapshot, from).ok()
     }
 
     /// A batch's time: the node's clock, or while it trails the agent's

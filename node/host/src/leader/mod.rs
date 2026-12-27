@@ -522,27 +522,31 @@ impl Leader {
         Some(Taken::Inputs(taken))
     }
 
-    /// A sender's pair mark, as applied. One that does not decode is 0, so
-    /// the pair stalls, its later messages each a gap: alerted, once a
-    /// leadership.
+    /// A sender's pair mark, on the state the next batch runs on.
     fn mark(&mut self, snapshot: &Snapshot, from: AgentId) -> Result<u64, Fault> {
         if let Some(mark) = self.marks.get(&from) {
             return Ok(*mark);
         }
-        let mark = match snapshot.get(self.id, &keys::pair_in(from))? {
-            None => 0,
-            Some(bytes) => decoded(&bytes).unwrap_or_else(|| {
-                if self.undecodable.insert(from) {
-                    tracing::error!(
-                        agent = self.id.0,
-                        from = from.0,
-                        "a pair mark does not decode: the pair stalls, none of its messages applied"
-                    );
-                }
-                0
-            }),
-        };
+        let mark = self.read_mark(snapshot, from)?;
         self.marks.insert(from, mark);
         Ok(mark)
+    }
+
+    /// `from`'s pair mark in `snapshot`. One that does not decode is taken
+    /// as 0 and alerted, once a leadership: refine refuses the pair's
+    /// message 1 as unreadable, and any later one is a gap.
+    fn read_mark(&mut self, snapshot: &Snapshot, from: AgentId) -> Result<u64, Fault> {
+        let Some(bytes) = snapshot.get(self.id, &keys::pair_in(from))? else {
+            return Ok(0);
+        };
+        let mark = decoded(&bytes);
+        if mark.is_none() && self.undecodable.insert(from) {
+            tracing::error!(
+                agent = self.id.0,
+                from = from.0,
+                "a pair mark does not decode: the pair stalls, none of its messages applied"
+            );
+        }
+        Ok(mark.unwrap_or(0))
     }
 }
