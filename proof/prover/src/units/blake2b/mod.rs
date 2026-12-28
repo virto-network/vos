@@ -31,13 +31,13 @@ mod call;
 mod columns;
 mod compression;
 mod consts;
-mod sw;
 #[cfg(feature = "prover")]
 mod trace;
 
 pub use boundary::{Blake2bBoundaryUnit, BoundaryColumn};
 pub use call::Blake2bCall;
-pub use sw::blake2b_compress;
+/// The compression in software: the guest shim's and the runtime's copy.
+pub use vos_pvm_precompiles::blake2b_f as blake2b_compress;
 
 use address::Addresses;
 use columns::{Gates, PreprocessedColumn};
@@ -235,9 +235,9 @@ mod fill;
 #[cfg(all(test, feature = "prover"))]
 mod tests {
     use super::consts::IV;
-    use super::sw::g_func;
     use super::trace::g_traced;
     use super::*;
+    use vos_pvm_precompiles::blake2b_g;
 
     #[test]
     fn test_blake2b_compress() {
@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn test_g_traced_consistency() {
-        // Verify g_traced produces the same outputs as g_func
+        // Verify g_traced produces the same outputs as blake2b_g
         let mut v1 = [0u64; 16];
         v1[0] = 0x6A09E667F3BCC908;
         v1[4] = 0xBB67AE8584CAA73B;
@@ -261,7 +261,7 @@ mod tests {
         let my = 0xFEDCBA9876543210;
 
         let mut v2 = v1;
-        g_func(&mut v2, 0, 4, 8, 12, mx, my);
+        blake2b_g(&mut v2, 0, 4, 8, 12, mx, my);
 
         let m_full = [0u64; 16];
         let h_full = [0u64; 8];
