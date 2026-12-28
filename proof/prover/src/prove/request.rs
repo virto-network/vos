@@ -3,20 +3,26 @@
 use super::{SegmentState, Target};
 
 /// A proof to make: its target, its units (`component_mask` names them, 0
-/// for an explicit set), their sizes, whether to profile the run, and the
-/// boundary states the forgery seam ships instead of the trace's.
+/// for an explicit set), whether those are every unit the run needs, their
+/// sizes, whether to profile the run, and the boundary states the forgery
+/// seam ships instead of the trace's.
 pub(crate) struct ProveRequest<'a> {
     pub target: Target,
     pub components: &'a [&'a dyn crate::framework::AnyUnitProver],
     pub component_mask: u32,
+    /// Whether the components answer every lookup of the run: their claimed
+    /// sums must then cancel, and the prover refuses those that do not
+    /// ([`SegmentError::Unbalanced`](super::SegmentError::Unbalanced)). An
+    /// explicit set of units is not held to it.
+    pub complete: bool,
     pub sizes: Sizes<'a>,
     pub profile: bool,
     pub boundary_override: Option<(SegmentState, SegmentState)>,
 }
 
 impl<'a> ProveRequest<'a> {
-    /// A proof under `target` of `components` at `sizes`, unprofiled, with
-    /// the trace's boundary states.
+    /// A proof under `target` of `components`, every unit the run needs, at
+    /// `sizes`, unprofiled, with the trace's boundary states.
     pub(crate) fn new(
         target: Target,
         components: &'a [&'a dyn crate::framework::AnyUnitProver],
@@ -27,6 +33,7 @@ impl<'a> ProveRequest<'a> {
             target,
             components,
             component_mask,
+            complete: true,
             sizes,
             profile: false,
             boundary_override: None,

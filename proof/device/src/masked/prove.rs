@@ -8,7 +8,7 @@ use stwo::prover::backend::BackendForChannel;
 use stwo::prover::backend::simd::SimdBackend;
 use vos_pvm_prover::SegmentError;
 use vos_pvm_prover::device::{
-    DEVICE_MAX_LOG_SIZE, DeviceLayout, DeviceShape, device_units_of_code,
+    DEVICE_MAX_LOG_SIZE, DeviceLayout, DeviceShape, device_units_of_code, device_units_of_mask,
 };
 use vos_pvm_prover::format::Format;
 use vos_pvm_prover::framework_access::Relations;
@@ -27,6 +27,14 @@ use vos_pvm_wrap_verifier::masking::MaskedProof;
 use super::verify::{device_floors, device_format};
 use super::{DeviceProgram, DeviceProof};
 use crate::Error;
+
+/// The unit (a `device_unit`) at `position` among a program's units
+/// `active`, which its log sizes follow.
+fn unit_at(active: u32, position: usize) -> usize {
+    device_units_of_mask(active)
+        .nth(position)
+        .expect("a log size a unit")
+}
 
 /// The device shape of kernel `blob` under `format`: the units its code can
 /// reach, and a log size each at least `reference`'s run needs and at least
@@ -49,11 +57,12 @@ pub fn device_shape(
     };
     let floors = device_floors(format, shape).ok_or(Error::Masking)?;
     let tables = device_table_sizes(reference, &layout, shape).map_err(|_| Error::Trace)?;
-    if let Some((unit, &needs)) = tables
+    if let Some((position, &needs)) = tables
         .iter()
         .enumerate()
         .find(|(_, size)| **size > DEVICE_MAX_LOG_SIZE)
     {
+        let unit = unit_at(active, position);
         return Err(Error::Ceiling { unit, needs });
     }
     let trace = masked_device_trace(reference, &layout, shape, DeviceSizes::AtLeast(&floors))
@@ -129,18 +138,20 @@ where
         if floors.len() != log_sizes.len() {
             return Err(Error::Sizes);
         }
-        if let Some(unit) = log_sizes
+        if let Some(position) = log_sizes
             .iter()
             .zip(&floors)
             .position(|(size, floor)| size < floor)
         {
+            let unit = unit_at(active, position);
             return Err(Error::Floor { unit });
         }
-        if let Some((unit, &needs)) = log_sizes
+        if let Some((position, &needs)) = log_sizes
             .iter()
             .enumerate()
             .find(|(_, size)| **size > DEVICE_MAX_LOG_SIZE)
         {
+            let unit = unit_at(active, position);
             return Err(Error::Ceiling { unit, needs });
         }
         let preprocessed =

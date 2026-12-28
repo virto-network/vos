@@ -255,6 +255,29 @@ fn a_program_outside_the_formats_count_is_refused() {
         install::<P2>(&format, &blob(), short.active, &short.log_sizes).map(|_| ()),
         Err(vos_pvm_device::Error::Floor { unit: 0 })
     );
+    // A unit is named by its index, not by its place among the program's.
+    let unit = device_unit::DEVICE_BOUNDARY;
+    let position = device_units_of_mask(honest.active)
+        .position(|held| held == unit)
+        .expect("every device program holds it");
+    assert_ne!(position, unit);
+    let floors = vos_pvm_device::masked::device_floors(&format, honest.shape()).expect("floors");
+    let refused = |log_size: u32| {
+        let mut log_sizes = honest.log_sizes.clone();
+        log_sizes[position] = log_size;
+        install::<P2>(&format, &blob(), honest.active, &log_sizes).map(|_| ())
+    };
+    assert_eq!(
+        refused(DEVICE_MAX_LOG_SIZE + 1),
+        Err(vos_pvm_device::Error::Ceiling {
+            unit,
+            needs: DEVICE_MAX_LOG_SIZE + 1
+        })
+    );
+    assert_eq!(
+        refused(floors[position] - 1),
+        Err(vos_pvm_device::Error::Floor { unit })
+    );
     for program in [&tall, &short] {
         assert!(matches!(
             verify::<P2>(&format, program, &proof),

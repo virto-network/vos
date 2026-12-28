@@ -14,6 +14,9 @@
 use crate::common;
 use common::*;
 
+#[cfg(feature = "debug-internals")]
+use std::collections::BTreeMap;
+
 use stwo::core::air::Component;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
@@ -125,6 +128,17 @@ impl AnyUnitProver for Forged {
     ) -> Box<dyn ComponentProver<SimdBackend> + 'a> {
         self.inner
             .to_component_prover(tree_span_provider, relations, log_size, claimed_sum)
+    }
+    #[cfg(feature = "debug-internals")]
+    fn name(&self) -> &'static str {
+        self.inner.name()
+    }
+    #[cfg(feature = "debug-internals")]
+    fn relation_tuples(
+        &self,
+        component_trace: &ComponentTrace,
+    ) -> BTreeMap<(String, Vec<u32>), BaseField> {
+        self.inner.relation_tuples(component_trace)
     }
     #[cfg(feature = "debug-internals")]
     fn debug_assert_constraints(

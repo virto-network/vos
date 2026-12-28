@@ -45,6 +45,12 @@ impl<C: AirColumn> TraceBuilder<C> {
     /// Writes `values`, one a part of `column`, at `row`.
     fn write(&mut self, row: usize, column: C, values: impl ExactSizeIterator<Item = BaseField>) {
         assert_eq!(values.len(), column.size(), "the values of {column:?}");
+        assert!(
+            row < self.num_rows(),
+            "row {row} of {}::{column:?} is past the trace's 2^{} rows",
+            core::any::type_name::<C>(),
+            self.log_size
+        );
         let parts = &mut self.cells[column.offset()..];
         for (part, value) in parts.iter_mut().zip(values) {
             part[row] = value;

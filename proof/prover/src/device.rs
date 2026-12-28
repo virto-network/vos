@@ -48,6 +48,18 @@ pub mod device_unit {
 
 const _: () = assert!(device_unit::SHARED_COUNT <= 32);
 
+/// The name of the shared unit set's unit `unit` (a [`device_unit`]), its
+/// index's.
+pub fn device_unit_name(unit: usize) -> &'static str {
+    match unit {
+        device_unit::DEVICE_MEMORY => "DEVICE_MEMORY",
+        device_unit::DATA_TABLE => "DATA_TABLE",
+        device_unit::DEVICE_BOUNDARY => "DEVICE_BOUNDARY",
+        device_unit::DEVICE_IO => "DEVICE_IO",
+        _ => unit_idx::NAMES.get(unit).copied().unwrap_or("of no name"),
+    }
+}
+
 /// A device shape's units in commitment and generation order: every
 /// unit that counts lookups (the CPU, BLAKE2b, the Poseidon2 unit, the
 /// witness input) before the tables it counts them in.

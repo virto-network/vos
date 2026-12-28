@@ -3,6 +3,7 @@
 Structural rules the Stwo API does not make obvious. Read them before adding
 constraints or lookup emissions to `add_constraints`, which states each
 lookup once: the prover makes the interaction trace of it (`lookups::fractions`).
+The steps of a whole new unit are in [../ADDING.md](../ADDING.md).
 
 ## 1. `finalize_logup_in_pairs` pairs by emission order
 
@@ -54,8 +55,18 @@ block right before `finalize_logup_in_pairs`.
 
 `ConstraintsNotSatisfied` is a row that breaks a constraint:
 `debug_assert_constraints_explicit` (`debug-internals`) names the first such
-row and constraint. "Claimed sums do not cancel" is a lookup imbalance: a
-tuple sent that no unit takes, or taken that none sends.
+row and constraint, after its unit. When every row holds and the prover
+still answers `ConstraintsNotSatisfied`, a constraint's degree is too high
+for its unit's bound: `the_segment_units_pass_the_degree_audit_under_c`
+(`proof/recursion/tests/circuit/masked.rs`, run by `just check` and `just
+gate`) names the unit.
+
+`SegmentError::Unbalanced` from the prover, or "claimed sums do not cancel"
+from a verifier, is a lookup imbalance: a tuple sent that no unit takes, or
+taken that none sends. `debug_unbalanced_lookups` (`debug-internals`) names
+the relation, the tuple and the units. The prover checks it only over the
+units a run needs, not over an explicit slice of them
+(`prove_with_explicit_components`).
 
 ## 4. Multiplicity registration on producer units
 

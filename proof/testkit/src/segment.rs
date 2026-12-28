@@ -101,7 +101,8 @@ pub fn forge_first_result(steps: &mut [PvmStep], reg: usize, forged: u64) {
 
 /// Convenience for negative tests: trace a TwoReg program, forge `rd`'s
 /// result (`forge_first_result`), then attempt prove + verify.
-/// Caller wraps in `#[should_panic(expected = "ConstraintsNotSatisfied")]`.
+/// The prover or the verifier refuses it: the caller wraps in
+/// `#[should_panic(expected = "failed")]`.
 pub fn forge_two_reg_result(op: Opcode, rd: u8, ra: u8, input: u64, forged: u64) {
     let mut regs = [0u64; PVM_REGISTER_COUNT];
     regs[ra as usize] = input;
@@ -116,8 +117,9 @@ pub fn forge_two_reg_result(op: Opcode, rd: u8, ra: u8, input: u64, forged: u64)
 /// `steps[0]`'s instruction-tuple columns (opcode/imm/reg_a/reg_b/reg_d/
 /// skip_len), then prove + verify.  The ProgramMemory consumer demands a
 /// tuple matching the canonical decoding of `code` at the step's PC, so
-/// any mismatch should make verification fail.  Caller wraps in
-/// `#[should_panic(expected = "ConstraintsNotSatisfied")]`.
+/// a mismatch is refused, by the prover (`SegmentError::Unbalanced`, or a
+/// constraint broken first) or by the verifier.  Caller wraps in
+/// `#[should_panic(expected = "failed")]`.
 pub fn forge_step_field<F>(op: Opcode, rd: u8, ra: u8, input: u64, mutate: F)
 where
     F: FnOnce(&mut PvmStep),

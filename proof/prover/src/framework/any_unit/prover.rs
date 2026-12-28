@@ -2,6 +2,10 @@
 //! [`UnitProver`].
 
 use super::*;
+#[cfg(any(test, feature = "debug-internals"))]
+use std::collections::BTreeMap;
+#[cfg(any(test, feature = "debug-internals"))]
+use stwo::core::fields::m31::BaseField;
 use stwo::prover::{ComponentProver, backend::simd::SimdBackend};
 
 use crate::counts::Counts;
@@ -21,7 +25,7 @@ pub trait AnyUnitProver: AnyUnit {
 
     /// The unit's traces, of `2^min_log_size` rows at least, what it looks
     /// up added to `counts`: its preprocessed one is made at its main one's
-    /// height. `None` for a unit that counts nothing ([`Fill::Reading`]).
+    /// height. `None` for a unit that counts nothing (`Fill::Reading`).
     fn counting_trace(
         &self,
         run: &Run,
@@ -30,7 +34,7 @@ pub trait AnyUnitProver: AnyUnit {
     ) -> Option<ComponentTrace>;
 
     /// The traces of a unit that counts nothing, once the others have;
-    /// `None` for one that counts ([`Fill::Counting`]).
+    /// `None` for one that counts (`Fill::Counting`).
     fn reading_trace(
         &self,
         run: &Run,
@@ -61,6 +65,19 @@ pub trait AnyUnitProver: AnyUnit {
         log_size: u32,
         claimed_sum: SecureField,
     ) -> Box<dyn ComponentProver<SimdBackend> + 'a>;
+
+    /// The unit's name, its type's.
+    #[cfg(any(test, feature = "debug-internals"))]
+    fn name(&self) -> &'static str;
+
+    /// Every relation and tuple (its trailing zeros dropped) the unit's
+    /// constraints enter over `component_trace` whose multiplicities do not
+    /// sum to zero there, and their sum. No relation need be drawn.
+    #[cfg(any(test, feature = "debug-internals"))]
+    fn relation_tuples(
+        &self,
+        component_trace: &ComponentTrace,
+    ) -> BTreeMap<(String, Vec<u32>), BaseField>;
 
     /// Evaluates the unit's constraints row after row and panics at the
     /// first that does not hold, naming its row and its number. With
@@ -140,6 +157,44 @@ where
     ) -> Box<dyn ComponentProver<SimdBackend> + 'a> {
         let unit = UnitEval::new(self, log_size, drawn);
         Box::new(unit.component(allocator, claimed_sum))
+    }
+
+    #[cfg(any(test, feature = "debug-internals"))]
+    fn name(&self) -> &'static str {
+        crate::framework::unit_name::<C>()
+    }
+
+    #[cfg(any(test, feature = "debug-internals"))]
+    fn relation_tuples(&self, trace: &ComponentTrace) -> BTreeMap<(String, Vec<u32>), BaseField> {
+        use num_traits::Zero;
+        use stwo::prover::backend::{Column, simd::column::BaseColumn};
+        use stwo_constraint_framework::relation_tracker::RelationTrackerEvaluator;
+
+        let rows = |columns: &[BaseColumn]| -> Vec<Vec<BaseField>> {
+            columns.iter().map(|column| column.to_cpu()).collect()
+        };
+        let trees = [rows(&trace.preprocessed_trace), rows(&trace.original_trace)];
+        let read: TreeVec<Vec<&Vec<BaseField>>> =
+            TreeVec::new(trees.iter().map(|tree| tree.iter().collect()).collect());
+        let unit = UnitEval::undrawn(self);
+        let mut sums: BTreeMap<(String, Vec<u32>), BaseField> = BTreeMap::new();
+        for row in 0..1 << trace.log_size {
+            let evaluator = RelationTrackerEvaluator::new(&read, row, trace.log_size);
+            for entry in unit.evaluate(evaluator).entries() {
+                if entry.mult.is_zero() {
+                    continue;
+                }
+                let mut tuple: Vec<u32> = entry.values.iter().map(|value| value.0).collect();
+                while tuple.last() == Some(&0) {
+                    tuple.pop();
+                }
+                *sums
+                    .entry((entry.relation, tuple))
+                    .or_insert(BaseField::zero()) += entry.mult;
+            }
+        }
+        sums.retain(|_, sum| !sum.is_zero());
+        sums
     }
 
     #[cfg(feature = "debug-internals")]

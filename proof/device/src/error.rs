@@ -5,6 +5,8 @@
 //! size its public reference run needs) are not a run's; no witness path
 //! returns one.
 
+use vos_pvm_prover::device::device_unit_name;
+
 /// Why a device program is not made, or a run of it not proved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -42,10 +44,10 @@ pub enum Error {
     /// code, the jump table, the data) larger than its unit's log size
     /// holds.
     Sizes,
-    /// Unit `unit` (its index in `DEVICE_ORDER`) under its floor.
+    /// Unit `unit` (a `device_unit`) under its floor.
     Floor { unit: usize },
-    /// Unit `unit` (its index in `DEVICE_ORDER`) at log size `needs`,
-    /// past the device format's ceiling (`DEVICE_MAX_LOG_SIZE`).
+    /// Unit `unit` (a `device_unit`) at log size `needs`, past the device
+    /// format's ceiling (`DEVICE_MAX_LOG_SIZE`).
     Ceiling { unit: usize, needs: u32 },
     /// The format's masking does not fit the units.
     Masking,
@@ -102,11 +104,14 @@ impl core::fmt::Display for Error {
             Self::Steps => f.write_str("the run is longer than its trace is held to"),
             Self::Trace => f.write_str("the reference run does not trace over the device units"),
             Self::Sizes => f.write_str("a log size more or fewer than the units"),
-            Self::Floor { unit } => write!(f, "unit {unit} under its floor"),
+            Self::Floor { unit } => {
+                write!(f, "unit {} under its floor", device_unit_name(*unit))
+            }
             Self::Ceiling { unit, needs } => {
                 write!(
                     f,
-                    "unit {unit} at log size {needs}, past the device format's"
+                    "unit {} at log size {needs}, past the device format's",
+                    device_unit_name(*unit)
                 )
             }
             Self::Masking => f.write_str("the format's masking does not fit the units"),

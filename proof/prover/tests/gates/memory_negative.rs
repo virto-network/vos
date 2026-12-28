@@ -220,7 +220,11 @@ fn forged_completed_standard_low_zone_access_is_rejected_by_air() {
     }
 
     let mut run = Run::new(steps, code, bitmask);
-    assert!(prove(&mut run).is_err());
+    let refused = prove(&mut run).map(|_| ());
+    assert!(
+        matches!(refused, Err(vos_pvm_prover::SegmentError::Stwo(_))),
+        "a constraint refuses it: {refused:?}"
+    );
     assert!(
         run.memory_pages.is_some(),
         "the low-zone forgery must reach and fail the proof constraints, not only host prevalidation"
