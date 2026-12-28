@@ -186,6 +186,10 @@ let (method, arguments) = (counter::msg::Add::ID, counter::msg::Add { by: 2 }.en
 
 - **`ID` and `NAME`**, its method's, come from the trait `Message`.
   `msg::METHODS` lists the chip's.
+- **A message is its fields and no more:** arguments, or an answer, with
+  bytes left over are refused as ones that do not decode are. (A device
+  kernel, whose input is its prover's own, does not look past its
+  arguments.) So a message whose fields change is a method of another name.
 - **The id derives from the name.** To rename a function and keep its
   callers, give it the old name: `#[msg(name = "add")]`.
 - **A chip has one `#[messages]` block.** Its handlers may call plain

@@ -173,8 +173,10 @@ impl<E: fmt::Debug> fmt::Display for CallError<E> {
     }
 }
 
+/// `bytes` as one `T`: `None` when they are not one, or have bytes left
+/// over.
 fn decode<T: Decode>(bytes: &[u8]) -> Option<T> {
-    T::decode(bytes).ok().map(|(value, _)| value)
+    T::decode_exact(bytes)
 }
 
 pub(crate) fn outcome<R: Decode, E: Decode>(

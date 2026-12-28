@@ -13,12 +13,12 @@ use vos_agent_abi::schema::Admission;
 use vos_agent_abi::served::{Served, representative_row, space_root};
 use vos_agent_abi::vos_anchor::{RootKind, RootRead};
 
-/// The invocation's arguments, decoded as `T`. Arguments that do not
-/// decode trap, which fails the step.
+/// The invocation's arguments, all of them decoded as one `T`. Arguments
+/// that do not decode, or have bytes left over, trap, which fails the step.
 pub fn arguments<T: crate::Decode>() -> T {
-    match T::decode(&crate::host::input()) {
-        Ok((value, _)) => value,
-        Err(_) => panic!("undecodable arguments"),
+    match T::decode_exact(&crate::host::input()) {
+        Some(value) => value,
+        None => panic!("undecodable arguments"),
     }
 }
 

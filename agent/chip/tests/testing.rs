@@ -4,7 +4,8 @@
 
 use vos_agent_abi::SpaceId;
 use vos_chip::abi::Rows;
-use vos_chip::context::Message;
+use vos_chip::context::{Message, Never};
+use vos_chip::ids::MethodId;
 use vos_chip::keys;
 use vos_chip::prelude::*;
 use vos_chip::served::Served;
@@ -305,6 +306,28 @@ fn an_error_takes_back_its_calls_writes_alone() {
     };
     assert_eq!(agent.call(desk, drain), Ok(vec![true, false, true]));
     assert_eq!(agent.call(till, till::msg::Total {}), Ok(0));
+}
+
+/// An answer is one value of the method's type and no more: read as a type
+/// whose encoding is a prefix of it, it does not decode.
+#[test]
+fn an_answer_with_bytes_left_over_is_undecodable() {
+    #[derive(Encode)]
+    struct Narrow;
+    impl Message for Narrow {
+        type Chip = Till;
+        const ID: MethodId = till::msg::Total::ID;
+        const NAME: &'static str = "total";
+    }
+    impl vos_chip::context::Method for Narrow {
+        type Reply = u32;
+        type Error = Never;
+    }
+    let mut agent = Agent::default();
+    let till = agent.install::<Till>();
+    agent.call(till, sale(10)).unwrap();
+    assert_eq!(agent.call(till, Narrow), Err(CallError::Undecodable));
+    assert_eq!(agent.call(till, till::msg::Total {}), Ok(10));
 }
 
 #[test]

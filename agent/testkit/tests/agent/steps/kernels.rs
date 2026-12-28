@@ -175,6 +175,27 @@ fn derived_kernels_run_in_the_agent() {
     }
 }
 
+/// The witness input of a kernel a node runs is its arguments' encoding and
+/// no more: one with a byte left over traps, whether the method states its
+/// output alone or public arguments too.
+#[test]
+fn a_nodes_kernel_traps_on_input_left_over() {
+    use vos_testkit::model::run_kernel;
+    use vos_testkit::programs::kernel;
+    const LIMIT: u64 = 1 << 32;
+    let cases = [
+        ("ledger", "checksum", vec![1u64, 2].encode()),
+        ("reader", "ordered", (1u8, 2u16, 3u32).encode()),
+    ];
+    for (chip, method, mut input) in cases {
+        let kernel = kernel(chip, method);
+        assert!(run_kernel(&kernel, &input, LIMIT).is_ok(), "{method}");
+        input.push(0);
+        let over = run_kernel(&kernel, &input, LIMIT).err();
+        assert_eq!(over, Some(Failure::Trapped), "{method}");
+    }
+}
+
 /// No node attests a device kernel's method: the agent refuses the attest
 /// before the kernel runs, as the model does, though the install binds the
 /// kernel. The device chip's `login` guard needs the credential chip,
