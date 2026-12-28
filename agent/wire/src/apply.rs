@@ -5,21 +5,26 @@
 //! Each step that ran writes its writes, advances its session or pair mark,
 //! keeps its reply in the session's window and queues its messages in the
 //! outbox with their pair sequences; an acknowledgement clears the outbox
-//! through its sequence. A write to a committed map writes its value row
-//! with the new state version; on a VOS node a dirty row goes beside it,
-//! and the result's seed is kept under that version, for the node's root
-//! builder: nothing here hashes. A step's new session is created first,
-//! with its row in the due index. A workflow's step writes the pages its
-//! snapshot stores and deletes those back at their base. A refused step
-//! applies nothing. A sweep collects the sessions it lists that have
-//! expired, and moves the rows of those active since, and forgets the
-//! binding digests it lists. A work result built
-//! on another state version, timed before the agent's latest, or holding
-//! a new session whose creation time is far from its own or past a cap,
-//! applies nothing at all: refine refuses such a session, so the result
-//! was not refined on this state as it says. Nor does one applied to an
-//! agent whose record (its target, space and clock, which its first
-//! install writes together) is stored in part: the state is corrupt.
+//! through its sequence. Either of a pair's marks at its sender, when it
+//! does not decode, is rebuilt from the other and the outbox
+//! ([`last_sent`], [`last_acked`]), and written afresh: both by an
+//! acknowledgement, `pair_out` by a message too. When they do not tell it,
+//! the pair's new messages are not queued and its marks stay as they are:
+//! no message goes under a guessed sequence. A write to a committed map
+//! writes its value row with the new state version; on a VOS node a dirty
+//! row goes beside it, and the result's seed is kept under that version,
+//! for the node's root builder: nothing here hashes. A step's new session
+//! is created first, with its row in the due index. A workflow's step
+//! writes the pages its snapshot stores and deletes those back at their
+//! base. A refused step applies nothing. A sweep collects the sessions it
+//! lists that have expired, and moves the rows of those active since, and
+//! forgets the binding digests it lists. A work result built on another
+//! state version, timed before the agent's latest, or holding a new session
+//! whose creation time is far from its own or past a cap, applies nothing
+//! at all: refine refuses such a session, so the result was not refined on
+//! this state as it says. Nor does one applied to an agent whose record
+//! (its target, space and clock, which its first install writes together)
+//! is stored in part: the state is corrupt.
 //!
 //! In an agent of a space, a result records the cut of the window a read
 //! waits on when its time crosses the window's boundary, or of each window
@@ -28,10 +33,11 @@
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
+use core::convert::Infallible;
 
 use crate::{defaults, expiry};
 use vos_agent_abi::abi::cap::Target;
-use vos_agent_abi::ids::{Session, SessionId, SessionRef};
+use vos_agent_abi::ids::{AgentId, Session, SessionId, SessionRef};
 use vos_agent_abi::keys::Due;
 use vos_agent_abi::records::{SessionMark, stored, stored_versioned, unstored};
 use vos_agent_abi::result::{InputRef, Page, Run, Step, WorkResult};
@@ -64,6 +70,128 @@ pub fn apply(state: &mut dyn State, result: &WorkResult, host: Host) -> bool {
     Apply { state, host }.result(result)
 }
 
+/// One of a pair's two marks at its sender, as [`last_sent`] and
+/// [`last_acked`] find them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// As its row holds it; 0 when there is none.
+    Stored(u64),
+    /// Its row does not decode, or is missing where the other shows there
+    /// was one: rebuilt from the other mark and the outbox.
+    Rebuilt(u64),
+    /// Its row does not decode, or is missing where the other shows there
+    /// was one, and the pair's other rows do not tell it.
+    Unknown,
+}
+
+impl Mark {
+    /// The sequence, unless it is unknown.
+    pub fn sequence(self) -> Option<u64> {
+        match self {
+            Self::Stored(sequence) | Self::Rebuilt(sequence) => Some(sequence),
+            Self::Unknown => None,
+        }
+    }
+}
+
+/// The last sequence the agent whose rows `read` reads sent `to`: its
+/// `pair_out` mark.
+///
+/// The outbox holds every message past the `acked` mark through this one,
+/// with no gap, so a mark that does not decode is the last of them, or
+/// `acked` when it holds none; it is unknown when `acked` does not decode
+/// either, or is missing and the outbox does not hold the first message. A
+/// missing mark is one that does not decode when there is an `acked` mark:
+/// nothing is acknowledged that was not sent. One read when the mark
+/// decodes, two for a pair with neither, and at most 127 of the outbox
+/// beside those to rebuild it (`run_length`).
+pub fn last_sent<E>(
+    to: AgentId,
+    mut read: impl FnMut(&[u8]) -> Result<Option<Vec<u8>>, E>,
+) -> Result<Mark, E> {
+    let sent = read(&keys::pair_out(to))?;
+    if let Some(last) = sent.as_deref().and_then(decoded) {
+        return Ok(Mark::Stored(last));
+    }
+    let acked = match (read(&keys::acked(to))?, sent) {
+        (None, None) => return Ok(Mark::Stored(0)),
+        (None, Some(_)) => 0,
+        (Some(acked), _) => match decoded::<u64>(&acked) {
+            Some(acked) => acked,
+            None => return Ok(Mark::Unknown),
+        },
+    };
+    let held = run_length(u64::MAX - acked, |nth| {
+        Ok(read(&keys::outbox(to, acked + nth))?.is_some())
+    })?;
+    Ok(match acked + held {
+        0 => Mark::Unknown,
+        last => Mark::Rebuilt(last),
+    })
+}
+
+/// The last sequence `to` acknowledged to the agent whose rows `read`
+/// reads: its `acked` mark, `sent` the pair's other as [`last_sent`] finds
+/// it.
+///
+/// The outbox holds the messages past this mark through `sent` and no
+/// other, so a mark that does not decode is the one before the first of
+/// them, or `sent` when it holds none; it is unknown when `sent` is. One
+/// read when the mark decodes, and at most 127 of the outbox beside it to
+/// rebuild it (`run_length`).
+pub fn last_acked<E>(
+    to: AgentId,
+    sent: Mark,
+    mut read: impl FnMut(&[u8]) -> Result<Option<Vec<u8>>, E>,
+) -> Result<Mark, E> {
+    let Some(acked) = read(&keys::acked(to))? else {
+        return Ok(Mark::Stored(0));
+    };
+    if let Some(acked) = decoded(&acked) {
+        return Ok(Mark::Stored(acked));
+    }
+    let Some(sent) = sent.sequence() else {
+        return Ok(Mark::Unknown);
+    };
+    let held = run_length(sent, |nth| {
+        Ok(read(&keys::outbox(to, sent - nth + 1))?.is_some())
+    })?;
+    Ok(Mark::Rebuilt(sent - held))
+}
+
+/// How many of the rows 1 to `most` are there, `held` telling whether one
+/// is, when every row before one that is there is there too: found in steps
+/// that double and then halve, in about twice the count's binary logarithm
+/// of reads, at most 127.
+fn run_length<E>(most: u64, mut held: impl FnMut(u64) -> Result<bool, E>) -> Result<u64, E> {
+    let (mut there, mut step) = (0, 1u64);
+    let mut absent = loop {
+        if there == most {
+            return Ok(there);
+        }
+        let at = there.saturating_add(step).min(most);
+        if !held(at)? {
+            break at;
+        }
+        there = at;
+        step = step.saturating_mul(2);
+    };
+    while absent - there > 1 {
+        let middle = there + (absent - there) / 2;
+        if held(middle)? {
+            there = middle;
+        } else {
+            absent = middle;
+        }
+    }
+    Ok(there)
+}
+
+/// A row as stored, decoded; `None` when it does not decode.
+fn decoded<T: Decode>(bytes: &[u8]) -> Option<T> {
+    T::decode(unstored(bytes)?).ok().map(|(value, _)| value)
+}
+
 struct Apply<'a> {
     state: &'a mut dyn State,
     host: Host<'a>,
@@ -71,9 +199,19 @@ struct Apply<'a> {
 
 impl Apply<'_> {
     fn get<T: Decode>(&mut self, key: &[u8]) -> Option<T> {
-        let bytes = self.state.read(key)?;
-        let value = unstored(&bytes)?;
-        T::decode(value).ok().map(|(value, _)| value)
+        decoded(&self.state.read(key)?)
+    }
+
+    /// The last sequence sent `to`.
+    fn last_sent(&mut self, to: AgentId) -> Mark {
+        let Ok(sent) = last_sent(to, |key| Ok::<_, Infallible>(self.state.read(key)));
+        sent
+    }
+
+    /// The last sequence `to` acknowledged, of those through `sent`.
+    fn last_acked(&mut self, to: AgentId, sent: Mark) -> Mark {
+        let Ok(acked) = last_acked(to, sent, |key| Ok::<_, Infallible>(self.state.read(key)));
+        acked
     }
 
     fn put(&mut self, key: &[u8], value: &[u8]) {
@@ -356,21 +494,32 @@ impl Apply<'_> {
                 // Monotonic and idempotent: a stale ack does nothing, one
                 // past what was sent stops there, and one ack clears at most
                 // `ACK_LIMIT` entries; the node acks again for the rest.
-                let acked = self.get::<u64>(&keys::acked(to)).unwrap_or(0);
-                let sent = self.get::<u64>(&keys::pair_out(to)).unwrap_or(0);
-                let through = sequence
-                    .min(sent)
-                    .min(acked.saturating_add(defaults::ACK_LIMIT));
-                for cleared in acked + 1..=through {
-                    self.delete(&keys::outbox(to, cleared));
+                // It writes the marks it finds rebuilt, whatever it clears.
+                let sent = self.last_sent(to);
+                let acked = self.last_acked(to, sent);
+                for (key, mark) in [(keys::pair_out(to), sent), (keys::acked(to), acked)] {
+                    if let Mark::Rebuilt(sequence) = mark {
+                        self.put(&key, &sequence.encode());
+                    }
                 }
-                if through > acked {
-                    self.put(&keys::acked(to), &through.encode());
+                if let (Some(sent), Some(acked)) = (sent.sequence(), acked.sequence()) {
+                    let through = sequence
+                        .min(sent)
+                        .min(acked.saturating_add(defaults::ACK_LIMIT));
+                    for cleared in acked + 1..=through {
+                        self.delete(&keys::outbox(to, cleared));
+                    }
+                    if through > acked {
+                        self.put(&keys::acked(to), &through.encode());
+                    }
                 }
             }
         }
         for message in &run.messages {
-            let next = self.get::<u64>(&keys::pair_out(message.to)).unwrap_or(0) + 1;
+            let Some(last) = self.last_sent(message.to).sequence() else {
+                continue;
+            };
+            let next = last + 1;
             self.put(&keys::outbox(message.to, next), &message.encode());
             self.put(&keys::pair_out(message.to), &next.encode());
         }

@@ -126,6 +126,9 @@ struct Leader {
     /// each until a message of its applies, which writes the mark afresh:
     /// none is told it is behind.
     undecodable: BTreeSet<AgentId>,
+    /// The targets whose marks this leadership alerted do not decode, each
+    /// with what it said of them.
+    unsent: BTreeSet<(AgentId, &'static str)>,
     /// What this leadership sent each target.
     windows: HashMap<AgentId, Window>,
     /// The message that last failed alone, by its sender and sequence:
@@ -210,6 +213,7 @@ impl Leader {
             trailing: false,
             marks: HashMap::new(),
             undecodable: BTreeSet::new(),
+            unsent: BTreeSet::new(),
             windows: HashMap::new(),
             failing: None,
             max_inputs: inner.settings.max_inputs,
