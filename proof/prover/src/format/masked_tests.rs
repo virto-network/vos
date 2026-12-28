@@ -1,4 +1,4 @@
-//! Format 39's counts under masking variant (c): the unmasked formats'
+//! Format 49's counts under masking variant (c): the unmasked formats'
 //! counts unmoved, the masked wrap's terms, the least queries that clear its
 //! floors, and its need for affine batching.
 
@@ -10,7 +10,7 @@ fn count(params: &FormatParams, shape: &SecurityShape) -> f64 {
     proven_count(params, shape).unwrap()
 }
 
-/// Format 39's parameters at another blowup, query count, PoW, fold step
+/// Format 49's parameters at another blowup, query count, PoW, fold step
 /// and last layer.
 fn masked(
     log_blowup: u32,
@@ -29,7 +29,7 @@ fn masked(
     }
 }
 
-/// The least queries whose masked counts clear format 39's floors.
+/// The least queries whose masked counts clear format 49's floors.
 fn least_queries(base: FormatParams) -> Option<usize> {
     (1..=128).find(|&n_queries| {
         let bits =
@@ -39,8 +39,8 @@ fn least_queries(base: FormatParams) -> Option<usize> {
 }
 
 /// Variant (c) moves no unmasked count: every format but the masked ones
-/// counted on their masked shapes (39, 47) samples its composition at the
-/// out-of-domain point itself and counts what it pins; format 39's
+/// counted on their masked shapes (49, 47) samples its composition at the
+/// out-of-domain point itself and counts what it pins; format 49's
 /// reference is the unmasked wrap AIR's at (c)'s levels.
 #[test]
 fn the_unmasked_counts_do_not_move() {
@@ -89,14 +89,15 @@ fn the_unmasked_counts_do_not_move() {
     );
 }
 
-/// Format 39 counts 106 / 65 (65.79), the query term binding at `m = 57`:
-/// the DEEP batching about 0.06 bits above it, the worst FRI fold, the
-/// first round's, about 0.2 above that, and ALI, DEEP and logup far above; its terms
-/// summed, 64.25 at that `m` and 65.52 at the sum's best, `m = 29`. 16
-/// queries is the least that clears its floor, 104 / 63: 15 count 101 / 63
-/// (63.36), below the segments' 104 conjectured.
+/// Format 49 counts 111 / 68 (68.20), the query term binding at `m = 41`:
+/// the DEEP batching under 0.01 bits above it, the worst FRI fold, the
+/// first round's, about 0.2 above that, and ALI, DEEP and logup far above; its
+/// terms summed, 66.62 at that `m` and 67.84 at the sum's best, `m = 22`. 16
+/// queries is the least that clears its floor, 104 / 63, and counts 106 /
+/// 65 (65.79): 15 count 101 / 63 (63.36), below the segments' 104
+/// conjectured.
 #[test]
-fn format_39_counts_106_and_65() {
+fn format_49_counts_111_and_68() {
     let params = MASKED_WRAP.params;
     assert_eq!(
         (
@@ -108,13 +109,13 @@ fn format_39_counts_106_and_65() {
             params.interaction_pow_bits,
             params.batching,
         ),
-        (5, 16, 26, 3, 6, 8, DeepBatching::Affine)
+        (5, 17, 26, 3, 6, 8, DeepBatching::Affine)
     );
     assert_eq!(
         security_bits(&params, &MASKED_WRAP_REFERENCE),
         Some(SecurityBits {
-            conjectured: 106,
-            proven: 65
+            conjectured: 111,
+            proven: 68
         })
     );
     assert!(
@@ -132,25 +133,27 @@ fn format_39_counts_106_and_65() {
     );
 
     let terms = term_bits(&params, &MASKED_WRAP_REFERENCE).unwrap();
-    assert_eq!(terms.m, 57);
+    assert_eq!(terms.m, 41);
     assert_eq!(terms.query, count(&params, &MASKED_WRAP_REFERENCE));
     let within = |bits: f64, low: f64, high: f64| (low..high).contains(&bits);
-    assert!(within(terms.query, 65.79, 65.80), "{terms:?}");
-    assert!(within(terms.other.batching, 65.85, 65.86), "{terms:?}");
-    assert!(within(terms.other.folds, 66.05, 66.06), "{terms:?}");
-    assert!(within(terms.other.ali, 104.86, 104.87), "{terms:?}");
-    assert!(within(terms.other.deep, 94.16, 94.17), "{terms:?}");
+    assert!(within(terms.query, 68.20, 68.21), "{terms:?}");
+    assert!(within(terms.other.batching, 68.20, 68.21), "{terms:?}");
+    assert!(within(terms.other.folds, 68.40, 68.41), "{terms:?}");
+    assert!(within(terms.other.ali, 105.34, 105.35), "{terms:?}");
+    assert!(within(terms.other.deep, 94.64, 94.65), "{terms:?}");
     assert!(within(terms.other.logup, 111.60, 111.61), "{terms:?}");
     // Summed rather than least, at the same m: the query term, the
     // batching, each of the four folds, ALI, DEEP and logup together.
     let summed = summed_bits_at(&params, &MASKED_WRAP_REFERENCE, terms.m).unwrap();
-    assert!(within(summed, 64.25, 64.26), "{summed}");
+    assert!(within(summed, 66.62, 66.63), "{summed}");
     // The sum's own best m is another.
     let (m, summed) = summed_count(&params, &MASKED_WRAP_REFERENCE).unwrap();
-    assert_eq!(m, 29);
-    assert!(within(summed, 65.52, 65.53), "{summed}");
+    assert_eq!(m, 22);
+    assert!(within(summed, 67.84, 67.85), "{summed}");
 
     assert_eq!(least_queries(params), Some(16));
+    let least = count(&masked(5, 16, 26, 3, 6), &MASKED_WRAP_REFERENCE);
+    assert!(within(least, 65.79, 65.80), "{least}");
     let fewer = masked(5, 15, 26, 3, 6);
     assert_eq!(
         security_bits(&fewer, &MASKED_WRAP_REFERENCE),
@@ -164,8 +167,9 @@ fn format_39_counts_106_and_65() {
 }
 
 /// The least query count that clears 104 / 63 masked, by blowup, fold step,
-/// last layer and PoW: format 39's shape (A: blowup 32, PoW 26, 16) and the
-/// blowup-64 alternative (B: 13, 104 / 64, at twice the prover's memory).
+/// last layer and PoW: format 49's shape (A: blowup 32, PoW 26: 16, one
+/// under the queries it takes) and the blowup-64 alternative (B: 13,
+/// 104 / 64, at twice the prover's memory).
 /// Fold step 2 and a larger last layer save no query; below PoW 24 the
 /// proven floor binds and costs queries, above it the conjectured one.
 #[test]
@@ -202,7 +206,31 @@ fn the_least_queries_that_clear_the_floors() {
     assert!((64.79..64.80).contains(&b_count), "{b_count}");
 }
 
-/// The interaction PoW does not bind format 39: its logup term clears 100
+/// Every format's queries are past what its conjectured floor needs, `(floor
+/// − PoW) / log₂ blowup`, by at least the segments' 5.3%: format 49's 17 by
+/// 9.0%, where 16 would be by 2.6%.
+#[test]
+fn every_formats_queries_have_room_over_the_conjectured_floor() {
+    let room = |format: &Format, n_queries: usize| {
+        let needed = f64::from(format.floor.conjectured - format.params.pow_bits)
+            / f64::from(format.params.log_blowup);
+        100.0 * (n_queries as f64 / needed - 1.0)
+    };
+    let rooms: Vec<(u32, String)> = REGISTRY
+        .iter()
+        .map(|format| {
+            (
+                format.number,
+                format!("{:.1}", room(format, format.params.n_queries)),
+            )
+        })
+        .collect();
+    let expected = [(32, "10.0"), (41, "5.3"), (47, "11.9"), (49, "9.0")];
+    assert_eq!(rooms, expected.map(|(number, room)| (number, room.into())));
+    assert_eq!(format!("{:.1}", room(&MASKED_WRAP, 16)), "2.6");
+}
+
+/// The interaction PoW does not bind format 49: its logup term clears 100
 /// bits without it, and the count is the same.
 #[test]
 fn the_interaction_pow_does_not_bind() {
@@ -218,11 +246,11 @@ fn the_interaction_pow_does_not_bind() {
     assert!(terms.other.logup > 100.0, "{terms:?}");
 }
 
-/// Format 39 batches affinely (`DIVERGENCE-012`), as the device format
+/// Format 49 batches affinely (`DIVERGENCE-012`), as the device format
 /// does; its floor does not need it. Batched by powers, the batching term
 /// caps a count at 76.97 at blowup 32 and 74.47 at blowup 64, however many
-/// queries are taken, above the floor: by powers the wrap counts 65.33 at
-/// its 16 queries, the least that clears 104 / 63 by powers too.
+/// queries are taken, above the floor: by powers the wrap counts 67.49 at
+/// its 17 queries, and 16 are the least that clear 104 / 63 by powers too.
 #[test]
 fn the_masked_wraps_batching() {
     let powers = |log_blowup, n_queries| FormatParams {
@@ -233,8 +261,8 @@ fn the_masked_wraps_batching() {
         let cap = count(&powers(log_blowup, 256), &MASKED_WRAP_REFERENCE);
         assert!((low..high).contains(&cap), "log blowup {log_blowup}: {cap}");
     }
-    let by_powers = count(&powers(5, 16), &MASKED_WRAP_REFERENCE);
-    assert!((65.33..65.34).contains(&by_powers), "{by_powers}");
+    let by_powers = count(&powers(5, 17), &MASKED_WRAP_REFERENCE);
+    assert!((67.49..67.50).contains(&by_powers), "{by_powers}");
     let least = |log_blowup| {
         (1..=256).find(|&n_queries| {
             let bits =
@@ -249,10 +277,10 @@ fn the_masked_wraps_batching() {
     );
 }
 
-/// Format 39's masking (R6): 8 salt columns a tree, an 8-column `R`,
+/// Format 49's masking (R6): 8 salt columns a tree, an 8-column `R`,
 /// and `h = 256` within its static bounds: at least `2(4|O| + q(|O| + 1))`,
 /// the randomizer's revealed functionals at `q` queries and `|O| = 2`
-/// offsets (112), and at most `N/4` and `2N/3` for every component, the
+/// offsets (118), and at most `N/4` and `2N/3` for every component, the
 /// smallest `h8`'s `N = 2^11`.
 #[test]
 fn the_masked_wraps_masking_meets_its_bounds() {
@@ -269,7 +297,7 @@ fn the_masked_wraps_masking_meets_its_bounds() {
     let h = 1usize << masking.log_mask_rows;
     let offsets = 2;
     let revealed = 2 * (4 * offsets + MASKED_WRAP.params.n_queries * (offsets + 1));
-    assert_eq!(revealed, 112);
+    assert_eq!(revealed, 118);
     assert!(h >= revealed);
     let smallest = 1usize << 11;
     assert!(4 * h <= smallest && 3 * h <= 2 * smallest);

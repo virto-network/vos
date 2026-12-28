@@ -89,7 +89,7 @@ fn paths(target: &str, bytes: &[u8]) -> Vec<String> {
             })
             .collect(),
         "masked_bytes" => {
-            let golden = masked().next().expect("a golden of format 39");
+            let golden = masked().next().expect("a golden of format 49");
             let mut prefixed = golden.proof[..golden::MASKED_HEADER].to_vec();
             prefixed.extend_from_slice(bytes);
             [("after the header", &prefixed[..]), ("whole", bytes)]

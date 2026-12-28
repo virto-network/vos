@@ -1,7 +1,7 @@
 //! The `balance` test chip's read at a window's cut: whether an account
 //! held at least a threshold, the account public only as a salted
 //! commitment. Run live at the cut on the agent's reference model,
-//! re-traced, proved whole, wrapped masked under 39, and judged at the
+//! re-traced, proved whole, wrapped masked under 49, and judged at the
 //! model venue against the space's anchor.
 
 use crate::common;

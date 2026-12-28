@@ -7,8 +7,8 @@ use vos_pvm_prover::format::SEGMENT;
 
 /// The circuits' constants every statement's proof rests on, as the
 /// repository pins them (`vos_pvm_recursion::constants::H_FOLD` and the wrap
-/// verifier's `PREPROCESSED_ROOT_39`), computed here: by name, `H_FOLD` as
-/// its eight M31 words and `PREPROCESSED_ROOT_39` as its 32 bytes.
+/// verifier's `PREPROCESSED_ROOT_49`), computed here: by name, `H_FOLD` as
+/// its eight M31 words and `PREPROCESSED_ROOT_49` as its 32 bytes.
 pub fn circuits() -> Vec<(&'static str, Vec<u32>)> {
     let wrap = vos_pvm_recursion::wrap::WrapCircuit::get();
     let bytes = |root: [u8; 32]| root.iter().map(|&byte| u32::from(byte)).collect();
@@ -22,7 +22,7 @@ pub fn circuits() -> Vec<(&'static str, Vec<u32>)> {
                 .collect(),
         ),
         (
-            "PREPROCESSED_ROOT_39",
+            "PREPROCESSED_ROOT_49",
             bytes(wrap.masked_preprocessed_root().0),
         ),
     ]

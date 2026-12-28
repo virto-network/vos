@@ -9,7 +9,7 @@
 //! public use and each public word's add to zero: that is what binds the
 //! words to the circuit's wires (`vos_pvm_recursion_air::gate`).
 //!
-//! **One format** (`vos_pvm_recursion_air::format`): **39** ([`masked_wrap`]), the
+//! **One format** (`vos_pvm_recursion_air::format`): **49** ([`masked_wrap`]), the
 //! masked wrap, verified by the masked verifier ([`masking`]). Its bytes are a fixed layout ([`masked_wrap::decode`]): one
 //! encoding a proof.
 //!
@@ -70,7 +70,7 @@ use stwo::core::verifier::VerificationError;
 use vos_pvm_recursion_air::LogSizes;
 use vos_pvm_recursion_air::gate::Layout;
 
-pub use constants::{LOG_SIZES, MAX_PROOF_BYTES, PREPROCESSED_ROOT_39, TREE_WIDTHS};
+pub use constants::{LOG_SIZES, MAX_PROOF_BYTES, PREPROCESSED_ROOT_49, TREE_WIDTHS};
 pub use vos_pvm_recursion_air;
 
 /// The wrap's public words: the program id's 8, then the io-hash's 16 limbs.
@@ -380,6 +380,6 @@ mod tests {
             decode(masked_wrap::FORMAT, &[masked_wrap::FORMAT], &[]),
             Err(Error::Decode)
         ));
-        assert_eq!(LINKED, [39]);
+        assert_eq!(LINKED, [49]);
     }
 }

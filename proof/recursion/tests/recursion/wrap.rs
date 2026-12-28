@@ -146,7 +146,7 @@ fn wrapped(root: &Node, program: &IdPreimage, name: &str) -> Wrapped {
     })
     .expect("proves");
     assert_eq!(words, statement.words());
-    let bytes = wrap::proof_bytes(&proof).expect("format 39's bytes");
+    let bytes = wrap::proof_bytes(&proof).expect("format 49's bytes");
     eprintln!(
         "{name}: the wrap proved in {:.2}s, {} bytes",
         started.elapsed().as_secs_f64(),

@@ -26,7 +26,7 @@ test = false
 bench = false
 
 [dependencies]
-# The statement, its venue checks and the wrap verifier (format 39); the
+# The statement, its venue checks and the wrap verifier (format 49); the
 # space's types, re-exported.
 vos-statement = { workspace = true }
 # The anchors', registrations' and controls' signatures, verified at

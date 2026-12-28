@@ -223,18 +223,21 @@ and the fold converges at once (§3.4).
 
 ### 3.5 The final wrap
 
-- **A 1-to-1 node over the root,** format 39: blowup 32, 16 queries, PoW
+- **A 1-to-1 node over the root,** format 49: blowup 32, 17 queries, PoW
   26, interaction PoW 8, fold step 3, a 2^6 last layer, **affine DEEP
   batching**, masked under variant (c) (§5); its tallest component 2^15
-  rows; 106 / 65 bits (65.79) [model].
-  - *Why 16 queries:* a statement is no stronger than its weakest inner
+  rows; 111 / 68 bits (68.20) [model].
+  - *Why 17 queries:* a statement is no stronger than its weakest inner
     proof (62.81 bits, §4), so the wrap's floor is the weakest inner
-    format's, 104 / 63, and 16 is the least that clears it (15 count 101 /
-    63). Blowup 64 at 13 queries counts 104 / 64 at twice the memory.
+    format's, 104 / 63, and 16 is the least that clears it (106 / 65; 15
+    count 101 / 63). 16 are 2.6% past what the conjectured floor needs, 17
+    are 9.0% past it, within the other formats' room, 5.3% to 11.9% (§4).
+    From 19 a column would reveal 65 rows or more and take `h = 256`, not
+    128. Blowup 64 at 13 queries counts 104 / 64 at twice the memory.
   - *Why affine batching:* Stwo batches sampled values by powers of one
     coefficient, a term growing with the values' count and the blowup;
-    that caps the masked wrap at 76.97 proven bits at blowup 32 (65.33 at
-    16 queries). The fork builds affine batching opt-in per format
+    that caps the masked wrap at 76.97 proven bits at blowup 32 (67.49 at
+    17 queries). The fork builds affine batching opt-in per format
     (`PcsConfig::deep_batching`, `DIVERGENCE-012`); a verifier takes it
     from the format, never the proof. The security tool counts it as
     `ε_lin(k)` (BCIKS20 Theorem 1.6), and the first FRI round folded by
@@ -298,10 +301,10 @@ pub struct Statement {
   be dropped once its newest root is past `MaxRootAge`
   (`vos_statement::seen_expiry`), since a replay then fails `0x5`.
 - **The venue's check** (`vos_statement::judge`), in order: the format
-  (accepted and linked: 39); the program against the venue's pins; the
+  (accepted and linked: 49); the program against the venue's pins; the
   space and its roots; every root anchored (`vos_anchor::venue::anchored`:
   the space active, the root held at its window, within `MaxRootAge`); the
-  io-hash recomputed and the id; a repeat; the final proof (at most 140
+  io-hash recomputed and the id; a repeat; the final proof (at most 146
   KiB) against the pinned program id and the recomputed io-hash. **The
   program id is the venue's argument, never the caller's:** verifying
   against the statement's or the proof's id would accept any kernel's
@@ -331,7 +334,7 @@ decades.** *Conjectured* bits are PoW + queries × log₂ blowup, the
 ethSTARK up-to-capacity conjecture, refuted as stated in 2025
 (Diamond–Gruen; Crites–Stewart); its salvaged fixed-rate form costs 3–15%
 more queries. A format's queries are past what its conjectured floor
-needs by 5.3% (41), 10.0% (32), 11.9% (47) and 2.6% (39, 8.1% over 100
+needs by 5.3% (41), 10.0% (32), 11.9% (47) and 9.0% (49, 14.9% over 100
 bits): a cost above that leaves its count under the floor.
 *Proven* bits are the Johnson-bound count with the DEEP, ALI and logup
 terms, the least term taken (soundcalc's rule), for one proof at its
@@ -346,7 +349,7 @@ heuristic), so post-quantum readiness rests on the conjectured count.
 | segments (41) | ≥ 100 / ≥ 60 | blowup 4, 40 queries, PoW 24, interaction PoW 8; fold step 1, last layer 2^0 | 104 / 62 (62.81) |
 | leaves and folds (32) | ≥ 100 / ≥ 60 | blowup 4, 44 queries, PoW 20, interaction PoW 8; fold step 1, last layer 2^0 | 108 / 63 |
 | device proofs (47; at ingress, never folded) | ≥ 100 / ≥ 60, 2 bits of margin, on the masked shape | blowup 4, 47 queries, PoW 16, interaction PoW 8; variant (c), `h = 256`, affine batching | 110 / 62 (62.81) |
-| the final wrap, masked (39) | ≥ 104 / ≥ 63, the weakest inner format's | blowup 32, 16 queries, PoW 26, interaction PoW 8; fold step 3, last layer 2^6; affine batching; variant (c) | 106 / 65 (65.79) |
+| the final wrap, masked (49) | ≥ 104 / ≥ 63, the weakest inner format's | blowup 32, 17 queries, PoW 26, interaction PoW 8; fold step 3, last layer 2^6; affine batching; variant (c) | 111 / 68 (68.20) |
 
 - **A statement is no stronger than its weakest inner proof:** forging a
   fold's input forges the final proof, so a statement's ceiling is 62.81
@@ -391,7 +394,7 @@ heuristic), so post-quantum readiness rests on the conjectured count.
 
 ## 5. Masking
 
-**Where:** the final wrap (39) and device proofs (47); generic over the
+**Where:** the final wrap (49) and device proofs (47); generic over the
 component set and the channel. Each device AIR unit's blinding fraction
 joins its last batch of fractions (`vos_pvm_prover::masked`), so masking
 adds no column and no degree; DeviceIoUnit's public claimed sum stays
@@ -951,15 +954,15 @@ fold step, log last layer, interaction PoW:
 |---|---|---|---|---|---|---|
 | 41 | segments | Poseidon2-M31 | 2, 40, 24, 1, 0, 8 | 100 / 60 | 104 / 62 | admitted |
 | 32 | leaf and fold | Poseidon2-M31 | 2, 44, 20, 1, 0, 8 | 100 / 60 | 108 / 63 | internal (`Status::Internal`): proved and verified inside the recursion, refused where a proof names it |
-| 39 | the final wrap, masked (c) | Blake2b-256 | 5, 16, 26, 3, 6, 8, affine batching | 104 / 63 | 106 / 65 | admitted: the final format |
+| 49 | the final wrap, masked (c) | Blake2b-256 | 5, 17, 26, 3, 6, 8, affine batching | 104 / 63 | 111 / 68 | admitted: the final format |
 | 47 | device proofs, masked (c), `h = 256` | Blake2s-M31 | 2, 47, 16, 1, 0, 8, affine batching | 100 / 60 | 110 / 62 | admitted: the device format |
 
 A number names one AIR and one set of parameters and is never reused:
-every number not in the table is refused, 28, 44 and 46 as retired
-(`RETIRED`; 46's byte ledger did not keep a byte one group, so its memory
-argument was unsound). The tests use 38 as a number no format holds and
+every number not in the table is refused, 28, 39, 44 and 46 as retired
+(`RETIRED`; 39 is the final wrap at 16 queries, 106 / 65; 46's byte ledger
+did not keep a byte one group, so its memory argument was unsound). The tests use 38 as a number no format holds and
 48 as a second, unregistered device format. 41 and 47 name the segment
-AIR; 32 and 39 prove the recursion AIR. A segment verifier takes only a
+AIR; 32 and 49 prove the recursion AIR. A segment verifier takes only a
 segment format.
 
 **A.5 What may leave the prover role:** the `Statement` and the final
@@ -996,11 +999,11 @@ message, and a failed proof's error names what failed, no value.
 **A.6 The golden fixtures** (`proof/fixtures`), made by
 `proof/prover/tests/kernel/fixtures.rs` at each format bump: a small
 kernel states a fixed statement `S` (two roots of its space, a nonce, an
-output) in three segments, folded and wrapped under format 39, masked from
+output) in three segments, folded and wrapped under format 49, masked from
 the seeded seam (`MaskRng::Seeded`) so the bytes are reproducible in every
 build: `wrap.proof` is 105,028 bytes. Two roots that are not a whole run
 are wrapped as a cheating prover would (`wrap-prefix.proof`,
-`wrap-midway.proof`). The venue accepts {39}, anchors `S`'s roots and
+`wrap-midway.proof`). The venue accepts {49}, anchors `S`'s roots and
 judges at window 42's boundary; the cases (`statements.cases`), each a
 venue's state, a statement and a proof or a patch, are judged alike
 natively, in Wasm (`just judge-wasm`) and on the JAM-only host
@@ -1022,7 +1025,7 @@ A refused proof's class is the first check it fails. Other words fail at
 the interaction PoW (`0x108`, mixed before it, probability 255/256) or
 else at the logup sums (`0x109`), where a wrap over a refused root also
 fails. A refusal before the proof costs no proof lookup (under 0.1M gas),
-and a proof over 140 KiB is refused before its lookup. The statements
+and a proof over 146 KiB is refused before its lookup. The statements
 service's program is about 392 KB, within JAM's 4,000,000-byte code bound.
 
 **A.7 Budgets per node**, projected, beside what is measured. The tests
@@ -1036,7 +1039,7 @@ resident, its JAM verify at most 125M gas, a fixture's judgement at most
 | segment (the window kernel's) | ≤ 24 GiB | ≤ 8 s |
 | leaf | ≤ 4 GiB | ≤ the segment's proving |
 | fold | ≤ 4 GiB; 942 MiB of heap [measured] | ≤ the leaf's; 1.5 s [measured] |
-| wrap (39) | ≤ 8 GiB; a 3,627 MiB heap [measured at 24 queries] | ≤ 15 s; 7.1–8.4 s [measured at 24 queries] |
+| wrap (49) | ≤ 8 GiB; a 3,627 MiB heap [measured at 24 queries] | ≤ 15 s; 7.1–8.4 s [measured at 24 queries] |
 
 A window of 16 segments proves end to end on one prover in about 2.6
 minutes (16 × 5.7 s + 16 × 1.9 s + 15 × 1.75 s + 7.1 s ≈ 155 s) [derived].

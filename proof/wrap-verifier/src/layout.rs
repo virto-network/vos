@@ -497,13 +497,13 @@ mod tests {
             + counted(LAST_LAYER, 16)
     };
 
-    /// `MAX_PROOF_BYTES` bounds the longest proof the layout reads, with
-    /// less than 4 KiB to spare: a weight charged by it pays for no bytes a
-    /// decode cannot accept.
+    /// `MAX_PROOF_BYTES` is the least whole number of KiB that holds the
+    /// longest proof the layout reads: a weight charged by it pays for under
+    /// 1 KiB a decode cannot accept.
     #[test]
     fn the_length_cap_is_the_layouts() {
-        assert_eq!(LONGEST, 140_356);
-        const { assert!(LONGEST <= MAX_PROOF_BYTES && MAX_PROOF_BYTES < LONGEST + 4096) };
+        assert_eq!(LONGEST, 148_524);
+        assert_eq!(MAX_PROOF_BYTES, LONGEST.next_multiple_of(1 << 10));
     }
 
     fn encode_ok(proof: &WrapProof) -> Vec<u8> {

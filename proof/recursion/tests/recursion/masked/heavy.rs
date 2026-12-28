@@ -33,7 +33,7 @@ fn n() -> usize {
 const GATE_SEEDS: usize = 12;
 
 /// A wrap witness's N masked proofs: their fields and the first two
-/// proofs'; and its wrap proved unmasked under 39's parameters (the
+/// proofs'; and its wrap proved unmasked under 49's parameters (the
 /// control, no format's), its fields N times.
 struct Proofs {
     fields: Fields,
@@ -94,7 +94,7 @@ fn gate_proofs() -> &'static (Vec<Vec<u8>>, [u32; PUBLIC_WORDS]) {
             .map(|seed| {
                 let (proof, _) =
                     wrap::prove_masked(&finalized, MaskRng::Seeded(seed)).expect("proves");
-                wrap::proof_bytes(&proof).expect("format 39's bytes")
+                wrap::proof_bytes(&proof).expect("format 49's bytes")
             })
             .collect();
         (bytes, wrap::public_words(&finalized))

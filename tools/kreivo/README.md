@@ -430,7 +430,7 @@ lie past it.
   clock, one authority paired with its anchor key); other spaces register
   by call. The venue id is the fixtures'.
 - **`mutations.json`:** 120 proof mutants, 284 statement mutants and 12
-  tamperings of format 39's masked fields, each a patch of the valid
+  tamperings of format 49's masked fields, each a patch of the valid
   fixture and the code its judgement reaches, for the pallet's
   `#[benchmark(extra)]` sweep inside the runtime: every one refused, none
   trapping.
@@ -442,7 +442,7 @@ lie past it.
 | G3 | anchor at w then w + 2, by an authority and by any signed account; `Last` follows |
 | G4 | anchor refusals: before the first window, older than `MaxRootAge` (exactly that age taken), the same root again, the open and a later window then taken at `B_w`, `w ≤ Last`, a second root past `MaxRootAge` (no evidence), bad signature, kind 1, unlisted key, unknown space, before the origin |
 | G5 | an equivocation ends a space: both signers in `Equivocated`, `SpaceEnded`, `Ended`, the deposit released; its anchors and roots refused afterwards; registration replayed `SpaceExists`; `dispatch_as_sovereign` still works |
-| G6 | the masked format-39 fixture accepted, `Seen` at its newest root's `B_w + MaxRootAge`, the deposit held then released |
+| G6 | the masked format-49 fixture accepted, `Seen` at its newest root's `B_w + MaxRootAge`, the deposit held then released |
 | G7 | one mutant per refusal class 1–5 and `0x1xx`, each forfeiting; the fixture against format and program activation windows (retired, not yet active, then accepted) |
 | G8 | the same statement twice: accepted, then 6 with the deposit released |
 | G9 | a statement of no root refused 4; past `MaxRootAge` refused 5 before and after `on_idle` prunes its `Seen` |

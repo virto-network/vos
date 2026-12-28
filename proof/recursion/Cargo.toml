@@ -8,7 +8,7 @@ description = "The recursion AIR's prover: circuits built by a Context, their wi
 [dependencies]
 vos-pvm-recursion-air = { workspace = true }
 # The wrap's proof, its public words and its layout, which the prover
-# produces and the wrap verifier reads; format 39's fixed layout.
+# produces and the wrap verifier reads; format 49's fixed layout.
 vos-pvm-wrap-verifier = { workspace = true }
 # A watched tree's proofs' encoding (`watch`).
 postcard = { version = "1", features = ["alloc"], optional = true }

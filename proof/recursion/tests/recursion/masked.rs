@@ -3,7 +3,7 @@
 //! fixed layout, and verified by `vos-pvm-wrap-verifier`'s masked
 //! verifier.
 //!
-//! - **The verifier's constants are the registry's** entry for 39: its
+//! - **The verifier's constants are the registry's** entry for 49: its
 //!   number, configuration, masking, log sizes, trees' widths and DEEP
 //!   values; its preprocessed root; its bytes; FRI's rounds as the security
 //!   count takes them and as `FriVerifier::commit` derives them.
@@ -53,7 +53,7 @@ use vos_pvm_recursion_air::wrap::WrapComponents;
 use vos_pvm_wrap_verifier::masked_wrap::{self, FRI_ROUNDS, MASKED_WRAP, verify_with};
 use vos_pvm_wrap_verifier::masking::{MaskedFormat, fri_rounds, shape_of, verifier_format};
 use vos_pvm_wrap_verifier::{
-    Error, MAX_PROOF_BYTES, PREPROCESSED_ROOT_39, PUBLIC_WORDS, PublicWords, WrapProof,
+    Error, MAX_PROOF_BYTES, PREPROCESSED_ROOT_49, PUBLIC_WORDS, PublicWords, WrapProof,
 };
 
 /// The one-segment run's root wrapped under `format::MASKED_WRAP`
@@ -71,9 +71,9 @@ fn masked_wrap() -> &'static Masked {
         let one = one_segment();
         let proof = one.wrapped.proof.clone();
         let words = one.wrapped.words;
-        let bytes = wrap::proof_bytes(&proof).expect("format 39's bytes");
+        let bytes = wrap::proof_bytes(&proof).expect("format 49's bytes");
         eprintln!("one segment: the masked wrap, {} bytes", bytes.len());
-        write("one-segment-39", masked_wrap::FORMAT, &bytes, &words);
+        write("one-segment-49", masked_wrap::FORMAT, &bytes, &words);
         Masked {
             proof,
             bytes,
@@ -111,7 +111,7 @@ fn a_masking_without_salts_pins_no_format() {
     );
 }
 
-/// The verifier's constants are the registry's entry for 39, field for
+/// The verifier's constants are the registry's entry for 49, field for
 /// field: the format as the verifier pins it from the built wrap set, its
 /// status, its bytes and its circuit's root; FRI's rounds the security
 /// count's and the ones `FriVerifier::commit` derives, which refuses a
@@ -127,10 +127,10 @@ fn the_masked_wrap_verifies_under_the_registrys_entry() {
     );
     assert_eq!(entry.status, Status::Admitted);
     assert_eq!(entry.bytes, ProofBytes::FixedLayout);
-    assert_eq!(MAX_PROOF_BYTES, 140 << 10);
+    assert_eq!(MAX_PROOF_BYTES, 146 << 10);
     assert_eq!(
         WrapCircuit::get().masked_preprocessed_root(),
-        Blake2bHash(PREPROCESSED_ROOT_39)
+        Blake2bHash(PREPROCESSED_ROOT_49)
     );
     assert_eq!(
         vos_pvm_prover::security::fri_rounds(
@@ -153,7 +153,7 @@ fn the_masked_wrap_verifies_under_the_registrys_entry() {
     let proof = &masked.proof;
     assert_eq!(
         proof.stark_proof.commitments[0],
-        Blake2bHash(PREPROCESSED_ROOT_39)
+        Blake2bHash(PREPROCESSED_ROOT_49)
     );
     assert_eq!(Some(&masked.bytes), masked_wrap::encode(proof).as_ref());
     assert!(masked.bytes.len() < MAX_PROOF_BYTES);
@@ -165,11 +165,11 @@ fn the_masked_wrap_verifies_under_the_registrys_entry() {
         statement
     );
     assert_eq!(
-        vos_pvm_wrap_verifier::verify(39, &[39], &masked.bytes, &masked.words).expect("verifies"),
+        vos_pvm_wrap_verifier::verify(49, &[49], &masked.bytes, &masked.words).expect("verifies"),
         statement
     );
     assert!(matches!(
-        vos_pvm_wrap_verifier::verify(39, &[40], &masked.bytes, &masked.words),
+        vos_pvm_wrap_verifier::verify(49, &[40], &masked.bytes, &masked.words),
         Err(Error::Format)
     ));
 
@@ -371,7 +371,7 @@ fn another_salt_count_or_r_width_is_refused() {
         };
         for format in [pinned, laid_out] {
             let error = refusal(|| {
-                verify_with(&format, &PREPROCESSED_ROOT_39, masked.proof.clone(), &words)
+                verify_with(&format, &PREPROCESSED_ROOT_49, masked.proof.clone(), &words)
             })
             .unwrap();
             eprintln!(
@@ -457,7 +457,7 @@ fn the_masked_wrap_verifies_on_the_jam_only_host() {
     let [start, lookup, decode, end] = report.gas;
     let (decode, verify) = (lookup - decode, decode - end);
     eprintln!(
-        "format 39 on the JAM-only host: {gas} gas ({:.1}M): lookup {}, decode {decode}, verify \
+        "format 49 on the JAM-only host: {gas} gas ({:.1}M): lookup {}, decode {decode}, verify \
          {verify}; {} bytes, program {} bytes (ELF {elf_len}); heap peak {} KiB, high water {} \
          KiB, {} allocations",
         gas as f64 / 1e6,

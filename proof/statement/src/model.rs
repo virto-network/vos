@@ -273,7 +273,7 @@ mod tests {
         let mut changed = input();
         change(&mut changed);
         let mut bytes = changed.encode();
-        bytes.extend_from_slice(&[39, 1, 2]);
+        bytes.extend_from_slice(&[49, 1, 2]);
         judge_bytes(&bytes).unwrap_err().code()
     }
 
@@ -372,7 +372,7 @@ mod tests {
         rooted.policy.record(&rooted.statement);
         let code = |input: &Input| {
             let mut bytes = input.encode();
-            bytes.extend_from_slice(&[39]);
+            bytes.extend_from_slice(&[49]);
             judge_bytes(&bytes).unwrap_err().code()
         };
         assert_eq!(code(&rooted), 6);

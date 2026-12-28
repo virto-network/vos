@@ -23,7 +23,7 @@ floor. Every leaf and fold proves at **the padded shape**, `p2` 2^16,
 `qm31` 2^17, `h8` 2^16 (`format::LEAF_FOLD_LOG_SIZES`, format 32; 33.2M
 cells). A leaf verifying the window kernel's segment proves in 1.5 s
 [measured]; a fold of two such nodes uses under half of every component, so
-the fold is its own fixed point; the masked final wrap (format 39) is
+the fold is its own fixed point; the masked final wrap (format 49) is
 2^14 / 2^15 / 2^11 rows, and `wrap.proof` is 105,028 bytes.
 
 ## 1. The components
@@ -353,10 +353,10 @@ word a wire, then zero, one and `u`.
 | | value |
 |---|---|
 | rows p2 / qm31 / h8 | **16,083 / 21,492 / 2,024** → 2^14 / 2^15 / 2^11, `p2` 98.2% full [measured] |
-| parameters (format 39) | blowup 32, 16 queries, PoW 26, interaction PoW 8, fold step 3, last layer 2^6, Blake2b-256, affine DEEP batching: 106 / 65 bits, floor 104 / 63 (the weakest inner format's) |
+| parameters (format 49) | blowup 32, 17 queries, PoW 26, interaction PoW 8, fold step 3, last layer 2^6, Blake2b-256, affine DEEP batching: 111 / 68 bits, floor 104 / 63 (the weakest inner format's) |
 | masking | variant (c) (`proving.md` §5): main and interaction columns committed as `f + v_H·r`, 8 salt columns a tree, claimed sums blinded on a relation of their own, an 8-column FRI mask `R` |
 | size, gas | `wrap.proof` is 105,028 bytes; the `valid` fixture's verify 61.0M gas on the JAM-only host, a statement judged 62.7M (`proof/counts.txt`) |
-| memory | a 3.6 GiB heap (format 39 at 24 queries) [measured] |
+| memory | a 3.6 GiB heap (the wrap at 24 queries) [measured] |
 
 **Why only the wrap is masked:** leaves and folds never leave the prover, so
 their shape and every program id are untouched by masking.
@@ -369,8 +369,8 @@ holds `vos-pvm-recursion-air` (shared with the prover, no prover
 dependency), the wrap's constants (`LOG_SIZES`, the preprocessed root, tree
 widths 57 / 381 / 48 / 20, FRI rounds [3, 3, 3, 2]), Stwo's core verifier
 at the pin and Blake2b-256 in software. `verify(proof, words)` dispatches on
-the statement's format, never the proof's bytes; decodes format 39's fixed
-layout (at most 140 KiB); checks the configuration, log sizes, **the
+the statement's format, never the proof's bytes; decodes format 49's fixed
+layout (at most 146 KiB); checks the configuration, log sizes, **the
 proof's shape before any Stwo call** (`check_shape`, `samples_fit`: Stwo
 panics on a shape other than the AIR's), the preprocessed root, header and
 interaction PoW, then the logup sums with the 24 words' and `u`'s terms;

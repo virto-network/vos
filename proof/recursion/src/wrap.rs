@@ -160,7 +160,7 @@ impl WrapCircuit {
     }
 
     /// Its preprocessed tree's root as `format::MASKED_WRAP` commits it,
-    /// masked: what `vos-pvm-wrap-verifier` pins as `PREPROCESSED_ROOT_39`.
+    /// masked: what `vos-pvm-wrap-verifier` pins as `PREPROCESSED_ROOT_49`.
     pub fn masked_preprocessed_root(&self) -> Blake2bHash {
         crate::prove::masked_preprocessed_root_on::<Blake2bMerkleChannel>(
             &MASKED_WRAP,

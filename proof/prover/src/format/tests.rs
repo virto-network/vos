@@ -135,7 +135,7 @@ fn the_bit_counts_are_pinned_per_format() {
         .collect();
     assert_eq!(
         pinned,
-        [(32, 108, 63), (39, 106, 65), (41, 104, 62), (47, 110, 62),]
+        [(32, 108, 63), (41, 104, 62), (47, 110, 62), (49, 111, 68)]
     );
     assert!(
         REGISTRY
@@ -195,7 +195,7 @@ fn the_verifier_takes_the_batching_from_the_format() {
     }
 }
 
-/// Every number names one entry; only 39, 41 and 47 are admitted, and a
+/// Every number names one entry; only 41, 47 and 49 are admitted, and a
 /// segment verifier takes 41 alone; every other number is refused, as
 /// retired when an earlier format took it, else as unregistered.
 #[test]
@@ -204,7 +204,7 @@ fn the_registry_numbers_round_trip() {
         assert_eq!(lookup(format.number), Some(&format));
         assert_eq!(
             admitted(format.number).is_ok(),
-            [SEGMENT.number, MASKED_WRAP.number, DEVICE_PROOF.number,].contains(&format.number)
+            [SEGMENT.number, DEVICE_PROOF.number, MASKED_WRAP.number].contains(&format.number)
         );
         assert_eq!(
             admitted_segment(format.number).is_ok(),

@@ -274,7 +274,7 @@ fn the_fixtures_are_judged() {
 /// leaves folded to a root and the root wrapped under `format::MASKED_WRAP`, masked
 /// from the seeded test seam (`MaskRng::Seeded`, so the bytes are the
 /// generator's every run): `wrap.proof`. Two roots that are not a whole
-/// run, wrapped under 39 as
+/// run, wrapped under 49 as
 /// a cheating prover would (the wrap circuit's checks failing, proved
 /// anyway): `wrap-prefix.proof`, the first two segments, which set the
 /// io-hash but never halt; `wrap-midway.proof`, the last two, labelled from

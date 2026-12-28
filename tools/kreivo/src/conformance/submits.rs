@@ -24,7 +24,7 @@ pub(super) fn g6(fx: &Fixtures) -> Vector {
     );
     w.finish(
         "G6",
-        "submit of the masked format-39 fixture: its two roots anchored, then Accepted { id }, \
+        "submit of the masked format-49 fixture: its two roots anchored, then Accepted { id }, \
          Seen[id] its newest root's B_w + MaxRootAge, the deposit held and released",
     )
 }
@@ -97,7 +97,7 @@ pub(super) fn g7(fx: &Fixtures) -> Vector {
          statement cut short), 2 (format 38), 3 (a program not in Programs), 4 (a space not its \
          roots'), 5 (a root not anchored), 0x1xx (the proof's byte flipped); 6 is G8's, its \
          deposit released. Then the statement itself against \
-         activation windows: 2 while Formats[39].until_ms is now (retired), and while its \
+         activation windows: 2 while Formats[49].until_ms is now (retired), and while its \
          from_ms is past now; 3 while its program's until_ms is now, and while its from_ms is \
          past now; accepted once now reaches it",
     )

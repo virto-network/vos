@@ -33,7 +33,7 @@ fuzz_target!(|data: &[u8]| {
     let golden = golden::goldens()
         .iter()
         .find(|golden| golden.format == masked_wrap::FORMAT)
-        .expect("a golden of format 39");
+        .expect("a golden of format 49");
     let mut bytes = golden.proof[..golden::MASKED_HEADER].to_vec();
     bytes.extend_from_slice(data);
     for bytes in [&bytes[..], data] {

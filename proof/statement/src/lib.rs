@@ -416,7 +416,7 @@ pub fn admit(
 /// `program` is the id the venue pinned for the kernel whose handler acts
 /// on the statement, never what the caller supplies (the crate's docs).
 ///
-/// [`admit`]'s checks, then the proof (at most 140 KiB, the format's own
+/// [`admit`]'s checks, then the proof (at most 146 KiB, the format's own
 /// decode, nothing after it), verified against the pinned program id and
 /// the recomputed io-hash.
 pub fn judge(
@@ -473,7 +473,7 @@ mod tests {
         let statement = statement();
         let bytes = statement.encode();
         assert_eq!(bytes.len(), 4 + 32 + 32 + 1 + 3 + 2 + 100 + 1 + 2 * 73);
-        assert_eq!(&bytes[..4], &39u32.to_le_bytes());
+        assert_eq!(&bytes[..4], &49u32.to_le_bytes());
         assert_eq!(&bytes[4..8], &1_000u32.to_le_bytes());
         assert_eq!(&bytes[68..72], &[3 << 2, 7, 7, 7]);
         assert_eq!(&bytes[72..74], &[0x91, 0x01]);

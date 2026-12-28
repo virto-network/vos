@@ -132,7 +132,7 @@ fn main() {
         if name.starts_with("wrap") && name.ends_with(".proof") {
             let bytes = std::fs::read(&path).expect("the wrap");
             write("final_verifier_bytes", name, &bytes);
-            if bytes.starts_with(&39u32.to_le_bytes()) {
+            if bytes.starts_with(&49u32.to_le_bytes()) {
                 write("masked_bytes", name, &bytes[MASKED_HEADER..]);
             }
             wraps += 1;

@@ -11,19 +11,19 @@
 //! | number | proofs | channel | log blowup, queries, PoW, fold step, last layer, interaction PoW | floors | at its reference shape: conjectured / proven, the least term |
 //! |---|---|---|---|---|---|
 //! | 32 | leaves and folds | Poseidon2-M31 | 2, 44, 20, 1, 0, 8 | 100 / 60 | 108 / 63 |
-//! | 39 | the final wrap, masked | Blake2b-256 | 5, 16, 26, 3, 6, 8, affine DEEP batching | 104 / 63 | 106 / 65 |
 //! | 41 | segments | Poseidon2-M31 | 2, 40, 24, 1, 0, 8 | 100 / 60 | 104 / 62 |
 //! | 47 | device proofs, masked, the per-program CPU and the word ledger | Blake2s-M31 | 2, 47, 16, 1, 0, 8, affine DEEP batching | 100 / 60 | 110 / 62 |
+//! | 49 | the final wrap, masked | Blake2b-256 | 5, 17, 26, 3, 6, 8, affine DEEP batching | 104 / 63 | 111 / 68 |
 //!
 //! - **The segment AIR** is the one every segment, leaf and device format
 //!   names: 41 and 47 name its current form, one unit set the node's
 //!   segments and the device shape share (the CPU acknowledging the
 //!   Poseidon2 call, the Poseidon2 unit, the logical right shifts through
 //!   the multiplication, no column a constraint pins to zero), and 32's
-//!   leaves verify it. 32 and 39 prove the recursion AIR
+//!   leaves verify it. 32 and 49 prove the recursion AIR
 //!   (`vos-pvm-recursion-air`). A number not in [`REGISTRY`] is refused as
-//!   unregistered, and 28, 44 and 46 as retired ([`RETIRED`]), never
-//!   reused; 48 is the tests' second
+//!   unregistered, and 28, 39, 44 and 46 as retired ([`RETIRED`]), never
+//!   reused: 39 is the wrap at 16 queries. 48 is the tests' second
 //!   device format (`vos-pvm-device`'s `TEST_FORMAT`), never
 //!   registered.
 //! - **Every format** takes exactly its parameters, mixes the boundary
@@ -37,7 +37,7 @@
 //!   argument is unsound. 32 is internal
 //!   ([`Status::Internal`]), registered and refused: `vos-pvm-recursion` proves
 //!   and verifies its proofs natively, pinning each circuit by its hash, and no verifier
-//!   outside the recursion reads a leaf or a fold. 39 is admitted: the
+//!   outside the recursion reads a leaf or a fold. 49 is admitted: the
 //!   masked wrap, `vos-pvm-recursion`'s masked prover on the fork's Blake2b-256
 //!   channel and `vos-pvm-wrap-verifier`'s masked verifier, fold step 3
 //!   reviewed in the fork, its bytes a fixed layout
@@ -63,20 +63,22 @@
 //!   most 149 rows at 47 queries, so `h = 256` holds the masking's
 //!   condition without its factor two, every unit's floor at 2^10 rows.
 //!   The candidates measured are in `proving.md` §4.
-//! - **The wrap** (39) is the recursion AIR under masking variant (c)
+//! - **The wrap** (49) is the recursion AIR under masking variant (c)
 //!   (`proving.md` §5; [`crate::security`] counts it): every main and
 //!   interaction column masked to twice its rows' degree, the preprocessed
 //!   ones left as they are, the composition committed whole at four times the
 //!   tallest component's rows and sampled at `π(z)`, R2's blinding, a FRI mask
-//!   of eight columns and salted trees. Its FRI runs at blowup 32 with 16
-//!   queries: 106 / 65 (65.79), the query term binding. Its floor, 104 /
+//!   of eight columns and salted trees. Its FRI runs at blowup 32 with 17
+//!   queries: 111 / 68 (68.20), the query term binding. Its floor, 104 /
 //!   63, is the weakest inner format's (41) on either count: forging a
 //!   fold's input forges the final proof, so a statement is no stronger
-//!   than its inner formats (62.81) whatever the wrap's count, and 16
-//!   queries is the least that clears it (15 count 101 / 63). Blowup 64 at 13 queries
-//!   counts 104 / 64 at twice the prover's memory. It batches DEEP with an
+//!   than its inner formats (62.81) whatever the wrap's count. 16 queries
+//!   is the least that clears it (106 / 65; 15 count 101 / 63), 2.6% past
+//!   what its conjectured floor needs; 17 are 9.0% past it, and every other
+//!   format is by 5.3% or more. Blowup 64 at 13 queries counts 104 / 64 at
+//!   twice the prover's memory. It batches DEEP with an
 //!   independent coefficient a sampled value ([`DeepBatching::Affine`]), as
-//!   the device format does: batched by powers it would count 65.33, and
+//!   the device format does: batched by powers it would count 67.49, and
 //!   Stwo's powers of one coefficient cap a count at 76.97 at blowup 32,
 //!   however many queries are taken. The fork batches affinely when a
 //!   configuration asks ([`FormatParams::batching`]).
@@ -93,7 +95,7 @@
 //!   one proof, not a statement (`SECURITY.md`'s format table, rendered
 //!   from these, gives the summed terms beside it). The segment's and the recursion's verifiers count again at the
 //!   proof's own shape and refuse a proof below either floor; the masked
-//!   formats' (39, 47) do not: their shapes are pinned at or under the
+//!   formats' (49, 47) do not: their shapes are pinned at or under the
 //!   reference shape (a fixed layout, a device program's log sizes at most
 //!   `DEVICE_MAX_LOG_SIZE`), and every term of
 //!   the count is monotone in the shape, so the reference's count bounds
@@ -138,14 +140,6 @@ pub const COUNTS: [Count; 4] = [
         },
     },
     Count {
-        number: MASKED_WRAP.number,
-        reference: MASKED_WRAP_REFERENCE,
-        bits: SecurityBits {
-            conjectured: 106,
-            proven: 65,
-        },
-    },
-    Count {
         number: SEGMENT.number,
         reference: SEGMENT_REFERENCE,
         bits: SecurityBits {
@@ -159,6 +153,14 @@ pub const COUNTS: [Count; 4] = [
         bits: SecurityBits {
             conjectured: 110,
             proven: 62,
+        },
+    },
+    Count {
+        number: MASKED_WRAP.number,
+        reference: MASKED_WRAP_REFERENCE,
+        bits: SecurityBits {
+            conjectured: 111,
+            proven: 68,
         },
     },
 ];

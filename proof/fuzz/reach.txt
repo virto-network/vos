@@ -49,52 +49,52 @@ device_verify_mutate	bytes: Program
 device_verify_mutate	bytes: Shape
 device_verify_mutate	bytes: Stark
 device_verify_mutate	bytes: accepted
-final_verifier_bytes	39: Circuit
-final_verifier_bytes	39: Decode
-final_verifier_bytes	39: Format
-final_verifier_bytes	39: InteractionPow
-final_verifier_bytes	39: Length
-final_verifier_bytes	39: Logup
-final_verifier_bytes	39: Noncanonical
-final_verifier_bytes	39: Shape("FRI's inner layers")
-final_verifier_bytes	39: Shape("FRI's last layer")
-final_verifier_bytes	39: Shape("a count over its bound")
-final_verifier_bytes	39: Shape("a tree's queried columns")
-final_verifier_bytes	39: Shape("a tree's sampled columns")
-final_verifier_bytes	39: Shape("four commitments")
-final_verifier_bytes	39: Shape("four decommitments")
-final_verifier_bytes	39: Shape("four trees of queried values")
-final_verifier_bytes	39: Shape("four trees of sampled values")
-final_verifier_bytes	39: Stark(Proof of work verification failed.)
-final_verifier_bytes	39: Stark(Root mismatch.)
-final_verifier_bytes	39: Stark(queries do not resolve to their commitment in inner layer 0)
-final_verifier_bytes	39: Stark(queries do not resolve to their commitment in inner layer 1)
-final_verifier_bytes	39: Stark(queries do not resolve to their commitment in inner layer 2)
-final_verifier_bytes	39: Stark(queries do not resolve to their commitment in the first layer)
-final_verifier_bytes	39: accepted
-final_verifier_mutate	39: Circuit
-final_verifier_mutate	39: Format
-final_verifier_mutate	39: InteractionPow
-final_verifier_mutate	39: Logup
-final_verifier_mutate	39: Noncanonical
-final_verifier_mutate	39: Shape("FRI's layers are not its rounds")
-final_verifier_mutate	39: Shape("a column's samples are not its sample points'")
-final_verifier_mutate	39: Shape("a tree's queried columns are not its columns")
-final_verifier_mutate	39: Shape("four trees")
-final_verifier_mutate	39: Stark(Proof of work verification failed.)
-final_verifier_mutate	39: Stark(Root mismatch.)
-final_verifier_mutate	39: Stark(The queried values do not match the committed columns or the query positions.)
-final_verifier_mutate	39: Stark(Witness is too long.)
-final_verifier_mutate	39: Stark(Witness is too short.)
-final_verifier_mutate	39: Stark(evaluations are invalid in inner layer 0)
-final_verifier_mutate	39: Stark(evaluations are invalid in inner layer 1)
-final_verifier_mutate	39: Stark(evaluations are invalid in inner layer 2)
-final_verifier_mutate	39: Stark(evaluations are invalid in the first layer)
-final_verifier_mutate	39: Stark(queries do not resolve to their commitment in inner layer 0)
-final_verifier_mutate	39: Stark(queries do not resolve to their commitment in inner layer 1)
-final_verifier_mutate	39: Stark(queries do not resolve to their commitment in inner layer 2)
-final_verifier_mutate	39: Stark(queries do not resolve to their commitment in the first layer)
-final_verifier_mutate	39: accepted
+final_verifier_bytes	49: Circuit
+final_verifier_bytes	49: Decode
+final_verifier_bytes	49: Format
+final_verifier_bytes	49: InteractionPow
+final_verifier_bytes	49: Length
+final_verifier_bytes	49: Logup
+final_verifier_bytes	49: Noncanonical
+final_verifier_bytes	49: Shape("FRI's inner layers")
+final_verifier_bytes	49: Shape("FRI's last layer")
+final_verifier_bytes	49: Shape("a count over its bound")
+final_verifier_bytes	49: Shape("a tree's queried columns")
+final_verifier_bytes	49: Shape("a tree's sampled columns")
+final_verifier_bytes	49: Shape("four commitments")
+final_verifier_bytes	49: Shape("four decommitments")
+final_verifier_bytes	49: Shape("four trees of queried values")
+final_verifier_bytes	49: Shape("four trees of sampled values")
+final_verifier_bytes	49: Stark(Proof of work verification failed.)
+final_verifier_bytes	49: Stark(Root mismatch.)
+final_verifier_bytes	49: Stark(queries do not resolve to their commitment in inner layer 0)
+final_verifier_bytes	49: Stark(queries do not resolve to their commitment in inner layer 1)
+final_verifier_bytes	49: Stark(queries do not resolve to their commitment in inner layer 2)
+final_verifier_bytes	49: Stark(queries do not resolve to their commitment in the first layer)
+final_verifier_bytes	49: accepted
+final_verifier_mutate	49: Circuit
+final_verifier_mutate	49: Format
+final_verifier_mutate	49: InteractionPow
+final_verifier_mutate	49: Logup
+final_verifier_mutate	49: Noncanonical
+final_verifier_mutate	49: Shape("FRI's layers are not its rounds")
+final_verifier_mutate	49: Shape("a column's samples are not its sample points'")
+final_verifier_mutate	49: Shape("a tree's queried columns are not its columns")
+final_verifier_mutate	49: Shape("four trees")
+final_verifier_mutate	49: Stark(Proof of work verification failed.)
+final_verifier_mutate	49: Stark(Root mismatch.)
+final_verifier_mutate	49: Stark(The queried values do not match the committed columns or the query positions.)
+final_verifier_mutate	49: Stark(Witness is too long.)
+final_verifier_mutate	49: Stark(Witness is too short.)
+final_verifier_mutate	49: Stark(evaluations are invalid in inner layer 0)
+final_verifier_mutate	49: Stark(evaluations are invalid in inner layer 1)
+final_verifier_mutate	49: Stark(evaluations are invalid in inner layer 2)
+final_verifier_mutate	49: Stark(evaluations are invalid in the first layer)
+final_verifier_mutate	49: Stark(queries do not resolve to their commitment in inner layer 0)
+final_verifier_mutate	49: Stark(queries do not resolve to their commitment in inner layer 1)
+final_verifier_mutate	49: Stark(queries do not resolve to their commitment in inner layer 2)
+final_verifier_mutate	49: Stark(queries do not resolve to their commitment in the first layer)
+final_verifier_mutate	49: accepted
 masked_bytes	after the header: Circuit
 masked_bytes	after the header: Decode
 masked_bytes	after the header: InteractionPow

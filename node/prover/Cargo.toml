@@ -11,7 +11,7 @@ test-features = { disclosing = ["debug-internals"] }
 [features]
 # The masked prover (`masked::MaskedProver`): a kernel's run re-traced on
 # its record's witness, proved segment by segment, its leaves folded and
-# the root wrapped masked under format 39; and a kernel's program id from
+# the root wrapped masked under format 49; and a kernel's program id from
 # its ELF (`program::program_id`, `vos program-id`).
 prove = [
     "dep:vos-pvm-prover",

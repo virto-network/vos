@@ -41,7 +41,7 @@ name = "fixtures"
 required-features = ["fixtures"]
 
 [dependencies]
-# The final proofs `judge` reads: format 39.
+# The final proofs `judge` reads: format 49.
 vos-pvm-wrap-verifier = { workspace = true }
 # A space's id, its roots and their encodings, re-exported.
 vos-anchor = { workspace = true }
