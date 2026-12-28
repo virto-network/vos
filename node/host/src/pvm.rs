@@ -116,7 +116,7 @@ pub(crate) fn refine(
 /// counts it and nothing awaits it, but it takes an executor a later job may
 /// need.
 pub(crate) fn log(executors: &Executors, logged: Option<Logged>) {
-    if let Some(logged) = logged.filter(|logged| !logged.lines.lines.is_empty()) {
+    if let Some(logged) = logged.filter(|logged| !logged.lines.shares.is_empty()) {
         // The job runs whether or not its end is waited for.
         drop(executors.run(move || logged.write()));
     }
@@ -148,13 +148,23 @@ impl Logged {
                 "a chip logged"
             );
         }
-        if self.lines.left_out > 0 {
+        for share in self.lines.shares.iter().filter(|share| share.left_out > 0) {
             tracing::debug!(
                 target: CHIP,
                 agent,
                 batch,
-                lines = self.lines.left_out,
-                "chips logged more than the node keeps"
+                program = %hex::encode(share.program.0),
+                lines = share.left_out,
+                "a program logged more than the node keeps"
+            );
+        }
+        if self.lines.unshared > 0 {
+            tracing::debug!(
+                target: CHIP,
+                agent,
+                batch,
+                lines = self.lines.unshared,
+                "more programs logged than the node keeps lines of"
             );
         }
     }
@@ -168,5 +178,105 @@ impl ProgramStore for Blobs {
 
     fn pinned_by(&self, hash: &[u8; 32], agent: AgentId) -> bool {
         Blobs::pinned_by(self, hash, agent.0).expect("a pin read")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tracing_subscriber::fmt::MakeWriter;
+    use vos_agent_abi::ids::ProgramHash;
+    use vos_exec::{Line, Share};
+
+    use super::*;
+
+    /// The lines of the log that count what is left out: no line a chip
+    /// logged.
+    #[derive(Clone, Default)]
+    struct Counts(Arc<Mutex<String>>);
+
+    impl std::io::Write for Counts {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let line = std::str::from_utf8(bytes).expect("UTF-8");
+            if !line.contains("a chip logged") {
+                self.0.lock().unwrap().push_str(line);
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl MakeWriter<'_> for Counts {
+        type Writer = Counts;
+
+        fn make_writer(&self) -> Counts {
+            self.clone()
+        }
+    }
+
+    impl Counts {
+        /// What writes this thread's log here at debug level, until dropped.
+        fn capture(&self) -> tracing::subscriber::DefaultGuard {
+            let subscriber = tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::DEBUG)
+                .with_ansi(false)
+                .without_time()
+                .with_writer(self.clone())
+                .finish();
+            tracing::subscriber::set_default(subscriber)
+        }
+
+        fn take(&self) -> String {
+            std::mem::take(&mut *self.0.lock().unwrap())
+        }
+    }
+
+    /// `lines` lines of `len` bytes of each of `programs` programs.
+    fn lines(programs: u8, lines: usize, len: usize) -> Lines {
+        let program = |number| ProgramHash([number; 32]);
+        let mut said = Lines::default();
+        for number in 0..programs {
+            said.shares.push(Share {
+                program: program(number),
+                lines,
+                bytes: lines * len,
+                left_out: 0,
+            });
+            for _ in 0..lines {
+                said.lines.push(Line {
+                    program: program(number),
+                    level: 2,
+                    message: vec![b'x'; len],
+                });
+            }
+        }
+        said
+    }
+
+    /// One line names a program that lost lines, and one counts those of the
+    /// programs whose lines the node does not keep.
+    #[test]
+    fn the_lines_left_out_are_counted_in_the_log() {
+        let counts = Counts::default();
+        let _capture = counts.capture();
+        let mut lines = lines(2, 1, 4);
+        lines.shares[1].left_out = 7;
+        lines.unshared = 9;
+        let logged = Logged {
+            agent: AgentId(3),
+            batch: Some(41),
+            lines,
+        };
+        logged.write();
+        let lost = format!(
+            "DEBUG chip: a program logged more than the node keeps agent=3 batch=41 program={} \
+             lines=7\n",
+            "01".repeat(32)
+        );
+        let others = "DEBUG chip: more programs logged than the node keeps lines of agent=3 \
+                      batch=41 lines=9\n";
+        assert_eq!(counts.take(), lost + others);
     }
 }

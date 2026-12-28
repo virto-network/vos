@@ -191,11 +191,19 @@ line:
   replicas that apply a batch run no chip. A step that failed, or a batch
   that ran again, logged all the same, and so did a kernel, whose call the
   agent refuses.
-- **Bounded:** a batch or a query logs at most 256 lines and 64 KiB,
-  counted before the escapes, which lengthen them, by up to six times; one
-  more line says how many were left out. The bound is the whole batch's: a
-  chip that fills it leaves the chips after it none. Nothing bounds how
-  often a client calls: watch the log's size while it is on.
+- **Bounded, by program:** of a batch or a query the node keeps at most 256
+  lines and 64 KiB a program, whatever the others log, counted before the
+  escapes, which lengthen them, by up to six times. One more line names each
+  program that lost lines, past that or not readable, and how many:
+
+      DEBUG chip: a program logged more than the node keeps agent=3 batch=41 program=5d0c91aa…e2 lines=44
+
+  It keeps the lines of the first 16 programs to log, so 4,096 lines and
+  1 MiB in all; the lines of any after them are left out, and counted
+  together ("more programs logged than the node keeps lines of"). Instances
+  of one program share its bound, and a kernel that logs is a program.
+  Nothing bounds how often a client calls: watch the log's size while it is
+  on.
 - **Written after the run,** on the node's executors: a refine's time does
   not count it, but a log that takes lines slowly holds an executor, which
   the next batch or query may wait for. A run's lines are in order; two

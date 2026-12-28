@@ -11,7 +11,7 @@ pub mod lines;
 pub mod store;
 
 pub use fault::{Fault, decode, panic_message, stopped};
-pub use lines::{Line, Lines};
+pub use lines::{Line, Lines, Share};
 pub use vos_pvm::refine_host::{StateReader, value_window};
 
 use lines::Listener;

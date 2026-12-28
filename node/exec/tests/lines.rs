@@ -120,6 +120,12 @@ fn line(instance: InstanceId, level: u64, message: &[u8]) -> Line {
     }
 }
 
+/// How many lines `heard` leaves out.
+fn left_out(heard: &Lines) -> u64 {
+    let past: u64 = heard.shares.iter().map(|share| share.left_out).sum();
+    past + heard.unshared
+}
+
 fn outcome(step: &Step) -> &Outcome {
     match step {
         Step::Ran(run) => &run.outcome,
@@ -155,7 +161,7 @@ fn a_line_names_its_program() {
         &around,
         &[line(SECOND, 2, b"awake"), line(FIRST, 9, &[0xff, b'\n'])],
     ];
-    assert_eq!((heard.lines, heard.left_out), (expected.concat(), 0));
+    assert_eq!((left_out(&heard), heard.lines), (0, expected.concat()));
 
     let sweep = agent.node.sweep(1_000);
     let (_, heard) = agent.batch(1_000, vec![sweep]);
@@ -254,22 +260,26 @@ fn a_line_past_its_cap_is_not_heard() {
     assert_eq!(heard.lines, [line(FIRST, 2, &whole)]);
 }
 
-/// However much its chips log, a refine keeps a bounded number of lines and
-/// of bytes, and counts the rest.
+/// However much a chip logs, a refine keeps a bounded number of its lines
+/// and of their bytes, and counts the rest; what another chip logs after it
+/// is kept.
 #[test]
 fn what_a_refine_keeps_is_bounded() {
     let mut agent = Agent::new();
     let flood = |agent: &mut Agent, time, steps: usize, lines: usize, len: usize| {
-        let inputs = (0..steps)
+        let mut inputs: Vec<Input> = (0..steps)
             .map(|_| agent.request(FIRST, "say", (2u8, vec![vec![b'x'; len]; lines])))
             .collect();
-        let (ran, heard) = agent.batch(time, inputs);
-        assert_eq!(ran.len(), steps);
-        for step in &ran {
+        let measuring = (vec![(10u8, 0u32, 1u32)], 0u32, 0u32);
+        inputs.push(agent.request(COUNTER, "ops", measuring));
+        let (ran, mut heard) = agent.batch(time, inputs);
+        assert_eq!(ran.len(), steps + 1);
+        assert_eq!(heard.lines.pop(), Some(line(COUNTER, 0, b"measuring")));
+        for step in &ran[..steps] {
             assert_eq!(*outcome(step), Outcome::Done((lines as u32).encode()));
         }
         assert_eq!(
-            heard.lines.len() as u64 + heard.left_out,
+            heard.lines.len() as u64 + left_out(&heard),
             (steps * lines) as u64
         );
         heard.lines.len()
