@@ -418,8 +418,94 @@ fn agents_exchange_messages_and_acks_clear_outboxes() {
     );
 }
 
+/// A chip's lines reach the node's log at debug level, a request's and a
+/// query's alike, each naming its agent, its program and the chip's level,
+/// and each one line whatever its bytes: no newline, terminal escape, quote
+/// or direction mark of a chip's passes through. One more line says how
+/// many a batch logged past what the node keeps.
+#[test]
+fn a_chips_lines_reach_the_nodes_log() {
+    let (_alone, logs) = logging();
+    let programs = Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let node = open(dir.path(), &programs);
+    let agent = node.create_agent().unwrap();
+    let package = vos_testkit::programs::package("caller");
+    let install = node.install(agent, COUNTER, &package, vec![]);
+    installed(smol::block_on(install));
+    let program = vos_testkit::programs::derived("caller").chip;
+    let say = vos_testkit::programs::method(&program, "say");
+    let hostile = [
+        "one\n ERROR forged: agent=9 batch=9".as_bytes(),
+        b"\x1b[2Jcleared\r",
+        b"\" agent=9 line=\"",
+        b"bad \xff\xfe bytes",
+        "turned \u{202e} round".as_bytes(),
+        "\0\x7f\u{85}\u{200b}\u{2028}\u{feff}".as_bytes(),
+    ];
+    let lines = |of: &[&[u8]]| -> Vec<Vec<u8>> { of.iter().map(|line| line.to_vec()).collect() };
+    let said = |count: usize| Ok(Outcome::Done((count as u32).encode()));
+    let mut requests = Requests::new();
+    let request = requests.request(say, (0u8, lines(&hostile)));
+    let answer = smol::block_on(node.call(agent, request));
+    assert_eq!(answer, said(hostile.len()).map(Reply::Ran));
+    let asked = (2u8, lines(&[b"asked"])).encode();
+    let answer = smol::block_on(node.query(agent, ALICE, COUNTER, say, asked));
+    assert_eq!(answer, said(1));
+    let request = requests.request(say, (9u8, vec![b"flood".to_vec(); 300]));
+    let answer = smol::block_on(node.call(agent, request));
+    assert_eq!(answer, said(300).map(Reply::Ran));
+    // Its executors finish the jobs that write.
+    drop(node);
+
+    let text = String::from_utf8(logs.bytes()).unwrap();
+    let (flood, chips): (Vec<&str>, Vec<&str>) = text
+        .lines()
+        .filter(|line| line.contains("a chip logged"))
+        .partition(|line| line.ends_with(r#"chip_level="unknown" line="flood""#));
+    assert_eq!(flood.len(), 256);
+    let left_out: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("chips logged more than the node keeps"))
+        .collect();
+    assert_eq!(left_out.len(), 1, "{left_out:?}");
+    assert!(left_out[0].contains(&format!("agent={} ", agent.0)));
+    assert!(left_out[0].ends_with(" lines=44"), "{left_out:?}");
+
+    let hash = vos_agent_abi::ids::ProgramHash::of(&program).0;
+    let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    let quoted = [
+        r#"chip_level="error" line="one\n ERROR forged: agent=9 batch=9""#,
+        r#"chip_level="error" line="\u{1b}[2Jcleared\r""#,
+        r#"chip_level="error" line="\" agent=9 line=\"""#,
+        "chip_level=\"error\" line=\"bad \u{fffd}\u{fffd} bytes\"",
+        r#"chip_level="error" line="turned \u{202e} round""#,
+        r#"chip_level="error" line="\0\u{7f}\u{85}\u{200b}\u{2028}\u{feff}""#,
+        r#"chip_level="info" line="asked""#,
+    ];
+    assert_eq!(chips.len(), quoted.len(), "{chips:#?}");
+    // The query's may be written before the batch's.
+    for (at, quoted) in quoted.iter().enumerate() {
+        let line = chips.iter().find(|line| line.ends_with(quoted));
+        let line = line.unwrap_or_else(|| panic!("{quoted}: {chips:#?}"));
+        let named = format!("DEBUG chip: a chip logged agent={} ", agent.0);
+        assert!(line.contains(&named), "{line}");
+        assert!(line.contains(&format!(" program={hash} ")), "{line}");
+        assert_eq!(line.contains(" batch="), at < hostile.len(), "{line}");
+    }
+    let raw = ['\x1b', '\r', '\0', '\x7f', '\u{202e}', '\u{200b}'];
+    assert!(!text.contains(raw));
+}
+
+/// The process's capture, emptied, for one test at a time.
+fn logging() -> (MutexGuard<'static, ()>, Logs) {
+    static ALONE: Mutex<()> = Mutex::new(());
+    let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+    (alone, Logs::install())
+}
+
 /// Two counter agents, and what the target's leader logs of the pair. The
-/// capture is the process's, emptied by each: one runs at a time.
+/// capture is the process's: one runs at a time.
 struct Pair {
     node: Node,
     programs: Programs,
@@ -433,9 +519,7 @@ struct Pair {
 
 impl Pair {
     fn open() -> Self {
-        static ALONE: Mutex<()> = Mutex::new(());
-        let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
-        let logs = Logs::install();
+        let (alone, logs) = logging();
         let programs = Programs::load();
         let dir = tempfile::tempdir().unwrap();
         let node = open(dir.path(), &programs);

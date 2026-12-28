@@ -90,6 +90,8 @@ vos-pvm-recursion = { workspace = true }
 vos-testkit = { path = "../../agent/testkit" }
 proptest = "1"
 tempfile = "3"
+# A log at a level a test sets.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 # JAM's tree over the whole keyspace, which the agent's root is a node of.
 vos-jam = { workspace = true }
 vos-pvm-program = { workspace = true }

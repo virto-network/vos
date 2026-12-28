@@ -8649,6 +8649,7 @@ dependencies = [
  "vos-agent-abi",
  "vos-pvm",
  "vos-pvm-program",
+ "vos-testkit",
  "vos-wire",
 ]
 
@@ -8920,6 +8921,7 @@ dependencies = [
  "smol",
  "tempfile",
  "tracing",
+ "tracing-subscriber",
  "vnet",
  "vos-agent-abi",
  "vos-api",

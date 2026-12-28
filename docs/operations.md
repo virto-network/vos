@@ -157,6 +157,40 @@ agents; one that holds the mark from before first logs "a message was
 refused and dropped", and this at the resend. The mark is kept as it is,
 for the operator to read.
 
+## What the chips log
+
+A node's log goes to standard error, at the level `VOS_LOG` names when it
+starts (`error`, `warn`, `info`, `debug` or `trace`; `info` unless set). At
+`debug` it also holds what the agents' chips log (`ctx.log`), beside the
+node's own debug lines:
+
+    DEBUG chip: a chip logged agent=3 batch=41 program=5d0c91aa…e2 chip_level="info" line="sold 2 of 7"
+
+- **`chip_level` and `line` are the chip's word.** Every line is the node's own
+  at debug level, target `chip`, whatever level the chip gave, so a chip
+  raises no alert. Its text is quoted and escaped, on one line.
+- **The rest is the node's:** the agent, the state version its batch ran on
+  (absent from a query) and the program's whole hash, 64 digits, which the
+  agent's installs name. Two instances of one program log alike: a chip
+  that wants them told apart says which it is in its line.
+- **They are this node's, not the agent's record.** An agent's leader logs
+  its batches, and the node that answers a query logs the query; the
+  replicas that apply a batch run no chip. A step that failed, or a batch
+  that ran again, logged all the same, and so did a kernel, whose call the
+  agent refuses.
+- **Bounded:** a batch or a query logs at most 256 lines and 64 KiB,
+  counted before the escapes, which lengthen them, by up to six times; one
+  more line says how many were left out. The bound is the whole batch's: a
+  chip that fills it leaves the chips after it none. Nothing bounds how
+  often a client calls: watch the log's size while it is on.
+- **Written after the run,** on the node's executors: a refine's time does
+  not count it, but a log that takes lines slowly holds an executor, which
+  the next batch or query may wait for. A run's lines are in order; two
+  runs' may mix, and `batch` tells batches apart.
+- **They may hold what callers sent,** a query's arguments among it, and
+  what the chip read of its state. Treat a log at debug level as the
+  agents' data.
+
 ## The onion service
 
 A space's gateways serve the same SSH on an onion, and nothing else: no

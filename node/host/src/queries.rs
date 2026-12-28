@@ -21,7 +21,7 @@ use crate::asking::{PAUSE, REASK, pause};
 use crate::fault::Fault;
 use crate::group::Local;
 use crate::node::{CATCH_UP, CallError, Inner, Run};
-use crate::pvm::{self, AgentState};
+use crate::pvm;
 use crate::store::Snapshot;
 use crate::timeout;
 
@@ -310,7 +310,7 @@ impl Inner {
     ) -> Result<Queried, CallError> {
         let machines = self.machines.clone();
         let gas = self.settings.refine_gas;
-        let run = move || -> Result<Queried, Fault> {
+        let run = move || -> Result<_, Fault> {
             let Asked {
                 caller,
                 instance,
@@ -320,7 +320,7 @@ impl Inner {
             if matches!(reading, Reading::AsItStands)
                 && linearizable(&snapshot, agent, instance, method)?
             {
-                return Ok(Queried::Linearizable(arguments));
+                return Ok((Ok(Queried::Linearizable(arguments)), None));
             }
             let at = snapshot.applied(agent)?.unwrap_or(0);
             let (time, seed) = snapshot.last_result(agent)?.unwrap_or((0, [0; 32]));
@@ -332,19 +332,21 @@ impl Inner {
                 method,
                 arguments,
             });
-            let (output, _) = machines.refine(
-                AgentState::shared(Arc::new(snapshot), agent),
-                agent,
-                &work,
-                gas,
-            )?;
-            Ok(Queried::Ran(pvm::decode::<Outcome>(&output)?, at))
+            let (ran, logged) = pvm::refine(&machines, Arc::new(snapshot), agent, &work, gas);
+            let ran = ran
+                .and_then(|(output, _)| pvm::decode::<Outcome>(&output))
+                .map(|outcome| Queried::Ran(outcome, at));
+            Ok((ran, logged))
         };
         self.executors
             .run(run)
             .await
             .map_err(Fault::from)
             .flatten()
+            .and_then(|(ran, logged)| {
+                pvm::log(&self.executors, logged);
+                ran
+            })
             .map_err(|fault| CallError::Failed(fault.message().to_string()))
     }
 }

@@ -7,11 +7,14 @@
 //! takes as its fault.
 
 pub mod fault;
+pub mod lines;
 pub mod store;
 
 pub use fault::{Fault, decode, panic_message, stopped};
+pub use lines::{Line, Lines};
 pub use vos_pvm::refine_host::{StateReader, value_window};
 
+use lines::Listener;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -134,6 +137,31 @@ impl Machines {
         work: &Work,
         gas: u64,
     ) -> Result<(Vec<u8>, u64), Fault> {
+        self.run(state, agent, work, gas, None)
+    }
+
+    /// [`Machines::refine`], and what the agent's programs logged in it,
+    /// whether or not it halts: the run and what it returns are the same.
+    pub fn refine_heard(
+        &self,
+        state: Arc<dyn StateReader>,
+        agent: AgentId,
+        work: &Work,
+        gas: u64,
+    ) -> (Result<(Vec<u8>, u64), Fault>, Lines) {
+        let listener = Listener::default();
+        let ran = self.run(state, agent, work, gas, Some(listener.clone()));
+        (ran, listener.take())
+    }
+
+    fn run(
+        &self,
+        state: Arc<dyn StateReader>,
+        agent: AgentId,
+        work: &Work,
+        gas: u64,
+        listener: Option<Listener>,
+    ) -> Result<(Vec<u8>, u64), Fault> {
         let Machines {
             program,
             pool,
@@ -145,11 +173,14 @@ impl Machines {
             None => gas,
         };
         let programs = Arc::new(AgentPrograms::new(programs, agent, work));
-        let invocation = RefineContext::new(program.load(REFINE_ENTRY, &arguments, gas)?)
+        let mut context = RefineContext::new(program.load(REFINE_ENTRY, &arguments, gas)?)
             .with_pool(Arc::clone(pool))
             .with_programs(Arc::clone(&programs) as Arc<dyn ProgramSource>)
-            .with_state(state)
-            .try_run_with_host(|id, machine| serve(id, machine, &programs))?;
+            .with_state(state);
+        if let Some(listener) = listener {
+            context = context.with_listener(Box::new(listener));
+        }
+        let invocation = context.try_run_with_host(|id, machine| serve(id, machine, &programs))?;
         let used = invocation.gas_used;
         let output = if invocation.exit == ExitReason::HostCall(LOST) {
             let registers = invocation.registers;

@@ -24,6 +24,24 @@ pub trait ProgramSource: Send + Sync {
     fn program(&self, hash: &crate::pool::CodeHash) -> Option<Vec<u8>>;
 }
 
+/// Hears the host calls of the machines `instantiate` lends, beside the
+/// run: nothing it does changes a register, a byte of memory or a gas
+/// counter, so a run is the same heard or not.
+#[cfg(feature = "std")]
+pub trait MachineListener: Send {
+    /// A machine of `program` stopped at its host call `call` with
+    /// `registers`. `read` copies `len` bytes of its memory at an address,
+    /// `None` where any is unreadable; the listener bounds `len`, which is
+    /// allocated first.
+    fn called(
+        &mut self,
+        program: &crate::pool::CodeHash,
+        call: u64,
+        registers: &[u64; PVM_REGISTER_COUNT],
+        read: &mut dyn FnMut(u32, usize) -> Option<Vec<u8>>,
+    );
+}
+
 impl RefineContext {
     /// `machine`, as the Gray Paper's; a VOS host also answers `FULL` for a
     /// program past its budget ([`crate::inner::budget`]).
@@ -251,6 +269,18 @@ impl RefineContext {
             Err(InnerError::Backend) => return Err(Stop::Backend),
             Err(_) => return self.answer(result::HUH),
         };
+        #[cfg(feature = "std")]
+        if let (Some(listener), InnerExit::Host(call)) = (&mut self.listener, &outcome.exit)
+            && let Some(program) = self.inner.lent_of(id)
+        {
+            let inner = &mut self.inner;
+            listener.called(
+                &program,
+                *call,
+                &outcome.state.registers,
+                &mut |address, len| inner.peek(id, address, len).ok(),
+            );
+        }
         self.outer.credit(outcome.state.gas);
         frame[..8].copy_from_slice(&outcome.state.gas.to_le_bytes());
         for (i, register) in outcome.state.registers.iter().enumerate() {

@@ -17,3 +17,5 @@ vos-wire = { workspace = true }
 [dev-dependencies]
 # A program laid out as the loader lays it out.
 vos-pvm-program = { workspace = true }
+# The agent program and the test chips, refined heard and not.
+vos-testkit = { path = "../../agent/testkit" }

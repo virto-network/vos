@@ -99,7 +99,17 @@ pub async fn refund(&mut self, seller: u32) -> Result<Sale, ShopError> {
 - **An `Err` takes back** what the handler wrote and sent. A panic does too,
   and fails the whole step, its caller's part included.
 - **The context has the rest:** the caller, the time, random bytes, calls to
-  other chips (below).
+  other chips (below), and a log.
+- **`ctx.log(Level::Info, "...")` is for whoever runs the chip.** A native
+  test prints it. A node writes it in its own log when its operator turns
+  that on ([`operations.md`](../../docs/operations.md#what-the-chips-log)),
+  the first lines of a batch alone, each beside the chip's program and not
+  its instance: say in the line which it is, if it matters. It is no
+  record: only the node that ran the call has it, and a call whose effects
+  were taken back logged all the same. So log nothing secret, and keep in a
+  table what must last.
+- **A panic's message shows in a native test alone.** On a node the caller
+  learns that the step trapped, and the log holds the lines before it.
 - **`role` names who may call it.** Installing the chip gives each role name
   a number, and the agent's operator grants a caller that number.
 - **Other guards admit a caller by a proof** instead of a role. The handler

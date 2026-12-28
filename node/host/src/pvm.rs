@@ -6,9 +6,11 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use vos_agent_abi::ids::AgentId;
-use vos_exec::{ProgramStore, StateReader, value_window};
+use vos_exec::{Fault, Lines, ProgramStore, StateReader, value_window};
+use vos_wire::batch::Work;
 
 use crate::blobs::Blobs;
+use crate::executor::Executors;
 use crate::store::Snapshot;
 
 pub(crate) use vos_exec::{Machines, decode};
@@ -34,11 +36,6 @@ impl AgentState {
 
     fn scanned(&self) -> std::sync::MutexGuard<'_, Option<(Vec<u8>, Vec<u8>)>> {
         self.scanned.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// `agent`'s state at `snapshot`, for a refine.
-    pub(crate) fn shared(snapshot: Arc<Snapshot>, agent: AgentId) -> Arc<dyn StateReader> {
-        Arc::new(Self::of(snapshot, agent))
     }
 }
 
@@ -72,6 +69,94 @@ impl StateReader for AgentState {
                     (key, len)
                 }),
         )
+    }
+}
+
+/// The target of the lines chips log.
+const CHIP: &str = "chip";
+
+/// A refine's output and the gas it used.
+pub(crate) type Refined = Result<(Vec<u8>, u64), Fault>;
+
+/// What the chips of a refine logged, for the node's log.
+pub(crate) struct Logged {
+    agent: AgentId,
+    /// The state version its batch ran on; `None` for a query.
+    batch: Option<u64>,
+    lines: Lines,
+}
+
+/// Refine `work` for `agent` over its state at `snapshot` with `gas`
+/// ([`Machines::refine`]). At debug level what the agent's chips logged in
+/// it comes beside, for [`log`]; below, nothing listens.
+pub(crate) fn refine(
+    machines: &Machines,
+    snapshot: Arc<Snapshot>,
+    agent: AgentId,
+    work: &Work,
+    gas: u64,
+) -> (Refined, Option<Logged>) {
+    let state: Arc<dyn StateReader> = Arc::new(AgentState::of(snapshot, agent));
+    if !tracing::enabled!(target: CHIP, tracing::Level::DEBUG) {
+        return (machines.refine(state, agent, work, gas), None);
+    }
+    let (ran, lines) = machines.refine_heard(state, agent, work, gas);
+    let batch = work.batch().map(|batch| batch.version);
+    (
+        ran,
+        Some(Logged {
+            agent,
+            batch,
+            lines,
+        }),
+    )
+}
+
+/// Write `logged` as a job of its own on `executors`: no refine's time
+/// counts it and nothing awaits it, but it takes an executor a later job may
+/// need.
+pub(crate) fn log(executors: &Executors, logged: Option<Logged>) {
+    if let Some(logged) = logged.filter(|logged| !logged.lines.lines.is_empty()) {
+        // The job runs whether or not its end is waited for.
+        drop(executors.run(move || logged.write()));
+    }
+}
+
+impl Logged {
+    /// Each line as one of the node's log, whatever bytes the chip gave:
+    /// quoted, and escaped but for its printable characters. The chip's
+    /// level is a field, never the line's own, so no chip writes among the
+    /// node's errors.
+    fn write(&self) {
+        let (agent, batch) = (self.agent.0, self.batch);
+        for line in &self.lines.lines {
+            let chip_level = match line.level {
+                0 => "error",
+                1 => "warn",
+                2 => "info",
+                3 => "debug",
+                4 => "trace",
+                _ => "unknown",
+            };
+            tracing::debug!(
+                target: CHIP,
+                agent,
+                batch,
+                program = %hex::encode(line.program.0),
+                chip_level,
+                line = ?String::from_utf8_lossy(&line.message),
+                "a chip logged"
+            );
+        }
+        if self.lines.left_out > 0 {
+            tracing::debug!(
+                target: CHIP,
+                agent,
+                batch,
+                lines = self.lines.left_out,
+                "chips logged more than the node keeps"
+            );
+        }
     }
 }
 

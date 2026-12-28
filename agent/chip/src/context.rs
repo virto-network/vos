@@ -209,8 +209,9 @@ macro_rules! batch_reads {
         }
 
         /// Log `message`, at most [`crate::cap::LOG`] bytes: a test's agent
-        /// ([`crate::testing`]) prints it, and the agent that runs the
-        /// chip's program keeps nothing of it.
+        /// ([`crate::testing`]) prints it, and a node that logs at debug
+        /// level writes it, within bounds, in its own log. The agent keeps
+        /// nothing of it, and nothing proves it.
         pub fn log(&self, level: Level, message: &str) {
             host::log(level as u8, message.as_bytes());
         }
