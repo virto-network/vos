@@ -42,6 +42,7 @@ use vos_wire::ingress::Grant;
 
 use crate::node::Node;
 use crate::programs::{method, schema};
+use crate::{PROVEN_UNDER, bind};
 
 /// The batch time a world starts at.
 pub const T0: u64 = 1_800_000_000_000;
@@ -58,8 +59,8 @@ pub struct World {
     sequences: BTreeMap<(AgentId, AgentId), u64>,
     /// The messages sent and not yet delivered, by their sender, in order.
     sent: VecDeque<(AgentId, Outgoing)>,
-    /// Credentialed calls made, which each binding is drawn from.
-    bindings: u64,
+    /// Credentialed calls made, which each nonce is drawn from.
+    nonces: u64,
 }
 
 /// One agent: its node, and what a caller names its instances by.
@@ -92,7 +93,7 @@ impl World {
             now,
             sequences: BTreeMap::new(),
             sent: VecDeque::new(),
-            bindings: 0,
+            nonces: 0,
         }
     }
 
@@ -105,6 +106,12 @@ impl World {
             last: self.now.saturating_sub(1),
         });
         On { world: self, agent }
+    }
+
+    /// A nonce no proven call of the world's had.
+    fn nonce(&mut self) -> [u8; 16] {
+        self.nonces += 1;
+        u128::from(self.nonces).to_le_bytes()
     }
 
     /// Agent `agent`'s node: its state, its programs.
@@ -457,7 +464,7 @@ impl On<'_> {
     /// ingress: its proof of the credential chip at `credentials`' stock
     /// `auth` kernel verified, its claim at the chip's root now, in scope
     /// `scope` of `instance`, under the member's `nullifier` there, bound
-    /// to a binding of its own.
+    /// under a nonce of its own.
     pub fn credentialed(
         &mut self,
         credentials: InstanceId,
@@ -466,9 +473,6 @@ impl On<'_> {
         name: &str,
         arguments: impl Encode,
     ) -> CredentialedInput {
-        self.world.bindings += 1;
-        let mut binding = [0x3b; 32];
-        binding[..8].copy_from_slice(&self.world.bindings.to_le_bytes());
         let root: RootEntry = self.read(credentials, "root", ());
         let (_, space) = self.this().installed[&instance];
         let scope = credentials::scope(&space, self.agent, instance, scope);
@@ -476,14 +480,16 @@ impl On<'_> {
             map_root: root.root,
             scope,
             nullifier,
-            binding,
+            binding: [0; 32],
         };
-        CredentialedInput {
+        let input = CredentialedInput {
             origin: Principal::Anonymous { scope, nullifier },
             instance,
             method: self.method(instance, name),
             arguments: arguments.encode(),
-            binding,
+            binding: [0; 32],
+            nonce: self.world.nonce(),
+            program: PROVEN_UNDER,
             expires_ms: self.world.now + BINDING_MS,
             claim: claim.encode(),
             kernel: self.method(credentials, "auth"),
@@ -492,13 +498,15 @@ impl On<'_> {
                 .this()
                 .node
                 .release(credentials, self.method(credentials, "auth")),
-        }
+        };
+        bind(input, &space, self.agent)
     }
 
     /// The input an owner's proven call of `instance`'s `name` is past
     /// ingress: its proof of the credential chip at `credentials`' stock
     /// `owner` kernel verified, its claim the owner digest `owner`, bound
-    /// to a binding of its own.
+    /// under a nonce of its own. In an agent of no space, as a plain
+    /// [`On::install`] leaves it, the call fails `Forbidden`.
     pub fn owned(
         &mut self,
         credentials: InstanceId,
@@ -507,15 +515,16 @@ impl On<'_> {
         name: &str,
         arguments: impl Encode,
     ) -> CredentialedInput {
-        self.world.bindings += 1;
-        let mut binding = [0x3c; 32];
-        binding[..8].copy_from_slice(&self.world.bindings.to_le_bytes());
-        CredentialedInput {
+        let (_, space) = self.this().installed[&instance];
+        let binding = [0; 32];
+        let input = CredentialedInput {
             origin: Principal::Owner(owner),
             instance,
             method: self.method(instance, name),
             arguments: arguments.encode(),
             binding,
+            nonce: self.world.nonce(),
+            program: PROVEN_UNDER,
             expires_ms: self.world.now + BINDING_MS,
             claim: OwnerClaim { owner, binding }.encode(),
             kernel: self.method(credentials, "owner"),
@@ -524,7 +533,8 @@ impl On<'_> {
                 .this()
                 .node
                 .release(credentials, self.method(credentials, "owner")),
-        }
+        };
+        bind(input, &space, self.agent)
     }
 
     /// [`On::credentialed`]'s input alone in a batch: its run.

@@ -3,6 +3,8 @@
 use alloc::vec::Vec;
 use scale::{Decode, Encode};
 
+use vos_agent_abi::SpaceId;
+use vos_agent_abi::abi::cap;
 use vos_agent_abi::ids::{
     AgentId, InstanceId, MethodId, Principal, ProgramHash, RequestId, Session,
 };
@@ -10,8 +12,10 @@ use vos_agent_abi::keys::Due;
 use vos_agent_abi::message::{Await, Body};
 use vos_agent_abi::records::{Derivation, DeviceRelease};
 
-/// A refine's work item payload: a batch through the log, a query on
-/// applied state, a batch on JAM, or a merge on a device.
+use crate::credentials::{self, Bound};
+
+/// A refine's work item payload: a batch, whose result the log orders; a
+/// query on applied state; a batch on JAM; or a merge on a device.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Work {
     /// Refine returns the encoded [`vos_agent_abi::result::WorkResult`].
@@ -125,6 +129,8 @@ impl Batch {
     }
 }
 
+/// What a batch runs, each as a step. Index 10 is retired: it was a
+/// proven call without its nonce and program.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Input {
     #[codec(index = 0)]
@@ -208,19 +214,23 @@ pub enum Input {
     },
     /// A proven call, its device proof verified at ingress: no session, its
     /// origin the one the proof proved (`identity-and-authority.md` §5).
-    /// The log carries its claim, its format and the kernel's release it
-    /// was verified against, but neither the proof nor its nonce.
-    /// Boxed, so every input does not carry its size.
-    #[codec(index = 10)]
+    /// It carries the call as its proof binds it, its claim, its format and
+    /// the kernel's release it was verified against, but not the proof. A
+    /// step names it by its binding digest alone
+    /// ([`vos_agent_abi::result::InputRef::Credentialed`]). Boxed, so every
+    /// input does not carry its size.
+    #[codec(index = 11)]
     Credentialed(alloc::boxed::Box<CredentialedInput>),
 }
 
-/// A proven call as the log carries it. Refine refuses it if `expires_ms`
+/// A proven call as its batch carries it. Refine refuses it if `expires_ms`
 /// is before the batch's time, if `binding` is recorded, if its `format`
 /// or `release` is retired by the batch's time, fails it `Forbidden`,
 /// nothing recorded, if the method is not there or has no guard, if `claim`
-/// is not of that guard's kernel and scope, or if `origin` is not the
-/// credential `claim` proves to it, and refuses it if a stock auth claim's
+/// is not of that guard's kernel and scope, if `origin` is not the
+/// credential `claim` proves to it, or if `binding` is not the digest of
+/// the call or not the one `claim` states
+/// ([`CredentialedInput::is_bound`]), and refuses it if a stock auth claim's
 /// root is not fresh by the batch's time, or if a `once` guard's
 /// nullifier is recorded; else it records `binding` until `expires_ms`
 /// plus [`crate::defaults::BINDING_KEPT_MS`] and runs the method, its
@@ -235,8 +245,15 @@ pub struct CredentialedInput {
     pub instance: InstanceId,
     pub method: MethodId,
     pub arguments: Vec<u8>,
-    /// The binding digest `b` ([`crate::credentials::Bound::digest`]).
+    /// The binding digest `b` ([`crate::credentials::Bound::digest`]) of
+    /// the call: its instance, method, arguments, `program`, `nonce` and
+    /// `expires_ms`, in its agent and space.
     pub binding: [u8; 32],
+    /// The client's, at random.
+    pub nonce: [u8; 16],
+    /// The id of the device program the proof was verified under, which
+    /// `release` gives in `format`: a `Kernel` origin's.
+    pub program: [u8; 32],
     /// By batch time.
     pub expires_ms: u64,
     /// The kernel's claim, its public arguments: at most
@@ -253,6 +270,34 @@ pub struct CredentialedInput {
     /// one no longer in `kernel`'s window by the batch's time, whatever the
     /// node that verified it held.
     pub release: DeviceRelease,
+}
+
+impl CredentialedInput {
+    /// The most bytes of arguments a proven call carries.
+    pub const ARGUMENTS: usize = cap::REQUEST - cap::CLAIM;
+
+    /// What its binding digest binds, in `space`'s agent `agent`.
+    pub fn bound<'a>(&'a self, space: &'a SpaceId, agent: AgentId) -> Bound<'a> {
+        Bound {
+            space,
+            agent,
+            instance: self.instance,
+            method: self.method,
+            program: &self.program,
+            arguments: &self.arguments,
+            nonce: &self.nonce,
+            expires_ms: self.expires_ms,
+        }
+    }
+
+    /// Whether `binding` is the digest of the call it carries, in `space`'s
+    /// agent `agent`, and `claim` states that digest. False for arguments
+    /// past their cap, which are not hashed.
+    pub fn is_bound(&self, space: &SpaceId, agent: AgentId) -> bool {
+        self.arguments.len() <= Self::ARGUMENTS
+            && self.bound(space, agent).digest() == self.binding
+            && credentials::claim_binding(&self.claim) == Some(&credentials::binding(&self.binding))
+    }
 }
 
 /// A client request, in its session's sequence for this agent. Refine

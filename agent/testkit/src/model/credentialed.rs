@@ -15,6 +15,7 @@ use vos_wire::defaults::{BINDING_KEPT_MS, DEVICE_FORMATS};
 
 use super::invocation::Call;
 use super::{Model, Step};
+use crate::{PROVEN_UNDER, bind};
 
 /// How long a call the model makes holds, past the batch's time.
 const HOLDS_MS: u64 = 60_000;
@@ -46,9 +47,10 @@ impl Model {
     /// admitted its nullifier; else its binding recorded, whatever its
     /// method does, and the method run for its origin. A call whose origin is
     /// not the credential its claim proves to its guard, whose scope or
-    /// kernel is not that guard's, or whose method is not there or has no
-    /// guard, is `Forbidden` with no effect, as is every auth call in an agent
-    /// of no space, which has no scope. A `once` guard's nullifier is spent
+    /// kernel is not that guard's, whose binding is not its fields' digest
+    /// or not the one its claim states, or whose method is not there or has
+    /// no guard, is `Forbidden` with no effect, as is every call in an agent
+    /// of no space, which no proof binds. A `once` guard's nullifier is spent
     /// when the method replies.
     ///
     /// The model takes every proof as verified, so it differs from the agent
@@ -62,9 +64,6 @@ impl Model {
     /// - It sweeps nothing: a binding stays recorded past its time.
     /// - A batch of it holds any number of proven calls, the agent's
     ///   `vos_wire::defaults::BATCH_CREDENTIALED`.
-    /// - A claim its helpers make ends with the call's binding itself, where
-    ///   a node's ends with `vos_wire::credentials::binding` of it: a handler
-    ///   that reads its claim's binding sees another value than on a node.
     ///
     /// So [`follow`](crate::node::follow) holds the model to a node's refusal
     /// of a proven call only when it is `CredentialExpired`, `Replayed` or
@@ -133,7 +132,7 @@ impl Model {
     }
 
     /// Whether `call`'s origin is the credential its claim proves to
-    /// `guard`, the claim of that guard's kernel and scope.
+    /// `guard`, the claim of that guard's kernel and scope, and binds it.
     fn proves(&self, guard: &CredentialGuard, call: &CredentialedInput) -> bool {
         let (name, stock) = guard.kernel();
         let chip = match stock {
@@ -154,17 +153,24 @@ impl Model {
             CredentialGuard::Owner => {
                 OwnerClaim::decode_exact(&call.claim).map(|claim| Principal::Owner(claim.owner))
             }
-            // The claim, the chip's alone to read, names no program.
-            CredentialGuard::Kernel { .. } => {
-                Some(call.origin).filter(|origin| matches!(origin, Principal::Kernel { .. }))
-            }
+            // The claim, the chip's alone to read, names the program by the
+            // binding it states.
+            CredentialGuard::Kernel { .. } => Some(Principal::Kernel {
+                program: call.program,
+            }),
         };
-        kernel == Some(call.kernel) && origin == Some(call.origin)
+        let bound = self
+            .named_space()
+            .is_some_and(|space| call.is_bound(&space, self.agent));
+        kernel == Some(call.kernel) && origin == Some(call.origin) && bound
     }
 
     /// The call of `instance`'s `method` by the owner whose digest is
-    /// `owner` ([`crate::owner`]), its proof verified, bound to a binding of
-    /// its own: for [`Model::credentialed`].
+    /// `owner` ([`crate::owner`]), its proof verified, bound under a nonce of
+    /// its own: for [`Model::credentialed`]. The agent must be in a
+    /// space ([`Model::install_in`]), and a plain [`Model::install`] puts it
+    /// in none: no proof binds a call there, so this panics, and
+    /// [`Model::credentialed`] fails such a call `Forbidden`.
     pub fn owned(
         &mut self,
         owner: [u8; 32],
@@ -172,7 +178,7 @@ impl Model {
         method: MethodId,
         arguments: &[u8],
     ) -> CredentialedInput {
-        let binding = self.binding();
+        let binding = [0; 32];
         let claim = OwnerClaim { owner, binding }.encode();
         let origin = Principal::Owner(owner);
         let kernel = self.stock(stock::OWNER);
@@ -181,8 +187,7 @@ impl Model {
 
     /// The call of `instance`'s `method` by the member whose nullifier is
     /// `nullifier` in the scope that `scope`, its guard's name, gives there;
-    /// otherwise as [`Model::owned`]. `instance` is in an agent of a space
-    /// ([`Model::install_in`]): one of none has no scope.
+    /// otherwise as [`Model::owned`].
     pub fn anonymous(
         &mut self,
         (scope, nullifier): (&str, [u8; 32]),
@@ -193,12 +198,11 @@ impl Model {
         let scope = self
             .scope(instance, scope.as_bytes())
             .expect("an agent of a space");
-        let binding = self.binding();
         let claim = AuthClaim {
             map_root: [0; 32],
             scope,
             nullifier,
-            binding,
+            binding: [0; 32],
         };
         let origin = Principal::Anonymous { scope, nullifier };
         let kernel = self.stock(stock::AUTH);
@@ -208,10 +212,11 @@ impl Model {
     /// The call of `instance`'s `method` by the device proof of `kernel`,
     /// that instance's own device kernel by name, whose program is
     /// `program`. `claim` is the kernel's public arguments, encoded, without
-    /// the last: a device kernel's last is the binding, and the call's own is
-    /// appended. The handler takes the whole as its first argument, and
-    /// `program` from its caller. Neither is checked: the claim is not held
-    /// to the kernel's public arguments, nor `program` to a release of it.
+    /// the last: a device kernel's last is the binding, and the statement of
+    /// the call's own is appended. The handler takes the whole as its first
+    /// argument, and `program` from its caller. Neither is checked: the claim
+    /// is not held to the kernel's public arguments, nor `program` to a
+    /// release of it.
     /// Otherwise as [`Model::owned`].
     pub fn kernel_proven(
         &mut self,
@@ -222,7 +227,7 @@ impl Model {
         arguments: &[u8],
     ) -> CredentialedInput {
         let kernel = self.method(instance, kernel).expect("a kernel there");
-        let claim = [claim, &self.binding()].concat();
+        let claim = [claim, &[0; 32]].concat();
         let origin = Principal::Kernel { program };
         self.bound(origin, kernel, claim, instance, method, arguments)
     }
@@ -233,10 +238,11 @@ impl Model {
         self.method(chip, name).expect("a stock kernel")
     }
 
-    /// The call of `origin`, which `kernel` proved with `claim`, bound to
-    /// the binding the claim ends with.
+    /// The call of `origin`, which `kernel` proved with `claim`, bound under
+    /// a nonce no call of the model's had. Its program is a kernel's
+    /// origin's, or [`PROVEN_UNDER`].
     fn bound(
-        &self,
+        &mut self,
         origin: Principal,
         kernel: MethodId,
         claim: Vec<u8>,
@@ -244,12 +250,19 @@ impl Model {
         method: MethodId,
         arguments: &[u8],
     ) -> CredentialedInput {
-        CredentialedInput {
+        self.nonces += 1;
+        let program = match origin {
+            Principal::Kernel { program } => program,
+            _ => PROVEN_UNDER,
+        };
+        let call = CredentialedInput {
             origin,
             instance,
             method,
             arguments: arguments.to_vec(),
-            binding: *credentials::claim_binding(&claim).expect("a claim"),
+            binding: [0; 32],
+            nonce: u128::from(self.nonces).to_le_bytes(),
+            program,
             expires_ms: self.time.saturating_add(HOLDS_MS),
             claim,
             kernel,
@@ -259,22 +272,26 @@ impl Model {
                 reference: ProgramHash([0; 32]),
                 headroom: 0,
             },
-        }
+        };
+        let space = self.named_space().expect("an agent of a space");
+        bind(call, &space, self.agent)
     }
 
-    /// A binding no call of the model's had.
-    fn binding(&mut self) -> [u8; 32] {
-        self.bindings += 1;
-        let mut binding = [0x3d; 32];
-        binding[..8].copy_from_slice(&self.bindings.to_le_bytes());
-        binding
+    /// The agent's space, when it has one.
+    fn named_space(&self) -> Option<SpaceId> {
+        let (space, _) = self.space?;
+        Some(space).filter(|space| *space != SpaceId::NONE)
     }
 
     /// The scope a guard named `name` gives at `instance`, in an agent of a
     /// space.
     fn scope(&self, instance: InstanceId, name: &[u8]) -> Option<[u8; 32]> {
-        let (space, _) = self.space.filter(|(space, _)| *space != SpaceId::NONE)?;
-        Some(credentials::scope(&space, self.agent, instance, name))
+        Some(credentials::scope(
+            &self.named_space()?,
+            self.agent,
+            instance,
+            name,
+        ))
     }
 
     /// A step refused, which takes its index and has no effect.
@@ -286,6 +303,7 @@ impl Model {
 
 #[cfg(test)]
 mod tests {
+    use vos_agent_abi::WindowClock;
     use vos_agent_abi::abi::cap::Target;
     use vos_agent_abi::ids::AgentId;
 
@@ -299,7 +317,8 @@ mod tests {
     fn login(name: &[u8], kernels: [MethodId; 2], kernel: MethodId) -> Outcome {
         let mut kit = Model::new(AgentId(7));
         let chip = derived("device");
-        kit.install_derived(Target::Vos, DEVICE, &chip, &[])
+        let space = (SpaceId([0x5a; 32]), WindowClock::DEFAULT);
+        kit.install_derived_in(space, Target::Vos, DEVICE, &chip, &[])
             .unwrap();
         let login = kit.method(DEVICE, "login").unwrap();
         let schema = &mut kit.instances.get_mut(&DEVICE).unwrap().schema;
@@ -317,15 +336,18 @@ mod tests {
         };
         guarded.unwrap().credential = Some(Box::new(guard));
         schema.validate().expect("a schema an install takes");
-        let binding = [1; 32];
         let call = CredentialedInput {
-            origin: Principal::Kernel { program: [9; 32] },
+            origin: Principal::Kernel {
+                program: PROVEN_UNDER,
+            },
             instance: DEVICE,
             method: login,
             arguments: Vec::new(),
-            binding,
+            binding: [0; 32],
+            nonce: [1; 16],
+            program: PROVEN_UNDER,
             expires_ms: 1,
-            claim: [&[0u8][..], &[1; 32], &[2; 32], &[7; 32], &binding].concat(),
+            claim: [&[0u8][..], &[1; 32], &[2; 32], &[7; 32], &[0; 32]].concat(),
             kernel,
             format: DEVICE_FORMATS[0].0,
             release: DeviceRelease {
@@ -334,6 +356,7 @@ mod tests {
                 headroom: 0,
             },
         };
+        let call = bind(call, &space.0, AgentId(7));
         kit.credentialed(&call).unwrap().outcome
     }
 

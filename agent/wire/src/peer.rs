@@ -22,7 +22,8 @@ use vos_agent_abi::ids::{AgentId, ProgramHash};
 /// A node of the space: the 8-bit node part of an agent id.
 pub type NodeNumber = u8;
 
-/// A frame between nodes.
+/// A frame between nodes. Index 19 is retired: it was the forward of a
+/// proven call without its nonce and program.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum PeerMessage {
     /// A message for `agent`'s replica group.
@@ -179,7 +180,7 @@ pub enum PeerMessage {
     /// verified, for the leader to run: forwarded as a client's call is
     /// ([`PeerMessage::Forward`]), answered by a [`PeerMessage::Forwarded`].
     /// It carries the origin the proof proved, never the proof.
-    #[codec(index = 19)]
+    #[codec(index = 20)]
     ForwardCredentialed {
         agent: AgentId,
         token: u64,

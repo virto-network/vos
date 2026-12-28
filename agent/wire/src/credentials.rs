@@ -132,6 +132,9 @@ pub struct Bound<'a> {
 }
 
 impl Bound<'_> {
+    /// How many bytes its digest hashes beside the arguments'.
+    pub const FIXED: usize = 19 + 32 + 3 * 4 + 32 + 4 + 16 + 8;
+
     /// `b = BLAKE2b-256("vos/cred/binding/v1" ‖ space ‖ agent ‖ instance ‖
     /// method ‖ program ‖ arguments ‖ nonce ‖ expires_ms)`: the agent,
     /// instance and method four little-endian bytes each, the arguments as

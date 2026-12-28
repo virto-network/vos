@@ -11,8 +11,12 @@
 //! the method then does, and the method runs
 //! as the call's origin, a `once` guard's nullifier recorded only when the
 //! method returned `Ok`. The origin is the principal the claim proves to
-//! the method's guard ([`origin`]): a call that names another, whose claim
-//! is not of its guard's kernel and scope, or of a method that is not there
+//! the method's guard ([`origin`]), and the claim binds the call, the
+//! kernel's program among it, by the binding digest it states
+//! ([`CredentialedInput::is_bound`]): a call that names another origin,
+//! whose claim is not of its guard's kernel and scope or states another
+//! binding, whose fields are not those its binding digest is made of, in an
+//! agent of no space, or of a method that is not there
 //! or has no guard, fails `Forbidden` before anything is recorded, and runs
 //! nothing. A kernel guard's handler takes the claim before the call's
 //! arguments, and its checks are its own. A guard, a space or a ring that
@@ -23,7 +27,7 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 
 use vos_agent_abi::abi::{Failure, Refusal};
-use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_agent_abi::keys::{self, Due};
 use vos_agent_abi::result::{InputRef, Outcome, Step, Write};
 use vos_agent_abi::schema::CredentialGuard;
@@ -37,6 +41,8 @@ use super::base::{Base, Corrupt};
 use super::batch::Stepped;
 use super::inputs::{command, consumed};
 
+/// `call`'s step. One that ends before its binding is checked leaves what
+/// was kept for the check ([`reserves::binding`]) unspent.
 pub(crate) fn credentialed(base: &Base, index: u32, call: CredentialedInput) -> Stepped {
     let input = InputRef::Credentialed {
         binding: call.binding,
@@ -51,35 +57,19 @@ pub(crate) fn credentialed(base: &Base, index: u32, call: CredentialedInput) -> 
         )
     };
     let failed = |code| Stepped::ran(consumed(input.clone(), Outcome::failed(code)));
-    if call.expires_ms < base.time {
-        return refused(Refusal::CredentialExpired);
-    }
-    // After the binding: a resend of a call that ran before its format
-    // was retired is `Replayed`, and its forwarder answers the run.
-    if base.holds(&keys::binding(&call.binding)) {
-        return refused(Refusal::Replayed);
-    }
-    match admitted(base, call.format) {
-        Ok(true) => {}
-        Ok(false) => return refused(Refusal::Format),
-        Err(Corrupt) => return failed(Failure::Trapped),
-    }
-    let guard = match guard(base, call.instance, call.method) {
-        Ok(Some(guard)) => guard,
-        Ok(None) => return failed(Failure::Forbidden),
-        Err(code) => return failed(code),
+    let (guard, space, proven) = match admissible(base, &call) {
+        Ok(admissible) => admissible,
+        Err(unfit) => {
+            let stepped = match unfit {
+                Unfit::Refused(code) => refused(code),
+                Unfit::Failed(code) => failed(code),
+            };
+            return stepped.unspent(reserves::binding(call.arguments.len()));
+        }
     };
-    match released(base, &guard, &call) {
-        Ok(Release::Held) => {}
-        Ok(Release::Gone) => return refused(Refusal::Release),
-        Ok(Release::OtherKernels) => return failed(Failure::Forbidden),
-        Err(code) => return failed(code),
+    if !call.is_bound(&space, base.agent) {
+        return failed(Failure::Forbidden);
     }
-    let proven = match origin(base, &guard, &call) {
-        Ok(Some(proven)) => proven,
-        Ok(None) => return failed(Failure::Forbidden),
-        Err(code) => return failed(code),
-    };
     if let Proven::Member { map_root } = proven {
         let at = credentials::judged_at(base.time, call.expires_ms);
         match ring(base) {
@@ -140,6 +130,55 @@ pub(crate) fn credentialed(base: &Base, index: u32, call: CredentialedInput) -> 
     Stepped::ran(run)
 }
 
+/// How a call ends whose binding is not checked.
+enum Unfit {
+    Refused(Refusal),
+    Failed(Failure),
+}
+
+impl From<Failure> for Unfit {
+    fn from(code: Failure) -> Self {
+        Self::Failed(code)
+    }
+}
+
+impl From<Corrupt> for Unfit {
+    fn from(corrupt: Corrupt) -> Self {
+        Self::Failed(corrupt.into())
+    }
+}
+
+/// What `call` is checked for before its binding: its guard, its agent's
+/// space, what its claim proves of its origin and its arguments' length.
+fn admissible(
+    base: &Base,
+    call: &CredentialedInput,
+) -> Result<(CredentialGuard, SpaceId, Proven), Unfit> {
+    if call.expires_ms < base.time {
+        return Err(Unfit::Refused(Refusal::CredentialExpired));
+    }
+    // After the binding: a resend of a call that ran before its format
+    // was retired is `Replayed`, and its forwarder answers the run.
+    if base.holds(&keys::binding(&call.binding)) {
+        return Err(Unfit::Refused(Refusal::Replayed));
+    }
+    if !admitted(base, call.format)? {
+        return Err(Unfit::Refused(Refusal::Format));
+    }
+    let guard = guard(base, call.instance, call.method)?.ok_or(Failure::Forbidden)?;
+    match released(base, &guard, call)? {
+        Release::Held => {}
+        Release::Gone => return Err(Unfit::Refused(Refusal::Release)),
+        Release::OtherKernels => return Err(Failure::Forbidden.into()),
+    }
+    let space = space(base)?.ok_or(Failure::Forbidden)?;
+    let proven = origin(&space, base.agent, &guard, call).ok_or(Failure::Forbidden)?;
+    if call.arguments.len() > CredentialedInput::ARGUMENTS {
+        return Err(Failure::Forbidden.into());
+    }
+    Ok((guard, space, proven))
+}
+
 /// What a call's claim proves of its origin.
 enum Proven {
     /// A member of the tree of root `map_root`, which the ring judges.
@@ -152,23 +191,19 @@ enum Proven {
 /// the auth claim's scope, which is the one the guard's name gives here,
 /// and nullifier, or the owner claim's digest. The claim is of the guard's
 /// kernel ([`released`]). A chip's own kernel states a claim the chip alone
-/// reads, so its call's origin is a kernel's, whose program the claim does
-/// not name. `None` for any other origin, for a claim that is not its
-/// guard's, and for an auth claim in an agent of no space.
+/// reads, so its call's origin is a kernel's, of the program the call's
+/// binding names. `None` for any other origin, and for a claim that is not
+/// its guard's.
 fn origin(
-    base: &Base,
+    space: &SpaceId,
+    agent: AgentId,
     guard: &CredentialGuard,
     call: &CredentialedInput,
-) -> Result<Option<Proven>, Failure> {
-    Ok(match guard {
+) -> Option<Proven> {
+    match guard {
         CredentialGuard::Auth { name, .. } => {
-            let Some(claim) = AuthClaim::decode_exact(&call.claim) else {
-                return Ok(None);
-            };
-            let Some(space) = space(base)? else {
-                return Ok(None);
-            };
-            let scope = credentials::scope(&space, base.agent, call.instance, name);
+            let claim = AuthClaim::decode_exact(&call.claim)?;
+            let scope = credentials::scope(space, agent, call.instance, name);
             let member = Principal::Anonymous {
                 scope,
                 nullifier: claim.nullifier,
@@ -181,9 +216,10 @@ fn origin(
             .filter(|claim| call.origin == Principal::Owner(claim.owner))
             .map(|_| Proven::Origin),
         CredentialGuard::Kernel { .. } => {
-            matches!(call.origin, Principal::Kernel { .. }).then_some(Proven::Origin)
+            let program = call.program;
+            (call.origin == Principal::Kernel { program }).then_some(Proven::Origin)
         }
-    })
+    }
 }
 
 /// The guard of `instance`'s `method`, if both exist and it has one.

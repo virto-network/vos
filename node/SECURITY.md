@@ -13,16 +13,17 @@ proves is `proof/SECURITY.md`'s.
 
 ## Who is trusted
 
-- **A space trusts its nodes.** Ingress verifies the proof and logs only
-  the origin it proved and the claim, never the proof:
+- **A space trusts its nodes.** Ingress verifies the proof and hands on
+  the call, the origin it proved and the claim, never the proof:
   `Anonymous { scope, nullifier }` for the stock auth kernel,
   `Owner(digest)` for the stock owner kernel, `Kernel { program }` for a
-  chip's own kernel. Every replica applies the origin as logged; none
-  verifies again. An operator can therefore log an origin it never
-  verified, as it could run any call: members trust their space's nodes
-  for integrity. Likewise a replica forwards a verified call to the
-  agent's leader with its origin alone, and the leader takes it as a
-  replica's word.
+  chip's own kernel. The leader's refine runs the call and every replica
+  applies its result; none verifies again. An operator can therefore have
+  run a call of an origin it never verified, as it could run any call:
+  members trust their space's nodes for integrity. Likewise a replica forwards a verified call
+  to the agent's leader without its proof: refine holds the call to its
+  claim ("At apply"), and takes the claim, and that the call's program is
+  the kernel's release's, as the replica's word.
 - **A group hears only its agent's placement.** A Raft message reaches an
   agent's group only from a node the placement names (and, while it is
   uncommitted, the configuration before), as forwards and blob requests
@@ -114,9 +115,16 @@ and the claim's cap.
 
 ## At apply
 
-Every replica applies a proven input by the batch's time, by the design's
-apply rule (`identity-and-authority.md` §5). So:
+The leader's refine runs a proven input by the batch's time, by the
+design's apply rule (`identity-and-authority.md` §5), and every replica
+applies its result. So:
 
+- **a claim that was proved runs the call it binds, and no other:** the
+  input carries what its binding digest is made of (the arguments, the
+  nonce, the expiry and the program's id among it), refine computes the digest again and requires
+  it, and the claim to state it; a call of other fields, or under another
+  claim, fails `Forbidden` and records nothing. Refine does not show that a
+  claim was proved: it takes the claim on the verifying node's word;
 - **a proof replayed at another replica runs once:** both may pass their
   ingresses; the second is refused at apply;
 - **a revocation binds every replica** within `ROOT_GRACE_MS` (90 s) and
@@ -174,17 +182,21 @@ serve its requests:
   hold the proof's root: a lagging replica, or 64 tree-changing batches
   within one timer period (about 1.4 a second, for 45 s), past which the
   library halves its period for the space's pace.
-- **From the log:** each auth call's scope and nullifier (a pseudonym's
-  activity in one scope), each payment's owner digest (a public payer),
-  each proven call's claim and arguments in clear, and the metadata every
-  call leaks.
-- **From the root an auth call names.** The log keeps each auth call's
-  `map_root` (in its claim), which apply checks for freshness. A device
+- **From a forwarded call and the leader's batch:** each proven call whole
+  but for its proof: its claim, arguments and nonce in clear, so each auth
+  call's scope and nullifier (a pseudonym's activity in one scope) and each
+  payment's owner digest (a public payer).
+- **From the log:** each proven call's binding digest; the rows, messages
+  and reply its run leaves, which name what the chip puts in them, its
+  caller's nullifier or owner among it; for a `once` guard, the scope and
+  the nullifier it admitted; and the metadata every call leaks.
+- **From the root an auth call names.** A call's claim names its
+  `map_root`, which refine checks for freshness. A device
   proves against the newest root it has read, the one every member who
-  read the feed since a tree change holds, so the roots logged link
+  read the feed since a tree change holds, so the roots named link
   nothing beyond the time: within one timer period of a change (at most
   45 s), the members who have not read it yet prove against the root
-  before, which sets them apart. The log keeps the root itself, not its
+  before, which sets them apart. The claim names the root itself, not its
   place in the ring: a place relative to the newest moves between ingress
   and apply, and one counted from the first root names the root as its
   digest does.

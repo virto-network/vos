@@ -7,7 +7,7 @@ use crate::ids::MethodId;
 pub use vos_abi::abi::cap::*;
 
 /// A proven call's claim, its kernel's public arguments (a spend's are
-/// about 240 bytes): the log carries it, and a kernel guard's handler takes
+/// about 240 bytes): its batch carries it, and a kernel guard's handler takes
 /// it before the call's arguments, which are at most [`REQUEST`] less it.
 pub const CLAIM: usize = 1 << 10;
 pub const REPLY: usize = 64 << 10;

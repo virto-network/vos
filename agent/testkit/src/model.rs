@@ -133,8 +133,8 @@ pub struct Model {
     /// The instance of its credential chip.
     credentials: Option<InstanceId>,
     /// The proven calls made ([`Model::owned`], [`Model::anonymous`],
-    /// [`Model::kernel_proven`]), which each binding is drawn from.
-    bindings: u64,
+    /// [`Model::kernel_proven`]), which each nonce is drawn from.
+    nonces: u64,
     instances: BTreeMap<InstanceId, Installed>,
     members: BTreeMap<Principal, u8>,
     state: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -162,7 +162,7 @@ impl Model {
             target: None,
             space: None,
             credentials: None,
-            bindings: 0,
+            nonces: 0,
             instances: BTreeMap::new(),
             members: BTreeMap::new(),
             state: BTreeMap::new(),

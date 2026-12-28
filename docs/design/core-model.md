@@ -59,7 +59,7 @@ JAM.
 | Step | A handler with its synchronous call tree, or a workflow's part between two suspension points. Atomic. |
 | Work result | Refine's output for a batch; what the agent's log orders. |
 | Precompile | A pure memory transform (a hash compression) a guest invokes with `ecalli`, served natively and proven by one of the prover's AIR units. |
-| Origin | Who a logged input acts for (`Principal`, §8.6). |
+| Origin | Who an input acts for (`Principal`, §8.6). |
 
 ## 5. Trust model
 
@@ -71,7 +71,7 @@ JAM.
   authorized for, never Linear state.
 - Ingress authenticates clients into principals and hands the agent the
   origin. **No signed evidence inside guests:** a credentialed call's
-  proof is verified at ingress and logged as the origin it proves (§8.6).
+  proof is verified at ingress and batched as the origin it proves (§8.6).
 - **Gateways hold no authority:** the node verifies every signature and
   proof. A compromised gateway can drop, delay, reorder and read what it
   relays; it forges nothing, replays no operator request and gets a
@@ -375,8 +375,9 @@ a version it has seen (read-your-writes through followers); at most
   arguments, nonce, expiry, proof format, the kernel's claim and the proof.
   Ingress verifies it within a verification budget (past it `Busy`) and
   sends it to the leader.
-- **No session:** the log carries `Input::Credentialed` (the origin, call,
-  binding digest `b`, expiry and claim, never the proof). Apply records
+- **No session:** the batch carries `Input::Credentialed` (the origin, the
+  call, its binding digest `b` and what `b` is made of, and the claim, never
+  the proof). Refine holds the call to `b` and `b` to the claim, and records
   `binding(b)` whatever the method does, swept 60 s past the expiry, and
   refuses a recorded one (`Replayed`), so a proof replayed at another
   replica runs once. A batch runs at most 64 proven calls.

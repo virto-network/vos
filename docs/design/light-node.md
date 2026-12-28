@@ -1314,7 +1314,7 @@ arguments in SCALE, in a device format the node admits (§4.4).
   fresh, `once`); a chip's own kernel's run at apply, in its handler.
   **Why no pre-check at ingress:** it would need a guest entry run before
   the verification slot, a cost an attacker chooses.
-- **The origin** logged: `Anonymous { scope, nullifier }` for auth,
+- **The origin** handed on: `Anonymous { scope, nullifier }` for auth,
   `Owner(digest)` for owner, `Kernel { program }` for any other (codec
   index 7). `Input::Credentialed` carries the claim, capped at 1 KiB.
 - **Verification cost** [measured, Core Ultra 7 155H, one thread,
@@ -1844,7 +1844,7 @@ against the workspace's nightly (H3).
   phone's proof and trip (about 30 s for the Pixel 1 with no spare at the
   slowest circuit measured); a slower call meets `RootStale`, and the app
   proves once more at the newest root without a new prompt.
-- **The root in the log:** the claim keeps the root, which apply checks. A
+- **The root in the claim:** the claim keeps the root, which apply checks. A
   place instead of the root would hide nothing; what fixes the fingerprint
   is every member proving against the same newest root, except within one
   timer period of a change.
