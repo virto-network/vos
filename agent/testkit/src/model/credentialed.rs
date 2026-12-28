@@ -62,16 +62,17 @@ impl Model {
     /// - It sweeps nothing: a binding stays recorded past its time.
     /// - A batch of it holds any number of proven calls, the agent's
     ///   `vos_wire::defaults::BATCH_CREDENTIALED`.
+    /// - A claim its helpers make ends with the call's binding itself, where
+    ///   a node's ends with `vos_wire::credentials::binding` of it: a handler
+    ///   that reads its claim's binding sees another value than on a node.
     ///
     /// So [`follow`](crate::node::follow) holds the model to a node's refusal
     /// of a proven call only when it is `CredentialExpired`, `Replayed` or
     /// `Once`, by its code; it passes over the other three.
     ///
     /// [`Model::owned`] and [`Model::anonymous`] make the calls of a
-    /// `credential` guard. A `proven = k` guard has no such helper, since its
-    /// claim is its chip's own: fill in a [`CredentialedInput`], its `origin`
-    /// `Principal::Kernel`, its `kernel` the id of `k`, its `claim` what the
-    /// handler takes first, and a `binding` of its own.
+    /// `credential` guard, and [`Model::kernel_proven`] those of a `proven = k`
+    /// guard.
     pub fn credentialed(&mut self, call: &CredentialedInput) -> Result<Step, Refusal> {
         let binding = keys::binding(&call.binding);
         if call.expires_ms < self.time {
@@ -174,7 +175,8 @@ impl Model {
         let binding = self.binding();
         let claim = OwnerClaim { owner, binding }.encode();
         let origin = Principal::Owner(owner);
-        self.stock_call(origin, stock::OWNER, claim, instance, method, arguments)
+        let kernel = self.stock(stock::OWNER);
+        self.bound(origin, kernel, claim, instance, method, arguments)
     }
 
     /// The call of `instance`'s `method` by the member whose nullifier is
@@ -199,22 +201,49 @@ impl Model {
             binding,
         };
         let origin = Principal::Anonymous { scope, nullifier };
-        let claim = claim.encode();
-        self.stock_call(origin, stock::AUTH, claim, instance, method, arguments)
+        let kernel = self.stock(stock::AUTH);
+        self.bound(origin, kernel, claim.encode(), instance, method, arguments)
     }
 
-    /// The call of `origin`, which the stock kernel `kernel` proved with
-    /// `claim`, bound to the last [`Model::binding`].
-    fn stock_call(
+    /// The call of `instance`'s `method` by the device proof of `kernel`,
+    /// that instance's own device kernel by name, whose program is
+    /// `program`. `claim` is the kernel's public arguments, encoded, without
+    /// the last: a device kernel's last is the binding, and the call's own is
+    /// appended. The handler takes the whole as its first argument, and
+    /// `program` from its caller. Neither is checked: the claim is not held
+    /// to the kernel's public arguments, nor `program` to a release of it.
+    /// Otherwise as [`Model::owned`].
+    pub fn kernel_proven(
+        &mut self,
+        (kernel, program): (&str, [u8; 32]),
+        claim: &[u8],
+        instance: InstanceId,
+        method: MethodId,
+        arguments: &[u8],
+    ) -> CredentialedInput {
+        let kernel = self.method(instance, kernel).expect("a kernel there");
+        let claim = [claim, &self.binding()].concat();
+        let origin = Principal::Kernel { program };
+        self.bound(origin, kernel, claim, instance, method, arguments)
+    }
+
+    /// The stock kernel `name` of the agent's credential chip.
+    fn stock(&self, name: &str) -> MethodId {
+        let chip = self.credentials.expect("the agent's credential chip");
+        self.method(chip, name).expect("a stock kernel")
+    }
+
+    /// The call of `origin`, which `kernel` proved with `claim`, bound to
+    /// the binding the claim ends with.
+    fn bound(
         &self,
         origin: Principal,
-        kernel: &str,
+        kernel: MethodId,
         claim: Vec<u8>,
         instance: InstanceId,
         method: MethodId,
         arguments: &[u8],
     ) -> CredentialedInput {
-        let chip = self.credentials.expect("the agent's credential chip");
         CredentialedInput {
             origin,
             instance,
@@ -223,7 +252,7 @@ impl Model {
             binding: *credentials::claim_binding(&claim).expect("a claim"),
             expires_ms: self.time.saturating_add(HOLDS_MS),
             claim,
-            kernel: self.method(chip, kernel).expect("a stock kernel"),
+            kernel,
             format: DEVICE_FORMATS[0].0,
             release: DeviceRelease {
                 kernel: ProgramHash([0; 32]),

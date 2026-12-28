@@ -314,19 +314,30 @@ fn a_proven_call_runs_once_and_a_once_guard_admits_a_nullifier_once() {
 fn a_kernel_guards_handler_takes_the_claim_first() {
     let mut kit = polled();
     let program = [0x70; 32];
-    let [login, auth] = ["login", "auth"].map(|name| kit.method(DEVICE, name).unwrap());
-    let mut call = kit.owned(owner(1), DEVICE, login, &[]);
-    call.origin = Principal::Kernel { program };
-    call.claim = [&[0u8][..], &[1; 32], &[2; 32], &[7; 32], &call.binding].concat();
-    let other = kit.credentialed(&call).unwrap();
+    let login = kit.method(DEVICE, "login").unwrap();
+    // `auth`'s public arguments before the binding.
+    let claim = [&[0u8][..], &[1; 32], &[2; 32], &[7; 32]].concat();
+    let mut other = kit.kernel_proven(("auth", program), &claim, DEVICE, login, &[]);
+    other.kernel = login;
+    let other = kit.credentialed(&other).unwrap();
     assert_eq!(other.outcome, Outcome::failed(Failure::Forbidden));
-    call.kernel = auth;
-    call.binding = [2; 32];
+    let call = kit.kernel_proven(("auth", program), &claim, DEVICE, login, &[]);
     let step = kit.credentialed(&call).unwrap();
     assert_eq!(
         reply::<([u8; 32], [u8; 32])>(step.outcome),
         ([7; 32], program)
     );
+    assert_eq!(kit.credentialed(&call), Err(Refusal::Replayed));
+    // A binding of its own: the handler runs, and refuses the nullifier.
+    let again = kit.kernel_proven(("auth", program), &claim, DEVICE, login, &[]);
+    let step = kit.credentialed(&again).unwrap();
+    assert!(matches!(
+        step.outcome,
+        Outcome::Failed {
+            code: Failure::Handler,
+            ..
+        }
+    ));
 }
 
 const SHARD: InstanceId = InstanceId(1);
