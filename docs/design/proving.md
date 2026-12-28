@@ -132,8 +132,9 @@ and the fold converges at once (§3.4).
     8) and (12, 17), steps as a power of two and pages: at 24 pages the leaf
     of a kernel holding it would pass 2^17 `qm31` rows, and a third-class
     segment takes 1.6–1.7 times the time and 1.8 times the memory [measured,
-    i5-1340P, 2026-12-27]. A step touching more pages than the largest
-    class has no proof (`SegmentError::Shape`);
+    i5-1340P, 2026-12-27]. A witness-input call of more than 64 KiB, the
+    unit's 2^16 rows in every class, has no proof: the plan refuses it
+    (`SegmentError::Shape`);
   - **two cuts:** the memory unit's seven zero-pinned `MemByteActiveMonoH`
     columns dropped, and logical right shifts multiplied through MUL by
     `2^((width − n) mod width)`, so such a kernel holds no DIVREM: the

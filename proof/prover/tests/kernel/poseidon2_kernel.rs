@@ -359,9 +359,9 @@ fn a_node_kernels_seventeen_page_class_proves_in_its_leaf() {
 }
 
 /// A step past the largest class has no proof, and says so: the
-/// kernel reading twenty pages of argument in one witness call, a step
-/// whose pages no class holds (17 at most), is refused with
-/// the unit whose size passes its pin, not cut or proved wrong.
+/// kernel reading 80 KiB of argument in one witness call, more bytes than
+/// any class's witness-input unit has rows, is refused with that unit, not
+/// cut or proved wrong.
 #[test]
 fn a_witness_read_past_the_largest_class_is_refused_as_a_shape() {
     const PAST: i32 = 20 * 4096;
@@ -380,7 +380,12 @@ fn a_witness_read_past_the_largest_class_is_refused_as_a_shape() {
     input.extend((0..PAST).map(|i| i as u8));
     let full = run_on(&blob, &input);
     match prove_kernel(&full, &program.shape, 0, &SEGMENT) {
-        Err(error @ vos_pvm_prover::SegmentError::Shape { overflow: true, .. }) => {
+        Err(
+            error @ vos_pvm_prover::SegmentError::Shape {
+                unit: vos_pvm_prover::unit_idx::WITNESS_INPUT,
+                overflow: true,
+            },
+        ) => {
             eprintln!("refused: {error}");
         }
         Err(error) => panic!("refused otherwise: {error}"),

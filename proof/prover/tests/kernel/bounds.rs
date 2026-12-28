@@ -229,10 +229,11 @@ fn witness_call(bytes: i32, offset: i32) -> Vec<u8> {
 
 /// The third class's edge: the widest witness-input call the witness-input
 /// unit's 2^16 rows take, 64 KiB over 17 nonzero pages, plans to the third
-/// class alone and proves there; a call a page wider, one step no cut
-/// divides, is refused by that unit, before any commitment.
+/// class alone and proves there; a call a byte longer, over the same 17
+/// pages, or a page longer, one step no cut divides, is refused by that unit:
+/// by the plan, and by the class when it is proved there.
 #[test]
-fn a_witness_call_of_17_pages_proves_and_of_18_is_refused() {
+fn a_witness_call_of_64_kib_proves_and_a_longer_one_is_refused() {
     let called = |bytes: i32| {
         let blob = witness_call(bytes, 16);
         let input: Vec<u8> = (0..bytes).map(|at| at as u8 | 1).collect();
@@ -263,21 +264,26 @@ fn a_witness_call_of_17_pages_proves_and_of_18_is_refused() {
     prove_shaped(&mut SegmentCursor::new(&run).window(a, b), &class, &SEGMENT)
         .expect("17 pages prove");
 
-    let (at_third, run, call) = called((1 << 16) + 4096);
-    assert_eq!(pages(&run, (call, call + 1)), 18);
-    let class = at_third.segment(2).expect("a class");
-    let refused = prove_shaped(
-        &mut SegmentCursor::new(&run).window(call, call + 1),
-        &class,
-        &SEGMENT,
-    );
-    assert!(matches!(
-        refused,
-        Err(SegmentError::Shape {
-            unit: unit_idx::WITNESS_INPUT,
-            overflow: true
-        })
-    ));
+    for (longer, touched) in [(1, 17), (4096, 18)] {
+        let (at_third, run, call) = called((1 << 16) + longer);
+        assert_eq!(pages(&run, (call, call + 1)), touched);
+        let planned = plan_kernel(&run, &at_third, CUT).map(|_| ());
+        let class = at_third.segment(2).expect("a class");
+        let mut window = SegmentCursor::new(&run).window(call, call + 1);
+        let proved = prove_shaped(&mut window, &class, &SEGMENT).map(|_| ());
+        for (refused, by) in [(planned, "the plan"), (proved, "the class")] {
+            assert!(
+                matches!(
+                    refused,
+                    Err(SegmentError::Shape {
+                        unit: unit_idx::WITNESS_INPUT,
+                        overflow: true
+                    })
+                ),
+                "{longer} bytes longer, by {by}: {refused:?}"
+            );
+        }
+    }
 }
 
 /// The in-tree workloads keep a margin over the segments their gas buys:

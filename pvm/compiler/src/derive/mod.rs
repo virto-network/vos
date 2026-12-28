@@ -51,8 +51,8 @@
 //!
 //! **A step's pages fit a class:** a node cuts a kernel's run before a
 //! step, never inside one, so a step touching more pages than the shape's
-//! largest class (17, [`crate::shape::CLASSES`]) has no proof: a
-//! witness-input call writing more than about 64 KiB at once
+//! largest class (17, [`crate::shape::CLASSES`]) has no proof, nor a
+//! witness-input call of more than 64 KiB, the unit's 2^16 rows
 //! (`vos_agent_abi::abi::precompile::WITNESS_INPUT`). The derivation does
 //! not see a run's calls; a kernel reads a larger input in several.
 //!

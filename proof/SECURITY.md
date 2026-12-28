@@ -236,8 +236,8 @@ and the boundary binding's metadata half have tamper gates).
 - **Honest runs that cannot be proved:** an invalid dynamic jump; a run
   past 2^27 − 1 steps; a BLAKE2b pointer within 256 bytes of 2^32; a run
   whose gas does not buy its segments (`SegmentError::Segments`), as one
-  that walks pages; a step touching more pages than the largest class
-  holds (`SegmentError::Shape`). Each refuses an honest run's proof, never
+  that walks pages; a witness-input call of more than 64 KiB, the unit's
+  rows (`SegmentError::Shape`). Each refuses an honest run's proof, never
   admits a false one. The 2^27 limit
   bounds a run's length, not only the gap between two accesses: every
   ledger chain of a segment starts at a `ts = 0` write and the ordering

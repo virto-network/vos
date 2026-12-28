@@ -125,9 +125,9 @@ pub struct KernelSegment {
 /// commitment; a class of fewer steps than the window's is skipped, as its
 /// CPU holds a row a step. A window none holds is cut in half, down to one
 /// step, and the segments so added are held to the same gas; a step no class
-/// holds is refused with [`SegmentError::Shape`]: one touching more pages than
-/// the largest class's (17, `vos_pvm_compiler::shape::CLASSES`), as a
-/// witness-input call writing more than about 64 KiB at once.
+/// holds is refused with [`SegmentError::Shape`]: a witness-input call of more
+/// than 64 KiB, the unit's 2^16 rows (`vos_pvm_compiler::shape`), by the plan,
+/// before any segment is proved.
 ///
 /// Host work beside the proofs: each window's page multiproof, built as the
 /// run is planned, as the window's classes are chosen and at each class it
@@ -195,8 +195,8 @@ pub fn prove_kernel_each<S: TraceStep, E: From<SegmentError>>(
 /// Window `[a, b)` proved at the first class of `shape` that holds its
 /// rows, and the class; or the overflow of the last class tried, a
 /// [`SegmentError::Shape`] whose size is past its pin. The classes whose
-/// page boundary does not take the window are passed over untraced
-/// ([`super::plan::holding`]).
+/// page boundary or witness-input unit does not take the window are passed
+/// over untraced ([`super::plan::holding`]).
 fn prove_at_first_class<S: TraceStep>(
     cursor: &mut crate::segment::SegmentCursor<'_, S>,
     (a, b): (usize, usize),
