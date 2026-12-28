@@ -71,6 +71,10 @@ impl Rounds {
     /// `words` words seeded by the amount, a computation the step's share
     /// preempts. The totals answered, and the computations' digests xored.
     #[workflow(gas = 2_000_000)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is an argument of the message"
+    )]
     pub async fn tour(
         ctx: &mut Workflow<Self>,
         other: u32,

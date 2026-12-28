@@ -723,10 +723,10 @@ impl Personal {
     pub(crate) fn evidenced_call(&mut self, ctx: &mut Command<Self>, index: u64, now: u64) {
         match self.log.entries.get(&index).map(|entry| entry.body) {
             Some(Body::Operation { .. }) => self.evidenced_leave(ctx, index, now),
-            Some(Body::Cosign { by, op, .. }) => {
-                if self.operations.cosigning.contains(&(op, By(by))) {
-                    self.mature(ctx, op, now, now);
-                }
+            Some(Body::Cosign { by, op, .. })
+                if self.operations.cosigning.contains(&(op, By(by))) =>
+            {
+                self.mature(ctx, op, now, now);
             }
             Some(Body::Resolve { by, op, upheld, .. }) => {
                 self.evidenced_resolution(ctx, index, by, op, upheld, now)
