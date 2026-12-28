@@ -441,7 +441,7 @@ impl Run {
         let kernel = self.kernels.of(&ordered);
         let proof = self
             .prover
-            .prove(&kernel.blob, &ordered)
+            .prove(&kernel.blob, &ordered, &|_| true)
             .expect("a rootless proof");
         let statement = kernel.statement(&ordered);
         let verdict = self.jam_a.tapped.submit(&statement, &proof);

@@ -26,11 +26,15 @@
 //! `format::MASKED_WRAP`, its kernel's program id recomputed from the
 //! kernel's blob, the space, the public arguments, the output and the
 //! roots) and its id. A statement whose anchor would pass `MaxRootAge` by
-//! the venue's time before its proof ends is dead, never proved (every
-//! deadline between parties is the venue's time, `proving.md` §7).
+//! the venue's time before its proof ends is dead (every deadline between
+//! parties is the venue's time, `proving.md` §7): never proved when that
+//! is within [`Options::expected`], and given up while it is proved once
+//! the pace of its fastest segments shows it ([`Progress`]).
 //! Otherwise the [`Prover`] re-runs the kernel on the record's witness,
 //! refuses a run whose output or io-hash is not the record's, and proves
-//! it: segments, leaves, folds and the masked wrap. The proof is kept in
+//! it: segments, leaves, folds and the masked wrap, a segment's proof
+//! dropped once its leaf is made. A node that stops ends the proof under
+//! way between two segments. The proof is kept in
 //! the node's blob store, held there until its job finishes, and the agent
 //! records it (`Input::Proof`, through its leader).
 //! Once recorded and once the venue holds its roots anchored, it is
@@ -40,8 +44,10 @@
 //! a venue's failure to judge it, counted in its job, at most
 //! [`MAX_RESUBMITS`] times. A prover that panics on a statement, or stops
 //! the node, gives it up after [`MAX_ATTEMPTS`] attempts, a stop of the
-//! node's own (its operator's) not counted; a panic's message is withheld
-//! from standard error while a proof is made, its place printed.
+//! node's own (its operator's) not counted; one that panics on a kernel's
+//! program has the kernel's statements refused. A panic's message is
+//! withheld from standard error while a proof or a program is made, its
+//! place printed.
 //!
 //! **Idempotent by statement id:** a restart finds a job it was proving
 //! queued again and proves it once more; a submission it made counts once
@@ -66,8 +72,8 @@ pub mod program;
 pub use internals::{Internals, NodeProof};
 pub use job::{Job, MAX_ATTEMPTS, MAX_RESUBMITS, Refusal, State, deadline};
 pub use worker::{
-    Backlog, FORMAT, Host, Jobs, Options, Prover, Record, StatementError, Stepped, Worker,
-    statement,
+    Backlog, FORMAT, Host, Jobs, Options, Progress, Prover, Record, StatementError, Stepped,
+    Worker, statement,
 };
 
 /// The gas a prover's re-run of a kernel starts with: a kernel's own limit

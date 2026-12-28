@@ -1,7 +1,10 @@
 //! The worker over a model of its node, its prover and its venue: a
 //! restart mid-proof leaves one proof, a stop's not counted when the node
 //! was stopping, a submission made twice is accepted once, a leader change
-//! proves nothing twice, a dead statement is skipped, jobs age out and go
+//! proves nothing twice, a dead statement is skipped, a proof too slow for
+//! its anchor is given up and a long one ages no later statement, a
+//! stopping node ends its proof between two segments, a kernel whose
+//! program panics the prover is refused, jobs age out and go
 //! with their agent, an unfinished job's kernel is held and one never
 //! fetched refused, a record whose re-run is not its statement is refused,
 //! and a refusal that may not hold later is submitted again, a venue's
@@ -249,6 +252,170 @@ fn a_dead_statement_is_skipped() {
     let backlog = worker.backlog().unwrap();
     assert_eq!((backlog.dead, backlog.pending()), (2, 0));
     assert_eq!(worker.prune().unwrap(), 2, "pruned once aged");
+}
+
+/// A proof that, at the pace of its own segments, would end after its
+/// statement's anchor ages is given up once its timed segments show it:
+/// the statement dead, no proof made, and the next statement proved.
+#[test]
+fn a_proof_too_slow_for_its_anchor_is_given_up() {
+    let agent = Arc::new(Mutex::new(Agent::default()));
+    agent.lock().unwrap().attests(vec![attest(3, 1)]);
+    let node = Node::new(&agent, true);
+    let deadline = CLOCK.boundary(3).unwrap() + MAX_ROOT_AGE_MS;
+    let (jobs, prover, venue) = (
+        MemoryJobs::default(),
+        Arc::new(Proofs::default()),
+        Venue::at(deadline - 60_000),
+    );
+    // A minute left, and a million segments of 2 ms: over half an hour.
+    prover.segments.store(1_000_000, Ordering::SeqCst);
+    prover.segment_ms.store(2, Ordering::SeqCst);
+    let options = Options {
+        expected: Duration::from_secs(1),
+        ..options()
+    };
+    let mut worker = worker_with(&node, &jobs, &prover, &venue, options);
+    worker.step().unwrap();
+    assert_eq!(states(&jobs), [State::Dead]);
+    assert_eq!(prover.made.load(Ordering::SeqCst), 0, "no proof made");
+    assert_eq!(
+        prover.proved.load(Ordering::SeqCst),
+        5,
+        "given up once four segments are timed"
+    );
+
+    agent.lock().unwrap().attests(vec![attest(4, 2)]);
+    prover.segments.store(3, Ordering::SeqCst);
+    worker.step().unwrap();
+    let proved = |state: &State| matches!(state, State::Proved { .. });
+    assert!(states(&jobs).iter().any(proved));
+    assert_eq!(prover.made.load(Ordering::SeqCst), 1);
+}
+
+/// One segment that takes long gives up no proof that ends in time: the
+/// pace is the fastest segment's.
+#[test]
+fn a_slow_segment_gives_up_no_proof_that_ends_in_time() {
+    let agent = Arc::new(Mutex::new(Agent::default()));
+    agent.lock().unwrap().attests(vec![attest(3, 1)]);
+    let node = Node::new(&agent, true);
+    let deadline = CLOCK.boundary(3).unwrap() + MAX_ROOT_AGE_MS;
+    let (jobs, prover, venue) = (
+        MemoryJobs::default(),
+        Arc::new(Proofs::default()),
+        Venue::at(deadline - 2_000),
+    );
+    // Two seconds left, and 40 segments of 2 ms but the second, of 300 ms:
+    // at its pace the 38 left would take over eleven seconds.
+    prover.segments.store(40, Ordering::SeqCst);
+    prover.segment_ms.store(2, Ordering::SeqCst);
+    *prover.slow.lock().unwrap() = Some((2, 300));
+    let options = Options {
+        expected: Duration::from_millis(1),
+        ..options()
+    };
+    let mut worker = worker_with(&node, &jobs, &prover, &venue, options);
+    worker.step().unwrap();
+    assert!(matches!(states(&jobs)[..], [State::Proved { .. }]));
+    assert_eq!(prover.proved.load(Ordering::SeqCst), 40);
+}
+
+/// How long a proof took says nothing of the next: a statement with less
+/// left than the last proof took, and more than a proof is taken to last,
+/// is proved.
+#[test]
+fn a_long_proof_ages_no_later_statement() {
+    let agent = Arc::new(Mutex::new(Agent::default()));
+    agent.lock().unwrap().attests(vec![attest(3, 1)]);
+    let node = Node::new(&agent, true);
+    let (jobs, prover, venue) = (
+        MemoryJobs::default(),
+        Arc::new(Proofs::default()),
+        Venue::at(after(3)),
+    );
+    // A proof of 120 ms, where one is taken to last 20 ms.
+    prover.segments.store(3, Ordering::SeqCst);
+    prover.segment_ms.store(40, Ordering::SeqCst);
+    let options = Options {
+        expected: Duration::from_millis(20),
+        ..options()
+    };
+    let mut worker = worker_with(&node, &jobs, &prover, &venue, options);
+    worker.step().unwrap();
+    assert_eq!(prover.made.load(Ordering::SeqCst), 1);
+
+    agent.lock().unwrap().attests(vec![attest(4, 2)]);
+    let deadline = CLOCK.boundary(4).unwrap() + MAX_ROOT_AGE_MS;
+    venue.now.store(deadline - 60, Ordering::SeqCst);
+    prover.segments.store(0, Ordering::SeqCst);
+    worker.step().unwrap();
+    assert_eq!(prover.made.load(Ordering::SeqCst), 2, "proved all the same");
+}
+
+/// A node that stops ends the proof under way between two segments: its
+/// job queued again, the attempt not counted, and no proof begun while it
+/// stops. Running again, it proves the statement.
+#[test]
+fn a_stopping_node_ends_its_proof_between_segments() {
+    let agent = Arc::new(Mutex::new(Agent::default()));
+    agent.lock().unwrap().attests(vec![attest(3, 1)]);
+    let node = Node::new(&agent, true);
+    let (jobs, prover, venue) = (
+        MemoryJobs::default(),
+        Arc::new(Proofs::default()),
+        Venue::at(after(3)),
+    );
+    prover.segments.store(1_000_000, Ordering::SeqCst);
+    prover.segment_ms.store(2, Ordering::SeqCst);
+    let mut first = worker(&node, &jobs, &prover, &venue);
+    let stepping = std::thread::spawn(move || {
+        let stepped = first.step().unwrap();
+        (first, stepped)
+    });
+    while prover.proved.load(Ordering::SeqCst) < 2 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    node.stopping.store(true, Ordering::SeqCst);
+    let (mut worker, stepped) = stepping.join().unwrap();
+    assert!(!stepped.proved);
+    let (_, job) = jobs.all().unwrap().pop().unwrap();
+    assert_eq!((job.state, job.attempts), (State::Queued, 0));
+    let proved = prover.proved.load(Ordering::SeqCst);
+    worker.step().unwrap();
+    assert_eq!(prover.proved.load(Ordering::SeqCst), proved, "none begun");
+
+    node.stopping.store(false, Ordering::SeqCst);
+    prover.segments.store(2, Ordering::SeqCst);
+    worker.step().unwrap();
+    assert!(matches!(states(&jobs)[..], [State::Proved { .. }]));
+    assert_eq!(prover.made.load(Ordering::SeqCst), 1);
+}
+
+/// A kernel whose program panics the prover is caught where its records
+/// are read: its statements are refused, unproved, and the worker goes on.
+#[test]
+fn a_kernel_whose_program_panics_is_refused() {
+    let agent = Arc::new(Mutex::new(Agent::default()));
+    agent.lock().unwrap().attests(vec![attest(3, 1)]);
+    let node = Node::new(&agent, true);
+    let (jobs, prover, venue) = (
+        MemoryJobs::default(),
+        Arc::new(Proofs::default()),
+        Venue::at(after(3)),
+    );
+    prover.program_panics.store(true, Ordering::SeqCst);
+    let mut worker = worker(&node, &jobs, &prover, &venue);
+    worker.step().unwrap();
+    assert_eq!(states(&jobs), [State::Refused(Refusal::Kernel)]);
+
+    // Its program is not asked for again: the kernel's next record is
+    // refused alike.
+    prover.program_panics.store(false, Ordering::SeqCst);
+    agent.lock().unwrap().attests(vec![attest(4, 2)]);
+    worker.step().unwrap();
+    assert_eq!(states(&jobs), [State::Refused(Refusal::Kernel); 2]);
+    assert_eq!(prover.made.load(Ordering::SeqCst), 0, "nothing proved");
 }
 
 /// Jobs age out: an unfinished job whose roots aged past `MaxRootAge` by

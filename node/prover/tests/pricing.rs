@@ -110,7 +110,10 @@ fn a_page_walk_past_its_gas_is_refused_before_any_proving() {
     let refused = StatementError::Bound("the run takes more segments than its gas buys");
     assert_eq!(plan(&blob, &run).err(), Some(refused.clone()));
     let prover = MaskedProver::new();
-    assert_eq!(prover.prove(&blob, &attest(&blob)).err(), Some(refused));
+    assert_eq!(
+        prover.prove(&blob, &attest(&blob), &|_| true).err(),
+        Some(refused)
+    );
     assert_eq!(prover.computed(), 0, "no kernel program computed");
 }
 

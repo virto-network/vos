@@ -22,7 +22,7 @@ use vos_agent_abi::ids::{AgentId, Session};
 use vos_agent_abi::result::{Attest, Outcome};
 use vos_agent_abi::{Decode, keys};
 use vos_node::{Config, Node};
-use vos_node_prover::{FORMAT, Job, Options, Prover, State, StatementError};
+use vos_node_prover::{FORMAT, Job, Options, Progress, Prover, State, StatementError};
 use vos_node_testkit::waits::stays;
 use vos_venue::VenueClient;
 use vos_venue::vos_statement::{ProgramId, Statement, StatementId};
@@ -50,7 +50,12 @@ impl Prover for Proofs {
         Ok(PROGRAM)
     }
 
-    fn prove(&self, _: &[u8], attest: &Attest) -> Result<Vec<u8>, StatementError> {
+    fn prove(
+        &self,
+        _: &[u8],
+        attest: &Attest,
+        _: &(dyn Fn(Progress) -> bool + Sync),
+    ) -> Result<Vec<u8>, StatementError> {
         while self.hold.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -72,11 +77,16 @@ impl Prover for NodeProofs {
         self.proofs.program(kernel)
     }
 
-    fn prove(&self, kernel: &[u8], attest: &Attest) -> Result<Vec<u8>, StatementError> {
+    fn prove(
+        &self,
+        kernel: &[u8],
+        attest: &Attest,
+        go_on: &(dyn Fn(Progress) -> bool + Sync),
+    ) -> Result<Vec<u8>, StatementError> {
         if self.failing.load(Ordering::SeqCst) == usize::from(self.node) {
             return Err(StatementError::Failed("this node's prover fails"));
         }
-        self.proofs.prove(kernel, attest)
+        self.proofs.prove(kernel, attest, go_on)
     }
 }
 
@@ -96,8 +106,13 @@ impl Prover for Waiting {
         self.proofs.program(kernel)
     }
 
-    fn prove(&self, kernel: &[u8], attest: &Attest) -> Result<Vec<u8>, StatementError> {
-        self.proofs.prove(kernel, attest)
+    fn prove(
+        &self,
+        kernel: &[u8],
+        attest: &Attest,
+        go_on: &(dyn Fn(Progress) -> bool + Sync),
+    ) -> Result<Vec<u8>, StatementError> {
+        self.proofs.prove(kernel, attest, go_on)
     }
 }
 

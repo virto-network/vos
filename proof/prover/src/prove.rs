@@ -33,7 +33,9 @@ pub use debug::debug_assert_constraints_explicit;
 pub use plan::{KernelPlan, PlannedSegment, SEGMENT_GAS, max_segments, plan_kernel};
 pub use profile::ProveProfile;
 pub(crate) use request::{ProveRequest, Sizes};
-pub use shaped::{KernelSegment, program_commitment_for_shape, prove_kernel, prove_shaped};
+pub use shaped::{
+    KernelSegment, program_commitment_for_shape, prove_kernel, prove_kernel_each, prove_shaped,
+};
 
 /// Why a proof was not produced.
 #[derive(Debug)]

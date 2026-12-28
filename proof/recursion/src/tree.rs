@@ -1,6 +1,11 @@
 //! A run's tree, proved node by node (`proving.md` §3.4): each segment's
 //! leaf, the fold of two nodes, and the wrap of the root. Every node is of
 //! the padded shape.
+//!
+//! The tree is built as the segments are proved: a segment's proof is
+//! dropped once its leaf is made, and a leaf is folded as soon as the
+//! subtree beside it is whole, so a run of `n` segments holds one segment's
+//! proof and at most `log2(n) + 1` nodes at a time.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -54,6 +59,15 @@ pub enum TreeError {
     Empty,
     /// The wrap's proof does not fit its format's layout.
     Bytes,
+    /// Its caller ended the proving between two segments
+    /// ([`prove_final_while`]).
+    Stopped,
+}
+
+impl From<SegmentError> for TreeError {
+    fn from(error: SegmentError) -> Self {
+        Self::Segment(error)
+    }
 }
 
 impl From<WitnessError> for TreeError {
@@ -152,20 +166,64 @@ pub fn cut_class(shape: &KernelShape) -> usize {
         .map_or(0, |(class, _)| class)
 }
 
+/// Whether a proof under way goes on, asked after each segment's leaf and
+/// the folds it completes: the segments proved so far, and those the run is
+/// planned in by then.
+pub type GoOn<'a> = &'a mut (dyn FnMut(usize, usize) -> bool + Send);
+
+/// The nodes of a tree of adjacent pairs, an odd node carried up a level,
+/// folded as its leaves come in order: the whole subtrees so far, each of
+/// twice the leaves of the next, so `n` leaves hold at most `log2(n) + 1`.
+struct Folding<T> {
+    /// Each whole subtree and its height, the tallest first.
+    whole: Vec<(u32, T)>,
+}
+
+impl<T> Folding<T> {
+    fn new() -> Self {
+        Self { whole: Vec::new() }
+    }
+
+    /// The next leaf: folded with the subtree before it while the two are
+    /// of one height.
+    fn push<E>(&mut self, leaf: T, mut fold: impl FnMut(T, T) -> Result<T, E>) -> Result<(), E> {
+        let (mut height, mut node) = (0, leaf);
+        while let Some((_, left)) = self.whole.pop_if(|(left, _)| *left == height) {
+            node = fold(left, node)?;
+            height += 1;
+        }
+        self.whole.push((height, node));
+        Ok(())
+    }
+
+    /// The root, once the last leaf came: the subtrees left folded from
+    /// the smallest, which carries an odd node up to the level of its
+    /// pair. None of no leaf.
+    fn root<E>(mut self, mut fold: impl FnMut(T, T) -> Result<T, E>) -> Result<Option<T>, E> {
+        let Some((_, mut root)) = self.whole.pop() else {
+            return Ok(None);
+        };
+        while let Some((_, left)) = self.whole.pop() {
+            root = fold(left, root)?;
+        }
+        Ok(Some(root))
+    }
+}
+
 /// `run`, a whole run of `program` from `entry` to its halt (as its tracer
 /// records it), proved to one root: cut by the budgets of its class of the
 /// most steps (the first such), its steps and its pages, and each segment
 /// proved at the first class that holds it
-/// ([`vos_pvm_prover::prove_kernel`]), each verified in its class's leaf at
-/// its position, and the leaves folded in adjacent pairs, an odd node
-/// carried up a level. The root states the run from its entry to its
+/// ([`vos_pvm_prover::prove_kernel_each`]), each verified in its class's
+/// leaf at its position, and the leaves folded in adjacent pairs, an odd
+/// node carried up a level. The root states the run from its entry to its
 /// halt, its io-hash the run's.
 pub fn prove_run(
     program: &KernelProgram,
     entry: &KernelEntry,
     run: &Run<impl TraceStep>,
 ) -> Result<(Node, Stats), TreeError> {
-    run_watched(program, entry, run, &mut |_| {})
+    run_watched(program, entry, run, &mut |_| {}, &mut |_, _| true)
 }
 
 /// [`prove_run`], each segment, leaf and fold shown to `watch` as it is
@@ -177,7 +235,7 @@ pub fn prove_run_watched(
     run: &Run<impl TraceStep>,
     watch: &mut (dyn FnMut(Built<'_>) + Send),
 ) -> Result<(Node, Stats), TreeError> {
-    run_watched(program, entry, run, watch)
+    run_watched(program, entry, run, watch, &mut |_, _| true)
 }
 
 fn run_watched(
@@ -185,8 +243,9 @@ fn run_watched(
     entry: &KernelEntry,
     run: &Run<impl TraceStep>,
     watch: &mut (dyn FnMut(Built<'_>) + Send),
+    go_on: GoOn<'_>,
 ) -> Result<(Node, Stats), TreeError> {
-    vos_pvm_prover::on_prover_pool(|| run_on_pool(program, entry, run, watch))
+    vos_pvm_prover::on_prover_pool(|| run_on_pool(program, entry, run, watch, go_on))
 }
 
 /// [`run_watched`] on the prover's pool.
@@ -195,53 +254,61 @@ fn run_on_pool(
     entry: &KernelEntry,
     run: &Run<impl TraceStep>,
     watch: &mut (dyn FnMut(Built<'_>) + Send),
+    go_on: GoOn<'_>,
 ) -> Result<(Node, Stats), TreeError> {
+    /// The fold of `left` and `right`, shown to `watch` and counted.
+    fn folded(
+        (circuit, preimage, word): (&FoldCircuit, &IdPreimage, P2Hash),
+        (left, right): (Node, Node),
+        watch: &mut (dyn FnMut(Built<'_>) + Send),
+        stats: &mut Stats,
+    ) -> Result<Node, TreeError> {
+        let node = fold(circuit, &left, &right, preimage, word)?;
+        watch(Built::Fold(&node));
+        stats.folds += 1;
+        Ok(node)
+    }
     let cut = cut_class(&program.shape);
-    let started = Instant::now();
-    let segments = vos_pvm_prover::prove_kernel(run, &program.shape, cut, &SEGMENT)
-        .map_err(TreeError::Segment)?;
-    let mut stats = Stats {
-        segments: segments.len(),
-        segments_took: started.elapsed(),
-        ..Stats::default()
-    };
-    let started = Instant::now();
     let id = P2Hash(program.id().felts());
     let fold_word = FoldCircuit::word();
-    let mut circuits = BTreeMap::new();
-    let mut nodes = Vec::with_capacity(segments.len());
-    for (position, segment) in segments.into_iter().enumerate() {
-        watch(Built::Segment(&segment));
-        let circuit = circuits
-            .entry(segment.class)
-            .or_insert_with(|| LeafCircuit::of_class(program, entry, segment.class));
-        let node = leaf(circuit, &segment.proof, id, fold_word, position as u32)?;
-        watch(Built::Leaf(&node));
-        nodes.push(node);
-        stats.leaves += 1;
-    }
-    stats.leaves_took = started.elapsed();
-    let started = Instant::now();
     let preimage = program.id_preimage();
     let circuit = FoldCircuit::new();
-    while nodes.len() > 1 {
-        let mut level = Vec::with_capacity(nodes.len().div_ceil(2));
-        let mut pending = nodes.into_iter();
-        while let Some(left) = pending.next() {
-            match pending.next() {
-                Some(right) => {
-                    let node = fold(&circuit, &left, &right, &preimage, fold_word)?;
-                    watch(Built::Fold(&node));
-                    level.push(node);
-                    stats.folds += 1;
-                }
-                None => level.push(left),
-            }
+    let folds = (&circuit, &preimage, fold_word);
+    let mut leaves = BTreeMap::new();
+    let mut folding = Folding::new();
+    let mut stats = Stats::default();
+    let started = Instant::now();
+    vos_pvm_prover::prove_kernel_each(run, &program.shape, cut, &SEGMENT, |segment, planned| {
+        watch(Built::Segment(&segment));
+        let leafed = Instant::now();
+        let class = leaves
+            .entry(segment.class)
+            .or_insert_with(|| LeafCircuit::of_class(program, entry, segment.class));
+        let node = leaf(class, &segment.proof, id, fold_word, stats.leaves as u32)?;
+        drop(segment);
+        watch(Built::Leaf(&node));
+        stats.segments += 1;
+        stats.leaves += 1;
+        stats.leaves_took += leafed.elapsed();
+        let folded_from = Instant::now();
+        folding.push(node, |left, right| {
+            folded(folds, (left, right), watch, &mut stats)
+        })?;
+        stats.folds_took += folded_from.elapsed();
+        if go_on(stats.segments, planned) {
+            Ok(())
+        } else {
+            Err(TreeError::Stopped)
         }
-        nodes = level;
-    }
-    stats.folds_took = started.elapsed();
-    let root = nodes.pop().ok_or(TreeError::Empty)?;
+    })?;
+    stats.segments_took = started
+        .elapsed()
+        .saturating_sub(stats.leaves_took + stats.folds_took);
+    let folded_from = Instant::now();
+    let root = folding
+        .root(|left, right| folded(folds, (left, right), watch, &mut stats))?
+        .ok_or(TreeError::Empty)?;
+    stats.folds_took += folded_from.elapsed();
     Ok((root, stats))
 }
 
@@ -255,19 +322,32 @@ pub fn prove_final(
     entry: &KernelEntry,
     run: &Run<impl TraceStep>,
 ) -> Result<(Vec<u8>, Stats), TreeError> {
-    final_watched(program, entry, run, &mut |_| {})
+    final_watched(program, entry, run, &mut |_| {}, &mut |_, _| true)
 }
 
-/// [`prove_final`], each segment, leaf and fold shown to `watch` as it is
-/// proved ([`prove_run_watched`]), then the wrap's randomness.
+/// [`prove_final`] for as long as `go_on` says: a no ends the proving
+/// between two segments with [`TreeError::Stopped`], nothing of it kept.
+/// The folds left after the last segment and the wrap are not asked of.
+pub fn prove_final_while(
+    program: &KernelProgram,
+    entry: &KernelEntry,
+    run: &Run<impl TraceStep>,
+    go_on: GoOn<'_>,
+) -> Result<(Vec<u8>, Stats), TreeError> {
+    final_watched(program, entry, run, &mut |_| {}, go_on)
+}
+
+/// [`prove_final_while`], each segment, leaf and fold shown to `watch` as
+/// it is proved ([`prove_run_watched`]), then the wrap's randomness.
 #[cfg(feature = "watch")]
 pub fn prove_final_watched(
     program: &KernelProgram,
     entry: &KernelEntry,
     run: &Run<impl TraceStep>,
     watch: &mut (dyn FnMut(Built<'_>) + Send),
+    go_on: GoOn<'_>,
 ) -> Result<(Vec<u8>, Stats), TreeError> {
-    final_watched(program, entry, run, watch)
+    final_watched(program, entry, run, watch, go_on)
 }
 
 fn final_watched(
@@ -275,8 +355,9 @@ fn final_watched(
     entry: &KernelEntry,
     run: &Run<impl TraceStep>,
     watch: &mut (dyn FnMut(Built<'_>) + Send),
+    go_on: GoOn<'_>,
 ) -> Result<(Vec<u8>, Stats), TreeError> {
-    let (root, mut stats) = run_watched(program, entry, run, watch)?;
+    let (root, mut stats) = run_watched(program, entry, run, watch, go_on)?;
     let started = Instant::now();
     let (wrapped, drawn) = drawn_in(|| wrap(&root, &program.id_preimage()));
     let (proof, ..) = wrapped?;
@@ -369,5 +450,45 @@ mod tests {
         assert_eq!(cut_class(&shape(&[(15, 8), (15, 24)])), 0);
         assert_eq!(cut_class(&shape(&[(12, 8)])), 0);
         assert_eq!(cut_class(&shape(&[])), 0);
+    }
+
+    /// The tree of adjacent pairs, an odd node carried up a level, over
+    /// `leaves`: built a level at a time, all its leaves held.
+    fn paired(leaves: Vec<String>) -> Option<String> {
+        let mut nodes = leaves;
+        while nodes.len() > 1 {
+            let mut level = Vec::new();
+            let mut pending = nodes.into_iter();
+            while let Some(left) = pending.next() {
+                level.push(match pending.next() {
+                    Some(right) => format!("({left} {right})"),
+                    None => left,
+                });
+            }
+            nodes = level;
+        }
+        nodes.pop()
+    }
+
+    /// Leaves folded as they come make the tree of adjacent pairs, an odd
+    /// node carried up a level, and hold at most `log2(n) + 1` nodes on
+    /// the way.
+    #[test]
+    fn leaves_folded_as_they_come_make_the_tree_of_adjacent_pairs() {
+        let fold = |left: String, right: String| Ok::<_, ()>(format!("({left} {right})"));
+        assert_eq!(super::Folding::<String>::new().root(fold), Ok(None));
+        for count in 1..=67usize {
+            let leaves: Vec<String> = (0..count).map(|leaf| leaf.to_string()).collect();
+            let mut folding = super::Folding::new();
+            for (at, leaf) in leaves.iter().enumerate() {
+                folding.push(leaf.clone(), fold).unwrap();
+                assert!(folding.whole.len() <= (at + 1).ilog2() as usize + 1);
+            }
+            assert_eq!(
+                folding.root(fold).unwrap(),
+                paired(leaves),
+                "{count} leaves"
+            );
+        }
     }
 }

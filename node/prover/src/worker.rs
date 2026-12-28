@@ -6,7 +6,7 @@
 //! once its roots are anchored. Each unfinished job's kernel is held.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use vos_agent_abi::ids::{AgentId, ProgramHash};
@@ -28,8 +28,13 @@ const RETRY_MAX: Duration = Duration::from_millis(vos_agent_abi::vos_anchor::MAX
 /// The final proofs' format: the masked wrap's.
 pub const FORMAT: u32 = vos_venue::vos_statement::vos_pvm_wrap_verifier::masked::FORMAT;
 
-/// What the worker reads of and does to the node it runs on.
-pub trait Host {
+/// The program id of a kernel the prover cannot read: no program's, its
+/// words past the field's. A statement of it is refused unproved.
+const NO_PROGRAM: ProgramId = ProgramId([u32::MAX; 8]);
+
+/// What the worker reads of and does to the node it runs on. Asked from
+/// the prover's threads too, while a proof is made.
+pub trait Host: Sync {
     /// Whether this node leads `agent` now: only its leader proves its
     /// records and submits their statements.
     fn leads(&self, agent: AgentId) -> bool;
@@ -72,6 +77,9 @@ pub trait Host {
     );
     /// The space's clock, which numbers the windows its roots are of.
     fn clock(&self) -> WindowClock;
+    /// Whether the node is stopping: a proof under way ends between two
+    /// of its segments, to be made again.
+    fn stopping(&self) -> bool;
 }
 
 /// The record of an attest at a window's cut: its window, its digest
@@ -109,6 +117,18 @@ pub enum StatementError {
     Bound(&'static str),
     /// The prover failed: tried again.
     Failed(&'static str),
+    /// The worker ended the proof ([`Prover::prove`]'s `go_on`).
+    Stopped,
+}
+
+/// How far a proof has come, as its prover tells the worker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    /// The segments proved, each with its leaf and the folds it completes.
+    pub segments: usize,
+    /// The segments the run is planned in: more once a window is cut again
+    /// while proving.
+    pub of: usize,
 }
 
 /// What proves a statement.
@@ -117,16 +137,25 @@ pub trait Prover: Send + Sync {
     fn program(&self, kernel: &[u8]) -> Result<ProgramId, StatementError>;
     /// The final proof of `attest`'s statement under [`FORMAT`], its
     /// bytes as the format lays them out: `kernel` re-run on its witness,
-    /// checked against it, and proved.
-    fn prove(&self, kernel: &[u8], attest: &Attest) -> Result<Vec<u8>, StatementError>;
+    /// checked against it, and proved. `go_on` is asked once the run is
+    /// planned, before anything is proved, and after each segment, from
+    /// any thread; when it answers no the proof ends at once with
+    /// [`StatementError::Stopped`].
+    fn prove(
+        &self,
+        kernel: &[u8],
+        attest: &Attest,
+        go_on: &(dyn Fn(Progress) -> bool + Sync),
+    ) -> Result<Vec<u8>, StatementError>;
 }
 
 /// The worker's settings.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
-    /// How long a proof is taken to last before the worker has timed one:
-    /// a statement whose anchor would pass `MaxRootAge` by the venue's time
-    /// before then is dead. The longest proof timed since raises it.
+    /// How long the shortest proof is taken to last: a statement whose
+    /// anchor would pass `MaxRootAge` by the venue's time before then is
+    /// dead, its kernel not run again. A longer proof is held to the pace
+    /// of its fastest segments as it is made ([`Progress`]).
     pub expected: Duration,
     /// How long a proof another replica made is asked for before it is
     /// proved here.
@@ -220,8 +249,66 @@ pub struct Worker<H, J> {
     /// When each submission whose answer was lost, or that was refused for
     /// now, goes again, and the wait after that.
     retries: HashMap<StatementId, (Instant, Duration)>,
-    /// The longest proof timed.
-    longest: Duration,
+}
+
+/// Why the worker ended a proof under way.
+#[derive(Clone, Copy)]
+enum Ended {
+    /// The node is stopping.
+    Stopping,
+    /// Even at the pace of its fastest segment so far, the proof would end
+    /// after its statement's anchor ages.
+    Late,
+}
+
+/// The segments timed before a proof's pace says anything: one slow
+/// segment, or a few, give up no proof.
+const PACED: usize = 4;
+
+/// A proof's pace as it is made: the least time a segment has taken since
+/// the first, which is not timed itself, as it pays what a proof pays once.
+#[derive(Default)]
+struct Pace(Mutex<Option<Paced>>);
+
+struct Paced {
+    /// When the last segment was proved, and which that was.
+    last: (Instant, usize),
+    /// The segments timed, and the least time of one.
+    timed: usize,
+    least: Duration,
+}
+
+impl Pace {
+    /// The least time the segments left take, each as long as the fastest
+    /// since the first: a bound from below, so a proof that would end in
+    /// time is not given up for a segment that took long. Nothing before
+    /// [`PACED`] segments are timed.
+    fn left(&self, progress: Progress) -> Duration {
+        let now = Instant::now();
+        let mut pace = self.0.lock().unwrap_or_else(|held| held.into_inner());
+        let Some(paced) = pace.as_mut() else {
+            if progress.segments > 0 {
+                *pace = Some(Paced {
+                    last: (now, progress.segments),
+                    timed: 0,
+                    least: Duration::MAX,
+                });
+            }
+            return Duration::ZERO;
+        };
+        let (since, from) = paced.last;
+        let proved = progress.segments.saturating_sub(from);
+        if proved > 0 {
+            paced.least = paced.least.min((now - since).div_f64(proved as f64));
+            paced.timed += proved;
+            paced.last = (now, progress.segments);
+        }
+        if paced.timed < PACED {
+            return Duration::ZERO;
+        }
+        let left = progress.of.saturating_sub(progress.segments);
+        paced.least.mul_f64(left as f64)
+    }
 }
 
 /// A proof another replica made, as this node fetches it.
@@ -291,7 +378,6 @@ impl<H: Host, J: Jobs> Worker<H, J> {
             from: HashMap::new(),
             fetches: HashMap::new(),
             retries: HashMap::new(),
-            longest: Duration::ZERO,
         })
     }
 
@@ -308,7 +394,8 @@ impl<H: Host, J: Jobs> Worker<H, J> {
     /// One step: every replicated agent's new records read into jobs, the
     /// unfinished jobs' kernels held, the led agents' proved statements
     /// whose roots are anchored submitted, then one statement proved, the
-    /// one whose anchor ages first of those whose kernel is here.
+    /// one whose anchor ages first of those whose kernel is here; none once
+    /// the node is stopping.
     pub fn step(&mut self) -> Result<Stepped, String> {
         let mut stepped = Stepped::default();
         for agent in self.host.agents() {
@@ -318,7 +405,9 @@ impl<H: Host, J: Jobs> Worker<H, J> {
         self.hold_kernels(&jobs);
         stepped.submitted = self.submit(&jobs)?;
         let mut tried = HashSet::new();
-        while let Some((id, job)) = self.next(&jobs, &tried) {
+        while !self.host.stopping()
+            && let Some((id, job)) = self.next(&jobs, &tried)
+        {
             tried.insert(id);
             if self.prove(id, job)? {
                 stepped.proved = true;
@@ -431,8 +520,9 @@ impl<H: Host, J: Jobs> Worker<H, J> {
 
     /// The statement `attest` makes: `None` while its kernel's blob is not
     /// here (asked of the replicas, alerted once), or its program could not
-    /// be computed for now; a kernel the prover cannot read makes a
-    /// statement of no program, which the prover then refuses.
+    /// be computed for now; a kernel the prover cannot read, or whose
+    /// program it panics on, makes a statement of no program
+    /// ([`NO_PROGRAM`]), refused when its turn to be proved comes.
     fn statement(&mut self, agent: AgentId, attest: &Attest) -> Result<Option<Statement>, String> {
         let program = match self.programs.get(&attest.program) {
             Some(program) => *program,
@@ -447,14 +537,23 @@ impl<H: Host, J: Jobs> Worker<H, J> {
                     return Ok(None);
                 };
                 self.fetching.remove(&attest.program);
-                let program = match self.prover.program(&blob) {
-                    Ok(program) => program,
-                    Err(StatementError::Kernel(_)) => ProgramId([u32::MAX; 8]),
-                    Err(
+                let prover = Arc::clone(&self.prover);
+                let program = match crate::redact::proving(|| prover.program(&blob)) {
+                    Ok(Ok(program)) => program,
+                    Ok(Err(StatementError::Kernel(_))) => NO_PROGRAM,
+                    Ok(Err(
                         StatementError::Rerun(_)
                         | StatementError::Bound(_)
-                        | StatementError::Failed(_),
-                    ) => return Ok(None),
+                        | StatementError::Failed(_)
+                        | StatementError::Stopped,
+                    )) => return Ok(None),
+                    Err(_) => {
+                        tracing::error!(
+                            agent = agent.0,
+                            "a kernel's program panicked the prover: its records refused until the node starts again"
+                        );
+                        NO_PROGRAM
+                    }
                 };
                 self.programs.insert(attest.program, program);
                 program
@@ -515,12 +614,7 @@ impl<H: Host, J: Jobs> Worker<H, J> {
     /// Whether `statement`'s anchor passes `MaxRootAge` by the venue's time
     /// `ahead` from now; unknown, while the venue's time is, as not.
     fn dead(&self, statement: &Statement, ahead: Duration) -> bool {
-        let Some(deadline) = deadline(statement, &self.host.clock()) else {
-            return false;
-        };
-        self.venue
-            .time()
-            .is_some_and(|now| now.saturating_add(ahead.as_millis() as u64) > deadline)
+        aged(&self.host, &*self.venue, statement, ahead)
     }
 
     /// The queued job of a led agent to prove next, of those not `tried`:
@@ -545,11 +639,18 @@ impl<H: Host, J: Jobs> Worker<H, J> {
 
     /// Prove `job`: taken as proved when its agent records it proved by
     /// another replica; dead when its anchor would age past `MaxRootAge`
-    /// before its proof ends; refused once [`MAX_ATTEMPTS`] proofs of it
-    /// began, or when its record holds no witness; else proved, its proof kept, held and recorded, or
-    /// refused. False when its kernel's blob is not here, or the prover
-    /// failed: it waits, queued.
+    /// before its proof ends, by [`Options::expected`] before it begins and
+    /// by the pace of its fastest segments while it is made; refused once
+    /// [`MAX_ATTEMPTS`] proofs of it began, or when its record holds no
+    /// witness or names a kernel of no program; else proved, its proof
+    /// kept, held and recorded, or refused. False when the node is
+    /// stopping (a proof under way ended, its attempt not counted), when
+    /// its kernel's blob is not here, or when the prover failed: it waits,
+    /// queued.
     fn prove(&mut self, id: StatementId, job: Job) -> Result<bool, String> {
+        if self.host.stopping() {
+            return Ok(false);
+        }
         let agent = job.agent.0;
         let lost = matches!(self.fetches.get(&id), Some(Fetch::Lost));
         if let Some(proof) = self.host.proven(job.agent, job.window, &id)
@@ -563,7 +664,13 @@ impl<H: Host, J: Jobs> Worker<H, J> {
                 .put(&id, &job.to(State::Refused(Refusal::Kernel)))?;
             return Ok(true);
         };
-        if self.dead(&statement, self.options.expected.max(self.longest)) {
+        if statement.program == NO_PROGRAM {
+            tracing::error!(agent, "a record's kernel is not provable: refused");
+            self.jobs
+                .put(&id, &job.to(State::Refused(Refusal::Kernel)))?;
+            return Ok(true);
+        }
+        if self.dead(&statement, self.options.expected) {
             tracing::warn!(
                 agent,
                 "a statement's anchor ages before its proof would end: dead"
@@ -595,12 +702,45 @@ impl<H: Host, J: Jobs> Worker<H, J> {
         self.jobs.put(&id, &job)?;
         let started = Instant::now();
         let prover = Arc::clone(&self.prover);
-        let proved = crate::redact::proving(|| prover.prove(&kernel, &attest))
+        let (host, venue) = (&self.host, &*self.venue);
+        let (pace, ended) = (Pace::default(), Mutex::new(None));
+        let go_on = |progress: Progress| {
+            let end = if host.stopping() {
+                Ended::Stopping
+            } else if aged(host, venue, &statement, pace.left(progress)) {
+                Ended::Late
+            } else {
+                return true;
+            };
+            *ended.lock().unwrap_or_else(|held| held.into_inner()) = Some(end);
+            false
+        };
+        let proved = crate::redact::proving(|| prover.prove(&kernel, &attest, &go_on))
             .unwrap_or(Err(StatementError::Failed("the prover panicked")));
         let took = started.elapsed();
+        let ended = ended.into_inner().unwrap_or_else(|held| held.into_inner());
         match proved {
+            Err(StatementError::Stopped) => match ended {
+                Some(Ended::Stopping) => {
+                    job.attempts = job.attempts.saturating_sub(1);
+                    self.jobs.put(&id, &job.to(State::Queued))?;
+                    return Ok(false);
+                }
+                Some(Ended::Late) => {
+                    tracing::warn!(
+                        agent,
+                        seconds = took.as_secs_f64(),
+                        "a statement's proof would end after its anchor ages: dead"
+                    );
+                    self.jobs.put(&id, &job.to(State::Dead))?;
+                }
+                None => {
+                    tracing::warn!(agent, "a proof stopped unasked: queued again");
+                    self.jobs.put(&id, &job.to(State::Queued))?;
+                    return Ok(false);
+                }
+            },
             Ok(proof) => {
-                self.longest = self.longest.max(took);
                 self.fetches.remove(&id);
                 let proof = self.host.keep(&proof)?;
                 let (recorder, window, attested) = (job.agent, job.window, job.attested);
@@ -659,4 +799,15 @@ impl<H: Host, J: Jobs> Worker<H, J> {
         self.host.hold(&proof, false);
         self.jobs.put(id, &job.to(state))
     }
+}
+
+/// Whether `statement`'s anchor passes `MaxRootAge` by `venue`'s time
+/// `ahead` from now; unknown, while the venue's time is, as not.
+fn aged(host: &impl Host, venue: &dyn VenueClient, statement: &Statement, ahead: Duration) -> bool {
+    let Some(deadline) = deadline(statement, &host.clock()) else {
+        return false;
+    };
+    venue
+        .time()
+        .is_some_and(|now| now.saturating_add(ahead.as_millis() as u64) > deadline)
 }
