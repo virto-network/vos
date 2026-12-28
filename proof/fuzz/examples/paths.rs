@@ -1,4 +1,4 @@
-//! Lists what each input of the checked-in corpus (`replay/<target>.tar`,
+//! Lists what each input of the checked-in corpus (`replay/<target>.corpus`,
 //! unpacked into `target/replay/<target>/`) reaches: the verdict its
 //! target's verifier, decoder or venue gives it, counted by verdict a
 //! target; `prove_verify_roundtrip`'s, what its runs reach and how its

@@ -109,7 +109,7 @@ last:
 | `proof/fuzz/Cargo.lock` | the prover's fuzz targets' lock, VOS's pruned to what they link, and the fuzzing tools (`libfuzzer-sys`, `arbitrary`); one edge resolves otherwise, named in `tools/gates/locks.nu`'s `drift`: Stwo's open `hashbrown >=0.15.2` onto the `hashbrown 0.17.1` the targets' graph holds, where the root, the kit and the Wasm blob take `0.15.5` | `just locks` | `just check-locks` | `gate` |
 | `proof/kit/tool/Cargo.lock` | the kit's tool's lock, VOS's pruned to what `vos-kit` links: `vos-sync.nu` builds the tag's tool `--locked` on it | `just locks` | `just check-locks`: every package at the root lock's versions | `gate` |
 | `proof/wrap-verifier/src/constants.rs` | the wrap's preprocessed root (`PREPROCESSED_ROOT_39`), a venue's verifying key | by hand, at a change of the wrap's circuit | `vos-pvm-recursion`'s `recursion` test (`masked::`) and `vos-kernel-tests`' `constants::` compute it | `gate`; `slow` |
-| `proof/fuzz/replay` | each of the prover's fuzz targets' replay corpus, one archive a target (`<target>.tar`): inputs kept because they reached a path | `just fuzz-refresh` (seeded from the goldens, fuzzed, merged, packed) | `just fuzz-replay` (unpacked into `fuzz/target/replay/`) | `gate` |
+| `proof/fuzz/replay` | each of the prover's fuzz targets' replay corpus, one archive a target (`<target>.corpus`): inputs kept because they reached a path | `just fuzz-refresh <secs> <targets>`, the targets a change concerns (below; seeded from the goldens, fuzzed, merged, packed) | `just fuzz-replay` (unpacked into `fuzz/target/replay/`) | `gate` |
 | `proof/fuzz/device-golden.proof` | the golden device proof `device_verify_mutate` mutates, kept so its corpus replays against one proof | the fuzz seed (`cargo run --example seed`, in `just fuzz-refresh`), anew only when the device program no longer accepts it | the device targets, which refuse to start on a golden the program does not accept | `gate` |
 | `proof/fuzz/reach.txt` | the verdicts each of the prover's replay corpora reaches, its accepted goldens among them | from `just fuzz-reach`'s output after `just fuzz-refresh` | `just fuzz-reach` | `gate` |
 
@@ -145,6 +145,23 @@ replay corpora hold the goldens' proofs and the targets' oracle fails on
 an accepted proof that is not a current golden, so `just fuzz-refresh`
 follows `just repin` when the fixtures or a device program move, and
 `reach.txt` is written anew from its `just fuzz-reach`.
+
+**Which corpora a change concerns.** An archive is tracked, and each one
+written anew stays in the history, so a refresh names the targets whose
+inputs hold what the change moved, and no other:
+
+| what moved | targets |
+|---|---|
+| a final wrap: its format, its circuit, the golden wraps | `final_verifier_bytes`, `final_verifier_mutate`, `masked_bytes`, `masked_shape`, `statement_decode`, `service_item` |
+| a statement, a venue's verdicts | `statement_decode`, `service_item` |
+| a device proof: format 47, the targets' device program, `device-golden.proof` | `device_verify_bytes`, `device_verify_mutate` |
+| what `derive` reads of an ELF or refuses | `derive_elf` |
+| a standard program's encoding or what running it meets | `program_blob` |
+| a genesis, an anchor or a golden vector | `anchor_decode`, `service_item` |
+
+A program id or a guest that moves concerns none by itself. Whatever
+moved, `just fuzz-reach` names a target whose corpus drifted off a verdict,
+and `just fuzz-replay` one whose corpus holds a proof that is no golden.
 
 **The locks.** The verifier's dependencies resolve once, in the root
 `Cargo.lock`: the side workspaces (the Wasm blob, the fuzz targets, the

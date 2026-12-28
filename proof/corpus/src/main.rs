@@ -1,34 +1,38 @@
-//! The fuzz targets' replay corpora, each one archive (`replay/<target>.tar`
-//! of `proof/fuzz`), and their inputs unpacked where the recipes run
-//! them.
+//! The fuzz targets' replay corpora, each one archive
+//! (`replay/<target>.corpus` of `proof/fuzz` and `node/fuzz`), and their
+//! inputs unpacked where the recipes run them.
 //!
 //! ```text
 //! corpus unpack <archives> <directory>
 //! corpus pack <inputs> <archive>
 //! ```
 //!
-//! `unpack` empties `<directory>`, then writes each archive `<target>.tar`
-//! of `<archives>` into `<directory>/<target>/`, one file an input (`just
-//! fuzz-replay`, `fuzz-reach`, `fuzz`). `pack` writes the inputs of
-//! `<inputs>`, a directory of files alone, into `<archive>` (`just
-//! fuzz-refresh`).
+//! `unpack` empties `<directory>`, then writes each archive
+//! `<target>.corpus` of `<archives>` into `<directory>/<target>/`, one file
+//! an input (`just fuzz-replay`, `fuzz-reach`, `fuzz`). `pack` writes the
+//! inputs of `<inputs>`, a directory of files alone, into `<archive>`
+//! (`just fuzz-refresh`), once it expands to them.
 //!
 //! An archive is a plain POSIX ustar archive of regular files, by name in
 //! byte order, each of mode 0644, owner and group 0 with no names, and time
-//! 0: the same inputs make the same bytes, so a refresh that finds no new
-//! input leaves the archive as it was. An archive holds at most
+//! 0, squeezed (`squeeze.rs`: what the inputs repeat becomes copies): the
+//! same inputs make the same bytes, so a refresh that finds no new input
+//! leaves the archive as it was. An archive holds at most
 //! [`MAX_INPUTS`] inputs and [`MAX_BYTES`] bytes in all, each a plain name
 //! (no directory, no link) of at most [`MAX_INPUT`] bytes. `unpack` reads
 //! every archive whole before it writes anything, and refuses one that is
 //! not the bytes `pack` writes for its inputs: each member is checked to be
 //! a regular file within those bounds before it is read, then the archive
-//! is rebuilt from the inputs and compared. `unpack`'s `<directory>` is
-//! left empty on a refusal.
+//! is rebuilt from the inputs and compared. An archive's own name is a
+//! plain target name, checked before `<directory>` is touched; on any other
+//! refusal `<directory>` is left empty.
 //!
 //! A corpus is pruned by its unpacked inputs (`cargo run --example paths
 //! -- --each` in `proof/fuzz` lists what each reaches): remove the
 //! inputs from `target/replay/<target>/`, then `pack` it into
-//! `replay/<target>.tar`.
+//! `replay/<target>.corpus`.
+
+mod squeeze;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -43,8 +47,13 @@ const MAX_INPUTS: usize = 4096;
 /// The most bytes an archive's inputs hold in all.
 const MAX_BYTES: usize = 64 << 20;
 
+/// An archive's extension.
+const EXTENSION: &str = "corpus";
+
 const BLOCK: usize = 512;
 const RECORD: usize = 20 * BLOCK;
+/// The longest ustar archive of inputs within the bounds.
+const MAX_TAR: usize = MAX_BYTES + (MAX_INPUTS + 1) * 2 * BLOCK + RECORD;
 /// A ustar name's field.
 const NAME: usize = 100;
 
@@ -78,9 +87,9 @@ fn header(name: &str, size: usize) -> [u8; BLOCK] {
     header
 }
 
-/// The archive of `inputs`, by name in byte order: the bytes `pack`
-/// writes.
-fn packed(inputs: &[Input]) -> Vec<u8> {
+/// The ustar archive of `inputs`, by name in byte order, which `pack`
+/// writes squeezed.
+fn tar(inputs: &[Input]) -> Vec<u8> {
     let mut sorted: Vec<&Input> = inputs.iter().collect();
     sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     let mut out = Vec::new();
@@ -160,28 +169,39 @@ fn pack(inputs: &Path, archive: &Path) -> Result<(), String> {
     }
     let mut partial = archive.as_os_str().to_owned();
     partial.push(".partial");
-    fs::write(&partial, packed(&found)).map_err(io(archive))?;
+    let raw = tar(&found);
+    let squeezed = squeeze::squeezed(&raw);
+    if squeeze::expanded(&squeezed, MAX_TAR).as_ref() != Some(&raw) {
+        return Err(format!(
+            "{}: squeezed, it does not expand to its inputs",
+            archive.display()
+        ));
+    }
+    fs::write(&partial, squeezed).map_err(io(archive))?;
     fs::rename(&partial, archive).map_err(io(archive))?;
     println!("{}: {} inputs", archive.display(), found.len());
     Ok(())
 }
 
 /// The inputs of `archive`, refused unless it is the bytes `pack` writes
-/// for them. Each member is checked before it is read: a regular file (no
-/// link, directory, device, sparse file, GNU or pax header), a plain name,
-/// at most [`MAX_INPUT`] bytes; then the archive is rebuilt from the inputs
-/// and compared byte for byte, which refuses anything else `pack` would not
-/// write: names out of order, another mode, owner, time or format, a link
-/// name, device numbers, data past the end.
+/// for them. It is expanded within [`MAX_TAR`]; each member is checked
+/// before it is read: a regular file (no link, directory, device, sparse
+/// file, GNU or pax header), a plain name, at most [`MAX_INPUT`] bytes; then
+/// the archive is rebuilt from the inputs and compared byte for byte, which
+/// refuses anything else `pack` would not write: names out of order, another
+/// mode, owner, time or format, a link name, device numbers, data past the
+/// end.
 fn read(archive: &Path) -> Result<Vec<Input>, String> {
     let place = archive.display();
     let length = fs::metadata(archive).map_err(io(archive))?.len();
-    if length > (MAX_BYTES + (MAX_INPUTS + 1) * 2 * BLOCK + RECORD) as u64 {
+    if length > MAX_TAR as u64 {
         return Err(format!(
             "{place} is larger than an archive of the most inputs"
         ));
     }
-    let raw = fs::read(archive).map_err(io(archive))?;
+    let squeezed = fs::read(archive).map_err(io(archive))?;
+    let raw = squeeze::expanded(&squeezed, MAX_TAR)
+        .ok_or_else(|| format!("{place} does not expand to an archive"))?;
     let mut inputs = Vec::new();
     let mut at = 0;
     loop {
@@ -220,22 +240,38 @@ fn read(archive: &Path) -> Result<Vec<Input>, String> {
         at += size.next_multiple_of(BLOCK);
     }
     checked(&place.to_string(), &inputs)?;
-    if packed(&inputs) != raw {
+    if tar(&inputs) != raw || squeeze::squeezed(&raw) != squeezed {
         return Err(format!("{place} is not as `pack` writes it"));
     }
     Ok(inputs)
+}
+
+/// The target `archive` is named after.
+fn target(archive: &Path) -> Result<&str, String> {
+    archive
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .filter(|stem| plain(stem))
+        .ok_or_else(|| format!("{archive:?} is not named after a target"))
 }
 
 fn unpack(archives: &Path, directory: &Path) -> Result<(), String> {
     let mut found: Vec<PathBuf> = fs::read_dir(archives)
         .map_err(io(archives))?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension == "tar"))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == EXTENSION)
+        })
         .collect();
     found.sort();
     if found.is_empty() {
         return Err(format!("no archive under {}", archives.display()));
     }
+    let targets = found
+        .iter()
+        .map(|archive| target(archive))
+        .collect::<Result<Vec<_>, _>>()?;
     match fs::remove_dir_all(directory) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
             return Err(io(directory)(error));
@@ -244,14 +280,9 @@ fn unpack(archives: &Path, directory: &Path) -> Result<(), String> {
     }
     let corpora = found
         .iter()
-        .map(|archive| {
-            Ok((
-                archive.file_stem().unwrap_or_default().to_owned(),
-                read(archive)?,
-            ))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    for (target, inputs) in corpora {
+        .map(|archive| read(archive))
+        .collect::<Result<Vec<_>, _>>()?;
+    for (target, inputs) in targets.into_iter().zip(corpora) {
         let destination = directory.join(target);
         fs::create_dir_all(&destination).map_err(io(&destination))?;
         for (name, data) in &inputs {

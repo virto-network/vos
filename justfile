@@ -471,7 +471,7 @@ blobs-lock: build-blobs
 # written, on purpose: the wrap verifier's own constants
 # (`proof/wrap-verifier/src/constants.rs`), a venue's verifying key,
 # which a circuit change moves by hand; and the fuzz targets' replay
-# corpora (`proof/fuzz/replay/*.tar`, `node/fuzz/replay/*.tar`),
+# corpora (`proof/fuzz/replay`, `node/fuzz/replay`),
 # which are kept, not generated. Last, the stores that moved are listed.
 repin: locks blobs-lock
     with-env { VOS_PINS: "write" } { cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned }
@@ -869,7 +869,7 @@ _fuzz_default := '[-max_len=262145 -rss_limit_mb=8192 -timeout=600]'
 # `target-cpu=native`.
 _fuzz_rustflags := '-C target-cpu=native'
 
-# Each target's checked-in corpus (`replay/<target>.tar` of its workspace,
+# Each target's checked-in corpus (`replay/<target>.corpus` of its workspace,
 # unpacked into its `target/replay/` by `vos-pvm-fuzz-corpus`,
 # `proof/corpus`) run once, every input, optimized and without a
 # sanitizer: no crash, within the memory `fuzz` gives a target (a kernel's
@@ -898,26 +898,30 @@ fuzz-reach:
         with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { \
         cargo run --release --locked --target-dir target/no-sanitizer --example paths -- --expect reach.txt }
 
-# The prover's replay corpora rebuilt from the goldens (but
-# `prove_verify_roundtrip`'s, whose programs need no golden): each target
-# seeded (`--example seed`), fuzzed `secs` seconds from its seeds and its
-# replay corpus as `just fuzz` runs it (each under `_fuzz_limits`' bounds),
-# then merged (`-merge=1`) into a new replay corpus of the inputs that add
-# coverage, the old one's among them.
-# It writes each `replay/<target>.tar` anew (`corpus pack`: the same
+# The replay corpora of the prover's targets it names rebuilt from the
+# goldens, the others' archives left as they are (`proof/README.md` says
+# which targets a change concerns; `prove_verify_roundtrip`, whose programs
+# need no golden, is none), as `just fuzz-refresh 120 derive_elf`: each
+# target seeded (`--example seed`), fuzzed `secs` seconds from its seeds and
+# its replay corpus as `just fuzz` runs it (each under `_fuzz_limits`'
+# bounds), then merged (`-merge=1`) into a new replay corpus of the inputs
+# that add coverage, the old one's among them.
+# It writes each `replay/<target>.corpus` anew (`corpus pack`: the same
 # inputs, the same bytes) and marks a new archive (`git add -N`), so a
 # remote run's diff carries it; `just fuzz-reach` then lists what the new
 # corpus reaches.
-fuzz-refresh secs="120":
+fuzz-refresh secs +targets:
+    let known = (open proof/fuzz/Cargo.toml | get bin.name | where {|target| $target != "prove_verify_roundtrip" }); \
+        for target in ('{{targets}}' | split row ' ') { if $target not-in $known { error make { \
+        msg: $"($target) is no target a refresh rebuilds: ($known | str join ', ')" } } }
     cd proof/fuzz; cargo run --release --locked --example seed
     cd proof/fuzz; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- unpack replay target/replay; \
-        with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in (open Cargo.toml | get bin.name \
-        | where {|target| $target != "prove_verify_roundtrip" }) { let limits = ({{_fuzz_limits}} | get -o $target \
+        with-env { RUSTFLAGS: '{{_fuzz_rustflags}}' } { for target in ('{{targets}}' | split row ' ' | uniq) { let limits = ({{_fuzz_limits}} | get -o $target \
         | default {{_fuzz_default}}); mkdir $"corpus/($target)"; \
         cargo fuzz run --fuzz-dir . -a $target $"corpus/($target)" $"target/replay/($target)" -- -max_total_time={{secs}} \
         -len_control=0 ...$limits; rm -rf $"target/merged/($target)"; mkdir $"target/merged/($target)"; \
         cargo fuzz run --fuzz-dir . -a $target $"target/merged/($target)" $"corpus/($target)" $"target/replay/($target)" -- \
-        -merge=1 ...$limits; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- pack $"target/merged/($target)" $"replay/($target).tar" } }
+        -merge=1 ...$limits; cargo run -q --locked --manifest-path ../corpus/Cargo.toml -- pack $"target/merged/($target)" $"replay/($target).corpus" } }
     git add -N proof/fuzz/replay
 
 # Each target `secs` seconds from its corpus (a minute in `slow`, five in
