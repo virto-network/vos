@@ -52,11 +52,11 @@ Install it in the same agent as the chip it guards, then mark the methods
 that need a proof:
 
 ```rust
-/// Any member; `nullifier.0` names them here.
+/// Any member; `nullifier.digest()` names them here.
 #[msg(credential = Auth("home"))]
 pub async fn enter(&mut self, nullifier: ProvenNullifier) { .. }
 
-/// The holder of a secret; `owner.0` is its digest.
+/// The holder of a secret; `owner.digest()` is what it proved.
 #[msg(credential = Owner)]
 pub async fn pay(&mut self, owner: ProvenOwner, amount: u64) { .. }
 ```

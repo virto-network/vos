@@ -1,7 +1,7 @@
 //! A poll of a space's members, each voting by its pseudonym: auth guards
 //! (`identity-and-authority.md` §5), one `once` in the scope `"vote"`,
-//! another in `"vote/2"`, and a plain one, `"login"`. Its agent needs the
-//! credential chip.
+//! another in `"vote/2"`, and a plain one, `"login"`; and an owner guard,
+//! under which it calls another poll. Its agent needs the credential chip.
 use vos_chip::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
@@ -43,7 +43,24 @@ impl Poll {
     #[msg(credential = Auth("login"))]
     pub async fn login(&mut self, nullifier: ProvenNullifier) -> Option<[u8; 32]> {
         self.logins.set(&(self.logins.get_or_default() + 1));
-        Some(nullifier.0)
+        Some(nullifier.digest())
+    }
+
+    /// An owner signed in, here and then at the poll `next` names, if any,
+    /// by this same method: whether that call was refused `Forbidden`.
+    #[msg(credential = Owner)]
+    pub async fn visit(
+        &mut self,
+        ctx: &mut Command<Self>,
+        _owner: ProvenOwner,
+        next: Option<u32>,
+    ) -> bool {
+        self.logins.set(&(self.logins.get_or_default() + 1));
+        let Some(next) = next else {
+            return false;
+        };
+        let next = Ref::<Poll>::new(InstanceId(next));
+        ctx.call(next, msg::Visit { next: None }).await == Err(CallError::Forbidden)
     }
 
     /// The votes `choice` holds.

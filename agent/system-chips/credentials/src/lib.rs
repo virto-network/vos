@@ -552,7 +552,7 @@ impl Credentials {
     ) -> Result<u32, CredentialError> {
         self.founded()?;
         let now = ctx.now();
-        let (id, mut person) = self.person_of(&caller.0)?;
+        let (id, mut person) = self.person_of(&caller.digest())?;
         if person.devices.contains(&Device { member, owner })
             && self.names(&owner) == Some(id)
             && let Some(slot) = self.slots.get(&member)
@@ -599,7 +599,7 @@ impl Credentials {
         member: Digest,
     ) -> Result<(), CredentialError> {
         self.founded()?;
-        let owner = owner.0;
+        let owner = owner.digest();
         let id = self.names(&owner).ok_or(CredentialError::NoPerson)?;
         let device = Device { member, owner };
         if !self.person(id).devices.contains(&device) {
@@ -620,7 +620,7 @@ impl Credentials {
         member: Digest,
     ) -> Result<(), CredentialError> {
         self.founded()?;
-        let (id, _) = self.person_of(&owner.0)?;
+        let (id, _) = self.person_of(&owner.digest())?;
         if self.devices.get(&member) != Some(id) {
             return Err(CredentialError::NotYours);
         }

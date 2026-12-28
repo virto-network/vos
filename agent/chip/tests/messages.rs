@@ -253,14 +253,48 @@ mod vault {
             owner: [u8; 32],
             amount: u64,
         ) -> ([u8; 32], [u8; 32], (u64, u64)) {
-            (caller.0, owner, (amount, ctx.now()))
+            (caller.digest(), owner, (amount, ctx.now()))
         }
 
         #[msg(credential = Auth("vault"))]
         pub fn enter(&mut self, nullifier: ProvenNullifier, door: u8) -> ([u8; 32], u8) {
-            (nullifier.0, door)
+            (nullifier.digest(), door)
         }
     }
+}
+
+/// Whether `T` has an encoding: the inherent constant is there, and taken
+/// first, for a type that has one.
+struct Encoded<T>(core::marker::PhantomData<T>);
+
+impl<T: Encode> Encoded<T> {
+    const ANY: bool = true;
+}
+
+trait Unencoded {
+    const ANY: bool = false;
+}
+
+impl<T> Unencoded for Encoded<T> {}
+
+/// A `credential` guard's digest has no encoding, so none is an argument of
+/// a message by a type the macro does not see through: an alias, or a type
+/// that holds one.
+#[test]
+fn no_message_holds_a_proven_digest() {
+    type Payer = ProvenOwner;
+
+    let holding = [
+        Encoded::<Payer>::ANY,
+        Encoded::<Option<ProvenOwner>>::ANY,
+        Encoded::<(u64, ProvenOwner)>::ANY,
+        Encoded::<Vec<ProvenOwner>>::ANY,
+        Encoded::<ProvenNullifier>::ANY,
+        Encoded::<Option<ProvenNullifier>>::ANY,
+    ];
+    assert_eq!(holding, [false; 6]);
+    // Of the bytes alone, one is.
+    assert_eq!([Encoded::<Option<[u8; 32]>>::ANY], [true]);
 }
 
 /// A `credential` guard's digest reaches its handler from the proof alone:

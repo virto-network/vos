@@ -3,22 +3,24 @@
 //! binding digest, a stale root, an admitted `once` nullifier), each
 //! writing nothing; the binding digest recorded whatever the method does,
 //! and forgotten by the sweep; a `once` nullifier recorded only on `Ok`;
-//! the guards (an origin admitted by its guard alone, an auth scope the
-//! guard's, a kernel guard's handler taking the claim first); and the
+//! the guards (an origin admitted by its guard alone, and neither a chip it
+//! reached nor another agent in its place, an auth scope the guard's, a
+//! kernel guard's handler taking the claim first); and the
 //! credential chip's row and its install's refusals. The ledger,
 //! `Payments`, and the poll take the calls; their own rules are the
 //! system tests'.
 
 use vos_agent_abi::abi::{Failure, Refusal};
 use vos_agent_abi::credentials::Digest;
-use vos_agent_abi::ids::{InstanceId, Principal, Session};
+use vos_agent_abi::ids::{AgentId, InstanceId, Principal, Session, WorkflowId};
 use vos_agent_abi::keys::{self, Due};
+use vos_agent_abi::message::{Answer, Await, Body};
 use vos_agent_abi::result::{Outcome, Step};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_pvm_compiler::Derived;
 use vos_testkit::owner;
 use vos_testkit::programs::{derived, method, program_derived};
-use vos_wire::batch::{Admin, CredentialedInput, Input, Request};
+use vos_wire::batch::{Admin, CredentialedInput, Input, Message, Request};
 use vos_wire::credentials::{self, AuthClaim, OwnerClaim, Ring, RootEntry};
 use vos_wire::defaults::{self, BINDING_KEPT_MS, CREDENTIAL_HORIZON_MS, ROOT_GRACE_MS};
 use vos_wire::ingress::Grant;
@@ -28,6 +30,8 @@ use crate::common::{AGENT, ALICE, BOB, Install, Node, failed, ran, ran_done, ref
 const CREDENTIALS: InstanceId = InstanceId(9);
 const PAYMENTS: InstanceId = InstanceId(2);
 const POLL: InstanceId = InstanceId(3);
+/// The poll's program once more.
+const OTHER_POLL: InstanceId = InstanceId(4);
 /// One role byte for both names: a principal holds one role, and `ALICE`
 /// is the registrar and the operator.
 const REGISTRAR: u8 = 1;
@@ -235,6 +239,87 @@ impl Agent {
             nullifier: [nullifier; 32],
         }
     }
+}
+
+/// A chip that an owner's proof reached calls as itself: its call of a
+/// method of the same guard, another chip's or its own, is `Forbidden`, and
+/// the method does not run. The owner's own proof runs it.
+#[test]
+fn a_chip_passes_no_guard_on_its_callers_proof() {
+    let mut agent = Agent::new();
+    let time = START + 10;
+    let other = Install::derived(OTHER_POLL, &derived("poll"))
+        .roles(&[("operator", OPERATOR)])
+        .space(SPACE, WindowClock::DEFAULT);
+    ran_done(&agent.node.install(time, other));
+    let mut visit = |instance, next: Option<InstanceId>| {
+        let origin = Principal::Owner(owner(1));
+        let next = next.map(|next| next.0);
+        let call = agent.call(origin, instance, "visit", next, time + 1_000, None);
+        let step = agent.step(time, &call);
+        let refused = match &ran(&step).outcome {
+            Outcome::Done(reply) => bool::decode_exact(reply).expect("decodes"),
+            other => panic!("{other:?}"),
+        };
+        let instances: Vec<_> = ran(&step)
+            .instances
+            .iter()
+            .map(|entry| entry.instance)
+            .collect();
+        assert_eq!(instances, [instance], "no other machine ran");
+        let logins = [POLL, OTHER_POLL].map(|poll| agent.query::<_, u64>(poll, "logins", ()));
+        (refused, logins)
+    };
+    assert_eq!(visit(POLL, Some(OTHER_POLL)), (true, [1, 0]));
+    assert_eq!(visit(POLL, Some(POLL)), (true, [2, 0]));
+    assert_eq!(visit(OTHER_POLL, None), (false, [2, 1]));
+}
+
+/// Another agent proves nothing: its call of a guarded method, an owner's
+/// or a member's, is answered `Forbidden`, and the method does not run.
+#[test]
+fn another_agents_message_passes_no_guard() {
+    let mut agent = Agent::new();
+    let from = AgentId(9);
+    let awaiting = Await {
+        workflow: WorkflowId(1),
+        counter: 1,
+    };
+    let calls = [("visit", None::<u32>.encode()), ("login", Vec::new())];
+    let messages = calls
+        .into_iter()
+        .zip(1..)
+        .map(|((name, arguments), sequence)| {
+            Input::Message(Message {
+                from,
+                sequence,
+                body: Body::Call {
+                    instance: POLL,
+                    method: method(&agent.poll, name),
+                    arguments,
+                    awaiting: Some(awaiting),
+                },
+            })
+        })
+        .collect();
+    let result = agent.node.batch(START + 10, messages);
+    assert_eq!(result.steps.len(), 2);
+    for step in &result.steps {
+        assert_eq!(failed(step), Failure::Forbidden);
+        assert!(ran(step).instances.is_empty(), "no machine ran");
+        let answer = Answer::Failed {
+            code: Failure::Forbidden,
+            detail: Vec::new(),
+        };
+        let [reply] = ran(step).messages.as_slice() else {
+            panic!("one reply: {step:?}")
+        };
+        assert_eq!(
+            (reply.to, &reply.body),
+            (from, &Body::Reply { awaiting, answer })
+        );
+    }
+    assert_eq!(agent.query::<_, u64>(POLL, "logins", ()), 0);
 }
 
 /// The poll's error, by its codec index.

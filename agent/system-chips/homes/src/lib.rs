@@ -146,7 +146,7 @@ impl Homes {
         kit: Kit,
         agent: u32,
     ) -> Result<u32, HomesError> {
-        let nullifier = nullifier.0;
+        let nullifier = nullifier.digest();
         let terms = self.terms.get().ok_or(HomesError::Unconfigured)?;
         if device.nullifier != nullifier {
             return Err(HomesError::Nullifier);
@@ -231,7 +231,7 @@ impl Homes {
         agent: u32,
     ) -> Result<(), HomesError> {
         let terms = self.terms.get().ok_or(HomesError::Unconfigured)?;
-        if self.nullifiers.get(&nullifier.0) != Some(agent) {
+        if self.nullifiers.get(&nullifier.digest()) != Some(agent) {
             return Err(HomesError::NotRecorded);
         }
         match self.agents.get(&agent).map(|held| held.standing) {

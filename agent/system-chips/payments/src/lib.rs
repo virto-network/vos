@@ -328,7 +328,7 @@ impl Payments {
         amount: u64,
         key: PaymentKey,
     ) -> Result<(), PaymentError> {
-        let owner = owner.0;
+        let owner = owner.digest();
         let held = self.owners.get(&owner).ok_or(PaymentError::NotOwner)?;
         if held.frozen {
             return Err(PaymentError::Frozen);

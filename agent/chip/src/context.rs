@@ -217,18 +217,29 @@ macro_rules! batch_reads {
     };
 }
 
+/// Who invoked the handler that runs, as the agent says.
+fn caller() -> Principal {
+    decode(&host::caller()).expect("the agent passes a principal")
+}
+
 /// The owner digest the caller proved the secret of, which
 /// `#[msg(credential = Owner)]` gives its handler as its first argument: a
 /// handler that debits a row compares it with the row's owner, as the row
-/// is now. It has no encoding, so no message carries one.
+/// is at apply. One is made of the running call's caller alone, never of
+/// bytes, and has no encoding: no message, row or reply holds one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProvenOwner(pub [u8; 32]);
+pub struct ProvenOwner([u8; 32]);
 
 impl ProvenOwner {
-    /// The caller's, under its guard.
+    /// The owner digest.
+    pub fn digest(&self) -> [u8; 32] {
+        self.0
+    }
+
+    /// The caller's, under its guard: it panics for any other caller.
     #[doc(hidden)]
     pub fn of_caller() -> Self {
-        match Query::<Self>::new().caller() {
+        match caller() {
             Principal::Owner(digest) => Self(digest),
             _ => panic!("an owner guard admits an owner's proof alone"),
         }
@@ -237,16 +248,22 @@ impl ProvenOwner {
 
 /// The caller's pseudonym in its guard's scope, its nullifier, which
 /// `#[msg(credential = Auth("..."))]` gives its handler as its first
-/// argument: stable across the caller's calls of that scope. It has no
-/// encoding, so no message carries one.
+/// argument: stable across the caller's calls of that scope. One is made of
+/// the running call's caller alone, never of bytes, and has no encoding: no
+/// message, row or reply holds one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProvenNullifier(pub [u8; 32]);
+pub struct ProvenNullifier([u8; 32]);
 
 impl ProvenNullifier {
-    /// The caller's, under its guard.
+    /// The nullifier.
+    pub fn digest(&self) -> [u8; 32] {
+        self.0
+    }
+
+    /// The caller's, under its guard: it panics for any other caller.
     #[doc(hidden)]
     pub fn of_caller() -> Self {
-        match Query::<Self>::new().caller() {
+        match caller() {
             Principal::Anonymous { nullifier, .. } => Self(nullifier),
             _ => panic!("an auth guard admits a member's proof alone"),
         }

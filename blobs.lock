@@ -36,7 +36,7 @@ b4dc4289eeffa39444b96aced348a406d408f6a3235549616690109314d52a7a  agent/test-chi
 12cc944b556daa047ca6956af23b8fb28f53f4c2451f1acf04102ca62842ad5d  agent/test-chips/target/riscv64em-vos/release/ledger.elf
 2614d15d224ab21b27bb4d2b7f003cadc7bf954745adda73882f20f7e47f670f  agent/test-chips/target/riscv64em-vos/release/notes.elf
 a6ef332b563a88f391c3a8fee01a54993aad983eb4fe375b91141ae70b3b89b3  agent/test-chips/target/riscv64em-vos/release/personal-next.elf
-7585862c0ba1fcf3b61d4268d4cb5ba53ba5638cf0e32271e22f0960830e19e2  agent/test-chips/target/riscv64em-vos/release/poll.elf
+1e22fd509277a2694f476d18f2719be8ab18e6d81207d86b96ca1210aae836b9  agent/test-chips/target/riscv64em-vos/release/poll.elf
 217f7f72335bb0335edf3338ebb950757298289bc229e22d5c4edc89ac4dc5b9  agent/test-chips/target/riscv64em-vos/release/reader.elf
 bb9df9874a08fb9754a39e34f394199d713ced46178306348eddbcb428059315  agent/test-chips/target/riscv64em-vos/release/roomy.elf
 3e554a00b8b76f96f54c87c9b945e870f6db889f1eef8227db9fd4aa13c8ebf1  agent/test-chips/target/riscv64em-vos/release/rounds.elf

@@ -7,8 +7,8 @@ pub struct Account {
 
 #[messages]
 impl Account {
-    /// Nor does an alias pass: the digest has no encoding.
-    #[msg]
+    /// The digest is taken by its type's own name, not by an alias of it.
+    #[msg(credential = Owner)]
     pub fn pay(&mut self, owner: Payer, amount: u64) {
         let _ = owner;
         self.balance.set(&amount);
