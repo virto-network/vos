@@ -41,6 +41,9 @@ pub(crate) struct Stepped {
     pub(crate) mark: Option<Mark>,
     pub(crate) pages: Vec<Range<usize>>,
     pub(crate) due: Vec<(u64, WorkflowId)>,
+    /// What of its input's reserve the step did not need, which the budget
+    /// keeps.
+    unspent: u64,
 }
 
 impl Stepped {
@@ -50,6 +53,15 @@ impl Stepped {
             mark,
             pages: Vec::new(),
             due: Vec::new(),
+            unspent: 0,
+        }
+    }
+
+    /// The step, `gas` of its input's reserve unspent.
+    pub(crate) fn unspent(self, gas: u64) -> Self {
+        Self {
+            unspent: gas,
+            ..self
         }
     }
 
@@ -71,10 +83,10 @@ pub(crate) struct Batched {
 }
 
 impl Batched {
-    /// Take `stepped` into the result, which `reserve` was kept for: the
-    /// workflows due after it; `None`, with nothing taken, when it overran
-    /// the budget behind a step that ran a handler, or the result cannot
-    /// hold it.
+    /// Take `stepped` into the result, which `reserve` was kept for and is
+    /// spent, less what the step left unspent: the workflows due after it;
+    /// `None`, with nothing taken, when it overran the budget behind a step
+    /// that ran a handler, or the result cannot hold it.
     ///
     /// A step that overran the budget, reading records, serving precompiles
     /// or writing a workflow's pages, waits for the next batch behind a step
@@ -97,6 +109,7 @@ impl Batched {
             return None;
         }
         section.take();
+        let reserve = reserve - stepped.unspent;
         let Step::Ran(run) = &stepped.step else {
             base.meter.spend(reserve);
             return Some(stepped.due);
@@ -154,6 +167,9 @@ struct Plan {
 /// workflow it may resume is read.
 fn plan(base: &Base, pairs: &BTreeMap<AgentId, u64>, input: &Input, handler: bool) -> Option<Plan> {
     let reserve = match input {
+        Input::Credentialed(call) => {
+            reserves::STEP_RESERVE + reserves::binding(call.arguments.len())
+        }
         _ if handler => reserves::STEP_RESERVE,
         Input::Admin(_) => reserves::INSTALL_RESERVE,
         Input::Sweep { .. } => reserves::SWEEP_RESERVE,

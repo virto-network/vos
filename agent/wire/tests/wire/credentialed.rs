@@ -1,5 +1,5 @@
 //! A proven call's wire (`identity-and-authority.md` §5): the request, its
-//! claim and refusal codes, the stock claims, the input the log carries,
+//! claim and refusal codes, the stock claims, the input a batch carries,
 //! the origins, the binding digest and the scope, and the system rows
 //! apply keeps.
 
@@ -13,6 +13,7 @@ use vos_agent_abi::{Decode, Encode, SpaceId, defaults};
 use vos_wire::batch::{CredentialedInput, Input};
 use vos_wire::credentials::{self, AuthClaim, Bound, OwnerClaim};
 use vos_wire::ingress::{CredentialRefusal, Credentialed, Rejection};
+use vos_wire::peer::PeerMessage;
 
 fn blake2b(bytes: &[u8]) -> [u8; 32] {
     vos_pvm::precompile::blake2b_256(bytes)
@@ -132,17 +133,22 @@ fn the_request_and_its_refusals_encode_as_pinned() {
     );
 }
 
-/// The log's input at `Input`'s index 10, its claim, its kernel, its
-/// device format and the kernel's release beside the origin, without the
-/// proof or the nonce; its step's reference at `InputRef`'s index 9.
+/// The batch's input at `Input`'s index 11, its claim, its kernel, its
+/// device format and the kernel's release beside the origin, the nonce and
+/// the program its binding digest is made of, without the proof; its step's
+/// reference, at `InputRef`'s index 9, the digest alone. A
+/// replica's forward of it is at `PeerMessage`'s index 20. The retired
+/// indexes, `Input`'s 10 and `PeerMessage`'s 19, decode as nothing.
 #[test]
-fn the_logged_input_carries_the_origin_and_the_claim() {
+fn the_batchs_input_carries_the_origin_the_claim_and_what_is_bound() {
     let input = CredentialedInput {
         origin: Principal::Owner([1; 32]),
         instance: InstanceId(2),
         method: MethodId(3),
         arguments: vec![4],
         binding: [5; 32],
+        nonce: [12; 16],
+        program: [13; 32],
         expires_ms: 6,
         claim: vec![7; 3],
         kernel: MethodId(8),
@@ -160,6 +166,8 @@ fn the_logged_input_carries_the_origin_and_the_claim() {
         &1u32.to_le_bytes(),
         &[4],
         &[5; 32],
+        &[12; 16],
+        &[13; 32],
         &6u64.to_le_bytes(),
         &3u32.to_le_bytes(),
         &[7; 3],
@@ -172,8 +180,27 @@ fn the_logged_input_carries_the_origin_and_the_claim() {
     .concat();
     assert_eq!(
         Input::Credentialed(Box::new(input.clone())).encode(),
-        [&[10u8][..], &fields].concat()
+        [&[11u8][..], &fields].concat()
     );
+    let retired = [&[10u8][..], &fields].concat();
+    assert_eq!(Input::decode_exact(&retired), None, "a retired index");
+    let forward = PeerMessage::ForwardCredentialed {
+        agent: AgentId(14),
+        token: 15,
+        term: 16,
+        call: input.clone(),
+    };
+    let (agent, token, term) = (14u32, 15u64, 16u64);
+    let fields = [
+        &agent.to_le_bytes()[..],
+        &token.to_le_bytes(),
+        &term.to_le_bytes(),
+        &fields,
+    ]
+    .concat();
+    assert_eq!(forward.encode(), [&[20u8][..], &fields].concat());
+    let retired = [&[19u8][..], &fields].concat();
+    assert_eq!(PeerMessage::decode_exact(&retired), None, "a retired index");
     assert_eq!(
         InputRef::Credentialed { binding: [5; 32] }.encode(),
         [&[9u8][..], &[5; 32]].concat()

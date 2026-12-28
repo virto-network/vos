@@ -90,8 +90,8 @@ impl Ingress {
 
     /// A member's or an owner's call, `request`, its proof verified by the
     /// caller: run as [`Ingress::call`] runs one, from the origin its claim
-    /// proves to the guard of its method, `binding` the call's digest and
-    /// the credential chip at `credentials`. An expiry outside the node's
+    /// proves to the guard of its method, `binding` the call's digest under
+    /// `program`, the kernel's, and the credential chip at `credentials`. An expiry outside the node's
     /// window, a call that ran, a nullifier admitted once and a root the
     /// ring no longer takes are refused as a node's ingress refuses them,
     /// a root it does not hold as one superseded past its grace.
@@ -100,7 +100,7 @@ impl Ingress {
         world: &mut World,
         now: u64,
         credentials: InstanceId,
-        binding: [u8; 32],
+        (binding, program): ([u8; 32], [u8; 32]),
         request: Credentialed,
     ) -> Result<Reply, Response> {
         let (kernel, origin) = match world.guard(self.agent, request.instance, request.method) {
@@ -122,6 +122,8 @@ impl Ingress {
             method: request.method,
             arguments: request.arguments,
             binding,
+            nonce: request.nonce,
+            program,
             expires_ms: request.expires_ms,
             claim: request.claim,
             kernel,

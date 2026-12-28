@@ -7,12 +7,13 @@
 //! on `Ok`;
 //! the guards (an origin admitted by its guard alone, and neither a chip it
 //! reached nor another agent in its place, an auth scope the guard's, a
-//! kernel guard's handler taking the claim first); and the
+//! kernel guard's handler taking the claim first); the binding, each of
+//! whose fields a call must hold as its claim binds them; and the
 //! credential chip's row and its install's refusals. The ledger,
 //! `Payments`, and the poll take the calls; their own rules are the
 //! system tests'.
 
-use vos_agent_abi::abi::{Failure, Refusal};
+use vos_agent_abi::abi::{Failure, Refusal, cap};
 use vos_agent_abi::credentials::Digest;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session, WorkflowId};
 use vos_agent_abi::keys::{self, Due};
@@ -21,12 +22,14 @@ use vos_agent_abi::result::{Outcome, Step, WorkResult};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_pvm_compiler::Derived;
 use vos_testkit::model::Model;
-use vos_testkit::owner;
-use vos_testkit::programs::{derived, method, program_derived};
+use vos_testkit::node::GAS;
+use vos_testkit::programs::{derived, method, program_derived, schema};
+use vos_testkit::{PROVEN_UNDER, bind, owner};
 use vos_wire::batch::{Admin, CredentialedInput, Input, Message, Request};
 use vos_wire::credentials::{self, AuthClaim, OwnerClaim, Ring, RootEntry};
 use vos_wire::defaults::{self, BINDING_KEPT_MS, CREDENTIAL_HORIZON_MS, ROOT_GRACE_MS};
 use vos_wire::ingress::Grant;
+use vos_wire::reserves;
 
 use crate::common::{
     AGENT, ALICE, BOB, Install, Node, Shadow, failed, follow, ran, ran_done, refused,
@@ -172,7 +175,7 @@ impl Agent {
         })
     }
 
-    /// A proven call of `name` by `origin`, a fresh binding digest, good
+    /// A proven call of `name` by `origin`, bound under a fresh nonce, good
     /// until `expires_ms`: its claim the stock kernel's the origin is of,
     /// an auth claim's root `root` (zeros if none).
     fn call<A: Encode>(
@@ -185,7 +188,7 @@ impl Agent {
         root: Option<Digest>,
     ) -> CredentialedInput {
         self.nonce += 1;
-        let binding = [self.nonce; 32];
+        let binding = [0; 32];
         let claim = match origin {
             Principal::Anonymous { scope, nullifier } => AuthClaim {
                 map_root: root.unwrap_or([0; 32]),
@@ -202,18 +205,24 @@ impl Agent {
             _ => "auth",
         };
         let kernel = method(&self.credentials, kernel);
-        CredentialedInput {
+        let call = CredentialedInput {
             origin,
             instance,
             method: method(self.program(instance), name),
             arguments: arguments.encode(),
             binding,
+            nonce: [self.nonce; 16],
+            program: match origin {
+                Principal::Kernel { program } => program,
+                _ => PROVEN_UNDER,
+            },
             expires_ms,
             claim,
             kernel,
             format: defaults::DEVICE_FORMATS[0].0,
             release: self.node.release(CREDENTIALS, kernel),
-        }
+        };
+        bind(call, &SPACE, AGENT)
     }
 
     /// A batch of `inputs` at `time`, which the model follows.
@@ -699,9 +708,10 @@ fn a_once_guard_admits_a_nullifier_once_on_ok_alone() {
     assert_eq!(agent.query::<_, u32>(POLL, "tally", 4u8), 2);
 }
 
-/// The agent's own work on a credentialed auth call, its scope computed
-/// again and the credential chip's ring read beside the handler's run,
-/// leaves a fifth of a step's reserve spare, on a VOS host and on a JAM
+/// The agent's own work on a credentialed auth call, its scope and its
+/// binding computed again and the credential chip's ring read beside the
+/// handler's run, leaves a fifth of a step's reserve spare, its binding's
+/// own beside it, on a VOS host and on a JAM
 /// host, whose Poseidon2 compression is software, with the ring full: the
 /// ring is paid for once a refine, by the batch's first auth call.
 #[test]
@@ -738,14 +748,12 @@ fn a_credentialed_calls_own_work_is_within_a_steps_reserve() {
         let empty = agent.node.agent_gas(vec![]);
         let one = agent.node.agent_gas(calls[..1].to_vec()) - empty;
         let each = (agent.node.agent_gas(calls) - empty - one) / 20;
+        let kept = reserves::STEP_RESERVE * 4 / 5 + reserves::binding(0);
         println!(
             "{host}: a credentialed call costs the agent {each}, the first, paying the full \
              ring, {one}"
         );
-        assert!(
-            each <= (vos_wire::reserves::STEP_RESERVE * 4 / 5) as i64,
-            "{host}: {each}"
-        );
+        assert!(each <= kept as i64, "{host}: {each}");
     }
 }
 
@@ -761,38 +769,37 @@ fn a_kernel_guards_handler_takes_the_claim_first() {
     let chip = derived("device");
     ran_done(&node.install(START, in_space(device, &chip, &[])));
     let login = method(&chip.chip, "login");
-    let claim = |nullifier: u8, binding: u8| {
-        [
-            &[0u8][..],
-            &[1; 32],
-            &[2; 32],
-            &[nullifier; 32],
-            &[binding; 32],
-        ]
-        .concat()
+    let claim = |nullifier: u8| {
+        let binding = [0; 32];
+        [&[0u8][..], &[1; 32], &[2; 32], &[nullifier; 32], &binding].concat()
     };
     let auth = method(&chip.chip, "auth");
     let release = node.node.release(device, auth);
-    let call = |origin, claim: Vec<u8>, binding| CredentialedInput {
-        origin,
-        instance: device,
-        method: login,
-        arguments: Vec::new(),
-        binding,
-        expires_ms: START + 1_000,
-        claim,
-        kernel: auth,
-        format: defaults::DEVICE_FORMATS[0].0,
-        release,
+    let program = PROVEN_UNDER;
+    let call = |origin, claim: Vec<u8>, nonce: u8| {
+        let call = CredentialedInput {
+            origin,
+            instance: device,
+            method: login,
+            arguments: Vec::new(),
+            binding: [0; 32],
+            nonce: [nonce; 16],
+            program,
+            expires_ms: START + 1_000,
+            claim,
+            kernel: auth,
+            format: defaults::DEVICE_FORMATS[0].0,
+            release,
+        };
+        bind(call, &SPACE, AGENT)
     };
-    let program = [0x70; 32];
     let kernel = Principal::Kernel { program };
     let step = |node: &mut Shadow, call: CredentialedInput| {
         node.batch(START, vec![Input::Credentialed(Box::new(call))])
             .steps
             .remove(0)
     };
-    let first = step(&mut node, call(kernel, claim(7, 1), [1; 32]));
+    let first = step(&mut node, call(kernel, claim(7), 1));
     match &ran(&first).outcome {
         Outcome::Done(reply) => assert_eq!(
             <([u8; 32], [u8; 32])>::decode_exact(reply),
@@ -801,30 +808,30 @@ fn a_kernel_guards_handler_takes_the_claim_first() {
         ),
         other => panic!("the first sign-in: {other:?}"),
     }
-    let seen = step(&mut node, call(kernel, claim(7, 2), [2; 32]));
+    let seen = step(&mut node, call(kernel, claim(7), 2));
     assert_eq!(detail(&seen), 0, "the handler refuses a nullifier it saw");
     assert_eq!(writes(&seen), 2, "the binding digest recorded all the same");
-    let other = step(&mut node, call(kernel, claim(8, 3), [3; 32]));
+    let other = step(&mut node, call(kernel, claim(8), 3));
     assert!(matches!(ran(&other).outcome, Outcome::Done(_)));
     let anonymous = Principal::Anonymous {
         scope: [2; 32],
         nullifier: [9; 32],
     };
-    let wrong = step(&mut node, call(anonymous, claim(9, 4), [4; 32]));
+    let wrong = step(&mut node, call(anonymous, claim(9), 4));
     assert_eq!(failed(&wrong), Failure::Forbidden, "an auth origin");
     assert_eq!(writes(&wrong), 0, "which leaves no row");
-    let short = step(&mut node, call(kernel, claim(9, 5)[..64].to_vec(), [5; 32]));
+    let short = step(&mut node, call(kernel, claim(9)[..64].to_vec(), 5));
     assert!(
         matches!(ran(&short).outcome, Outcome::Failed { .. }),
         "a claim the handler cannot decode"
     );
-    let long = [claim(9, 6), vec![0]].concat();
-    let long = step(&mut node, call(kernel, long, [6; 32]));
+    let long = [claim(9), vec![0]].concat();
+    let long = step(&mut node, call(kernel, long, 6));
     assert!(
         matches!(ran(&long).outcome, Outcome::Failed { .. }),
         "a claim with bytes past its kernel's public arguments"
     );
-    let mut elsewhere = call(kernel, claim(9, 7), [7; 32]);
+    let mut elsewhere = call(kernel, claim(9), 7);
     elsewhere.kernel = login;
     let elsewhere = step(&mut node, elsewhere);
     assert_eq!(
@@ -861,14 +868,15 @@ fn a_claim_of_another_scope_or_kernel_leaves_no_row() {
     let scoped = |call: &CredentialedInput, scope| {
         let mut claim = AuthClaim::decode_exact(&call.claim).expect("an auth claim");
         claim.scope = scope;
-        CredentialedInput {
+        let call = CredentialedInput {
             origin: Principal::Anonymous {
                 scope,
                 nullifier: claim.nullifier,
             },
             claim: claim.encode(),
             ..call.clone()
-        }
+        };
+        bind(call, &SPACE, AGENT)
     };
     let of_kernel = |call: &CredentialedInput, kernel| CredentialedInput {
         kernel,
@@ -927,6 +935,7 @@ fn a_proven_call_of_no_guard_leaves_no_row() {
             ..unguarded.clone()
         };
         for call in [unguarded, no_method, no_instance] {
+            let call = bind(call, &SPACE, AGENT);
             let step = agent.step(time, &call);
             assert_eq!(failed(&step), Failure::Forbidden, "{call:?}");
             assert_eq!(writes(&step), 0, "{call:?}");
@@ -1024,6 +1033,356 @@ fn a_proven_calls_origin_is_its_claims() {
     }
     assert_eq!(agent.balance("alice"), Some(6));
     assert_eq!(agent.query::<_, u64>(POLL, "logins", ()), 1);
+}
+
+/// A call of the `device` chip's `login` at `instance`, bound under `nonce`
+/// to `arguments`: its claim is nullifier `nullifier`'s.
+fn sign_in(
+    node: &Node,
+    instance: InstanceId,
+    (nullifier, nonce): (u8, u8),
+    arguments: Vec<u8>,
+) -> CredentialedInput {
+    let chip = derived("device").chip;
+    let kernel = method(&chip, "auth");
+    let program = PROVEN_UNDER;
+    let binding = [0; 32];
+    let call = CredentialedInput {
+        origin: Principal::Kernel { program },
+        instance,
+        method: method(&chip, "login"),
+        arguments,
+        binding,
+        nonce: [nonce; 16],
+        program,
+        expires_ms: START + 1_000,
+        claim: [&[0u8][..], &[1; 32], &[2; 32], &[nullifier; 32], &binding].concat(),
+        kernel,
+        format: defaults::DEVICE_FORMATS[0].0,
+        release: node.release(instance, kernel),
+    };
+    bind(call, &SPACE, AGENT)
+}
+
+/// A proven call is the one its claim binds, for each kind of guard: one
+/// whose arguments, method, instance, expiry, nonce or program are not
+/// those its binding digest is made of, one whose digest is of its fields
+/// but not the one its claim states, one whose claim states another, and
+/// one whose origin is a kernel's of another program than its own, each
+/// fail `Forbidden` and leave no row, so the call the claim binds
+/// runs; and each altered call runs once a claim binds it.
+#[test]
+fn a_proven_call_is_the_one_its_claim_binds() {
+    let mut agent = Agent::shadowed();
+    let time = START + 10;
+    let devices = [InstanceId(5), InstanceId(6)];
+    let device = derived("device");
+    let poll = derived("poll");
+    let operator = [("operator", OPERATOR)];
+    for install in [
+        in_space(OTHER_POLL, &poll, &operator),
+        in_space(devices[0], &device, &[]),
+        in_space(devices[1], &device, &[]),
+    ] {
+        let model = agent.model.as_mut().expect("shadowed");
+        install.model(model).unwrap();
+        ran_done(&agent.node.install(START + 1, install));
+        model.version = agent.node.version;
+    }
+    let root = Some(agent.root().root);
+    let expires = time + 1_000;
+    let member = agent.anonymous("login", 1);
+    let login = agent.call(member, POLL, "login", (), expires, root);
+    let payer = Principal::Owner(owner(1));
+    let visit = agent.call(payer, POLL, "visit", None::<u32>, expires, None);
+    let revoke = method(&agent.credentials, "revoke_device");
+    let enroll = method(&agent.credentials, "enroll_device");
+    let revoked = agent.call(payer, CREDENTIALS, "revoke_device", (), expires, None);
+    let signed = sign_in(&agent.node, devices[0], (7, 1), Vec::new());
+
+    // `call` as a member's of the guard named `name` at `instance`.
+    let scoped = |mut call: CredentialedInput, instance: InstanceId, name: &str| {
+        let mut claim = AuthClaim::decode_exact(&call.claim).expect("an auth claim");
+        claim.scope = credentials::scope(&SPACE, AGENT, instance, name.as_bytes());
+        call.origin = Principal::Anonymous {
+            scope: claim.scope,
+            nullifier: claim.nullifier,
+        };
+        call.claim = claim.encode();
+        call
+    };
+    let vote = method(&agent.poll, "vote");
+    let mut altered: Vec<(&str, CredentialedInput, CredentialedInput)> = Vec::new();
+    for call in [&login, &visit, &signed] {
+        let mut arguments = call.clone();
+        arguments.arguments.push(1);
+        altered.push(("arguments", call.clone(), arguments));
+        let mut expiry = call.clone();
+        expiry.expires_ms += 1;
+        altered.push(("expiry", call.clone(), expiry));
+        let mut nonce = call.clone();
+        nonce.nonce[15] ^= 1;
+        altered.push(("nonce", call.clone(), nonce));
+        let mut program = call.clone();
+        program.program[0] ^= 1;
+        if let Principal::Kernel { program: named } = &mut program.origin {
+            *named = program.program;
+        }
+        altered.push(("program", call.clone(), program));
+        let mut instance = call.clone();
+        instance.instance = match call.instance {
+            POLL => OTHER_POLL,
+            _ => devices[1],
+        };
+        if let Principal::Anonymous { .. } = call.origin {
+            instance = scoped(instance, OTHER_POLL, "login");
+        }
+        altered.push(("instance", call.clone(), instance));
+    }
+    let voted = CredentialedInput {
+        method: vote,
+        ..scoped(login.clone(), POLL, "vote")
+    };
+    altered.push(("a member's method", login.clone(), voted));
+    assert_eq!(revoked.method, revoke);
+    let enrolled = CredentialedInput {
+        method: enroll,
+        ..revoked.clone()
+    };
+    altered.push(("an owner's method", revoked, enrolled));
+
+    let left = |agent: &Agent, call: &CredentialedInput| {
+        let forgotten = keys::due(
+            call.expires_ms + BINDING_KEPT_MS,
+            Due::Binding(call.binding),
+        );
+        [keys::binding(&call.binding), forgotten].map(|key| agent.node.state.contains_key(&key))
+    };
+    let mut wrong: Vec<(&str, CredentialedInput)> = Vec::new();
+    for (what, _, altered) in &altered {
+        // Under the digest of the call its claim binds, then under its own.
+        wrong.push((what, altered.clone()));
+        let binding = altered.bound(&SPACE, AGENT).digest();
+        wrong.push((
+            what,
+            CredentialedInput {
+                binding,
+                ..altered.clone()
+            },
+        ));
+    }
+    for call in [&login, &visit, &signed] {
+        let mut claim = call.claim.clone();
+        let last = claim.len() - 1;
+        claim[last] ^= 1;
+        wrong.push((
+            "the claim's binding",
+            CredentialedInput {
+                claim,
+                ..call.clone()
+            },
+        ));
+    }
+    let program = [0x71; 32];
+    let named = CredentialedInput {
+        origin: Principal::Kernel { program },
+        ..signed.clone()
+    };
+    wrong.push(("the origin's program", named));
+    for (what, call) in &wrong {
+        let step = agent.step(time, call);
+        assert_eq!(failed(&step), Failure::Forbidden, "{what}: {call:?}");
+        assert_eq!(writes(&step), 0, "{what}: {call:?}");
+        assert!(ran(&step).instances.is_empty(), "{what}: no machine ran");
+        assert_eq!(left(&agent, call), [false; 2], "{what}: {call:?}");
+    }
+    for call in [&login, &visit, &signed] {
+        let step = agent.step(time, call);
+        assert!(done(&step), "{step:?}");
+        assert_eq!(left(&agent, call), [true; 2]);
+    }
+    for (what, _, altered) in altered {
+        let call = bind(altered, &SPACE, AGENT);
+        let step = agent.step(time, &call);
+        assert!(!ran(&step).instances.is_empty(), "{what}: {step:?}");
+        assert_eq!(left(&agent, &call), [true; 2], "{what}: {step:?}");
+    }
+}
+
+/// No proof binds a call in an agent of no space: a call bound to
+/// `SpaceId::NONE` there fails `Forbidden` and leaves no row, whatever its
+/// guard.
+#[test]
+fn no_proven_call_runs_in_an_agent_of_no_space() {
+    let mut node = Shadow::new(Node::new());
+    let device = InstanceId(4);
+    ran_done(&node.install(START, Install::derived(device, &derived("device"))));
+    let call = sign_in(&node.node, device, (7, 1), Vec::new());
+    for space in [SPACE, SpaceId::NONE] {
+        let call = bind(call.clone(), &space, AGENT);
+        let binding = keys::binding(&call.binding);
+        let result = node.batch(START, vec![Input::Credentialed(Box::new(call))]);
+        assert_eq!(failed(&result.steps[0]), Failure::Forbidden);
+        assert_eq!(writes(&result.steps[0]), 0);
+        assert!(!node.node.state.contains_key(&binding));
+    }
+}
+
+const ARGUMENTS: usize = CredentialedInput::ARGUMENTS;
+
+/// Arguments past a proven call's cap bind nothing: the call fails
+/// `Forbidden` and leaves no row, and one at the cap reaches its handler.
+#[test]
+fn a_proven_calls_arguments_are_within_their_cap() {
+    let mut node = Shadow::new(Node::new());
+    let device = InstanceId(4);
+    ran_done(&node.install(START, in_space(device, &derived("device"), &[])));
+    for (bytes, runs) in [(ARGUMENTS + 1, false), (ARGUMENTS, true)] {
+        let call = sign_in(&node.node, device, (7, 1), vec![0; bytes]);
+        let binding = keys::binding(&call.binding);
+        let result = node.batch(START, vec![Input::Credentialed(Box::new(call))]);
+        let forbidden = failed(&result.steps[0]) == Failure::Forbidden;
+        assert_eq!(forbidden, !runs, "{bytes}: {:?}", result.steps[0]);
+        assert_eq!(node.node.state.contains_key(&binding), runs, "{bytes}");
+    }
+}
+
+/// What checking a call's binding costs the agent is within its reserve
+/// (`reserves::binding`) for each kind of guard, with no arguments and with
+/// the most a call carries, on a VOS host and on a JAM host, whose
+/// compressions are software: the gas of a call whose claim states another
+/// binding, less that of one whose origin is not its claim's, the check
+/// before.
+#[test]
+fn checking_a_binding_is_within_its_reserve() {
+    for (host, node) in [("VOS", Node::new()), ("JAM", Node::jam(true))] {
+        let mut agent = Agent::on(node);
+        let device = InstanceId(5);
+        let install = in_space(device, &derived("device"), &[]);
+        ran_done(&agent.node.install(START + 1, install));
+        let root = Some(agent.root().root);
+        for bytes in [0, ARGUMENTS] {
+            let member = agent.anonymous("login", 1);
+            let payer = Principal::Owner(owner(1));
+            let calls = [
+                (
+                    "auth",
+                    agent.call(member, POLL, "login", (), u64::MAX, root),
+                ),
+                (
+                    "owner",
+                    agent.call(payer, POLL, "visit", (), u64::MAX, None),
+                ),
+                ("kernel", sign_in(&agent.node, device, (7, 1), Vec::new())),
+            ];
+            for (guard, mut call) in calls {
+                call.arguments = vec![0; bytes];
+                let call = bind(call, &SPACE, AGENT);
+                let gas = |call: CredentialedInput| {
+                    let work = agent
+                        .node
+                        .work(1, vec![Input::Credentialed(Box::new(call))]);
+                    let run = agent.node.run_refine(&work, GAS);
+                    let output = run.output_bounded(cap::OUTPUT).expect("an output");
+                    let (result, _) = WorkResult::decode(&output).expect("a work result");
+                    assert_eq!(failed(&result.steps[0]), Failure::Forbidden);
+                    run.gas_used
+                };
+                let mut unbound = call.clone();
+                *unbound.claim.last_mut().expect("a claim") ^= 1;
+                let another = CredentialedInput {
+                    origin: ALICE,
+                    ..call
+                };
+                let (cost, kept) = (gas(unbound) - gas(another), reserves::binding(bytes));
+                println!("{host}, {guard}, {bytes} bytes: {cost} of {kept}");
+                assert!(
+                    cost <= kept,
+                    "{host}, {guard}, {bytes} bytes: {cost} of {kept}"
+                );
+            }
+        }
+    }
+}
+
+/// A proven call keeps its binding's reserve of the batch's budget before
+/// it runs: with a gas too little for it the call waits, and with exactly
+/// its keep it runs.
+#[test]
+fn a_call_whose_binding_the_budget_does_not_cover_waits() {
+    let mut node = Node::new();
+    let device = InstanceId(4);
+    ran_done(&node.install(START, in_space(device, &derived("device"), &[])));
+    let call = sign_in(&node, device, (7, 1), vec![0; ARGUMENTS]);
+    let installed = node.state[&keys::installed(device)].len() as u64;
+    let schema = schema(&derived("device").chip);
+    let limit = schema.method(call.method).expect("login").gas_limit();
+    let budget = reserves::RECORD_BYTE * installed
+        + reserves::STEP_RESERVE
+        + reserves::binding(ARGUMENTS)
+        + limit
+        + reserves::FINISH_RESERVE;
+    for (budget, steps) in [(budget - 1, 0), (budget, 1)] {
+        let inputs = vec![Input::Credentialed(Box::new(call.clone()))];
+        let work = node.budgeted_work(START, [0; 32], budget, inputs);
+        let (result, _) = WorkResult::decode(&node.refine_with(&work, budget)).expect("a result");
+        assert_eq!(result.steps.len(), steps, "{budget}");
+    }
+}
+
+/// A proven call refused before its binding is checked takes no more of the
+/// batch's budget than a step's reserve: behind 63 calls expired or
+/// replayed with the most arguments, or with a byte past them, a call runs
+/// on what is left past theirs, and waits with a gas less.
+#[test]
+fn a_call_refused_before_its_binding_leaves_the_checks_reserve() {
+    let mut node = Node::new();
+    let device = InstanceId(4);
+    ran_done(&node.install(START, in_space(device, &derived("device"), &[])));
+    let mut replayed = sign_in(&node, device, (7, 1), Vec::new());
+    let first = Input::Credentialed(Box::new(replayed.clone()));
+    ran_done(&node.batch(START, vec![first]).steps[0]);
+    replayed.arguments = vec![0; ARGUMENTS];
+    let expired = CredentialedInput {
+        expires_ms: START - 1,
+        ..sign_in(&node, device, (7, 2), vec![0; ARGUMENTS])
+    };
+    let past = sign_in(&node, device, (7, 4), vec![0; ARGUMENTS + 1]);
+    let last = sign_in(&node, device, (7, 3), vec![0; ARGUMENTS]);
+    let limit = schema(&derived("device").chip)
+        .method(last.method)
+        .expect("login")
+        .gas_limit();
+    let refused = defaults::BATCH_CREDENTIALED - 1;
+    let inputs: Vec<Input> = [expired, replayed, past]
+        .into_iter()
+        .cycle()
+        .take(refused)
+        .chain([last])
+        .map(|call| Input::Credentialed(Box::new(call)))
+        .collect();
+    let installed = node.state[&keys::installed(device)].len() as u64;
+    let budget = reserves::RECORD_BYTE * installed
+        + reserves::STEP_RESERVE * refused as u64
+        + reserves::STEP_RESERVE
+        + reserves::binding(ARGUMENTS)
+        + limit
+        + reserves::FINISH_RESERVE;
+    for (budget, steps) in [(budget - 1, refused), (budget, refused + 1)] {
+        let work = node.budgeted_work(START, [0; 32], budget, inputs.clone());
+        let (result, _) = WorkResult::decode(&node.refine_with(&work, budget)).expect("a result");
+        assert_eq!(result.steps.len(), steps, "{budget}");
+        for (index, step) in result.steps[..refused].iter().enumerate() {
+            let expected = match index % 3 {
+                0 => {
+                    matches!(step, Step::Refused { code, .. } if *code == Refusal::CredentialExpired)
+                }
+                1 => matches!(step, Step::Refused { code, .. } if *code == Refusal::Replayed),
+                _ => failed(step) == Failure::Forbidden,
+            };
+            assert!(expected, "{index}: {step:?}");
+        }
+    }
 }
 
 /// A batch runs at most `BATCH_CREDENTIALED` credentialed calls: the first

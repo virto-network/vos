@@ -206,6 +206,7 @@ impl Spaces {
             other => panic!("a method a stock kernel guards: {other:?}"),
         };
         let program = program(kernel);
+        let id = program.id().0;
         let proof = vos_light::Proven {
             format: request.format,
             claim: request.claim.clone(),
@@ -227,14 +228,14 @@ impl Spaces {
             agent: AgentId(agent),
             instance: request.instance,
             method: request.method,
-            program: &program.id().0,
+            program: &id,
             arguments: &request.arguments,
             nonce: &request.nonce,
             expires_ms: request.expires_ms,
         }
         .digest();
         let ingress = self.ingress.get_mut(&agent).expect("an agent");
-        let reply = ingress.proven(&mut self.agents, now, CREDENTIALS, binding, request);
+        let reply = ingress.proven(&mut self.agents, now, CREDENTIALS, (binding, id), request);
         self.delivered(agent, reply)
     }
 

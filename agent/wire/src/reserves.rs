@@ -29,6 +29,20 @@
 /// dispatches the same steps.
 pub const STEP_RESERVE: u64 = 300_000;
 
+/// What a proven call takes above [`STEP_RESERVE`]: checking its binding
+/// ([`crate::batch::CredentialedInput::is_bound`]), a BLAKE2b compression a
+/// block of what the digest hashes, `arguments` bytes of arguments among
+/// it, at most their cap, and one of Poseidon2. A call refused or failed
+/// before the check leaves it to the batch. Measured by the testkit's
+/// `checking_a_binding_is_within_its_reserve`.
+pub const fn binding(arguments: usize) -> u64 {
+    use vos_agent_abi::defaults::{POSEIDON2_SERVING, PRECOMPILE_SERVING};
+    let most = crate::batch::CredentialedInput::ARGUMENTS;
+    let arguments = if arguments < most { arguments } else { most };
+    let blocks = (crate::credentials::Bound::FIXED + arguments).div_ceil(128);
+    PRECOMPILE_SERVING * blocks as u64 + POSEIDON2_SERVING
+}
+
 /// The same for an input that runs no handler: an acknowledgement, a
 /// reply, a message that failed in refine.
 pub const INPUT_RESERVE: u64 = 50_000;
@@ -106,8 +120,8 @@ pub fn batch_start(batch: &crate::batch::Batch, len: usize) -> u64 {
 
 /// The least budget of a batch of at most `max_inputs` that dispatches
 /// any input that runs a handler, whatever runs before it: a sweep and
-/// the rest of the batch's plain inputs, then the input's own reserve,
-/// its record at the most an install writes, and the most a handler may
+/// the rest of the batch's plain inputs, then the input's own reserve, a
+/// proven call's binding among it, its record at the most an install writes, and the most a handler may
 /// request; or an install; or a workflow's step, restoring the most
 /// pages a snapshot holds, its record at its largest, with room for a
 /// page past what a sweep leaves inputs; and the finish. A node refines
@@ -115,7 +129,7 @@ pub fn batch_start(batch: &crate::batch::Batch, len: usize) -> u64 {
 /// step can run.
 pub const fn min_refine_gas(max_inputs: usize) -> u64 {
     use vos_agent_abi::abi::cap;
-    let handler = STEP_RESERVE + RECORD_BYTE * cap::STEP_WRITES as u64;
+    let handler = STEP_RESERVE + binding(cap::REQUEST) + RECORD_BYTE * cap::STEP_WRITES as u64;
     let workflow = WORKFLOW_RESERVE
         + ARM_PAGE * cap::WORKFLOW_PAGES as u64
         + RESTORED_PAGE * cap::HELD_PAGES as u64

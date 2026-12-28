@@ -7,7 +7,7 @@ use std::sync::Arc;
 use vos_agent_abi::abi::{Failure, cap};
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal, ProgramHash};
 use vos_agent_abi::result::{Outcome, Step, split_output};
-use vos_agent_abi::{Decode, Encode};
+use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_exec::lines::{BYTES, LINES};
 use vos_exec::{Line, Lines, Machines, ProgramStore};
 use vos_pvm::PvmBackend;
@@ -15,6 +15,7 @@ use vos_pvm::pool::{MachinePool, OuterMachines};
 use vos_testkit::model::run_kernel;
 use vos_testkit::node::{AGENT, GAS, Install, Node, Sessions, ran_done};
 use vos_testkit::programs::{Derived, agent, derived, method, panic_lines};
+use vos_testkit::{PROVEN_UNDER, bind};
 use vos_wire::batch::{CredentialedInput, Input, Query, Work};
 use vos_wire::{defaults, reserves};
 
@@ -24,6 +25,7 @@ const SECOND: InstanceId = InstanceId(2);
 const COUNTER: InstanceId = InstanceId(3);
 const LEDGER: InstanceId = InstanceId(4);
 const DEVICE: InstanceId = InstanceId(5);
+const SPACE: SpaceId = SpaceId([0x5a; 32]);
 const ALICE: Principal = Principal::Client([1; 32]);
 
 /// The programs of the agent's chips and of their kernels.
@@ -75,7 +77,10 @@ impl Agent {
             for program in kernels.chain([&derived.chip]) {
                 programs.insert(ProgramHash::of(program).0, program.clone());
             }
-            ran_done(&node.install(1, Install::derived(instance, &derived).roles(roles)));
+            let install = Install::derived(instance, &derived)
+                .roles(roles)
+                .space(SPACE, WindowClock::DEFAULT);
+            ran_done(&node.install(1, install));
         }
         let machines = Machines {
             program: Arc::new(OuterMachines::new(&agent(), PvmBackend::Default).unwrap()),
@@ -307,23 +312,24 @@ fn a_kernels_run_and_a_proven_call_are_the_same_heard() {
     let mut agent = Agent::new();
     let chip = derived("device").chip;
     let kernel = method(&chip, "auth");
-    let program = [0x70; 32];
-    let binding = [1; 32];
+    let program = PROVEN_UNDER;
     let proven = CredentialedInput {
         origin: Principal::Kernel { program },
         instance: DEVICE,
         method: method(&chip, "login"),
         arguments: Vec::new(),
-        binding,
+        binding: [0; 32],
+        nonce: [1; 16],
+        program,
         expires_ms: 1_000,
-        claim: [&[0u8][..], &[1; 32], &[2; 32], &[7; 32], &binding].concat(),
+        claim: [&[0u8][..], &[1; 32], &[2; 32], &[7; 32], &[0; 32]].concat(),
         kernel,
         format: defaults::DEVICE_FORMATS[0].0,
         release: agent.node.release(DEVICE, kernel),
     };
     let inputs = vec![
         agent.request(LEDGER, "audit", vec![1u64, 2]),
-        Input::Credentialed(Box::new(proven)),
+        Input::Credentialed(Box::new(bind(proven, &SPACE, AGENT))),
         agent.request(FIRST, "say", (2u8, vec![b"beside".to_vec()])),
     ];
     let (steps, heard) = agent.batch(2, inputs);

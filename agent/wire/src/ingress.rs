@@ -13,7 +13,7 @@ use vos_agent_abi::abi::Refusal;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session, WorkflowId};
 use vos_agent_abi::result::Outcome;
 
-/// The operator's `POST /agents/{agent}/roles`, which the log carries as
+/// The operator's `POST /agents/{agent}/roles`, which a batch carries as
 /// [`crate::batch::Admin::SetRole`].
 pub use crate::batch::Grant;
 
@@ -360,8 +360,8 @@ pub enum CredentialRefusal {
 
 /// `POST /agents/{agent}/credentialed`: a proven call, whose authority is
 /// a device proof of the kernel its method's guard names, with no session
-/// and no signature. Ingress verifies the proof and logs the origin it
-/// proves and its claim ([`crate::batch::CredentialedInput`]).
+/// and no signature. Ingress verifies the proof and hands on the origin
+/// it proves and its claim ([`crate::batch::CredentialedInput`]).
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Credentialed {
     pub instance: InstanceId,

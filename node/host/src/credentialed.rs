@@ -164,7 +164,7 @@ struct Front {
 pub(crate) type Verifying = crate::Held<Arc<AtomicUsize>>;
 
 /// A proven call that passed every check but the proof's: the program and
-/// io-hash it is verified against, and the input the log carries once it
+/// io-hash it is verified against, and the input its batch carries once it
 /// verifies.
 struct Checked {
     program: Arc<Verifier>,
@@ -531,6 +531,7 @@ impl Inner {
             })
             .find(|(binding, ..)| credentials::binding(binding) == claimed)
             .ok_or(CredentialRefusal::Binding)?;
+        let id = program.id().0;
         if snapshot.get(agent, &keys::binding(&binding))?.is_some() {
             return Err(CredentialRefusal::Replayed.into());
         }
@@ -554,9 +555,7 @@ impl Inner {
                     .ok_or(CredentialRefusal::Kind)?
                     .owner,
             ),
-            _ => Principal::Kernel {
-                program: program.id().0,
-            },
+            _ => Principal::Kernel { program: id },
         };
         // A claim within the cap is far under `H_io`'s bound.
         let io = device::claim_io(&call.claim).ok_or(CredentialRefusal::Proof)?;
@@ -570,6 +569,8 @@ impl Inner {
                 method: call.method,
                 arguments: call.arguments,
                 binding,
+                nonce: call.nonce,
+                program: id,
                 expires_ms: call.expires_ms,
                 claim: call.claim,
                 kernel,

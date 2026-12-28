@@ -120,6 +120,10 @@ impl Inner {
             Ok(message) => message,
             Err(refusal) => {
                 self.drops.count(refusal);
+                // Its first byte is its kind's index: one this node does not
+                // know is another version's.
+                let kind = frame.first();
+                tracing::debug!(from, ?kind, "a peer's frame does not decode; dropped");
                 return;
             }
         };
