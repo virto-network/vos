@@ -122,7 +122,9 @@ struct Leader {
     trailing: bool,
     /// Each sender's pair mark, as applied.
     marks: HashMap<AgentId, u64>,
-    /// The senders whose pair mark this leadership alerted does not decode.
+    /// The senders whose pair mark this leadership alerted does not decode,
+    /// each until a message of its applies, which writes the mark afresh:
+    /// none is told it is behind.
     undecodable: BTreeSet<AgentId>,
     /// What this leadership sent each target.
     windows: HashMap<AgentId, Window>,
@@ -339,7 +341,7 @@ impl Leader {
                 (told, queued, untold, !queue.behind.is_empty())
             };
             for sender in told {
-                self.inner.behind(sender, self.id);
+                self.behind(sender);
             }
             // A batch flies once the one before it committed: its append
             // then goes alone, and inputs gather meanwhile, rather than
@@ -533,8 +535,9 @@ impl Leader {
     }
 
     /// `from`'s pair mark in `snapshot`. One that does not decode is taken
-    /// as 0 and alerted, once a leadership: refine refuses the pair's
-    /// message 1 as unreadable, and any later one is a gap.
+    /// as 0 and alerted, once a leadership unless a message of the pair's
+    /// applied since the last alert: refine refuses the pair's message 1 as
+    /// unreadable, and any later one is a gap.
     fn read_mark(&mut self, snapshot: &Snapshot, from: AgentId) -> Result<u64, Fault> {
         let Some(bytes) = snapshot.get(self.id, &keys::pair_in(from))? else {
             return Ok(0);
@@ -548,5 +551,14 @@ impl Leader {
             );
         }
         Ok(mark.unwrap_or(0))
+    }
+
+    /// Tell `sender` it is behind, so it sends its window again at once.
+    /// Not one whose pair mark does not decode: nothing it sends applies,
+    /// so its rounds alone send again, at their backoff.
+    fn behind(&self, sender: AgentId) {
+        if !self.undecodable.contains(&sender) {
+            self.inner.behind(sender, self.id);
+        }
     }
 }

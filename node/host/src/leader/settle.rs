@@ -73,6 +73,8 @@ impl Leader {
                 Pending::Sweep(_) | Pending::Duty(_) => {}
                 Pending::Message(message) | Pending::Failed(message) => match step {
                     Step::Ran(_) => {
+                        // Applied, it wrote the pair's mark afresh.
+                        self.undecodable.remove(&message.from);
                         raise(&mut self.marks, message.from, message.sequence);
                         raise(&mut acks, message.from, message.sequence);
                     }
@@ -87,7 +89,7 @@ impl Leader {
                             Ok(mark) if message.sequence <= mark => {
                                 raise(&mut acks, message.from, mark);
                             }
-                            Ok(_) => self.inner.behind(message.from, self.id),
+                            Ok(_) => self.behind(message.from),
                             Err(fault) => tracing::error!(
                                 agent = self.id.0,
                                 "a pair mark is unreadable: {}",

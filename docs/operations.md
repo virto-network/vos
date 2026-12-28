@@ -150,12 +150,14 @@ report or close writes the row afresh.
 
 An agent's mark of the messages it applied from another, when it does not
 decode, stalls that pair alone: none of its messages applies, and the
-sender keeps them in its outbox and sends them again. They include the
+sender keeps them in its outbox and sends them again in its resend rounds,
+each wait twice the last, up to 16 times the first. They include the
 sender's replies and window reports, so workflows awaiting it time out. The
-agent's leader logs it at error level, once a leadership, naming both
-agents; one that holds the mark from before first logs "a message was
-refused and dropped", and this at the resend. The mark is kept as it is,
-for the operator to read.
+agent's leader logs it at error level, naming both agents, once a
+leadership, and again only if a message of the pair applied since and wrote
+the mark afresh; one that holds the mark from before first logs "a message
+was refused and dropped", and this at the resend. The mark is kept as it
+is, for the operator to read.
 
 ## What the chips log
 
