@@ -809,7 +809,7 @@ fn prove_on(
 /// stopped trace is the caller's error, not an expensive attempt at an
 /// unsatisfiable proof), its boundary registers filled, and its memory
 /// pages' Merkle payload built.
-fn prepare(run: &mut Run) -> Result<(), SegmentError> {
+pub(crate) fn prepare(run: &mut Run) -> Result<(), SegmentError> {
     check_run_length(run)?;
     check_transfers(run)?;
     check_stop(run)?;

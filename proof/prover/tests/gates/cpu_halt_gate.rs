@@ -117,7 +117,10 @@ fn non_halt_jump_ind_cannot_forge_the_halt_selector() {
     let unit = CpuUnit;
     let mut trace = traced(&unit, &run);
     assert_unit(&unit, &trace);
-    if !in_child!("non_halt_jump_ind_cannot_forge_the_halt_selector") {
+    if !in_child!(
+        "non_halt_jump_ind_cannot_forge_the_halt_selector",
+        Refusal::Constraint
+    ) {
         return;
     }
     let row = find_real_row(&trace, Column::IsJumpInd);
@@ -139,7 +142,10 @@ fn non_halt_load_imm_jump_ind_cannot_forge_the_halt_selector() {
     let unit = CpuUnit;
     let mut trace = traced(&unit, &run);
     assert_unit(&unit, &trace);
-    if !in_child!("non_halt_load_imm_jump_ind_cannot_forge_the_halt_selector") {
+    if !in_child!(
+        "non_halt_load_imm_jump_ind_cannot_forge_the_halt_selector",
+        Refusal::Constraint
+    ) {
         return;
     }
     let row = find_real_row(&trace, Column::IsLoadImmJumpInd);

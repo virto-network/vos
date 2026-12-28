@@ -14,11 +14,10 @@
 //! The control: the same ledger against a preprocessed `IsLast` of no last
 //! row satisfies every constraint, so the refusal is the last row's.
 
+use crate::forge::{Refusal, assert_unit};
 use stwo::core::fields::m31::BaseField;
 use vos_pvm_prover::Run;
-use vos_pvm_prover::framework_access::Relations;
-use vos_pvm_prover::harness::{AnyUnit, AnyUnitProver};
-use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
+use vos_pvm_prover::harness::AnyUnitProver;
 use vos_pvm_prover::trace::builder::TraceBuilder;
 use vos_pvm_prover::trace::component::ComponentTrace;
 use vos_pvm_prover::units::WordMemoryUnit;
@@ -64,12 +63,7 @@ fn assert_ledger(
         preprocessed_trace: preprocessed,
         original_trace: original,
     };
-    let mut relations = Relations::default();
-    let channel = &mut Poseidon2M31Channel::default();
-    WordMemoryUnit.draw_relations(&mut relations, channel);
-    let (interaction_trace, claimed_sum) =
-        WordMemoryUnit.generate_interaction_trace(&trace, &relations);
-    WordMemoryUnit.debug_assert_constraints(&trace, &interaction_trace, &relations, claimed_sum);
+    assert_unit(&WordMemoryUnit, &trace);
 }
 
 /// Against an `IsLast` of no last row, the all-real ledger satisfies every
@@ -90,7 +84,7 @@ fn an_all_real_ledger_is_refused() {
         .into_iter()
         .map(|evaluation| evaluation.values)
         .collect();
-    if !in_child!("an_all_real_ledger_is_refused") {
+    if !in_child!("an_all_real_ledger_is_refused", Refusal::Constraint) {
         return;
     }
     assert_ledger(preprocessed, all_real());

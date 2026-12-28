@@ -133,7 +133,7 @@ fn forge(test_name: &str, pc: u32, edit: impl FnOnce(&mut ComponentTrace, usize)
 fn forge_with(test_name: &str, run: Run, edit: impl FnOnce(&mut ComponentTrace)) {
     let mut trace = traced(&CpuUnit, &run);
     assert_unit(&CpuUnit, &trace);
-    if !in_child!(test_name) {
+    if !in_child!(test_name, Refusal::Constraint) {
         return;
     }
     edit(&mut trace);
@@ -406,7 +406,7 @@ fn only_an_instruction_start_is_fetched() {
     CpuUnit.trace(&run, &mut counts);
     let mut trace = ProgramMemoryUnit.trace(&run, &mut counts);
     assert_unit(&ProgramMemoryUnit, &trace);
-    if !in_child!("only_an_instruction_start_is_fetched") {
+    if !in_child!("only_an_instruction_start_is_fetched", Refusal::Constraint) {
         return;
     }
     let at = stored(trace.log_size, 1);
@@ -451,7 +451,7 @@ fn a_timestamp_s_limbs_are_bytes() {
     let components = base_components();
     let mut traces = traced_all(components, &run);
     assert!(accepts(components, &traces), "the honest trace");
-    if !in_child!("a_timestamp_s_limbs_are_bytes") {
+    if !in_child!("a_timestamp_s_limbs_are_bytes", Refusal::Unbalanced) {
         return;
     }
     let cpu = &mut traces[0];
@@ -488,5 +488,5 @@ fn a_timestamp_s_limbs_are_bytes() {
         }
     }
     assert_eq!(moved, 2, "the successor's two register reads");
-    assert!(accepts(components, &traces));
+    assert_accepted(components, &traces);
 }

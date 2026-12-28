@@ -86,6 +86,11 @@ verifier must reject) has no proof that it fires. See
 `tests/gates/alu_negative.rs`: build an honest trace, forge one value,
 assert that prove and verify fail.
 
+`units/census.rs` (`--lib`; `just gate`) changes the cells of honest traces
+one at a time and names each constraint that refuses none of the changes.
+It says a constraint fires, not that it is the right one: that is the
+negative test's.
+
 ## 6. Regression checklist before committing a CpuUnit constraint
 
 Run the full prover-side regression, not only the related tests:

@@ -50,7 +50,7 @@ fn is_real_two_is_refused() {
     let run = run();
     let mut trace = traced(&MemoryRootBoundaryUnit, &run);
     assert_unit(&MemoryRootBoundaryUnit, &trace);
-    if !in_child!("is_real_two_is_refused") {
+    if !in_child!("is_real_two_is_refused", Refusal::Constraint) {
         return;
     }
     let at = stored_row_0(trace.log_size);

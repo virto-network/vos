@@ -17,7 +17,7 @@ recipe that runs it, or nothing.
 | 1 | `lookups/relations.rs` | the tuple's size, its `relation!`, and the size in `MAX_RELATION_WIDTH`'s list | the list: nothing. A size left out is wrong only if it is the widest (265), and then every security count is too high |
 | 2 | `lookups/mod.rs` | the re-export, and the relation in `single_relations!` | compiler |
 | 3 | `counts.rs` | the row's witness as a struct, a `Vec` of them in `Counts`, empty in `Counts::of` | compiler |
-| 4 | `units/<unit>.rs` | the columns (`#[derive(Columns)]`), `impl Unit`, the constraints | a degree above 3: `the_segment_units_pass_the_degree_audit_under_c` (`proof/recursion/tests/circuit/masked.rs`; `just check`, `just gate`). A missing constraint: only the test of step 18 |
+| 4 | `units/<unit>.rs` | the columns (`#[derive(Columns)]`), `impl Unit`, the constraints | a degree above 3: `the_segment_units_pass_the_degree_audit_under_c` (`proof/recursion/tests/circuit/masked.rs`; `just check`, `just gate`). A constraint that refuses nothing: step 18's census. A missing constraint: only step 18's gate |
 | 5 | `units/<unit>/fill.rs` | `impl UnitProver`, the fill, and `range_checked_bytes`, the bytes a row looks up | a column not written stays zero: `ConstraintsNotSatisfied` or `Unbalanced` when the unit is proved. A column no constraint and no lookup reads: `every_sample_a_unit_reads_moves_its_combination` (`proof/recursion/tests/circuit/compiler.rs`; `just check`, `just gate`) |
 | 6 | `units/mod.rs`, `units/table.rs` | the module and its `pub use`; the unit in `units!`; its bit in `OPTIONAL` | the order: the compiler, against step 7. The bit: step 8's test |
 | 7 | `pvm/abi/src/records.rs` | `SEGMENT_UNITS`, the index in `segment_unit` | compiler (the assert in `units/table.rs`) |
@@ -31,7 +31,7 @@ recipe that runs it, or nothing.
 | 15 | `device.rs` | the unit in `DEVICE_ORDER`, and the array's length | compiler (the assert under `DEVICE_ALL`) |
 | 16 | `proof/recursion-air/src/format.rs`, `format.rs`, `format/reference.rs` | new numbers for the formats whose AIR this is, their `COUNTS`, `SEGMENT_REFERENCE` and `DEVICE_REFERENCE` | the number: nothing. The counts: `format::tests` (`--lib`; `just gate`) and `the_device_reference_shape_is_the_built_sets` (`proof/device/tests/device/format.rs`; `just check`, `just gate`) |
 | 17 | `proof/recursion/tests/circuit/masked.rs` | the number of units and the histogram of degrees | step 4's test |
-| 18 | `proof/prover/tests/gates/` | an honest trace with one value forged, refused | nothing asks for it; `just slow` runs it |
+| 18 | `proof/prover/tests/gates/`; `units/census.rs` | an honest trace with one value forged, refused; a run that reaches every constraint, if the census has none | the gate: nothing asks for it; `just slow` runs it. The run: `every_constraint_refuses_a_changed_cell` (`--lib`; `just gate`), which names each constraint that no change of one cell breaks |
 | 19 | `pvm/abi/src/records.rs` | `Shape::POLICY`, if a kernel's derived shape changes; then the pins, as [proof/README.md](../../../README.md) says ("Pins, and re-pinning") | the policy: nothing. The pins: their own tests |
 
 A unit that is a fixed table also goes in `shape.rs`'s `FIXED_TABLES`;

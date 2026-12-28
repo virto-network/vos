@@ -10,38 +10,96 @@ use {
     vos_pvm_prover::trace::component::ComponentTrace,
 };
 
+/// What refuses a gate's forgery.
+#[cfg(feature = "debug-internals")]
+#[derive(Clone, Copy, Debug)]
+pub enum Refusal {
+    /// A constraint of a unit, at a row of its trace: any one, the gate's own
+    /// not told from another that the forgery breaks.
+    Constraint,
+    /// The logup sums of the whole trace, every unit's constraints holding.
+    Unbalanced,
+}
+
+#[cfg(feature = "debug-internals")]
+impl Refusal {
+    /// Whether `output`, what a child prints from its forgery on, is this
+    /// refusal.
+    fn is_in(self, output: &str) -> bool {
+        // Stwo's assertion evaluator: `row: #X, constraint #Y`.
+        let constraint = output.contains(", constraint #");
+        match self {
+            Self::Constraint => constraint,
+            Self::Unbalanced => !constraint && output.contains(UNBALANCED),
+        }
+    }
+}
+
+/// What a child prints once its forgery is made.
+#[cfg(feature = "debug-internals")]
+const FORGED: &str = "the forgery is made";
+
+/// [`assert_accepted`]'s refusal of logup sums that do not balance.
+#[cfg(feature = "debug-internals")]
+const UNBALANCED: &str = "the lookups do not balance";
+
+/// Whether this process is a gate's child whose forgery no check has read:
+/// from [`in_child!`]'s return on.
+#[cfg(feature = "debug-internals")]
+static FORGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Prints [`FORGED`] at a child's first check: what it does before that, a
+/// row it looks for or a fill, is the forgery's set-up, whose failure is no
+/// refusal.
+#[cfg(feature = "debug-internals")]
+fn forged() {
+    if FORGING.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("{FORGED}");
+    }
+}
+
 /// Run the calling test again in a child process, which forges and asserts
-/// (`true` there); in the parent `false`, once the child has failed. Stwo's
-/// assertion evaluator panics before finalizing its `LogupAtRow`, whose Drop
-/// guard aborts the double panic: a refusal is the child's failure.
+/// (`true` there); in the parent `false`, once the child has made its
+/// forgery and failed by the [`Refusal`] given. Stwo's assertion evaluator
+/// panics before finalizing its `LogupAtRow`, whose Drop guard aborts the
+/// double panic: a refusal is the child's failure, and what it printed says
+/// which.
 #[cfg(feature = "debug-internals")]
 macro_rules! in_child {
-    ($test:expr) => {
-        $crate::forge::in_child(module_path!(), $test)
+    ($test:expr, $refusal:expr) => {
+        $crate::forge::in_child(module_path!(), $test, $refusal)
     };
 }
 
 /// [`in_child!`]'s body: `module` is the caller's `module_path!()`, whose
 /// first segment is this binary's name, `test` its test's name.
 #[cfg(feature = "debug-internals")]
-pub fn in_child(module: &str, test: &str) -> bool {
+pub fn in_child(module: &str, test: &str, refusal: Refusal) -> bool {
     const CHILD: &str = "VOS_GATE_CHILD";
     if std::env::var_os(CHILD).is_some() {
+        FORGING.store(true, std::sync::atomic::Ordering::Relaxed);
         return true;
     }
     let module = module.split_once("::").map_or("", |(_, path)| path);
     let name = format!("{module}::{test}");
-    let status = std::process::Command::new(std::env::current_exe().expect("test executable"))
-        .arg("--exact")
+    // Uncaptured: an abort loses what the test harness holds.
+    let child = std::process::Command::new(std::env::current_exe().expect("test executable"))
+        .args(["--exact", "--nocapture"])
         .arg(&name)
         .env(CHILD, "1")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
+        .output()
         .expect("run the forgery in a child process");
+    let output = String::from_utf8_lossy(&child.stderr);
     assert!(
-        !status.success(),
-        "SOUNDNESS GAP: the forgery of {name} was accepted"
+        !child.status.success(),
+        "SOUNDNESS GAP: the forgery of {name} was accepted:\n{output}"
+    );
+    let Some((_, checked)) = output.split_once(FORGED) else {
+        panic!("{name} failed before its forgery was checked:\n{output}");
+    };
+    assert!(
+        refusal.is_in(checked),
+        "{name} was not refused as {refusal:?}:\n{output}"
     );
     false
 }
@@ -65,6 +123,7 @@ pub fn traced_all(units: &[&dyn AnyUnitProver], run: &Run) -> Vec<ComponentTrace
 /// up is checked against the other units' ([`accepts`]).
 #[cfg(feature = "debug-internals")]
 pub fn assert_unit<C: AnyUnitProver + ?Sized>(unit: &C, trace: &ComponentTrace) {
+    forged();
     let mut relations = Relations::default();
     let channel = &mut Poseidon2M31Channel::default();
     unit.draw_relations(&mut relations, channel);
@@ -140,6 +199,7 @@ pub fn find_row(
 #[cfg(feature = "debug-internals")]
 pub fn accepts(components: &[&dyn AnyUnitProver], traces: &[ComponentTrace]) -> bool {
     use num_traits::Zero;
+    forged();
     let mut relations = Relations::default();
     let channel = &mut Poseidon2M31Channel::default();
     for component in components {
@@ -153,4 +213,10 @@ pub fn accepts(components: &[&dyn AnyUnitProver], traces: &[ComponentTrace]) -> 
         total += claimed_sum;
     }
     total.is_zero()
+}
+
+/// [`accepts`], a panic where the logup sums do not balance.
+#[cfg(feature = "debug-internals")]
+pub fn assert_accepted(components: &[&dyn AnyUnitProver], traces: &[ComponentTrace]) {
+    assert!(accepts(components, traces), "{UNBALANCED}");
 }

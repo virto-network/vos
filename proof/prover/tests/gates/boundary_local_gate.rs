@@ -61,7 +61,7 @@ fn doubled_row_is_refused<C: AnyUnitProver>(unit: &C, is_real: usize, test: &str
     let mut trace = traced(unit, &run);
     assert_unit(unit, &trace);
     assert_eq!(get(&trace, is_real, 0), 1, "row 0 is real");
-    if !crate::forge::in_child(module_path!(), test) {
+    if !in_child!(test, Refusal::Constraint) {
         return;
     }
     set(&mut trace, is_real, 0, 2);
@@ -109,7 +109,7 @@ fn every_page_closes_at_one_timestamp() {
     let mut trace = traced(&unit, &run);
     assert_unit(&unit, &trace);
     assert_eq!(get(&trace, Page::IsReal.offset(), 32), 1, "two pages");
-    if !in_child!("every_page_closes_at_one_timestamp") {
+    if !in_child!("every_page_closes_at_one_timestamp", Refusal::Constraint) {
         return;
     }
     let low = Page::ClosingTs.offset();

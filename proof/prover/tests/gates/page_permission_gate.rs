@@ -186,7 +186,7 @@ fn a_page_lies_in_the_region_it_claims() {
     run.ingest_memory_pages();
     let mut trace = traced(&MemoryPageUnit, &run);
     assert_unit(&MemoryPageUnit, &trace);
-    if !in_child!("a_page_lies_in_the_region_it_claims") {
+    if !in_child!("a_page_lies_in_the_region_it_claims", Refusal::Constraint) {
         return;
     }
     let index = |trace: &ComponentTrace, row: usize| -> u32 {

@@ -70,7 +70,7 @@ fn forge_cpu(test_name: &str, edit: impl FnOnce(&mut ComponentTrace, usize)) {
     let unit = CpuUnit;
     let mut trace = traced(&unit, &run);
     assert_unit(&unit, &trace);
-    if !in_child!(test_name) {
+    if !in_child!(test_name, Refusal::Constraint) {
         return;
     }
     let row = witness_row(&trace);
@@ -84,7 +84,7 @@ fn forge_bytes(test_name: &str, edit: impl FnOnce(&mut ComponentTrace)) {
     let unit = WitnessInputUnit;
     let mut trace = traced(&unit, &run);
     assert_unit(&unit, &trace);
-    if !in_child!(test_name) {
+    if !in_child!(test_name, Refusal::Constraint) {
         return;
     }
     edit(&mut trace);
@@ -132,6 +132,8 @@ fn a_call_without_bytes_hands_none_over() {
         for byte in 0..3 {
             set(trace, Cpu::Result.offset() + byte, row, 0);
         }
+        // The count times its inverse, with the count.
+        set(trace, Cpu::WitnessCountTimesInvH.offset(), row, 0);
     });
 }
 
@@ -208,10 +210,10 @@ fn forge_chain(test_name: &str, edit: impl Fn(&mut ComponentTrace)) {
     assert_unit(&WitnessInputUnit, witness);
     edit(witness);
     assert_unit(&WitnessInputUnit, witness);
-    if !in_child!(test_name) {
+    if !in_child!(test_name, Refusal::Unbalanced) {
         return;
     }
-    assert!(accepts(components, &traces));
+    assert_accepted(components, &traces);
 }
 
 /// The call's bytes one address on, `[d + 1, d + c + 1)`: a chain outside
@@ -274,7 +276,7 @@ fn a_read_cannot_follow_its_step_s_write() {
     let unit = RegisterMemoryUnit;
     let mut trace = traced(&unit, &run);
     assert_unit(&unit, &trace);
-    if !in_child!("a_read_cannot_follow_its_step_s_write") {
+    if !in_child!("a_read_cannot_follow_its_step_s_write", Refusal::Constraint) {
         return;
     }
     // φ2's rows: the initial write of 5, the step's read of 5, its write
