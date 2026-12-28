@@ -32,6 +32,11 @@ pub const LINES: usize = 256;
 /// The most bytes of lines a refine keeps of a program.
 pub const BYTES: usize = 64 << 10;
 
+/// The most memory [`Lines`] take ([`Lines::held`]): their bytes, 1 MiB,
+/// and the records of their lines and shares, a quarter more.
+pub const HELD: usize =
+    size_of::<Lines>() + PROGRAMS * (size_of::<Share>() + LINES * size_of::<Line>() + BYTES);
+
 /// A line a program logged.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
@@ -53,6 +58,17 @@ pub struct Lines {
     pub shares: Vec<Share>,
     /// The lines of the programs past them.
     pub unshared: u64,
+}
+
+impl Lines {
+    /// The memory they take, at most [`HELD`] as a refine leaves them.
+    pub fn held(&self) -> usize {
+        let bytes: usize = self.lines.iter().map(|line| line.message.capacity()).sum();
+        size_of::<Self>()
+            + self.shares.capacity() * size_of::<Share>()
+            + self.lines.capacity() * size_of::<Line>()
+            + bytes
+    }
 }
 
 /// What a program took of its share.
@@ -292,6 +308,7 @@ mod tests {
             assert_eq!(heard.lines.len(), PROGRAMS * kept);
             let bytes: usize = heard.lines.iter().map(|line| line.message.len()).sum();
             assert!(bytes <= PROGRAMS * BYTES);
+            assert!(heard.held() <= HELD, "{}", heard.held());
             assert_eq!(heard.shares.len(), PROGRAMS);
             for share in &heard.shares {
                 assert_eq!(share.left_out, (LINES + 1 - kept) as u64);

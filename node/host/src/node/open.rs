@@ -132,6 +132,7 @@ impl Node {
             },
             blobs,
             executors: Executors::spawn(config.executors),
+            unwritten: Arc::default(),
             program_hash,
             settings,
             hooks: config.hooks,

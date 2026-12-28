@@ -204,6 +204,14 @@ line:
   of one program share its bound, and a kernel that logs is a program.
   Nothing bounds how often a client calls: watch the log's size while it is
   on.
+- **Bounded across the node:** the lines that wait to be written take at most
+  20 MiB of memory, their records included, which holds 16 runs of the most
+  a run keeps (1.25 MiB), or many more of a few lines. A run that does not
+  fit writes none of its lines and is counted:
+
+      DEBUG chip: chips' lines dropped: too many wait to be written runs=12
+
+  Once the log has caught up, the runs' lines are kept again.
 - **Written after the run,** on the node's executors: a refine's time does
   not count it, but a log that takes lines slowly holds an executor, which
   the next batch or query may wait for. A run's lines are in order; two
