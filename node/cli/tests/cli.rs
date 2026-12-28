@@ -2,11 +2,14 @@
 //! separate processes.
 
 use std::ffi::OsStr;
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
 
-use vos_node_testkit::processes::{Running, Started, read_log, run};
+use vos_api::{Framing, Kind, frame};
+use vos_node_testkit::processes::{Running, Started, read_log, run, run_with};
 use vos_node_testkit::waits::wait_until;
 use vos_testkit::programs::{agent, chip_elf, program_elf};
 
@@ -112,12 +115,17 @@ impl Drop for Node {
 /// `vos node run` with `args`, its log in `dir`: once it serves its API.
 fn node_run(dir: &Path, args: &[&str]) -> Node {
     let log = dir.join("node.log");
+    let started = run(Path::new(VOS), args, &log, None, None);
+    node_of(started, log)
+}
+
+/// The node `started`, whose log is `log`.
+fn node_of(started: Option<Started>, log: PathBuf) -> Node {
     let Started {
         running,
         key,
         socket,
-    } = run(Path::new(VOS), args, &log, None, None)
-        .unwrap_or_else(|| panic!("the node starts: {}", read_log(&log)));
+    } = started.unwrap_or_else(|| panic!("the node starts: {}", read_log(&log)));
     Node {
         running,
         key,
@@ -362,6 +370,78 @@ fn an_operator_installs_a_package() {
     };
     let audited = vos(client.invoke("call", "2", "audit", "00000000"));
     assert_eq!(audited, "done 25232284e49cf2cb");
+}
+
+/// `VOS_LOG=chip=debug` writes what chips log and no debug line of the
+/// node's own, `VOS_LOG=debug,chip=off` the reverse, `VOS_LOG=debug` both,
+/// and an unset one neither, nor one that is not understood, which the node
+/// says once at `warn`. Its one executor writes a call's lines before it
+/// runs a later call, so once that is answered, a line not in the log is
+/// not to come.
+#[test]
+fn the_chips_lines_are_written_alone() {
+    for (asked, chips, nodes, understood) in [
+        (None, false, false, true),
+        (Some("chip=debug"), true, false, true),
+        (Some("info,chip=debug"), true, false, true),
+        (Some("debug"), true, true, true),
+        (Some("debug,chip=off"), false, true, true),
+        (Some("chip"), false, false, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("node").to_str().unwrap().to_string();
+        let config = dir.path().join("node.toml");
+        std::fs::write(&config, "executors = 1\n").unwrap();
+        let args = ["--data", &data, "--config", config.to_str().unwrap()];
+        let log = dir.path().join("node.log");
+        let env = asked.map(|asked| ("VOS_LOG", OsStr::new(asked)));
+        let node = node_of(run_with(Path::new(VOS), &args, &log, env, None), log);
+        let url = node.url();
+        let key = new_key(dir.path(), "client.key");
+        let agent = vos(["agent", "create", "--node", &url, "--data", &data]);
+        let installed = vos(install(&url, &data, &agent, "1", &chip_elf("caller")));
+        assert!(installed.starts_with("done"), "{installed}");
+        let client = Client {
+            url: &url,
+            key: &key,
+            agent: &agent,
+        };
+        // The node logs a client that hangs up on its answer, at debug.
+        let mut gone = UnixStream::connect(&node.socket).unwrap();
+        let asked_key = frame(Framing::Stream, Kind::NodeKey as u16, 1, &[]);
+        gone.write_all(&asked_key).unwrap();
+        gone.read_exact(&mut [0]).unwrap();
+        drop(gone);
+        // `say` at level 0 the line "sold", then no line.
+        for (said, count) in [
+            ("000100000004000000736f6c64", "done 01000000"),
+            ("0000000000", "done 00000000"),
+        ] {
+            assert_eq!(vos(client.invoke("call", "1", "say", said)), count);
+        }
+        let is_nodes = |line: &str| line.contains("DEBUG vos_node::");
+        if nodes {
+            wait_until(
+                "the node's line is written",
+                Duration::from_secs(30),
+                || read_log(&node.log).lines().any(is_nodes),
+            );
+        }
+        let log = read_log(&node.log);
+        let debug: Vec<&str> = log.lines().filter(|line| line.contains("DEBUG")).collect();
+        let (own, others): (Vec<&str>, Vec<&str>) = debug
+            .into_iter()
+            .partition(|line| line.contains("DEBUG chip: a chip logged"));
+        assert_eq!(own.len(), usize::from(chips), "{asked:?}: {log}");
+        assert!(own.iter().all(|line| line.contains(r#"line="sold""#)));
+        assert_eq!(others.iter().any(|line| is_nodes(line)), nodes, "{log}");
+        assert!(nodes || others.is_empty(), "{asked:?}: {log}");
+        assert!(log.contains(" INFO "), "{asked:?}: {log}");
+        let told = log.lines().filter(|line| line.contains("not understood"));
+        let told: Vec<&str> = told.collect();
+        assert_eq!(told.len(), usize::from(!understood), "{asked:?}: {log}");
+        assert!(told.iter().all(|line| line.contains(" WARN ")), "{log}");
+    }
 }
 
 /// Arguments that do not parse end `vos` before it reaches any node, with

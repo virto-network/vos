@@ -160,9 +160,22 @@ for the operator to read.
 ## What the chips log
 
 A node's log goes to standard error, at the level `VOS_LOG` names when it
-starts (`error`, `warn`, `info`, `debug` or `trace`; `info` unless set). At
-`debug` it also holds what the agents' chips log (`ctx.log`), beside the
-node's own debug lines:
+starts (`off`, `error`, `warn`, `info`, `debug` or `trace`; `info` unless
+set). What the agents' chips log (`ctx.log`) is in it at debug level, under
+the target `chip`. `VOS_LOG` also takes a level for a target, so chips' lines
+are turned on or off alone:
+
+| `VOS_LOG` | The node's own lines | The chips' lines |
+|---|---|---|
+| unset, or `info` | from `info` | none |
+| `info,chip=debug`, or `chip=debug` | from `info` | all |
+| `debug` | from `debug` | all |
+| `debug,chip=off` | from `debug` | none |
+
+Each part, between commas, is a level or `target=level`. A value with a part
+that is neither, a target alone among them, is not understood: the log is as
+with an unset one, and the node says so once at start, at `warn`. A chip's
+line:
 
     DEBUG chip: a chip logged agent=3 batch=41 program=5d0c91aa…e2 chip_level="info" line="sold 2 of 7"
 
@@ -188,8 +201,8 @@ node's own debug lines:
   the next batch or query may wait for. A run's lines are in order; two
   runs' may mix, and `batch` tells batches apart.
 - **They may hold what callers sent,** a query's arguments among it, and
-  what the chip read of its state. Treat a log at debug level as the
-  agents' data.
+  what the chip read of its state. Treat a log that holds chips' lines as
+  the agents' data.
 
 ## The onion service
 

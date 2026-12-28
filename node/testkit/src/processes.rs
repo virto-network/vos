@@ -10,6 +10,7 @@ mod space;
 
 pub use front::Front;
 
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -68,15 +69,27 @@ pub struct Started {
 
 /// Start `vos node run` of the binary `vos` with `args`, the agent
 /// kernel, `faults` as its faults file, and pinned to `cpus` (as `taskset
-/// -c` lists them) if given: the node, once it printed its key and its
-/// API's socket, or `None` if it exited first. Its stderr goes to `log`, appended
-/// to; its stdout is read to the end, so the node never writes to a
-/// closed pipe.
+/// -c` lists them) if given ([`run_with`]).
 pub fn run(
     vos: &Path,
     args: &[&str],
     log: &Path,
     faults: Option<&Path>,
+    cpus: Option<&str>,
+) -> Option<Started> {
+    let faults = faults.map(|faults| ("VOS_FAULTS", faults.as_os_str()));
+    run_with(vos, args, log, faults, cpus)
+}
+
+/// [`run`], with the variable `env` in its environment if given: the node,
+/// once it printed its key and its API's socket, or `None` if it exited
+/// first. Its stderr goes to `log`, appended to; its stdout is read to the
+/// end, so the node never writes to a closed pipe.
+pub fn run_with(
+    vos: &Path,
+    args: &[&str],
+    log: &Path,
+    env: Option<(&str, &OsStr)>,
     cpus: Option<&str>,
 ) -> Option<Started> {
     let errors = std::fs::OpenOptions::new()
@@ -99,9 +112,7 @@ pub fn run(
         .arg(program_elf("vos-agent"))
         .stdout(Stdio::piped())
         .stderr(errors);
-    if let Some(faults) = faults {
-        command.env("VOS_FAULTS", faults);
-    }
+    command.envs(env);
     let mut child = command.spawn().expect("vos runs");
     let stdout = child.stdout.take().unwrap();
     let running = Running(child);
