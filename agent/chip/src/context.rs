@@ -18,7 +18,7 @@ use vos_agent_abi::result::Attested;
 use vos_agent_abi::{Decode, DecodeError, Encode, keys};
 
 use crate::host;
-use crate::state::{self, New, Tables};
+use crate::state::{self, BindTables, New};
 use crate::table::Read;
 
 /// A message of a chip: a method's arguments, and which method takes them.
@@ -630,7 +630,7 @@ impl<A> Workflow<A> {
     }
 }
 
-impl<A: Tables + New> Workflow<A> {
+impl<A: BindTables + New> Workflow<A> {
     /// Read the workflow's instance's committed rows at the cut of the
     /// current window, through attestable `&self` method `call`: the rows
     /// [`AtCut::reads`] names are proved there, then served to the method's
@@ -650,7 +650,7 @@ impl<A: Tables + New> Workflow<A> {
     }
 }
 
-impl<A: Tables + New> Workflow<A> {
+impl<A: BindTables + New> Workflow<A> {
     /// Read the state of the workflow's instance, its rows, in a section:
     /// `f`'s result. It borrows the context whole, so `f` reaches nothing
     /// of it.
@@ -754,7 +754,7 @@ pub struct AtCut<A, M> {
     _chip: PhantomData<fn() -> A>,
 }
 
-impl<A: Tables + New, M> AtCut<A, M> {
+impl<A: BindTables + New, M> AtCut<A, M> {
     /// The rows the method reads, named by `f` through the chip's committed
     /// maps ([`crate::table::CommittedMap::read`]), in any order: the
     /// method's view answers these alone. A row named twice is refused

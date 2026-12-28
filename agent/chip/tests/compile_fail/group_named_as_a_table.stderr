@@ -1,0 +1,5 @@
+error: a group has no rows of its own to name: `#[table(name = "...")]` goes on its fields
+  --> tests/compile_fail/group_named_as_a_table.rs:11:5
+   |
+11 |     #[table(name = "sales")]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^

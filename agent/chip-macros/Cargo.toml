@@ -3,7 +3,7 @@ name = "vos-chip-macros"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The VOS chip library's macros: #[chip], #[messages] and #[derive(InPlace)]."
+description = "The VOS chip library's macros: #[chip], #[messages] and the derives beside them."
 
 [lib]
 proc-macro = true

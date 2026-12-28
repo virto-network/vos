@@ -72,6 +72,34 @@ for (time, sale) in self.sales.prefix(&seller).after(&yesterday) {
   rows, add a field of the new type and keep the old one: a method that
   reads a row its type cannot decode fails, and writes nothing.
 
+A chip of many tables holds them in **groups**, each a struct that derives
+`Tables`, as one field marked `#[tables]`:
+
+```rust
+#[derive(Tables)]
+struct Orders {
+    open: Table<u64, Order, Ordered>,
+    /// Its rows are those of a table `orders_paid`.
+    #[table(name = "orders_paid")]
+    paid: Datum<u64>,
+}
+
+#[chip]
+pub struct Shop {
+    staff: Table<u32, String>,
+    #[tables]
+    orders: Orders,
+}
+
+self.orders.open.insert(&number, &order);
+```
+
+- **A group names no rows.** Its tables keep their own names, so moving one
+  into a group, or out of it, keeps its rows. Two tables of one name do not
+  compile, whichever groups they are in.
+- **A group holds tables alone:** no other group, and no `CommittedMap`,
+  which stays a field of the chip, where a proof's method reads it.
+
 ## Its handlers
 
 What a method takes says how it runs, and what its context can do:

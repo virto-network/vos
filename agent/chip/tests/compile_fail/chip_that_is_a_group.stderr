@@ -1,0 +1,5 @@
+error: a struct is a chip or a group of tables, not both: keep the tables they share in a group that the chip holds
+ --> tests/compile_fail/chip_that_is_a_group.rs:5:10
+  |
+5 | #[derive(Tables)]
+  |          ^^^^^^

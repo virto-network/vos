@@ -1,0 +1,5 @@
+error: a group holds tables, and no group: make this one a field of the chip
+  --> tests/compile_fail/group_in_a_group.rs:11:5
+   |
+11 |     #[tables]
+   |     ^^^^^^^^^

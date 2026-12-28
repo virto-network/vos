@@ -392,8 +392,10 @@ a version it has seen (read-your-writes through followers); at most
 
 **State is rows; the struct holds handles only** (`vos_chip::table`):
 every field is a `Table`, a `Datum<T>` (a one-row table), a `CommittedMap`
-or a merge field (`crdt::GSet`, `Set`, `Map`); `#[chip]` refuses any other.
-A new instance has no rows.
+or a merge field (`crdt::GSet`, `Set`, `Map`), or a `#[tables]` group of
+tables, datums and merge fields, one level deep; `#[chip]` refuses any
+other. A group is in no row's key, so a table moves between groups with its
+rows. A new instance has no rows.
 
 **The row-value rule:** a row's layout is its field's name, key encoding
 and value encoding, and an install never touches a row. The codec has no

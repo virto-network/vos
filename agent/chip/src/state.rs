@@ -1,10 +1,47 @@
 //! A chip's state as its handlers hold it: the struct of its handles,
 //! each bound to its rows. The state itself is the rows.
 
-/// Binds a chip's fields, each a handle on rows, to their tags.
+use crate::table::Tag;
+
+/// Binds a chip's fields, each a handle on rows or a group of them, to
+/// their tags.
 /// `#[chip]` implements it.
-pub trait Tables {
+pub trait BindTables {
     fn bind_tables(&mut self);
+}
+
+/// A struct of handles a chip holds as one field, marked `#[tables]`.
+/// `#[derive(Tables)]` implements it, and not on a chip, which both macros
+/// refuse where they see the other's mark: [`Tables::TAGS`] would not have
+/// the tags of the chip's own groups.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is no group of tables",
+    note = "a field marked `#[tables]` is a struct of handles that has `#[derive(Tables)]`"
+)]
+pub trait Tables {
+    /// Its fields' tags.
+    const TAGS: &'static [Tag];
+    /// The struct, its handles unbound.
+    fn unbound() -> Self;
+    /// The struct, each handle bound to its tag.
+    fn bound() -> Self;
+}
+
+/// Whether no tag is in both `a` and `b`: a chip holds its groups to it
+/// when it is compiled.
+pub const fn disjoint(a: &[Tag], b: &[Tag]) -> bool {
+    let mut i = 0;
+    while i < a.len() {
+        let mut j = 0;
+        while j < b.len() {
+            if a[i].0 == b[j].0 {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
 }
 
 /// What `#[chip(...)]` marks a chip as, which its program's schema
@@ -24,7 +61,7 @@ pub trait Marked {
 }
 
 /// The chip's struct, its handles unbound. `#[chip]` implements it, each
-/// field its `Default`.
+/// handle its `Default`.
 pub trait New {
     fn new() -> Self;
 }
@@ -40,7 +77,7 @@ pub trait View {
 
 /// The instance's state: the chip's struct, each handle bound to its
 /// rows. It reads nothing: a handler pays for the rows it touches.
-pub fn load<A: Tables + New>() -> A {
+pub fn load<A: BindTables + New>() -> A {
     let mut state = A::new();
     state.bind_tables();
     state

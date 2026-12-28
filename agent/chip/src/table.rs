@@ -258,14 +258,14 @@ impl<A: FixedKey, B: FixedKey, C: TableKey> Prefixed<(A, B)> for (A, B, C) {
 }
 
 /// The tag of a table field: the first four bytes, big-endian, of
-/// BLAKE2b-256 over `vos/table/` and the field's name. The `#[chip]`
-/// macro computes it at build time.
+/// BLAKE2b-256 over `vos/table/` and the field's name. `#[chip]` and
+/// `#[derive(Tables)]` compute it at build time.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tag(pub u32);
 
-/// A handle's binding to its tag: `#[chip]` binds each field of the
-/// chip's struct when it loads the state.
+/// A handle's binding to its tag, that of each field of a chip's struct
+/// (`#[chip]`) and of its groups (`#[derive(Tables)]`) as its state loads.
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is no handle on rows",

@@ -42,7 +42,7 @@ pub use vos_agent_abi::{abi, keys, schema, served};
 pub use vos_agent_abi::abi::cap;
 pub use vos_agent_abi::vos_anchor::VenueId;
 pub use vos_agent_abi::{Decode, Encode, credentials, ids, scale};
-pub use vos_chip_macros::{attestable, chip, messages, msg, workflow};
+pub use vos_chip_macros::{Tables, attestable, chip, messages, msg, workflow};
 
 /// What a chip crate needs in scope: the macros, the contexts, tables,
 /// datums and committed maps, the names the derived encodings use, and the
@@ -62,7 +62,7 @@ pub mod prelude {
     };
     pub use crate::crdt;
     pub use crate::table::{CommittedMap, Datum, FixedKey, Hashed, Ordered, Table, TableKey};
-    pub use crate::{Decode, Encode, attestable, chip, messages, msg, scale, workflow};
+    pub use crate::{Decode, Encode, Tables, attestable, chip, messages, msg, scale, workflow};
     pub use vos_agent_abi::abi::AttestError;
     pub use vos_agent_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};
     pub use vos_agent_abi::vos_anchor::VenueId;
