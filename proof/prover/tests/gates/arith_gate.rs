@@ -28,7 +28,7 @@ use vos_pvm::instruction::Opcode;
 use vos_pvm_prover::counts::Counts;
 use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::harness::{AnyUnit, AnyUnitProver};
-use vos_pvm_prover::pcs::ChannelRef;
+use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
 use vos_pvm_prover::trace::component::{ComponentTrace, Evaluations, InteractionTrace};
 use vos_pvm_prover::units::cpu::Column as Cpu;
 use vos_pvm_prover::units::divrem::{self, Column as Div};
@@ -63,7 +63,7 @@ impl AnyUnit for Forged {
     fn preprocessed_trace_sizes(&self, log_size: u32) -> Vec<u32> {
         self.inner.preprocessed_trace_sizes(log_size)
     }
-    fn draw_relations(&self, relations: &mut Relations, channel: ChannelRef<'_>) {
+    fn draw_relations(&self, relations: &mut Relations, channel: &mut Poseidon2M31Channel) {
         self.inner.draw_relations(relations, channel)
     }
     fn to_component<'a>(

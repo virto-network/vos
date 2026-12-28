@@ -14,7 +14,7 @@ use stwo::core::{
 
 use super::Proof;
 use crate::lookups::Relations;
-use crate::pcs::PcsStack;
+use crate::poseidon2::{P2MerkleChannel, Poseidon2M31Channel};
 use crate::trace::eval::{INTERACTION_TRACE_IDX, ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX};
 
 /// One active component's OODS mask, sliced from a proof's `sampled_values`:
@@ -61,20 +61,6 @@ pub struct OodsReconstruction {
 /// assumes a well-formed proof (its `component_mask` popcount equals
 /// `log_sizes`/`claimed_sums` length, and an 8-column composition tree).
 pub fn reconstruct_oods_for_recursion(proof: &Proof) -> OodsReconstruction {
-    let format = crate::proof::proof_format(proof).expect("an admitted proof format");
-    crate::with_stack!(format.channel, Stack => reconstruct_oods_on::<Stack>(proof),
-        unbuilt => panic!("format {}'s channel is not built", format.number))
-}
-
-/// The proof's parameters with its format's DEEP batching, which a proof
-/// does not carry.
-fn verifier_config(proof: &Proof) -> stwo::core::pcs::PcsConfig {
-    crate::proof::proof_format(proof)
-        .expect("an admitted proof format")
-        .verifier_config(&proof.pcs_config)
-}
-
-fn reconstruct_oods_on<MC: PcsStack>(proof: &Proof) -> OodsReconstruction {
     use stwo::core::air::Components;
     use stwo::core::circle::CirclePoint;
     use stwo::core::constraints::coset_vanishing;
@@ -83,12 +69,12 @@ fn reconstruct_oods_on<MC: PcsStack>(proof: &Proof) -> OodsReconstruction {
     use stwo::core::verifier::COMPOSITION_LOG_SPLIT;
 
     let config = verifier_config(proof);
-    let sp = MC::stark(&proof.stark_proof).expect("the proof's channel");
+    let sp = proof.stark_proof.stark();
     let claimed_log_sizes = &proof.log_sizes;
     let claimed_sums = &proof.claimed_sums;
-    let verifier_channel = &mut MC::C::default();
-    let commitment_scheme = &mut CommitmentSchemeVerifier::<MC>::new(config);
-    let ctx = recursion_verify_prefix::<MC>(proof, verifier_channel, commitment_scheme);
+    let verifier_channel = &mut Poseidon2M31Channel::default();
+    let commitment_scheme = &mut CommitmentSchemeVerifier::<P2MerkleChannel>::new(config);
+    let ctx = recursion_verify_prefix(proof, verifier_channel, commitment_scheme);
     let components = &ctx.components;
     let log_sizes = &ctx.log_sizes;
     let verifier_components = &ctx.verifier_components;
@@ -177,6 +163,14 @@ fn reconstruct_oods_on<MC: PcsStack>(proof: &Proof) -> OodsReconstruction {
     }
 }
 
+/// The proof's parameters with its format's DEEP batching, which a proof
+/// does not carry.
+fn verifier_config(proof: &Proof) -> stwo::core::pcs::PcsConfig {
+    crate::proof::proof_format(proof)
+        .expect("an admitted proof format")
+        .verifier_config(&proof.pcs_config)
+}
+
 /// The verifier-side state the recursion seams build through the transcript
 /// prefix ([`super::transcript_prefix`]).
 struct RecursionVerifyContext {
@@ -189,13 +183,13 @@ struct RecursionVerifyContext {
 
 /// The verifier's transcript through the interaction tree's root, on a
 /// well-formed proof, with the components the proof's mask selects.
-fn recursion_verify_prefix<MC: PcsStack>(
+fn recursion_verify_prefix(
     proof: &Proof,
-    channel: &mut MC::C,
-    commitment_scheme: &mut CommitmentSchemeVerifier<MC>,
+    channel: &mut Poseidon2M31Channel,
+    commitment_scheme: &mut CommitmentSchemeVerifier<P2MerkleChannel>,
 ) -> RecursionVerifyContext {
     let format = crate::proof::proof_format(proof).expect("an admitted proof format");
-    let sp = MC::stark(&proof.stark_proof).expect("the proof's channel");
+    let sp = proof.stark_proof.stark();
 
     // The positional zips assume `component_mask` popcount == log_sizes ==
     // claimed_sums; the production verifier enforces this, so assert it here
@@ -223,7 +217,7 @@ fn recursion_verify_prefix<MC: PcsStack>(
         .map(|&i| crate::BASE_COMPONENTS[i] as &dyn crate::framework::AnyUnit)
         .collect();
     let log_sizes = super::committed_log_sizes(&components, &proof.log_sizes);
-    let prefix = super::transcript_prefix::<MC>(
+    let prefix = super::transcript_prefix(
         proof,
         sp,
         format,
@@ -294,7 +288,7 @@ pub fn record_canonical_transcript(proof: &Proof) -> RecursionTranscript {
         &components_ref,
         channel,
         commitment_scheme,
-        poseidon2_stark(proof).clone(),
+        proof.stark_proof.stark().clone(),
     )
     .expect("record_canonical_transcript: proof must verify (recursion harness precondition)");
 
@@ -374,7 +368,7 @@ pub fn extract_recursion_data(proof: &Proof) -> RecursionData {
     let components: alloc::vec::Vec<&dyn Component> =
         ctx.verifier_components.iter().map(|c| &**c).collect();
     replay_stark(
-        poseidon2_stark(proof),
+        proof.stark_proof.stark(),
         &components,
         &recorder,
         channel,
@@ -553,14 +547,6 @@ pub fn replay_stark(
     }
 }
 
-/// The Poseidon2-M31 Stark proof of a proof the recursion seams take.
-fn poseidon2_stark(
-    proof: &Proof,
-) -> &stwo::core::proof::StarkProof<crate::poseidon2::P2MerkleHasher> {
-    <crate::poseidon2::P2MerkleChannel as PcsStack>::stark(&proof.stark_proof)
-        .expect("the recursion seams take proofs on the Poseidon2-M31 channel")
-}
-
 /// What a segment proof's verifier commits and samples, as a function of its
 /// shape alone (`component_mask`, `log_sizes`, `config`): the in-AIR
 /// verifier's structure, before any proof is read.
@@ -615,12 +601,9 @@ pub fn sample_layout(
         .map(|&i| crate::BASE_COMPONENTS[i] as &dyn crate::framework::AnyUnit)
         .collect();
     let mut lookup = Relations::default();
-    let mut channel = crate::poseidon2::Poseidon2M31Channel::default();
+    let mut channel = Poseidon2M31Channel::default();
     for component in &components {
-        component.draw_relations(
-            &mut lookup,
-            crate::pcs::FsChannel::as_ref_channel(&mut channel),
-        );
+        component.draw_relations(&mut lookup, &mut channel);
     }
     let allocator = &mut TraceLocationAllocator::default();
     let verifier_components: alloc::vec::Vec<alloc::boxed::Box<dyn Component>> = components

@@ -13,8 +13,6 @@ use std::time::{Duration, Instant};
 use stwo::core::fields::qm31::SecureField;
 use vos_pvm_prover::core::step::TraceStep;
 use vos_pvm_prover::format::SEGMENT;
-#[cfg(feature = "watch")]
-use vos_pvm_prover::pcs::ProofHash;
 use vos_pvm_prover::poseidon2::P2Hash;
 use vos_pvm_prover::program_id::{IdPreimage, KernelEntry, KernelProgram};
 use vos_pvm_prover::shape::KernelShape;
@@ -137,7 +135,7 @@ impl Built<'_> {
                 .0
                 .commitments
                 .iter()
-                .map(ProofHash::to_bytes)
+                .map(P2Hash::to_bytes)
                 .collect(),
         }
     }

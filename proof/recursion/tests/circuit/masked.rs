@@ -15,6 +15,7 @@ use stwo_constraint_framework::expr::ExprEvaluator;
 use stwo_constraint_framework::{FrameworkEval, InfoEvaluator, Relation};
 use vos_pvm_prover::format::{MASKED_WRAP, MASKED_WRAP_REFERENCE, SEGMENT_REFERENCE};
 use vos_pvm_prover::framework_access::{Relations, draw_all_relations, drive_unit_oods};
+use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
 use vos_pvm_prover::security::{SecurityShape, proven_count};
 use vos_pvm_recursion_air::format::MASKED_WRAP_MASKING;
 use vos_pvm_recursion_air::gate::{GATE_WIDTH, GateRelation};
@@ -137,7 +138,7 @@ fn the_segment_units_pass_the_degree_audit_under_c() {
     assert_eq!(count, 26);
     let mask = ((1u64 << count) - 1) as u32;
     let mut lookups = Relations::default();
-    draw_all_relations(&mut lookups, &mut Blake2sM31Channel::default(), mask);
+    draw_all_relations(&mut lookups, &mut Poseidon2M31Channel::default(), mask);
     let mut degrees = Vec::new();
     for unit in 0..count {
         let name = vos_pvm_prover::unit_idx::NAMES[unit];

@@ -27,7 +27,7 @@ fn with_segment_air<R>(
     let mut lookups = Relations::default();
     draw_all_relations(
         &mut lookups,
-        &mut stwo::core::channel::Blake2sM31Channel::default(),
+        &mut crate::poseidon2::Poseidon2M31Channel::default(),
         mask,
     );
     let components = create_verifier_components::components(

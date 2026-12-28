@@ -489,7 +489,6 @@ mod pin;
 
 #[cfg(all(test, feature = "prover"))]
 mod tests {
-    use stwo::core::channel::Blake2sM31Channel;
     use stwo::prover::backend::simd::column::BaseColumn;
     use vos_pvm::PVM_REGISTER_COUNT;
     use vos_pvm::instruction::{InstructionCategory, Opcode, decode_opcode_fast};
@@ -501,6 +500,7 @@ mod tests {
     use crate::counts::Counts;
     use crate::framework::{AnyUnit, AnyUnitProver};
     use crate::lookups::Relations;
+    use crate::poseidon2::Poseidon2M31Channel;
     use crate::run::Run;
     use crate::units::CpuUnit;
 
@@ -787,7 +787,7 @@ mod tests {
             return Ok(false);
         }
         let mut relations = Relations::default();
-        CpuUnit.draw_relations(&mut relations, (&mut Blake2sM31Channel::default()).into());
+        CpuUnit.draw_relations(&mut relations, &mut Poseidon2M31Channel::default());
         let (_, full_sum) = CpuUnit.generate_interaction_trace(&full, &relations);
         run.cpu_rows_local = true;
         let full = CpuUnit.trace(run, &mut Counts::of(run));

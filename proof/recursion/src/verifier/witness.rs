@@ -31,7 +31,6 @@ use stwo::core::utils::bit_reverse_index;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
 use vos_pvm_prover::Proof;
 use vos_pvm_prover::boundary_binding::{BOUNDARY_STATE_BYTES, boundary_state_bytes};
-use vos_pvm_prover::pcs::StarkProofAny;
 use vos_pvm_prover::poseidon2::{P2Hash, P2MerkleHasher, PermKind};
 use vos_pvm_prover::recursion::RecursionData;
 
@@ -297,9 +296,7 @@ fn recursion_data<'a>(
     proof: &'a Proof,
 ) -> Result<(&'a StarkProof<P2MerkleHasher>, RecursionData), WitnessError> {
     shape.check(proof)?;
-    let StarkProofAny::Poseidon2M31(stark) = &proof.stark_proof else {
-        return Err(ShapeMismatch::Structure("not a Poseidon2-M31 proof").into());
-    };
+    let stark = proof.stark_proof.stark();
     if shape.boundary.is_some() {
         let root = vos_pvm_prover::pcs::Commitment::Poseidon2M31(shape.preprocessed_root);
         vos_pvm_prover::standalone::verify_standalone(proof.clone(), root)

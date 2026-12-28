@@ -13,7 +13,7 @@ use stwo::core::{
 use super::{Malformed, Proof, SecurityError, SegmentState};
 use crate::format::{Format, FormatParams, mix_statement_header};
 use crate::lookups::Relations;
-use crate::pcs::{FsChannel, PcsStack};
+use crate::poseidon2::{P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use crate::security::{SecurityBits, SecurityShape};
 use crate::trace::eval::{INTERACTION_TRACE_IDX, ORIGINAL_TRACE_IDX, PREPROCESSED_TRACE_IDX};
 
@@ -21,9 +21,9 @@ use crate::trace::eval::{INTERACTION_TRACE_IDX, ORIGINAL_TRACE_IDX, PREPROCESSED
 /// before any relation challenge, so the challenges depend on them and the
 /// boundary binding's public logup terms are bound: the boundary units' own
 /// bytes ([`crate::boundary_binding::boundary_state_bytes`]), as one run of
-/// 296 ([`crate::pcs::FsChannel::mix_bytes`]).
+/// 296 ([`Poseidon2M31Channel::mix_bytes`]).
 pub fn mix_boundary_states(
-    channel: &mut impl FsChannel,
+    channel: &mut Poseidon2M31Channel,
     initial: &SegmentState,
     final_state: &SegmentState,
 ) {
@@ -61,14 +61,14 @@ pub fn check_interaction_pow(
 /// follows it. Every proof mixes its boundary states, as every proof's
 /// prover did. It returns the relation elements, for the caller to build
 /// its components with.
-pub fn replay_prefix<MC: PcsStack>(
+pub fn replay_prefix(
     proof: &Proof,
-    stark: &StarkProof<MC::H>,
+    stark: &StarkProof<P2MerkleHasher>,
     format: &Format,
     log_sizes: &TreeVec<Vec<u32>>,
-    channel: &mut MC::C,
-    commitment_scheme: &mut CommitmentSchemeVerifier<MC>,
-    draw: impl FnOnce(&mut MC::C) -> Relations,
+    channel: &mut Poseidon2M31Channel,
+    commitment_scheme: &mut CommitmentSchemeVerifier<P2MerkleChannel>,
+    draw: impl FnOnce(&mut Poseidon2M31Channel) -> Relations,
 ) -> Result<Relations, Malformed> {
     mix_statement_header(channel, format.number, &proof.pcs_config, &proof.log_sizes);
     for idx in [PREPROCESSED_TRACE_IDX, ORIGINAL_TRACE_IDX] {

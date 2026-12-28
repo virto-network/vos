@@ -10,6 +10,7 @@ use vos_pvm_prover_testkit::leakage as statistics;
 mod cpu;
 mod format;
 mod gates;
+mod hasher;
 mod leakage;
 mod masking;
 mod memory;

@@ -14,11 +14,11 @@
 //! The control: the same ledger against a preprocessed `IsLast` of no last
 //! row satisfies every constraint, so the refusal is the last row's.
 
-use stwo::core::channel::Blake2sM31Channel;
 use stwo::core::fields::m31::BaseField;
 use vos_pvm_prover::Run;
 use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::harness::{AnyUnit, AnyUnitProver};
+use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
 use vos_pvm_prover::trace::builder::TraceBuilder;
 use vos_pvm_prover::trace::component::ComponentTrace;
 use vos_pvm_prover::units::WordMemoryUnit;
@@ -65,8 +65,8 @@ fn assert_ledger(
         original_trace: original,
     };
     let mut relations = Relations::default();
-    let channel = &mut Blake2sM31Channel::default();
-    WordMemoryUnit.draw_relations(&mut relations, channel.into());
+    let channel = &mut Poseidon2M31Channel::default();
+    WordMemoryUnit.draw_relations(&mut relations, channel);
     let (interaction_trace, claimed_sum) =
         WordMemoryUnit.generate_interaction_trace(&trace, &relations);
     WordMemoryUnit.debug_assert_constraints(&trace, &interaction_trace, &relations, claimed_sum);

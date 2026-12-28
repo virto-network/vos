@@ -19,7 +19,7 @@ use stwo_constraint_framework::TraceLocationAllocator;
 pub use crate::lookups::{
     MAX_RELATION_WIDTH, RelationChallenges, Relations, boundary_relation_challenges,
 };
-use crate::pcs::FsChannel;
+use crate::poseidon2::Poseidon2M31Channel;
 
 use crate::BASE_COMPONENTS;
 
@@ -158,12 +158,12 @@ fn active_indices_from_mask(mask: u32) -> alloc::vec::Vec<usize> {
 /// Draw all lookup elements from the channel (same order as prover).
 pub fn draw_all_relations(
     relations: &mut Relations,
-    channel: &mut impl FsChannel,
+    channel: &mut Poseidon2M31Channel,
     component_mask: u32,
 ) {
     let indices = active_indices_from_mask(component_mask);
     for &i in &indices {
-        BASE_COMPONENTS[i].draw_relations(relations, channel.as_ref_channel());
+        BASE_COMPONENTS[i].draw_relations(relations, channel);
     }
 }
 

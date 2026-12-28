@@ -28,7 +28,6 @@ use vos_pvm_poseidon2::Digest;
 use vos_pvm_prover::format::{
     ChannelKind, Format, FormatParams, LEAF_FOLD, ProofKind, mix_statement_header,
 };
-use vos_pvm_prover::pcs::ProofHash;
 use vos_pvm_prover::poseidon2::{P2Hash, P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use vos_pvm_prover::proof::{
     MAX_FRI_QUERIES, MAX_MERKLE_WITNESS_HASHES, MAX_PROOF_LOG_SIZE, MIN_PROOF_LOG_SIZE,
@@ -511,7 +510,7 @@ fn preflight(proof: &RecursionProof, format: &Format) -> Result<(), VerifyError>
         .iter()
         .chain(&proof.claimed_sums)
         .all(canonical)
-        || !vos_pvm_prover::proof::stark_fields_are_canonical(stark, ProofHash::is_canonical)
+        || !vos_pvm_prover::proof::stark_fields_are_canonical(stark, P2Hash::is_canonical)
     {
         return Err(VerifyError::Noncanonical);
     }

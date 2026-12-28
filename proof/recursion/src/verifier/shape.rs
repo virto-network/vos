@@ -254,12 +254,10 @@ impl SegmentShape {
     }
 }
 
-/// A proof's preprocessed root, when it is a Poseidon2-M31 one.
+/// A proof's preprocessed root, when it holds one.
 fn preprocessed_root(proof: &Proof) -> Option<P2Hash> {
-    match proof.preprocessed_commitment()? {
-        Commitment::Poseidon2M31(root) => Some(root),
-        Commitment::Blake2sM31(_) => None,
-    }
+    let Commitment::Poseidon2M31(root) = proof.preprocessed_commitment()?;
+    Some(root)
 }
 
 /// The relations a mask draws, in the channel's order, and the drawn

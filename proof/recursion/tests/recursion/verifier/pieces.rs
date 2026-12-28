@@ -80,9 +80,7 @@ fn a_nonce_limb_of_2_16_is_refused() {
 #[test]
 fn expand_decommitment_gives_each_query_its_path() {
     let real = fixture();
-    let StarkProofAny::Poseidon2M31(stark) = &real.proof.stark_proof else {
-        unreachable!()
-    };
+    let stark = real.proof.stark_proof.stark();
     let tree = 1;
     let height = real.shape.stark.heights[tree];
     let order = &real.shape.stark.leaf_order[tree];
@@ -132,9 +130,7 @@ fn expand_decommitment_gives_each_query_its_path() {
 #[test]
 fn the_merkle_openings_accept_and_refuse() {
     let real = fixture();
-    let StarkProofAny::Poseidon2M31(stark) = &real.proof.stark_proof else {
-        unreachable!()
-    };
+    let stark = real.proof.stark_proof.stark();
     let lifting = real.shape.stark.layout.lifting_log_size;
     let open = |tamper: Option<(usize, bool)>| {
         let mut context = Context::<SecureField>::new().lenient();

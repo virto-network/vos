@@ -39,7 +39,6 @@ use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
 use vos_pvm_prover::format::{Format, LEAF_FOLD, SEGMENT, SecurityFloor};
-use vos_pvm_prover::pcs::{FsChannel, StarkProofAny};
 use vos_pvm_prover::poseidon2::{P2Hash, P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use vos_pvm_prover::recursion::{RecursionData, extract_recursion_data};
 use vos_pvm_prover::{Proof, unit_idx};
@@ -343,9 +342,7 @@ fn every_tamper_is_refused_by_its_check() {
 /// The interaction PoW nonce over the transcript with `bytes` as the
 /// boundary states.
 fn regrind_interaction(real: &Real, bytes: &[u8]) -> u64 {
-    let StarkProofAny::Poseidon2M31(stark) = &real.proof.stark_proof else {
-        unreachable!()
-    };
+    let stark = real.proof.stark_proof.stark();
     let mut channel = Poseidon2M31Channel::default();
     vos_pvm_prover::format::mix_statement_header(
         &mut channel,
@@ -412,10 +409,7 @@ fn a_proof_of_another_shape_is_refused() {
     );
     assert_eq!(
         check(&|p| {
-            let StarkProofAny::Poseidon2M31(stark) = &mut p.stark_proof else {
-                unreachable!()
-            };
-            stark.0.commitments[0].0[0] += BaseField::one();
+            p.stark_proof.stark_mut().0.commitments[0].0[0] += BaseField::one();
         }),
         Err(ShapeMismatch::PreprocessedRoot)
     );
@@ -600,9 +594,7 @@ fn a_position_drawn_twice_is_opened_twice() {
         }
     }
 
-    let StarkProofAny::Poseidon2M31(stark) = &real.proof.stark_proof else {
-        unreachable!()
-    };
+    let stark = real.proof.stark_proof.stark();
     let mut context = Context::<SecureField>::new().lenient();
     let fri_roots = values
         .stark

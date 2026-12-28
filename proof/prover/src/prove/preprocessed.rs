@@ -3,12 +3,11 @@
 
 use stwo::core::pcs::PcsConfig;
 use stwo::core::poly::circle::CanonicCoset;
-use stwo::core::vcs_lifted::merkle_hasher::MerkleHasherLifted;
-use stwo::prover::backend::{BackendForChannel, simd::SimdBackend};
+use stwo::prover::backend::simd::SimdBackend;
 use stwo::prover::poly::twiddles::TwiddleTree;
 use stwo::prover::{CommitmentSchemeProver, poly::circle::PolyOps};
 
-use crate::pcs::PcsStack;
+use crate::poseidon2::{P2Hash, P2MerkleChannel, Poseidon2M31Channel};
 use crate::run::Run;
 
 /// The twiddles a commitment scheme over `components` at `log_sizes`
@@ -30,21 +29,18 @@ pub(crate) fn twiddles_for(
 /// The root of the preprocessed trace of `components` at `log_sizes` for
 /// the program `run` holds. It does not depend on the channel the
 /// commitment is mixed into.
-pub(crate) fn preprocessed_root<MC: PcsStack>(
+pub(crate) fn preprocessed_root(
     run: &Run,
     components: &[&dyn crate::framework::AnyUnitProver],
     log_sizes: &[u32],
     config: PcsConfig,
-) -> <MC::H as MerkleHasherLifted>::Hash
-where
-    SimdBackend: BackendForChannel<MC>,
-{
+) -> P2Hash {
     let twiddles = twiddles_for(components, log_sizes, &config);
-    let mut scheme = CommitmentSchemeProver::<SimdBackend, MC>::new(config, &twiddles);
+    let mut scheme = CommitmentSchemeProver::<SimdBackend, P2MerkleChannel>::new(config, &twiddles);
     let columns = components
         .iter()
         .zip(log_sizes)
         .map(|(unit, &log_size)| unit.generate_preprocessed_trace(log_size, run));
-    super::commit_tree(&mut scheme, &mut MC::C::default(), columns);
+    super::commit_tree(&mut scheme, &mut Poseidon2M31Channel::default(), columns);
     scheme.roots()[0]
 }

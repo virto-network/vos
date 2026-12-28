@@ -31,7 +31,7 @@
 //! 5. the segment format its proofs are in (a u32), which names their
 //!    channel;
 //! 6. each class's preprocessed root, in the classes' order, in the format's
-//!    channel: eight words for Poseidon2-M31, 16 limbs for Blake2s-M31;
+//!    channel, Poseidon2-M31: eight words;
 //! 7. the image root, the page tree's over the kernel's initial memory (32
 //!    bytes).
 //!
@@ -323,10 +323,8 @@ impl KernelProgram {
         }
         words.extend(u32_limbs(self.format));
         for root in &self.preprocessed_roots {
-            match root {
-                Commitment::Poseidon2M31(hash) => words.extend(hash.0),
-                Commitment::Blake2sM31(_) => words.extend(byte_limbs(&root.to_bytes())),
-            }
+            let Commitment::Poseidon2M31(hash) = root;
+            words.extend(hash.0);
         }
         words.extend(byte_limbs(&self.image_root));
         words
@@ -526,9 +524,8 @@ mod tests {
             |p| p.shape.classes[0].log_sizes[3] += 1,
             |p| p.format = crate::format::DEVICE_PROOF.number,
             |p| {
-                if let Commitment::Poseidon2M31(hash) = &mut p.preprocessed_roots[1] {
-                    hash.0[7] = BaseField::from(7);
-                }
+                let Commitment::Poseidon2M31(hash) = &mut p.preprocessed_roots[1];
+                hash.0[7] = BaseField::from(7);
             },
             |p| p.image_root[0] ^= 1,
             |p| {
@@ -542,13 +539,10 @@ mod tests {
         }
     }
 
-    /// A root in another channel than the format's, a root count other than
-    /// the classes', or a format that proves no segments is refused.
+    /// A root count or a leaf circuit count other than the classes', or a
+    /// format that proves no segments, is refused.
     #[test]
     fn a_malformed_program_is_refused() {
-        let mut blake = checkable(program());
-        blake.preprocessed_roots[0] = Commitment::Blake2sM31(Default::default());
-        assert_eq!(blake.check(), Err(KernelError::Channel));
         let mut short = checkable(program());
         short.preprocessed_roots.pop();
         assert!(short.check().is_err());

@@ -11,7 +11,7 @@ use super::unit::Unit;
 use crate::air_column::AirColumn;
 use crate::framework::eval::UnitEval;
 use crate::lookups::{Relations, UnitRelations};
-use crate::pcs::ChannelRef;
+use crate::poseidon2::Poseidon2M31Channel;
 
 /// A unit of any type, as the verifier sees it. `Sync`: the prover makes
 /// the units' interaction traces in parallel over one list.
@@ -27,7 +27,7 @@ pub trait AnyUnit: Sync {
     fn preprocessed_trace_sizes(&self, log_size: u32) -> Vec<u32>;
 
     /// Draws the relations it enters that no unit before it has drawn.
-    fn draw_relations(&self, relations: &mut Relations, channel: ChannelRef<'_>);
+    fn draw_relations(&self, relations: &mut Relations, channel: &mut Poseidon2M31Channel);
 
     /// The component Stwo verifies.
     fn to_component<'a>(
@@ -57,11 +57,8 @@ where
         vec![log_size; C::PreprocessedColumn::COLUMNS_NUM]
     }
 
-    fn draw_relations(&self, drawn: &mut Relations, channel: ChannelRef<'_>) {
-        match channel {
-            ChannelRef::Blake2sM31(channel) => C::Relations::draw(drawn, channel),
-            ChannelRef::Poseidon2M31(channel) => C::Relations::draw(drawn, channel),
-        }
+    fn draw_relations(&self, drawn: &mut Relations, channel: &mut Poseidon2M31Channel) {
+        C::Relations::draw(drawn, channel);
     }
 
     fn to_component<'a>(

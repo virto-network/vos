@@ -6,7 +6,7 @@ use stwo::core::{
 use stwo_constraint_framework::TraceLocationAllocator;
 
 use crate::format::Format;
-use crate::pcs::{FsChannel, PcsStack, ProofHash};
+use crate::poseidon2::{P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 
 use crate::trace::eval::PREPROCESSED_TRACE_IDX;
 
@@ -58,16 +58,8 @@ pub fn verify(proof: Proof, run: &Run) -> Result<(), VerificationError> {
         }
         let components = super::active_components(run);
         let config = format.verifier_config(&proof.pcs_config);
-        crate::with_stack!(format.channel, Stack => Ok(crate::prove::preprocessed_root::<Stack>(
-            run,
-            &components,
-            &proof.log_sizes,
-            config,
-        )
-        .into_commitment()), unbuilt => Err(VerificationError::InvalidStructure(format!(
-            "format {}'s channel is not built",
-            format.number
-        ))))
+        let root = crate::prove::preprocessed_root(run, &components, &proof.log_sizes, config);
+        Ok(root.into_commitment())
     })
 }
 
@@ -120,16 +112,16 @@ struct TranscriptPrefix<'a> {
 /// [`crate::proof::replay_prefix`] with `components` drawing the relation
 /// elements, then the components bound to them at the proof's log sizes and
 /// claimed sums.
-fn transcript_prefix<'a, MC: PcsStack>(
+fn transcript_prefix<'a>(
     proof: &Proof,
-    stark: &stwo::core::proof::StarkProof<MC::H>,
+    stark: &stwo::core::proof::StarkProof<P2MerkleHasher>,
     format: &Format,
     components: &[&'a dyn crate::framework::AnyUnit],
     log_sizes: &TreeVec<Vec<u32>>,
-    channel: &mut MC::C,
-    commitment_scheme: &mut CommitmentSchemeVerifier<MC>,
+    channel: &mut Poseidon2M31Channel,
+    commitment_scheme: &mut CommitmentSchemeVerifier<P2MerkleChannel>,
 ) -> Result<TranscriptPrefix<'a>, VerificationError> {
-    let relations = crate::proof::replay_prefix::<MC>(
+    let relations = crate::proof::replay_prefix(
         proof,
         stark,
         format,
@@ -139,7 +131,7 @@ fn transcript_prefix<'a, MC: PcsStack>(
         |channel| {
             let mut relations = Relations::default();
             for component in components {
-                component.draw_relations(&mut relations, channel.as_ref_channel());
+                component.draw_relations(&mut relations, channel);
             }
             relations
         },

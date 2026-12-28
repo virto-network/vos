@@ -30,7 +30,8 @@ use stwo_constraint_framework::{PREPROCESSED_TRACE_IDX, TraceLocationAllocator};
 
 use crate::format::Format;
 use crate::framework_access::{Relations, create_verifier_components, draw_all_relations};
-use crate::pcs::{Commitment, PcsStack, ProofHash};
+use crate::pcs::Commitment;
+use crate::poseidon2::{P2MerkleChannel, P2MerkleHasher, Poseidon2M31Channel};
 use crate::program_id::{ENTRY_TIMESTAMP, HALT_PC, KernelEntry, KernelProgram};
 use crate::proof::{MAX_PROOF_LOG_SIZE, Proof};
 
@@ -74,12 +75,7 @@ pub(crate) fn verify_at(
     root: impl FnOnce(&'static Format, &Proof) -> Result<Commitment, VerificationError>,
 ) -> Result<(), VerificationError> {
     let format = preflight(&mut proof, MAX_PROOF_LOG_SIZE)?;
-    crate::with_stack!(format.channel, Stack => {
-        verify_on::<Stack>(proof, format, root)
-    }, unbuilt => Err(VerificationError::InvalidStructure(format!(
-        "format {}'s channel is not built",
-        format.number
-    ))))
+    verify_on(proof, format, root)
 }
 
 /// What every path checks before any cryptographic work, and every later
@@ -122,12 +118,12 @@ fn preflight(proof: &mut Proof, max_log_size: u32) -> Result<&'static Format, Ve
 /// The AIR's trace log sizes for a proof's `log_sizes`, `component_mask`
 /// and `claimed_sums`, its protocol shape, and the shape its security counts
 /// are taken at.
-fn shape<MC: PcsStack>(
+fn shape(
     log_sizes: &[u32],
     component_mask: u32,
     claimed_sums: &[SecureField],
     config: &PcsConfig,
-    stark: &StarkProof<MC::H>,
+    stark: &StarkProof<P2MerkleHasher>,
 ) -> Result<
     (
         TreeVec<Vec<u32>>,
@@ -146,7 +142,7 @@ fn shape<MC: PcsStack>(
     }
     expected_log_sizes[0] = preprocessed_sizes;
     let mut dummy_lookup = Relations::default();
-    let mut dummy_channel = MC::C::default();
+    let mut dummy_channel = Poseidon2M31Channel::default();
     draw_all_relations(&mut dummy_lookup, &mut dummy_channel, component_mask);
     let dummy_allocator = &mut TraceLocationAllocator::default();
     let shape_components = create_verifier_components::components(
@@ -189,26 +185,21 @@ pub fn proof_security_bits(
     let mut proof = proof.clone();
     let format = preflight(&mut proof, MAX_PROOF_LOG_SIZE)?;
     let config = format.verifier_config(&proof.pcs_config);
-    let shape = crate::with_stack!(format.channel, Stack => {
-        let stark = Stack::stark(&proof.stark_proof).ok_or_else(|| {
-            VerificationError::InvalidStructure("Stark proof channel differs".to_string())
-        })?;
-        shape::<Stack>(
-            &proof.log_sizes,
-            proof.component_mask,
-            &proof.claimed_sums,
-            &config,
-            stark,
-        )?
-        .2
-    }, unbuilt => return Err(VerificationError::InvalidStructure(format!(
-        "format {}'s channel is not built",
-        format.number
-    ))));
-    Ok(crate::proof::format_security_bits(format, &config, &shape)?)
+    let (_, _, security_shape) = shape(
+        &proof.log_sizes,
+        proof.component_mask,
+        &proof.claimed_sums,
+        &config,
+        proof.stark_proof.stark(),
+    )?;
+    Ok(crate::proof::format_security_bits(
+        format,
+        &config,
+        &security_shape,
+    )?)
 }
 
-fn verify_on<MC: PcsStack>(
+fn verify_on(
     proof: Proof,
     format: &'static Format,
     root: impl FnOnce(&'static Format, &Proof) -> Result<Commitment, VerificationError>,
@@ -216,10 +207,8 @@ fn verify_on<MC: PcsStack>(
     // The proof's parameters with its format's DEEP batching, which a proof
     // does not carry.
     let config = format.verifier_config(&proof.pcs_config);
-    let stark = MC::stark(&proof.stark_proof).ok_or_else(|| {
-        VerificationError::InvalidStructure("Stark proof channel differs".to_string())
-    })?;
-    let (log_sizes, protocol_shape, security_shape) = shape::<MC>(
+    let stark = proof.stark_proof.stark();
+    let (log_sizes, protocol_shape, security_shape) = shape(
         &proof.log_sizes,
         proof.component_mask,
         &proof.claimed_sums,
@@ -261,9 +250,9 @@ fn verify_on<MC: PcsStack>(
     // proof with the boundary and closing units) and the interaction PoW
     // precede the relation elements, which therefore depend on the claimed
     // boundary states.
-    let verifier_channel = &mut MC::C::default();
-    let commitment_scheme = &mut CommitmentSchemeVerifier::<MC>::new(config);
-    let relations = crate::proof::replay_prefix::<MC>(
+    let verifier_channel = &mut Poseidon2M31Channel::default();
+    let commitment_scheme = &mut CommitmentSchemeVerifier::<P2MerkleChannel>::new(config);
+    let relations = crate::proof::replay_prefix(
         &proof,
         stark,
         format,
@@ -323,7 +312,7 @@ fn verify_on<MC: PcsStack>(
     );
     let components_ref: Vec<&dyn Component> = verifier_components.iter().map(|c| &**c).collect();
 
-    crate::proof::check_fiat_shamir_queries::<MC>(
+    crate::proof::check_fiat_shamir_queries::<P2MerkleChannel>(
         verifier_channel,
         stark,
         &config,
@@ -331,7 +320,7 @@ fn verify_on<MC: PcsStack>(
         &log_sizes,
     )?;
 
-    let stark_proof = MC::from_any(proof.stark_proof).expect("the channel checked above");
+    let stark_proof = proof.stark_proof.into_stark();
     stwo::core::verifier::verify(
         &components_ref,
         verifier_channel,

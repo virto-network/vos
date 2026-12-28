@@ -10,7 +10,6 @@
 //! ledger must still refuse it.
 
 use crate::forge::traced;
-use stwo::core::channel::Blake2sM31Channel;
 use stwo::core::fields::m31::BaseField;
 use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
@@ -20,6 +19,7 @@ use vos_pvm_prover::Run;
 use vos_pvm_prover::core::tracing::TracingPvm;
 use vos_pvm_prover::framework_access::Relations;
 use vos_pvm_prover::harness::{AnyUnit, AnyUnitProver};
+use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
 use vos_pvm_prover::trace::builder::TraceBuilder;
 use vos_pvm_prover::trace::component::ComponentTrace;
 use vos_pvm_prover::units::RegisterMemoryUnit;
@@ -153,8 +153,8 @@ fn ledger(rows: &[Row]) -> ComponentTrace {
 
 fn assert_ledger(trace: &ComponentTrace) {
     let mut relations = Relations::default();
-    let channel = &mut Blake2sM31Channel::default();
-    RegisterMemoryUnit.draw_relations(&mut relations, channel.into());
+    let channel = &mut Poseidon2M31Channel::default();
+    RegisterMemoryUnit.draw_relations(&mut relations, channel);
     let (interaction_trace, claimed_sum) =
         RegisterMemoryUnit.generate_interaction_trace(trace, &relations);
     RegisterMemoryUnit.debug_assert_constraints(trace, &interaction_trace, &relations, claimed_sum);
