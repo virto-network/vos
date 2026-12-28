@@ -1,10 +1,11 @@
 //! A target's limits: an agent runs on one target, its instances within
 //! its limits on every host, as the model runs them; an install whose
 //! statics pass them, or which names another target or another space than
-//! its agent's, is refused.
+//! its agent's, is refused. And what a command's attest answers for an
+//! output that does not decode.
 
 use vos_agent_abi::abi::cap::{JAM, Refused, Target, VOS};
-use vos_agent_abi::abi::{Failure, INVOCATION_HEAP};
+use vos_agent_abi::abi::{AttestError, Failure, INVOCATION_HEAP};
 use vos_agent_abi::ids::{InstanceId, MethodId, WorkflowId};
 use vos_agent_abi::records::{Workflow, WorkflowState};
 use vos_agent_abi::result::{Outcome, Run};
@@ -144,6 +145,28 @@ fn an_agent_on_jam_runs_within_its_limits() {
             }
         });
     }
+}
+
+/// A command's attest answers `Undecodable` for an output that does not
+/// decode as its method's, the step going on: the kernel ran, and its run is
+/// recorded as one whose output decodes is. On every host, as in the model.
+#[test]
+fn an_attest_whose_output_does_not_decode_says_so() {
+    const BOUNDS: InstanceId = InstanceId(2);
+    let evened = method(&derived("bounds").chip, "evened");
+    let bytes = [2u8, 3];
+    let calls = bytes.map(|byte| (BOUNDS, evened, byte.encode()));
+    let installs = [chip_at(BOUNDS, "bounds", Target::Vos)];
+    on_every_host(&installs, &calls, |_, runs| {
+        let codes = [0, AttestError::Undecodable.code()];
+        for (((run, expected), byte), code) in runs.into_iter().zip(bytes).zip(codes) {
+            assert_eq!(run.outcome, expected.outcome);
+            assert_eq!(run.attests, expected.attests);
+            assert_eq!(run.outcome, Outcome::Done(code.encode()));
+            assert_eq!(run.attests.len(), 1);
+            assert_eq!(run.attests[0].output, [byte]);
+        }
+    });
 }
 
 /// A kernel runs within the gas its method declares on JAM, and within the

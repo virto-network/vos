@@ -326,16 +326,17 @@ impl<A> Command<A> {
         host::send(agent.0, to.instance.0, M::ID.0, &message.encode());
     }
 
-    /// Run one of this chip's attestable methods, as its kernel. A kernel
-    /// that fails ends the step, its [`Failure`] the step's outcome; the
-    /// only error here is an output that does not decode as the method's.
+    /// Run one of this chip's attestable methods, as its kernel. The error
+    /// a chip meets is [`AttestError::Undecodable`], an output that does
+    /// not decode as the method's: the agent ends the step on any other
+    /// failure, its [`Failure`] the step's outcome.
     pub async fn attest<M: AttestableMethod<Chip = A>>(
         &mut self,
         arguments: M,
-    ) -> Result<M::Output, CallError<Never>> {
+    ) -> Result<M::Output, AttestError> {
         match host::attest(M::ID.0, &arguments.encode()) {
-            Ok(output) => decode(&output).ok_or(CallError::Undecodable),
-            Err(_) => Err(CallError::Undecodable),
+            Ok(output) => decode(&output).ok_or(AttestError::Undecodable),
+            Err(_) => Err(AttestError::Failed),
         }
     }
 }
