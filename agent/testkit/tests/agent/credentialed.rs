@@ -15,9 +15,10 @@ use vos_agent_abi::credentials::Digest;
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal, Session, WorkflowId};
 use vos_agent_abi::keys::{self, Due};
 use vos_agent_abi::message::{Answer, Await, Body};
-use vos_agent_abi::result::{Outcome, Step};
+use vos_agent_abi::result::{Outcome, Step, WorkResult};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_pvm_compiler::Derived;
+use vos_testkit::model::Model;
 use vos_testkit::owner;
 use vos_testkit::programs::{derived, method, program_derived};
 use vos_wire::batch::{Admin, CredentialedInput, Input, Message, Request};
@@ -25,7 +26,9 @@ use vos_wire::credentials::{self, AuthClaim, OwnerClaim, Ring, RootEntry};
 use vos_wire::defaults::{self, BINDING_KEPT_MS, CREDENTIAL_HORIZON_MS, ROOT_GRACE_MS};
 use vos_wire::ingress::Grant;
 
-use crate::common::{AGENT, ALICE, BOB, Install, Node, failed, ran, ran_done, refused};
+use crate::common::{
+    AGENT, ALICE, BOB, Install, Node, Shadow, failed, follow, ran, ran_done, refused,
+};
 
 const CREDENTIALS: InstanceId = InstanceId(9);
 const PAYMENTS: InstanceId = InstanceId(2);
@@ -42,10 +45,14 @@ const START: u64 = 1_000_000;
 /// `derived` installed at `instance` in `SPACE` on `node`, its roles
 /// `roles`, alone in a batch at `START`: its step.
 fn install(node: &mut Node, instance: InstanceId, derived: &Derived, roles: &[(&str, u8)]) -> Step {
-    let install = Install::derived(instance, derived)
+    node.install(START, in_space(instance, derived, roles))
+}
+
+/// The install of `derived` at `instance` in `SPACE`, its roles `roles`.
+fn in_space(instance: InstanceId, derived: &Derived, roles: &[(&str, u8)]) -> Install {
+    Install::derived(instance, derived)
         .roles(roles)
-        .space(SPACE, WindowClock::DEFAULT);
-    node.install(START, install)
+        .space(SPACE, WindowClock::DEFAULT)
 }
 
 /// The credential chip, the ledger and the poll, derived once.
@@ -61,6 +68,9 @@ fn chips() -> (Derived, Derived, Derived) {
 /// and the poll, in `SPACE`; `ALICE` the registrar and the operator.
 struct Agent {
     node: Node,
+    /// The reference model beside the node, which every batch of
+    /// [`Agent::batch`] must agree with.
+    model: Option<Model>,
     credentials: Vec<u8>,
     payments: Vec<u8>,
     poll: Vec<u8>,
@@ -73,7 +83,16 @@ impl Agent {
         Self::on(Node::new())
     }
 
-    fn on(mut node: Node) -> Self {
+    /// [`Agent::new`], the reference model following each batch.
+    fn shadowed() -> Self {
+        Self::with(Node::new(), Some(Model::new(AGENT)))
+    }
+
+    fn on(node: Node) -> Self {
+        Self::with(node, None)
+    }
+
+    fn with(mut node: Node, mut model: Option<Model>) -> Self {
         let (credentials, payments, poll) = chips();
         let operator = [("operator", OPERATOR)];
         for (instance, derived, roles) in [
@@ -82,6 +101,10 @@ impl Agent {
             (PAYMENTS, &payments, operator),
         ] {
             ran_done(&install(&mut node, instance, derived, &roles));
+            if let Some(model) = &mut model {
+                let install = in_space(instance, derived, &roles);
+                install.model(model).unwrap();
+            }
         }
         let roles = [(ALICE, REGISTRAR)].map(|(principal, role)| {
             Input::Admin(Admin::SetRole(Grant {
@@ -90,8 +113,13 @@ impl Agent {
             }))
         });
         node.batch(START, roles.to_vec());
+        if let Some(model) = &mut model {
+            model.set_role(ALICE, Some(REGISTRAR));
+            model.version = node.version;
+        }
         let mut agent = Self {
             node,
+            model,
             credentials: credentials.chip,
             payments: payments.chip,
             poll: poll.chip,
@@ -186,24 +214,37 @@ impl Agent {
         }
     }
 
+    /// A batch of `inputs` at `time`, which the model follows.
+    fn batch(&mut self, time: u64, inputs: Vec<Input>) -> WorkResult {
+        let work = self.node.work(time, inputs);
+        let result = self.node.apply(&work);
+        if let Some(model) = &mut self.model {
+            follow(model, work.batch().expect("a batch"), &result);
+        }
+        result
+    }
+
     /// A batch at `time` whose every step ran to `Done`.
     fn done(&mut self, time: u64, inputs: Vec<Input>) {
-        for step in self.node.batch(time, inputs).steps {
+        for step in self.batch(time, inputs).steps {
             assert!(matches!(ran(&step).outcome, Outcome::Done(_)), "{step:?}");
         }
     }
 
     /// The one step of `call` in a batch at `time`.
     fn step(&mut self, time: u64, call: &CredentialedInput) -> Step {
-        let result = self
-            .node
-            .batch(time, vec![Input::Credentialed(Box::new(call.clone()))]);
+        let result = self.batch(time, vec![Input::Credentialed(Box::new(call.clone()))]);
         result.steps.into_iter().next().expect("one step")
     }
 
     fn query<A: Encode, R: Decode>(&self, instance: InstanceId, name: &str, arguments: A) -> R {
         let method = method(self.program(instance), name);
-        match self.node.query(BOB, instance, method, arguments.encode()) {
+        let arguments = arguments.encode();
+        let outcome = self.node.query(BOB, instance, method, arguments.clone());
+        if let Some(model) = &self.model {
+            assert_eq!(outcome, model.query(BOB, instance, method, &arguments));
+        }
+        match outcome {
             Outcome::Done(bytes) => R::decode_exact(&bytes).expect("decodes"),
             other => panic!("{name}: {other:?}"),
         }
@@ -243,15 +284,17 @@ impl Agent {
 
 /// A chip that an owner's proof reached calls as itself: its call of a
 /// method of the same guard, another chip's or its own, is `Forbidden`, and
-/// the method does not run. The owner's own proof runs it.
+/// the method does not run. The owner's own proof runs it. On the agent
+/// kernel and on the reference model.
 #[test]
 fn a_chip_passes_no_guard_on_its_callers_proof() {
-    let mut agent = Agent::new();
+    let mut agent = Agent::shadowed();
     let time = START + 10;
-    let other = Install::derived(OTHER_POLL, &derived("poll"))
-        .roles(&[("operator", OPERATOR)])
-        .space(SPACE, WindowClock::DEFAULT);
+    let other = in_space(OTHER_POLL, &derived("poll"), &[("operator", OPERATOR)]);
+    let model = agent.model.as_mut().expect("shadowed");
+    other.model(model).unwrap();
     ran_done(&agent.node.install(time, other));
+    model.version = agent.node.version;
     let mut visit = |instance, next: Option<InstanceId>| {
         let origin = Principal::Owner(owner(1));
         let next = next.map(|next| next.0);
@@ -276,10 +319,11 @@ fn a_chip_passes_no_guard_on_its_callers_proof() {
 }
 
 /// Another agent proves nothing: its call of a guarded method, an owner's
-/// or a member's, is answered `Forbidden`, and the method does not run.
+/// or a member's, is answered `Forbidden`, and the method does not run. On
+/// the agent kernel and on the reference model.
 #[test]
 fn another_agents_message_passes_no_guard() {
-    let mut agent = Agent::new();
+    let mut agent = Agent::shadowed();
     let from = AgentId(9);
     let awaiting = Await {
         workflow: WorkflowId(1),
@@ -302,7 +346,7 @@ fn another_agents_message_passes_no_guard() {
             })
         })
         .collect();
-    let result = agent.node.batch(START + 10, messages);
+    let result = agent.batch(START + 10, messages);
     assert_eq!(result.steps.len(), 2);
     for step in &result.steps {
         assert_eq!(failed(step), Failure::Forbidden);
@@ -378,7 +422,7 @@ fn an_agent_holds_one_credential_chip_and_its_guards_need_it() {
 /// is a client calling a guarded method; and no role is granted to one.
 #[test]
 fn an_origin_is_admitted_by_its_guard_alone() {
-    let mut agent = Agent::new();
+    let mut agent = Agent::shadowed();
     let time = START + 10;
     agent.account(time, "alice", owner(1), 10);
     let unguarded = agent.call(
@@ -409,13 +453,13 @@ fn an_origin_is_admitted_by_its_guard_alone() {
         (b"alice".to_vec(), 1u64, [1u8; 32]),
         time,
     );
-    let result = agent.node.batch(time, vec![client]);
+    let result = agent.batch(time, vec![client]);
     assert_eq!(failed(&result.steps[0]), Failure::Forbidden);
     let grant = Input::Admin(Admin::SetRole(Grant {
         principal: Principal::Owner(owner(1)),
         role: Some(OPERATOR),
     }));
-    let result = agent.node.batch(time, vec![grant]);
+    let result = agent.batch(time, vec![grant]);
     assert_eq!(failed(&result.steps[0]), Failure::Forbidden);
     assert_eq!(
         agent.node.get(&keys::member(&Principal::Owner(owner(1)))),
@@ -430,7 +474,7 @@ fn an_origin_is_admitted_by_its_guard_alone() {
 /// minute.
 #[test]
 fn apply_refuses_by_the_batchs_time_and_records_each_binding() {
-    let mut agent = Agent::new();
+    let mut agent = Agent::shadowed();
     let time = START + 10;
     agent.account(time, "alice", owner(1), 10);
     agent.account(time, "bob", owner(2), 0);
@@ -484,7 +528,7 @@ fn apply_refuses_by_the_batchs_time_and_records_each_binding() {
         time,
         None,
     );
-    let result = agent.node.batch(
+    let result = agent.batch(
         time,
         vec![
             Input::Credentialed(Box::new(twice.clone())),
@@ -509,7 +553,7 @@ fn apply_refuses_by_the_batchs_time_and_records_each_binding() {
     // The sweep at the binding's time forgets it, and its row.
     let forgotten = time + BINDING_KEPT_MS;
     let sweep = agent.node.sweep(forgotten);
-    let result = agent.node.batch(forgotten, vec![sweep]);
+    let result = agent.batch(forgotten, vec![sweep]);
     let Step::Swept { bindings, .. } = &result.steps[0] else {
         panic!("a sweep")
     };
@@ -533,7 +577,7 @@ fn apply_refuses_by_the_batchs_time_and_records_each_binding() {
 /// not its guard's is `Forbidden`.
 #[test]
 fn an_auth_root_is_fresh_for_the_grace_by_the_calls_time_and_a_scope_is_its_guards() {
-    let mut agent = Agent::new();
+    let mut agent = Agent::shadowed();
     let before = agent.root();
     let revoked = START + 100;
     let revoke = agent.request(ALICE, CREDENTIALS, "revoke", owner(99), revoked);
@@ -615,7 +659,7 @@ fn an_auth_root_is_fresh_for_the_grace_by_the_calls_time_and_a_scope_is_its_guar
 /// guard admits it.
 #[test]
 fn a_once_guard_admits_a_nullifier_once_on_ok_alone() {
-    let mut agent = Agent::new();
+    let mut agent = Agent::shadowed();
     let time = START + 10;
     let root = agent.root().root;
     let vote = |agent: &mut Agent, method: &str, scope: &str, choice: u8| {
@@ -710,10 +754,10 @@ fn a_credentialed_calls_own_work_is_within_a_steps_reserve() {
 /// no credential chip, and an auth origin is no kernel's.
 #[test]
 fn a_kernel_guards_handler_takes_the_claim_first() {
-    let mut node = Node::new();
+    let mut node = Shadow::new(Node::new());
     let device = InstanceId(4);
     let chip = derived("device");
-    ran_done(&install(&mut node, device, &chip, &[]));
+    ran_done(&node.install(START, in_space(device, &chip, &[])));
     let login = method(&chip.chip, "login");
     let claim = |nullifier: u8, binding: u8| {
         [
@@ -726,7 +770,7 @@ fn a_kernel_guards_handler_takes_the_claim_first() {
         .concat()
     };
     let auth = method(&chip.chip, "auth");
-    let release = node.release(device, auth);
+    let release = node.node.release(device, auth);
     let call = |origin, claim: Vec<u8>, binding| CredentialedInput {
         origin,
         instance: device,
@@ -741,7 +785,7 @@ fn a_kernel_guards_handler_takes_the_claim_first() {
     };
     let program = [0x70; 32];
     let kernel = Principal::Kernel { program };
-    let step = |node: &mut Node, call: CredentialedInput| {
+    let step = |node: &mut Shadow, call: CredentialedInput| {
         node.batch(START, vec![Input::Credentialed(Box::new(call))])
             .steps
             .remove(0)

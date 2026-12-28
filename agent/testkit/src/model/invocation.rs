@@ -16,6 +16,7 @@ use vos_pvm::ExitReason;
 use vos_pvm::refine::Machine;
 
 use super::Model;
+use super::credentialed::admits;
 use super::memory::{
     copy_out, held, kernel, parts, precompile, random, read, read_key, row, write,
 };
@@ -43,7 +44,8 @@ pub(crate) enum Ended {
     Replied(Vec<u8>),
     /// The handler's own error.
     Failed(Vec<u8>),
-    /// The caller lacks the handler's role; it did not run.
+    /// The caller lacks the handler's role, or is not the origin its guard
+    /// admits; it did not run.
     Forbidden,
     /// A workflow paused, in this state.
     Paused(WorkflowState),
@@ -167,6 +169,9 @@ impl<'a> Invocation<'a> {
             if self.kit.members.get(&caller) != Some(&required) {
                 return Ok((Ended::Forbidden, 0));
             }
+        }
+        if !admits(schema.credential.as_deref(), &caller) {
+            return Ok((Ended::Forbidden, 0));
         }
         if self.stack.contains(&instance) {
             return Err((Failure::Cycle, 0));

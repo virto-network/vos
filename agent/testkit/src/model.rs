@@ -6,9 +6,12 @@
 //! overlay, dispatch or enforcement code with the agent: only the wire
 //! definitions in `vos_wire`. It models no merge lane: an operation on a
 //! merge field's rows traps here, so a chip's merge fields are tested on
-//! the light node (`vos-light`).
+//! the light node (`vos-light`). A credential guard is enforced as the
+//! agent's, for every caller, but no proof is checked
+//! ([`Model::credentialed`]).
 
 mod closes;
+mod credentialed;
 mod invocation;
 mod memory;
 mod workflows;
@@ -41,6 +44,10 @@ pub enum InstallError {
     Duplicate(MethodId),
     /// A role name the schema uses has no role byte.
     UnmappedRole(Vec<u8>),
+    /// A guard names a stock kernel in an agent with no credential chip, or
+    /// the install would leave the agent another credential chip than the
+    /// one it has.
+    Credentials,
     /// The install's space or clock is not its agent's, its target is not
     /// its agent's, or its program's statics pass its target's limits: its
     /// kernels, its bytes, the pages it may write, or the gas an attestable
@@ -123,6 +130,11 @@ pub struct Model {
     /// The space and clock its first install named, which every later one
     /// must.
     space: Option<(SpaceId, WindowClock)>,
+    /// The instance of its credential chip.
+    credentials: Option<InstanceId>,
+    /// The proven calls made ([`Model::owned`], [`Model::anonymous`]), which
+    /// each binding is drawn from.
+    bindings: u64,
     instances: BTreeMap<InstanceId, Installed>,
     members: BTreeMap<Principal, u8>,
     state: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -149,6 +161,8 @@ impl Model {
             uncovered: false,
             target: None,
             space: None,
+            credentials: None,
+            bindings: 0,
             instances: BTreeMap::new(),
             members: BTreeMap::new(),
             state: BTreeMap::new(),
@@ -290,6 +304,14 @@ impl Model {
             + u64::from(heap);
         statics_within(program, pages, &schema, kernels.len(), target.limits())
             .map_err(InstallError::Refused)?;
+        match self.credentials {
+            Some(chip) if (chip == instance) != schema.credentials => {
+                return Err(InstallError::Credentials);
+            }
+            None if schema.credentials => self.credentials = Some(instance),
+            None if schema.guards_stock() => return Err(InstallError::Credentials),
+            _ => {}
+        }
         self.target = Some(target);
         self.space = Some(space);
         let installed = Installed {
@@ -343,7 +365,13 @@ impl Model {
         self.pages.get(&(id, index)).map(Vec::as_slice)
     }
 
+    /// Grant `principal` its one role, or take it away. The agent grants no
+    /// role to a proof's origin, so neither does this: it panics.
     pub fn set_role(&mut self, principal: Principal, role: Option<u8>) {
+        assert!(
+            !credentialed::proved(&principal),
+            "no role is granted to a proof's origin"
+        );
         match role {
             Some(role) => self.members.insert(principal, role),
             None => self.members.remove(&principal),
@@ -393,6 +421,11 @@ impl Model {
         if self.is_workflow(instance, method) {
             return self.start(call);
         }
+        self.handler(call)
+    }
+
+    /// Run a handler's step: its writes applied when it succeeds.
+    fn handler(&mut self, call: Call) -> Step {
         let step = self.steps;
         self.steps += 1;
         let mut invocation = Invocation::new(self, step, Kind::Command);

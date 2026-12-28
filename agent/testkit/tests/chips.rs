@@ -3,13 +3,15 @@
 //! agent kernel too. The tests fail, not skip, when the programs are
 //! missing.
 
-use vos_agent_abi::abi::{Failure, Kind};
+use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::abi::{Failure, Kind, Refusal};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, ProgramHash};
 use vos_agent_abi::result::{Outcome, Outgoing};
-use vos_agent_abi::{Decode, Encode};
-use vos_testkit::model::{Model, decode};
+use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
+use vos_testkit::model::{InstallError, Model, decode};
 use vos_testkit::node::{Install, Node, Sessions, ran, ran_done};
-use vos_testkit::programs::{chip, derived, kernel, method, schema};
+use vos_testkit::owner;
+use vos_testkit::programs::{chip, derived, kernel, method, program_derived, schema};
 
 const COUNTER: InstanceId = InstanceId(1);
 const LEDGER: InstanceId = InstanceId(2);
@@ -190,6 +192,139 @@ fn an_attestable_method_runs_as_its_own_kernel() {
     );
     assert_eq!(step.attests[0].witness_input, values.encode());
     assert_eq!(step.attests[0].output, expected.encode());
+}
+
+const CREDENTIALS: InstanceId = InstanceId(4);
+const POLL: InstanceId = InstanceId(5);
+const DEVICE: InstanceId = InstanceId(6);
+
+/// A model of an agent of a space, with the credential chip, the poll and
+/// the `device` chip.
+fn polled() -> Model {
+    let mut kit = Model::new(AgentId(7));
+    let space = (SpaceId([0x5a; 32]), WindowClock::DEFAULT);
+    let poll = derived("poll");
+    let early = kit.install_derived_in(space, Target::Vos, POLL, &poll, &[]);
+    assert_eq!(
+        early,
+        Err(InstallError::Credentials),
+        "the poll's guards name the credential chip's kernels"
+    );
+    let credentials = program_derived("vos-credentials");
+    for (instance, derived, roles) in [
+        (CREDENTIALS, &credentials, &[("registrar", 1)][..]),
+        (POLL, &poll, &[("operator", 1)]),
+        (DEVICE, &derived("device"), &[]),
+    ] {
+        kit.install_derived_in(space, Target::Vos, instance, derived, roles)
+            .unwrap();
+    }
+    for (instance, derived) in [(POLL, &credentials), (CREDENTIALS, &poll)] {
+        let other =
+            kit.install_derived_in(space, Target::Vos, instance, derived, &[("registrar", 1)]);
+        assert_eq!(other, Err(InstallError::Credentials), "one credential chip");
+    }
+    kit
+}
+
+/// A handler's call on the model by an owner and by a member, whose proofs
+/// their guards admit: each digest reaches its handler, and no other
+/// caller's call runs it, a client's, an agent's, an instance's or another
+/// proof's; nor does an unguarded method run for a proof's origin.
+#[test]
+fn a_guard_admits_its_proofs_origin_alone() {
+    let mut kit = polled();
+    let method = |name| kit.method(POLL, name).unwrap();
+    let (visit, login, tally) = (method("visit"), method("login"), method("tally"));
+    let nobody = None::<u32>.encode();
+    let owned = kit.owned(owner(1), POLL, visit, &nobody);
+    let step = kit.credentialed(&owned).unwrap();
+    assert!(!reply::<bool>(step.outcome));
+    let member = kit.anonymous(("login", [9; 32]), POLL, login, &[]);
+    let step = kit.credentialed(&member).unwrap();
+    assert_eq!(reply::<Option<[u8; 32]>>(step.outcome), Some([9; 32]));
+
+    let forbidden = Outcome::failed(Failure::Forbidden);
+    let kernel = Principal::Kernel { program: [1; 32] };
+    let others = [
+        ALICE,
+        Principal::Agent(AgentId(9)),
+        Principal::Instance(COUNTER),
+        kernel,
+    ];
+    for (method, arguments, wrong) in [
+        (visit, &nobody[..], member.origin),
+        (login, &[], owned.origin),
+    ] {
+        for caller in others.into_iter().chain([wrong]) {
+            let step = kit.command(caller, POLL, method, arguments);
+            assert_eq!(step.outcome, forbidden, "{caller:?}");
+            assert!(step.instances.is_empty(), "no machine ran");
+        }
+    }
+    for origin in [owned.origin, member.origin, kernel] {
+        assert_eq!(kit.query(origin, POLL, tally, &4u8.encode()), forbidden);
+    }
+    assert_eq!(query::<_, u64>(&kit, POLL, "logins", ()), 2);
+
+    // The scope is the guard's own.
+    let elsewhere = kit.anonymous(("vote", [9; 32]), POLL, login, &[]);
+    assert_eq!(kit.credentialed(&elsewhere).unwrap().outcome, forbidden);
+}
+
+/// What the model refuses of a proven call: one that expired, one it ran,
+/// and one whose `once` guard admitted its nullifier, which a handler's
+/// error does not spend.
+#[test]
+fn a_proven_call_runs_once_and_a_once_guard_admits_a_nullifier_once() {
+    let mut kit = polled();
+    kit.batch(1_000, [0; 32]);
+    let vote = kit.method(POLL, "vote").unwrap();
+    let cast = |kit: &mut Model, choice: u8| {
+        kit.anonymous(("vote", [7; 32]), POLL, vote, &choice.encode())
+    };
+    let none = cast(&mut kit, 0);
+    let step = kit.credentialed(&none).unwrap();
+    assert!(matches!(
+        step.outcome,
+        Outcome::Failed {
+            code: Failure::Handler,
+            ..
+        }
+    ));
+    assert_eq!(kit.credentialed(&none), Err(Refusal::Replayed));
+    let mut expired = cast(&mut kit, 4);
+    expired.expires_ms = 999;
+    let before = kit.rows();
+    assert_eq!(kit.credentialed(&expired), Err(Refusal::CredentialExpired));
+    assert_eq!(kit.rows(), before);
+    let first = cast(&mut kit, 4);
+    assert_eq!(reply::<u32>(kit.credentialed(&first).unwrap().outcome), 1);
+    let second = cast(&mut kit, 4);
+    let before = kit.rows();
+    assert_eq!(kit.credentialed(&second), Err(Refusal::Once));
+    assert_eq!(kit.rows(), before);
+}
+
+/// A kernel guard's handler takes the claim before its arguments, when the
+/// proof is of the kernel its guard names.
+#[test]
+fn a_kernel_guards_handler_takes_the_claim_first() {
+    let mut kit = polled();
+    let program = [0x70; 32];
+    let [login, auth] = ["login", "auth"].map(|name| kit.method(DEVICE, name).unwrap());
+    let mut call = kit.owned(owner(1), DEVICE, login, &[]);
+    call.origin = Principal::Kernel { program };
+    call.claim = [&[0u8][..], &[1; 32], &[2; 32], &[7; 32], &call.binding].concat();
+    let other = kit.credentialed(&call).unwrap();
+    assert_eq!(other.outcome, Outcome::failed(Failure::Forbidden));
+    call.kernel = auth;
+    call.binding = [2; 32];
+    let step = kit.credentialed(&call).unwrap();
+    assert_eq!(
+        reply::<([u8; 32], [u8; 32])>(step.outcome),
+        ([7; 32], program)
+    );
 }
 
 const SHARD: InstanceId = InstanceId(1);
