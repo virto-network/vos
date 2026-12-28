@@ -729,11 +729,11 @@ Three behaviours of the fork's verify path, and what VOS does about each:
 
 ### The corpus
 
-`fuzz/replay/<target>.tar` holds each target's corpus, one archive
-(`vos-pvm-fuzz-corpus`: sorted names, no times or owners, so the same
-inputs are the same bytes), rebuilt by `just fuzz-refresh` (seeded from
-the goldens, fuzzed, merged to the inputs that add coverage, a whole proof
-kept only where no smaller input reaches a verdict). `just fuzz-replay`
+`fuzz/replay/<target>.corpus` holds each target's corpus, one archive
+(`vos-pvm-fuzz-corpus`: sorted names, no times or owners, what the
+inputs repeat kept as copies, so the same inputs are the same bytes),
+rebuilt by `just fuzz-refresh` (seeded from the goldens, fuzzed, merged to
+the inputs that add coverage, the smaller first). `just fuzz-replay`
 runs every input once and `just fuzz-reach` holds what the corpus reaches
 to `fuzz/reach.txt`, both in `just gate`; `reach.txt` lists each
 verdict a target's corpus reaches. Among them: the wrap's, the venue's,

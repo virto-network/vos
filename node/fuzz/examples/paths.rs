@@ -1,4 +1,4 @@
-//! Lists what each input of the checked-in corpus (`replay/<target>.tar`,
+//! Lists what each input of the checked-in corpus (`replay/<target>.corpus`,
 //! unpacked into `target/replay/<target>/`) reaches: the events the node
 //! API's reader gives it, or whether it decodes as its target's input,
 //! counted by verdict a target.
