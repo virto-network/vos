@@ -54,13 +54,17 @@ mod till {
         }
 
         #[msg(credential = Owner)]
-        pub async fn owner(&mut self, ctx: &mut Command<Self>) -> Option<[u8; 32]> {
-            ctx.owner()
+        pub async fn owner(&mut self, owner: ProvenOwner) -> [u8; 32] {
+            owner.0
         }
 
         /// Rate the shop, once a member, which `stars` of 0 fails.
         #[msg(credential = Auth("rate"), once)]
-        pub async fn rate(&mut self, stars: u8) -> Result<(), TillError> {
+        pub async fn rate(
+            &mut self,
+            _nullifier: ProvenNullifier,
+            stars: u8,
+        ) -> Result<(), TillError> {
             (stars > 0).then_some(()).ok_or(TillError::Short)
         }
 
@@ -216,7 +220,7 @@ fn a_method_runs_for_those_it_admits() {
         Err(CallError::Forbidden)
     );
     agent.caller = Principal::Owner([3; 32]);
-    assert_eq!(agent.call(till, till::msg::Owner {}), Ok(Some([3; 32])));
+    assert_eq!(agent.call(till, till::msg::Owner {}), Ok([3; 32]));
     // An owner's proof is of the methods that ask one alone.
     assert_eq!(
         agent.call(till, till::msg::Total {}),

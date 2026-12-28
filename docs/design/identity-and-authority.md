@@ -165,11 +165,15 @@ the kernel's claim.
   `MethodSchema::credential`:
   - `#[msg(credential = Auth("login"))]` is
     `CredentialGuard::Auth { name, once: false }`, proven by the stock
-    `auth` kernel; it admits `Anonymous` origins; `name`, 1–64 bytes, is
-    the scope's;
+    `auth` kernel; it admits `Anonymous` origins, and the handler's first
+    argument is the caller's nullifier (`ProvenNullifier`); `name`, 1–64
+    bytes, is the scope's;
   - `#[msg(credential = Owner)]` is `CredentialGuard::Owner`, proven by
-    the stock `owner` kernel; it admits `Owner` origins, and the handler
-    debits the account the digest holds (`ctx.owner()`) as it is at apply;
+    the stock `owner` kernel; it admits `Owner` origins, and the handler,
+    whose first argument is the digest (`ProvenOwner`), debits the account
+    it holds as it is at apply;
+  - neither digest is a part of the call's message: the agent gives it from
+    the origin;
   - `#[msg(proven = k)]`, `k` one of the chip's own device kernels, is
     `CredentialGuard::Kernel { name }`; it admits `Kernel { program }`
     origins, `program` one of the kernel's window; the handler's first

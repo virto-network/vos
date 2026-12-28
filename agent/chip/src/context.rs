@@ -217,6 +217,42 @@ macro_rules! batch_reads {
     };
 }
 
+/// The owner digest the caller proved the secret of, which
+/// `#[msg(credential = Owner)]` gives its handler as its first argument: a
+/// handler that debits a row compares it with the row's owner, as the row
+/// is now. It has no encoding, so no message carries one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProvenOwner(pub [u8; 32]);
+
+impl ProvenOwner {
+    /// The caller's, under its guard.
+    #[doc(hidden)]
+    pub fn of_caller() -> Self {
+        match Query::<Self>::new().caller() {
+            Principal::Owner(digest) => Self(digest),
+            _ => panic!("an owner guard admits an owner's proof alone"),
+        }
+    }
+}
+
+/// The caller's pseudonym in its guard's scope, its nullifier, which
+/// `#[msg(credential = Auth("..."))]` gives its handler as its first
+/// argument: stable across the caller's calls of that scope. It has no
+/// encoding, so no message carries one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProvenNullifier(pub [u8; 32]);
+
+impl ProvenNullifier {
+    /// The caller's, under its guard.
+    #[doc(hidden)]
+    pub fn of_caller() -> Self {
+        match Query::<Self>::new().caller() {
+            Principal::Anonymous { nullifier, .. } => Self(nullifier),
+            _ => panic!("an auth guard admits a member's proof alone"),
+        }
+    }
+}
+
 /// How much a log line matters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -255,10 +291,9 @@ impl<A> Query<A> {
         Ref::new(self.me().1)
     }
 
-    /// The owner digest the caller proved the secret of, under
-    /// `#[msg(credential = Owner)]`: a handler that debits a row compares
-    /// it with the row's owner, as the row is now. `None` for any other
-    /// caller.
+    /// The owner digest the caller proved the secret of, `None` for any
+    /// caller but an owner's proof: what [`ProvenOwner`] gives the handler
+    /// of `#[msg(credential = Owner)]`, the one such a caller reaches.
     pub fn owner(&self) -> Option<[u8; 32]> {
         match self.caller() {
             Principal::Owner(digest) => Some(digest),
@@ -266,9 +301,10 @@ impl<A> Query<A> {
         }
     }
 
-    /// The caller's pseudonym in its auth guard's scope, its nullifier,
-    /// under `#[msg(credential = Auth("..."))]`: stable across its calls of
-    /// that scope. `None` for any other caller.
+    /// The caller's pseudonym in its auth guard's scope, `None` for any
+    /// caller but a member's proof: what [`ProvenNullifier`] gives the
+    /// handler of `#[msg(credential = Auth("..."))]`, the one such a caller
+    /// reaches.
     pub fn nullifier(&self) -> Option<[u8; 32]> {
         match self.caller() {
             Principal::Anonymous { nullifier, .. } => Some(nullifier),

@@ -102,9 +102,29 @@ pub async fn refund(&mut self, seller: u32) -> Result<Sale, ShopError> {
   other chips (below).
 - **`role` names who may call it.** Installing the chip gives each role name
   a number, and the agent's operator grants a caller that number.
-  Other guards admit a caller by a proof instead: `credential = Owner`,
-  `credential = Auth("...")` and `proven = ...`, in `#[messages]`'s
-  documentation.
+- **Other guards admit a caller by a proof** instead of a role. The handler
+  takes what was proven as its first argument, after its context:
+  `ProvenOwner` under `credential = Owner`, `ProvenNullifier` under
+  `credential = Auth("...")`, each a digest at `.0`; and the kernel's claim
+  under `proven = ...` (`#[messages]`'s documentation).
+
+```rust
+/// Pay `amount` to `to` from the account of the owner the caller proved.
+#[msg(credential = Owner)]
+pub async fn pay(
+    &mut self,
+    owner: ProvenOwner,
+    to: [u8; 32],
+    amount: u64,
+) -> Result<(), BankError> {
+    let held = self.accounts.get(&owner.0).ok_or(BankError::NoAccount)?;
+    // ..
+}
+```
+
+- **The agent gives a `credential` guard's digest,** never the message:
+  `msg::Pay` has the fields `to` and `amount` alone. Without its guard, a
+  handler that takes one does not compile.
 
 ## Its messages
 

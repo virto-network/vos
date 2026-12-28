@@ -325,6 +325,11 @@ pub(super) fn handler_arm(
         }
         _ => own!(let state = ::vos_chip::state::load::<super::#chip>();),
     };
+    // A `credential` guard's digest, the caller's own.
+    let proven = handler.proven.map(|digest| {
+        let digest = format_ident!("{}", digest.name());
+        own!(::vos_chip::context::#digest::of_caller(),)
+    });
     // A kernel guard's claim, unwrapped from its own part.
     let arguments = names
         .iter()
@@ -333,7 +338,10 @@ pub(super) fn handler_arm(
             true => own!(message.#name.0),
             false => own!(message.#name),
         });
-    let outcome = outcome(handler, own!(state.#method(#context #(#arguments),*)));
+    let outcome = outcome(
+        handler,
+        own!(state.#method(#context #proven #(#arguments),*)),
+    );
     own! {
         #id => {
             let message = ::vos_chip::runtime::arguments::<super::#module::#message>();

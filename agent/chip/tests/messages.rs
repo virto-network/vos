@@ -233,3 +233,58 @@ fn a_declared_peers_messages_are_its_chips() {
         messages::Short { first }.encode()
     );
 }
+
+mod vault {
+    use vos_chip::prelude::*;
+
+    #[chip]
+    pub struct Vault {
+        moved: Datum<u64>,
+    }
+
+    #[messages]
+    impl Vault {
+        /// The digest beside a message's own `owner`, of the same bytes.
+        #[msg(credential = Owner)]
+        pub fn give(
+            &mut self,
+            ctx: &mut Command<Self>,
+            caller: ProvenOwner,
+            owner: [u8; 32],
+            amount: u64,
+        ) -> ([u8; 32], [u8; 32], (u64, u64)) {
+            (caller.0, owner, (amount, ctx.now()))
+        }
+
+        #[msg(credential = Auth("vault"))]
+        pub fn enter(&mut self, nullifier: ProvenNullifier, door: u8) -> ([u8; 32], u8) {
+            (nullifier.0, door)
+        }
+    }
+}
+
+/// A `credential` guard's digest reaches its handler from the proof alone:
+/// the message has no field for it, and its encoding no byte.
+#[test]
+fn a_guards_digest_is_no_part_of_its_message() {
+    use vault::msg::{Enter, Give};
+
+    let give = Give {
+        owner: [2; 32],
+        amount: 3,
+    };
+    let enter = Enter { door: 4 };
+    assert_eq!(give.encode(), ([2u8; 32], 3u64).encode());
+    assert_eq!(enter.encode(), [4]);
+
+    let mut agent = vos_chip::testing::Agent::default();
+    agent.now = 5;
+    let vault = agent.install::<vault::Vault>();
+    agent.caller = Principal::Owner([1; 32]);
+    assert_eq!(agent.call(vault, give), Ok(([1; 32], [2; 32], (3, 5))));
+    agent.caller = Principal::Anonymous {
+        scope: [6; 32],
+        nullifier: [7; 32],
+    };
+    assert_eq!(agent.call(vault, enter), Ok(([7; 32], 4)));
+}
