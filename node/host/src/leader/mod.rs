@@ -18,7 +18,7 @@ mod settle;
 mod sweep;
 mod window;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,7 @@ use vos_agent_abi::result::{InputRef, Run, Step, WorkResult};
 use vos_wire::defaults;
 use vraft::Role;
 
-use crate::fault::{Fault, read};
+use crate::fault::{Fault, decoded};
 use crate::group::{Local, Shared, State};
 use crate::node::{Agent, Inner, Pending};
 use crate::store::Snapshot;
@@ -122,6 +122,8 @@ struct Leader {
     trailing: bool,
     /// Each sender's pair mark, as applied.
     marks: HashMap<AgentId, u64>,
+    /// The senders whose pair mark this leadership alerted does not decode.
+    undecodable: BTreeSet<AgentId>,
     /// What this leadership sent each target.
     windows: HashMap<AgentId, Window>,
     /// The message that last failed alone, by its sender and sequence:
@@ -205,6 +207,7 @@ impl Leader {
             cut_short: false,
             trailing: false,
             marks: HashMap::new(),
+            undecodable: BTreeSet::new(),
             windows: HashMap::new(),
             failing: None,
             max_inputs: inner.settings.max_inputs,
@@ -519,13 +522,31 @@ impl Leader {
         Some(Taken::Inputs(taken))
     }
 
-    /// A sender's pair mark, as applied.
+    /// A sender's pair mark, on the state the next batch runs on.
     fn mark(&mut self, snapshot: &Snapshot, from: AgentId) -> Result<u64, Fault> {
         if let Some(mark) = self.marks.get(&from) {
             return Ok(*mark);
         }
-        let mark = read::<u64>(snapshot, self.id, &keys::pair_in(from))?.unwrap_or(0);
+        let mark = self.read_mark(snapshot, from)?;
         self.marks.insert(from, mark);
         Ok(mark)
+    }
+
+    /// `from`'s pair mark in `snapshot`. One that does not decode is taken
+    /// as 0 and alerted, once a leadership: refine refuses the pair's
+    /// message 1 as unreadable, and any later one is a gap.
+    fn read_mark(&mut self, snapshot: &Snapshot, from: AgentId) -> Result<u64, Fault> {
+        let Some(bytes) = snapshot.get(self.id, &keys::pair_in(from))? else {
+            return Ok(0);
+        };
+        let mark = decoded(&bytes);
+        if mark.is_none() && self.undecodable.insert(from) {
+            tracing::error!(
+                agent = self.id.0,
+                from = from.0,
+                "a pair mark does not decode: the pair stalls, none of its messages applied"
+            );
+        }
+        Ok(mark.unwrap_or(0))
     }
 }

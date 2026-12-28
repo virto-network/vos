@@ -257,8 +257,10 @@ pub fn call(instance: u32, method: u32, arguments: &[u8]) -> Result<Vec<u8>, (u3
     })
 }
 
-/// Run one of this instance's attestable methods; its output, or an
-/// error code with its detail, as [`call`].
+/// Run one of this instance's attestable methods; its output. Any failure,
+/// among them an unknown method, a cap passed (the step's count of attests
+/// is one) or a kernel that fails, ends the whole step with its
+/// [`vos_agent_abi::abi::Failure`], so it returns no error code.
 pub fn attest(method: u32, arguments: &[u8]) -> Result<Vec<u8>, (u32, Vec<u8>)> {
     returned(|out| {
         ecalli!(
@@ -277,7 +279,7 @@ pub fn attest(method: u32, arguments: &[u8]) -> Result<Vec<u8>, (u32, Vec<u8>)> 
 
 /// The result of `operation`, a call or an attest made with a reply buffer
 /// as its output: the bytes it wrote there, or, with a non-zero status in
-/// φ8, its code and those bytes as the detail.
+/// φ8, which only a call returns, its code and those bytes as the detail.
 fn returned(operation: impl FnOnce(&mut [u8]) -> (u64, u64)) -> Result<Vec<u8>, (u32, Vec<u8>)> {
     with_reply_buffer(|out| {
         let (len, status) = operation(out);

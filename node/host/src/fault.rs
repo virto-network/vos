@@ -31,7 +31,12 @@ pub(crate) fn read<T: Decode>(
     key: &[u8],
 ) -> Result<Option<T>, Fault> {
     let bytes = snapshot.get(agent, key)?;
-    Ok(bytes.and_then(|bytes| T::decode(unstored(&bytes)?).ok().map(|(value, _)| value)))
+    Ok(bytes.and_then(|bytes| decoded(&bytes)))
+}
+
+/// A stored value as `T`; `None` when it does not decode.
+pub(crate) fn decoded<T: Decode>(bytes: &[u8]) -> Option<T> {
+    T::decode(unstored(bytes)?).ok().map(|(value, _)| value)
 }
 
 #[cfg(test)]

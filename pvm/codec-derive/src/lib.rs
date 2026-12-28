@@ -2,7 +2,9 @@
 //!
 //! A struct is its fields in order; an enum is its variant's index, one
 //! byte, then the variant's fields. A variant's index is its position, or
-//! the one `#[codec(index = N)]` gives it.
+//! the one `#[codec(index = N)]` gives it. `#[codec(named = NAME)]` names it
+//! too, as a private constant `NAME` beside the enum, which `Encode` emits,
+//! for what encodes the variant from a borrowed field.
 //!
 //! The code made names the codec `scale`, as its crates import it, or as
 //! the type's `#[codec(crate = path)]` does, and takes no other name from
@@ -14,7 +16,9 @@ use std::collections::BTreeSet;
 
 use proc_macro2::{Ident, Span, TokenStream as Tokens};
 use quote::{format_ident, quote, quote_spanned};
-use syn::{Attribute, Data, DataEnum, DeriveInput, Error, Fields, LitInt, Path, parse_macro_input};
+use syn::{
+    Attribute, Data, DataEnum, DeriveInput, Error, Fields, LitInt, Path, Variant, parse_macro_input,
+};
 
 #[proc_macro_derive(Encode, attributes(codec))]
 pub fn derive_encode(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
@@ -34,6 +38,7 @@ pub fn derive_decode(input: proc_macro::TokenStream) -> proc_macro::TokenStream 
 
 fn encode(input: &DeriveInput) -> syn::Result<Tokens> {
     let (name, scale) = (&input.ident, codec(&input.attrs)?);
+    let mut constants = Vec::new();
     let body = match &input.data {
         Data::Struct(data) => {
             plain(&data.fields)?;
@@ -41,7 +46,13 @@ fn encode(input: &DeriveInput) -> syn::Result<Tokens> {
             quote_spanned!(own()=> #(#scale::Encode::encode_to(&self.#members, buf);)*)
         }
         Data::Enum(data) => {
-            let arms = indices(data)?
+            let indices = indices(data)?;
+            for (index, variant) in indices.iter().zip(&data.variants) {
+                if let Some(named) = index_options(variant)?.named {
+                    constants.push(quote!(const #named: ::core::primitive::u8 = #index;));
+                }
+            }
+            let arms = indices
                 .into_iter()
                 .zip(&data.variants)
                 .map(|(index, variant)| {
@@ -65,6 +76,7 @@ fn encode(input: &DeriveInput) -> syn::Result<Tokens> {
                 #body
             }
         }
+        #(#constants)*
     })
 }
 
@@ -147,15 +159,10 @@ fn indices(data: &DataEnum) -> syn::Result<Vec<u8>> {
         .enumerate()
         .map(|(position, variant)| {
             plain(&variant.fields)?;
-            let mut index = u8::try_from(position).ok();
-            options(&variant.attrs, |meta| {
-                if !meta.path.is_ident("index") {
-                    return Err(meta.error("expected `index = N`"));
-                }
-                index = Some(meta.value()?.parse::<LitInt>()?.base10_parse()?);
-                Ok(())
-            })?;
-            let index = index.ok_or_else(|| Error::new_spanned(variant, "an index is one byte"))?;
+            let index = index_options(variant)?
+                .index
+                .or_else(|| u8::try_from(position).ok())
+                .ok_or_else(|| Error::new_spanned(variant, "an index is one byte"))?;
             if !taken.insert(index) {
                 return Err(Error::new_spanned(
                     variant,
@@ -165,6 +172,30 @@ fn indices(data: &DataEnum) -> syn::Result<Vec<u8>> {
             Ok(index)
         })
         .collect()
+}
+
+/// What a variant's `#[codec(..)]` says of its index.
+#[derive(Default)]
+struct IndexOptions {
+    /// The index, in place of the variant's position.
+    index: Option<u8>,
+    /// The constant that holds the index.
+    named: Option<Ident>,
+}
+
+fn index_options(variant: &Variant) -> syn::Result<IndexOptions> {
+    let mut read = IndexOptions::default();
+    options(&variant.attrs, |meta| {
+        if meta.path.is_ident("index") {
+            read.index = Some(meta.value()?.parse::<LitInt>()?.base10_parse()?);
+        } else if meta.path.is_ident("named") {
+            read.named = Some(meta.value()?.parse()?);
+        } else {
+            return Err(meta.error("expected `index = N` or `named = NAME`"));
+        }
+        Ok(())
+    })?;
+    Ok(read)
 }
 
 /// Refuse an option on one of `fields`: each is encoded whole.
@@ -225,6 +256,20 @@ mod tests {
                 let error = refused.expect_err("an option on a field");
                 assert_eq!(error.to_string(), "a field takes no option");
             }
+        }
+    }
+
+    #[test]
+    fn a_variant_takes_its_indexs_options_alone() {
+        let input: DeriveInput = syn::parse_quote!(
+            enum Row {
+                #[codec(skip)]
+                A(u64),
+            }
+        );
+        for refused in [encode(&input), decode(&input)] {
+            let error = refused.expect_err("an option no variant takes");
+            assert_eq!(error.to_string(), "expected `index = N` or `named = NAME`");
         }
     }
 }

@@ -319,3 +319,27 @@ fn a_types_names_do_not_meet_the_derives() {
         assert_eq!(Variants::decode_exact(bytes), Some(variant));
     }
 }
+
+#[derive(Debug, PartialEq, Encode, Decode)]
+enum Named {
+    #[codec(named = FIRST)]
+    First(u8),
+    #[codec(index = 7, named = SECOND)]
+    Second(Vec<u8>),
+    Third,
+}
+
+/// A named index is the one its variant is encoded with, its position or
+/// the one given it.
+#[test]
+fn a_named_index_is_its_variants() {
+    assert_eq!((FIRST, SECOND), (0, 7));
+    for (variant, bytes) in [
+        (Named::First(1), &[FIRST, 1][..]),
+        (Named::Second(vec![2]), &[SECOND, 1, 0, 0, 0, 2]),
+        (Named::Third, &[2]),
+    ] {
+        assert_eq!(variant.encode(), bytes);
+        assert_eq!(Named::decode_exact(bytes), Some(variant));
+    }
+}
