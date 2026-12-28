@@ -278,16 +278,19 @@ the queries times the segment's width; at 44 queries the kernel leaf's `p2`
 reached about 64.8k of 2^16 [model], and 40 with PoW 24 keep the security
 count (`proving.md` §4) with room to spare.
 
+The measured rows' times are at 8 threads on an AMD Ryzen Threadripper
+2990WX, 2026-12-28; the kernels' rows are finalized.
+
 | leaf for | inner columns | rows p2 / qm31 / h8 | padded | time, heap |
 |---|---|---|---|---|
-| COMPARE, unit-isolated [measured] | 68 | 7,732 / 10,279 / 240 | 2^13 / 2^14 / 2^8 | 0.21–0.24 s |
-| window kernel, class 1, finalized [measured] | 8,009 | 57,700 / 102,227 / 46,000 | 2^16 / 2^17 / 2^16 | 1.5 s, 942 MiB |
-| window kernel, class 0 [measured] | 8,009 | 56,698 / 102,145 / 45,960 | same | 1.5–2.1 s, 942 MiB |
-| `areas`, a predicate-like kernel, class 0 [measured] | 23 units | 56,698 / 101,510 / 46,040 | same | 1.4–1.5 s, 942 MiB |
+| COMPARE, unit-isolated [measured] | 68 | 7,732 / 10,282 / 240 | 2^13 / 2^14 / 2^8 | 0.29 s |
+| window kernel, class 1 [measured] | 7,600 | 55,500 / 100,231 / 44,040 | 2^16 / 2^17 / 2^16 | 2.0–2.1 s, 942 MiB |
+| window kernel, class 0 [measured] | 7,600 | 54,498 / 97,278 / 44,360 | same | 2.0–2.2 s, 942 MiB |
+| `areas`, a predicate-like kernel, class 0 [measured] | 22 units | 54,498 / 98,558 / 44,200 | same | 1.8 s, 942 MiB |
 | window kernel, segment FRI fold step 3 [model] | 8,009 | 53,036 / 109,569 / 46,080 | same | |
 
-- **Against the segment:** 0.14× its 230.4M cells [model], 0.22× its 6.8 s
-  (4.8 GiB) of proving [measured].
+- **Against the segment:** 0.14× its 230.4M cells [model], 0.23–0.25× its
+  8.3–8.9 s (4.4 GiB) of proving [measured, as the table's class 1].
 - **A leaf's size is the inner proof's width times its queries, not its
   length:** four times longer segments add 4% of `p2` rows, so larger
   segments make recursion cheaper per step.
@@ -419,7 +422,7 @@ completeness fix for that case.
 | R4 | the in-AIR verifier departs from the native one | differential tests on recorded transcripts; tamper tests |
 | R9 | fold step 3 or the Blake2b channel is unsound | the fork's review; tamper tests |
 | R12 | **signed multiplicities**: a yield by a first consumer | §1.1's argument; `check_wiring` on every circuit; the forgery gates (`recursion/tests/gates`): a prover that skips the static checks has its proof refused, by name, for a use carrying another value, a public use added or dropped, a yield consumed once more, a second yield (refused as another circuit, since only checked wirings are committed); likewise `p2`'s modes and chaining, `assert_one_of`, unread lanes, the leaf's boundary bytes |
-| R13 | masking costs the wrap more than variant (c)'s factor | within `proving.md` A.7's bounds (the wrap's heap ≤ 4,608 MiB, its JAM verify ≤ 125M gas): a 3.6 GiB heap, 63.1M gas |
+| R13 | masking costs the wrap more than variant (c)'s factor | within `proving.md` A.7's bounds (the wrap's heap ≤ 4,608 MiB, its JAM verify ≤ 125M gas): a 3.6 GiB heap [measured at 24 queries], 63.1M gas |
 
 ## Appendix: the verifier cost model
 

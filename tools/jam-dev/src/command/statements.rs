@@ -2,8 +2,8 @@
 //! PolkaJam testnet and driven through its items, each a work package of
 //! its own submitted by RPC with its extrinsics, its outcome read back from
 //! the service's storage:
-//! - a 256 KiB extrinsic first, `MAX_PROOF_BYTES` of a proof, read by
-//!   refine and refused by the verifier;
+//! - an extrinsic of `MAX_PROOF_BYTES` first, as a proof, read by refine
+//!   and refused by the verifier;
 //! - a space registered, anchoring from the venue's next window; once it
 //!   is closed, its root anchored, an anchor by a key the space does not
 //!   list refused;
@@ -305,7 +305,10 @@ impl Run<'_> {
         );
         self.compare(statement, &[large], &outcome)?;
         if !vos_venue::proof_refused(outcome.code) {
-            return Err("the 256 KiB proof was not refused by the verifier".into());
+            return Err(format!(
+                "the proof of {MAX_PROOF_BYTES} B was not refused by the verifier"
+            )
+            .into());
         }
         Ok(())
     }

@@ -28,8 +28,8 @@ pub enum JamCommand {
     /// package checked against the chain and a VOS node, and recorded.
     Testnet(testnet::TestnetArgs),
     /// Deploy the JAM statements service on a running PolkaJam testnet and
-    /// drive it: a 256 KiB extrinsic, a space registered and anchored, the
-    /// golden fixtures' masked statements and an equivocation
+    /// drive it: an extrinsic of `MAX_PROOF_BYTES`, a space registered and
+    /// anchored, the golden fixtures' masked statements and an equivocation
     /// ending the space, each outcome read back and recorded.
     Statements(statements::StatementsArgs),
 }

@@ -251,8 +251,9 @@ and the fold converges at once (§3.4).
   judged in 64.6M, and the statements service's refine of it takes 64.7M;
   over 12 seeds the verify is at most 63.9M, in Wasm under the PVF's
   semantics at most 34.8M instructions; at the fitted worst shape 66.0M
-  gas and 35.9M of the 50M instruction budget (`proof/counts.txt`). The proof decodes from a fixed
-  layout (`vos_pvm_wrap_verifier::masked_wrap`).
+  gas and 35.9M of the 50M instruction budget (`proof/counts.txt`). The
+  proof decodes from a fixed layout
+  (`vos_pvm_wrap_verifier::masked_wrap`).
 - **Public inputs:** the program id (8 M31) and the io-hash (16 limbs),
   24 words at addresses 0–23 (A.3).
 
@@ -311,9 +312,10 @@ pub struct Statement {
   proof. Each refusal has a code every venue reports alike
   (`Refusal::code`).
 - **The program id** is a Poseidon2-M31 hash, so the fold recomputes it,
-  over `TRANSPILER_VERSION`, `ProgramHash`, the shape (with
-  `vos_abi::records::Shape::POLICY`), the segment channel, the
-  preprocessed root, the image root and the leaf-circuit hashes; in two
+  over `TRANSPILER_VERSION`, `ProgramHash`, the shape (its units, and each
+  class's steps, pages and log sizes; not the policy's version), the
+  segment format, the preprocessed roots, the image root and the
+  leaf-circuit hashes; in two
   levels, so one fold circuit serves every kernel: the kernel's digest
   over all but the leaf circuits, then a fixed 44-word preimage (that
   digest, the slot's version and count, four hashes, zeros past the
@@ -492,7 +494,8 @@ kernel declares.
   contract): `submit(statement, proof)` checks the
   extrinsic's size, a strict decode and `judge`, then dispatches to the
   handler compiled in for the program. A proof's length counts as
-  proof_size: about 28 statements of 103 KB fit a block [est]. VOS keeps
+  proof_size: a block's normal extrinsics have 2.5 MiB on one core [est],
+  the proofs of about 24 statements at `wrap.proof`'s 109 KB. VOS keeps
   the verifier kit (`proof/kit`), the client (`vos_kreivo::KreivoVenue`
   in `tools/kreivo`; no node links it) and the conformance vectors
   (`tools/kreivo/conformance`), tested against a reference mock.
@@ -1026,7 +1029,7 @@ the interaction PoW (`0x108`, mixed before it, probability 255/256) or
 else at the logup sums (`0x109`), where a wrap over a refused root also
 fails. A refusal before the proof costs no proof lookup (under 0.1M gas),
 and a proof over 146 KiB is refused before its lookup. The statements
-service's program is about 392 KB, within JAM's 4,000,000-byte code bound.
+service's program is about 507 KB, within JAM's 4,000,000-byte code bound.
 
 **A.7 Budgets per node**, projected, beside what is measured. The tests
 hold tighter bounds: the masked wrap's heap at most 4,608 MiB and 8 GiB
