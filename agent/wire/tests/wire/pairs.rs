@@ -306,3 +306,87 @@ fn a_missing_mark_of_a_pair_that_acknowledged_is_rebuilt() {
         assert_eq!(unknown.last(), Mark::Unknown);
     }
 }
+
+/// A missing `acked` mark is none acknowledged while the outbox holds the
+/// first message, or none was sent: a new pair's first acknowledgement
+/// reads that row and writes nothing more for it, and those after it do not.
+#[test]
+fn a_new_pairs_missing_acknowledged_mark_is_none_acknowledged() {
+    assert_eq!(Rows::default().acked(), (Mark::Stored(0), 1));
+    for sent in [1, 2, 300] {
+        let new = Rows::of(sent, 0);
+        assert_eq!(new.rows.get(&keys::acked(TO)), None);
+        assert_eq!(new.acked(), (Mark::Stored(0), 2));
+        let mut rows = new.clone();
+        rows.ack(0);
+        assert_eq!(rows.rows.get(&keys::acked(TO)), None, "none to write");
+        let mut rows = new.clone();
+        rows.ack(1);
+        let changed: Vec<_> = rows
+            .rows
+            .iter()
+            .filter(|(key, value)| new.rows.get(*key) != Some(value))
+            .map(|(key, _)| key.clone())
+            .collect();
+        let mut expected = vec![keys::acked(TO), keys::batch_time(), keys::version()];
+        expected.sort();
+        assert_eq!(changed, expected);
+        assert_eq!(rows.acked(), (Mark::Stored(1), 1));
+    }
+}
+
+/// Without the first message in the outbox a missing `acked` mark is one
+/// lost, rebuilt by the first acknowledgement: every row is then a healthy
+/// agent's.
+#[test]
+fn a_lost_acknowledged_mark_is_rebuilt() {
+    for (sent, acked) in [(1, 1), (5, 5), (5, 3), (300, 1), (4_000, 3_000)] {
+        let healthy = Rows::of(sent, acked);
+        let mut lost = healthy.clone();
+        lost.rows.remove(&keys::acked(TO));
+        assert_eq!(lost.acked().0, Mark::Rebuilt(acked), "{acked} of {sent}");
+        for through in [1, acked, sent] {
+            let (mut healthy, mut lost) = (healthy.clone(), lost.clone());
+            for rows in [&mut healthy, &mut lost] {
+                rows.ack(through);
+            }
+            assert_eq!(lost, healthy, "{acked} of {sent}, through {through}");
+        }
+    }
+}
+
+/// An outbox that lost a message, a mark lost with it: each mark is rebuilt
+/// at the hole or at its true value, and an acknowledgement clears nothing
+/// past its own sequence.
+#[test]
+fn a_hole_in_the_outbox_clears_nothing_unacknowledged() {
+    const SENT: u64 = 12;
+    const ACKED: u64 = 2;
+    for hole in ACKED + 1..=SENT {
+        let mut holed = Rows::of(SENT, ACKED);
+        holed.rows.remove(&keys::outbox(TO, hole));
+        let mut lost = holed.clone();
+        lost.rows.remove(&keys::acked(TO));
+        for bad in [lost, holed.with(keys::acked(TO), &[0xff])] {
+            let acked = bad.acked().0.sequence().unwrap();
+            assert!([ACKED, hole].contains(&acked), "{hole}: {acked}");
+            only_acknowledged_cleared(&bad);
+        }
+        let bad = holed.with(keys::pair_out(TO), &[0xff]);
+        let last = bad.last().sequence().unwrap();
+        assert!([SENT, hole - 1].contains(&last), "{hole}: {last}");
+        only_acknowledged_cleared(&bad);
+    }
+}
+
+/// Whatever sequence is acknowledged, `rows` keep every message past it.
+fn only_acknowledged_cleared(rows: &Rows) {
+    for through in 1..=12 {
+        let mut after = rows.clone();
+        after.ack(through);
+        for sequence in through + 1..=12 {
+            let key = keys::outbox(TO, sequence);
+            assert_eq!(after.rows.get(&key), rows.rows.get(&key), "{sequence}");
+        }
+    }
+}

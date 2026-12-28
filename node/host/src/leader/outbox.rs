@@ -138,7 +138,7 @@ impl Leader {
             ),
         }
         if let Mark::Rebuilt(_) = acked {
-            alert("a pair's acknowledged mark does not decode: read from the outbox");
+            alert("a pair's acknowledged mark is missing or does not decode: read from the outbox");
         }
         Ok((acked.sequence().unwrap_or(0), sent.sequence().unwrap_or(0)))
     }

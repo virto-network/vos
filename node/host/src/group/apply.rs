@@ -293,7 +293,8 @@ fn sent_marks(
                 agent = agent.0,
                 to = to.0,
                 index,
-                "a pair's acknowledged mark does not decode: rebuilt from the outbox"
+                "a pair's acknowledged mark is missing or does not decode: rebuilt from \
+                 the outbox"
             );
         }
     }

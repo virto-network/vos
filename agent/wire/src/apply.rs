@@ -76,11 +76,11 @@ pub fn apply(state: &mut dyn State, result: &WorkResult, host: Host) -> bool {
 pub enum Mark {
     /// As its row holds it; 0 when there is none.
     Stored(u64),
-    /// Its row does not decode, or is missing where the other shows there
-    /// was one: rebuilt from the other mark and the outbox.
+    /// Its row does not decode, or is missing where the pair's other rows
+    /// show there was one: rebuilt from the other mark and the outbox.
     Rebuilt(u64),
-    /// Its row does not decode, or is missing where the other shows there
-    /// was one, and the pair's other rows do not tell it.
+    /// Its row does not decode, or is missing where the pair's other rows
+    /// show there was one, and the pair's other rows do not tell it.
     Unknown,
 }
 
@@ -136,23 +136,27 @@ pub fn last_sent<E>(
 ///
 /// The outbox holds the messages past this mark through `sent` and no
 /// other, so a mark that does not decode is the one before the first of
-/// them, or `sent` when it holds none; it is unknown when `sent` is. One
-/// read when the mark decodes, and at most 127 of the outbox beside it to
-/// rebuild it (`run_length`).
+/// them, or `sent` when it holds none; it is unknown when `sent` is. A
+/// missing mark is 0 when none was sent or the outbox holds the first
+/// message, and otherwise one that does not decode: only an acknowledgement
+/// clears that message. One read when the mark decodes, one of the outbox
+/// more for a pair that has none, and at most 127 beside those to rebuild
+/// it (`run_length`).
 pub fn last_acked<E>(
     to: AgentId,
     sent: Mark,
     mut read: impl FnMut(&[u8]) -> Result<Option<Vec<u8>>, E>,
 ) -> Result<Mark, E> {
-    let Some(acked) = read(&keys::acked(to))? else {
-        return Ok(Mark::Stored(0));
-    };
-    if let Some(acked) = decoded(&acked) {
+    let acked = read(&keys::acked(to))?;
+    if let Some(acked) = acked.as_deref().and_then(decoded) {
         return Ok(Mark::Stored(acked));
     }
     let Some(sent) = sent.sequence() else {
         return Ok(Mark::Unknown);
     };
+    if acked.is_none() && (sent == 0 || read(&keys::outbox(to, 1))?.is_some()) {
+        return Ok(Mark::Stored(0));
+    }
     let held = run_length(sent, |nth| {
         Ok(read(&keys::outbox(to, sent - nth + 1))?.is_some())
     })?;

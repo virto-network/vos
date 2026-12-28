@@ -168,18 +168,20 @@ from the other: the last sent is the last message the outbox holds, or the
 last acknowledged when it holds none; the last acknowledged is the one
 before the first the outbox holds, or the last sent when it holds none. A
 last-sent mark that is missing while the other is there counts as one that
-does not decode. A missing acknowledged mark is read as none acknowledged,
-which is all a new pair has, and nothing is logged.
+does not decode. So does a missing acknowledged mark, unless the outbox
+holds the pair's first message: a new pair has none, and only an
+acknowledgement clears that message.
 
 The next acknowledgement that applies writes either mark afresh, and the
 next message to that agent the last-sent one, as every replica holds it;
 until then a leader sends what the outbox holds by the marks it would
 rebuild. While the outbox is whole, no message is lost or sent under a
 sequence used before. Each replica whose row it was logs "a pair's mark of
-the messages sent does not decode", or "a pair's acknowledged mark does not
-decode", at error level as it writes the mark, and a leader that reads it
-first logs it too, once a leadership; all name the two agents. A quiet
-pair's acknowledged mark stays as it is until its next acknowledgement.
+the messages sent does not decode", or "a pair's acknowledged mark is
+missing or does not decode", at error level as it writes the mark, and a
+leader that reads it first logs it too, once a leadership; all name the two
+agents. A quiet pair's acknowledged mark stays as it is until its next
+acknowledgement.
 
 Nothing can be rebuilt when neither mark decodes, or when the last-sent one
 does not, the other is missing and the outbox does not hold the pair's first

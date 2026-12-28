@@ -508,14 +508,17 @@ fn corrupt_mark(cluster: &Cluster, sender: AgentId, target: AgentId) {
 /// Write a row that does not decode at `key` of `agent`'s state, in node
 /// `at`'s store.
 fn corrupt(cluster: &Cluster, at: NodeNumber, agent: AgentId, key: Vec<u8>) {
+    put(cluster, at, agent, key, Some(vec![STORED, 0xff]));
+}
+
+/// Write `value`, or no row, at `key` of `agent`'s state, in node `at`'s
+/// store.
+fn put(cluster: &Cluster, at: NodeNumber, agent: AgentId, key: Vec<u8>, value: Option<Vec<u8>>) {
     let store = cluster.node(at).probes().store();
-    let undecodable = Write {
-        key,
-        value: Some(vec![STORED, 0xff]),
-    };
+    let write = Write { key, value };
     let epoch = store.snapshot().epoch(agent).unwrap();
     let mut batch = store.batch();
-    batch.rows(agent, epoch, [&undecodable]);
+    batch.rows(agent, epoch, [&write]);
     batch.commit(PersistMode::SyncAll).unwrap();
 }
 
@@ -725,22 +728,26 @@ fn settled_at(
 }
 
 /// Either of a pair's marks at its sender that does not decode, on its
-/// leader alone, a follower alone or every replica, two messages
-/// outstanding: each replica rebuilds its own and says so, all hold the
-/// same marks, and every message applies once.
+/// leader alone, a follower alone or every replica, or an acknowledged one
+/// that a follower lost, two messages outstanding: each replica rebuilds
+/// its own and says so, all hold the same marks, and every message applies
+/// once.
 #[test]
 fn a_mark_rebuilt_is_the_same_on_every_replica() {
     const SENDERS: [NodeNumber; 3] = [1, 2, 3];
     let (sent, acked) = (
         "mark of the messages sent does not decode: rebuilt",
-        "acknowledged mark does not decode: rebuilt",
+        "acknowledged mark is missing or does not decode: rebuilt",
     );
-    for (mark, bad) in [
-        (sent, "the leader"),
-        (sent, "a follower"),
-        (sent, "every replica"),
-        (acked, "a follower"),
-        (acked, "every replica"),
+    let undecodable = Some(vec![STORED, 0xff]);
+    for (mark, row, bad) in [
+        (sent, &undecodable, "the leader"),
+        (sent, &undecodable, "a follower"),
+        (sent, &undecodable, "every replica"),
+        (acked, &undecodable, "the leader"),
+        (acked, &undecodable, "a follower"),
+        (acked, &undecodable, "every replica"),
+        (acked, &None, "a follower"),
     ] {
         let (_alone, logs) = logging();
         let mut cluster = Cluster::tuned(4, |_, config| config.resend_round = FIRST);
@@ -772,7 +779,7 @@ fn a_mark_rebuilt_is_the_same_on_every_replica() {
             false => keys::acked(target),
         };
         for at in &corrupted {
-            corrupt(&cluster, *at, sender, key.clone());
+            put(&cluster, *at, sender, key.clone(), row.clone());
         }
         cluster.forward_once(sender, 5, target, 10_000);
         cluster.start(4);
