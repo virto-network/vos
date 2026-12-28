@@ -3,10 +3,10 @@
 //! its public words, its format, its words or its judgement's input, and
 //! nothing else, so no segment, leaf or fold proof is ever written there.
 //! The writers are this binary's masked wraps and `vos-kernel-tests`' wraps
-//! (`../common/wrap_files.rs`). Run by `just test-proof` after the suites
-//! that write them, which leave some: an empty directory fails. Every other
-//! run of this binary skips it (`--skip wrap_files::`), since it would race
-//! its writers.
+//! (`../common/wrap_files.rs`). `just test-proof` empties the directory first,
+//! so it holds one tree's wraps, and runs this after the suites that write
+//! them, which leave some: an empty directory fails. Every other run of this
+//! binary skips it (`--skip wrap_files::`), since it would race its writers.
 
 use std::collections::BTreeMap;
 

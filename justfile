@@ -101,9 +101,11 @@ bench-segments:
 # maximum over 12 seeds of the masked wrap (on the JAM-only host's
 # `model-judge.elf`, built by `build-model-judge`, and `judge-wasm`'s blob),
 # one test at a time, the device format's leakage gate (47's)
-# among them. Last, the wrap files the suites wrote
-# checked to be final wraps alone, and the carrier audit (`test-carriers`).
+# among them. Last, the wrap files the suites wrote, their directory
+# emptied before the first, checked to be final wraps alone, and the
+# carrier audit (`test-carriers`).
 test-proof: build-test-chips build-programs build-model-judge judge-wasm build-bench-guests
+    rm -rf target/tmp/wrap
     cargo test -p vos-pvm-prover --features debug-internals --lib --bins --test gates --test isa --test pool -- --test-threads=2
     cargo test -p vos-pvm-prover --test bench -- diverse_proof:: precompile_tamper:: --test-threads=1
     cargo test -p vos-kernel-tests --features debug-internals --lib --test witness_input -- --test-threads=2
