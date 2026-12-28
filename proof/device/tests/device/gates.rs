@@ -175,6 +175,37 @@ fn an_installed_prover_proves_as_the_per_proof_path() {
     }
 }
 
+/// One replayed seed and one run under two programs, which differ in a
+/// byte of data the run does not touch: the main columns are the same and
+/// the two proofs share no mask, their main trees other trees. The same
+/// program, run and seed give the same tree.
+#[test]
+fn a_replayed_seed_draws_other_masks_under_another_program() {
+    let format = format();
+    let first = the_program();
+    let other = {
+        let mut blob = blob();
+        let program = vos_pvm_program::parse_standard_program(&blob).expect("standard");
+        let at = blob
+            .windows(program.ro_data.len())
+            .position(|window| window == program.ro_data.as_slice())
+            .expect("the read-only data in the blob");
+        blob[at + 12] ^= 1;
+        blob
+    };
+    let second = install::<P2>(&format, &other, first.active, &first.log_sizes).expect("installs");
+    let seeded = MaskRng::Seeded(7);
+    let prove = |program, blob: &[u8]| {
+        let (proof, _) = prove::<P2>(&format, program, blob, &witness(1), seeded).expect("proves");
+        verify::<P2>(&format, program, &proof).expect("verifies");
+        proof.proof.stark_proof.commitments.to_vec()
+    };
+    let (a, b) = (prove(first, &blob()), prove(&second, &other));
+    assert_ne!(a[0], b[0], "another program");
+    assert_ne!(a[1], b[1], "other masks");
+    assert_eq!(a[1], prove(first, &blob())[1], "the same again");
+}
+
 /// The program is the kernel's, never a run's: its units are those its code
 /// reaches whatever the witness, two witnesses give one shape, and a unit
 /// set that is not the code's or a log size under its floor is refused at
