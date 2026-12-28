@@ -21,21 +21,29 @@ pub struct Poll {
 impl Poll {
     /// One vote for `choice`, once a member: the count after it.
     #[msg(credential = Auth("vote"), once)]
-    pub async fn vote(&mut self, choice: u8) -> Result<u32, PollError> {
+    pub async fn vote(
+        &mut self,
+        _nullifier: ProvenNullifier,
+        choice: u8,
+    ) -> Result<u32, PollError> {
         self.cast(choice)
     }
 
     /// One vote of the next round, a scope of its own.
     #[msg(credential = Auth("vote/2"), once)]
-    pub async fn vote_again(&mut self, choice: u8) -> Result<u32, PollError> {
+    pub async fn vote_again(
+        &mut self,
+        _nullifier: ProvenNullifier,
+        choice: u8,
+    ) -> Result<u32, PollError> {
         self.cast(choice)
     }
 
     /// A member signed in: its pseudonym in the scope `"login"`.
     #[msg(credential = Auth("login"))]
-    pub async fn login(&mut self, ctx: &mut Command<Self>) -> Option<[u8; 32]> {
+    pub async fn login(&mut self, nullifier: ProvenNullifier) -> Option<[u8; 32]> {
         self.logins.set(&(self.logins.get_or_default() + 1));
-        ctx.nullifier()
+        Some(nullifier.0)
     }
 
     /// The votes `choice` holds.

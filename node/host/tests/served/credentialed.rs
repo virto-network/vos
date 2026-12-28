@@ -1072,7 +1072,7 @@ fn device_send(founded: &Founded, at: NodeNumber, request: &[u8]) -> Vec<u8> {
 
 /// The device library's scope is ingress's, the vector on both sides; its
 /// path query, its auth and owner proofs and its requests are admitted by
-/// a follower's ingress as they leave it, the poll's `ctx.nullifier` the
+/// a follower's ingress as they leave it, the poll's nullifier the
 /// library's, and the ledger paying from the account its owner digest
 /// holds;
 /// a `RootUnknown` answer decodes as the library's.
@@ -1166,7 +1166,7 @@ fn the_device_librarys_proofs_are_admitted() {
     assert_eq!(
         Option::<[u8; 32]>::decode_exact(&reply).unwrap(),
         Some(nullifier),
-        "the poll's `ctx.nullifier` is the library's"
+        "the poll's nullifier is the library's"
     );
     assert_eq!(
         wire::credentialed_answer(&device_send(

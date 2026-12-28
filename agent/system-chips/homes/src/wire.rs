@@ -74,9 +74,6 @@ pub enum HomesError {
     /// No terms set yet: `configure` first.
     #[codec(index = 8)]
     Unconfigured,
-    /// Not the proof of a member's pseudonym.
-    #[codec(index = 9)]
-    Anonymous,
     /// The agent named is not pooled: another claim took it, or it never
     /// was. The device seals its kit to the agent `pooled` answers now.
     #[codec(index = 10)]
