@@ -120,7 +120,9 @@ fn compares_leaf_verifies_proves_and_verifies() {
         );
     }
 
-    let finalized = context.finalize().expect("the wiring checks");
+    let finalized = context
+        .finalize()
+        .expect("the witness and the wiring check");
     let started = std::time::Instant::now();
     let proof = vos_pvm_recursion::prove(&finalized.circuit, &finalized.witness).expect("proves");
     let proving = started.elapsed();

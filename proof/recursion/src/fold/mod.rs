@@ -48,7 +48,7 @@ use crate::circuit::Qm31Op;
 use crate::context::{Bit, Context, Finalized, Var};
 use crate::gadgets::leaf_hash;
 use crate::leaf::{NodeOutput, PADDED_ROWS, PREIMAGE_WORDS, preimage};
-use crate::prove::{RecursionProof, circuit_hash_of};
+use crate::prove::{CircuitError, RecursionProof, circuit_hash_of};
 use crate::value::Value;
 use crate::verifier::WitnessError;
 use crate::verifier::witness::{digest_wires, pack};
@@ -269,18 +269,18 @@ impl FoldCircuit {
 
     /// [`FoldCircuit::build`], finalized at the padded shape.
     ///
-    /// # Panics
-    /// When the circuit outgrows the padded shape, or its wiring does not
-    /// check.
-    pub fn finalize<V: Value>(&self, values: &FoldValues<V>) -> Finalized<V> {
-        self.build(values)
-            .finalize_to(Some(PADDED_ROWS))
-            .expect("a fold within the padded shape")
+    /// # Errors
+    /// [`CircuitError::Witness`] when the values do not satisfy the circuit,
+    /// its piece that refuses them; [`CircuitError::Wiring`] when the
+    /// circuit outgrows the padded shape, or its wiring does not check.
+    pub fn finalize<V: Value>(&self, values: &FoldValues<V>) -> Result<Finalized<V>, CircuitError> {
+        self.build(values).finalize_to(Some(PADDED_ROWS))
     }
 
     /// Its wiring, without values, finalized at the padded shape.
     pub fn topology(&self) -> Finalized<crate::NoValue> {
         self.finalize(&FoldValues::blank(self.child))
+            .expect("a fold within the padded shape")
     }
 
     /// Its hash: the fold word W of every node of a tree.
@@ -301,7 +301,7 @@ impl FoldCircuit {
         // Outside the cell: the hash's work is shared over a pool, whose
         // waiting thread may be handed another call of this, which would
         // wait on the cell its own caller holds.
-        let word = Self::new().hash();
+        let word = vos_pvm_prover::on_prover_pool(|| Self::new().hash());
         *WORD.get_or_init(|| word)
     }
 

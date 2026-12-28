@@ -294,6 +294,7 @@ fn deep_is_the_native_quotient() {
                 moved += 1;
             }
         }
+        assert!(context.mismatches().is_empty());
         moved
     };
     assert_eq!(run(""), 0);

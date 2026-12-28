@@ -81,7 +81,7 @@ pub(crate) fn format() -> Format {
 pub(crate) fn circuit(seed: u64) -> Finalized<SecureField> {
     random_circuit::<SecureField>(seed, 300)
         .finalize_to(Some([1 << LOG_SIZE; 3]))
-        .expect("the wiring checks")
+        .expect("the witness and the wiring check")
 }
 
 /// The recursion AIR's set at the proof's sizes, under any relations: its

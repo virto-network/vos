@@ -135,7 +135,9 @@ fn modes_circuit() -> Finalized<SecureField> {
         assert_eq!(check.state.to_vec(), state, "the PoW's second permutation");
     }
 
-    let finalized = context.finalize().expect("the wiring checks");
+    let finalized = context
+        .finalize()
+        .expect("the witness and the wiring check");
     let modes: std::collections::HashSet<_> = finalized
         .circuit
         .p2
@@ -161,7 +163,7 @@ fn refusal(
     tamper: impl FnOnce(&mut MainTrace),
 ) -> Option<String> {
     let (_, hash) = circuit_commitment(&finalized.circuit).expect("the wiring checks");
-    match vos_pvm_recursion::prove::prove_with(&finalized.circuit, &finalized.witness, tamper) {
+    match vos_pvm_recursion::prove::prove_tampered(&finalized.circuit, &finalized.witness, tamper) {
         Err(error) => Some(format!("prover: {error:?}")),
         Ok(proof) => verify(proof, &hash).err().map(|error| error.to_string()),
     }

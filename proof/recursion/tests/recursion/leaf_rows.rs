@@ -119,7 +119,11 @@ fn the_tables_are_the_airs() {
             &[Recording::unit(component.unit, component.log_size, &lookup)],
             &relations,
         );
-        assert_eq!(unit.gates as usize, compiled.gate_rows(), "{name}");
+        assert_eq!(
+            unit.gates as usize,
+            compiled.rows.len() - compiled.power_rows,
+            "{name}"
+        );
         assert_eq!(
             unit.constraints as usize,
             compiled.components[0].constraints.len(),

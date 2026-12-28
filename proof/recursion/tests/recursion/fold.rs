@@ -20,6 +20,8 @@
 //!   start claiming the flag its run lacks (`fold: preimage`). A prefix and a mid-run start state no
 //!   halt and no entry, which the wrap refuses. A refused fold, proved, does
 //!   not verify.
+//! - **A leaf with no step after a halted one** passes the fold's own
+//!   checks and states the halted leaf's run.
 //! - **A tampered child proof** is refused by the check the native verifier
 //!   refuses it with.
 //! - **The fixed point:** the fold's rows, pinned by piece, fit under half
@@ -42,7 +44,7 @@ use vos_pvm_recursion::fold::{FoldCircuit, FoldValues};
 use vos_pvm_recursion::leaf::{LeafCircuit, NodeOutput, PADDED_ROWS, State, preimage};
 use vos_pvm_recursion::tree::{self, Node};
 use vos_pvm_recursion::verifier::SegmentShape;
-use vos_pvm_recursion::verifier::witness::digest_wires;
+use vos_pvm_recursion::verifier::witness::{digest_wires, pack};
 use vos_pvm_recursion::{Context, NoValue};
 
 use crate::common::{assert_transcript_is, print_rows};
@@ -203,12 +205,14 @@ fn a_fold_of_two_leaves_states_their_run() {
         let mut context = Context::<SecureField>::new();
         let outputs = context.guess_pair(child.output);
         let verified = verify_child(&mut context, run.fold.child, &child.proof, outputs);
+        assert!(context.mismatches().is_empty());
         assert_transcript_is(verified.channel.transcript(), &data.transcript);
     }
 
     let mut context = Context::<SecureField>::with_outputs(2);
     let digest = run.fold.verify(&mut context, &values);
     context.set_outputs(&digest);
+    assert!(context.mismatches().is_empty());
     assert_eq!(
         digest.map(|wire| context.value(wire)),
         digest_wires(&output.digest())
@@ -253,7 +257,9 @@ fn a_tree_over_four_segments_states_the_run() {
         );
         assert!(*rows <= padded, "{component}");
     }
-    let filled = context.finalize_to(Some(PADDED_ROWS)).expect("checks");
+    let filled = context
+        .finalize_to(Some(PADDED_ROWS))
+        .expect("the witness and the wiring check");
     assert_eq!(
         run.fold.topology().circuit,
         filled.circuit,
@@ -430,6 +436,42 @@ fn a_prefix_or_a_mid_run_start_states_no_flag() {
         tampered.children[1].preimage[wire] += SecureField::from(BaseField::from(1));
         assert_eq!(refusals(&run.fold, &tampered), ["fold: preimage"]);
     }
+}
+
+/// A halted leaf followed by a leaf with no step, which enters and leaves
+/// at the halted state: the fold's own checks take the pair, and it states
+/// the left's entry and the halt, exit and io-hash the right repeats, so
+/// the run's statement is the halted leaf's. No segment proof makes such a
+/// right child, so it is the halted leaf's proof under the no-step output,
+/// and that alone is refused, by the preimage's re-hash.
+#[test]
+fn a_no_step_leaf_after_a_halt_states_the_halts_io_hash() {
+    let tree = tree();
+    let run = &tree.run;
+    let halted = &tree.leaves[3];
+    assert!(halted.output.halt && !halted.output.entry);
+    let idle = NodeOutput {
+        first: halted.output.last + 1,
+        last: halted.output.last + 1,
+        entry_digest: halted.output.exit_digest,
+        ..halted.output
+    };
+    let (mut values, _) = run.values(halted, halted, &run.program);
+    values.children[1].preimage = pack(&idle.preimage())
+        .try_into()
+        .expect("the preimage's wires");
+    assert_eq!(refusals(&run.fold, &values), ["fold: preimage"]);
+
+    let mut context = Context::<SecureField>::with_outputs(2).lenient();
+    let digest = run.fold.verify(&mut context, &values);
+    let stated = NodeOutput {
+        last: idle.last,
+        ..halted.output
+    };
+    assert_eq!(
+        digest.map(|wire| context.value(wire)),
+        digest_wires(&stated.digest())
+    );
 }
 
 /// The fixed point: a fold of two children of the padded shape fits the

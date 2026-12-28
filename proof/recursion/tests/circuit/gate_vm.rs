@@ -21,7 +21,7 @@ fn random_circuits_prove_and_verify() {
     for seed in 0..6 {
         let finalized = random_circuit::<SecureField>(seed, 300 + 150 * seed as usize)
             .finalize()
-            .expect("the wiring checks");
+            .expect("the witness and the wiring check");
         let modes: std::collections::HashSet<_> = finalized
             .circuit
             .p2
@@ -216,6 +216,10 @@ fn a_circuit_past_its_padded_size_is_refused() {
         context
             .clone()
             .finalize_to(Some([1 << 20, qm31, 1 << 20]))
+            .map_err(|error| match error {
+                CircuitError::Wiring(error) => error,
+                error => panic!("{error}"),
+            })
             .map(|_| ())
     };
     assert_eq!(
@@ -233,6 +237,40 @@ fn a_circuit_past_its_padded_size_is_refused() {
             rows: 24
         })
     );
+}
+
+/// A witness that does not satisfy its circuit is refused by the piece of
+/// its first refused gate, and by nothing of its values; a lenient context
+/// finalizes it.
+#[test]
+fn an_unsatisfied_witness_is_refused_by_its_piece() {
+    const SECRET: u32 = 1_234_567_891;
+    let built = |context: Context<SecureField>, off: u32| {
+        let mut context = context;
+        let secret = context.guess(SecureField::from(SECRET));
+        context.piece("the first");
+        let other = context.guess(SecureField::from(SECRET + off));
+        context.assert_eq(secret, other);
+        context.piece("the second");
+        let third = context.guess(SecureField::from(SECRET + 2 * off));
+        context.assert_eq(secret, third);
+        context.h8(secret, other, third, [secret, other]);
+        context
+    };
+    assert!(built(Context::new(), 0).finalize().is_ok());
+    let context = built(Context::new(), 1);
+    assert_eq!(context.mismatches().len(), 2);
+    let refusal = context.finalize().expect_err("an unsatisfied witness");
+    assert!(
+        matches!(refusal, CircuitError::Witness("the first")),
+        "{refusal:?}"
+    );
+    assert_eq!(
+        refusal.to_string(),
+        "the witness does not satisfy the first"
+    );
+    assert!(!format!("{refusal:?}").contains(&SECRET.to_string()));
+    assert!(built(Context::new().lenient(), 1).finalize().is_ok());
 }
 
 /// No path commits a circuit whose wiring fails the check: its commitment

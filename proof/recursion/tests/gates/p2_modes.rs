@@ -96,7 +96,9 @@ fn ending_in(mode: P2Mode) -> Finalized<SecureField> {
         }
     };
     context.set_outputs(&digest);
-    context.finalize().expect("the wiring checks")
+    context
+        .finalize()
+        .expect("the witness and the wiring check")
 }
 
 /// The last row of `mode`.
@@ -247,7 +249,9 @@ fn a_sponge_chained_across_rows_wrongly_is_refused() {
     let second = guesses(&mut context, &mut rng, 12);
     let digest = leaf_hash(&mut context, &second, 12).digest;
     context.set_outputs(&digest);
-    let finalized = context.finalize().expect("the wiring checks");
+    let finalized = context
+        .finalize()
+        .expect("the witness and the wiring check");
     let rows: Vec<usize> = finalized
         .circuit
         .p2
@@ -301,7 +305,9 @@ fn a_merkle_step_over_another_child_or_order_is_refused() {
     let sibling = [Message::Wire(sibling[0]), Message::Wire(sibling[1])];
     let digest = node(&mut context, &leaf, sibling, bit, None).digest;
     context.set_outputs(&digest);
-    let finalized = context.finalize().expect("the wiring checks");
+    let finalized = context
+        .finalize()
+        .expect("the witness and the wiring check");
     let forgery = Forgery::honest(&finalized);
     let row = last_row(&finalized, P2Mode::Node);
     let other_row = finalized

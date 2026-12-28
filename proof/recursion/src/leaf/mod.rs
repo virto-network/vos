@@ -83,6 +83,7 @@ use vos_pvm_prover::program_id::{ENTRY_TIMESTAMP, HALT_PC, KernelEntry, KernelPr
 use crate::circuit::Qm31Op;
 use crate::context::{Bit, Context, Finalized, Var};
 use crate::gadgets::leaf_hash;
+use crate::prove::CircuitError;
 use crate::value::Value;
 use crate::verifier::bits::{guess_bits, m31_of, recompose};
 use crate::verifier::witness::{digest_wires, pack};
@@ -383,18 +384,19 @@ impl LeafCircuit {
 
     /// [`LeafCircuit::build`], finalized at the padded shape.
     ///
-    /// # Panics
-    /// When the circuit outgrows the padded shape, which a kernel's
-    /// derivation refuses, or its wiring does not check.
-    pub fn finalize<V: Value>(&self, values: &LeafValues<V>) -> Finalized<V> {
-        self.build(values)
-            .finalize_to(Some(PADDED_ROWS))
-            .expect("a leaf within the padded shape")
+    /// # Errors
+    /// [`CircuitError::Witness`] when the values do not satisfy the circuit,
+    /// its piece that refuses them; [`CircuitError::Wiring`] when the
+    /// circuit outgrows the padded shape, which a kernel's derivation
+    /// refuses, or its wiring does not check.
+    pub fn finalize<V: Value>(&self, values: &LeafValues<V>) -> Result<Finalized<V>, CircuitError> {
+        self.build(values).finalize_to(Some(PADDED_ROWS))
     }
 
     /// Its wiring, without values, finalized at the padded shape.
     pub fn topology(&self) -> Finalized<crate::NoValue> {
         self.finalize(&LeafValues::blank(&self.shape))
+            .expect("a leaf within the padded shape")
     }
 
     /// Its hash, the circuit hash a fold recomputes.

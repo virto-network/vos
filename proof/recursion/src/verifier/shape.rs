@@ -15,9 +15,10 @@
 //! circuit; in the circuit, the header the channel mixes is checked against
 //! the shape's constants word by word, and every structural use of the log
 //! sizes is the shape's, every length of the values checked against it.
-//! [`SegmentShape::unit_isolated`] is a unit's shape without the boundary
-//! units, whose logup check is the claimed sums' total alone: a unit's leaf
-//! measured, never a segment's.
+//! A unit-isolated shape (`SegmentShape::unit_isolated`, under the
+//! `seeded-masks` feature) is a unit's without the boundary units, whose
+//! logup check is the claimed sums' total alone: a unit's leaf measured,
+//! never a segment's.
 
 use core::cell::RefCell;
 use std::rc::Rc;
@@ -58,6 +59,7 @@ pub enum ShapeMismatch {
 }
 
 /// The units whose claimed sums the boundary states bind.
+#[cfg(feature = "seeded-masks")]
 const BOUNDARY_UNITS: u32 = 1 << unit_idx::REGISTER_MEMORY_BOUNDARY
     | 1 << unit_idx::REGISTER_MEMORY_CLOSING
     | 1 << unit_idx::PROGRAM_BOUNDARY
@@ -128,7 +130,9 @@ impl SegmentShape {
     ///
     /// # Panics
     /// As [`SegmentShape::new`], and when the mask holds any boundary unit:
-    /// a segment's shape is built by [`SegmentShape::new`] alone.
+    /// a segment's shape is built by [`SegmentShape::new`] alone. Only
+    /// tests have it (`seeded-masks`).
+    #[cfg(feature = "seeded-masks")]
     pub fn unit_isolated(
         format: &'static Format,
         component_mask: u32,

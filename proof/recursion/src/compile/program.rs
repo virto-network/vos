@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use num_traits::{One, Zero};
+use num_traits::One;
 use stwo::core::fields::m31::BaseField;
 use stwo::core::fields::qm31::SecureField;
 
@@ -331,23 +331,6 @@ impl Operands<'_> {
 }
 
 impl Row {
-    /// The row's value over `values` (the inputs) and `rows` (earlier rows).
-    pub fn evaluate(&self, inputs: &[SecureField], rows: &[SecureField]) -> SecureField {
-        let value = |operand: &Operand| match *operand {
-            Operand::Input(i) => inputs[i],
-            Operand::Row(r) => rows[r],
-            Operand::One => SecureField::one(),
-            Operand::Constant(value) => value,
-        };
-        match self {
-            Row::Inverse(a) => Value::inverse(value(a)),
-            Row::Gate { op, operands } => {
-                let [a, b, c] = operands.map(|o| o.as_ref().map_or(SecureField::zero(), value));
-                op.apply(a, b, c)
-            }
-        }
-    }
-
     /// The row in `context`, over the wires `inputs` and `rows`.
     pub fn emit<V: Value>(&self, context: &mut Context<V>, inputs: &[Var], rows: &[Var]) -> Var {
         let mut wire = |operand: &Operand| match *operand {

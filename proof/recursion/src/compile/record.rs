@@ -73,7 +73,9 @@ impl Recording {
         }
     }
 
-    /// The recording itself.
+    /// The recording itself, which the compiler's tests evaluate beside the
+    /// compiled rows. Only the prover's tests have it (`seeded-masks`).
+    #[cfg(feature = "seeded-masks")]
     pub fn expr(&self) -> &ExprEvaluator {
         &self.expr
     }

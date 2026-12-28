@@ -45,11 +45,15 @@ default = ["recursion"]
 # without it (`vos-pvm-device`), so the light node links less
 # (`light-node.md` §7.1).
 recursion = []
-# The masked prover's test seams, for the prover's tests (a dev edge): its
-# seeded randomness (`MaskRng::Seeded`), a proof forced past its own
-# check of the constraints (`prove_masked_unchecked`) and the rank over M31
-# R1 takes (`masked::rank_m31`). No production build
-# enables it (`just check-no-leaks`).
+# The prover's test seams, for the prover's tests (a dev edge): the masked
+# prover's seeded randomness (`MaskRng::Seeded`), a proof forced past its own
+# check of the constraints (`prove_masked_unchecked`), a proof of a tampered
+# trace (`prove::prove_tampered`, `prove::prove_masked_tampered`), the rank
+# over M31 R1 takes (`masked::rank_m31`), a verifier circuit without the
+# boundary checks (`SegmentShape::unit_isolated`), a circuit finalized over
+# a witness it refuses (`Context::lenient`) and a unit's recorded
+# constraints (`Recording::expr`). No production build enables it (`just
+# check-no-leaks`).
 seeded-masks = ["vos-pvm-prover/seeded-masks"]
 # The masking's heavy gates, for `just test-proof`: the statistical leakage
 # tests at a medium N (500 proofs a witness on the small circuit, 16 on the

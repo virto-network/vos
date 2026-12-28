@@ -31,10 +31,12 @@
 //! **A refused witness.** A gate whose computed output differs from the wire
 //! it must equal is a witness no trace satisfies: the yield and the uses of
 //! that address carry different values, so the `Gate` relation does not
-//! balance. A strict context panics there; a lenient one
-//! ([`Context::lenient`]) records a [`Mismatch`] and goes on, so a test can
-//! name the check that refused a tampered witness, and prove the witness to
-//! see the verifier refuse it.
+//! balance. The context records a [`Mismatch`] and goes on, and
+//! [`Context::finalize`] refuses the witness by the first one's piece
+//! ([`CircuitError::Witness`](crate::CircuitError::Witness)). A lenient
+//! context (`Context::lenient`, under `seeded-masks`) finalizes it, so a test can name the
+//! checks that refused a tampered witness, and prove the witness to see the
+//! verifier refuse it.
 //!
 //! **Pieces.** Rows are counted under the label [`Context::piece`] last set,
 //! and a mismatch names it.
@@ -353,15 +355,17 @@ impl<V: Value> Context<V> {
         self.layout
     }
 
-    /// Records a gate's output that differs from the wire it must equal, as
-    /// a [`Mismatch`], instead of panicking.
+    /// Finalizes a witness its gates refuse, its [`Mismatch`]es read from
+    /// [`Context::mismatches`], instead of refusing it. Only tests have it
+    /// (`seeded-masks`).
+    #[cfg(feature = "seeded-masks")]
     pub fn lenient(mut self) -> Self {
         self.lenient = true;
         self
     }
 
-    /// The mismatches a lenient context recorded, in the order the gates were
-    /// built.
+    /// The gates' outputs that differ from the wires they must equal, in the
+    /// order the gates were built.
     pub fn mismatches(&self) -> &[Mismatch] {
         &self.mismatches
     }
@@ -452,7 +456,8 @@ impl<V: Value> Context<V> {
     }
 
     /// A gate's output slot for `out`, a new wire if `None`, with the value
-    /// the gate computes. An existing wire's value must be the computed one.
+    /// the gate computes. An existing wire's value must be the computed one:
+    /// a [`Mismatch`] is recorded otherwise.
     fn out_slot(&mut self, out: Option<Var>, value: V) -> (Var, Slot) {
         match out {
             None => {
@@ -470,12 +475,6 @@ impl<V: Value> Context<V> {
                     (self.values[var.0 as usize].to_qm31(), value.to_qm31())
                     && expected != computed
                 {
-                    assert!(
-                        self.lenient,
-                        "a gate's output differs from the wire it must equal \
-                         (address {}, piece {}): {expected} ≠ {computed}",
-                        var.0, self.piece
-                    );
                     self.mismatches.push(Mismatch {
                         address: var.0,
                         expected,

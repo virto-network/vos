@@ -154,3 +154,59 @@ fn non_halt_load_imm_jump_ind_cannot_forge_the_halt_selector() {
     );
     assert_unit(&unit, &trace);
 }
+
+/// A segment entering at the halt address with one real CPU row, a
+/// `Fallthrough` the row claims is there: every unit's constraints
+/// hold, and the row's fetch, `(pc, instruction)`, is one the program's
+/// table has no row for, so the claimed sums do not cancel. The same step
+/// moved to another of the program's `Fallthrough`s is accepted: the
+/// address alone refuses it.
+#[test]
+fn a_segment_entering_at_the_halt_address_has_no_step() {
+    use vos_pvm_prover::harness::base_components;
+    let code = vec![
+        Opcode::Fallthrough as u8,
+        Opcode::Fallthrough as u8,
+        Opcode::Trap as u8,
+    ];
+    let bitmask = vec![1; code.len()];
+    let entering_at = |pc: u32| {
+        let pvm = Interpreter::new(
+            code.clone(),
+            bitmask.clone(),
+            vec![],
+            [0; PVM_REGISTER_COUNT],
+            vec![0; 1 << 16],
+            10_000,
+        );
+        let mut tracer = TracingPvm::new(pvm);
+        assert_eq!(tracer.run(), vos_pvm::ExitReason::Panic);
+        let mut run = tracer.into_run();
+        run.steps.truncate(1);
+        let step = &mut run.steps[0];
+        assert_eq!((step.opcode, step.pc), (Opcode::Fallthrough, 0));
+        step.pc = pc;
+        step.next_pc = pc + 1;
+        vos_pvm_prover::prepare_run(&mut run);
+        run.ingest_memory_pages();
+        let units = base_components();
+        let mut traces = traced_all(units, &run);
+        // The fill reads the opcode's byte from the program, which has none
+        // at the halt address: the row claims the instruction it runs.
+        let cpu = &mut traces[vos_pvm_prover::unit_idx::CPU];
+        let row = (0..1 << cpu.log_size)
+            .find(|&row| get(cpu, Column::IsPadding.offset(), row) == 0)
+            .expect("the step's row");
+        set(
+            cpu,
+            Column::Opcode.offset(),
+            row,
+            Opcode::Fallthrough as u32,
+        );
+        accepts(units, &traces)
+    };
+    assert!(entering_at(0), "the honest segment");
+    assert!(entering_at(1), "the second instruction's");
+    // `accepts` panics on a constraint: a `false` is the logup's refusal.
+    assert!(!entering_at(vos_pvm_prover::program_id::HALT_PC));
+}

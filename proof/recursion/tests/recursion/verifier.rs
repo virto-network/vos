@@ -150,6 +150,7 @@ fn first_refusal(real: &Real, values: &SegmentValues<SecureField>) -> Option<&'s
 fn verifies_as_natively(real: &Real) -> Context<SecureField> {
     let mut context = Context::<SecureField>::new();
     let verified = verify_segment(&mut context, &real.shape, &real.values);
+    assert!(context.mismatches().is_empty());
     let data = &real.data;
 
     assert_transcript_is(verified.channel.transcript(), &data.transcript);
@@ -215,7 +216,10 @@ fn the_fixture_verifies_in_a_circuit_as_natively() {
     );
     assert_eq!(
         wiring.finalize().expect("the wiring checks").circuit,
-        context.finalize().expect("the wiring checks").circuit
+        context
+            .finalize()
+            .expect("the witness and the wiring check")
+            .circuit
     );
 }
 
@@ -230,7 +234,9 @@ fn the_verifier_circuit_proves_and_verifies() {
     let real = fixture();
     let mut context = Context::<SecureField>::new();
     verify_segment(&mut context, &real.shape, &real.values);
-    let finalized = context.finalize().expect("the wiring checks");
+    let finalized = context
+        .finalize()
+        .expect("the witness and the wiring check");
     let started = std::time::Instant::now();
     let proof = vos_pvm_recursion::prove(&finalized.circuit, &finalized.witness).expect("proves");
     eprintln!(
@@ -441,7 +447,9 @@ fn an_unverified_proof_lays_out_no_values() {
     let b = context.mul(a, a);
     let c = context.add(b, a);
     context.set_outputs(&[b, c]);
-    let finalized = context.finalize().expect("the wiring checks");
+    let finalized = context
+        .finalize()
+        .expect("the witness and the wiring check");
     let (_, proof) = common::prove_and_verify(&finalized);
     let shape = ChildShape::new(proof.log_sizes);
     assert!(ChildValues::from_proof(&shape, &proof).is_ok());

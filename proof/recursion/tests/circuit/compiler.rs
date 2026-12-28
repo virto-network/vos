@@ -40,12 +40,11 @@ use vos_pvm_prover::framework_access::{
 use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
 use vos_pvm_prover::recursion::reconstruct_oods_for_recursion;
 use vos_pvm_prover::unit_idx;
-use vos_pvm_recursion::compile::{
-    self, Compiled, OodsValues, Operand, Recording, Row, compose, compose_values,
-};
+use vos_pvm_recursion::compile::{self, Compiled, Operand, Recording, Row, compose};
 use vos_pvm_recursion::{Context, NoValue, Value, Var};
 
 use common::Rng;
+use evaluate::{Evaluate, OodsValues, compose_values, row_value};
 
 /// Each unit's log size at the window kernel's class 1, as the baseline
 /// counted them.
@@ -336,8 +335,9 @@ fn drive_at(
 fn emitted(compiled: &Compiled, inputs: &[SecureField]) -> Vec<Vec<SecureField>> {
     let mut context = Context::<SecureField>::new();
     let wires: Vec<Var> = inputs.iter().map(|&value| context.guess(value)).collect();
-    compiled
-        .emit(&mut context, &wires)
+    let emitted = compiled.emit(&mut context, &wires);
+    assert!(context.mismatches().is_empty());
+    emitted
         .iter()
         .map(|values| values.iter().map(|&var| context.value(var)).collect())
         .collect()
@@ -365,7 +365,7 @@ fn retampered(
             Row::Gate { operands, .. } => operands.iter().flatten().any(reads),
         };
         if reached {
-            rows[r] = row.evaluate(inputs, &rows[..r]);
+            rows[r] = row_value(row, inputs, &rows[..r]);
             dirty[r] = true;
         }
     }
@@ -846,7 +846,9 @@ fn the_compiled_shape_proves_and_verifies() {
     eprintln!("the full shape's circuit: {rows:?} rows (p2, qm31, h8) before finalizing");
     let no_value = vec![NoValue; inputs.len()];
     let (wiring, ..) = build(&compiled, &no_value, NoValue, NoValue);
-    let filled = context.finalize().expect("the wiring checks");
+    let filled = context
+        .finalize()
+        .expect("the witness and the wiring check");
     assert_eq!(
         wiring.finalize().expect("the wiring checks").circuit,
         filled.circuit
@@ -854,5 +856,6 @@ fn the_compiled_shape_proves_and_verifies() {
     prove_and_verify(&filled);
 }
 
+mod evaluate;
 mod real;
 mod synthetic;

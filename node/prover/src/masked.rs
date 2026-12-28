@@ -227,8 +227,9 @@ impl MaskedProver {
             // The run does not fit its kernel's shape: no proof of it can
             // be made.
             TreeError::Empty => StatementError::Kernel("the run does not fit its kernel's shape"),
+            TreeError::Unsatisfied { node, piece } => StatementError::Unsatisfied { node, piece },
             error @ (TreeError::Witness(_) | TreeError::Prove(_) | TreeError::Bytes) => {
-                StatementError::Failed(failed(&error))
+                StatementError::Failed(error.reason())
             }
         })
     }
@@ -299,19 +300,6 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// What failed, and nothing of the values it failed on: an error's `Debug`
-/// may hold a run's.
-fn failed(error: &TreeError) -> &'static str {
-    match error {
-        TreeError::Witness(_) => "a node's values do not lay out",
-        TreeError::Prove(_) => "a node's circuit does not prove",
-        TreeError::Segment(_) => "a segment does not prove",
-        TreeError::Empty => "the run has no step",
-        TreeError::Bytes => "the wrap does not fit its format's layout",
-        TreeError::Stopped => "the proof was stopped",
-    }
 }
 
 impl Prover for MaskedProver {

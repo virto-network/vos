@@ -9,7 +9,7 @@
 //! ledger, filling every column as the unit's own trace does, and the
 //! ledger must still refuse it.
 
-use crate::forge::traced;
+use crate::forge::{accepts, check_unit, traced};
 use stwo::core::fields::m31::BaseField;
 use vos_pvm::PVM_REGISTER_COUNT;
 use vos_pvm::instruction::Opcode;
@@ -22,8 +22,10 @@ use vos_pvm_prover::harness::{AnyUnit, AnyUnitProver};
 use vos_pvm_prover::poseidon2::Poseidon2M31Channel;
 use vos_pvm_prover::trace::builder::TraceBuilder;
 use vos_pvm_prover::trace::component::ComponentTrace;
-use vos_pvm_prover::units::RegisterMemoryUnit;
 use vos_pvm_prover::units::register_memory::{Column as Ledger, RegEntry, build_entries};
+use vos_pvm_prover::units::{
+    RegisterMemoryBoundaryUnit, RegisterMemoryClosingUnit, RegisterMemoryUnit,
+};
 
 /// `φ2 = φ2 + φ1` (5 + 7 = 12), `φ3 = φ2 + φ2`, a trap; the second step
 /// forged to read φ2 as 5 and write 10.
@@ -277,4 +279,64 @@ fn padding_between_the_ledgers_real_rows_is_harmless() {
         }
     }
     assert_ledger(&turned);
+}
+
+/// The register units' traces of a segment with no step: its registers
+/// enter as `run()`'s, `ledger_final` closes the ledger and `stated` is the
+/// final state the closing unit commits. The units' own fills give a run
+/// without steps no closing row, so the closing trace is that of a run of
+/// one step, whose registers it does not read.
+fn stepless(ledger_final: [u64; 13], stated: [u64; 13]) -> [ComponentTrace; 3] {
+    let mut run = run();
+    run.steps.truncate(1);
+    run.final_regs = stated;
+    run.closing_unit_active = true;
+    let closing_ts = run.steps[0].timestamp + 1;
+    let entries = (0..13).flat_map(|register| {
+        [
+            (run.initial_regs[register], 0, true),
+            (ledger_final[register], closing_ts, false),
+        ]
+        .map(|(value, timestamp, is_write)| {
+            Row::Entry(RegEntry {
+                reg_addr: register as u8,
+                value,
+                timestamp,
+                is_write,
+            })
+        })
+    });
+    [
+        traced(&RegisterMemoryBoundaryUnit, &run),
+        traced(&RegisterMemoryClosingUnit, &run),
+        ledger(&padded(entries.collect())),
+    ]
+}
+
+/// A segment with no step leaves its registers as they entered. Stating
+/// another final value is refused either way: carried into the ledger, by
+/// its read consistency, the closing read being the write's successor; not
+/// carried, by the logup, the closing unit's tuple being one the ledger
+/// does not hold.
+#[test]
+fn a_segment_with_no_step_keeps_its_registers() {
+    let units: [&dyn AnyUnitProver; 3] = [
+        &RegisterMemoryBoundaryUnit,
+        &RegisterMemoryClosingUnit,
+        &RegisterMemoryUnit,
+    ];
+    let entering = run().initial_regs;
+    let mut other = entering;
+    other[9] += 1;
+    assert!(accepts(&units, &stepless(entering, entering)), "the honest");
+    assert!(!accepts(&units, &stepless(entering, other)));
+
+    let forged = stepless(other, other);
+    for (unit, trace) in units.iter().zip(&forged).take(2) {
+        assert_eq!(check_unit(*unit, trace), Ok(()));
+    }
+    let refusal = check_unit(units[2], &forged[2]).expect_err("a read of another value");
+    // The unit's constraints 0 and 1 hold its flags to bits; 2 to 9 are the
+    // read consistency's, a byte each, the low one first.
+    assert!(refusal.contains("constraint #2\n"), "{refusal}");
 }

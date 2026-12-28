@@ -117,6 +117,13 @@ pub enum StatementError {
     Bound(&'static str),
     /// The prover failed: tried again.
     Failed(&'static str),
+    /// A node's witness does not satisfy its circuit: the node and the
+    /// piece of its circuit that refuses the witness, by their names. Tried
+    /// again, as any failure.
+    Unsatisfied {
+        node: &'static str,
+        piece: &'static str,
+    },
     /// The worker ended the proof ([`Prover::prove`]'s `go_on`).
     Stopped,
 }
@@ -545,6 +552,7 @@ impl<H: Host, J: Jobs> Worker<H, J> {
                         StatementError::Rerun(_)
                         | StatementError::Bound(_)
                         | StatementError::Failed(_)
+                        | StatementError::Unsatisfied { .. }
                         | StatementError::Stopped,
                     )) => return Ok(None),
                     Err(_) => {
@@ -780,6 +788,17 @@ impl<H: Host, J: Jobs> Worker<H, J> {
                     attempts = job.attempts,
                     reason,
                     "a proof failed: queued again"
+                );
+                self.jobs.put(&id, &job.to(State::Queued))?;
+                return Ok(false);
+            }
+            Err(StatementError::Unsatisfied { node, piece }) => {
+                tracing::warn!(
+                    agent,
+                    attempts = job.attempts,
+                    node,
+                    piece,
+                    "a node's witness does not satisfy its circuit: queued again"
                 );
                 self.jobs.put(&id, &job.to(State::Queued))?;
                 return Ok(false);

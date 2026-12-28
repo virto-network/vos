@@ -53,9 +53,12 @@ debug-internals = ["prover", "unit-isolated"]
 # The unit-isolated test seams: a proof of a chosen unit slice and its
 # verify (`prove_with_explicit_components`,
 # `verify_with_explicit_components`) and the trait objects to build the
-# slice with (`harness`), for the unit gates' and the recursion tests' dev
-# edges. Their proofs carry no shape `verify_standalone` admits; no
-# production build enables it (`just check-no-leaks`).
+# slice with (`harness`), a proof's transcript recorded and its OODS data
+# reconstructed (`record_canonical_transcript`,
+# `recursion::reconstruct_oods_for_recursion`), for the unit gates' and the
+# recursion tests' dev edges. The slices' proofs carry no shape
+# `verify_standalone` admits; no production build enables it (`just
+# check-no-leaks`).
 unit-isolated = ["prover"]
 # The masked device segment's forging seam (`masked::UnitTraces`'s
 # `*_columns_mut`), for the soundness gates' forced proofs alone: no

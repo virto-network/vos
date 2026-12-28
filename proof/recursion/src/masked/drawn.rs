@@ -33,7 +33,9 @@ pub(crate) fn note(what: &'static str, bytes: &[u8]) {
 }
 
 /// `prove` run, and the randomness its masked proofs drew on this thread,
-/// in order: none without `watch`.
+/// in order: none without `watch`. A proof that moves to another thread is
+/// not seen, so `drawn_in` itself runs on the pool that proves
+/// ([`vos_pvm_prover::on_prover_pool`]).
 pub fn drawn_in<T>(prove: impl FnOnce() -> T) -> (T, Vec<Drawn>) {
     #[cfg(feature = "watch")]
     {

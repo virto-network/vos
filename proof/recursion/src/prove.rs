@@ -135,7 +135,8 @@ pub enum CircuitError {
     Masking(&'static str),
     /// The operating system's randomness is unavailable.
     Entropy,
-    /// The witness does not satisfy the circuit: the piece that refuses it.
+    /// The witness does not satisfy the circuit: the piece that refuses it,
+    /// by its name alone, none of the witness's values.
     Witness(&'static str),
 }
 
@@ -156,6 +157,12 @@ impl core::fmt::Display for CircuitError {
 }
 
 impl std::error::Error for CircuitError {}
+
+impl From<WiringError> for CircuitError {
+    fn from(error: WiringError) -> Self {
+        Self::Wiring(error)
+    }
+}
 
 /// The format's parameters as the circuit hash takes them: every one by
 /// name but its DEEP batching, which is its number's, hashed beside them.
@@ -262,23 +269,35 @@ pub fn prove(
     circuit: &Circuit,
     witness: &Witness<SecureField>,
 ) -> Result<RecursionProof, CircuitError> {
-    prove_with(circuit, witness, |_| {})
+    prove_on::<P2MerkleChannel>(FORMAT, circuit, witness)
 }
 
 /// [`prove`], with the main trace passed through `tamper` before it is
-/// committed: a seam for the refusal tests.
-pub fn prove_with(
+/// committed: the refusal tests' seam. Only the prover's tests have it
+/// (`seeded-masks`).
+#[cfg(feature = "seeded-masks")]
+pub fn prove_tampered(
     circuit: &Circuit,
     witness: &Witness<SecureField>,
     tamper: impl FnOnce(&mut MainTrace),
 ) -> Result<RecursionProof, CircuitError> {
-    prove_on::<P2MerkleChannel>(FORMAT, circuit, witness, tamper)
+    prove_with::<P2MerkleChannel>(FORMAT, circuit, witness, tamper)
 }
 
 /// Proves `witness` over `circuit` under `format`, a format of the
-/// recursion AIR, on `MC`, its channel; the main trace passed through
-/// `tamper` before it is committed.
+/// recursion AIR, on `MC`, its channel.
 pub fn prove_on<MC: MerkleChannel>(
+    format: &Format,
+    circuit: &Circuit,
+    witness: &Witness<SecureField>,
+) -> Result<RecursionProof<MC::H>, CircuitError>
+where
+    SimdBackend: BackendForChannel<MC>,
+{
+    prove_with::<MC>(format, circuit, witness, |_| {})
+}
+
+fn prove_with<MC: MerkleChannel>(
     format: &Format,
     circuit: &Circuit,
     witness: &Witness<SecureField>,
