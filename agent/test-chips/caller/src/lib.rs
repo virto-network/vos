@@ -1,5 +1,6 @@
 //! A chip that calls the ledger: nested commands and queries, a callee's
-//! error returned to it, and a cycle.
+//! error returned to it, and a cycle; and lines logged, whatever their
+//! bytes, by a query, a command, its callee and a workflow.
 
 use ledger::{Ledger, LedgerError};
 use vos_chip::prelude::*;
@@ -125,6 +126,44 @@ impl Caller {
             };
         }
         total
+    }
+
+    /// Log each of `lines` at `level`, both passed raw: how many.
+    #[msg]
+    pub async fn say(&self, level: u8, lines: Vec<Vec<u8>>) -> u32 {
+        for line in &lines {
+            vos_chip::host::log(level, line);
+        }
+        lines.len() as u32
+    }
+
+    /// Log "before", have instance `next` say `line`, and log "after";
+    /// then trap when `trap` says so.
+    #[msg]
+    pub async fn say_through(
+        &mut self,
+        ctx: &mut Command<Self>,
+        next: u32,
+        line: Vec<u8>,
+        trap: bool,
+    ) -> u32 {
+        ctx.log(Level::Info, "before");
+        let say = msg::Say {
+            level: 1,
+            lines: vec![line],
+        };
+        let said = ctx.call(Ref::<Caller>::new(InstanceId(next)), say).await;
+        ctx.log(Level::Info, "after");
+        assert!(!trap, "asked to");
+        said.unwrap_or(0)
+    }
+
+    /// Log "awake" at each of two steps, a sleep between them.
+    #[workflow]
+    pub async fn say_twice(ctx: &mut Workflow<Self>) {
+        ctx.log(Level::Info, "awake");
+        ctx.sleep(Duration::from_millis(1)).await;
+        ctx.log(Level::Info, "awake");
     }
 
     /// Call this very instance: a cycle, which fails the step.

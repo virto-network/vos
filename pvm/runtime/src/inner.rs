@@ -538,6 +538,13 @@ impl InnerMachines {
         Ok(id)
     }
 
+    /// The hash of the program `instantiate` lent machine `id` of.
+    #[cfg(feature = "std")]
+    pub(crate) fn lent_of(&self, id: u32) -> Option<crate::pool::CodeHash> {
+        let ticket = self.machines.get(&id)?.pooled.as_ref()?;
+        Some(ticket.program.hash())
+    }
+
     /// Copy readable bytes out of an inner machine.
     pub fn peek(&mut self, id: u32, source: u32, len: usize) -> Result<Vec<u8>, InnerError> {
         let machine = self.machines.get_mut(&id).ok_or(InnerError::Unknown)?;

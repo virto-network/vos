@@ -266,13 +266,15 @@ impl Leader {
         let machines = self.inner.machines.clone();
         let gas = self.inner.settings.refine_gas;
         let stats = &self.inner.stats;
-        self.timed(&stats.refine_queue, &stats.refine, move || {
+        let refined = self.timed(&stats.refine_queue, &stats.refine, move || {
             if hooks.fail_refine(id, batch(&work)) {
                 return Err(Fault::Agent("a hook failed the refine".into()));
             }
-            machines.refine(AgentState::shared(snapshot, id), id, &work, gas)
-        })
-        .await
+            Ok(pvm::refine(&machines, snapshot, id, &work, gas))
+        });
+        let (ran, logged) = refined.await?;
+        pvm::log(&self.inner.executors, logged);
+        ran
     }
 
     /// Accumulate `result` on `snapshot` on an executor, unless the dry

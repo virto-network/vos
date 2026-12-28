@@ -18,7 +18,7 @@ a5d95494081b9bc784694284f5b9142e1c3bbd693bfcbdf3524399442c4b1edb  agent/test-chi
 2e6f03c63e0595035f54a77112351b5196bd22f5325bfc613521fe54061650f3  agent/test-chips/target/riscv64em-vos/release/big.elf
 74ce5056a3242214a77849dafd1cf1855b733ff7715f4fa1dd85cc7cabada10b  agent/test-chips/target/riscv64em-vos/release/bounds.elf
 a84a91df98892e3c094a141f08bd8a3a091525d6e117a6acf2aaacdcf532670a  agent/test-chips/target/riscv64em-vos/release/bulky.elf
-6985901d3cc10d39ea7ca1d7064cbd14fef6cad4d81c32383537b5b4fe8b7728  agent/test-chips/target/riscv64em-vos/release/caller.elf
+b09837cb22dc5fe90ab176db95c42ba59a98b9d072ce6427d7b6369f832339ea  agent/test-chips/target/riscv64em-vos/release/caller.elf
 3cd978274cabfc9fada50fbcf772a4ad6c900adcbbb8c375d736b344b88a04c6  agent/test-chips/target/riscv64em-vos/release/chip-device.elf
 e65f4522ddeabebac1d6aa97cf085123f0be4d02399567a9b0695fa056526059  agent/test-chips/target/riscv64em-vos/release/compact.elf
 1dec211c58b463a2e7a4eae99afa31c6e767fbae0bd15c8a9759396831ecc54c  agent/test-chips/target/riscv64em-vos/release/counter.elf

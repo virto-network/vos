@@ -630,6 +630,42 @@ mod tests {
         assert!(opened.is_ok(), "{:?}", opened.err());
     }
 
+    /// A refine is listened to at debug level alone: at the default level
+    /// nothing is kept of it to log, and it returns the same.
+    #[test]
+    fn a_refine_is_heard_at_debug_level_alone() {
+        use tracing::level_filters::LevelFilter;
+        use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
+        use vos_wire::batch::{Query, Work};
+
+        let dir = tempfile::tempdir().unwrap();
+        let node = Node::open(dir.path(), Config::new(agent_program())).unwrap();
+        let work = Work::Query(Query {
+            time: 1,
+            seed: [0; 32],
+            caller: Principal::Client([1; 32]),
+            instance: InstanceId(1),
+            method: MethodId(1),
+            arguments: Vec::new(),
+        });
+        let refined = |level: LevelFilter| {
+            let subscriber = tracing_subscriber::fmt()
+                .with_max_level(level)
+                .with_writer(std::io::sink)
+                .finish();
+            tracing::subscriber::with_default(subscriber, || {
+                let snapshot = Arc::new(node.inner.store.snapshot());
+                let machines = &node.inner.machines;
+                let gas = node.inner.settings.refine_gas;
+                let (ran, logged) = crate::pvm::refine(machines, snapshot, AgentId(1), &work, gas);
+                (ran.expect("the agent answers"), logged.is_some())
+            })
+        };
+        let (quiet, heard) = (refined(LevelFilter::INFO), refined(LevelFilter::DEBUG));
+        assert_eq!(quiet.0, heard.0);
+        assert_eq!((quiet.1, heard.1), (false, true));
+    }
+
     /// An epoch a drop runs on is chosen for no install, though a pass of
     /// the drop has emptied it: the drop's next pass would take the
     /// install's rows.

@@ -271,6 +271,92 @@ fn instantiating_program(hash: [u8; 32]) -> Vec<u8> {
     standard_program_with_rw(&code, &starts, &hash)
 }
 
+/// A listener hears each host call of a lent machine, with its program and
+/// registers, and reads what of its memory is readable; the run is the one
+/// it is unheard. A machine made of the agent's own bytes is not heard.
+#[cfg(feature = "std")]
+#[test]
+fn a_lent_machines_calls_are_heard_and_change_nothing() {
+    use crate::pool::{CodeHash, MachinePool};
+    use alloc::sync::Arc;
+    use std::sync::Mutex;
+
+    const RW_BASE: u32 = 2 * crate::PVM_ZONE_SIZE;
+    type Heard = (CodeHash, u64, u64, [Option<Vec<u8>>; 4]);
+
+    #[derive(Clone, Default)]
+    struct Listener(Arc<Mutex<Vec<Heard>>>);
+    impl MachineListener for Listener {
+        fn called(
+            &mut self,
+            program: &CodeHash,
+            call: u64,
+            registers: &[u64; crate::PVM_REGISTER_COUNT],
+            read: &mut dyn FnMut(u32, usize) -> Option<Vec<u8>>,
+        ) {
+            let read = [
+                read(RW_BASE, 6),
+                read(0, 1),
+                read(u32::MAX, 2),
+                read(RW_BASE, 1 << 20),
+            ];
+            let heard = (*program, call, registers[9], read);
+            self.0.lock().unwrap().push(heard);
+        }
+    }
+
+    // ecalli 42; trap.
+    let inner = standard_program_with_rw(&[10, 42, 0, 0], &[0, 3], b"logged");
+    let hash = CodeHash::of(&inner);
+    let mut frame = [0u8; 112];
+    frame[..8].copy_from_slice(&100_000u64.to_le_bytes());
+    frame[8 + 9 * 8] = 77;
+    let [lo, hi] = (crate::inner::host_call::INSTANTIATE as u16).to_le_bytes();
+    let (code, starts) = crate::test_support::code(&[
+        &[51, 7, 0x00, 0x00, 0x02], // load_imm φ7, the hash
+        &[10, lo, hi],              // ecalli instantiate
+        &[51, 8, 0x20, 0x00, 0x02], // load_imm φ8, the frame
+        &[10, 13],                  // ecalli invoke, up to the call
+        &[51, 7, 0x00],             // load_imm φ7, the machine
+        &[51, 8, 0x20, 0x00, 0x02], // load_imm φ8, the frame
+        &[10, 13],                  // ecalli invoke, up to the trap
+        &[50, 0],                   // jump_ind φ0 (the halt address)
+    ]);
+    let outer = standard_program_with_rw(&code, &starts, &[&hash.0[..], &frame].concat());
+    let run = |listener: Option<Listener>| {
+        let pool = Arc::new(MachinePool::new());
+        pool.install(&inner).unwrap();
+        let mut context = RefineContext::load(&outer, &[], 1_000_000)
+            .unwrap()
+            .with_pool(pool);
+        if let Some(listener) = listener {
+            context = context.with_listener(alloc::boxed::Box::new(listener));
+        }
+        let invocation = context.try_run().unwrap();
+        assert_eq!(invocation.exit, ExitReason::Halt);
+        let mut left = [0u8; 112];
+        invocation.memory().read_bytes(RW_BASE + 32, &mut left);
+        (invocation.gas_used, invocation.registers, left)
+    };
+    let listener = Listener::default();
+    assert_eq!(run(Some(listener.clone())), run(None));
+    let heard = std::mem::take(&mut *listener.0.lock().unwrap());
+    let read = [Some(b"logged".to_vec()), None, None, None];
+    assert_eq!(heard, [(hash, 42, 77, read)]);
+
+    // machine(args), then invoke it.
+    let [b0, b1, b2, _] = RW_BASE.to_le_bytes();
+    let code = [10, 9, 51, 8, b0, b1, b2, 10, 13, 50, 0];
+    let own = standard_program_with_rw(&code, &[0, 2, 7, 9], &frame);
+    let invocation = RefineContext::load(&own, &inner_program(), 1_000_000)
+        .unwrap()
+        .with_listener(alloc::boxed::Box::new(listener.clone()))
+        .try_run()
+        .unwrap();
+    assert_eq!(invocation.registers[7], 3, "it stopped at a host call");
+    assert!(listener.0.lock().unwrap().is_empty());
+}
+
 /// A program the pool lacks, given by the run's source, is installed and
 /// lent at the gas an installed one costs. A source without it, with an
 /// invalid program, or with another program's bytes answers `WHO`, as

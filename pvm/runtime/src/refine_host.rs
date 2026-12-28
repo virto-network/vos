@@ -8,7 +8,7 @@ mod state;
 pub use jam::{FetchKind, JamItem, JamRefine, JamRun, MAX_EXPORTS, Preimages, SEGMENT, jam_gas};
 pub use lookup::{LOOKUP_GAS, serve_lookup};
 #[cfg(feature = "std")]
-pub use machines::ProgramSource;
+pub use machines::{MachineListener, ProgramSource};
 pub use state::{MAX_STATE_KEY, StateReader, value_window};
 
 use alloc::vec::Vec;
@@ -68,6 +68,8 @@ pub struct RefineContext {
     /// Where `instantiate` finds a program its pool lacks.
     #[cfg(feature = "std")]
     programs: Option<alloc::sync::Arc<dyn ProgramSource>>,
+    #[cfg(feature = "std")]
+    listener: Option<alloc::boxed::Box<dyn MachineListener>>,
 }
 
 impl RefineContext {
@@ -134,6 +136,13 @@ impl RefineContext {
         self
     }
 
+    /// Tell `listener` the host calls of the machines `instantiate` lends.
+    #[cfg(feature = "std")]
+    pub fn with_listener(mut self, listener: alloc::boxed::Box<dyn MachineListener>) -> Self {
+        self.listener = Some(listener);
+        self
+    }
+
     /// Reuse validated program preparation, never per-invocation machines.
     pub fn load_prepared(
         program: &crate::refine::PreparedProgram,
@@ -158,6 +167,8 @@ impl RefineContext {
             host: Host::Node { precompiles: true },
             #[cfg(feature = "std")]
             programs: None,
+            #[cfg(feature = "std")]
+            listener: None,
         }
     }
 
