@@ -1,14 +1,15 @@
 //! A group's applier: the committed log applied in order, the same way on
 //! every replica, with the pins of the programs its installs name.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::records::{Installed, unstored};
-use vos_agent_abi::result::{WorkResult, Write as StateWrite};
+use vos_agent_abi::result::{InputRef, Step, WorkResult, Write as StateWrite};
 use vos_agent_abi::{Decode, keys};
+use vos_wire::apply::{Mark, last_acked, last_sent};
 
 use super::Shared;
 use crate::fault::{Fault, read};
@@ -182,6 +183,9 @@ async fn apply_one(inner: &Inner, shared: &Shared, index: u64) -> Result<(), Fau
             // state the writes apply to; and the records of the statements
             // waiting to be proved, the same on every replica.
             if took {
+                if let Some(result) = &result {
+                    sent_marks(&snapshot, agent, index, result)?;
+                }
                 let undo = crate::roots::undo(&snapshot, agent, &writes)
                     .map_err(|error| Fault::Infrastructure(format!("the undo rows: {error}")))?;
                 let answered = crate::roots::answered(&writes);
@@ -237,6 +241,64 @@ fn quarantined(agent: AgentId, index: u64, writes: &[StateWrite]) {
             );
         }
     }
+}
+
+/// Alert each mark of a pair's messages sent that `result`, applied to
+/// `snapshot`, found not to decode: rebuilt, and written afresh; or, when
+/// the pair's other rows do not tell it, `result`'s messages to its agent
+/// not queued. Each replica says so of its own rows, which may be bad on it
+/// alone.
+fn sent_marks(
+    snapshot: &Snapshot,
+    agent: AgentId,
+    index: u64,
+    result: &WorkResult,
+) -> Result<(), Fault> {
+    // Each target's messages, and whether it acknowledged any.
+    let mut targets: BTreeMap<AgentId, (usize, bool)> = BTreeMap::new();
+    for step in &result.steps {
+        let Step::Ran(run) = step else {
+            continue;
+        };
+        if let InputRef::Ack { to, .. } = run.input {
+            targets.entry(to).or_default().1 = true;
+        }
+        for message in &run.messages {
+            targets.entry(message.to).or_default().0 += 1;
+        }
+    }
+    for (to, (messages, acknowledged)) in targets {
+        let sent = last_sent(to, |key| snapshot.get(agent, key))?;
+        match sent {
+            Mark::Rebuilt(_) => tracing::error!(
+                agent = agent.0,
+                to = to.0,
+                index,
+                "a pair's mark of the messages sent does not decode: rebuilt from the outbox"
+            ),
+            Mark::Unknown if messages > 0 => tracing::error!(
+                agent = agent.0,
+                to = to.0,
+                index,
+                messages,
+                "a pair's marks of the messages sent do not decode: new messages are not \
+                 queued here"
+            ),
+            Mark::Stored(_) | Mark::Unknown => {}
+        }
+        if acknowledged
+            && let Mark::Rebuilt(_) = last_acked(to, sent, |key| snapshot.get(agent, key))?
+        {
+            tracing::error!(
+                agent = agent.0,
+                to = to.0,
+                index,
+                "a pair's acknowledged mark is missing or does not decode: rebuilt from \
+                 the outbox"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// A result entry's body: inline, or the blob a large one names, read off

@@ -338,9 +338,10 @@ impl Leader {
     /// What of `pending` goes into the batch, the marks of its messages'
     /// senders read. A message at or below its pair mark applied already:
     /// it is dropped, and the mark acknowledged instead. One past the next
-    /// is a gap, dropped, and its sender told it is behind: only each
-    /// sender's next in turn goes in. Of a target's acknowledgements, the
-    /// highest goes in, if above the one applied.
+    /// is a gap, dropped, and its sender told it is behind, by
+    /// [`Leader::behind`]: only each sender's next in turn goes in. Of a
+    /// target's acknowledgements, the highest goes in, if above the one
+    /// applied.
     fn filter(&mut self, snapshot: &Snapshot, pending: Vec<Pending>) -> Vec<Pending> {
         let mut acks: HashMap<AgentId, u64> = HashMap::new();
         let mut next: HashMap<AgentId, u64> = HashMap::new();
@@ -404,7 +405,7 @@ impl Leader {
         }
         self.acknowledge(acks);
         for sender in behind {
-            self.inner.behind(sender, self.id);
+            self.behind(sender);
         }
         kept
     }

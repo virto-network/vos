@@ -2,25 +2,28 @@
 //! applied once at its target and acknowledged, through the directory,
 //! relays and leader changes, and checked at every hop; a request answered
 //! by a reply, a message the agent program fails on consumed as failed,
-//! and a gap, or drops at a full queue once it drained, sent again at the
-//! receiver's word.
+//! a gap, or drops at a full queue once it drained, sent again at the
+//! receiver's word, and a pair stalled on its mark sent again at its
+//! sender's backoff; a sender's mark that does not decode rebuilt.
 
 use std::ops::RangeInclusive;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use vos_agent_abi::abi::Failure;
 use vos_agent_abi::ids::{AgentId, WorkflowId};
 use vos_agent_abi::keys;
 use vos_agent_abi::message::{Answer, Await, Body};
-use vos_agent_abi::result::{InputRef, Outcome, Run, Step, WorkResult};
+use vos_agent_abi::records::STORED;
+use vos_agent_abi::result::{InputRef, Outcome, Run, Step, WorkResult, Write};
 use vos_agent_abi::{Decode, Encode};
+use vos_carrier_audit::Logs;
 use vos_node::net;
 use vos_node::peer::Refusal;
-use vos_node::store::EntryKind;
+use vos_node::store::{EntryKind, PersistMode};
 use vos_node::{CallError, Hooks, Reply};
-use vos_node_testkit::hooks::{Holds, carries};
+use vos_node_testkit::hooks::{Gate, Holds, carries};
 use vos_wire::batch::{Batch, Message};
 use vos_wire::peer::{NodeNumber, PeerMessage};
 
@@ -68,22 +71,28 @@ impl Cluster {
         vos_node_testkit::rows::applied(self.node(at).probes().store(), agent, key)
     }
 
-    /// The runs of the steps `agent` applied at node `at` for `input`: its
+    /// The runs of the steps `agent` applied at node `at` for `input`.
+    fn runs(&self, at: NodeNumber, agent: AgentId, input: &InputRef) -> Vec<Run> {
+        self.steps(at, agent)
+            .filter(|run| run.input == *input)
+            .collect()
+    }
+
+    /// The runs of the steps `agent` applied at node `at`, in order: its
     /// log read through the applied index the store holds, written in the
     /// apply's own commit, as the state the callers wait on is; the node's
     /// count of it moves only once that commit returns.
-    fn runs(&self, at: NodeNumber, agent: AgentId, input: &InputRef) -> Vec<Run> {
+    fn steps(&self, at: NodeNumber, agent: AgentId) -> impl Iterator<Item = Run> {
         let node = self.node(at);
         let applied = node.probes().store().snapshot().applied(agent).unwrap();
         (1..=applied.unwrap_or(0))
-            .filter_map(|index| node.probes().store().log_entry(agent, index).unwrap())
+            .filter_map(move |index| node.probes().store().log_entry(agent, index).unwrap())
             .filter(|entry| entry.kind == EntryKind::Result)
             .flat_map(|entry| WorkResult::decode(&entry.body).unwrap().0.steps)
             .filter_map(|step| match step {
-                Step::Ran(run) if run.input == *input => Some(run),
+                Step::Ran(run) => Some(run),
                 _ => None,
             })
-            .collect()
     }
 
     /// `to`'s counter is `total` at every running replica in `replicas`,
@@ -485,6 +494,379 @@ fn a_full_queues_drops_go_again_beside_a_steady_sender() {
             "the drops took {took:?}, waiting for a round of {ROUND:?}"
         );
     });
+}
+
+/// The first resend round of the tests that time the rounds.
+const FIRST: Duration = Duration::from_millis(100);
+
+/// Write a mark of `sender`'s messages that does not decode as `target`'s,
+/// in node 2's store.
+fn corrupt_mark(cluster: &Cluster, sender: AgentId, target: AgentId) {
+    corrupt(cluster, 2, target, keys::pair_in(sender));
+}
+
+/// Write a row that does not decode at `key` of `agent`'s state, in node
+/// `at`'s store.
+fn corrupt(cluster: &Cluster, at: NodeNumber, agent: AgentId, key: Vec<u8>) {
+    put(cluster, at, agent, key, Some(vec![STORED, 0xff]));
+}
+
+/// Write `value`, or no row, at `key` of `agent`'s state, in node `at`'s
+/// store.
+fn put(cluster: &Cluster, at: NodeNumber, agent: AgentId, key: Vec<u8>, value: Option<Vec<u8>>) {
+    let store = cluster.node(at).probes().store();
+    let write = Write { key, value };
+    let epoch = store.snapshot().epoch(agent).unwrap();
+    let mut batch = store.batch();
+    batch.rows(agent, epoch, [&write]);
+    batch.commit(PersistMode::SyncAll).unwrap();
+}
+
+/// Node 1 sends a stalled pair's window of `size` messages six times more,
+/// past `before` sent, at its rounds: the sixth at least 14 times `FIRST`
+/// after `since`, a moment before the first, and at least 4 times it after
+/// the fifth. At the rounds alone they are 47 and 16 times it; up to two
+/// `Behind`s, said before the receiver reads the mark again, leave them 15
+/// and 8 times. A resend noticed late shortens the wait after it, which
+/// the last one's margin is for.
+fn spaced(cluster: &Cluster, since: Instant, before: u64, size: u64) {
+    let resends: Vec<Duration> = (1..=6)
+        .map(|resend| {
+            wait_until("the window goes again", || {
+                cluster.node(1).probes().messages_sent_across() >= before + resend * size
+            });
+            since.elapsed()
+        })
+        .collect();
+    assert!(resends[5] >= FIRST * 14, "sent again after {resends:?}");
+    assert!(
+        resends[5] - resends[4] >= FIRST * 4,
+        "sent again after {resends:?}"
+    );
+}
+
+/// A pair whose mark at the receiver does not decode is sent again at its
+/// sender's rounds alone, each wait twice the last: the receiver does not
+/// say `Behind` for the gaps it refuses, nor for the drops at its queue
+/// when the pair's own window fills it.
+#[test]
+fn a_pair_stalled_on_its_mark_is_sent_again_at_the_rounds_backoff() {
+    let _alone = logging();
+    const MESSAGES: u64 = 10;
+    for queue in [None, Some(2)] {
+        let cluster = Cluster::tuned(2, move |number, config| {
+            config.resend_round = FIRST;
+            if let Some(queue) = queue.filter(|_| number == 2) {
+                config.queue = queue;
+            }
+        });
+        let sender = cluster.counter_agent(&[1]);
+        let target = cluster.counter_agent(&[2]);
+        for sequence in [1, 2] {
+            cluster.forward_once(sender, sequence, target, 1);
+        }
+        cluster.delivered((sender, &[1]), (target, &[2]), 2);
+        corrupt_mark(&cluster, sender, target);
+
+        let before = cluster.node(1).probes().messages_sent_across();
+        let since = Instant::now();
+        forwarded(&cluster, sender, target, 3..=2 + MESSAGES);
+        spaced(&cluster, since, before + MESSAGES, MESSAGES);
+        assert_eq!(cluster.value(2, target), 2, "none of them applied");
+        assert_eq!(cluster.outbox(1, sender), MESSAGES as usize, "all kept");
+    }
+}
+
+/// So is one whose messages all applied, unacknowledged, before the mark
+/// went bad: its duplicates fill the receiver's queue, whose drops the
+/// receiver does not say `Behind` for, though its leader holds the mark
+/// from before.
+#[test]
+fn a_stalled_pairs_duplicates_are_sent_again_at_the_rounds_backoff() {
+    let _alone = logging();
+    const MESSAGES: u64 = 10;
+    let restarted = Arc::new(AtomicBool::new(false));
+    let times = Arc::clone(&restarted);
+    let mut cluster = Cluster::tuned(2, move |number, config| {
+        config.resend_round = if times.load(Ordering::SeqCst) {
+            FIRST
+        } else {
+            ROUND
+        };
+        if number == 2 {
+            config.queue = 2;
+        }
+    });
+    let sender = cluster.counter_agent(&[1]);
+    let target = cluster.counter_agent(&[2]);
+    cluster.forward_once(sender, 1, target, 1);
+    cluster.delivered((sender, &[1]), (target, &[2]), 1);
+    // Each applies alone, no round sending the window meanwhile.
+    cluster.hub.cut_class(2, 1, net::REQUESTS);
+    for sequence in 2..=1 + MESSAGES {
+        cluster.forward_once(sender, sequence, target, 1);
+        wait_until("the target applies it, unacknowledged", || {
+            cluster.value(2, target) == sequence
+        });
+    }
+    assert_eq!(cluster.outbox(1, sender), MESSAGES as usize);
+    // The sender's next leadership sends them all together, at rounds that
+    // start at `FIRST`.
+    cluster.stop(1);
+    corrupt_mark(&cluster, sender, target);
+    cluster.hub.heal();
+    restarted.store(true, Ordering::SeqCst);
+    let since = Instant::now();
+    cluster.start(1);
+
+    spaced(&cluster, since, MESSAGES, MESSAGES);
+    assert_eq!(cluster.value(2, target), 1 + MESSAGES, "each applied once");
+    assert_eq!(cluster.outbox(1, sender), MESSAGES as usize, "all kept");
+}
+
+/// Once armed, holds the commit of the next result its node applies, and
+/// every commit after it, until the gate opens.
+#[derive(Default)]
+struct HoldApply {
+    armed: AtomicBool,
+    commits: Gate,
+}
+
+impl Hooks for HoldApply {
+    fn fail_apply(&self, _: AgentId, _: u64, _: &[u8]) -> bool {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            // Closed past this call: the test opens it.
+            std::mem::forget(self.commits.close());
+        }
+        false
+    }
+
+    fn before_commit(&self) {
+        self.commits.pass();
+    }
+}
+
+/// A mark found bad while a message's batch, run on the mark before, has
+/// yet to apply is written afresh as it applies: the pair goes on, and its
+/// sender is told of a gap at once again.
+#[test]
+fn a_mark_written_afresh_has_its_sender_told_of_gaps_again() {
+    let (_alone, logs) = logging();
+    let hold = Arc::new(HoldApply::default());
+    let hooks = Arc::clone(&hold);
+    let cluster = Cluster::tuned(2, move |number, config| {
+        config.resend_round = ROUND;
+        if number == 2 {
+            config.in_flight = 2;
+            config.hooks = hooks.clone();
+        }
+    });
+    let sender = cluster.counter_agent(&[1]);
+    let target = cluster.counter_agent(&[2]);
+    cluster.forward_once(sender, 1, target, 1);
+    cluster.delivered((sender, &[1]), (target, &[2]), 1);
+    hold.armed.store(true, Ordering::SeqCst);
+    cluster.forward_once(sender, 2, target, 10);
+    wait_until("the second's apply is held", || hold.commits.reached() > 0);
+    let held = hold.commits.close();
+    corrupt_mark(&cluster, sender, target);
+    // A duplicate has the leader read the mark while the batch flies.
+    let duplicate = request(&cluster, sender, 1, 1);
+    cluster.node(2).deliver(target, duplicate).unwrap();
+    wait_until("the leader finds the mark bad", || {
+        said(&logs, "a pair mark does not decode") == 1
+    });
+    drop(held);
+    cluster.delivered((sender, &[1]), (target, &[2]), 11);
+
+    cluster.hub.cut_class(1, 2, net::REQUESTS);
+    cluster.forward_once(sender, 3, target, 100);
+    // Sent, and lost.
+    std::thread::sleep(Duration::from_millis(200));
+    cluster.hub.heal();
+    let started = Instant::now();
+    cluster.forward_once(sender, 4, target, 1_000);
+    cluster.delivered((sender, &[1]), (target, &[2]), 1_111);
+    let took = started.elapsed();
+    assert!(
+        took < WITHIN_ROUND,
+        "the gap took {took:?}, waiting for a round of {ROUND:?}"
+    );
+}
+
+/// The process's log, emptied, for one at a time of the tests that count
+/// its lines, or have a mark alerted that another counts.
+fn logging() -> (MutexGuard<'static, ()>, Logs) {
+    static ALONE: Mutex<()> = Mutex::new(());
+    let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+    (alone, Logs::install())
+}
+
+/// How many error lines say `what`.
+fn said(logs: &Logs, what: &str) -> usize {
+    let text = String::from_utf8_lossy(&logs.bytes()).into_owned();
+    let said = |line: &&str| line.contains("ERROR") && line.contains(what);
+    text.lines().filter(said).count()
+}
+
+/// Every one of `replicas` holds `sent` as `sender`'s marks of `target`,
+/// sent and acknowledged, and nothing outstanding.
+fn settled_at(
+    cluster: &Cluster,
+    replicas: &[NodeNumber],
+    (sender, target): (AgentId, AgentId),
+    sent: u64,
+) {
+    wait_until("the sender's replicas agree", || {
+        replicas.iter().all(|at| {
+            [keys::pair_out(target), keys::acked(target)]
+                .iter()
+                .all(|key| cluster.read::<u64>(*at, sender, key) == Some(sent))
+                && cluster.outbox(*at, sender) == 0
+        })
+    });
+}
+
+/// Either of a pair's marks at its sender that does not decode, on its
+/// leader alone, a follower alone or every replica, or an acknowledged one
+/// that a follower lost, two messages outstanding: each replica rebuilds
+/// its own and says so, all hold the same marks, and every message applies
+/// once.
+#[test]
+fn a_mark_rebuilt_is_the_same_on_every_replica() {
+    const SENDERS: [NodeNumber; 3] = [1, 2, 3];
+    let (sent, acked) = (
+        "mark of the messages sent does not decode: rebuilt",
+        "acknowledged mark is missing or does not decode: rebuilt",
+    );
+    let undecodable = Some(vec![STORED, 0xff]);
+    for (mark, row, bad) in [
+        (sent, &undecodable, "the leader"),
+        (sent, &undecodable, "a follower"),
+        (sent, &undecodable, "every replica"),
+        (acked, &undecodable, "the leader"),
+        (acked, &undecodable, "a follower"),
+        (acked, &undecodable, "every replica"),
+        (acked, &None, "a follower"),
+    ] {
+        let (_alone, logs) = logging();
+        let mut cluster = Cluster::tuned(4, |_, config| config.resend_round = FIRST);
+        let sender = cluster.counter_agent(&SENDERS);
+        let target = cluster.counter_agent(&[4]);
+        for (sequence, by) in [(1, 1), (2, 10)] {
+            cluster.forward_once(sender, sequence, target, by);
+        }
+        cluster.delivered((sender, &SENDERS), (target, &[4]), 11);
+        settled_at(&cluster, &SENDERS, (sender, target), 2);
+        cluster.stop(4);
+        for (sequence, by) in [(3, 100), (4, 1_000)] {
+            cluster.forward_once(sender, sequence, target, by);
+        }
+        let out = keys::pair_out(target);
+        wait_until("both are in every outbox", || {
+            SENDERS
+                .iter()
+                .all(|at| cluster.read::<u64>(*at, sender, &out) == Some(4))
+        });
+        let (leader, follower) = cluster.leader_and_follower(sender);
+        let corrupted = match bad {
+            "the leader" => vec![leader],
+            "a follower" => vec![follower],
+            _ => SENDERS.to_vec(),
+        };
+        let key = match mark == sent {
+            true => out,
+            false => keys::acked(target),
+        };
+        for at in &corrupted {
+            put(&cluster, *at, sender, key.clone(), row.clone());
+        }
+        cluster.forward_once(sender, 5, target, 10_000);
+        cluster.start(4);
+        cluster.delivered((sender, &SENDERS), (target, &[4]), 11_111);
+        settled_at(&cluster, &SENDERS, (sender, target), 5);
+        assert_eq!(said(&logs, mark), corrupted.len(), "{mark}, {bad}");
+        assert_eq!(said(&logs, "rebuilt from"), corrupted.len(), "no other");
+        let applied: Vec<u64> = cluster
+            .steps(4, target)
+            .filter_map(|run| match run.input {
+                InputRef::Message { from, sequence } if from == sender => Some(sequence),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(applied, [1, 2, 3, 4, 5], "each once, in order");
+    }
+}
+
+/// A leader that opens on a mark of the messages sent that does not decode
+/// sends what the outbox holds all the same, with no new message to have
+/// the mark written afresh: their acknowledgement does.
+#[test]
+fn a_new_leader_sends_the_outbox_of_a_mark_that_does_not_decode() {
+    const SENDERS: [NodeNumber; 3] = [1, 2, 3];
+    let (_alone, logs) = logging();
+    let mut cluster = Cluster::tuned(4, |_, config| config.resend_round = FIRST);
+    let sender = cluster.counter_agent(&SENDERS);
+    let target = cluster.counter_agent(&[4]);
+    cluster.forward_once(sender, 1, target, 1);
+    cluster.delivered((sender, &SENDERS), (target, &[4]), 1);
+    settled_at(&cluster, &SENDERS, (sender, target), 1);
+    cluster.stop(4);
+    for (sequence, by) in [(2, 10), (3, 100)] {
+        cluster.forward_once(sender, sequence, target, by);
+    }
+    let out = keys::pair_out(target);
+    wait_until("both are in every outbox", || {
+        SENDERS
+            .iter()
+            .all(|at| cluster.read::<u64>(*at, sender, &out) == Some(3))
+    });
+    let deposed = cluster.leader(sender);
+    cluster.stop(deposed);
+    let rest: Vec<NodeNumber> = SENDERS.into_iter().filter(|at| *at != deposed).collect();
+    for at in &rest {
+        corrupt(&cluster, *at, sender, out.clone());
+    }
+    cluster.leader(sender);
+    cluster.start(4);
+    cluster.delivered((sender, &rest), (target, &[4]), 111);
+    settled_at(&cluster, &rest, (sender, target), 3);
+    assert_eq!(
+        said(&logs, "does not decode: rebuilt from the outbox"),
+        rest.len()
+    );
+    cluster.forward_once(sender, 4, target, 1_000);
+    cluster.delivered((sender, &rest), (target, &[4]), 1_111);
+}
+
+/// Both marks bad on one replica alone: it does not queue a new message,
+/// and says so; the others do, and one of them sends it when it leads.
+#[test]
+fn a_replica_whose_marks_are_both_bad_leaves_the_message_to_the_others() {
+    const SENDERS: [NodeNumber; 3] = [1, 2, 3];
+    let (_alone, logs) = logging();
+    let mut cluster = Cluster::tuned(4, |_, config| config.resend_round = FIRST);
+    let sender = cluster.counter_agent(&SENDERS);
+    let target = cluster.counter_agent(&[4]);
+    cluster.forward_once(sender, 1, target, 1);
+    cluster.delivered((sender, &SENDERS), (target, &[4]), 1);
+    settled_at(&cluster, &SENDERS, (sender, target), 1);
+    cluster.stop(4);
+    let bad = cluster.leader(sender);
+    for key in [keys::pair_out(target), keys::acked(target)] {
+        corrupt(&cluster, bad, sender, key);
+    }
+    cluster.forward_once(sender, 2, target, 10);
+    let rest: Vec<NodeNumber> = SENDERS.into_iter().filter(|at| *at != bad).collect();
+    wait_until("the others queue it, and it says it does not", || {
+        rest.iter().all(|at| cluster.outbox(*at, sender) == 1)
+            && said(&logs, "new messages are not queued here") == 1
+    });
+    assert_eq!(cluster.outbox(bad, sender), 0);
+    cluster.stop(bad);
+    cluster.start(4);
+    cluster.delivered((sender, &rest), (target, &[4]), 11);
+    settled_at(&cluster, &rest, (sender, target), 2);
 }
 
 /// A stale `Behind`, from a replica of the receiver, only sends again what

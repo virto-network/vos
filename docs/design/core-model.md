@@ -345,9 +345,10 @@ a version it has seen (read-your-writes through followers); at most
   expires after an hour idle, by work-result time. A request in an expired
   session is refused, never run.
 - **Between agents** the sender's accumulate assigns sequence numbers and
-  its outbox resends until acknowledged; pair marks are kept for good; a
-  reply is a sequenced message on the reverse pair. Effects are never
-  duplicated or reordered within a pair.
+  its outbox resends until acknowledged; pair marks are kept for good, and
+  either of the sender's, when it does not decode, is rebuilt from the other
+  and the outbox; a reply is a sequenced message on the reverse pair.
+  Effects are never duplicated or reordered within a pair.
 
 ### 8.5 Time, randomness and gas
 

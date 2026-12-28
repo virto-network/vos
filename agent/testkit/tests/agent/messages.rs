@@ -11,7 +11,7 @@ use vos_agent_abi::result::{Outcome, Outgoing};
 use vos_testkit::model::decode;
 use vos_wire::batch::{Input, Message};
 
-use crate::common::{ALICE, COUNTER, LEDGER, Node, failed, ran, refused, shadowed};
+use crate::common::{ALICE, COUNTER, Chips, LEDGER, Node, failed, ran, refused, setup, shadowed};
 
 /// The agent the messages come from.
 const SENDER: AgentId = AgentId(9);
@@ -224,4 +224,48 @@ fn a_message_failed_in_refine_is_consumed_and_answered() {
         Outcome::Done(0u64.encode()),
         "nothing ran"
     );
+}
+
+/// The agent's own apply rebuilds either mark of the messages sent when it
+/// does not decode, with some outstanding, all acknowledged or none ever:
+/// its rows are then a healthy agent's, whatever step reads the mark first.
+#[test]
+fn a_mark_of_the_messages_sent_is_rebuilt_from_the_outbox() {
+    let chips = Chips::load();
+    let increment = chips.method(COUNTER, "increment");
+    let ack = |sequence| Input::Ack {
+        to: SENDER,
+        sequence,
+    };
+    // A request from the sender, whose reply goes back to it.
+    let asked = |sequence| messages(sequence, &[call(COUNTER, increment, 1u64, true)]);
+    let sent = [asked(6), vec![ack(5)], [vec![ack(4)], asked(6)].concat()];
+    for (mark, firsts) in [
+        (keys::pair_out(SENDER), &sent[..]),
+        // A message does not read it.
+        (keys::acked(SENDER), &sent[1..]),
+    ] {
+        for acked in [0, 2, 5] {
+            for first in firsts {
+                let mut nodes = [false, true].map(|bad| {
+                    let (_, mut node, ..) = setup();
+                    for sequence in 1..=5 {
+                        node.batch(sequence, asked(sequence));
+                    }
+                    if acked > 0 {
+                        node.batch(6, vec![ack(acked)]);
+                    }
+                    assert_eq!(node.value::<u64>(&keys::pair_out(SENDER)), Some(5));
+                    if bad {
+                        node.state.insert(mark.clone(), vec![0xff]);
+                    }
+                    node
+                });
+                for node in &mut nodes {
+                    node.batch(7, first.clone());
+                }
+                assert_eq!(nodes[1].state, nodes[0].state, "{acked}, {first:?}");
+            }
+        }
+    }
 }

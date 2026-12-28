@@ -150,12 +150,50 @@ report or close writes the row afresh.
 
 An agent's mark of the messages it applied from another, when it does not
 decode, stalls that pair alone: none of its messages applies, and the
-sender keeps them in its outbox and sends them again. They include the
+sender keeps them in its outbox and sends them again in its resend rounds,
+each wait twice the last, up to 16 times the first. They include the
 sender's replies and window reports, so workflows awaiting it time out. The
-agent's leader logs it at error level, once a leadership, naming both
-agents; one that holds the mark from before first logs "a message was
-refused and dropped", and this at the resend. The mark is kept as it is,
-for the operator to read.
+agent's leader logs it at error level, naming both agents, once a
+leadership, and again only if a message of the pair applied since and wrote
+the mark afresh; one that holds the mark from before first logs "a message
+was refused and dropped", and this at the resend. The mark is kept as it
+is, for the operator to read.
+
+## Marks of the messages sent that do not decode
+
+An agent keeps two marks of the messages it sent another, on each replica:
+the last sent, and the last acknowledged. The outbox holds the messages
+between the two, with no gap, so either one that does not decode is rebuilt
+from the other: the last sent is the last message the outbox holds, or the
+last acknowledged when it holds none; the last acknowledged is the one
+before the first the outbox holds, or the last sent when it holds none. A
+last-sent mark that is missing while the other is there counts as one that
+does not decode. So does a missing acknowledged mark, unless the outbox
+holds the pair's first message: a new pair has none, and only an
+acknowledgement clears that message.
+
+The next acknowledgement that applies writes either mark afresh, and the
+next message to that agent the last-sent one, as every replica holds it;
+until then a leader sends what the outbox holds by the marks it would
+rebuild. While the outbox is whole, no message is lost or sent under a
+sequence used before. Each replica whose row it was logs "a pair's mark of
+the messages sent does not decode", or "a pair's acknowledged mark is
+missing or does not decode", at error level as it writes the mark, and a
+leader that reads it first logs it too, once a leadership; all name the two
+agents. A quiet pair's acknowledged mark stays as it is until its next
+acknowledgement.
+
+Nothing can be rebuilt when neither mark decodes, or when the last-sent one
+does not, the other is missing and the outbox does not hold the pair's first
+message. No message goes under a guessed sequence, which the receiver could
+drop without a word as one it applied: on that replica a new message to that
+agent is not queued, though the step that sent it applies, and while it
+leads the pair stalls. It logs each such result at error level, "new
+messages are not queued here", with their count, and as a leader the marks,
+once a leadership; it keeps the rows as they are. Another replica whose rows
+are good holds the messages and sends them when it leads: replace the bad
+one. When the marks are bad on every replica, new messages to that agent are
+lost, and a workflow that awaits an answer to one times out.
 
 ## What the chips log
 

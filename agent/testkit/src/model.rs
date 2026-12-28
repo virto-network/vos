@@ -132,8 +132,8 @@ pub struct Model {
     space: Option<(SpaceId, WindowClock)>,
     /// The instance of its credential chip.
     credentials: Option<InstanceId>,
-    /// The proven calls made ([`Model::owned`], [`Model::anonymous`]), which
-    /// each binding is drawn from.
+    /// The proven calls made ([`Model::owned`], [`Model::anonymous`],
+    /// [`Model::kernel_proven`]), which each binding is drawn from.
     bindings: u64,
     instances: BTreeMap<InstanceId, Installed>,
     members: BTreeMap<Principal, u8>,

@@ -563,15 +563,27 @@ impl Pair {
 
     /// Write `row` as the target's mark of the sender's messages.
     fn corrupt(&self, row: &[u8]) {
+        self.put(self.target, keys::pair_in(self.sender), row);
+    }
+
+    /// Write `row` at `key` of `agent`'s applied state.
+    fn put(&self, agent: AgentId, key: Vec<u8>, row: &[u8]) {
         let store = self.node.probes().store();
         let mut batch = store.batch();
-        let corrupt = Write {
-            key: keys::pair_in(self.sender),
+        let write = Write {
+            key,
             value: Some(row.to_vec()),
         };
-        let epoch = store.snapshot().epoch(self.target).unwrap();
-        batch.rows(self.target, epoch, [&corrupt]);
+        let epoch = store.snapshot().epoch(agent).unwrap();
+        batch.rows(agent, epoch, [&write]);
         batch.commit(PersistMode::SyncAll).unwrap();
+    }
+
+    /// The sender's marks of the pair: sent, and acknowledged.
+    fn sent(&self) -> [Option<u64>; 2] {
+        [keys::pair_out(self.target), keys::acked(self.target)].map(|key| {
+            vos_node_testkit::rows::applied(self.node.probes().store(), self.sender, &key)
+        })
     }
 
     fn value(&self) -> u64 {
@@ -580,11 +592,22 @@ impl Pair {
 
     /// The error lines of the pair that say `what`.
     fn logged(&self, what: &str) -> Vec<String> {
-        let named = [
-            "ERROR".to_owned(),
-            what.to_owned(),
+        self.errors(
+            what,
             format!("agent={} from={}", self.target.0, self.sender.0),
-        ];
+        )
+    }
+
+    /// The error lines of the pair's sender that say `what`.
+    fn logged_sent(&self, what: &str) -> Vec<String> {
+        self.errors(
+            what,
+            format!("agent={} to={}", self.sender.0, self.target.0),
+        )
+    }
+
+    fn errors(&self, what: &str, agents: String) -> Vec<String> {
+        let named = ["ERROR".to_owned(), what.to_owned(), agents];
         String::from_utf8_lossy(&self.logs.bytes())
             .lines()
             .filter(|line| named.iter().all(|part| line.contains(part)))
@@ -668,6 +691,51 @@ fn a_duplicate_past_a_mark_that_does_not_decode_is_alerted() {
         || pair.value() == 12 && pair.alerts().len() == 1,
     );
     assert_eq!(pair.refusals(), Vec::<String>::new(), "in no batch");
+}
+
+/// A mark of the messages sent that does not decode is rebuilt with the
+/// next message, and alerted once: that message and those after it apply,
+/// each once.
+#[test]
+fn a_mark_of_the_messages_sent_that_does_not_decode_is_rebuilt() {
+    for row in [UNSTORED, SHORT] {
+        let mut pair = Pair::open();
+        pair.send_two();
+        pair.put(pair.sender, keys::pair_out(pair.target), row);
+        for by in [11, 13, 17] {
+            pair.send(by);
+        }
+        wait_until("the target applies all three", || pair.value() == 53);
+        wait_until("acks clear the outbox", || {
+            outbox_cleared(&pair.node, pair.sender, pair.target, 5)
+        });
+        assert_eq!(pair.sent(), [Some(5), Some(5)]);
+        let alerts = pair.logged_sent("does not decode: rebuilt from the outbox");
+        assert_eq!(alerts.len(), 1, "{alerts:?}");
+        assert_eq!(pair.value(), 53, "each applied once");
+    }
+}
+
+/// With both the sender's marks undecodable no message goes under a guessed
+/// sequence: none is queued, which is alerted, the marks kept.
+#[test]
+fn no_message_is_queued_past_two_marks_that_do_not_decode() {
+    let mut pair = Pair::open();
+    pair.send_two();
+    pair.put(pair.sender, keys::pair_out(pair.target), SHORT);
+    pair.put(pair.sender, keys::acked(pair.target), UNSTORED);
+    pair.send(11);
+    pair.send(13);
+    let left = |pair: &Pair| pair.logged_sent("new messages are not queued here").len();
+    wait_until("both are alerted", || left(&pair) == 2);
+    stays("neither applied", Duration::from_millis(500), || {
+        pair.value() == 12 && left(&pair) == 2 && pair.logged_sent("the pair stalls").len() == 1
+    });
+    let rows = [keys::pair_out(pair.target), keys::acked(pair.target)].map(|key| {
+        let snapshot = pair.node.probes().store().snapshot();
+        snapshot.get(pair.sender, &key).unwrap().unwrap()
+    });
+    assert_eq!(rows, [SHORT, UNSTORED], "kept as they are");
 }
 
 /// Stops `agent`'s leader after its commit of log index `index`, before it

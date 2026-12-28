@@ -90,6 +90,50 @@ fn stateful_batches(backend: PvmBackend) {
     assert_eq!(paired.vos.session(&alices), None, "collected");
 }
 
+/// Each of a pair's marks at its sender that does not decode is rebuilt on
+/// JAM as on a VOS node: the package shows the rows the rebuild reads.
+#[test]
+fn a_package_rebuilds_the_marks_of_the_messages_sent() {
+    let chips = Chips::load();
+    let mut paired = installed(Node::backends()[0], &chips, None);
+    let to = AgentId(5);
+    let increment = chips.method(COUNTER, "increment");
+    let ask = |paired: &mut Paired, time| {
+        let call = Body::Call {
+            instance: COUNTER,
+            method: increment,
+            arguments: 1u64.encode(),
+            awaiting: Some(Await {
+                workflow: WorkflowId(4),
+                counter: 0,
+            }),
+        };
+        let input = paired.pairs.message(to, call);
+        paired.batch(T0 + time, vec![input]);
+    };
+    for time in 1..=3 {
+        ask(&mut paired, time);
+    }
+    let ack = |sequence| vec![Input::Ack { to, sequence }];
+    paired.batch(T0 + 4, ack(1));
+    let corrupt = |paired: &mut Paired, mark: Vec<u8>| {
+        let undecodable = vec![0xff];
+        paired.vos.state.insert(mark.clone(), undecodable.clone());
+        let writes = BTreeMap::from([(mark, Some(undecodable))]);
+        let root = paired.builder.store.write(writes, &[9; 32]).unwrap();
+        let held = paired.chain.storage.get_mut(vos_wire::package::ROOT);
+        *held.expect("a root") = root.to_vec();
+    };
+    let (sent, acked) = (keys::pair_out(to), keys::acked(to));
+    corrupt(&mut paired, sent.clone());
+    ask(&mut paired, 5);
+    assert_eq!(paired.vos.value::<u64>(&sent), Some(4));
+    // At or below the mark, it clears nothing and writes it all the same.
+    corrupt(&mut paired, acked.clone());
+    paired.batch(T0 + 6, ack(1));
+    assert_eq!(paired.vos.value::<u64>(&acked), Some(1));
+}
+
 /// Scans of both table transforms, from cursors and across refills, a
 /// scan whose first row alone fills its page, and committed maps written,
 /// deleted and iterated.
