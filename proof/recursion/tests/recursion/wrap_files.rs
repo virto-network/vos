@@ -3,14 +3,14 @@
 //! its public words, its format, its words or its judgement's input, and
 //! nothing else, so no segment, leaf or fold proof is ever written there.
 //! The writers are this binary's masked wraps and `vos-kernel-tests`' wraps
-//! (`../common/wrap_files.rs`). Run by `just test-proof` after the suites
-//! that write them, which leave some: an empty directory fails. Every other
-//! run of this binary skips it (`--skip wrap_files::`), since it would race
-//! its writers.
+//! (`../common/wrap_files.rs`). `just test-proof` empties the directory first,
+//! so it holds one tree's wraps, and runs this after the suites that write
+//! them, which leave some: an empty directory fails. Every other run of this
+//! binary skips it (`--skip wrap_files::`), since it would race its writers.
 
 use std::collections::BTreeMap;
 
-use vos_pvm_wrap_verifier::{PUBLIC_WORDS, masked};
+use vos_pvm_wrap_verifier::{PUBLIC_WORDS, masked_wrap};
 
 #[test]
 fn the_wrap_directory_holds_final_wraps_alone() {
@@ -35,13 +35,13 @@ fn the_wrap_directory_holds_final_wraps_alone() {
     }
     for (name, files) in &wraps {
         let format = u32::from_le_bytes(files["format"][..].try_into().expect("a format"));
-        assert_eq!(format, masked::FORMAT, "{name}: format {format}");
+        assert_eq!(format, masked_wrap::FORMAT, "{name}: format {format}");
         let words: Vec<u32> = files["words"]
             .chunks_exact(4)
             .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
             .collect();
         let words: [u32; PUBLIC_WORDS] = words.try_into().expect("the public words");
-        vos_pvm_wrap_verifier::verify(format, &[masked::FORMAT], &files["proof"], &words)
+        vos_pvm_wrap_verifier::verify(format, &[masked_wrap::FORMAT], &files["proof"], &words)
             .unwrap_or_else(|error| panic!("{name}: not a final wrap: {error:?}"));
     }
     assert!(

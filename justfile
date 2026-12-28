@@ -73,7 +73,7 @@ bench-segments:
 # attests on the agent's model, the settlement window's kernel read at a
 # cut and proved over its shape, the kernels' leaves and the window
 # kernel's folds proved on the recursion AIR, the window's and the
-# balance's whole runs folded and wrapped under format 39, their
+# balance's whole runs folded and wrapped under format 49, their
 # statements judged at the model venue against the space's anchors, the
 # fixtures checked against their generator and judged in Wasm, and the
 # bench's guests proved end to end and refused when tampered with.
@@ -101,9 +101,11 @@ bench-segments:
 # maximum over 12 seeds of the masked wrap (on the JAM-only host's
 # `model-judge.elf`, built by `build-model-judge`, and `judge-wasm`'s blob),
 # one test at a time, the device format's leakage gate (47's)
-# among them. Last, the wrap files the suites wrote
-# checked to be final wraps alone, and the carrier audit (`test-carriers`).
+# among them. Last, the wrap files the suites wrote, their directory
+# emptied before the first, checked to be final wraps alone, and the
+# carrier audit (`test-carriers`).
 test-proof: build-test-chips build-programs build-model-judge judge-wasm build-bench-guests
+    rm -rf target/tmp/wrap
     cargo test -p vos-pvm-prover --features debug-internals --lib --bins --test gates --test isa --test pool -- --test-threads=2
     cargo test -p vos-pvm-prover --test bench -- diverse_proof:: precompile_tamper:: --test-threads=1
     cargo test -p vos-kernel-tests --features debug-internals --lib --test witness_input -- --test-threads=2
@@ -123,7 +125,7 @@ test-proof: build-test-chips build-programs build-model-judge judge-wasm build-b
     just test-carriers
 
 # The proving gates' counts only a proving run measures, written anew
-# (`VOS_PINS=write`) after a change that moves format 39: the masked
+# (`VOS_PINS=write`) after a change that moves format 49: the masked
 # wrap's verify gas and Wasm instructions over seeds and at the fitted
 # worst shape (`proof/counts.txt`), and the node's predicate wrap
 # (`node/kernel-tests/tests/counts.txt`). Under the 12 GiB limit
@@ -247,7 +249,7 @@ repro-aarch64: build-test-chips
         if $printed != (do $pinned $case.2) { error make { msg: $"($case.2) on aarch64: ($printed)" } } }; \
         let circuits = (do $vos "--circuits" | lines); \
         let names = ($circuits | each {|line| $line | split row " " | first }); \
-        if $names != [H_FOLD PREPROCESSED_ROOT_39] { error make { \
+        if $names != [H_FOLD PREPROCESSED_ROOT_49] { error make { \
         msg: $"the circuits printed on aarch64: ($names)" } }; \
         for line in $circuits { let parts = ($line | split row " "); \
         if ($parts | skip 1 | str join " ") != (do $pinned $parts.0) { error make { \
@@ -483,7 +485,7 @@ repin: locks blobs-lock
     cargo test -p vos-kernel-tests --test kernel constants:: -- --test-threads=1
     just fixtures
     with-env { VOS_PINS: "write" } { cargo test -p vos-statement --features fixtures --test fixtures every_fixture_is_judged_on_the_jam_only_host_as_recorded -- --exact }
-    with-env { VOS_PINS: "write" } { cargo test -p vos-statement-service --test service a_140_kib_extrinsic_is_read_as_the_proof -- --exact }
+    with-env { VOS_PINS: "write" } { cargo test -p vos-statement-service --test service the_longest_extrinsic_is_read_as_the_proof -- --exact }
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion masked::the_masked_wrap_verifies_on_the_jam_only_host -- --exact }
     just conformance
     just kit-lock
@@ -726,7 +728,7 @@ check-no-leaks: (_forbidden "tools" "venue-model" "venue-mock" "seeded-masks" "d
 # with the standard library built from source, with the venue's JAM refine
 # program, which `vos-pvm-recursion`'s wrap tests and the fixtures' and the
 # end-to-end tests run on the JAM-only host: `model-judge.elf`, the
-# harness's refine program, linking format 39 and accepting nothing
+# harness's refine program, linking format 49 and accepting nothing
 # without a proof; and the JAM statements service's program,
 # `statement-service.elf`, which its tests run on the JAM-only host,
 # refine and accumulate. The guests' bins and the Wasm blob,
@@ -846,7 +848,7 @@ _kit-workspace:
 
 # The fuzz targets, each workspace built apart with `cargo fuzz`. The
 # prover's (`proof/fuzz`): the wrap verifier on arbitrary bytes, on
-# the golden wraps mutated, on format 39's layout past its header and on
+# the golden wraps mutated, on format 49's layout past its header and on
 # its queried parts reshaped within the layout's bounds; the statement's
 # and the space's decoders and the venue's check; prove-then-verify on
 # random programs; the device verifier on ingress's bytes and on the

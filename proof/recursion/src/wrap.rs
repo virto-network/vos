@@ -160,7 +160,7 @@ impl WrapCircuit {
     }
 
     /// Its preprocessed tree's root as `format::MASKED_WRAP` commits it,
-    /// masked: what `vos-pvm-wrap-verifier` pins as `PREPROCESSED_ROOT_39`.
+    /// masked: what `vos-pvm-wrap-verifier` pins as `PREPROCESSED_ROOT_49`.
     pub fn masked_preprocessed_root(&self) -> Blake2bHash {
         crate::prove::masked_preprocessed_root_on::<Blake2bMerkleChannel>(
             &MASKED_WRAP,
@@ -241,12 +241,12 @@ fn wrap_proof(proof: RecursionProof<Blake2bMerkleHasher>) -> WrapProof {
 
 /// A wrap proof's bytes as its format lays them out
 /// (`vos_pvm_prover::format::Format::bytes`): `format::MASKED_WRAP`'s fixed
-/// layout (`vos_pvm_wrap_verifier::masked::encode`), the one encoding its
+/// layout (`vos_pvm_wrap_verifier::masked_wrap::encode`), the one encoding its
 /// verifier reads; `None` for a format the registry does not hold or that
 /// names no wrap's bytes, or a proof its layout cannot hold.
 pub fn proof_bytes(proof: &WrapProof) -> Option<Vec<u8>> {
     match lookup(proof.format_version)?.bytes {
-        ProofBytes::FixedLayout => vos_pvm_wrap_verifier::masked::encode(proof),
+        ProofBytes::FixedLayout => vos_pvm_wrap_verifier::masked_wrap::encode(proof),
         ProofBytes::Postcard => None,
     }
 }

@@ -1,6 +1,6 @@
 //! The masked verifier (masking variant (c), `proving.md` §5), over any
 //! masked component set and Merkle channel ([`verify_masked`]): the masked
-//! wrap's (`crate::masked`) and a device program's (`vos-pvm-device`).
+//! wrap's (`crate::masked_wrap`) and a device program's (`vos-pvm-device`).
 //!
 //! **The transcript:** the header (the format's number and configuration,
 //! the log sizes); the program's words, if any; the preprocessed root

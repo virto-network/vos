@@ -45,7 +45,7 @@ use arbitrary::{Arbitrary, Unstructured};
 use vos_anchor::vectors::Vector;
 use vos_anchor::{Anchor, SpaceGenesis};
 use vos_pvm::PvmBackend;
-use vos_pvm_wrap_verifier::{masked, Error, LINKED};
+use vos_pvm_wrap_verifier::{masked_wrap, Error, LINKED};
 use vos_statement::model::judge_bytes;
 use vos_statement_service::verdict::Verdict;
 
@@ -77,7 +77,7 @@ fn paths(target: &str, bytes: &[u8]) -> Vec<String> {
     let masked = || {
         goldens
             .iter()
-            .filter(|golden| golden.format == masked::FORMAT)
+            .filter(|golden| golden.format == masked_wrap::FORMAT)
     };
     match target {
         "final_verifier_bytes" => goldens
@@ -89,14 +89,18 @@ fn paths(target: &str, bytes: &[u8]) -> Vec<String> {
             })
             .collect(),
         "masked_bytes" => {
-            let golden = masked().next().expect("a golden of format 39");
+            let golden = masked().next().expect("a golden of format 49");
             let mut prefixed = golden.proof[..golden::MASKED_HEADER].to_vec();
             prefixed.extend_from_slice(bytes);
             [("after the header", &prefixed[..]), ("whole", bytes)]
                 .into_iter()
                 .map(|(how, bytes)| {
-                    let result =
-                        vos_pvm_wrap_verifier::verify(masked::FORMAT, LINKED, bytes, &golden.words);
+                    let result = vos_pvm_wrap_verifier::verify(
+                        masked_wrap::FORMAT,
+                        LINKED,
+                        bytes,
+                        &golden.words,
+                    );
                     format!("{how}: {}", verdict(result))
                 })
                 .collect()
@@ -112,7 +116,7 @@ fn paths(target: &str, bytes: &[u8]) -> Vec<String> {
             if shape::reshape(&mut u, &mut proof).is_err() {
                 return vec!["not reshaped".into()];
             }
-            vec![verdict(masked::verify(proof, &golden.words))]
+            vec![verdict(masked_wrap::verify(proof, &golden.words))]
         }
         "final_verifier_mutate" => {
             let Ok(mutations) =

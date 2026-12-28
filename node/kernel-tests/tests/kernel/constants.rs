@@ -87,7 +87,7 @@ fn the_circuits_constants_are_the_repositorys() {
         vos_pvm_recursion::wrap::WrapCircuit::get()
             .masked_preprocessed_root()
             .0,
-        vos_pvm_wrap_verifier::PREPROCESSED_ROOT_39,
+        vos_pvm_wrap_verifier::PREPROCESSED_ROOT_49,
         "the wrap circuit's root moved"
     );
 }

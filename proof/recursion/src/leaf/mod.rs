@@ -17,8 +17,8 @@
 //!   entry wire equals the constant's, `e·(w − k) = 0` a wire, so the entry
 //!   state is the kernel's pc, ts 1, the loader's registers and the image
 //!   root;
-//! - **the halt flag,** likewise: when it is one, `pc_out` is
-//!   `PVM_HALT_ADDR`;
+//! - **the halt flag,** a bit bound both ways: it is one exactly when
+//!   `pc_out` is `PVM_HALT_ADDR`;
 //! - **the io-hash:** φ9..12's 32 bytes, each range-checked to 8 bits, then
 //!   16 limbs `b0 + 256·b1`, the only lossy use of the bytes;
 //! - **the initial ts is not zero,** as the native verifier refuses a
@@ -28,11 +28,14 @@
 //!   range-checked to 8 bits, so a leaf alone states only a `u64` entry
 //!   timestamp and a `u32` exit pc.
 //!
-//! **A flag states its conditions; zero states nothing.** The fold takes the
-//! entry flag from its left child and the halt flag from its right, and the
-//! wrap refuses a root without both, so a flag left at zero costs the prover
-//! its statement and gains it nothing. The program id and W are witnesses
-//! the fold binds (`proving.md` §3.4); the position `(p, p)` is free.
+//! **The entry flag states its conditions; at zero it states nothing.** The
+//! fold takes it from its left child and the wrap refuses a root without it,
+//! so an entry flag left at zero costs the prover its statement and gains it
+//! nothing. **The halt flag says whether the segment ends at the halt,** at
+//! zero as at one: the fold takes it from its right child and refuses a left
+//! child that states one, so a leaf that ends at the halt is a tree's last.
+//! The program id and W are witnesses the fold binds (`proving.md` §3.4);
+//! the position `(p, p)` is free.
 //!
 //! Every other use of the boundary bytes is exact on M31 values (`proving.md`
 //! A.3): the transcript, the digests, the flags' comparisons.
@@ -206,6 +209,31 @@ fn state_constants<V: Value>(context: &mut Context<V>, state: &State) -> Vec<Var
         .collect()
 }
 
+/// `flag` is one exactly when `a` is `b`: `flag·(a − b) = 0`, and
+/// `(a − b)·w + flag = 1` for a guessed `w`, which at a zero flag is the
+/// inverse of `a − b`. Three rows.
+fn assert_flags_equality<V: Value>(context: &mut Context<V>, flag: Bit, a: Var, b: Var) {
+    let difference = context.sub(a, b);
+    let [zero, one] = [context.zero(), context.one()];
+    let product = Qm31Op {
+        k_m: BaseField::one(),
+        ..Default::default()
+    };
+    context.qm31_into(product, Some(flag.var()), Some(difference), None, zero);
+    let inverse = context.value(difference).inverse();
+    let inverse = context.guess(inverse);
+    context.qm31_into(
+        Qm31Op {
+            k_c: BaseField::one(),
+            ..product
+        },
+        Some(difference),
+        Some(inverse),
+        Some(flag.var()),
+        one,
+    );
+}
+
 /// The initial ts is not zero: one of its two wires, picked by a guessed
 /// bit, has an inverse.
 fn assert_ts_nonzero<V: Value>(context: &mut Context<V>, ts: [Var; 2]) {
@@ -338,7 +366,7 @@ impl LeafCircuit {
             .map(|&byte| BaseField::from(u32::from(byte)))
             .collect();
         let halt_pc = context.constant(pack(&halt_pc)[0]);
-        context.assert_eq_if(halt, boundary[wires::PC_OUT], halt_pc);
+        assert_flags_equality(context, halt, boundary[wires::PC_OUT], halt_pc);
         assert_ts_nonzero(
             context,
             [

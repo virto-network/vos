@@ -633,7 +633,7 @@ call.
 
 ### 11.4 Privacy
 
-- **Only the final proof leaves,** masked (format 39, `proving.md` §5); a
+- **Only the final proof leaves,** masked (format 49, `proving.md` §5); a
   carrier audit (`proving.md` A.5) searches every carrier a run produces
   for proofs, witnesses, private hashes, step counts and masking
   randomness.

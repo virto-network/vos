@@ -126,7 +126,7 @@ pub fn resident_peak_mib(reset: bool) -> u64 {
 /// format's count, its bytes the fixed layout, and verified by the wrap
 /// verifier's masked verifier at the preprocessed root the format pins: its
 /// proving time and R1's printed with the load average, and its bytes
-/// written for the Wasm harness as `wrap/<name>-39.{proof,format,words}`:
+/// written for the Wasm harness as `wrap/<name>-49.{proof,format,words}`:
 /// the bytes, the proving time and the peak heap.
 fn masked_wrap(
     name: &str,
@@ -135,7 +135,7 @@ fn masked_wrap(
 ) -> (Vec<u8>, std::time::Duration, u64) {
     use stwo::core::vcs::blake2b_hash::Blake2bHash;
     use vos_pvm_recursion::masked::MaskRng;
-    use vos_pvm_wrap_verifier::masked;
+    use vos_pvm_wrap_verifier::masked_wrap;
 
     let load = load();
     resident_peak_mib(true);
@@ -144,11 +144,11 @@ fn masked_wrap(
             .expect("the masked wrap proves")
     });
     let resident_mib = resident_peak_mib(false);
-    let bytes = vos_pvm_recursion::wrap::proof_bytes(&proof).expect("format 39's bytes");
+    let bytes = vos_pvm_recursion::wrap::proof_bytes(&proof).expect("format 49's bytes");
     eprintln!(
-        "{name}'s masked wrap (format 39): proved in {:.2}s, its peak heap {peak_mib} MiB, the \
+        "{name}'s masked wrap (format 49): proved in {:.2}s, its peak heap {peak_mib} MiB, the \
          process's peak resident {resident_mib} MiB, {} bytes (fixed layout); R1 {:.1} ms, {} \
-         rows revealed of h = 256, {} attempt(s); load {}",
+         rows revealed of h = 128, {} attempt(s); load {}",
         proving.as_secs_f64(),
         bytes.len(),
         stats.rank_check.as_secs_f64() * 1e3,
@@ -158,17 +158,17 @@ fn masked_wrap(
     );
     assert!(peak_mib <= 4608, "{peak_mib} MiB of heap");
     assert!(resident_mib <= 8 << 10, "{resident_mib} MiB resident");
-    // Pin A's count of the revealed functionals: `2(4|O| + q(|O| + 1))`
-    // at `q = 16` and `|O| = 2`, the budget `h = 256` covers more than twice.
-    assert!(stats.revealed_rows <= 112, "{stats:?}");
-    assert_eq!(proof.format_version, masked::FORMAT);
+    // The most a column reveals: `4|O| + q(|O| + 1)` rows at `q = 17` and
+    // `|O| = 2`. `h = 128` is twice that, rounded up to a power of two.
+    assert!(stats.revealed_rows <= 59, "{stats:?}");
+    assert_eq!(proof.format_version, masked_wrap::FORMAT);
     assert_eq!(
         proof.stark_proof.commitments[0],
-        Blake2bHash(vos_pvm_wrap_verifier::PREPROCESSED_ROOT_39)
+        Blake2bHash(vos_pvm_wrap_verifier::PREPROCESSED_ROOT_49)
     );
-    let verified = masked::verify_bytes(&bytes, words).expect("the masked wrap verifies");
+    let verified = masked_wrap::verify_bytes(&bytes, words).expect("the masked wrap verifies");
     assert_eq!(verified.words(), *words);
-    wrap_files::write(&format!("{name}-39"), masked::FORMAT, &bytes, words);
+    wrap_files::write(&format!("{name}-49"), masked_wrap::FORMAT, &bytes, words);
     (bytes, proving, peak_mib)
 }
 
@@ -177,7 +177,7 @@ fn masked_wrap(
 /// (`model-judge.elf`), and written under the target's tmp directory as
 /// `wrap/<name>.{proof,format,words}` for the Wasm harness.
 pub fn verified_wrap(name: &str, proof: &[u8], words: &[u32; vos_pvm_wrap_verifier::PUBLIC_WORDS]) {
-    let format = vos_pvm_wrap_verifier::masked::FORMAT;
+    let format = vos_pvm_wrap_verifier::masked_wrap::FORMAT;
     vos_pvm_wrap_verifier::verify(format, &[format], proof, words)
         .expect("the wrap verifies natively");
     let (program, _) = jam::program();

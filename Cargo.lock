@@ -9018,6 +9018,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "vos-pvm-poseidon2",
+ "vos-pvm-precompiles",
  "vos-pvm-program",
 ]
 

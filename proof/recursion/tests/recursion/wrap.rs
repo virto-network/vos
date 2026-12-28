@@ -40,7 +40,7 @@ use vos_pvm_recursion::tree::{self, Node};
 use vos_pvm_recursion::verifier::SegmentShape;
 use vos_pvm_recursion::wrap::{self, WrapCircuit, WrapValues};
 use vos_pvm_recursion::{Context, NoValue};
-use vos_pvm_wrap_verifier::{Error, PUBLIC_WORDS, ProgramId, PublicWords, WrapProof, masked};
+use vos_pvm_wrap_verifier::{Error, PUBLIC_WORDS, ProgramId, PublicWords, WrapProof, masked_wrap};
 
 use common::kernel::{blob, entry};
 use vos_pvm_prover_testkit::every_unit::prove_every_unit;
@@ -146,14 +146,14 @@ fn wrapped(root: &Node, program: &IdPreimage, name: &str) -> Wrapped {
     })
     .expect("proves");
     assert_eq!(words, statement.words());
-    let bytes = wrap::proof_bytes(&proof).expect("format 39's bytes");
+    let bytes = wrap::proof_bytes(&proof).expect("format 49's bytes");
     eprintln!(
         "{name}: the wrap proved in {:.2}s, {} bytes",
         started.elapsed().as_secs_f64(),
         bytes.len()
     );
     assert_eq!(
-        masked::verify_bytes(&bytes, &words).expect("verifies"),
+        masked_wrap::verify_bytes(&bytes, &words).expect("verifies"),
         statement
     );
     Wrapped {
@@ -282,7 +282,7 @@ fn a_one_segment_run_wraps_through_its_leaf() {
     for word in [0, 7, 8, 23] {
         let mut words = one.wrapped.words;
         words[word] ^= 1;
-        let error = masked::verify(one.wrapped.proof.clone(), &words).unwrap_err();
+        let error = masked_wrap::verify(one.wrapped.proof.clone(), &words).unwrap_err();
         // The words are mixed before the interaction PoW, so another word
         // moves the transcript: the nonce falls short, or, past it, the
         // public terms do not balance.
@@ -346,7 +346,7 @@ fn a_root_without_its_ends_is_refused() {
     let finalized = context.finalize().expect("the wiring checks");
     let words = wrap::public_words(&finalized);
     let (proof, _) = wrap::prove_masked(&finalized, MaskRng::Seeded(SEED)).expect("proves");
-    let refusal = masked::verify(proof, &words);
+    let refusal = masked_wrap::verify(proof, &words);
     assert!(matches!(refusal, Err(Error::Logup)), "{refusal:?}");
 }
 
@@ -570,11 +570,14 @@ fn the_wrap_verifier_refuses_a_tampered_wrap() {
     for (name, refusal, tamper) in tampers {
         let mut proof = one.wrapped.proof.clone();
         tamper(&mut proof);
-        let error = masked::verify(proof, &words).expect_err(name);
+        let error = masked_wrap::verify(proof, &words).expect_err(name);
         assert_eq!(Refusal::of(&error), refusal, "{name}: {error}");
     }
     // The preprocessed root: another circuit.
     let mut proof = one.wrapped.proof.clone();
     flip(&mut proof.stark_proof.0.commitments[0]);
-    assert!(matches!(masked::verify(proof, &words), Err(Error::Circuit)));
+    assert!(matches!(
+        masked_wrap::verify(proof, &words),
+        Err(Error::Circuit)
+    ));
 }

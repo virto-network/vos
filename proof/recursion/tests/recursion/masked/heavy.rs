@@ -33,7 +33,7 @@ fn n() -> usize {
 const GATE_SEEDS: usize = 12;
 
 /// A wrap witness's N masked proofs: their fields and the first two
-/// proofs'; and its wrap proved unmasked under 39's parameters (the
+/// proofs'; and its wrap proved unmasked under 49's parameters (the
 /// control, no format's), its fields N times.
 struct Proofs {
     fields: Fields,
@@ -94,7 +94,7 @@ fn gate_proofs() -> &'static (Vec<Vec<u8>>, [u32; PUBLIC_WORDS]) {
             .map(|seed| {
                 let (proof, _) =
                     wrap::prove_masked(&finalized, MaskRng::Seeded(seed)).expect("proves");
-                wrap::proof_bytes(&proof).expect("format 39's bytes")
+                wrap::proof_bytes(&proof).expect("format 49's bytes")
             })
             .collect();
         (bytes, wrap::public_words(&finalized))
@@ -221,7 +221,7 @@ fn at_worst(hashes: &[f64], costs: &[f64], most: f64) -> f64 {
 fn heavy_the_verify_gates_hold_over_seeds() {
     let (program, _) = jam::program();
     let (proofs, words) = gate_proofs();
-    let request = jam::words_request(masked::FORMAT, words);
+    let request = jam::words_request(masked_wrap::FORMAT, words);
     let mut phases = Vec::new();
     let mut hashes = Vec::new();
     // The most witness hashes the format's distinct queries can take, no sibling
@@ -229,11 +229,13 @@ fn heavy_the_verify_gates_hold_over_seeds() {
     // one at its own, 16 + 5), and each FRI layer's tree, its domain
     // less the packed leaf of 4 values, less the level a query's coset
     // pair fills (domains 22, 19, 16, 13 for fold step 3).
-    let n_queries = masked::CONFIG.fri_config.n_queries;
-    let most_trees = most_witness_hashes(masked::LOG_DEGREE_BOUND + 5, n_queries) * 3
+    let n_queries = masked_wrap::CONFIG.fri_config.n_queries;
+    let most_trees = most_witness_hashes(masked_wrap::LOG_DEGREE_BOUND + 5, n_queries) * 3
         + most_witness_hashes(16 + 5, n_queries);
     let fri_bounds: Vec<usize> = (0..4u32)
-        .map(|layer| most_witness_hashes(masked::LOG_DEGREE_BOUND + 5 - 3 * layer - 3, n_queries))
+        .map(|layer| {
+            most_witness_hashes(masked_wrap::LOG_DEGREE_BOUND + 5 - 3 * layer - 3, n_queries)
+        })
         .collect();
     let most = (most_trees + fri_bounds.iter().sum::<usize>()) as f64;
     let mut files = Vec::new();
@@ -242,7 +244,7 @@ fn heavy_the_verify_gates_hold_over_seeds() {
         assert_eq!(report.verdict, jam::ACCEPT, "seed {seed}: {}", report.error);
         let [_, lookup, decoded, end] = report.gas;
         let (decode, verify) = (lookup - decoded, decoded - end);
-        let proof = masked::decode(bytes).expect("decodes");
+        let proof = masked_wrap::decode(bytes).expect("decodes");
         let stark = &proof.stark_proof;
         let queries = stark.queried_values[1][0].len();
         let trees: usize = stark
@@ -278,7 +280,7 @@ fn heavy_the_verify_gates_hold_over_seeds() {
         phases.push((decode, verify));
         hashes.push((trees + fri_hashes) as f64);
         let name = format!("gate-{seed:02}");
-        write(&name, masked::FORMAT, bytes, words);
+        write(&name, masked_wrap::FORMAT, bytes, words);
         files.push(crate::common::wrap_files::directory().join(format!("{name}.proof")));
     }
     let decode = phases.iter().map(|&(decode, _)| decode).max().unwrap();

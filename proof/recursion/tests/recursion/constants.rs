@@ -26,8 +26,8 @@ fn the_circuits_constants_are_the_repositorys() {
     }
     assert_eq!(
         WrapCircuit::get().masked_preprocessed_root().0,
-        vos_pvm_wrap_verifier::PREPROCESSED_ROOT_39,
+        vos_pvm_wrap_verifier::PREPROCESSED_ROOT_49,
         "the wrap circuit's root moved: a new venue verifying key, written by hand into \
-         `vos-pvm-wrap-verifier`'s `PREPROCESSED_ROOT_39`"
+         `vos-pvm-wrap-verifier`'s `PREPROCESSED_ROOT_49`"
     );
 }

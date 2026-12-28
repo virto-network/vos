@@ -31,7 +31,8 @@ pub use ecalls::{ECALL_BLAKE2B_COMPRESS, ECALL_POSEIDON2};
 
 pub mod blake2b;
 pub use blake2b::{
-    BLAKE2B_IV, Blake2b256, blake2b_256, blake2b_compress, blake2b_compress_words, blake2b_hash,
+    BLAKE2B_IV, BLAKE2B_SIGMA, Blake2b256, blake2b_256, blake2b_compress, blake2b_compress_words,
+    blake2b_f, blake2b_g, blake2b_hash,
 };
 
 pub mod io;

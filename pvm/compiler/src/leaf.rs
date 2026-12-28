@@ -415,7 +415,7 @@ pub const FINALIZE: usize = 512;
 /// The `p2` and `qm31` rows of the leaf's own work: the state digests and
 /// the output's hash; the flags, the io-hash's range checks and limbs, the
 /// initial timestamp's and the exit pc's range checks, the outputs.
-const LEAF_WORK: [usize; 2] = [2 * 19 + 7, 85 + 448 + 12 * 13 + 2];
+const LEAF_WORK: [usize; 2] = [2 * 19 + 7, 86 + 448 + 12 * 13 + 2];
 
 /// The boundary units' public logup terms over the boundary states.
 const BOUNDARY_TERMS: usize = 644;
@@ -903,10 +903,10 @@ mod tests {
         assert_eq!(terms.fri, [40 * 243, 40 * 106, 0]);
         assert_eq!(terms.oods[1], 33_874);
         assert_eq!(terms.deep_once[1], 19_675);
-        assert_eq!(terms.rows(), [55_500, 100_176, 44_040]);
+        assert_eq!(terms.rows(), [55_500, 100_177, 44_040]);
         assert_eq!(
             leaf_rows(shape.units, &shape.classes[0].log_sizes),
-            [55_500, 100_176 + FINALIZE, 44_040]
+            [55_500, 100_177 + FINALIZE, 44_040]
         );
         assert!(LeafRows::default().oversized(&shape).is_empty());
     }

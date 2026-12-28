@@ -28,6 +28,7 @@
 
 use alloc::vec::Vec;
 
+use vos_pvm_precompiles::BLAKE2B_IV;
 use vos_pvm_program::image::{LEAF_TAG, NODE_TAG};
 pub use vos_pvm_program::image::{leaf_hash, node_hash};
 
@@ -54,18 +55,6 @@ const _: () = assert!(
 );
 const _: () = assert!(DEPTH == vos_pvm_program::image::DEPTH);
 
-/// Blake2b IV (raw, pre-parameter-XOR).
-const IV: [u64; 8] = [
-    0x6A09E667F3BCC908,
-    0xBB67AE8584CAA73B,
-    0x3C6EF372FE94F82B,
-    0xA54FF53A5F1D36F1,
-    0x510E527FADE682D1,
-    0x9B05688C2B3E6C1F,
-    0x1F83D9ABFB41BD6B,
-    0x5BE0CD19137E2179,
-];
-
 /// Parameter block XOR for sequential blake2b with a 32-byte digest
 /// (`digest_length = 32`, `key_length = 0`, `fanout = 1`, `depth = 1`).
 const PARAM_XOR_256: u64 = 0x0101_0020;
@@ -74,7 +63,7 @@ const BLOCK: usize = 128;
 
 /// blake2b-256 initial state (raw IV with the 32-byte-digest parameter XOR).
 fn iv_param_256() -> [u64; 8] {
-    let mut h = IV;
+    let mut h = BLAKE2B_IV;
     h[0] ^= PARAM_XOR_256;
     h
 }

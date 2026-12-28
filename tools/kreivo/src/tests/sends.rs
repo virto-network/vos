@@ -127,7 +127,7 @@ fn the_budgets_refusal_raises_a_funding_alert() {
     assert_eq!(venue.queued(), 1, "kept for the next window's budget");
 
     let statement = vos_statement::Statement {
-        format: 39,
+        format: 49,
         program: vos_statement::ProgramId([5; 8]),
         space: SpaceId::NONE,
         public_args: Vec::new(),
@@ -139,7 +139,7 @@ fn the_budgets_refusal_raises_a_funding_alert() {
         until_ms: None,
     };
     setup.chain.with(|chain| {
-        chain.set_storage(keys::formats(39), active.encode());
+        chain.set_storage(keys::formats(49), active.encode());
         let info = calls::ProgramInfo {
             handler: calls::Handler::Record,
             active,

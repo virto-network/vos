@@ -5,3 +5,9 @@ artifacts/
 coverage/
 # A pack interrupted before its rename.
 replay/*.partial
+# The units libFuzzer leaves where it runs.
+/slow-unit-*
+/crash-*
+/oom-*
+/leak-*
+/timeout-*

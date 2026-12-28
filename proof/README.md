@@ -33,7 +33,7 @@ The terms below are defined in full in `docs/design/core-model.md`
 - **Segment, leaf, fold, wrap:** a slice of a kernel's run proved over one
   class (format 41); a segment verified in the recursion AIR, and two
   children verified (format 32); the masked root proof a venue verifies
-  (format 39).
+  (format 49).
 
 **A node's statements.** A kernel's run is cut into segments of its shape's
 classes and proved to one final proof:
@@ -42,7 +42,7 @@ classes and proved to one final proof:
 |---|---|---|---|
 | 41 | a segment, over its kernel's shape | `vos-pvm-prover` (`prove_kernel`, `prove_shaped`) | its leaf; natively `vos-pvm-prover`'s `standalone`, the reference a leaf is held to |
 | 32 | a leaf (a segment verified) and a fold (two children verified) | `vos-pvm-recursion` (`tree::prove_run`) | the fold above it, the wrap; natively `vos-pvm-recursion` |
-| 39 | the wrap, masked: the run's program id and io-hash | `vos-pvm-recursion` (`tree::prove_final`) | `vos-pvm-wrap-verifier`, which a venue runs through `vos-statement`: natively, in a chain's runtime through the verifier kit (`kit/`), or as the JAM statements service (`statement-service.elf`) |
+| 49 | the wrap, masked: the run's program id and io-hash | `vos-pvm-recursion` (`tree::prove_final`) | `vos-pvm-wrap-verifier`, which a venue runs through `vos-statement`: natively, in a chain's runtime through the verifier kit (`kit/`), or as the JAM statements service (`statement-service.elf`) |
 
 **A member's device.** A device kernel's whole run is one proof:
 
@@ -57,7 +57,7 @@ classes and proved to one final proof:
 | `vos-pvm-recursion-air` | `recursion-air/` | the recursion AIR's columns and constraints (the masking's among them), and the format registry's plain data, `no_std` |
 | `vos-pvm-recursion` | `recursion/` | the recursion: leaves, folds, the wrap, the masked prover |
 | `vos-pvm-device` | `device/` | a device program: made from its kernel or its release artifact, proved, verified |
-| `vos-pvm-wrap-verifier` | `wrap-verifier/` | the wrap's verifier (format 39), `no_std`, for x86, wasm32 and the PVM; its Wasm blob and runner under `wasm/` |
+| `vos-pvm-wrap-verifier` | `wrap-verifier/` | the wrap's verifier (format 49), `no_std`, for x86, wasm32 and the PVM; its Wasm blob and runner under `wasm/` |
 | `vos-statement` | `statement/` | a statement as a venue judges it; the model venue as a JAM refine program, `model-judge.elf`, the harnesses' |
 | `vos-statement-service` | `statement/service/` | the JAM statements service |
 | `vos-kit` | `kit/tool/` | the verifier kit's tool: vendor, sync, hash (its own workspace) |
@@ -108,7 +108,7 @@ last:
 | `proof/wrap-verifier/wasm/blob/Cargo.lock` | the Wasm blob's lock, VOS's pruned to what the blob links: the blob `blobs.lock` pins is built `--locked` on it | `just locks` | `just check-locks`: every package the root lock's | `gate` |
 | `proof/fuzz/Cargo.lock` | the prover's fuzz targets' lock, VOS's pruned to what they link, and the fuzzing tools (`libfuzzer-sys`, `arbitrary`); one edge resolves otherwise, named in `tools/gates/locks.nu`'s `drift`: Stwo's open `hashbrown >=0.15.2` onto the `hashbrown 0.17.1` the targets' graph holds, where the root, the kit and the Wasm blob take `0.15.5` | `just locks` | `just check-locks` | `gate` |
 | `proof/kit/tool/Cargo.lock` | the kit's tool's lock, VOS's pruned to what `vos-kit` links: `vos-sync.nu` builds the tag's tool `--locked` on it | `just locks` | `just check-locks`: every package at the root lock's versions | `gate` |
-| `proof/wrap-verifier/src/constants.rs` | the wrap's preprocessed root (`PREPROCESSED_ROOT_39`), a venue's verifying key | by hand, at a change of the wrap's circuit | `vos-pvm-recursion`'s `recursion` test (`masked::`) and `vos-kernel-tests`' `constants::` compute it | `gate`; `slow` |
+| `proof/wrap-verifier/src/constants.rs` | the wrap's preprocessed root (`PREPROCESSED_ROOT_49`), a venue's verifying key | by hand, at a change of the wrap's circuit | `vos-pvm-recursion`'s `recursion` test (`masked::`) and `vos-kernel-tests`' `constants::` compute it | `gate`; `slow` |
 | `proof/fuzz/replay` | each of the prover's fuzz targets' replay corpus, one archive a target (`<target>.corpus`): inputs kept because they reached a path | `just fuzz-refresh <secs> <targets>`, the targets a change concerns (below; seeded from the goldens, fuzzed, merged, packed) | `just fuzz-replay` (unpacked into `fuzz/target/replay/`) | `gate` |
 | `proof/fuzz/device-golden.proof` | the golden device proof `device_verify_mutate` mutates, kept so its corpus replays against one proof | the fuzz seed (`cargo run --example seed`, in `just fuzz-refresh`), anew only when the device program no longer accepts it | the device targets, which refuse to start on a golden the program does not accept | `gate` |
 | `proof/fuzz/reach.txt` | the verdicts each of the prover's replay corpora reaches, its accepted goldens among them | from `just fuzz-reach`'s output after `just fuzz-refresh` | `just fuzz-reach` | `gate` |
@@ -120,9 +120,9 @@ vectors over the fixtures (`tools/kreivo/conformance`, written by the
 reference mock, `just conformance`), which the verifier kit carries.
 
 **Constants typed by hand and held by a test,** besides the wrap's root:
-format 39's layout and shape (`LOG_SIZES`, `TREE_WIDTHS`, `DEEP_VALUES`,
+format 49's layout and shape (`LOG_SIZES`, `TREE_WIDTHS`, `DEEP_VALUES`,
 `samples`, `FRI_ROUNDS`, `LOG_DEGREE_BOUND`, in
-`wrap-verifier/src/{constants,masked}.rs`), held by the wrap verifier's
+`wrap-verifier/src/{constants,masked_wrap}.rs`), held by the wrap verifier's
 own tests (`check`) and `vos-pvm-recursion`'s `recursion` test against the
 built wrap (`gate`); the formats' bit counts (`COUNTS`, `prover/src/format.rs`),
 held by the format tests (`vos-pvm-prover --lib`, `gate`); and the compiler's

@@ -17,11 +17,10 @@
 //!   (`fold: continuity`), and one segment relabelled at two adjacent
 //!   positions; a wrong child circuit and a child carrying a foreign W
 //!   (`fold: circuit`); a tampered child preimage, and a prefix or a mid-run
-//!   start claiming the flag its run lacks (`fold: preimage`). A prefix and a mid-run start state no
+//!   start claiming the flag its run lacks (`fold: preimage`); a left child
+//!   that states a halt (`fold: halt`). A prefix and a mid-run start state no
 //!   halt and no entry, which the wrap refuses. A refused fold, proved, does
 //!   not verify.
-//! - **A leaf with no step after a halted one** passes the fold's own
-//!   checks and states the halted leaf's run.
 //! - **A tampered child proof** is refused by the check the native verifier
 //!   refuses it with.
 //! - **The fixed point:** the fold's rows, pinned by piece, fit under half
@@ -42,10 +41,10 @@ use vos_pvm_prover::segment::SegmentCursor;
 use vos_pvm_recursion::fold::child::{self, verify_child};
 use vos_pvm_recursion::fold::{FoldCircuit, FoldValues};
 use vos_pvm_recursion::leaf::{LeafCircuit, NodeOutput, PADDED_ROWS, State, preimage};
-use vos_pvm_recursion::tree::{self, Node};
+use vos_pvm_recursion::tree::{self, Node, TreeError};
 use vos_pvm_recursion::verifier::SegmentShape;
-use vos_pvm_recursion::verifier::witness::{digest_wires, pack};
-use vos_pvm_recursion::{Context, NoValue};
+use vos_pvm_recursion::verifier::witness::digest_wires;
+use vos_pvm_recursion::{Context, Finalized, NoValue};
 
 use crate::common::{assert_transcript_is, print_rows};
 use common::kernel::{blob, entry};
@@ -438,39 +437,90 @@ fn a_prefix_or_a_mid_run_start_states_no_flag() {
     }
 }
 
-/// A halted leaf followed by a leaf with no step, which enters and leaves
-/// at the halted state: the fold's own checks take the pair, and it states
-/// the left's entry and the halt, exit and io-hash the right repeats, so
-/// the run's statement is the halted leaf's. No segment proof makes such a
-/// right child, so it is the halted leaf's proof under the no-step output,
-/// and that alone is refused, by the preimage's re-hash.
-#[test]
-fn a_no_step_leaf_after_a_halt_states_the_halts_io_hash() {
-    let tree = tree();
-    let run = &tree.run;
-    let halted = &tree.leaves[3];
-    assert!(halted.output.halt && !halted.output.entry);
-    let idle = NodeOutput {
-        first: halted.output.last + 1,
-        last: halted.output.last + 1,
-        entry_digest: halted.output.exit_digest,
-        ..halted.output
-    };
-    let (mut values, _) = run.values(halted, halted, &run.program);
-    values.children[1].preimage = pack(&idle.preimage())
-        .try_into()
-        .expect("the preimage's wires");
-    assert_eq!(refusals(&run.fold, &values), ["fold: preimage"]);
+/// The circuit whose two outputs are any the prover states: in a program of
+/// a test, a leaf circuit that states any [`NodeOutput`], with no segment
+/// under it.
+fn any_output(output: Option<&NodeOutput>) -> Finalized<SecureField> {
+    let digest = output.map_or([SecureField::default(); 2], |output| {
+        digest_wires(&output.digest())
+    });
+    let mut context = Context::<SecureField>::with_outputs(2);
+    let digest = context.guess_pair(digest);
+    context.set_outputs(&digest);
+    context.finalize_to(Some(PADDED_ROWS)).expect("checks")
+}
 
+/// A left child that states a halt is refused, whatever follows it: the
+/// halted leaf, then a node that continues it at the next position, from
+/// its exit, stating a halt of its own. Every other check of the fold takes
+/// the pair, and it takes the run's first leaf, which does not end at the
+/// halt, followed the same way. The right child is a proof of a circuit
+/// that states any output.
+#[test]
+fn a_left_child_that_states_a_halt_is_refused() {
+    let run = &tree().run;
+    let (_, any) =
+        vos_pvm_recursion::circuit_commitment(&any_output(None).circuit).expect("checks");
+    let program = IdPreimage {
+        kernel: run.program.kernel,
+        leaf_circuits: LeafCircuits::Hashes(vec![
+            run.leaves[3].hash(),
+            run.leaves[0].hash(),
+            P2Hash::from(any),
+        ]),
+    };
+    let stating = |output: NodeOutput| {
+        let finalized = any_output(Some(&output));
+        Node {
+            proof: vos_pvm_recursion::prove(&finalized.circuit, &finalized.witness)
+                .expect("proves"),
+            output,
+        }
+    };
+    let after = |left: &Node| {
+        stating(NodeOutput {
+            first: 1,
+            last: 1,
+            entry: false,
+            halt: true,
+            entry_digest: left.output.exit_digest,
+            exit_digest: P2Hash(core::array::from_fn(|i| BaseField::from(6_000 + i as u32))),
+            io_hash: [7; 32],
+            ..left.output
+        })
+    };
+    let halted = run.leaf(3, 0, id(&program), run.word);
+    assert!(halted.output.halt);
+    let next = after(&halted);
+    let (values, _) = run.values(&halted, &next, &program);
+    assert_eq!(refusals(&run.fold, &values), ["fold: halt"]);
+    assert!(matches!(
+        tree::fold(&run.fold, &halted, &next, &program, run.word),
+        Err(TreeError::Unsatisfied {
+            node: "fold",
+            piece: "fold: halt"
+        })
+    ));
+
+    // A left child that does not end at the halt, continued alike.
+    let going = run.leaf(0, 0, id(&program), run.word);
+    assert!(!going.output.halt);
+    let (accepted, stated) = run.values(&going, &after(&going), &program);
+    assert!(refusals(&run.fold, &accepted).is_empty());
+    assert!(stated.entry && stated.halt);
+
+    // Proved, the refused witness does not verify.
     let mut context = Context::<SecureField>::with_outputs(2).lenient();
     let digest = run.fold.verify(&mut context, &values);
-    let stated = NodeOutput {
-        last: idle.last,
-        ..halted.output
-    };
-    assert_eq!(
-        digest.map(|wire| context.value(wire)),
-        digest_wires(&stated.digest())
+    context.set_outputs(&digest);
+    let finalized = context
+        .finalize_to(Some(PADDED_ROWS))
+        .expect("the wiring checks");
+    let proof = vos_pvm_recursion::prove(&finalized.circuit, &finalized.witness).expect("proves");
+    let refusal = vos_pvm_recursion::verify(proof, &digest_of(&run.word));
+    assert!(
+        matches!(refusal, Err(vos_pvm_recursion::VerifyError::Logup)),
+        "{refusal:?}"
     );
 }
 
@@ -499,6 +549,7 @@ fn the_folds_rows_are_pinned() {
             ("fold: adjacency", [0, 2, 0]),
             ("fold: circuit", [10, 58, 0]),
             ("fold: continuity", [0, 2, 0]),
+            ("fold: halt", [0, 1, 0]),
             ("fold: output", [7, 4, 0]),
             ("fold: preimage", [14, 4, 0]),
             ("fold: program", [6, 4, 0]),
@@ -510,9 +561,9 @@ fn the_folds_rows_are_pinned() {
             ("queries", [12, 5_632, 0]),
         ]
     );
-    assert_eq!(context.rows(), [32_167, 42_870, 4_048]);
+    assert_eq!(context.rows(), [32_167, 42_871, 4_048]);
     let finalized = context.finalized_rows();
-    assert_eq!(finalized, [32_167, 42_902, 4_048]);
+    assert_eq!(finalized, [32_167, 42_903, 4_048]);
     assert!(
         finalized
             .iter()

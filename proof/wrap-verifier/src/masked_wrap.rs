@@ -1,4 +1,4 @@
-//! The masked wrap's verifier: format 39 (`vos_pvm_recursion_air::format::MASKED_WRAP`,
+//! The masked wrap's verifier: format 49 (`vos_pvm_recursion_air::format::MASKED_WRAP`,
 //! the registry's one entry), its pins and the recursion AIR's wrap
 //! verified on the Blake2b-256 channel ([`verify`]), through the masked
 //! verifier ([`crate::masking::verify_masked`]).
@@ -35,14 +35,14 @@ use vos_pvm_recursion_air::wrap::WrapComponents;
 
 use crate::masking::{Claim, MaskedFormat, verify_masked};
 use crate::{
-    Error, LAYOUT, LOG_SIZES, PREPROCESSED_ROOT_39, PUBLIC_WORDS, PublicWords, TREE_WIDTHS,
+    Error, LAYOUT, LOG_SIZES, PREPROCESSED_ROOT_49, PUBLIC_WORDS, PublicWords, TREE_WIDTHS,
     WrapProof, embed,
 };
 
 /// The masked wrap's format number, the registry entry's.
 pub const FORMAT: u32 = registry::MASKED_WRAP.number;
 
-/// The masked wrap's PCS configuration, the registry entry's: blowup 32, 16
+/// The masked wrap's PCS configuration, the registry entry's: blowup 32, 17
 /// queries, PoW 26, FRI fold step 3, a 2^6 last layer, affine DEEP
 /// batching.
 pub const CONFIG: PcsConfig = registry::MASKED_WRAP.pcs_config();
@@ -119,13 +119,13 @@ pub fn verify_bytes(bytes: &[u8], words: &[u32; PUBLIC_WORDS]) -> Result<PublicW
 /// public `words`, and returns what they state: the program id and
 /// the io-hash.
 pub fn verify(proof: WrapProof, words: &[u32; PUBLIC_WORDS]) -> Result<PublicWords, Error> {
-    verify_under(&MASKED_WRAP, &PREPROCESSED_ROOT_39, proof, words)
+    verify_under(&MASKED_WRAP, &PREPROCESSED_ROOT_49, proof, words)
 }
 
 /// [`verify`] under `format`'s pins and the circuit `preprocessed_root`: a
 /// verifier pinning other salts, `R` or widths refuses `MASKED_WRAP`'s proofs.
 /// A test seam (`other-pins`): a production verifier pins
-/// [`MASKED_WRAP`] and [`PREPROCESSED_ROOT_39`], and takes neither.
+/// [`MASKED_WRAP`] and [`PREPROCESSED_ROOT_49`], and takes neither.
 #[cfg(feature = "other-pins")]
 pub fn verify_with(
     format: &MaskedFormat<'_>,
@@ -232,13 +232,13 @@ mod tests {
         assert_eq!(fri_rounds(4, &config(0, 0)), None);
     }
 
-    /// The masked wrap's pins, as numbers: format 39, blowup 32, 16
+    /// The masked wrap's pins, as numbers: format 49, blowup 32, 17
     /// queries, PoW 26, fold step 3, a 2^6 last layer, affine batching, 8
     /// bits of interaction PoW, 8 salts, an `R` of 8, an `h` of at most 256,
     /// its bytes a fixed layout. A change to the registry entry that moves the venue's
     /// verifier fails here.
     #[test]
-    fn the_masked_wrap_is_format_39s() {
+    fn the_masked_wrap_is_format_49s() {
         assert_eq!(
             (
                 MASKED_WRAP.number,
@@ -247,13 +247,13 @@ mod tests {
                 MASKED_WRAP.masking,
             ),
             (
-                39,
+                49,
                 PcsConfig {
                     pow_bits: 26,
                     fri_config: FriConfig {
                         log_last_layer_degree_bound: 6,
                         log_blowup_factor: 5,
-                        n_queries: 16,
+                        n_queries: 17,
                         fold_step: 3,
                     },
                     lifting_log_size: None,

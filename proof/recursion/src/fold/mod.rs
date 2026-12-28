@@ -31,6 +31,11 @@
 //! refuse a run without an entry or a halt: it states none, and the wrap
 //! refuses a root without both.
 //!
+//! **The halt is the right child's:** the left states none, `left.halt =
+//! 0`. A leaf states a halt exactly when its segment ends at the halt
+//! ([`crate::leaf`]), and a fold its right child's, so of a tree's leaves
+//! only the last ends at the halt: no segment follows one that does.
+//!
 //! **Its output** is a node output as a leaf's ([`NodeOutput`], A.3), its
 //! digest at the reserved addresses 3–4: a fold is itself a child.
 
@@ -174,9 +179,9 @@ impl FoldCircuit {
     /// The fold's work on `values`, in `context`: each child verified, its
     /// circuit hashed and its preimage re-hashed, then the fold's own
     /// checks, its rows under the pieces `fold: circuit`, `fold: preimage`,
-    /// `fold: program`, `fold: adjacency`, `fold: continuity` and `fold:
-    /// output`. Its output digest's wires; the outputs are left to the
-    /// caller.
+    /// `fold: program`, `fold: adjacency`, `fold: continuity`, `fold: halt`
+    /// and `fold: output`. Its output digest's wires; the outputs are left
+    /// to the caller.
     pub fn verify<V: Value>(&self, context: &mut Context<V>, values: &FoldValues<V>) -> [Var; 2] {
         let children = values.children.each_ref().map(|child| {
             verify_node(
@@ -232,6 +237,10 @@ impl FoldCircuit {
         {
             context.assert_eq(exit, entry);
         }
+
+        context.piece("fold: halt");
+        // `[first, last, entry, halt]`: the left's halt 0.
+        context.assert_lane(left[preimage::SCALARS], 3, zero);
 
         context.piece("fold: output");
         // `[left.first, right.last, left.entry, right.halt]`.

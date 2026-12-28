@@ -274,7 +274,7 @@ fn the_fixtures_are_judged() {
 /// leaves folded to a root and the root wrapped under `format::MASKED_WRAP`, masked
 /// from the seeded test seam (`MaskRng::Seeded`, so the bytes are the
 /// generator's every run): `wrap.proof`. Two roots that are not a whole
-/// run, wrapped under 39 as
+/// run, wrapped under 49 as
 /// a cheating prover would (the wrap circuit's checks failing, proved
 /// anyway): `wrap-prefix.proof`, the first two segments, which set the
 /// io-hash but never halt; `wrap-midway.proof`, the last two, labelled from
@@ -326,7 +326,7 @@ mod statements {
     use vos_pvm_recursion::fold::FoldCircuit;
     use vos_pvm_recursion::masked::MaskRng;
     use vos_pvm_recursion::wrap::{self, WrapCircuit};
-    use vos_pvm_wrap_verifier::masked;
+    use vos_pvm_wrap_verifier::masked_wrap;
     use vos_statement::fixtures::{CASES, Case, Patch};
     use vos_statement::model::{Input, Policy, Space};
     use vos_statement::{
@@ -368,7 +368,7 @@ mod statements {
     /// nonce.
     fn statement() -> Statement {
         Statement {
-            format: masked::FORMAT,
+            format: masked_wrap::FORMAT,
             program: ProgramId([0; 8]),
             space: SPACE,
             public_args: [&venue().0[..], b"nonce 7"].concat(),
@@ -448,7 +448,7 @@ mod statements {
         let (proof, _) =
             wrap::prove_masked(&finalized(root, program, lenient), MaskRng::Seeded(SEED))
                 .expect("the wrap proves");
-        assert_eq!(proof.format_version, masked::FORMAT);
+        assert_eq!(proof.format_version, masked_wrap::FORMAT);
         wrap::proof_bytes(&proof).expect("the fixed layout holds it")
     }
 
@@ -515,7 +515,7 @@ mod statements {
             ..base
         };
         let production = {
-            let mut policy = Policy::new(NOW, &[masked::FORMAT]);
+            let mut policy = Policy::new(NOW, &[masked_wrap::FORMAT]);
             policy.spaces.push(Space {
                 id: SPACE,
                 clock: CLOCK,

@@ -416,7 +416,7 @@ pub fn admit(
 /// `program` is the id the venue pinned for the kernel whose handler acts
 /// on the statement, never what the caller supplies (the crate's docs).
 ///
-/// [`admit`]'s checks, then the proof (at most 140 KiB, the format's own
+/// [`admit`]'s checks, then the proof (at most 146 KiB, the format's own
 /// decode, nothing after it), verified against the pinned program id and
 /// the recomputed io-hash.
 pub fn judge(
@@ -436,7 +436,7 @@ mod tests {
     pub(crate) fn statement() -> Statement {
         let space = SpaceId([0xa1; 32]);
         Statement {
-            format: vos_pvm_wrap_verifier::masked::FORMAT,
+            format: vos_pvm_wrap_verifier::masked_wrap::FORMAT,
             program: ProgramId(core::array::from_fn(|i| 1_000 + i as u32)),
             space,
             public_args: vec![7, 7, 7],
@@ -473,7 +473,7 @@ mod tests {
         let statement = statement();
         let bytes = statement.encode();
         assert_eq!(bytes.len(), 4 + 32 + 32 + 1 + 3 + 2 + 100 + 1 + 2 * 73);
-        assert_eq!(&bytes[..4], &39u32.to_le_bytes());
+        assert_eq!(&bytes[..4], &49u32.to_le_bytes());
         assert_eq!(&bytes[4..8], &1_000u32.to_le_bytes());
         assert_eq!(&bytes[68..72], &[3 << 2, 7, 7, 7]);
         assert_eq!(&bytes[72..74], &[0x91, 0x01]);

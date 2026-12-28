@@ -3,7 +3,7 @@ name = "vos-kernel-tests"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The agent's kernels proved: each test chip's kernel re-run from its attest against the agent's reference model, read at a cut, proved, folded and wrapped under format 39, and its statement judged at the model venue."
+description = "The agent's kernels proved: each test chip's kernel re-run from its attest against the agent's reference model, read at a cut, proved, folded and wrapped under format 49, and its statement judged at the model venue."
 publish = false
 
 [package.metadata.vos]

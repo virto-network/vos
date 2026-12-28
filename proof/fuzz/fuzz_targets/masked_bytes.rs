@@ -7,7 +7,7 @@
 //!
 //! Properties: **no panic, no abort**, and
 //! - **one encoding:** bytes that decode re-encode to themselves
-//!   (`masked::encode`);
+//!   (`masked_wrap::encode`);
 //! - **nothing accepted but a golden wrap:** bytes that verify against a
 //!   golden's words are that golden's (`golden::Golden::assert_is_golden`).
 //!
@@ -27,27 +27,27 @@
 mod golden;
 
 use libfuzzer_sys::fuzz_target;
-use vos_pvm_wrap_verifier::masked;
+use vos_pvm_wrap_verifier::masked_wrap;
 
 fuzz_target!(|data: &[u8]| {
     let golden = golden::goldens()
         .iter()
-        .find(|golden| golden.format == masked::FORMAT)
-        .expect("a golden of format 39");
+        .find(|golden| golden.format == masked_wrap::FORMAT)
+        .expect("a golden of format 49");
     let mut bytes = golden.proof[..golden::MASKED_HEADER].to_vec();
     bytes.extend_from_slice(data);
     for bytes in [&bytes[..], data] {
-        let Ok(proof) = masked::decode(bytes) else {
+        let Ok(proof) = masked_wrap::decode(bytes) else {
             continue;
         };
         assert_eq!(
-            masked::encode(&proof).as_deref(),
+            masked_wrap::encode(&proof).as_deref(),
             Some(bytes),
             "one encoding"
         );
         for golden in golden::goldens()
             .iter()
-            .filter(|golden| golden.format == masked::FORMAT)
+            .filter(|golden| golden.format == masked_wrap::FORMAT)
         {
             if golden.verify(proof.clone()).is_ok() {
                 golden.assert_is_golden(&proof);

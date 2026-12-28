@@ -1,16 +1,20 @@
 //! A kernel's run planned before any proof: its segments as the cut class's
 //! budgets and the classes' page boundaries give them, the gas the run took,
-//! and the most segments that gas buys.
+//! and the most segments that gas buys. A run with a witness-input call no
+//! class holds is refused here.
 //!
 //! A window's page-boundary units (the boundary compressions, the merges and
 //! the listed pages' blocks) take rows its pages alone fix: their multiproof,
 //! built from the window without a trace. A class whose sizes do
 //! not hold them is passed over before any trace is generated, and a window
 //! no class holds is cut in half before any proving, so the plan counts what
-//! the page boundary does to a run. Its other units (the memory ledger, the
-//! precompiles') are known only from their traces: a window one of them
-//! overflows is cut again while proving ([`super::prove_kernel`]), each such
-//! cut paid by the gas of the steps that fill the unit.
+//! the page boundary does to a run. A witness-input call takes a row a byte
+//! of its unit in one step, which no cut divides: a call longer than every
+//! class's unit is refused by the plan. Else a window's other units (the
+//! memory ledger, the precompiles', the calls of several steps) are known only
+//! from their traces: a window one of them overflows is cut again while
+//! proving ([`super::prove_kernel`]), each such cut paid by the gas of the
+//! steps that fill the unit.
 
 use alloc::vec::Vec;
 
@@ -74,7 +78,8 @@ pub struct KernelPlan {
 /// refuses or without class `cut`, [`SegmentError::Segments`] as soon as
 /// its windows, or its windows and their halves, pass [`max_segments`] of
 /// its gas (the windows counted before any multiproof), and
-/// [`SegmentError::Shape`] on a step no class's page boundary holds.
+/// [`SegmentError::Shape`] on a step no class holds by its page boundary or
+/// its witness-input call's bytes.
 pub fn plan_kernel<S: TraceStep>(
     full: &Run<S>,
     shape: &KernelShape,
@@ -161,25 +166,42 @@ pub(crate) fn page_sizes(window: &mut Run) -> [(usize, u32); 3] {
     ]
 }
 
+/// The witness-input unit's log size `window`'s longest call takes, a row a
+/// byte, when a step of it makes one: the least the unit takes in any window
+/// that holds the step.
+fn call_size(window: &Run) -> Option<(usize, u32)> {
+    let longest = window
+        .steps
+        .iter()
+        .filter_map(|step| step.witness.as_ref())
+        .map(|write| write.bytes.len())
+        .max()?;
+    Some((
+        unit_idx::WITNESS_INPUT,
+        crate::trace::utils::ceil_log2_at_least_lanes(longest),
+    ))
+}
+
 /// The classes of `shape` that hold `window`, a window of `steps` steps:
-/// bit `c` when class `c` takes that many steps and its page-boundary
-/// units' sizes hold the window's. None: [`SegmentError::Shape`], its unit
-/// the one the last class fitting the steps overflows (the CPU when none
-/// does).
+/// bit `c` when class `c` takes that many steps, its witness-input unit's
+/// size holds each call of the window and its page-boundary units' sizes the
+/// window's pages. None: [`SegmentError::Shape`], its unit the one the last
+/// class fitting the steps overflows (the CPU when none does).
 pub(crate) fn holding(
     window: &mut Run,
     steps: usize,
     shape: &KernelShape,
 ) -> Result<u8, SegmentError> {
     let log_steps = steps.next_power_of_two().trailing_zeros();
-    let sizes = page_sizes(window);
+    let call = call_size(window);
+    let pages = page_sizes(window);
     let mut classes = 0u8;
     let mut overflow = unit_idx::CPU;
     for (index, class) in shape.classes.iter().enumerate() {
         if log_steps > u32::from(class.log_steps) {
             continue;
         }
-        let over = sizes.iter().find(|&&(unit, size)| {
+        let over = call.iter().chain(&pages).find(|&&(unit, size)| {
             let position = (shape.components & ((1 << unit) - 1)).count_ones() as usize;
             class
                 .log_sizes
@@ -235,6 +257,35 @@ mod tests {
             host_call_acknowledged: false,
             witness: None,
             exit: false,
+        }
+    }
+
+    /// The witness-input unit's size the plan computes for a window of one
+    /// call is its trace's, at the lanes' least and about a power of two.
+    #[test]
+    fn a_calls_size_is_its_trace() {
+        let (unit, trace_size) = (unit_idx::WITNESS_INPUT, |window: &Run| {
+            let mut counts = crate::counts::Counts::of(window);
+            crate::BASE_COMPONENTS[unit_idx::WITNESS_INPUT]
+                .trace(window, &mut counts)
+                .log_size()
+        });
+        for (bytes, size) in [(1, 4), (16, 4), (17, 5), (4096, 12), (4097, 13)] {
+            let call = PvmStep {
+                mem_write: None,
+                witness: Some(alloc::boxed::Box::new(crate::core::step::WitnessWrite {
+                    address: 16 << 12,
+                    bytes: alloc::vec![1; bytes],
+                })),
+                ..store(1, 0)
+            };
+            let window = Run::new(
+                alloc::vec![call],
+                alloc::vec![Opcode::Trap as u8],
+                alloc::vec![1],
+            );
+            assert_eq!(call_size(&window), Some((unit, size)), "{bytes} bytes");
+            assert_eq!(trace_size(&window), size, "{bytes} bytes");
         }
     }
 

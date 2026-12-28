@@ -526,12 +526,11 @@ pub mod precompile {
     /// content and never takes a short or zero read for the end of an input
     /// it acts on (`proof/SECURITY.md`, "Three boundaries").
     ///
-    /// **One call's pages are one segment's:** a node cuts a kernel's run
-    /// before a step, never inside one, so the pages a call writes, with
-    /// the other pages of its step, must fit its shape's largest class: 24
-    /// pages, or 17 for a kernel holding the Poseidon2 AIR unit
-    /// (`vos_pvm_compiler::shape::POSEIDON2_CLASSES`), about 64 KiB written
-    /// at once. A run with a call past it attests, but its proof is refused
+    /// **One call's bytes are one segment's:** a node cuts a kernel's run
+    /// before a step, never inside one, so the bytes a call writes must fit
+    /// the witness-input unit of a segment, 2^16 rows, a byte a row
+    /// (`vos_pvm_compiler::shape`): at most 64 KiB, over at most 17 pages.
+    /// A run with a call past it attests, but its proof is refused
     /// (`SegmentError::Shape`); a kernel reads a larger input in several
     /// calls.
     pub const WITNESS_INPUT: u64 = 0x401;

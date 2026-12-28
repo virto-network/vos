@@ -8,9 +8,9 @@ pub const LOG_SIZES: [u32; 3] = [14, 15, 11];
 /// The wrap circuit's preprocessed tree's root on the Blake2b-256 Merkle
 /// trees, as `format::MASKED_WRAP` commits it: its columns one level up
 /// (`n + 1`), under blowup 32.
-pub const PREPROCESSED_ROOT_39: [u8; 32] = [
-    235, 181, 144, 217, 124, 170, 219, 26, 45, 153, 22, 7, 5, 112, 52, 14, 196, 20, 210, 130, 185,
-    148, 36, 99, 250, 170, 77, 242, 141, 133, 217, 224,
+pub const PREPROCESSED_ROOT_49: [u8; 32] = [
+    148, 120, 117, 176, 165, 48, 188, 130, 182, 216, 136, 139, 50, 10, 62, 44, 90, 183, 147, 120,
+    252, 82, 100, 237, 143, 154, 191, 121, 176, 148, 153, 255,
 ];
 
 /// `format::MASKED_WRAP`'s trees' widths: preprocessed 57; main 381 (373
@@ -20,6 +20,7 @@ pub const TREE_WIDTHS: [usize; 4] = [57, 381, 48, 20];
 
 /// The longest wrap proof a decode reads, in bytes: a bound on a venue's
 /// decode and verify work, which a weight is charged by. The layout's
-/// longest, every witness at its bound, is 140,356 bytes; a
-/// `format::MASKED_WRAP` proof is about 100 KB.
-pub const MAX_PROOF_BYTES: usize = 140 << 10;
+/// longest, every witness at its bound, is 148,524 bytes, and this the least
+/// whole number of KiB that holds it; a `format::MASKED_WRAP` proof is about
+/// 109 KB.
+pub const MAX_PROOF_BYTES: usize = 146 << 10;

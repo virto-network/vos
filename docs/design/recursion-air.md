@@ -23,8 +23,8 @@ floor. Every leaf and fold proves at **the padded shape**, `p2` 2^16,
 `qm31` 2^17, `h8` 2^16 (`format::LEAF_FOLD_LOG_SIZES`, format 32; 33.2M
 cells). A leaf verifying the window kernel's segment proves in 1.5 s
 [measured]; a fold of two such nodes uses under half of every component, so
-the fold is its own fixed point; the masked final wrap (format 39) is
-2^14 / 2^15 / 2^11 rows, and `wrap.proof` is 105,028 bytes.
+the fold is its own fixed point; the masked final wrap (format 49) is
+2^14 / 2^15 / 2^11 rows, and `wrap.proof` is 108,780 bytes.
 
 ## 1. The components
 
@@ -260,7 +260,7 @@ spends 824, about 3.9k and 1.4–2.7M [measured].
 `vos-pvm-recursion`'s `leaf`: a segment verified, its boundary states
 digested and flagged, the node output stated. Its own work: 45 `p2` rows
 (entry and exit digests over 148 bytes, 19 permutations each; the output's
-7) and 691 `qm31` (flags 85, io-hash bytes and limbs 448, timestamp and pc
+7) and 692 `qm31` (flags 86, io-hash bytes and limbs 448, timestamp and pc
 bytes 156, outputs 2), plus 54 constant rows. On the window kernel's shape
 (format 41, 7,600 columns, mask `0x02f3fffb`): lifting height 2^20, 16
 sample points, 1,101 `h8` blocks and 784 single samples a query, 55,455 /
@@ -278,16 +278,19 @@ the queries times the segment's width; at 44 queries the kernel leaf's `p2`
 reached about 64.8k of 2^16 [model], and 40 with PoW 24 keep the security
 count (`proving.md` §4) with room to spare.
 
+The measured rows' times are at 8 threads on an AMD Ryzen Threadripper
+2990WX, 2026-12-28; the kernels' rows are finalized.
+
 | leaf for | inner columns | rows p2 / qm31 / h8 | padded | time, heap |
 |---|---|---|---|---|
-| COMPARE, unit-isolated [measured] | 68 | 7,732 / 10,279 / 240 | 2^13 / 2^14 / 2^8 | 0.21–0.24 s |
-| window kernel, class 1, finalized [measured] | 8,009 | 57,700 / 102,227 / 46,000 | 2^16 / 2^17 / 2^16 | 1.5 s, 942 MiB |
-| window kernel, class 0 [measured] | 8,009 | 56,698 / 102,145 / 45,960 | same | 1.5–2.1 s, 942 MiB |
-| `areas`, a predicate-like kernel, class 0 [measured] | 23 units | 56,698 / 101,510 / 46,040 | same | 1.4–1.5 s, 942 MiB |
+| COMPARE, unit-isolated [measured] | 68 | 7,732 / 10,282 / 240 | 2^13 / 2^14 / 2^8 | 0.29 s |
+| window kernel, class 1 [measured] | 7,600 | 55,500 / 100,231 / 44,040 | 2^16 / 2^17 / 2^16 | 2.0–2.1 s, 942 MiB |
+| window kernel, class 0 [measured] | 7,600 | 54,498 / 97,278 / 44,360 | same | 2.0–2.2 s, 942 MiB |
+| `areas`, a predicate-like kernel, class 0 [measured] | 22 units | 54,498 / 98,558 / 44,200 | same | 1.8 s, 942 MiB |
 | window kernel, segment FRI fold step 3 [model] | 8,009 | 53,036 / 109,569 / 46,080 | same | |
 
-- **Against the segment:** 0.14× its 230.4M cells [model], 0.22× its 6.8 s
-  (4.8 GiB) of proving [measured].
+- **Against the segment:** 0.14× its 230.4M cells [model], 0.23–0.25× its
+  8.3–8.9 s (4.4 GiB) of proving [measured, as the table's class 1].
 - **A leaf's size is the inner proof's width times its queries, not its
   length:** four times longer segments add 4% of `p2` rows, so larger
   segments make recursion cheaper per step.
@@ -316,7 +319,8 @@ each of two children:
 - **the program:** the id recomputed from its 44-word preimage, both
   children's ids equal to it, L read from it. A leaf's id is a witness, so
   this is what binds it;
-- `left.last + 1 = right.first`, `left.exit = right.entry`; the entry flag
+- `left.last + 1 = right.first`, `left.exit = right.entry`, `left.halt =
+  0`, a leaf's being one exactly when it ends at the halt; the entry flag
   from the left, halt flag and io-hash from the right; the output preimage
   hashed to addresses 3–4.
 
@@ -324,7 +328,7 @@ each of two children:
 `evaluate` (`p2` 1,935 rows, `qm31` 74, `h8` 92); its lifting height 2^19
 (`qm31` at 2^17 bounds the composition at 2^18), 17 FRI layers, 514 DEEP
 samples at 3 points: 16,065 / 21,397 / 2,024 rows a child. The fold's own
-work: 37 `p2`, 74 `qm31`. Finalized, **32,167 / 42,902 / 4,048**, 49.1% /
+work: 37 `p2`, 75 `qm31`. Finalized, **32,167 / 42,903 / 4,048**, 49.1% /
 32.7% / 6.2% of the padded shape, proved in 1.5 s at 942 MiB over leaves and
 over folds. The fixed point is reached at once; the leaf, not the fold,
 sets the shape, and a child could grow by about 3,200 columns before the
@@ -352,10 +356,10 @@ word a wire, then zero, one and `u`.
 | | value |
 |---|---|
 | rows p2 / qm31 / h8 | **16,083 / 21,492 / 2,024** → 2^14 / 2^15 / 2^11, `p2` 98.2% full [measured] |
-| parameters (format 39) | blowup 32, 16 queries, PoW 26, interaction PoW 8, fold step 3, last layer 2^6, Blake2b-256, affine DEEP batching: 106 / 65 bits, floor 104 / 63 (the weakest inner format's) |
+| parameters (format 49) | blowup 32, 17 queries, PoW 26, interaction PoW 8, fold step 3, last layer 2^6, Blake2b-256, affine DEEP batching: 111 / 68 bits, floor 104 / 63 (the weakest inner format's) |
 | masking | variant (c) (`proving.md` §5): main and interaction columns committed as `f + v_H·r`, 8 salt columns a tree, claimed sums blinded on a relation of their own, an 8-column FRI mask `R` |
-| size, gas | `wrap.proof` is 105,028 bytes; the `valid` fixture's verify 61.0M gas on the JAM-only host, a statement judged 62.7M (`proof/counts.txt`) |
-| memory | a 3.6 GiB heap (format 39 at 24 queries) [measured] |
+| size, gas | `wrap.proof` is 108,780 bytes; a one-segment run's wrap verified in 63.1M gas on the JAM-only host, a statement judged in 64.6M (`proof/counts.txt`) |
+| memory | a 3.6 GiB heap (the wrap at 24 queries) [measured] |
 
 **Why only the wrap is masked:** leaves and folds never leave the prover, so
 their shape and every program id are untouched by masking.
@@ -368,8 +372,8 @@ holds `vos-pvm-recursion-air` (shared with the prover, no prover
 dependency), the wrap's constants (`LOG_SIZES`, the preprocessed root, tree
 widths 57 / 381 / 48 / 20, FRI rounds [3, 3, 3, 2]), Stwo's core verifier
 at the pin and Blake2b-256 in software. `verify(proof, words)` dispatches on
-the statement's format, never the proof's bytes; decodes format 39's fixed
-layout (at most 140 KiB); checks the configuration, log sizes, **the
+the statement's format, never the proof's bytes; decodes format 49's fixed
+layout (at most 146 KiB); checks the configuration, log sizes, **the
 proof's shape before any Stwo call** (`check_shape`, `samples_fit`: Stwo
 panics on a shape other than the AIR's), the preprocessed root, header and
 interaction PoW, then the logup sums with the 24 words' and `u`'s terms;
@@ -418,7 +422,7 @@ completeness fix for that case.
 | R4 | the in-AIR verifier departs from the native one | differential tests on recorded transcripts; tamper tests |
 | R9 | fold step 3 or the Blake2b channel is unsound | the fork's review; tamper tests |
 | R12 | **signed multiplicities**: a yield by a first consumer | §1.1's argument; `check_wiring` on every circuit; the forgery gates (`recursion/tests/gates`): a prover that skips the static checks has its proof refused, by name, for a use carrying another value, a public use added or dropped, a yield consumed once more, a second yield (refused as another circuit, since only checked wirings are committed); likewise `p2`'s modes and chaining, `assert_one_of`, unread lanes, the leaf's boundary bytes |
-| R13 | masking costs the wrap more than variant (c)'s factor | within `proving.md` A.7's bounds (the wrap's heap ≤ 4,608 MiB, its JAM verify ≤ 125M gas): a 3.6 GiB heap, 61.0M gas |
+| R13 | masking costs the wrap more than variant (c)'s factor | within `proving.md` A.7's bounds (the wrap's heap ≤ 4,608 MiB, its JAM verify ≤ 125M gas): a 3.6 GiB heap [measured at 24 queries], 63.1M gas |
 
 ## Appendix: the verifier cost model
 

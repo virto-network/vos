@@ -34,7 +34,7 @@ serde = { workspace = true }
 serde_json = "1"
 # The venue rules' suite, run over the mock.
 vos-anchor = { workspace = true, features = ["suite"] }
-# The golden fixtures the vectors submit, and their format-39 proofs'
+# The golden fixtures the vectors submit, and their format-49 proofs'
 # fields, which the mutation lists tamper.
 vos-statement = { workspace = true, features = ["fixtures"] }
 vos-pvm-wrap-verifier = { workspace = true }

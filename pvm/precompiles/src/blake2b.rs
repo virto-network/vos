@@ -2,8 +2,11 @@
 //!
 //! `blake2b_compress`: one compression per call.  On riscv64 it calls the
 //! precompile and falls back to the bundled software reference when the
-//! host answers `WHAT`; off-target it runs the reference (which matches
-//! `vos_pvm_prover::units::blake2b::compress` byte-for-byte).
+//! host answers `WHAT`; off-target it runs the reference.
+//!
+//! `blake2b_f`: the software compression itself, the one copy: the
+//! runtime serves the precompile by it, and the prover's units compute
+//! their calls by it.
 //!
 //! `blake2b_hash::<N>(domain, parts)`: streaming hash producing an
 //! N-byte digest (1..=64).  Matches the `blake2` crate's
@@ -67,7 +70,7 @@ pub fn blake2b_compress_words(h: &mut [u64; 8], m: &[u64; 16], t: u128, f: bool)
     {
         return;
     }
-    *h = compress_inner(h, m, t, f);
+    *h = blake2b_f(h, m, t, f);
 }
 
 fn compress_software(h: &mut [u8; 64], m: &[u8; 128], t: u128, f: bool) {
@@ -79,37 +82,46 @@ fn compress_software(h: &mut [u8; 64], m: &[u8; 128], t: u128, f: bool) {
     for i in 0..16 {
         m_words[i] = u64::from_le_bytes(m[i * 8..i * 8 + 8].try_into().unwrap());
     }
-    let result = compress_inner(&h_words, &m_words, t, f);
+    let result = blake2b_f(&h_words, &m_words, t, f);
     for i in 0..8 {
         h[i * 8..i * 8 + 8].copy_from_slice(&result[i].to_le_bytes());
     }
 }
 
-fn compress_inner(h: &[u64; 8], m: &[u64; 16], t: u128, f: bool) -> [u64; 8] {
-    const SIGMA: [[usize; 16]; 12] = [
-        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-        [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
-        [11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4],
-        [7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
-        [9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13],
-        [2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
-        [12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11],
-        [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
-        [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
-        [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
-        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-        [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
-    ];
-    fn g(v: &mut [u64; 16], a: usize, b: usize, c: usize, d: usize, mx: u64, my: u64) {
-        v[a] = v[a].wrapping_add(v[b]).wrapping_add(mx);
-        v[d] = (v[d] ^ v[a]).rotate_right(32);
-        v[c] = v[c].wrapping_add(v[d]);
-        v[b] = (v[b] ^ v[c]).rotate_right(24);
-        v[a] = v[a].wrapping_add(v[b]).wrapping_add(my);
-        v[d] = (v[d] ^ v[a]).rotate_right(16);
-        v[c] = v[c].wrapping_add(v[d]);
-        v[b] = (v[b] ^ v[c]).rotate_right(63);
-    }
+/// BLAKE2b's message schedule: the word each round's mixing takes, the
+/// twelve rounds' of the ten permutations.
+pub const BLAKE2B_SIGMA: [[usize; 16]; 12] = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+    [11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4],
+    [7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
+    [9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13],
+    [2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
+    [12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11],
+    [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+    [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
+    [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+];
+
+/// The mixing function G (RFC 7693, section 3.1) on `v`'s words `a`, `b`,
+/// `c` and `d`, with the message words `mx` and `my`.
+pub fn blake2b_g(v: &mut [u64; 16], a: usize, b: usize, c: usize, d: usize, mx: u64, my: u64) {
+    v[a] = v[a].wrapping_add(v[b]).wrapping_add(mx);
+    v[d] = (v[d] ^ v[a]).rotate_right(32);
+    v[c] = v[c].wrapping_add(v[d]);
+    v[b] = (v[b] ^ v[c]).rotate_right(24);
+    v[a] = v[a].wrapping_add(v[b]).wrapping_add(my);
+    v[d] = (v[d] ^ v[a]).rotate_right(16);
+    v[c] = v[c].wrapping_add(v[d]);
+    v[b] = (v[b] ^ v[c]).rotate_right(63);
+}
+
+/// The compression function F (RFC 7693, section 3.2), in software: the
+/// state after `h` and the block `m`, the byte counter `t` and the
+/// finalize flag `f`.
+pub fn blake2b_f(h: &[u64; 8], m: &[u64; 16], t: u128, f: bool) -> [u64; 8] {
     let mut v = [0u64; 16];
     v[..8].copy_from_slice(h);
     v[8..].copy_from_slice(&BLAKE2B_IV);
@@ -119,15 +131,15 @@ fn compress_inner(h: &[u64; 8], m: &[u64; 16], t: u128, f: bool) -> [u64; 8] {
         v[14] = !v[14];
     }
     for round in 0..12 {
-        let s = &SIGMA[round];
-        g(&mut v, 0, 4, 8, 12, m[s[0]], m[s[1]]);
-        g(&mut v, 1, 5, 9, 13, m[s[2]], m[s[3]]);
-        g(&mut v, 2, 6, 10, 14, m[s[4]], m[s[5]]);
-        g(&mut v, 3, 7, 11, 15, m[s[6]], m[s[7]]);
-        g(&mut v, 0, 5, 10, 15, m[s[8]], m[s[9]]);
-        g(&mut v, 1, 6, 11, 12, m[s[10]], m[s[11]]);
-        g(&mut v, 2, 7, 8, 13, m[s[12]], m[s[13]]);
-        g(&mut v, 3, 4, 9, 14, m[s[14]], m[s[15]]);
+        let s = &BLAKE2B_SIGMA[round];
+        blake2b_g(&mut v, 0, 4, 8, 12, m[s[0]], m[s[1]]);
+        blake2b_g(&mut v, 1, 5, 9, 13, m[s[2]], m[s[3]]);
+        blake2b_g(&mut v, 2, 6, 10, 14, m[s[4]], m[s[5]]);
+        blake2b_g(&mut v, 3, 7, 11, 15, m[s[6]], m[s[7]]);
+        blake2b_g(&mut v, 0, 5, 10, 15, m[s[8]], m[s[9]]);
+        blake2b_g(&mut v, 1, 6, 11, 12, m[s[10]], m[s[11]]);
+        blake2b_g(&mut v, 2, 7, 8, 13, m[s[12]], m[s[13]]);
+        blake2b_g(&mut v, 3, 4, 9, 14, m[s[14]], m[s[15]]);
     }
     let mut result = [0u64; 8];
     for i in 0..8 {
@@ -288,6 +300,28 @@ pub fn blake2b_256(data: &[u8]) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RFC 7693's appendix A: `abc`'s one block under BLAKE2b-512.
+    #[test]
+    fn the_compression_is_the_rfcs() {
+        let mut h = BLAKE2B_IV;
+        h[0] ^= 0x0101_0040;
+        let mut m = [0u64; 16];
+        m[0] = 0x0000_0000_0063_6261;
+        assert_eq!(
+            blake2b_f(&h, &m, 3, true),
+            [
+                0x0D4D_1C98_3FA5_80BA,
+                0xE9F6_129F_B697_276A,
+                0xB7C4_5A68_142F_214C,
+                0xD1A2_FFDB_6FBB_124B,
+                0x2D79_AB2A_39C5_877D,
+                0x95CC_3345_DED5_52C2,
+                0x5A92_F1DB_A88A_D318,
+                0x2399_00D4_ED86_23B9,
+            ]
+        );
+    }
 
     #[test]
     fn blake2b_256_of_a_buffer_matches_blake2_crate() {

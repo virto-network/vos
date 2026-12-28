@@ -239,13 +239,13 @@ pub const LEAF_FOLD: Format = Format {
     status: Status::Internal,
 };
 
-/// Format 39's masking: 8 salt columns a tree (248 bits); an `R` of 8
+/// Format 49's masking: 8 salt columns a tree (248 bits); an `R` of 8
 /// columns, whose 8 independent DEEP coefficients span QM31 over M31 but
 /// with probability about `p^-5`, so R3 holds without a check; and `h` at
 /// most 256, at most a quarter of the smallest component's `2^11` rows.
 /// Each component takes twice the rows a column of it reveals, rounded up
 /// to a power of two (the wrap verifier's `mask_rows`): `h = 128` for the
-/// wrap's, as `2(4|O| + q(|O| + 1)) = 112` for `q = 16` queries and
+/// wrap's, as `2(4|O| + q(|O| + 1)) = 118` for `q = 17` queries and
 /// `|O| = 2` offsets.
 pub const MASKED_WRAP_MASKING: Masking = Masking {
     salt_columns: 8,
@@ -253,7 +253,7 @@ pub const MASKED_WRAP_MASKING: Masking = Masking {
     log_mask_rows: 8,
 };
 
-/// Format 39's floor: no weaker than the weakest inner format on either
+/// Format 49's floor: no weaker than the weakest inner format on either
 /// count (segments, 41: 104 conjectured, 62.81 proven), since forging a
 /// fold's input forges the final proof: a statement is no stronger than
 /// its weakest inner format, whatever the wrap's count.
@@ -265,12 +265,12 @@ const WRAP_FLOOR: SecurityFloor = SecurityFloor {
 /// The final wrap, masked: the recursion AIR under masking variant (c), on
 /// the Blake2b-256 channel, its bytes a fixed layout. The one final format.
 pub const MASKED_WRAP: Format = Format {
-    number: 39,
+    number: 49,
     kind: ProofKind::Wrap,
     channel: ChannelKind::Blake2b256,
     params: FormatParams {
         log_blowup: 5,
-        n_queries: 16,
+        n_queries: 17,
         pow_bits: 26,
         fold_step: 3,
         log_last_layer: 6,
@@ -308,11 +308,11 @@ pub const DEVICE_PROOF: Format = Format {
 };
 
 /// Every registered format, by number.
-pub const REGISTRY: [Format; 4] = [LEAF_FOLD, MASKED_WRAP, SEGMENT, DEVICE_PROOF];
+pub const REGISTRY: [Format; 4] = [LEAF_FOLD, SEGMENT, DEVICE_PROOF, MASKED_WRAP];
 
 /// The numbers earlier formats took, retired: never registered again, and
 /// refused as [`Refused::Retired`].
-pub const RETIRED: [u32; 3] = [28, 44, 46];
+pub const RETIRED: [u32; 4] = [28, 39, 44, 46];
 
 /// Why a format number is refused where a proof names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -433,7 +433,7 @@ pub fn mix_statement_header(
 mod tests {
     use super::*;
 
-    /// The header's words for format 39 at the wrap's log sizes, as every
+    /// The header's words for format 49 at the wrap's log sizes, as every
     /// transcript of it starts: a change here moves every proof's
     /// challenges.
     #[test]
@@ -445,9 +445,9 @@ mod tests {
             [
                 u64::from_le_bytes(*b"VOS/PVM/"),
                 u64::from_le_bytes(*b"STARK/FS"),
-                39,
+                49,
                 26,
-                16,
+                17,
                 5,
                 6,
                 3,
@@ -461,17 +461,17 @@ mod tests {
             lifting_log_size: Some(20),
             ..MASKED_WRAP.pcs_config()
         };
-        assert_eq!(statement_header_words(39, &lifted, &[])[8..], [1, 20]);
+        assert_eq!(statement_header_words(49, &lifted, &[])[8..], [1, 20]);
     }
 
-    /// Every number names one entry; only 39, 41 and 47 are admitted, a
+    /// Every number names one entry; only 41, 47 and 49 are admitted, a
     /// segment verifier takes 41 alone; a retired number is refused as
     /// retired, every other as unregistered.
     #[test]
     fn the_registry_refuses_by_cause() {
         assert!(REGISTRY.windows(2).all(|w| w[0].number < w[1].number));
         assert_eq!(admitted(32), Err(Refused::Internal));
-        assert_eq!(admitted_segment(39), Err(Refused::NotSegment));
+        assert_eq!(admitted_segment(49), Err(Refused::NotSegment));
         assert_eq!(admitted_segment(47), Err(Refused::NotSegment));
         assert_eq!(admitted_segment(41), Ok(&SEGMENT));
         for number in RETIRED {

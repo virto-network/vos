@@ -1,10 +1,10 @@
-//! Fuzz target: arbitrary bytes as a wrap proof of format 39, against its
+//! Fuzz target: arbitrary bytes as a wrap proof of format 49, against its
 //! golden wrap's public words, dispatched by the format as a venue
 //! dispatches (`vos_pvm_wrap_verifier::verify`).
 //!
 //! Property: **no panic, no abort**, and **nothing accepted but a golden
 //! wrap:** bytes that verify decode to it, their re-encoding its bytes
-//! (`golden::Golden::assert_is_golden`; under 39's fixed layout, the bytes
+//! (`golden::Golden::assert_is_golden`; under 49's fixed layout, the bytes
 //! themselves). Seed the corpus with the golden wrap so the fuzzer starts
 //! from proofs that decode:
 //!

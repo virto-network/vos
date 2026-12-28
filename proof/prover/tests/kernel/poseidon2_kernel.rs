@@ -1,6 +1,6 @@
 //! A node kernel making the Poseidon2 call (`0x402`) beside BLAKE2b's, as
-//! format 41 admits it: its shape holds the Poseidon2 unit and takes the
-//! unit's classes (`vos_pvm_compiler::shape::POSEIDON2_CLASSES`), its run
+//! format 41 admits it: its shape holds the Poseidon2 unit, in every
+//! class (`vos_pvm_compiler::shape::CLASSES`), its run
 //! proves through segments with the page boundary, each segment's calls its
 //! own and the outputs of earlier ones in its entering memory, its chain
 //! verifies against its program and states its io-hash, and its segments
@@ -27,7 +27,7 @@ use vos_pvm_prover::{Proof, prove_kernel};
 const CALLS: i32 = 1_500;
 
 /// The bytes of [`blob_reading`]'s second witness read: sixteen pages, so
-/// the segment holding it needs the unit's 17-page class.
+/// the segment holding it needs the 17-page class.
 const ARGUMENT: i32 = 16 * 4096;
 
 /// The kernel: 64 witness bytes onto its stack, then [`CALLS`] Poseidon2
@@ -116,7 +116,7 @@ fn record(blob: &[u8]) -> Kernel {
 }
 
 /// The kernel's shape holds the Poseidon2 unit beside BLAKE2b's, at the
-/// unit's classes, and every class's leaf fits the padded shape; its run
+/// policy's classes, and every class's leaf fits the padded shape; its run
 /// proves in several segments of class 0, each verified against its
 /// program and in its leaf, and the chain states its io-hash.
 #[test]
@@ -131,7 +131,7 @@ fn a_node_kernels_poseidon2_calls_prove_through_segments() {
         .iter()
         .map(|class| (class.log_steps, class.pages))
         .collect();
-    assert_eq!(classes, vos_pvm_compiler::shape::POSEIDON2_CLASSES);
+    assert_eq!(classes, vos_pvm_compiler::shape::CLASSES);
     for class in &shape.classes {
         let rows = vos_pvm_compiler::leaf::leaf_rows(shape.units, &class.log_sizes);
         assert!(
@@ -224,7 +224,7 @@ fn a_node_kernels_run_proves_to_its_final_proof() {
         program: program.id(),
         io_hash: trace.io_hash,
     };
-    let format = vos_pvm_wrap_verifier::masked::FORMAT;
+    let format = vos_pvm_wrap_verifier::masked_wrap::FORMAT;
     let verified = vos_pvm_wrap_verifier::verify(format, &[format], &bytes, &statement.words())
         .expect("the final proof verifies");
     assert_eq!(verified, statement);
@@ -358,10 +358,10 @@ fn a_node_kernels_seventeen_page_class_proves_in_its_leaf() {
     verify_kernel_chain(proofs, &program, &entry).expect("the chain verifies");
 }
 
-/// A step past the unit's largest class has no proof, and says so: the
-/// kernel reading twenty pages of argument in one witness call, a step
-/// whose pages no class holds (17 at most with the unit), is refused with
-/// the unit whose size passes its pin, not cut or proved wrong.
+/// A step past the largest class has no proof, and says so: the
+/// kernel reading 80 KiB of argument in one witness call, more bytes than
+/// any class's witness-input unit has rows, is refused with that unit, not
+/// cut or proved wrong.
 #[test]
 fn a_witness_read_past_the_largest_class_is_refused_as_a_shape() {
     const PAST: i32 = 20 * 4096;
@@ -380,7 +380,12 @@ fn a_witness_read_past_the_largest_class_is_refused_as_a_shape() {
     input.extend((0..PAST).map(|i| i as u8));
     let full = run_on(&blob, &input);
     match prove_kernel(&full, &program.shape, 0, &SEGMENT) {
-        Err(error @ vos_pvm_prover::SegmentError::Shape { overflow: true, .. }) => {
+        Err(
+            error @ vos_pvm_prover::SegmentError::Shape {
+                unit: vos_pvm_prover::unit_idx::WITNESS_INPUT,
+                overflow: true,
+            },
+        ) => {
             eprintln!("refused: {error}");
         }
         Err(error) => panic!("refused otherwise: {error}"),

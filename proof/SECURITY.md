@@ -9,7 +9,7 @@ statement, §4 the security levels, §6 the verifiers) and
 Two paths verify in production, and one is a reference:
 
 - **A statement,** a kernel's whole run: its segments (41) verified in
-  leaves, folded (32), the root wrapped (39), the wrap verified by
+  leaves, folded (32), the root wrapped (49), the wrap verified by
   `vos-pvm-wrap-verifier` and judged by `vos-statement`. This is what a venue
   (a chain's pallet, the JAM statements service) accepts.
 - **A device proof** (47), a device kernel's run, verified natively at a
@@ -25,8 +25,8 @@ Two paths verify in production, and one is a reference:
 | verifier | what an accepted proof binds | what its caller supplies or rests on |
 |---|---|---|
 | 41, a segment (`verify_standalone`) | a window of a run of the program its preprocessed root commits (code, layout, permissions, at the class's shape): the format's exact parameters, the shape, the boundary registers, pc, timestamps (both in `[1, 2^28)`) and memory roots, bound to the trace | the root, derived from the intended program and layout (§ Trust boundary: a segment proof); a window may start and stop inside a run, so whether its boundary states are the ones meant is the caller's |
-| 32, a leaf and a fold (in circuit) | a leaf: its segment's native checks, the entry constants under the entry flag and the halt pc under the halt flag; a fold: both children verified, both carrying the program id it recomputes and a circuit of that program's or the fold's, the left exit's state digest equal to the right entry's (continuity, which orders the run) | no caller outside the recursion; the two inductions (§ The leaf's binding): that boundary limbs are bytes and timestamps stay in the ledgers' range rests on the fold chain from the installed entry and on the state digest's collision resistance |
-| 39, the wrap (`vos-pvm-wrap-verifier`, judged by `vos-statement`) | a run from the program's entry to a halt (position 0, the entry and halt flags), the fold circuit pinned, the program id and the io-hash public | the program id the venue pinned, never the statement's; the venue's accepted formats, its anchored roots and its refusal of a repeated statement id (§ Trust boundary: a statement) |
+| 32, a leaf and a fold (in circuit) | a leaf: its segment's native checks, the entry constants under the entry flag, and the halt flag one exactly when the segment ends at the halt pc; a fold: both children verified, both carrying the program id it recomputes and a circuit of that program's or the fold's, the left exit's state digest equal to the right entry's (continuity, which orders the run), the left stating no halt | no caller outside the recursion; the two inductions (§ The leaf's binding): that boundary limbs are bytes and timestamps stay in the ledgers' range rests on the fold chain from the installed entry and on the state digest's collision resistance |
+| 49, the wrap (`vos-pvm-wrap-verifier`, judged by `vos-statement`) | a run from the program's entry to a halt (position 0, the entry and halt flags), the fold circuit pinned, the program id and the io-hash public | the program id the venue pinned, never the statement's; the venue's accepted formats, its anchored roots and its refusal of a repeated statement id (§ Trust boundary: a statement) |
 | 47, a device proof (`Verifier::verify`) | a run of the installed program's code from its entry to its halt, with io-hash `io` | the `Verifier` the node computed from the kernel at install (its program, masked format and id), and `io`, computed by ingress from the claim, never the proof's (§ Trust boundary: a device proof) |
 
 What none of them binds: a run's gas or its step count, the witness
@@ -41,7 +41,7 @@ Each number names one AIR, one channel and one set of parameters
 |---|---|---|---|
 | 41 | segments, the shared unit set (the Poseidon2 call among a node kernel's) | Poseidon2-M31 | admitted |
 | 32 | leaves and folds | Poseidon2-M31 | internal (`Status::Internal`): proved and verified inside the recursion, refused by every outside verifier |
-| 39 | the final wrap, masked (variant (c)), `h = 128` a component (the format's cap 256; § Masking) | Blake2b-256 | admitted: what venues accept |
+| 49 | the final wrap, masked (variant (c)), `h = 128` a component (the format's cap 256; § Masking) | Blake2b-256 | admitted: what venues accept |
 | 47 | device proofs, masked (variant (c)), `h = 256`, the per-program CPU and the word ledger | Blake2s-M31 | admitted: proven calls at a space's ingress, a device kernel's run each |
 
 Each format's figures, from the security tool (`prover/src/security.rs`) at the
@@ -54,15 +54,15 @@ differs from this copy; every figure is rounded down:
 | format | each figure bounds | log blowup, queries, PoW, fold step, last layer, interaction PoW, DEEP batching | reference shape | conjectured | proven, least term (counted) | proven, summed terms: at their best m; at the least term's m | floors | status |
 |---|---|---|---|---|---|---|---|---|
 | 32 | one leaf or fold proof | 2, 44, 20, 1, 0, 8, powers | `LEAF_FOLD_REFERENCE` | 108 | 63.36 (m = 50) | 62.91 (m = 35); 62.41 | 100 / 60 | internal |
-| 39 | one wrap | 5, 16, 26, 3, 6, 8, affine | `MASKED_WRAP_REFERENCE` | 106 | 65.79 (m = 57) | 65.52 (m = 29); 64.25 | 104 / 63 | admitted |
 | 41 | one segment proof | 2, 40, 24, 1, 0, 8, powers | `SEGMENT_REFERENCE` | 104 | 62.81 (m = 24) | 62.22 (m = 19); 61.93 | 100 / 60 | admitted |
 | 47 | one device proof | 2, 47, 16, 1, 0, 8, affine | `DEVICE_REFERENCE` | 110 | 62.81 (m = 187) | 62.56 (m = 92); 61.24 | 100 / 60 | admitted |
+| 49 | one wrap | 5, 17, 26, 3, 6, 8, affine | `MASKED_WRAP_REFERENCE` | 111 | 68.20 (m = 41) | 67.84 (m = 22); 66.62 | 104 / 63 | admitted |
 <!-- end of the format table -->
 
 - **Two models.** **Conjectured** bits are PoW plus queries times log
   blowup (the ethSTARK conjecture, refuted as stated in 2025; the
   queries past what each format's conjectured floor needs are 5.3% for
-  41, 10.0% for 32, 11.9% for 47 and 2.6% for 39, the room its salvaged
+  41, 10.0% for 32, 11.9% for 47 and 9.0% for 49, the room its salvaged
   form has). **Proven** bits are
   the Johnson-bound count (BCHKS25's proximity gaps) with the query, DEEP
   batching, FRI fold, ALI, DEEP and logup terms, each the `-log2` of a
@@ -93,15 +93,15 @@ differs from this copy; every figure is rounded down:
   where the ALI and DEEP terms take `L`. The relation challenges are
   drawn after the main tree, so a count in the list-decoding regime
   would take `L` there too: the term is then 86.59 for 41, 101.78 for 32,
-  87.18 for 47 and 100.76 for 39, each far over its format's least term,
+  87.18 for 47 and 101.24 for 49, each far over its format's least term,
   so no counted figure rests on it.
 - **What a verifier checks of the format.** It rejects a number the
   registry does not admit (`format::lookup`) and a proof on another
   channel than its format's; the proof's configuration must equal the
   format's. The segment's and the recursion's verifiers count again at
   the proof's own shape and refuse it below either floor. The masked
-  formats (39, 47) count nothing at verify time: their shapes are pinned
-  at or under the reference shape (39's fixed layout; a device program's
+  formats (49, 47) count nothing at verify time: their shapes are pinned
+  at or under the reference shape (49's fixed layout; a device program's
   log sizes at most `DEVICE_MAX_LOG_SIZE`, which install refuses past),
   and every term of the count is monotone in the shape, so the
   reference's count bounds every proof's (the device format's gates count
@@ -124,7 +124,7 @@ differs from this copy; every figure is rounded down:
 and a leaf for each segment, a fold for each pair, and the wrap, and
 forging any one of them forges the statement: a statement is no stronger
 than its weakest proof, 41's 62.81 least term (104 conjectured), not the
-wrap's 65.79. That is a ceiling, not a bound. A bound needs a composition
+wrap's 68.20. That is a ceiling, not a bound. A bound needs a composition
 argument, which no one has made: how the per-proof errors add over a
 statement's proofs and over the recursion's depth (a fold's soundness is
 about the child proofs it verifies, not about the run), and what counting
@@ -152,7 +152,7 @@ forgery. The circuits therefore constrain
 `Im(z.y)` invertible for every DEEP plan point (one inverse a point,
 `recursion/src/verifier/deep.rs`'s `prepare`), in the leaf (verifying
 format 41) and in the fold's and the wrap's child verifier (format 32).
-Device proofs (47) and the wrap's native verification (39) run Stwo's own
+Device proofs (47) and the wrap's native verification (49) run Stwo's own
 quotient, which refuses the point.
 
 ## The segment AIR
@@ -236,8 +236,8 @@ and the boundary binding's metadata half have tamper gates).
 - **Honest runs that cannot be proved:** an invalid dynamic jump; a run
   past 2^27 − 1 steps; a BLAKE2b pointer within 256 bytes of 2^32; a run
   whose gas does not buy its segments (`SegmentError::Segments`), as one
-  that walks pages; a step touching more pages than the largest class
-  holds (`SegmentError::Shape`). Each refuses an honest run's proof, never
+  that walks pages; a witness-input call of more than 64 KiB, the unit's
+  rows (`SegmentError::Shape`). Each refuses an honest run's proof, never
   admits a false one. The 2^27 limit
   bounds a run's length, not only the gap between two accesses: every
   ledger chain of a segment starts at a `ts = 0` write and the ordering
@@ -318,10 +318,10 @@ from its run.
 ## Trust boundary: a statement
 
 - **The wrap's verifier pins its own circuit.** `vos-pvm-wrap-verifier`
-  holds the wrap's preprocessed root, its log sizes and format 39's
+  holds the wrap's preprocessed root, its log sizes and format 49's
   configuration as constants (the DEEP batching from the format, never
-  from the proof). It refuses bytes over 140 KiB (the layout's longest
-  proof, 140,356 bytes), a non-canonical or trailing encoding, and a proof
+  from the proof). It refuses bytes over 146 KiB (the layout's longest
+  proof, 148,524 bytes), a non-canonical or trailing encoding, and a proof
   whose shape (trees, samples, decommitments, queried values, every
   column's samples against its component's mask) is not the wrap's, all
   before any Stwo call. It mixes the 24 public words (the program id, the
@@ -333,9 +333,10 @@ from its run.
   program's classes to a halt, with that io-hash at the halt. Leaves
   re-do the native verifier's checks in circuit, the degenerate DEEP
   point's refusal among them (§ Formats and their bit counts); every fold
-  checks state continuity and that both children carry the program id it
-  recomputes and the fold circuit's hash; the wrap pins that hash and
-  refuses a root without the entry and the halt. The segments' order is
+  checks state continuity, that its left child does not end at the halt
+  (a leaf's halt flag is one exactly when it does), and that both children
+  carry the program id it recomputes and the fold circuit's hash; the wrap pins that hash and refuses a root without the entry and
+  the halt. The segments' order is
   continuity's: a fold also checks its children's positions adjacent and
   the wrap a root at position 0, but a leaf's positions are its witness,
   so neither binds anything; the entry flag, whose constants the leaf
@@ -511,8 +512,8 @@ The code that decides what a production verifier accepts:
 
 | path | entry | what pins it |
 |---|---|---|
-| 39, the masked wrap, at a venue (natively, in wasm32, or as a PVM guest) | `vos-statement`'s `admit`, then `Admitted::verify` → `vos-pvm-wrap-verifier`'s `verify` → `masked.rs`'s `verify` → `masking.rs`'s `verify_masked` | `PREPROCESSED_ROOT_39` (`wrap-verifier/src/constants.rs`, the wrap circuit), `MASKED_WRAP` (the masked format) and the program id the venue pinned |
-| 32, leaves and folds, in circuit only (natively in tests and the prover's own check) | none outside the circuits | the fold circuit's hash, computed natively as the wrap circuit is built (`FoldCircuit::word`) and held in it as a constant, so `PREPROCESSED_ROOT_39` pins it; `H_FOLD` (`recursion/src/constants.rs`) is its copy, held to it by the recursion's `constants` test |
+| 49, the masked wrap, at a venue (natively, in wasm32, or as a PVM guest) | `vos-statement`'s `admit`, then `Admitted::verify` → `vos-pvm-wrap-verifier`'s `verify` → `masked_wrap.rs`'s `verify` → `masking.rs`'s `verify_masked` | `PREPROCESSED_ROOT_49` (`wrap-verifier/src/constants.rs`, the wrap circuit), `MASKED_WRAP` (the masked format) and the program id the venue pinned |
+| 32, leaves and folds, in circuit only (natively in tests and the prover's own check) | none outside the circuits | the fold circuit's hash, computed natively as the wrap circuit is built (`FoldCircuit::word`) and held in it as a constant, so `PREPROCESSED_ROOT_49` pins it; `H_FOLD` (`recursion/src/constants.rs`) is its copy, held to it by the recursion's `constants` test |
 | 41, a node's segment, in a leaf (the native `standalone` is the reference) | `verify_standalone`, `verify_kernel_segment`, `verify_kernel_chain` | the program id (`prover/src/program_id.rs`): each class's shape, preprocessed root and entry state |
 | 47, a device proof, at a node's ingress | `Verifier::verify` → `verify_device_in` → `verify_masked` | `DeviceProgramId::of` |
 
@@ -564,7 +565,7 @@ the circuit's root, the public terms' logup sum and the check of the sums
 the public values fix (the device's io-hash binding) as plain fields,
 never optional: every caller of `verify_masked` checks all three.
 
-**The JAM statements service** splits the 39 path in two. Refine reads no
+**The JAM statements service** splits the 49 path in two. Refine reads no
 state: it bounds and decodes a statement, then `admit`s it under a venue
 that answers every root anchored and no statement seen, checking the
 format, the program against the deployment's pins, the space rule, the
@@ -619,20 +620,20 @@ panic-free on every input by construction:
   `copy_from_slice`, which no lint covers either, appear at lengths equal
   by construction.
 - **Stwo's code at the pin:** every index, `unwrap`, `expect`, `zip_eq`,
-  `assert` and unchecked arithmetic reachable from format 39's
+  `assert` and unchecked arithmetic reachable from format 49's
   `masking::verify_masked` (its `replay`, then `verify_values`) is in the
   table below with what guards it. Two had no guard upstream and are the
-  fork's fix (DIVERGENCE-013). The table is format 39's; format 47 runs
+  fork's fix (DIVERGENCE-013). The table is format 49's; format 47 runs
   the same masked verifier and Stwo path (natively at ingress, where a
   panic is `Refusal::Panic`), so its shape rows hold through the same
-  `check_shape`, but the rows that cite 39's parameters (its trees'
-  heights, its 16 queries, its fold step 3 and its subsets, its last
+  `check_shape`, but the rows that cite 49's parameters (its trees'
+  heights, its 17 queries, its fold step 3 and its subsets, its last
   layer of 2^6 and 64 coefficients, its circle draw's odds) have not been
   re-derived at 47's (fold step 1, last layer 2^0, 47 queries, its own
   heights); an independent read of them found no reachable panic.
 - **Fuzzing:** twelve targets (`fuzz/`, its manifest's `[[bin]]`s): the
   wrap verifier on arbitrary bytes (`final_verifier_bytes`), on the golden
-  wraps mutated (`final_verifier_mutate`), on format 39's layout past its
+  wraps mutated (`final_verifier_mutate`), on format 49's layout past its
   header (`masked_bytes`) and on its queried parts reshaped
   (`masked_shape`); the statement's decoder and the venue's check
   (`statement_decode`); the anchor's decoders (`anchor_decode`);
@@ -648,7 +649,7 @@ panic-free on every input by construction:
 
 ### Stwo's verify path, audited
 
-"Shape" is the verifier's check before any Stwo call: format 39's
+"Shape" is the verifier's check before any Stwo call: format 49's
 `check_shape` and `samples_fit` (four trees of commitments, sampled values,
 decommitments and queried values; each tree's sampled and queried columns
 its pinned width; each column's samples its sample points; FRI's inner
@@ -692,7 +693,7 @@ iteration that is the same.
 
 Field inversions elsewhere on the path (M31, QM31) are only 3, 4, 17 and
 27, and VOS's own: `vos-pvm-recursion-air`'s `public_logup_sum`
-(`recursion-air/src/gate.rs`, called from `wrap-verifier/src/masked.rs`)
+(`recursion-air/src/gate.rs`, called from `wrap-verifier/src/masked_wrap.rs`)
 inverts each public term's `Gate` denominator, 25 on the wrap, and
 `QM31::inverse` asserts non-zero at the pin; a denominator is zero with
 probability about 2^-124 a term, over challenges drawn after the main
@@ -715,7 +716,7 @@ Three behaviours of the fork's verify path, and what VOS does about each:
   about 2^2.34 times more, so a term bounded by one challenge's chance
   loses at most 2.34 bits. Its effect on the affine DEEP batching term,
   whose coefficients are many draws, is not derived. The Blake2b channel
-  (39) draws by rejection and is uniform; the Poseidon2-M31 channel (41,
+  (49) draws by rejection and is uniform; the Poseidon2-M31 channel (41,
   32) does not draw through this reduction.
 - **The PCS leaves two things to its caller** (`verify_values`): the
   number of affine DEEP coefficients is drawn from the samples' count
@@ -775,43 +776,43 @@ panic-freedom on one:
 - **DIVERGENCE-011:** the first FRI round folds by `2^fold_step`, the
   circle fold in it. The security tool counts it so; a model counting the
   circle fold as its own round would differ by about 0.8 bits on the fold
-  term. Format 39's FRI tests `2^17`, so its rounds are `[3, 3, 3, 2]` to
+  term. Format 49's FRI tests `2^17`, so its rounds are `[3, 3, 3, 2]` to
   the `2^6` last layer; its fold term sits about 0.2 bits above its
   batching term (66.05 against 65.85). Under the other model the fold term
   would bind first, at about 65.3, still above its floor, 63. The round
   list the tool counts must equal the one the fork's `FriVerifier::commit`
   derives from the largest column.
-- **DIVERGENCE-012:** affine DEEP batching, opt-in per format (39, 47),
+- **DIVERGENCE-012:** affine DEEP batching, opt-in per format (49, 47),
   counted as `ε_lin(k)` by BCIKS20 Theorem 1.6. soundcalc calls it *linear
   batching* (`pcs.py`'s `_get_batching_error`, `johnson_bound.py`'s
   `get_error_linear`) and cites only BCHKS25; the BCIKS20 names are ours,
   and that Theorem 1.6's correlated agreement for affine spaces carries
   BCHKS25 Theorem 4.2's improved `ε_lin` has had no cryptographer's
-  review. Format 39 does not rest on it: batched by powers the wrap
-  counts 65.33 proven bits at 16 queries, against 65.79 batched affinely,
+  review. Format 49 does not rest on it: batched by powers the wrap
+  counts 67.49 proven bits at 17 queries, against 68.20 batched affinely,
   both above its floor, 63 (and a statement is no stronger than the inner
-  formats' 62.81 either way). Batched by powers, the batching term caps 39
+  formats' 62.81 either way). Batched by powers, the batching term caps 49
   at 76.97 (74.47 at blowup 64), at its 538 batched values, however many
   queries are taken. Its premise in the masked transcript: every batched
   function (the masked columns' quotients, the FRI mask's and the
   blinding columns' among them) is committed and every sample mixed
   before the affine coefficients are drawn, and the masked verifier takes
-  the batching from the format, never from the proof. If it fell, format
-  39 would need a new number: a batching-phase PoW of at least 4 bits at
+  the batching from the format, never from the proof. If it fell, the
+  final wrap would take a new number, its parameters changed: a batching-phase PoW of at least 4 bits at
   blowup 32 (6 at blowup 64), or blowup 8 with 41 queries (about twice
   the verify). Format 47 batches affinely too; its count batched by powers
   is not established, so whether it rests on this citation is open.
 
 ## Masking
 
-Format 39's wraps and format 47's device proofs are masked, over one
+Format 49's wraps and format 47's device proofs are masked, over one
 masked verifier (`wrap-verifier/src/masking.rs`, the device's component
 set laid out as its program pins it); segment, leaf and fold proofs are
 unmasked: their witness (digests, positions, the io-hash, the fold word)
 and their trace are in the clear, and they must never leave the prover
 role (§ What leaves the prover role), a confinement no proof enforces.
 
-**Format 39,** the masked wrap: `vos-pvm-recursion-air`'s masked AIR,
+**Format 49,** the masked wrap: `vos-pvm-recursion-air`'s masked AIR,
 `vos-pvm-recursion`'s masked prover and `vos-pvm-wrap-verifier`'s masked
 verifier (the masked transcript below, every parameter the format's, the
 shape checked before any Stwo call), its bytes a fixed layout with one
@@ -819,7 +820,7 @@ encoding a proof. Its randomizers: `mask_rows`
 (`wrap-verifier/src/masking.rs`) gives each component an `h` of twice
 the rows a column of it reveals, rounded up to a power of two, under the
 format's cap (`log_mask_rows` 8, so 256); every wrap component's columns
-read a second row, so each reveals `4·2 + 16·3 = 56` rows at 16 queries
+read a second row, so each reveals `4·2 + 17·3 = 59` rows at 17 queries
 and takes `h = 128`. Format 47's units reveal 149 and take the cap, 256.
 The verifier leaves three facts to Stwo, each pinned and tested: the
 trees' widths `verify_values` zips; the FRI rounds `FriVerifier::commit`
@@ -828,7 +829,7 @@ the last committed tree's height less the blowup (17), so the composition
 tree is the last and tallest commitment.
 
 **The masked transcript,** prover and verifier alike, in this order: the
-header (format 39's number and configuration); the preprocessed root
+header (format 49's number and configuration); the preprocessed root
 (unsalted); the main root (each component's masked columns, then its
 blinding columns, then the salts); the 24 public words; the interaction
 PoW; the `Gate` relation, then `BlindRelation`; the blinded claimed sums;
@@ -874,14 +875,15 @@ of the witness is in the main columns.
 
 Its count is the security tool's under (c):
 
-- **What (c) moves:** FRI tests `k = 4N` at 39's blowup 32, the DEEP
+- **What (c) moves:** FRI tests `k = 4N` at 49's blowup 32, the DEEP
   term takes `k = 2N`, `d = 3` and a factor 2 for `π(z)`, and every other
   formula stays. The salts enter no term (Blake2b-256's collision
   resistance, which the tool does not model, binds them as it binds every
   tree).
-- **106 / 65.79** at 16 queries, PoW 26, the query term binding at
-  `m = 57`; 16 queries is the least that clears its floor, 104 / 63 (15
-  count 101 conjectured, 63.36 proven). The DEEP term is 94.16, ALI 104.86, logup 111.60:
+- **111 / 68.20** at 17 queries, PoW 26, the query term binding at
+  `m = 41`; 16 queries is the least that clears its floor, 104 / 63 (106
+  conjectured, 65.79 proven; 15 count 101 and 63.36). The DEEP term is
+  94.64, ALI 105.34, logup 111.60:
   the interaction PoW does not bind.
 - **Derived, not cited:** the DEEP term's three (c) inputs (`k = 2N`,
   `d = 3`, the factor `2^j`), against Theorem 8 of eprint 2022/1216 with
@@ -988,7 +990,7 @@ and over small values (`node/host/tests/carriers/audit.rs`).
 
 | carrier | what it carries | reach | checked by |
 |---|---|---|---|
-| a submission: the venue's `submit`, Kreivo's `Submit` call, JAM's `Submit` item and its extrinsic | the statement (format, program id, space, public arguments, output, roots) and the format-39 proof | leaves | the audit |
+| a submission: the venue's `submit`, Kreivo's `Submit` call, JAM's `Submit` item and its extrinsic | the statement (format, program id, space, public arguments, output, roots) and the format-49 proof | leaves | the audit |
 | an anchor: Kreivo's `Anchor` call, JAM's `Anchor` item | space, window, kind, `S_w`, signer, signature | leaves | the audit |
 | a JAM work package, its extrinsics, and the work report a guarantor made of it | the items (registrations, anchors, statements) and their proofs; the verdicts, a function of the items | leaves | the audit, every form, on every package a node or the run's client sent to a PolkaJam testnet, each watched before it went, and its report (`just e2e-chain`, `vos_jam_dev::live::Watch`) |
 | a signed Kreivo extrinsic's envelope | the signer's nonce and the call | leaves | the audit, every form, on the mock's (`just e2e-chain`) |
@@ -1001,7 +1003,7 @@ and over small values (`node/host/tests/carriers/audit.rs`).
 | standard error | the node's log, at `VOS_LOG`'s levels, one for all targets and any for some (info by default); no debug output in a production build | leaves | the audit (the run captures both) |
 | the debug outputs: the PVM's instruction trace, `VOS_PVM_DEBUG`'s registers and native code, `CPU_DUMP`, `CPU_EXPR_DUMP`, `VOS_PROOF_PROFILE` | a run's steps, pcs, registers and trace rows | only a `debug-internals` build | `just check-no-leaks`: no production edge enables it, and the node's binary names none of them |
 | the operator's `/stats` | stage histograms, `refine_gas` and `step_gas` among them: a kernel's gas, so its steps, within a quarter and in sums | the node's operator | not audited: the operator runs the replica |
-| the tests' `target/tmp/wrap/` | final wraps (39), their formats, words and judgements' inputs | the test machine | `vos-pvm-recursion`'s `wrap_files`: each verifies as a final wrap, and nothing else is there |
+| the tests' `target/tmp/wrap/` | final wraps (49), their formats, words and judgements' inputs | the test machine | `vos-pvm-recursion`'s `wrap_files`: each verifies as a final wrap, and nothing else is there |
 | the agent's log, snapshots and peer frames | `Resume` with the served rows; work results with each `Attest` (witness, output, public arguments, roots); `Proof` with the proof's hash | the agent's replicas | the audit: no node proof, memory root or register file |
 | frames to a node of the space that does not replicate the agent, and that node's disk and store | heartbeats, placements, forwarded requests | leaves | the audit, every needle |
 | the node's blobs and disk | final proofs, large work results, the store | the node | the audit: as above |

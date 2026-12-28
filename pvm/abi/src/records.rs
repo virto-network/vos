@@ -90,7 +90,7 @@ impl Shape {
     /// each unit's capacity in them): a change to either derives other
     /// shapes from the same code, so it takes a new version, and a record
     /// of another version is refused where it is read.
-    pub const POLICY: u32 = 2;
+    pub const POLICY: u32 = 3;
 }
 
 /// A class of segment: the cut it holds its segments to, and the log size
