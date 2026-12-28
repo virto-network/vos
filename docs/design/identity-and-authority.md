@@ -269,27 +269,35 @@ the kernel's claim.
      configuration narrows what its own ingress admits, never what the
      space runs;
   2. `b` recorded: `Refusal::Replayed` (8);
-  3. auth: `map_root` neither the ring's newest nor superseded at most
+  3. a method that is not there or has no guard, a claim of another kernel
+     than the method's guard names, or of another scope than the guard's
+     name gives, or `origin` not the credential the claim proves to that
+     guard (an auth claim's scope and nullifier, an owner claim's digest, a
+     `Kernel` for a chip's own, whose program the claim does not name): the
+     call fails `Failure::Forbidden`, and records nothing, `b` neither;
+  4. auth: `map_root` neither the ring's newest nor superseded at most
      `ROOT_GRACE_MS` before the earlier of `t` and `expires_ms` less the
      120 s horizon, the latest time an ingress could have admitted it
      (`credentials::judged_at`): `Refusal::StaleRoot` (9). So apply never
      refuses what an ingress admitted on the grace;
-  4. a `once` guard with `once(scope ‖ nullifier)` recorded:
+  5. a `once` guard with `once(scope ‖ nullifier)` recorded:
      `Refusal::Once` (10);
-  5. the system row `binding(b) → expires_ms` recorded, forgotten by the
+  6. the system row `binding(b) → expires_ms` recorded, forgotten by the
      sweep at `expires_ms` plus 60 s through the bindings' due index (64 a
      sweep at most);
-  6. the method runs, its caller the origin, a chip kernel's handler on
+  7. the method runs, its caller the origin, a chip kernel's handler on
      the claim then the arguments; whatever it returns, `b` stays recorded
      (`Failure::Forbidden` or a trap consumes the input);
-  7. a `once` guard's row recorded only if the method returned `Ok`, in
+  8. a `once` guard's row recorded only if the method returned `Ok`, in
      this apply, beside its writes.
 
   A batch runs at most 64 proven calls (`defaults::BATCH_CREDENTIALED`):
   the first past them cuts it short and the leader holds the rest, so the
   sweeps forget bindings as fast as batches record them. A refused input
   writes nothing. So a proof replayed at another replica runs once, and a
-  revocation binds every replica at the same batch.
+  revocation binds every replica at the same batch. A client's request is
+  held to its session the same way: its caller is `Client` of the
+  session's key, or it is `Refusal::Caller` (13).
 - **Duplicates:** a duplicate is answered `Refusal::Replayed` at apply (or
   `CredentialRefusal::Replayed` at an ingress that has applied the first),
   without the first call's outcome: a client that lost its answer reads

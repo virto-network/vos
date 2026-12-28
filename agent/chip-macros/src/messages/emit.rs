@@ -40,8 +40,8 @@ pub(super) fn attestable_entry(
         parts_body(handler, view, module, message)
     } else {
         own! {
-            let ::core::result::Result::Ok((#module::#message { #(#names),* }, _)) =
-                <#module::#message as ::vos_chip::Decode>::decode(input)
+            let ::core::option::Option::Some(#module::#message { #(#names),* }) =
+                <#module::#message as ::vos_chip::Decode>::decode_exact(input)
             else {
                 ::core::panic!("undecodable arguments")
             };
@@ -216,7 +216,8 @@ pub(super) fn device_body(handler: &Handler, module: &Ident, message: &Ident) ->
 }
 
 /// An attestable entry's body when its method states parts beside its
-/// output: a venue, the reader or a `#[public]` argument.
+/// output: a venue, the reader or a `#[public]` argument. The bytes past
+/// the arguments are the rows a read is served, and none for any other.
 pub(super) fn parts_body(
     handler: &Handler,
     view: &Ident,
@@ -249,7 +250,11 @@ pub(super) fn parts_body(
         )
     } else {
         (
-            own!(let _ = used;),
+            own! {
+                if used != input.len() {
+                    ::core::panic!("undecodable arguments")
+                }
+            },
             own!(),
             own!(Self::#method(#(#names),*)),
             own!(::vos_chip::Vec::new()),

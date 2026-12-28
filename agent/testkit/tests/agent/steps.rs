@@ -49,6 +49,39 @@ fn a_failed_step_consumes_its_input_and_later_steps_see_earlier_writes() {
     );
 }
 
+/// A call's arguments are its message's encoding and no more: one with a
+/// byte left over fails the step, which writes nothing, in the agent as in
+/// the model, and so does a query's; the exact ones are served.
+#[test]
+fn arguments_with_bytes_left_over_fail_the_step() {
+    let (chips, mut node, _, mut sessions) = setup();
+    let increment = chips.method(COUNTER, "increment");
+    let value = chips.method(COUNTER, "value");
+    let mut model = Model::new(AGENT);
+    model.install(COUNTER, &chips.counter, &[], &[]).unwrap();
+    model.batch(1, [0; 32]);
+    for (arguments, outcome) in [
+        ((5u64, 0u8).encode(), Outcome::failed(Failure::Trapped)),
+        (5u64.encode(), Outcome::Done(5u64.encode())),
+        ((5u64, 5u64).encode(), Outcome::failed(Failure::Trapped)),
+    ] {
+        let request = sessions.request_bytes(ALICE, COUNTER, increment, arguments.clone());
+        let result = node.batch(1, vec![request]);
+        let run = ran(&result.steps[0]);
+        assert_eq!(run.outcome, outcome);
+        let done = matches!(outcome, Outcome::Done(_));
+        assert_eq!(run.writes.is_empty(), !done);
+        let expected = model.command(ALICE, COUNTER, increment, &arguments);
+        assert_eq!(expected.outcome, outcome);
+    }
+    for (arguments, outcome) in [
+        (vec![], Outcome::Done(5u64.encode())),
+        (vec![0], Outcome::failed(Failure::Trapped)),
+    ] {
+        assert_eq!(node.query(ALICE, COUNTER, value, arguments), outcome);
+    }
+}
+
 #[test]
 fn kinds_and_unserved_ids_are_enforced() {
     let (chips, mut node, _, mut sessions) = setup();

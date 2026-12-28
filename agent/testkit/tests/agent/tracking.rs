@@ -7,7 +7,7 @@ use vos_agent_abi::ids::ProgramHash;
 use vos_agent_abi::{Decode, Encode, scale};
 use vos_pvm::PvmBackend;
 use vos_pvm_program::{CodeBlob, StandardProgram, build_standard_program};
-use vos_testkit::programs::chip;
+use vos_testkit::programs::{chip, kernel};
 
 use crate::common::{Chips, Node};
 
@@ -402,19 +402,19 @@ fn a_witness_input_outside_writable_memory_is_refused() {
 /// the kernel traps before its method runs.
 #[test]
 fn a_kernel_refuses_an_input_past_its_arguments() {
-    let checksum = Chips::load().checksum;
-    // The most a request holds: 8,191 values, their count first, and four
-    // bytes past them, which the method's decoding leaves.
-    let values: Vec<u64> = (0..8_191).collect();
-    let mut input = values.encode();
-    input.resize(vos_agent_abi::abi::cap::REQUEST, 0);
+    let echo = kernel("bounds", "echo");
+    // Padding that fills a request's bytes, beside its length and the
+    // output's.
+    let input = |over: usize| {
+        let padding = vos_agent_abi::abi::cap::REQUEST - 8 + over;
+        (vec![7u8; padding], 1u32).encode()
+    };
     let probe = |input: &[u8]| Probe {
         gas: 100_000_000,
-        ..witness_probe(&checksum, input)
+        ..witness_probe(&echo, input)
     };
-    let report = agreed(&checksum, &probe(&input));
+    let report = agreed(&echo, &probe(&input(0)));
     assert_eq!(report.status, HALT);
-    input.push(0);
-    let report = agreed(&checksum, &probe(&input));
+    let report = agreed(&echo, &probe(&input(1)));
     assert_eq!(report.status, 1, "the prologue traps");
 }

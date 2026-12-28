@@ -732,7 +732,8 @@ impl Shadow {
 /// admin input's, passed. An admin input's effect is the test's to make in
 /// the model. A refused step is passed too, but a proven call's refused as
 /// `CredentialExpired`, `Replayed` or `Once`, which the model must refuse
-/// alike.
+/// alike. A request is refused `Caller` exactly when its caller is not its
+/// session's client.
 pub fn follow(model: &mut Model, batch: &Batch, result: &WorkResult) {
     model.batch(batch.time, batch.seed);
     let listed: BTreeMap<WorkflowId, u64> = batch
@@ -759,12 +760,15 @@ pub fn follow(model: &mut Model, batch: &Batch, result: &WorkResult) {
                 model.due(at, *workflow)
             }
             Step::Ran(_) => match inputs.next().expect("an input") {
-                Input::Request(request) => model.command(
-                    request.caller,
-                    request.instance,
-                    request.method,
-                    &request.arguments,
-                ),
+                Input::Request(request) => {
+                    assert!(clients(request), "step {index}'s caller");
+                    model.command(
+                        request.caller,
+                        request.instance,
+                        request.method,
+                        &request.arguments,
+                    )
+                }
                 Input::Message(message) => model.message(message.from, &message.body),
                 Input::Credentialed(call) => model.credentialed(call).expect("not refused"),
                 Input::Failed { from, awaiting, .. } => model.failed(*from, *awaiting),
@@ -795,6 +799,11 @@ pub fn follow(model: &mut Model, batch: &Batch, result: &WorkResult) {
                         let refused = model.credentialed(call).err();
                         assert_eq!(refused, Some(*code), "step {index}'s refusal");
                     }
+                    (Some(Input::Request(request)), code) => {
+                        let other = *code == Refusal::Caller;
+                        assert_eq!(other, !clients(request), "step {index}'s refusal");
+                        model.pass();
+                    }
                     _ => model.pass(),
                 }
                 continue;
@@ -807,6 +816,11 @@ pub fn follow(model: &mut Model, batch: &Batch, result: &WorkResult) {
         };
         agrees(index, ran(step), &expected);
     }
+}
+
+/// Whether `request`'s caller is its session's client.
+fn clients(request: &Request) -> bool {
+    request.caller == Principal::Client(request.session.key)
 }
 
 /// A step of the node's and the model's agree, field by field.
@@ -882,13 +896,13 @@ impl Sessions {
         }
     }
 
-    /// `caller`'s session opened at time zero.
+    /// `caller`'s session opened at time zero: a client's.
     pub fn session(caller: &Principal) -> Session {
+        let Principal::Client(key) = caller else {
+            panic!("a request is a client's, not {caller:?}'s")
+        };
         Session {
-            key: match caller {
-                Principal::Client(key) => *key,
-                _ => [0; 32],
-            },
+            key: *key,
             name: [0; 16],
             t0: 0,
         }

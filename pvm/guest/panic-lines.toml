@@ -1,0 +1,5 @@
+# Beside a guest workspace's own configuration, for a build with `vos-chip`'s
+# feature `panic-lines` (`just build-panic-lines`): each panic names its
+# place, which the workspace's own flags, given first, leave out.
+[target.riscv64em-vos]
+rustflags = ["-Zlocation-detail=file,line,column"]

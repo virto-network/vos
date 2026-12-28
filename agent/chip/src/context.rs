@@ -173,8 +173,10 @@ impl<E: fmt::Debug> fmt::Display for CallError<E> {
     }
 }
 
+/// `bytes` as one `T`: `None` when they are not one, or have bytes left
+/// over.
 fn decode<T: Decode>(bytes: &[u8]) -> Option<T> {
-    T::decode(bytes).ok().map(|(value, _)| value)
+    T::decode_exact(bytes)
 }
 
 pub(crate) fn outcome<R: Decode, E: Decode>(
@@ -307,27 +309,6 @@ impl<A> Query<A> {
     /// This instance, to send to or to pass on.
     pub fn myself(&self) -> Ref<A> {
         Ref::new(self.me().1)
-    }
-
-    /// The owner digest the caller proved the secret of, `None` for any
-    /// caller but an owner's proof: what [`ProvenOwner`] gives the handler
-    /// of `#[msg(credential = Owner)]`, the one such a caller reaches.
-    pub fn owner(&self) -> Option<[u8; 32]> {
-        match self.caller() {
-            Principal::Owner(digest) => Some(digest),
-            _ => None,
-        }
-    }
-
-    /// The caller's pseudonym in its auth guard's scope, `None` for any
-    /// caller but a member's proof: what [`ProvenNullifier`] gives the
-    /// handler of `#[msg(credential = Auth("..."))]`, the one such a caller
-    /// reaches.
-    pub fn nullifier(&self) -> Option<[u8; 32]> {
-        match self.caller() {
-            Principal::Anonymous { nullifier, .. } => Some(nullifier),
-            _ => None,
-        }
     }
 
     batch_reads!();

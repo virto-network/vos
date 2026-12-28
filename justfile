@@ -335,6 +335,7 @@ clippy-prover:
 build-test-chips:
     for package in (cargo metadata --manifest-path agent/test-chips/Cargo.toml --no-deps --offline --format-version 1 \
         | from json | get packages.name) { just _program agent/test-chips $package }
+    just build-panic-lines agent/test-chips caller counter device ledger
     cd agent/test-chips; cargo fetch --locked
     touch agent/test-chips/target/riscv64em-vos/release/.built
 
@@ -360,13 +361,23 @@ build-program package:
 # given `vos_program`, under which its entry is emitted (a chip's, by
 # `#[messages]`). Its ELF is named after the package. Its standard library
 # is built from source, asked here and not in the workspace's configuration,
-# where a chip's own `cargo test` would build its host's so too.
-_program dir package:
-    just _at-fixed-path {{dir}} rustc --release -p {{package}} --lib --crate-type bin \
+# where a chip's own `cargo test` would build its host's so too. With
+# `options`, cargo's own, it is another build than the pinned one, in a
+# `target` directory of its own.
+_program dir package target="target" *options:
+    just _at-fixed-path {{dir}} rustc --release -p {{package}} --lib --crate-type bin {{options}} \
         --target ../../pvm/guest/riscv64em-vos.json -Zbuild-std=core,alloc,compiler_builtins \
         -Zbuild-std-features=compiler-builtins-mem -- -Zcrate-attr=no_main --cfg vos_program
-    let release = "{{dir}}/target/riscv64em-vos/release"; let built = ("{{package}}" | str replace -a "-" "_"); \
+    let release = "{{dir}}/{{target}}/riscv64em-vos/release"; let built = ("{{package}}" | str replace -a "-" "_"); \
         if $built != "{{package}}" { cp $"($release)/($built).elf" $"($release)/{{package}}.elf" }
+
+# Chips of the guest workspace `dir` built to log their panics (`vos-chip`'s
+# feature `panic-lines`), for their development: programs of other hashes
+# than the pinned ones, in the workspace's `target/panic-lines`, which
+# `blobs.lock` and `check-blobs` do not see.
+build-panic-lines dir +packages:
+    for package in ("{{packages}}" | split row ' ') { just _program {{dir}} $package target/panic-lines \
+        --target-dir target/panic-lines --features vos-chip/panic-lines --config ../../pvm/guest/panic-lines.toml }
 
 # The guest programs, each with its crate and its ELF (`programs.toml`).
 programs:

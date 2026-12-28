@@ -614,6 +614,7 @@ fn codes_keep_their_values() {
         (Refusal::Once, 10),
         (Refusal::Format, 11),
         (Refusal::Release, 12),
+        (Refusal::Caller, 13),
     ];
     for (refusal, code) in refusals {
         assert_eq!(refusal.code(), code);
@@ -661,7 +662,7 @@ fn codes_keep_their_values() {
         .concat()
     );
     assert_eq!(gas.failure(), Failure::Cap);
-    for outside in [0u32, 13, u32::MAX] {
+    for outside in [0u32, 14, u32::MAX] {
         assert!(Refusal::decode(&outside.to_le_bytes()).is_err());
     }
     let failed = Outcome::Failed {

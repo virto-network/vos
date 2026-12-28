@@ -10,10 +10,14 @@
 //! admitted its nullifier; else its binding digest is recorded, whatever
 //! the method then does, and the method runs
 //! as the call's origin, a `once` guard's nullifier recorded only when the
-//! method returned `Ok`. A kernel guard's handler takes the claim before
-//! the call's arguments, and its checks are its own. A ring the meter
-//! cannot pay, or that does not read, fails the call before anything is
-//! recorded: nothing of it ran, and it may come again.
+//! method returned `Ok`. The origin is the principal the claim proves to
+//! the method's guard ([`origin`]): a call that names another, whose claim
+//! is not of its guard's kernel and scope, or of a method that is not there
+//! or has no guard, fails `Forbidden` before anything is recorded, and runs
+//! nothing. A kernel guard's handler takes the claim before the call's
+//! arguments, and its checks are its own. A guard, a space or a ring that
+//! does not read, or that the meter cannot pay, fails the call before
+//! anything is recorded: nothing of it ran, and it may come again.
 
 use alloc::rc::Rc;
 use alloc::vec::Vec;
@@ -25,7 +29,7 @@ use vos_agent_abi::result::{InputRef, Outcome, Step, Write};
 use vos_agent_abi::schema::CredentialGuard;
 use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_wire::batch::CredentialedInput;
-use vos_wire::credentials::{self, AuthClaim, Ring};
+use vos_wire::credentials::{self, AuthClaim, OwnerClaim, Ring};
 use vos_wire::{defaults, reserves};
 
 use super::Call;
@@ -46,6 +50,7 @@ pub(crate) fn credentialed(base: &Base, index: u32, call: CredentialedInput) -> 
             None,
         )
     };
+    let failed = |code| Stepped::ran(consumed(input.clone(), Outcome::failed(code)));
     if call.expires_ms < base.time {
         return refused(Refusal::CredentialExpired);
     }
@@ -57,34 +62,38 @@ pub(crate) fn credentialed(base: &Base, index: u32, call: CredentialedInput) -> 
     match admitted(base, call.format) {
         Ok(true) => {}
         Ok(false) => return refused(Refusal::Format),
-        Err(Corrupt) => return Stepped::ran(consumed(input, Outcome::failed(Failure::Trapped))),
+        Err(Corrupt) => return failed(Failure::Trapped),
     }
-    let (guard, kernel) = guard(base, call.instance, call.method);
-    match released(base, guard.as_ref(), &call) {
-        Ok(true) => {}
-        Ok(false) => return refused(Refusal::Release),
-        Err(code) => return Stepped::ran(consumed(input, Outcome::failed(code))),
+    let guard = match guard(base, call.instance, call.method) {
+        Ok(Some(guard)) => guard,
+        Ok(None) => return failed(Failure::Forbidden),
+        Err(code) => return failed(code),
+    };
+    match released(base, &guard, &call) {
+        Ok(Release::Held) => {}
+        Ok(Release::Gone) => return refused(Refusal::Release),
+        Ok(Release::OtherKernels) => return failed(Failure::Forbidden),
+        Err(code) => return failed(code),
     }
-    // A stock auth claim's root, its first digest: ingress checked the
-    // claim's shape, and one that is not an auth claim runs nothing.
-    if let Some(CredentialGuard::Auth { .. }) = &guard {
-        let Some(claim) = AuthClaim::decode_exact(&call.claim) else {
-            return Stepped::ran(consumed(input, Outcome::failed(Failure::Forbidden)));
-        };
+    let proven = match origin(base, &guard, &call) {
+        Ok(Some(proven)) => proven,
+        Ok(None) => return failed(Failure::Forbidden),
+        Err(code) => return failed(code),
+    };
+    if let Proven::Member { map_root } = proven {
         let at = credentials::judged_at(base.time, call.expires_ms);
         match ring(base) {
-            Ok(Some(ring)) if ring.accepts(&claim.map_root, at).is_ok() => {}
+            Ok(Some(ring)) if ring.accepts(&map_root, at).is_ok() => {}
             Ok(_) => return refused(Refusal::StaleRoot),
             // A ring the meter cannot pay, or that does not read: the call
             // fails, nothing recorded.
-            Err(code) => return Stepped::ran(consumed(input, Outcome::failed(code))),
+            Err(code) => return failed(code),
         }
     }
     let once = match (&guard, call.origin) {
-        (
-            Some(CredentialGuard::Auth { once: true, .. }),
-            Principal::Anonymous { scope, nullifier },
-        ) => Some(keys::once(&scope, &nullifier)),
+        (CredentialGuard::Auth { once: true, .. }, Principal::Anonymous { scope, nullifier }) => {
+            Some(keys::once(&scope, &nullifier))
+        }
         _ => None,
     };
     if once.as_ref().is_some_and(|key| base.holds(key)) {
@@ -103,42 +112,24 @@ pub(crate) fn credentialed(base: &Base, index: u32, call: CredentialedInput) -> 
             value: Some(Vec::new()),
         },
     ];
-    // An auth origin's scope is its guard's, and a kernel origin's kernel
-    // the one its guard names: ingress checked both, and the guard holds
-    // to them.
-    let scoped = match (&guard, call.origin) {
-        (Some(CredentialGuard::Auth { name, .. }), Principal::Anonymous { scope, .. }) => {
-            space(base).is_some_and(|space| {
-                credentials::scope(&space, base.agent, call.instance, name) == scope
-            })
-        }
-        (Some(CredentialGuard::Kernel { .. }), Principal::Kernel { .. }) => {
-            kernel == Some(call.kernel)
-        }
-        _ => true,
-    };
     // A kernel guard's handler takes the claim first, as one
     // length-prefixed part its first argument decodes whole, then the
     // call's arguments; a stock guard's handler, the call's alone.
     let arguments = match &guard {
-        Some(CredentialGuard::Kernel { .. }) => {
+        CredentialGuard::Kernel { .. } => {
             let mut arguments = call.claim.encode();
             arguments.extend_from_slice(&call.arguments);
             arguments
         }
         _ => call.arguments,
     };
-    let mut run = if scoped {
-        let invoked = Call {
-            caller: &call.origin,
-            instance: call.instance,
-            method: call.method,
-            arguments: &arguments,
-        };
-        command(base, index, input, invoked)
-    } else {
-        consumed(input, Outcome::failed(Failure::Forbidden))
+    let invoked = Call {
+        caller: &call.origin,
+        instance: call.instance,
+        method: call.method,
+        arguments: &arguments,
     };
+    let mut run = command(base, index, input, invoked);
     run.writes.extend(recorded);
     if let (Some(key), Outcome::Done(_)) = (once, &run.outcome) {
         run.writes.push(Write {
@@ -149,68 +140,107 @@ pub(crate) fn credentialed(base: &Base, index: u32, call: CredentialedInput) -> 
     Stepped::ran(run)
 }
 
-/// The guard of `instance`'s `method`, if both exist and it has one, and
-/// a kernel guard's kernel, a method of the same instance.
+/// What a call's claim proves of its origin.
+enum Proven {
+    /// A member of the tree of root `map_root`, which the ring judges.
+    Member { map_root: [u8; 32] },
+    /// Its origin, whatever the ring holds.
+    Origin,
+}
+
+/// Whether `call`'s origin is the credential its claim proves to `guard`:
+/// the auth claim's scope, which is the one the guard's name gives here,
+/// and nullifier, or the owner claim's digest. The claim is of the guard's
+/// kernel ([`released`]). A chip's own kernel states a claim the chip alone
+/// reads, so its call's origin is a kernel's, whose program the claim does
+/// not name. `None` for any other origin, for a claim that is not its
+/// guard's, and for an auth claim in an agent of no space.
+fn origin(
+    base: &Base,
+    guard: &CredentialGuard,
+    call: &CredentialedInput,
+) -> Result<Option<Proven>, Failure> {
+    Ok(match guard {
+        CredentialGuard::Auth { name, .. } => {
+            let Some(claim) = AuthClaim::decode_exact(&call.claim) else {
+                return Ok(None);
+            };
+            let Some(space) = space(base)? else {
+                return Ok(None);
+            };
+            let scope = credentials::scope(&space, base.agent, call.instance, name);
+            let member = Principal::Anonymous {
+                scope,
+                nullifier: claim.nullifier,
+            };
+            let map_root = claim.map_root;
+            let proven = claim.scope == scope && call.origin == member;
+            proven.then_some(Proven::Member { map_root })
+        }
+        CredentialGuard::Owner => OwnerClaim::decode_exact(&call.claim)
+            .filter(|claim| call.origin == Principal::Owner(claim.owner))
+            .map(|_| Proven::Origin),
+        CredentialGuard::Kernel { .. } => {
+            matches!(call.origin, Principal::Kernel { .. }).then_some(Proven::Origin)
+        }
+    })
+}
+
+/// The guard of `instance`'s `method`, if both exist and it has one.
 fn guard(
     base: &Base,
     instance: InstanceId,
     method: MethodId,
-) -> (Option<CredentialGuard>, Option<MethodId>) {
-    let Some(installed) = base.installed(instance).ok().flatten() else {
-        return (None, None);
-    };
-    let guard = installed
-        .schema
-        .method(method)
-        .and_then(|method| method.credential.as_deref().cloned());
-    let kernel = match &guard {
-        Some(CredentialGuard::Kernel { name }) => core::str::from_utf8(name)
-            .ok()
-            .and_then(|name| installed.schema.method_id(name)),
-        _ => None,
-    };
-    (guard, kernel)
+) -> Result<Option<CredentialGuard>, Failure> {
+    let installed = base.installed(instance)?;
+    Ok(installed.and_then(|installed| {
+        let method = installed.schema.method(method)?;
+        method.credential.as_deref().cloned()
+    }))
 }
 
-/// Whether the release `call`'s proof was verified against is in its
-/// kernel's window at the batch's time: the kernel's chip's
-/// ([`CredentialGuard::kernel`]), the credential chip's for a stock
-/// guard. A method with no guard names no kernel, and a call of another
-/// kernel than its guard names is the guard's to refuse: nothing is
-/// refused here for either; a kernel whose chip is gone admits no
-/// release.
+/// Where the release a call's proof was verified against stands.
+enum Release {
+    /// In its guard's kernel's window.
+    Held,
+    /// Out of that window, or of a kernel whose chip is gone.
+    Gone,
+    /// Another kernel's than the guard names.
+    OtherKernels,
+}
+
+/// How the release `call`'s proof was verified against stands at the
+/// batch's time to the kernel `guard` names ([`CredentialGuard::kernel`]):
+/// a method of the call's own instance, or for a stock guard of the
+/// credential chip.
 fn released(
     base: &Base,
-    guard: Option<&CredentialGuard>,
+    guard: &CredentialGuard,
     call: &CredentialedInput,
-) -> Result<bool, Failure> {
-    let Some(guard) = guard else {
-        return Ok(true);
-    };
-    let chip = match guard.kernel().1 {
-        false => call.instance,
-        true => {
-            let Some(bytes) = base
-                .read(&keys::credentials())
-                .map_err(|_: Corrupt| Failure::Trapped)?
-            else {
-                return Ok(false);
-            };
-            InstanceId::decode_exact(&bytes).ok_or(Failure::Trapped)?
-        }
+) -> Result<Release, Failure> {
+    let (name, stock) = guard.kernel();
+    let chip = if stock {
+        let Some(bytes) = base.read(&keys::credentials())? else {
+            return Ok(Release::Gone);
+        };
+        InstanceId::decode_exact(&bytes).ok_or(Failure::Trapped)?
+    } else {
+        call.instance
     };
     let Some(installed) = base.installed(chip)? else {
-        return Ok(false);
+        return Ok(Release::Gone);
     };
-    let named = core::str::from_utf8(guard.kernel().0)
+    let named = core::str::from_utf8(name)
         .ok()
         .and_then(|name| installed.schema.method_id(name));
     if named != Some(call.kernel) {
-        return Ok(true);
+        return Ok(Release::OtherKernels);
     }
-    Ok(installed
-        .window(call.kernel, base.time)
-        .contains(&call.release))
+    let window = installed.window(call.kernel, base.time);
+    Ok(match window.contains(&call.release) {
+        true => Release::Held,
+        false => Release::Gone,
+    })
 }
 
 /// Whether device format `format` is admitted at the batch's time: one the
@@ -230,9 +260,9 @@ fn admitted(base: &Base, format: u32) -> Result<bool, Corrupt> {
 }
 
 /// The agent's space, when it has one.
-fn space(base: &Base) -> Option<SpaceId> {
-    let bytes = base.read(&keys::space()).ok().flatten()?;
-    SpaceId::decode_exact(&bytes).filter(|space| *space != SpaceId::NONE)
+fn space(base: &Base) -> Result<Option<SpaceId>, Corrupt> {
+    let space = base.decoded::<SpaceId>(&keys::space())?;
+    Ok(space.filter(|space| *space != SpaceId::NONE))
 }
 
 /// The credential chip's ring, `None` in an agent with none; its row

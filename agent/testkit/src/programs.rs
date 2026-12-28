@@ -15,7 +15,7 @@ use std::time::SystemTime;
 use vos_agent_abi::ids::{MethodId, ProgramHash};
 use vos_agent_abi::records::Derivation;
 use vos_agent_abi::schema::Schema;
-use vos_pvm_compiler::Derived;
+pub use vos_pvm_compiler::Derived;
 
 /// The repository's root.
 fn root() -> PathBuf {
@@ -117,8 +117,15 @@ const STAMP: &str = ".built";
 /// and the workspace built since its sources last changed (the recipe's
 /// stamp no older than them).
 fn guest(workspace: &'static str, name: &str, recipe: &str) -> PathBuf {
-    let built = root().join(workspace).join("target/riscv64em-vos/release");
-    let path = built.join(format!("{name}.elf"));
+    guest_in(workspace, "target", name, recipe)
+}
+
+/// [`guest`], its ELF in `workspace`'s directory `target`.
+fn guest_in(workspace: &'static str, target: &str, name: &str, recipe: &str) -> PathBuf {
+    let release = "riscv64em-vos/release";
+    let built = root().join(workspace).join("target").join(release);
+    let elf = format!("{name}.elf");
+    let path = root().join(workspace).join(target).join(release).join(elf);
     assert!(path.exists(), "{}: run `just {recipe}`", path.display());
     assert!(
         modified(&built.join(STAMP)) >= newest_source(workspace),
@@ -176,6 +183,19 @@ pub fn package(name: &str) -> Vec<u8> {
 /// program, its kernels by method, and its schema. Derived once a process.
 pub fn derived(name: &str) -> Derived {
     derived_once(chip_elf(name))
+}
+
+/// Test chip `name` built to log its panics (`vos-chip`'s feature
+/// `panic-lines`), one of those `build-test-chips` builds so too, derived as
+/// [`derived`] derives one.
+pub fn panic_lines(name: &str) -> Derived {
+    let target = "target/panic-lines";
+    derived_once(guest_in(
+        "agent/test-chips",
+        target,
+        name,
+        "build-test-chips",
+    ))
 }
 
 /// The agent's guest program `name`, derived from its ELF as an install

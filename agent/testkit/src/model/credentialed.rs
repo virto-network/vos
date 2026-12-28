@@ -44,10 +44,12 @@ impl Model {
     /// Run a proven call as a step: refused, with no effect, when it
     /// expired, when its binding is recorded, or when a `once` guard
     /// admitted its nullifier; else its binding recorded, whatever its
-    /// method does, and the method run for its origin. A call whose scope or
-    /// kernel is not its guard's is `Forbidden`, as is every auth call in an
-    /// agent of no space, which has no scope. A `once` guard's nullifier is
-    /// spent when the method replies.
+    /// method does, and the method run for its origin. A call whose origin is
+    /// not the credential its claim proves to its guard, whose scope or
+    /// kernel is not that guard's, or whose method is not there or has no
+    /// guard, is `Forbidden` with no effect, as is every auth call in an agent
+    /// of no space, which has no scope. A `once` guard's nullifier is spent
+    /// when the method replies.
     ///
     /// The model takes every proof as verified, so it differs from the agent
     /// kernel, which a [`World`](crate::World) runs:
@@ -81,33 +83,23 @@ impl Model {
         let schema = self.instances.get(&call.instance).map(|at| &at.schema);
         let guard = schema
             .and_then(|schema| schema.method(call.method))
-            .and_then(|method| method.credential.as_deref());
-        // The call's arguments as its handler takes them; whether its scope
-        // or its kernel is its guard's; and what a `once` guard spends.
-        let mut arguments = Vec::new();
-        let mut held = true;
-        let mut spends = None;
-        match (guard, call.origin) {
-            (Some(CredentialGuard::Auth { name, once }), origin) => {
-                if AuthClaim::decode_exact(&call.claim).is_none() {
-                    return Ok(self.consumed(Outcome::failed(Failure::Forbidden)));
-                }
-                if let Principal::Anonymous { scope, nullifier } = origin {
-                    held = self.scope(call.instance, name) == Some(scope);
-                    spends = once.then(|| keys::once(&scope, &nullifier));
-                }
-            }
-            (Some(CredentialGuard::Kernel { name }), origin) => {
-                if let Principal::Kernel { .. } = origin {
-                    held = core::str::from_utf8(name)
-                        .ok()
-                        .and_then(|name| self.method(call.instance, name))
-                        == Some(call.kernel);
-                }
-                arguments = call.claim.encode();
-            }
-            (Some(CredentialGuard::Owner) | None, _) => {}
-        }
+            .and_then(|method| method.credential.as_deref().cloned());
+        let Some(guard) = guard.filter(|guard| self.proves(guard, call)) else {
+            return Ok(self.consumed(Outcome::failed(Failure::Forbidden)));
+        };
+        // What a `once` guard spends, and the call's arguments as its handler
+        // takes them.
+        let spends = match (&guard, call.origin) {
+            (
+                CredentialGuard::Auth { once: true, .. },
+                Principal::Anonymous { scope, nullifier },
+            ) => Some(keys::once(&scope, &nullifier)),
+            _ => None,
+        };
+        let mut arguments = match &guard {
+            CredentialGuard::Kernel { .. } => call.claim.encode(),
+            _ => Vec::new(),
+        };
         arguments.extend_from_slice(&call.arguments);
         if spends
             .as_ref()
@@ -115,16 +107,12 @@ impl Model {
         {
             return self.refuse(Refusal::Once);
         }
-        let mut step = if held {
-            self.handler(Call {
-                caller: call.origin,
-                instance: call.instance,
-                method: call.method,
-                arguments: &arguments,
-            })
-        } else {
-            self.consumed(Outcome::failed(Failure::Forbidden))
-        };
+        let mut step = self.handler(Call {
+            caller: call.origin,
+            instance: call.instance,
+            method: call.method,
+            arguments: &arguments,
+        });
         let forgotten = call.expires_ms.saturating_add(BINDING_KEPT_MS);
         let mut recorded = vec![
             (binding, call.expires_ms.encode()),
@@ -141,6 +129,36 @@ impl Model {
             });
         }
         Ok(step)
+    }
+
+    /// Whether `call`'s origin is the credential its claim proves to
+    /// `guard`, the claim of that guard's kernel and scope.
+    fn proves(&self, guard: &CredentialGuard, call: &CredentialedInput) -> bool {
+        let (name, stock) = guard.kernel();
+        let chip = match stock {
+            true => self.credentials,
+            false => Some(call.instance),
+        };
+        let kernel = core::str::from_utf8(name)
+            .ok()
+            .zip(chip)
+            .and_then(|(name, chip)| self.method(chip, name));
+        let origin = match guard {
+            CredentialGuard::Auth { name, .. } => AuthClaim::decode_exact(&call.claim)
+                .filter(|claim| self.scope(call.instance, name) == Some(claim.scope))
+                .map(|claim| Principal::Anonymous {
+                    scope: claim.scope,
+                    nullifier: claim.nullifier,
+                }),
+            CredentialGuard::Owner => {
+                OwnerClaim::decode_exact(&call.claim).map(|claim| Principal::Owner(claim.owner))
+            }
+            // The claim, the chip's alone to read, names no program.
+            CredentialGuard::Kernel { .. } => {
+                Some(call.origin).filter(|origin| matches!(origin, Principal::Kernel { .. }))
+            }
+        };
+        kernel == Some(call.kernel) && origin == Some(call.origin)
     }
 
     /// The call of `instance`'s `method` by the owner whose digest is

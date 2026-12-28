@@ -31,6 +31,8 @@ pub mod host;
 #[doc(hidden)]
 pub mod mem;
 #[doc(hidden)]
+pub mod panics;
+#[doc(hidden)]
 pub mod runtime;
 #[doc(hidden)]
 pub mod state;

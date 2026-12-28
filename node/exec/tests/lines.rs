@@ -12,8 +12,9 @@ use vos_exec::lines::{BYTES, LINES};
 use vos_exec::{Line, Lines, Machines, ProgramStore};
 use vos_pvm::PvmBackend;
 use vos_pvm::pool::{MachinePool, OuterMachines};
+use vos_testkit::model::run_kernel;
 use vos_testkit::node::{AGENT, GAS, Install, Node, Sessions, ran_done};
-use vos_testkit::programs::{agent, derived, method};
+use vos_testkit::programs::{Derived, agent, derived, method, panic_lines};
 use vos_wire::batch::{CredentialedInput, Input, Query, Work};
 use vos_wire::{defaults, reserves};
 
@@ -39,6 +40,8 @@ impl ProgramStore for Programs {
 }
 
 struct Agent {
+    /// The build of each chip, by its name.
+    built: fn(&str) -> Derived,
     node: Node,
     machines: Machines,
     sessions: Sessions,
@@ -56,10 +59,14 @@ fn name(instance: InstanceId) -> &'static str {
 
 impl Agent {
     fn new() -> Self {
+        Self::of(derived)
+    }
+
+    fn of(built: fn(&str) -> Derived) -> Self {
         let mut node = Node::new();
         let mut programs = HashMap::new();
         for instance in [FIRST, SECOND, COUNTER, LEDGER, DEVICE] {
-            let derived = derived(name(instance));
+            let derived = built(name(instance));
             let roles: &[_] = match instance {
                 LEDGER => &[("minter", 1)],
                 _ => &[],
@@ -76,6 +83,7 @@ impl Agent {
             programs: Arc::new(Programs(programs)),
         };
         Self {
+            built,
             node,
             machines,
             sessions: Sessions::new(),
@@ -83,7 +91,7 @@ impl Agent {
     }
 
     fn request<A: Encode>(&mut self, instance: InstanceId, of: &str, arguments: A) -> Input {
-        let method = method(&derived(name(instance)).chip, of);
+        let method = method(&(self.built)(name(instance)).chip, of);
         self.sessions.request(ALICE, instance, method, arguments)
     }
 
@@ -166,6 +174,106 @@ fn a_line_names_its_program() {
     let sweep = agent.node.sweep(1_000);
     let (_, heard) = agent.batch(1_000, vec![sweep]);
     assert_eq!(heard.lines, [line(SECOND, 2, b"awake")]);
+}
+
+/// `line`, a panic's, as its place's file and its message, its line and its
+/// column past zero.
+fn panicked(line: &Line) -> (String, String) {
+    assert_eq!(line.level, 0, "{line:?}");
+    let text = String::from_utf8(line.message.clone()).unwrap();
+    let mut parts = text
+        .strip_prefix("panicked at ")
+        .unwrap_or_else(|| panic!("{text}"))
+        .splitn(4, ':');
+    let mut part = || parts.next().expect("a part").to_string();
+    let file = part();
+    for place in [part(), part()] {
+        assert!(place.parse::<u32>().unwrap() > 0, "{text}");
+    }
+    (file, part())
+}
+
+/// A chip built with `panic-lines` that panics logs, last, where and its
+/// whole message: a handler's, one of values, of a heap that is spent, a
+/// query's, and one for arguments that do not decode. Its step traps, and
+/// a chip with a device kernel traps without a line.
+#[test]
+fn a_chip_built_to_log_its_panics_does() {
+    let mut agent = Agent::of(panic_lines);
+    let trapped = Outcome::failed(Failure::Trapped);
+    let through = (SECOND.0, b"through".to_vec(), true);
+    let input = agent.request(FIRST, "say_through", through);
+    let (steps, heard) = agent.batch(2, vec![input]);
+    assert_eq!(*outcome(&steps[0]), trapped);
+    let (last, before) = heard.lines.split_last().expect("lines");
+    assert_eq!(before.len(), 3, "{before:?}");
+    assert_eq!(last.program, before[0].program);
+    let (file, message) = panicked(last);
+    assert!(file.ends_with("caller/src/lib.rs"), "{file}");
+    assert_eq!(message, " asked to");
+
+    let input = agent.request(FIRST, "say", (0u8, Vec::<Vec<u8>>::new(), 0u8));
+    let (steps, heard) = agent.batch(3, vec![input]);
+    assert_eq!(*outcome(&steps[0]), trapped);
+    let [line] = &heard.lines[..] else {
+        panic!("{:?}", heard.lines)
+    };
+    let (file, message) = panicked(line);
+    assert!(file.ends_with("chip/src/runtime.rs"), "{file}");
+    assert_eq!(message, " undecodable arguments");
+
+    // More than the chip's whole heap.
+    let capacity = 1u32 << 20;
+    let work = Work::Query(Query {
+        time: 4,
+        seed: [0; 32],
+        caller: ALICE,
+        instance: COUNTER,
+        method: method(&panic_lines("counter").chip, "scan_rows"),
+        arguments: (0u64, None::<Vec<u8>>, capacity).encode(),
+    });
+    let (output, heard) = agent.heard(&work);
+    assert_eq!(Outcome::decode_exact(&output), Some(trapped.clone()));
+    let [line] = &heard.lines[..] else {
+        panic!("{:?}", heard.lines)
+    };
+    let (_, message) = panicked(line);
+    let expected = format!(" memory allocation of {capacity} bytes failed");
+    assert_eq!(message, expected);
+
+    let input = agent.request(DEVICE, "attest_raw", (0u32, 0u8));
+    let (steps, heard) = agent.batch(5, vec![input]);
+    assert_eq!(*outcome(&steps[0]), trapped);
+    assert_eq!(heard.lines, []);
+}
+
+/// A chip built with `panic-lines` that has a kernel a node runs derives it
+/// and attests by it as its other build does; the kernel's own panic traps.
+#[test]
+fn a_chip_built_to_log_its_panics_attests() {
+    let values = vec![1u64, 2];
+    let [plain, saying] = [derived, panic_lines].map(|built: fn(&str) -> Derived| {
+        let mut agent = Agent::of(built);
+        let input = agent.request(LEDGER, "audit", values.clone());
+        let (steps, heard) = agent.batch(2, vec![input]);
+        assert_eq!(heard.lines, []);
+        outcome(&steps[0]).clone()
+    });
+    assert!(matches!(plain, Outcome::Done(_)), "{plain:?}");
+    assert_eq!(saying, plain);
+
+    let ledger = panic_lines("ledger");
+    let checksum = method(&ledger.chip, "checksum");
+    let (_, kernel) = (ledger.kernels.iter())
+        .find(|(method, _)| *method == checksum.0)
+        .expect("its kernel");
+    let mut input = values.encode();
+    assert!(run_kernel(kernel, &input, GAS).is_ok());
+    input.push(0);
+    assert_eq!(
+        run_kernel(kernel, &input, GAS).err(),
+        Some(Failure::Trapped)
+    );
 }
 
 /// A step that ran and was left for the next batch is heard in both.

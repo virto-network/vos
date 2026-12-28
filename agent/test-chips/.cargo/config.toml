@@ -11,6 +11,9 @@ rustflags = [
     "-Aunused-attributes",
     "--check-cfg=cfg(vos_program)",
     "-Clink-arg=-T../../pvm/guest/pvm.ld",
+    # No panic names its place, so no program's bytes hang on the line of a
+    # source.
+    "-Zlocation-detail=none",
 ]
 
 [unstable]

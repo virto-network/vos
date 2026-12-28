@@ -13,12 +13,12 @@ use vos_agent_abi::schema::Admission;
 use vos_agent_abi::served::{Served, representative_row, space_root};
 use vos_agent_abi::vos_anchor::{RootKind, RootRead};
 
-/// The invocation's arguments, decoded as `T`. Arguments that do not
-/// decode trap, which fails the step.
+/// The invocation's arguments, all of them decoded as one `T`. Arguments
+/// that do not decode, or have bytes left over, trap, which fails the step.
 pub fn arguments<T: crate::Decode>() -> T {
-    match T::decode(&crate::host::input()) {
-        Ok((value, _)) => value,
-        Err(_) => panic!("undecodable arguments"),
+    match T::decode_exact(&crate::host::input()) {
+        Some(value) => value,
+        None => panic!("undecodable arguments"),
     }
 }
 
@@ -27,11 +27,13 @@ pub fn arguments<T: crate::Decode>() -> T {
 /// linker script places last in the read-write data; and its panic
 /// handler, a trap. The entry macros include it. With `chip`, a chip
 /// program's: a handler or a kernel is given the arena's first
-/// [`vos_agent_abi::abi::INVOCATION_HEAP`] bytes alone.
+/// [`vos_agent_abi::abi::INVOCATION_HEAP`] bytes alone, and, when `$said`
+/// ([`says_panics`]), a handler or a workflow logs its panic before the trap
+/// ([`crate::panics`]).
 #[doc(hidden)]
 #[macro_export]
 macro_rules! program_runtime {
-    (@heap $arena:expr, $chip:literal) => {
+    (@heap $arena:expr, $chip:literal, $said:expr) => {
         #[cfg(target_arch = "riscv64")]
         #[unsafe(link_section = ".vos_heap")]
         static VOS_ARENA: $crate::heap::Arena<{ $arena }> = $crate::heap::Arena::new();
@@ -43,7 +45,10 @@ macro_rules! program_runtime {
 
         #[cfg(target_arch = "riscv64")]
         #[panic_handler]
-        fn vos_panic(_: &::core::panic::PanicInfo<'_>) -> ! {
+        fn vos_panic(panic: &::core::panic::PanicInfo<'_>) -> ! {
+            if const { $said } {
+                $crate::panics::panicked(panic);
+            }
             // SAFETY: `unimp` lowers to a PVM trap, which fails the step.
             unsafe { ::core::arch::asm!("unimp", options(noreturn)) }
         }
@@ -64,10 +69,10 @@ macro_rules! program_runtime {
         }
     };
     ($arena:expr) => {
-        $crate::program_runtime!(@heap $arena, false);
+        $crate::program_runtime!(@heap $arena, false, false);
     };
-    ($arena:expr, chip) => {
-        $crate::program_runtime!(@heap $arena, true);
+    ($arena:expr, chip, $said:expr) => {
+        $crate::program_runtime!(@heap $arena, true, $said);
     };
 }
 
@@ -237,6 +242,23 @@ pub const REFERENCE: u64 = 1 << 34;
 /// [`vos_agent_abi::records::MAX_HEADROOM`].
 pub const HEADROOM_SHIFT: u32 = 40;
 
+/// Whether the program of a chip of these `attestables` logs its panics:
+/// when built with the feature `panic-lines`, unless it has a device kernel.
+/// What a handler logs of a panic, its place and its message, every panic a
+/// kernel can reach then carries, some kilobytes of a kernel that never
+/// logs; and a device kernel is a program a phone proves, the smaller the
+/// sooner.
+pub const fn says_panics(attestables: &[Attestable]) -> bool {
+    let mut at = 0;
+    while at < attestables.len() {
+        if attestables[at].method & DEVICE != 0 {
+            return false;
+        }
+        at += 1;
+    }
+    crate::panics::LINES
+}
+
 /// A chip program: `program!(crate_name)`, naming the module the chip's
 /// `#[messages]` stands in, with a heap of [`PROGRAM_HEAP`] or
 /// `heap = N` bytes, its workflows' too. It places the schema first in the
@@ -262,7 +284,11 @@ macro_rules! program {
         $crate::program!($($module)::+, heap = $crate::runtime::PROGRAM_HEAP);
     };
     ($($module:ident)::+, heap = $heap:expr) => {
-        $crate::program_runtime!($heap, chip);
+        $crate::program_runtime!(
+            $heap,
+            chip,
+            $crate::runtime::says_panics(&$($module)::+::__vos::ATTESTABLES)
+        );
 
         #[used]
         #[unsafe(link_section = ".vos_schema")]
@@ -288,6 +314,9 @@ macro_rules! program {
         #[cfg(target_arch = "riscv64")]
         #[unsafe(no_mangle)]
         extern "C" fn vos_entry(method: u64) {
+            if const { $crate::runtime::says_panics(&$($module)::+::__vos::ATTESTABLES) } {
+                $crate::panics::heard();
+            }
             $($module)::+::__vos::dispatch(method as u32);
         }
     };

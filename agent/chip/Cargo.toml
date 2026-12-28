@@ -12,5 +12,10 @@ vos-agent-abi = { workspace = true }
 vos-tree = { workspace = true }
 vos-pvm-precompiles = { workspace = true }
 
+[features]
+# A chip's program logs its panics (`panics`): for a chip's development, and
+# in no program an install or a venue names by its hash.
+panic-lines = []
+
 [dev-dependencies]
 trybuild = "1"

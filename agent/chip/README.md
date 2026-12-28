@@ -136,8 +136,21 @@ pub async fn refund(&mut self, seller: u32) -> Result<Sale, ShopError> {
   It is no record: only the node that ran the call has it, and a call whose
   effects were taken back logged all the same. So log nothing secret, and
   keep in a table what must last.
-- **A panic's message shows in a native test alone.** On a node the caller
-  learns that the step trapped, and the log holds the lines before it.
+- **A panic's message shows in a native test.** On a node the caller learns
+  that the step trapped, and the log holds the lines before it.
+- **To see panics on a node while you develop a chip,** build it with
+  `vos-chip`'s feature `panic-lines`: `just build-panic-lines <workspace>
+  <package>`, whose ELF is in the workspace's
+  `target/panic-lines/riscv64em-vos/release`. A handler's or a workflow's
+  panic then logs, at `Level::Error`, where it was and its whole message, up
+  to 1 KiB, the values it is made of included: an `unwrap`'s error, both
+  sides of an `assert_eq!`. The program is another than the one you release: larger, of
+  another hash, which moves with the lines of its sources.
+  - The line costs the call gas, as `ctx.log` does, and more to write its
+    message: a panic with less left than that ends `OutOfGas`, not
+    `Trapped`, and logs nothing.
+  - An `#[attestable]` method's panic logs nothing, nor does any of a chip
+    with a device kernel (`#[attestable(device)]`).
 - **`role` names who may call it.** Installing the chip gives each role name
   a number, and the agent's operator grants a caller that number.
 - **Other guards admit a caller by a proof** instead of a role. The handler
@@ -186,6 +199,10 @@ let (method, arguments) = (counter::msg::Add::ID, counter::msg::Add { by: 2 }.en
 
 - **`ID` and `NAME`**, its method's, come from the trait `Message`.
   `msg::METHODS` lists the chip's.
+- **A message is its fields and no more:** arguments, or an answer, with
+  bytes left over are refused as ones that do not decode are. (A device
+  kernel, whose input is its prover's own, does not look past its
+  arguments.) So a message whose fields change is a method of another name.
 - **The id derives from the name.** To rename a function and keep its
   callers, give it the old name: `#[msg(name = "add")]`.
 - **A chip has one `#[messages]` block.** Its handlers may call plain

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use proptest::prelude::*;
 use vos_agent_abi::Encode;
 use vos_agent_abi::abi::Refusal;
-use vos_agent_abi::ids::{Session, SessionId, SessionRef};
+use vos_agent_abi::ids::{AgentId, InstanceId, Principal, Session, SessionId, SessionRef};
 use vos_agent_abi::keys;
 use vos_agent_abi::keys::Due;
 use vos_agent_abi::records::{SessionMark, stored};
@@ -16,7 +16,9 @@ use vos_agent_abi::result::{InputRef, Outcome, Run, Step, WorkResult, Write};
 use vos_wire::batch::Input;
 use vos_wire::{defaults, expiry};
 
-use crate::common::{Node, counter_only, done, increment_in, ran, ran_step, refused, setup};
+use crate::common::{
+    Node, counter_only, done, increment_in, ran, ran_step, refused, setup, shadowed,
+};
 
 /// The session whose key is `key`'s bytes and name `name`'s, created at
 /// `t0`.
@@ -71,6 +73,55 @@ fn sessions_refuse_gaps_and_expiry_and_keep_a_reply_window() {
     let later = 2 + defaults::SESSION_EXPIRY_MS;
     let result = node.batch(later, vec![request(3)]);
     assert_eq!(refused(&result.steps[0]), Refusal::Expired);
+}
+
+/// A request's caller is its session's client: one that names another
+/// client or any other principal is refused `Caller`, whether the state
+/// holds its session or it would make one, and leaves no row; the client's
+/// own request then runs at the same sequence.
+#[test]
+fn a_request_is_its_sessions_clients() {
+    let (chips, mut shadow, _) = shadowed();
+    let (held, absent) = (session(9, 9, 1), session(8, 8, 1));
+    let named = |session: Session, sequence, caller| {
+        let mut input = increment_in(&chips, session, sequence);
+        let Input::Request(request) = &mut input else {
+            unreachable!()
+        };
+        request.caller = caller;
+        input
+    };
+    let result = shadow.batch(1, vec![increment_in(&chips, held, 1)]);
+    assert_eq!(done::<u64>(&result.steps[0]), 1);
+    let rows = session_rows(&shadow.node);
+    let callers = [
+        Principal::Client([7; 32]),
+        Principal::Client([0; 32]),
+        Principal::Agent(AgentId(3)),
+        Principal::Instance(InstanceId(1)),
+        Principal::Anonymous {
+            scope: [9; 32],
+            nullifier: [9; 32],
+        },
+        Principal::Owner([9; 32]),
+        Principal::Kernel { program: [9; 32] },
+    ];
+    for caller in callers {
+        let inputs = vec![named(held, 2, caller), named(absent, 1, caller)];
+        let result = shadow.batch(1, inputs);
+        assert_eq!(result.steps.len(), 2);
+        for step in &result.steps {
+            assert_eq!(refused(step), Refusal::Caller, "{caller:?}");
+        }
+        assert_eq!(session_rows(&shadow.node), rows, "{caller:?}");
+    }
+    let own = [(held, 2), (absent, 1)].map(|(session, sequence)| {
+        let client = Principal::Client(session.key);
+        named(session, sequence, client)
+    });
+    let result = shadow.batch(1, own.to_vec());
+    assert_eq!(done::<u64>(&result.steps[0]), 2, "none of them counted");
+    assert_eq!(done::<u64>(&result.steps[1]), 3);
 }
 
 /// A session is its key, name and creation time: accumulate gives each a
