@@ -453,8 +453,9 @@ fn any_output(output: Option<&NodeOutput>) -> Finalized<SecureField> {
 /// A left child that states a halt is refused, whatever follows it: the
 /// halted leaf, then a node that continues it at the next position, from
 /// its exit, stating a halt of its own. Every other check of the fold takes
-/// the pair, and it takes the same pair whose left states no halt. The
-/// right child is a proof of a circuit that states any output.
+/// the pair, and it takes the run's first leaf, which does not end at the
+/// halt, followed the same way. The right child is a proof of a circuit
+/// that states any output.
 #[test]
 fn a_left_child_that_states_a_halt_is_refused() {
     let run = &tree().run;
@@ -462,7 +463,11 @@ fn a_left_child_that_states_a_halt_is_refused() {
         vos_pvm_recursion::circuit_commitment(&any_output(None).circuit).expect("checks");
     let program = IdPreimage {
         kernel: run.program.kernel,
-        leaf_circuits: LeafCircuits::Hashes(vec![run.leaves[3].hash(), P2Hash::from(any)]),
+        leaf_circuits: LeafCircuits::Hashes(vec![
+            run.leaves[3].hash(),
+            run.leaves[0].hash(),
+            P2Hash::from(any),
+        ]),
     };
     let stating = |output: NodeOutput| {
         let finalized = any_output(Some(&output));
@@ -472,17 +477,22 @@ fn a_left_child_that_states_a_halt_is_refused() {
             output,
         }
     };
+    let after = |left: &Node| {
+        stating(NodeOutput {
+            first: 1,
+            last: 1,
+            entry: false,
+            halt: true,
+            entry_digest: left.output.exit_digest,
+            exit_digest: P2Hash(core::array::from_fn(|i| BaseField::from(6_000 + i as u32))),
+            io_hash: [7; 32],
+            ..left.output
+        })
+    };
     let halted = run.leaf(3, 0, id(&program), run.word);
     assert!(halted.output.halt);
-    let next = stating(NodeOutput {
-        first: 1,
-        last: 1,
-        entry_digest: halted.output.exit_digest,
-        exit_digest: P2Hash(core::array::from_fn(|i| BaseField::from(6_000 + i as u32))),
-        io_hash: [7; 32],
-        ..halted.output
-    });
-    let (values, output) = run.values(&halted, &next, &program);
+    let next = after(&halted);
+    let (values, _) = run.values(&halted, &next, &program);
     assert_eq!(refusals(&run.fold, &values), ["fold: halt"]);
     assert!(matches!(
         tree::fold(&run.fold, &halted, &next, &program, run.word),
@@ -492,14 +502,12 @@ fn a_left_child_that_states_a_halt_is_refused() {
         })
     ));
 
-    // The same pair, the left stating no halt.
-    let silent = stating(NodeOutput {
-        halt: false,
-        ..halted.output
-    });
-    let (accepted, stated) = run.values(&silent, &next, &program);
+    // A left child that does not end at the halt, continued alike.
+    let going = run.leaf(0, 0, id(&program), run.word);
+    assert!(!going.output.halt);
+    let (accepted, stated) = run.values(&going, &after(&going), &program);
     assert!(refusals(&run.fold, &accepted).is_empty());
-    assert_eq!(stated, output);
+    assert!(stated.entry && stated.halt);
 
     // Proved, the refused witness does not verify.
     let mut context = Context::<SecureField>::with_outputs(2).lenient();

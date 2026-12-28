@@ -14,7 +14,7 @@
 //! - **Each flag's conditions, negated, refused:** an entry flag over
 //!   another entry pc, ts, register or image root, or over a segment that
 //!   starts mid-run; a halt flag over a segment that does not end at the
-//!   halt; a flag of two; `first` other than `last`; an initial ts of zero.
+//!   halt, and none over one that does; a flag of two; `first` other than `last`; an initial ts of zero.
 //! - **The boundary bytes:** a tampered byte is refused, and an io-hash byte
 //!   of 256 is refused by its range check; a stated io-hash limb other than
 //!   its bytes' is refused.
@@ -179,9 +179,9 @@ fn a_leaf_states_its_segment() {
     // The leaf's own rows, past the segment's verification.
     let own = context.piece_rows();
     let rows = |piece: &str| own.get(piece).copied().unwrap_or_default();
-    // The flags: 37 entry wires and pc out, two rows each; ts, four; the
-    // scalars' wire, five.
-    assert_eq!(rows("leaf: flags"), [0, 2 * 38 + 4 + 5, 0]);
+    // The flags: 37 entry wires, two rows each; pc out, three; ts, four;
+    // the scalars' wire, five.
+    assert_eq!(rows("leaf: flags"), [0, 2 * 37 + 3 + 4 + 5, 0]);
     // 32 bytes of 13 rows (a limb, eight bits, four to recompose), and 16
     // limbs of two.
     assert_eq!(rows("leaf: io-hash"), [0, 32 * 13 + 16 * 2, 0]);
@@ -292,12 +292,6 @@ fn each_flags_conditions_negated_are_refused() {
     head.halt = m31(1);
     assert_eq!(refusals(&run.head.leaf, &head), ["leaf: flags"]);
 
-    // Without the flag a segment that ends at the halt states nothing about
-    // its exit.
-    let mut unflagged = values.clone();
-    unflagged.halt = m31(0);
-    assert!(refusals(&whole.leaf, &unflagged).is_empty());
-
     // A flag of two.
     let mut two = values.clone();
     two.halt = m31(2);
@@ -307,6 +301,52 @@ fn each_flags_conditions_negated_are_refused() {
     let mut range = values.clone();
     range.last = range.first + m31(1);
     assert_eq!(refusals(&whole.leaf, &range), ["leaf: flags"]);
+}
+
+/// A segment that ends at the halt and states none is refused by the leaf,
+/// by the inverse its halt flag at zero asks for and by nothing else; the
+/// same segment stating its halt is accepted, and so is one that ends before
+/// the halt and states none. The refused witness, proved, does not verify.
+#[test]
+fn a_halted_segment_that_states_no_halt_is_refused() {
+    let run = run();
+    for (segment, position, halted) in [
+        (&run.whole, 0, true),
+        (&run.tail, 1, true),
+        (&run.head, 0, false),
+    ] {
+        let (values, output) = segment.values(position);
+        assert_eq!(output.halt, halted);
+        assert!(refusals(&segment.leaf, &values).is_empty());
+    }
+
+    let whole = &run.whole;
+    let (mut silent, _) = whole.values(0);
+    silent.halt = m31(0);
+    let mut context = Context::<SecureField>::with_outputs(2).lenient();
+    let wires = whole.leaf.verify(&mut context, &silent);
+    context.set_outputs(&wires.digest);
+    let [refusal] = context.mismatches() else {
+        panic!("{:?}", context.mismatches());
+    };
+    assert_eq!(refusal.piece, "leaf: flags");
+    assert_eq!((refusal.expected, refusal.computed), (m31(1), m31(0)));
+    assert!(matches!(
+        whole.leaf.finalize(&silent),
+        Err(vos_pvm_recursion::CircuitError::Witness("leaf: flags"))
+    ));
+
+    let finalized = context
+        .finalize_to(Some(PADDED_ROWS))
+        .expect("the wiring checks");
+    let (_, hash) = vos_pvm_recursion::circuit_commitment(&finalized.circuit).expect("checks");
+    assert_eq!(P2Hash::from(hash), whole.leaf.hash(), "the leaf circuit");
+    let proof = vos_pvm_recursion::prove(&finalized.circuit, &finalized.witness).expect("proves");
+    let refusal = vos_pvm_recursion::verify(proof, &hash);
+    assert!(
+        matches!(refusal, Err(vos_pvm_recursion::VerifyError::Logup)),
+        "{refusal:?}"
+    );
 }
 
 /// A segment starting at ts 0, its eight bytes zero, is refused by the

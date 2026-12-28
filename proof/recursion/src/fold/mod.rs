@@ -32,9 +32,9 @@
 //! refuses a root without both.
 //!
 //! **The halt is the right child's:** the left states none, `left.halt =
-//! 0`, so of a tree's leaves only the last may state a halt. A leaf's flag
-//! at zero states nothing ([`crate::leaf`]): that no step leaves the halt is
-//! the segment AIR's.
+//! 0`. A leaf states a halt exactly when its segment ends at the halt
+//! ([`crate::leaf`]), and a fold its right child's, so of a tree's leaves
+//! only the last ends at the halt: no segment follows one that does.
 //!
 //! **Its output** is a node output as a leaf's ([`NodeOutput`], A.3), its
 //! digest at the reserved addresses 3–4: a fold is itself a child.

@@ -260,7 +260,7 @@ spends 824, about 3.9k and 1.4–2.7M [measured].
 `vos-pvm-recursion`'s `leaf`: a segment verified, its boundary states
 digested and flagged, the node output stated. Its own work: 45 `p2` rows
 (entry and exit digests over 148 bytes, 19 permutations each; the output's
-7) and 691 `qm31` (flags 85, io-hash bytes and limbs 448, timestamp and pc
+7) and 692 `qm31` (flags 86, io-hash bytes and limbs 448, timestamp and pc
 bytes 156, outputs 2), plus 54 constant rows. On the window kernel's shape
 (format 41, 7,600 columns, mask `0x02f3fffb`): lifting height 2^20, 16
 sample points, 1,101 `h8` blocks and 784 single samples a query, 55,455 /
@@ -317,8 +317,9 @@ each of two children:
   children's ids equal to it, L read from it. A leaf's id is a witness, so
   this is what binds it;
 - `left.last + 1 = right.first`, `left.exit = right.entry`, `left.halt =
-  0`; the entry flag from the left, halt flag and io-hash from the right;
-  the output preimage hashed to addresses 3–4.
+  0`, a leaf's being one exactly when it ends at the halt; the entry flag
+  from the left, halt flag and io-hash from the right; the output preimage
+  hashed to addresses 3–4.
 
 **Built** [measured]: a child's components compiled by §3 from their own
 `evaluate` (`p2` 1,935 rows, `qm31` 74, `h8` 92); its lifting height 2^19

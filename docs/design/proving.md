@@ -158,14 +158,15 @@ and the fold converges at once (§3.4).
   entry and exit state digests (each the Poseidon2-M31 hash of the 13
   registers, pc, ts and memory root as bytes), the entry and halt flags,
   the io-hash when halted, and the fold-circuit word W.
-- **Flags are bits the prover states;** the leaf checks each implies its
-  conditions (`flag·(w − k) = 0` a wire); a flag left at zero only costs
-  the prover its statement, since the wrap refuses a root without both.
-  *Entry:* pc the kernel's entry, ts 1 (0 is the initial memory's), the
-  loader's registers (φ0 the halt address, φ1 the stack top, φ7 the
-  argument base, φ8 zero), the image root. *Halt:* `pc_out =
-  PVM_HALT_ADDR` (2^32 − 2^16), which only a halt reaches; the io-hash is
-  φ9..12's 32 bytes as 16 limbs of 16 bits.
+- **Flags are bits the prover states.** The entry flag implies its
+  conditions (`flag·(w − k) = 0` a wire); left at zero it only costs the
+  prover its statement, since the wrap refuses a root without it. The halt
+  flag is one exactly when its condition holds: at zero, `pc_out −
+  PVM_HALT_ADDR` has an inverse. *Entry:* pc the kernel's entry, ts 1 (0 is
+  the initial memory's), the loader's registers (φ0 the halt address, φ1
+  the stack top, φ7 the argument base, φ8 zero), the image root. *Halt:*
+  `pc_out = PVM_HALT_ADDR` (2^32 − 2^16), which only a halt reaches; the
+  io-hash is φ9..12's 32 bytes as 16 limbs of 16 bits.
 - **Every segment's initial ts is nonzero** (one ts wire has an inverse).
   The native verifier also bounds both boundary timestamps under 2^28; the
   leaf rests on the fold chain from ts 1 instead (`proof/SECURITY.md`,
@@ -194,8 +195,8 @@ and the fold converges at once (§3.4).
   - **continuity** `left.exit_digest == right.entry_digest`, which orders
     the run (adjacency of the free positions binds nothing alone);
   - **the ends:** the entry flag from the left, the halt flag and io-hash
-    from the right, and the left's halt flag is 0, so of a tree's leaves
-    only the last may state a halt.
+    from the right, and the left's halt flag is 0: a leaf that ends at the
+    halt states it, so of a tree's leaves only the last ends there.
 - **The wrap** checks the root's W against the true fold-circuit hash, so
   every child below is a leaf of the program or a true fold, and refuses a
   root without `first = 0`, the entry flag and the halt flag: a prefix of
