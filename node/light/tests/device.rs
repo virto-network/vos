@@ -395,7 +395,7 @@ fn a_bad_witness_is_refused_before_proving() {
 }
 
 /// A prover's threads: none refused; `Auto` at most one thread a core;
-/// pinned cores prove.
+/// pinned cores prove, and an operation runs once on each.
 #[test]
 fn the_threads_are_checked() {
     let none = Prover::new(Threads::Count(0));
@@ -409,6 +409,10 @@ fn the_threads_are_checked() {
     );
     let pinned = Prover::new(Threads::Cores(vec![0, 1])).unwrap();
     assert_eq!(pinned.threads(), 2);
+    let ran = std::sync::Mutex::new(Vec::new());
+    pinned.on_each_thread(|| ran.lock().unwrap().push(std::thread::current().id()));
+    let ran = ran.into_inner().unwrap();
+    assert!(ran.len() == 2 && ran[0] != ran[1], "once on each thread");
     let secret = secret(3);
     let proof = pinned
         .prove_owner(&secret, &call(b""), owner_program())
