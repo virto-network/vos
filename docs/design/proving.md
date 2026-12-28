@@ -246,12 +246,12 @@ and the fold converges at once (§3.4).
   our Stwo fork: VOS's `0x400` serves a Blake2b compression, Kreivo's host
   `blake2_256` the whole hash; JAM has no hash host call, so a JAM verifier
   hashes in software. On Kreivo proof_size, not ref_time, binds a block.
-- **Measured:** `wrap.proof` is 105,028 bytes (A.6). On the JAM-only host
-  the `valid` fixture verifies in 61.0M gas, is judged in 62.7M, and the
-  statements service's refine of it takes 62.7M; over 12 seeds the verify
-  is at most 61.1M, in Wasm under the PVF's semantics at most 33.2M
-  instructions; at the fitted worst shape 63.5M gas and 34.4M of the 50M
-  instruction budget (`proof/counts.txt`). The proof decodes from a fixed
+- **Measured:** `wrap.proof` is 108,780 bytes (A.6). On the JAM-only host
+  a one-segment run's wrap verifies in 63.1M gas; the `valid` fixture is
+  judged in 64.6M, and the statements service's refine of it takes 64.7M;
+  over 12 seeds the verify is at most 63.9M, in Wasm under the PVF's
+  semantics at most 34.8M instructions; at the fitted worst shape 66.0M
+  gas and 35.9M of the 50M instruction budget (`proof/counts.txt`). The proof decodes from a fixed
   layout (`vos_pvm_wrap_verifier::masked_wrap`).
 - **Public inputs:** the program id (8 M31) and the io-hash (16 limbs),
   24 words at addresses 0–23 (A.3).
@@ -497,7 +497,7 @@ kernel declares.
   in `tools/kreivo`; no node links it) and the conformance vectors
   (`tools/kreivo/conformance`), tested against a reference mock.
 - **The JAM statements service** (`vos-statement-service`): refine
-  verifies anchors' signatures and statements (62.7M gas a statement);
+  verifies anchors' signatures and statements (64.7M gas a statement);
   accumulate (10M a report) holds the spaces, anchors and repeats,
   checking signers through `vos_anchor::venue`. Accepted program ids are
   constants changed by redeploy. A statement rides in its `Submit` item's
@@ -1001,7 +1001,7 @@ message, and a failed proof's error names what failed, no value.
 kernel states a fixed statement `S` (two roots of its space, a nonce, an
 output) in three segments, folded and wrapped under format 49, masked from
 the seeded seam (`MaskRng::Seeded`) so the bytes are reproducible in every
-build: `wrap.proof` is 105,028 bytes. Two roots that are not a whole run
+build: `wrap.proof` is 108,780 bytes. Two roots that are not a whole run
 are wrapped as a cheating prover would (`wrap-prefix.proof`,
 `wrap-midway.proof`). The venue accepts {49}, anchors `S`'s roots and
 judges at window 42's boundary; the cases (`statements.cases`), each a
@@ -1011,7 +1011,7 @@ natively, in Wasm (`just judge-wasm`) and on the JAM-only host
 
 | case | verdict |
 |---|---|
-| valid | accepted (62.7M gas on the JAM-only host) |
+| valid | accepted (64.6M gas on the JAM-only host) |
 | tampered | `0x112` |
 | wrong io-hash; the nonce; the roots' order; a root dropped | `0x108` |
 | wrong program; prefix; mid-way | `0x109` |

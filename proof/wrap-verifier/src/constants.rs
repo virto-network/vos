@@ -9,8 +9,8 @@ pub const LOG_SIZES: [u32; 3] = [14, 15, 11];
 /// trees, as `format::MASKED_WRAP` commits it: its columns one level up
 /// (`n + 1`), under blowup 32.
 pub const PREPROCESSED_ROOT_49: [u8; 32] = [
-    235, 181, 144, 217, 124, 170, 219, 26, 45, 153, 22, 7, 5, 112, 52, 14, 196, 20, 210, 130, 185,
-    148, 36, 99, 250, 170, 77, 242, 141, 133, 217, 224,
+    148, 120, 117, 176, 165, 48, 188, 130, 182, 216, 136, 139, 50, 10, 62, 44, 90, 183, 147, 120,
+    252, 82, 100, 237, 143, 154, 191, 121, 176, 148, 153, 255,
 ];
 
 /// `format::MASKED_WRAP`'s trees' widths: preprocessed 57; main 381 (373

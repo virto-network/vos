@@ -6,10 +6,10 @@
 # that measures it writes it (`just repin`). JAM gas on the JAM-only host
 # (`model-judge.elf`, `statement-service.elf`), Wasm instructions under the
 # PVF's semantics (`just judge-wasm`'s blob).
-masked-wrap-verify-gas 60973468
-masked-wrap-verify-gas-max 61077623
-masked-wrap-verify-gas-worst 63471478
-masked-wrap-wasm-instructions-max 33150977
-masked-wrap-wasm-instructions-worst 34439942
-statement-judged-gas 62711340
-statement-service-refine-gas 62739305
+masked-wrap-verify-gas 63080744
+masked-wrap-verify-gas-max 63875360
+masked-wrap-verify-gas-worst 65976488
+masked-wrap-wasm-instructions-max 34763759
+masked-wrap-wasm-instructions-worst 35928502
+statement-judged-gas 64633808
+statement-service-refine-gas 64658791
