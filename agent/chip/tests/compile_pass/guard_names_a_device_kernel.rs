@@ -15,9 +15,18 @@ impl Poll {
         self.votes.set(&(self.votes.get_or_default() + weight));
     }
 
-    /// The stock `owner` kernel's guard.
+    /// The stock `owner` kernel's guard: the handler takes the digest its
+    /// caller proved first.
     #[msg(credential = Owner)]
-    pub fn pay(&mut self) {}
+    pub fn pay(&mut self, owner: ProvenOwner) {
+        let _ = owner.digest();
+    }
+
+    /// The same digest, by its type's full path.
+    #[msg(credential = Owner)]
+    pub fn repay(&mut self, owner: ::vos_chip::context::ProvenOwner, amount: u64) {
+        let _ = (owner.digest(), amount);
+    }
 
     /// Sized on a run of its reference, with a size's headroom.
     #[attestable(device, reference = reference, headroom = 1)]

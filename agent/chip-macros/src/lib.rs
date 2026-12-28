@@ -172,10 +172,12 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   own guards, whose checks ingress runs: `#[msg(credential =
 ///   Auth("login"))]` admits the callers proving a member's leaf, each by
 ///   its pseudonym in the scope `"login"` names, with `once` each
-///   pseudonym once, which `ctx.nullifier()` gives; `#[msg(credential =
-///   Owner)]` the callers proving an owner digest's
-///   secret, which `ctx.owner()` gives. Only a `&mut self` handler takes
-///   a guard, with no role and not `linearizable`.
+///   pseudonym once; `#[msg(credential = Owner)]` the callers proving an
+///   owner digest's secret. The handler takes what was proven as its first
+///   argument (after its context), `ProvenNullifier` or `ProvenOwner` by
+///   its own name: the agent gives it, and the message has no field for it.
+///   Only a `&mut self` handler takes a guard, with no role and not
+///   `linearizable`.
 /// - **A peer chip**, one whose crate this one does not depend on (it may
 ///   depend on this one), is declared by a trait: the signatures of the
 ///   methods sent to it, each marked `#[msg]` or `#[workflow]`, with a

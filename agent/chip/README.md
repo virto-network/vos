@@ -102,9 +102,32 @@ pub async fn refund(&mut self, seller: u32) -> Result<Sale, ShopError> {
   other chips (below).
 - **`role` names who may call it.** Installing the chip gives each role name
   a number, and the agent's operator grants a caller that number.
-  Other guards admit a caller by a proof instead: `credential = Owner`,
-  `credential = Auth("...")` and `proven = ...`, in `#[messages]`'s
-  documentation.
+- **Other guards admit a caller by a proof** instead of a role. The handler
+  takes what was proven as its first argument, after its context:
+  `ProvenOwner` under `credential = Owner`, `ProvenNullifier` under
+  `credential = Auth("...")`, each read with `digest()`; and the kernel's
+  claim under `proven = ...` (`#[messages]`'s documentation).
+
+  ```rust
+  /// Pay `amount` to `to` from the account of the owner the caller proved.
+  #[msg(credential = Owner)]
+  pub async fn pay(
+      &mut self,
+      owner: ProvenOwner,
+      to: [u8; 32],
+      amount: u64,
+  ) -> Result<(), BankError> {
+      let held = self
+          .accounts
+          .get(&owner.digest())
+          .ok_or(BankError::NoAccount)?;
+      // ..
+  }
+  ```
+
+- **The agent gives a `credential` guard's digest,** never the message:
+  `msg::Pay` has the fields `to` and `amount` alone. Without its guard, a
+  handler that takes one does not compile.
 
 ## Its messages
 
@@ -131,7 +154,9 @@ let (method, arguments) = (counter::msg::Add::ID, counter::msg::Add { by: 2 }.en
   functions in other modules.
 - **A chip this one cannot depend on**, because it depends on this one, is
   declared as a trait of the methods it is sent, as `Personal` declares
-  `Homes`: [`home.rs`](../system-chips/personal/src/home.rs).
+  `Homes`: [`home.rs`](../system-chips/personal/src/home.rs). The trait has
+  no place for a guarded method: a chip proves nothing, so its call of one
+  is always `Forbidden`.
 
 ## Its tests
 

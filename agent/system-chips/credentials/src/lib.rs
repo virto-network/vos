@@ -546,12 +546,13 @@ impl Credentials {
     pub async fn enroll_device(
         &mut self,
         ctx: &mut Command<Self>,
+        caller: ProvenOwner,
         member: Digest,
         owner: Digest,
     ) -> Result<u32, CredentialError> {
         self.founded()?;
         let now = ctx.now();
-        let (id, mut person) = self.person_of(ctx.owner())?;
+        let (id, mut person) = self.person_of(&caller.digest())?;
         if person.devices.contains(&Device { member, owner })
             && self.names(&owner) == Some(id)
             && let Some(slot) = self.slots.get(&member)
@@ -594,11 +595,11 @@ impl Credentials {
     #[msg(credential = Owner)]
     pub async fn confirm_device(
         &mut self,
-        ctx: &mut Command<Self>,
+        owner: ProvenOwner,
         member: Digest,
     ) -> Result<(), CredentialError> {
         self.founded()?;
-        let owner = ctx.owner().ok_or(CredentialError::NoPerson)?;
+        let owner = owner.digest();
         let id = self.names(&owner).ok_or(CredentialError::NoPerson)?;
         let device = Device { member, owner };
         if !self.person(id).devices.contains(&device) {
@@ -615,10 +616,11 @@ impl Credentials {
     pub async fn revoke_device(
         &mut self,
         ctx: &mut Command<Self>,
+        owner: ProvenOwner,
         member: Digest,
     ) -> Result<(), CredentialError> {
         self.founded()?;
-        let (id, _) = self.person_of(ctx.owner())?;
+        let (id, _) = self.person_of(&owner.digest())?;
         if self.devices.get(&member) != Some(id) {
             return Err(CredentialError::NotYours);
         }
@@ -774,10 +776,8 @@ impl Credentials {
     }
 
     /// The person whose device's owner digest is `owner`, and its id.
-    fn person_of(&self, owner: Option<Digest>) -> Result<(u32, Person), CredentialError> {
-        let id = owner
-            .and_then(|owner| self.owners.get(&owner))
-            .ok_or(CredentialError::NoPerson)?;
+    fn person_of(&self, owner: &Digest) -> Result<(u32, Person), CredentialError> {
+        let id = self.owners.get(owner).ok_or(CredentialError::NoPerson)?;
         Ok((id, self.persons.get(&id).expect("an owner's person")))
     }
 

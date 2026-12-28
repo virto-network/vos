@@ -43,6 +43,9 @@ struct Handler {
     /// Whether its first argument is a kernel guard's claim, decoded
     /// whole from its own part (`vos_chip::device::Claim`).
     claimed: bool,
+    /// Its `credential` guard's digest, which it takes ahead of
+    /// `arguments` and its message does not carry.
+    proven: Option<Digest>,
     reply: Type,
     error: Option<Type>,
 }
@@ -289,6 +292,7 @@ fn handler(
         has_context,
         arguments,
         public,
+        proven,
     } = arguments(inputs, kind, &options)?;
     let returned = reply_and_error(&method.sig.output);
     if kind == Kind::Attestable && !matches!(returned, Ok((_, None))) {
@@ -327,6 +331,7 @@ fn handler(
         arguments,
         public,
         claimed: false,
+        proven,
         reply,
         error,
     })
@@ -336,20 +341,81 @@ fn handler(
 struct Arguments {
     /// Whether the first is its context.
     has_context: bool,
+    /// The digest its `credential` guard gives it, its first argument.
+    proven: Option<Digest>,
     arguments: Vec<(Ident, Type)>,
     /// Which arguments are `#[public]`, by their position.
     public: Vec<bool>,
 }
 
+/// The digest a `credential` guard's proof is of, which its handler takes
+/// by its type's own name, as it takes a context.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Digest {
+    Owner,
+    Nullifier,
+}
+
+impl Digest {
+    /// What `guard` gives; a kernel guard gives a claim, which the message
+    /// carries.
+    fn of(guard: &CredentialGuard) -> Option<Self> {
+        match guard {
+            CredentialGuard::Owner => Some(Self::Owner),
+            CredentialGuard::Auth { .. } => Some(Self::Nullifier),
+            CredentialGuard::Kernel { .. } => None,
+        }
+    }
+
+    /// The one `ty` names.
+    fn named(ty: &Type) -> Option<Self> {
+        [Self::Owner, Self::Nullifier]
+            .into_iter()
+            .find(|digest| is_named(ty, digest.name()))
+    }
+
+    /// Its type's name.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Owner => "ProvenOwner",
+            Self::Nullifier => "ProvenNullifier",
+        }
+    }
+
+    /// Its guard, as a handler writes it.
+    fn guard(self) -> &'static str {
+        match self {
+            Self::Owner => "credential = Owner",
+            Self::Nullifier => "credential = Auth(\"...\")",
+        }
+    }
+
+    /// Why a handler under its guard that does not take it first is refused.
+    fn untaken(self) -> String {
+        format!(
+            "a `{}` handler takes the digest its caller proved, `{}`, as its first argument \
+             (after its context)",
+            self.guard(),
+            self.name()
+        )
+    }
+}
+
 /// The arguments `inputs` of a handler of `kind` (an attestable method's
 /// before its kind is refined) with `options`: its context, if it takes
-/// one, then its plain-named arguments.
+/// one, the digest its `credential` guard gives, if it has one, then its
+/// message's, plain-named.
 fn arguments<'a>(
     inputs: impl Iterator<Item = &'a FnArg>,
     kind: Kind,
     options: &Options,
 ) -> syn::Result<Arguments> {
+    let given = options
+        .credential
+        .as_ref()
+        .and_then(|(guard, span)| Some((Digest::of(guard)?, *span)));
     let mut has_context = false;
+    let mut proven = None;
     let mut arguments = Vec::new();
     let mut public = Vec::new();
     for (index, input) in inputs.enumerate() {
@@ -397,6 +463,27 @@ fn arguments<'a>(
                 "handler arguments are plain names",
             ));
         };
+        let digest = Digest::named(&typed.ty);
+        if let Some((given, _)) = given
+            && proven.is_none()
+        {
+            if digest != Some(given) {
+                return Err(Error::new(typed.ty.span(), given.untaken()));
+            }
+            proven = digest;
+            continue;
+        }
+        if let Some(digest) = digest {
+            return Err(Error::new(
+                typed.ty.span(),
+                format!(
+                    "`{}` is what `{}` gives its handler as its first argument alone: no \
+                     message carries it",
+                    digest.name(),
+                    digest.guard()
+                ),
+            ));
+        }
         if options.venue_bound.is_some() && pattern.ident == "venue" {
             return Err(Error::new(
                 pattern.ident.span(),
@@ -440,8 +527,14 @@ fn arguments<'a>(
         arguments.push((pattern.ident.clone(), (*typed.ty).clone()));
         public.push(marked_public.is_some());
     }
+    if let Some((given, span)) = given
+        && proven.is_none()
+    {
+        return Err(Error::new(span, given.untaken()));
+    }
     Ok(Arguments {
         has_context,
+        proven,
         arguments,
         public,
     })

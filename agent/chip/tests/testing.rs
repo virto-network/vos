@@ -53,14 +53,20 @@ mod till {
             self.total.clear();
         }
 
+        /// Empty the till, for whoever proves an owner digest: the digest.
         #[msg(credential = Owner)]
-        pub async fn owner(&mut self, ctx: &mut Command<Self>) -> Option<[u8; 32]> {
-            ctx.owner()
+        pub async fn owner(&mut self, owner: ProvenOwner) -> [u8; 32] {
+            self.total.clear();
+            owner.digest()
         }
 
         /// Rate the shop, once a member, which `stars` of 0 fails.
         #[msg(credential = Auth("rate"), once)]
-        pub async fn rate(&mut self, stars: u8) -> Result<(), TillError> {
+        pub async fn rate(
+            &mut self,
+            _nullifier: ProvenNullifier,
+            stars: u8,
+        ) -> Result<(), TillError> {
             (stars > 0).then_some(()).ok_or(TillError::Short)
         }
 
@@ -119,6 +125,19 @@ mod desk {
         pub async fn clear(&mut self, ctx: &mut Command<Self>, till: u32) -> bool {
             let till = Ref::<Till>::new(InstanceId(till));
             ctx.call(till, till::msg::Clear {}).await == Err(CallError::Forbidden)
+        }
+
+        /// For an owner, call the till's method of the same guard: whether
+        /// it was refused.
+        #[msg(credential = Owner)]
+        pub async fn empty(
+            &mut self,
+            ctx: &mut Command<Self>,
+            _owner: ProvenOwner,
+            till: u32,
+        ) -> bool {
+            let till = Ref::<Till>::new(InstanceId(till));
+            ctx.call(till, till::msg::Owner {}).await == Err(CallError::Forbidden)
         }
     }
 }
@@ -216,12 +235,57 @@ fn a_method_runs_for_those_it_admits() {
         Err(CallError::Forbidden)
     );
     agent.caller = Principal::Owner([3; 32]);
-    assert_eq!(agent.call(till, till::msg::Owner {}), Ok(Some([3; 32])));
+    assert_eq!(agent.call(till, till::msg::Owner {}), Ok([3; 32]));
     // An owner's proof is of the methods that ask one alone.
     assert_eq!(
         agent.call(till, till::msg::Total {}),
         Err(CallError::Forbidden)
     );
+}
+
+/// A chip an owner's proof reached calls as itself: it passes no guard on
+/// the proof made to it, and the method it calls does not run.
+#[test]
+fn a_chip_passes_no_guard_on_its_callers_proof() {
+    let mut agent = Agent::default();
+    let (till, desk) = (agent.install::<Till>(), agent.install::<Desk>());
+    agent.call(till, sale(10)).unwrap();
+    let total = |till: &Till| till.total.get();
+    agent.caller = Principal::Owner([3; 32]);
+    let empty = desk::msg::Empty {
+        till: till.instance.0,
+    };
+    assert_eq!(agent.call(desk, empty), Ok(true));
+    assert_eq!(agent.read(till, total), Some(10));
+    // The owner's own call runs it.
+    assert_eq!(agent.call(till, till::msg::Owner {}), Ok([3; 32]));
+    assert_eq!(agent.read(till, total), None);
+}
+
+/// A proven digest is made of a caller that proved one of its kind alone.
+#[test]
+fn a_proven_digest_is_its_callers() {
+    let mut agent = Agent::default();
+    let till = agent.install::<Till>();
+    let client = Principal::Client([1; 32]);
+    let owner = Principal::Owner([2; 32]);
+    let member = Principal::Anonymous {
+        scope: [3; 32],
+        nullifier: [4; 32],
+    };
+    for (caller, owns, names) in [
+        (client, None, None),
+        (owner, Some([2; 32]), None),
+        (member, None, Some([4; 32])),
+    ] {
+        agent.caller = caller;
+        let mut made = |make: fn() -> [u8; 32]| {
+            let read = std::panic::AssertUnwindSafe(|| agent.read(till, |_| make()));
+            std::panic::catch_unwind(read).ok()
+        };
+        assert_eq!(made(|| ProvenOwner::of_caller().digest()), owns);
+        assert_eq!(made(|| ProvenNullifier::of_caller().digest()), names);
+    }
 }
 
 #[test]

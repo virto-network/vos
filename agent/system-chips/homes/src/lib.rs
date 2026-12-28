@@ -141,11 +141,12 @@ impl Homes {
     pub async fn claim(
         &mut self,
         ctx: &mut Command<Self>,
+        nullifier: ProvenNullifier,
         device: NewDevice,
         kit: Kit,
         agent: u32,
     ) -> Result<u32, HomesError> {
-        let nullifier = ctx.nullifier().ok_or(HomesError::Anonymous)?;
+        let nullifier = nullifier.digest();
         let terms = self.terms.get().ok_or(HomesError::Unconfigured)?;
         if device.nullifier != nullifier {
             return Err(HomesError::Nullifier);
@@ -223,10 +224,14 @@ impl Homes {
     /// A re-proof by a device whose nullifier is recorded for `agent`: its
     /// lease runs on from now.
     #[msg(credential = Auth("home"))]
-    pub async fn renew(&mut self, ctx: &mut Command<Self>, agent: u32) -> Result<(), HomesError> {
-        let nullifier = ctx.nullifier().ok_or(HomesError::Anonymous)?;
+    pub async fn renew(
+        &mut self,
+        ctx: &mut Command<Self>,
+        nullifier: ProvenNullifier,
+        agent: u32,
+    ) -> Result<(), HomesError> {
         let terms = self.terms.get().ok_or(HomesError::Unconfigured)?;
-        if self.nullifiers.get(&nullifier) != Some(agent) {
+        if self.nullifiers.get(&nullifier.digest()) != Some(agent) {
             return Err(HomesError::NotRecorded);
         }
         match self.agents.get(&agent).map(|held| held.standing) {

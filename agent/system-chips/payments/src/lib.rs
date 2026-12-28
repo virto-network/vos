@@ -323,11 +323,12 @@ impl Payments {
     pub async fn transfer(
         &mut self,
         ctx: &mut Command<Self>,
+        owner: ProvenOwner,
         to: Name,
         amount: u64,
         key: PaymentKey,
     ) -> Result<(), PaymentError> {
-        let owner = ctx.owner().ok_or(PaymentError::NotOwner)?;
+        let owner = owner.digest();
         let held = self.owners.get(&owner).ok_or(PaymentError::NotOwner)?;
         if held.frozen {
             return Err(PaymentError::Frozen);
