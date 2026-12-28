@@ -1,7 +1,8 @@
 //! A target's limits: an agent runs on one target, its instances within
 //! its limits on every host, as the model runs them; an install whose
 //! statics pass them, or which names another target or another space than
-//! its agent's, is refused.
+//! its agent's, is refused. And what a command's attest answers for an
+//! output that does not decode.
 
 use vos_agent_abi::abi::cap::{JAM, Refused, Target, VOS};
 use vos_agent_abi::abi::{AttestError, Failure, INVOCATION_HEAP};

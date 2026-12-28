@@ -165,9 +165,9 @@ codes! {
     /// Why a workflow's read at its window's cut
     /// ([`super::Op::AttestAt`]) returned no output: refused when it asked
     /// (`NoSpace`, `Reads`, `Unknown`, `Cap`), or failed once its rows were
-    /// served, or never were. Or why a command's attest ([`super::Op::Attest`])
-    /// gave its chip none: `Undecodable` alone, as any other failure ends
-    /// the step.
+    /// served, or never were. A command's attest
+    /// ([`super::Op::Attest`]) answers `Undecodable` alone: any other
+    /// failure ends the step.
     #[non_exhaustive]
     pub enum AttestError {
         /// The agent belongs to no space, or its clock numbers no window
