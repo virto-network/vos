@@ -1,0 +1,6 @@
+error: two tables of the name `open`
+ --> tests/compile_fail/group_of_two_tables_of_one_name.rs:6:5
+  |
+6 | /     #[table(name = "open")]
+7 | |     pending: Table<u64, u64>,
+  | |____________________________^

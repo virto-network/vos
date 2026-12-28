@@ -30,7 +30,7 @@ use vos_agent_abi::schema::{CredentialGuard, MethodSchema, Schema};
 use vos_agent_abi::{Decode, Encode, keys};
 
 use crate::context::{self, CallError, Message, Method, Ref};
-use crate::state::{self, New, Tables};
+use crate::state::{self, BindTables, New};
 
 /// What `#[messages]` makes a chip's program of. It implements it, off the
 /// guest target alone.
@@ -153,16 +153,20 @@ impl Agent {
     }
 
     /// Read `chip`'s state.
-    pub fn read<C: Tables + New, R>(&mut self, chip: Ref<C>, f: impl FnOnce(&C) -> R) -> R {
+    pub fn read<C: BindTables + New, R>(&mut self, chip: Ref<C>, f: impl FnOnce(&C) -> R) -> R {
         self.on_state(chip, Kind::Query, |state| f(state))
     }
 
     /// Change `chip`'s state directly, as a test sets one up.
-    pub fn update<C: Tables + New, R>(&mut self, chip: Ref<C>, f: impl FnOnce(&mut C) -> R) -> R {
+    pub fn update<C: BindTables + New, R>(
+        &mut self,
+        chip: Ref<C>,
+        f: impl FnOnce(&mut C) -> R,
+    ) -> R {
         self.on_state(chip, Kind::Command, f)
     }
 
-    fn on_state<C: Tables + New, R>(
+    fn on_state<C: BindTables + New, R>(
         &mut self,
         chip: Ref<C>,
         kind: Kind,

@@ -1,0 +1,5 @@
+error: a group's field is a `Table`, a `Datum` or a merge field (`crdt::...`): a single value is a `Datum<T>`
+ --> tests/compile_fail/group_of_a_plain_field.rs:6:11
+  |
+6 |     paid: u64,
+  |           ^^^

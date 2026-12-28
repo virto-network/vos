@@ -2,6 +2,8 @@
 //!
 //! - `#[chip]` on the state struct: each field, a handle on rows, bound to
 //!   the tag its name derives.
+//! - `#[derive(Tables)]` on a struct of such handles: a group, one field of
+//!   the chip.
 //! - `#[messages]` on the impl block: a message type per handler, the
 //!   dispatcher, which routes to handlers and workflows alike, and the
 //!   program's schema; and for each `#[attestable]` method, the entry its
@@ -17,6 +19,7 @@ mod key;
 mod messages;
 mod names;
 mod outside;
+mod tables;
 
 use proc_macro::TokenStream;
 use syn::parse::Parser;
@@ -26,6 +29,7 @@ use chip::chip_impl;
 use in_place::in_place_impl;
 use key::{fixed_key_impl, table_key_impl};
 use messages::{messages_impl, peer_impl};
+use tables::tables_impl;
 
 pub(crate) fn last_segment(ty: &Type) -> Option<&syn::PathSegment> {
     match ty {
@@ -58,6 +62,9 @@ pub(crate) fn string_arg(meta: &syn::meta::ParseNestedMeta) -> syn::Result<Strin
 /// same names, keys and value encodings: a version adds fields, and gives
 /// a value whose shape changes a new field (`vos_chip::table`).
 ///
+/// A field marked `#[tables]` is a group: a struct of handles that derives
+/// [`Tables`](macro@Tables).
+///
 /// `#[chip(credentials)]` marks its agent's credential chip
 /// (`identity-and-authority.md` §6): its program's schema says so, and its
 /// install records the instance whose ring the agent's auth guards read.
@@ -67,7 +74,8 @@ pub(crate) fn string_arg(meta: &syn::meta::ParseNestedMeta) -> syn::Result<Strin
 /// its table `admitted` holds, and only requests the gateway received on
 /// its onion service (`light-node.md` §3.3): its program's schema says so,
 /// and its install records the instance whose table ingress reads. A
-/// chip asking `known_keys` holds `admitted: Table<[u8; 32], V>`.
+/// chip asking `known_keys` holds `admitted: Table<[u8; 32], V>` itself, in
+/// no group.
 #[proc_macro_attribute]
 pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut marks = chip::Marks::default();
@@ -102,6 +110,39 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
         .unwrap_or_else(|error| refused.add(error));
     let input = parse_macro_input!(item as ItemStruct);
     chip_impl(input, marks, refused).into()
+}
+
+// ===== #[derive(Tables)] =====
+
+/// A group of a chip's tables: a struct whose every field is a handle, held
+/// by the chip as one field marked `#[tables]`.
+///
+/// ```text
+/// #[derive(Tables)]
+/// struct Orders {
+///     open: Table<u64, Order, Ordered>,
+///     #[table(name = "orders_paid")]
+///     paid: Datum<u64>,
+/// }
+///
+/// #[chip]
+/// pub struct Shop {
+///     staff: Table<u32, String>,
+///     #[tables]
+///     orders: Orders,
+/// }
+/// ```
+///
+/// A field's rows are found by its own name, or by `#[table(name = "...")]`,
+/// and never by its group's: a table moves into a group, out of it or to
+/// another with its rows. So the names of a chip's tables are distinct
+/// across its groups, which the chip's build checks. A group holds no group,
+/// and no `CommittedMap`: an `#[attestable]` method's view is of the chip's
+/// own fields. A chip is not itself a group.
+#[proc_macro_derive(Tables, attributes(table, tables))]
+pub fn tables(item: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(item as DeriveInput);
+    tables_impl(&input).into()
 }
 
 // ===== #[messages] =====

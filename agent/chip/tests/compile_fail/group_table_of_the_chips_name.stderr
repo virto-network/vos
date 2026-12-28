@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: a table of the group `orders` has the name, or the tag, of one of the chip's own, so both would be the same rows: give each a name of its own, `#[table(name = "...")]`
+  --> tests/compile_fail/group_table_of_the_chips_name.rs:12:5
+   |
+12 |     orders: Orders,
+   |     ^^^^^^ evaluation of `_` failed here

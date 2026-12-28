@@ -1,0 +1,5 @@
+error: a `CommittedMap` is a field of the chip itself, where its `#[attestable]` methods read it
+ --> tests/compile_fail/group_of_a_committed_map.rs:6:11
+  |
+6 |     paid: CommittedMap<u64, u64>,
+  |           ^^^^^^^^^^^^^^^^^^^^^^

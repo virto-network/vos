@@ -1,0 +1,25 @@
+error[E0277]: `Orders` is no group of tables
+  --> tests/compile_fail/group_that_is_none.rs:17:13
+   |
+17 |     orders: Orders,
+   |             ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `vos_chip::state::Tables` is not implemented for `Orders`
+  --> tests/compile_fail/group_that_is_none.rs:4:1
+   |
+ 4 | struct Orders {
+   | ^^^^^^^^^^^^^
+   = note: a field marked `#[tables]` is a struct of handles that has `#[derive(Tables)]`
+
+error[E0277]: `Till` is no group of tables
+  --> tests/compile_fail/group_that_is_none.rs:19:11
+   |
+19 |     till: Till,
+   |           ^^^^ unsatisfied trait bound
+   |
+help: the trait `vos_chip::state::Tables` is not implemented for `Till`
+  --> tests/compile_fail/group_that_is_none.rs:9:1
+   |
+ 9 | pub struct Till {
+   | ^^^^^^^^^^^^^^^
+   = note: a field marked `#[tables]` is a struct of handles that has `#[derive(Tables)]`

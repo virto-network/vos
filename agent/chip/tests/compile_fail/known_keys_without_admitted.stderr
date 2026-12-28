@@ -1,4 +1,4 @@
-error: `known_keys` needs a table `admitted: Table<[u8; 32], V>`, whose rows ingress reads as the admitted keys
+error: `known_keys` needs a table `admitted: Table<[u8; 32], V>`, a field of the chip itself and of no group, whose rows ingress reads as the admitted keys
  --> tests/compile_fail/known_keys_without_admitted.rs:4:12
   |
 4 | pub struct Gated {

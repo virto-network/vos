@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: a table of the group `sold` has the name, or the tag, of one of the group `bought`'s, so both would be the same rows: give each a name of its own, `#[table(name = "...")]`
+  --> tests/compile_fail/group_held_twice.rs:14:5
+   |
+14 |     sold: Orders,
+   |     ^^^^ evaluation of `_` failed here

@@ -1,25 +1,32 @@
 //! `#[chip]`: the state struct's fields, each a handle on rows (a table,
 //! a datum, a committed map or a merge field) bound to the tag its name
-//! derives, the struct of unbound handles a new state starts from, and the
-//! view an attestable `&self` method reads: `<Chip>View`, its committed
-//! maps alone, each a [`ServedMap`](vos_chip::table::ServedMap) of the same
-//! keys, values and transform, answering from the rows served at a
-//! window's cut. Its tables and datums are not in it, so a method that
-//! reads one does not compile.
+//! derives, or a group of tables (`#[tables]`, [`crate::tables`]), the struct
+//! of unbound handles a new state starts from, and the view an attestable
+//! `&self` method reads: `<Chip>View`, its committed maps alone, each a
+//! [`ServedMap`](vos_chip::table::ServedMap) of the same keys, values and
+//! transform, answering from the rows served at a window's cut. Its tables,
+//! datums and groups are not in it, so a method that reads one does not
+//! compile.
 //!
-//! A field that is no handle is refused: a value kept in the struct would
+//! A field that is neither is refused: a value kept in the struct would
 //! be one stored row of every field, which no later version could add a
 //! field to.
 
-use proc_macro2::TokenStream as Tokens;
+use proc_macro2::{Ident, TokenStream as Tokens};
 use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
-use syn::{Attribute, Error, ItemStruct, Meta, PathArguments, Type};
+use syn::{Error, Field, ItemStruct, PathArguments, Type};
 
 use vos_agent_abi::schema::ADMITTED;
 
+use crate::is_named;
 use crate::names::Ids;
-use crate::{is_named, string_arg};
+use crate::tables::{CHIP_AND_GROUP, Handle, derived_tables, marked};
+
+/// What a field of a chip is.
+const HANDLES: &str = "a chip's state is its rows: a single value is a `Datum<T>`, and every \
+    field a `Table`, a `Datum`, a `CommittedMap` or a merge field (`crdt::...`), or a group of \
+    tables, marked `#[tables]`";
 
 /// What `#[chip(...)]` marks a chip as.
 #[derive(Default)]
@@ -40,6 +47,10 @@ impl Refused {
             Some(errors) => errors.combine(error),
             None => self.0 = Some(error),
         }
+    }
+
+    pub(crate) fn error(self) -> Option<Error> {
+        self.0
     }
 }
 
@@ -63,88 +74,49 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks, mut refused: Refuse
         ));
         fields.clear();
     }
+    if let Some(derive) = derived_tables(&input.attrs) {
+        refused.add(Error::new(derive, CHIP_AND_GROUP));
+    }
     let mut tags = Ids::new("table");
-    let mut binds = Vec::new();
+    let mut handles = Vec::new();
+    let mut groups = Groups::default();
     let mut views = Vec::new();
     let mut viewed = Vec::new();
     let mut admitted = false;
-    let mut idents = Vec::new();
     for field in fields {
-        let ident = field.ident.clone().expect("named field");
-        let mut table_name = None;
-        let mut explicit = false;
-        let mut kept: Vec<Attribute> = Vec::new();
-        for attribute in field.attrs.drain(..) {
-            if attribute.path().is_ident("table") {
-                explicit = true;
-                if let Meta::List(_) = attribute.meta {
-                    let read = attribute.parse_nested_meta(|meta| {
-                        if meta.path.is_ident("name") {
-                            table_name = Some(string_arg(&meta)?);
-                            Ok(())
-                        } else {
-                            Err(meta.error("expected `name = \"...\"`"))
-                        }
-                    });
-                    read.unwrap_or_else(|error| refused.add(error));
+        if marked(&field.attrs, "tables").next().is_some() {
+            groups.take(field, &mut refused);
+        } else if let Some(handle) = Handle::of(field, &mut tags, HANDLES, &mut refused) {
+            if known_keys && handle.name == ADMITTED {
+                if !admitted_table(&field.ty) {
+                    refused.add(Error::new(
+                        field.ty.span(),
+                        "`known_keys` reads `admitted` as a `Table<[u8; 32], V>` of the default \
+                         transform: ingress looks a key up by its 32 bytes",
+                    ));
                 }
-            } else {
-                kept.push(attribute);
+                admitted = true;
             }
-        }
-        field.attrs = kept;
-        if !(explicit
-            || is_named(&field.ty, "Table")
-            || is_named(&field.ty, "Datum")
-            || is_named(&field.ty, "CommittedMap")
-            || is_merge_field(&field.ty))
-        {
-            refused.add(Error::new(
-                field.ty.span(),
-                "a chip's state is its rows: a single value is a `Datum<T>`, and every field \
-                 a `Table`, a `Datum`, a `CommittedMap` or a merge field (`crdt::...`)",
-            ));
-            continue;
-        }
-        idents.push(ident.clone());
-        let table_name = table_name.unwrap_or_else(|| ident.to_string());
-        if known_keys && table_name == ADMITTED {
-            if !admitted_table(&field.ty) {
-                refused.add(Error::new(
-                    field.ty.span(),
-                    "`known_keys` reads `admitted` as a `Table<[u8; 32], V>` of the default \
-                     transform: ingress looks a key up by its 32 bytes",
-                ));
+            if is_named(&field.ty, "CommittedMap") {
+                let (ident, tag, vis) = (&handle.ident, handle.tag, &field.vis);
+                let ty = served_map(&field.ty);
+                views.push(quote!(#vis #ident: #ty));
+                viewed.push(quote! {
+                    #ident: ::vos_chip::table::ServedMap::bound(::vos_chip::table::Tag(#tag), served)
+                });
             }
-            admitted = true;
+            handles.push(handle);
         }
-        let tag = match tags.take("vos/table/", &table_name, field.span()) {
-            Ok(tag) => tag,
-            Err(error) => {
-                refused.add(error);
-                continue;
-            }
-        };
-        // A type that is no handle, or a key that is none, is refused where
-        // the field names it.
-        let bound = quote_spanned! {field.ty.span()=>
-            ::vos_chip::table::Bind::bound(::vos_chip::table::Tag(#tag))
-        };
-        binds.push(quote!(self.#ident = #bound;));
-        if is_named(&field.ty, "CommittedMap") {
-            let vis = &field.vis;
-            let ty = served_map(&field.ty);
-            views.push(quote!(#vis #ident: #ty));
-            viewed.push(quote! {
-                #ident: ::vos_chip::table::ServedMap::bound(::vos_chip::table::Tag(#tag), served)
-            });
-        }
+        field.attrs.retain(|attribute| {
+            let path = attribute.path();
+            !(path.is_ident("table") || path.is_ident("tables"))
+        });
     }
     if known_keys && !admitted {
         refused.add(Error::new(
             name.span(),
-            "`known_keys` needs a table `admitted: Table<[u8; 32], V>`, whose rows ingress \
-             reads as the admitted keys",
+            "`known_keys` needs a table `admitted: Table<[u8; 32], V>`, a field of the chip \
+             itself and of no group, whose rows ingress reads as the admitted keys",
         ));
     }
     let vis = &input.vis;
@@ -155,11 +127,25 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks, mut refused: Refuse
         "The view of [`{name}`] an attestable `&self` method reads: its committed maps, \
          as served at a window's cut."
     );
-    let (error, unbound) = match refused.0 {
-        Some(error) => (error.into_compile_error(), quote!(::core::unreachable!())),
+    let idents: Vec<_> = handles.iter().map(|handle| &handle.ident).collect();
+    let binds = handles.iter().map(Handle::bound);
+    let Groups {
+        idents: group_idents,
+        types,
+    } = &groups;
+    let (error, unbound, distinct) = match refused.error() {
+        Some(error) => (
+            error.into_compile_error(),
+            quote!(::core::unreachable!()),
+            Vec::new(),
+        ),
         None => (
             quote!(),
-            quote!(Self { #(#idents: ::core::default::Default::default(),)* }),
+            quote!(Self {
+                #(#idents: ::core::default::Default::default(),)*
+                #(#group_idents: #types::unbound(),)*
+            }),
+            groups.distinct(&handles),
         ),
     };
     quote! {
@@ -183,11 +169,14 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks, mut refused: Refuse
             #heap
         }
 
-        impl ::vos_chip::state::Tables for #name {
+        impl ::vos_chip::state::BindTables for #name {
             fn bind_tables(&mut self) {
-                #(#binds)*
+                #(self.#idents = #binds;)*
+                #(self.#group_idents = #types::bound();)*
             }
         }
+
+        #(#distinct)*
 
         #[doc = #doc]
         #hidden
@@ -206,20 +195,60 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks, mut refused: Refuse
     }
 }
 
-/// Whether `ty` is a merge field: `crdt::GSet`, `crdt::Set` or `crdt::Map`,
-/// named through the `crdt` module, apart from a type of the chip's own
-/// named `Set` or `Map`.
-fn is_merge_field(ty: &Type) -> bool {
-    let Type::Path(path) = ty else {
-        return false;
-    };
-    let segments: Vec<_> = path.path.segments.iter().collect();
-    matches!(
-        segments.as_slice(),
-        [.., module, last]
-            if module.ident == "crdt"
-                && ["GSet", "Set", "Map"].iter().any(|name| last.ident == name)
-    )
+/// A chip's groups of tables, its fields marked `#[tables]`: each by its
+/// name and its type as [`Tables`](vos_chip::state::Tables), named where the
+/// field names it, so a type that is none is refused there.
+#[derive(Default)]
+struct Groups {
+    idents: Vec<Ident>,
+    types: Vec<Tokens>,
+}
+
+impl Groups {
+    fn take(&mut self, field: &Field, refused: &mut Refused) {
+        for mark in marked(&field.attrs, "tables") {
+            if let Err(error) = mark.meta.require_path_only() {
+                refused.add(error);
+            }
+        }
+        if let Some(name) = marked(&field.attrs, "table").next() {
+            refused.add(Error::new_spanned(
+                name,
+                "a group has no rows of its own to name: `#[table(name = \"...\")]` goes on its \
+                 fields",
+            ));
+        }
+        let ty = &field.ty;
+        self.idents.push(field.ident.clone().expect("named field"));
+        self.types
+            .push(quote_spanned!(ty.span()=> <#ty as ::vos_chip::state::Tables>));
+    }
+
+    /// Each group's tables held apart from those of the chip's own, `own`,
+    /// and of the groups before it.
+    fn distinct(&self, own: &[Handle]) -> Vec<Tokens> {
+        let own = own.iter().map(|handle| handle.tag);
+        let own = quote!(&[#(::vos_chip::table::Tag(#own),)*]);
+        let mut others = vec![("the chip's own".to_owned(), own)];
+        let mut checks = Vec::new();
+        for (ident, ty) in self.idents.iter().zip(&self.types) {
+            for (whose, tags) in &others {
+                let shared = format!(
+                    "a table of the group `{ident}` has the name, or the tag, of one of {whose}, \
+                     so both would be the same rows: give each a name of its own, \
+                     `#[table(name = \"...\")]`"
+                );
+                checks.push(quote_spanned! {ident.span()=>
+                    const _: () = ::core::assert!(
+                        ::vos_chip::state::disjoint(#ty::TAGS, #tags),
+                        #shared
+                    );
+                });
+            }
+            others.push((format!("the group `{ident}`'s"), quote!(#ty::TAGS)));
+        }
+        checks
+    }
 }
 
 /// Whether `ty` is `Table<[u8; 32], V>`, of the default (hashed)

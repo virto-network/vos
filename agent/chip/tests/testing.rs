@@ -156,7 +156,71 @@ struct Shorter {
     sales: Table<u64, u8, Ordered>,
 }
 
+/// A chip that holds its tables in groups.
+mod shop {
+    use vos_chip::prelude::*;
+
+    #[derive(Tables)]
+    pub struct Orders {
+        pub open: Table<u64, String, Ordered>,
+        #[table(name = "orders_paid")]
+        pub paid: Datum<u64>,
+    }
+
+    #[derive(Tables)]
+    pub struct Staff {
+        pub names: Table<u32, String>,
+    }
+
+    #[chip]
+    pub struct Shop {
+        pub total: Datum<u64>,
+        #[tables]
+        pub orders: Orders,
+        #[tables]
+        pub staff: Staff,
+    }
+
+    #[messages]
+    impl Shop {
+        #[msg]
+        pub async fn order(&mut self, what: String) -> u64 {
+            let number = self.total.update(|total| {
+                *total += 1;
+                *total
+            });
+            self.orders.open.insert(&number, &what);
+            number
+        }
+
+        /// Pay order `number`, written before its clerk is known.
+        #[msg]
+        pub async fn pay(&mut self, number: u64, clerk: u32) -> Result<String, ()> {
+            let what = self.orders.open.get(&number).ok_or(())?;
+            self.orders.open.remove(&number);
+            self.orders.paid.update(|paid| *paid += 1);
+            self.staff.names.get(&clerk).ok_or(())?;
+            Ok(what)
+        }
+
+        #[msg]
+        pub async fn open(&self) -> Vec<(u64, String)> {
+            self.orders.open.iter().collect()
+        }
+    }
+
+    /// The same tables, in no group.
+    #[chip]
+    pub struct Flat {
+        pub total: Datum<u64>,
+        pub open: Table<u64, String, Ordered>,
+        pub orders_paid: Datum<u64>,
+        pub names: Table<u32, String>,
+    }
+}
+
 use desk::Desk;
+use shop::{Flat, Shop};
 use till::{Till, TillError};
 
 fn sale(amount: u64) -> till::msg::Sell {
@@ -185,6 +249,35 @@ fn a_chip_keeps_its_rows_and_its_messages() {
     assert!(sent[0].message::<till::msg::Total>().is_some());
     assert!(sent[0].message::<till::msg::Sell>().is_none());
     assert_eq!(agent.take_sent(), []);
+}
+
+#[test]
+fn a_chip_keeps_its_groups_rows() {
+    let mut agent = Agent::default();
+    let shop = agent.install::<Shop>();
+    let order = |what: &str| shop::msg::Order { what: what.into() };
+    assert_eq!(agent.call(shop, order("tea")), Ok(1));
+    assert_eq!(agent.call(shop, order("cake")), Ok(2));
+
+    let pay = shop::msg::Pay {
+        number: 1,
+        clerk: 7,
+    };
+    let refused = Err(CallError::Failed(()));
+    assert_eq!(agent.call(shop, pay.clone()), refused);
+    agent.update(shop, |shop| shop.staff.names.insert(&7, &"Ana".into()));
+    assert_eq!(agent.call(shop, pay), Ok("tea".into()));
+    let left = vec![(2, "cake".to_string())];
+    assert_eq!(agent.call(shop, shop::msg::Open {}), Ok(left.clone()));
+
+    // A group is in no row's key: a chip of the same tables in no group
+    // reads them all.
+    agent.read(Ref::<Flat>::new(shop.instance), |flat| {
+        assert_eq!(flat.total.get(), Some(2));
+        assert_eq!(flat.open.iter().collect::<Vec<_>>(), left);
+        assert_eq!(flat.orders_paid.get(), Some(1));
+        assert_eq!(flat.names.get(&7), Some("Ana".into()));
+    });
 }
 
 #[test]
