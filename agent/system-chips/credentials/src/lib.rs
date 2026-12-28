@@ -954,10 +954,10 @@ impl Credentials {
             .map(|(&slot, leaf)| (slot, tree::digest(leaf)))
             .collect();
         let mut changed = leaves;
-        for level in 0..=DEPTH {
+        for (level, empty) in EMPTY.iter().enumerate() {
             for (&index, node) in &changed {
                 let key = (level as u8, index);
-                if *node == EMPTY[level] {
+                if node == empty {
                     self.nodes.remove(&key);
                 } else {
                     self.nodes.insert(&key, &tree::digest(node));

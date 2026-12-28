@@ -63,7 +63,7 @@ impl<const N: usize> Encode for InPlace<N> {
     /// in one load and one store each, any alignment.
     #[inline(always)]
     fn encode_to(&self, buf: &mut Vec<u8>) {
-        if N % 8 == 0 {
+        if N.is_multiple_of(8) {
             buf.reserve(N);
             let len = buf.len();
             // SAFETY: `N` bytes reserved past `len`, each written before

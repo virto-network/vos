@@ -9,7 +9,8 @@
 //! program's allocator over [`HEAP`] and its panic handler are emitted in
 //! the guest build alone (`vos_program`, as a chip's entry is).
 
-#![no_std]
+// The guest build gives the program `no_std` itself; clippy refuses it twice.
+#![cfg_attr(not(vos_program), no_std)]
 
 extern crate alloc;
 

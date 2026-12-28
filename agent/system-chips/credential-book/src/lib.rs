@@ -27,6 +27,9 @@ use crate::wire::{
 };
 use vos_chip::prelude::*;
 
+/// A pinned method: its space, its agent, its instance and its name.
+type Method = (Space, (u32, (u32, String)));
+
 #[chip]
 pub struct CredentialBook {
     /// Each membership, by its space.
@@ -34,9 +37,8 @@ pub struct CredentialBook {
     /// Each device's handle, by the space and the device's id in the
     /// device set.
     handles: crdt::Map<(Space, u32), DeviceHandle>,
-    /// Each pinned method's guard, by the space, the agent, the instance
-    /// and the method's name.
-    pins: crdt::Map<(Space, (u32, (u32, String))), Guard>,
+    /// Each pinned method's guard.
+    pins: crdt::Map<Method, Guard>,
 }
 
 #[messages]

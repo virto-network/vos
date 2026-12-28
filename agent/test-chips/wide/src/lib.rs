@@ -9,7 +9,7 @@ pub struct Wide {}
 impl Wide {
     #[attestable]
     pub fn k00(x: u64) -> u64 {
-        x ^ 0
+        x
     }
 
     #[attestable]

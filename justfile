@@ -295,11 +295,10 @@ doc-check:
 # The lints of every feature set the gates build: the workspace's, the
 # fault build, `vos` without its defaults, the
 # proof crate's debug outputs, the model venue and Kreivo's mock, the
-# libraries alone where their tests turn features on, and the agent kernel
-# built for the host (a member of the guest workspace). The venue crates'
-# own rules (`clippy.toml` in `proof/statement`, `node/venue`,
-# `tools/kreivo` and `tools/jam-dev`) ban the calls that restate an anchor
-# rule.
+# libraries alone where their tests turn features on, and the guest
+# workspaces' (`clippy-guests`). The venue crates' own rules
+# (`clippy.toml` in `proof/statement`, `node/venue`, `tools/kreivo` and
+# `tools/jam-dev`) ban the calls that restate an anchor rule.
 clippy:
     cargo clippy --workspace --exclude vos-light-testkit --all-targets --quiet -- -D warnings
     cargo clippy -p vos-pvm-recursion --no-default-features --lib --quiet -- -D warnings
@@ -313,7 +312,8 @@ clippy:
     cargo clippy -p vos-pvm-prover --features debug-internals --all-targets --quiet -- -D warnings
     cargo clippy -p vos-venue --features model --all-targets --quiet -- -D warnings
     cargo clippy -p vos-kreivo --features kreivo-mock --all-targets --quiet -- -D warnings
-    cargo clippy --manifest-path agent/kernel/Cargo.toml --all-targets --quiet -- -D warnings
+    just clippy-guests agent/system-chips
+    just clippy-guests agent/test-chips
     just clippy-prover
 
 # The node and `vos` with the masked prover (`prover`): they build and lint
@@ -322,6 +322,18 @@ clippy-prover:
     cargo clippy -p vos-node -p vos-cli --features vos-node/prover,vos-cli/prover --all-targets --quiet -- -D warnings
     cargo clippy -p vos-node --features chain --tests --quiet -- -D warnings
 
+# The lints of the guest workspace `dir` (the agent kernel is a member of
+# the system chips'): its crates and their tests built for the host, then
+# each package built as its program (`_program`), with clippy as the
+# compiler of the workspace's crates, in a `target` directory of its own.
+# Plain `cargo clippy` would give `vos_program` to the chips a program
+# depends on too, whose entries clash with its own. `panic-lines` needs no
+# pass: it turns on a constant, and both its paths are compiled either way.
+clippy-guests dir:
+    cargo clippy --manifest-path {{dir}}/Cargo.toml --workspace --all-targets --quiet -- -D warnings
+    for package in (cargo metadata --manifest-path {{dir}}/Cargo.toml --no-deps --offline --format-version 1 \
+        | from json | get packages.name) { with-env { RUSTC_WORKSPACE_WRAPPER: "clippy-driver" } { \
+        just _at-fixed-path {{dir}} rustc -p $package --target-dir target/clippy --quiet {{_program_options}} -- {{_program_flags}} -D warnings } }
 
 # The test chips of vos-chip, built with the workspace's nightly for
 # `pvm/guest`'s target, from the fixed path: some depend on crates
@@ -355,6 +367,11 @@ build-program package:
     if "{{package}}" not-in (open programs.toml | get program.name) { error make { msg: "{{package}} is no program of programs.toml" } }
     just _program agent/system-chips {{package}}
 
+# How cargo builds a guest program, and what its own crate alone is given
+# (`_program`).
+_program_options := "--release --lib --crate-type bin --target ../../pvm/guest/riscv64em-vos.json -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compiler-builtins-mem"
+_program_flags := "-Zcrate-attr=no_main --cfg vos_program"
+
 # Package `package` of the guest workspace `dir` built as its program, from
 # the fixed path (`_at-fixed-path`), alone, its features never unified with
 # another's: its library built as a binary, the crate `no_main` and alone
@@ -365,9 +382,7 @@ build-program package:
 # `options`, cargo's own, it is another build than the pinned one, in a
 # `target` directory of its own.
 _program dir package target="target" *options:
-    just _at-fixed-path {{dir}} rustc --release -p {{package}} --lib --crate-type bin {{options}} \
-        --target ../../pvm/guest/riscv64em-vos.json -Zbuild-std=core,alloc,compiler_builtins \
-        -Zbuild-std-features=compiler-builtins-mem -- -Zcrate-attr=no_main --cfg vos_program
+    just _at-fixed-path {{dir}} rustc -p {{package}} {{options}} {{_program_options}} -- {{_program_flags}}
     let release = "{{dir}}/{{target}}/riscv64em-vos/release"; let built = ("{{package}}" | str replace -a "-" "_"); \
         if $built != "{{package}}" { cp $"($release)/($built).elf" $"($release)/{{package}}.elf" }
 
