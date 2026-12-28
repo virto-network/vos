@@ -42,7 +42,8 @@ pub enum Standing {
     Retired,
 }
 
-/// Why `Homes` refused a call.
+/// Why `Homes` refused a call. Index 9 is taken by none and stays so: a
+/// device may read it as a refusal of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum HomesError {
     /// No pooled agent is left: the keeper tops the pool up, and the
