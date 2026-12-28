@@ -264,13 +264,14 @@ impl Leader {
         let id = self.id;
         let hooks = Arc::clone(&self.inner.hooks);
         let machines = self.inner.machines.clone();
+        let unwritten = Arc::clone(&self.inner.unwritten);
         let gas = self.inner.settings.refine_gas;
         let stats = &self.inner.stats;
         let refined = self.timed(&stats.refine_queue, &stats.refine, move || {
             if hooks.fail_refine(id, batch(&work)) {
                 return Err(Fault::Agent("a hook failed the refine".into()));
             }
-            Ok(pvm::refine(&machines, snapshot, id, &work, gas))
+            Ok(pvm::refine(&machines, &unwritten, snapshot, id, &work, gas))
         });
         let (ran, logged) = refined.await?;
         pvm::log(&self.inner.executors, logged);

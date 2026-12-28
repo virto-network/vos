@@ -160,9 +160,22 @@ for the operator to read.
 ## What the chips log
 
 A node's log goes to standard error, at the level `VOS_LOG` names when it
-starts (`error`, `warn`, `info`, `debug` or `trace`; `info` unless set). At
-`debug` it also holds what the agents' chips log (`ctx.log`), beside the
-node's own debug lines:
+starts (`off`, `error`, `warn`, `info`, `debug` or `trace`; `info` unless
+set). What the agents' chips log (`ctx.log`) is in it at debug level, under
+the target `chip`. `VOS_LOG` also takes a level for a target, so chips' lines
+are turned on or off alone:
+
+| `VOS_LOG` | The node's own lines | The chips' lines |
+|---|---|---|
+| unset, or `info` | from `info` | none |
+| `info,chip=debug`, or `chip=debug` | from `info` | all |
+| `debug` | from `debug` | all |
+| `debug,chip=off` | from `debug` | none |
+
+Each part, between commas, is a level or `target=level`. A value with a part
+that is neither, a target alone among them, is not understood: the log is as
+with an unset one, and the node says so once at start, at `warn`. A chip's
+line:
 
     DEBUG chip: a chip logged agent=3 batch=41 program=5d0c91aa…e2 chip_level="info" line="sold 2 of 7"
 
@@ -178,18 +191,34 @@ node's own debug lines:
   replicas that apply a batch run no chip. A step that failed, or a batch
   that ran again, logged all the same, and so did a kernel, whose call the
   agent refuses.
-- **Bounded:** a batch or a query logs at most 256 lines and 64 KiB,
-  counted before the escapes, which lengthen them, by up to six times; one
-  more line says how many were left out. The bound is the whole batch's: a
-  chip that fills it leaves the chips after it none. Nothing bounds how
-  often a client calls: watch the log's size while it is on.
+- **Bounded, by program:** of a batch or a query the node keeps at most 256
+  lines and 64 KiB a program, whatever the others log, counted before the
+  escapes, which lengthen them, by up to six times. One more line names each
+  program that lost lines, past that or not readable, and how many:
+
+      DEBUG chip: a program logged more than the node keeps agent=3 batch=41 program=5d0c91aa…e2 lines=44
+
+  It keeps the lines of the first 16 programs to log, so 4,096 lines and
+  1 MiB in all; the lines of any after them are left out, and counted
+  together ("more programs logged than the node keeps lines of"). Instances
+  of one program share its bound, and a kernel that logs is a program.
+  Nothing bounds how often a client calls: watch the log's size while it is
+  on.
+- **Bounded across the node:** the lines that wait to be written take at most
+  20 MiB of memory, their records included, which holds 16 runs of the most
+  a run keeps (1.25 MiB), or many more of a few lines. A run that does not
+  fit writes none of its lines and is counted:
+
+      DEBUG chip: chips' lines dropped: too many wait to be written runs=12
+
+  Once the log has caught up, the runs' lines are kept again.
 - **Written after the run,** on the node's executors: a refine's time does
   not count it, but a log that takes lines slowly holds an executor, which
   the next batch or query may wait for. A run's lines are in order; two
   runs' may mix, and `batch` tells batches apart.
 - **They may hold what callers sent,** a query's arguments among it, and
-  what the chip read of its state. Treat a log at debug level as the
-  agents' data.
+  what the chip read of its state. Treat a log that holds chips' lines as
+  the agents' data.
 
 ## The onion service
 

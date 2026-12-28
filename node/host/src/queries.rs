@@ -309,6 +309,7 @@ impl Inner {
         reading: Reading,
     ) -> Result<Queried, CallError> {
         let machines = self.machines.clone();
+        let unwritten = Arc::clone(&self.unwritten);
         let gas = self.settings.refine_gas;
         let run = move || -> Result<_, Fault> {
             let Asked {
@@ -332,7 +333,8 @@ impl Inner {
                 method,
                 arguments,
             });
-            let (ran, logged) = pvm::refine(&machines, Arc::new(snapshot), agent, &work, gas);
+            let (ran, logged) =
+                pvm::refine(&machines, &unwritten, Arc::new(snapshot), agent, &work, gas);
             let ran = ran
                 .and_then(|(output, _)| pvm::decode::<Outcome>(&output))
                 .map(|outcome| Queried::Ran(outcome, at));

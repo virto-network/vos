@@ -728,9 +728,11 @@ impl Shadow {
 
 /// Each step of `result`, `batch`'s, run on `model`, which must agree with
 /// it field by field ([`agrees`]): a due step at the time a sweep listed
-/// it, or at the batch's; a step the model does not run, a sweep's, a
-/// refusal's or an admin input's, passed. An admin input's effect is the
-/// test's to make in the model.
+/// it, or at the batch's; a step the model does not run, a sweep's or an
+/// admin input's, passed. An admin input's effect is the test's to make in
+/// the model. A refused step is passed too, but a proven call's refused as
+/// `CredentialExpired`, `Replayed` or `Once`, which the model must refuse
+/// alike.
 pub fn follow(model: &mut Model, batch: &Batch, result: &WorkResult) {
     model.batch(batch.time, batch.seed);
     let listed: BTreeMap<WorkflowId, u64> = batch
@@ -764,6 +766,7 @@ pub fn follow(model: &mut Model, batch: &Batch, result: &WorkResult) {
                     &request.arguments,
                 ),
                 Input::Message(message) => model.message(message.from, &message.body),
+                Input::Credentialed(call) => model.credentialed(call).expect("not refused"),
                 Input::Failed { from, awaiting, .. } => model.failed(*from, *awaiting),
                 Input::Resume {
                     window,
@@ -785,7 +788,18 @@ pub fn follow(model: &mut Model, batch: &Batch, result: &WorkResult) {
                 }
                 other => panic!("not modelled: {other:?}"),
             },
-            Step::Swept { .. } | Step::Refused { .. } => {
+            Step::Refused { code, .. } => {
+                use Refusal::{CredentialExpired, Once, Replayed};
+                match (inputs.next(), code) {
+                    (Some(Input::Credentialed(call)), CredentialExpired | Replayed | Once) => {
+                        let refused = model.credentialed(call).err();
+                        assert_eq!(refused, Some(*code), "step {index}'s refusal");
+                    }
+                    _ => model.pass(),
+                }
+                continue;
+            }
+            Step::Swept { .. } => {
                 inputs.next();
                 model.pass();
                 continue;

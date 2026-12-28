@@ -2,11 +2,18 @@
 //! agent's applied state, read from a store snapshot, and its programs,
 //! from the node's blob store. A store read that fails panics, which the
 //! executor turns into an infrastructure fault.
+//!
+//! What the chips of a run logged waits for the node's log beside every
+//! other run's. All that waits is within [`UNWRITTEN`]: sixteen runs of the
+//! most a run may hold (`vos_exec::lines::HELD`: 1 MiB of lines and their
+//! records, 1.25 MiB in all), so 20 MiB, and many more runs of a few lines.
+//! A run whose lines do not fit is not kept, none of them, and is counted
+//! in the log.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use vos_agent_abi::ids::AgentId;
-use vos_exec::{Fault, Lines, ProgramStore, StateReader, value_window};
+use vos_exec::{Fault, Lines, ProgramStore, StateReader, lines, value_window};
 use vos_wire::batch::Work;
 
 use crate::blobs::Blobs;
@@ -78,19 +85,92 @@ const CHIP: &str = "chip";
 /// A refine's output and the gas it used.
 pub(crate) type Refined = Result<(Vec<u8>, u64), Fault>;
 
+/// The most memory the chips' lines of every run may take between the run
+/// and the log.
+const UNWRITTEN: usize = 16 * lines::HELD;
+
+/// The chips' lines that wait for the node's log, across its runs.
+#[derive(Default)]
+pub(crate) struct Unwritten(Mutex<Waiting>);
+
+#[derive(Default)]
+struct Waiting {
+    /// The memory they take, at most [`UNWRITTEN`].
+    held: usize,
+    /// The runs whose lines were dropped since the log last counted them.
+    dropped: u64,
+}
+
+impl Unwritten {
+    fn waiting(&self) -> MutexGuard<'_, Waiting> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `lines`' place among those that wait, or `None`, the run counted,
+    /// when they do not fit. A run that logged nothing takes none of it.
+    fn place(self: &Arc<Self>, lines: &Lines) -> Option<Place> {
+        let held = match lines.shares.is_empty() {
+            true => 0,
+            false => lines.held(),
+        };
+        let mut waiting = self.waiting();
+        if waiting.held + held > UNWRITTEN {
+            waiting.dropped += 1;
+            return None;
+        }
+        waiting.held += held;
+        Some(Place {
+            unwritten: Arc::clone(self),
+            held,
+        })
+    }
+}
+
+/// A run's place among the lines that wait, given back once dropped. The
+/// runs dropped meanwhile are counted in the log then: a run is dropped only
+/// while another holds a place, so none goes uncounted.
+struct Place {
+    unwritten: Arc<Unwritten>,
+    held: usize,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        if self.held == 0 {
+            return;
+        }
+        let dropped = {
+            let mut waiting = self.unwritten.waiting();
+            waiting.held -= self.held;
+            std::mem::take(&mut waiting.dropped)
+        };
+        if dropped > 0 {
+            tracing::debug!(
+                target: CHIP,
+                runs = dropped,
+                "chips' lines dropped: too many wait to be written"
+            );
+        }
+    }
+}
+
 /// What the chips of a refine logged, for the node's log.
 pub(crate) struct Logged {
     agent: AgentId,
     /// The state version its batch ran on; `None` for a query.
     batch: Option<u64>,
     lines: Lines,
+    /// Held until the lines are freed: fields drop in order.
+    _place: Place,
 }
 
 /// Refine `work` for `agent` over its state at `snapshot` with `gas`
 /// ([`Machines::refine`]). At debug level what the agent's chips logged in
-/// it comes beside, for [`log`]; below, nothing listens.
+/// it comes beside, for [`log`], when it fits in `unwritten`; below, nothing
+/// listens.
 pub(crate) fn refine(
     machines: &Machines,
+    unwritten: &Arc<Unwritten>,
     snapshot: Arc<Snapshot>,
     agent: AgentId,
     work: &Work,
@@ -102,21 +182,20 @@ pub(crate) fn refine(
     }
     let (ran, lines) = machines.refine_heard(state, agent, work, gas);
     let batch = work.batch().map(|batch| batch.version);
-    (
-        ran,
-        Some(Logged {
-            agent,
-            batch,
-            lines,
-        }),
-    )
+    let logged = unwritten.place(&lines).map(|place| Logged {
+        agent,
+        batch,
+        lines,
+        _place: place,
+    });
+    (ran, logged)
 }
 
 /// Write `logged` as a job of its own on `executors`: no refine's time
 /// counts it and nothing awaits it, but it takes an executor a later job may
 /// need.
 pub(crate) fn log(executors: &Executors, logged: Option<Logged>) {
-    if let Some(logged) = logged.filter(|logged| !logged.lines.lines.is_empty()) {
+    if let Some(logged) = logged.filter(|logged| !logged.lines.shares.is_empty()) {
         // The job runs whether or not its end is waited for.
         drop(executors.run(move || logged.write()));
     }
@@ -148,13 +227,23 @@ impl Logged {
                 "a chip logged"
             );
         }
-        if self.lines.left_out > 0 {
+        for share in self.lines.shares.iter().filter(|share| share.left_out > 0) {
             tracing::debug!(
                 target: CHIP,
                 agent,
                 batch,
-                lines = self.lines.left_out,
-                "chips logged more than the node keeps"
+                program = %hex::encode(share.program.0),
+                lines = share.left_out,
+                "a program logged more than the node keeps"
+            );
+        }
+        if self.lines.unshared > 0 {
+            tracing::debug!(
+                target: CHIP,
+                agent,
+                batch,
+                lines = self.lines.unshared,
+                "more programs logged than the node keeps lines of"
             );
         }
     }
@@ -168,5 +257,178 @@ impl ProgramStore for Blobs {
 
     fn pinned_by(&self, hash: &[u8; 32], agent: AgentId) -> bool {
         Blobs::pinned_by(self, hash, agent.0).expect("a pin read")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tracing_subscriber::fmt::MakeWriter;
+    use vos_agent_abi::ids::ProgramHash;
+    use vos_exec::{Line, Share};
+
+    use super::*;
+
+    /// The lines of the log that count what is left out: no line a chip
+    /// logged.
+    #[derive(Clone, Default)]
+    struct Counts(Arc<Mutex<String>>);
+
+    impl std::io::Write for Counts {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let line = std::str::from_utf8(bytes).expect("UTF-8");
+            if !line.contains("a chip logged") {
+                self.0.lock().unwrap().push_str(line);
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl MakeWriter<'_> for Counts {
+        type Writer = Counts;
+
+        fn make_writer(&self) -> Counts {
+            self.clone()
+        }
+    }
+
+    impl Counts {
+        /// What writes this thread's log here at debug level, until dropped.
+        fn capture(&self) -> tracing::subscriber::DefaultGuard {
+            let subscriber = tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::DEBUG)
+                .with_ansi(false)
+                .without_time()
+                .with_writer(self.clone())
+                .finish();
+            tracing::subscriber::set_default(subscriber)
+        }
+
+        fn take(&self) -> String {
+            std::mem::take(&mut *self.0.lock().unwrap())
+        }
+    }
+
+    /// `lines` lines of `len` bytes of each of `programs` programs.
+    fn lines(programs: u8, lines: usize, len: usize) -> Lines {
+        let program = |number| ProgramHash([number; 32]);
+        let mut said = Lines::default();
+        for number in 0..programs {
+            said.shares.push(Share {
+                program: program(number),
+                lines,
+                bytes: lines * len,
+                left_out: 0,
+            });
+            for _ in 0..lines {
+                said.lines.push(Line {
+                    program: program(number),
+                    level: 2,
+                    message: vec![b'x'; len],
+                });
+            }
+        }
+        said
+    }
+
+    /// `lines` as a run leaves them, if they fit in `unwritten`.
+    fn kept(unwritten: &Arc<Unwritten>, lines: Lines) -> Option<Logged> {
+        Some(Logged {
+            agent: AgentId(3),
+            batch: Some(41),
+            _place: unwritten.place(&lines)?,
+            lines,
+        })
+    }
+
+    /// One line names a program that lost lines, and one counts those of the
+    /// programs whose lines the node does not keep.
+    #[test]
+    fn the_lines_left_out_are_counted_in_the_log() {
+        let counts = Counts::default();
+        let _capture = counts.capture();
+        let mut lines = lines(2, 1, 4);
+        lines.shares[1].left_out = 7;
+        lines.unshared = 9;
+        let unwritten = Arc::new(Unwritten::default());
+        kept(&unwritten, lines).expect("it fits").write();
+        let lost = format!(
+            "DEBUG chip: a program logged more than the node keeps agent=3 batch=41 program={} \
+             lines=7\n",
+            "01".repeat(32)
+        );
+        let others = "DEBUG chip: more programs logged than the node keeps lines of agent=3 \
+                      batch=41 lines=9\n";
+        assert_eq!(counts.take(), lost + others);
+    }
+    /// However many runs wait for the log, their lines are within the
+    /// budget. A run past it loses all its lines and is counted in the log
+    /// once a run before it is written; once the log drains, a run's lines
+    /// are kept.
+    #[test]
+    fn the_lines_that_wait_for_the_log_are_bounded() {
+        let counts = Counts::default();
+        let executors = Executors::spawn(1);
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let theirs = counts.clone();
+        drop(executors.run(move || {
+            // The thread's log for good: every later job writes there.
+            std::mem::forget(theirs.capture());
+            wait.recv().unwrap();
+        }));
+        let unwritten = Arc::new(Unwritten::default());
+        let whole = || lines(16, 16, 4096);
+        let held = whole().held();
+        assert!(held <= lines::HELD);
+        let runs = 3 * UNWRITTEN / held;
+        let mut waiting = 0;
+        for _ in 0..runs {
+            let logged = kept(&unwritten, whole());
+            waiting += usize::from(logged.is_some());
+            log(&executors, logged);
+            assert_eq!(unwritten.waiting().held, waiting * held);
+            assert!(waiting * held <= UNWRITTEN);
+        }
+        assert_eq!(waiting, UNWRITTEN / held);
+        let silent = kept(&unwritten, Lines::default());
+        assert!(silent.is_some(), "a run that logged nothing drops nothing");
+        drop(silent);
+        assert!(waiting >= 16, "sixteen runs of the most a run may hold");
+
+        go.send(()).unwrap();
+        smol::block_on(executors.run(|| ())).unwrap();
+        assert_eq!(unwritten.waiting().held, 0);
+        let dropped = runs - waiting;
+        assert_eq!(
+            counts.take(),
+            format!(
+                "DEBUG chip: chips' lines dropped: too many wait to be written runs={dropped}\n"
+            )
+        );
+        log(
+            &executors,
+            Some(kept(&unwritten, whole()).expect("kept again")),
+        );
+        smol::block_on(executors.run(|| ())).unwrap();
+        assert_eq!(
+            (unwritten.waiting().held, counts.take()),
+            (0, String::new())
+        );
+    }
+
+    /// Lines that no job writes, their run's caller gone or the executors
+    /// stopped, wait no more.
+    #[test]
+    fn lines_never_written_give_their_place_back() {
+        let unwritten = Arc::new(Unwritten::default());
+        drop(kept(&unwritten, lines(1, 1, 4)).expect("it fits"));
+        assert_eq!(unwritten.waiting().held, 0);
+        let executors = Executors::spawn(1);
+        executors.close();
+        log(&executors, kept(&unwritten, lines(1, 1, 4)));
+        assert_eq!(unwritten.waiting().held, 0);
     }
 }

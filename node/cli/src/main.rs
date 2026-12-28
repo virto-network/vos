@@ -5,6 +5,7 @@ mod args;
 mod call;
 mod config;
 mod kept;
+mod log;
 mod operator;
 
 use std::fmt::Display;
@@ -136,26 +137,7 @@ impl NodeCommand {
 impl RunArgs {
     /// Run the node until it is killed.
     fn serve(self) -> Result<(), String> {
-        // The node's log, on stderr: `VOS_LOG` names the level, `info`
-        // unless it says otherwise. The prover library's lines (a proof's
-        // size estimates) at `warn` at most.
-        use tracing_subscriber::filter::{LevelFilter, Targets};
-        use tracing_subscriber::layer::SubscriberExt;
-        use tracing_subscriber::util::SubscriberInitExt;
-        let level = std::env::var("VOS_LOG")
-            .ok()
-            .and_then(|level| level.parse().ok())
-            .unwrap_or(LevelFilter::INFO);
-        tracing_subscriber::fmt()
-            .with_writer(std::io::stderr)
-            .with_max_level(level)
-            .finish()
-            .with(
-                Targets::new()
-                    .with_default(level)
-                    .with_target("stwo", level.min(LevelFilter::WARN)),
-            )
-            .init();
+        log::start();
         let mut config = Config::new(link(&self.agent)?);
         config.space = self.space.as_deref().map(Space::read).transpose()?;
         config.peer_bind = self.peer_bind;

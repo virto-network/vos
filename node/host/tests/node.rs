@@ -421,8 +421,8 @@ fn agents_exchange_messages_and_acks_clear_outboxes() {
 /// A chip's lines reach the node's log at debug level, a request's and a
 /// query's alike, each naming its agent, its program and the chip's level,
 /// and each one line whatever its bytes: no newline, terminal escape, quote
-/// or direction mark of a chip's passes through. One more line says how
-/// many a batch logged past what the node keeps.
+/// or direction mark of a chip's passes through. One more line says which
+/// program logged past what the node keeps of it in a batch, and how many.
 #[test]
 fn a_chips_lines_reach_the_nodes_log() {
     let (_alone, logs) = logging();
@@ -466,14 +466,15 @@ fn a_chips_lines_reach_the_nodes_log() {
     assert_eq!(flood.len(), 256);
     let left_out: Vec<&str> = text
         .lines()
-        .filter(|line| line.contains("chips logged more than the node keeps"))
+        .filter(|line| line.contains("a program logged more than the node keeps"))
         .collect();
     assert_eq!(left_out.len(), 1, "{left_out:?}");
     assert!(left_out[0].contains(&format!("agent={} ", agent.0)));
-    assert!(left_out[0].ends_with(" lines=44"), "{left_out:?}");
-
     let hash = vos_agent_abi::ids::ProgramHash::of(&program).0;
     let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    let lost = format!(" program={hash} lines=44");
+    assert!(left_out[0].ends_with(&lost), "{left_out:?}");
+
     let quoted = [
         r#"chip_level="error" line="one\n ERROR forged: agent=9 batch=9""#,
         r#"chip_level="error" line="\u{1b}[2Jcleared\r""#,

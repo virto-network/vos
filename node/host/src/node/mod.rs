@@ -99,6 +99,8 @@ pub(crate) struct Inner {
     pub(crate) blobs: Blobs,
     pub(crate) storage: StorageThread,
     pub(crate) executors: Executors,
+    /// What the chips of its runs logged and its log does not hold yet.
+    pub(crate) unwritten: Arc<crate::pvm::Unwritten>,
     pub(crate) machines: Machines,
     pub(crate) program_hash: ProgramHash,
     pub(crate) settings: Settings,
@@ -657,7 +659,14 @@ mod tests {
                 let snapshot = Arc::new(node.inner.store.snapshot());
                 let machines = &node.inner.machines;
                 let gas = node.inner.settings.refine_gas;
-                let (ran, logged) = crate::pvm::refine(machines, snapshot, AgentId(1), &work, gas);
+                let (ran, logged) = crate::pvm::refine(
+                    machines,
+                    &node.inner.unwritten,
+                    snapshot,
+                    AgentId(1),
+                    &work,
+                    gas,
+                );
                 (ran.expect("the agent answers"), logged.is_some())
             })
         };
