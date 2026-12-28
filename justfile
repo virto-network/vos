@@ -378,10 +378,12 @@ build-statement-service: (_venue-guest "vos-statement-service" "statement-servic
 # carries, and is deployed nowhere.
 build-model-judge: (_venue-guest "vos-statement" "model-judge" "pvm-guest")
 
-# A chip crate's own tests, by plain `cargo test` inside its guest
-# workspace, as its author runs them (`vos_chip::testing`).
+# The chip crates' own tests, by plain `cargo test` inside their guest
+# workspace, as their authors run them (`vos_chip::testing`): `counter`'s,
+# and `vos-personal`'s, which hold its tables to their stored names.
 test-chips:
     cd agent/test-chips; cargo test --locked -p counter
+    cd agent/system-chips; cargo test --locked -p vos-personal
 
 # Every guest blob `blobs.lock` pins, its hash then its path from the
 # repository's root: the venue's programs, the agent's guest programs

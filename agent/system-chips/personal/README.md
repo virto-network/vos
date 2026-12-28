@@ -84,7 +84,10 @@ claimed. The values here are the defaults, `Policy::DEFAULT` in
 ## Reading the code
 
 1. [`wire.rs`](src/wire.rs): the types callers use.
-2. [`lib.rs`](src/lib.rs): the state and its handlers, grouped by caller.
+2. [`lib.rs`](src/lib.rs): the state, and its handlers grouped by caller.
+   The state's tables are in seven groups: the devices, the operations that
+   change them, the control log, the recovery kit, the sealed scopes, the
+   inbox and the terms (the lease and the quotas).
 3. [`devices.rs`](src/devices.rs): the rules for changing the device list.
 4. [`rules.rs`](src/rules.rs): what handlers share: who is calling, votes,
    limits.
@@ -96,6 +99,13 @@ The tests are in `agent/testkit/tests/system/personal`:
 ```sh
 just build-programs build-test-chips
 cargo test -p vos-testkit --test system personal::
+```
+
+One is beside the chip, in [`tests.rs`](src/tests.rs): it holds every table
+to its stored name. Run it in `agent/system-chips`:
+
+```sh
+cargo test -p vos-personal
 ```
 
 The full design is `light-node.md`, §3. New to chips? Start with

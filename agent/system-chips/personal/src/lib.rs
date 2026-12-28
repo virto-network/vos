@@ -36,12 +36,15 @@
 //!   inbox and any commit but one carrying a removal.
 //!
 //! The layout is append-only across versions: a later version adds tables
-//! beside these.
+//! beside these. A table's rows are found by its own name, never by the
+//! group of the state that holds it.
 
 mod devices;
 pub mod home;
 mod rows;
 mod rules;
+#[cfg(test)]
+mod tests;
 pub mod wire;
 
 use crate::wire::{
@@ -79,19 +82,31 @@ pub const OPEN_SLOTS: usize = 4;
 /// The inbox items a pairing slot's holder writes.
 pub const SLOT_ITEMS: u32 = 4;
 
-#[chip(known_keys, onion_only)]
-pub struct Personal {
-    /// The keys ingress admits, and what each is.
-    admitted: Table<[u8; 32], Holder>,
-    devices: Table<DeviceId, Device, Ordered>,
+/// The device set.
+#[derive(Tables)]
+struct Devices {
+    #[table(name = "devices")]
+    by_id: Table<DeviceId, Device, Ordered>,
     /// The devices whose status is live.
     live: Table<DeviceId, (), Ordered>,
+    /// Each frozen probation's time left.
+    frozen: Table<DeviceId, u64>,
+    /// Each device's latest call, in batch time.
+    seen: Table<DeviceId, u64>,
+    /// Each device's last logged `alive`: its time and its log index.
+    alive: Table<DeviceId, (u64, u64)>,
     /// Each device's matured removal, then carried.
     removals: Table<DeviceId, Removal>,
     /// Each removed device's sync key: the log it reads.
     gone: Table<[u8; 32], Gone>,
-    /// The device-set operations, by their log index.
-    operations: Table<u64, Operation>,
+}
+
+/// The operations that change the device set, and what decides them.
+#[derive(Tables)]
+struct Operations {
+    /// Every operation, by its log index.
+    #[table(name = "operations")]
+    by_index: Table<u64, Operation>,
     /// The operations pending or contested.
     open: Table<u64, (), Ordered>,
     /// What falls due, by its time: the pending operations by their
@@ -105,6 +120,15 @@ pub struct Personal {
     /// The open operations by their signer: whether each counts against
     /// its signer's open operations, as all but a removal do.
     signed: Table<(By, u64), bool, Ordered>,
+    /// The keys open operations bring, and a matured add's until its
+    /// commit: by the operation.
+    claimed: Table<[u8; 32], u64>,
+    /// The matured add operations no confirmed commit carried yet.
+    ready: Table<u64, (), Ordered>,
+    /// The second signatures of each open operation not yet evidenced, by
+    /// their signer: one at a time each.
+    cosigning: Table<(u64, By), (), Ordered>,
+
     /// The devices' vetoes of each operation, and by each device.
     vetoes: Table<(u64, DeviceId), (), Ordered>,
     vetoed: Table<(DeviceId, u64), (), Ordered>,
@@ -113,42 +137,49 @@ pub struct Personal {
     /// Each device's resolution of a contest, by the contest's lower
     /// operation: the operation it lets mature, if any.
     resolutions: Table<(u64, DeviceId), Option<u64>, Ordered>,
-    /// Each frozen probation's time left.
-    frozen: Table<DeviceId, u64>,
-    /// The matured add operations no confirmed commit carried yet.
-    ready: Table<u64, (), Ordered>,
-    /// The keys open operations bring, and a matured add's until its
-    /// commit: by the operation.
-    claimed: Table<[u8; 32], u64>,
-    /// A kit rotation's or a restore's `R2`, from its evidence, until it
-    /// matures: served to no read.
-    deposits: Table<u64, [u8; 32]>,
-    recovery: Datum<Recovery>,
-    /// Each device's latest call, in batch time.
-    seen: Table<DeviceId, u64>,
-    /// Each device's last logged `alive`: its time and its log index.
-    alive: Table<DeviceId, (u64, u64)>,
-    /// The votes on each candidate, by its log index and the device.
-    votes: Table<(u64, DeviceId), Vote, Ordered>,
-    /// Each commit taken as a candidate, by its id: its log index.
-    commits: Table<[u8; 32], u64>,
-    /// Each admin call's evidence: its log index by the call's.
-    evidenced: Table<u64, u64>,
-    log: Table<u64, Entry, Ordered>,
+    /// Each device's latest resolution of a contest, by the contest's
+    /// lower operation: its call's log index. It counts in `resolutions`
+    /// once its evidence is posted, and a later one replaces it.
+    resolving: Table<(u64, DeviceId), u64, Ordered>,
+}
+
+/// The control log, and the group whose epochs its votes decide.
+#[derive(Tables)]
+struct ControlLog {
+    #[table(name = "log")]
+    entries: Table<u64, Entry, Ordered>,
     head: Datum<Head>,
     /// The index after the last admin call logged: no admin call names a
     /// place before it.
     floor: Datum<u64>,
+    /// Each admin call's evidence: its log index by the call's.
+    evidenced: Table<u64, u64>,
     group: Datum<Group>,
-    lease: Datum<Lease>,
-    policy: Datum<Policy>,
-    usage: Datum<Usage>,
-    shares: Table<DeviceId, Share>,
-    kit: Table<u8, KitEntry>,
+    /// Each commit taken as a candidate, by its id: its log index.
+    commits: Table<[u8; 32], u64>,
+    /// The votes on each candidate, by its log index and the device.
+    votes: Table<(u64, DeviceId), Vote, Ordered>,
+}
+
+/// The recovery kit.
+#[derive(Tables)]
+struct RecoveryKit {
+    #[table(name = "kit")]
+    entries: Table<u8, KitEntry>,
     /// `R2`, served to no read.
     secrets: Datum<[u8; 32]>,
+    /// A kit rotation's or a restore's `R2`, from its evidence, until it
+    /// matures: served to no read.
+    deposits: Table<u64, [u8; 32]>,
+    recovery: Datum<Recovery>,
+}
+
+/// The sealed scopes.
+#[derive(Tables)]
+struct Scopes {
     /// Each scope's last position.
-    scopes: Table<Scope, u64>,
+    #[table(name = "scopes")]
+    positions: Table<Scope, u64>,
     envelopes: Table<(Scope, u64), Stored, Ordered>,
     /// Each stored envelope's bytes.
     bodies: Table<(Scope, u64), Vec<u8>>,
@@ -160,19 +191,47 @@ pub struct Personal {
     /// Checkpoint acknowledgements: the checkpoint's hash by scope,
     /// position and device.
     acks: Table<(Scope, (u64, DeviceId)), [u8; 32], Ordered>,
-    inbox: Table<(u64, [u8; 16]), Item, Ordered>,
+}
+
+/// The inbox, and the pairing slots.
+#[derive(Tables)]
+struct Inbox {
+    #[table(name = "inbox")]
+    items: Table<(u64, [u8; 16]), Item, Ordered>,
     slots: Table<Scope, Slot>,
     /// Open slots by their expiry.
     closing: Table<(u64, Scope), (), Ordered>,
+}
+
+/// The lease and the quotas.
+#[derive(Tables)]
+struct Terms {
+    lease: Datum<Lease>,
+    policy: Datum<Policy>,
+    usage: Datum<Usage>,
+    shares: Table<DeviceId, Share>,
+}
+
+#[chip(known_keys, onion_only)]
+pub struct Personal {
+    /// The keys ingress admits, and what each is.
+    admitted: Table<[u8; 32], Holder>,
     /// The home's `Homes` that claimed the agent: its agent and instance.
     home: Datum<(AgentId, Ref<home::Homes>)>,
-    /// Each device's latest resolution of a contest, by the contest's
-    /// lower operation: its call's log index. It counts in `resolutions`
-    /// once its evidence is posted, and a later one replaces it.
-    resolving: Table<(u64, DeviceId), u64, Ordered>,
-    /// The second signatures of each open operation not yet evidenced, by
-    /// their signer: one at a time each.
-    cosigning: Table<(u64, By), (), Ordered>,
+    #[tables]
+    devices: Devices,
+    #[tables]
+    operations: Operations,
+    #[tables]
+    log: ControlLog,
+    #[tables]
+    kit: RecoveryKit,
+    #[tables]
+    scopes: Scopes,
+    #[tables]
+    inbox: Inbox,
+    #[tables]
+    terms: Terms,
 }
 
 #[messages]
@@ -204,14 +263,15 @@ impl Personal {
         let again = self.home.get() == Some((agent, to))
             && self
                 .devices
+                .by_id
                 .get(&0)
                 .is_some_and(|first| first.keys == device);
         if again {
             ctx.send(agent, to, home::msg::Assigned {});
             return Ok(());
         }
-        let previous = self.policy.get();
-        self.policy.set(&policy);
+        let previous = self.terms.policy.get();
+        self.terms.policy.set(&policy);
         match self.take(ctx.now(), device, kit) {
             Ok(_) => {
                 self.append(ctx.now(), Body::Configured(policy));
@@ -220,8 +280,8 @@ impl Personal {
             }
             Err(error) => {
                 match previous {
-                    Some(previous) => self.policy.set(&previous),
-                    None => self.policy.clear(),
+                    Some(previous) => self.terms.policy.set(&previous),
+                    None => self.terms.policy.clear(),
                 }
                 ctx.send(agent, to, home::msg::Refused { error });
             }
@@ -237,10 +297,10 @@ impl Personal {
         let now = ctx.now();
         self.assigned()?;
         let lease_ms = self.policy().lease_ms;
-        let lease = self.lease.get().expect("an assigned agent's lease");
+        let lease = self.terms.lease.get().expect("an assigned agent's lease");
         let until = now.saturating_add(lease_ms);
         let ramp = lease_ms - lease_ms / 6;
-        self.lease.set(&Lease {
+        self.terms.lease.set(&Lease {
             until,
             reproved: lease.reproved || now >= lease.claimed.saturating_add(ramp),
             ..lease
@@ -449,7 +509,7 @@ impl Personal {
         let (origin, by) = self.admin_caller(ctx.caller(), now)?;
         let id = commit_id(&handshake);
         let group = self.group();
-        if let Some(index) = self.commits.get(&id) {
+        if let Some(index) = self.log.commits.get(&id) {
             return match group.candidate {
                 Some(candidate) if candidate.index == index => Ok(Candidacy {
                     at: now,
@@ -484,13 +544,21 @@ impl Personal {
             }
             Some(added) => {
                 let carries = self.ready_add(added);
-                let committer = self.devices.get(&by).ok_or(PersonalError::UnknownDevice)?;
+                let committer = self
+                    .devices
+                    .by_id
+                    .get(&by)
+                    .ok_or(PersonalError::UnknownDevice)?;
                 if carries.is_none() && committer.keys.class != AdminClass::Strong {
                     return Err(PersonalError::Delayed);
                 }
                 let taken = |key: &[u8; 32]| {
                     self.admitted.contains(key)
-                        || self.claimed.get(key).is_some_and(|by| Some(by) != carries)
+                        || self
+                            .operations
+                            .claimed
+                            .get(key)
+                            .is_some_and(|by| Some(by) != carries)
                 };
                 if added.sync == added.admin || taken(&added.sync) || taken(&added.admin) {
                     return Err(PersonalError::KeyTaken);
@@ -502,7 +570,7 @@ impl Personal {
         if effect.remove.is_empty() || effect.add.is_some() {
             self.charge(now, Some(by), 0, Charge::Commit)?;
         }
-        self.seen.insert(&by, &now);
+        self.devices.seen.insert(&by, &now);
         let added = match &effect.add {
             Some(keys) => {
                 let probation = self.policy().probation_ms;
@@ -538,7 +606,7 @@ impl Personal {
                 set: set.clone(),
             },
         );
-        self.commits.insert(&id, &index);
+        self.log.commits.insert(&id, &index);
         let mut group = self.group();
         group.candidate = Some(Candidate {
             epoch,
@@ -551,7 +619,7 @@ impl Personal {
             set: set.clone(),
             rekey: effect.rekey,
         });
-        self.group.set(&group);
+        self.log.group.set(&group);
         Ok(Candidacy {
             at: now,
             index,
@@ -582,7 +650,11 @@ impl Personal {
             Some((_, Holder::Kit(entry))) => Signer::Kit(entry),
             _ => Signer::Device(self.sync_caller(ctx.caller(), now)?),
         };
-        let entry = self.log.get(&index).ok_or(PersonalError::NotAdminCall)?;
+        let entry = self
+            .log
+            .entries
+            .get(&index)
+            .ok_or(PersonalError::NotAdminCall)?;
         let (call, by, welcome_named, r2_named) = match entry.body {
             Body::Operation { call, by, op, .. } => {
                 let r2 = match op {
@@ -610,7 +682,7 @@ impl Personal {
         if by != caller || origin.is_some_and(|key| key != call.origin) {
             return Err(PersonalError::NotYours);
         }
-        if self.evidenced.contains(&index) {
+        if self.log.evidenced.contains(&index) {
             return Err(PersonalError::Evidenced);
         }
         // The agent's identity, which the message names, is the devices' to
@@ -637,14 +709,14 @@ impl Personal {
                     .group()
                     .candidate
                     .is_some_and(|candidate| candidate.index == index);
-                if self.open.contains(&index) || candidate {
-                    self.deposits.insert(&index, &r2);
+                if self.operations.open.contains(&index) || candidate {
+                    self.kit.deposits.insert(&index, &r2);
                 }
             }
             _ => return Err(PersonalError::Welcome),
         }
         if let Signer::Device(device) = caller {
-            self.seen.insert(&device, &now);
+            self.devices.seen.insert(&device, &now);
         }
         let at = self.append(
             now,
@@ -655,7 +727,7 @@ impl Personal {
                 welcome,
             },
         );
-        self.evidenced.insert(&index, &at);
+        self.log.evidenced.insert(&index, &at);
         self.evidenced_call(ctx, index, now);
         Ok(Recorded { at: now, index: at })
     }
@@ -694,13 +766,13 @@ impl Personal {
         let now = self.settle(ctx)?;
         self.assigned()?;
         let device = self.sync_caller(ctx.caller(), now)?;
-        self.seen.insert(&device, &now);
+        self.devices.seen.insert(&device, &now);
         self.cancel_restore(now);
-        let index = match self.alive.get(&device) {
+        let index = match self.devices.alive.get(&device) {
             Some((at, index)) if now < at.saturating_add(ALIVE_EVERY_MS) => index,
             _ => {
                 let index = self.append(now, Body::Alive { device });
-                self.alive.insert(&device, &(now, index));
+                self.devices.alive.insert(&device, &(now, index));
                 index
             }
         };
@@ -724,7 +796,7 @@ impl Personal {
         }
         let header = Header::parse(&envelope).ok_or(PersonalError::Malformed)?;
         let id = envelope_id(&envelope);
-        if let Some((_, position)) = self.ids.get(&id) {
+        if let Some((_, position)) = self.scopes.ids.get(&id) {
             return Ok(Pushed {
                 at: now,
                 position,
@@ -739,9 +811,9 @@ impl Personal {
             return Err(PersonalError::StaleEpoch { confirmed });
         }
         self.charge(now, Some(device), envelope.len() as u64, Charge::Envelope)?;
-        let position = self.scopes.get(&header.scope).unwrap_or(0) + 1;
-        self.scopes.insert(&header.scope, &position);
-        self.envelopes.insert(
+        let position = self.scopes.positions.get(&header.scope).unwrap_or(0) + 1;
+        self.scopes.positions.insert(&header.scope, &position);
+        self.scopes.envelopes.insert(
             &(header.scope, position),
             &Stored {
                 id,
@@ -749,10 +821,14 @@ impl Personal {
                 len: envelope.len() as u32,
             },
         );
-        self.bodies.insert(&(header.scope, position), &envelope);
-        self.ids.insert(&id, &(header.scope, position));
-        self.pushed.insert(&(device, header.scope), &position);
-        self.seen.insert(&device, &now);
+        self.scopes
+            .bodies
+            .insert(&(header.scope, position), &envelope);
+        self.scopes.ids.insert(&id, &(header.scope, position));
+        self.scopes
+            .pushed
+            .insert(&(device, header.scope), &position);
+        self.devices.seen.insert(&device, &now);
         Ok(Pushed {
             at: now,
             position,
@@ -773,11 +849,11 @@ impl Personal {
         let now = self.settle(ctx)?;
         self.assigned()?;
         let device = self.sync_caller(ctx.caller(), now)?;
-        if position == 0 || position > self.scopes.get(&scope).unwrap_or(0) {
+        if position == 0 || position > self.scopes.positions.get(&scope).unwrap_or(0) {
             return Err(PersonalError::NoPosition);
         }
-        self.acks.insert(&(scope, (position, device)), &hash);
-        self.seen.insert(&device, &now);
+        self.scopes.acks.insert(&(scope, (position, device)), &hash);
+        self.devices.seen.insert(&device, &now);
         Ok(now)
     }
 
@@ -798,12 +874,13 @@ impl Personal {
             return Err(PersonalError::Lapsed);
         }
         let open: Vec<Slot> = self
+            .inbox
             .slots
             .iter()
             .map(|(_, open)| open)
             .filter(|open| open.expires > now)
             .collect();
-        if self.slots.contains(&slot)
+        if self.inbox.slots.contains(&slot)
             || open.len() >= OPEN_SLOTS
             || open.iter().any(|open| open.opener == opener)
         {
@@ -811,7 +888,7 @@ impl Personal {
         }
         self.fresh(&[key])?;
         let expires = now.saturating_add(self.policy().slot_ttl_ms);
-        self.slots.insert(
+        self.inbox.slots.insert(
             &slot,
             &Slot {
                 opener,
@@ -820,9 +897,9 @@ impl Personal {
                 items: 0,
             },
         );
-        self.closing.insert(&(expires, slot), &());
+        self.inbox.closing.insert(&(expires, slot), &());
         self.admitted.insert(&key, &Holder::Slot(slot));
-        self.seen.insert(&opener, &now);
+        self.devices.seen.insert(&opener, &now);
         Ok(now)
     }
 
@@ -836,9 +913,9 @@ impl Personal {
         let now = self.settle(ctx)?;
         self.assigned()?;
         let device = self.sync_caller(ctx.caller(), now)?;
-        let open = self.slots.get(&slot).ok_or(PersonalError::NoSlot)?;
+        let open = self.inbox.slots.get(&slot).ok_or(PersonalError::NoSlot)?;
         self.close_slot_row(slot, &open);
-        self.seen.insert(&device, &now);
+        self.devices.seen.insert(&device, &now);
         Ok(now)
     }
 
@@ -880,7 +957,7 @@ impl Personal {
             return Err(PersonalError::Expiry);
         }
         let item = Item { to, from, bytes };
-        if let Some(stored) = self.inbox.get(&(expires, id)) {
+        if let Some(stored) = self.inbox.items.get(&(expires, id)) {
             return if stored == item {
                 Ok(now)
             } else {
@@ -898,14 +975,14 @@ impl Personal {
                     return Err(PersonalError::InboxFull);
                 }
                 open.items += 1;
-                self.slots.insert(&slot, &open);
+                self.inbox.slots.insert(&slot, &open);
                 None
             }
         };
         self.charge(now, author, item.bytes.len() as u64, Charge::Item)?;
-        self.inbox.insert(&(expires, id), &item);
+        self.inbox.items.insert(&(expires, id), &item);
         if let Some(device) = author {
-            self.seen.insert(&device, &now);
+            self.devices.seen.insert(&device, &now);
         }
         Ok(now)
     }
@@ -923,6 +1000,7 @@ impl Personal {
         // may yet be cancelled by what falls due before it.
         let live = |device: DeviceId| {
             self.devices
+                .by_id
                 .get(&device)
                 .is_some_and(|found| found.status == Status::Live)
         };
@@ -949,14 +1027,14 @@ impl Personal {
         let now = ctx.now();
         self.reader(ctx.caller(), now)?.device_or_kit()?;
         let group = self.group();
-        let head = self.head.get_or_default();
+        let head = self.log.head.get_or_default();
         Ok(Overview {
             at: now,
             confirmed: group.confirmed,
             candidate: group.candidate.map(|candidate| candidate.pending()),
             next: head.next,
             chain: head.chain,
-            lease_until: self.lease.get().map_or(0, |lease| lease.until),
+            lease_until: self.terms.lease.get().map_or(0, |lease| lease.until),
             lapsed: self.lapsed(now),
         })
     }
@@ -968,13 +1046,14 @@ impl Personal {
         self.reader(ctx.caller(), now)?.device_or_kit()?;
         Ok(self
             .devices
+            .by_id
             .iter()
             .map(|(id, device)| DeviceView {
                 id,
                 standing: self.standing(id, &device, now),
                 seasoned: self.seasoned(id, now),
-                removal: self.removals.get(&id),
-                seen: self.seen.get(&id).unwrap_or(0),
+                removal: self.devices.removals.get(&id),
+                seen: self.devices.seen.get(&id).unwrap_or(0),
                 device,
             })
             .collect())
@@ -990,10 +1069,11 @@ impl Personal {
     ) -> Result<Vec<(u64, Operation)>, PersonalError> {
         self.reader(ctx.caller(), ctx.now())?.device_or_kit()?;
         let rows = self
+            .operations
             .open
             .iter()
             .after(after.as_ref())
-            .filter_map(|(index, ())| Some((index, self.operations.get(&index)?)));
+            .filter_map(|(index, ())| Some((index, self.operations.by_index.get(&index)?)));
         Ok(rules::bounded(rows, |row| row.encode().len()))
     }
 
@@ -1006,6 +1086,7 @@ impl Personal {
     ) -> Result<Operation, PersonalError> {
         self.reader(ctx.caller(), ctx.now())?.device_or_kit()?;
         self.operations
+            .by_index
             .get(&index)
             .ok_or(PersonalError::NoOperation)
     }
@@ -1018,13 +1099,13 @@ impl Personal {
     pub async fn recovery(&self, ctx: &Query<Self>) -> Result<RecoveryView, PersonalError> {
         let reader = self.reader(ctx.caller(), ctx.now())?;
         reader.device_or_kit()?;
-        let recovery = self.recovery.get_or_default();
+        let recovery = self.kit.recovery.get_or_default();
         let released = recovery
             .released
             .filter(|(device, _)| reader == rules::Reader::Device(*device))
             .map(|(_, r2)| r2);
         Ok(RecoveryView {
-            entries: self.kit.iter().map(|(_, entry)| entry).collect(),
+            entries: self.kit.entries.iter().map(|(_, entry)| entry).collect(),
             from: recovery.from,
             previous: if released.is_some() {
                 recovery.previous
@@ -1047,8 +1128,8 @@ impl Personal {
         ctx: &Query<Self>,
         from: u64,
     ) -> Result<Vec<(u64, Entry)>, PersonalError> {
-        let next = self.head.get_or_default().next;
-        let rows = (from..next).filter_map(|index| Some((index, self.log.get(&index)?)));
+        let next = self.log.head.get_or_default().next;
+        let rows = (from..next).filter_map(|index| Some((index, self.log.entries.get(&index)?)));
         match self.reader(ctx.caller(), ctx.now()) {
             Ok(reader) => {
                 reader.device_or_kit()?;
@@ -1076,18 +1157,22 @@ impl Personal {
         let position = match self.reader(ctx.caller(), ctx.now())? {
             rules::Reader::Device(_) => position,
             rules::Reader::Kit if scope == RECOVERY => {
-                position.max(self.recovery.get_or_default().from)
+                position.max(self.kit.recovery.get_or_default().from)
             }
             _ => return Err(PersonalError::NotAdmitted),
         };
-        let rows = self.envelopes.prefix(&scope).after(&position);
+        let rows = self.scopes.envelopes.prefix(&scope).after(&position);
         let taken = rules::bounded(rows, |(_, stored)| Envelope::FRAMING + stored.len as usize);
         Ok(taken
             .into_iter()
             .map(|(position, stored)| Envelope {
                 position,
                 id: stored.id,
-                bytes: self.bodies.get(&(scope, position)).unwrap_or_default(),
+                bytes: self
+                    .scopes
+                    .bodies
+                    .get(&(scope, position))
+                    .unwrap_or_default(),
             })
             .collect())
     }
@@ -1108,6 +1193,7 @@ impl Personal {
         };
         let rows = self
             .inbox
+            .items
             .iter()
             .after(after.as_ref())
             .filter(|((expires, _), item)| {
@@ -1126,13 +1212,16 @@ impl Personal {
         after: u64,
     ) -> Result<Vec<Acknowledged>, PersonalError> {
         self.reader(ctx.caller(), ctx.now())?.device_or_kit()?;
-        let rows = self.acks.prefix(&scope).after(&(after, DeviceId::MAX)).map(
-            |((position, device), hash)| Acknowledged {
+        let rows = self
+            .scopes
+            .acks
+            .prefix(&scope)
+            .after(&(after, DeviceId::MAX))
+            .map(|((position, device), hash)| Acknowledged {
                 position,
                 device,
                 hash,
-            },
-        );
+            });
         Ok(rules::bounded(rows, |row| row.encode().len()))
     }
 
@@ -1145,7 +1234,7 @@ impl Personal {
         device: DeviceId,
     ) -> Result<Vec<(Scope, u64)>, PersonalError> {
         self.reader(ctx.caller(), ctx.now())?.device_or_kit()?;
-        Ok(rules::bounded(self.pushed.prefix(&device), |row| {
+        Ok(rules::bounded(self.scopes.pushed.prefix(&device), |row| {
             row.encode().len()
         }))
     }

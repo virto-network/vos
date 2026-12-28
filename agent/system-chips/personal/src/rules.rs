@@ -56,7 +56,7 @@ impl Personal {
         device: NewDevice,
         kit: Kit,
     ) -> Result<Recorded, PersonalError> {
-        if self.lease.is_set() {
+        if self.terms.lease.is_set() {
             return Err(PersonalError::Assigned);
         }
         if kit.entries.len() > crate::KIT_ENTRIES {
@@ -72,16 +72,16 @@ impl Personal {
         let first = self.add_device(now, now, device)?;
         for (i, entry) in kit.entries.iter().enumerate() {
             self.admitted.insert(&entry.signing, &Holder::Kit(i as u8));
-            self.kit.insert(&(i as u8), entry);
+            self.kit.entries.insert(&(i as u8), entry);
         }
-        self.secrets.set(&kit.r2);
+        self.kit.secrets.set(&kit.r2);
         let lease_ms = self.policy().lease_ms;
-        self.lease.set(&Lease {
+        self.terms.lease.set(&Lease {
             until: now.saturating_add(lease_ms),
             reproved: false,
             claimed: now,
         });
-        self.seen.insert(&first, &now);
+        self.devices.seen.insert(&first, &now);
         let kit = kit.entries.iter().map(|entry| entry.signing).collect();
         let index = self.append(now, Body::Assigned { device: first, kit });
         Ok(Recorded { at: now, index })
@@ -96,20 +96,20 @@ impl Personal {
     }
 
     pub(crate) fn policy(&self) -> Policy {
-        self.policy.get().unwrap_or(Policy::DEFAULT)
+        self.terms.policy.get().unwrap_or(Policy::DEFAULT)
     }
 
     pub(crate) fn group(&self) -> Group {
-        self.group.get_or_default()
+        self.log.group.get_or_default()
     }
 
     pub(crate) fn usage(&self) -> Usage {
-        self.usage.get_or_default()
+        self.terms.usage.get_or_default()
     }
 
     /// Refuse every call until a claim assigned the agent.
     pub(crate) fn assigned(&self) -> Result<(), PersonalError> {
-        if self.lease.is_set() {
+        if self.terms.lease.is_set() {
             Ok(())
         } else {
             Err(PersonalError::Unassigned)
@@ -118,13 +118,16 @@ impl Personal {
 
     /// Whether the lease lapsed: the agent is in its grace.
     pub(crate) fn lapsed(&self, now: u64) -> bool {
-        self.lease.get().is_some_and(|lease| lease.until < now)
+        self.terms
+            .lease
+            .get()
+            .is_some_and(|lease| lease.until < now)
     }
 
     /// Append `body` to the control log at `at`, an admin call's moving the
     /// floor past it: its index.
     pub(crate) fn append(&mut self, at: u64, body: Body) -> u64 {
-        let mut head: Head = self.head.get_or_default();
+        let mut head: Head = self.log.head.get_or_default();
         let index = head.next;
         let call = matches!(
             body,
@@ -135,7 +138,7 @@ impl Personal {
                 | Body::Resolve { .. }
         );
         let linked = chain(&head.chain, index, at, &body);
-        self.log.insert(
+        self.log.entries.insert(
             &index,
             &Entry {
                 at,
@@ -145,9 +148,9 @@ impl Personal {
         );
         head.next += 1;
         head.chain = linked;
-        self.head.set(&head);
+        self.log.head.set(&head);
         if call {
-            self.floor.set(&head.next);
+            self.log.floor.set(&head.next);
         }
         index
     }
@@ -163,11 +166,11 @@ impl Personal {
         let mut group = self.group();
         let id = group.devices;
         group.devices = id.checked_add(1).ok_or(PersonalError::Malformed)?;
-        self.group.set(&group);
-        self.live.insert(&id, &());
+        self.log.group.set(&group);
+        self.devices.live.insert(&id, &());
         self.admitted.insert(&keys.sync, &Holder::Sync(id));
         self.admitted.insert(&keys.admin, &Holder::Admin(id));
-        self.devices.insert(
+        self.devices.by_id.insert(
             &id,
             &Device {
                 keys,
@@ -194,8 +197,13 @@ impl Personal {
         let Principal::Client(key) = caller else {
             return Err(PersonalError::NotAdmitted);
         };
-        let gone = self.gone.get(&key).ok_or(PersonalError::NotAdmitted)?;
+        let gone = self
+            .devices
+            .gone
+            .get(&key)
+            .ok_or(PersonalError::NotAdmitted)?;
         let removal = self
+            .devices
             .removals
             .get(&gone.device)
             .ok_or(PersonalError::NotAdmitted)?;
@@ -279,15 +287,15 @@ impl Personal {
             return false;
         }
         for _ in 0..crate::SWEEP {
-            let Some(((expires, slot), ())) = self.closing.first() else {
+            let Some(((expires, slot), ())) = self.inbox.closing.first() else {
                 break;
             };
             if expires > now {
                 break;
             }
-            match self.slots.get(&slot) {
+            match self.inbox.slots.get(&slot) {
                 Some(open) => self.close_slot_row(slot, &open),
-                None => self.closing.remove(&(expires, slot)),
+                None => self.inbox.closing.remove(&(expires, slot)),
             }
         }
         self.sweep_inbox(now);
@@ -305,18 +313,22 @@ impl Personal {
     /// Slot `slot`, if it is open at `now`: an expired one is closed
     /// wherever it is read, whether a call has deleted it yet or not.
     pub(crate) fn open_slot_row(&self, slot: Scope, now: u64) -> Option<Slot> {
-        self.slots.get(&slot).filter(|open| open.expires > now)
+        self.inbox
+            .slots
+            .get(&slot)
+            .filter(|open| open.expires > now)
     }
 
     /// Close an open slot: its key admitted no more, its items deleted.
     pub(crate) fn close_slot_row(&mut self, slot: Scope, open: &Slot) {
-        self.slots.remove(&slot);
-        self.closing.remove(&(open.expires, slot));
+        self.inbox.slots.remove(&slot);
+        self.inbox.closing.remove(&(open.expires, slot));
         if self.admitted.get(&open.key) == Some(Holder::Slot(slot)) {
             self.admitted.remove(&open.key);
         }
         let items: Vec<((u64, [u8; 16]), Item)> = self
             .inbox
+            .items
             .iter()
             .filter(|(_, item)| item.to == Recipient::Slot(slot))
             .collect();
@@ -328,6 +340,7 @@ impl Personal {
     /// Close every slot `opener` opened: its add closes them.
     pub(crate) fn close_slots_of(&mut self, opener: DeviceId) {
         let open: Vec<(Scope, Slot)> = self
+            .inbox
             .slots
             .iter()
             .filter(|(_, slot)| slot.opener == opener)
@@ -345,12 +358,14 @@ impl Personal {
             return Err(PersonalError::Malformed);
         }
         let owed: BTreeSet<DeviceId> = self
+            .devices
             .removals
             .iter()
             .filter(|(device, removal)| {
                 removal.committed.is_none()
                     && self
                         .devices
+                        .by_id
                         .get(device)
                         .is_some_and(|found| !matches!(found.status, Status::Dropped { .. }))
             })
@@ -369,11 +384,13 @@ impl Personal {
     /// window, in probation or active, less those `removing`.
     pub(crate) fn confirming_set(&self, now: u64, removing: &[DeviceId]) -> Vec<DeviceId> {
         let since = now.saturating_sub(self.policy().confirm_window_ms);
-        self.live
+        self.devices
+            .live
             .iter()
             .map(|(id, ())| id)
             .filter(|id| {
-                !removing.contains(id) && self.seen.get(id).is_some_and(|seen| seen >= since)
+                !removing.contains(id)
+                    && self.devices.seen.get(id).is_some_and(|seen| seen >= since)
             })
             .collect()
     }
@@ -398,11 +415,11 @@ impl Personal {
         if !candidate.set.contains(&device) {
             return Err(PersonalError::NotConfirming);
         }
-        if self.votes.contains(&(candidate.index, device)) {
+        if self.log.votes.contains(&(candidate.index, device)) {
             return Err(PersonalError::Voted);
         }
-        self.votes.insert(&(candidate.index, device), &vote);
-        self.seen.insert(&device, &now);
+        self.log.votes.insert(&(candidate.index, device), &vote);
+        self.devices.seen.insert(&device, &now);
         let index = self.append(
             now,
             Body::Vote {
@@ -433,9 +450,10 @@ impl Personal {
         let mut confirmed = None;
         let mut complete = true;
         for device in &candidate.set {
-            let removed = match self.devices.get(device).map(|found| found.status) {
+            let removed = match self.devices.by_id.get(device).map(|found| found.status) {
                 Some(Status::Removed { at: matured }) => matured <= at,
                 _ => self
+                    .devices
                     .removals
                     .get(device)
                     .is_some_and(|removal| removal.at <= at),
@@ -443,7 +461,7 @@ impl Personal {
             if removed {
                 continue;
             }
-            match self.votes.get(&(candidate.index, *device)) {
+            match self.log.votes.get(&(candidate.index, *device)) {
                 Some(Vote::Nack) => return Some(Verdict::Void(Void::Nack)),
                 Some(Vote::Confirm(h)) => match confirmed {
                     Some(other) if other != h => return Some(Verdict::Void(Void::Split)),
@@ -467,14 +485,17 @@ impl Personal {
             Verdict::Confirmed(_) => {
                 group.confirmed = candidate.epoch;
                 for device in &candidate.removes {
-                    self.removals.update(device, |removal| {
+                    self.devices.removals.update(device, |removal| {
                         removal.committed = Some(candidate.epoch);
                     });
                 }
                 if let Some(index) = candidate.carries {
                     self.carried(index, candidate.epoch);
                 }
-                if let Some(device) = candidate.added.and_then(|added| self.devices.get(&added)) {
+                if let Some(device) = candidate
+                    .added
+                    .and_then(|added| self.devices.by_id.get(&added))
+                {
                     self.tell_home(
                         ctx,
                         home::msg::Record {
@@ -484,37 +505,37 @@ impl Personal {
                 }
                 // The previous R2 is released until the restore's device
                 // commits a group of its own.
-                let mut recovery = self.recovery.get_or_default();
+                let mut recovery = self.kit.recovery.get_or_default();
                 if recovery
                     .released
                     .is_some_and(|(device, _)| device == candidate.by)
                 {
                     recovery.released = None;
                     recovery.previous = Vec::new();
-                    self.recovery.set(&recovery);
+                    self.kit.recovery.set(&recovery);
                 }
                 if let Some(rekey) = &candidate.rekey
-                    && let Some(r2) = self.deposits.get(&candidate.index)
+                    && let Some(r2) = self.kit.deposits.get(&candidate.index)
                 {
                     self.reseal(&rekey.entries, r2);
                 }
-                self.deposits.remove(&candidate.index);
+                self.kit.deposits.remove(&candidate.index);
             }
             Verdict::Void(_) => {
-                self.deposits.remove(&candidate.index);
+                self.kit.deposits.remove(&candidate.index);
                 if let Some(added) = candidate.added
-                    && let Some(mut device) = self.devices.get(&added)
+                    && let Some(mut device) = self.devices.by_id.get(&added)
                 {
                     device.status = Status::Dropped { at: now };
-                    self.live.remove(&added);
+                    self.devices.live.remove(&added);
                     self.silence(added, now);
                     self.admitted.remove(&device.keys.sync);
                     self.admitted.remove(&device.keys.admin);
-                    self.devices.insert(&added, &device);
+                    self.devices.by_id.insert(&added, &device);
                 }
             }
         }
-        self.group.set(&group);
+        self.log.group.set(&group);
         self.append(
             now,
             Body::Verdict {
@@ -537,7 +558,7 @@ impl Personal {
         let policy = self.policy();
         let day = now / DAY_MS;
         let mut usage = self.usage().on(day);
-        let reproved = self.lease.get().is_some_and(|lease| lease.reproved);
+        let reproved = self.terms.lease.get().is_some_and(|lease| lease.reproved);
         let quota = if reproved {
             policy.bytes_full
         } else {
@@ -559,7 +580,7 @@ impl Personal {
         }
         usage.bytes += bytes;
         if let Some(device) = device {
-            let mut share = self.shares.get(&device).unwrap_or_default();
+            let mut share = self.terms.shares.get(&device).unwrap_or_default();
             if share.day != day {
                 share = Share {
                     day,
@@ -575,9 +596,9 @@ impl Personal {
             }
             share.bytes += bytes;
             share.calls += 1;
-            self.shares.insert(&device, &share);
+            self.terms.shares.insert(&device, &share);
         }
-        self.usage.set(&usage);
+        self.terms.usage.set(&usage);
         Ok(())
     }
 
@@ -589,20 +610,20 @@ impl Personal {
             return Err(PersonalError::Quota);
         }
         usage.kit_operations += 1;
-        self.usage.set(&usage);
+        self.terms.usage.set(&usage);
         Ok(())
     }
 
     /// The devices in probation or active, once a call settled what was
     /// due.
     pub(crate) fn live_devices(&self) -> usize {
-        self.live.iter().count()
+        self.devices.live.iter().count()
     }
 
     /// Delete a few expired inbox items, their bytes released.
     pub(crate) fn sweep_inbox(&mut self, now: u64) {
         for _ in 0..crate::SWEEP {
-            let Some(((expires, id), item)) = self.inbox.first() else {
+            let Some(((expires, id), item)) = self.inbox.items.first() else {
                 break;
             };
             if expires > now {
@@ -614,14 +635,14 @@ impl Personal {
 
     /// Delete an inbox item, its bytes released.
     fn drop_item(&mut self, key: (u64, [u8; 16]), item: &Item) {
-        self.inbox.remove(&key);
+        self.inbox.items.remove(&key);
         let bytes = item.bytes.len() as u64;
-        self.usage.update(|usage| {
+        self.terms.usage.update(|usage| {
             usage.bytes = usage.bytes.saturating_sub(bytes);
             usage.items = usage.items.saturating_sub(1);
         });
         if let Author::Device(device) = item.from {
-            self.shares.update(&device, |share| {
+            self.terms.shares.update(&device, |share| {
                 share.bytes = share.bytes.saturating_sub(bytes);
             });
         }
@@ -631,9 +652,11 @@ impl Personal {
     /// a second live device from now, and a share counts what its device
     /// adds while it has.
     pub(crate) fn restart_shares(&mut self) {
-        let shares: Vec<(DeviceId, Share)> = self.shares.iter().collect();
+        let shares: Vec<(DeviceId, Share)> = self.terms.shares.iter().collect();
         for (device, share) in shares {
-            self.shares.insert(&device, &Share { bytes: 0, ..share });
+            self.terms
+                .shares
+                .insert(&device, &Share { bytes: 0, ..share });
         }
     }
 }
