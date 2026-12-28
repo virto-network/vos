@@ -628,7 +628,7 @@ distinct and nonzero. `W(d)` of 32 bytes: word `i` is
 | `leaf(m)` | `C(T(leaf), m)` | the tree, at the member's slot |
 | a node | `C(left, right)` | the tree |
 | `scope` | `C(T(scope), W(BLAKE2b-256("vos/cred/scope/v1" ‖ space ‖ agent ‖ instance ‖ name)))` | computed by ingress from the method's guard |
-| `nullifier` | `C(C(T(nf), s), scope)` | auth's claim; the logged pseudonym |
+| `nullifier` | `C(C(T(nf), s), scope)` | auth's claim; the member's pseudonym |
 | `binding` | `C(T(binding), W(b))`, `b` the call's binding digest | every claim's last field |
 
 In the scope's preimage `space` is the `SpaceId`'s 32 bytes, `agent` and
@@ -807,9 +807,10 @@ date, the previous one. A run is traced with at most 2^18 gas
 **What a device proof authorizes:** the call its claim's binding names,
 under the guard the method carries. Ingress verifies the proof against the
 device program of the installed kernel the guard names, runs a stock
-kernel's checks (`identity-and-authority.md` §5), and logs the claim for
-the chip kernel's handler at apply. The trace is witness-independent: the
-prover pads every AIR unit to the program's log sizes.
+kernel's checks (`identity-and-authority.md` §5), and hands on the claim,
+which a chip kernel's handler takes in refine. The trace is
+witness-independent: the prover pads every AIR unit to the program's log
+sizes.
 
 **Bytes and verify:** masked (c), the Blake2s-M31 channel, at most 1.5
 MiB, the canonical postcard encoding alone. Verified on one x86 thread in

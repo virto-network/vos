@@ -69,7 +69,7 @@ tier. A space picks the cells it needs.
 ## 4. Terms
 
 - **Origin:** who a running call acts for, as the agent sees it; carried
-  by every logged input (§5).
+  by every input of a batch (§5).
 - **Handle:** a space's public 32 bytes, drawn once by its founder and
   kept across re-foundings; a member's device secret is derived over it
   (§6, §7).
@@ -87,20 +87,21 @@ tier. A space picks the cells it needs.
 **Authority is verified at the executor's trust boundary.** A space trusts
 its nodes, including those that build its agents' packages on JAM:
 - at ingress a request's evidence (a signature, a proof) is reduced to an
-  origin; the log entry carries the origin, never the evidence;
-- a guard reads only the logged origin and state, so every replica, and a
-  JAM witness, evaluates the same bytes;
+  origin; the batch carries the origin, never the evidence;
+- a guard reads only the batch's origin and state, so the leader's refine,
+  and a JAM refine over a witness, evaluate the same bytes;
 - guests never verify signatures: on JAM there is no signature
-  precompile, and a software check would be paid by every replica.
+  precompile, and a software check would spend the call's gas in refine,
+  at the leader and in every refine of a package on JAM.
 
 A public agent whose builder is anyone (on JAM) cannot take an origin from
-its builder, which could log an invented one no witness catches; its
+its builder, which could batch an invented one no witness catches; its
 origins are chain-authenticated services and proofs it verifies in its
 guest. A claim strangers must check is a proof, verified where it is
 relied on. No signatures in the log means an operator cannot prove to an
 outsider what a member did: deniability for members.
 
-**The kinds of origin,** each a variant of the logged caller
+**The kinds of origin,** each a variant of an input's caller
 (`vos_agent_abi::ids::Principal`) with its codec index:
 - `Client(key)`, 0: a client's ed25519 key, in a session it signs;
 - `Agent(id)`, 1: another agent of this space;
@@ -121,7 +122,7 @@ or `Kernel` principal: a `Grant` naming one is `Malformed`.
 
 **Proven calls:** a call whose authority is a device kernel's proof
 (format 47, `proving.md` §8; `light-node.md` §4), with no session and no
-signature. Ingress verifies the proof and logs the origin it proves and
+signature. Ingress verifies the proof and hands on the origin it proves and
 the kernel's claim.
 - **The request:** `Credentialed`, a request kind of the node's binary
   API (`vos_wire` frames over a unix socket or QUIC with mutual TLS)
@@ -237,11 +238,13 @@ the kernel's claim.
   is `Ran { outcome, at }` once this replica has applied it, or apply's
   refusal. `Proof` is one code for every failure, so a refusal says
   nothing of where a proof failed.
-- **The log carries** `Input::Credentialed` (index 10 of the batch's
-  `Input`, the session-less kind), never the proof or the nonce; it
-  carries the device format and release the proof was verified under, so
-  every replica, not only the one that verified it, judges whether they
-  are retired. A log entry grows by at most the claim's cap:
+- **The leader's batch carries** `Input::Credentialed` (index 11 of the
+  batch's `Input`, the session-less kind), as the forward of a replica
+  that does not lead does: every field `b` is made of, so that refine
+  computes `b` again, and the device format and release the proof was
+  verified under, so that it judges whether they are retired; never the
+  proof. The log entry is refine's result (`core-model.md` §7.3), which
+  names the call by `b` and carries none of its other fields:
 
   ```rust
   pub struct CredentialedInput {
@@ -250,6 +253,8 @@ the kernel's claim.
       pub method: MethodId,
       pub arguments: Vec<u8>,
       pub binding: [u8; 32],           // b
+      pub nonce: [u8; 16],
+      pub program: [u8; 32],           // the device program verified under
       pub expires_ms: u64,
       pub claim: Vec<u8>,              // the kernel's public arguments
       pub kernel: MethodId,            // the kernel the proof is of
@@ -272,9 +277,14 @@ the kernel's claim.
   3. a method that is not there or has no guard, a claim of another kernel
      than the method's guard names, or of another scope than the guard's
      name gives, or `origin` not the credential the claim proves to that
-     guard (an auth claim's scope and nullifier, an owner claim's digest, a
-     `Kernel` for a chip's own, whose program the claim does not name): the
-     call fails `Failure::Forbidden`, and records nothing, `b` neither;
+     guard (an auth claim's scope and nullifier, an owner claim's digest,
+     the `Kernel` of the call's `program` for a chip's own); or a `b` that
+     is not the digest of the call's fields in this space and agent, or
+     whose `C(T(binding), W(b))` is not the claim's last 32 bytes; or an
+     agent of no space: the call fails `Failure::Forbidden`, and records
+     nothing, `b` neither. So the claim binds the call's instance, method,
+     arguments, nonce, expiry and program. Refine takes the claim itself,
+     and that `program` is the release's, on the verifying node's word;
   4. auth: `map_root` neither the ring's newest nor superseded at most
      `ROOT_GRACE_MS` before the earlier of `t` and `expires_ms` less the
      120 s horizon, the latest time an ingress could have admitted it
@@ -548,9 +558,9 @@ evaluated once a use after the user's consent:
 **The threat model,** in brief (the node's side is `node/SECURITY.md`,
 the device's `node/light/SECURITY.md`):
 - **Whom it protects against:** outsiders and the space's other members,
-  not its operators. The log carries the origin ingress derived, never
-  the proof, so an operator can log an origin it never verified, as it
-  could run any call.
+  not its operators. The batch carries the origin ingress derived, never
+  the proof, so an operator can have run a call of an origin it never
+  verified, as it could run any call.
 - **Replay** is bound by the binding digest: another space, agent,
   instance or method, other arguments or another program each change `b`;
   a proof is good for 120 s at most and runs once across every replica.
@@ -571,9 +581,9 @@ the device's `node/light/SECURITY.md`):
   and every nullifier the member has used or will use.
 - **`Anonymous` hides the member** from the log's readers, other agents
   and other members, not from the operators of the nodes and gateways
-  that serve its requests: the log shows each auth call's scope and
-  nullifier, each payment's owner digest, each call's arguments, and the
-  feed shows how many members there are and when each was enrolled or
+  that serve its requests: a forwarded call and the leader's batch show
+  each auth call's scope and nullifier, each payment's owner digest and
+  each call's arguments, and the feed shows how many members there are and when each was enrolled or
   revoked. Two spaces sharing a handle can link their common members'
   digests; their nullifiers stay apart.
 

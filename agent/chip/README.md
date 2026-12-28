@@ -241,6 +241,10 @@ fn it_counts() {
   gas and the size of the heap are tested on the chip's program, with
   `vos-testkit`. A message sent is kept, not delivered; what a proof says
   (`Principal::Anonymous`, `Owner`, `Kernel`) is as the test gives it.
+- **A proven call on `vos-testkit` needs an agent in a space:** install
+  with `Model::install_in` or the `World`'s `install_in`. A plain
+  `install` puts the agent in no space, where every proven call is
+  `Forbidden`, as on a node.
 - **Run it where the chip is:** `cargo test -p counter` in its guest
   workspace builds for the host.
 
