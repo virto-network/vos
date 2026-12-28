@@ -191,6 +191,13 @@ line:
   replicas that apply a batch run no chip. A step that failed, or a batch
   that ran again, logged all the same, and so did a kernel, whose call the
   agent refuses.
+- **A chip's panic leaves no line of its own,** unless the chip was built,
+  for its development, to log its panics
+  ([`agent/chip/README.md`](../agent/chip/README.md#its-handlers)): its
+  last line, of `chip_level="error"`, is then where it panicked and why,
+  `line="panicked at shop/src/lib.rs:41:9: 3 left"`. Such a program is not
+  the pinned one of its sources, and a panic with less gas left than its line
+  costs fails `OutOfGas`, not `Trapped`, with no line.
 - **Bounded, by program:** of a batch or a query the node keeps at most 256
   lines and 64 KiB a program, whatever the others log, counted before the
   escapes, which lengthen them, by up to six times. One more line names each
