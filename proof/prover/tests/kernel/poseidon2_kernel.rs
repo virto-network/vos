@@ -224,7 +224,7 @@ fn a_node_kernels_run_proves_to_its_final_proof() {
         program: program.id(),
         io_hash: trace.io_hash,
     };
-    let format = vos_pvm_wrap_verifier::masked::FORMAT;
+    let format = vos_pvm_wrap_verifier::masked_wrap::FORMAT;
     let verified = vos_pvm_wrap_verifier::verify(format, &[format], &bytes, &statement.words())
         .expect("the final proof verifies");
     assert_eq!(verified, statement);

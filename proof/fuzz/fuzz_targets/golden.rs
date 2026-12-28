@@ -40,7 +40,7 @@ impl Golden {
     /// `proof` in the golden's format's encoding; `None` for a proof its
     /// layout cannot hold.
     pub fn encode(&self, proof: &vos_pvm_wrap_verifier::WrapProof) -> Option<Vec<u8>> {
-        vos_pvm_wrap_verifier::masked::encode(proof)
+        vos_pvm_wrap_verifier::masked_wrap::encode(proof)
     }
 
     /// The proof in `bytes` under the golden's format.
@@ -57,7 +57,7 @@ impl Golden {
         &self,
         proof: vos_pvm_wrap_verifier::WrapProof,
     ) -> Result<vos_pvm_wrap_verifier::PublicWords, vos_pvm_wrap_verifier::Error> {
-        vos_pvm_wrap_verifier::masked::verify(proof, &self.words)
+        vos_pvm_wrap_verifier::masked_wrap::verify(proof, &self.words)
     }
 
     /// Verifies `bytes` under the golden's format against its words, the

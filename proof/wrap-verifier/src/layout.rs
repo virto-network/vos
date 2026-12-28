@@ -21,7 +21,7 @@
 //!   claimed sums (4 limbs each);
 //! - the 4 commitments (32 bytes each);
 //! - the sampled values: 4 trees, each its columns (pinned), each column
-//!   the samples the format fixes for it ([`crate::masked::samples`]: 0, 1
+//!   the samples the format fixes for it ([`crate::masked_wrap::samples`]: 0, 1
 //!   or 2), 4 limbs each;
 //! - the 4 trees' Merkle decommitments: each its witness hashes;
 //! - the queried values: 4 trees, each its columns (pinned) and one count of
@@ -50,7 +50,7 @@ use stwo::core::vcs::blake2b_hash::Blake2bHash;
 use stwo::core::vcs_lifted::blake2b_merkle::Blake2bMerkleHasher;
 use stwo::core::vcs_lifted::verifier::MerkleDecommitmentLifted;
 
-use crate::masked::{CONFIG, FORMAT, FRI_ROUNDS, LOG_DEGREE_BOUND, samples};
+use crate::masked_wrap::{CONFIG, FORMAT, FRI_ROUNDS, LOG_DEGREE_BOUND, samples};
 use crate::masking::TREES;
 use crate::{Error, LOG_SIZES, MAX_PROOF_BYTES, TREE_WIDTHS, WrapProof};
 
@@ -457,7 +457,7 @@ pub(crate) fn encode(proof: &WrapProof) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    use crate::masked::FORMAT;
+    use crate::masked_wrap::FORMAT;
 
     /// The longest proof the layout reads: every count at its pin or its
     /// bound, every witness full.
@@ -472,7 +472,7 @@ mod tests {
         while tree < TREES {
             let mut column = 0;
             while column < TREE_WIDTHS[tree] {
-                sampled += crate::masked::samples(tree, column);
+                sampled += crate::masked_wrap::samples(tree, column);
                 column += 1;
             }
             tree += 1;

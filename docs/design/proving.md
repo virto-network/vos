@@ -249,7 +249,7 @@ and the fold converges at once (§3.4).
   is at most 61.1M, in Wasm under the PVF's semantics at most 33.2M
   instructions; at the fitted worst shape 63.5M gas and 34.4M of the 50M
   instruction budget (`proof/counts.txt`). The proof decodes from a fixed
-  layout (`vos_pvm_wrap_verifier::masked`).
+  layout (`vos_pvm_wrap_verifier::masked_wrap`).
 - **Public inputs:** the program id (8 M31) and the io-hash (16 limbs),
   24 words at addresses 0–23 (A.3).
 

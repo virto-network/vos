@@ -12,7 +12,7 @@ use vos_pvm_prover_testkit::jam;
 use vos_statement::Refusal;
 use vos_statement::fixtures::{self, Fixture};
 use vos_statement::model::judge_bytes;
-use vos_statement::vos_pvm_wrap_verifier::{self, MAX_PROOF_BYTES, masked};
+use vos_statement::vos_pvm_wrap_verifier::{self, MAX_PROOF_BYTES, masked_wrap};
 
 /// The cases a venue accepts: the statement under `format::MASKED_WRAP`.
 const ACCEPTED: [&str; 1] = ["valid"];
@@ -51,7 +51,7 @@ fn load() -> Vec<Fixture> {
 /// id.
 #[test]
 fn every_fixture_is_judged_natively_as_recorded() {
-    assert_eq!(vos_statement::LINKED, [masked::FORMAT]);
+    assert_eq!(vos_statement::LINKED, [masked_wrap::FORMAT]);
     for fixture in load() {
         let verdict = judge_bytes(&fixture.bytes());
         let code = vos_statement::code(&verdict);
@@ -136,7 +136,11 @@ fn a_proof_too_long_is_refused_before_its_lookup() {
         io_hash: valid.input.statement.io_hash(),
     }
     .words();
-    let (_, report) = jam::run(&program, &jam::words_request(masked::FORMAT, &words), &long);
+    let (_, report) = jam::run(
+        &program,
+        &jam::words_request(masked_wrap::FORMAT, &words),
+        &long,
+    );
     assert_eq!(report.verdict, jam::UNDECODABLE, "{}", report.error);
     assert_eq!(report.gas[1], 0, "no lookup");
 }

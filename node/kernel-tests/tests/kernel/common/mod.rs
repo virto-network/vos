@@ -135,7 +135,7 @@ fn masked_wrap(
 ) -> (Vec<u8>, std::time::Duration, u64) {
     use stwo::core::vcs::blake2b_hash::Blake2bHash;
     use vos_pvm_recursion::masked::MaskRng;
-    use vos_pvm_wrap_verifier::masked;
+    use vos_pvm_wrap_verifier::masked_wrap;
 
     let load = load();
     resident_peak_mib(true);
@@ -161,14 +161,14 @@ fn masked_wrap(
     // Pin A's count of the revealed functionals: `2(4|O| + q(|O| + 1))`
     // at `q = 16` and `|O| = 2`, the budget `h = 256` covers more than twice.
     assert!(stats.revealed_rows <= 112, "{stats:?}");
-    assert_eq!(proof.format_version, masked::FORMAT);
+    assert_eq!(proof.format_version, masked_wrap::FORMAT);
     assert_eq!(
         proof.stark_proof.commitments[0],
         Blake2bHash(vos_pvm_wrap_verifier::PREPROCESSED_ROOT_39)
     );
-    let verified = masked::verify_bytes(&bytes, words).expect("the masked wrap verifies");
+    let verified = masked_wrap::verify_bytes(&bytes, words).expect("the masked wrap verifies");
     assert_eq!(verified.words(), *words);
-    wrap_files::write(&format!("{name}-39"), masked::FORMAT, &bytes, words);
+    wrap_files::write(&format!("{name}-39"), masked_wrap::FORMAT, &bytes, words);
     (bytes, proving, peak_mib)
 }
 
@@ -177,7 +177,7 @@ fn masked_wrap(
 /// (`model-judge.elf`), and written under the target's tmp directory as
 /// `wrap/<name>.{proof,format,words}` for the Wasm harness.
 pub fn verified_wrap(name: &str, proof: &[u8], words: &[u32; vos_pvm_wrap_verifier::PUBLIC_WORDS]) {
-    let format = vos_pvm_wrap_verifier::masked::FORMAT;
+    let format = vos_pvm_wrap_verifier::masked_wrap::FORMAT;
     vos_pvm_wrap_verifier::verify(format, &[format], proof, words)
         .expect("the wrap verifies natively");
     let (program, _) = jam::program();

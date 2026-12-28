@@ -243,7 +243,7 @@ pub fn judge_bytes(bytes: &[u8]) -> Result<StatementId, Refusal> {
 mod tests {
     use super::*;
     use vos_anchor::MAX_ROOT_AGE_MS;
-    use vos_pvm_wrap_verifier::masked::FORMAT;
+    use vos_pvm_wrap_verifier::masked_wrap::FORMAT;
 
     /// The time the fixtures' venue judges at: window 42's boundary.
     const NOW: u64 = 43 * 600_000;

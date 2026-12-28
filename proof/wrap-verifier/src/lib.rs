@@ -9,8 +9,8 @@
 //! public use and each public word's add to zero: that is what binds the
 //! words to the circuit's wires (`vos_pvm_recursion_air::gate`).
 //!
-//! **One format** (`vos_pvm_recursion_air::format`): **39** ([`masked`]), the
-//! masked wrap, verified by the masked verifier ([`masking`]). Its bytes are a fixed layout ([`masked::decode`]): one
+//! **One format** (`vos_pvm_recursion_air::format`): **39** ([`masked_wrap`]), the
+//! masked wrap, verified by the masked verifier ([`masking`]). Its bytes are a fixed layout ([`masked_wrap::decode`]): one
 //! encoding a proof.
 //!
 //! **Dispatch is by the statement's format** ([`verify`], [`decode`]): a
@@ -58,7 +58,7 @@ extern crate alloc;
 
 mod constants;
 mod layout;
-pub mod masked;
+pub mod masked_wrap;
 pub mod masking;
 
 use serde::{Deserialize, Serialize};
@@ -81,7 +81,7 @@ pub const PUBLIC_WORDS: usize = 24;
 pub const LAYOUT: Layout = Layout::wrap(PUBLIC_WORDS as u32);
 
 /// The formats this build verifies.
-pub const LINKED: &[u32] = &[masked::FORMAT];
+pub const LINKED: &[u32] = &[masked_wrap::FORMAT];
 
 /// A wrap proof.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -270,7 +270,7 @@ impl Decoded {
     /// returns what they state.
     pub fn verify(self, words: &[u32; PUBLIC_WORDS]) -> Result<PublicWords, Error> {
         match self.format {
-            masked::FORMAT => masked::verify(self.proof, words),
+            masked_wrap::FORMAT => masked_wrap::verify(self.proof, words),
             _ => Err(Error::Format),
         }
     }
@@ -285,7 +285,7 @@ pub fn decode(format: u32, accepted: &[u32], bytes: &[u8]) -> Result<Decoded, Er
         return Err(Error::Format);
     }
     let proof = match format {
-        masked::FORMAT => masked::decode(bytes)?,
+        masked_wrap::FORMAT => masked_wrap::decode(bytes)?,
         _ => return Err(Error::Format),
     };
     Ok(Decoded { format, proof })
@@ -372,12 +372,12 @@ mod tests {
     #[test]
     fn dispatch_is_by_the_accepted_set() {
         assert!(matches!(
-            decode(masked::FORMAT, &[], &[]),
+            decode(masked_wrap::FORMAT, &[], &[]),
             Err(Error::Format)
         ));
         assert!(matches!(decode(40, &[40], &[]), Err(Error::Format)));
         assert!(matches!(
-            decode(masked::FORMAT, &[masked::FORMAT], &[]),
+            decode(masked_wrap::FORMAT, &[masked_wrap::FORMAT], &[]),
             Err(Error::Decode)
         ));
         assert_eq!(LINKED, [39]);

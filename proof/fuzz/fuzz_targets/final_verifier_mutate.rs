@@ -1,6 +1,6 @@
 //! Fuzz target: the golden wrap, format 39, mutated by its bytes and by its
 //! structure, then verified against its public words
-//! (`vos_pvm_wrap_verifier::masked::verify`, and the bytes through
+//! (`vos_pvm_wrap_verifier::masked_wrap::verify`, and the bytes through
 //! `vos_pvm_wrap_verifier::verify`).
 //!
 //! The input is a list of mutations ([`Mutation`], `arbitrary`): byte flips,

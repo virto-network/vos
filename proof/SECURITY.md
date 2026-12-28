@@ -512,7 +512,7 @@ The code that decides what a production verifier accepts:
 
 | path | entry | what pins it |
 |---|---|---|
-| 39, the masked wrap, at a venue (natively, in wasm32, or as a PVM guest) | `vos-statement`'s `admit`, then `Admitted::verify` → `vos-pvm-wrap-verifier`'s `verify` → `masked.rs`'s `verify` → `masking.rs`'s `verify_masked` | `PREPROCESSED_ROOT_39` (`wrap-verifier/src/constants.rs`, the wrap circuit), `MASKED_WRAP` (the masked format) and the program id the venue pinned |
+| 39, the masked wrap, at a venue (natively, in wasm32, or as a PVM guest) | `vos-statement`'s `admit`, then `Admitted::verify` → `vos-pvm-wrap-verifier`'s `verify` → `masked_wrap.rs`'s `verify` → `masking.rs`'s `verify_masked` | `PREPROCESSED_ROOT_39` (`wrap-verifier/src/constants.rs`, the wrap circuit), `MASKED_WRAP` (the masked format) and the program id the venue pinned |
 | 32, leaves and folds, in circuit only (natively in tests and the prover's own check) | none outside the circuits | the fold circuit's hash, computed natively as the wrap circuit is built (`FoldCircuit::word`) and held in it as a constant, so `PREPROCESSED_ROOT_39` pins it; `H_FOLD` (`recursion/src/constants.rs`) is its copy, held to it by the recursion's `constants` test |
 | 41, a node's segment, in a leaf (the native `standalone` is the reference) | `verify_standalone`, `verify_kernel_segment`, `verify_kernel_chain` | the program id (`prover/src/program_id.rs`): each class's shape, preprocessed root and entry state |
 | 47, a device proof, at a node's ingress | `Verifier::verify` → `verify_device_in` → `verify_masked` | `DeviceProgramId::of` |
@@ -693,7 +693,7 @@ iteration that is the same.
 
 Field inversions elsewhere on the path (M31, QM31) are only 3, 4, 17 and
 27, and VOS's own: `vos-pvm-recursion-air`'s `public_logup_sum`
-(`recursion-air/src/gate.rs`, called from `wrap-verifier/src/masked.rs`)
+(`recursion-air/src/gate.rs`, called from `wrap-verifier/src/masked_wrap.rs`)
 inverts each public term's `Gate` denominator, 25 on the wrap, and
 `QM31::inverse` asserts non-zero at the pin; a denominator is zero with
 probability about 2^-124 a term, over challenges drawn after the main

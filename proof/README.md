@@ -122,7 +122,7 @@ reference mock, `just conformance`), which the verifier kit carries.
 **Constants typed by hand and held by a test,** besides the wrap's root:
 format 39's layout and shape (`LOG_SIZES`, `TREE_WIDTHS`, `DEEP_VALUES`,
 `samples`, `FRI_ROUNDS`, `LOG_DEGREE_BOUND`, in
-`wrap-verifier/src/{constants,masked}.rs`), held by the wrap verifier's
+`wrap-verifier/src/{constants,masked_wrap}.rs`), held by the wrap verifier's
 own tests (`check`) and `vos-pvm-recursion`'s `recursion` test against the
 built wrap (`gate`); the formats' bit counts (`COUNTS`, `prover/src/format.rs`),
 held by the format tests (`vos-pvm-prover --lib`, `gate`); and the compiler's

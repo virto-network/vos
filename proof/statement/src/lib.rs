@@ -436,7 +436,7 @@ mod tests {
     pub(crate) fn statement() -> Statement {
         let space = SpaceId([0xa1; 32]);
         Statement {
-            format: vos_pvm_wrap_verifier::masked::FORMAT,
+            format: vos_pvm_wrap_verifier::masked_wrap::FORMAT,
             program: ProgramId(core::array::from_fn(|i| 1_000 + i as u32)),
             space,
             public_args: vec![7, 7, 7],

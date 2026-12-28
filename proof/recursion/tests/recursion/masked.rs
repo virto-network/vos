@@ -50,7 +50,7 @@ use vos_pvm_prover::format::{self, ProofBytes, Status};
 use vos_pvm_recursion::wrap::{self, WrapCircuit};
 use vos_pvm_recursion_air::format::Masking;
 use vos_pvm_recursion_air::wrap::WrapComponents;
-use vos_pvm_wrap_verifier::masked::{self, FRI_ROUNDS, MASKED_WRAP, verify_with};
+use vos_pvm_wrap_verifier::masked_wrap::{self, FRI_ROUNDS, MASKED_WRAP, verify_with};
 use vos_pvm_wrap_verifier::masking::{MaskedFormat, fri_rounds, shape_of, verifier_format};
 use vos_pvm_wrap_verifier::{
     Error, MAX_PROOF_BYTES, PREPROCESSED_ROOT_39, PUBLIC_WORDS, PublicWords, WrapProof,
@@ -73,7 +73,7 @@ fn masked_wrap() -> &'static Masked {
         let words = one.wrapped.words;
         let bytes = wrap::proof_bytes(&proof).expect("format 39's bytes");
         eprintln!("one segment: the masked wrap, {} bytes", bytes.len());
-        write("one-segment-39", masked::FORMAT, &bytes, &words);
+        write("one-segment-39", masked_wrap::FORMAT, &bytes, &words);
         Masked {
             proof,
             bytes,
@@ -141,7 +141,11 @@ fn the_masked_wrap_verifies_under_the_registrys_entry() {
         FRI_ROUNDS
     );
     assert_eq!(
-        fri_rounds(masked::LOG_DEGREE_BOUND, &masked::CONFIG.fri_config).unwrap(),
+        fri_rounds(
+            masked_wrap::LOG_DEGREE_BOUND,
+            &masked_wrap::CONFIG.fri_config
+        )
+        .unwrap(),
         FRI_ROUNDS
     );
 
@@ -151,13 +155,13 @@ fn the_masked_wrap_verifies_under_the_registrys_entry() {
         proof.stark_proof.commitments[0],
         Blake2bHash(PREPROCESSED_ROOT_39)
     );
-    assert_eq!(Some(&masked.bytes), masked::encode(proof).as_ref());
+    assert_eq!(Some(&masked.bytes), masked_wrap::encode(proof).as_ref());
     assert!(masked.bytes.len() < MAX_PROOF_BYTES);
-    let decoded = masked::decode(&masked.bytes).expect("decodes");
-    assert_eq!(masked::encode(&decoded), Some(masked.bytes.clone()));
+    let decoded = masked_wrap::decode(&masked.bytes).expect("decodes");
+    assert_eq!(masked_wrap::encode(&decoded), Some(masked.bytes.clone()));
     let statement = PublicWords::from_words(&masked.words).unwrap();
     assert_eq!(
-        masked::verify_bytes(&masked.bytes, &masked.words).expect("verifies"),
+        masked_wrap::verify_bytes(&masked.bytes, &masked.words).expect("verifies"),
         statement
     );
     assert_eq!(
@@ -176,9 +180,9 @@ fn the_masked_wrap_verifies_under_the_registrys_entry() {
         fri.inner_layers.resize(layers, fri.inner_layers[0].clone());
         FriVerifier::<Blake2bMerkleChannel>::commit(
             &mut Blake2bChannel::default(),
-            masked::CONFIG.fri_config,
+            masked_wrap::CONFIG.fri_config,
             fri,
-            CirclePolyDegreeBound::new(masked::LOG_DEGREE_BOUND),
+            CirclePolyDegreeBound::new(masked_wrap::LOG_DEGREE_BOUND),
         )
         .map(|_| ())
     };
@@ -307,11 +311,11 @@ fn every_masked_field_tampered_is_refused() {
     for (name, (as_proof, as_bytes), tamper) in &cases {
         let mut tampered = masked.proof.clone();
         tamper(&mut tampered);
-        let bytes = masked::encode(&tampered);
-        let proof = refusal(|| masked::verify(tampered, &words));
+        let bytes = masked_wrap::encode(&tampered);
+        let proof = refusal(|| masked_wrap::verify(tampered, &words));
         let bytes = bytes
             .as_ref()
-            .map(|bytes| refusal(|| masked::verify_bytes(bytes, &words)));
+            .map(|bytes| refusal(|| masked_wrap::verify_bytes(bytes, &words)));
         let met = (
             proof.as_ref().map(Refusal::of),
             bytes.as_ref().map(|bytes| bytes.as_ref().map(Refusal::of)),
@@ -399,10 +403,10 @@ fn another_salt_count_or_r_width_is_refused() {
     for (name, widen) in widened {
         let mut proof = masked.proof.clone();
         widen(&mut proof);
-        let bytes = masked::encode(&proof);
-        let as_proof = refusal(|| masked::verify(proof, &words)).unwrap();
+        let bytes = masked_wrap::encode(&proof);
+        let as_proof = refusal(|| masked_wrap::verify(proof, &words)).unwrap();
         let as_bytes = match &bytes {
-            Some(bytes) => refusal(|| masked::verify_bytes(bytes, &words)).unwrap(),
+            Some(bytes) => refusal(|| masked_wrap::verify_bytes(bytes, &words)).unwrap(),
             None => Error::Shape("no fixed layout holds it"),
         };
         eprintln!("{name}: {as_proof}; its bytes {as_bytes}");
@@ -424,7 +428,7 @@ fn the_layout_refuses_truncations_and_trailing_bytes() {
         .chain(len.saturating_sub(256)..len);
     for cut in lengths {
         assert!(
-            matches!(masked::decode(&bytes[..cut]), Err(Error::Decode)),
+            matches!(masked_wrap::decode(&bytes[..cut]), Err(Error::Decode)),
             "cut at {cut}"
         );
     }
@@ -432,7 +436,7 @@ fn the_layout_refuses_truncations_and_trailing_bytes() {
         let mut longer = bytes.clone();
         longer.push(byte);
         assert!(
-            matches!(masked::decode(&longer), Err(Error::Decode)),
+            matches!(masked_wrap::decode(&longer), Err(Error::Decode)),
             "a trailing {byte:#x}"
         );
     }
@@ -448,7 +452,7 @@ fn the_masked_wrap_verifies_on_the_jam_only_host() {
     let (program, elf_len) = jam::program();
     let masked = masked_wrap();
     let bytes = &masked.bytes;
-    let request = jam::words_request(masked::FORMAT, &masked.words);
+    let request = jam::words_request(masked_wrap::FORMAT, &masked.words);
     let (gas, report) = jam::run(&program, &request, bytes);
     let [start, lookup, decode, end] = report.gas;
     let (decode, verify) = (lookup - decode, decode - end);
@@ -469,7 +473,7 @@ fn the_masked_wrap_verifies_on_the_jam_only_host() {
     assert!(verify <= jam::VERIFY_GAS, "verify {verify} gas");
     jam::pinned(&jam::counts(), "masked-wrap-verify-gas", verify, 0);
 
-    let request = jam::words_request(masked::FORMAT, &masked.words);
+    let request = jam::words_request(masked_wrap::FORMAT, &masked.words);
     let mut tampered = masked.bytes.clone();
     tampered[masked.bytes.len() / 2] ^= 1;
     let (gas, report) = jam::run(&program, &request, &tampered);
@@ -482,7 +486,7 @@ fn the_masked_wrap_verifies_on_the_jam_only_host() {
     words[3] ^= 1;
     let (gas, report) = jam::run(
         &program,
-        &jam::words_request(masked::FORMAT, &words),
+        &jam::words_request(masked_wrap::FORMAT, &words),
         &masked.bytes,
     );
     eprintln!("other words: {gas} gas: {}", report.error);

@@ -4,7 +4,7 @@
 //! witness is refused, a one-component set is refused by the prover and the
 //! verifier, every masked root and claimed sum is fresh, and the seeded seam
 //! reproduces a proof byte for byte. Each proof is verified by the wrap
-//! verifier's masked verifier (`vos_pvm_wrap_verifier::masked`), over the
+//! verifier's masked verifier (`vos_pvm_wrap_verifier::masked_wrap`), over the
 //! set and channel it was proved on, under the format as the verifier pins
 //! it (`vos_pvm_wrap_verifier::masking::verifier_format`).
 

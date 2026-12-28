@@ -29,13 +29,13 @@ mod shape;
 
 use arbitrary::Unstructured;
 use libfuzzer_sys::fuzz_target;
-use vos_pvm_wrap_verifier::masked;
+use vos_pvm_wrap_verifier::masked_wrap;
 
 fuzz_target!(|data: &[u8]| {
     let mut u = Unstructured::new(data);
     let goldens: Vec<_> = golden::goldens()
         .iter()
-        .filter(|golden| golden.format == masked::FORMAT)
+        .filter(|golden| golden.format == masked_wrap::FORMAT)
         .collect();
     let Ok(at) = u.choose_index(goldens.len()) else {
         return;

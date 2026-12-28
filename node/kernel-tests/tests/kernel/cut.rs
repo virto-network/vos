@@ -28,7 +28,7 @@ use vos_pvm_prover::kernel::{KernelTrace, trace_kernel};
 use vos_pvm_prover::program_id::KernelProgram;
 use vos_pvm_prover::segment::{SegmentCursor, segment_bounds_budgeted};
 use vos_pvm_prover::{Proof, SegmentError, prove_shaped};
-use vos_pvm_wrap_verifier::masked;
+use vos_pvm_wrap_verifier::masked_wrap;
 use vos_statement::{ProgramId, Statement};
 use vos_testkit::model::Model;
 use vos_testkit::model::Step;
@@ -90,7 +90,7 @@ pub fn account_value(account: &Account<Value>) -> Vec<u8> {
 /// `program`.
 pub fn masked_statement(attest: &Attest, program: ProgramId, space: SpaceId) -> Statement {
     Statement {
-        format: masked::FORMAT,
+        format: masked_wrap::FORMAT,
         program,
         space,
         public_args: attest.public_args.clone(),

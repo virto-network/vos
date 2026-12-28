@@ -26,7 +26,7 @@ mod submit;
 const RETRY_MAX: Duration = Duration::from_millis(vos_agent_abi::vos_anchor::MAX_LENGTH_MS);
 
 /// The final proofs' format: the masked wrap's.
-pub const FORMAT: u32 = vos_venue::vos_statement::vos_pvm_wrap_verifier::masked::FORMAT;
+pub const FORMAT: u32 = vos_venue::vos_statement::vos_pvm_wrap_verifier::masked_wrap::FORMAT;
 
 /// The program id of a kernel the prover cannot read: no program's, its
 /// words past the field's. A statement of it is refused unproved.

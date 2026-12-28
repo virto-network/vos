@@ -10,7 +10,7 @@
 use serde::Serialize;
 use stwo::core::fields::m31::{BaseField, P};
 use stwo::core::fields::qm31::SecureField;
-use vos_pvm_wrap_verifier::{WrapProof, masked};
+use vos_pvm_wrap_verifier::{WrapProof, masked_wrap};
 use vos_statement::fixtures::Patch;
 use vos_statement::model::Input;
 use vos_statement::{Statement, code};
@@ -202,7 +202,7 @@ fn bump(value: &mut BaseField) {
 /// layout: those it holds as mutants, the others by name.
 fn masked_field_mutants(judge: &Judge, proof: &[u8]) -> (Vec<Mutant>, Vec<String>) {
     let statement = judge.input.statement.encode();
-    let decoded = masked::decode(proof).expect("the fixture decodes");
+    let decoded = masked_wrap::decode(proof).expect("the fixture decodes");
     let one = SecureField::from(BaseField::from(1u32));
     type Tamper = Box<dyn Fn(&mut WrapProof)>;
     let cases: Vec<(&str, Tamper)> = vec![
@@ -277,7 +277,7 @@ fn masked_field_mutants(judge: &Judge, proof: &[u8]) -> (Vec<Mutant>, Vec<String
     for (name, tamper) in cases {
         let mut tampered = decoded.clone();
         tamper(&mut tampered);
-        match masked::encode(&tampered) {
+        match masked_wrap::encode(&tampered) {
             Some(bytes) => {
                 let code = judge.code(&statement, &bytes);
                 assert!(
