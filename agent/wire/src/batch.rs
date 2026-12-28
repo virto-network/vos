@@ -217,8 +217,11 @@ pub enum Input {
 
 /// A proven call as the log carries it. Refine refuses it if `expires_ms`
 /// is before the batch's time, if `binding` is recorded, if its `format`
-/// or `release` is retired by the batch's time, if a stock auth
-/// claim's root is not fresh by the batch's time, or if a `once` guard's
+/// or `release` is retired by the batch's time, fails it `Forbidden`,
+/// nothing recorded, if the method is not there or has no guard, if `claim`
+/// is not of that guard's kernel and scope, or if `origin` is not the
+/// credential `claim` proves to it, and refuses it if a stock auth claim's
+/// root is not fresh by the batch's time, or if a `once` guard's
 /// nullifier is recorded; else it records `binding` until `expires_ms`
 /// plus [`crate::defaults::BINDING_KEPT_MS`] and runs the method, its
 /// caller `origin`, recording a `once` guard's nullifier only if the
@@ -252,7 +255,9 @@ pub struct CredentialedInput {
     pub release: DeviceRelease,
 }
 
-/// A client request, in its session's sequence for this agent.
+/// A client request, in its session's sequence for this agent. Refine
+/// refuses one whose `caller` is not `Principal::Client` of its session's
+/// key.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Request {
     pub session: Session,

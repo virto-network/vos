@@ -2,7 +2,9 @@
 //! kernel: the refusals by the batch's time (an expired call, a recorded
 //! binding digest, a stale root, an admitted `once` nullifier), each
 //! writing nothing; the binding digest recorded whatever the method does,
-//! and forgotten by the sweep; a `once` nullifier recorded only on `Ok`;
+//! and forgotten by the sweep; a call whose origin its claim does not
+//! prove, which fails and records nothing; a `once` nullifier recorded only
+//! on `Ok`;
 //! the guards (an origin admitted by its guard alone, and neither a chip it
 //! reached nor another agent in its place, an auth scope the guard's, a
 //! kernel guard's handler taking the claim first); and the
@@ -12,7 +14,7 @@
 
 use vos_agent_abi::abi::{Failure, Refusal};
 use vos_agent_abi::credentials::Digest;
-use vos_agent_abi::ids::{AgentId, InstanceId, Principal, Session, WorkflowId};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session, WorkflowId};
 use vos_agent_abi::keys::{self, Due};
 use vos_agent_abi::message::{Answer, Await, Body};
 use vos_agent_abi::result::{Outcome, Step, WorkResult};
@@ -435,7 +437,7 @@ fn an_origin_is_admitted_by_its_guard_alone() {
     );
     let step = agent.step(time, &unguarded);
     assert_eq!(failed(&step), Failure::Forbidden);
-    assert_eq!(writes(&step), 2, "its binding digest recorded");
+    assert_eq!(writes(&step), 0, "which leaves no row");
     let anonymous = agent.anonymous("login", 1);
     let other = agent.call(
         anonymous,
@@ -810,6 +812,7 @@ fn a_kernel_guards_handler_takes_the_claim_first() {
     };
     let wrong = step(&mut node, call(anonymous, claim(9, 4), [4; 32]));
     assert_eq!(failed(&wrong), Failure::Forbidden, "an auth origin");
+    assert_eq!(writes(&wrong), 0, "which leaves no row");
     let short = step(&mut node, call(kernel, claim(9, 5)[..64].to_vec(), [5; 32]));
     assert!(
         matches!(ran(&short).outcome, Outcome::Failed { .. }),
@@ -829,6 +832,198 @@ fn a_kernel_guards_handler_takes_the_claim_first() {
         Failure::Forbidden,
         "a proof of another kernel than the guard names"
     );
+    assert_eq!(writes(&elsewhere), 0, "which leaves no row");
+}
+
+/// A claim is of its guard's scope and kernel: one of another scope, its
+/// origin the one it proves, or of another kernel, fails `Forbidden` and
+/// leaves no row, its binding digest's and that one's due row neither.
+#[test]
+fn a_claim_of_another_scope_or_kernel_leaves_no_row() {
+    let mut agent = Agent::shadowed();
+    let time = START + 10;
+    agent.account(time, "alice", owner(1), 10);
+    agent.account(time, "bob", owner(2), 0);
+    let root = agent.root().root;
+    let expires = time + 1_000;
+    let member = agent.anonymous("login", 1);
+    let login = agent.call(member, POLL, "login", (), expires, Some(root));
+    let voter = agent.anonymous("vote", 1);
+    let vote = agent.call(voter, POLL, "vote", 4u8, expires, Some(root));
+    let transfer = agent.call(
+        Principal::Owner(owner(1)),
+        PAYMENTS,
+        "transfer",
+        (b"bob".to_vec(), 4u64, [1u8; 32]),
+        expires,
+        None,
+    );
+    let scoped = |call: &CredentialedInput, scope| {
+        let mut claim = AuthClaim::decode_exact(&call.claim).expect("an auth claim");
+        claim.scope = scope;
+        CredentialedInput {
+            origin: Principal::Anonymous {
+                scope,
+                nullifier: claim.nullifier,
+            },
+            claim: claim.encode(),
+            ..call.clone()
+        }
+    };
+    let of_kernel = |call: &CredentialedInput, kernel| CredentialedInput {
+        kernel,
+        ..call.clone()
+    };
+    let wrong = [
+        scoped(&login, agent.scope("vote")),
+        scoped(&vote, agent.scope("login")),
+        scoped(&login, [0; 32]),
+        of_kernel(&login, transfer.kernel),
+        of_kernel(&vote, login.method),
+        of_kernel(&transfer, login.kernel),
+    ];
+    for call in wrong {
+        let step = agent.step(time, &call);
+        assert_eq!(failed(&step), Failure::Forbidden, "{call:?}");
+        assert_eq!(writes(&step), 0, "{call:?}");
+        let forgotten = keys::due(
+            call.expires_ms + BINDING_KEPT_MS,
+            Due::Binding(call.binding),
+        );
+        for key in [keys::binding(&call.binding), forgotten] {
+            assert!(!agent.node.state.contains_key(&key), "{call:?}");
+        }
+    }
+    for call in [&login, &vote, &transfer] {
+        let step = agent.step(time, call);
+        assert!(matches!(ran(&step).outcome, Outcome::Done(_)), "{step:?}");
+    }
+}
+
+/// A proven call is of a guarded method: one of a method with no guard, or
+/// of a method or an instance that is not there, fails `Forbidden` and
+/// leaves no row, its binding digest's and that one's due row neither.
+#[test]
+fn a_proven_call_of_no_guard_leaves_no_row() {
+    let mut agent = Agent::shadowed();
+    let time = START + 10;
+    agent.account(time, "alice", owner(1), 10);
+    let origins = [
+        Principal::Owner(owner(1)),
+        agent.anonymous("login", 1),
+        Principal::Kernel { program: [1; 32] },
+    ];
+    let root = Some(agent.root().root);
+    for origin in origins {
+        let arguments = (b"alice".to_vec(), 1u64);
+        let expires = time + 1_000;
+        let unguarded = agent.call(origin, PAYMENTS, "mint", arguments, expires, root);
+        let no_method = CredentialedInput {
+            method: MethodId(0),
+            ..unguarded.clone()
+        };
+        let no_instance = CredentialedInput {
+            instance: InstanceId(77),
+            ..unguarded.clone()
+        };
+        for call in [unguarded, no_method, no_instance] {
+            let step = agent.step(time, &call);
+            assert_eq!(failed(&step), Failure::Forbidden, "{call:?}");
+            assert_eq!(writes(&step), 0, "{call:?}");
+            let forgotten = keys::due(expires + BINDING_KEPT_MS, Due::Binding(call.binding));
+            for key in [keys::binding(&call.binding), forgotten] {
+                assert!(!agent.node.state.contains_key(&key), "{call:?}");
+                let model = agent.model.as_ref().expect("shadowed");
+                assert!(model.rows().iter().all(|(row, _)| *row != key), "{call:?}");
+            }
+        }
+    }
+    assert_eq!(agent.balance("alice"), Some(10));
+}
+
+/// A proven call's origin is the credential its claim proves to its guard:
+/// one that names another principal, or whose claim is not its kernel's,
+/// fails `Forbidden` and leaves no row, its binding digest's neither, so
+/// the call its claim proves runs.
+#[test]
+fn a_proven_calls_origin_is_its_claims() {
+    let mut agent = Agent::shadowed();
+    let time = START + 10;
+    agent.account(time, "alice", owner(1), 10);
+    agent.account(time, "bob", owner(2), 0);
+    let root = agent.root().root;
+    let member = agent.anonymous("login", 1);
+    let login = agent.call(member, POLL, "login", (), time + 1_000, Some(root));
+    let transfer = agent.call(
+        Principal::Owner(owner(1)),
+        PAYMENTS,
+        "transfer",
+        (b"bob".to_vec(), 4u64, [1u8; 32]),
+        time + 1_000,
+        None,
+    );
+    let mint = agent.call(
+        ALICE,
+        PAYMENTS,
+        "mint",
+        (b"alice".to_vec(), 1u64),
+        time + 1_000,
+        None,
+    );
+    let others = [
+        ALICE,
+        Principal::Agent(AgentId(9)),
+        Principal::Instance(CREDENTIALS),
+        Principal::Owner(owner(2)),
+        Principal::Owner([1; 32]),
+        agent.anonymous("login", 2),
+        Principal::Anonymous {
+            scope: agent.scope("other"),
+            nullifier: [1; 32],
+        },
+        Principal::Kernel { program: [1; 32] },
+    ];
+    let named = |call: &CredentialedInput, origin| CredentialedInput {
+        origin,
+        ..call.clone()
+    };
+    let claiming = |call: &CredentialedInput, claim| CredentialedInput {
+        claim,
+        ..call.clone()
+    };
+    let mut wrong: Vec<CredentialedInput> = others
+        .iter()
+        .flat_map(|&origin| [named(&login, origin), named(&transfer, origin)])
+        .collect();
+    wrong.push(named(&login, transfer.origin));
+    wrong.push(named(&transfer, login.origin));
+    // A claim with a byte left over, one too short, and the other guard's.
+    for call in [&login, &transfer] {
+        let claim = &call.claim;
+        wrong.push(claiming(call, [&claim[..], &[0]].concat()));
+        wrong.push(claiming(call, claim[..claim.len() - 1].to_vec()));
+        wrong.push(claiming(call, Vec::new()));
+    }
+    wrong.push(claiming(&login, transfer.claim.clone()));
+    wrong.push(claiming(&transfer, login.claim.clone()));
+    // A client the method's role admits: the method has no guard.
+    wrong.push(mint);
+    for call in wrong {
+        let step = agent.step(time, &call);
+        assert_eq!(failed(&step), Failure::Forbidden, "{call:?}");
+        assert_eq!(writes(&step), 0, "{call:?}");
+        assert!(ran(&step).instances.is_empty(), "no machine ran");
+        assert!(!agent.node.state.contains_key(&keys::binding(&call.binding)));
+    }
+    assert_eq!(agent.balance("alice"), Some(10));
+    assert_eq!(agent.query::<_, u64>(POLL, "logins", ()), 0);
+    for call in [&login, &transfer] {
+        let step = agent.step(time, call);
+        assert!(matches!(ran(&step).outcome, Outcome::Done(_)), "{step:?}");
+        assert!(agent.node.state.contains_key(&keys::binding(&call.binding)));
+    }
+    assert_eq!(agent.balance("alice"), Some(6));
+    assert_eq!(agent.query::<_, u64>(POLL, "logins", ()), 1);
 }
 
 /// A batch runs at most `BATCH_CREDENTIALED` credentialed calls: the first

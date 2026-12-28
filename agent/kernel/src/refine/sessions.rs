@@ -1,11 +1,12 @@
-//! Client sessions as refine admits a request into one: its session as
-//! the state and this refine's earlier steps hold it, its order, its
-//! expiry, and the caps a new session must fit.
+//! Client sessions as refine admits a request into one: its caller, who
+//! is the session's client, its session as the state and this refine's
+//! earlier steps hold it, its order, its expiry, and the caps a new
+//! session must fit.
 
 use alloc::collections::BTreeMap;
 
 use vos_agent_abi::abi::Refusal;
-use vos_agent_abi::ids::{Session, SessionId, SessionRef};
+use vos_agent_abi::ids::{Principal, Session, SessionId, SessionRef};
 use vos_agent_abi::keys;
 use vos_agent_abi::records::SessionMark;
 use vos_agent_abi::result::InputRef;
@@ -105,7 +106,8 @@ fn held(base: &Base, session: &Session) -> Result<Held, Corrupt> {
 
 /// A request against its session as this refine sees it: how the result
 /// names the session, and the session before the step, or the code that
-/// refuses the step. A session the step would create must fit the caps;
+/// refuses the step. Its caller is its session's client, or it is refused
+/// whatever its order. A session the step would create must fit the caps;
 /// it counts toward them once the step is in the result ([`Counts::add`]).
 pub(crate) fn admit(
     base: &Base,
@@ -126,6 +128,9 @@ pub(crate) fn admit(
         session,
         sequence: request.sequence,
     };
+    if request.caller != Principal::Client(request.session.key) {
+        return (input, Err(Refusal::Caller));
+    }
     let Ok(held) = held else {
         return (input, Err(Refusal::Unreadable));
     };

@@ -29,6 +29,7 @@ use std::collections::{BTreeMap, VecDeque};
 use vos_agent_abi::abi::Failure;
 use vos_agent_abi::abi::cap::Target;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
+use vos_agent_abi::message::Body;
 use vos_agent_abi::records::Derivation;
 use vos_agent_abi::result::{Outcome, Outgoing, Run, Step};
 use vos_agent_abi::schema::CredentialGuard;
@@ -200,6 +201,17 @@ impl World {
         self.sent.push_back((from, message));
     }
 
+    /// A message of `body` from `from` to `to`, next in their pair.
+    fn message(&mut self, from: AgentId, to: AgentId, body: Body) -> Input {
+        let sequence = self.sequences.entry((from, to)).or_insert(0);
+        *sequence += 1;
+        Input::Message(Message {
+            from,
+            sequence: *sequence,
+            body,
+        })
+    }
+
     /// Deliver the messages `from` sent, and every message their steps
     /// set off, in order; the other agents' earlier messages stay queued,
     /// as on nodes that have not delivered them yet: each delivery's
@@ -210,13 +222,7 @@ impl World {
         self.sent = kept;
         let mut delivered = Vec::new();
         while let Some((from, Outgoing { to, body })) = queue.pop_front() {
-            let sequence = self.sequences.entry((from, to)).or_insert(0);
-            *sequence += 1;
-            let input = Input::Message(Message {
-                from,
-                sequence: *sequence,
-                body,
-            });
+            let input = self.message(from, to, body);
             assert!(
                 self.agents.contains_key(&to),
                 "a message to {to:?}, no agent of this world"
@@ -364,16 +370,15 @@ impl On<'_> {
         self
     }
 
-    /// `caller`'s session for a call now and the call's sequence, moved
+    /// The client `caller`'s session for a call now and the call's sequence, moved
     /// on: a new session when its last call is older than a session's
     /// expiry allows.
     pub fn session(&mut self, caller: Principal) -> (Session, u64) {
         let now = self.world.now;
+        let Principal::Client(key) = caller else {
+            panic!("a request is a client's, not {caller:?}'s")
+        };
         let fresh = || {
-            let key = match caller {
-                Principal::Client(key) => key,
-                _ => [0; 32],
-            };
             let mut name = [0; 16];
             name[..8].copy_from_slice(&now.to_le_bytes());
             (Session { key, name, t0: now }, 0, now)
@@ -407,7 +412,8 @@ impl On<'_> {
         }
     }
 
-    /// `caller`'s call of `instance`'s `name`, alone in a batch: its run.
+    /// `caller`'s call of `instance`'s `name`, alone in a batch: its run. A
+    /// client's is a request, another agent's a message that awaits nothing.
     pub fn call(
         &mut self,
         caller: Principal,
@@ -415,8 +421,19 @@ impl On<'_> {
         name: &str,
         arguments: impl Encode,
     ) -> Run {
-        let request = self.request(caller, instance, name, arguments);
-        self.step(Input::Request(request))
+        let input = match caller {
+            Principal::Agent(from) => {
+                let call = Body::Call {
+                    instance,
+                    method: self.method(instance, name),
+                    arguments: arguments.encode(),
+                    awaiting: None,
+                };
+                self.world.message(from, self.agent, call)
+            }
+            _ => Input::Request(self.request(caller, instance, name, arguments)),
+        };
+        self.step(input)
     }
 
     /// [`World::query`] at this agent.

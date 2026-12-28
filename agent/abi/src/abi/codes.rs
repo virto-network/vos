@@ -158,6 +158,9 @@ codes! {
         /// ([`crate::records::Installed::window`]): replaced past its
         /// previous release's date, or retired through the agent's log.
         Release = 12,
+        /// A request whose caller is not its session's client,
+        /// `Principal::Client` of the session's key.
+        Caller = 13,
     }
 }
 

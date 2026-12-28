@@ -56,7 +56,7 @@ pub(crate) fn failure() -> impl Strategy<Value = Failure> {
 }
 
 pub(crate) fn refusal() -> impl Strategy<Value = Refusal> {
-    (1u32..=6).prop_map(|code| Refusal::from_code(code).unwrap())
+    (1u32..=13).prop_map(|code| Refusal::from_code(code).unwrap())
 }
 
 pub(crate) fn awaiting() -> impl Strategy<Value = Await> {

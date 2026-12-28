@@ -269,7 +269,9 @@ fn a_guard_admits_its_proofs_origin_alone() {
 
     // The scope is the guard's own.
     let elsewhere = kit.anonymous(("vote", [9; 32]), POLL, login, &[]);
+    let before = kit.rows();
     assert_eq!(kit.credentialed(&elsewhere).unwrap().outcome, forbidden);
+    assert_eq!(kit.rows(), before);
 }
 
 /// What the model refuses of a proven call: one that expired, one it ran,
