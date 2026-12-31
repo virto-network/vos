@@ -36,12 +36,12 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_api::Kind;
 use vos_node::client::{self, Client, ClientError, Operator, Target};
-use vos_node::{Config, Hooks, Node};
+use vos_node::{CallError, Config, Hooks, Node};
 use vos_node_testkit::calls::{done, installed};
 use vos_node_testkit::exactly_once::rounds::{
     ASKED, ROUNDS, Rounds, TOLD, Tour, TourMethods, signed_read,
 };
-use vos_node_testkit::hooks::{FailNextSync, Gate, carries};
+use vos_node_testkit::hooks::{FailNextSync, Gate, StopLeader, carries};
 use vos_node_testkit::spaces::wait_in_process as wait_until;
 use vos_testkit::programs::Programs;
 use vos_wire::batch::Batch;

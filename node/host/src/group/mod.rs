@@ -94,9 +94,6 @@ pub(crate) enum Local {
         /// A large result's blob, held until its entry is written.
         held: Option<Held>,
     },
-    /// This replica's leader loop stopped for good: it hands leadership
-    /// over and never campaigns again, but goes on applying.
-    Retire,
     /// A read index: an index to apply through before reading, once a
     /// quorum has confirmed this replica still leads.
     ReadIndex { answer: ReadIndexed },
@@ -113,7 +110,7 @@ pub(crate) enum Local {
     /// heartbeat at once ([`vraft::core::Core::probe`]).
     Probe(NodeNumber),
     /// Something changed that the group's next round should see, such as
-    /// the writer's health.
+    /// the writer's health, or [`State::retired`].
     Wake,
     /// Hand this replica's leadership to the member `to`, which campaigns
     /// once it has caught up ([`vraft::core::Core::transfer_leadership`]).
@@ -141,11 +138,7 @@ impl Local {
             Local::ChangeMembership { answer, .. } => {
                 let _ = answer.try_send(Err(ChangeMembershipError::Stopped));
             }
-            Local::Retire
-            | Local::StreamEnded { .. }
-            | Local::Probe(_)
-            | Local::Wake
-            | Local::Transfer(_) => {}
+            Local::StreamEnded { .. } | Local::Probe(_) | Local::Wake | Local::Transfer(_) => {}
         }
     }
 }
@@ -314,7 +307,8 @@ pub(crate) struct State {
     /// When the applied index last moved, as the applier saw it.
     pub applied_at: Option<Instant>,
     pub stopped: bool,
-    /// The replica's leader loop stopped for good.
+    /// The replica's leader loop stopped for good: it hands leadership over
+    /// and never campaigns again, but goes on applying.
     pub retired: bool,
     /// The replica has held a committed configuration naming it.
     pub established: bool,

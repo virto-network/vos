@@ -73,7 +73,7 @@ pub(crate) async fn lead(inner: Arc<Inner>, agent: Arc<Agent>, shared: Arc<Share
             // callers go to the next leader, if there is another replica.
             shared.update(|state| state.retired = true);
             agent.refuse(&inner.not_leader(&shared));
-            inner.to_group(shared.agent, Local::Retire);
+            inner.to_group(shared.agent, Local::Wake);
             return;
         }
         // No longer leading: what is queued goes to the next leader.

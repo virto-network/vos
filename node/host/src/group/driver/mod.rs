@@ -87,8 +87,6 @@ struct Driver {
     /// The held blobs of entries not yet written, by index: released once
     /// a write reaches it, or truncates it.
     held_entries: Vec<(u64, Held)>,
-    /// The leader loop stopped for good.
-    retired: bool,
     /// The core was last told to hand leadership over and not campaign.
     handing_over: bool,
     snapshots: Snapshots,
@@ -257,7 +255,6 @@ impl Driver {
             fetch: Fetch::default(),
             held_proposals: HashMap::new(),
             held_entries: Vec::new(),
-            retired: false,
             handing_over: false,
             snapshots: Snapshots::default(),
             compact_bound: 0,
@@ -555,7 +552,6 @@ impl Driver {
                 }
                 self.core.propose(token, payload);
             }
-            Local::Retire => self.retired = true,
             Local::Probe(node) => self.core.probe(node),
             Local::Wake => {}
             Local::Transfer(to) => self.core.transfer_leadership(Some(to)),

@@ -300,13 +300,15 @@ impl Open {
         instance: Option<InstanceId>,
         package: &[u8],
     ) -> Result<InstanceId, Error> {
+        let roles = roles(package);
+        let kept = self.kept(agent);
+        // Before any refusal: what was sent before is then settled.
+        let mut turn = self.turn(agent, &kept)?;
         // A space's own, in the agent that represents it.
         if instance == Some(InstanceId(0)) {
             return Err(Error::Package("no chip goes at instance 0".into()));
         }
-        let roles = roles(package)?;
-        let kept = self.kept(agent);
-        let mut turn = self.turn(agent, &kept)?;
+        let roles = roles?;
         let taken = self.instances(agent)?;
         let instance = match instance {
             Some(instance) if taken.contains(&instance) => instance,
@@ -392,13 +394,16 @@ impl Open {
         name: &str,
         arguments: &[u8],
     ) -> Result<Outcome, Error> {
-        if arguments.len() > cap::REQUEST {
-            return Err(Error::TooLong(arguments.len()));
-        }
+        let fits = match arguments.len() {
+            long if long > cap::REQUEST => Err(Error::TooLong(long)),
+            _ => Ok(()),
+        };
         let kept = self.kept(agent);
         let outcome = match entry {
             Entry::Call | Entry::Start => {
+                // Before any refusal: what was sent before is then settled.
                 let mut turn = self.turn(agent, &kept)?;
+                fits?;
                 let call = Call {
                     instance,
                     method: self.method((agent, &kept), instance, entry, name)?,
@@ -408,6 +413,7 @@ impl Open {
                 self.answer(agent, &mut turn, Arc::new(call))?
             }
             Entry::Query => {
+                fits?;
                 let method = self.method((agent, &kept), instance, entry, name)?;
                 self.ask(agent, |queries| {
                     let good_until = vos_node::wall_clock() + QUERY_MS;
@@ -1173,6 +1179,36 @@ mod tests {
         });
         assert!(on_its_way.join().unwrap().is_ok());
         assert_eq!(value(&world.chip), Ok(221));
+    }
+
+    /// A later call or install, refused before it is sent, returns once the
+    /// abandoned one is settled: a read then shows it.
+    #[test]
+    fn a_refusal_comes_after_what_was_abandoned() {
+        let world = world("counter");
+        let long = vec![0; cap::REQUEST + 1];
+        let refusals: [&dyn Fn() -> Error; 5] = [
+            &|| world.chip.call_bytes("increment", &long).unwrap_err(),
+            &|| world.chip.start_bytes("increment", &long).unwrap_err(),
+            &|| world.agent.install(b"no chip").unwrap_err(),
+            &|| world.chip.upgrade(b"no chip").unwrap_err(),
+            &|| {
+                let zero = world.agent.chip(InstanceId(0));
+                zero.upgrade(&programs::package("counter")).unwrap_err()
+            },
+        ];
+        for (refusal, ran) in refusals.into_iter().zip(1..) {
+            abandoned(&world, |open, turn| {
+                turn.call = Some(incrementing(open, &world.chip, 1));
+            });
+            assert_eq!(value(&world.chip), Ok(ran - 1));
+            let refused = refusal();
+            assert!(
+                matches!(refused, Error::TooLong(_) | Error::Package(_)),
+                "{refused:?}"
+            );
+            assert_eq!(value(&world.chip), Ok(ran), "after {refused:?}");
+        }
     }
 
     /// One that ran, its session then collected, does not run again.

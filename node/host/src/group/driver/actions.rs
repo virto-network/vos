@@ -6,13 +6,14 @@ use super::*;
 impl Driver {
     /// Tell the core whether to hand leadership over and not campaign, as
     /// it does while its writer is stalled. A replica whose leader loop
-    /// stopped for good (`retired`) is reported as stalled on purpose.
+    /// stopped for good ([`State::retired`]) is reported as stalled on
+    /// purpose.
     pub(super) fn report_health(&mut self) {
         // A replica whose recovered entries wait for their blobs neither
         // campaigns nor leads: as leader it would wait on its own no-op
         // behind them, and hold up the group.
-        let handing_over =
-            self.retired || self.inner.storage.stalled() || self.reports.recovering();
+        let retired = self.shared.state().retired;
+        let handing_over = retired || self.inner.storage.stalled() || self.reports.recovering();
         if handing_over != self.handing_over {
             self.handing_over = handing_over;
             self.core.writer_health(handing_over);

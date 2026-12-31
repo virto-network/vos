@@ -166,6 +166,36 @@ fn a_client_goes_on_in_its_live_session_beside_an_expired_one() {
     assert!(time >= live.t0, "the agent's time moved on");
 }
 
+/// An agent of one replica whose leader loop stopped for good answers at
+/// once that it stopped: nothing else will lead it. Its replica goes on
+/// answering queries, which need no leader loop.
+#[test]
+fn an_agent_alone_with_no_leader_any_more_answers_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let stop = Arc::new(StopLeader::default());
+    let (node, target, agent) = unserved(dir.path(), Arc::clone(&stop) as Arc<dyn Hooks>);
+    let increment = method(&target, agent, "increment");
+    let value = method(&target, agent, "value");
+    let mut client = Client::new(&target, SigningKey::from_bytes(&[1; 32]));
+    let mut call = || client.call(agent, COUNTER, increment, &5u64.encode());
+    assert_eq!(done(call().unwrap()), 5);
+    stop.arm();
+    let started = Instant::now();
+    assert_eq!(call().unwrap(), Response::Stopped, "the one under way");
+    assert_eq!(call().unwrap(), Response::Stopped);
+    let reader = Client::new(&target, SigningKey::from_bytes(&[3; 32]));
+    let good_until = vos_node::wall_clock() + 10_000;
+    let consistency = Consistency::Linearizable;
+    let read = reader.query_with(agent, COUNTER, value, &[], good_until, consistency);
+    assert_eq!(done(read.unwrap()), 10, "the one under way ran, once");
+    assert_eq!(smol::block_on(node.version(agent)), Err(CallError::Stopped));
+    let counter = Programs::load().counter_elf;
+    let install = node.install(agent, InstanceId(2), &counter, Vec::new());
+    assert_eq!(smol::block_on(install), Err(CallError::Stopped));
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(5), "{took:?}");
+}
+
 /// A node that hangs up ends the wait of a call under way, and takes no
 /// other; the call runs all the same.
 #[test]

@@ -274,9 +274,9 @@ impl Workflow {
     }
 
     /// What it ended with, waiting for its end up to `wait` once the node
-    /// answers: none if it still runs. A workflow that failed gives the error a call would
-    /// have. An agent keeps the result for an hour of its time, and then
-    /// answers [`Error::NoWorkflow`].
+    /// answers: none if it still runs. A workflow that failed gives the error
+    /// a call would have. An agent keeps the result for an hour of its time,
+    /// and then answers [`Error::NoWorkflow`].
     pub fn result<R: Decode>(&self, wait: Duration) -> Result<Option<R>, Error> {
         let Some(reply) = self.result_bytes(wait)? else {
             return Ok(None);
