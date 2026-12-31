@@ -1,7 +1,7 @@
-//! One client over every transport: HTTP, the node API's socket and its
-//! QUIC endpoint, its calls in their sequence, its queries, the schema and
-//! the node's key; and the operator signing its commands on each, the
-//! envelope over HTTP in the `Authorization` header.
+//! One client over every transport: the node API's socket, its QUIC
+//! endpoint and a node of the client's own process, its calls in their
+//! sequence, its queries, the schema and the node's key; and the operator
+//! signing its commands on each.
 
 use super::quic::{GATEWAY, quic_served};
 use super::*;
@@ -13,6 +13,7 @@ fn a_client_and_an_operator_answer_alike_over_every_transport() {
         served.target.clone(),
         Target::socket(served.socket.clone()),
         Target::quic(&format!("quic://{address}"), served.node.id().0, GATEWAY).unwrap(),
+        Target::local(&served.node),
     ];
     let mut total = 0;
     for (at, target) in targets.iter().enumerate() {

@@ -7,10 +7,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use vos_agent_abi::Decode;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_agent_abi::records::unstored;
 use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, keys};
 use vos_wire::batch::{Admin, Message, Request};
 use vos_wire::ingress::{Grant, NodeId};
 use vos_wire::peer::{NodeNumber, Placement};
@@ -177,6 +177,54 @@ impl Node {
         *crate::lock(&self.inner.backlog)
     }
 
+    /// Every agent this node knows of, in the order of their ids: one made
+    /// under another agent program than the node's is among them, and has
+    /// no replica here ([`Node::applied`]).
+    pub fn agents(&self) -> Vec<AgentId> {
+        let mut agents: Vec<AgentId> = lock(&self.inner.directory.known).keys().copied().collect();
+        agents.sort_unstable();
+        agents
+    }
+
+    /// The instances installed in `agent`, in order, on state holding
+    /// everything answered before: from this node's replica, which must
+    /// lead it.
+    pub fn instances(
+        &self,
+        agent: AgentId,
+    ) -> impl Future<Output = Result<Vec<InstanceId>, CallError>> + use<> {
+        let inner = Arc::clone(&self.inner);
+        async move {
+            inner.leading(agent).await?;
+            let prefix = keys::installed_prefix();
+            let unreadable = || CallError::Failed("an install's row does not read".into());
+            inner
+                .store
+                .snapshot()
+                .scan(agent, &prefix, None)
+                .map(|row| {
+                    let (key, _) = row.map_err(|_| unreadable())?;
+                    let instance = key[prefix.len()..].try_into().map_err(|_| unreadable())?;
+                    Ok(InstanceId(u32::from_be_bytes(instance)))
+                })
+                .collect()
+        }
+    }
+
+    /// The version of `agent`'s state: how many work results changed it,
+    /// clients' calls, installs, timers and messages alike, on state
+    /// holding everything answered before: from this node's replica, which
+    /// must lead it.
+    pub fn version(&self, agent: AgentId) -> impl Future<Output = Result<u64, CallError>> + use<> {
+        let inner = Arc::clone(&self.inner);
+        async move {
+            inner.leading(agent).await?;
+            crate::fault::read::<u64>(&inner.store.snapshot(), agent, &keys::version())
+                .map(|version| version.unwrap_or(0))
+                .map_err(|fault| CallError::Failed(fault.message().to_string()))
+        }
+    }
+
     /// The last index this node's replica of `agent` applied.
     pub fn applied(&self, agent: AgentId) -> Option<u64> {
         Some(self.inner.run(agent)?.shared.state().applied)
@@ -323,6 +371,23 @@ impl Node {
     /// route reports them.
     pub fn stats(&self) -> vos_wire::ingress::Stats {
         self.inner.stats()
+    }
+
+    /// Serve the node API to a client in this process: its end, which
+    /// holds nothing of the node.
+    pub(crate) fn serve_local(&self) -> crate::api::local::Local {
+        let (requests, served) = smol::channel::unbounded();
+        let (stop, stopped) = smol::channel::bounded(1);
+        let task = self.inner.runtime.spawn(crate::api::local::serve(
+            Arc::clone(&self.api),
+            served,
+            stopped,
+        ));
+        let mut fronts = lock(&self.fronts);
+        // Those whose clients are gone have ended.
+        fronts.retain(|(task, _)| !task.is_finished());
+        fronts.push((task, stop));
+        crate::api::local::Local { requests }
     }
 
     /// Serve the node API on a unix socket at `path`, its file given

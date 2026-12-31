@@ -1,6 +1,7 @@
-//! A blocking client of a node's API, or of a gateway's HTTP: a client key's sessions, signed
-//! calls and queries, its workflows' results, and the operator's commands, each a request of
-//! the node API's kinds.
+//! A blocking client of a node's API, a node of its own process among
+//! them, or of a gateway's HTTP: a client key's sessions, signed calls and
+//! queries, its workflows' results, and the operator's commands, each a
+//! request of the node API's kinds.
 
 mod api;
 mod call;

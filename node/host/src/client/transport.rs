@@ -1,6 +1,6 @@
-//! How a client reaches a node: the node API over its socket or QUIC, or a
-//! gateway's HTTP, behind one interface of the node API's requests, a kind
-//! and its body, answered as HTTP gives an answer.
+//! How a client reaches a node: the node API in its own process, over its
+//! socket or QUIC, or a gateway's HTTP, behind one interface of the node
+//! API's requests, a kind and its body, answered as HTTP gives an answer.
 
 use std::time::Duration;
 

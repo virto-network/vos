@@ -1,5 +1,6 @@
-//! A node as a client reaches it: its API's socket or QUIC address, or a
-//! gateway's HTTP address, and how the client trusts it.
+//! A node as a client reaches it: the node itself, in this process, its
+//! API's socket or QUIC address, or a gateway's HTTP address, and how the
+//! client trusts it.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
@@ -8,11 +9,15 @@ use std::sync::Arc;
 use rustls::pki_types::ServerName;
 
 use super::ClientError;
+use crate::Node;
+use crate::api::local::Local;
 use crate::tls::{self, Trust};
 
 /// The node API, as a target reaches it.
 #[derive(Clone)]
 pub(super) enum Api {
+    /// A node of this process.
+    Local(Local),
     /// Its unix socket.
     Socket(PathBuf),
     /// Its QUIC endpoint, as the client whose seed is `client`.
@@ -23,7 +28,7 @@ pub(super) enum Api {
 #[derive(Clone)]
 pub struct Target {
     /// The `host:port` to connect to, which is also the `Host` header; a
-    /// socket's path.
+    /// socket's path; `local:` and its key for a node of this process.
     pub(super) authority: String,
     /// The node API it reaches, if not HTTP.
     pub(super) api: Option<Api>,
@@ -105,6 +110,23 @@ impl Target {
             tls,
             trust,
         })
+    }
+
+    /// The API of `node`, a node of this process, with no socket: every
+    /// request is signed and checked as over one.
+    ///
+    /// A request blocks the calling thread until the node's threads answer
+    /// it, so make none from a thread of the node's own (a `Config` hook or
+    /// clock): it would wait for itself. The target does not keep the node
+    /// running: once it stops, requests fail, those under way among them.
+    pub fn local(node: &Node) -> Self {
+        Self {
+            authority: format!("local:{}", hex::encode(node.id().0)),
+            api: Some(Api::Local(node.serve_local())),
+            loopback: None,
+            tls: None,
+            trust: Trust::Loopback,
+        }
     }
 
     /// The node API's unix socket at `path`.

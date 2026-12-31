@@ -24,6 +24,7 @@ use crate::node::Inner;
 use crate::queries::Asked;
 use crate::signature::verify;
 
+pub(crate) mod local;
 mod operator;
 pub(crate) mod quic;
 pub(crate) mod socket;
@@ -145,7 +146,13 @@ impl Api {
     fn large_places(&self, reader: &vos_api::Reader, framing: vos_api::Framing) -> Option<&Places> {
         let header = reader.header()?;
         let body = header.body(framing)?;
-        match large(Kind::from_u16(header.kind)?, body)? {
+        self.places(Kind::from_u16(header.kind)?, body)
+    }
+
+    /// The places a request of `kind` with a body of `body` bytes takes one
+    /// of, if its body is large.
+    fn places(&self, kind: Kind, body: u32) -> Option<&Places> {
+        match large(kind, body)? {
             Large::Install => Some(&self.large),
             Large::Credentialed => Some(&self.credentialed),
         }
