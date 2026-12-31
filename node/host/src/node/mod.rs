@@ -792,10 +792,18 @@ mod tests {
     fn an_agent_with_a_record_is_never_swept() {
         use crate::storage::Change;
         use crate::store::Gone;
+        use std::time::{Duration, Instant};
         let dir = tempfile::tempdir().unwrap();
         let open = || Node::open(dir.path(), Config::new(agent_program())).unwrap();
         let node = open();
         let agent = node.create_agent().unwrap();
+        // Its group writes the first row under its id, its term, once it
+        // runs, which creation does not wait for.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !node.inner.store.holds_rows(agent).unwrap() {
+            assert!(Instant::now() < deadline, "no row of the agent's");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let gone = Gone::Deleted {
             term: 1,
             identity: [0; 32],
@@ -814,7 +822,7 @@ mod tests {
         assert_eq!(node.agents(), [agent]);
         let sweeping = Arc::clone(&node.inner).finish_units();
         smol::block_on(sweeping);
-        assert!(node.inner.store.holds_rows(agent).unwrap());
+        assert!(node.inner.store.holds_rows(agent).unwrap(), "swept");
         assert_eq!(node.create_agent().unwrap().0, agent.0 + 1);
     }
 
