@@ -53,7 +53,9 @@ impl Device {
 
     /// Open the directory `dir`, or make it at first use. `kernel` is the
     /// agent kernel, the ELF `vos-agent.elf`, which every agent runs. It reads
-    /// back what the directory's last writes left, which may take a while.
+    /// back what the directory's last writes left, which may take a while. If
+    /// its handle is dropped, the device closes once it is open, and until
+    /// then another opening gives [`Error::InUse`].
     pub fn open(dir: impl AsRef<Path>, kernel: &[u8]) -> Pending<Self> {
         let (dir, kernel) = (dir.as_ref().to_path_buf(), kernel.to_vec());
         driver::opening(move || Open::new(&dir, &kernel))
@@ -71,6 +73,10 @@ impl Device {
     ///
     /// Every other client key loses its role in every agent: in a directory
     /// made by another program, that is other people's.
+    ///
+    /// If its handle is dropped, the key is replaced all the same unless it
+    /// fails, and the device closes: open the directory with [`Device::open`],
+    /// and only after [`Error::KeyLost`] do this again.
     pub fn replace_lost_key(dir: impl AsRef<Path>, kernel: &[u8]) -> Pending<Self> {
         let (dir, kernel) = (dir.as_ref().to_path_buf(), kernel.to_vec());
         driver::opening(move || Open::rekeyed(&dir, &kernel))
@@ -200,7 +206,8 @@ impl Agent {
     /// workflows that sleep, with every call answered before in it. It goes on
     /// meanwhile, and the file is as it was at one moment. An agent that has
     /// exchanged messages with another does not leave alone
-    /// ([`Error::File`]).
+    /// ([`Error::File`]). A deletion does not wait for it: delete the agent
+    /// once this ended.
     pub fn export<W: Write + Send + 'static>(&self, file: W) -> Pending<W> {
         let id = self.id();
         self.0.ask(How::BesideToItsEnd, async move |open, _| {

@@ -1383,6 +1383,67 @@ mod tests {
         assert_eq!(called.wait(), Ok(4));
     }
 
+    /// An agent that has yet to elect itself, its disk slow, is not told as
+    /// stopped: a directory just opened, an agent just made or imported.
+    #[test]
+    fn a_status_tells_no_beginning_as_stopped() {
+        let runs = |agent: &Agent| {
+            let mut read = agent.version();
+            loop {
+                assert_eq!(status(agent).stopped, None);
+                if read.wait_for(Duration::ZERO).unwrap().is_some() {
+                    return;
+                }
+            }
+        };
+        let world = world("counter");
+        let file = world.agent.export(Vec::new()).wait().unwrap();
+        for _ in 0..3 {
+            runs(&world.device.create().wait().unwrap());
+        }
+        drop(world.device);
+        let gate = Arc::new(Gate::default());
+        let held = gate.hold_commits();
+        let device = opened(&world.dir, gate.config());
+        let agents = device.agents().wait().unwrap();
+        let mut reads: Vec<_> = agents.iter().map(Agent::version).collect();
+        assert_eq!(reads[0].wait_for(SOON), Ok(None), "it elects itself");
+        for agent in &agents {
+            assert_eq!(status(agent).stopped, None);
+        }
+        drop(held);
+        agents.iter().for_each(runs);
+        let other = tempfile::tempdir().unwrap();
+        let device = opened(&other, Config::new(programs::agent()));
+        runs(&device.import(std::io::Cursor::new(file)).wait().unwrap());
+    }
+
+    /// What waits for the disk in some agents keeps no other's query waiting.
+    #[test]
+    fn a_query_is_answered_beside_other_agents_writes() {
+        let world = world("counter");
+        assert_eq!(value(&world.chip), Ok(0));
+        let [one, other] = [(); 2].map(|()| world.device.create().wait().unwrap());
+        let held = world.gate.hold_commits();
+        let mut made = world.device.create();
+        let mut installed = one.install(&programs::package("shop"));
+        let mut deleted = other.delete();
+        assert!(matches!(made.wait_for(SOON), Ok(None)));
+        for _ in 0..5 {
+            assert_eq!(
+                world.chip.query("value", &()).wait_for(LONG),
+                Ok(Some(0u64))
+            );
+        }
+        assert!(matches!(made.wait_for(Duration::ZERO), Ok(None)));
+        assert!(matches!(installed.wait_for(Duration::ZERO), Ok(None)));
+        assert_eq!(deleted.wait_for(Duration::ZERO), Ok(None));
+        drop(held);
+        made.wait().unwrap();
+        installed.wait().unwrap();
+        deleted.wait().unwrap();
+    }
+
     /// An agent being deleted runs until it is gone.
     #[test]
     fn a_status_follows_a_deletion() {

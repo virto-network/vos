@@ -89,7 +89,8 @@ Every error arrives through it.
 **The operation starts when its method is called, and goes on to its end
 whatever becomes of the handle.** To stop waiting, drop it, or bound the wait
 with `wait_for` or a runtime's timeout: that never takes a call back, so do
-not make it again.
+not make it again. A `Device::open` nobody waits for closes again once it is
+open.
 
 ```rust
 use std::time::Duration;
@@ -107,7 +108,8 @@ fn add(counter: &Chip) -> Result<Option<u64>, Error> {
   other.
 - Queries and other reads run beside them, on state that holds every call
   whose handle had ended by then. A query is answered while a call waits for
-  the disk; the other reads may wait for it too.
+  the disk; the other reads may wait for it too, and so may the first query of
+  a chip after an opening or an install.
 - A call ends once the disk has the change, however long that takes. What
   waits holds no thread.
 
@@ -334,8 +336,8 @@ directory are other people's.
   `device.close()` ends every handle with `Error::Closed`, and its own once
   the directory is free: the disk took what was being written, and any
   `create`, `delete`, `export` or `import` under way is done. Dropping the
-  device does the same and blocks the thread: not the one that draws the
-  screen, nor a runtime's.
+  device does the same and blocks the thread that drops it, so do not drop it
+  on the thread that draws the screen or on a runtime's.
 - **Keep the directory private.** Its privacy is the only boundary: the state
   is not encrypted, and whoever can write the directory holds every role, with
   or without `app.key`. A new or empty directory, or a device's own, is made
