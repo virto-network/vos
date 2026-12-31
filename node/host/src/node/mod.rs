@@ -798,6 +798,37 @@ mod tests {
         });
     }
 
+    /// Nothing another node sends is the host's, though the node replicates
+    /// the agent it is for: no reply to a request, and no acknowledgement.
+    #[test]
+    fn no_node_speaks_for_the_host() {
+        use crate::peer::Refusal;
+        use vos_agent_abi::ids::{AgentId, WorkflowId};
+        use vos_agent_abi::message::{Answer, Await, Body};
+        let dir = tempfile::tempdir().unwrap();
+        let node = Node::open(dir.path(), Config::new(agent_program())).unwrap();
+        let agent = node.create_agent().unwrap();
+        let (inner, number) = (&node.inner, node.inner.number);
+        assert!(inner.admit(agent, number), "a replica of the agent");
+        let awaiting = Await {
+            workflow: WorkflowId(1),
+            counter: 1,
+        };
+        let message = vos_wire::batch::Message {
+            from: AgentId::HOST,
+            sequence: 1,
+            body: Body::Reply {
+                awaiting,
+                answer: Answer::Done(Vec::new()),
+            },
+        };
+        for relayed in [false, true] {
+            inner.on_deliver(number, agent, message.clone(), relayed);
+            inner.on_acknowledge(number, agent, AgentId::HOST, 1, relayed);
+        }
+        assert_eq!(inner.drops.get(Refusal::NotAReplica), 4);
+    }
+
     /// An agent with a record is kept, whatever row says it is gone: a build
     /// that does not know the row gave its number again.
     #[test]
