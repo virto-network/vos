@@ -51,7 +51,7 @@ proposals live in the project's issues.
   - `runtime` (interpreter and recompiler), `compiler` (RISC-V ELF to
     PVM), `program` (the standard-program format), `codec`, `abi` (what a
     program and the tools that derive and prove it agree on: its ids, its
-    schema, its derivation's and its kernels' records, the credential tree
+    schema, what its methods take, its derivation's and its kernels' records, the credential tree
     and the JAM invocation's arguments) and `tree` (the committed maps'
     Merkle tree).
   - `precompiles` (the guests' precompile shims), `poseidon2` (the

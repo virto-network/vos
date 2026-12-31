@@ -205,6 +205,18 @@ let (method, arguments) = (counter::msg::Add::ID, counter::msg::Add { by: 2 }.en
   arguments.) So a message whose fields change is a method of another name.
 - **The id derives from the name.** To rename a function and keep its
   callers, give it the old name: `#[msg(name = "add")]`.
+- **The chip's ELF describes each method,** its arguments, its reply and its
+  error by name and type, for apps and tools: `vos chip describe <elf>`
+  prints it. There is nothing to write. The description is outside the
+  program, so it costs no gas and moves no hash of it.
+  - A struct or an enum of the chip's own crate that derives `Encode` is
+    described with its fields. One of another crate, an alias of such a
+    type, and one with arguments of its own (`Page<T>`) are given by name
+    alone, as are all of them in a program built from another crate's chip
+    (`vos_chip::program!`), so define the types a method takes in the
+    chip's crate.
+  - An argument's name and its fields' are what an app shows: choose them
+    for its reader.
 - **A chip has one `#[messages]` block.** Its handlers may call plain
   functions in other modules.
 - **A chip this one cannot depend on**, because it depends on this one, is

@@ -54,7 +54,7 @@ JAM.
 | Agent | The unit of deployment, state, ordering, replication and placement: a program, its state and its chip instances. |
 | Agent kernel | The one agent program, which every agent runs (`agent/kernel`): refine and accumulate, the inner machines chips run in. Agents differ by the chips installed in them and their configuration. |
 | Chip | A `#[chip]` struct of handles on private state with its `#[messages]` impl block (`vos-chip`, `agent/chip`); VOS's own are the system chips (`agent/system-chips`). |
-| Package | A chip's ELF, content-addressed: its entry, attestable kernels and schema. |
+| Package | A chip's ELF, content-addressed: its entry, attestable kernels, schema and description. |
 | Workflow | A durable orchestration without shared state; the only code that suspends across refines. |
 | Step | A handler with its synchronous call tree, or a workflow's part between two suspension points. Atomic. |
 | Work result | Refine's output for a batch; what the agent's log orders. |
@@ -159,6 +159,18 @@ concurrently without changing chip code.
 - A package is the ELF its chip's crate builds: an entry routing by method,
   an entry per attestable method, and its schema (methods, fields, lanes)
   in its own section.
+- **A package's description** says what each method takes and answers, by
+  name and type (`vos_abi::describe`), for an app or a tool that does not
+  know the chip: `vos chip describe <elf>` prints it.
+  - It is the ELF's section `.vos_describe`, which is not loaded: no
+    derived program holds it, so it moves no program id and no proof. The
+    ELF's hash alone covers it, and nothing checks it against the code.
+  - `#[messages]` writes the methods, and the codec's derive the types of
+    the chip's own crate. A type from elsewhere, an alias of one, and a
+    type with arguments of its own are given by name alone.
+  - It takes no part in an install's record. The node that takes the
+    install keeps it beside the agent's rows, for the node API
+    (`node-api.md` §3); no other replica has it.
 - **Installing derives the programs:** the chip's program and one kernel
   per attestable method (§11.1). The install record holds their hashes,
   the schema, the transpiler's version and the ELF's hash. An installed

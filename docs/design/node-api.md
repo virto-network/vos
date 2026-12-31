@@ -83,6 +83,7 @@ checked from the header (`Kind::limit`, `node/api`).
 | `0x0003` | `AgentInfo` | `GET /agents/{a}` | `Agent` | `Option<AgentInfo>` | 4 |
 | `0x0004` | `Schema` | `GET /agents/{a}/instances/{i}/schema` | `(Agent, InstanceId)` | `Option<Schema>` | 8 |
 | `0x0005` | `Devices` | `GET /agents/{a}/instances/{i}/devices` | `(Agent, InstanceId)` | `Option<DeviceWindow>` | 8 |
+| `0x0006` | `Description` | `GET /agents/{a}/instances/{i}/description` | `(Agent, InstanceId)` | a `0`, or a `1` then the description | 8 |
 | `0x0101` | `Call` | `POST /agents/{a}/calls` | `(Agent, Call)` | `Response` | 69,636 |
 | `0x0102` | `Query` | `POST /agents/{a}/queries` | `(Agent, QueryCall)` | `Response` | 69,636 |
 | `0x0103` | `Workflow` | `POST /agents/{a}/workflows` | `(Agent, WorkflowRead)` | `Response` | 69,636 |
@@ -138,6 +139,13 @@ checked from the header (`Kind::limit`, `node/api`).
 - **`Delete`** deletes an agent whose only replica is the node's
   (`core-model.md` §10.1), answered `Deleted`, or `Undeleted` with why when
   refused. It runs to its end though its sender hangs up.
+- **`Description`** answers what an instance's methods take
+  (`core-model.md` §6.4), in the encoding of its package's section
+  (`vos_abi::describe`), at most 64 KiB. The node keeps it from an install
+  it took itself, by the ELF's hash, and answers it only while that ELF is
+  the one installed. It answers none for a package that does not describe
+  itself and, alike, on a replica that did not take the install: ask the
+  others, or install the package again.
 - The credential chip's `feed`, `path` and `root` are ordinary `Query`s.
 - **An agent's admission:** a chip declares `#[chip(known_keys,
   onion_only)]`; its install writes the agent's row `admission`
@@ -146,8 +154,8 @@ checked from the header (`Kind::limit`, `node/api`).
   (`node/host/src/admission.rs`). One chip of an agent declares it; an
   install that would move or drop the declaration fails `Admission`.
   - **Onion only:** a `Call`, `Query`, `Workflow` or `Credentialed` not
-    marked onion is refused `Admission(OnionOnly)`; `Schema` and `Devices`
-    of the agent answer `None`. `AgentInfo` and the node's kinds stay open.
+    marked onion is refused `Admission(OnionOnly)`; `Schema`, `Devices` and
+    `Description` of the agent answer `None`. `AgentInfo` and the node's kinds stay open.
   - **Known keys only:** a `Call` whose session the agent does not hold is
     refused `Admission(UnknownKey)` unless its key is a row of the
     declaring chip's table `admitted`. An unknown key costs three point
@@ -315,7 +323,7 @@ pub struct Operated {
   relays the frame under a fresh upstream id and its port's mark. Why that
   set: a device needs no other port on the onion, and a relay lying about
   any of it costs a `BadSignature` or a refused proof, nothing more;
-  workflow reads and operator kinds go another way.
+  workflow reads, descriptions and operator kinds go another way.
   - **Caps on proven calls:** a `Credentialed` body past a call's limit is
     read only once it holds its places: on a capped port (the onion's,
     `caps::Caps`) among the port's proven calls in flight (16), its
