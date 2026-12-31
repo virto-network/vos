@@ -10,7 +10,7 @@ use vos_wire::peer::{CreationRecord, Placement};
 
 use super::keys::{
     NODE, NodeRow, agent_key, description, encode_entry, encode_gone, encode_hard,
-    encode_last_result, encode_membership, encode_position, log_key, node_record, node_row,
+    encode_last_result, encode_membership, encode_position, grant, log_key, node_record, node_row,
     prover_job, registry_prefix,
 };
 use super::{Error, Fjall, Gone, HardState, LogEntry, Membership, Result, Row, Switch};
@@ -215,7 +215,7 @@ impl Batch {
     }
 
     /// Retire the agent from this node: its log, applied index, log start,
-    /// membership, last result and chips' descriptions go, its state moves
+    /// membership, last result, chips' descriptions and grants go, its state moves
     /// to the stale epoch before `epoch`, and of its hard state only the term
     /// and vote stay (`hard`), so it never votes twice in a term if added
     /// again. `floor`, the last log position it held, bounds the votes it
@@ -238,6 +238,8 @@ impl Batch {
         let described = store.system().prefix(node_row(agent, NodeRow::Description));
         self.remove_all(store.system(), described);
         self.undescribe_written(agent);
+        let grants = store.system().prefix(node_row(agent, NodeRow::Grant));
+        self.remove_all(store.system(), grants);
         self.hard_state(agent, hard);
         self.epoch(agent, epoch);
     }
@@ -329,6 +331,16 @@ impl Batch {
             if *of == agent {
                 self.batch.remove(self.store.system(), &key[..]);
             }
+        }
+    }
+
+    /// Let `instance` ask the extension called `name`, or, not `granted`, no
+    /// more.
+    pub fn grant(&mut self, agent: AgentId, instance: InstanceId, name: &str, granted: bool) {
+        let key = grant(agent, instance, name);
+        match granted {
+            true => self.batch.insert(self.store.system(), key, []),
+            false => self.batch.remove(self.store.system(), key),
         }
     }
 

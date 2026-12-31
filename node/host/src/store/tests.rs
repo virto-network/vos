@@ -338,6 +338,51 @@ fn a_deletion_takes_the_agents_descriptions() {
     assert_eq!(kept, Some(b"kept".to_vec()));
 }
 
+/// A chip's grants are its own, by the extension's name, and go with its
+/// agent, retired or deleted.
+#[test]
+fn a_chips_grants_go_with_its_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Fjall::open(dir.path()).unwrap();
+    let (agent, other) = (AgentId(7), AgentId(8));
+    let (one, two) = (InstanceId(1), InstanceId(2));
+    let commit = |change: &dyn Fn(&mut Batch)| {
+        let mut batch = store.batch();
+        change(&mut batch);
+        batch.commit(PersistMode::Buffer).unwrap();
+    };
+    let granted = |agent, instance| store.grants(agent, instance).unwrap();
+    let grant = |batch: &mut Batch| {
+        for (agent, instance, name) in [
+            (agent, one, "oracle"),
+            (agent, one, "browser"),
+            (agent, two, "oracle"),
+            (other, one, "oracle"),
+        ] {
+            batch.grant(agent, instance, name, true);
+        }
+    };
+    commit(&grant);
+    assert_eq!(granted(agent, one), ["browser", "oracle"]);
+    assert!(store.granted(agent, one, "oracle").unwrap());
+    assert!(!store.granted(agent, one, "orac").unwrap());
+    assert!(!store.granted(agent, two, "browser").unwrap());
+    commit(&|batch| batch.grant(agent, one, "oracle", false));
+    assert_eq!(granted(agent, one), ["browser"]);
+    assert_eq!(granted(agent, two), ["oracle"]);
+    commit(&|batch| batch.retire(agent, 1, &HardState::default(), (0, 0)));
+    assert!(granted(agent, one).is_empty() && granted(agent, two).is_empty());
+    commit(&grant);
+    let gone = Gone::Deleted {
+        term: 1,
+        identity: [3; 32],
+        messaged: false,
+    };
+    commit(&|batch| batch.delete(agent, &gone));
+    assert!(granted(agent, one).is_empty() && granted(agent, two).is_empty());
+    assert_eq!(granted(other, one), ["oracle"]);
+}
+
 #[test]
 fn raft_rows_round_trip() {
     let dir = tempfile::tempdir().unwrap();

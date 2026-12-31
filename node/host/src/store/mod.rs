@@ -40,8 +40,8 @@ use crate::blobs::{IndexRow, pinned_hash};
 pub(crate) use keys::AGENT_KEY_PREFIX;
 use keys::{
     NODE, NodeRow, SYSTEM, agent_key, applied, be_u64, decode_entry, decode_gone, decode_hard,
-    decode_membership, decode_position, description, descriptions, entry_blobs, epoch, log_index,
-    log_key, node_record, node_row, prover_job, prover_job_of, registry_prefix,
+    decode_membership, decode_position, description, descriptions, entry_blobs, epoch, grant,
+    grants, log_index, log_key, node_record, node_row, prover_job, prover_job_of, registry_prefix,
 };
 
 pub use batch::Batch;
@@ -370,6 +370,21 @@ impl Fjall {
             elves.extend(<[u8; 32]>::try_from(&row.key()?[prefix.len()..]));
         }
         Ok(elves)
+    }
+
+    /// Whether `instance` may ask the extension called `name`.
+    pub fn granted(&self, agent: AgentId, instance: InstanceId, name: &str) -> Result<bool> {
+        self.system().contains_key(grant(agent, instance, name))
+    }
+
+    /// The names of the extensions `instance` may ask, in order.
+    pub fn grants(&self, agent: AgentId, instance: InstanceId) -> Result<Vec<String>> {
+        let prefix = grants(agent, instance);
+        let mut names = Vec::new();
+        for row in self.system().prefix(&prefix) {
+            names.extend(String::from_utf8(row.key()?[prefix.len()..].to_vec()));
+        }
+        Ok(names)
     }
 
     /// Whether the node was stopping when it last ran, for its prover's

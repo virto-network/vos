@@ -51,6 +51,9 @@ pub(super) enum NodeRow {
     /// imported, says its methods take and answer, by its instance and its
     /// ELF's hash.
     Description = 0x11,
+    /// An extension the chip at an instance may ask, by the instance and the
+    /// extension's name: there while it is granted, its value empty.
+    Grant = 0x12,
 }
 
 /// The keyspace layout this build reads and writes, as the store's layout
@@ -77,6 +80,17 @@ pub(super) fn descriptions(agent: AgentId, instance: InstanceId) -> Vec<u8> {
 
 pub(super) fn description(agent: AgentId, instance: InstanceId, elf: &[u8; 32]) -> Vec<u8> {
     [&descriptions(agent, instance)[..], elf].concat()
+}
+
+/// The rows of `instance`'s grants.
+pub(super) fn grants(agent: AgentId, instance: InstanceId) -> Vec<u8> {
+    let mut key = node_row(agent, NodeRow::Grant);
+    key.extend(instance.0.to_be_bytes());
+    key
+}
+
+pub(super) fn grant(agent: AgentId, instance: InstanceId, name: &str) -> Vec<u8> {
+    [&grants(agent, instance)[..], name.as_bytes()].concat()
 }
 
 pub(super) fn registry_prefix() -> Vec<u8> {
