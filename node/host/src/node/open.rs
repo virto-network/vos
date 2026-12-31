@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::SigningKey;
 use vnet::{Arrivals, Network};
@@ -103,11 +103,16 @@ impl Node {
         // One thread runs the node's tasks: its groups' drivers, leader and
         // apply loops, its ingress and its peers' messages. Calls keep their
         // lane's order by it (see `calls`).
+        let stats = Arc::<crate::stats::Stats>::default();
         let thread = {
             let runtime = Arc::clone(&runtime);
+            let stats = Arc::clone(&stats);
             std::thread::Builder::new()
                 .name("vos-node".into())
-                .spawn(move || smol::block_on(runtime.run(stopped.recv())).unwrap_or(()))
+                .spawn(move || {
+                    smol::block_on(crate::stats::run(stats, runtime.run(stopped.recv())))
+                        .unwrap_or(())
+                })
                 .expect("the node's thread starts")
         };
         let next = records
@@ -168,7 +173,7 @@ impl Node {
             anchor_handed: Mutex::default(),
             turn: AtomicU64::new(0),
             counters: Counters::default(),
-            stats: Arc::default(),
+            stats,
             closing: AtomicBool::new(false),
             retiring: Mutex::new(HashSet::new()),
             halted: AtomicBool::new(false),
@@ -186,9 +191,11 @@ impl Node {
         super::recording::start(&inner);
         inner.resume(records, placements);
         let liveness = arrivals.map(|arrivals| start_liveness(&inner, arrivals));
-        inner.spawn(super::directory::resend_records(Arc::clone(&inner)));
-        inner.spawn(crate::stats::probe(Arc::clone(&inner)));
-        inner.spawn(crate::steps::watch(Arc::clone(&inner)));
+        inner.spawn(crate::stats::probe(Arc::clone(&inner.stats)));
+        // One start for both, so that they wake the node's thread together.
+        let start = Instant::now();
+        inner.spawn(super::directory::resend_records(Arc::clone(&inner), start));
+        inner.spawn(crate::steps::watch(Arc::clone(&inner), start));
         let collector = Some(start_collector(&inner));
         let prover = config
             .prover

@@ -22,6 +22,11 @@ impl Node {
 }
 
 impl<'a> Probes<'a> {
+    /// How many times the node's thread woke to run its tasks.
+    pub fn turns(&self) -> u64 {
+        self.0.inner.stats.turns.count()
+    }
+
     /// Requests the node API's socket and QUIC endpoint brought.
     pub fn api_frames(&self) -> u64 {
         self.0.api.frames.load(Ordering::Relaxed)

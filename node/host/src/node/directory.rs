@@ -128,11 +128,12 @@ fn trim_asks(asked: &mut HashMap<(AgentId, NodeNumber), Instant>, now: Instant) 
     }
 }
 
-/// Send unacknowledged placements again until each node holds them.
-pub(crate) async fn resend_records(inner: Arc<Inner>) {
+/// Send unacknowledged placements again until each node holds them, every
+/// [`RESEND`] from `start`.
+pub(crate) async fn resend_records(inner: Arc<Inner>, start: Instant) {
     let directory = &inner.directory;
     loop {
-        smol::Timer::after(RESEND).await;
+        crate::steps::next(start, RESEND).await;
         // Every node runs this, a space of one too.
         inner.halt_if_store_failed();
         let pending: Vec<(AgentId, Order, Vec<NodeNumber>)> = lock(&directory.unacknowledged)

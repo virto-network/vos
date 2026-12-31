@@ -571,6 +571,13 @@ batch switches to it.
   [measured, 2026-10-27]; 10^5 replicas a node quiet and loaded with no
   election; a killed leader's agents led again within 5.3 s [measured,
   2026-10-31] (§14.1).
+- **The thread of a node with nothing due wakes once a second:** to read its
+  clock against the monotonic one, send unacknowledged placements again and
+  see a failed store. Its every other wake is an input, a due row, a peer's
+  traffic or a replicated group's deadline. The I/O reactor's own thread
+  (`async-io`) wakes one to several times around each. The `late` stage of its stats, how long a
+  ready task waits for the node's thread, is sampled each 10 ms while that
+  thread is busy, and not while it is quiet.
 
 ## 11. `#[attestable]`
 

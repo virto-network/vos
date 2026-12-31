@@ -14,6 +14,7 @@ use ed25519_dalek::SigningKey;
 use vos_agent_abi::abi::Refusal;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::message::Body;
+use vos_agent_abi::records::{Workflow, WorkflowState};
 use vos_agent_abi::result::{Outcome, Write};
 use vos_agent_abi::{Decode, Encode, keys};
 use vos_carrier_audit::Logs;
@@ -175,6 +176,108 @@ fn calls_apply_and_survive_a_restart() {
     assert!(entry.is_some(), "each applied batch is in the log");
     let unknown = smol::block_on(node.call(AgentId(99), session.request(increment, 1u64)));
     assert_eq!(unknown, Err(CallError::NoAgent));
+}
+
+/// The most times a node with nothing to do wakes its thread in a second:
+/// once for what it checks each second, with room for a turn cut in two and
+/// a duty of a longer round.
+const QUIET: u64 = 5;
+
+/// Wait until `node` has nothing left of what was asked of it: until its
+/// thread wakes no more than [`QUIET`] times in a second.
+fn quiet(node: &Node) {
+    wait_until("the node's thread sleeps", || {
+        let before = node.probes().turns();
+        std::thread::sleep(Duration::from_secs(1));
+        node.probes().turns() - before <= QUIET
+    });
+}
+
+/// A node whose agents have nothing due sleeps, with no agent and with
+/// several, and answers a call at once from there.
+#[test]
+fn an_idle_node_sleeps() {
+    let programs = Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let node = open(dir.path(), &programs);
+    let sleeps = || {
+        quiet(&node);
+        let before = node.probes().turns();
+        std::thread::sleep(Duration::from_secs(2));
+        let turns = node.probes().turns() - before;
+        assert!(turns <= 2 * QUIET, "{turns} turns in two seconds");
+    };
+    sleeps();
+    let agents: Vec<AgentId> = (0..4).map(|_| counter_agent(&node, &programs)).collect();
+    sleeps();
+    let call = Requests::new().request(programs.method("increment"), 5u64);
+    assert_eq!(done(smol::block_on(node.call(agents[0], call))), 5);
+}
+
+/// A workflow asleep on an otherwise idle node wakes when it is due, by the
+/// node's own timer: nothing is asked of the node meanwhile, and it sleeps.
+#[test]
+fn a_timer_fires_on_time_on_an_idle_node() {
+    const SHOP: InstanceId = InstanceId(4);
+    const NAP: u64 = 8_000;
+    // A loaded host's wait to run the batch; a timer that never fired
+    // leaves the workflow asleep.
+    const LATE: u64 = 1_000;
+    let programs = Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let node = open(dir.path(), &programs);
+    let agent = node.create_agent().unwrap();
+    installed(smol::block_on(node.install(
+        agent,
+        SHOP,
+        &vos_testkit::programs::package("shop"),
+        vec![],
+    )));
+    let nap = vos_testkit::programs::method(&vos_testkit::programs::derived("shop").chip, "nap");
+    let call = Request {
+        instance: SHOP,
+        ..Requests::new().request(nap, NAP)
+    };
+    let workflow = match smol::block_on(node.call(agent, call)) {
+        Ok(Reply::Ran(Outcome::Started(workflow))) => workflow,
+        other => panic!("{other:?}"),
+    };
+    // Read of the store alone, which wakes nothing.
+    let state = || {
+        vos_node_testkit::rows::applied::<Workflow>(
+            node.probes().store(),
+            agent,
+            &keys::workflow(workflow),
+        )
+        .expect("the workflow's record")
+        .state
+    };
+    let mut until = 0;
+    wait_until("the workflow sleeps", || match state() {
+        WorkflowState::Sleeping { until: due } => {
+            until = due;
+            true
+        }
+        WorkflowState::Ended(outcome) => panic!("{outcome:?}"),
+        _ => false,
+    });
+    quiet(&node);
+    assert!(
+        matches!(state(), WorkflowState::Sleeping { .. }),
+        "the node sleeps while its workflow does"
+    );
+    let mut woke = 0;
+    wait_until("the workflow wakes", || match state() {
+        WorkflowState::Ended(Outcome::Done(bytes)) => {
+            woke = u64::decode(&bytes).unwrap().0;
+            true
+        }
+        _ => false,
+    });
+    assert!(
+        (until..=until + LATE).contains(&woke),
+        "due at {until}, woke at {woke}"
+    );
 }
 
 /// A node runs an agent program up to the Gray Paper's bound on a
