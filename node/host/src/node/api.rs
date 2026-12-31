@@ -401,6 +401,37 @@ impl Node {
         })
     }
 
+    /// The names of the extensions the node has ([`crate::Config::extensions`]).
+    pub fn extensions(&self) -> Vec<String> {
+        self.inner.host.extensions.names()
+    }
+
+    /// Let the chip at `instance` of `agent` ask the extension called `name`,
+    /// or, not `granted`, no more: from its next request on. It is of this
+    /// node alone, whatever chip is installed there, and goes with the agent's
+    /// replica; no file of the agent has it. Answered once it is on the disk,
+    /// written though this is dropped.
+    pub fn grant(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+        name: &str,
+        granted: bool,
+    ) -> impl Future<Output = Result<(), CallError>> + use<> {
+        let (inner, name) = (Arc::clone(&self.inner), name.to_string());
+        let written = async move { inner.grant(agent, instance, name, granted).await };
+        let written = self.inner.run_whole(written);
+        async move { written.await.unwrap_or(Err(CallError::Stopped)) }
+    }
+
+    /// The names of the extensions the chip at `instance` of `agent` may
+    /// ask, in order, those the node does not have among them.
+    pub fn grants(&self, agent: AgentId, instance: InstanceId) -> Result<Vec<String>, CallError> {
+        self.inner.present(agent)?;
+        let grants = self.inner.store.grants(agent, instance);
+        grants.map_err(|error| CallError::Failed(error.to_string()))
+    }
+
     /// Grant `principal` a role in `agent`, or (`None`) revoke it.
     pub fn set_role(
         &self,

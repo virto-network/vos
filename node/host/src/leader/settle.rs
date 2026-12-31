@@ -7,7 +7,7 @@ use vos_agent_abi::abi::Refusal;
 use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::keys;
 use vos_agent_abi::result::{Outcome, Step, WorkResult};
-use vos_wire::batch::Request;
+use vos_wire::batch::{Input, Request};
 
 use super::{Leader, is_due};
 use crate::calls::session_mark;
@@ -70,6 +70,7 @@ impl Leader {
                     reply: reply(step),
                     at,
                 })),
+                Pending::Duty(Input::Message(message)) => self.replied(&message, step),
                 Pending::Sweep(_) | Pending::Duty(_) => {}
                 Pending::Message(message) | Pending::Failed(message) => match step {
                     Step::Ran(_) => {
@@ -149,6 +150,10 @@ impl Leader {
             .flatten()
             .collect();
         targets.extend(acked);
+        match targets.remove(&AgentId::HOST) {
+            true => self.attend_host(),
+            false => self.host_settled(),
+        }
         for to in targets {
             self.deliver(&snapshot, to);
         }

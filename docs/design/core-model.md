@@ -370,6 +370,23 @@ a version it has seen (read-your-writes through followers); at most
   either of the sender's, when it does not decode, is rebuilt from the other
   and the outbox; a reply is a sequenced message on the reverse pair.
   Effects are never duplicated or reordered within a pair.
+- **To its host** an agent sends requests as to another agent, whose id,
+  `AgentId::HOST`, no agent gets. The kernel knows no difference. The instance
+  is an extension: native code whoever runs the node gave it
+  (`node/host/src/extensions.rs`), its instance id derived from its name.
+  - The leader reads the request in the outbox, its chip in the workflow's
+    record, and asks the extension if this node granted it to that chip, else
+    answers `Forbidden`, or `Unknown` for no such extension. The answer comes
+    back as a message from the host, at the pair's next sequence, in the log
+    like any other: no replay asks again.
+  - A request is acknowledged once the applied state awaits it no more: its
+    reply applied, or its deadline passed. Until then a new leader or a
+    restart asks it again, so an extension is asked at least once and its
+    workflow resumes once. Replies come in any order; acknowledgements, being
+    cumulative, wait for the oldest request.
+  - Extensions hold at most 16 requests of an agent and 64 of a node; the rest
+    wait in the outbox.
+  - A message to the host that awaits nothing is acknowledged and dropped.
 
 ### 8.5 Time, randomness and gas
 
@@ -612,8 +629,8 @@ runs in alone. One with more replicas, or whose replicas are changing, and
 the space's representative are refused.
 
 - **A deletion** stops the group, then one synced batch removes the
-  agent's record, placement, log, pins, prover's jobs and chips'
-  descriptions and writes its `Gone` row: the last term it reached, its
+  agent's record, placement, log, pins, prover's jobs, chips'
+  descriptions and grants (§8.4) and writes its `Gone` row: the last term it reached, its
   identity, and whether it exchanged messages, taken as so under another
   agent program than the node's. Its state's rows, which nothing reads from
   then on, go after it, 4,096 a write, and a start finishes what a crash cut
@@ -645,7 +662,10 @@ the space's representative are refused.
   never made.
 - **An agent that exchanged messages with another** is not exported, nor,
   once deleted, imported from a file of before them: the other's count of
-  them would not match a copy from another time.
+  them would not match a copy from another time. Its host is not another
+  agent: a request under way in the file is asked where it is imported.
+- **Grants are the node's**, not the agent's: no file carries them, and an
+  imported agent's chips have none.
 - **What a file carries:**
   - the state of every chip, and the programs of its chips and of the
     workflows that started under an earlier one;

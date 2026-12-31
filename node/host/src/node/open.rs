@@ -140,6 +140,7 @@ impl Node {
             unwritten: Arc::default(),
             program_hash,
             settings,
+            host: crate::extensions::Host::new(config.extensions),
             hooks: config.hooks,
             clock: config.clock,
             looks: event_listener::Event::new(),

@@ -108,6 +108,8 @@ pub(crate) struct Inner {
     pub(crate) machines: Machines,
     pub(crate) program_hash: ProgramHash,
     pub(crate) settings: Settings,
+    /// What this node's agents ask of the host they run on.
+    pub(crate) host: crate::extensions::Host,
     pub(crate) hooks: Arc<dyn Hooks>,
     pub(crate) clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// What makes every idle leader look again at what it has due: its

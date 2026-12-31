@@ -67,6 +67,11 @@ impl<'a> Probes<'a> {
         self.0.inner.counters.arrived[usize::from(class)].load(Ordering::Relaxed)
     }
 
+    /// Messages of agents to the host that awaited no answer, dropped.
+    pub fn unawaited(&self) -> u64 {
+        self.0.inner.host.unawaited.load(Ordering::Relaxed)
+    }
+
     /// Arrivals this node dropped for `refusal`.
     pub fn dropped(&self, refusal: crate::peer::Refusal) -> u64 {
         self.0.inner.drops.get(refusal)
