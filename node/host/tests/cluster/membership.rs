@@ -45,6 +45,27 @@ fn a_replica_is_replaced_under_load() {
     assert_eq!(info.replicas, replicas);
 }
 
+/// An agent with replicas on several nodes is neither deleted nor exported
+/// at any of them, and goes on.
+#[test]
+fn an_agent_with_several_replicas_is_not_a_unit() {
+    use vos_node::UnitError;
+    use vos_wire::ingress::Unmoved;
+    let cluster = Cluster::tuned(4, compacting);
+    let agent = cluster.counter_agent(&[1, 2, 3]);
+    let leader = cluster.leader(agent);
+    let total = cluster.increments(leader, agent, 1..=5);
+    for number in 1..=4 {
+        let deleted = cluster.node(number).delete_agent(agent);
+        let refused = |error| matches!(error, UnitError::Unmoved(Unmoved::Replicated));
+        assert!(deleted.is_err_and(refused), "{number}");
+        let exported = smol::block_on(cluster.node(number).export_agent(agent));
+        assert!(exported.is_err_and(refused), "{number}");
+    }
+    assert_eq!(cluster.increments(leader, agent, 6..=6), total + 6);
+    cluster.converged(agent);
+}
+
 /// After a replacement, the group compacts its log again and takes the
 /// next change, though the replica it removed retired without
 /// acknowledging the change to the group. Here the leader removes itself,

@@ -3,7 +3,7 @@
 use vos_agent_abi::abi::Refusal;
 use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::result::Outcome;
-use vos_wire::ingress::{Contact, Unplaced};
+use vos_wire::ingress::{Contact, Unmoved, Unplaced};
 
 /// How the node answered a request or an admin command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +47,39 @@ pub enum ReplaceError {
     Unplaced(Unplaced),
     /// The change goes on: the agent's placement says where it is.
     TimedOut,
+}
+
+/// Why an agent was not deleted, exported or imported.
+#[derive(Debug)]
+pub enum UnitError {
+    Call(CallError),
+    Unmoved(Unmoved),
+    /// The file could not be read or written.
+    File(std::io::Error),
+}
+
+impl From<CallError> for UnitError {
+    fn from(error: CallError) -> Self {
+        UnitError::Call(error)
+    }
+}
+
+impl From<Unmoved> for UnitError {
+    fn from(why: Unmoved) -> Self {
+        UnitError::Unmoved(why)
+    }
+}
+
+impl From<std::io::Error> for UnitError {
+    fn from(error: std::io::Error) -> Self {
+        UnitError::File(error)
+    }
+}
+
+impl From<fjall::Error> for UnitError {
+    fn from(error: fjall::Error) -> Self {
+        UnitError::Call(CallError::Failed(error.to_string()))
+    }
 }
 
 #[derive(Debug)]

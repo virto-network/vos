@@ -56,6 +56,11 @@ impl Unrecorded {
             .unwrap_or_default()
     }
 
+    /// Nothing waits for `agent` any more.
+    pub(crate) fn forget(&self, agent: AgentId) {
+        lock(&self.0).remove(&agent);
+    }
+
     /// `agent`'s statement `id`, recorded.
     pub(crate) fn recorded(&self, agent: AgentId, id: &[u8; 32]) {
         let mut waiting = lock(&self.0);

@@ -4,7 +4,7 @@
 use fjall::Slice;
 use vos_agent_abi::ids::AgentId;
 
-use super::{BlobRef, HardState, LogEntry, Membership, NodeNumber};
+use super::{BlobRef, Gone, HardState, LogEntry, Membership, NodeNumber};
 
 /// The first byte of an agent-relative system key ([`vos_agent_abi::keys`]).
 pub(super) const SYSTEM: u8 = 0x00;
@@ -43,6 +43,9 @@ pub(super) enum NodeRow {
     /// The latest expiry among the operators' nonces forgotten (a u64
     /// big-endian): a request expiring no later may be a replay of one.
     OperatorFloor = 0x0f,
+    /// An agent that is not here, by its id, whose rows may still be: one
+    /// deleted, or one whose import has not ended ([`super::Gone`]).
+    Gone = 0x10,
 }
 
 /// The keyspace layout this build reads and writes, as the store's layout
@@ -133,6 +136,38 @@ pub(super) fn encode_position(index: u64, term: u64) -> [u8; 16] {
 
 pub(super) fn decode_position(bytes: &[u8]) -> Option<(u64, u64)> {
     Some((be_u64(bytes.get(..8)?)?, be_u64(bytes.get(8..16)?)?))
+}
+
+/// What the row of an agent that is gone says: nothing for an import that
+/// has not ended; the highest term it held (a u64 big-endian), its identity,
+/// then whether it exchanged messages with another (a byte, 0 or 1), for one
+/// deleted.
+pub(super) fn encode_gone(gone: &Gone) -> Vec<u8> {
+    match gone {
+        Gone::Importing => Vec::new(),
+        Gone::Deleted {
+            term,
+            identity,
+            messaged,
+        } => [&term.to_be_bytes()[..], identity, &[u8::from(*messaged)]].concat(),
+    }
+}
+
+pub(super) fn decode_gone(bytes: &[u8]) -> Option<Gone> {
+    if bytes.is_empty() {
+        return Some(Gone::Importing);
+    }
+    let (term, rest) = bytes.split_first_chunk::<8>()?;
+    let (identity, messaged) = rest.split_first_chunk::<32>()?;
+    Some(Gone::Deleted {
+        term: u64::from_be_bytes(*term),
+        identity: *identity,
+        messaged: match messaged {
+            [0] => false,
+            [1] => true,
+            _ => return None,
+        },
+    })
 }
 
 /// The time and seed of an agent's last work result.

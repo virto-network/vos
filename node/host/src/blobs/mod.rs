@@ -35,6 +35,8 @@ use std::time::Instant;
 
 use fjall::{Keyspace, PersistMode};
 
+use vos_agent_abi::ids::AgentId;
+
 use crate::lock;
 use crate::store::{self, BlobRef, Fjall};
 
@@ -341,6 +343,18 @@ impl Blobs {
     /// Whether `agent` pins the blob: a program it runs.
     pub fn pinned_by(&self, hash: &[u8; 32], agent: u32) -> store::Result<bool> {
         Ok(self.index().get(pin_key(hash, agent))?.is_some())
+    }
+
+    /// The programs `agent` pins.
+    pub(crate) fn pins_of(&self, agent: AgentId) -> store::Result<Vec<[u8; 32]>> {
+        let mut out = Vec::new();
+        for row in self.index().prefix([IndexRow::Pin as u8]) {
+            let key = row.key()?;
+            if key.ends_with(&agent.0.to_be_bytes()) {
+                out.push(pinned_hash(&key));
+            }
+        }
+        Ok(out)
     }
 
     /// Whether any agent pins the blob.

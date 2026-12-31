@@ -77,7 +77,7 @@ impl Inner {
     /// A snapshot of `agent`'s state holding every call answered before:
     /// its replica here leads it, as a read index confirms, once it applied
     /// what was committed, however long the disk takes.
-    async fn confirmed(&self, agent: AgentId) -> Result<Snapshot, CallError> {
+    pub(super) async fn confirmed(&self, agent: AgentId) -> Result<Snapshot, CallError> {
         loop {
             let read = async {
                 self.leading(agent).await?;

@@ -32,8 +32,15 @@ impl Fjall {
 
     /// An export of the agent's applied state, from one store snapshot.
     pub fn export(&self, agent: AgentId) -> Result<Export> {
-        let snapshot = self.database().snapshot();
-        let row = |kind| snapshot.get(self.system(), node_row(agent, kind));
+        self.snapshot().export(agent)
+    }
+}
+
+impl Snapshot {
+    /// An export of the agent's applied state, as this view holds it.
+    pub fn export(&self, agent: AgentId) -> Result<Export> {
+        let (snapshot, store) = (&self.snapshot, &self.store);
+        let row = |kind| self.row(agent, kind);
         let epoch = epoch(row(NodeRow::Epoch)?);
         let applied = applied(row(NodeRow::Applied)?).unwrap_or(0);
         let log_start = row(NodeRow::LogStart)?
@@ -44,7 +51,7 @@ impl Fjall {
             log_start.1
         } else {
             snapshot
-                .get(self.log(), log_key(agent, applied))?
+                .get(store.log(), log_key(agent, applied))?
                 .and_then(|bytes| decode_entry(&bytes))
                 .map(|entry| entry.term)
                 .ok_or_else(|| {
@@ -55,8 +62,8 @@ impl Fjall {
                 })?
         };
         Ok(Export {
-            snapshot,
-            store: self.clone(),
+            snapshot: snapshot.clone(),
+            store: store.clone(),
             agent,
             epoch,
             applied,

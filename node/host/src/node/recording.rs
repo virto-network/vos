@@ -231,6 +231,11 @@ impl Inner {
             return;
         }
         match self.directory.get(record.agent) {
+            // It was deleted here, where alone it ran: what is sent of it
+            // is from before.
+            None if self.directory.is_gone(record.agent) => {
+                self.acknowledge_placement(from, &record, &placement)
+            }
             Some(known) if known.record != record => refused(from, &record),
             Some(known) if !placement.supersedes(&known.placement) => {
                 self.acknowledge_placement(from, &record, &placement)
@@ -277,15 +282,21 @@ impl Inner {
         if self.storage.failed() {
             return;
         }
+        let _placing = self.placing.lock().await;
         let mut write = Write::default();
         for (agent, waiting) in taken {
             let known = self.directory.get(agent);
+            let gone = known.is_none() && self.directory.is_gone(agent);
             if let Some(known) = &known {
                 for own in &waiting.own {
                     write.take(Some(&known.placement), &known.record, own, true);
                 }
             }
             for sent in waiting.sent {
+                if gone {
+                    write.acks.push((sent.from, sent.record, sent.placement));
+                    continue;
+                }
                 let held = write
                     .learned
                     .get(&agent)

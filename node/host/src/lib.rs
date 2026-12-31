@@ -20,6 +20,7 @@ mod executor;
 mod fault;
 #[cfg(feature = "faults")]
 pub mod faults;
+mod file;
 mod group;
 mod leader;
 mod liveness;
@@ -47,7 +48,8 @@ pub use api::{CREDENTIALED_BODIES, OPERATOR_KEY, OPERATOR_PUB};
 pub use credentialed::DEVICE_FORMATS;
 pub use leader::AnchorAlert;
 pub use node::{
-    CallError, Config, Error, NODE_KEY, Node, Peers, ReplaceError, Reply, STORE, wall_clock,
+    CallError, Config, Error, Exported, NODE_KEY, Node, Peers, ReplaceError, Reply, STORE,
+    UnitError, wall_clock,
 };
 pub use space::{Space, SpaceNode, write_genesis};
 

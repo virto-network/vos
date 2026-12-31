@@ -25,7 +25,7 @@ use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::result::Write;
 use vos_wire::peer::{CreationRecord, Placement};
 
-use crate::store::{Fjall, HardState, LogEntry, Membership, Row, Switch};
+use crate::store::{Fjall, Gone, HardState, LogEntry, Membership, Row, Switch};
 use crate::{Hooks, lock, raise};
 
 /// How long the oldest pending commit may wait before the writer counts as
@@ -123,6 +123,22 @@ pub enum Change {
         hard: HardState,
         floor: (u64, u64),
     },
+    /// The agent deleted from this node: see
+    /// [`crate::store::Batch::delete`]. Its group has stopped.
+    Delete {
+        agent: AgentId,
+        gone: Gone,
+    },
+    /// The agent marked gone, or (`None`) here.
+    Gone {
+        agent: AgentId,
+        gone: Option<Gone>,
+    },
+    /// Up to `limit` of the rows stored of an agent that is gone removed.
+    Sweep {
+        agent: AgentId,
+        limit: usize,
+    },
     /// The time and seed of the work result applied in the same commit.
     LastResult {
         agent: AgentId,
@@ -150,7 +166,8 @@ impl Change {
             | Self::LastResult { .. }
             | Self::Compact { .. }
             | Self::Stage { .. }
-            | Self::DropEpoch { .. } => false,
+            | Self::DropEpoch { .. }
+            | Self::Sweep { .. } => false,
             Self::Hard { sync, .. } => *sync,
             Self::Append { .. }
             | Self::Truncate { .. }
@@ -161,7 +178,9 @@ impl Change {
             | Self::Barrier
             | Self::Agent(_)
             | Self::Placement { .. }
-            | Self::Retire { .. } => true,
+            | Self::Retire { .. }
+            | Self::Delete { .. }
+            | Self::Gone { .. } => true,
         }
     }
 
@@ -181,6 +200,9 @@ impl Change {
             | Self::Unpin { agent, .. }
             | Self::Placement { agent, .. }
             | Self::Retire { agent, .. }
+            | Self::Delete { agent, .. }
+            | Self::Gone { agent, .. }
+            | Self::Sweep { agent, .. }
             | Self::LastResult { agent, .. }
             | Self::Tree { agent, .. } => Some(*agent),
             Self::Agent(record) => Some(record.agent),

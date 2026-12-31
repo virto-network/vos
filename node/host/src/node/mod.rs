@@ -17,10 +17,12 @@ mod open;
 mod probes;
 mod queue;
 mod recording;
+mod unit;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
@@ -46,10 +48,11 @@ use crate::{lock, timeout};
 pub(crate) use config::Settings;
 pub use config::{Config, Peers};
 pub(crate) use directory::{Directory, Known};
-pub use error::{CallError, Error, ReplaceError, Reply};
+pub use error::{CallError, Error, ReplaceError, Reply, UnitError};
 pub(crate) use open::write_private;
 pub use open::{NODE_KEY, STORE, wall_clock};
 pub(crate) use queue::{Agent, Answered, Pending};
+pub use unit::Exported;
 
 /// An agent this node replicates: its queue, its group's shared state, the
 /// group's inbox, and their tasks.
@@ -148,10 +151,19 @@ pub(crate) struct Inner {
     /// work groups hand off.
     tasks: Mutex<Tasks>,
     /// The placements waiting to be checked against the directory and
-    /// stored, by one task: none is stored over a newer one. The only other
-    /// writer of a placement is an agent's creation here, under an id no
-    /// other node knows until it is stored.
+    /// stored, by one task: none is stored over a newer one. The other
+    /// writers of a placement are an agent's creation here, under an id no
+    /// other node knows until it is stored, and its deletion and import,
+    /// which hold `placing`.
     recording: recording::Recording,
+    /// Held while a placement is checked, stored and learned, and while an
+    /// agent leaves the directory or comes into it: none is learned of an
+    /// agent deleted meanwhile.
+    placing: smol::lock::Mutex<()>,
+    /// Held by the deletion or the import under way.
+    units: Arc<smol::lock::Mutex<()>>,
+    /// Where files that outlive no process are made, each unlinked at once.
+    data: PathBuf,
     /// Turns through an agent's replicas, for what goes to one of them.
     pub(crate) turn: AtomicU64,
     pub(crate) counters: Counters,

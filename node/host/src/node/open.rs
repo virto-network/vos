@@ -97,6 +97,8 @@ impl Node {
         let program_hash = ProgramHash(CodeHash::of(&config.agent).0);
         let records = store.agents()?;
         let placements = store.placements()?;
+        let gone = store.gone()?;
+        super::unit::Spool::clear(&data);
         let (network, arrivals) = connect(&config, number, secret)?.unzip();
         let runtime = Arc::new(smol::Executor::new());
         let (stop, stopped) = smol::channel::bounded::<()>(1);
@@ -115,10 +117,13 @@ impl Node {
                 })
                 .expect("the node's thread starts")
         };
+        // A deleted agent's number names no other.
         let next = records
             .iter()
-            .filter(|record| record.agent.creator() == number)
-            .map(|record| record.agent.serial() + 1)
+            .map(|record| record.agent)
+            .chain(gone.keys().copied())
+            .filter(|agent| agent.creator() == number)
+            .map(|agent| agent.serial() + 1)
             .max()
             .unwrap_or(1);
         let settings = Settings::of(&config);
@@ -155,7 +160,7 @@ impl Node {
                 .unwrap_or_default(),
             space: config.space,
             network,
-            directory: Directory::default(),
+            directory: Directory::without(gone),
             dropping: Mutex::new(HashMap::new()),
             runs: Mutex::new(HashMap::new()),
             leaders: Mutex::new(HashSet::new()),
@@ -166,6 +171,9 @@ impl Node {
             runtime,
             tasks: Mutex::new(Tasks::default()),
             recording: Default::default(),
+            placing: Default::default(),
+            units: Default::default(),
+            data,
             calls,
             reads: crate::asking::Waits::default(),
             floor_waits: std::sync::atomic::AtomicUsize::new(0),
@@ -193,6 +201,7 @@ impl Node {
         }));
         super::recording::start(&inner);
         inner.resume(records, placements);
+        inner.spawn(Arc::clone(&inner).finish_units());
         let liveness = arrivals.map(|arrivals| start_liveness(&inner, arrivals));
         inner.spawn(crate::stats::probe(Arc::clone(&inner.stats)));
         // One start for both: they are due at the same instants.

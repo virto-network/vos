@@ -8933,6 +8933,7 @@ dependencies = [
 name = "vos-node"
 version = "0.1.0"
 dependencies = [
+ "blake2 0.10.6",
  "cipher-clerk",
  "ed25519-dalek",
  "event-listener",
