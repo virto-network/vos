@@ -535,6 +535,86 @@ fn a_store_whose_creation_was_cut_short_opens() {
     }
 }
 
+/// A store another opening is creating, its lock held and its `version`
+/// marker not yet written: an opening is refused as locked and removes
+/// nothing of it. Once that lock is free, the same directory is a creation
+/// cut short, and opens.
+#[test]
+fn a_store_being_created_is_left_whole_and_refused_as_locked() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let lock = std::fs::File::create(path.join("lock")).unwrap();
+    lock.try_lock().unwrap();
+    std::fs::create_dir(path.join("keyspaces")).unwrap();
+    std::fs::write(path.join("0.jnl"), [0u8; 64]).unwrap();
+
+    assert!(matches!(Fjall::open(path), Err(Error::Locked)));
+    for entry in ["lock", "keyspaces", "0.jnl"] {
+        assert!(path.join(entry).exists(), "{entry} is kept");
+    }
+
+    drop(lock);
+    Fjall::open(path).unwrap();
+}
+
+/// A new store opened by many at once is one opening's: every other is
+/// refused as locked while that one has it, and the store keeps what it
+/// wrote. Half of the rounds name a directory that exists, half one that
+/// the store's creation makes.
+#[test]
+fn a_new_store_opened_by_many_at_once_is_one_openings() {
+    const OPENINGS: usize = 8;
+    const ROUNDS: usize = 48;
+    for round in 0..ROUNDS {
+        let dir = tempfile::tempdir().unwrap();
+        let path = match round % 2 {
+            0 => dir.path().to_path_buf(),
+            _ => dir.path().join("store"),
+        };
+        let start = std::sync::Barrier::new(OPENINGS);
+        // Every opening has its answer before any store is closed.
+        let answered = std::sync::Barrier::new(OPENINGS);
+        let outcomes: Vec<std::result::Result<(), String>> = std::thread::scope(|scope| {
+            let openings: Vec<_> = (0..OPENINGS)
+                .map(|opening| {
+                    let (path, start, answered) = (&path, &start, &answered);
+                    scope.spawn(move || {
+                        start.wait();
+                        let store = Fjall::open(path).inspect(|store| {
+                            let mut batch = store.batch();
+                            batch.apply(A, 0, 1, &[put(row(0, 1), &[opening as u8])]);
+                            batch.commit(PersistMode::SyncAll).unwrap();
+                        });
+                        answered.wait();
+                        match store {
+                            Ok(_) => Ok(()),
+                            Err(Error::Locked) => Err(String::new()),
+                            Err(error) => Err(format!("{error:?}")),
+                        }
+                    })
+                })
+                .collect();
+            openings
+                .into_iter()
+                .map(|opening| opening.join().unwrap())
+                .collect()
+        });
+        let has: Vec<usize> = (0..OPENINGS).filter(|i| outcomes[*i].is_ok()).collect();
+        assert_eq!(has.len(), 1, "round {round}: {outcomes:?}");
+        let others: Vec<&String> = outcomes.iter().filter_map(|o| o.as_ref().err()).collect();
+        assert!(
+            others.iter().all(|error| error.is_empty()),
+            "round {round}: {others:?}"
+        );
+        let store = Fjall::open(&path).unwrap();
+        assert_eq!(
+            store.snapshot().get(A, &row(0, 1)).unwrap().as_deref(),
+            Some(&[has[0] as u8][..]),
+            "round {round}"
+        );
+    }
+}
+
 fn layout_row(store: &Fjall) -> Option<Vec<u8>> {
     store
         .system()

@@ -14,6 +14,11 @@ vos-pvm = { workspace = true }
 vos-agent-abi = { workspace = true }
 vos-wire = { workspace = true }
 
+# `flock`, where the standard library locks no files (Android): as fjall
+# takes its lock file's lock there.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.0", default-features = false, features = ["fs", "std"] }
+
 [dev-dependencies]
 # A program laid out as the loader lays it out.
 vos-pvm-program = { workspace = true }
