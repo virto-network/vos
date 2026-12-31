@@ -478,9 +478,8 @@ fn table<'a>(manifest: &'a str, header: &str) -> Vec<&'a str> {
 /// What the guide tells an app to repeat in its root manifest is the
 /// workspace's own.
 #[test]
-fn the_guide_gives_the_workspaces_patch_and_profiles() {
+fn the_guide_gives_the_workspaces_profiles() {
     for header in [
-        "[patch.crates-io]",
         "[profile.dev.package.fjall]",
         "[profile.dev.package.vos-pvm]",
         "[profile.dev.package.vos-pvm-compiler]",

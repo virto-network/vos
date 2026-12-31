@@ -113,24 +113,6 @@ exclude = [
     "proof/kit/tool",
 ]
 
-# fjall's lsm-tree: 3.1.10 and two upstream commits after it (a warning on
-# a small cache shard, a comment), with four changes, each on a branch of the
-# fork:
-# a popped memtable is freed outside the version history's write lock
-# (`free-popped-memtables-off-lock`), a flush or a compaction no longer
-# makes a write batch visible in part (`batch-visible-whole`), its
-# tests' clock is per thread (`per-thread-test-clock`), and a forward scan
-# of a memtable yields each key's newest visible version and seeks past the
-# rest (`newest-version-scan`). This is the fork's `vos` branch, which
-# merges the four.
-#
-# A patch, unlike `fjall`'s entry in `[workspace.dependencies]`, does not
-# reach a workspace that depends on these crates: the `fjall` fork asks
-# crates.io for lsm-tree, so such a workspace repeats this line
-# (`node/embed/README.md`).
-[patch.crates-io]
-lsm-tree = { git = "https://github.com/olanod/lsm-tree", rev = "1142a26046cc8d60a9bc228e9098ae47bd95aa8d" }
-
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
@@ -221,13 +203,22 @@ opt-level = 3
 [workspace.dependencies]
 # s4, by git revision: the gateway's SSH port.
 s4-server = { git = "https://codeberg.org/Virto/s4", rev = "4735ed5edb37fe2ab2b48a6e1b68788bb567d201" }
-# fjall 3.1.13 taking its directory's lock with `flock` where the standard
-# library cannot lock files (Android), on the fork's `android-flock` branch;
-# `vos` is the same commit. By git, so that it comes with these crates to
+# fjall 3.1.13, on the fork's `vos` branch, with two changes. It takes its
+# directory's lock with `flock` where the standard library cannot lock
+# files (Android; the fork's `android-flock` branch). And it takes lsm-tree
+# from that crate's fork: 3.1.10 and two upstream commits after it (a
+# warning on a small cache shard, a comment), with four changes, each on a
+# branch of that fork, whose `vos` branch merges them: a popped memtable is
+# freed outside the version history's write lock
+# (`free-popped-memtables-off-lock`), a flush or a compaction no longer
+# makes a write batch visible in part (`batch-visible-whole`), its tests'
+# clock is per thread (`per-thread-test-clock`), and a forward scan of a
+# memtable yields each key's newest visible version and seeks past the rest
+# (`newest-version-scan`). By git, so that both come with these crates to
 # any workspace that depends on them. At least 3.1.13: before it, a
 # database's drop could block for good on a full queue of close messages its
 # workers had all stopped taking.
-fjall = { git = "https://github.com/olanod/fjall", rev = "cffa5f7620be864277f7d5706a9f60e58beed219" }
+fjall = { git = "https://github.com/olanod/fjall", rev = "ec415c2b77769971eccc6e9ec55a9dba806b8e26" }
 vos-pvm-prover = { path = "proof/prover" }
 vos-pvm-prover-derive = { path = "proof/prover/derive" }
 vos-pvm-prover-testkit = { path = "proof/testkit", default-features = false }

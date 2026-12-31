@@ -155,7 +155,7 @@ skip = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# The forks the workspace names or patches in (fjall, its lsm-tree, the
+# The forks the workspace names (fjall, the lsm-tree it names in turn, the
 # Stwo prover), cipher-clerk and s4.
 allow-git = [
     "https://github.com/olanod/lsm-tree",

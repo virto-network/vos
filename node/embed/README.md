@@ -101,15 +101,10 @@ a device kernel (`#[attestable(device)]`) gives `Error::Package`. The feature
 A directory that already holds such a chip opens in the default build too:
 the chip runs, its upgrades are refused, and so are its calls by proof.
 
-Cargo reads patches and profiles from the app's own workspace alone, so its
-root `Cargo.toml` repeats these:
+The store's forks come with the crate. Cargo reads profiles from the app's
+own workspace alone, so its root `Cargo.toml` repeats these:
 
 ```toml
-# The store's fork: on the crates.io release, a read beside a write may see
-# part of it.
-[patch.crates-io]
-lsm-tree = { git = "https://github.com/olanod/lsm-tree", rev = "1142a26046cc8d60a9bc228e9098ae47bd95aa8d" }
-
 # In a debug build, a directory whose app was killed as it wrote may panic
 # when opened, where a release build recovers it.
 [profile.dev.package.fjall]
