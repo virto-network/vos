@@ -251,20 +251,28 @@ async fn allow(chip: &Chip) -> Result<(), Error> {
   later. The agent's calls and queries go on meanwhile.
 - **Answer once:** `reply` with the method's reply, `refuse` with its error,
   or `fail`. A responder dropped without an answer, or a panic, fails the
-  request with `Failure::Trapped`, and a reply past 64 KiB encoded with
+  request with `Failure::Trapped` (a panic only where panics unwind: with
+  `panic = "abort"` it ends the app), and a reply past 64 KiB encoded with
   `Failure::Cap`.
 - **A request comes at least once.** One under way when the device closed, or
   the app was killed, is asked again at the next opening. So an extension that
   spends or sends something tells a repeat by `ask.request`, the same number
-  for the same request of `ask.agent`, and no other's. An agent taken back to
-  an earlier file counts on from there. The workflow goes on once all the same.
+  for the same request of `ask.agent`, and no other's. Only an agent taken
+  back to an earlier file gives the numbers since again, to other requests. The
+  workflow goes on once all the same.
 - **An answer may come too late:** after the workflow's deadline, the agent's
   deletion or the device's closing it goes nowhere. A closing does not wait
   for an extension.
 - **At most 16 requests of one agent are with extensions at once, and 64 of
-  the device.** Others wait their turn, up to their deadlines. One whose
-  workflow gave up counts until its responder is used or dropped, so bound how
-  long an extension takes.
+  the device.** Others wait their turn.
+- **A request has 10 minutes,** waiting or asked, from when the device finds
+  it, and from the next opening again; then it fails as timed out.
+  `extensions.add_within` sets another time. Its place is free only once its
+  responder is used or dropped: `agent.status().held_by_extensions` counts
+  those of an agent. If it stays at 16, an extension does not let go of what
+  it was asked, and the agent's other requests time out.
+- **There is no cancellation:** an extension is not told that nobody waits any
+  more; its answer then goes nowhere. So bound how long it works.
 - **A chip asks only what it was granted.** `chip.grant` is for the person to
   decide: the chip may tell the extension all it knows, and the extension may
   reach the network. A request of a chip without it fails with
@@ -276,8 +284,14 @@ async fn allow(chip: &Chip) -> Result<(), Error> {
   whatever chip it puts in place, and go with the agent. An exported file holds
   none: an imported agent's requests, one that was under way in the file among
   them, fail until its chips are granted again.
-- What an extension answers is kept in the agent's state and log, never asked
-  again to rebuild them.
+- **Take a request's arguments as untrusted input:** the chip chose them. The
+  answer goes to the chip, which may send it on.
+- **Whoever may call a granted chip's methods drives the extension through
+  it.** A chip that holds a grant should guard the methods that use it.
+- What was asked and what was answered both stay with the agent, not encrypted:
+  in its log, and in its state and an exported file while the request is under
+  way, or as long as the chip keeps them. Rebuilding the state asks nothing
+  again.
 
 ## An agent is a unit
 

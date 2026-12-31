@@ -371,7 +371,8 @@ a version it has seen (read-your-writes through followers); at most
   and the outbox; a reply is a sequenced message on the reverse pair.
   Effects are never duplicated or reordered within a pair.
 - **To its host** an agent sends requests as to another agent, whose id,
-  `AgentId::HOST`, no agent gets. The kernel knows no difference. The instance
+  `AgentId::HOST`, no agent gets; on JAM no new service does, as their indices
+  stay below 2^32 − 2^8 (Gray Paper 0.8.0, the `new` call). The kernel knows no difference. The instance
   is an extension: native code whoever runs the node gave it
   (`node/host/src/extensions.rs`), its instance id derived from its name.
   - The leader reads the request in the outbox, its chip in the workflow's
@@ -386,7 +387,11 @@ a version it has seen (read-your-writes through followers); at most
     workflow resumes once. Replies come in any order; acknowledgements, being
     cumulative, wait for the oldest request.
   - Extensions hold at most 16 requests of an agent and 64 of a node; the rest
-    wait in the outbox.
+    wait in the outbox. One an extension does not answer in its time, 10
+    minutes unless it was registered with another, held or waiting, the host
+    answers as timed out: so the outbox drains, whatever an extension does.
+  - A replicated agent takes the answer on its leader's word: its node asserts
+    it, and the grants and extensions are that node's.
   - A message to the host that awaits nothing is acknowledged and dropped.
 
 ### 8.5 Time, randomness and gas

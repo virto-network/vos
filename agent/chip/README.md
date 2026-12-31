@@ -269,6 +269,8 @@ pub async fn draft(ctx: &mut Workflow<Self>, prompt: String) -> Result<String, D
   it, where the app no longer gives that extension, `Failure::Unknown`. So a
   chip handles both.
 - **Set a deadline that fits:** `within`, or the agent's default passes first.
+  The app sets a limit of its own for each extension, 10 minutes by default,
+  past which the request is `RequestError::TimedOut` too.
 - **It may be asked twice** for one request, after a restart. The workflow gets
   one answer.
 - **Use `request` alone.** An extension runs no workflow: a `start` reaches it
