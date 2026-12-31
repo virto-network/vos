@@ -178,7 +178,8 @@ concurrently without changing chip code.
   - It takes no part in an install's record. The node that takes the
     install keeps it beside the agent's rows, for the node API
     (`node-api.md` §3), written unsynced: the install's log entry syncs it.
-    No other replica has it.
+    No other replica has it. The agent's file carries it, so an import keeps
+    it too (§10.1), and it goes with the agent.
 - **Installing derives the programs:** the chip's program and one kernel
   per attestable method (§11.1). The install record holds their hashes,
   the schema, the transpiler's version and the ELF's hash. An installed
@@ -627,14 +628,14 @@ the space's representative are refused.
   deleted agent's number again, and the new agent then reads the rows a crash
   left of the deleted one, if they lay under its first epoch.
 - **An export** is one store snapshot past a read index, so it holds every
-  call answered before it, and the agent goes on. The same state gives the
-  same bytes.
+  call answered before it, and the agent goes on. The same state,
+  with the same descriptions, gives the same bytes.
 - **An import** checks the whole file before it writes, stages the state
-  under a `Gone` row that says so once no drop of an old epoch runs, then in
-  one synced batch makes it an agent and removes the row. A start that finds
-  the row removes what was staged. The creation record must be one the node
-  could make: its own number and space, replicas it knows, no more gas than
-  it gives; or the one deleted there.
+  and the descriptions under a `Gone` row that says so once no drop of an old
+  epoch runs, then in one synced batch makes it an agent and removes the row.
+  A start that finds the row removes what was staged. The creation record
+  must be one the node could make: its own number and space, replicas it
+  knows, no more gas than it gives; or the one deleted there.
 - **An earlier file takes an agent back to it:** what was called since is
   not in it, and a call kept from after it runs again if it is sent again.
 - **The agent keeps its number.** Its state depends on it: chips read their
@@ -648,6 +649,8 @@ the space's representative are refused.
 - **What a file carries:**
   - the state of every chip, and the programs of its chips and of the
     workflows that started under an earlier one;
+  - what each chip's methods take and answer (§6.4), if this node keeps it of
+    the ELF installed;
   - workflows asleep and timers: they resume by the importing node's clock,
     those past due at once;
   - sessions and kept replies: a call answered before the export and sent
@@ -670,6 +673,7 @@ the space's representative are refused.
 | header | its length, `u32`, then in SCALE: the creation record, which names the agent program by hash; the applied index and its term, `u64` each; the last work result's time and seed, `Option<(u64, [u8; 32])>` |
 | programs | each `1`, its length `u32`, its bytes; in ascending order of BLAKE2b-256 |
 | rows | each `2`, the key's length `u32`, the value's length `u32`, the key, the value; in ascending order of key |
+| descriptions | each `3`, the instance `u32`, its ELF's hash, 32 bytes, the description's length `u32`, the description (`vos_abi::describe`); right after the row that installs the instance |
 | end | `0` |
 | checksum | BLAKE2b-256 of every byte before it |
 
@@ -685,6 +689,12 @@ anything of that size is allocated:
 | a program | 64 MiB | an install's, `cap::VOS.program` |
 | a key | 8,192 bytes | the tree's, `vos_tree::MAX_KEY` |
 | a value | 4 MiB | a work result's, `cap::WORK_RESULT` |
+| a description | 64 KiB | a package's, `describe::MAX_LEN` |
+| the descriptions | one a chip installed | their place |
+
+A description is of the chip the row before it installs: of that instance, of
+the ELF installed, its methods the installed schema's. A file with any other
+is refused.
 
 An import copies the file into the data directory first, so the disk needs
 room for both; a copy that fails ends the import with nothing of it stored.

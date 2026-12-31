@@ -23,9 +23,9 @@ use vos_agent_abi::{Decode, SpaceId, keys};
 use vos_wire::ingress::Undeleted;
 use vos_wire::peer::{CreationRecord, Placement};
 
-use super::{CallError, Inner, Node, UnitError, Unmoved};
+use super::{CallError, Inner, Node, UnitError, Unmoved, describes, installs};
 use crate::blobs::{Blobs, Held, Keep, blob_ref};
-use crate::file::{self, Checked, Header, Item};
+use crate::file::{self, Checked, Described, Header, Item};
 use crate::group::programs;
 use crate::storage::Change;
 use crate::store::{Gone, HardState, Membership, NODE_AGENT, Row, Snapshot, Switch};
@@ -89,7 +89,8 @@ pub struct Exported {
 }
 
 impl Exported {
-    /// Write the agent's file. The same state gives the same bytes. Of an
+    /// Write the agent's file. The same state, with the same descriptions of
+    /// its chips, gives the same bytes. Of an
     /// agent past what a file holds, nothing is written.
     pub fn write(self, out: &mut dyn Write) -> io::Result<()> {
         self.fill(io::sink())?;
@@ -114,9 +115,28 @@ impl Exported {
         while let Some(rows) = state.next_chunk(STAGE).map_err(unread)? {
             for row in &rows {
                 file.row(row)?;
+                if let Some(described) = self.described(row).map_err(unread)? {
+                    file.description(&described)?;
+                }
             }
         }
         file.end()
+    }
+
+    /// The description of the chip `row` installs, if it installs one this
+    /// node answers a description of.
+    fn described(&self, row: &Row) -> crate::store::Result<Option<Described>> {
+        let Some((instance, installed)) = installs(row) else {
+            return Ok(None);
+        };
+        let elf = installed.derivation.elf;
+        let kept = self.state.description(self.agent, instance, &elf)?;
+        let kept = kept.filter(|encoded| describes(encoded, &installed));
+        Ok(kept.map(|encoded| Described {
+            instance,
+            elf,
+            encoded,
+        }))
     }
 }
 
@@ -437,8 +457,8 @@ impl Inner {
             && record.accumulate_gas <= self.settings.accumulate_gas
     }
 
-    /// Write the state and the programs of `file`, then, in one write, make
-    /// them the agent, on this node alone.
+    /// Write the state, the programs and the descriptions of `file`, then,
+    /// in one write, make them the agent, on this node alone.
     async fn write_import(
         self: &Arc<Self>,
         file: &mut Checked,
@@ -462,6 +482,7 @@ impl Inner {
             (key, stored(&[role]))
         });
         let (mut rows, mut bytes): (Vec<Row>, usize) = (role.into_iter().collect(), 0);
+        let mut descriptions = Vec::new();
         let mut first = true;
         let mut parts = file.parts()?;
         loop {
@@ -479,16 +500,28 @@ impl Inner {
                     bytes += row.0.len() + row.1.len();
                     rows.push(row);
                 }
+                Some(Item::Description(described)) => {
+                    bytes += described.encoded.len();
+                    descriptions.push(Change::Describe {
+                        agent,
+                        instance: described.instance,
+                        elf: described.elf,
+                        description: described.encoded,
+                    });
+                }
                 None => {}
             }
-            if bytes >= STAGE || (ended && !rows.is_empty()) {
+            let staging = !rows.is_empty() || !descriptions.is_empty();
+            if bytes >= STAGE || (ended && staging) {
                 let stage = Change::Stage {
                     agent,
                     epoch: STAGED,
                     first,
                     rows: std::mem::take(&mut rows),
                 };
-                self.commit(vec![stage]).await?;
+                let mut changes = vec![stage];
+                changes.append(&mut descriptions);
+                self.commit(changes).await?;
                 (first, bytes) = (false, 0);
             }
             if ended {

@@ -200,8 +200,8 @@ impl Client {
 }
 
 /// What the methods of `agent`'s `instance` take and answer: `None` when its
-/// package does not say, or the node asked is not the one that took its
-/// install.
+/// package does not say, or the node asked neither took its install nor
+/// imported it with its description.
 pub fn description(
     target: &Target,
     agent: AgentId,

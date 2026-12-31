@@ -45,6 +45,7 @@ use crate::storage::StorageThread;
 use crate::store::Fjall;
 use crate::{lock, timeout};
 
+pub(crate) use admin::{describes, installs};
 pub(crate) use config::Settings;
 pub use config::{Config, Peers};
 pub(crate) use directory::{Directory, Known};

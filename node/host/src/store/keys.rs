@@ -46,8 +46,9 @@ pub(super) enum NodeRow {
     /// An agent that is not here, by its id, whose rows may still be: one
     /// deleted, or one whose import has not ended ([`super::Gone`]).
     Gone = 0x10,
-    /// What the package of an install this node took says its methods take
-    /// and answer, by its instance and its ELF's hash.
+    /// What the package of an install this node took, or of an agent it
+    /// imported, says its methods take and answer, by its instance and its
+    /// ELF's hash.
     Description = 0x11,
 }
 

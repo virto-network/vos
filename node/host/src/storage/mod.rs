@@ -153,9 +153,10 @@ pub enum Change {
         epoch: u8,
         writes: Vec<Write>,
     },
-    /// What a package about to be installed as `instance` says its methods
-    /// take and answer, by its ELF's hash. The install's log entry, which a
-    /// later commit syncs, takes it to the disk with it.
+    /// What a package about to be installed as `instance`, or installed so in
+    /// an agent being imported, says its methods take and answer, by its
+    /// ELF's hash. A later commit, of the install's log entry or of the
+    /// import's end, is synced and takes it to the disk with it.
     Describe {
         agent: AgentId,
         instance: InstanceId,

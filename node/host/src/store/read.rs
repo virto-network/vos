@@ -7,13 +7,13 @@ use std::ops::Bound;
 use std::sync::{Arc, Mutex};
 
 use fjall::Readable;
-use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::result::Write;
 use vos_exec::store::prefix_end;
 
 use super::keys::{
     AGENT_KEY_PREFIX, NodeRow, agent_key, applied, decode_entry, decode_last_result,
-    decode_position, epoch, log_key, node_row,
+    decode_position, description, epoch, log_key, node_row,
 };
 use super::{Error, Fjall, Result, Row};
 use crate::lock;
@@ -322,6 +322,19 @@ impl Snapshot {
         Ok(self
             .row(agent, NodeRow::LastResult)?
             .and_then(|bytes| decode_last_result(&bytes)))
+    }
+
+    /// What the package of ELF hash `elf`, installed as `instance`, says its
+    /// methods take and answer, in its encoding, as this view holds it.
+    pub fn description(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+        elf: &[u8; 32],
+    ) -> Result<Option<Vec<u8>>> {
+        let key = description(agent, instance, elf);
+        let row = self.snapshot.get(self.store.system(), key)?;
+        Ok(row.map(|row| row.to_vec()))
     }
 
     /// The node's `row` for the agent.

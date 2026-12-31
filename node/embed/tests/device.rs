@@ -430,6 +430,12 @@ fn an_agent_comes_back_from_its_file() {
         Ok(10),
         "it goes on"
     );
+    let describe = |agent: &Agent| {
+        let chips = agent.chips().unwrap();
+        let described = chips.iter().map(|chip| chip.describe().unwrap());
+        described.collect::<Option<Vec<_>>>().expect("each says")
+    };
+    let described = describe(&agent);
     let taken = device.import(&mut &file[..]).unwrap_err();
     assert_eq!(taken, Error::Taken(agent.id()));
     let old = agent.clone();
@@ -441,6 +447,7 @@ fn an_agent_comes_back_from_its_file() {
     assert_eq!(old.version(), Err(Error::NoAgent(old.id())));
     let chips = agent.chips().unwrap();
     assert_eq!(chips.len(), 2);
+    assert_eq!(describe(&agent), described);
     assert_eq!(chips[0].query::<_, u64>("value", &()), Ok(5));
     assert_eq!(chips[0].call::<_, u64>("increment", &1u64), Ok(6));
     assert!(agent.workflow(nap).result::<u64>(LONG).unwrap().is_some());
@@ -449,6 +456,7 @@ fn an_agent_comes_back_from_its_file() {
     let agent = device.agent(agent.id()).unwrap().unwrap();
     let chips = agent.chips().unwrap();
     assert_eq!(chips[0].query::<_, u64>("value", &()), Ok(6));
+    assert_eq!(describe(&agent), described);
 }
 
 /// On another device the app there holds the roles, and the app that
@@ -473,6 +481,8 @@ fn an_agent_moves_to_another_device() {
         let device = open(to.path());
         let agent = device.import(&mut &file[..]).unwrap();
         assert_eq!(mint(&agent), Ok(20));
+        let ledger = agent.chips().unwrap().remove(0);
+        assert!(ledger.describe().unwrap().is_some());
         agent.install(&programs::package("counter")).unwrap();
         assert_ne!(device.create().unwrap().id(), agent.id());
     }

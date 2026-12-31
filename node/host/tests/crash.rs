@@ -21,6 +21,7 @@ use vos_agent_abi::keys;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::result::Write;
 use vos_agent_abi::{Decode, Encode};
+use vos_node::client::{self, Target};
 use vos_node::store::{Fjall, Gone, LogEntry, PersistMode};
 use vos_node::{Config, Node, Reply};
 use vos_node_testkit::calls::installed;
@@ -167,7 +168,7 @@ fn unit_writer(dir: &Path) {
     }
 }
 
-/// The agent is there with all its counters, or nothing of it is stored but
+/// The agent is there with all its counters and their descriptions, or nothing of it is stored but
 /// that it was deleted. Whether the round had made its file.
 fn unit_check(round: Round) -> bool {
     let Round { number, dir, .. } = round;
@@ -183,6 +184,9 @@ fn unit_check(round: Round) -> bool {
         for instance in 1..=COUNTERS {
             let rows: Vec<u32> = query(&node, &programs, instance, "blob_keys");
             assert_eq!(rows.len(), 4, "round {number}");
+            let target = Target::local(&node);
+            let described = client::description(&target, AGENT, InstanceId(instance));
+            assert!(described.unwrap().is_some(), "round {number}");
         }
     } else {
         let store = node.probes().store();

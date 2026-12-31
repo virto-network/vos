@@ -142,10 +142,11 @@ checked from the header (`Kind::limit`, `node/api`).
 - **`Description`** answers what an instance's methods take
   (`core-model.md` §6.4), in the encoding of its package's section
   (`vos_abi::describe`), at most 64 KiB. The node keeps it from an install
-  it took itself, by the ELF's hash, and answers it only while that ELF is
-  the one installed. It answers none for a package that does not describe
-  itself and, alike, on a replica that did not take the install: ask the
-  others, or install the package again. It is a hint for showing a form,
+  it took itself, or from the file it imported the agent from, by the ELF's
+  hash, and answers it only while that ELF is the one installed. It answers
+  none for a package that does not describe itself and, alike, on a replica
+  that did not take the install: ask the others, or install the package
+  again. It is a hint for showing a form,
   written by whoever built the package and bound to nothing the node
   enforces: method ids, kinds and roles come from `Schema`, and a named
   type its definitions lack is opaque.

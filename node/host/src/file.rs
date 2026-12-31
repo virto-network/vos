@@ -9,11 +9,14 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest};
 use vos_agent_abi::abi::cap;
+use vos_agent_abi::describe;
+use vos_agent_abi::ids::InstanceId;
+use vos_agent_abi::records::Installed;
 use vos_agent_abi::{Decode, Encode, scale};
 use vos_wire::peer::CreationRecord;
 
 use crate::blobs::blob_ref;
-use crate::node::{UnitError, Unmoved};
+use crate::node::{UnitError, Unmoved, describes, installs};
 use crate::store::Row;
 
 /// What every agent's file begins with.
@@ -34,6 +37,8 @@ const KEY: usize = vos_tree::MAX_KEY;
 const VALUE: usize = cap::WORK_RESULT;
 /// The most bytes of a program: the largest an install takes.
 const PROGRAM: usize = cap::VOS.program;
+/// The most bytes of a description: the most a package's holds.
+const DESCRIPTION: usize = describe::MAX_LEN;
 /// The most programs: no agent is near it, whose installs nothing counts.
 pub(crate) const PROGRAMS: usize = 1 << 16;
 /// The highest applied index and term: past any an agent reaches, and far
@@ -52,6 +57,27 @@ enum Part {
     Program = 1,
     /// A row of the state: its key's length and its value's, then both.
     Row = 2,
+    /// What the methods of the chip installed by the row before it take and
+    /// answer: its instance, its ELF's hash, the description's length, then
+    /// the description.
+    Description = 3,
+}
+
+/// What the package of ELF hash `elf`, installed as `instance`, says its
+/// methods take and answer, in its encoding.
+pub(crate) struct Described {
+    pub(crate) instance: InstanceId,
+    pub(crate) elf: [u8; 32],
+    pub(crate) encoded: Vec<u8>,
+}
+
+impl Described {
+    /// Whether it is of the chip `installed` as `instance`.
+    fn is_of(&self, (instance, installed): &(InstanceId, Installed)) -> bool {
+        self.instance == *instance
+            && self.elf == installed.derivation.elf
+            && describes(&self.encoded, installed)
+    }
 }
 
 /// The agent, and the position its state is of.
@@ -144,6 +170,16 @@ impl<W: Write> Writer<W> {
         self.put(value)
     }
 
+    /// A chip's description goes right after the row that installs it.
+    pub(crate) fn description(&mut self, described: &Described) -> io::Result<()> {
+        let encoded = &described.encoded;
+        self.put(&[Part::Description as u8])?;
+        self.put(&described.instance.0.to_le_bytes())?;
+        self.put(&described.elf)?;
+        self.put(&length("a description", encoded, DESCRIPTION)?)?;
+        self.put(encoded)
+    }
+
     pub(crate) fn end(mut self) -> io::Result<()> {
         self.put(&[Part::End as u8])?;
         let checksum = self.hash.finalize();
@@ -153,7 +189,8 @@ impl<W: Write> Writer<W> {
 }
 
 /// A file read whole once, and found to be an agent's: its checksum, its
-/// every length, and the order of its parts.
+/// every length, the order of its parts, and each description of the chip
+/// installed by the row before it.
 pub(crate) struct Checked {
     file: File,
     pub(crate) header: Header,
@@ -165,6 +202,7 @@ pub(crate) struct Checked {
 pub(crate) enum Item {
     Program(Vec<u8>),
     Row(Row),
+    Description(Described),
 }
 
 /// Copy `from`, of at most `most` bytes, to `to`: of one that begins as no
@@ -203,6 +241,8 @@ impl Checked {
         let header = parts.header()?;
         let mut programs = BTreeSet::new();
         let mut last: Option<Vec<u8>> = None;
+        // What the part just read, a row, installs.
+        let mut installed = None;
         while let Some(item) = parts.next()? {
             match item {
                 Item::Program(program) => {
@@ -219,7 +259,14 @@ impl Checked {
                         return Err(Unmoved::Damaged.into());
                     }
                     row(&header, &item);
+                    installed = installs(&item);
                     last = Some(item.0);
+                }
+                Item::Description(described) => {
+                    let of = installed.take();
+                    if !of.is_some_and(|installed| described.is_of(&installed)) {
+                        return Err(Unmoved::Damaged.into());
+                    }
                 }
             }
         }
@@ -318,6 +365,15 @@ impl<'a> Parts<'a> {
         } else if part == Part::Row as u8 {
             let (key, value) = (self.length(KEY)?, self.length(VALUE)?);
             Ok(Some(Item::Row((self.take(key)?, self.take(value)?))))
+        } else if part == Part::Description as u8 {
+            let instance = self.take(4)?.try_into().expect("four bytes");
+            let elf = self.take(32)?.try_into().expect("32 bytes");
+            let length = self.length(DESCRIPTION)?;
+            Ok(Some(Item::Description(Described {
+                instance: InstanceId(u32::from_le_bytes(instance)),
+                elf,
+                encoded: self.take(length)?,
+            })))
         } else if part == Part::End as u8 {
             Ok(None)
         } else {
@@ -357,6 +413,7 @@ mod tests {
             match part {
                 Item::Program(program) => file.program(program).unwrap(),
                 Item::Row(row) => file.row(row).unwrap(),
+                Item::Description(described) => file.description(described).unwrap(),
             }
         }
         file.end().unwrap();
@@ -387,6 +444,15 @@ mod tests {
 
     fn row(key: &[u8]) -> Item {
         Item::Row((key.to_vec(), b"value".to_vec()))
+    }
+
+    /// A description of `length` bytes, of no chip.
+    fn described(length: usize) -> Described {
+        Described {
+            instance: InstanceId(1),
+            elf: [5; 32],
+            encoded: vec![0; length],
+        }
     }
 
     #[test]
@@ -457,6 +523,9 @@ mod tests {
         }
         let program = vec![0; PROGRAM + 1];
         assert!(length("a program", &program, PROGRAM).is_err());
+        let mut writer = Writer::new(Vec::new(), &header()).unwrap();
+        assert!(writer.description(&described(DESCRIPTION)).is_ok());
+        assert!(writer.description(&described(DESCRIPTION + 1)).is_err());
         for (applied, term) in [(0, 1), (POSITION + 1, 1), (u64::MAX, 1), (1, u64::MAX)] {
             let past = Header {
                 applied,
@@ -510,6 +579,8 @@ mod tests {
             [row(b"\x00a"), row(b"\x00a")],
             [row(b"\x00a"), Item::Program(vec![1])],
             [Item::Program(vec![1]), Item::Program(vec![1])],
+            [row(b"\x00a"), Item::Description(described(3))],
+            [Item::Description(described(3)), row(b"\x00a")],
         ] {
             assert_eq!(refused(&file(&parts)), Unmoved::Damaged);
         }

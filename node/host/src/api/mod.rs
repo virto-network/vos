@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use vos_agent_abi::describe::Description;
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
 use vos_agent_abi::schema::Schema;
 use vos_agent_abi::{Decode, Encode};
@@ -20,7 +19,7 @@ use vos_wire::ingress::{
     workflow_read_horizon,
 };
 
-use crate::node::Inner;
+use crate::node::{Inner, describes};
 use crate::queries::Asked;
 use crate::signature::verify;
 
@@ -408,10 +407,7 @@ impl Api {
             tracing::warn!("a chip's description was not read: {error:?}");
             None
         })?;
-        let agrees = matches!(
-            Description::read(&kept),
-            Ok(Some(description)) if description.is_of(&installed.schema)
-        );
+        let agrees = describes(&kept, &installed);
         if !agrees {
             tracing::warn!("a chip's description is not of its schema's methods: not answered");
         }

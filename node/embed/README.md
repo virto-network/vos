@@ -202,9 +202,9 @@ is set back, they wait until it catches up.
 ## An agent is a unit
 
 `agent.delete()` removes an agent for good, with its chips and their state.
-`agent.export(&mut file)` writes one to a file, whole, and
-`device.import(&mut file)` makes it an agent again, on this device or
-another:
+`agent.export(&mut file)` writes one to a file, whole, with what
+`chip.describe()` gives of each chip, and `device.import(&mut file)` makes it
+an agent again, on this device or another:
 
 ```rust
 use std::fs::File;

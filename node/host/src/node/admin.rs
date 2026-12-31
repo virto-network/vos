@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::describe::Description;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
 use vos_agent_abi::records::{Installed, unstored};
 use vos_agent_abi::result::Outcome;
@@ -19,7 +20,7 @@ use crate::blobs::Keep;
 use crate::device;
 use crate::group::Local;
 use crate::storage::Change;
-use crate::store::BlobRef;
+use crate::store::{BlobRef, Row};
 use crate::{lock, timeout};
 
 /// How long the node a replacement adds has to say it could run the
@@ -31,6 +32,25 @@ const REPLACED: Duration = Duration::from_secs(30);
 /// final configuration to be announced: by this node as it steps down, or
 /// by the node that took over.
 const REPLACED_ELSEWHERE: Duration = Duration::from_secs(2);
+
+/// What the installed row `(key, value)` installs, and as which instance;
+/// none of any other row.
+pub(crate) fn installs((key, value): &Row) -> Option<(InstanceId, Installed)> {
+    let instance = key.strip_prefix(&keys::installed_prefix()[..])?;
+    let instance = InstanceId(u32::from_be_bytes(instance.try_into().ok()?));
+    let (installed, _) = Installed::decode(unstored(value)?).ok()?;
+    Some((instance, installed))
+}
+
+/// Whether `encoded` is a description of `installed`: whether its methods
+/// are the installed schema's. The node answers no other, writes none to an
+/// agent's file and takes none from one.
+pub(crate) fn describes(encoded: &[u8], installed: &Installed) -> bool {
+    matches!(
+        Description::read(encoded),
+        Ok(Some(description)) if description.is_of(&installed.schema)
+    )
+}
 
 impl Inner {
     /// Replace the agent's replica `remove` by node `add`, at the agent's
