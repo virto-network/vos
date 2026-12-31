@@ -365,6 +365,18 @@ struct Request {
     awaiting: Await,
     /// None while its extension holds it.
     answer: Option<Answer>,
+    /// The times the agent program failed on its answer alone.
+    failed: u32,
+}
+
+impl Request {
+    fn new(awaiting: Await, answer: Option<Answer>) -> Self {
+        Self {
+            awaiting,
+            answer,
+            failed: 0,
+        }
+    }
 }
 
 impl Requests {
@@ -385,14 +397,13 @@ impl Requests {
     /// Request `sequence`, which `awaiting` awaits, goes to its extension.
     pub(crate) fn ask(&mut self, sequence: u64, awaiting: Await) {
         self.asked += 1;
-        let answer = None;
-        self.held.insert(sequence, Request { awaiting, answer });
+        self.held.insert(sequence, Request::new(awaiting, None));
     }
 
     /// Request `sequence` is answered by the host itself.
     pub(crate) fn refuse(&mut self, sequence: u64, awaiting: Await, code: Failure) {
         let answer = Some(Answer::failed(code));
-        self.held.insert(sequence, Request { awaiting, answer });
+        self.held.insert(sequence, Request::new(awaiting, answer));
     }
 
     fn asks(&self, sequence: u64) -> bool {
@@ -440,14 +451,23 @@ impl Requests {
         self.held.retain(|_, request| request.awaiting != awaiting);
     }
 
-    /// Answer the request `awaiting` awaits with a failure instead, its
-    /// answer one the agent does not take.
-    pub(crate) fn spoil(&mut self, awaiting: Await) {
-        for request in self.held.values_mut() {
-            if request.awaiting == awaiting {
-                request.answer = Some(Answer::failed(Failure::Trapped));
-            }
+    /// The agent program failed on the answer `awaiting` awaits, alone: how
+    /// many times by now. The first time the same answer goes again, so a
+    /// passing failure loses none; the second, a failure in its place; then
+    /// none, and the workflow's deadline ends its wait.
+    pub(crate) fn failed(&mut self, awaiting: Await) -> u32 {
+        let mut held = self.held.values_mut();
+        let Some(request) = held.find(|request| request.awaiting == awaiting) else {
+            return 0;
+        };
+        request.failed += 1;
+        let failed = request.failed;
+        match failed {
+            1 => {}
+            2 => request.answer = Some(Answer::failed(Failure::Trapped)),
+            _ => self.forget(awaiting),
         }
+        failed
     }
 
     /// The last request of those through `through` with every one before it

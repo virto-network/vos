@@ -32,17 +32,19 @@ impl Leader {
         pending: &[Pending],
     ) -> Result<Option<Vec<Pending>>, Fault> {
         let mut duties = self.resumes(snapshot)?;
-        let bytes = pending.iter().map(Pending::bytes).sum();
-        duties.extend(self.replies(snapshot, self.replies_most(pending.len()), bytes)?);
+        let replied = duties.len();
         duties.extend(self.reports(snapshot)?);
         duties.extend(self.proofs(snapshot)?);
-        Ok(match self.closes(snapshot)? {
-            Closes::Due(closes) => {
-                duties.extend(closes);
-                Some(duties)
-            }
-            Closes::Stopped => None,
-        })
+        let Closes::Due(closes) = self.closes(snapshot)? else {
+            return Ok(None);
+        };
+        duties.extend(closes);
+        // Last, as they take the room the others leave.
+        let most = self.replies_most(pending.len() + duties.len());
+        let bytes = pending.iter().map(Pending::bytes).sum();
+        let replies = self.replies(snapshot, most, bytes)?;
+        duties.splice(replied..replied, replies);
+        Ok(Some(duties))
     }
 
     /// Prepare one batch on the state the batches in flight leave, and

@@ -249,9 +249,9 @@ impl Leader {
         Ok(replies)
     }
 
-    /// The most replies the next batch takes beside `pending` inputs: none
-    /// past its most while failing batches are shortened, so an input that
-    /// fails them is found alone.
+    /// The most replies the next batch takes beside `pending`, its inputs and
+    /// other duties: none past its most while failing batches are shortened,
+    /// so what fails them is found alone.
     pub(super) fn replies_most(&self, pending: usize) -> usize {
         match self.max_inputs < self.inner.settings.max_inputs {
             true => self.max_inputs.saturating_sub(pending).min(REPLIES),
@@ -278,24 +278,17 @@ impl Leader {
         }
     }
 
-    /// The agent program failed on a reply of the host's alone: the request
-    /// fails instead, and when that fails too its workflow's deadline ends
-    /// it.
+    /// The agent program failed on a reply of the host's alone: it goes again
+    /// ([`Requests::failed`]).
     pub(super) fn reply_failed(&mut self, message: &Message, failed: &str) {
         let Body::Reply { awaiting, .. } = &message.body else {
             return;
         };
-        let again = self.spoiled != Some(*awaiting);
-        self.spoiled = again.then_some(*awaiting);
-        let mut requests = lock(&self.agent.requests);
-        match again {
-            true => requests.spoil(*awaiting),
-            false => requests.forget(*awaiting),
-        }
+        let times = lock(&self.agent.requests).failed(*awaiting);
         tracing::error!(
             agent = self.id.0,
             workflow = awaiting.workflow.0,
-            again,
+            times,
             "the agent program fails on an extension's reply alone ({failed})"
         );
     }

@@ -1261,6 +1261,15 @@ mod tests {
         (config, asked)
     }
 
+    /// Wait until `done`, or fail.
+    fn until(what: &str, done: impl Fn() -> bool) {
+        let asked = Instant::now();
+        while !done() {
+            assert!(asked.elapsed() < LONG, "timed out: {what}");
+            std::thread::yield_now();
+        }
+    }
+
     /// A chip that may ask the oracle.
     fn asking() -> (World, Asked) {
         let dir = tempfile::tempdir().unwrap();
@@ -1334,9 +1343,20 @@ mod tests {
         assert!(asked.try_recv().is_err(), "asked again");
     }
 
-    /// A reply the kernel fails on fails its request, and one it fails on
-    /// even so leaves its workflow to its deadline: no reply holds the agent
-    /// up.
+    /// A reply the kernel fails on once goes again as it was.
+    #[test]
+    fn a_reply_the_kernel_fails_on_once_goes_again() {
+        let (world, asked) = asking();
+        let (workflow, responder) = consult(&world, &asked, HOUR);
+        world.gate.refusing.store(true, Ordering::SeqCst);
+        responder.reply(&"because".to_string());
+        assert_eq!(consulted(&workflow), Ok("because".into()));
+        assert!(!world.gate.refusing.load(Ordering::SeqCst), "none failed");
+    }
+
+    /// A reply the kernel fails on again fails its request, and one it fails
+    /// on even so leaves its workflow to its deadline: no reply holds the
+    /// agent up.
     #[test]
     fn a_reply_the_kernel_fails_on_ends_its_request() {
         let (world, asked) = asking();
@@ -1349,14 +1369,14 @@ mod tests {
         let (workflow, responder) = consult(&world, &asked, HOUR);
         world.gate.failed.store(0, Ordering::SeqCst);
         responder.reply(&"because".to_string());
-        // Its answer, then the failure in its place.
-        while world.gate.failed.load(Ordering::SeqCst) < 2 {
-            std::thread::yield_now();
-        }
+        // Its answer twice, then the failure in its place.
+        until("the reply given up", || {
+            world.gate.failed.load(Ordering::SeqCst) == 3
+        });
         // Given up: calls go on meanwhile.
         assert_eq!(world.chip.call::<_, u64>("note", &()).wait(), Ok(1));
         assert_eq!(overdue(&world, &workflow), Err(asker::Unanswered::TimedOut));
-        assert_eq!(world.gate.failed.load(Ordering::SeqCst), 2);
+        assert_eq!(world.gate.failed.load(Ordering::SeqCst), 3);
         world.gate.no_answers.store(false, Ordering::SeqCst);
         world.gate.no_replies.store(false, Ordering::SeqCst);
         let (workflow, responder) = consult(&world, &asked, HOUR);
@@ -1372,9 +1392,9 @@ mod tests {
         let (workflow, responder) = consult(&world, &asked, HOUR);
         world.gate.silent.store(true, Ordering::SeqCst);
         responder.reply(&"because".to_string());
-        while world.gate.silent.load(Ordering::SeqCst) {
-            std::thread::yield_now();
-        }
+        until("the reply applied", || {
+            !world.gate.silent.load(Ordering::SeqCst)
+        });
         let World {
             gate,
             device,
