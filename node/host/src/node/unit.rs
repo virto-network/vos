@@ -228,6 +228,8 @@ impl Inner {
         lock(&self.leaders).remove(&agent);
         lock(&self.dry_runs).remove(&agent);
         self.unrecorded.forget(agent);
+        #[cfg(feature = "proofs")]
+        lock(&self.deleted).insert(agent);
         Ok(())
     }
 

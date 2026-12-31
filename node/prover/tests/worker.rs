@@ -5,7 +5,8 @@
 //! its anchor is given up and a long one ages no later statement, a
 //! stopping node ends its proof between two segments, a kernel whose
 //! program panics the prover is refused, jobs age out and go
-//! with their agent, an unfinished job's kernel is held and one never
+//! with their agent, an agent deleted and returned is read from its
+//! first window, an unfinished job's kernel is held and one never
 //! fetched refused, a record whose re-run is not its statement is refused,
 //! and a refusal that may not hold later is submitted again, a venue's
 //! failures to judge it counted across restarts.
@@ -113,6 +114,36 @@ fn a_duplicate_submission_is_accepted_once() {
     assert_eq!(venue.accepted(), 1, "accepted once");
     assert_eq!(prover.made.load(Ordering::SeqCst), 1);
     assert_eq!(proofs_held(&node), 0, "its pin gone once accepted");
+}
+
+/// An agent deleted, and returned between two steps from a file of earlier
+/// windows, has its records read from the first; the proof of a job deleted
+/// with it is held no longer.
+#[test]
+fn a_returned_agent_is_read_from_its_first_window() {
+    let agent = Arc::new(Mutex::new(Agent::default()));
+    agent.lock().unwrap().attests(vec![attest(9, 1)]);
+    let node = Node::new(&agent, true);
+    let (jobs, prover, venue) = (
+        MemoryJobs::default(),
+        Arc::new(Proofs::default()),
+        Venue::at(after(9)),
+    );
+    let mut worker = worker(&node, &jobs, &prover, &venue);
+    worker.step().unwrap();
+    assert_eq!(proofs_held(&node), 1);
+    let (old, _) = jobs.all().unwrap().pop().unwrap();
+
+    jobs.remove(AGENT, &old).unwrap();
+    *agent.lock().unwrap() = Agent::default();
+    agent.lock().unwrap().attests(vec![attest(3, 2)]);
+    node.deleted.store(true, Ordering::SeqCst);
+    // No new proof is made, to be held in its place.
+    prover.panics.store(true, Ordering::SeqCst);
+    assert_eq!(worker.step().unwrap().read, 1, "its record is read");
+    assert_eq!(proofs_held(&node), 0, "the old proof is held no longer");
+    let (new, _) = jobs.all().unwrap().pop().unwrap();
+    assert_ne!(new, old);
 }
 
 /// A prover that panics on a statement is caught: the job is queued again,

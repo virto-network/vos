@@ -597,12 +597,8 @@ the space's representative are refused.
   node's. Its state's rows, which nothing reads from then on, go after it,
   4,096 a write, and a start finishes what a crash cut short. A program goes
   with the last agent that pins it.
-  - A proof under way then still ends and writes its job back. The job waits,
-    as only a led agent's is submitted, and goes once its anchor ages; if the
-    agent is imported again before that, its proof is recorded there and
-    submitted. A proof made before stays stored until the next start.
-  - Other nodes are not told: they keep its record and its placement here,
-    and the clients they send get `NoAgent`.
+  Other nodes are not told: they keep its record and its placement here, and
+  the clients they send get `NoAgent`.
 - **A number names one agent, for good.** Creation gives the lowest number
   with neither a record nor a `Gone` row, and an import takes one only for
   the same creation record, at a later term.

@@ -41,6 +41,8 @@ pub trait Host: Sync {
     /// The agents this node replicates: every replica reads their records
     /// into jobs, so a new leader holds them already.
     fn agents(&self) -> Vec<AgentId>;
+    /// The agents deleted here since this was last asked, back or not.
+    fn deleted(&self) -> Vec<AgentId>;
     /// The records of `agent`'s attests at the cuts of window `from` and
     /// later (`vos_agent_abi::keys::attested`), as this replica applied them, in
     /// window order.
@@ -66,7 +68,8 @@ pub trait Host: Sync {
     fn proof(&self, agent: AgentId, hash: &[u8; 32]) -> Option<Vec<u8>>;
     /// Have `agent`'s leader record statement `id` of window `window`'s cut
     /// proved by `proof`, of the record `attested`
-    /// (`vos_wire::batch::Input::Proof`).
+    /// (`vos_wire::batch::Input::Proof`): nothing, if `agent` was deleted
+    /// since it made that record.
     fn record(
         &self,
         agent: AgentId,
@@ -89,7 +92,8 @@ pub type Record = (u64, [u8; 32], Attest);
 /// The worker's table, durable: each statement's job by id.
 pub trait Jobs {
     fn get(&self, agent: AgentId, id: &StatementId) -> Result<Option<Job>, String>;
-    /// Write `job`, durably before it returns.
+    /// Write `job`, durably before it returns: nothing, if its agent was
+    /// deleted since it made the job's record.
     fn put(&self, id: &StatementId, job: &Job) -> Result<(), String>;
     /// Remove a job.
     fn remove(&self, agent: AgentId, id: &StatementId) -> Result<(), String>;
@@ -245,6 +249,9 @@ pub struct Worker<H, J> {
     /// The kernels asked of the replicas, not here when a record named
     /// them: alerted once each.
     fetching: HashSet<ProgramHash>,
+    /// Whether an agent was deleted since the blobs held were last checked
+    /// against the jobs.
+    deleted: bool,
     /// The kernels held for the unfinished jobs.
     kernels: BTreeSet<ProgramHash>,
     /// Each agent's earliest window a record not yet read into a job may
@@ -341,14 +348,9 @@ impl<H: Host, J: Jobs> Worker<H, J> {
         options: Options,
     ) -> Result<Self, String> {
         let stopping = jobs.stopping()?;
-        let mut wanted = HashSet::new();
-        for (id, job) in jobs.all()? {
-            if let Some(proof) = job.state.proof() {
-                wanted.insert(proof);
-            }
-            if let Some(attest) = job.attest.as_ref().filter(|_| !job.state.finished()) {
-                wanted.insert(attest.program.0);
-            }
+        let all = jobs.all()?;
+        release_unwanted(&host, &all);
+        for (id, job) in all {
             match job.state {
                 State::Proving => {
                     let attempts = job.attempts.saturating_sub(u32::from(stopping));
@@ -367,11 +369,6 @@ impl<H: Host, J: Jobs> Worker<H, J> {
                 _ => {}
             }
         }
-        for held in host.held() {
-            if !wanted.contains(&held) {
-                host.hold(&held, false);
-            }
-        }
         jobs.set_stopping(false)?;
         Ok(Self {
             host,
@@ -381,6 +378,7 @@ impl<H: Host, J: Jobs> Worker<H, J> {
             options,
             programs: HashMap::new(),
             fetching: HashSet::new(),
+            deleted: false,
             kernels: BTreeSet::new(),
             from: HashMap::new(),
             fetches: HashMap::new(),
@@ -398,18 +396,25 @@ impl<H: Host, J: Jobs> Worker<H, J> {
         &self.jobs
     }
 
-    /// One step: every replicated agent's new records read into jobs, the
-    /// unfinished jobs' kernels held, the led agents' proved statements
-    /// whose roots are anchored submitted, then one statement proved, the
-    /// one whose anchor ages first of those whose kernel is here; none once
-    /// the node is stopping.
+    /// One step: nothing kept of the agents deleted, every replicated
+    /// agent's new records read into jobs, the unfinished jobs' kernels
+    /// held, the led agents' proved statements whose roots are anchored
+    /// submitted, then one statement proved, the one whose anchor ages first
+    /// of those whose kernel is here; none once the node is stopping.
     pub fn step(&mut self) -> Result<Stepped, String> {
         let mut stepped = Stepped::default();
+        for agent in self.host.deleted() {
+            self.from.remove(&agent);
+            self.deleted = true;
+        }
         for agent in self.host.agents() {
             stepped.read += self.scan(agent)?;
         }
         let jobs = self.follow(self.jobs.all()?)?;
         self.hold_kernels(&jobs);
+        if std::mem::take(&mut self.deleted) {
+            release_unwanted(&self.host, &jobs);
+        }
         stepped.submitted = self.submit(&jobs)?;
         let mut tried = HashSet::new();
         while !self.host.stopping()
@@ -817,6 +822,22 @@ impl<H: Host, J: Jobs> Worker<H, J> {
     ) -> Result<(), String> {
         self.host.hold(&proof, false);
         self.jobs.put(id, &job.to(state))
+    }
+}
+
+/// Hold no longer the blobs none of `jobs` wants: those of a crash between a
+/// job's end and the next step, and of a deleted agent's jobs.
+fn release_unwanted(host: &impl Host, jobs: &[(StatementId, Job)]) {
+    let mut wanted = HashSet::new();
+    for (_, job) in jobs {
+        wanted.extend(job.state.proof());
+        let kernel = job.attest.as_ref().filter(|_| !job.state.finished());
+        wanted.extend(kernel.map(|attest| attest.program.0));
+    }
+    for held in host.held() {
+        if !wanted.contains(&held) {
+            host.hold(&held, false);
+        }
     }
 }
 

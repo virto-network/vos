@@ -7,7 +7,8 @@
 //! new leader's worker read its record; a record applied
 //! during a proof, its log compacted past it, is proved; and a replica that
 //! installs a snapshot past a queued statement's record holds its job, and
-//! proves it once it leads.
+//! proves it once it leads. An agent deleted during a proof has nothing of it
+//! written back, returned from its file or not.
 //!
 //! The proofs are a model prover's (the masked prover proves in minutes,
 //! `just test-proof`'s), so the venue judges anchors as the model venue
@@ -18,9 +19,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use vos_agent_abi::ids::{AgentId, Session};
-use vos_agent_abi::result::{Attest, Outcome};
-use vos_agent_abi::{Decode, keys};
+use vos_agent_abi::ids::{AgentId, ProgramHash, Session};
+use vos_agent_abi::result::{Attest, Outcome, Write};
+use vos_agent_abi::vos_anchor::{RootKind, RootRead, SpaceId};
+use vos_agent_abi::{Decode, Encode, keys};
+use vos_node::store::PersistMode;
 use vos_node::{Config, Node};
 use vos_node_prover::{FORMAT, Job, Options, Progress, Prover, State, StatementError};
 use vos_node_testkit::waits::stays;
@@ -407,6 +410,94 @@ fn a_record_read_after_its_proof_is_recorded_is_proved_again() {
     });
     assert_eq!(proofs.made.load(Ordering::SeqCst), 2, "proved again, once");
     assert_eq!(judging.accepted.lock().unwrap().len(), 1, "accepted once");
+}
+
+/// A record of a read at window 0's cut whose output is `output`, put in
+/// the state `node` stores of `agent`: its statement. A read served has the
+/// space's representative send to the agent, which then has no file.
+fn put_record(node: &Node, agent: AgentId, output: u8) -> StatementId {
+    let attest = Attest {
+        program: ProgramHash(node.probes().pinned()[0]),
+        window: Some(0),
+        witness_input: vec![output],
+        output: vec![output],
+        public_args: Vec::new(),
+        roots: vec![RootRead {
+            kind: RootKind::Space,
+            space: SpaceId([9; 32]),
+            window: 0,
+            root: [9; 32],
+        }],
+    };
+    let store = node.probes().store();
+    let write = Write {
+        key: keys::attested(0, &attest.digest()),
+        value: Some(attest.encode()),
+    };
+    let mut batch = store.batch();
+    batch.rows(agent, store.snapshot().epoch(agent).unwrap(), [&write]);
+    batch.commit(PersistMode::SyncAll).unwrap();
+    statement(&attest).id()
+}
+
+/// An agent of node 1 alone is deleted while its statement is proved: the
+/// proof, ending before the agent is back from a file of before the record
+/// or after, leaves no job and is not recorded. A record it then makes is
+/// proved.
+fn deleted_during_a_proof(back_before_it_ends: bool) {
+    let anchoring = Anchoring::new();
+    let judging = Arc::new(Judging::new(Arc::clone(&anchoring.venue), true));
+    let proofs = Arc::new(Proofs::default());
+    proofs.hold.store(true, Ordering::SeqCst);
+    let cluster = cluster(&judging, &proofs);
+    let _released = Released(Arc::clone(&proofs));
+    let agent = cluster.counter_agent(&[1]);
+    let node = cluster.node(1);
+    let mut file = Vec::new();
+    let export = smol::block_on(node.export_agent(agent)).unwrap();
+    export.write(&mut file).unwrap();
+    let old = put_record(node, agent, 1);
+    let jobs = || node.probes().store().prover_jobs().unwrap();
+    wait_until("the statement is being proved", || {
+        jobs().iter().any(|(_, id, job)| {
+            let job = Job::decode_exact(job);
+            *id == old.0 && job.is_some_and(|job| job.state == State::Proving)
+        })
+    });
+
+    node.delete_agent(agent).unwrap();
+    let recorded = |id: &StatementId| {
+        let state = node.probes().store().snapshot();
+        state.get(agent, &keys::proven(0, &id.0)).unwrap().is_some()
+    };
+    let nothing = || !recorded(&old) && jobs().iter().all(|(_, id, _)| *id != old.0);
+    assert!(nothing());
+    let import = || assert_eq!(node.import_agent(&mut &file[..], None).unwrap(), agent);
+    if back_before_it_ends {
+        import();
+    }
+    proofs.hold.store(false, Ordering::SeqCst);
+    wait_until("the proof ends", || proofs.made.load(Ordering::SeqCst) == 1);
+    stays("nothing of it is written", Duration::from_secs(1), nothing);
+    if !back_before_it_ends {
+        import();
+    }
+
+    // The worker proves one at a time: the old proof is done with by then.
+    let new = put_record(node, agent, 2);
+    wait_until("the new statement is recorded proved", || recorded(&new));
+    assert!(nothing());
+    assert_eq!(proofs.made.load(Ordering::SeqCst), 2, "each proved once");
+}
+
+#[test]
+fn a_proof_of_a_deleted_agent_is_not_written_back() {
+    deleted_during_a_proof(false);
+}
+
+#[test]
+fn a_proof_of_a_deleted_agent_is_not_recorded_by_the_one_imported() {
+    deleted_during_a_proof(true);
 }
 
 /// A record applied while the leader proves another is proved, however far

@@ -159,8 +159,9 @@ pub(crate) struct Inner {
     recording: recording::Recording,
     /// Held while a placement is checked, stored and learned, and while an
     /// agent leaves the directory or comes into it: none is learned of an
-    /// agent deleted meanwhile.
-    placing: smol::lock::Mutex<()>,
+    /// agent deleted meanwhile. The prover worker holds it as it writes what
+    /// it has of an agent.
+    pub(crate) placing: smol::lock::Mutex<()>,
     /// Held by the deletion or the import under way.
     units: smol::lock::Mutex<()>,
     /// Where files that outlive no process are made, each unlinked at once.
@@ -200,6 +201,9 @@ pub(crate) struct Inner {
     pub(crate) anchor_handed: Mutex<Option<u64>>,
     /// The statements proved here that their agents have still to record.
     pub(crate) unrecorded: crate::prover::Unrecorded,
+    /// The agents deleted since the prover worker last asked.
+    #[cfg(feature = "proofs")]
+    pub(crate) deleted: Mutex<HashSet<AgentId>>,
     /// The prover worker's latest backlog.
     #[cfg(feature = "proofs")]
     pub(crate) backlog: Mutex<Option<vos_node_prover::Backlog>>,

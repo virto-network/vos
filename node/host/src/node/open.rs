@@ -186,6 +186,8 @@ impl Node {
             campaigns: crate::group::Campaigns::new(settings.campaigns),
             unrecorded: crate::prover::Unrecorded::default(),
             #[cfg(feature = "proofs")]
+            deleted: Mutex::default(),
+            #[cfg(feature = "proofs")]
             backlog: Mutex::new(None),
         });
         let waking = Arc::downgrade(&inner);
