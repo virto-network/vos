@@ -3,6 +3,7 @@
 //! holding the node makes, and what a client meets once its node stopped.
 
 use super::*;
+use vos_agent_abi::abi::Failure;
 
 /// A node that serves nothing, and an agent an in-process operator made on
 /// it, the counter installed.
@@ -33,6 +34,8 @@ fn an_operator_and_a_client_reach_a_node_that_serves_no_socket() {
     let dir = tempfile::tempdir().unwrap();
     let (node, target, agent) = unserved(dir.path(), Arc::new(vos_node::NoHooks));
     assert_eq!(node.agents(), [agent]);
+    assert_eq!(node.runs(agent), Some(true));
+    assert_eq!(node.runs(AgentId(9)), None);
     assert_eq!(
         smol::block_on(node.instances(agent)).unwrap(),
         [InstanceId(1)]
@@ -78,6 +81,94 @@ fn a_request_in_process_is_checked_as_one_off_the_socket() {
     let large = vec![0; Kind::Call.limit() as usize + 1];
     let (status, _) = client::send(&target, Kind::Call, &large).unwrap();
     assert_eq!(status, 413);
+}
+
+/// What settles a call whose fate is unknown: a call of a method no chip
+/// has, at its sequence. It takes the sequence, so the call that comes
+/// after never runs; and one that ran first answers it.
+#[test]
+fn a_call_that_does_nothing_takes_a_sequence_for_good() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_node, target, agent) = unserved(dir.path(), Arc::new(vos_node::NoHooks));
+    let client = Client::new(&target, SigningKey::from_bytes(&[1; 32]));
+    let increment = method(&target, agent, "increment");
+    let nothing = |sequence| {
+        client
+            .call_at(agent, sequence, InstanceId(0), MethodId(0), &[])
+            .unwrap()
+    };
+    let call = |sequence, by: u64| {
+        client
+            .call_at(agent, sequence, COUNTER, increment, &by.encode())
+            .unwrap()
+    };
+    let nowhere = |answer: Response| {
+        let failed = Outcome::failed(Failure::Unknown);
+        assert!(
+            matches!(&answer, Response::Ran { outcome, .. } if *outcome == failed),
+            "{answer:?}"
+        );
+    };
+    nowhere(nothing(1));
+    // Answered as what took its sequence was.
+    nowhere(call(1, 5));
+    assert_eq!(done(call(2, 7)), 7, "it never ran");
+    assert_eq!(done(nothing(2)), 7, "the call that ran answers");
+    assert_eq!(done(call(3, 1)), 8);
+}
+
+/// A key's session as its agent holds it: its last, and the sequence after
+/// the last consumed, for its client to go on in.
+#[test]
+fn a_client_goes_on_in_the_session_its_agent_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let (node, target, agent) = unserved(dir.path(), Arc::new(vos_node::NoHooks));
+    let key = SigningKey::from_bytes(&[1; 32]);
+    let session = || smol::block_on(node.session(agent, key.verifying_key().to_bytes())).unwrap();
+    assert_eq!(session(), None);
+    let increment = method(&target, agent, "increment");
+    let mut client = Client::new(&target, key.clone());
+    let call = |client: &mut Client, by: u64| {
+        done(client.call(agent, COUNTER, increment, &by.encode()).unwrap())
+    };
+    assert_eq!(call(&mut client, 5), 5);
+    client.renew(agent);
+    assert_eq!(call(&mut client, 1), 6);
+    assert_eq!(call(&mut client, 1), 7);
+    // Another key's is not among them.
+    let mut other = Client::new(&target, SigningKey::from_bytes(&[3; 32]));
+    assert_eq!(call(&mut other, 1), 8);
+    let held = session().expect("the key's session");
+    assert_eq!(held, client.sessions()[&agent]);
+    let mut resumed = Client::resume(
+        &target,
+        key.clone(),
+        HashMap::from([(agent, held)]),
+        HashMap::new(),
+    );
+    assert_eq!(call(&mut resumed, 1), 9);
+    assert_eq!(resumed.sessions()[&agent].next, held.next + 1);
+}
+
+/// A client given a bound of its own ends an unanswered call in one wait.
+#[test]
+fn a_call_ends_within_its_clients_bound() {
+    let dir = tempfile::tempdir().unwrap();
+    let gate = Arc::new(Gate::default());
+    let (_node, target, agent) = unserved(dir.path(), Arc::clone(&gate) as Arc<dyn Hooks>);
+    let increment = method(&target, agent, "increment");
+    let bound = Duration::from_secs(1);
+    let mut client = Client::new(&target, SigningKey::from_bytes(&[1; 32])).within(bound);
+    client.identity(agent).unwrap();
+    let held = gate.close();
+    let started = Instant::now();
+    let answer = client.call(agent, COUNTER, increment, &5u64.encode());
+    assert!(matches!(answer, Err(ClientError::Http(_))), "{answer:?}");
+    let took = started.elapsed();
+    assert!(took >= bound && took < 3 * bound, "{took:?}");
+    drop(held);
+    let answer = client.call(agent, COUNTER, increment, &5u64.encode());
+    assert_eq!(done(answer.unwrap()), 5, "the same call, run once");
 }
 
 /// A client kept past its node's stop fails, a call under way too, and

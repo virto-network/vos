@@ -260,6 +260,15 @@ impl Client {
         self
     }
 
+    /// Each request to the node this client calls answered within `answer`,
+    /// or failed: a call then ends in one such wait at a node of its own
+    /// process, whose own (`Config::answered`) is longer, as there is no
+    /// other to ask.
+    pub fn within(mut self, answer: Duration) -> Self {
+        self.transport = Transport::within(self.transport.target(), answer);
+        self
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         lock(&self.state)
     }

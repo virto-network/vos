@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::records::unstored;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, keys};
@@ -18,6 +18,7 @@ use vraft::Role;
 
 use super::{CallError, Error, Inner, Node, Pending, ReplaceError, Reply};
 use crate::lock;
+use crate::store::Snapshot;
 use crate::queries::Asked;
 
 impl Inner {
@@ -63,6 +64,22 @@ impl Inner {
             outbox,
             placement_term: self.placement(agent).map_or(0, |placement| placement.term),
         })
+    }
+}
+
+/// A row of `what` that does not read.
+fn unreadable(what: &str) -> CallError {
+    CallError::Failed(format!("{what}'s row does not read"))
+}
+
+impl Inner {
+    /// A snapshot of `agent`'s state holding every call answered before:
+    /// its replica here leads it, as a read index confirms, once it applied
+    /// what it recovered.
+    async fn confirmed(&self, agent: AgentId) -> Result<Snapshot, CallError> {
+        self.leading(agent).await?;
+        self.read_index(agent).await?;
+        Ok(self.store.snapshot())
     }
 }
 
@@ -186,42 +203,99 @@ impl Node {
         agents
     }
 
-    /// The instances installed in `agent`, in order, on state holding
-    /// everything answered before: from this node's replica, which must
-    /// lead it.
+    /// Whether `agent` was made under the agent program this node runs, and
+    /// may run here: none for an agent it does not know.
+    pub fn runs(&self, agent: AgentId) -> Option<bool> {
+        let known = self.inner.directory.get(agent)?;
+        Some(known.record.program == self.inner.program_hash)
+    }
+
+    /// The instances installed in `agent`, in order, on state holding every
+    /// call answered before: from this node's replica, which must lead it.
     pub fn instances(
         &self,
         agent: AgentId,
     ) -> impl Future<Output = Result<Vec<InstanceId>, CallError>> + use<> {
         let inner = Arc::clone(&self.inner);
         async move {
-            inner.leading(agent).await?;
             let prefix = keys::installed_prefix();
-            let unreadable = || CallError::Failed("an install's row does not read".into());
-            inner
-                .store
-                .snapshot()
+            let snapshot = inner.confirmed(agent).await?;
+            snapshot
                 .scan(agent, &prefix, None)
                 .map(|row| {
-                    let (key, _) = row.map_err(|_| unreadable())?;
-                    let instance = key[prefix.len()..].try_into().map_err(|_| unreadable())?;
+                    let (key, _) = row.map_err(|_| unreadable("an install"))?;
+                    let instance = key[prefix.len()..].try_into();
+                    let instance = instance.map_err(|_| unreadable("an install"))?;
                     Ok(InstanceId(u32::from_be_bytes(instance)))
                 })
                 .collect()
         }
     }
 
-    /// The version of `agent`'s state: how many work results changed it,
-    /// clients' calls, installs, timers and messages alike, on state
-    /// holding everything answered before: from this node's replica, which
-    /// must lead it.
+    /// The version of `agent`'s state: how many work results it applied.
+    /// Each may hold several calls, installs, timers' steps and messages,
+    /// and counts though none changed what a chip keeps: a refused call and
+    /// a sweep of old sessions do. On state holding every call answered
+    /// before: from this node's replica, which must lead it.
     pub fn version(&self, agent: AgentId) -> impl Future<Output = Result<u64, CallError>> + use<> {
         let inner = Arc::clone(&self.inner);
         async move {
-            inner.leading(agent).await?;
-            crate::fault::read::<u64>(&inner.store.snapshot(), agent, &keys::version())
+            let snapshot = inner.confirmed(agent).await?;
+            crate::fault::read::<u64>(&snapshot, agent, &keys::version())
                 .map(|version| version.unwrap_or(0))
                 .map_err(|fault| CallError::Failed(fault.message().to_string()))
+        }
+    }
+
+    /// The session client `key` last called `agent` in, as the agent holds
+    /// it, its next sequence the one after the last consumed: for the
+    /// key's one client to go on in ([`crate::client::Client::resume`])
+    /// when none of its calls is under way, as after this node started, if
+    /// the key calls through it alone. None once the agent holds none. On
+    /// state holding every call answered before: from this node's replica,
+    /// which must lead it.
+    pub fn session(
+        &self,
+        agent: AgentId,
+        key: [u8; 32],
+    ) -> impl Future<Output = Result<Option<crate::client::Kept>, CallError>> + use<> {
+        let inner = Arc::clone(&self.inner);
+        async move {
+            let snapshot = inner.confirmed(agent).await?;
+            let unread = |_: crate::fault::Fault| unreadable("a session");
+            // A key's sessions sit together, by their names and times.
+            let mut prefix = keys::session_index(&Session {
+                key,
+                name: [0; 16],
+                t0: 0,
+            });
+            prefix.truncate(prefix.len() - 16 - 8);
+            let mut last: Option<(u64, crate::client::Kept)> = None;
+            for row in snapshot.scan(agent, &prefix, None) {
+                let (row, _) = row.map_err(|_| unreadable("a session"))?;
+                let (name, t0) = row[prefix.len()..]
+                    .split_first_chunk::<16>()
+                    .ok_or_else(|| unreadable("a session"))?;
+                let t0 = t0.try_into().map_err(|_| unreadable("a session"))?;
+                let session = Session {
+                    key,
+                    name: *name,
+                    t0: u64::from_be_bytes(t0),
+                };
+                let mark = crate::calls::session_mark(&snapshot, agent, &session).map_err(unread)?;
+                let Some((_, Some(mark))) = mark else {
+                    continue;
+                };
+                if last.is_none_or(|(time, _)| mark.time >= time) {
+                    let kept = crate::client::Kept {
+                        name: session.name,
+                        t0: session.t0,
+                        next: mark.sequence + 1,
+                    };
+                    last = Some((mark.time, kept));
+                }
+            }
+            Ok(last.map(|(_, kept)| kept))
         }
     }
 

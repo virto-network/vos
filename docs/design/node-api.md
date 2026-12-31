@@ -229,8 +229,9 @@ pub struct Operated {
   refuses to start. Byte-stream frames with ids, multiplexed.
 - **In process** (`api::local`): a client in the node's own process hands
   its requests over a channel, with no socket, file or listener. The
-  limits, the large bodies' places, the signatures and the handler are the
-  socket's. The client's end holds nothing of the node, whose stop ends
+  bodies' limits, the large bodies' places, the signatures and the handler
+  are the socket's; connections and requests in flight are not bounded, as
+  each request blocks a thread of the process that makes it. The client's end holds nothing of the node, whose stop ends
   the requests under way unanswered.
 - **QUIC with mutual TLS:** its own UDP port (`api_listen`), allowlist and
   thread, apart from the peer endpoint, so API load never shares the
@@ -246,7 +247,7 @@ pub struct Operated {
   `quic::Admission`). A host past Retry holds a handshake place without a
   key until the TLS verdict, so a deployment firewalls `api_listen` to its
   gateways and drivers. At most four large bodies (past `vos_api::LARGE`,
-  an install's) are held at once across both transports. Queries waiting
+  an install's) are held at once across every transport. Queries waiting
   for their floor are at most `floor_waits` (256); past it, `Behind`.
 
 ## 6. The gateway

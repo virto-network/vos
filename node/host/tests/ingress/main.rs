@@ -1,8 +1,9 @@
 //! The node's API, end to end on the agent kernel and the counter chip:
 //! client-named sessions, signed calls in their sequences, the reply
 //! window, expiry, the operator's signed commands, workflows started by
-//! clients and read by their owners, the API's frames on its socket
-//! and QUIC, a client in the node's own process, and an agent's admission at ingress.
+//! clients and read by their owners, the API's frames on its socket and
+//! QUIC, a client in the node's own process, and an agent's admission at
+//! ingress.
 
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
