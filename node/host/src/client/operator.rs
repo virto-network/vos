@@ -94,7 +94,8 @@ impl Operator {
         );
         // A signed command runs once by its nonce: it may go again on a
         // fresh connection when a kept one failed.
-        let (status, answer) = self.transport.send(kind, Body::Operated(&operated), true)?;
+        let sent = self.transport.send(kind, Body::Operated(&operated), true);
+        let (status, answer) = smol::block_on(sent)?;
         decode_answer(status, &answer)
     }
 

@@ -115,9 +115,8 @@ impl Target {
     /// The API of `node`, a node of this process, with no socket: every
     /// request is signed and checked as over one.
     ///
-    /// A request blocks the calling thread until the node's threads answer
-    /// it, so make none from a thread of the node's own (a `Config` hook or
-    /// clock): it would wait for itself. The target does not keep the node
+    /// The node's threads answer a request, so block on none from one of
+    /// them (in a `Config` hook or clock): it would wait for itself. The target does not keep the node
     /// running: once it stops, requests fail, those under way among them.
     pub fn local(node: &Node) -> Self {
         Self {

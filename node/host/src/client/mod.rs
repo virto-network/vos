@@ -1,4 +1,4 @@
-//! A blocking client of a node's API, a node of its own process among
+//! A client of a node's API, a node of its own process among
 //! them, or of a gateway's HTTP: a client key's sessions, signed calls and
 //! queries, its workflows' results, and the operator's commands, each a
 //! request of the node API's kinds.
@@ -82,7 +82,7 @@ pub fn naming(agent: AgentId, body: &[u8]) -> Vec<u8> {
 /// answered, as the gateway's HTTP gives them. For requests this client
 /// does not otherwise make, as a test of the ingress does.
 pub fn send(target: &Target, kind: Kind, body: &[u8]) -> Result<(u16, Vec<u8>), ClientError> {
-    Transport::new(target).once(kind, body)
+    smol::block_on(Transport::new(target).once(kind, body))
 }
 
 /// A request of `kind` carrying `body`, sent once on a connection of its
@@ -96,7 +96,8 @@ pub fn send_within(
     body: &[u8],
     within: Duration,
 ) -> Result<Response, ClientError> {
-    let (status, body) = Transport::within(target, within).once(kind, body)?;
+    let transport = Transport::within(target, within);
+    let (status, body) = smol::block_on(transport.once(kind, body))?;
     decode_answer(status, &body)
 }
 
@@ -115,20 +116,20 @@ pub fn credentialed(
 /// `expires_ms` is judged by. Unsigned: a relay that lies about it costs
 /// the client a new proof, never a longer life for one.
 pub fn time(target: &Target) -> Result<u64, ClientError> {
-    let (status, body) = Transport::new(target).repeatable(Kind::Time, &[])?;
+    let (status, body) = smol::block_on(Transport::new(target).repeatable(Kind::Time, &[]))?;
     u64::decode_exact(&body).ok_or(ClientError::Undecodable(status))
 }
 
 /// The node's identity, its key, which its TLS presents. A pinned node
 /// must name itself by the key it was pinned by.
 pub fn node_id(target: &Target) -> Result<NodeId, ClientError> {
-    Transport::new(target).node_id()
+    smol::block_on(Transport::new(target).node_id())
 }
 
 /// Agent `agent`'s creation record and replicas, as the node knows them:
 /// `None` when it knows no such agent.
 pub fn agent_info(target: &Target, agent: AgentId) -> Result<Option<AgentInfo>, ClientError> {
-    Transport::new(target).agent_info(agent)
+    smol::block_on(Transport::new(target).agent_info(agent))
 }
 
 /// The device window of `instance` of `agent`, as the node holds it:
@@ -139,7 +140,8 @@ pub fn devices(
     instance: InstanceId,
 ) -> Result<Option<DeviceWindow>, ClientError> {
     let asked = (agent.0, instance.0).encode();
-    let (status, body) = Transport::new(target).repeatable(Kind::Devices, &asked)?;
+    let transport = Transport::new(target);
+    let (status, body) = smol::block_on(transport.repeatable(Kind::Devices, &asked))?;
     match status {
         404 => Ok(None),
         _ => DeviceWindow::decode_exact(&body)
@@ -149,8 +151,8 @@ pub fn devices(
 }
 
 impl Transport {
-    fn node_id(&self) -> Result<NodeId, ClientError> {
-        let (status, body) = self.repeatable(Kind::NodeKey, &[])?;
+    async fn node_id(&self) -> Result<NodeId, ClientError> {
+        let (status, body) = self.repeatable(Kind::NodeKey, &[]).await?;
         let id = NodeId::decode(&body)
             .map(|(id, _)| id)
             .map_err(|_| ClientError::Undecodable(status))?;
@@ -160,8 +162,9 @@ impl Transport {
         }
     }
 
-    fn agent_info(&self, agent: AgentId) -> Result<Option<AgentInfo>, ClientError> {
-        let (status, body) = self.repeatable(Kind::AgentInfo, &agent.0.encode())?;
+    async fn agent_info(&self, agent: AgentId) -> Result<Option<AgentInfo>, ClientError> {
+        let asked = agent.0.encode();
+        let (status, body) = self.repeatable(Kind::AgentInfo, &asked).await?;
         if status == 404 {
             return Ok(None);
         }
@@ -190,6 +193,12 @@ pub struct Kept {
 /// it once. A process that calls again later, as the CLI does, says so
 /// with [`Client::repeats_unknown`]; once the agent has collected the
 /// session, such a call ends [`ClientError::Lost`].
+///
+/// Each method blocks the calling thread for its answer. The `_async` form
+/// of one is what it blocks on: with a node of this process
+/// ([`Target::local`]) it holds no thread while it waits, so one thread can
+/// have many under way; with any other target it blocks the thread that
+/// polls it.
 pub struct Client {
     transport: Transport,
     key: SigningKey,
@@ -337,19 +346,24 @@ impl Client {
     /// of its creation record, fetched from the node once, with the agent's
     /// replicas.
     pub fn identity(&self, agent: AgentId) -> Result<[u8; 32], ClientError> {
+        smol::block_on(self.identity_async(agent))
+    }
+
+    async fn identity_async(&self, agent: AgentId) -> Result<[u8; 32], ClientError> {
         let learned = self.state().identities.get(&agent).copied();
         match learned {
             Some(identity) => Ok(identity),
-            None => self.learn(agent),
+            None => self.learn(agent).await,
         }
     }
 
     /// Fetch `agent`'s record and replicas from the node. An identity kept
     /// from before stands: a node that names another is refused.
-    fn learn(&self, agent: AgentId) -> Result<[u8; 32], ClientError> {
+    async fn learn(&self, agent: AgentId) -> Result<[u8; 32], ClientError> {
         let info = self
             .transport
-            .agent_info(agent)?
+            .agent_info(agent)
+            .await?
             .ok_or(ClientError::NoAgent)?;
         let identity = crate::identity(&info.record);
         let mut state = self.state();
@@ -362,17 +376,17 @@ impl Client {
 
     /// Learn `agent`'s replicas, unless this client knows them: an
     /// identity kept from before comes without them.
-    fn ensure_replicas(&self, agent: AgentId) {
+    async fn ensure_replicas(&self, agent: AgentId) {
         let known = self.state().replicas.contains_key(&agent);
         if !known {
-            let _ = self.learn(agent);
+            let _ = self.learn(agent).await;
         }
     }
 
     /// `agent`'s replicas other than the one this client calls, learned
     /// first if need be: from the one after it on, in turn.
-    fn other_replicas(&self, agent: AgentId) -> Vec<Contact> {
-        self.ensure_replicas(agent);
+    async fn other_replicas(&self, agent: AgentId) -> Vec<Contact> {
+        self.ensure_replicas(agent).await;
         let replicas = self
             .state()
             .replicas

@@ -39,8 +39,8 @@ const RENEWALS: usize = 2;
 impl Client {
     /// Call the replica of `agent` after the one this client calls: false
     /// when it knows no other, or no address of it this client can call.
-    fn fail_over(&mut self, agent: AgentId) -> bool {
-        let Some(next) = self.other_replicas(agent).into_iter().next() else {
+    async fn fail_over(&mut self, agent: AgentId) -> bool {
+        let Some(next) = self.other_replicas(agent).await.into_iter().next() else {
             return false;
         };
         self.follow(&next).is_ok()
@@ -61,9 +61,21 @@ impl Client {
         method: MethodId,
         arguments: &[u8],
     ) -> Result<Response, ClientError> {
+        smol::block_on(self.call_async(agent, instance, method, arguments))
+    }
+
+    /// [`Client::call`], awaited. Dropped before it ends, it leaves the call
+    /// one whose fate is unknown ([`Client::repeats_unknown`]).
+    pub async fn call_async(
+        &mut self,
+        agent: AgentId,
+        instance: InstanceId,
+        method: MethodId,
+        arguments: &[u8],
+    ) -> Result<Response, ClientError> {
         // Learn the replicas first: the node may be gone when a failover
         // needs them.
-        self.ensure_replicas(agent);
+        self.ensure_replicas(agent).await;
         let mut redirects = 0;
         let mut renewals = 0;
         let mut failovers = 0;
@@ -73,11 +85,12 @@ impl Client {
         let mut inconclusive = self.state().unknown.remove(&agent);
         loop {
             let sequence = self.kept(agent).next;
-            let answer = match self.call_at(agent, sequence, instance, method, arguments) {
+            let attempt = self.call_at_async(agent, sequence, instance, method, arguments);
+            let answer = match attempt.await {
                 Ok(answer) => answer,
                 Err(error) => {
                     inconclusive = true;
-                    if failovers < FAILOVERS && self.fail_over(agent) {
+                    if failovers < FAILOVERS && self.fail_over(agent).await {
                         failovers += 1;
                         continue;
                     }
@@ -155,12 +168,12 @@ impl Client {
                 {
                     inconclusive = true;
                     failovers += 1;
-                    self.fail_over(agent);
+                    self.fail_over(agent).await;
                 }
                 // Every replica forwards to the same leader: wait.
                 Response::Busy if failovers < FAILOVERS => {
                     failovers += 1;
-                    std::thread::sleep(busy);
+                    smol::Timer::after(busy).await;
                     busy = (busy * 2).min(MAX_BUSY);
                 }
                 // Busy, or a failure of this attempt, says nothing of an
@@ -216,10 +229,20 @@ impl Client {
         method: MethodId,
         arguments: &[u8],
     ) -> Result<Response, ClientError> {
-        let body = self.call_body(agent, sequence, instance, method, arguments)?;
-        let (status, body) = self
-            .transport
-            .repeatable(Kind::Call, &naming(agent, &body))?;
+        smol::block_on(self.call_at_async(agent, sequence, instance, method, arguments))
+    }
+
+    async fn call_at_async(
+        &self,
+        agent: AgentId,
+        sequence: u64,
+        instance: InstanceId,
+        method: MethodId,
+        arguments: &[u8],
+    ) -> Result<Response, ClientError> {
+        let body = self.call_body_async(agent, sequence, instance, method, arguments);
+        let body = naming(agent, &body.await?);
+        let (status, body) = self.transport.repeatable(Kind::Call, &body).await?;
         decode_answer(status, &body)
     }
 
@@ -232,7 +255,18 @@ impl Client {
         method: MethodId,
         arguments: &[u8],
     ) -> Result<Vec<u8>, ClientError> {
-        let identity = self.identity(agent)?;
+        smol::block_on(self.call_body_async(agent, sequence, instance, method, arguments))
+    }
+
+    async fn call_body_async(
+        &self,
+        agent: AgentId,
+        sequence: u64,
+        instance: InstanceId,
+        method: MethodId,
+        arguments: &[u8],
+    ) -> Result<Vec<u8>, ClientError> {
+        let identity = self.identity_async(agent).await?;
         let session = self.session(agent);
         Ok(signed_call(
             &identity,

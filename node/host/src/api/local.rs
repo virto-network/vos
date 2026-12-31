@@ -36,9 +36,14 @@ pub(crate) struct Local {
 }
 
 impl Local {
-    /// Ask the node, blocking the calling thread for its answer, `within`
-    /// at most, or until the node hangs up. Once it did, nothing is sent.
-    pub(crate) fn ask(&self, kind: Kind, body: &[u8], within: Duration) -> Result<Answer, String> {
+    /// Ask the node, and wait for its answer `within` at most, or until the
+    /// node hangs up. Once it did, nothing is sent.
+    pub(crate) async fn ask(
+        &self,
+        kind: Kind,
+        body: &[u8],
+        within: Duration,
+    ) -> Result<Answer, String> {
         let stopped = || "the node stopped, or hung up".to_string();
         if self.hung_up.is_closed() {
             return Err(stopped());
@@ -51,7 +56,7 @@ impl Local {
         };
         self.requests.try_send(request).map_err(|_| stopped())?;
         let hung_up = async { self.hung_up.recv().await.map(|never| match never {}) };
-        match smol::block_on(timeout(within, smol::future::or(answered.recv(), hung_up))) {
+        match timeout(within, smol::future::or(answered.recv(), hung_up)).await {
             Some(answer) => answer.map_err(|_| stopped()),
             None => Err("no answer in time".to_string()),
         }
