@@ -248,8 +248,7 @@ impl Open {
             Ok(held) => held,
             Err(error) => return Status::stopped(error),
         };
-        // Again: a deletion that failed between the two has it run once more.
-        let stopped = match stopped && self.node.stopped(agent) {
+        let stopped = match stopped {
             true if self.node.runs(agent) == Some(false) => Some(Error::OtherKernel(agent)),
             true => Some(Error::Stopped),
             false => None,
@@ -267,17 +266,17 @@ impl Open {
     pub(crate) async fn delete(&self, agent: AgentId, held: &Held) -> Result<(), Error> {
         held.leaving.store(true, Ordering::SeqCst);
         let deleted = self.node.delete_agent_async(agent).await;
-        // Gone, though rows of it that nothing reads are not yet. One of its
-        // number imported since may be here already, with a `Held` of its own.
-        if deleted.is_ok() || !self.node.agents().contains(&agent) {
-            let mut agents = lock(&self.agents);
-            if agents
-                .get(&agent)
-                .is_some_and(|kept| std::ptr::eq(&**kept, held))
-            {
-                agents.remove(&agent);
-            }
+        // Gone, though rows of it that nothing reads are not yet, whatever is
+        // kept is of no agent here. Listed, it is one of its number imported
+        // since, which may have a `Held` of its own.
+        let mut agents = lock(&self.agents);
+        let gone = !self.node.agents().contains(&agent);
+        let kept = agents.get(&agent);
+        let own = kept.is_some_and(|kept| std::ptr::eq(&**kept, held));
+        if gone || (deleted.is_ok() && own) {
+            agents.remove(&agent);
         }
+        drop(agents);
         held.leaving.store(false, Ordering::SeqCst);
         deleted.map_err(|error| unmoved(agent, error))
     }
@@ -1424,13 +1423,34 @@ mod tests {
     fn a_device_dropped_on_its_own_thread_closes() {
         let World { device, dir, .. } = world("counter");
         let handle = device.handle.clone();
-        let dropping = handle.ask(How::Beside, async move |_| {
+        let mut dropping = handle.ask(How::Beside, async move |_| {
             drop(device);
             Ok(())
         });
-        let ended = dropping.wait();
-        assert!(matches!(ended, Ok(()) | Err(Error::Closed)), "{ended:?}");
+        let ended = dropping.wait_for(LONG);
+        assert!(
+            matches!(ended, Ok(Some(())) | Err(Error::Closed)),
+            "{ended:?}"
+        );
         free(&dir);
+    }
+
+    /// What is kept of an agent goes with it, though an import of its number
+    /// was given a record of its own while the deletion was under way.
+    #[test]
+    fn a_deletion_leaves_no_record() {
+        let world = world("counter");
+        let id = world.agent.id();
+        let held = world.gate.hold_commits();
+        let mut deleted = world.agent.clone().delete();
+        assert_eq!(deleted.wait_for(SOON), Ok(None));
+        let kept = world.inside(|open| open.held_anew(id));
+        let other = Agent::of(&world.device.handle, (id, kept));
+        assert_eq!(status(&other).unanswered, 0);
+        drop(held);
+        assert_eq!(deleted.wait(), Ok(()));
+        assert_eq!(status(&other), Status::stopped(Error::NoAgent(id)));
+        assert!(world.inside(|open| open.every_held().is_empty()));
     }
 
     /// The directory opens once the device that has it closed.

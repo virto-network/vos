@@ -64,10 +64,13 @@ impl Client {
         smol::block_on(self.call_async(agent, instance, method, arguments))
     }
 
-    /// [`Client::call`], awaited. Dropped before it ends, it leaves a call
-    /// whose fate is unknown, as [`Client::repeats_unknown`] says of one: the
-    /// next call to `agent` goes at its sequence, and must be the same
-    /// request.
+    /// [`Client::call`], awaited. Dropped at any point once it learned
+    /// `agent`'s replicas, though nothing was sent yet, it leaves a call whose
+    /// fate is unknown, as [`Client::repeats_unknown`] says of one. The next call to
+    /// `agent` goes at its sequence, and must be the same request: it is
+    /// answered with what that one came to, or runs, or ends
+    /// [`ClientError::Lost`] where nothing can say. [`Client::renew`] keeps
+    /// that so; [`Client::forget`] gives the call up.
     pub async fn call_async(
         &mut self,
         agent: AgentId,

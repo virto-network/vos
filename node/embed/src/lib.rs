@@ -38,7 +38,9 @@ use theirs::Theirs;
 ///
 /// [`close`](Self::close) it, or drop it, which closes it and blocks the
 /// thread that drops it until then. The [`Agent`]s and [`Chip`]s it gave then
-/// answer [`Error::Closed`].
+/// answer [`Error::Closed`]. Dropped on a thread of the crate, as by a waker,
+/// it closes and does not wait: until the directory is free, an opening gives
+/// [`Error::InUse`].
 pub struct Device {
     handle: Handle,
     /// Closed once the device is: none if someone waits for that.
@@ -142,7 +144,8 @@ impl Device {
     /// device are read and written one at a time.
     ///
     /// The device closes once `file` is read, so a read must not wait for
-    /// that. `file` is then dropped on another thread, which may.
+    /// that. `file` is then dropped on another thread, which may, and perhaps
+    /// after the handle ended.
     pub fn import(&self, file: impl Read + Send + 'static) -> Pending<Agent> {
         let file = Theirs::new(file);
         let imported = self.handle.ask(How::BesideToItsEnd, async move |open| {
@@ -218,7 +221,7 @@ impl Agent {
     ///
     /// The device closes once `file` is written, so a write must not wait for
     /// that. If `file` is not given back, it is dropped on another thread,
-    /// which may.
+    /// which may, and perhaps after the handle ended.
     pub fn export<W: Write + Send + 'static>(&self, file: W) -> Pending<W> {
         let (id, file) = (self.id(), Theirs::new(file));
         let written = self.0.ask(How::BesideToItsEnd, async move |open, _| {

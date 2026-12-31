@@ -952,31 +952,48 @@ impl std::io::Read for Slow {
     }
 }
 
-/// A closing drops the file of an import that has not begun, whose drop may
-/// wait as well, and waits for the one under way.
+/// A file whose drop ends once it is told to.
+struct Late {
+    until: Receiver<()>,
+    dropped: Sender<()>,
+}
+
+impl Drop for Late {
+    fn drop(&mut self) {
+        let _ = self.until.recv();
+        let _ = self.dropped.send(());
+    }
+}
+
+impl std::io::Read for Late {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Ok(0)
+    }
+}
+
+/// A closing waits for the import under way, and drops the file of one that
+/// has not begun without waiting for that drop.
 #[test]
 fn a_closing_drops_a_file_that_waits() {
     const SOON: Duration = Duration::from_millis(300);
     let dir = tempfile::tempdir().unwrap();
     let device = open(dir.path());
-    let (_, chip) = counting(&device);
     let (go, slow) = channel();
     let mut reading = device.import(Slow(slow));
     assert!(matches!(reading.wait_for(SOON), Ok(None)));
+    let (end, until) = channel();
     let (dropped, told) = channel();
-    let waiting = device.import(Holding {
-        chip: Some(chip),
-        device: None,
-        panics: false,
-        dropped,
-    });
+    let mut waiting = device.import(Late { until, dropped });
+    assert!(matches!(waiting.wait_for(SOON), Ok(None)));
     let mut closing = device.close();
     assert!(matches!(waiting.wait(), Err(Error::Closed)));
-    told.recv_timeout(LONG).expect("it is dropped");
-    assert_eq!(closing.wait_for(SOON), Ok(None));
+    assert_eq!(closing.wait_for(SOON), Ok(None), "a file is being read");
     drop(go);
-    assert_eq!(closing.wait(), Ok(()));
+    assert_eq!(closing.wait_for(LONG), Ok(Some(())), "the drop goes on");
     drop(open(dir.path()));
+    assert!(told.try_recv().is_err());
+    drop(end);
+    told.recv_timeout(LONG).expect("it is dropped");
 }
 
 /// A handle gives its end once, and says so after that.
