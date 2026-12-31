@@ -139,8 +139,15 @@ opt-level = 3
   ```
 
   `vos_embed::describe` has the types. It is `None` for a chip whose
-  package does not say. It is the package's word: a chip may still refuse
-  what fits it.
+  package does not say.
+
+  It is a hint for showing a form, written by whoever built the package and
+  bound to nothing the node enforces: method ids, kinds and roles come from
+  `chip.schema()`, and a chip may still refuse what fits its description.
+  Look a named type up with `described.definition(id)`; one it does not
+  define is opaque, known by its name alone. A type may hold itself, and a
+  few may expand to a great many, so expand one when the user opens it.
+  Names are ASCII, at most 256 bytes: escape them for where they are shown.
 - The reply is what the method returns. If it returns a `Result`, the reply
   is the `Ok` value, and an `Err` arrives as `Error::Refused`:
   `error.refusal::<TheChipsError>()` decodes it.

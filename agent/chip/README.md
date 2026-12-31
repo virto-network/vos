@@ -208,15 +208,21 @@ let (method, arguments) = (counter::msg::Add::ID, counter::msg::Add { by: 2 }.en
 - **The chip's ELF describes each method,** its arguments, its reply and its
   error by name and type, for apps and tools: `vos chip describe <elf>`
   prints it. There is nothing to write. The description is outside the
-  program, so it costs no gas and moves no hash of it.
+  program, so it costs no gas and moves no hash of it. It is a hint for
+  showing a form, written by whoever built the package and bound to nothing
+  the node enforces: method ids, kinds and roles come from the schema.
   - A struct or an enum of the chip's own crate that derives `Encode` is
-    described with its fields. One of another crate, an alias of such a
-    type, and one with arguments of its own (`Page<T>`) are given by name
-    alone, as are all of them in a program built from another crate's chip
+    described with its fields, and an alias as the type it names
+    (`type Scope = [u8; 16]`). A type of another crate and one with
+    arguments of its own (`Page<T>`) are given by name alone, as are all of
+    them in a program built from another crate's chip
     (`vos_chip::program!`), so define the types a method takes in the
     chip's crate.
   - An argument's name and its fields' are what an app shows: choose them
-    for its reader.
+    for its reader. Methods, arguments, types, fields and variants are named
+    in ASCII letters, digits and `_`: another name does not compile.
+  - Every type of the crate that derives `Encode` is described, at most
+    64 KiB in all. `#[codec(undescribed)]` leaves out one no method takes.
 - **A chip has one `#[messages]` block.** Its handlers may call plain
   functions in other modules.
 - **A chip this one cannot depend on**, because it depends on this one, is

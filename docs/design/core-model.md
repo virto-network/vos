@@ -163,14 +163,22 @@ concurrently without changing chip code.
   name and type (`vos_abi::describe`), for an app or a tool that does not
   know the chip: `vos chip describe <elf>` prints it.
   - It is the ELF's section `.vos_describe`, which is not loaded: no
-    derived program holds it, so it moves no program id and no proof. The
-    ELF's hash alone covers it, and nothing checks it against the code.
+    derived program holds it, so it moves no program id and no proof
+    (`programs.lock` holds every program the repository derives). One past
+    64 KiB fails the chip's build.
+  - It is a hint for showing a form, written by whoever built the package:
+    nothing the node enforces is bound to it. Method ids, kinds and roles
+    come from the schema, whose methods it must name by id and in order, or
+    it is refused whole. A named type is looked up in its definitions, and
+    one they lack is opaque. The ELF's hash alone covers it.
   - `#[messages]` writes the methods, and the codec's derive the types of
-    the chip's own crate. A type from elsewhere, an alias of one, and a
-    type with arguments of its own are given by name alone.
+    the chip's own crate. A type is described by what it is, under an
+    alias too: one of another crate, other than the codec's own, and one
+    with arguments of its own are given by name alone.
   - It takes no part in an install's record. The node that takes the
     install keeps it beside the agent's rows, for the node API
-    (`node-api.md` §3); no other replica has it.
+    (`node-api.md` §3), written unsynced: the install's log entry syncs it.
+    No other replica has it.
 - **Installing derives the programs:** the chip's program and one kernel
   per attestable method (§11.1). The install record holds their hashes,
   the schema, the transpiler's version and the ELF's hash. An installed

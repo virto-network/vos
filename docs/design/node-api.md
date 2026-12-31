@@ -145,7 +145,10 @@ checked from the header (`Kind::limit`, `node/api`).
   it took itself, by the ELF's hash, and answers it only while that ELF is
   the one installed. It answers none for a package that does not describe
   itself and, alike, on a replica that did not take the install: ask the
-  others, or install the package again.
+  others, or install the package again. It is a hint for showing a form,
+  written by whoever built the package and bound to nothing the node
+  enforces: method ids, kinds and roles come from `Schema`, and a named
+  type its definitions lack is opaque.
 - The credential chip's `feed`, `path` and `root` are ordinary `Query`s.
 - **An agent's admission:** a chip declares `#[chip(known_keys,
   onion_only)]`; its install writes the agent's row `admission`
@@ -323,7 +326,10 @@ pub struct Operated {
   relays the frame under a fresh upstream id and its port's mark. Why that
   set: a device needs no other port on the onion, and a relay lying about
   any of it costs a `BadSignature` or a refused proof, nothing more;
-  workflow reads, descriptions and operator kinds go another way.
+  workflow reads and operator kinds go another way. A `Description` is not
+  relayed for the same reason: no signature or proof covers it, so a relay
+  could show a form of its own making at no cost, and the replica it
+  reaches may hold none.
   - **Caps on proven calls:** a `Credentialed` body past a call's limit is
     read only once it holds its places: on a capped port (the onion's,
     `caps::Caps`) among the port's proven calls in flight (16), its

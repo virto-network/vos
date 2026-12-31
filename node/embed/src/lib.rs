@@ -249,8 +249,13 @@ impl Chip {
     }
 
     /// What its methods take and answer, by name and type, as its package
-    /// says, which nothing checks against its code: `None` for one that does
-    /// not say. [`Chip::upgrade`] replaces it with the new build's.
+    /// says: `None` for one that does not say. [`Chip::upgrade`] replaces it
+    /// with the new build's.
+    ///
+    /// It is a hint for showing a form, written by whoever built the package
+    /// and bound to nothing the node enforces: method ids, kinds and roles
+    /// come from [`Chip::schema`]. A named type is looked up in its
+    /// definitions ([`Description::definition`]).
     pub fn describe(&self) -> Result<Option<Description>, Error> {
         self.agent
             .with(|open| open.description(self.agent.id, self.id))
