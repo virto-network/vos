@@ -192,11 +192,21 @@ fn hand_over(agent: Agent, to: &Device) -> Result<Agent, Box<dyn std::error::Err
 }
 ```
 
-- The app of the importing device takes over every role, and no other client
-  keeps one. The rest is as with a [new key](#if-appkey-is-lost).
+- The app of the importing device gets every role, and no other client keeps
+  one. The rest is as with a [new key](#if-appkey-is-lost). In a file this
+  crate wrote, of a directory it made, nobody else has a role. One made
+  otherwise can also give roles to other agents and to chips, which keep them,
+  and can keep the app out by rules on who may call: that agent can only be
+  deleted.
 - An agent keeps its number, and every device's first agent is number 1. A
   directory that has an agent of that number, or had another one, refuses
-  the file with `Error::Taken`. A new directory takes any one agent.
+  the file with `Error::Taken`, also once the agent there is deleted, unless
+  it was the same one. A new directory takes any one agent.
+- Importing an earlier file of the same agent takes it back to that file: what
+  was called since is not in it, and a call kept from after it runs again if it
+  is sent again.
+- A file holds at most 1 GiB, and an import copies it into the directory first:
+  the disk needs room for both.
 - A file is for the agent kernel its agent was made with. One for another
   kernel, or that is damaged, gives `Error::File`.
 - Workflows that sleep are in the file. Their timers follow the importing
