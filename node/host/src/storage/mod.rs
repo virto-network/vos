@@ -247,11 +247,23 @@ struct Shared {
     flush_commits: crate::stats::Histogram,
     /// How long each commit waited in the queue before its flush began.
     commit_queue: crate::stats::Histogram,
-    /// Whether a flush failed: the writer takes no more.
+    /// Whether a flush failed, or the writer panicked: it takes no more.
     failed: AtomicBool,
     /// Agents whose committed writes, or an installed snapshot, left dirty
     /// rows since their root builder last looked.
     dirtied: Mutex<HashSet<AgentId>>,
+}
+
+/// Marks the writer failed when its thread panics: the node then halts as
+/// after a flush that failed.
+struct Panicking(Arc<Shared>);
+
+impl Drop for Panicking {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.failed.store(true, Ordering::SeqCst);
+        }
+    }
 }
 
 pub struct StorageThread {
@@ -273,9 +285,11 @@ impl StorageThread {
         let (sender, receiver) = mpsc::channel::<Commit>();
         let shared = Arc::new(Shared::default());
         let mut writer = Writer::new(store, hooks, Arc::clone(&shared));
+        let panicking = Panicking(Arc::clone(&shared));
         let thread = std::thread::Builder::new()
             .name("vos-storage".into())
             .spawn(move || {
+                let _panicking = panicking;
                 let mut queued: Option<Commit> = None;
                 loop {
                     let first = match queued.take() {
@@ -359,8 +373,8 @@ impl StorageThread {
         ]
     }
 
-    /// Whether a flush failed: every commit since is refused, and the node
-    /// must halt.
+    /// Whether a flush failed, or the writer panicked: every commit since is
+    /// refused, and the node must halt.
     pub(crate) fn failed(&self) -> bool {
         self.shared.failed.load(Ordering::SeqCst)
     }
