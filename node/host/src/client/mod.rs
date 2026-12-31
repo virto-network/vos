@@ -260,13 +260,6 @@ impl Client {
         self
     }
 
-    /// Each request to the node this client calls answered within `answer`,
-    /// or failed.
-    pub fn within(mut self, answer: Duration) -> Self {
-        self.transport = Transport::within(self.transport.target(), answer);
-        self
-    }
-
     /// This client, its sessions and what it learned shared, for a call or
     /// a read that ends by `until`, every request and retry of it included:
     /// what is not answered by then fails, and a call's fate may be unknown.

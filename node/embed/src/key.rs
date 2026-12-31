@@ -49,8 +49,8 @@ pub(crate) fn make() -> Result<SigningKey, Error> {
     Ok(SigningKey::from_bytes(&seed))
 }
 
-/// Keep `key` in `dir`, whole or not at all: written beside its file, then
-/// moved into place.
+/// Keep `key` in `dir`, whole or not at all, and over no other: written
+/// beside its file, then put in place if no file is there.
 pub(crate) fn keep(dir: &Path, key: &SigningKey) -> Result<(), Error> {
     write(dir, &key.to_bytes())
         .map_err(|error| Error::Directory(format!("{}: {error}", dir.join(FILE).display())))
@@ -70,6 +70,35 @@ fn write(dir: &Path, seed: &[u8; 32]) -> std::io::Result<()> {
         .open(&written)?;
     file.write_all(hex::encode(seed).as_bytes())?;
     file.sync_all()?;
-    std::fs::rename(&written, dir.join(FILE))?;
+    let place = dir.join(FILE);
+    match std::fs::hard_link(&written, &place) {
+        Ok(()) => std::fs::remove_file(&written)?,
+        // Where no file may have two names, as an app's on Android.
+        Err(error) if error.kind() != ErrorKind::AlreadyExists && !place.try_exists()? => {
+            std::fs::rename(&written, &place)?;
+        }
+        Err(error) => {
+            std::fs::remove_file(&written)?;
+            return Err(error);
+        }
+    }
     File::open(dir)?.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A key put in the directory meanwhile stays, and the new one is not
+    /// left beside it.
+    #[test]
+    fn a_key_is_kept_over_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        keep(dir.path(), &SigningKey::from_bytes(&[1; 32])).unwrap();
+        let over = keep(dir.path(), &SigningKey::from_bytes(&[2; 32]));
+        assert!(matches!(over, Err(Error::Directory(_))), "{over:?}");
+        let kept = load(dir.path(), false).unwrap();
+        assert_eq!(kept.to_bytes(), [1; 32]);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 }

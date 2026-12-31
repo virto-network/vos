@@ -30,9 +30,8 @@ const PACE: Duration = Duration::from_millis(50);
 /// agents in it.
 ///
 /// Dropping it stops the node and lets the directory go. It waits for what
-/// is under way, thirty seconds at most, and for the disk to take what was
-/// being written, as long as that takes. The [`Agent`]s and [`Chip`]s it gave then answer
-/// [`Error::Closed`].
+/// is under way, and for the disk to take what was being written. The
+/// [`Agent`]s and [`Chip`]s it gave then answer [`Error::Closed`].
 pub struct Device(Handle);
 
 /// The open node, which a device and what it gave share: none once the
@@ -71,8 +70,8 @@ impl Device {
     /// again. Every agent, chip and row stays, but the app is another caller
     /// to its chips: one that keeps rows by caller does not know it, and a
     /// workflow it started gives it no result. If there is a copy of the
-    /// key, put it back instead. A failure leaves the directory with no
-    /// key: do it again.
+    /// key, put it back instead: once replaced, the lost key holds no role.
+    /// A failure leaves the directory with no key: do it again.
     pub fn replace_lost_key(dir: impl AsRef<Path>, kernel: &[u8]) -> Result<Self, Error> {
         Open::rekeyed(dir.as_ref(), kernel).map(|open| Self(Handle::new(open)))
     }
@@ -127,7 +126,7 @@ impl Agent {
 
     /// Install a chip: `package` is the ELF its crate builds. The app holds
     /// every role the chip names. After [`Error::Unknown`],
-    /// [`Agent::settle`], then look in [`Agent::chips`]: a second install is
+    /// [`Agent::settle`] gives the chip, if it is there: a second install is
     /// a second chip.
     pub fn install(&self, package: &[u8]) -> Result<Chip, Error> {
         let instance = self
@@ -142,12 +141,16 @@ impl Agent {
         Ok(instances.into_iter().map(|id| self.chip(id)).collect())
     }
 
-    /// Wait until each call and install of this agent that answered
-    /// [`Error::Unknown`] has run, or never will: what is read next holds
-    /// what became of them. [`Error::Busy`] says that one may still run:
-    /// settle again.
-    pub fn settle(&self) -> Result<(), Error> {
-        self.handle.with(|open| open.settle(self.id))
+    /// Learn what became of the call, start, install or upgrade of this
+    /// agent that answered [`Error::Unknown`], waiting for it. There is one
+    /// at most, and nothing else is sent before it is settled
+    /// ([`Error::Unsettled`]). What it came to is given once, so whoever got
+    /// the [`Error::Unknown`] settles it.
+    ///
+    /// [`Error::Unknown`] again says that nothing tells: settle again, or
+    /// drop the device, open it again and read what the agent holds.
+    pub fn settle(&self) -> Result<Settled, Error> {
+        self.handle.with(|open| open.settle(self))
     }
 
     /// The version of the agent's state, a number that grows whenever the
@@ -176,6 +179,27 @@ impl Agent {
             id,
         }
     }
+}
+
+/// What became of what answered [`Error::Unknown`], as [`Agent::settle`]
+/// gives it.
+#[derive(Clone, Debug)]
+pub enum Settled {
+    /// Nothing was unsettled.
+    Nothing,
+    /// It did not run and never will: nothing changed.
+    NeverRan,
+    /// It ran, with what it would have answered: a call's reply, in the
+    /// bytes [`Chip::call_bytes`] gives, or the error of what failed, which
+    /// changed nothing.
+    Ran(Result<Vec<u8>, Error>),
+    /// It started this workflow.
+    Started(Workflow),
+    /// It installed this chip, or upgraded it.
+    Installed(Chip),
+    /// It ran, or never will, and the agent no longer holds which, as after
+    /// an hour: only the state shows it.
+    Forgotten,
 }
 
 /// A chip installed in an [`Agent`]. A cheap handle; a clone is the same
@@ -216,8 +240,8 @@ impl Chip {
     /// value; its `Err` is [`Error::Refused`].
     ///
     /// It runs at most once, and an agent runs the app's calls in turn.
-    /// [`Error::Unknown`] says that no answer came in time, and the
-    /// call may have run, or may yet: [`Agent::settle`], then read the state.
+    /// [`Error::Unknown`] says that no answer came in time, and the call may
+    /// have run, or may yet: [`Agent::settle`] says which.
     pub fn call<A: Encode, R: Decode>(&self, method: &str, arguments: &A) -> Result<R, Error> {
         let reply = self.call_bytes(method, &arguments.encode())?;
         R::decode_exact(&reply).ok_or_else(|| Error::CalledReply(method.into()))
@@ -233,10 +257,8 @@ impl Chip {
 
     /// Start the workflow `method`, which goes on after this returns, for
     /// as long as it takes, timers and restarts included:
-    /// [`Workflow::result`] gives what it ends with. The arguments are as
-    /// [`Chip::call`]'s. [`Error::Unknown`] is as a call's too, and the
-    /// workflow's id is then lost: once settled, the chip's state alone
-    /// shows whether it started.
+    /// [`Workflow::result`] gives what it ends with. The arguments and
+    /// [`Error::Unknown`] are as [`Chip::call`]'s.
     pub fn start<A: Encode>(&self, method: &str, arguments: &A) -> Result<Workflow, Error> {
         self.start_bytes(method, &arguments.encode())
     }
@@ -286,8 +308,8 @@ impl Workflow {
 
     /// What it ended with, waiting up to `wait` for its end: none if it
     /// still runs. A workflow that failed gives the error a call would
-    /// have. An agent keeps the result for an hour, and then answers
-    /// [`Error::NoWorkflow`].
+    /// have. An agent keeps the result for an hour of its time, and then
+    /// answers [`Error::NoWorkflow`].
     pub fn result<R: Decode>(&self, wait: Duration) -> Result<Option<R>, Error> {
         let Some(reply) = self.result_bytes(wait)? else {
             return Ok(None);

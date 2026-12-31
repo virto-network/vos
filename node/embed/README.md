@@ -131,13 +131,16 @@ runs. A failure arrives as a call's does. Keep `workflow.id()` to find the
 workflow again with `agent.workflow(id)`. The agent keeps a result for an
 hour; after that, `result` gives `Error::NoWorkflow`.
 
+Timers and that hour follow the device's clock: after a clock that ran ahead
+is set back, they wait until it catches up.
+
 ## What the directory holds
 
 - `store/` and `blobs/`: the agents, their chips and their state.
 - `node.key`: the node's public key.
 - `app.key`: the app's key, made at the first open. It is who the app is to
-  its chips, and it holds every role a chip asks for. If it is missing,
-  opening gives `Error::KeyLost`.
+  its chips, and it holds every role a chip asks for. If it is missing and
+  the directory has agents, opening gives `Error::KeyLost`.
 
 There is no socket and no listener. Back the directory up whole, while no
 device has it open.
@@ -146,55 +149,81 @@ device has it open.
 
 Put the file back if there is a copy. If there is none, open the directory
 once with `Device::replace_lost_key(dir, &kernel)` in place of
-`Device::open`. It makes a new key and gives it the roles again in every
-agent; the agents, chips and state stay. The app is then someone else to its
-chips: a chip that keeps rows by caller does not know it, and workflows it
-started before give it no result.
+`Device::open`. If the file is there but does not read, remove it first.
+
+A new key takes over the roles in every agent; the agents, chips and state
+stay. The app is then someone else to its chips: a chip that keeps rows by
+caller does not know it, and workflows it started before give it no result.
+
+## When a call has no answer
+
+A call, a start or an install that is not answered in time gives
+`Error::Unknown`: it may have run, or may yet. Do not make it again.
+`agent.settle()` waits for it and says what became of it:
+
+```rust
+use vos_embed::{Agent, Chip, Decode, Error, Settled};
+
+fn add(agent: &Agent, counter: &Chip) -> Result<u64, Error> {
+    match counter.call("increment", &5u64) {
+        Err(Error::Unknown) => match agent.settle()? {
+            Settled::Ran(reply) => Ok(u64::decode_exact(&reply?).expect("a total")),
+            Settled::NeverRan => add(agent, counter),
+            _ => counter.query("value", &()),
+        },
+        answer => answer,
+    }
+}
+```
+
+| `settle` gives | meaning |
+|---|---|
+| `Settled::Ran(reply)` | it ran: the reply's bytes, or the error it gave |
+| `Settled::Started(workflow)` | it started this workflow |
+| `Settled::Installed(chip)` | it installed this chip, or upgraded it |
+| `Settled::NeverRan` | it did not run and never will: make it again if you still want it |
+| `Settled::Forgotten` | it ran, or never will, and the agent no longer holds which, as after an hour: read the state |
+| `Settled::Nothing` | nothing was unsettled |
+| `Error::Unknown` | still undecided: settle again |
+
+- Until it is settled, the agent takes nothing else that changes it: each call
+  and install gives `Error::Unsettled` and is not sent. Queries go on.
+- `settle` gives the outcome once, so call it where you got the
+  `Error::Unknown`. Another thread that gets `Error::Unsettled` waits and
+  tries again.
+- If it stays undecided, the disk is stuck or the node has stopped. Drop the
+  device, open it again and read the state: whatever was undecided has run by
+  then, or never will. `create` that gave `Error::Unknown` is settled so too:
+  look in `device.agents()`.
 
 ## Rules
 
 - **Calls block.** A method returns once the disk has the change, usually in
   milliseconds. Use a thread that may wait, not the one that draws the
-  screen. The handles can be cloned and sent to other threads; an agent runs
-  the app's calls in turn.
-- **Waits have an end, but for `create`.** A call waits ten seconds for its
-  answer, and an install thirty. Then it gives `Error::Unknown`. Each reads
-  the agent first, and settles an earlier `Unknown`, so on a stuck disk a
-  call can take about a minute to return, and an install a minute and a
-  half. `create` waits for the disk as long as it takes.
-- **After `Error::Unknown`, settle, then read.** The call may have run, or
-  may yet, so reading at once proves nothing. `agent.settle()` returns once
-  it has run or never will, and what you read next is final:
+  screen. The handles can be cloned and sent to other threads; an agent takes
+  the app's calls and installs one at a time.
+- **Waits have an end.** Each counts everything, the wait for a turn
+  included:
 
-  ```rust
-  use vos_embed::{Agent, Chip, Error};
+  | what | waits at most |
+  |---|---|
+  | a call, a start, a query, any other read, `settle` | 10 seconds |
+  | `install`, `upgrade` | 30 seconds |
+  | `workflow.result(wait)` | `wait`, and 10 seconds more if the node does not answer |
+  | dropping the device | what is under way (30 seconds), then the disk |
+  | `open`, `replace_lost_key`, `create` | the disk, as long as it takes |
 
-  fn add(agent: &Agent, counter: &Chip) -> Result<u64, Error> {
-      match counter.call("increment", &5u64) {
-          Err(Error::Unknown) => {
-              agent.settle()?;
-              counter.query("value", &())
-          }
-          answer => answer,
-      }
-  }
-  ```
-
-  The same holds for `install`: settle, then look in `chips()`. If `settle`
-  gives `Error::Busy`, settle again. If the disk is stuck, or `create` gave
-  `Error::Unknown`, drop the device, open it again, then read: that settles
-  everything.
 - **`Error::Busy` changed nothing.** Try again.
 - **One device a directory.** A second open, from this process or another,
   gives `Error::InUse`.
 - **Keep the device open** while the app runs: timers run only then. Dropping
   it stops the node and frees the directory; the handles it gave then answer
-  `Error::Closed`. The drop waits for what is under way, thirty seconds at most,
-  and for the disk to finish writing, however long that takes, so do not drop it on the screen's thread.
-- **Keep the directory private.** The state is not encrypted, and whoever
-  reads `app.key` can act as the app. A new or empty directory, or a
-  device's own, is made readable by its owner alone. A directory of other
-  files that others can reach is refused.
+  `Error::Closed`. Do not drop it on the screen's thread.
+- **Keep the directory private.** Its privacy is the only boundary: the state
+  is not encrypted, and whoever can write the directory holds every role, with
+  or without `app.key`. A new or empty directory, or a device's own, is made
+  readable by its owner alone. A directory of other files that others can
+  reach is refused.
 - **Refresh on change.** While `agent.version()` stands, what the app read
   still holds. It grows with calls, installs, timers and messages, at times
   with nothing the app reads changed.

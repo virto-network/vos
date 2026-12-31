@@ -77,9 +77,12 @@ pub enum Error {
     /// its last call.
     TooManySessions,
     /// No answer came in time: it may have run, or may yet.
-    /// [`Agent::settle`](crate::Agent::settle) waits until neither is in
-    /// doubt.
+    /// [`Agent::settle`](crate::Agent::settle) says which.
     Unknown,
+    /// It was not sent: an earlier call or install of the agent answered
+    /// [`Error::Unknown`], and [`Agent::settle`](crate::Agent::settle) has
+    /// not said yet what became of that one.
+    Unsettled,
     /// The node failed.
     Node(String),
 }
@@ -185,7 +188,12 @@ impl fmt::Display for Error {
             Error::Unknown => write!(
                 f,
                 "no answer came in time: it may have run, or may yet; settle the agent, or open \
-                 the directory again, then read what it holds"
+                 the directory again, to learn which"
+            ),
+            Error::Unsettled => write!(
+                f,
+                "nothing was sent: an earlier call or install of the agent has no answer yet; \
+                 settle the agent to learn what became of it"
             ),
             Error::Node(why) => write!(f, "the node failed: {why}"),
         }
