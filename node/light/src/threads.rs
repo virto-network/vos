@@ -26,13 +26,21 @@ pub enum Threads {
     Auto,
     /// This many threads, unpinned.
     Count(usize),
-    /// One thread a named core, each pinned to its core.
+    /// One thread a named core, each pinned to its core; unpinned on a
+    /// system other than Linux and Android.
     Cores(Vec<usize>),
 }
 
-/// Whether `core` is one a thread can be pinned to.
+/// Whether [`pin`] takes `core`: any core, where it does nothing.
 fn pinnable(core: usize) -> bool {
-    core < libc::CPU_SETSIZE as usize
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let takes = core < libc::CPU_SETSIZE as usize;
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let takes = {
+        let _ = core;
+        true
+    };
+    takes
 }
 
 /// A pool as `threads` says, each thread's stack [`STACK_BYTES`]: what a
