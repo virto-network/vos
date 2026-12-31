@@ -154,10 +154,9 @@ fn what_the_host_does_not_have_is_unknown() {
     let (_, chip) = asking(&device, true);
     let unknown = Err(refused(Failure::Unknown));
     let start = |method: &str| chip.start(method, &()).wait().unwrap();
-    assert_eq!(
-        ended::<String>(&start("misdial")),
-        unknown.clone().map(|()| String::new())
-    );
+    // One the chip was not granted is forbidden, though there is none.
+    let forbidden = Err(refused(Failure::Forbidden));
+    assert_eq!(ended::<String>(&start("misdial")), forbidden);
     assert_eq!(
         ended::<u64>(&start("overhear")),
         unknown.clone().map(|()| 0)
@@ -266,7 +265,8 @@ fn a_request_under_way_goes_again_after_a_reopen() {
     assert_eq!(answers(chip).len(), 2);
     assert_eq!(asked.try_recv().unwrap_err(), TryRecvError::Empty);
 
-    // Opened without it, the device refuses the request.
+    // Opened without it, the device does not know it, but tells only the
+    // chip that was granted it.
     let workflow = consult(chip, "why").id();
     let (other, _held) = asked.recv_timeout(LONG).unwrap();
     assert_eq!(other.arguments, first.arguments);
@@ -277,6 +277,9 @@ fn a_request_under_way_goes_again_after_a_reopen() {
     let agent = device.agent(id).wait().unwrap().unwrap();
     let unknown = Err(refused(Failure::Unknown));
     assert_eq!(ended::<String>(&agent.workflow(workflow)), unknown);
+    let other = agent.install(&programs::package("asker")).wait().unwrap();
+    let forbidden = Err(refused(Failure::Forbidden));
+    assert_eq!(ended::<String>(&consult(&other, "why")), forbidden);
 }
 
 /// The longest reply arrives whole, and one a byte longer fails its

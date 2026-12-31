@@ -173,12 +173,16 @@ impl Leader {
         else {
             return Ok(Found::Refused(awaiting, Failure::Unknown));
         };
-        let Some((name, extension)) = self.inner.host.extensions.at(instance) else {
-            return Ok(Found::Refused(awaiting, Failure::Unknown));
-        };
-        if !self.inner.store.granted(self.id, chip, name)? {
+        // The grant first: a chip without one is not told what is here.
+        let mut grants = self.inner.store.grants(self.id, chip)?;
+        grants.retain(|name| InstanceId::extension(name) == instance);
+        if grants.is_empty() {
             return Ok(Found::Refused(awaiting, Failure::Forbidden));
         }
+        let extension = match self.inner.host.extensions.at(instance) {
+            Some((name, extension)) if grants.iter().any(|granted| granted == name) => extension,
+            _ => return Ok(Found::Refused(awaiting, Failure::Unknown)),
+        };
         let ask = Ask {
             agent: self.id,
             chip,

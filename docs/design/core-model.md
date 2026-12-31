@@ -376,7 +376,8 @@ a version it has seen (read-your-writes through followers); at most
   (`node/host/src/extensions.rs`), its instance id derived from its name.
   - The leader reads the request in the outbox, its chip in the workflow's
     record, and asks the extension if this node granted it to that chip, else
-    answers `Forbidden`, or `Unknown` for no such extension. The answer comes
+    answers `Forbidden`, whether or not it has the extension; `Unknown` is for
+    one granted that the node does not have. The answer comes
     back as a message from the host, at the pair's next sequence, in the log
     like any other: no replay asks again.
   - A request is acknowledged once the applied state awaits it no more: its

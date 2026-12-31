@@ -364,9 +364,7 @@ fn a_chips_grants_go_with_its_agent() {
     };
     commit(&grant);
     assert_eq!(granted(agent, one), ["browser", "oracle"]);
-    assert!(store.granted(agent, one, "oracle").unwrap());
-    assert!(!store.granted(agent, one, "orac").unwrap());
-    assert!(!store.granted(agent, two, "browser").unwrap());
+    assert_eq!(granted(agent, two), ["oracle"]);
     commit(&|batch| batch.grant(agent, one, "oracle", false));
     assert_eq!(granted(agent, one), ["browser"]);
     assert_eq!(granted(agent, two), ["oracle"]);

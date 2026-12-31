@@ -265,8 +265,9 @@ pub async fn draft(ctx: &mut Workflow<Self>, prompt: String) -> Result<String, D
   extension decodes `model::Complete` and encodes the reply with it, by the id
   `model::Complete::ID`.
 - **The person grants a chip each extension it asks.** Without it the request
-  is `RequestError::Refused(Failure::Forbidden)` (`vos_chip::Failure`); where
-  there is no such extension, `Failure::Unknown`. So a chip handles both.
+  is `RequestError::Refused(Failure::Forbidden)` (`vos_chip::Failure`); with
+  it, where the app no longer gives that extension, `Failure::Unknown`. So a
+  chip handles both.
 - **Set a deadline that fits:** `within`, or the agent's default passes first.
 - **It may be asked twice** for one request, after a restart. The workflow gets
   one answer.

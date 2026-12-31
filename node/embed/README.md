@@ -268,8 +268,9 @@ async fn allow(chip: &Chip) -> Result<(), Error> {
 - **A chip asks only what it was granted.** `chip.grant` is for the person to
   decide: the chip may tell the extension all it knows, and the extension may
   reach the network. A request of a chip without it fails with
-  `Failure::Forbidden`, and of an extension the device was not opened with,
-  with `Failure::Unknown`. `chip.revoke` takes it back, and `chip.grants`
+  `Failure::Forbidden`, whether or not the device has the extension; one it
+  was granted that the device was not opened with fails with
+  `Failure::Unknown`. `chip.revoke` takes it back, and `chip.grants`
   lists them.
 - **Grants stay on the device.** They outlive a closing and `chip.upgrade`,
   whatever chip it puts in place, and go with the agent. An exported file holds
