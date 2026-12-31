@@ -72,7 +72,8 @@ Both are ELF files an app ships beside its code, or downloads:
   [`agent/test-chips`](../../agent/test-chips).
 
 `chip.upgrade(&elf)` puts a new build of a chip in its place. The state
-stays, so the new build must read what the old one wrote. Any chip's file is
+stays, so the new build must read what the old one wrote. Every handle of the
+chip runs the new build from then on. Any chip's file is
 taken: another chip's would misread the state.
 
 `agent.install` refuses a chip that declares its own rules for who may reach
@@ -155,6 +156,9 @@ A new key takes over the roles in every agent; the agents, chips and state
 stay. The app is then someone else to its chips: a chip that keeps rows by
 caller does not know it, and workflows it started before give it no result.
 
+If it fails, do it again until it succeeds. The lost key may have no roles
+left by then, so do not put an old copy back once you started.
+
 ## When a call has no answer
 
 A call, a start or an install that is not answered in time gives
@@ -169,6 +173,7 @@ fn add(agent: &Agent, counter: &Chip) -> Result<u64, Error> {
         Err(Error::Unknown) => match agent.settle()? {
             Settled::Ran(reply) => Ok(u64::decode_exact(&reply?).expect("a total")),
             Settled::NeverRan => add(agent, counter),
+            // Nothing tells whether it ran: what the counter holds does.
             _ => counter.query("value", &()),
         },
         answer => answer,
@@ -186,15 +191,18 @@ fn add(agent: &Agent, counter: &Chip) -> Result<u64, Error> {
 | `Settled::Nothing` | nothing was unsettled |
 | `Error::Unknown` | still undecided: settle again |
 
-- Until it is settled, the agent takes nothing else that changes it: each call
-  and install gives `Error::Unsettled` and is not sent. Queries go on.
-- `settle` gives the outcome once, so call it where you got the
-  `Error::Unknown`. Another thread that gets `Error::Unsettled` waits and
-  tries again.
+- Until it is settled, each call and install of the agent gives
+  `Error::Unsettled` and is not sent, however often it is made. So if `add`
+  itself gives `Error::Unknown`, call `agent.settle()` again, not `add`.
+- A query is answered meanwhile, but does not tell whether the call ran: it
+  may run after the query.
+- `settle` gives the outcome once, so the thread that got the
+  `Error::Unknown` settles. While it does, the others try again later.
 - If it stays undecided, the disk is stuck or the node has stopped. Drop the
   device, open it again and read the state: whatever was undecided has run by
-  then, or never will. `create` that gave `Error::Unknown` is settled so too:
-  look in `device.agents()`.
+  then, or never will. The id of a workflow it started is then lost.
+- If `create` gave `Error::Unknown`, there is no agent to settle: open the
+  directory again and look in `device.agents()`.
 
 ## Rules
 

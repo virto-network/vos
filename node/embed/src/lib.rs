@@ -70,8 +70,9 @@ impl Device {
     /// again. Every agent, chip and row stays, but the app is another caller
     /// to its chips: one that keeps rows by caller does not know it, and a
     /// workflow it started gives it no result. If there is a copy of the
-    /// key, put it back instead: once replaced, the lost key holds no role.
-    /// A failure leaves the directory with no key: do it again.
+    /// key, put it back instead. A failure leaves the directory with no key,
+    /// and the lost one with no role in some agents: do it again, and put no
+    /// copy back.
     pub fn replace_lost_key(dir: impl AsRef<Path>, kernel: &[u8]) -> Result<Self, Error> {
         Open::rekeyed(dir.as_ref(), kernel).map(|open| Self(Handle::new(open)))
     }
@@ -218,8 +219,9 @@ impl Chip {
     }
 
     /// Put another build of the chip, the ELF `package`, in its place: its
-    /// state stays, for the new program to read. Any chip's ELF is taken, and
-    /// another chip's would misread the state.
+    /// state stays, for the new program to read. Every handle of the chip,
+    /// whichever made the upgrade, runs the new build once it is answered. Any
+    /// chip's ELF is taken, and another chip's would misread the state.
     pub fn upgrade(&self, package: &[u8]) -> Result<(), Error> {
         self.handle
             .with(|open| open.install(self.agent, Some(self.id), package))

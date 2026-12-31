@@ -73,7 +73,7 @@ fn write(dir: &Path, seed: &[u8; 32]) -> std::io::Result<()> {
     let place = dir.join(FILE);
     match std::fs::hard_link(&written, &place) {
         Ok(()) => std::fs::remove_file(&written)?,
-        // Where no file may have two names, as an app's on Android.
+        // Where the system refuses a file a second name.
         Err(error) if error.kind() != ErrorKind::AlreadyExists && !place.try_exists()? => {
             std::fs::rename(&written, &place)?;
         }

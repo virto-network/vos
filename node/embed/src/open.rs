@@ -862,7 +862,17 @@ mod tests {
         }
     }
 
-    /// A device over a gate, with short waits, an agent and a chip in it.
+    /// The commits held, and the waits short meanwhile.
+    struct Holding<'a>(&'a World, Option<Held<'a>>);
+
+    impl Drop for Holding<'_> {
+        fn drop(&mut self) {
+            self.1 = None;
+            self.0.waits(WAITS);
+        }
+    }
+
+    /// A device over a gate, with an agent and a chip in it.
     struct World {
         gate: Arc<Gate>,
         device: Device,
@@ -878,9 +888,6 @@ mod tests {
         let device = Device(Handle::new(open));
         let agent = device.create().unwrap();
         let chip = agent.install(&programs::package(package)).unwrap();
-        let mut open = device.0.0.write().unwrap();
-        open.as_mut().unwrap().waits = SHORT;
-        drop(open);
         World {
             gate,
             device,
@@ -891,6 +898,16 @@ mod tests {
     }
 
     impl World {
+        fn waits(&self, waits: Waits) {
+            let mut open = self.device.0.0.write().unwrap();
+            open.as_mut().unwrap().waits = waits;
+        }
+
+        fn hold(&self) -> Holding<'_> {
+            self.waits(SHORT);
+            Holding(self, Some(self.gate.hold_commits()))
+        }
+
         /// What `work` gives on the open node.
         fn inside<T>(&self, work: impl FnOnce(&Open) -> T) -> T {
             self.device.0.with(|open| Ok(work(open))).unwrap()
@@ -944,6 +961,7 @@ mod tests {
             Err(Error::Unknown) => match agent.settle()? {
                 Settled::Ran(reply) => Ok(u64::decode_exact(&reply?).expect("a total")),
                 Settled::NeverRan => add(agent, counter),
+                // Nothing tells whether it ran: what the counter holds does.
                 _ => counter.query("value", &()),
             },
             answer => answer,
@@ -963,7 +981,7 @@ mod tests {
     #[test]
     fn a_call_made_as_the_guide_says_runs_once() {
         let world = world("counter");
-        let held = world.gate.hold_commits();
+        let held = world.hold();
         let adding = || add(&world.agent, &world.chip);
         assert_eq!(adding(), Err(Error::Unknown));
         assert_eq!(adding(), Err(Error::Unsettled), "not sent");
@@ -982,7 +1000,7 @@ mod tests {
         let (agent, chip) = (&world.agent, &world.chip);
         assert!(matches!(agent.settle(), Ok(Settled::Nothing)));
         assert_eq!(increment(chip, 1), Ok(1));
-        let held = world.gate.hold_commits();
+        let held = world.hold();
         assert_eq!(increment(chip, 10), Err(Error::Unknown));
         assert_eq!(increment(chip, 100), Err(Error::Unsettled));
         let other = chip.upgrade(&programs::package("counter"));
@@ -1002,7 +1020,7 @@ mod tests {
     fn a_refused_call_of_unknown_fate_is_settled_with_its_refusal() {
         let world = world("counter");
         assert_eq!(increment(&world.chip, 1), Ok(1));
-        let held = world.gate.hold_commits();
+        let held = world.hold();
         assert_eq!(increment(&world.chip, u64::MAX), Err(Error::Unknown));
         drop(held);
         let settled = world.settle();
@@ -1042,7 +1060,7 @@ mod tests {
     fn a_call_is_settled_after_its_session_expired() {
         let world = world("counter");
         let unknown = |total| {
-            let held = world.gate.hold_commits();
+            let held = world.hold();
             assert_eq!(increment(&world.chip, 1), Err(Error::Unknown));
             drop(held);
             let deadline = Instant::now() + WAITS.install;
@@ -1074,7 +1092,7 @@ mod tests {
     #[test]
     fn a_start_of_unknown_fate_is_settled_with_its_workflow() {
         let world = world("shop");
-        let held = world.gate.hold_commits();
+        let held = world.hold();
         let unknown = world.chip.start("nap", &200u64);
         assert!(matches!(unknown, Err(Error::Unknown)), "{unknown:?}");
         drop(held);
@@ -1093,7 +1111,7 @@ mod tests {
         let world = world("counter");
         let (agent, first) = (&world.agent, &world.chip);
         let counter = programs::package("counter");
-        let held = world.gate.hold_commits();
+        let held = world.hold();
         assert!(matches!(agent.install(&counter), Err(Error::Unknown)));
         assert!(matches!(agent.install(&counter), Err(Error::Unsettled)));
         assert_eq!(increment(first, 1), Err(Error::Unsettled));
@@ -1136,6 +1154,7 @@ mod tests {
             assert!(took < 2 * SHORT.call, "{name}: {took:?}");
             error
         };
+        world.waits(SHORT);
         let held = world.gate.hold_thread();
         // The agent's next step stops at the clock.
         let step = world.inside(|open| open.node.report_every_window(agent.id, false));
@@ -1265,6 +1284,7 @@ mod tests {
     #[test]
     fn a_drop_waits_for_no_more_than_the_call_under_way() {
         let world = world("counter");
+        world.waits(SHORT);
         let World {
             gate,
             device,
@@ -1304,7 +1324,7 @@ mod tests {
     #[test]
     fn an_unsettled_install_does_not_hold_the_directory() {
         let world = world("counter");
-        let held = world.gate.hold_commits();
+        let held = world.hold();
         let unknown = world.agent.install(&programs::package("counter"));
         assert!(matches!(unknown, Err(Error::Unknown)), "{unknown:?}");
         drop(held);
