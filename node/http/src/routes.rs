@@ -120,6 +120,14 @@ pub fn route(request: &Request) -> Routed {
                 _ => Routed::Answer(Response::not_found()),
             }
         }
+        ("GET", ["agents", id, "instances", instance, "description"]) => {
+            match (agent(id), instance.parse::<u32>()) {
+                (Some(agent), Ok(instance)) => {
+                    to(Kind::Description, Ok((agent, instance).encode()))
+                }
+                _ => Routed::Answer(Response::not_found()),
+            }
+        }
         ("POST", ["agents", id, "calls"]) => to(Kind::Call, agent_and(id, body)),
         ("POST", ["agents", id, "queries"]) => to(Kind::Query, agent_and(id, body)),
         ("POST", ["agents", id, "workflows"]) => to(Kind::Workflow, agent_and(id, body)),
@@ -163,6 +171,7 @@ pub fn path(kind: Kind, body: &[u8]) -> Option<(&'static str, String, &[u8])> {
         Kind::AgentInfo => get(format!("/agents/{}", id(0)?), 4),
         Kind::Schema => instance("schema"),
         Kind::Devices => instance("devices"),
+        Kind::Description => instance("description"),
         Kind::Call => post("calls"),
         Kind::Query => post("queries"),
         Kind::Workflow => post("workflows"),
@@ -263,11 +272,13 @@ pub fn answer(kind: u16, body: &[u8]) -> Response {
     }
     match Kind::from_u16(kind) {
         Some(Kind::NodeKey | Kind::Time) => Response::new(200, body.to_vec()),
-        Some(Kind::AgentInfo | Kind::Schema | Kind::Devices) => match body.split_first() {
-            Some((0, [])) => Response::not_found(),
-            Some((1, value)) => Response::new(200, value.to_vec()),
-            _ => unreadable(),
-        },
+        Some(Kind::AgentInfo | Kind::Schema | Kind::Devices | Kind::Description) => {
+            match body.split_first() {
+                Some((0, [])) => Response::not_found(),
+                Some((1, value)) => Response::new(200, value.to_vec()),
+                _ => unreadable(),
+            }
+        }
         Some(_) => match Answer::decode_exact(body) {
             Some(answer) => Response::new(status(&answer), body.to_vec()),
             None => unreadable(),
@@ -347,7 +358,7 @@ mod tests {
             let body: &[u8] = match kind {
                 Kind::NodeKey | Kind::Time | Kind::Stats => &[],
                 Kind::AgentInfo | Kind::Status => &agent,
-                Kind::Schema | Kind::Devices => &instance,
+                Kind::Schema | Kind::Devices | Kind::Description => &instance,
                 _ => &named,
             };
             let (method, path, http) = path(kind, body).expect("a route");

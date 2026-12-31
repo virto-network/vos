@@ -59,6 +59,10 @@ fn an_operator_and_a_client_reach_a_node_that_serves_no_socket() {
     assert_eq!(version(), after, "a query changes nothing");
     let other = client::schema(&target, agent, InstanceId(2)).unwrap();
     assert!(other.is_none(), "nothing is installed there");
+    let described = |instance| client::description(&target, agent, instance).unwrap();
+    let counter = described(COUNTER).expect("the counter's description");
+    assert!(counter.method("increment").is_some());
+    assert_eq!(described(InstanceId(2)), None);
     assert!(!dir.path().join("api.sock").exists());
 }
 

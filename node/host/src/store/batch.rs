@@ -4,14 +4,14 @@ use std::collections::HashMap;
 
 use fjall::PersistMode;
 use vos_agent_abi::Encode;
-use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::result::Write;
 use vos_wire::peer::{CreationRecord, Placement};
 
 use super::keys::{
-    NODE, NodeRow, agent_key, encode_entry, encode_gone, encode_hard, encode_last_result,
-    encode_membership, encode_position, log_key, node_record, node_row, prover_job,
-    registry_prefix,
+    NODE, NodeRow, agent_key, description, descriptions, encode_entry, encode_gone, encode_hard,
+    encode_last_result, encode_membership, encode_position, log_key, node_record, node_row,
+    prover_job, registry_prefix,
 };
 use super::{Error, Fjall, Gone, HardState, LogEntry, Membership, Result, Row, Switch};
 
@@ -211,7 +211,7 @@ impl Batch {
     }
 
     /// Retire the agent from this node: its log, applied index, log start,
-    /// membership and last result go, its state moves to the stale epoch
+    /// membership, last result and chips' descriptions go, its state moves to the stale epoch
     /// before `epoch`, and of its hard state only the term and vote stay
     /// (`hard`), so it never votes twice in a term if added again. `floor`,
     /// the last log position it held, bounds the votes it gives then.
@@ -229,6 +229,7 @@ impl Batch {
         ] {
             self.batch.remove(self.store.system(), node_row(agent, row));
         }
+        self.remove_but(node_row(agent, NodeRow::Description), None);
         self.hard_state(agent, hard);
         self.epoch(agent, epoch);
     }
@@ -287,6 +288,37 @@ impl Batch {
             removed += 1;
         }
         removed
+    }
+
+    /// Keep what the package of ELF hash `elf` says its methods take and
+    /// answer, as `instance`'s once that ELF is the one installed.
+    pub fn describe(
+        &mut self,
+        agent: AgentId,
+        instance: InstanceId,
+        elf: &[u8; 32],
+        encoded: &[u8],
+    ) {
+        let key = description(agent, instance, elf);
+        self.batch.insert(self.store.system(), key, encoded);
+    }
+
+    /// Remove `instance`'s descriptions of any ELF but `elf`.
+    pub fn undescribe(&mut self, agent: AgentId, instance: InstanceId, elf: &[u8; 32]) {
+        let installed = description(agent, instance, elf);
+        self.remove_but(descriptions(agent, instance), Some(installed));
+    }
+
+    /// Remove the system rows under `prefix` but the one of key `kept`.
+    fn remove_but(&mut self, prefix: Vec<u8>, kept: Option<Vec<u8>>) {
+        for row in self.store.system().prefix(prefix) {
+            let Some(key) = self.checked(row.key()) else {
+                return;
+            };
+            if kept.as_deref() != Some(&key[..]) {
+                self.batch.remove(self.store.system(), key);
+            }
+        }
     }
 
     /// The time and seed of the last work result applied to `agent`.

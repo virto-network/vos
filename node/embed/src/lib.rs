@@ -13,6 +13,7 @@ use std::time::Duration;
 
 pub use error::Error;
 pub use vos_agent_abi::abi::{Failure, Kind};
+pub use vos_agent_abi::describe::{self, Description};
 pub use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
 pub use vos_agent_abi::scale::{self, Decode, Encode};
 pub use vos_agent_abi::schema::{Admission, CredentialGuard, MethodSchema, Schema};
@@ -245,6 +246,14 @@ impl Chip {
     /// Its methods: their names, their kinds and the roles they ask.
     pub fn schema(&self) -> Result<Schema, Error> {
         self.agent.with(|open| open.schema(self.agent.id, self.id))
+    }
+
+    /// What its methods take and answer, by name and type, as its package
+    /// says, which nothing checks against its code: `None` for one that does
+    /// not say. [`Chip::upgrade`] replaces it with the new build's.
+    pub fn describe(&self) -> Result<Option<Description>, Error> {
+        self.agent
+            .with(|open| open.description(self.agent.id, self.id))
     }
 
     /// Call `method`, which may change the chip's state, and give its

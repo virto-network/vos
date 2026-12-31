@@ -47,7 +47,7 @@ pub enum OnionPolicy {
     /// requests may come over the clearnet.
     Anonymous,
     /// The space is onion only: every request read of an agent (a call, a
-    /// query, a workflow read, a proven call; a schema or device window,
+    /// query, a workflow read, a proven call; a schema, device window or description,
     /// answered none) is refused without the onion's mark, as an onion-only
     /// agent's is. An agent's record and the node's own kinds stay open.
     All,
@@ -64,6 +64,7 @@ impl OnionPolicy {
                 kind,
                 Kind::Schema
                     | Kind::Devices
+                    | Kind::Description
                     | Kind::Call
                     | Kind::Query
                     | Kind::Workflow
@@ -136,6 +137,7 @@ mod tests {
         let reads = [
             Kind::Schema,
             Kind::Devices,
+            Kind::Description,
             Kind::Call,
             Kind::Query,
             Kind::Workflow,

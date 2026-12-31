@@ -267,6 +267,47 @@ fn indices(store: &Fjall, agent: AgentId) -> Vec<(u64, u64)> {
         .collect()
 }
 
+/// An instance's descriptions are read by the ELF installed; its others go
+/// without another instance's or another agent's, and all of an agent's
+/// when it retires.
+#[test]
+fn a_chips_description_is_its_elfs() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Fjall::open(dir.path()).unwrap();
+    let (one, two) = (InstanceId(1), InstanceId(2));
+    let (old, new) = ([1; 32], [2; 32]);
+    let (agent, other) = (AgentId(7), AgentId(8));
+    let mut batch = store.batch();
+    for (agent, instance, elf) in [
+        (agent, one, &old),
+        (agent, one, &new),
+        (agent, two, &old),
+        (other, one, &old),
+    ] {
+        batch.describe(agent, instance, elf, &elf[..1]);
+    }
+    batch.commit(PersistMode::Buffer).unwrap();
+    let read = |agent, instance, elf| store.description(agent, instance, elf).unwrap();
+    assert_eq!(read(agent, one, &new), Some(vec![2]));
+    assert_eq!(read(agent, one, &[3; 32]), None);
+    assert!(store.other_descriptions(agent, one, &new).unwrap());
+    assert!(!store.other_descriptions(agent, two, &old).unwrap());
+
+    let mut batch = store.batch();
+    batch.undescribe(agent, one, &new);
+    batch.commit(PersistMode::Buffer).unwrap();
+    assert_eq!(read(agent, one, &old), None);
+    assert_eq!(read(agent, one, &new), Some(vec![2]));
+    assert_eq!(read(agent, two, &old), Some(vec![1]));
+
+    let mut batch = store.batch();
+    batch.retire(agent, 1, &HardState::default(), (0, 0));
+    batch.commit(PersistMode::Buffer).unwrap();
+    assert_eq!(read(agent, one, &new), None);
+    assert_eq!(read(agent, two, &old), None);
+    assert_eq!(read(other, one, &old), Some(vec![1]));
+}
+
 #[test]
 fn raft_rows_round_trip() {
     let dir = tempfile::tempdir().unwrap();

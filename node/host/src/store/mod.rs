@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use fjall::{Database, Keyspace, KeyspaceCreateOptions, Readable};
 use vos_agent_abi::Decode;
-use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_wire::peer::{CreationRecord, Placement};
 
 use crate::blobs::{IndexRow, pinned_hash};
@@ -40,8 +40,8 @@ use crate::blobs::{IndexRow, pinned_hash};
 pub(crate) use keys::AGENT_KEY_PREFIX;
 use keys::{
     NODE, NodeRow, SYSTEM, agent_key, applied, be_u64, decode_entry, decode_gone, decode_hard,
-    decode_membership, decode_position, entry_blobs, epoch, log_index, log_key, node_record,
-    node_row, prover_job, prover_job_of, registry_prefix,
+    decode_membership, decode_position, description, descriptions, entry_blobs, epoch, log_index,
+    log_key, node_record, node_row, prover_job, prover_job_of, registry_prefix,
 };
 
 pub use batch::Batch;
@@ -348,6 +348,34 @@ impl Fjall {
             .system()
             .get(prover_job(agent, id))?
             .map(|job| job.to_vec()))
+    }
+
+    /// What the package of ELF hash `elf`, installed as `instance`, says its
+    /// methods take and answer, in its encoding.
+    pub fn description(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+        elf: &[u8; 32],
+    ) -> Result<Option<Vec<u8>>> {
+        let row = self.system().get(description(agent, instance, elf))?;
+        Ok(row.map(|row| row.to_vec()))
+    }
+
+    /// Whether `instance` has a description of an ELF other than `elf`.
+    pub fn other_descriptions(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+        elf: &[u8; 32],
+    ) -> Result<bool> {
+        let installed = description(agent, instance, elf);
+        for row in self.system().prefix(descriptions(agent, instance)) {
+            if row.key()? != installed {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether the node was stopping when it last ran, for its prover's

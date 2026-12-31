@@ -6,12 +6,13 @@ use std::time::{Duration, Instant};
 
 use vos_agent_abi::abi::cap::Target;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
+use vos_agent_abi::result::Outcome;
 use vos_wire::batch::Admin;
 use vos_wire::ingress::Unplaced;
 use vos_wire::peer::{CreationRecord, NodeNumber, Placement};
 use vraft::Role;
 
-use super::{Answered, CallError, Inner, Pending, ReplaceError};
+use super::{Answered, CallError, Inner, Pending, ReplaceError, Reply};
 use crate::blobs::Keep;
 use crate::device;
 use crate::group::Local;
@@ -260,6 +261,14 @@ impl Inner {
     /// kernel per attestable method, stored and pooled, then the install
     /// queued at the leader, its entry naming their blobs. A derivation
     /// that fails, or panics, fails the install, never the node.
+    ///
+    /// What the package says its methods take and answer is no part of the
+    /// install, so no other replica has it: this node keeps it by the ELF's
+    /// hash, on disk before the install is queued, and drops the instance's
+    /// others once it is answered. Left by an install that never ran, it
+    /// describes an ELF that is not installed, and is not read. Of two ELFs
+    /// installed at one instance at once, the one that stays may have none.
+    /// A malformed one is as none.
     pub(crate) async fn install(
         &self,
         agent: AgentId,
@@ -277,6 +286,10 @@ impl Inner {
         let pooled = self
             .executors
             .run(move || {
+                let description = vos_pvm_compiler::description(&elf).unwrap_or_else(|error| {
+                    tracing::warn!("a package installed with no description: {error}");
+                    None
+                });
                 let derived = vos_pvm_compiler::derive(&elf)
                     .map_err(|error| CallError::Failed(format!("the package: {error}")))?;
                 let mut stored = Vec::new();
@@ -313,13 +326,13 @@ impl Inner {
                 for program in derived.programs() {
                     pooled(program)?;
                 }
-                Ok((derivation, stored, devices))
+                Ok((derivation, stored, devices, description))
             })
             .await
             .map_err(|panicked| {
                 CallError::Failed(format!("deriving and storing the package: {}", panicked.0))
             })?;
-        let (derivation, stored, devices) = pooled?;
+        let (derivation, stored, devices, description) = pooled?;
         self.calls.devices.pin(devices);
         // Stored, a blob is kept by its age until the entry names it; the
         // apply then pins it.
@@ -330,6 +343,19 @@ impl Inner {
                 .await
                 .map_err(CallError::Failed)?;
             references.push(reference);
+        }
+        let elf = derivation.elf;
+        if let Some(description) = description {
+            let described = Change::Describe {
+                agent,
+                instance,
+                elf,
+                description: description.encode(),
+            };
+            timeout(self.settings.answered, self.storage.commit(vec![described]))
+                .await
+                .ok_or(CallError::TimedOut)?
+                .map_err(CallError::Failed)?;
         }
         let (space, mut clock) = self.space_and_clock();
         // The representative's cut of a window closes it.
@@ -355,7 +381,35 @@ impl Inner {
                 blobs: references,
             },
         )?;
-        self.admin_answer(reply).await
+        let answered = self.admin_answer(reply).await?;
+        if matches!(answered.reply, Reply::Ran(Outcome::Done(_))) {
+            self.undescribe(agent, instance, elf).await;
+        }
+        Ok(answered)
+    }
+
+    /// Drop `instance`'s descriptions of any ELF but `elf`, just installed.
+    /// One left is not read, and the next install drops it.
+    async fn undescribe(&self, agent: AgentId, instance: InstanceId, elf: [u8; 32]) {
+        let dropped = match self.store.other_descriptions(agent, instance, &elf) {
+            Ok(false) => return,
+            Ok(true) => {
+                let others = Change::Undescribe {
+                    agent,
+                    instance,
+                    elf,
+                };
+                let dropped = self.storage.commit(vec![others]);
+                // Queued, it is written whenever the disk takes it.
+                timeout(self.settings.answered, dropped)
+                    .await
+                    .unwrap_or(Ok(()))
+            }
+            Err(error) => Err(error.to_string()),
+        };
+        if let Err(error) = dropped {
+            tracing::warn!("a chip's old description was not dropped: {error}");
+        }
     }
 
     /// A queued admin command's answer, within the node's deadline. Sent

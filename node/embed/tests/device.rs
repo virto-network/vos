@@ -7,7 +7,9 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use counter::CounterError;
-use vos_embed::{Agent, AgentId, Chip, Device, Error, Failure, InstanceId, Kind, WorkflowId};
+use vos_embed::{
+    Agent, AgentId, Chip, Device, Error, Failure, InstanceId, Kind, WorkflowId, describe,
+};
 use vos_testkit::programs;
 
 /// Past what any workflow a test waits for takes.
@@ -598,6 +600,69 @@ fn a_chip_with_a_device_kernel_needs_a_node_that_checks_proofs() {
     let chip = installed.unwrap();
     let forbidden = chip.call_bytes("login", &[]).unwrap_err();
     assert_eq!(forbidden, Error::Failed("login".into(), Failure::Forbidden));
+}
+
+/// `package` as one built without a description: its section is of a name
+/// none reads.
+fn undescribed(mut package: Vec<u8>) -> Vec<u8> {
+    let name = b".vos_describe\0";
+    let at = package.windows(name.len()).position(|bytes| bytes == name);
+    package[at.expect("a description") + 1] = b'V';
+    package
+}
+
+/// A chip gives what its package says its methods take, after a reopen too,
+/// and none when it does not say.
+#[test]
+fn a_chip_describes_its_methods() {
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, ledger, silent) = {
+        let device = open(dir.path());
+        let agent = device.create().unwrap();
+        let ledger = agent.install(&programs::package("ledger")).unwrap();
+        let silent = undescribed(programs::package("ledger"));
+        let silent = agent.install(&silent).unwrap();
+        assert!(ledger.describe().unwrap().is_some());
+        assert_eq!(silent.describe(), Ok(None));
+        (agent.id(), ledger.id(), silent.id())
+    };
+    let device = open(dir.path());
+    let agent = device.agent(agent).unwrap().expect("the agent");
+    let chips = agent.chips().unwrap();
+    let chip = |id| chips.iter().find(|chip| chip.id() == id).unwrap();
+    let described = chip(ledger).describe().unwrap().expect("a description");
+    let transfer = described.method("transfer").unwrap();
+    assert_eq!(
+        transfer.to_string(),
+        "transfer(from: u64, to: u64, amount: u64) -> Result<(), LedgerError>"
+    );
+    assert_eq!(transfer.arguments[0].ty, describe::Type::Unsigned(8));
+    assert_eq!(chip(silent).describe(), Ok(None));
+}
+
+/// An upgrade's description takes the old one's place, or leaves none in it.
+#[test]
+fn an_upgrade_replaces_the_description() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = open(dir.path());
+    let (_, chip) = counting(&device);
+    let methods = || {
+        let described = chip.describe().unwrap()?;
+        Some(described.methods.len())
+    };
+    let of = |name| {
+        let description = vos_pvm_compiler::description(&programs::package(name));
+        Some(description.unwrap().unwrap().methods.len())
+    };
+    assert_eq!(methods(), of("counter"));
+    assert_ne!(of("counter"), of("ledger"));
+    chip.upgrade(&programs::package("ledger")).unwrap();
+    assert_eq!(methods(), of("ledger"));
+    chip.upgrade(&undescribed(programs::package("ledger")))
+        .unwrap();
+    assert_eq!(methods(), None);
+    chip.upgrade(&programs::package("counter")).unwrap();
+    assert_eq!(methods(), of("counter"));
 }
 
 /// The guide's code is the example's.

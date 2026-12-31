@@ -197,7 +197,7 @@ impl Api {
         // The space's own, from the header: no body decoded.
         if !self.inner.settings.onion.admits(kind, mark) {
             return match kind {
-                Kind::Schema | Kind::Devices => Option::<Schema>::None.encode(),
+                Kind::Schema | Kind::Devices | Kind::Description => Option::<Schema>::None.encode(),
                 _ => Response::Rejected(Rejection::Admission(AdmissionRefusal::OnionOnly)).encode(),
             };
         }
@@ -212,6 +212,13 @@ impl Api {
                 .filter(|(agent, _)| self.inner.admits(*agent, mark, None).is_ok())
                 .and_then(|(agent, instance)| self.schema(agent, instance))
                 .encode(),
+            Kind::Description => match <(AgentId, InstanceId)>::decode_exact(&body)
+                .filter(|(agent, _)| self.inner.admits(*agent, mark, None).is_ok())
+                .and_then(|(agent, instance)| self.description(agent, instance))
+            {
+                Some(description) => [&[1], &description[..]].concat(),
+                None => vec![0],
+            },
             // A device window computes the programs it names the first time:
             // on an executor, once a release.
             Kind::Devices => match <(AgentId, InstanceId)>::decode_exact(&body)
@@ -385,13 +392,29 @@ impl Api {
 
     /// An installed instance's schema, so clients call methods by name.
     fn schema(&self, agent: AgentId, instance: InstanceId) -> Option<Schema> {
+        self.installed(agent, instance)
+            .map(|installed| installed.schema)
+    }
+
+    /// What this node kept of an installed instance's package, of the ELF
+    /// installed and no other.
+    fn description(&self, agent: AgentId, instance: InstanceId) -> Option<Vec<u8>> {
+        let elf = self.installed(agent, instance)?.derivation.elf;
+        let kept = self.inner.store.description(agent, instance, &elf);
+        kept.unwrap_or_else(|error| {
+            tracing::warn!("a chip's description was not read: {error:?}");
+            None
+        })
+    }
+
+    fn installed(&self, agent: AgentId, instance: InstanceId) -> Option<Installed> {
         let snapshot = self.inner.store.snapshot();
         let installed = snapshot
             .get(agent, &keys::installed(instance))
             .ok()
             .flatten()
             .and_then(|bytes| Installed::decode(unstored(&bytes)?).ok());
-        installed.map(|(installed, _)| installed.schema)
+        installed.map(|(installed, _)| installed)
     }
 }
 

@@ -68,6 +68,10 @@ pub enum Kind {
     /// An installed instance's device window, the formats and the device
     /// programs its guards admit: `Option<DeviceWindow>`.
     Devices = 0x0005,
+    /// What an installed instance's methods take and answer: none, a zero
+    /// byte; else a 1, then the description's encoding
+    /// (`vos_agent_abi::describe`) to the body's end.
+    Description = 0x0006,
     Call = 0x0101,
     Query = 0x0102,
     Workflow = 0x0103,
@@ -89,12 +93,13 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 19] = [
+    pub const ALL: [Kind; 20] = [
         Kind::NodeKey,
         Kind::Time,
         Kind::AgentInfo,
         Kind::Schema,
         Kind::Devices,
+        Kind::Description,
         Kind::Call,
         Kind::Query,
         Kind::Workflow,
@@ -124,7 +129,7 @@ impl Kind {
         match self {
             Kind::NodeKey | Kind::Time => 0,
             Kind::AgentInfo => AGENT,
-            Kind::Schema | Kind::Devices => 2 * AGENT,
+            Kind::Schema | Kind::Devices | Kind::Description => 2 * AGENT,
             Kind::Call | Kind::Query | Kind::Workflow => REQUEST + AGENT,
             Kind::Credentialed => (CREDENTIALED_HTTP + AGENT as usize) as u32,
             Kind::Stats | Kind::Status | Kind::Delete => OPERATOR_READ + OPERATED,
@@ -140,7 +145,8 @@ impl Kind {
 
     /// Whether the gateway's `vos-api` subsystem relays it: the public
     /// reads, the node's time, queries, a session's calls and proven
-    /// calls. Workflow reads and the operator kinds go another way.
+    /// calls. Workflow reads, descriptions and the operator kinds go
+    /// another way.
     pub fn relayed(self) -> bool {
         matches!(
             self,
@@ -250,6 +256,7 @@ mod tests {
         assert_eq!(limit(Kind::AgentInfo), 4);
         assert_eq!(limit(Kind::Schema), 8);
         assert_eq!(limit(Kind::Devices), 8);
+        assert_eq!(limit(Kind::Description), 8);
         for kind in [Kind::Call, Kind::Query, Kind::Workflow] {
             assert_eq!(limit(kind), 69_636);
         }
@@ -281,7 +288,7 @@ mod tests {
             assert_eq!(Kind::from_u16(kind as u16), Some(kind));
         }
         assert_eq!(Kind::Credentialed as u16, 0x0104);
-        for number in [0, FRAME_ERROR, 0x0006, 0x0105, 0x020b] {
+        for number in [0, FRAME_ERROR, 0x0007, 0x0105, 0x020b] {
             assert_eq!(Kind::from_u16(number), None, "{number:#06x}");
         }
         let relayed: Vec<Kind> = Kind::ALL.into_iter().filter(|k| k.relayed()).collect();

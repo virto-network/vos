@@ -122,6 +122,25 @@ opt-level = 3
 - One argument is passed as it is (`&5u64`), several as a tuple
   (`&(1u64, 2u64)`), none as `&()`. The types must be the method's own: a
   `u8` is not a `u64`. `chip.schema()` lists the methods.
+- `chip.describe()` says what each method takes and answers, by name and
+  type, for an app that shows a chip it does not know:
+
+  ```rust
+  use vos_embed::{Chip, Error};
+
+  fn show(chip: &Chip) -> Result<(), Error> {
+      if let Some(described) = chip.describe()? {
+          for method in &described.methods {
+              println!("{method}"); // balance(id: u64) -> u64
+          }
+      }
+      Ok(())
+  }
+  ```
+
+  `vos_embed::describe` has the types. It is `None` for a chip whose
+  package does not say. It is the package's word: a chip may still refuse
+  what fits it.
 - The reply is what the method returns. If it returns a `Result`, the reply
   is the `Ok` value, and an `Err` arrives as `Error::Refused`:
   `error.refusal::<TheChipsError>()` decodes it.
