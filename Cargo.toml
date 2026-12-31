@@ -203,9 +203,11 @@ opt-level = 3
 [workspace.dependencies]
 # s4, by git revision: the gateway's SSH port.
 s4-server = { git = "https://codeberg.org/Virto/s4", rev = "4735ed5edb37fe2ab2b48a6e1b68788bb567d201" }
-# fjall 3.1.13, on the fork's `vos` branch, with two changes. It takes its
+# fjall 3.1.13, on the fork's `vos` branch, with three changes. It takes its
 # directory's lock with `flock` where the standard library cannot lock
-# files (Android; the fork's `android-flock` branch). And it takes lsm-tree
+# files (Android; the fork's `android-flock` branch). It takes that lock
+# before it reads a store's version, and opens a store that another opening
+# created between its look for one and its lock. And it takes lsm-tree
 # from that crate's fork: 3.1.10 and two upstream commits after it (a
 # warning on a small cache shard, a comment), with four changes, each on a
 # branch of that fork, whose `vos` branch merges them: a popped memtable is
