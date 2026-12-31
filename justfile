@@ -13,10 +13,11 @@ default:
 # The gates are three tiers, `check`, `gate` and `slow`, each named for
 # when it runs (README.md, "Build and test"; each recipe says what it
 # runs). Outside every tier, on purpose: the pin writers (`repin`,
-# `repin-proof`, `fixtures`, `conformance`, `blobs-lock`, `locks`,
-# `kit-lock`), the benches, what needs a PolkaJam testnet (`jam-testnet`,
-# `jam-statements-testnet`, `e2e-chain`), an aarch64 toolchain
-# (`repro-aarch64`) or a release (`release`, `vendor-verifier`).
+# `repin-proof`, `fixtures`, `conformance`, `blobs-lock`,
+# `programs-lock`, `locks`, `kit-lock`), the benches, what needs a
+# PolkaJam testnet (`jam-testnet`, `jam-statements-testnet`,
+# `e2e-chain`), an aarch64 toolchain (`repro-aarch64`) or a release
+# (`release`, `vendor-verifier`).
 
 # A guest build for the PVM: the statement's target, its standard library
 # built from source. Every guest and blob build sets `CARGO_INCREMENTAL` to
@@ -443,6 +444,43 @@ _blob-hashes:
         | path join lib) } { ^$objcopy --strip-all --keep-section=.vos_describe $path $stripped }; \
         print $"(open --raw $stripped | hash sha256)  ($path)" }; rm $stripped
 
+# The programs derived from each agent program's ELF (`programs.toml`) and
+# each test chip's, a line each, `programs.lock`'s: its hash, then its
+# ELF's name and what it is there (`pvm/compiler/examples/programs.rs`).
+_program-hashes:
+    let elfs = (open programs.toml | get program.name | each {|name| $"{{program_elf}}($name).elf" }) \
+        ++ (cargo metadata --manifest-path agent/test-chips/Cargo.toml --no-deps --format-version 1 \
+        | from json | get packages.name | sort \
+        | each {|name| $"agent/test-chips/target/riscv64em-vos/release/($name).elf" }); \
+        cargo run --quiet -p vos-pvm-compiler --example programs -- ...$elfs
+
+# `programs.lock` written anew from the guests as built: after a change
+# meant to move a program, whose id the lock's diff then shows.
+programs-lock: build-programs build-test-chips
+    let hashed = (just _program-hashes | complete); \
+        if $hashed.exit_code != 0 or ($hashed.stdout | is-empty) { print -e $hashed.stderr; error make { msg: "the programs could not be derived" } }; \
+        ["# Every program derived from the agent's guest programs and the test chips:" \
+        "# its BLAKE2b-256, its ELF's name, and its place in the ELF's derivation" \
+        "# (0 the chip's own, then its kernels and their references), or `linked`" \
+        "# for one no install takes. A line that moves is a program id that moves:" \
+        "# `just programs-lock` writes it, `just check-programs-lock` checks it." \
+        ($hashed.stdout | str trim)] | str join "\n" | $in + "\n" | save -f programs.lock
+
+# Every program derived from the guests as built is `programs.lock`'s, and
+# the lock names every one: a change that moves a program's id says so. A
+# blob's line of `blobs.lock` moves with its description too, which is in
+# no program.
+check-programs-lock: build-programs build-test-chips
+    let hashed = (just _program-hashes | complete); \
+        if $hashed.exit_code != 0 or ($hashed.stdout | is-empty) { print -e $hashed.stderr; error make { msg: "the programs could not be derived" } }; \
+        let built = ($hashed.stdout | lines); let locked = (open --raw programs.lock | lines | where {|line| not ($line | str starts-with "#") }); \
+        let moved = ($built | where {|line| $line not-in $locked }); \
+        let gone = ($locked | where {|line| $line not-in $built }); for line in $moved { print -e $"built: ($line)" }; \
+        for line in $gone { print -e $"locked: ($line)" }; \
+        if ($moved ++ $gone | is-not-empty) { error make { \
+        msg: "the derived programs are not programs.lock's: a program's id moved; `just programs-lock` after a change meant to move it" } }; \
+        print $"every derived program is programs.lock's: ($built | length) programs"
+
 # The pinned blobs by role: `model-judge.elf` and the Wasm blob, the
 # harnesses' programs, deployed nowhere, link the model judge
 # (`vos-statement`'s `model-judge`, whose pinned program and state its
@@ -479,7 +517,8 @@ blobs-lock: build-blobs
 # a change that moves a guest, a circuit or the lock file: one command at
 # a merge, where two branches' pins are never merged by hand. On a tree
 # whose pins are current it changes nothing.
-# 1. the guests built, and `blobs.lock` (`blobs-lock`);
+# 1. the guests built, `blobs.lock` (`blobs-lock`), and the programs
+#    derived from them, `programs.lock` (`programs-lock`);
 # 2. the stock kernels' device programs, `node/light/tests/device.pins`;
 # 3. the known programs' ids and the circuits' constants,
 #    `node/kernel-tests/src/constants.rs` and
@@ -505,7 +544,7 @@ blobs-lock: build-blobs
 # which a circuit change moves by hand; and the fuzz targets' replay
 # corpora (`proof/fuzz/replay`, `node/fuzz/replay`),
 # which are kept, not generated. Last, the stores that moved are listed.
-repin: locks blobs-lock
+repin: locks blobs-lock programs-lock
     with-env { VOS_PINS: "write" } { cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned }
     cargo test -p vos-light --test device the_stock_kernels_programs_are_pinned
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion constants:: -- --test-threads=1 }
@@ -519,7 +558,7 @@ repin: locks blobs-lock
     with-env { VOS_PINS: "write" } { cargo test -p vos-pvm-recursion --test recursion masked::the_masked_wrap_verifies_on_the_jam_only_host -- --exact }
     just conformance
     just kit-lock
-    let moved = (git status --porcelain -- blobs.lock node/light/tests/device.pins \
+    let moved = (git status --porcelain -- blobs.lock programs.lock node/light/tests/device.pins \
         proof/recursion/src/constants.rs node/kernel-tests/src/constants.rs proof/fixtures \
         proof/counts.txt tools/kreivo/conformance \
         proof/kit/Cargo.lock proof/wrap-verifier/wasm/blob/Cargo.lock proof/fuzz/Cargo.lock proof/kit/tool/Cargo.lock \
@@ -1153,7 +1192,7 @@ check base="origin/master": fmt-check
 # the doc tests; a chip crate's own tests; then the suites outside the
 # workspace's default build (the gateway's onion and SSH ports, the light
 # node's Tor client), the reads at a cut and the slow fault runs.
-gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers check-device-verifier check-embed check-embed-stable check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
+gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers check-device-verifier check-embed check-embed-stable check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs check-programs-lock
     cargo nextest run --profile gate --workspace --exclude vos-light-testkit --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash
