@@ -1,16 +1,22 @@
-//! The store benchmark's tuning and probes: not the node's API.
+//! The store's tuning, which a node takes from its `Config` and the store
+//! benchmark sets, and the benchmark's probes: not the node's API.
 
 use fjall::KeyspaceCreateOptions;
 
 use super::{Fjall, Result};
 
-/// Tuning for the `state` partition. The read defaults are the fastest
-/// configuration the store benchmark found at 10M rows.
+/// Tuning for the store, and for its `state` partition. The read defaults
+/// are the fastest configuration the store benchmark found at 10M rows.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug)]
 pub struct Tuning {
     /// Block cache, shared by every partition.
     pub cache_bytes: u64,
+    /// Threads that flush and compact, one at least.
+    pub workers: usize,
+    /// The sealed journals' bytes past which the oldest is flushed out of
+    /// use, 64 MiB at least.
+    pub journal_bytes: u64,
     /// Skip filters on the last level, where most rows live: reads of
     /// chip state mostly hit, and a filter that says "maybe" costs a
     /// lookup for nothing. Misses then cost a block search.
@@ -26,10 +32,15 @@ pub struct Tuning {
     pub memtable_bytes: u64,
 }
 
+/// The least [`Tuning::journal_bytes`] fjall takes.
+const MIN_JOURNALS: u64 = 64 << 20;
+
 impl Default for Tuning {
     fn default() -> Self {
         Self {
             cache_bytes: 1 << 30,
+            workers: std::thread::available_parallelism().map_or(1, |cores| cores.get().min(4)),
+            journal_bytes: 512 << 20,
             expect_hits: true,
             hash_ratio: 0.0,
             pin_all: false,
@@ -39,6 +50,16 @@ impl Default for Tuning {
 }
 
 impl Tuning {
+    /// Open the database at `path` with these settings, those fjall bounds
+    /// held to its bounds.
+    pub(super) fn open(&self, path: &std::path::Path) -> Result<fjall::Database> {
+        fjall::Database::builder(path)
+            .cache_size(self.cache_bytes)
+            .worker_threads(self.workers.max(1))
+            .max_journaling_size(self.journal_bytes.max(MIN_JOURNALS))
+            .open()
+    }
+
     pub(super) fn rows(&self) -> KeyspaceCreateOptions {
         use fjall::config::{HashRatioPolicy, PinningPolicy};
         let mut options = KeyspaceCreateOptions::default()

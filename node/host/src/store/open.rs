@@ -14,9 +14,7 @@ impl Fjall {
     #[doc(hidden)]
     pub fn open_tuned(path: impl AsRef<Path>, tuning: Tuning) -> Result<Self> {
         vos_exec::store::recover(path.as_ref())?;
-        let db = Database::builder(path.as_ref())
-            .cache_size(tuning.cache_bytes)
-            .open()?;
+        let db = tuning.open(path.as_ref())?;
         let store = Self(Arc::new(Partitions {
             state: db.keyspace("state", || tuning.rows())?,
             // System keys are looked up for session indexes and replies

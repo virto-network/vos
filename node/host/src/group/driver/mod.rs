@@ -204,6 +204,7 @@ impl Driver {
         config.heartbeat_interval_ms = settings.heartbeat_ms;
         config.compact_hysteresis = settings.compact_every;
         config.compact_bytes = settings.compact_bytes;
+        config.cache_bytes = settings.log_cache;
         config.payload_weight = raft::payload_weight;
         config.snapshot_timeout_ms = settings.snapshot_timeout_ms;
         // The pair heartbeat vouches for an idle group's leader. An idle

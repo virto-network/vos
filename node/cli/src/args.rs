@@ -113,7 +113,9 @@ pub struct RunArgs {
     /// API's `quic://` address). Without it, the node is a space of one.
     #[arg(long)]
     pub space: Option<PathBuf>,
-    /// The node's settings, a TOML file: `executors`, `queue`,
+    /// The node's settings, a TOML file: `executors`, the store's
+    /// (`store_cache`, `store_workers`, `store_journals`),
+    /// `idle_machines`, `idle_machines_per_program`, `log_cache`, `queue`,
     /// `max_inputs`, `max_bytes`, `linger_ms`, `election_timeout_ms` (its
     /// two ends), `heartbeat_ms`, the API's (`api_socket`, `api_listen`,
     /// `gateways`, …) and the operators', each optional. Without it, the

@@ -280,6 +280,46 @@ fn a_timer_fires_on_time_on_an_idle_node() {
     );
 }
 
+/// A store and its agents open under any sizes, and under the defaults
+/// again: none of them is part of what the store holds.
+#[test]
+fn a_node_opens_under_the_least_sizes_and_the_defaults_again() {
+    let programs = Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let increment = programs.method("increment");
+    let mut session = Requests::new();
+    let agent = {
+        let node = open(dir.path(), &programs);
+        let agent = counter_agent(&node, &programs);
+        let call = session.request(increment, 5u64);
+        assert_eq!(done(smol::block_on(node.call(agent, call))), 5);
+        node.shutdown();
+        agent
+    };
+    let least = || {
+        let mut config = config(&programs, Arc::new(vos_node::NoHooks));
+        config.executors = 1;
+        config.store_cache = 0;
+        config.store_workers = 0;
+        config.store_journals = 0;
+        config.idle_machines = 0;
+        config.idle_machines_per_program = 0;
+        config.log_cache = 0;
+        config
+    };
+    for (config, total) in [
+        (least(), 6),
+        (least(), 7),
+        (config(&programs, Arc::new(vos_node::NoHooks)), 8),
+    ] {
+        let node = Node::open(dir.path(), config).unwrap();
+        assert_eq!(value(&node, &programs, agent), total - 1);
+        let call = session.request(increment, 1u64);
+        assert_eq!(done(smol::block_on(node.call(agent, call))), total);
+        node.shutdown();
+    }
+}
+
 /// A node runs an agent program up to the Gray Paper's bound on a
 /// service's code, 4,000,000 bytes, its whole blob counted, and refuses
 /// one a byte past it at its start.

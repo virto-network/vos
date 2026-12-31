@@ -50,12 +50,12 @@ impl Node {
         let data = data.as_ref().to_path_buf();
         private_dir(&data).map_err(Error::Data)?;
         let store =
-            Fjall::open(data.join(STORE)).map_err(
-                |error| match crate::store::LayoutMismatch::of(&error) {
+            Fjall::open_tuned(data.join(STORE), config.store_tuning()).map_err(|error| {
+                match crate::store::LayoutMismatch::of(&error) {
                     Some(mismatch) => Error::Data(mismatch.to_string()),
                     None => Error::Store(error),
-                },
-            )?;
+                }
+            })?;
         let secret = node_secret(&store)?;
         let operators = crate::api::listed(&data, &config.operators, config.local_operator)
             .map_err(Error::Data)?;
@@ -82,7 +82,7 @@ impl Node {
             None => 0,
         };
         let blobs = Blobs::open(data.join(BLOBS), &store)?;
-        let pool = load_pool(&blobs)?;
+        let pool = load_pool(&blobs, &config)?;
         // The agent program runs only on executors, one run at a time on
         // each: keep as many machines idle as can run at once.
         let program =
@@ -349,8 +349,11 @@ fn node_secret(store: &Fjall) -> Result<[u8; 32], Error> {
 }
 
 /// A machine pool that holds every program an agent here pins.
-fn load_pool(blobs: &Blobs) -> Result<Arc<MachinePool>, Error> {
-    let pool = Arc::new(MachinePool::new());
+fn load_pool(blobs: &Blobs, config: &Config) -> Result<Arc<MachinePool>, Error> {
+    let pool = Arc::new(MachinePool::with_idle_limits(
+        config.idle_machines,
+        config.idle_machines_per_program,
+    ));
     for hash in blobs.pinned()? {
         let blob = blobs
             .get(&hash)?
