@@ -61,10 +61,12 @@ pub enum Error {
     QueriedReply(String),
     /// The device cannot take it at the moment: try again.
     Busy,
-    /// The agent was called from too many openings of the directory within
-    /// the hour.
-    TooManyOpenings,
-    /// No answer came: it may have run, or may yet.
+    /// The agent holds as many sessions as it may. Each ends an hour after
+    /// its last call.
+    TooManySessions,
+    /// No answer came in time: it may have run, or may yet.
+    /// [`Agent::settle`](crate::Agent::settle) waits until neither is in
+    /// doubt.
     Unknown,
     /// The node failed.
     Node(String),
@@ -149,14 +151,15 @@ impl fmt::Display for Error {
                 f,
                 "the device cannot take it at the moment, and nothing changed: try again"
             ),
-            Error::TooManyOpenings => write!(
+            Error::TooManySessions => write!(
                 f,
-                "the agent was called from too many openings of the directory within the hour: \
-                 keep one device open, and call again later"
+                "the agent holds as many sessions as it may, and nothing changed: call again in \
+                 an hour"
             ),
             Error::Unknown => write!(
                 f,
-                "no answer came: it may have run, or may yet; read the state before trying again"
+                "no answer came in time: it may have run, or may yet; settle the agent, then read \
+                 what it holds"
             ),
             Error::Node(why) => write!(f, "the node failed: {why}"),
         }

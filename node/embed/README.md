@@ -72,7 +72,12 @@ Both are ELF files an app ships beside its code, or downloads:
   [`agent/test-chips`](../../agent/test-chips).
 
 `chip.upgrade(&elf)` puts a new build of a chip in its place. The state
-stays, so the new build must read what the old one wrote.
+stays, so the new build must read what the old one wrote. Any chip's file is
+taken: another chip's would misread the state.
+
+`agent.install` refuses a chip that declares its own rules for who may reach
+the whole agent (`known_keys` or `onion_only`): such a chip is for an agent
+that others call.
 
 ## Arguments and replies
 
@@ -82,9 +87,29 @@ stays, so the new build must read what the old one wrote.
 - The reply is what the method returns. If it returns a `Result`, the reply
   is the `Ok` value, and an `Err` arrives as `Error::Refused`:
   `error.refusal::<TheChipsError>()` decodes it.
+- An app's own types are derived with the codec this crate names again:
+
+  ```rust
+  use vos_embed::{Decode, Encode, scale};
+
+  #[derive(Encode)]
+  struct Transfer { from: u64, to: u64, amount: u64 }
+
+  #[derive(Decode)]
+  enum LedgerError { InsufficientFunds }
+  ```
+
+  A method's arguments are encoded one after the other, so a struct of the
+  same fields in the same order stands for them.
+- The arguments of one call are at most 64 KiB, or it is
+  `Error::TooLong`.
 - `call_bytes` and `query_bytes` take and give the encoded bytes, for an
   app that does not know the types.
-- A workflow, an attestable method and a merge handler cannot be called.
+- A workflow, an attestable method and a merge handler cannot be called
+  (`Error::NotCallable`). A method that asks for a credential gives
+  `Error::Forbidden`.
+- The app alone holds the roles. A chip that calls a method of another chip
+  that asks for a role is refused.
 
 ## What the directory holds
 
@@ -99,21 +124,45 @@ device has it open.
 
 ## Rules
 
-- **Calls block.** Every method waits for the disk. Use a thread that may
-  wait, not the one that draws the screen. The handles can be cloned and
-  sent to other threads.
+- **Calls block.** A method returns once the disk has the change, usually in
+  milliseconds. Use a thread that may wait, not the one that draws the
+  screen. The handles can be cloned and sent to other threads; an agent runs
+  the app's calls in turn.
+- **A wait has an end.** A call waits ten seconds for its answer, and an
+  install thirty. Then it gives `Error::Unknown`.
+- **After `Error::Unknown`, settle, then read.** The call may have run, or
+  may yet, so reading at once proves nothing. `agent.settle()` returns once
+  it has run or never will, and what you read next is final:
+
+  ```rust
+  use vos_embed::{Agent, Chip, Error};
+
+  fn add(agent: &Agent, counter: &Chip) -> Result<u64, Error> {
+      match counter.call("increment", &5u64) {
+          Err(Error::Unknown) => {
+              agent.settle()?;
+              counter.query("value", &())
+          }
+          answer => answer,
+      }
+  }
+  ```
+
+  The same holds for `install`: settle, then look in `chips()`. If `settle`
+  gives `Error::Busy`, settle again. If the disk is stuck, or `create` gave
+  `Error::Unknown`, drop the device, open it again, then read: that settles
+  everything.
+- **`Error::Busy` changed nothing.** Try again.
 - **One device a directory.** A second open, from this process or another,
   gives `Error::InUse`.
-- **Keep the device open** while the app runs. Dropping it stops the node
-  and frees the directory; the handles it gave then answer `Error::Closed`.
-  An agent takes calls from at most 64 openings in an hour, and past them
-  gives `Error::TooManyOpenings`.
+- **Keep the device open** while the app runs: timers run only then. Dropping
+  it stops the node and frees the directory; the handles it gave then answer
+  `Error::Closed`. The drop waits for the call under way at each agent, and
+  for the disk to finish writing, so do not drop it on the screen's thread.
 - **Keep the directory private.** The state is not encrypted, and whoever
-  reads `app.key` can act as the app. The directory is readable by its owner
-  alone, and one that others can reach is refused.
-- **A call runs at most once.** `Error::Unknown` means no answer came: the
-  call may have run, or may yet. Read the state before calling again. The
-  same holds for `create` and `install`: look in `agents()` or `chips()`
-  first.
-- **Refresh on change.** `agent.version()` grows each time the agent's state
-  changes, by a call, an install, a timer or a message.
+  reads `app.key` can act as the app. A new or empty directory, or a
+  device's own, is made readable by its owner alone. A directory of other
+  files that others can reach is refused.
+- **Refresh on change.** While `agent.version()` stands, what the app read
+  still holds. It grows with calls, installs, timers and messages, at times
+  with nothing the app reads changed.

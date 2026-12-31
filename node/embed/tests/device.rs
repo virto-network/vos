@@ -259,24 +259,79 @@ fn a_lost_key_is_refused_and_not_replaced() {
     assert_eq!(open(dir.path()).agents().unwrap().len(), 1);
 }
 
+/// Calls from several threads each get their own reply.
 #[test]
 fn threads_share_a_device() {
     let dir = tempfile::tempdir().unwrap();
     let device = open(dir.path());
     let (agent, chip) = counting(&device);
-    std::thread::scope(|scope| {
-        for _ in 0..4 {
-            let (agent, chip) = (agent.clone(), chip.clone());
-            scope.spawn(move || {
-                for _ in 0..5 {
-                    chip.call::<_, u64>("increment", &1u64).unwrap();
-                }
-                agent.install(&programs::package("counter")).unwrap();
-            });
-        }
+    let mut replies: Vec<u64> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                let (agent, chip) = (agent.clone(), chip.clone());
+                scope.spawn(move || {
+                    let replies: Vec<u64> = (0..5)
+                        .map(|_| chip.call("increment", &1u64).unwrap())
+                        .collect();
+                    agent.install(&programs::package("counter")).unwrap();
+                    replies
+                })
+            })
+            .collect();
+        let replies = threads.into_iter().map(|thread| thread.join().unwrap());
+        replies.flatten().collect()
     });
-    assert_eq!(chip.query::<_, u64>("value", &()), Ok(20));
+    replies.sort_unstable();
+    assert_eq!(replies, Vec::from_iter(1..=20), "each reply once");
     assert_eq!(agent.chips().unwrap().len(), 5, "each install its own");
+}
+
+/// What an open refuses: a kernel that is none, and a directory of other
+/// files that others can reach. An empty one is made its owner's alone.
+#[test]
+fn what_cannot_be_opened_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let kernel_error = Device::open(dir.path(), b"no kernel").unwrap_err();
+    assert!(matches!(kernel_error, Error::Kernel(_)), "{kernel_error}");
+
+    let reachable = std::fs::Permissions::from_mode(0o755);
+    let empty = dir.path().join("empty");
+    std::fs::create_dir(&empty).unwrap();
+    std::fs::set_permissions(&empty, reachable.clone()).unwrap();
+    drop(open(&empty));
+    let mode = std::fs::metadata(&empty).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+
+    let others = dir.path().join("others");
+    std::fs::create_dir(&others).unwrap();
+    std::fs::write(others.join("notes"), b"").unwrap();
+    std::fs::set_permissions(&others, reachable).unwrap();
+    let refused = Device::open(&others, kernel()).unwrap_err();
+    assert!(matches!(refused, Error::Directory(_)), "{refused}");
+    assert!(
+        refused.to_string().contains("others can reach"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_chip_that_admits_its_own_callers_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = open(dir.path());
+    let agent = device.create().unwrap();
+    let refused = agent.install(&programs::package("gated")).unwrap_err();
+    assert!(matches!(refused, Error::Package(_)), "{refused}");
+    assert!(agent.chips().unwrap().is_empty());
+}
+
+#[test]
+fn a_method_that_asks_for_a_credential_is_forbidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = open(dir.path());
+    let agent = device.create().unwrap();
+    let chip = agent.install(&programs::package("device")).unwrap();
+    let forbidden = chip.call_bytes("login", &[]).unwrap_err();
+    assert_eq!(forbidden, Error::Forbidden("login".into()));
 }
 
 /// The guide's code is the example's.

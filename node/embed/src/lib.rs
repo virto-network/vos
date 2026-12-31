@@ -10,17 +10,19 @@ use std::path::Path;
 use std::sync::{Arc, PoisonError, RwLock};
 
 pub use error::Error;
-pub use vos_agent_abi::ids::{AgentId, InstanceId};
-pub use vos_agent_abi::schema::Schema;
-pub use vos_agent_abi::{Decode, Encode};
+pub use vos_agent_abi::abi::{Failure, Kind};
+pub use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
+pub use vos_agent_abi::scale::{self, Decode, Encode};
+pub use vos_agent_abi::schema::{Admission, CredentialGuard, MethodSchema, Schema};
 
 use open::{Entry, Open};
 
 /// The person's node on this device: its directory, held open, and the
 /// agents in it.
 ///
-/// Dropping it stops the node, once the calls under way have ended, and
-/// lets the directory go. The [`Agent`]s and [`Chip`]s it gave then answer
+/// Dropping it stops the node and lets the directory go. It waits for the
+/// call under way at each agent, and for the disk to take what was being
+/// written. The [`Agent`]s and [`Chip`]s it gave then answer
 /// [`Error::Closed`].
 pub struct Device(Handle);
 
@@ -30,6 +32,10 @@ pub struct Device(Handle);
 struct Handle(Arc<RwLock<Option<Open>>>);
 
 impl Handle {
+    fn new(open: Open) -> Self {
+        Self(Arc::new(RwLock::new(Some(open))))
+    }
+
     /// What `work` gives on the open node, which stays open meanwhile.
     fn with<T>(&self, work: impl FnOnce(&Open) -> Result<T, Error>) -> Result<T, Error> {
         let open = self.0.read().unwrap_or_else(PoisonError::into_inner);
@@ -48,8 +54,7 @@ impl Device {
     /// Open the directory `dir`, or make it at first use. `kernel` is the
     /// agent kernel, the ELF `vos-agent.elf`, which every agent runs.
     pub fn open(dir: impl AsRef<Path>, kernel: &[u8]) -> Result<Self, Error> {
-        let open = Open::new(dir.as_ref(), kernel)?;
-        Ok(Self(Handle(Arc::new(RwLock::new(Some(open))))))
+        Open::new(dir.as_ref(), kernel).map(|open| Self(Handle::new(open)))
     }
 
     /// Make a new agent, with no chip yet. After [`Error::Unknown`], look in
@@ -73,6 +78,10 @@ impl Device {
 
 impl Drop for Device {
     fn drop(&mut self) {
+        let _ = self.0.with(|open| {
+            open.close();
+            Ok(())
+        });
         let mut open = self.0.0.write().unwrap_or_else(PoisonError::into_inner);
         // Stopped under the lock: the directory is free once this returns.
         drop(open.take());
@@ -95,9 +104,9 @@ impl Agent {
     }
 
     /// Install a chip: `package` is the ELF its crate builds. The app holds
-    /// every role the chip names. After [`Error::Unknown`], look in
-    /// [`Agent::chips`] before installing it again: a second install is a
-    /// second chip.
+    /// every role the chip names. After [`Error::Unknown`],
+    /// [`Agent::settle`], then look in [`Agent::chips`]: a second install is
+    /// a second chip.
     pub fn install(&self, package: &[u8]) -> Result<Chip, Error> {
         let instance = self
             .handle
@@ -111,9 +120,19 @@ impl Agent {
         Ok(instances.into_iter().map(|id| self.chip(id)).collect())
     }
 
-    /// The version of the agent's state, a number that grows each time the
-    /// state changes: by a call, an install, a timer or another agent's
-    /// message. An app that keeps the last it read knows when to read again.
+    /// Wait until each call and install of this agent that answered
+    /// [`Error::Unknown`] has run, or never will: what is read next holds
+    /// what became of them. [`Error::Busy`] says that one may still run:
+    /// settle again.
+    pub fn settle(&self) -> Result<(), Error> {
+        self.handle.with(|open| open.settle(self.id))
+    }
+
+    /// The version of the agent's state, a number that grows whenever the
+    /// state may have changed: by a call, an install, a timer or another
+    /// agent's message. While it stands, what the app read still holds. It
+    /// may grow with nothing the app reads changed, as after a call refused,
+    /// and calls made together may move it once.
     pub fn version(&self) -> Result<u64, Error> {
         self.handle.with(|open| open.version(self.id))
     }
@@ -143,7 +162,8 @@ impl Chip {
     }
 
     /// Put another build of the chip, the ELF `package`, in its place: its
-    /// state stays, for the new program to read.
+    /// state stays, for the new program to read. Any chip's ELF is taken, and
+    /// another chip's would misread the state.
     pub fn upgrade(&self, package: &[u8]) -> Result<(), Error> {
         self.handle
             .with(|open| open.install(self.agent, Some(self.id), package))
@@ -163,8 +183,9 @@ impl Chip {
     /// none `&()`. A method that returns a `Result` replies its `Ok`'s
     /// value; its `Err` is [`Error::Refused`].
     ///
-    /// It runs at most once. [`Error::Unknown`] says that it may have run,
-    /// or may yet: read the state before calling again.
+    /// It runs at most once, and an agent runs the app's calls in turn.
+    /// [`Error::Unknown`] says that no answer came in ten seconds, and the
+    /// call may have run, or may yet: [`Agent::settle`], then read the state.
     pub fn call<A: Encode, R: Decode>(&self, method: &str, arguments: &A) -> Result<R, Error> {
         let reply = self.call_bytes(method, &arguments.encode())?;
         R::decode_exact(&reply).ok_or_else(|| Error::CalledReply(method.into()))

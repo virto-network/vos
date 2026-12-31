@@ -129,7 +129,11 @@ fn a_client_goes_on_in_the_session_its_agent_holds() {
     let increment = method(&target, agent, "increment");
     let mut client = Client::new(&target, key.clone());
     let call = |client: &mut Client, by: u64| {
-        done(client.call(agent, COUNTER, increment, &by.encode()).unwrap())
+        done(
+            client
+                .call(agent, COUNTER, increment, &by.encode())
+                .unwrap(),
+        )
     };
     assert_eq!(call(&mut client, 5), 5);
     client.renew(agent);

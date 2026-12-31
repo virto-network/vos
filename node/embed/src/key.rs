@@ -40,10 +40,14 @@ fn make(dir: &Path) -> std::io::Result<SigningKey> {
     let mut seed = [0; 32];
     getrandom::getrandom(&mut seed).map_err(|error| std::io::Error::other(error.to_string()))?;
     let written = dir.join(format!("{FILE}.new"));
+    // One a crash left may be another's to read.
+    match std::fs::remove_file(&written) {
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
     let mut file = OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(&written)?;
     file.write_all(hex::encode(seed).as_bytes())?;

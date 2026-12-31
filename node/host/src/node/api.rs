@@ -18,8 +18,8 @@ use vraft::Role;
 
 use super::{CallError, Error, Inner, Node, Pending, ReplaceError, Reply};
 use crate::lock;
-use crate::store::Snapshot;
 use crate::queries::Asked;
+use crate::store::Snapshot;
 
 impl Inner {
     /// This node's replica of `agent`, if it runs one: its Raft state, or
@@ -282,7 +282,8 @@ impl Node {
                     name: *name,
                     t0: u64::from_be_bytes(t0),
                 };
-                let mark = crate::calls::session_mark(&snapshot, agent, &session).map_err(unread)?;
+                let mark =
+                    crate::calls::session_mark(&snapshot, agent, &session).map_err(unread)?;
                 let Some((_, Some(mark))) = mark else {
                     continue;
                 };
