@@ -13,8 +13,8 @@ mod target;
 mod transport;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal, Session};
@@ -31,7 +31,7 @@ pub use signed::{
 };
 pub use target::Target;
 use target::authority;
-use transport::{Body, Transport};
+use transport::{Body, Transport, Wait};
 
 #[derive(Debug)]
 pub enum ClientError {
@@ -193,7 +193,7 @@ pub struct Kept {
 pub struct Client {
     transport: Transport,
     key: SigningKey,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
     /// Over the node API, each node's target by its key: where a redirect
     /// or a failover goes.
     routes: HashMap<[u8; 32], Target>,
@@ -248,7 +248,7 @@ impl Client {
         Self {
             transport: Transport::new(target),
             key,
-            state: Mutex::new(state),
+            state: Arc::new(Mutex::new(state)),
             routes: HashMap::new(),
         }
     }
@@ -261,12 +261,25 @@ impl Client {
     }
 
     /// Each request to the node this client calls answered within `answer`,
-    /// or failed: a call then ends in one such wait at a node of its own
-    /// process, whose own (`Config::answered`) is longer, as there is no
-    /// other to ask.
+    /// or failed.
     pub fn within(mut self, answer: Duration) -> Self {
         self.transport = Transport::within(self.transport.target(), answer);
         self
+    }
+
+    /// This client, its sessions and what it learned shared, for a call or
+    /// a read that ends by `until`, every request and retry of it included:
+    /// what is not answered by then fails, and a call's fate may be unknown.
+    /// The bound is exact at a node of this process; over a connection, each
+    /// read and write has what was left as it was made.
+    /// Calls to one agent go one at a time, whichever of the two makes them.
+    pub fn by(&self, until: Instant) -> Self {
+        Self {
+            transport: Transport::waiting(self.transport.target(), Wait::Until(until)),
+            key: self.key.clone(),
+            state: Arc::clone(&self.state),
+            routes: self.routes.clone(),
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {

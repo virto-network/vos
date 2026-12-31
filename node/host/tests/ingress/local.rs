@@ -8,10 +8,15 @@ use vos_agent_abi::abi::Failure;
 /// A node that serves nothing, and an agent an in-process operator made on
 /// it, the counter installed.
 fn unserved(dir: &std::path::Path, hooks: Arc<dyn Hooks>) -> (Node, Target, AgentId) {
+    unserved_by(dir, |config| config.hooks = hooks)
+}
+
+/// [`unserved`], its node as `set` has it.
+fn unserved_by(dir: &std::path::Path, set: impl FnOnce(&mut Config)) -> (Node, Target, AgentId) {
     let programs = Programs::load();
     let mut config = Config::new(programs.agent.clone());
     config.executors = 2;
-    config.hooks = hooks;
+    set(&mut config);
     config.operators = vec![SigningKey::from_bytes(&OPERATOR).verifying_key().to_bytes()];
     let node = Node::open(dir, config).unwrap();
     let target = Target::local(&node);
@@ -154,6 +159,43 @@ fn a_client_goes_on_in_the_session_its_agent_holds() {
     assert_eq!(resumed.sessions()[&agent].next, held.next + 1);
 }
 
+/// A session that expired, held yet beside a later one, is not the one to
+/// go on in.
+#[test]
+fn a_client_goes_on_in_its_live_session_beside_an_expired_one() {
+    use defaults::{SESSION_BUCKET_MS, SESSION_EXPIRY_MS};
+
+    let dir = tempfile::tempdir().unwrap();
+    // From the start of a bucket: the session is collected minutes after it
+    // expired.
+    let start = SESSION_BUCKET_MS - vos_node::wall_clock() % SESSION_BUCKET_MS;
+    let ahead = Arc::new(AtomicU64::new(start));
+    let clock = Arc::clone(&ahead);
+    let (node, target, agent) = unserved_by(dir.path(), |config| {
+        config.clock = Arc::new(move || vos_node::wall_clock() + clock.load(Ordering::SeqCst));
+    });
+    let key = SigningKey::from_bytes(&[1; 32]);
+    let increment = method(&target, agent, "increment");
+    let mut client = Client::new(&target, key.clone());
+    let mut call = |by: u64| {
+        let answer = client.call(agent, COUNTER, increment, &by.encode());
+        (done(answer.unwrap()), client.sessions()[&agent])
+    };
+    let (total, expired) = call(5);
+    assert_eq!(total, 5);
+    ahead.fetch_add(SESSION_EXPIRY_MS + 1, Ordering::SeqCst);
+    let (total, live) = call(1);
+    assert_eq!(total, 6);
+    assert_ne!(live.name, expired.name);
+    // Held yet: it answers with the reply it kept.
+    let sessions = HashMap::from([(agent, expired)]);
+    let earlier = Client::resume(&target, key.clone(), sessions, HashMap::new());
+    let kept = earlier.call_at(agent, 1, COUNTER, increment, &5u64.encode());
+    assert_eq!(done(kept.unwrap()), 5);
+    let session = smol::block_on(node.session(agent, key.verifying_key().to_bytes()));
+    assert_eq!(session.unwrap(), Some(live));
+}
+
 /// A client given a bound of its own ends an unanswered call in one wait.
 #[test]
 fn a_call_ends_within_its_clients_bound() {
@@ -162,15 +204,20 @@ fn a_call_ends_within_its_clients_bound() {
     let (_node, target, agent) = unserved(dir.path(), Arc::clone(&gate) as Arc<dyn Hooks>);
     let increment = method(&target, agent, "increment");
     let bound = Duration::from_secs(1);
-    let mut client = Client::new(&target, SigningKey::from_bytes(&[1; 32])).within(bound);
+    let client = Client::new(&target, SigningKey::from_bytes(&[1; 32]));
     client.identity(agent).unwrap();
     let held = gate.close();
     let started = Instant::now();
-    let answer = client.call(agent, COUNTER, increment, &5u64.encode());
+    let mut bounded = client.by(started + bound);
+    let answer = bounded.call(agent, COUNTER, increment, &5u64.encode());
     assert!(matches!(answer, Err(ClientError::Http(_))), "{answer:?}");
     let took = started.elapsed();
-    assert!(took >= bound && took < 3 * bound, "{took:?}");
+    assert!(took >= bound && took < 2 * bound, "{took:?}");
+    // Too late to send anything.
+    let answer = bounded.call(agent, COUNTER, increment, &5u64.encode());
+    assert!(matches!(answer, Err(ClientError::Http(_))), "{answer:?}");
     drop(held);
+    let mut client = client;
     let answer = client.call(agent, COUNTER, increment, &5u64.encode());
     assert_eq!(done(answer.unwrap()), 5, "the same call, run once");
 }

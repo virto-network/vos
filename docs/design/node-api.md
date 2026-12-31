@@ -230,9 +230,10 @@ pub struct Operated {
 - **In process** (`api::local`): a client in the node's own process hands
   its requests over a channel, with no socket, file or listener. The
   bodies' limits, the large bodies' places, the signatures and the handler
-  are the socket's; connections and requests in flight are not bounded, as
-  each request blocks a thread of the process that makes it. The client's end holds nothing of the node, whose stop ends
-  the requests under way unanswered.
+  are the socket's. The number of requests in flight is not bounded, but
+  each one's life is, by `Config::answered`: its client may stop waiting
+  before. The client's end holds nothing of the node, whose stop ends the
+  requests under way unanswered.
 - **QUIC with mutual TLS:** its own UDP port (`api_listen`), allowlist and
   thread, apart from the peer endpoint, so API load never shares the
   consensus network's. TLS 1.3, raw ed25519 keys both ways (the node's own

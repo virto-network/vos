@@ -300,6 +300,30 @@ impl Node {
         }
     }
 
+    /// The clients `agent` gives a role, by their keys, on state holding
+    /// every call answered before: from this node's replica, which must lead
+    /// it.
+    pub fn members(
+        &self,
+        agent: AgentId,
+    ) -> impl Future<Output = Result<Vec<[u8; 32]>, CallError>> + use<> {
+        let inner = Arc::clone(&self.inner);
+        async move {
+            // A client's row ends with its key.
+            let mut prefix = keys::member(&Principal::Client([0; 32]));
+            prefix.truncate(prefix.len() - 32);
+            let snapshot = inner.confirmed(agent).await?;
+            snapshot
+                .scan(agent, &prefix, None)
+                .map(|row| {
+                    let (key, _) = row.map_err(|_| unreadable("a role"))?;
+                    let client = key[prefix.len()..].try_into();
+                    client.map_err(|_| unreadable("a role"))
+                })
+                .collect()
+        }
+    }
+
     /// The last index this node's replica of `agent` applied.
     pub fn applied(&self, agent: AgentId) -> Option<u64> {
         Some(self.inner.run(agent)?.shared.state().applied)

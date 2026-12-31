@@ -34,8 +34,12 @@ pub(crate) struct Local {
 
 impl Local {
     /// Ask the node, blocking the calling thread for its answer, `within`
-    /// at most.
+    /// at most: with no time left, nothing is sent.
     pub(crate) fn ask(&self, kind: Kind, body: &[u8], within: Duration) -> Result<Answer, String> {
+        let late = || "no answer in time".to_string();
+        if within.is_zero() {
+            return Err(late());
+        }
         let (answer, answered) = bounded(1);
         let request = Request {
             kind,
@@ -47,7 +51,7 @@ impl Local {
         match smol::block_on(timeout(within, answered.recv())) {
             Some(Ok(answer)) => Ok(answer),
             Some(Err(_)) => Err(stopped()),
-            None => Err("no answer in time".into()),
+            None => Err(late()),
         }
     }
 }

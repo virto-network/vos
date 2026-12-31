@@ -10,7 +10,7 @@ use vos_api::Kind;
 use vos_wire::defaults;
 use vos_wire::ingress::{Contact, Rejection, Response};
 
-use super::{Client, ClientError, Transport, decode_answer, naming, signed_call};
+use super::{Client, ClientError, decode_answer, naming, signed_call};
 
 /// What became of a call whose fate was unknown, once its session was
 /// refused.
@@ -46,6 +46,16 @@ impl Client {
         self.follow(&next).is_ok()
     }
 
+    /// What is left of this client's wait.
+    fn left(&self) -> Duration {
+        self.transport.wait().left()
+    }
+
+    /// Whether another request may still be answered.
+    fn in_time(&self) -> bool {
+        !self.left().is_zero()
+    }
+
     /// Call `method` on `agent`'s `instance`, at the session's next
     /// sequence for that agent, which moves on only once consumed.
     ///
@@ -77,7 +87,7 @@ impl Client {
                 Ok(answer) => answer,
                 Err(error) => {
                     inconclusive = true;
-                    if failovers < FAILOVERS && self.fail_over(agent) {
+                    if failovers < FAILOVERS && self.in_time() && self.fail_over(agent) {
                         failovers += 1;
                         continue;
                     }
@@ -151,14 +161,14 @@ impl Client {
                 | Response::Unavailable
                 | Response::TimedOut
                 | Response::NotLeader { leader: None }
-                    if failovers < FAILOVERS =>
+                    if failovers < FAILOVERS && self.in_time() =>
                 {
                     inconclusive = true;
                     failovers += 1;
                     self.fail_over(agent);
                 }
                 // Every replica forwards to the same leader: wait.
-                Response::Busy if failovers < FAILOVERS => {
+                Response::Busy if failovers < FAILOVERS && self.left() > busy => {
                     failovers += 1;
                     std::thread::sleep(busy);
                     busy = (busy * 2).min(MAX_BUSY);
@@ -202,7 +212,7 @@ impl Client {
     /// trusts nodes: by the same CAs, or pinned by the key the redirecting
     /// node gave, as this client already trusts what that node says.
     fn follow(&mut self, contact: &Contact) -> Result<(), ClientError> {
-        self.transport = Transport::new(&self.target_for(contact)?);
+        self.transport = self.transport.to(&self.target_for(contact)?);
         Ok(())
     }
 
