@@ -24,8 +24,8 @@ It builds for Unix targets only.
 3. Install a chip: `agent.install(&elf)`, or find it with `agent.chips()`.
 4. Change its state with `chip.call`, and read it with `chip.query`.
 
-Each gives a [handle](#handles), as in
-[`examples/counter.rs`](examples/counter.rs):
+Each gives a [handle](#handles), as in [`examples/counter.rs`](examples/counter.rs),
+run from the repository's root as shown below it:
 
 ```rust,no_run
 use vos_embed::Device;
@@ -47,8 +47,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
-
-From the repository's root:
 
 ```text
 just build-programs
@@ -75,8 +73,8 @@ async fn count(dir: &str, kernel: &[u8], chip: &[u8]) -> Result<u64, Error> {
 ## Handles
 
 Every method that asks the node gives a `Pending<T>`, a future of
-`Result<T, Error>` for any runtime. `wait()` blocks the thread it is called
-on, so on an async runtime's thread use `.await`.
+`Result<T, Error>` for any runtime: every error arrives through it. `wait()`
+blocks the thread it is called on, so on a runtime's thread use `.await`.
 
 **The operation starts when its method is called, and goes on to its end
 whatever becomes of the handle.** To stop waiting, drop it, or bound the wait:
@@ -249,8 +247,9 @@ fn hand_over(agent: Agent, to: &Device) -> Result<Agent, Box<dyn std::error::Err
   is sent again.
 - A file holds at most 1 GiB, and an import copies it into the directory first:
   the disk needs room for both.
-- A file is for the agent kernel its agent was made with. One for another
-  kernel, or that is damaged, gives `Error::File`.
+- A file for another agent kernel, or a damaged one, gives `Error::File`.
+- The device closes once the file is read or written, so its own `read` or
+  `write` must not wait for that. It may be dropped after the handle ended.
 - Workflows that sleep are in the file. Their timers follow the importing
   device's clock: one past due runs right after the import.
 - The file is not encrypted. It holds the agent's whole state, and whoever
@@ -289,13 +288,14 @@ directory are other people's.
 
 - **After `Error::Closed` or `Error::Stopped`, open the directory again and
   read.** The device closed under the call, or can no longer tell what became
-  of it: it may have run or not, as when the app itself is killed, and the state shows
-  which. The id of a workflow it started is lost.
+  of it: it may have run or not, as when the app itself is killed, and the
+  state shows which. The id of a workflow it started is lost.
 - **One device a directory.** A second open, from this process or another,
   gives `Error::InUse`.
 - **Keep the device open** while the app runs: timers run only then.
   `device.close()` ends every handle with `Error::Closed`, and its own once
-  the directory is free. Dropping the device does the same and blocks the
+  the directory is free, any creation, deletion, export or import under way
+  done. Dropping the device does the same and blocks the
   thread that drops it: not one that draws the screen or runs async code.
 - **Keep the directory private.** Its privacy is the only boundary: the state
   is not encrypted, and whoever can write the directory holds every role, with
