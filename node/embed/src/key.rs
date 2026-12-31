@@ -71,18 +71,26 @@ fn write(dir: &Path, seed: &[u8; 32]) -> std::io::Result<()> {
     file.write_all(hex::encode(seed).as_bytes())?;
     file.sync_all()?;
     let place = dir.join(FILE);
-    match std::fs::hard_link(&written, &place) {
-        Ok(()) => std::fs::remove_file(&written)?,
-        // Where the system refuses a file a second name.
+    put(&written, &place, std::fs::hard_link(&written, &place))?;
+    File::open(dir)?.sync_all()
+}
+
+/// Leave `written` at `place` alone, `linked` being what giving it that
+/// name too came to; with a file there already, at neither.
+fn put(written: &Path, place: &Path, linked: std::io::Result<()>) -> std::io::Result<()> {
+    match linked {
+        Ok(()) => std::fs::remove_file(written),
+        // The system gives no file a second name, as some do to any app. The
+        // store's lock keeps every other device from the directory between
+        // the look and the move.
         Err(error) if error.kind() != ErrorKind::AlreadyExists && !place.try_exists()? => {
-            std::fs::rename(&written, &place)?;
+            std::fs::rename(written, place)
         }
-        Err(error) => {
-            std::fs::remove_file(&written)?;
-            return Err(error);
+        Err(_) => {
+            std::fs::remove_file(written)?;
+            Err(ErrorKind::AlreadyExists.into())
         }
     }
-    File::open(dir)?.sync_all()
 }
 
 #[cfg(test)]
@@ -99,6 +107,21 @@ mod tests {
         assert!(matches!(over, Err(Error::Directory(_))), "{over:?}");
         let kept = load(dir.path(), false).unwrap();
         assert_eq!(kept.to_bytes(), [1; 32]);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    /// The same where the system links no file.
+    #[test]
+    fn a_key_is_kept_over_no_other_without_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let (written, place) = (dir.path().join("new"), dir.path().join(FILE));
+        let refused = || Err(ErrorKind::PermissionDenied.into());
+        std::fs::write(&written, "first").unwrap();
+        put(&written, &place, refused()).unwrap();
+        std::fs::write(&written, "second").unwrap();
+        let over = put(&written, &place, refused()).unwrap_err();
+        assert_eq!(over.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&place).unwrap(), b"first");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

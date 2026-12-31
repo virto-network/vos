@@ -265,7 +265,10 @@ impl Client {
     /// what is not answered by then fails, and a call's fate may be unknown.
     /// The bound is exact at a node of this process; over a connection, each
     /// read and write has what was left as it was made.
-    /// Calls to one agent go one at a time, whichever of the two makes them.
+    ///
+    /// Its connections are its own, and so are the redirects it follows. The
+    /// two take an agent's sequences from one count and do not wait for each
+    /// other: the caller makes one call to an agent at a time.
     pub fn by(&self, until: Instant) -> Self {
         Self {
             transport: Transport::waiting(self.transport.target(), Wait::Until(until)),

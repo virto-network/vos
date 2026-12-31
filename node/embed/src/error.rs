@@ -25,7 +25,8 @@ pub enum Error {
     /// The device was dropped.
     Closed,
     /// The node stopped, as it does once a write to the disk fails: open
-    /// the directory again.
+    /// the directory again. From [`Agent::settle`](crate::Agent::settle), this
+    /// opening never learns what became of the call: read the state then.
     Stopped,
     /// The directory has no such agent.
     NoAgent(AgentId),
@@ -178,7 +179,7 @@ impl fmt::Display for Error {
             }
             Error::Busy => write!(
                 f,
-                "the device cannot take it at the moment, and nothing changed: try again"
+                "the device cannot take it at the moment, and did not do it: try again"
             ),
             Error::TooManySessions => write!(
                 f,

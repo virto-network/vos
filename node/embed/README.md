@@ -156,8 +156,13 @@ A new key takes over the roles in every agent; the agents, chips and state
 stay. The app is then someone else to its chips: a chip that keeps rows by
 caller does not know it, and workflows it started before give it no result.
 
-If it fails, do it again until it succeeds. The lost key may have no roles
-left by then, so do not put an old copy back once you started.
+It may fail with `Error::Busy`: do it again until it succeeds. The lost key
+may have no roles left by then, so do not put an old copy back once you
+started. An agent made with another agent kernel stops it before anything
+changed, with `Error::OtherKernel`.
+
+Use it only on a directory this crate made. It takes the roles from every
+other client key, which in another program's directory are other people's.
 
 ## When a call has no answer
 
@@ -173,8 +178,10 @@ fn add(agent: &Agent, counter: &Chip) -> Result<u64, Error> {
         Err(Error::Unknown) => match agent.settle()? {
             Settled::Ran(reply) => Ok(u64::decode_exact(&reply?).expect("a total")),
             Settled::NeverRan => add(agent, counter),
-            // Nothing tells whether it ran: what the counter holds does.
-            _ => counter.query("value", &()),
+            // Nothing tells whether it ran: read what the counter holds.
+            Settled::Forgotten => counter.query("value", &()),
+            // Another thread settled it, and was told.
+            _ => Err(Error::Unknown),
         },
         answer => answer,
     }
@@ -186,10 +193,11 @@ fn add(agent: &Agent, counter: &Chip) -> Result<u64, Error> {
 | `Settled::Ran(reply)` | it ran: the reply's bytes, or the error it gave |
 | `Settled::Started(workflow)` | it started this workflow |
 | `Settled::Installed(chip)` | it installed this chip, or upgraded it |
-| `Settled::NeverRan` | it did not run and never will: make it again if you still want it |
+| `Settled::NeverRan` | it changed nothing and never will: make it again if you still want it |
 | `Settled::Forgotten` | it ran, or never will, and the agent no longer holds which, as after an hour: read the state |
 | `Settled::Nothing` | nothing was unsettled |
-| `Error::Unknown` | still undecided: settle again |
+| `Error::Unknown` | it waited, and it is still undecided: settle again |
+| `Error::Stopped`, or any other error | this opening never learns it: drop the device, open it again and read the state |
 
 - Until it is settled, each call and install of the agent gives
   `Error::Unsettled` and is not sent, however often it is made. So if `add`
@@ -198,18 +206,20 @@ fn add(agent: &Agent, counter: &Chip) -> Result<u64, Error> {
   may run after the query.
 - `settle` gives the outcome once, so the thread that got the
   `Error::Unknown` settles. While it does, the others try again later.
-- If it stays undecided, the disk is stuck or the node has stopped. Drop the
-  device, open it again and read the state: whatever was undecided has run by
-  then, or never will. The id of a workflow it started is then lost.
+- If it stays undecided, the disk is stuck, and opening the directory again
+  settles it too. Once open again, whatever was undecided has run or never
+  will, and the state shows which: read it before you make the call again.
+  The id of a workflow it started is lost.
 - If `create` gave `Error::Unknown`, there is no agent to settle: open the
   directory again and look in `device.agents()`.
 
 ## Rules
 
-- **Calls block.** A method returns once the disk has the change, usually in
-  milliseconds. Use a thread that may wait, not the one that draws the
-  screen. The handles can be cloned and sent to other threads; an agent takes
-  the app's calls and installs one at a time.
+- **Calls block.** A call returns once the disk has the change: it waits for
+  one flush of the disk, however long the device takes for one. Use a thread
+  that may wait, not the one that draws the screen. The handles can be cloned
+  and sent to other threads; an agent takes the app's calls and installs one
+  at a time.
 - **Waits have an end.** Each counts everything, the wait for a turn
   included:
 
@@ -219,9 +229,10 @@ fn add(agent: &Agent, counter: &Chip) -> Result<u64, Error> {
   | `install`, `upgrade` | 30 seconds |
   | `workflow.result(wait)` | `wait`, and 10 seconds more if the node does not answer |
   | dropping the device | what is under way (30 seconds), then the disk |
-  | `open`, `replace_lost_key`, `create` | the disk, as long as it takes |
+  | `open`, `create` | the disk, as long as it takes |
+  | `replace_lost_key` | the disk, then 10 seconds for each role it gives or takes and each agent it reads |
 
-- **`Error::Busy` changed nothing.** Try again.
+- **`Error::Busy` did not do it.** Try again.
 - **One device a directory.** A second open, from this process or another,
   gives `Error::InUse`.
 - **Keep the device open** while the app runs: timers run only then. Dropping

@@ -309,7 +309,8 @@ impl Open {
     }
 
     /// What became of the call or install of `agent` whose fate is unknown:
-    /// [`Error::Unknown`] while nothing tells.
+    /// [`Error::Unknown`] while nothing tells, another error when nothing
+    /// will in this opening. Either leaves it unsettled.
     pub(crate) fn settle(&self, agent: &Agent) -> Result<Settled, Error> {
         let until = self.until();
         let kept = self.kept(agent.id);
@@ -322,18 +323,15 @@ impl Open {
         let settled = match unsettled {
             None => return Ok(Settled::Nothing),
             Some(Unsettled::Call(method)) => {
-                let client = match client {
-                    Some(client) => client,
-                    None => return Err(Error::Unknown),
-                };
+                let client = client.as_ref().ok_or(Error::Stopped)?;
                 self.settle_call(agent, client, method, until)?
             }
             Some(Unsettled::Install { instance, answer }) => {
-                let waited = answer.as_mut().and_then(|answer| wait(until, answer));
-                let waited = waited.ok_or(Error::Unknown)?;
+                let coming = answer.as_mut().ok_or(Error::Stopped)?;
+                let waited = wait(until, coming).ok_or(Error::Unknown)?;
                 let Some(installed) = installed(waited) else {
                     *answer = None;
-                    return Err(Error::Unknown);
+                    return Err(Error::Stopped);
                 };
                 lock(&kept.schemas).changing(false);
                 match installed {
@@ -389,8 +387,13 @@ impl Open {
                     | Response::NotConsumed
                     | Response::Refused(Refusal::SessionsFull | Refusal::KeySessionsFull),
                 ) => return Ok(Settled::NeverRan),
-                Ok(Response::Stopped) => return Err(Error::Unknown),
+                Ok(Response::Refused(Refusal::Unreadable)) => {
+                    return Err(Error::Node("the app's session does not read".into()));
+                }
                 _ => {}
+            }
+            if self.version_by(agent.id, until) == Err(Error::Stopped) {
+                return Err(Error::Stopped);
             }
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() || self.goes_on().is_err() {
@@ -594,7 +597,9 @@ impl Open {
             None => client.insert(self.client(agent, until)?),
         };
         self.may_send(until)?;
-        // Until its answer says what became of it, a panic here included.
+        // Until its answer says what became of it, a panic here included. One
+        // the client had no time left to send counts too: settled, it never
+        // ran.
         *unsettled = Some(Unsettled::Call(name.into()));
         let answer = client.by(until).call(agent, instance, method, arguments);
         if let Ok(Response::Ran { at, .. }) = answer {
@@ -654,6 +659,9 @@ fn node(dir: &Path, mut config: Config) -> Result<Node, Error> {
     // The app commands its node by holding it: no operator's key.
     config.local_operator = false;
     config.answered = ANSWERED;
+    // The app's calls of an agent come one at a time: a batch that waited
+    // for a second would only answer the first later.
+    config.linger = Duration::ZERO;
     Node::open(dir, config).map_err(unopened)
 }
 
@@ -920,12 +928,7 @@ mod tests {
 
         /// Settled, however many bounds it takes.
         fn settle(&self) -> Settled {
-            loop {
-                match self.agent.settle() {
-                    Err(Error::Unknown) => {}
-                    settled => return settled.unwrap(),
-                }
-            }
+            settled(&self.agent).unwrap()
         }
 
         fn session(&self) -> Option<vos_node::client::Kept> {
@@ -937,6 +940,16 @@ mod tests {
         fn step(&self) {
             let step = |open: &Open| open.node.report_every_window(self.agent.id, false);
             smol::block_on(self.inside(step)).unwrap();
+        }
+    }
+
+    /// As the guide says: again while it is undecided.
+    fn settled(agent: &Agent) -> Result<Settled, Error> {
+        loop {
+            match agent.settle() {
+                Err(Error::Unknown) => {}
+                settled => return settled,
+            }
         }
     }
 
@@ -961,8 +974,10 @@ mod tests {
             Err(Error::Unknown) => match agent.settle()? {
                 Settled::Ran(reply) => Ok(u64::decode_exact(&reply?).expect("a total")),
                 Settled::NeverRan => add(agent, counter),
-                // Nothing tells whether it ran: what the counter holds does.
-                _ => counter.query("value", &()),
+                // Nothing tells whether it ran: read what the counter holds.
+                Settled::Forgotten => counter.query("value", &()),
+                // Another thread settled it, and was told.
+                _ => Err(Error::Unknown),
             },
             answer => answer,
         }
@@ -1189,15 +1204,17 @@ mod tests {
         smol::block_on(step).unwrap();
     }
 
-    /// Settling at a node that stopped says that nothing tells, at once and
-    /// never that nothing changed.
+    /// Settling at a node that stopped says so, and leaves the call
+    /// unsettled: the directory opened again shows what became of it.
     #[test]
-    fn a_stopped_node_leaves_a_call_unknown() {
+    fn a_stopped_node_leaves_a_call_unsettled() {
         let world = world("counter");
         world.gate.failing.store(true, Ordering::SeqCst);
         assert_eq!(increment(&world.chip, 1), Err(Error::Unknown));
-        assert!(matches!(world.agent.settle(), Err(Error::Unknown)));
-        assert_eq!(increment(&world.chip, 1), Err(Error::Unsettled));
+        for _ in 0..2 {
+            assert!(matches!(settled(&world.agent), Err(Error::Stopped)));
+            assert_eq!(increment(&world.chip, 1), Err(Error::Unsettled));
+        }
         assert_eq!(value(&world.chip), Err(Error::Stopped));
         let World {
             device, chip, dir, ..
@@ -1210,6 +1227,64 @@ mod tests {
         let after = value(chip).unwrap();
         assert!(after <= 1, "it ran once at most: {after}");
         assert_eq!(increment(chip, 1), Ok(after + 1));
+    }
+
+    /// An install whose answer was lost is never settled in this opening,
+    /// and says so.
+    #[test]
+    fn an_install_whose_answer_is_lost_stays_unsettled() {
+        let world = world("counter");
+        world.gate.failing.store(true, Ordering::SeqCst);
+        let counter = programs::package("counter");
+        let unknown = world.agent.install(&counter);
+        assert!(matches!(unknown, Err(Error::Unknown)), "{unknown:?}");
+        for _ in 0..2 {
+            assert!(matches!(settled(&world.agent), Err(Error::Stopped)));
+            let refused = world.agent.install(&counter);
+            assert!(matches!(refused, Err(Error::Unsettled)), "{refused:?}");
+        }
+    }
+
+    /// An upgrade of unknown fate is settled with its chip, whose next call
+    /// is one of the new build.
+    #[test]
+    fn an_upgrade_of_unknown_fate_is_settled_with_its_chip() {
+        let world = world("counter");
+        assert_eq!(increment(&world.chip, 1), Ok(1));
+        let held = world.hold();
+        let unknown = world.chip.upgrade(&programs::package("shop"));
+        assert_eq!(unknown, Err(Error::Unknown));
+        drop(held);
+        match world.settle() {
+            Settled::Installed(chip) => assert_eq!(chip.id(), world.chip.id()),
+            settled => panic!("{settled:?}"),
+        }
+        let gone = increment(&world.chip, 1);
+        assert!(matches!(gone, Err(Error::NoMethod { .. })), "{gone:?}");
+        assert!(world.chip.start("nap", &1u64).is_ok());
+    }
+
+    /// Of the threads that settle a call, one is told what became of it.
+    #[test]
+    fn one_thread_is_told_what_became_of_a_call() {
+        let world = world("counter");
+        let held = world.hold();
+        assert_eq!(increment(&world.chip, 5), Err(Error::Unknown));
+        let told: Vec<Settled> = std::thread::scope(|scope| {
+            let settling: Vec<_> = (0..2)
+                .map(|_| scope.spawn(|| settled(&world.agent).unwrap()))
+                .collect();
+            std::thread::sleep(SHORT.call / 5);
+            drop(held);
+            let told = settling.into_iter().map(|thread| thread.join().unwrap());
+            told.collect()
+        });
+        let (nothing, mut ran): (Vec<_>, Vec<_>) = told
+            .into_iter()
+            .partition(|told| matches!(told, Settled::Nothing));
+        assert_eq!((nothing.len(), ran.len()), (1, 1), "{ran:?}");
+        assert_eq!(total(ran.remove(0)), 5);
+        assert_eq!(increment(&world.chip, 1), Ok(6));
     }
 
     /// Openings go on in the session the agent holds, so more of them than
@@ -1333,7 +1408,7 @@ mod tests {
     }
 
     /// The new key alone holds the app's role once a lost one is replaced:
-    /// not the lost one, nor that of a replacement cut short.
+    /// not the lost one, nor that of a replacement that failed.
     #[test]
     fn a_replaced_key_holds_no_role() {
         let dir = tempfile::tempdir().unwrap();
@@ -1342,7 +1417,6 @@ mod tests {
             let members = |agent| smol::block_on(open.node.members(agent)).unwrap();
             open.agents().into_iter().map(members).collect()
         };
-        let cut_short = [7; 32];
         let lost = {
             let open = Open::with(dir.path(), config(), WAITS).unwrap();
             for _ in 0..2 {
@@ -1352,16 +1426,25 @@ mod tests {
             }
             let app = open.app();
             assert_eq!(members(&open), [[app], [app]]);
-            let first = open.agents()[0];
-            let until = open.until();
-            open.set_role(first, cut_short, Some(APP), until).unwrap();
-            assert_eq!(members(&open)[0].len(), 2);
             app
         };
         std::fs::remove_file(dir.path().join("app.key")).unwrap();
+        // One that cannot keep its key, once it gave it the roles.
+        let blocking = dir.path().join("app.key.new");
+        std::fs::create_dir(&blocking).unwrap();
+        let failed = Open::rekeyed_with(dir.path(), config(), WAITS).err();
+        assert!(matches!(failed, Some(Error::Directory(_))), "{failed:?}");
+        assert!(key::lost(dir.path()).unwrap());
+        let failed = {
+            let node = node(dir.path(), config()).unwrap();
+            let first = node.agents()[0];
+            smol::block_on(node.members(first)).unwrap()
+        };
+        assert!(failed.len() == 1 && failed[0] != lost, "{failed:?}");
+        std::fs::remove_dir(&blocking).unwrap();
         let open = Open::rekeyed_with(dir.path(), config(), WAITS).unwrap();
         let app = open.app();
-        assert_ne!(app, lost);
+        assert!(app != lost && app != failed[0]);
         assert_eq!(members(&open), [[app], [app]]);
     }
 

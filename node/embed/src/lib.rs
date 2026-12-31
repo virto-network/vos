@@ -65,14 +65,18 @@ impl Device {
         Open::new(dir.as_ref(), kernel).map(|open| Self(Handle::new(open)))
     }
 
-    /// Open the directory `dir`, whose `app.key` is lost
-    /// ([`Error::KeyLost`]), with a new one, given every role in every agent
-    /// again. Every agent, chip and row stays, but the app is another caller
+    /// Open the directory `dir`, which this crate made and whose `app.key` is
+    /// lost ([`Error::KeyLost`]), with a new one, given every role in every
+    /// agent again. Every agent, chip and row stays, but the app is another caller
     /// to its chips: one that keeps rows by caller does not know it, and a
     /// workflow it started gives it no result. If there is a copy of the
     /// key, put it back instead. A failure leaves the directory with no key,
     /// and the lost one with no role in some agents: do it again, and put no
-    /// copy back.
+    /// copy back. An agent of another kernel ([`Error::OtherKernel`]) stops it
+    /// before anything changed.
+    ///
+    /// Every other client key loses its role in every agent: in a directory
+    /// made by another program, that is other people's.
     pub fn replace_lost_key(dir: impl AsRef<Path>, kernel: &[u8]) -> Result<Self, Error> {
         Open::rekeyed(dir.as_ref(), kernel).map(|open| Self(Handle::new(open)))
     }
@@ -148,8 +152,10 @@ impl Agent {
     /// ([`Error::Unsettled`]). What it came to is given once, so whoever got
     /// the [`Error::Unknown`] settles it.
     ///
-    /// [`Error::Unknown`] again says that nothing tells: settle again, or
-    /// drop the device, open it again and read what the agent holds.
+    /// [`Error::Unknown`] again says that it waited and nothing told: settle
+    /// again. Any other error, as [`Error::Stopped`], says that nothing will
+    /// in this opening, and the agent stays unsettled: drop the device, open
+    /// it again and read what the agent holds.
     pub fn settle(&self) -> Result<Settled, Error> {
         self.handle.with(|open| open.settle(self))
     }
@@ -188,7 +194,8 @@ impl Agent {
 pub enum Settled {
     /// Nothing was unsettled.
     Nothing,
-    /// It did not run and never will: nothing changed.
+    /// It changed nothing and never will: it did not run, or it met a chip
+    /// or a method that is not there.
     NeverRan,
     /// It ran, with what it would have answered: a call's reply, in the
     /// bytes [`Chip::call_bytes`] gives, or the error of what failed, which
