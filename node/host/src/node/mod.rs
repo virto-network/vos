@@ -48,7 +48,7 @@ use crate::{lock, timeout};
 pub(crate) use config::Settings;
 pub use config::{Config, Peers};
 pub(crate) use directory::{Directory, Known};
-pub use error::{CallError, Error, ReplaceError, Reply, UnitError};
+pub use error::{CallError, Error, ReplaceError, Reply, UnitError, Unmoved};
 pub(crate) use open::write_private;
 pub use open::{NODE_KEY, STORE, wall_clock};
 pub(crate) use queue::{Agent, Answered, Pending};

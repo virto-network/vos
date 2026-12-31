@@ -1,9 +1,9 @@
 //! What a node answers when a call, a replacement or its start fails.
 
 use vos_agent_abi::abi::Refusal;
-use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::ids::{AgentId, ProgramHash};
 use vos_agent_abi::result::Outcome;
-use vos_wire::ingress::{Contact, Unmoved, Unplaced};
+use vos_wire::ingress::{Contact, Undeleted, Unplaced};
 
 /// How the node answered a request or an admin command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,14 +53,41 @@ pub enum ReplaceError {
 #[derive(Debug)]
 pub enum UnitError {
     Call(CallError),
+    /// This node does not hold it alone.
+    NotAlone(Undeleted),
     Unmoved(Unmoved),
     /// The file could not be read or written.
     File(std::io::Error),
 }
 
+/// Why no file was made of an agent, or its file was not imported. Nothing
+/// changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unmoved {
+    /// It has exchanged messages with another agent, whose count of them a
+    /// copy from another time would not match.
+    Messaged,
+    /// The node has this agent, or had another one, under its number.
+    Taken(AgentId),
+    /// It was made on another node, or in another space.
+    Elsewhere,
+    /// The file is of another format, this one.
+    Format(u32),
+    /// It runs under another agent program, this one, than the node's.
+    Program(ProgramHash),
+    /// The file is no agent's, or is cut short or changed.
+    Damaged,
+}
+
 impl From<CallError> for UnitError {
     fn from(error: CallError) -> Self {
         UnitError::Call(error)
+    }
+}
+
+impl From<Undeleted> for UnitError {
+    fn from(why: Undeleted) -> Self {
+        UnitError::NotAlone(why)
     }
 }
 

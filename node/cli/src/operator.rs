@@ -9,7 +9,7 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Schema;
 use vos_node::client::Operator;
 use vos_node::{NODE_KEY, OPERATOR_KEY};
-use vos_wire::ingress::{Install, Response, Retire, Unmoved};
+use vos_wire::ingress::{Install, Response, Retire, Undeleted};
 
 use crate::args::{AgentCommand, InstallArgs, OperatorArgs, RoleArgs};
 use crate::call::{print_admin_answer, said};
@@ -92,34 +92,23 @@ impl AgentCommand {
                     .map_err(failed)?
                 {
                     Response::Deleted => Ok(()),
-                    other => Err(unmoved(&other)),
+                    other => Err(undeleted(&other)),
                 }
             }
         }
     }
 }
 
-/// Why an agent was not deleted, exported or imported.
-fn unmoved(answer: &Response) -> String {
-    let Response::Unmoved(why) = answer else {
-        return format!("{answer:?}");
-    };
-    match why {
-        Unmoved::Replicated => "the agent has replicas on other nodes, or they are changing".into(),
-        Unmoved::Representative => "the agent is the space's representative".into(),
-        Unmoved::Messaged => {
-            "the agent has exchanged messages with another: a copy would lose count of them".into()
+/// Why an agent was not deleted.
+fn undeleted(answer: &Response) -> String {
+    match answer {
+        Response::Undeleted(Undeleted::Replicated) => {
+            "the agent has replicas on other nodes, or they are changing".into()
         }
-        Unmoved::Taken(agent) => {
-            format!("the node has an agent {}, or had another one", agent.0)
+        Response::Undeleted(Undeleted::Representative) => {
+            "the agent is the space's representative".into()
         }
-        Unmoved::Elsewhere => "the agent was made on another node, or in another space".into(),
-        Unmoved::Format(format) => format!("the file's format is {format}, which is not read here"),
-        Unmoved::Program(program) => format!(
-            "the agent runs under another agent program than the node's: {}",
-            hex::encode(program.0)
-        ),
-        Unmoved::Damaged => "the file is no agent's, or is cut short or changed".into(),
+        other => format!("{other:?}"),
     }
 }
 

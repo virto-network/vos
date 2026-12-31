@@ -15,13 +15,12 @@ use vos_agent_abi::message::Body;
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, keys};
 use vos_node::store::Gone;
-use vos_node::{CallError, Config, Hooks, NoHooks, Node, Reply, UnitError};
+use vos_node::{CallError, Config, Hooks, NoHooks, Node, Reply, UnitError, Unmoved};
 use vos_node_testkit::calls::{done, installed};
 use vos_node_testkit::rows::state_rows;
 use vos_node_testkit::spaces::wait_in_process as wait_until;
 use vos_testkit::programs::Programs;
 use vos_wire::batch::{Message, Request};
-use vos_wire::ingress::Unmoved;
 
 const COUNTER: InstanceId = InstanceId(1);
 const ALICE: [u8; 32] = [1; 32];

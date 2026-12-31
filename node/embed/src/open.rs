@@ -31,9 +31,9 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, WorkflowId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::{MethodSchema, Schema};
 use vos_node::client::{Client, ClientError, Kept, Target};
-use vos_node::{CallError, Config, Node, Reply, UnitError};
+use vos_node::{CallError, Config, Node, Reply, UnitError, Unmoved};
 use vos_wire::defaults::{SESSION_EXPIRY_MS, SESSION_SKEW_MS};
-use vos_wire::ingress::{Rejection, Response, Unmoved, WorkflowStatus};
+use vos_wire::ingress::{Rejection, Response, WorkflowStatus};
 
 use crate::{Error, key};
 
@@ -646,13 +646,13 @@ fn unmoved(agent: AgentId, error: UnitError) -> Error {
         // A write that failed may be on disk all the same.
         UnitError::Call(_) => return Error::Stopped,
         UnitError::File(error) => return Error::File(error.to_string()),
+        // Another program's directory, with a space's agents.
+        UnitError::NotAlone(_) => {
+            return Error::Node(format!("agent {} is not this device's alone", agent.0));
+        }
         UnitError::Unmoved(why) => why,
     };
     Error::File(match why {
-        // Another program's directory, with a space's agents.
-        Unmoved::Replicated | Unmoved::Representative => {
-            return Error::Node(format!("agent {} is not this device's alone", agent.0));
-        }
         Unmoved::Messaged => {
             "the agent has exchanged messages with another agent, so it cannot leave alone".into()
         }

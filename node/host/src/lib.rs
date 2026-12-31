@@ -49,7 +49,7 @@ pub use credentialed::DEVICE_FORMATS;
 pub use leader::AnchorAlert;
 pub use node::{
     CallError, Config, Error, Exported, NODE_KEY, Node, Peers, ReplaceError, Reply, STORE,
-    UnitError, wall_clock,
+    UnitError, Unmoved, wall_clock,
 };
 pub use space::{Space, SpaceNode, write_genesis};
 

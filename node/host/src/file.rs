@@ -9,11 +9,10 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest};
 use vos_agent_abi::{Decode, Encode, scale};
-use vos_wire::ingress::Unmoved;
 use vos_wire::peer::CreationRecord;
 
 use crate::blobs::blob_ref;
-use crate::node::UnitError;
+use crate::node::{UnitError, Unmoved};
 use crate::store::Row;
 
 /// What every agent's file begins with.

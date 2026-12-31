@@ -136,7 +136,7 @@ checked from the header (`Kind::limit`, `node/api`).
   (`Forbidden` for the newest format). Apply then refuses such proofs on
   every replica (`Refusal::Release`, `Refusal::Format`).
 - **`Delete`** deletes an agent whose only replica is the node's
-  (`core-model.md` §10.1), answered `Deleted`, or `Unmoved` with why when
+  (`core-model.md` §10.1), answered `Deleted`, or `Undeleted` with why when
   refused. It runs to its end though its sender hangs up.
 - The credential chip's `feed`, `path` and `root` are ordinary `Query`s.
 - **An agent's admission:** a chip declares `#[chip(known_keys,

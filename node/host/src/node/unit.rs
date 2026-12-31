@@ -20,10 +20,10 @@ use smol::lock::MutexGuardArc;
 use vos_agent_abi::ids::{AgentId, Principal};
 use vos_agent_abi::keys;
 use vos_agent_abi::records::stored;
-use vos_wire::ingress::Unmoved;
+use vos_wire::ingress::Undeleted;
 use vos_wire::peer::{CreationRecord, Placement};
 
-use super::{CallError, Inner, Node, UnitError};
+use super::{CallError, Inner, Node, UnitError, Unmoved};
 use crate::blobs::{Blobs, Held, Keep, blob_ref};
 use crate::file::{self, Checked, Header, Item};
 use crate::group::programs;
@@ -160,11 +160,11 @@ impl Inner {
     fn alone(&self, agent: AgentId) -> Result<CreationRecord, UnitError> {
         let known = self.directory.get(agent).ok_or(CallError::NoAgent)?;
         if self.representative() == Some(agent) {
-            return Err(Unmoved::Representative.into());
+            return Err(Undeleted::Representative.into());
         }
         let placement = &known.placement;
         if placement.replicas != [self.number] || placement.joint || !placement.committed {
-            return Err(Unmoved::Replicated.into());
+            return Err(Undeleted::Replicated.into());
         }
         Ok(known.record.clone())
     }
@@ -177,7 +177,7 @@ impl Inner {
         let run = {
             let mut runs = lock(&self.runs);
             if !lock(&self.retiring).insert(agent) {
-                return Err(Unmoved::Replicated.into());
+                return Err(Undeleted::Replicated.into());
             }
             runs.remove(&agent)
         };
@@ -208,7 +208,7 @@ impl Inner {
             .membership
             .is_some_and(|held| held.members != [self.number] || held.joint_old.is_some());
         if changing {
-            return Err(Unmoved::Replicated.into());
+            return Err(Undeleted::Replicated.into());
         }
         let last = rows.log.last().map_or(0, |(_, entry)| entry.term);
         let placed = self.placement(agent).map_or(0, |placement| placement.term);
@@ -389,7 +389,7 @@ impl Inner {
             return Err(Unmoved::Program(record.program).into());
         }
         if self.representative() == Some(agent) {
-            return Err(Unmoved::Representative.into());
+            return Err(Undeleted::Representative.into());
         }
         if agent.serial() == 0 || agent == NODE_AGENT || agent.creator() != record.creator {
             return Err(Unmoved::Damaged.into());

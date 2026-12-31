@@ -10,7 +10,7 @@ use scale::{Decode, Encode};
 
 use crate::peer::{CreationRecord, NodeNumber};
 use vos_agent_abi::abi::Refusal;
-use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash, Session, WorkflowId};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session, WorkflowId};
 use vos_agent_abi::result::Outcome;
 
 /// The operator's `POST /agents/{agent}/roles`, which a batch carries as
@@ -235,34 +235,15 @@ pub enum Unplaced {
     CannotRun,
 }
 
-/// Why an agent was not deleted, exported or imported. Nothing changed.
+/// Why an agent was not deleted. Nothing changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
-pub enum Unmoved {
+pub enum Undeleted {
     /// It has a replica on another node, or its replicas are changing.
     #[codec(index = 0)]
     Replicated,
     /// It is the space's representative.
     #[codec(index = 1)]
     Representative,
-    /// It has exchanged messages with another agent, whose count of them a
-    /// copy from another time would not match.
-    #[codec(index = 2)]
-    Messaged,
-    /// The node has this agent, or had another one, under its number.
-    #[codec(index = 3)]
-    Taken(AgentId),
-    /// It was made on another node, or in another space.
-    #[codec(index = 4)]
-    Elsewhere,
-    /// The file is of another format, this one.
-    #[codec(index = 5)]
-    Format(u32),
-    /// It runs under another agent program, this one, than the node's.
-    #[codec(index = 6)]
-    Program(ProgramHash),
-    /// The file is no agent's, or is cut short or changed.
-    #[codec(index = 7)]
-    Damaged,
 }
 
 /// Why ingress refused, before the agent saw anything.
@@ -491,9 +472,9 @@ pub enum Response {
     /// at.
     #[codec(index = 17)]
     Workflow { status: WorkflowStatus, at: u64 },
-    /// An agent not deleted, exported or imported, and why.
+    /// An agent not deleted, and why.
     #[codec(index = 18)]
-    Unmoved(Unmoved),
+    Undeleted(Undeleted),
     /// The agent is deleted.
     #[codec(index = 19)]
     Deleted,

@@ -167,9 +167,9 @@ async fn delete(inner: &Arc<Inner>, agent: AgentId) -> Response {
     match deleted.recv().await {
         Ok(Ok(())) => Response::Deleted,
         Ok(Err(UnitError::Call(error))) => error.into(),
-        Ok(Err(UnitError::Unmoved(why))) => Response::Unmoved(why),
+        Ok(Err(UnitError::NotAlone(why))) => Response::Undeleted(why),
         // No deletion reads a file.
-        Ok(Err(UnitError::File(_))) => Response::Unavailable,
+        Ok(Err(UnitError::Unmoved(_) | UnitError::File(_))) => Response::Unavailable,
         Err(_) => CallError::Stopped.into(),
     }
 }

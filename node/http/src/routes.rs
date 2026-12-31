@@ -190,7 +190,7 @@ pub fn status(answer: &Answer) -> u16 {
         | Answer::Stats(_)
         | Answer::Workflow { .. }
         | Answer::Deleted => 200,
-        Answer::Unplaced(_) | Answer::Unmoved(_) => 409,
+        Answer::Unplaced(_) | Answer::Undeleted(_) => 409,
         Answer::Unconfirmed(_) => 202,
         // The session is done with: the client starts another.
         Answer::Refused(Refusal::Expired | Refusal::StaleSession) => 410,
