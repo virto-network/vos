@@ -20,7 +20,7 @@ pub mod abi;
 pub mod credentials;
 // A host's alone: no program reads a description, and code a program does
 // not call may still move what the compiler makes of the code it does.
-#[cfg(not(target_arch = "riscv64"))]
+#[cfg(not(all(target_arch = "riscv64", target_os = "none")))]
 pub mod describe;
 pub mod ids;
 pub mod jam;

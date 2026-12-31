@@ -51,6 +51,7 @@ pub fn derive_decode(input: proc_macro::TokenStream) -> proc_macro::TokenStream 
 pub fn describe_methods(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     parse_macro_input!(input as describe::Methods)
         .pieces()
+        .unwrap_or_else(Error::into_compile_error)
         .into()
 }
 

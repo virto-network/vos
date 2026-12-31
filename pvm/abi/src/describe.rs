@@ -20,24 +20,27 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use scale::describe::HEADER;
+/// How deep a type nests in another at most, a named type counting for one
+/// whatever its definition holds.
+pub use scale::describe::MAX_DEPTH;
 pub use scale::describe::{MAGIC, SECTION, VERSION};
 
 use crate::ids::MethodId;
-use crate::schema::{MAX_METHODS, MAX_NAME};
+use crate::schema::{MAX_METHODS, MAX_NAME, Schema};
 use crate::{Decode, Encode};
 
 /// The most bytes a section, or a description, holds.
+/// The guest's linker script refuses a chip of more, by the same number
+/// (`pvm/guest/pvm.ld`).
 pub const MAX_LEN: usize = 64 << 10;
-/// How deep a type nests in another at most, a named type counting for one
-/// whatever its definition holds.
-pub const MAX_DEPTH: usize = 16;
 
 /// A chip's methods, and the types they name that its crate defines.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Description {
     /// In the order the chip declares them.
     pub methods: Vec<Method>,
-    /// Those the methods reach, by their ids in ascending order.
+    /// Those the methods reach, by their ids in ascending order, by which
+    /// [`Description::definition`] finds one.
     pub types: Vec<Definition>,
 }
 
@@ -97,8 +100,8 @@ pub enum Type {
     /// reach itself.
     #[codec(index = 11)]
     Named { id: u64, name: String },
-    /// A type known by its name alone: another crate's, an alias, one of
-    /// arguments of its own.
+    /// A type known by its name alone: another crate's, one of arguments of
+    /// its own, or an alias of either.
     #[codec(index = 12)]
     Opaque { name: String },
 }
@@ -175,6 +178,20 @@ impl Description {
     /// The method named `name`.
     pub fn method(&self, name: &str) -> Option<&Method> {
         self.methods.iter().find(|method| method.name == name)
+    }
+
+    /// Whether its methods are `schema`'s, each by its id and its name, in
+    /// order: what a description must hold to be of the chip whose schema
+    /// that is.
+    pub fn is_of(&self, schema: &Schema) -> bool {
+        let methods = self
+            .methods
+            .iter()
+            .map(|method| (method.id, method.name.as_bytes()));
+        methods.eq(schema
+            .methods
+            .iter()
+            .map(|method| (method.id, &method.name[..])))
     }
 
     /// Its encoding: what [`Description::read`] reads back as it.
@@ -341,12 +358,23 @@ impl Reader<'_> {
         Ok(value)
     }
 
-    /// A name a terminal shows as it is: not empty, and no control
-    /// character in it.
+    /// The name of a method, an argument, a field, a variant or a type
+    /// defined, as the macros write one: ASCII letters, digits and `_`, so
+    /// a terminal shows it as it is and no other reads alike.
     fn name(&mut self) -> Result<String, DescribeError> {
+        self.named(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    }
+
+    /// A type's name as its source writes it, with its arguments: ASCII, its
+    /// punctuation and spaces too.
+    fn type_name(&mut self) -> Result<String, DescribeError> {
+        self.named(|byte| byte.is_ascii_graphic() || byte == b' ')
+    }
+
+    fn named(&mut self, shown: impl Fn(u8) -> bool) -> Result<String, DescribeError> {
         let name: String = self.value()?;
-        let shown = (1..=MAX_NAME).contains(&name.len()) && !name.chars().any(char::is_control);
-        shown.then_some(name).ok_or(DescribeError::Malformed)
+        let named = (1..=MAX_NAME).contains(&name.len()) && name.bytes().all(shown);
+        named.then_some(name).ok_or(DescribeError::Malformed)
     }
 
     /// Items behind their count, each at least a byte long: a count past
@@ -377,7 +405,9 @@ impl Reader<'_> {
             })
         })?;
         let ids: BTreeSet<MethodId> = methods.iter().map(|method| method.id).collect();
-        if methods.len() > MAX_METHODS || ids.len() != methods.len() {
+        let names: BTreeSet<&str> = methods.iter().map(|method| &method.name[..]).collect();
+        let count = methods.len();
+        if count > MAX_METHODS || ids.len() != count || names.len() != count {
             return Err(DescribeError::Malformed);
         }
         Ok(methods)
@@ -441,7 +471,9 @@ impl Reader<'_> {
                 id: self.value()?,
                 name: self.name()?,
             },
-            12 => Type::Opaque { name: self.name()? },
+            12 => Type::Opaque {
+                name: self.type_name()?,
+            },
             _ => return Err(DescribeError::Malformed),
         })
     }
@@ -755,13 +787,27 @@ mod tests {
             ("x".repeat(MAX_NAME + 1), false),
             (String::new(), false),
             ("\u{1b}[2J".into(), false),
+            ("a\u{202e}b".into(), false),
+            ("größe".into(), false),
+            ("a: u8) -> u64".into(), false),
+            ("r_0".into(), true),
         ] {
             let read = read(&of(vec![field(&name, Type::Bool)], vec![]));
             assert_eq!(read.is_ok(), taken, "{name:?}");
         }
+        for (name, taken) in [("[Page<Row, 3>; 4]", true), ("Pa\u{200b}ge", false)] {
+            let opaque = Type::Opaque { name: name.into() };
+            let read = read(&of(vec![field("a", opaque)], vec![]));
+            assert_eq!(read.is_ok(), taken, "{name:?}");
+        }
         assert!(read(&of(vec![field("a", Type::Unsigned(3))], vec![])).is_err());
-        let mut methods = of(vec![], vec![]);
-        methods.methods.push(methods.methods[0].clone());
-        assert_eq!(read(&methods), Err(DescribeError::Malformed));
+        // No two methods share an id, or a name.
+        for (id, name, taken) in [(1, "n", false), (2, "m", false), (2, "n", true)] {
+            let mut methods = of(vec![], vec![]);
+            let mut second = methods.methods[0].clone();
+            (second.id, second.name) = (MethodId(id), name.into());
+            methods.methods.push(second);
+            assert_eq!(read(&methods).is_ok(), taken, "{id} {name}");
+        }
     }
 }

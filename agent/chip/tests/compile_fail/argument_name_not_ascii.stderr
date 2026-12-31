@@ -1,0 +1,5 @@
+error: a chip's description names its methods, their arguments and its types' names, fields and variants in ASCII letters, digits and `_`, at most 256
+  --> tests/compile_fail/argument_name_not_ascii.rs:12:29
+   |
+12 |     pub fn place(&mut self, größe: u64) {
+   |                             ^^^^^

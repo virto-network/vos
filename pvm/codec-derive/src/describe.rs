@@ -1,41 +1,28 @@
 //! What a type or a chip's methods are, written as `vos_abi::describe`
 //! reads it, from the types as their author wrote them.
 //!
-//! A type of the codec's own is what its name says. Any other named without
-//! arguments is written by its name and the id the compiler finds its
-//! definition under (`scale::describe::Probe`), 0 where it finds none: so an
-//! alias or a name another crate's type shares is never taken for a type it
-//! is not. What is left, a type with arguments of its own among them, is
-//! written by its name alone.
+//! The compiler says what a type is, not its name: a probe
+//! (`scale::describe::Probe`) finds how it is written, under an alias too,
+//! where the codec or the program's own crate describes it. Where it finds
+//! nothing, a tuple, an array and one of the codec's own that holds others
+//! are written part by part, and what is left by its name alone: another
+//! crate's type, and one with arguments of its own.
+//!
+//! A name is written as a tool shows it: a method's, an argument's, a
+//! field's and a variant's in ASCII letters, digits and `_`, a type's in
+//! ASCII with its punctuation (`vos_abi::describe`). A program that names one
+//! otherwise does not compile.
 
-use proc_macro2::{TokenStream as Tokens, TokenTree};
+use proc_macro2::{Span, TokenStream as Tokens, TokenTree};
 use quote::{ToTokens, quote, quote_spanned};
 use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
 use syn::{
-    Data, DeriveInput, Expr, Fields, GenericArgument, Ident, LitInt, LitStr, Path, PathArguments,
+    Data, DeriveInput, Error, Fields, GenericArgument, Ident, LitInt, LitStr, Path, PathArguments,
     Token, Type, parenthesized,
 };
 
 use crate::{indices, own};
-
-/// A type's number in the encoding: its index in `vos_abi::describe::Type`.
-#[repr(u8)]
-enum Tag {
-    Unsigned = 0,
-    Signed = 1,
-    Bool = 2,
-    Bytes = 3,
-    Text = 4,
-    Option = 5,
-    List = 6,
-    Set = 7,
-    Map = 8,
-    Array = 9,
-    Tuple = 10,
-    Named = 11,
-    Opaque = 12,
-}
 
 /// The records' and the shapes' numbers: their indices in `Record` and
 /// `Shape` there.
@@ -44,9 +31,6 @@ const DEFINITION: u8 = 1;
 const STRUCT: u8 = 0;
 const ENUM: u8 = 1;
 
-/// How deep a type nests at most (`vos_abi::describe::MAX_DEPTH`): one
-/// there is written by its name alone.
-const MAX_DEPTH: usize = 16;
 /// The longest name (`vos_abi::describe::MAX_NAME`).
 const MAX_NAME: usize = 256;
 
@@ -60,8 +44,8 @@ pub(crate) fn definition(input: &DeriveInput, scale: &Path) -> syn::Result<Optio
     let text = name.unraw().to_string();
     let mut pieces = Pieces::new(scale);
     pieces.byte(DEFINITION);
-    pieces.piece(quote!(Id(Self::ID)));
-    pieces.text(&text);
+    pieces.piece(quote!(Id(#scale::describe::id(::core::module_path!(), #text))));
+    pieces.name(name);
     match &input.data {
         Data::Struct(data) => {
             pieces.byte(STRUCT);
@@ -72,22 +56,34 @@ pub(crate) fn definition(input: &DeriveInput, scale: &Path) -> syn::Result<Optio
             pieces.count(data.variants.len());
             for (index, variant) in indices(data)?.into_iter().zip(&data.variants) {
                 pieces.byte(index);
-                pieces.text(&variant.ident.unraw().to_string());
+                pieces.name(&variant.ident);
                 pieces.fields(&variant.fields);
             }
         }
         Data::Union(_) => return Ok(None),
     }
+    let errors = pieces.error.take().into_iter().flatten();
+    let errors = errors.map(Error::into_compile_error);
     let pieces = pieces.finish();
+    let named = [&(text.len() as u32).to_le_bytes(), text.as_bytes()].concat();
     let describe = quote!(#scale::describe);
     // A host build knows no `vos_program`.
     Ok(Some(quote_spanned! {own()=>
         #[allow(unexpected_cfgs)]
         const _: () = {
+            #(#[cfg(vos_program)] #errors)*
+
             #[cfg(vos_program)]
             impl #describe::Described for #name {
-                const ID: ::core::primitive::u64 =
-                    #describe::id(::core::module_path!(), #text);
+                const TYPE: &'static [#describe::Piece] = &[
+                    #describe::Piece::Bytes(&[#describe::Tag::Named as ::core::primitive::u8]),
+                    #describe::Piece::Id(#describe::id(::core::module_path!(), #text)),
+                    #describe::Piece::Bytes(&[#(#named),*]),
+                ];
+            }
+
+            #[cfg(vos_program)]
+            impl #describe::Defined for #name {
                 const DEFINITION: &'static [#describe::Piece] = #pieces;
             }
 
@@ -96,8 +92,8 @@ pub(crate) fn definition(input: &DeriveInput, scale: &Path) -> syn::Result<Optio
             #[unsafe(link_section = ".vos_describe")]
             static DEFINITION: [
                 ::core::primitive::u8;
-                #describe::record_len(<#name as #describe::Described>::DEFINITION)
-            ] = #describe::record(<#name as #describe::Described>::DEFINITION);
+                #describe::record_len(<#name as #describe::Defined>::DEFINITION)
+            ] = #describe::record(<#name as #describe::Defined>::DEFINITION);
         };
     }))
 }
@@ -110,7 +106,7 @@ pub(crate) struct Methods {
 
 struct Method {
     id: u32,
-    name: String,
+    name: LitStr,
     arguments: Vec<(Ident, Type)>,
     reply: Type,
     error: Option<Type>,
@@ -131,7 +127,7 @@ impl Parse for Methods {
 impl Parse for Method {
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let id = input.parse::<LitInt>()?.base10_parse()?;
-        let name = input.parse::<LitStr>()?.value();
+        let name = input.parse()?;
         let inner;
         parenthesized!(inner in input);
         let mut arguments = Vec::new();
@@ -159,25 +155,29 @@ impl Parse for Method {
 }
 
 impl Methods {
-    pub(crate) fn pieces(self) -> Tokens {
+    pub(crate) fn pieces(self) -> syn::Result<Tokens> {
         let mut pieces = Pieces::new(&self.scale);
         pieces.byte(METHODS);
         pieces.count(self.methods.len());
         for method in &self.methods {
             pieces.bytes.extend(method.id.to_le_bytes());
-            pieces.text(&method.name);
+            pieces.text(&method.name.value());
+            pieces.shown(&method.name.value(), method.name.span());
             pieces.count(method.arguments.len());
             for (name, ty) in &method.arguments {
-                pieces.text(&name.unraw().to_string());
-                pieces.ty(ty, 0);
+                pieces.name(name);
+                pieces.ty(ty);
             }
-            pieces.ty(&method.reply, 0);
+            pieces.ty(&method.reply);
             pieces.byte(method.error.is_some() as u8);
             if let Some(error) = &method.error {
-                pieces.ty(error, 0);
+                pieces.ty(error);
             }
         }
-        pieces.finish()
+        match pieces.error.take() {
+            Some(error) => Err(error),
+            None => Ok(pieces.finish()),
+        }
     }
 }
 
@@ -188,6 +188,8 @@ struct Pieces<'a> {
     done: Vec<Tokens>,
     /// The run after `done`.
     bytes: Vec<u8>,
+    /// Each name no tool would show.
+    error: Option<Error>,
 }
 
 impl<'a> Pieces<'a> {
@@ -196,6 +198,7 @@ impl<'a> Pieces<'a> {
             scale,
             done: Vec::new(),
             bytes: Vec::new(),
+            error: None,
         }
     }
 
@@ -232,92 +235,144 @@ impl<'a> Pieces<'a> {
         self.bytes.extend(text.bytes());
     }
 
+    /// A name that is an identifier.
+    fn name(&mut self, name: &Ident) {
+        let text = name.unraw().to_string();
+        self.text(&text);
+        self.shown(&text, name.span());
+    }
+
+    fn shown(&mut self, name: &str, span: Span) {
+        let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if !(1..=MAX_NAME).contains(&name.len()) || !name.chars().all(word) {
+            self.refuse(Error::new(
+                span,
+                "a chip's description names its methods, their arguments and its types' names, \
+                 fields and variants in ASCII letters, digits and `_`, at most 256",
+            ));
+        }
+    }
+
+    fn refuse(&mut self, error: Error) {
+        match &mut self.error {
+            Some(errors) => errors.combine(error),
+            None => self.error = Some(error),
+        }
+    }
+
     /// `fields`, those of a tuple by their positions.
     fn fields(&mut self, fields: &Fields) {
         self.count(fields.len());
         for (member, field) in fields.members().zip(fields) {
-            let name = match member {
-                syn::Member::Named(name) => name.unraw().to_string(),
-                syn::Member::Unnamed(position) => position.index.to_string(),
-            };
-            self.text(&name);
-            self.ty(&field.ty, 0);
+            match member {
+                syn::Member::Named(name) => self.name(&name),
+                syn::Member::Unnamed(position) => self.text(&position.index.to_string()),
+            }
+            self.ty(&field.ty);
         }
     }
 
-    /// `ty`, `depth` types deep.
-    fn ty(&mut self, ty: &Type, depth: usize) {
-        if depth == MAX_DEPTH {
-            return self.opaque(ty);
-        }
+    fn ty(&mut self, ty: &Type) {
+        let ty = self.of(ty);
+        self.piece(quote!(Type(#ty)));
+    }
+
+    /// The pieces of `ty`: a `&'static [Piece]`.
+    fn of(&mut self, ty: &Type) -> Tokens {
+        let parts = self.parts(ty);
+        let describe = self.describe();
+        let known = self.probed(ty, quote!(TYPE));
+        quote!(#describe::known_or(#known, #parts))
+    }
+
+    /// What a probe of `ty` gives as `what`.
+    fn probed(&self, ty: &Type, what: Tokens) -> Tokens {
+        let describe = self.describe();
+        quote!({
+            use #describe::Undescribed as _;
+            <#describe::Probe<#ty>>::#what
+        })
+    }
+
+    fn describe(&self) -> Tokens {
+        let scale = self.scale;
+        quote!(#scale::describe)
+    }
+
+    /// A type: its number `tag`, `count`, and `pieces`.
+    fn tagged(&self, tag: Tokens, count: Option<usize>, pieces: &[Tokens]) -> Tokens {
+        let describe = self.describe();
+        let count = count.map(|count| (count as u32).to_le_bytes());
+        let count = count.iter().flatten();
+        quote!(const {
+            &[
+                #describe::Piece::Bytes(&[
+                    #describe::Tag::#tag as ::core::primitive::u8 #(, #count)*
+                ])
+                #(, #describe::Piece::#pieces)*
+            ]
+        })
+    }
+
+    /// The pieces of `ty` where no probe finds it.
+    fn parts(&mut self, ty: &Type) -> Tokens {
         match ty {
-            Type::Paren(inner) => self.ty(&inner.elem, depth),
-            Type::Group(inner) => self.ty(&inner.elem, depth),
+            Type::Paren(inner) => self.of(&inner.elem),
+            Type::Group(inner) => self.of(&inner.elem),
             Type::Tuple(tuple) => {
-                self.byte(Tag::Tuple as u8);
-                self.count(tuple.elems.len());
-                for part in &tuple.elems {
-                    self.ty(part, depth + 1);
-                }
+                let parts: Vec<_> = tuple.elems.iter().map(|part| self.inner(part)).collect();
+                self.tagged(quote!(Tuple), Some(parts.len()), &parts)
             }
             Type::Array(array) => {
-                self.byte(Tag::Array as u8);
-                let length: &Expr = &array.len;
-                self.piece(quote!(Length(#length)));
-                self.ty(&array.elem, depth + 1);
+                let length = &array.len;
+                let parts = [quote!(Length(#length)), self.inner(&array.elem)];
+                self.tagged(quote!(Array), None, &parts)
             }
-            Type::Path(path) if path.qself.is_none() => self.path(ty, &path.path, depth),
+            Type::Path(path) if path.qself.is_none() => self.path(ty, &path.path),
             _ => self.opaque(ty),
         }
     }
 
-    fn path(&mut self, ty: &Type, path: &Path, depth: usize) {
+    /// `ty` as the piece it is in another.
+    fn inner(&mut self, ty: &Type) -> Tokens {
+        let ty = self.of(ty);
+        quote!(Type(#ty))
+    }
+
+    /// One of the codec's own that holds others, by the name it has there,
+    /// if that is what the name is of.
+    fn path(&mut self, ty: &Type, path: &Path) -> Tokens {
+        let opaque = self.opaque(ty);
         let last = path.segments.last().expect("a path names something");
-        let name = last.ident.unraw().to_string();
-        let first = &path.segments[0].ident;
-        // One of a module of the crate's own may be another type.
-        let std =
-            path.segments.len() == 1 || ["alloc", "core", "std"].iter().any(|root| first == root);
-        let arguments = arguments(&last.arguments);
-        match (name.as_str(), arguments.as_deref()) {
-            ("Vec", Some([item])) if std && is_byte(item) => self.byte(Tag::Bytes as u8),
-            ("Vec", Some([item])) if std => self.around(Tag::List, &[item], depth),
-            ("Option", Some([item])) if std => self.around(Tag::Option, &[item], depth),
-            ("BTreeSet", Some([item])) if std => self.around(Tag::Set, &[item], depth),
-            ("BTreeMap", Some([key, value])) if std => {
-                self.around(Tag::Map, &[key, value], depth);
+        let name = last.ident.to_string();
+        let parts = match (name.as_str(), arguments(&last.arguments).as_deref()) {
+            // Written as what it holds.
+            ("Box", Some([inner])) => self.of(inner),
+            ("Vec", Some([inner])) => {
+                let inner = self.inner(inner);
+                self.tagged(quote!(List), None, &[inner])
             }
-            ("Box", Some([item])) if std => self.ty(item, depth),
-            ("bool", Some([])) if std => self.byte(Tag::Bool as u8),
-            ("String", Some([])) if std => self.byte(Tag::Text as u8),
-            (name, Some([])) if std && integer(name).is_some() => {
-                let (tag, width) = integer(name).expect("an integer");
-                self.bytes.extend([tag as u8, width]);
+            ("Option", Some([inner])) => {
+                let inner = self.inner(inner);
+                self.tagged(quote!(Option), None, &[inner])
             }
-            (name, Some([])) if plain(path) && name.len() <= MAX_NAME => {
-                self.byte(Tag::Named as u8);
-                let scale = self.scale;
-                let describe = quote!(#scale::describe);
-                self.piece(quote!(Id({
-                    use #describe::Undescribed as _;
-                    <#describe::Probe<#ty>>::ID
-                })));
-                self.text(name);
+            ("BTreeSet", Some([inner])) => {
+                let inner = self.inner(inner);
+                self.tagged(quote!(Set), None, &[inner])
             }
-            _ => self.opaque(ty),
-        }
-    }
-
-    fn around(&mut self, tag: Tag, inner: &[&Type], depth: usize) {
-        self.byte(tag as u8);
-        for ty in inner {
-            self.ty(ty, depth + 1);
-        }
+            ("BTreeMap", Some([key, value])) => {
+                let parts = [self.inner(key), self.inner(value)];
+                self.tagged(quote!(Map), None, &parts)
+            }
+            _ => return opaque,
+        };
+        let (describe, head) = (self.describe(), &last.ident);
+        let found = self.probed(ty, quote!(HEAD));
+        quote!(#describe::headed(#found, #describe::Head::#head, #parts, #opaque))
     }
 
     /// `ty` by its name alone.
-    fn opaque(&mut self, ty: &Type) {
-        self.byte(Tag::Opaque as u8);
+    fn opaque(&mut self, ty: &Type) -> Tokens {
         let mut name = match ty {
             Type::Path(path) => written(path.path.segments.last()),
             _ => written(ty),
@@ -325,7 +380,18 @@ impl<'a> Pieces<'a> {
         if name.len() > MAX_NAME {
             name = "_".into();
         }
-        self.text(&name);
+        if !name.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
+            self.refuse(Error::new_spanned(
+                ty,
+                "a chip's description names a type in ASCII",
+            ));
+        }
+        let bytes = name.bytes();
+        self.tagged(
+            quote!(Opaque),
+            Some(name.len()),
+            &[quote!(Bytes(&[#(#bytes),*]))],
+        )
     }
 }
 
@@ -378,105 +444,61 @@ fn arguments(arguments: &PathArguments) -> Option<Vec<&Type>> {
     }
 }
 
-/// Whether no name of `path` is given arguments.
-fn plain(path: &Path) -> bool {
-    let mut names = path.segments.iter();
-    names.all(|segment| segment.arguments.is_none())
-}
-
-fn is_byte(ty: &Type) -> bool {
-    match ty {
-        Type::Group(inner) => is_byte(&inner.elem),
-        Type::Path(path) => path.path.is_ident("u8"),
-        _ => false,
-    }
-}
-
-/// An integer's sign and its width in bytes.
-fn integer(name: &str) -> Option<(Tag, u8)> {
-    let (tag, bits) = match name.split_at_checked(1)? {
-        ("u", bits) => (Tag::Unsigned, bits),
-        ("i", bits) => (Tag::Signed, bits),
-        _ => return None,
-    };
-    let width = match bits {
-        "8" => 1,
-        "16" => 2,
-        "32" => 4,
-        "64" => 8,
-        "128" => 16,
-        _ => return None,
-    };
-    Some((tag, width))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// What is written of `ty`, its runs of bytes and what is between.
-    fn pieces(ty: &str) -> String {
+    /// How `ty` is written where the compiler finds nothing, and what is
+    /// refused.
+    fn written_of(ty: &str) -> (String, Option<String>) {
         let scale = syn::parse_quote!(scale);
         let mut pieces = Pieces::new(&scale);
-        pieces.ty(&syn::parse_str(ty).unwrap(), 0);
-        pieces.finish().to_string().replace(' ', "")
+        pieces.ty(&syn::parse_str(ty).unwrap());
+        let error = pieces.error.take().map(|error| error.to_string());
+        (pieces.finish().to_string().replace(' ', ""), error)
     }
 
-    /// A type written by its bytes alone.
-    fn bytes(ty: &str) -> Vec<u8> {
-        let scale = syn::parse_quote!(scale);
-        let mut pieces = Pieces::new(&scale);
-        pieces.ty(&syn::parse_str(ty).unwrap(), 0);
-        assert!(pieces.done.is_empty(), "{ty}");
-        pieces.bytes
-    }
-
-    fn opaque(name: &str) -> Vec<u8> {
-        [&[12, name.len() as u8, 0, 0, 0], name.as_bytes()].concat()
+    /// A type is asked of the compiler, and so is a name that would be the
+    /// codec's.
+    #[test]
+    fn a_name_is_the_compilers_to_resolve() {
+        for ty in ["Name", "wire::String", "u8", "[u8;Self::PAIR]"] {
+            let (pieces, error) = written_of(ty);
+            assert!(pieces.contains(&format!("Probe<{ty}>>::TYPE")), "{pieces}");
+            assert!(!pieces.contains("HEAD"), "{pieces}");
+            assert_eq!(error, None);
+        }
+        let (pieces, _) = written_of("bounded::Vec<Name>");
+        assert!(pieces.contains("Probe<bounded::Vec<Name>>>::HEAD"));
+        assert!(pieces.contains("Probe<Name>>::TYPE"), "{pieces}");
+        // Of other arguments than the codec's, it is not the codec's.
+        assert!(!written_of("Vec<Name, 3>").0.contains("HEAD"));
     }
 
     #[test]
-    fn the_codecs_types_are_written_by_what_they_are() {
-        assert_eq!(bytes("u128"), [0, 16]);
-        assert_eq!(bytes("i16"), [1, 2]);
-        assert_eq!(bytes("()"), [10, 0, 0, 0, 0]);
-        assert_eq!(bytes("Vec<u8>"), [3]);
-        assert_eq!(bytes("alloc::vec::Vec<String>"), [6, 4]);
-        assert_eq!(bytes("Box<Option<bool>>"), [5, 2]);
-        assert_eq!(
-            bytes("BTreeMap<u8, BTreeSet<(u8,)>>"),
-            [8, 0, 1, 7, 10, 1, 0, 0, 0, 0, 1]
-        );
-        assert_eq!(
-            pieces("[u8; Self::PAIR]"),
-            "&[scale::describe::Piece::Bytes(&[9u8]),\
-             scale::describe::Piece::Length(Self::PAIR),\
-             scale::describe::Piece::Bytes(&[0u8,1u8])]"
-        );
+    fn a_type_is_named_as_its_source_writes_it() {
+        let name = |ty| written(syn::parse_str::<Type>(ty).unwrap());
+        assert_eq!(name("Page < Row , 3 >"), "Page<Row, 3>");
+        assert_eq!(name("Page<'static>"), "Page<'static>");
+        assert_eq!(name("[ u8 ; 4 ]"), "[u8; 4]");
     }
 
-    /// A name the macro cannot see through is the compiler's to resolve, or
-    /// is written alone.
+    /// A name past the alphabet a tool shows does not compile.
     #[test]
-    fn another_type_is_written_by_its_name() {
-        let named = pieces("wire::Holding");
-        assert!(named.contains("Probe<wire::Holding>>::ID"), "{named}");
-        // A module's own `String` is not known to be the codec's.
-        assert!(pieces("wire::String").contains("Probe<wire::String>"));
-        assert_eq!(bytes("wire::Page<Row, 3>"), opaque("Page<Row, 3>"));
-        assert_eq!(bytes("Page<'static>"), opaque("Page<'static>"));
-        // `usize` has no encoding: a type of that name is some crate's.
-        assert!(pieces("usize").contains("Probe<usize>"));
-    }
-
-    /// A type nested as deep as a reader follows is written by its name
-    /// there.
-    #[test]
-    fn a_type_past_the_depth_is_written_by_its_name() {
-        let nested = |depth: usize| format!("{}u8{}", "Option<".repeat(depth), ">".repeat(depth));
-        let fits = bytes(&nested(MAX_DEPTH - 1));
-        assert_eq!(fits, [vec![5; MAX_DEPTH - 1], vec![0, 1]].concat());
-        let deep = bytes(&nested(MAX_DEPTH));
-        assert_eq!(deep, [vec![5; MAX_DEPTH], opaque("u8")].concat());
+    fn a_name_no_tool_shows_is_refused() {
+        assert!(written_of("Größe").1.is_some());
+        let methods = |source: &str| syn::parse_str::<Methods>(source).unwrap().pieces();
+        assert!(methods("scale; 1 \"pay\" (to: u8) -> ();").is_ok());
+        assert!(methods("scale; 1 \"zählen\" () -> ();").is_err());
+        assert!(methods("scale; 1 \"pay\" (größe: u8) -> ();").is_err());
+        let defined = |source: &str| {
+            let input = syn::parse_str(source).unwrap();
+            let definition = definition(&input, &syn::parse_quote!(scale)).unwrap();
+            definition.unwrap().to_string().contains("compile_error")
+        };
+        assert!(!defined("struct Size { r#type: u8 }"));
+        assert!(defined("struct Größe;"));
+        assert!(defined("struct Size { größe: u8 }"));
+        assert!(defined("enum Size { Groß }"));
     }
 }

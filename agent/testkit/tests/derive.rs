@@ -13,7 +13,7 @@ use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest};
 use proptest::prelude::*;
 use vos_agent_abi::Encode;
-use vos_agent_abi::describe::{DescribeError, Description, Type};
+use vos_agent_abi::describe::{self, DescribeError, Description, Method, Type};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Schema;
@@ -316,6 +316,26 @@ fn section_named(elf: &[u8], name: &[u8]) -> Option<usize> {
     })
 }
 
+/// Where the symbols of the section at `header` lie.
+fn symbols_of(elf: &[u8], header: usize) -> Vec<usize> {
+    let all = sections(elf);
+    let index = all.iter().position(|&(at, ..)| at == header).unwrap();
+    let tables = all.iter().filter(|&&(_, kind, ..)| kind == 2);
+    tables
+        .flat_map(|&(_, _, at, len)| (at..at + len).step_by(24))
+        .filter(|entry| field(elf, entry + 6, 2) == index)
+        .collect()
+}
+
+/// `elf` with `section` as its description's, after the file's other bytes.
+fn described_as(elf: &[u8], section: &[u8]) -> Vec<u8> {
+    let header = section_named(elf, b".vos_describe").expect("a description");
+    let mut described = [elf, section].concat();
+    let place = [elf.len() as u64, section.len() as u64].map(u64::to_le_bytes);
+    described[header + 24..header + 40].copy_from_slice(&place.concat());
+    described
+}
+
 /// A little-endian field of `len` bytes at `at`.
 fn field(elf: &[u8], at: usize, len: usize) -> usize {
     let mut bytes = [0u8; 8];
@@ -517,8 +537,9 @@ proptest! {
 
 /// What a package says its methods take, a line each: every shape of
 /// argument, a type of the crate by its definition, one told from another
-/// of its name and found through an alias, and by its name alone a type
-/// the crate does not define or whose arguments no definition holds.
+/// of its name and found through an alias, as one of the codec's is, and by
+/// its name alone a type the crate does not define or whose arguments no
+/// definition holds.
 #[test]
 fn a_package_describes_its_methods() {
     let described = description(&package("forms")).unwrap().unwrap();
@@ -533,7 +554,7 @@ fn a_package_describes_its_methods() {
             "choice(paint: Paint) -> Option<Paint>",
             "nested(pairs: Vec<(u8, Option<Size>)>, key: [u8; 2], \
              sorted: BTreeMap<u32, BTreeSet<u16>>) -> Result<Vec<Label>, FormError>",
-            "aliased(weight: Weight, code: Code) -> u32",
+            "aliased(weight: Size, code: [u8; 4]) -> u32",
             "opaque(page: Page<u8>) -> Principal",
         ]
     );
@@ -571,7 +592,6 @@ fn a_package_describes_its_methods() {
         "struct Size { grams: u32 }"
     );
     let opaque = |ty: &Type| matches!(ty, Type::Opaque { .. });
-    assert!(opaque(&aliased.arguments[1].ty));
     assert!(opaque(&method("opaque").arguments[0].ty));
     assert!(opaque(&method("opaque").reply));
 }
@@ -604,17 +624,7 @@ fn every_package_describes_its_schemas_methods() {
             Err(error) => panic!("{name}: {error}"),
         };
         let description = description.expect(name);
-        let of_schema: Vec<_> = schema
-            .methods
-            .iter()
-            .map(|method| (method.id, String::from_utf8(method.name.clone()).unwrap()))
-            .collect();
-        let of_description: Vec<_> = description
-            .methods
-            .iter()
-            .map(|method| (method.id, method.name.clone()))
-            .collect();
-        assert_eq!(of_description, of_schema, "{name}");
+        assert!(description.is_of(&schema), "{name}");
         let read = Description::read(&description.encode()).unwrap();
         assert_eq!(read, Some(description), "{name}");
         described += 1;
@@ -645,6 +655,110 @@ fn a_description_is_in_no_program() {
         Err(DeriveError::Description(DescribeError::Malformed))
     ));
     assert_eq!(derive(&malformed).unwrap().chip, derived.chip);
+}
+
+/// The values of a description's symbols, offsets in its section, are no
+/// addresses of the program: at any, as in a section longer than the
+/// program's addresses are far, they move no program.
+#[test]
+fn a_descriptions_symbols_are_in_no_program() {
+    let elf = package("kernels");
+    let derived = derive(&elf).unwrap();
+    let header = section_named(&elf, b".vos_describe").expect("a description");
+    let symbols = symbols_of(&elf, header);
+    assert!(!symbols.is_empty(), "its statics are symbols");
+    let text = section_named(&elf, b".text").unwrap();
+    let rodata = section_named(&elf, b".rodata").unwrap();
+    // Instructions' and data's addresses, spread over both.
+    let places: Vec<u64> = [text, rodata]
+        .iter()
+        .flat_map(|header| {
+            let (at, len) = (field(&elf, header + 16, 8), field(&elf, header + 32, 8));
+            (1..64).map(move |part| ((at + len / 64 * part) & !1) as u64)
+        })
+        .collect();
+    let at_places = |index: Option<u16>| {
+        let mut moved = elf.clone();
+        let mut derives = Vec::new();
+        for places in places.chunks(symbols.len()) {
+            for (symbol, place) in symbols.iter().zip(places) {
+                moved[symbol + 8..symbol + 16].copy_from_slice(&place.to_le_bytes());
+                if let Some(index) = index {
+                    moved[symbol + 6..symbol + 8].copy_from_slice(&index.to_le_bytes());
+                }
+            }
+            derives.push(derive(&moved).map(|derived| derived.programs()).ok());
+        }
+        derives
+    };
+    let programs = Some(derived.programs());
+    assert!(at_places(None).iter().all(|moved| *moved == programs));
+    // Were they the program's (the index of an absolute symbol), some would.
+    assert!(
+        at_places(Some(0xfff1))
+            .iter()
+            .any(|moved| *moved != programs)
+    );
+}
+
+/// A chip of a description past what a reader takes, were one linked,
+/// derives the programs it derives with none.
+#[test]
+fn a_description_too_long_is_in_no_program() {
+    let elf = package("kernels");
+    let long = described_as(&elf, &vec![0; describe::MAX_LEN + 1]);
+    assert!(matches!(
+        description(&long),
+        Err(DeriveError::Description(DescribeError::TooLong))
+    ));
+    assert_eq!(
+        derive(&long).unwrap().programs(),
+        derive(&elf).unwrap().programs()
+    );
+}
+
+/// A description is given only when its methods are the schema's of the same
+/// package, by id and name in order.
+#[test]
+fn a_description_of_other_methods_is_refused() {
+    let elf = package("ledger");
+    let told = description(&elf).unwrap().unwrap();
+    let as_told = described_as(&elf, &told.encode());
+    assert_eq!(description(&as_told).unwrap().as_ref(), Some(&told));
+    assert!(told.methods.len() > 1);
+    let refused = |what: &str, change: &dyn Fn(&mut Vec<Method>)| {
+        let mut other = told.clone();
+        change(&mut other.methods);
+        let read = description(&described_as(&elf, &other.encode()));
+        assert!(
+            matches!(
+                read,
+                Err(DeriveError::DescribedMethods
+                    | DeriveError::Description(DescribeError::Malformed))
+            ),
+            "{what}: {read:?}"
+        );
+    };
+    refused("a method the schema lacks", &|methods| {
+        let mut more = methods[0].clone();
+        (more.id, more.name) = (MethodId(0xdead_beef), "more".into());
+        methods.push(more);
+    });
+    refused("one missing", &|methods| {
+        methods.pop();
+    });
+    refused("none", &|methods| methods.clear());
+    refused("a name twice", &|methods| {
+        methods[1].name = methods[0].name.clone();
+    });
+    refused("another id", &|methods| {
+        methods[0].id = MethodId(0xdead_beef)
+    });
+    refused("two names exchanged", &|methods| {
+        let first = std::mem::take(&mut methods[0].name);
+        methods[0].name = std::mem::replace(&mut methods[1].name, first);
+    });
+    refused("another order", &|methods| methods.swap(0, 1));
 }
 
 /// The agent kernel is no chip, and a package may be built without the
