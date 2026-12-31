@@ -55,6 +55,9 @@ pub struct Ask {
     pub agent: AgentId,
     /// The chip, by its instance.
     pub chip: InstanceId,
+    /// The request's number among the agent's: the same each time it is
+    /// asked, and no other request's.
+    pub request: u64,
     pub method: MethodId,
     /// The method's arguments, encoded.
     pub arguments: Vec<u8>,

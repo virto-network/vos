@@ -255,8 +255,9 @@ async fn allow(chip: &Chip) -> Result<(), Error> {
   `Failure::Cap`.
 - **A request comes at least once.** One under way when the device closed, or
   the app was killed, is asked again at the next opening. So an extension that
-  spends or sends something must bear a repeat; the workflow goes on once
-  all the same.
+  spends or sends something tells a repeat by `ask.request`, the same number
+  for the same request of `ask.agent`, and no other's. An agent taken back to
+  an earlier file counts on from there. The workflow goes on once all the same.
 - **An answer may come too late:** after the workflow's deadline, the agent's
   deletion or the device's closing it goes nowhere. A closing does not wait
   for an extension.

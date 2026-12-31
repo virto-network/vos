@@ -246,7 +246,7 @@ fn a_request_under_way_goes_again_after_a_reopen() {
     says(next(&asked).1, "answered");
     assert_eq!(ended(&answered), Ok("answered".to_string()));
     let workflow = consult(&chip, "why");
-    let (_, stale) = next(&asked);
+    let (first, stale) = asked.recv_timeout(LONG).unwrap();
     let (agent, chip, workflow) = (agent.id(), chip.id(), workflow.id());
     device.close().wait().unwrap();
     // Into nothing, the device gone.
@@ -255,9 +255,11 @@ fn a_request_under_way_goes_again_after_a_reopen() {
     let agent = device.agent(agent).wait().unwrap().unwrap();
     let chips = agent.chips().wait().unwrap();
     let chip = chips.iter().find(|held| held.id() == chip).unwrap();
-    // The grant held, and the one settled is not asked again.
-    let (question, responder) = next(&asked);
-    assert_eq!(question, "why");
+    // The grant held, and the one settled is not asked again. The repeat is
+    // told by its number.
+    let (repeat, responder) = asked.recv_timeout(LONG).unwrap();
+    assert_eq!(repeat.arguments::<String>(), Some("why".into()));
+    assert_eq!(repeat, first);
     says(responder, "because");
     let workflow = agent.workflow(workflow);
     assert_eq!(ended(&workflow), Ok("because".to_string()));
@@ -265,8 +267,10 @@ fn a_request_under_way_goes_again_after_a_reopen() {
     assert_eq!(asked.try_recv().unwrap_err(), TryRecvError::Empty);
 
     // Opened without it, the device refuses the request.
-    let workflow = consult(chip, "again").id();
-    let _held = next(&asked);
+    let workflow = consult(chip, "why").id();
+    let (other, _held) = asked.recv_timeout(LONG).unwrap();
+    assert_eq!(other.arguments, first.arguments);
+    assert_ne!(other.request, first.request);
     let id = agent.id();
     device.close().wait().unwrap();
     let device = Device::open(dir.path(), kernel()).wait().unwrap();

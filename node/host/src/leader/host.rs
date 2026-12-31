@@ -94,7 +94,7 @@ impl Leader {
                 break;
             };
             if !requests.holds(sequence) {
-                match self.find(snapshot, outgoing.body, time)? {
+                match self.find(snapshot, sequence, outgoing.body, time)? {
                     Found::Passed => {}
                     // It waits in the outbox, with those after it.
                     _ if requests.full() => break,
@@ -146,8 +146,14 @@ impl Leader {
         }
     }
 
-    /// What `body`, to the host, comes to at `time`.
-    fn find(&mut self, snapshot: &Snapshot, body: Body, time: u64) -> Result<Found, Fault> {
+    /// What message `sequence` to the host, `body`, comes to at `time`.
+    fn find(
+        &mut self,
+        snapshot: &Snapshot,
+        sequence: u64,
+        body: Body,
+        time: u64,
+    ) -> Result<Found, Fault> {
         let Some(awaiting) = body.awaiting() else {
             let unawaited = &self.inner.host.unawaited;
             unawaited.fetch_add(1, Ordering::Relaxed);
@@ -176,6 +182,7 @@ impl Leader {
         let ask = Ask {
             agent: self.id,
             chip,
+            request: sequence,
             method,
             arguments,
         };
