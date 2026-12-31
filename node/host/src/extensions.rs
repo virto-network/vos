@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -385,7 +385,7 @@ impl Host {
 pub(crate) struct Requests {
     held: BTreeMap<u64, Request>,
     /// The requests extensions hold, those nobody awaits any more included.
-    asked: usize,
+    asked: Arc<AtomicUsize>,
     /// The leader has something to see: an answer came, or a place is free.
     pub(crate) look: bool,
 }
@@ -428,7 +428,12 @@ impl Requests {
 
     /// The requests extensions hold.
     pub(crate) fn asked(&self) -> usize {
-        self.asked
+        self.asked.load(Ordering::Relaxed)
+    }
+
+    /// [`Requests::asked`], to read while its leader is at the requests.
+    pub(crate) fn count(&self) -> Arc<AtomicUsize> {
+        Arc::clone(&self.asked)
     }
 
     fn answered(&self) -> usize {
@@ -437,7 +442,7 @@ impl Requests {
 
     /// Whether [`PER_AGENT`] leaves no room for another.
     pub(crate) fn full(&self) -> bool {
-        self.asked + self.answered() >= PER_AGENT
+        self.asked() + self.answered() >= PER_AGENT
     }
 
     /// Request `sequence`, which `awaiting` awaits, is found: it waits for a
@@ -462,7 +467,7 @@ impl Requests {
 
     /// Request `sequence` goes to its extension.
     pub(crate) fn ask(&mut self, sequence: u64) {
-        self.asked += 1;
+        self.asked.fetch_add(1, Ordering::Relaxed);
         self.set(sequence, Asked::Held);
     }
 
@@ -486,7 +491,7 @@ impl Requests {
     /// the host did.
     fn answer(&mut self, sequence: u64, answer: Answer) {
         let awaited = self.asks(sequence);
-        self.asked -= 1;
+        self.asked.fetch_sub(1, Ordering::Relaxed);
         self.look = true;
         if awaited {
             self.set(sequence, Asked::Answered(answer));

@@ -296,7 +296,9 @@ fn a_request_past_its_time_fails() {
     let (agent, chip) = asking(&device, true);
     let timed_out = Err(Unanswered::TimedOut);
     // One that found no thread in its time was not asked.
+    let asked = Instant::now();
     while held.lock().unwrap().len() < HELD {
+        assert!(asked.elapsed() < LONG, "timed out: all asked");
         let never: Vec<_> = (0..HELD).map(|_| consult(&chip, "never")).collect();
         for workflow in &never {
             assert_eq!(ended::<String>(workflow), timed_out);

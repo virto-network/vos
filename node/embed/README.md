@@ -258,8 +258,10 @@ async fn allow(chip: &Chip) -> Result<(), Error> {
   the app was killed, is asked again at the next opening. So an extension that
   spends or sends something tells a repeat by `ask.request`, the same number
   for the same request of `ask.agent`, and no other's. Only an agent taken
-  back to an earlier file gives the numbers since again, to other requests. The
-  workflow goes on once all the same.
+  back to an earlier file gives the numbers since again, to other requests.
+  Another device's agents have the same ids, so where more than one device
+  spends or sends, it tells the devices apart too. The workflow goes on once
+  all the same.
 - **An answer may come too late:** after the workflow's deadline, the agent's
   deletion or the device's closing it goes nowhere. A closing does not wait
   for an extension.

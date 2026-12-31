@@ -2,7 +2,8 @@
 //! replies go.
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
-use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use vos_agent_abi::ids::AgentId;
@@ -286,6 +287,8 @@ pub(crate) struct Agent {
     /// Its requests to the host. They go with the agent's run here, whichever
     /// terms this replica leads: an answer that comes later finds nothing.
     pub(crate) requests: Mutex<Requests>,
+    /// Those extensions hold, read with nothing to wait for.
+    pub(crate) held_by_extensions: Arc<AtomicUsize>,
     wake: smol::channel::Sender<()>,
     pub(crate) woken: smol::channel::Receiver<()>,
 }
@@ -293,9 +296,11 @@ pub(crate) struct Agent {
 impl Agent {
     pub(crate) fn new() -> Self {
         let (wake, woken) = smol::channel::bounded(1);
+        let requests = Requests::default();
         Self {
             queue: Mutex::new(Queue::default()),
-            requests: Mutex::default(),
+            held_by_extensions: requests.count(),
+            requests: Mutex::new(requests),
             wake,
             woken,
         }

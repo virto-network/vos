@@ -430,7 +430,9 @@ impl Node {
     /// once.
     pub fn held_by_extensions(&self, agent: AgentId) -> usize {
         let run = self.inner.run(agent);
-        run.map_or(0, |run| lock(&run.agent.requests).asked())
+        run.map_or(0, |run| {
+            run.agent.held_by_extensions.load(Ordering::Relaxed)
+        })
     }
 
     /// The names of the extensions the chip at `instance` of `agent` may

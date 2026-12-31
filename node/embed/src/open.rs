@@ -1308,7 +1308,9 @@ mod tests {
     fn overdue(world: &World, workflow: &crate::Workflow) -> Result<String, asker::Unanswered> {
         world.gate.advance(HOUR);
         let mut ended = workflow.result::<String>();
+        let asked = Instant::now();
         loop {
+            assert!(asked.elapsed() < LONG, "timed out: its end");
             world.step();
             if let Some(ended) = ended.wait_for(PACE).transpose() {
                 return ended.map_err(|error| error.refusal().expect("the chip's own"));
