@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use vos_agent_abi::describe::Description;
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
 use vos_agent_abi::schema::Schema;
 use vos_agent_abi::{Decode, Encode};
@@ -397,14 +398,24 @@ impl Api {
     }
 
     /// What this node kept of an installed instance's package, of the ELF
-    /// installed and no other.
+    /// installed and no other, and only while its methods are the installed
+    /// schema's, whatever wrote it.
     fn description(&self, agent: AgentId, instance: InstanceId) -> Option<Vec<u8>> {
-        let elf = self.inner.installed(agent, instance)?.derivation.elf;
+        let installed = self.inner.installed(agent, instance)?;
+        let elf = installed.derivation.elf;
         let kept = self.inner.store.description(agent, instance, &elf);
-        kept.unwrap_or_else(|error| {
+        let kept = kept.unwrap_or_else(|error| {
             tracing::warn!("a chip's description was not read: {error:?}");
             None
-        })
+        })?;
+        let agrees = matches!(
+            Description::read(&kept),
+            Ok(Some(description)) if description.is_of(&installed.schema)
+        );
+        if !agrees {
+            tracing::warn!("a chip's description is not of its schema's methods: not answered");
+        }
+        agrees.then_some(kept)
     }
 }
 

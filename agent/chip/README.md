@@ -220,7 +220,8 @@ let (method, arguments) = (counter::msg::Add::ID, counter::msg::Add { by: 2 }.en
     chip's crate.
   - An argument's name and its fields' are what an app shows: choose them
     for its reader. Methods, arguments, types, fields and variants are named
-    in ASCII letters, digits and `_`: another name does not compile.
+    in ASCII letters, digits and `_`. Another name does not compile: a method's or an
+    argument's in any build, a type's when the chip is built for the PVM.
   - Every type of the crate that derives `Encode` is described, at most
     64 KiB in all. `#[codec(undescribed)]` leaves out one no method takes.
 - **A chip has one `#[messages]` block.** Its handlers may call plain
