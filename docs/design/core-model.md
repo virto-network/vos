@@ -611,12 +611,12 @@ runs in alone. One with more replicas, or whose replicas are changing, and
 the space's representative are refused.
 
 - **A deletion** stops the group, then one synced batch removes the
-  agent's record, placement, log, pins and prover's jobs and writes its
-  `Gone` row: the last term it reached, its identity, and whether it
-  exchanged messages, taken as so under another agent program than the
-  node's. Its state's rows, which nothing reads from then on, go after it,
-  4,096 a write, and a start finishes what a crash cut short. A program goes
-  with the last agent that pins it.
+  agent's record, placement, log, pins, prover's jobs and chips'
+  descriptions and writes its `Gone` row: the last term it reached, its
+  identity, and whether it exchanged messages, taken as so under another
+  agent program than the node's. Its state's rows, which nothing reads from
+  then on, go after it, 4,096 a write, and a start finishes what a crash cut
+  short. A program goes with the last agent that pins it.
   Other nodes are not told: they keep its record and its placement here, and
   the clients they send get `NoAgent`.
 - **A number names one agent, for good.** Creation gives the lowest number

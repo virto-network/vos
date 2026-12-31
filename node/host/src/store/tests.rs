@@ -311,6 +311,33 @@ fn a_chips_description_is_its_elfs() {
     assert_eq!(read(other, one, &old), Some(vec![1]));
 }
 
+/// A deletion takes every description of the agent's, one its own batch
+/// wrote among them, and no other agent's.
+#[test]
+fn a_deletion_takes_the_agents_descriptions() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Fjall::open(dir.path()).unwrap();
+    let (agent, other) = (AgentId(7), AgentId(8));
+    let mut batch = store.batch();
+    for (agent, instance) in [(agent, 1), (agent, u32::MAX), (other, 1)] {
+        batch.describe(agent, InstanceId(instance), &[1; 32], b"kept");
+    }
+    batch.commit(PersistMode::Buffer).unwrap();
+    assert!(store.holds_rows(agent).unwrap());
+    let mut batch = store.batch();
+    batch.describe(agent, InstanceId(2), &[2; 32], b"written with it");
+    let gone = Gone::Deleted {
+        term: 1,
+        identity: [3; 32],
+        messaged: false,
+    };
+    batch.delete(agent, &gone);
+    batch.commit(PersistMode::Buffer).unwrap();
+    assert!(!store.holds_rows(agent).unwrap(), "nothing under its id");
+    let kept = store.description(other, InstanceId(1), &[1; 32]).unwrap();
+    assert_eq!(kept, Some(b"kept".to_vec()));
+}
+
 #[test]
 fn raft_rows_round_trip() {
     let dir = tempfile::tempdir().unwrap();

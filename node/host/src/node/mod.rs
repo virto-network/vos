@@ -160,7 +160,8 @@ pub(crate) struct Inner {
     /// Held while a placement is checked, stored and learned, and while an
     /// agent leaves the directory or comes into it: none is learned of an
     /// agent deleted meanwhile. The prover worker holds it as it writes what
-    /// it has of an agent.
+    /// it has of an agent, and an install as it writes or drops a
+    /// description.
     pub(crate) placing: smol::lock::Mutex<()>,
     /// Held by the deletion or the import under way.
     units: smol::lock::Mutex<()>,

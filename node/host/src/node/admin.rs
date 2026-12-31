@@ -357,10 +357,16 @@ impl Inner {
                 elf,
                 description: description.encode(),
             };
-            timeout(self.settings.answered, self.storage.commit(vec![described]))
+            let describing = async {
+                // Held, so none is written of an agent deleted meanwhile.
+                let _placing = self.placing.lock().await;
+                self.directory.get(agent).ok_or(CallError::NoAgent)?;
+                let written = self.storage.commit(vec![described]).await;
+                written.map_err(CallError::Failed)
+            };
+            timeout(self.settings.answered, describing)
                 .await
-                .ok_or(CallError::TimedOut)?
-                .map_err(CallError::Failed)?;
+                .ok_or(CallError::TimedOut)??;
         }
         // Read once nothing is left to wait for: the entry carries the clock.
         let queue = || -> Result<_, CallError> {
@@ -415,6 +421,12 @@ impl Inner {
         instance: InstanceId,
         gone: impl Fn([u8; 32]) -> bool,
     ) {
+        // Of an agent that is gone, the deletion took them, and an import
+        // under way may be writing its own.
+        let _placing = self.placing.lock().await;
+        if self.directory.get(agent).is_none() {
+            return;
+        }
         let dropped = match self.store.described(agent, instance) {
             Ok(mut elves) => {
                 let installed = self.installed(agent, instance);
