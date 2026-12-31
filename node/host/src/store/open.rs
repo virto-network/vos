@@ -4,7 +4,7 @@
 use super::*;
 
 impl Fjall {
-    /// Open the store at `path`, mended first ([`vos_exec::store::recover`]):
+    /// Open the store at `path`, mended first ([`vos_exec::store::open`]):
     /// everything it will recover synced.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Self::open_tuned(path, Tuning::default())
@@ -13,8 +13,7 @@ impl Fjall {
     /// Open the store at `path` with `tuning`, as [`Fjall::open`] does.
     #[doc(hidden)]
     pub fn open_tuned(path: impl AsRef<Path>, tuning: Tuning) -> Result<Self> {
-        vos_exec::store::recover(path.as_ref())?;
-        let db = tuning.open(path.as_ref())?;
+        let db = vos_exec::store::open(path.as_ref(), |path| tuning.open(path))?;
         let store = Self(Arc::new(Partitions {
             state: db.keyspace("state", || tuning.rows())?,
             // System keys are looked up for session indexes and replies

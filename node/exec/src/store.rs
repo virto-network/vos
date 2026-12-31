@@ -5,17 +5,46 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-/// Mend the store at `dir`, if it exists, before fjall opens it: a
-/// creation cut short cleared, and everything it will recover synced, so
-/// rows a crashed process left in the page cache cannot still be lost to a
-/// power cut after the host relied on them. A store another opening is
-/// creating is left as it is, and refused as fjall refuses one in use
-/// ([`fjall::Error::Locked`]). (This rests on fjall 3.1's files: it syncs
-/// its tables and a journal before rotating it, so only journals can hold
-/// unsynced rows; and it takes its lock file's lock before it creates
-/// anything else, holding it while the store is open. Re-check it on an
-/// upgrade.)
-pub fn recover(dir: &Path) -> fjall::Result<()> {
+/// Open the store at `dir` with `open`, mended first: a creation cut short
+/// cleared, and everything fjall will recover synced, so rows a crashed
+/// process left in the page cache cannot still be lost to a power cut
+/// after the host relied on them. A store another opening is creating, or
+/// has, is left as it is and refused as locked ([`fjall::Error::Locked`]).
+///
+/// fjall chooses between creating a store and recovering one before it
+/// takes the store's lock, so an opening beside another's creation can
+/// fail on what that one made meanwhile: a marker not yet written, or a
+/// journal that is there already. Such an opening mends and opens once
+/// more, to find the store as the other left it: locked while that one has
+/// it.
+///
+/// (This rests on fjall 3.1's files: it syncs its tables and a journal
+/// before rotating it, so only journals can hold unsynced rows; and it
+/// takes its lock file's lock before it creates anything else, holding it
+/// while the store is open. Re-check it on an upgrade.)
+pub fn open<T>(dir: &Path, mut open: impl FnMut(&Path) -> fjall::Result<T>) -> fjall::Result<T> {
+    recover(dir)?;
+    match open(dir) {
+        Err(error) if beside_a_creation(&error) => {
+            recover(dir)?;
+            open(dir)
+        }
+        opened => opened,
+    }
+}
+
+/// Whether `error` is one fjall gives an opening that met a store's
+/// creation part-way.
+fn beside_a_creation(error: &fjall::Error) -> bool {
+    match error {
+        fjall::Error::InvalidVersion(None) => true,
+        fjall::Error::Io(error) => error.kind() == ErrorKind::AlreadyExists,
+        _ => false,
+    }
+}
+
+/// Mend the store at `dir`, if it exists, before fjall opens it.
+fn recover(dir: &Path) -> fjall::Result<()> {
     if dir.exists() {
         clear_unfinished(dir)?;
         sync_journals(dir)?;
@@ -25,8 +54,9 @@ pub fn recover(dir: &Path) -> fjall::Result<()> {
 
 /// Sync every journal file under `dir`, and the directories holding them.
 /// An entry gone between its listing and its reading is passed over: only
-/// an opening that has the store removes one, and fjall refuses the store
-/// while that opening has it.
+/// the holder of the store's lock removes one, which is an opening that
+/// has the store, and fjall refuses this one while it does, or one that
+/// clears a creation cut short, whose journals hold no rows.
 fn sync_journals(dir: &Path) -> std::io::Result<()> {
     let mut pending = vec![dir.to_path_buf()];
     while let Some(folder) = pending.pop() {
@@ -76,26 +106,19 @@ const MARKER: &str = "version";
 /// marker) are removed, and the directory synced, so the creation starts
 /// over.
 ///
-/// A creation under way looks the same as one cut short, so the entries
-/// are removed under the store's lock, taken as fjall takes it: it is refused
+/// A creation under way looks the same as one cut short. So the entries
+/// are removed under the store's lock, taken as fjall takes it, and the
+/// store is looked at again once it is held: the lock is refused
 /// ([`fjall::Error::Locked`]) while another opening creates the store, and
-/// whoever has it finds the store as no opening is writing it. The lock's
-/// file stays, since fjall locks the one it finds: an opening that removed
-/// it would leave the next to lock another file than one that holds it.
+/// under it no opening is writing the store. The lock's file is kept.
+/// fjall locks the file it finds under that name, so were it removed, the
+/// next opening would lock a new file while another still held the old.
 fn clear_unfinished(dir: &Path) -> fjall::Result<()> {
-    if finished(dir) || leftovers(dir)?.is_empty() {
+    if finished(dir)? || leftovers(dir)?.is_empty() {
         return Ok(());
     }
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(dir.join(LOCK))?;
-    try_lock(&lock)?;
-    // Looked at again under the lock: a creation may have finished, or
-    // another opening cleared it, between the look above and the lock.
-    let left = if finished(dir) {
+    let _held = Held::take(&dir.join(LOCK))?;
+    let left = if finished(dir)? {
         Vec::new()
     } else {
         leftovers(dir)?
@@ -111,14 +134,16 @@ fn clear_unfinished(dir: &Path) -> fjall::Result<()> {
         tracing::warn!(?dir, "cleared a store whose creation was cut short");
         File::open(dir)?.sync_all()?;
     }
-    // Closing the file releases the lock, for fjall to take.
-    drop(lock);
     Ok(())
 }
 
 /// Whether fjall finished creating the store at `dir`.
-fn finished(dir: &Path) -> bool {
-    std::fs::metadata(dir.join(MARKER)).is_ok_and(|marker| marker.len() > 0)
+fn finished(dir: &Path) -> std::io::Result<bool> {
+    match std::fs::metadata(dir.join(MARKER)) {
+        Ok(marker) => Ok(marker.len() > 0),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// What a creation of the store at `dir` that did not finish left, but for
@@ -141,33 +166,89 @@ fn leftovers(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(left)
 }
 
+/// A store's lock, held until dropped.
+struct Held(File);
+
+impl Held {
+    /// Take the lock of the lock file at `path`, made if it is not there,
+    /// without waiting: [`fjall::Error::Locked`] while another has it.
+    fn take(path: &Path) -> fjall::Result<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        match try_lock(&file) {
+            Ok(()) => Ok(Self(file)),
+            Err(TryLockError::WouldBlock) => Err(fjall::Error::Locked),
+            Err(TryLockError::Error(error)) => Err(fjall::Error::Io(error)),
+        }
+    }
+}
+
+impl Drop for Held {
+    /// Released by name, and not by the file's closing alone: a copy of
+    /// its descriptor in a process being spawned would hold the lock on
+    /// until that process runs its program.
+    fn drop(&mut self) {
+        if let Err(error) = unlock(&self.0) {
+            tracing::warn!(%error, "a store's lock is released only as its file closes");
+        }
+    }
+}
+
 /// Take `file`'s exclusive lock without waiting, as fjall takes its lock
 /// file's, so that the two exclude each other on every target: the
 /// standard library's lock, and `flock` where it locks no files (Android).
-fn try_lock(file: &File) -> fjall::Result<()> {
-    let taken = match file.try_lock() {
-        Err(TryLockError::Error(error)) if error.kind() == ErrorKind::Unsupported => flock(file),
+fn try_lock(file: &File) -> Result<(), TryLockError> {
+    match file.try_lock() {
+        Err(TryLockError::Error(error)) if error.kind() == ErrorKind::Unsupported => {
+            flock::try_lock(file)
+        }
         taken => taken,
-    };
-    taken.map_err(|error| match error {
-        TryLockError::WouldBlock => fjall::Error::Locked,
-        TryLockError::Error(error) => fjall::Error::Io(error),
-    })
+    }
+}
+
+/// Release the lock [`try_lock`] took.
+fn unlock(file: &File) -> std::io::Result<()> {
+    match file.unlock() {
+        Err(error) if error.kind() == ErrorKind::Unsupported => flock::unlock(file),
+        released => released,
+    }
 }
 
 #[cfg(unix)]
-fn flock(file: &File) -> Result<(), TryLockError> {
+mod flock {
+    use std::fs::{File, TryLockError};
+
     use rustix::fs::FlockOperation;
-    match rustix::fs::flock(file, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Ok(()),
-        Err(error) if error == rustix::io::Errno::WOULDBLOCK => Err(TryLockError::WouldBlock),
-        Err(error) => Err(TryLockError::Error(error.into())),
+
+    pub(super) fn try_lock(file: &File) -> Result<(), TryLockError> {
+        match rustix::fs::flock(file, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => Ok(()),
+            Err(error) if error == rustix::io::Errno::WOULDBLOCK => Err(TryLockError::WouldBlock),
+            Err(error) => Err(TryLockError::Error(error.into())),
+        }
+    }
+
+    pub(super) fn unlock(file: &File) -> std::io::Result<()> {
+        Ok(rustix::fs::flock(file, FlockOperation::Unlock)?)
     }
 }
 
 #[cfg(not(unix))]
-fn flock(_: &File) -> Result<(), TryLockError> {
-    Err(TryLockError::Error(ErrorKind::Unsupported.into()))
+mod flock {
+    use std::fs::{File, TryLockError};
+    use std::io::ErrorKind;
+
+    pub(super) fn try_lock(_: &File) -> Result<(), TryLockError> {
+        Err(TryLockError::Error(ErrorKind::Unsupported.into()))
+    }
+
+    pub(super) fn unlock(_: &File) -> std::io::Result<()> {
+        Err(ErrorKind::Unsupported.into())
+    }
 }
 
 #[cfg(test)]
@@ -176,13 +257,93 @@ mod tests {
 
     #[test]
     fn a_journal_gone_before_it_is_synced_is_passed_over() {
-        let dir = std::env::temp_dir().join(format!("vos-exec-store-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let journal = dir.join("0.jnl");
+        let dir = tempfile::tempdir().unwrap();
+        let journal = dir.path().join("0.jnl");
         std::fs::write(&journal, [0u8; 8]).unwrap();
         assert!(sync_journal(&journal).unwrap());
         std::fs::remove_file(&journal).unwrap();
         assert!(!sync_journal(&journal).unwrap());
-        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The two locks [`try_lock`] takes are one lock: each refuses the
+    /// other's holder, and each is free once the other is released.
+    #[cfg(unix)]
+    #[test]
+    fn the_standard_lock_and_flock_exclude_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LOCK);
+        let one = File::create(&path).unwrap();
+        let other = File::open(&path).unwrap();
+
+        flock::try_lock(&one).unwrap();
+        assert!(matches!(other.try_lock(), Err(TryLockError::WouldBlock)));
+        flock::unlock(&one).unwrap();
+
+        other.try_lock().unwrap();
+        assert!(matches!(
+            flock::try_lock(&one),
+            Err(TryLockError::WouldBlock)
+        ));
+        other.unlock().unwrap();
+        flock::try_lock(&one).unwrap();
+    }
+
+    /// A lock held is refused as locked, with the lock's file kept, and is
+    /// free as soon as its holder is dropped.
+    #[test]
+    fn a_lock_is_held_until_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LOCK);
+        let held = Held::take(&path).unwrap();
+        assert!(matches!(Held::take(&path), Err(fjall::Error::Locked)));
+        drop(held);
+        assert!(path.exists());
+        Held::take(&path).unwrap();
+    }
+
+    /// What each attempt of an opening answers, in turn, and how many
+    /// attempts the opening made.
+    fn attempts(mut answers: Vec<fjall::Result<u8>>) -> (fjall::Result<u8>, usize) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut made = 0;
+        let opened = open(dir.path(), |_| {
+            made += 1;
+            answers.remove(0)
+        });
+        (opened, made)
+    }
+
+    fn exists() -> fjall::Error {
+        fjall::Error::Io(ErrorKind::AlreadyExists.into())
+    }
+
+    #[test]
+    fn an_opening_that_met_a_creation_part_way_opens_once_more() {
+        for met in [fjall::Error::InvalidVersion(None), exists()] {
+            assert!(matches!(attempts(vec![Err(met), Ok(7)]), (Ok(7), 2)));
+        }
+        // Once more, and no further.
+        assert!(matches!(
+            attempts(vec![Err(exists()), Err(fjall::Error::Locked), Ok(7)]),
+            (Err(fjall::Error::Locked), 2)
+        ));
+        assert!(matches!(
+            attempts(vec![Err(exists()), Err(exists()), Ok(7)]),
+            (Err(fjall::Error::Io(_)), 2)
+        ));
+    }
+
+    #[test]
+    fn any_other_answer_of_an_opening_is_its_answer() {
+        assert!(matches!(attempts(vec![Ok(7), Ok(8)]), (Ok(7), 1)));
+        assert!(matches!(
+            attempts(vec![Err(fjall::Error::Locked), Ok(7)]),
+            (Err(fjall::Error::Locked), 1)
+        ));
+        let denied = fjall::Error::Io(ErrorKind::PermissionDenied.into());
+        assert!(matches!(
+            attempts(vec![Err(denied), Ok(7)]),
+            (Err(fjall::Error::Io(_)), 1)
+        ));
     }
 }

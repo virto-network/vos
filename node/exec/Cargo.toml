@@ -24,3 +24,5 @@ rustix = { version = "1.0", default-features = false, features = ["fs", "std"] }
 vos-pvm-program = { workspace = true }
 # The agent program and the test chips, refined heard and not.
 vos-testkit = { path = "../../agent/testkit" }
+# A store's directory for a test.
+tempfile = "3"

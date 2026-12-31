@@ -1,5 +1,5 @@
 //! The light node's store: one fjall database, mended at open as the
-//! node's is ([`vos_exec::store::recover`]), with three keyspaces of its
+//! node's is ([`vos_exec::store::open`]), with three keyspaces of its
 //! own:
 //!
 //! - `rows`: the local agent's rows, as `vos_wire::apply` stores them, and
@@ -183,8 +183,9 @@ struct Keyspaces {
 impl Store {
     /// Open the store at `dir`, with a block cache of `cache_bytes`.
     pub fn open(dir: &Path, cache_bytes: u64) -> Result<Self, StoreError> {
-        vos_exec::store::recover(dir)?;
-        let db = Database::builder(dir).cache_size(cache_bytes).open()?;
+        let db = vos_exec::store::open(dir, |dir| {
+            Database::builder(dir).cache_size(cache_bytes).open()
+        })?;
         let store = Store(Arc::new(Keyspaces {
             rows: db.keyspace("rows", KeyspaceCreateOptions::default)?,
             programs: db.keyspace("programs", KeyspaceCreateOptions::default)?,

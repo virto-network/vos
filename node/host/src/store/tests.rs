@@ -557,20 +557,29 @@ fn a_store_being_created_is_left_whole_and_refused_as_locked() {
     Fjall::open(path).unwrap();
 }
 
-/// A new store opened by many at once is one opening's: every other is
-/// refused as locked while that one has it, and the store keeps what it
-/// wrote. Half of the rounds name a directory that exists, half one that
-/// the store's creation makes.
+/// A store opened by many at once, new or left by a creation cut short,
+/// is one opening's: every other is refused as locked while that one has
+/// it, and the store keeps what it wrote. The rounds take in turn a
+/// directory that exists, one that the store's creation makes, and a
+/// creation cut short before its `version` marker and with it empty.
 #[test]
-fn a_new_store_opened_by_many_at_once_is_one_openings() {
+fn a_store_opened_by_many_at_once_is_one_openings() {
     const OPENINGS: usize = 8;
     const ROUNDS: usize = 48;
     for round in 0..ROUNDS {
         let dir = tempfile::tempdir().unwrap();
-        let path = match round % 2 {
-            0 => dir.path().to_path_buf(),
-            _ => dir.path().join("store"),
+        let path = match round % 4 {
+            1 => dir.path().join("store"),
+            _ => dir.path().to_path_buf(),
         };
+        if round % 4 >= 2 {
+            std::fs::write(path.join("lock"), b"").unwrap();
+            std::fs::create_dir(path.join("keyspaces")).unwrap();
+            std::fs::write(path.join("0.jnl"), [0u8; 64]).unwrap();
+        }
+        if round % 4 == 3 {
+            std::fs::write(path.join("version"), b"").unwrap();
+        }
         let start = std::sync::Barrier::new(OPENINGS);
         // Every opening has its answer before any store is closed.
         let answered = std::sync::Barrier::new(OPENINGS);
@@ -580,10 +589,10 @@ fn a_new_store_opened_by_many_at_once_is_one_openings() {
                     let (path, start, answered) = (&path, &start, &answered);
                     scope.spawn(move || {
                         start.wait();
-                        let store = Fjall::open(path).inspect(|store| {
+                        let store = Fjall::open(path).and_then(|store| {
                             let mut batch = store.batch();
                             batch.apply(A, 0, 1, &[put(row(0, 1), &[opening as u8])]);
-                            batch.commit(PersistMode::SyncAll).unwrap();
+                            batch.commit(PersistMode::SyncAll).map(|()| store)
                         });
                         answered.wait();
                         match store {
