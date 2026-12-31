@@ -542,12 +542,14 @@ impl Inner {
     /// Run `task` on the node's thread until it ends or the node stops.
     pub(crate) fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
         // A node shutting down runs nothing new: what such a task would do
-        // (an old epoch dropped, say) is done again at the next start.
+        // (an old epoch dropped, say) is done again at the next start. The
+        // list is held from the check to the push, so the stop, which takes
+        // the list after it sets `closing`, ends every task spawned.
+        let mut tasks = lock(&self.tasks);
         if self.closing.load(Ordering::SeqCst) {
             return;
         }
-        let task = self.runtime.spawn(task);
-        lock(&self.tasks).push(task);
+        tasks.push(self.runtime.spawn(task));
     }
 }
 
