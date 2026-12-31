@@ -23,16 +23,8 @@ impl Extension for Shouter {
 ```
 
 **In the app**, which links [`vos-embed`](../embed/README.md#extensions), it
-is registered as it is:
-
-```rust,ignore
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut extensions = Extensions::new();
-    extensions.add("shouter", Shouter)?;
-    let device = Device::open_with(dir, &kernel, extensions).wait()?;
-    // …
-}
-```
+is registered as it is, by the app's own `main`:
+`extensions.add("shouter", Shouter)`.
 
 **As a program**, it is this `main`, of a crate that links `vos-extension`
 and nothing of the node:
@@ -48,10 +40,14 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
-and the app registers the program in its place:
+and the app registers the program in its place,
+`extensions.add("shouter", shouter)`, with:
 
-```rust,ignore
-extensions.add("shouter", Worker::new(Command::new("shouter")))?;
+```rust
+use std::process::Command;
+use vos_extension::Worker;
+
+let shouter = Worker::new(Command::new("shouter"));
 ```
 
 - The app starts the program, asks it over stdin and reads its answers from
@@ -59,6 +55,9 @@ extensions.add("shouter", Worker::new(Command::new("shouter")))?;
   the app's log.
 - `serve` returns once the app is done with it. The program then exits; one
   that takes over 5 seconds is killed.
+- A request has a time, `ask.within`: bound the work by it. A program that
+  leaves one unanswered for 10 minutes, or the time `Worker::within` sets, is
+  killed, and every other request it held fails with it.
 - What an extension must bear, how the program is started and stopped, and the
   bytes for a program in another language are in
   [`vos-embed`'s guide](../embed/README.md#an-extension-as-a-program).

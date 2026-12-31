@@ -273,8 +273,10 @@ async fn allow(chip: &Chip) -> Result<(), Error> {
   responder is used or dropped: `agent.status().held_by_extensions` counts
   those of an agent. If it stays at 16, an extension does not let go of what
   it was asked, and the agent's other requests time out.
-- **There is no cancellation:** an extension is not told that nobody waits any
-  more; its answer then goes nowhere. So bound how long it works.
+- **Bound the work by `ask.within`:** what is left of that time as the request
+  is asked, less for one that waited its turn, or of the time its workflow
+  gave it, if that is shorter. There is no cancellation: an extension is not
+  told that nobody waits any more.
 - **A chip asks only what it was granted.** `chip.grant` is for the person to
   decide: the chip may tell the extension all it knows, and the extension may
   reach the network. A request of a chip without it fails with
@@ -328,7 +330,17 @@ starts and asks over its stdin and stdout. The program is a crate that links
 [`vos-extension`](../extension/README.md), and nothing of the node, with this
 `main`:
 
-```rust,ignore
+```rust,no_run
+# use vos_extension::{Ask, Extension, Responder};
+# struct Browser;
+# impl Browser {
+#     fn new() -> Self {
+#         Browser
+#     }
+# }
+# impl Extension for Browser {
+#     fn ask(&self, _: Ask, _: Responder) {}
+# }
 fn main() -> std::io::Result<()> {
     vos_extension::serve(Browser::new())
 }
@@ -348,10 +360,14 @@ extensions.add("browser", Worker::new(Command::new("my-browser")))?;
 What `Command` starts may be a launcher that runs the program in a container
 or a virtual machine:
 
-```rust,ignore
+```rust,no_run
+# use std::process::Command;
+# use vos_embed::{Extensions, Worker};
+# let mut extensions = Extensions::new();
 let mut podman = Command::new("podman");
 podman.args(["run", "--rm", "-i", "--network=none", "my-browser"]);
 extensions.add("browser", Worker::new(podman))?;
+# Ok::<(), vos_embed::Unregistered>(())
 ```
 
 **VOS isolates nothing itself.** A program has the app's rights, and its
@@ -360,23 +376,40 @@ container may see and do is the launcher's to bound. All of the rules above
 hold, and these:
 
 - **It starts with the first request** and then answers all of them, many at
-  once. So it may keep what is expensive to set up.
+  once. So it may keep what is expensive to set up. It has a minute to reach
+  `serve`, its launcher's work included: set up what takes longer on a thread,
+  or by the first request.
+- **One process answers every agent:** what takes it over by one agent's
+  request sees those of the others.
 - **It ends with the device:** its stdin ends, `serve` returns once what is
-  under way is answered, and `main` with it. Not gone in 5 seconds, it is
-  killed. The closing waits for none of this, so an app that exits right
-  after closing may leave behind a program that ignores its stdin's end.
+  under way is answered, or after 5 seconds, and `main` with it. Not gone in 5
+  seconds, it is killed. The closing waits for none of this, so an app that
+  exits right after closing may leave behind a program that ignores its
+  stdin's end.
 - **Killed, a launcher may leave its container running:** have what runs in
   it exit when its stdin ends. Likewise start the program itself, not a
   script that starts it.
-- **If it ends or breaks,** the requests it holds fail with
-  `Failure::Trapped`, and the next one starts it again. After two ends in a
-  row with nothing answered it is left alone for a second, then for two, up to
-  a minute. Requests meanwhile, and those it cannot be started for, fail with
+- **Three things end it:** its own exit, a frame that is not what it is to
+  say, or no hello in its minute, and a request it was sent that it has not
+  answered in 10 minutes, or the time `Worker::within` sets. What it still
+  held then fails with `Failure::Trapped`, of any agent and chip, and its
+  places are free. No chip has a say in that time, and `ask.within` ends
+  nothing: a program that keeps to it always answers in time, if
+  `Worker::within` is no shorter than the extension's time.
+- **The next request starts it again.** After two ends in a row, each within a
+  minute of its start, it is left alone for a second, then for two, up to a
+  minute. Requests meanwhile, and those it cannot be started for, fail with
   `Failure::Unloadable`; the log says why.
-- **Its stdout is for answers only,** so it must print nothing there. A
-  program it starts needs a stdin and a stdout of its own.
+- **What it starts needs a stdin, a stdout and a stderr of its own.** Another
+  process that keeps the program's holds threads and descriptors of the app
+  after the program ended. Past a few of them the program is not started, and
+  requests fail with `Failure::Unloadable`, until those processes are gone.
+- **It does not speak for the host:** of its failures only `Failure::Unknown`
+  and `Failure::Cap` arrive as they are, any other as `Failure::Trapped`.
+- **Its stdout is for answers only,** so it must print nothing there.
 - **Its stderr goes to the app's log,** a line at a time (`tracing`, at
-  `debug`), a line past 1 KiB in pieces.
+  `debug`), a line past 1 KiB in pieces: 100 a second, and how many more there
+  were.
 - **A panic fails its request alone,** and the program goes on (not with
   `panic = "abort"`).
 - **It needs a system that lets an app start programs.** An Android app has
@@ -390,42 +423,61 @@ hold, and these:
 For a program in another language. Each side writes frames: the length of the
 body, four bytes, and the body. Every number is unsigned and little-endian.
 
-A request, on the program's stdin, has a body of 28 bytes and the arguments:
+**The first frame each way is a hello,** a body of 8 bytes: `vosx` and the
+version of what follows, `1`, in four bytes. The app says it as it starts the
+program, which has a minute to say its own. The app sends no request before
+that, and ends a program that says anything else, or another version; the log
+says so.
+
+**Every frame after it starts with its kind,** one byte. The app sends one
+kind, `0`, a request, on the program's stdin. Its body is 37 bytes and the
+arguments:
 
 | Bytes | What |
 |---|---|
+| 1 | the kind, `0` |
 | 8 | the frame's number, which the answer repeats |
 | 4 | the agent (`ask.agent`) |
 | 4 | the chip (`ask.chip`) |
 | 8 | the request's number among the agent's (`ask.request`) |
+| 8 | the time it has, in milliseconds (`ask.within`); all ones, no end |
 | 4 | the method |
 | the rest, up to 65,536 | the arguments |
 
-An answer, on its stdout, has a body of 9 bytes and what is answered:
+The program sends one kind, `0`, an answer, on its stdout. Its body is 10
+bytes and what is answered:
 
 | Bytes | What |
 |---|---|
+| 1 | the kind, `0` |
 | 8 | the number of the frame it answers |
 | 1 | `0` a reply, `1` the method's own error, `2` a failure |
-| the rest | for `0` and `1`, the value, up to 65,536 bytes; for `2`, four bytes: `2` failed, `4` past a bound, `6` no such method, or another [`Failure`](../../agent/abi/src/abi/codes.rs) code |
+| the rest | for `0` and `1`, the value, up to 65,536 bytes; for `2`, four bytes: `6` no such method, `4` past a bound, `2` failed, as any other number is read |
 
+- Pass over a frame of a kind you do not know. The app ends a program that
+  sends it one.
 - Answer each request once, in any order, and flush. A longer frame, one that
   is none of these, or an answer to a number not under way ends the program.
-- When stdin ends, answer what is under way and exit.
+- When stdin ends, answer what is under way and exit, within 5 seconds.
 - The method is the first four bytes of the BLAKE2b-256 hash of `vos/method/`
   and the method's name, as a big-endian number: `shout` is 3454177949, which
   a request carries as `9d 92 e2 cd`.
 - Arguments, replies and errors are encoded as SCALE with every length and
   count four bytes long, not compact: integers little-endian at their width,
-  a string or a list its count and then its items, an option `0`, or `1` and
-  the value, an enum its variant's index in one byte and its fields, a struct
-  its fields in order. The arguments are the method's, one after another.
+  a `bool` one byte, `0` or `1`, a string or a list its count and then its
+  items, an option `0`, or `1` and the value, an enum its variant's index in
+  one byte and its fields, a struct its fields in order. The arguments are the
+  method's, one after another.
 
-So `shout("hi")`, the program's first, with its reply `"HI"`:
+So the two hellos, and `shout("hi")`, the program's first request, with ten
+minutes, and its reply `"HI"`:
 
 ```text
-22 00 00 00  01 00 00 00 00 00 00 00  <agent, 4>  <chip, 4>  <request, 8>  9d 92 e2 cd  02 00 00 00 68 69
-0f 00 00 00  01 00 00 00 00 00 00 00  00  02 00 00 00 48 49
+app      08 00 00 00  76 6f 73 78  01 00 00 00
+program  08 00 00 00  76 6f 73 78  01 00 00 00
+app      2b 00 00 00  00  01 00 00 00 00 00 00 00  <agent, 4>  <chip, 4>  <request, 8>
+         c0 27 09 00 00 00 00 00  9d 92 e2 cd  02 00 00 00 68 69
+program  10 00 00 00  00  01 00 00 00 00 00 00 00  00  02 00 00 00 48 49
 ```
 
 ## An agent is a unit
