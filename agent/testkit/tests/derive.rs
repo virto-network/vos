@@ -13,12 +13,13 @@ use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest};
 use proptest::prelude::*;
 use vos_agent_abi::Encode;
+use vos_agent_abi::describe::{DescribeError, Description, Type};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Schema;
-use vos_pvm_compiler::{DeriveError, INVOCATION_HEAP, derive, link_elf_spi};
+use vos_pvm_compiler::{DeriveError, INVOCATION_HEAP, derive, description, link_elf_spi};
 use vos_testkit::model::{Model, decode};
-use vos_testkit::programs::{derived, method, package};
+use vos_testkit::programs::{derived, method, package, program_package};
 
 /// Every test chip's package, by name: those an install takes.
 const PACKAGES: [&str; 16] = [
@@ -510,7 +511,153 @@ proptest! {
             mutate(&mut elf, mutation);
         }
         let _ = derive(&elf);
+        let _ = description(&elf);
     }
+}
+
+/// What a package says its methods take, a line each: every shape of
+/// argument, a type of the crate by its definition, one told from another
+/// of its name and found through an alias, and by its name alone a type
+/// the crate does not define or whose arguments no definition holds.
+#[test]
+fn a_package_describes_its_methods() {
+    let described = description(&package("forms")).unwrap().unwrap();
+    let methods: Vec<String> = described.methods.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        methods,
+        [
+            "unit() -> ()",
+            "one(type: u8) -> u64",
+            "several(flag: bool, text: String, bytes: Vec<u8>) -> Unit",
+            "structure(label: Label, size: Size) -> Size",
+            "choice(paint: Paint) -> Option<Paint>",
+            "nested(pairs: Vec<(u8, Option<Size>)>, key: [u8; 2], \
+             sorted: BTreeMap<u32, BTreeSet<u16>>) -> Result<Vec<Label>, FormError>",
+            "aliased(weight: Weight, code: Code) -> u32",
+            "opaque(page: Page<u8>) -> Principal",
+        ]
+    );
+    let mut types: Vec<String> = described.types.iter().map(ToString::to_string).collect();
+    types.sort();
+    assert_eq!(
+        types,
+        [
+            "enum FormError { 0 Refused { 0: String } }",
+            "enum Paint { 3 Plain, 1 Mixed { parts: Vec<(Paint, u8)> } }",
+            "struct Label { text: String, size: Size, type: Paint }",
+            "struct Size { 0: u16, 1: u16 }",
+            "struct Size { grams: u32 }",
+            "struct Unit",
+        ]
+    );
+
+    let method = |name: &str| described.method(name).unwrap();
+    let shape = |ty: &Type| match ty {
+        Type::Named { id, .. } => described.definition(*id).map(ToString::to_string),
+        _ => None,
+    };
+    let structure = method("structure");
+    assert_eq!(
+        shape(&structure.arguments[1].ty).unwrap(),
+        "struct Size { grams: u32 }"
+    );
+    assert_eq!(
+        shape(&structure.reply).unwrap(),
+        "struct Size { 0: u16, 1: u16 }"
+    );
+    let aliased = method("aliased");
+    assert_eq!(
+        shape(&aliased.arguments[0].ty).unwrap(),
+        "struct Size { grams: u32 }"
+    );
+    let opaque = |ty: &Type| matches!(ty, Type::Opaque { .. });
+    assert!(opaque(&aliased.arguments[1].ty));
+    assert!(opaque(&method("opaque").arguments[0].ty));
+    assert!(opaque(&method("opaque").reply));
+}
+
+/// Every package of the repository describes itself: its methods are its
+/// schema's, by id and name in order, and its encoding reads back as it. A
+/// program with no schema is no chip, and describes nothing.
+#[test]
+fn every_package_describes_its_schemas_methods() {
+    let crates = concat!(env!("CARGO_MANIFEST_DIR"), "/../test-chips");
+    let of_crates = std::fs::read_dir(crates).unwrap().filter_map(|entry| {
+        let path = entry.unwrap().path();
+        let name = path.file_name()?.to_str()?.to_string();
+        path.join("Cargo.toml").exists().then_some(name)
+    });
+    let mut packages: Vec<_> = of_crates.map(|name| (package(&name), name)).collect();
+    let of_programs = include_str!("../../../programs.toml")
+        .lines()
+        .filter_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'));
+    packages.extend(of_programs.map(|name| (program_package(name), name.to_string())));
+    let mut described = 0;
+    for (elf, name) in &packages {
+        let description = description(elf).expect(name);
+        let schema = match vos_pvm_compiler::schema(elf) {
+            Ok(schema) => Schema::read(&schema).unwrap(),
+            Err(DeriveError::NoSchema) => {
+                assert_eq!(description, None, "{name}");
+                continue;
+            }
+            Err(error) => panic!("{name}: {error}"),
+        };
+        let description = description.expect(name);
+        let of_schema: Vec<_> = schema
+            .methods
+            .iter()
+            .map(|method| (method.id, String::from_utf8(method.name.clone()).unwrap()))
+            .collect();
+        let of_description: Vec<_> = description
+            .methods
+            .iter()
+            .map(|method| (method.id, method.name.clone()))
+            .collect();
+        assert_eq!(of_description, of_schema, "{name}");
+        let read = Description::read(&description.encode()).unwrap();
+        assert_eq!(read, Some(description), "{name}");
+        described += 1;
+    }
+    // Every one but the agent kernel and `tracker`, a program of its own.
+    assert_eq!(described, packages.len() - 2);
+}
+
+/// A package's description is in no program derived from it: another
+/// moves none of them.
+#[test]
+fn a_description_is_in_no_program() {
+    let elf = package("kernels");
+    let header = section_named(&elf, b".vos_describe").expect("a description");
+    let (at, len) = (field(&elf, header + 24, 8), field(&elf, header + 32, 8));
+    let mut other = elf.clone();
+    other[at..at + len].fill(0);
+    assert_eq!(description(&other).unwrap(), None);
+    let (derived, without) = (derive(&elf).unwrap(), derive(&other).unwrap());
+    assert_eq!(derived.chip, without.chip);
+    assert_eq!(derived.kernels, without.kernels);
+    assert_eq!(derived.schema, without.schema);
+
+    let mut malformed = elf.clone();
+    malformed[at..at + len].fill(1);
+    assert!(matches!(
+        description(&malformed),
+        Err(DeriveError::Description(DescribeError::Malformed))
+    ));
+    assert_eq!(derive(&malformed).unwrap().chip, derived.chip);
+}
+
+/// The agent kernel is no chip, and a package may be built without the
+/// section.
+#[test]
+fn a_program_without_a_description_has_none() {
+    let agent = std::fs::read(vos_testkit::programs::program_elf("vos-agent")).unwrap();
+    assert_eq!(description(&agent).unwrap(), None);
+    let mut elf = package("ledger");
+    let header = section_named(&elf, b".vos_describe").expect("a description");
+    // A name of the section names' table that no reader looks for.
+    elf[header..header + 4].copy_from_slice(&0u32.to_le_bytes());
+    assert_eq!(description(&elf).unwrap(), None);
 }
 
 /// A device kernel (`#[attestable(device)]`) derives marked: its schema

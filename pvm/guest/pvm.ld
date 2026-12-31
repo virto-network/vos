@@ -4,7 +4,11 @@
  * program's schema comes first in the read-only data, a section of its own
  * (.vos_schema) where the agent looks for it and the ELF describes itself,
  * then the table of its attestable methods' entries (.vos_attest), the
- * roots its kernels are derived from. */
+ * roots its kernels are derived from.
+ *
+ * What its methods take (.vos_describe) is in the file alone: a section
+ * that is not loaded, at no address, so it is in no program and moves
+ * nothing that is. */
 
 ENTRY(_start)
 
@@ -26,6 +30,8 @@ SECTIONS
      * to stay within PC-relative reach of the data. It follows the data, so a
      * large .bss (a heap arena) never overlaps it. */
     .text ALIGN(0x10000) : { *(.text .text.* .init .init.*) }
+
+    .vos_describe 0 (INFO) : { KEEP(*(.vos_describe)) }
 
     /DISCARD/ : { *(.eh_frame .eh_frame_hdr .comment .riscv.attributes) }
 }

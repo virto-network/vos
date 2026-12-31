@@ -667,6 +667,11 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
     .len()
         - 8;
     let marked_len = marked.len();
+    let described = handlers.iter().map(described);
+    // Another block's has another name: two are refused for their modules,
+    // which says why.
+    let first = handlers.first().map(|handler| handler.id).unwrap_or(0);
+    let description = format_ident!("__VOS_DESCRIPTION_{first:08X}");
     let attestable_count = attestables.len();
     let impl_block = &input;
     let viewed = (!viewed.is_empty()).then(|| {
@@ -683,6 +688,13 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
 
         impl #chip {
             #(#entries)*
+
+            /// What its methods take and answer, here, where their types
+            /// are named as the handlers name them.
+            #[doc(hidden)]
+            #[allow(dead_code)]
+            const #description: &'static [::vos_chip::scale::describe::Piece] =
+                ::vos_chip::scale::describe_methods!(::vos_chip::scale; #(#described)*);
         }
 
         #messages
@@ -744,12 +756,40 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
                 ADMISSION,
             );
 
+            /// The chip's methods as its description's record holds them,
+            /// which `vos_chip::program!` places in `.vos_describe`.
+            pub const DESCRIPTION: &[::vos_chip::scale::describe::Piece] =
+                super::#chip::#description;
+
             /// Each attestable method's entry, which
             /// `vos_chip::program!` places in `.vos_attest`.
             pub const ATTESTABLES: [::vos_chip::runtime::Attestable; #attestable_count] =
                 [#(#attestables),*];
         }
     })
+}
+
+/// `handler` as `describe_methods!` takes it: its arguments are its
+/// message's fields.
+fn described(handler: &Handler) -> Tokens {
+    let (id, name, reply) = (handler.id, &handler.name, &handler.reply);
+    let venue = handler
+        .options
+        .venue_bound
+        .map(|_| quote!(venue: ::vos_chip::VenueId,));
+    let arguments = handler
+        .arguments
+        .iter()
+        .enumerate()
+        .map(|(at, (name, ty))| {
+            let ty = in_place(ty).unwrap_or(ty);
+            match handler.claimed && at == 0 {
+                true => quote!(#name: ::vos_chip::device::Claim<#ty>),
+                false => quote!(#name: #ty),
+            }
+        });
+    let error = handler.error.as_ref().map(|error| quote!(, #error));
+    quote!(#id #name (#venue #(#arguments),*) -> #reply #error;)
 }
 
 /// The code `#[messages]` makes of its handlers, in their order.

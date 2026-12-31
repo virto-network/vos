@@ -23,6 +23,8 @@ pub mod describe;
 mod error;
 
 pub use error::DecodeError;
+#[doc(hidden)]
+pub use scale_derive::describe_methods;
 pub use scale_derive::{Decode, Encode};
 
 /// Encode a value to bytes.

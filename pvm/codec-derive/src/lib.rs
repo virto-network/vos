@@ -6,11 +6,17 @@
 //! too, as a private constant `NAME` beside the enum, which `Encode` emits,
 //! for what encodes the variant from a borrowed field.
 //!
+//! In the crate a guest build builds as its program, `Encode` also writes
+//! the type's definition into the program's ELF, outside the program
+//! (`describe`), unless `#[codec(undescribed)]` says not to.
+//!
 //! The code made names the codec `scale`, as its crates import it, or as
 //! the type's `#[codec(crate = path)]` does, and takes no other name from
 //! the code around it.
 
 #![forbid(unsafe_code)]
+
+mod describe;
 
 use std::collections::BTreeSet;
 
@@ -36,8 +42,21 @@ pub fn derive_decode(input: proc_macro::TokenStream) -> proc_macro::TokenStream 
         .into()
 }
 
+/// The methods of a chip as its description's pieces, a
+/// `&'static [scale::describe::Piece]`: `path; id "name" (argument: Type,
+/// ..) -> Reply, Error; ..`, where `path` names the codec, and a method that
+/// cannot fail has no `Error`. `#[messages]` writes it.
+#[doc(hidden)]
+#[proc_macro]
+pub fn describe_methods(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    parse_macro_input!(input as describe::Methods)
+        .pieces()
+        .into()
+}
+
 fn encode(input: &DeriveInput) -> syn::Result<Tokens> {
-    let (name, scale) = (&input.ident, codec(&input.attrs)?);
+    let name = &input.ident;
+    let TypeOptions { scale, undescribed } = type_options(&input.attrs)?;
     let mut constants = Vec::new();
     let body = match &input.data {
         Data::Struct(data) => {
@@ -69,6 +88,10 @@ fn encode(input: &DeriveInput) -> syn::Result<Tokens> {
         }
         Data::Union(_) => return Err(Error::new_spanned(name, "a union has no encoding")),
     };
+    let described = match undescribed {
+        true => None,
+        false => describe::definition(input, &scale)?,
+    };
     let (generics, arguments, bounds) = input.generics.split_for_impl();
     Ok(quote_spanned! {own()=>
         impl #generics #scale::Encode for #name #arguments #bounds {
@@ -77,11 +100,12 @@ fn encode(input: &DeriveInput) -> syn::Result<Tokens> {
             }
         }
         #(#constants)*
+        #described
     })
 }
 
 fn decode(input: &DeriveInput) -> syn::Result<Tokens> {
-    let (name, scale) = (&input.ident, codec(&input.attrs)?);
+    let (name, scale) = (&input.ident, type_options(&input.attrs)?.scale);
     let body = match &input.data {
         Data::Struct(data) => {
             plain(&data.fields)?;
@@ -207,17 +231,30 @@ fn plain(fields: &Fields) -> syn::Result<()> {
     })
 }
 
-/// The path the codec is named by.
-fn codec(attributes: &[Attribute]) -> syn::Result<Path> {
-    let mut path = None;
+/// What a type's `#[codec(..)]` says.
+struct TypeOptions {
+    /// The path the codec is named by.
+    scale: Path,
+    /// No program's ELF defines the type.
+    undescribed: bool,
+}
+
+fn type_options(attributes: &[Attribute]) -> syn::Result<TypeOptions> {
+    let mut read = TypeOptions {
+        scale: syn::parse_quote!(scale),
+        undescribed: false,
+    };
     options(attributes, |meta| {
-        if !meta.path.is_ident("crate") {
-            return Err(meta.error("expected `crate = path`"));
+        if meta.path.is_ident("crate") {
+            read.scale = meta.value()?.parse()?;
+        } else if meta.path.is_ident("undescribed") {
+            read.undescribed = true;
+        } else {
+            return Err(meta.error("expected `crate = path` or `undescribed`"));
         }
-        path = Some(meta.value()?.parse()?);
         Ok(())
     })?;
-    Ok(path.unwrap_or_else(|| syn::parse_quote!(scale)))
+    Ok(read)
 }
 
 /// `read` on each option of the `#[codec(..)]` among `attributes`.

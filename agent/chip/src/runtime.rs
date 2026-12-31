@@ -263,7 +263,8 @@ pub const fn says_panics(attestables: &[Attestable]) -> bool {
 /// `#[messages]` stands in, with a heap of [`PROGRAM_HEAP`] or
 /// `heap = N` bytes, its workflows' too. It places the schema first in the
 /// program's read-only data, then the table of its attestable methods'
-/// entries, `VOS_ATTEST`, and defines the entry point: instruction 0
+/// entries, `VOS_ATTEST`, beside the program what its methods take and
+/// answer (`vos_agent_abi::describe`), and defines the entry point: instruction 0
 /// calls the chip's dispatcher with the method in φ7 and returns to the
 /// halt address the agent left in φ0. φ8 holds the kind and φ9 the
 /// arguments' length, which the agent enforces and `input` reports.
@@ -299,6 +300,13 @@ macro_rules! program {
         #[unsafe(link_section = ".vos_attest")]
         static VOS_ATTEST: [$crate::runtime::Attestable;
             $($module)::+::__vos::ATTESTABLES.len()] = $($module)::+::__vos::ATTESTABLES;
+
+        // In no program: `pvm.ld` leaves the section out of what is loaded.
+        #[used]
+        #[unsafe(link_section = ".vos_describe")]
+        static VOS_DESCRIBE: [u8;
+            $crate::scale::describe::record_len($($module)::+::__vos::DESCRIPTION)] =
+            $crate::scale::describe::record($($module)::+::__vos::DESCRIPTION);
 
         #[cfg(target_arch = "riscv64")]
         ::core::arch::global_asm!(
