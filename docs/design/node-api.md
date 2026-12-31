@@ -96,6 +96,10 @@ checked from the header (`Kind::limit`, `node/api`).
 | `0x0207` | `Grant` | `POST /agents/{a}/roles` | `Operated` of `(Agent, Grant)` | `Response` | 69,792 |
 | `0x0208` | `Reports` | `POST /agents/{a}/reports` | `Operated` of `(Agent, bool)` | `Response` | 69,792 |
 | `0x0209` | `Retire` | `POST /retire` | `Operated` of `Retire` | `Response` | 69,792 |
+| `0x020a` | `Delete` | `POST /agents/{a}/delete` | `Operated` of `Agent` | `Response` | 4,252 |
+| `0x020b` | `Export` | `POST /agents/{a}/export` | `Operated` of `(Agent, Download)` | `Response` | 4,252 |
+| `0x020c` | `Upload` | `POST /upload` | `Operated` of `Upload` | `Response` | 69,792 |
+| `0x020d` | `Import` | `POST /import` | `Operated` of `[u8; 16]` | `Response` | 4,252 |
 
 `0x0000` is never assigned; a kind's number never changes or returns.
 
@@ -134,6 +138,14 @@ checked from the header (`Kind::limit`, `node/api`).
   format's retirement earlier, never later, through the agent's log
   (`Forbidden` for the newest format). Apply then refuses such proofs on
   every replica (`Refusal::Release`, `Refusal::Format`).
+- **`Delete`, `Export`, `Upload`, `Import`** move an agent as a unit
+  (`core-model.md` §10.1), answered `Unmoved` with why when refused. A
+  file goes in parts, under a random 16-byte name its sender chooses:
+  `Export` reads up to 1 MiB from an offset, its file made at offset 0
+  from the agent as it then is, and `Upload` writes up to 64 KiB at one;
+  `Import` runs what was uploaded, once. A node holds one file each way,
+  unlinked in its data directory, drops one no part of which is asked for
+  or sent in 60 s, and answers `Busy` to another meanwhile.
 - The credential chip's `feed`, `path` and `root` are ordinary `Query`s.
 - **An agent's admission:** a chip declares `#[chip(known_keys,
   onion_only)]`; its install writes the agent's row `admission`
@@ -200,8 +212,9 @@ pub struct Operated {
 - **Recording a nonce** is one step on the node's thread: insert `(key,
   nonce)` if absent, so two copies in flight cannot both pass; the row is
   written and synced before the command runs, so a restart opens no
-  replay (`Unavailable` if the write fails). The reads (`Stats`, `Status`)
-  record none: a replayed read discloses nothing new to its holder.
+  replay (`Unavailable` if the write fails). The reads (`Stats`, `Status`,
+  `Export`) record none: a replayed read discloses nothing its holder could
+  not read already. Nor does `Upload`: a part sent again is the same part.
 - **The nonce store** is node-local in the node's store (not replicated),
   `key ‖ nonce → expires_ms`, swept once the clock is past an expiry by
   more than the 120 s horizon. **The floor**, the latest expiry forgotten
