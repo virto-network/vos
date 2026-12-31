@@ -798,17 +798,32 @@ mod tests {
         });
     }
 
-    /// Nothing another node sends is the host's, though the node replicates
-    /// the agent it is for: no reply to a request, and no acknowledgement.
+    /// Nothing another node sends is the host's, though the node knows an
+    /// agent at its id there, and replicates the agent it is for: no reply to
+    /// a request, and no acknowledgement. Nor is anything queued here in its
+    /// name.
     #[test]
     fn no_node_speaks_for_the_host() {
+        use super::{CallError, Pending};
         use crate::peer::Refusal;
         use vos_agent_abi::ids::{AgentId, WorkflowId};
         use vos_agent_abi::message::{Answer, Await, Body};
+        use vos_wire::peer::{CreationRecord, Placement};
         let dir = tempfile::tempdir().unwrap();
         let node = Node::open(dir.path(), Config::new(agent_program())).unwrap();
         let agent = node.create_agent().unwrap();
         let (inner, number) = (&node.inner, node.inner.number);
+        let peer = number + 1;
+        let known = inner.directory.get(agent).unwrap();
+        let record = CreationRecord {
+            agent: AgentId::HOST,
+            replicas: vec![peer],
+            creator: peer,
+            ..known.record.clone()
+        };
+        let placement = Placement::created(&record);
+        inner.learn(record, placement);
+        assert!(inner.admit(AgentId::HOST, peer), "a replica of the sender");
         assert!(inner.admit(agent, number), "a replica of the agent");
         let awaiting = Await {
             workflow: WorkflowId(1),
@@ -822,11 +837,24 @@ mod tests {
                 answer: Answer::Done(Vec::new()),
             },
         };
-        for relayed in [false, true] {
-            inner.on_deliver(number, agent, message.clone(), relayed);
-            inner.on_acknowledge(number, agent, AgentId::HOST, 1, relayed);
+        // Direct, and relayed by a replica.
+        for (from, relayed) in [(peer, false), (number, true)] {
+            let refused = inner.drops.get(Refusal::NotAReplica);
+            inner.on_deliver(from, agent, message.clone(), relayed);
+            inner.on_acknowledge(from, agent, AgentId::HOST, 1, relayed);
+            assert_eq!(inner.drops.get(Refusal::NotAReplica), refused + 2);
         }
-        assert_eq!(inner.drops.get(Refusal::NotAReplica), 4);
+
+        let ack = Pending::Ack {
+            to: AgentId::HOST,
+            sequence: 1,
+        };
+        let failed = Pending::Failed(message.clone());
+        for pending in [Pending::Message(message.clone()), failed, ack] {
+            let queued = inner.push(agent, pending);
+            assert!(matches!(queued, Err(CallError::Failed(_))), "{queued:?}");
+        }
+        assert!(node.deliver(agent, message).is_err());
     }
 
     /// An agent with a record is kept, whatever row says it is gone: a build

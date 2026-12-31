@@ -116,6 +116,16 @@ impl Pending {
         matches!(self, Pending::Message(_) | Pending::Failed(_))
     }
 
+    /// Whether it is in the host's name: a message of the host's, or its
+    /// acknowledgement.
+    fn of_the_host(&self) -> bool {
+        match self {
+            Pending::Message(message) | Pending::Failed(message) => message.from == AgentId::HOST,
+            Pending::Ack { to, .. } => *to == AgentId::HOST,
+            _ => false,
+        }
+    }
+
     /// Answer the input's caller, when it has one.
     pub(crate) fn answer(self, answered: Result<Answered, CallError>) {
         if let Pending::Request { answer, .. }
@@ -335,8 +345,24 @@ impl Agent {
 
 impl Inner {
     /// Queue `pending` for agent `id`, whose leader loop this node must
-    /// run. Checked under the queue's lock, from any thread.
+    /// run. Checked under the queue's lock, from any thread. Nothing in the
+    /// host's name is taken: the leader makes the host's replies, and
+    /// acknowledges by [`Inner::push_host_ack`].
     pub(crate) fn push(&self, id: AgentId, pending: Pending) -> Result<(), CallError> {
+        if pending.of_the_host() {
+            return Err(CallError::Failed("it is in the host's name".into()));
+        }
+        self.enqueue(id, pending)
+    }
+
+    /// Queue the host's acknowledgement of agent `id`'s requests through
+    /// `sequence`, which its own leader settled.
+    pub(crate) fn push_host_ack(&self, id: AgentId, sequence: u64) -> Result<(), CallError> {
+        let to = AgentId::HOST;
+        self.enqueue(id, Pending::Ack { to, sequence })
+    }
+
+    fn enqueue(&self, id: AgentId, pending: Pending) -> Result<(), CallError> {
         let run = self.present(id)?;
         let mut queue = lock(&run.agent.queue);
         if queue.stopped || run.shared.state().stopped {

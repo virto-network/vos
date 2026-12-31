@@ -62,10 +62,8 @@ impl Leader {
         }
         let acked = seen?;
         if settled > acked {
-            let to = AgentId::HOST;
-            let sequence = settled;
             // One not queued goes the next time.
-            let _ = self.inner.push(self.id, Pending::Ack { to, sequence });
+            let _ = self.inner.push_host_ack(self.id, settled);
         }
         Ok(())
     }
