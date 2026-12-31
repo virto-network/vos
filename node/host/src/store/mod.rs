@@ -37,6 +37,7 @@ use vos_wire::peer::{CreationRecord, Placement};
 
 use crate::blobs::{IndexRow, pinned_hash};
 
+pub(crate) use keys::AGENT_KEY_PREFIX;
 use keys::{
     NODE, NodeRow, SYSTEM, agent_key, applied, be_u64, decode_entry, decode_gone, decode_hard,
     decode_membership, decode_position, entry_blobs, epoch, log_index, log_key, node_record,

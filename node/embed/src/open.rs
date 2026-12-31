@@ -312,8 +312,15 @@ impl Open {
                 self.queries.forget(agent);
                 Ok(agent)
             }
-            Err(UnitError::Unmoved(Unmoved::Taken(agent))) => Err(Error::Taken(agent)),
-            Err(error) => Err(unmoved(AgentId(0), error)),
+            Err(UnitError::Unmoved(why)) => Err(refused_file(why)),
+            Err(UnitError::File(error)) => Err(Error::File(error.to_string())),
+            // Another program's directory, of a space's node.
+            Err(UnitError::NotAlone(_)) => {
+                let why = "the file's agent is the one that represents its space";
+                Err(Error::Node(why.into()))
+            }
+            // A write that failed may be on disk all the same.
+            Err(UnitError::Call(_)) => Err(Error::Stopped),
         }
     }
 
@@ -639,25 +646,30 @@ fn undecided(error: Error) -> Error {
     }
 }
 
-/// Why `agent` was not deleted, exported or imported.
+/// Why `agent` was not deleted or exported.
 fn unmoved(agent: AgentId, error: UnitError) -> Error {
-    let why = match error {
-        UnitError::Call(CallError::NoAgent) => return Error::NoAgent(agent),
+    match error {
+        UnitError::Call(CallError::NoAgent) => Error::NoAgent(agent),
         // A write that failed may be on disk all the same.
-        UnitError::Call(_) => return Error::Stopped,
-        UnitError::File(error) => return Error::File(error.to_string()),
+        UnitError::Call(_) => Error::Stopped,
+        UnitError::File(error) => Error::File(error.to_string()),
         // Another program's directory, with a space's agents.
         UnitError::NotAlone(_) => {
-            return Error::Node(format!("agent {} is not this device's alone", agent.0));
+            Error::Node(format!("agent {} is not this device's alone", agent.0))
         }
-        UnitError::Unmoved(why) => why,
-    };
+        UnitError::Unmoved(why) => refused_file(why),
+    }
+}
+
+/// Why an agent has no file, or its file is not taken.
+fn refused_file(why: Unmoved) -> Error {
     Error::File(match why {
         Unmoved::Messaged => {
-            "the agent has exchanged messages with another agent, so it cannot leave alone".into()
+            "the agent has exchanged messages with another agent, or may have: it cannot leave alone"
+                .into()
         }
         Unmoved::Taken(agent) => return Error::Taken(agent),
-        Unmoved::Elsewhere => "its agent was made on a space's node, not on a device".into(),
+        Unmoved::Elsewhere => "its agent was made elsewhere than on a device like this one".into(),
         Unmoved::Format(format) => {
             format!("it is of format {format}, which this build cannot read")
         }
@@ -665,6 +677,7 @@ fn unmoved(agent: AgentId, error: UnitError) -> Error {
             "its agent runs under another agent kernel, {}: open the directory with that one",
             hex::encode(kernel.0)
         ),
+        Unmoved::TooLong => "it is longer than an agent's file may be".into(),
         Unmoved::Damaged => "it is no agent's file, or it is cut short or changed".into(),
     })
 }

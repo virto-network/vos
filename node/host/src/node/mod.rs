@@ -162,7 +162,7 @@ pub(crate) struct Inner {
     /// agent deleted meanwhile.
     placing: smol::lock::Mutex<()>,
     /// Held by the deletion or the import under way.
-    units: Arc<smol::lock::Mutex<()>>,
+    units: smol::lock::Mutex<()>,
     /// Where files that outlive no process are made, each unlinked at once.
     data: PathBuf,
     /// Turns through an agent's replicas, for what goes to one of them.

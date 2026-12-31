@@ -200,7 +200,7 @@ impl Inner {
 
     /// The replicas a creation names, sorted, each a node of the space;
     /// this node alone when none.
-    fn replicas(&self, replicas: Vec<NodeNumber>) -> Result<Vec<NodeNumber>, CallError> {
+    pub(super) fn replicas(&self, replicas: Vec<NodeNumber>) -> Result<Vec<NodeNumber>, CallError> {
         let mut replicas = if replicas.is_empty() {
             vec![self.number]
         } else {

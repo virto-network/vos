@@ -5,6 +5,7 @@
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,8 +13,11 @@ use std::time::Duration;
 
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal, Session};
 use vos_agent_abi::message::Body;
+use vos_agent_abi::records::{Admitting, stored};
 use vos_agent_abi::result::Outcome;
-use vos_agent_abi::{Decode, Encode, keys};
+use vos_agent_abi::schema::Admission;
+use vos_agent_abi::{Decode, Encode, keys, scale};
+use vos_node::client::{Client, Target};
 use vos_node::store::Gone;
 use vos_node::{CallError, Config, Hooks, NoHooks, Node, Reply, UnitError, Unmoved};
 use vos_node_testkit::calls::{done, installed};
@@ -21,6 +25,8 @@ use vos_node_testkit::rows::state_rows;
 use vos_node_testkit::spaces::wait_in_process as wait_until;
 use vos_testkit::programs::Programs;
 use vos_wire::batch::{Message, Request};
+use vos_wire::ingress::{AdmissionRefusal, Rejection, Response};
+use vos_wire::peer::CreationRecord;
 
 const COUNTER: InstanceId = InstanceId(1);
 const ALICE: [u8; 32] = [1; 32];
@@ -34,6 +40,10 @@ struct Crash {
     /// Commits until then, one more than are let through; none at 0.
     left: AtomicU64,
 }
+
+/// The rows a sweep of these tests removes a write: a small agent's takes
+/// several.
+const SWEPT: usize = 8;
 
 impl Crash {
     fn due(&self) -> bool {
@@ -51,6 +61,10 @@ impl Hooks for Crash {
 
     fn fail_sync(&self) -> bool {
         self.unsynced && self.due()
+    }
+
+    fn sweep(&self, _rows: usize) -> usize {
+        SWEPT
     }
 }
 
@@ -183,6 +197,10 @@ fn a_deleted_agent_leaves_only_its_number() {
     let node = open(dir.path(), &programs);
     let kept = counting(&node, &programs, 5);
     let deleted = counting(&node, &programs, 7);
+    // A job of its prover's.
+    let mut batch = node.probes().store().batch();
+    batch.prover_job(deleted, &[7; 32], Some(b"job"));
+    batch.commit(vos_node::store::PersistMode::SyncAll).unwrap();
     assert!(!rows_of(&node, deleted).is_empty());
     let pinned = node.probes().pinned();
     let before = state_rows(&node.probes().store().snapshot(), kept);
@@ -234,8 +252,10 @@ fn an_agent_of_another_program_is_deleted() {
 
 /// Run `work` on a node over a copy of what `prepare` left, stopped at its
 /// first write, then at its second, and so on until it makes no more; and
-/// `check` what each left, on a node opened again: how many it stopped at.
+/// `check` what each left, on a node opened again: at `least`, by
+/// whether they were written unsynced.
 fn stopped_at_each_write(
+    least: [usize; 2],
     prepare: impl Fn(&Path),
     work: impl Fn(&Node) -> Result<(), UnitError>,
     check: impl Fn(&Node),
@@ -268,7 +288,7 @@ fn stopped_at_each_write(
             stops += 1;
         }
         println!("stopped at {stops} writes, unsynced: {unsynced}");
-        assert!(stops >= 1);
+        assert!(stops >= least[usize::from(unsynced)], "{stops} stops");
     }
 }
 
@@ -292,7 +312,9 @@ fn whole_or_gone(node: &Node, programs: &Programs, total: u64, deleted: bool) {
 #[test]
 fn a_deletion_stopped_at_any_write_leaves_the_agent_whole_or_gone() {
     let programs = Programs::load();
+    // The barrier, the deletion, and a sweep of several writes, unsynced.
     stopped_at_each_write(
+        [5, 2],
         |dir| {
             counting(&open(dir, &programs), &programs, 5);
         },
@@ -314,6 +336,7 @@ fn an_import_stopped_at_any_write_leaves_the_agent_whole_or_absent() {
     drop(node);
     for deleted in [false, true] {
         stopped_at_each_write(
+            [3, 1],
             |dir| {
                 let node = open(dir, &programs);
                 if deleted {
@@ -510,4 +533,262 @@ fn an_agent_that_exchanged_messages_is_not_exported() {
     node.shutdown();
     let node = open(dir.path(), &programs);
     assert_eq!(unmoved(imported(&node, &before)), Unmoved::Messaged);
+}
+
+#[derive(Clone, Encode, Decode)]
+struct Header {
+    record: CreationRecord,
+    applied: u64,
+    term: u64,
+    last_result: Option<(u64, [u8; 32])>,
+}
+
+/// An agent's file, taken apart to be made again otherwise.
+#[derive(Clone)]
+struct File {
+    header: Header,
+    programs: Vec<Vec<u8>>,
+    rows: BTreeMap<Vec<u8>, Vec<u8>>,
+}
+
+impl File {
+    fn read(bytes: &[u8]) -> Self {
+        let mut rest = &bytes[12..bytes.len() - 32];
+        let mut take = |length: usize| {
+            let (taken, left) = rest.split_at(length);
+            rest = left;
+            taken.to_vec()
+        };
+        let length = |bytes: Vec<u8>| u32::from_le_bytes(bytes.try_into().unwrap()) as usize;
+        let header = length(take(4));
+        let header = Header::decode_exact(&take(header)).unwrap();
+        let (mut programs, mut rows) = (Vec::new(), BTreeMap::new());
+        loop {
+            match take(1)[0] {
+                0 => break,
+                1 => {
+                    let program = length(take(4));
+                    programs.push(take(program));
+                }
+                _ => {
+                    let (key, value) = (length(take(4)), length(take(4)));
+                    rows.insert(take(key), take(value));
+                }
+            }
+        }
+        Self {
+            header,
+            programs,
+            rows,
+        }
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        let length = |bytes: &[u8]| (bytes.len() as u32).to_le_bytes();
+        let header = self.header.encode();
+        let mut file = [&b"vosagent"[..], &1u32.to_le_bytes(), &length(&header)].concat();
+        file.extend(header);
+        for program in &self.programs {
+            file.push(1);
+            file.extend(length(program));
+            file.extend(program);
+        }
+        for (key, value) in &self.rows {
+            file.push(2);
+            file.extend(length(key));
+            file.extend(length(value));
+            file.extend(key);
+            file.extend(value);
+        }
+        file.push(0);
+        let checksum = vos_pvm::pool::CodeHash::of(&file).0;
+        file.extend(checksum);
+        file
+    }
+}
+
+/// A file of a counting agent, taken apart.
+fn a_file(programs: &Programs) -> File {
+    let dir = tempfile::tempdir().unwrap();
+    let node = open(dir.path(), programs);
+    let agent = counting(&node, programs, 5);
+    File::read(&exported(&node, agent))
+}
+
+/// The store's rows but `agent`'s, and when each blob was last put apart,
+/// read until they rest.
+fn rows_beside(node: &Node, agent: AgentId) -> Vec<(&'static str, Vec<u8>, Vec<u8>)> {
+    let read = || {
+        let of_agent = rows_of(node, agent);
+        let mut rows = node.probes().store().dump().unwrap();
+        rows.retain(|(partition, key, _)| !of_agent.contains(&(*partition, key.clone())));
+        for (partition, key, value) in &mut rows {
+            if *partition == "blobs" && key[0] == 0 {
+                value.truncate(24);
+            }
+        }
+        rows
+    };
+    let mut rows = read();
+    wait_until("the store rests", || {
+        std::thread::sleep(Duration::from_millis(200));
+        let before = std::mem::replace(&mut rows, read());
+        before == rows
+    });
+    rows
+}
+
+/// A whole file no export wrote, of rows no kernel writes, whose keys spell
+/// other agents' and the node's own rows, at the largest sizes: its import
+/// touches its own agent alone, and its deletion all of it.
+#[test]
+fn a_file_no_export_wrote_touches_its_own_agent_alone() {
+    let programs = Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let node = open(dir.path(), &programs);
+    let kept = counting(&node, &programs, 5);
+    let mut file = a_file(&programs);
+    file.header.record.agent = AgentId(9);
+    let agent = file.header.record.agent;
+    let id = kept.0.to_be_bytes();
+    let own = u32::MAX.to_be_bytes();
+    for key in [
+        vec![0],
+        vec![0xff],
+        id.to_vec(),
+        [&id[..], &[0]].concat(),
+        [&id[..], &[0xff, 0]].concat(),
+        [&own[..], &[0xff, 0x10], &id].concat(),
+        [&[0xff][..], &own, &[0xff, 0x10], &id].concat(),
+        vec![0xff; 8192],
+        [&[0, 0x77][..], &[7; 8190]].concat(),
+    ] {
+        file.rows.insert(key, b"stray".to_vec());
+    }
+    file.rows.insert(vec![0xfe; 3], vec![1; 4 << 20]);
+    let before = rows_beside(&node, agent);
+    assert_eq!(imported(&node, &file.bytes()).unwrap(), agent);
+    let stored = rows_of(&node, agent);
+    for key in file.rows.keys() {
+        let key = [&agent.0.to_be_bytes()[..], &[1], key].concat();
+        assert!(stored.iter().any(|(_, stored)| *stored == key));
+    }
+    assert!(rows_beside(&node, agent) == before);
+    assert_eq!(increment(&node, &programs, kept, 2, 1), 6);
+    let before = rows_beside(&node, agent);
+    node.delete_agent(agent).unwrap();
+    assert_eq!(rows_of(&node, agent), []);
+    let mut after = rows_beside(&node, agent);
+    after.retain(|(_, key, _)| !key.ends_with(&[&[0x10][..], &agent.0.to_be_bytes()].concat()));
+    assert!(after == before);
+}
+
+/// A whole file of a record no creation here makes, of a position past the
+/// highest, or of a row past the largest is refused with nothing written.
+#[test]
+fn a_file_past_its_limits_is_refused() {
+    let programs = Programs::load();
+    let file = a_file(&programs);
+    let dir = tempfile::tempdir().unwrap();
+    let node = open(dir.path(), &programs);
+    let before = node.probes().store().dump().unwrap();
+    let with = |change: &dyn Fn(&mut File)| {
+        let mut file = file.clone();
+        change(&mut file);
+        file.bytes()
+    };
+    let long_key = |file: &mut File| drop(file.rows.insert(vec![0; 70_000], Vec::new()));
+    let long_value = |file: &mut File| drop(file.rows.insert(vec![0], vec![0; (4 << 20) + 1]));
+    for (file, why) in [
+        (with(&long_key), Unmoved::Damaged),
+        (with(&long_value), Unmoved::Damaged),
+        (with(&|file| file.header.applied = 0), Unmoved::Damaged),
+        (
+            with(&|file| file.header.applied = u64::MAX),
+            Unmoved::Damaged,
+        ),
+        (with(&|file| file.header.term = u64::MAX), Unmoved::Damaged),
+        (with(&|file| drop(file.programs.pop())), Unmoved::Damaged),
+        (
+            with(&|file| file.header.record.agent = AgentId(0)),
+            Unmoved::Damaged,
+        ),
+        (
+            with(&|file| file.header.record.accumulate_gas += 1),
+            Unmoved::Elsewhere,
+        ),
+        (
+            with(&|file| file.header.record.replicas = vec![]),
+            Unmoved::Elsewhere,
+        ),
+        (
+            with(&|file| file.header.record.replicas = vec![0, 1]),
+            Unmoved::Elsewhere,
+        ),
+        (
+            with(&|file| drop(file.rows.insert(keys::space(), stored(&[1; 32])))),
+            Unmoved::Elsewhere,
+        ),
+    ] {
+        assert_eq!(unmoved(imported(&node, &file)), why);
+    }
+    assert!(node.probes().store().dump().unwrap() == before);
+    assert_eq!(imported(&node, &file.bytes()).unwrap(), AgentId(1));
+}
+
+/// The roles of other agents and the admission a file holds stay as they are,
+/// so its importer can be kept from calling the agent; it can delete it.
+#[test]
+fn a_file_can_keep_its_importer_out() {
+    let programs = Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let node = open(dir.path(), &programs);
+    let mut file = a_file(&programs);
+    let other = keys::member(&Principal::Agent(AgentId(2)));
+    file.rows.insert(other.clone(), stored(&[1]));
+    let admitting = Admitting {
+        instance: COUNTER,
+        admission: Admission {
+            known_keys: true,
+            onion_only: false,
+        },
+    };
+    let admission = keys::admission();
+    file.rows.insert(admission, stored(&admitting.encode()));
+    let key = ed25519_dalek::SigningKey::from_bytes(&[5; 32]);
+    let app = key.verifying_key().to_bytes();
+    let agent = node.import_agent(&mut &file.bytes()[..], Some((app, 1)));
+    let agent = agent.unwrap();
+    wait_until("it leads", || node.leads(agent));
+    let snapshot = node.probes().store().snapshot();
+    assert_eq!(snapshot.get(agent, &other).unwrap(), Some(stored(&[1])));
+    let mut client = Client::new(&Target::local(&node), key);
+    let method = programs.method("increment");
+    let answer = client.call(agent, COUNTER, method, &1u64.encode());
+    let refusal = Rejection::Admission(AdmissionRefusal::UnknownKey);
+    assert_eq!(answer.unwrap(), Response::Rejected(refusal));
+    node.delete_agent(agent).unwrap();
+    assert_eq!(rows_of(&node, agent), []);
+}
+
+/// An import moves no count of the numbers creation gives: the agent with
+/// the last number costs that one alone.
+#[test]
+fn an_imported_number_costs_itself_alone() {
+    let programs = Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let mut file = a_file(&programs);
+    let last = AgentId::new(0, 0xff_ffff);
+    let node = open(dir.path(), &programs);
+    for (agent, next) in [(last, 1), (AgentId(3), 2)] {
+        file.header.record.agent = agent;
+        assert_eq!(imported(&node, &file.bytes()).unwrap(), agent);
+        assert_eq!(node.create_agent().unwrap(), AgentId(next));
+    }
+    node.delete_agent(AgentId(2)).unwrap();
+    node.delete_agent(last).unwrap();
+    assert_eq!(node.create_agent().unwrap(), AgentId(4), "past 2 and 3");
+    node.shutdown();
+    let node = open(dir.path(), &programs);
+    assert_eq!(node.create_agent().unwrap(), AgentId(5));
 }

@@ -11,15 +11,15 @@
 //! synced write makes it an agent and takes the row away. Until then a
 //! start finds the row, and removes what was written.
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 
-use smol::lock::MutexGuardArc;
 use vos_agent_abi::ids::{AgentId, Principal};
-use vos_agent_abi::keys;
-use vos_agent_abi::records::stored;
+use vos_agent_abi::records::{stored, unstored};
+use vos_agent_abi::{Decode, SpaceId, keys};
 use vos_wire::ingress::Undeleted;
 use vos_wire::peer::{CreationRecord, Placement};
 
@@ -41,12 +41,12 @@ const STAGED: u8 = 1;
 
 /// A file of the node's own, unlinked once it is made: it goes with its
 /// last holder.
-pub(crate) struct Spool;
+pub(super) struct Spool;
 
 impl Spool {
     const PREFIX: &str = "spool-";
 
-    pub(crate) fn create(data: &Path) -> io::Result<File> {
+    fn create(data: &Path) -> io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         let name = format!("{}{}", Self::PREFIX, hex::encode(random::<16>()));
         let path = data.join(name);
@@ -61,7 +61,7 @@ impl Spool {
     }
 
     /// Remove those a crash left named.
-    pub(crate) fn clear(data: &Path) {
+    pub(super) fn clear(data: &Path) {
         let Ok(entries) = std::fs::read_dir(data) else {
             return;
         };
@@ -77,9 +77,6 @@ impl Spool {
     }
 }
 
-/// The deletion or the import under way, which no other runs beside.
-pub(crate) type Units = MutexGuardArc<()>;
-
 /// An agent's state at one position, to write to a file.
 pub struct Exported {
     agent: AgentId,
@@ -92,17 +89,23 @@ pub struct Exported {
 }
 
 impl Exported {
-    /// Write the agent's file. The same state gives the same bytes.
+    /// Write the agent's file. The same state gives the same bytes. Of an
+    /// agent past what a file holds, nothing is written.
     pub fn write(self, out: &mut dyn Write) -> io::Result<()> {
+        self.fill(io::sink())?;
+        self.fill(BufWriter::new(out))
+    }
+
+    fn fill(&self, out: impl Write) -> io::Result<()> {
         let unread = |error: fjall::Error| io::Error::other(error.to_string());
         let mut state = self.state.export(self.agent).map_err(unread)?;
         let header = Header {
-            record: self.record,
+            record: self.record.clone(),
             applied: state.applied,
             term: state.term,
             last_result: state.last_result,
         };
-        let mut file = file::Writer::new(BufWriter::new(out), &header)?;
+        let mut file = file::Writer::new(out, &header)?;
         for hash in crate::group::pinned(&self.state, self.agent).map_err(unread)? {
             let program = self.blobs.get(&hash).map_err(unread)?;
             let missing = || io::Error::other("a program the agent runs is not stored");
@@ -150,11 +153,6 @@ fn exchanged(state: &Snapshot, agent: AgentId) -> crate::store::Result<bool> {
 }
 
 impl Inner {
-    /// Hold off every other deletion and import.
-    pub(crate) async fn units(&self) -> Units {
-        self.units.lock_arc().await
-    }
-
     /// Whether this node's replica of `agent` is its only one, for good, as
     /// the directory has it.
     fn alone(&self, agent: AgentId) -> Result<CreationRecord, UnitError> {
@@ -172,7 +170,7 @@ impl Inner {
     /// Delete `agent`, whose only replica is this node's: answered once
     /// nothing of it is stored but that it is gone.
     pub(crate) async fn delete_agent(self: &Arc<Self>, agent: AgentId) -> Result<(), UnitError> {
-        let _units = self.units().await;
+        let _units = self.units.lock().await;
         self.alone(agent)?;
         let run = {
             let mut runs = lock(&self.runs);
@@ -259,7 +257,7 @@ impl Inner {
 
     /// Finish the deletions a crash cut short, and undo the imports.
     pub(super) async fn finish_units(self: Arc<Self>) {
-        let _units = self.units().await;
+        let _units = self.units.lock().await;
         let gone: Vec<(AgentId, Gone)> = lock(&self.directory.gone)
             .iter()
             .map(|(agent, gone)| (*agent, *gone))
@@ -303,33 +301,34 @@ impl Inner {
     /// must not be the node's.
     pub(crate) fn import_agent(
         self: &Arc<Self>,
-        _units: Units,
         file: File,
         client: Option<([u8; 32], u8)>,
     ) -> Result<AgentId, UnitError> {
-        // The agent whose rows these are, known only from the header, is
-        // checked against the pairs once every row was seen.
-        let (pairs, pins) = (
-            pairs(),
-            [keys::installed_prefix(), keys::workflow_pins_prefix()],
-        );
-        let (mut with, mut pinning) = (Vec::new(), Vec::new());
-        let mut file = Checked::of(file, |(key, value)| {
-            if pairs.iter().any(|prefix| key.starts_with(prefix)) {
-                with.push(key.clone());
+        let _units = smol::block_on(self.units.lock());
+        let (pairs, space) = (pairs(), keys::space());
+        let (mut exchanged, mut elsewhere) = (false, false);
+        let mut pinned = BTreeSet::new();
+        let mut file = Checked::of(file, |header, (key, value)| {
+            exchanged |= messaged(&pairs, header.record.agent, key);
+            if *key == space {
+                let held = unstored(value).and_then(SpaceId::decode_exact);
+                elsewhere |= held != Some(header.record.space);
             }
-            if pins.iter().any(|prefix| key.starts_with(prefix)) {
-                pinning.push((key.clone(), value.clone()));
+            // Past the most a file holds, they are not the file's.
+            if pinned.len() <= file::PROGRAMS {
+                pinned.extend(programs([(key, value)].into_iter()));
             }
         })?;
         let record = file.header.record.clone();
         let agent = record.agent;
         self.takes(&record)?;
-        if with.iter().any(|key| messaged(&pairs, agent, key)) {
+        if exchanged {
             return Err(Unmoved::Messaged.into());
         }
-        let pinned = programs(pinning.iter().map(|(key, value)| (key, value)));
-        if pinned != file.programs || file.header.applied == 0 {
+        if elsewhere {
+            return Err(Unmoved::Elsewhere.into());
+        }
+        if pinned != file.programs {
             return Err(Unmoved::Damaged.into());
         }
         let imported = smol::block_on(async {
@@ -339,9 +338,9 @@ impl Inner {
                 let pooled = self.machines.pool.install(&program);
                 pooled.map_err(|_| Unmoved::Damaged)?;
             }
+            let gone = self.claim(&record).await?;
             // One of a replica that was here would take the rows staged.
             self.drops_ended(agent).await;
-            let gone = self.claim(&record).await?;
             if gone.is_some() {
                 self.sweep(agent).await?;
             }
@@ -413,10 +412,18 @@ impl Inner {
         };
         // Another node numbers its own agents, and may have one of this
         // number.
-        if record.space != self.space_and_clock().0 || !(returns || record.creator == self.number) {
+        if record.space != self.space_and_clock().0 || !(returns || self.makes(record)) {
             return Err(Unmoved::Elsewhere.into());
         }
         Ok(())
+    }
+
+    /// Whether `record` is one a creation here could make.
+    fn makes(&self, record: &CreationRecord) -> bool {
+        let replicas = self.replicas(record.replicas.clone());
+        record.creator == self.number
+            && replicas.is_ok_and(|replicas| replicas == record.replicas)
+            && record.accumulate_gas <= self.settings.accumulate_gas
     }
 
     /// Write the state and the programs of `file`, then, in one write, make
@@ -489,8 +496,9 @@ impl Inner {
             Some(Gone::Deleted { term, .. }) => term,
             _ => 0,
         };
+        let next = term.max(reached).checked_add(1);
         let hard = HardState {
-            term: term.max(reached) + 1,
+            term: next.ok_or(Unmoved::Damaged)?,
             vote: None,
             commit: applied,
         };
@@ -570,8 +578,7 @@ impl Node {
         client: Option<([u8; 32], u8)>,
     ) -> Result<AgentId, UnitError> {
         let mut spool = Spool::create(&self.inner.data)?;
-        file::copy(file, &mut spool)?;
-        let units = smol::block_on(self.inner.units());
-        self.inner.import_agent(units, spool, client)
+        file::copy(file, &mut spool, file::FILE)?;
+        self.inner.import_agent(spool, client)
     }
 }

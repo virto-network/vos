@@ -65,16 +65,20 @@ pub enum UnitError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unmoved {
     /// It has exchanged messages with another agent, whose count of them a
-    /// copy from another time would not match.
+    /// copy from another time would not match; or it may have, deleted here
+    /// under another agent program than the node's.
     Messaged,
     /// The node has this agent, or had another one, under its number.
     Taken(AgentId),
-    /// It was made on another node, or in another space.
+    /// Its record is none this node makes: of another node or space, or of
+    /// more gas than it gives an agent.
     Elsewhere,
     /// The file is of another format, this one.
     Format(u32),
     /// It runs under another agent program, this one, than the node's.
     Program(ProgramHash),
+    /// The file is longer than one may be.
+    TooLong,
     /// The file is no agent's, or is cut short or changed.
     Damaged,
 }

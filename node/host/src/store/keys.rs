@@ -57,7 +57,7 @@ pub(super) fn agent_key(agent: AgentId, epoch: u8, key: &[u8]) -> Vec<u8> {
 }
 
 /// The bytes before an agent's relative keys.
-pub(super) const AGENT_KEY_PREFIX: usize = 5;
+pub(crate) const AGENT_KEY_PREFIX: usize = 5;
 
 pub(super) fn node_row(agent: AgentId, row: NodeRow) -> Vec<u8> {
     [&agent.0.to_be_bytes()[..], &[NODE, row as u8]].concat()

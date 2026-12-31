@@ -34,12 +34,13 @@ pub enum Error {
     /// The device has no such agent: it was deleted.
     NoAgent(AgentId),
     /// The directory has an agent of the imported one's number, or had
-    /// another one, and an agent keeps its number: delete the one there, or
-    /// import into another directory.
+    /// another one, and an agent keeps its number: import into another
+    /// directory. Deleting the agent there does not free the number, but for
+    /// a file of that same agent.
     Taken(AgentId),
     /// The agent was not written to a file, or not read from one: the file is
-    /// damaged or for another kernel or device, reading or writing it
-    /// failed, or the agent has exchanged messages with another.
+    /// damaged, too long or for another kernel or device, reading or writing
+    /// it failed, or the agent has exchanged messages with another.
     File(String),
     /// The bytes given are no chip an agent of this device can hold.
     Package(String),
