@@ -248,8 +248,8 @@ fn hand_over(agent: Agent, to: &Device) -> Result<Agent, Box<dyn std::error::Err
 - A file holds at most 1 GiB, and an import copies it into the directory first:
   the disk needs room for both.
 - A file for another agent kernel, or a damaged one, gives `Error::File`.
-- The device closes once the file is read or written, so its own `read` or
-  `write` must not wait for that. It may be dropped after the handle ended.
+- A closing waits for an export or import under way, so the file's `read` and
+  `write` must not wait for it. The file may be dropped after the handle ended.
 - Workflows that sleep are in the file. Their timers follow the importing
   device's clock: one past due runs right after the import.
 - The file is not encrypted. It holds the agent's whole state, and whoever
