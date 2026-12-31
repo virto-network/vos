@@ -264,6 +264,17 @@ impl Client {
         lock(&self.state)
     }
 
+    /// Keep nothing of `agent`: it is not the one this client knew, or
+    /// goes on from an earlier state than it did.
+    pub fn forget(&self, agent: AgentId) {
+        let mut state = self.state();
+        state.sessions.remove(&agent);
+        state.identities.remove(&agent);
+        state.replicas.remove(&agent);
+        state.unknown.remove(&agent);
+        state.floors.remove(&agent);
+    }
+
     /// Each agent's session, to keep.
     pub fn sessions(&self) -> HashMap<AgentId, Kept> {
         self.state().sessions.clone()

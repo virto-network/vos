@@ -365,6 +365,148 @@ fn a_workflow_sleeps_through_a_reopen() {
     assert_eq!(waiting.join().unwrap(), Err(Error::Closed));
 }
 
+/// A deleted agent is gone for every handle of it, at once and after a
+/// reopen, and its number names no other; the other agent goes on.
+#[test]
+fn a_deleted_agent_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = open(dir.path());
+    let ((kept, other), (agent, chip)) = (counting(&device), counting(&device));
+    let gone = Error::NoAgent(agent.id());
+    assert_eq!(other.call::<_, u64>("increment", &5u64), Ok(5));
+    let another = agent.clone();
+    assert_eq!(agent.delete(), Ok(()));
+    let package = programs::package("counter");
+    assert_eq!(another.version().unwrap_err(), gone);
+    assert_eq!(another.install(&package).unwrap_err(), gone);
+    assert_eq!(another.clone().delete().unwrap_err(), gone);
+    assert_eq!(chip.call::<_, u64>("increment", &5u64), Err(gone.clone()));
+    assert_eq!(chip.query::<_, u64>("value", &()), Err(gone.clone()));
+    let ids = |device: &Device| -> Vec<AgentId> {
+        device.agents().unwrap().iter().map(Agent::id).collect()
+    };
+    assert_eq!(ids(&device), [kept.id()]);
+    assert_eq!(other.query::<_, u64>("value", &()), Ok(5));
+    drop(device);
+    let device = open(dir.path());
+    assert_eq!(ids(&device), [kept.id()]);
+    assert!(device.agent(another.id()).unwrap().is_none());
+    assert!(device.create().unwrap().id() > another.id());
+}
+
+#[test]
+fn an_agent_of_another_kernel_can_be_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    counting(&open(dir.path()));
+    let device = Device::open(dir.path(), &programs::package("counter")).unwrap();
+    let agent = device.agents().unwrap().remove(0);
+    let file = agent.export(&mut Vec::new()).unwrap_err();
+    assert_eq!(file, Error::OtherKernel(agent.id()));
+    assert_eq!(agent.delete(), Ok(()));
+    assert!(device.agents().unwrap().is_empty());
+}
+
+/// An agent deleted and imported again is the one it was: its state, its
+/// chips, its version, and a workflow asleep across an upgrade of its chip,
+/// which wakes under the program it started with. A handle of before is of
+/// none.
+#[test]
+fn an_agent_comes_back_from_its_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = open(dir.path());
+    let (agent, chip) = counting(&device);
+    assert_eq!(chip.call::<_, u64>("increment", &5u64), Ok(5));
+    let shop = agent.install(&programs::package("shop")).unwrap();
+    let nap = shop.start("nap", &1_500u64).unwrap().id();
+    shop.upgrade(&programs::package("counter")).unwrap();
+    let mut file = Vec::new();
+    agent.export(&mut file).unwrap();
+    let version = agent.version().unwrap();
+    assert_eq!(
+        chip.call::<_, u64>("increment", &5u64),
+        Ok(10),
+        "it goes on"
+    );
+    let taken = device.import(&mut &file[..]).unwrap_err();
+    assert_eq!(taken, Error::Taken(agent.id()));
+    let old = agent.clone();
+    agent.delete().unwrap();
+
+    let agent = device.import(&mut &file[..]).unwrap();
+    assert_eq!(agent.id(), old.id());
+    assert!(agent.version().unwrap() >= version);
+    assert_eq!(old.version(), Err(Error::NoAgent(old.id())));
+    let chips = agent.chips().unwrap();
+    assert_eq!(chips.len(), 2);
+    assert_eq!(chips[0].query::<_, u64>("value", &()), Ok(5));
+    assert_eq!(chips[0].call::<_, u64>("increment", &1u64), Ok(6));
+    assert!(agent.workflow(nap).result::<u64>(LONG).unwrap().is_some());
+    drop(device);
+    let device = open(dir.path());
+    let agent = device.agent(agent.id()).unwrap().unwrap();
+    let chips = agent.chips().unwrap();
+    assert_eq!(chips[0].query::<_, u64>("value", &()), Ok(6));
+}
+
+/// On another device the app there holds the roles, and the app that
+/// exported it none.
+#[test]
+fn an_agent_moves_to_another_device() {
+    let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mint = |agent: &Agent| {
+        let chips = agent.chips().unwrap();
+        chips[0].call::<_, u64>("mint", &(1u64, 10u64))
+    };
+    let mut file = Vec::new();
+    {
+        let device = open(from.path());
+        let agent = device.create().unwrap();
+        agent.install(&programs::package("ledger")).unwrap();
+        assert_eq!(mint(&agent), Ok(10));
+        agent.export(&mut file).unwrap();
+    }
+    let key = |dir: &tempfile::TempDir| std::fs::read(dir.path().join("app.key")).unwrap();
+    {
+        let device = open(to.path());
+        let agent = device.import(&mut &file[..]).unwrap();
+        assert_eq!(mint(&agent), Ok(20));
+        agent.install(&programs::package("counter")).unwrap();
+        assert_ne!(device.create().unwrap().id(), agent.id());
+    }
+    assert_ne!(key(&from), key(&to));
+    // The other app's key opens the directory, and has no role.
+    std::fs::write(to.path().join("app.key"), key(&from)).unwrap();
+    let device = open(to.path());
+    let agent = device.agents().unwrap().remove(0);
+    assert!(matches!(mint(&agent), Err(Error::Failed(..))));
+}
+
+/// A file that is not an agent's, whole, is refused and says why; so is one
+/// for another kernel. Nothing comes of it.
+#[test]
+fn a_file_that_cannot_be_imported_says_why() {
+    let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut file = Vec::new();
+    let device = open(from.path());
+    counting(&device).0.export(&mut file).unwrap();
+    let mut other = file.clone();
+    other[8] = 9;
+    let device = open(to.path());
+    for (file, word) in [
+        (&file[..file.len() / 2], "cut short"),
+        (&b"no agent"[..], "no agent's file"),
+        (&other[..], "format 9"),
+    ] {
+        let refused = device.import(&mut &file[..]).unwrap_err();
+        assert!(refused.to_string().contains(word), "{refused}");
+    }
+    assert!(device.agents().unwrap().is_empty());
+    drop(device);
+    let device = Device::open(to.path(), &programs::package("counter")).unwrap();
+    let refused = device.import(&mut &file[..]).unwrap_err();
+    assert!(refused.to_string().contains("another agent kernel"));
+}
+
 /// Calls from several threads each get their own reply.
 #[test]
 fn threads_share_a_device() {

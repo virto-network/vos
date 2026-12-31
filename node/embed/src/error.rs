@@ -31,6 +31,16 @@ pub enum Error {
     /// The agent was made with another agent kernel than the one the
     /// directory was opened with, so it does not run.
     OtherKernel(AgentId),
+    /// The device has no such agent: it was deleted.
+    NoAgent(AgentId),
+    /// The directory has an agent of the imported one's number, or had
+    /// another one, and an agent keeps its number: delete the one there, or
+    /// import into another directory.
+    Taken(AgentId),
+    /// The agent was not written to a file, or not read from one: the file is
+    /// damaged or for another kernel or device, reading or writing it
+    /// failed, or the agent has exchanged messages with another.
+    File(String),
     /// The bytes given are no chip an agent of this device can hold.
     Package(String),
     /// The chip has no method of that name.
@@ -100,6 +110,15 @@ impl fmt::Display for Error {
                 "agent {} was made with another agent kernel: open the directory with that one",
                 agent.0
             ),
+            Error::NoAgent(agent) => {
+                write!(f, "the device has no agent {}: it was deleted", agent.0)
+            }
+            Error::Taken(agent) => write!(
+                f,
+                "the directory has an agent {}, or had another one: import into another directory",
+                agent.0
+            ),
+            Error::File(why) => write!(f, "the agent's file: {why}"),
             Error::Package(why) => write!(f, "the chip cannot be installed: {why}"),
             Error::NoMethod { method, known } => write!(
                 f,

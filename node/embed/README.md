@@ -173,6 +173,38 @@ agent keeps a result for an hour; after that, `result` gives
 Timers and that hour follow the device's clock: after a clock that ran ahead
 is set back, they wait until it catches up.
 
+## An agent is a unit
+
+`agent.delete()` removes an agent for good, with its chips and their state.
+`agent.export(&mut file)` writes one to a file, whole, and
+`device.import(&mut file)` makes it an agent again, on this device or
+another:
+
+```rust
+use std::fs::File;
+use vos_embed::{Agent, Device};
+
+fn hand_over(agent: Agent, to: &Device) -> Result<Agent, Box<dyn std::error::Error>> {
+    agent.export(&mut File::create("agent.vos")?)?;
+    let there = to.import(&mut File::open("agent.vos")?)?;
+    agent.delete()?;
+    Ok(there)
+}
+```
+
+- The app of the importing device takes over every role, and no other client
+  keeps one. The rest is as with a [new key](#if-appkey-is-lost).
+- An agent keeps its number, and every device's first agent is number 1. A
+  directory that has an agent of that number, or had another one, refuses
+  the file with `Error::Taken`. A new directory takes any one agent.
+- A file is for the agent kernel its agent was made with. One for another
+  kernel, or that is damaged, gives `Error::File`.
+- Workflows that sleep are in the file. Their timers follow the importing
+  device's clock: one past due runs right after the import.
+- The file is not encrypted. It holds the agent's whole state, and whoever
+  imports it holds every role: keep it, and take one, as you would the
+  directory.
+
 ## What the directory holds
 
 - `store/` and `blobs/`: the agents, their chips and their state.
@@ -223,9 +255,10 @@ other client key, which in another program's directory are other people's.
 - **One device a directory.** A second open, from this process or another,
   gives `Error::InUse`.
 - **Keep the device open** while the app runs: timers run only then. Dropping
-  it ends every wait but `create`'s with `Error::Closed`, stops the node and
-  frees the directory, once the disk took what was being written. Behind a
-  stuck `create` the drop waits, and new calls wait behind it. Do not drop it
+  it ends every wait but those of `create`, `delete`, `export` and `import`
+  with `Error::Closed`, stops the node and
+  frees the directory, once the disk took what was being written. Behind one
+  of those four the drop waits, and new calls wait behind it. Do not drop it
   on the screen's thread.
 - **Keep the directory private.** Its privacy is the only boundary: the state
   is not encrypted, and whoever can write the directory holds every role, with

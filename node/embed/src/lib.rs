@@ -6,8 +6,9 @@ mod key;
 mod open;
 
 use std::fmt;
+use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 pub use error::Error;
@@ -18,7 +19,7 @@ pub use vos_agent_abi::schema::{Admission, CredentialGuard, MethodSchema, Schema
 
 use vos_agent_abi::result::Outcome;
 
-use open::{Entry, Open, ran, started};
+use open::{Entry, Held, Open, ran, started};
 
 /// The person's node on this device: its directory, held open, and the
 /// agents in it.
@@ -44,11 +45,32 @@ impl Handle {
         work(open.as_ref().ok_or(Error::Closed)?)
     }
 
-    fn agent(&self, id: AgentId) -> Agent {
-        Agent {
+    /// A handle of agent `id` of `open`, this one's node.
+    fn agent(&self, open: &Open, id: AgentId) -> Agent {
+        Agent(Of {
             handle: self.clone(),
             id,
-        }
+            held: open.held(id),
+        })
+    }
+}
+
+/// One agent of the open node, which every handle of it and its chips is of:
+/// none once it is deleted, though it is imported again.
+#[derive(Clone)]
+struct Of {
+    handle: Handle,
+    id: AgentId,
+    held: Weak<Held>,
+}
+
+impl Of {
+    /// What `work` gives on the open node, which has the agent.
+    fn with<T>(&self, work: impl FnOnce(&Open) -> Result<T, Error>) -> Result<T, Error> {
+        self.handle.with(|open| {
+            open.has(self.id, &self.held)?;
+            work(open)
+        })
     }
 }
 
@@ -78,19 +100,36 @@ impl Device {
     /// Make a new agent, with no chip yet. After [`Error::Stopped`] it may be
     /// there: open the directory again, and look in [`Device::agents`].
     pub fn create(&self) -> Result<Agent, Error> {
-        self.0.with(Open::create).map(|id| self.0.agent(id))
+        self.0
+            .with(|open| open.create().map(|id| self.0.agent(open, id)))
     }
 
     /// Every agent of the directory, in the order they were made.
     pub fn agents(&self) -> Result<Vec<Agent>, Error> {
-        let ids = self.0.with(|open| Ok(open.agents()))?;
-        Ok(ids.into_iter().map(|id| self.0.agent(id)).collect())
+        self.0.with(|open| {
+            let ids = open.agents().into_iter();
+            Ok(ids.map(|id| self.0.agent(open, id)).collect())
+        })
     }
 
     /// The agent `id`, if the directory has it.
     pub fn agent(&self, id: AgentId) -> Result<Option<Agent>, Error> {
-        let known = self.0.with(|open| Ok(open.agents().contains(&id)))?;
-        Ok(known.then(|| self.0.agent(id)))
+        self.0.with(|open| {
+            let known = open.agents().contains(&id);
+            Ok(known.then(|| self.0.agent(open, id)))
+        })
+    }
+
+    /// Import the agent of `file`, which [`Agent::export`] wrote, on this
+    /// device or another. It has the number it had, so a directory that has an
+    /// agent of that number refuses it ([`Error::Taken`]): the agent itself,
+    /// still here, among them. This device's app holds every role in it, and
+    /// no other client any. The file is checked whole before anything is
+    /// written, and the agent is here whole or not at all. Dropping the device
+    /// waits for this.
+    pub fn import(&self, file: &mut impl Read) -> Result<Agent, Error> {
+        self.0
+            .with(|open| open.import(file).map(|id| self.0.agent(open, id)))
     }
 }
 
@@ -112,30 +151,43 @@ impl Drop for Device {
 /// An agent of a [`Device`]: chips installed together, which share no
 /// state with another agent's. A cheap handle; a clone is the same agent.
 #[derive(Clone)]
-pub struct Agent {
-    handle: Handle,
-    id: AgentId,
-}
+pub struct Agent(Of);
 
 impl Agent {
-    /// Its id in this directory, the same at every open. Another device's
-    /// agents have the same ids.
+    /// Its id in this directory, the same at every open, and no other
+    /// agent's once it is deleted. Another device's agents have the same ids.
     pub fn id(&self) -> AgentId {
-        self.id
+        self.0.id
+    }
+
+    /// Delete the agent, with its chips, their state and what is under way in
+    /// it. It is gone once this returns, and a crash meanwhile leaves it whole
+    /// or gone. Every other handle of it then answers [`Error::NoAgent`]. One
+    /// made with another kernel is deleted all the same.
+    pub fn delete(self) -> Result<(), Error> {
+        self.0.with(|open| open.delete(self.0.id))
+    }
+
+    /// Write the agent, whole, to `file`, for [`Device::import`]: its chips
+    /// and their programs, their state, and the workflows that sleep, with
+    /// every call answered before in it. It goes on meanwhile, and the file
+    /// is as it was at one moment. An agent that has exchanged messages with
+    /// another does not leave alone ([`Error::File`]). Dropping the device
+    /// waits for this.
+    pub fn export(&self, file: &mut impl Write) -> Result<(), Error> {
+        self.0.with(|open| open.export(self.0.id, file))
     }
 
     /// Install a chip: `package` is the ELF its crate builds. The app holds
     /// every role the chip names. A second install is a second chip.
     pub fn install(&self, package: &[u8]) -> Result<Chip, Error> {
-        let instance = self
-            .handle
-            .with(|open| open.install(self.id, None, package))?;
+        let instance = self.0.with(|open| open.install(self.0.id, None, package))?;
         Ok(self.chip(instance))
     }
 
     /// The chips installed, in the order they were.
     pub fn chips(&self) -> Result<Vec<Chip>, Error> {
-        let instances = self.handle.with(|open| open.instances(self.id))?;
+        let instances = self.0.with(|open| open.instances(self.0.id))?;
         Ok(instances.into_iter().map(|id| self.chip(id)).collect())
     }
 
@@ -145,23 +197,21 @@ impl Agent {
     /// may grow with nothing the app reads changed, as after a call refused,
     /// and calls made together may move it once.
     pub fn version(&self) -> Result<u64, Error> {
-        self.handle.with(|open| open.version(self.id))
+        self.0.with(|open| open.version(self.0.id))
     }
 
     /// The workflow `id` of a chip of this agent, which the app started, in
     /// this opening or an earlier one.
     pub fn workflow(&self, id: WorkflowId) -> Workflow {
         Workflow {
-            handle: self.handle.clone(),
-            agent: self.id,
+            agent: self.0.clone(),
             id,
         }
     }
 
     fn chip(&self, id: InstanceId) -> Chip {
         Chip {
-            handle: self.handle.clone(),
-            agent: self.id,
+            agent: self.0.clone(),
             id,
         }
     }
@@ -171,8 +221,7 @@ impl Agent {
 /// chip.
 #[derive(Clone)]
 pub struct Chip {
-    handle: Handle,
-    agent: AgentId,
+    agent: Of,
     id: InstanceId,
 }
 
@@ -187,14 +236,14 @@ impl Chip {
     /// whichever made the upgrade, runs the new build once it is answered. Any
     /// chip's ELF is taken, and another chip's would misread the state.
     pub fn upgrade(&self, package: &[u8]) -> Result<(), Error> {
-        self.handle
-            .with(|open| open.install(self.agent, Some(self.id), package))
+        self.agent
+            .with(|open| open.install(self.agent.id, Some(self.id), package))
             .map(drop)
     }
 
     /// Its methods: their names, their kinds and the roles they ask.
     pub fn schema(&self) -> Result<Schema, Error> {
-        self.handle.with(|open| open.schema(self.agent, self.id))
+        self.agent.with(|open| open.schema(self.agent.id, self.id))
     }
 
     /// Call `method`, which may change the chip's state, and give its
@@ -246,15 +295,14 @@ impl Chip {
     pub fn start_bytes(&self, method: &str, arguments: &[u8]) -> Result<Workflow, Error> {
         let id = started(method, self.run(Entry::Start, method, arguments)?)?;
         Ok(Workflow {
-            handle: self.handle.clone(),
-            agent: self.agent,
+            agent: self.agent.clone(),
             id,
         })
     }
 
     fn run(&self, entry: Entry, method: &str, arguments: &[u8]) -> Result<Outcome, Error> {
-        self.handle
-            .with(|open| open.run(entry, self.agent, self.id, method, arguments))
+        self.agent
+            .with(|open| open.run(entry, self.agent.id, self.id, method, arguments))
     }
 }
 
@@ -262,8 +310,7 @@ impl Chip {
 /// on after a restart. A cheap handle; a clone is the same workflow.
 #[derive(Clone)]
 pub struct Workflow {
-    handle: Handle,
-    agent: AgentId,
+    agent: Of,
     id: WorkflowId,
 }
 
@@ -288,8 +335,8 @@ impl Workflow {
     /// [`Workflow::result`] in the bytes the chip gives.
     pub fn result_bytes(&self, wait: Duration) -> Result<Option<Vec<u8>>, Error> {
         let ended = self
-            .handle
-            .with(|open| open.workflow(self.agent, self.id, wait))?;
+            .agent
+            .with(|open| open.workflow(self.agent.id, self.id, wait))?;
         ended.map(|outcome| ran(&self.name(), outcome)).transpose()
     }
 
@@ -300,7 +347,7 @@ impl Workflow {
 
 impl fmt::Debug for Workflow {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Workflow({} of agent {})", self.id.0, self.agent.0)
+        write!(f, "Workflow({} of agent {})", self.id.0, self.agent.id.0)
     }
 }
 
@@ -312,12 +359,12 @@ impl fmt::Debug for Device {
 
 impl fmt::Debug for Agent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Agent({})", self.id.0)
+        write!(f, "Agent({})", self.0.id.0)
     }
 }
 
 impl fmt::Debug for Chip {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Chip({} of agent {})", self.id.0, self.agent.0)
+        write!(f, "Chip({} of agent {})", self.id.0, self.agent.id.0)
     }
 }
