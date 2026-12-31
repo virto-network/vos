@@ -182,6 +182,12 @@ pub trait Hooks: Send + Sync {
     /// every commit here.
     fn before_commit(&self) {}
 
+    /// How many rows of an agent that is gone one write removes, `rows`
+    /// without a test's say.
+    fn sweep(&self, rows: usize) -> usize {
+        rows
+    }
+
     /// After `agent`'s commit of log index `index`, before it answers or
     /// sends anything: false stops its leader there.
     fn after_commit(&self, agent: AgentId, index: u64) -> bool {

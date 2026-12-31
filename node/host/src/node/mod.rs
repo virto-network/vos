@@ -144,7 +144,8 @@ pub(crate) struct Inner {
     /// The blobs groups here asked for.
     wanted: Mutex<HashMap<[u8; 32], Wanted>>,
     pub(crate) drops: crate::peer::Drops,
-    /// The low 24 bits of the next agent id this node makes.
+    /// The low 24 bits of the next agent id this node makes, or of one
+    /// taken before it: only a creation here moves it.
     next_agent: smol::lock::Mutex<u32>,
     pub(crate) runtime: Arc<smol::Executor<'static>>,
     /// Node-wide tasks: the dispatcher, the directory's resends, and the
@@ -419,7 +420,7 @@ impl Inner {
     /// node halts within one of their rounds.
     pub(crate) fn halt_if_store_failed(&self) {
         if self.storage.failed() && !self.halted.load(Ordering::SeqCst) {
-            tracing::error!("a flush failed; the node stops and needs a restart");
+            tracing::error!("the store takes no more writes; the node stops and needs a restart");
             self.halt();
         }
     }
@@ -755,6 +756,62 @@ mod tests {
         }
         assert!(!inner.is_dropping(agent, 3));
         assert_eq!(empty_epoch(inner, agent), Some(1));
+    }
+
+    /// An import stages nothing while an old epoch of the agent's is being
+    /// dropped: the drop would take the rows.
+    #[test]
+    fn an_import_waits_for_the_agents_drops() {
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let node = Node::open(dir.path(), Config::new(agent_program())).unwrap();
+        let agent = node.create_agent().unwrap();
+        let mut file = Vec::new();
+        let exported = smol::block_on(node.export_agent(agent)).unwrap();
+        exported.write(&mut file).unwrap();
+        node.delete_agent(agent).unwrap();
+        let inner = &node.inner;
+        inner.dropping(agent, 1);
+        std::thread::scope(|scope| {
+            let importing = scope.spawn(|| node.import_agent(&mut &file[..], None));
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(!importing.is_finished());
+            assert!(!inner.store.holds_rows(agent).unwrap(), "staged");
+            inner.dropped(agent, 1);
+            assert_eq!(importing.join().unwrap().unwrap(), agent);
+        });
+    }
+
+    /// An agent with a record is kept, whatever row says it is gone: a build
+    /// that does not know the row gave its number again.
+    #[test]
+    fn an_agent_with_a_record_is_never_swept() {
+        use crate::storage::Change;
+        use crate::store::Gone;
+        let dir = tempfile::tempdir().unwrap();
+        let open = || Node::open(dir.path(), Config::new(agent_program())).unwrap();
+        let node = open();
+        let agent = node.create_agent().unwrap();
+        let gone = Gone::Deleted {
+            term: 1,
+            identity: [0; 32],
+            messaged: false,
+        };
+        let commit = |node: &Node, change| smol::block_on(node.inner.storage.commit(vec![change]));
+        let said = Change::Gone {
+            agent,
+            gone: Some(gone),
+        };
+        commit(&node, said).unwrap();
+        let sweep = Change::Sweep { agent, limit: 1 };
+        assert!(commit(&node, sweep).is_err(), "the writer refuses it");
+        node.shutdown();
+        let node = open();
+        assert_eq!(node.agents(), [agent]);
+        let sweeping = Arc::clone(&node.inner).finish_units();
+        smol::block_on(sweeping);
+        assert!(node.inner.store.holds_rows(agent).unwrap());
+        assert_eq!(node.create_agent().unwrap().0, agent.0 + 1);
     }
 
     #[test]

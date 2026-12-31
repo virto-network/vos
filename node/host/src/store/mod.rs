@@ -454,6 +454,13 @@ impl Fjall {
         Ok(self.system().get(key)?.is_some())
     }
 
+    /// Whether `agent` has a creation record, one that does not read
+    /// included.
+    pub(crate) fn has_record(&self, agent: AgentId) -> Result<bool> {
+        let key = [registry_prefix(), agent.0.to_be_bytes().to_vec()].concat();
+        Ok(self.system().get(key)?.is_some())
+    }
+
     /// Whether any row is stored under `agent`'s id, its log's apart.
     pub(crate) fn holds_rows(&self, agent: AgentId) -> Result<bool> {
         for partition in [self.system(), self.state()] {

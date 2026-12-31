@@ -215,7 +215,9 @@ impl Inner {
         let gone = Gone::Deleted {
             term: rows.hard.term.max(rows.log_start.1).max(last).max(placed),
             identity: identity(&record),
-            messaged: exchanged(&self.store.snapshot(), agent)?,
+            // Another program's rows may lie elsewhere.
+            messaged: record.program != self.program_hash
+                || exchanged(&self.store.snapshot(), agent)?,
         };
         let mut changes = vec![Change::Delete { agent, gone }];
         for hash in self.blobs.pins_of(agent)? {
@@ -239,7 +241,7 @@ impl Inner {
     /// Remove every row stored of `agent`, which is gone.
     async fn sweep(&self, agent: AgentId) -> Result<(), UnitError> {
         while self.store.holds_rows(agent)? {
-            let limit = SWEEP;
+            let limit = self.hooks.sweep(SWEEP);
             self.commit(vec![Change::Sweep { agent, limit }]).await?;
         }
         Ok(())
@@ -337,6 +339,8 @@ impl Inner {
                 let pooled = self.machines.pool.install(&program);
                 pooled.map_err(|_| Unmoved::Damaged)?;
             }
+            // One of a replica that was here would take the rows staged.
+            self.drops_ended(agent).await;
             let gone = self.claim(&record).await?;
             if gone.is_some() {
                 self.sweep(agent).await?;
@@ -362,7 +366,8 @@ impl Inner {
     /// gone as before, if it was.
     async fn claim(&self, record: &CreationRecord) -> Result<Option<Gone>, UnitError> {
         let agent = record.agent;
-        let mut next = self.next_agent.lock().await;
+        // Held, so no creation here takes the number meanwhile.
+        let _next = self.next_agent.lock().await;
         let _placing = self.placing.lock().await;
         self.takes(record)?;
         let gone = lock(&self.directory.gone).get(&agent).copied();
@@ -374,9 +379,6 @@ impl Inner {
             };
             self.commit(vec![change]).await?;
             lock(&self.directory.gone).insert(agent, importing);
-        }
-        if agent.creator() == self.number {
-            *next = (*next).max(agent.serial() + 1);
         }
         Ok(gone)
     }
@@ -394,7 +396,7 @@ impl Inner {
         if agent.serial() == 0 || agent == NODE_AGENT || agent.creator() != record.creator {
             return Err(Unmoved::Damaged.into());
         }
-        if self.directory.get(agent).is_some() {
+        if self.directory.get(agent).is_some() || self.store.has_record(agent)? {
             return Err(Unmoved::Taken(agent).into());
         }
         let gone = lock(&self.directory.gone).get(&agent).copied();

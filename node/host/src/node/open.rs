@@ -97,7 +97,11 @@ impl Node {
         let program_hash = ProgramHash(CodeHash::of(&config.agent).0);
         let records = store.agents()?;
         let placements = store.placements()?;
-        let gone = store.gone()?;
+        // An agent with a record is here, whatever its row says.
+        let mut gone = store.gone()?;
+        for record in &records {
+            gone.remove(&record.agent);
+        }
         super::unit::Spool::clear(&data);
         let (network, arrivals) = connect(&config, number, secret)?.unzip();
         let runtime = Arc::new(smol::Executor::new());
@@ -117,15 +121,6 @@ impl Node {
                 })
                 .expect("the node's thread starts")
         };
-        // A deleted agent's number names no other.
-        let next = records
-            .iter()
-            .map(|record| record.agent)
-            .chain(gone.keys().copied())
-            .filter(|agent| agent.creator() == number)
-            .map(|agent| agent.serial() + 1)
-            .max()
-            .unwrap_or(1);
         let settings = Settings::of(&config);
         let calls = crate::calls::Calls::admitting(devices);
         let inner = Arc::new(Inner {
@@ -167,7 +162,7 @@ impl Node {
             dry_runs: Mutex::new(HashMap::new()),
             wanted: Mutex::new(HashMap::new()),
             drops: crate::peer::Drops::default(),
-            next_agent: smol::lock::Mutex::new(next),
+            next_agent: smol::lock::Mutex::new(1),
             runtime,
             tasks: Mutex::new(Tasks::default()),
             recording: Default::default(),

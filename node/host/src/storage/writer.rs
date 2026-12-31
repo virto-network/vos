@@ -188,7 +188,9 @@ impl Writer {
                 }
                 Change::Sweep { agent, .. } => {
                     let gone = self.store.is_gone(*agent);
-                    if !gone.map_err(|error| error.to_string())? {
+                    let here = self.store.has_record(*agent);
+                    let here = here.map_err(|error| error.to_string())?;
+                    if here || !gone.map_err(|error| error.to_string())? {
                         return Err(format!("agent {} is here: its rows stay", agent.0));
                     }
                 }

@@ -245,7 +245,7 @@ impl Batch {
     }
 
     /// Delete the agent, `gone` staying of it: its record, its placement,
-    /// its log and the node's rows for it go. Its state's rows, which
+    /// its log, the node's rows for it and its prover's jobs go. Its state's rows, which
     /// nothing reads any more, are [`Batch::sweep`]'s.
     pub fn delete(&mut self, agent: AgentId, gone: &Gone) {
         self.gone(agent, Some(gone));
@@ -257,6 +257,8 @@ impl Batch {
         let store = self.store.clone();
         let node_rows = store.system().prefix([&id[..], &[NODE]].concat());
         self.remove_all(store.system(), node_rows);
+        let jobs = store.system().prefix(node_record(NodeRow::ProverJob, &id));
+        self.remove_all(store.system(), jobs);
         self.remove_all(store.log(), store.log().prefix(id));
     }
 
