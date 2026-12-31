@@ -521,6 +521,26 @@ fn malformed_arguments_exit_with_code_2() {
     }
 }
 
+/// `vos chip describe` prints a package's methods and the types they name,
+/// a line each, and fails on a program that describes none.
+#[test]
+fn a_package_is_described() {
+    let elf = vos_testkit::programs::chip_elf("ledger");
+    let described = vos(["chip".as_ref(), "describe".as_ref(), elf.as_os_str()]);
+    let lines: Vec<&str> = described.lines().collect();
+    assert!(
+        lines.contains(&"transfer(from: u64, to: u64, amount: u64) -> Result<(), LedgerError>"),
+        "{described}"
+    );
+    assert_eq!(
+        lines.last(),
+        Some(&"enum LedgerError { 0 InsufficientFunds }")
+    );
+    let agent = vos_testkit::programs::program_elf("vos-agent");
+    let error = vos_fails(["chip".as_ref(), "describe".as_ref(), agent.as_os_str()]);
+    assert!(error.contains("does not describe"), "{error}");
+}
+
 /// A call that starts a workflow prints its id; the key that started it
 /// reads its result by the id, waiting for it to end, and another key
 /// reads nothing.

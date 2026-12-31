@@ -52,6 +52,11 @@ pub enum Command {
     /// Install a package, a chip's ELF, as an instance of an agent, with
     /// the operator key: prints the programs the node derived from it.
     Install(InstallArgs),
+    /// Chips' packages, read from their ELFs with no node.
+    Chip {
+        #[command(subcommand)]
+        command: ChipCommand,
+    },
     /// Grant a client key a role in an agent, or revoke it, with the
     /// operator key.
     Role(RoleArgs),
@@ -85,6 +90,16 @@ pub enum Command {
         /// Print `H_FOLD` and `PREPROCESSED_ROOT_49`, computed.
         #[arg(long, conflicts_with_all = ["elf", "method"])]
         circuits: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ChipCommand {
+    /// What the chip says its methods take and answer: each method, then
+    /// each type of the chip's own that they name, a line each.
+    Describe {
+        /// The chip's package, the ELF its crate built.
+        elf: PathBuf,
     },
 }
 

@@ -19,7 +19,7 @@ use vos_agent_abi::schema::Schema;
 use vos_node::client::ClientError;
 use vos_node::{Config, Node, Space};
 
-use args::{Cli, Command, KeyCommand, NodeCommand, RunArgs, SpaceCommand};
+use args::{ChipCommand, Cli, Command, KeyCommand, NodeCommand, RunArgs, SpaceCommand};
 use call::read_workflow;
 
 /// mimalloc, unless built without it: a thread frees memory another thread
@@ -77,6 +77,7 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Space { command } => command.run(),
         Command::Agent { command } => command.run(),
         Command::Install(install) => install.run(),
+        Command::Chip { command } => command.run(),
         Command::Role(role) => role.run(),
         Command::Call(arguments) => call::call(&arguments),
         Command::Query { call, linearizable } => call::query(&call, linearizable),
@@ -119,6 +120,24 @@ fn program_id(
         .map_err(|error| format!("{method}: {error}"))?;
     println!("{}", line(&id));
     Ok(())
+}
+
+impl ChipCommand {
+    fn run(self) -> Result<(), String> {
+        let Self::Describe { elf } = self;
+        let named = |error: &dyn Display| format!("{}: {error}", elf.display());
+        let bytes = std::fs::read(&elf).map_err(|error| named(&error))?;
+        let description = vos_pvm_compiler::description(&bytes)
+            .map_err(|error| named(&error))?
+            .ok_or_else(|| named(&"it does not describe its methods"))?;
+        for method in &description.methods {
+            println!("{method}");
+        }
+        for definition in &description.types {
+            println!("{definition}");
+        }
+        Ok(())
+    }
 }
 
 impl NodeCommand {
