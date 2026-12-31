@@ -318,6 +318,7 @@ impl Open {
             self.set_role(agent, self.app(), Some(APP))?;
         }
         lock(&kept.schemas).changing(true);
+        let mut unanswered = false;
         loop {
             // Sent again, it puts the same chip in the same place.
             let install = self.node.install(agent, instance, package, roles.clone());
@@ -325,8 +326,14 @@ impl Open {
             turn.install = None;
             if let Some(installed) = installed(answer) {
                 lock(&kept.schemas).changing(false);
-                return installed.map(|()| instance);
+                // Refused now, it may be there from an earlier sending.
+                return match installed {
+                    Ok(()) => Ok(instance),
+                    Err(_) if unanswered => Err(Error::Stopped),
+                    Err(error) => Err(error),
+                };
             }
+            unanswered = true;
             self.version(agent).map_err(undecided)?;
             self.pause(PACE)?;
         }
@@ -1059,6 +1066,20 @@ mod tests {
         assert!(matches!(&failed, Error::Node(why) if why.contains("did not run")));
         assert_eq!(value(&world.chip), Ok(0));
         assert_eq!(increment(&world.chip, 1), Ok(1));
+        // One the agent's session says ran gets no reply that way.
+        let before = world.session().map(|held| (world.agent.id, held));
+        assert_eq!(increment(&world.chip, 1), Ok(2));
+        world.inside(|open| {
+            let gone = node(elsewhere.path(), Config::new(programs::agent())).unwrap();
+            let sessions = before.into_iter().collect();
+            let target = Target::local(&gone);
+            let client = Client::resume(&target, open.key.clone(), sessions, HashMap::new());
+            drop(gone);
+            let kept = open.kept(world.agent.id);
+            smol::block_on(kept.turn.lock()).client = Some(client);
+        });
+        assert_eq!(increment(&world.chip, 1), Err(Error::Stopped));
+        assert_eq!(value(&world.chip), Ok(2));
     }
 
     /// What the agent's session says of the call at the next sequence.

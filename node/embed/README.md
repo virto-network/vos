@@ -127,8 +127,8 @@ fn nap(shop: &Chip) -> Result<Option<u64>, Error> {
 }
 ```
 
-`result` waits as long as it is told, and gives `None` if the workflow still
-runs. A failure arrives as a call's does. Keep `workflow.id()` to find the
+`result` waits that long for its end, once the node answers, and gives `None`
+if the workflow still runs. A failure arrives as a call's does. Keep `workflow.id()` to find the
 workflow again with `agent.workflow(id)`. The agent keeps a result for an
 hour; after that, `result` gives `Error::NoWorkflow`.
 
@@ -174,8 +174,9 @@ other client key, which in another program's directory are other people's.
   at a time.
 - **A call cannot be taken back.** If the app stops waiting for it, its thread
   left alone or panicked, the call still runs, and the agent's next call waits
-  behind it. Do not make it again: read the state. A stuck disk blocks every
-  caller, and those behind them.
+  behind it. Do not make it again. A read shows what came of it only once a
+  later call to the agent returned. A stuck disk blocks every caller, and
+  those behind them.
 - **After `Error::Closed` or `Error::Stopped`, open the directory again and
   read.** The device was dropped under the call, or its node failed: the call
   may have run or not, as when the app itself is killed, and the state shows
