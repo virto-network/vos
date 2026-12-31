@@ -1,6 +1,6 @@
 //! Extensions: native code of whoever runs the node, which the chips of its
 //! agents ask as they ask another agent. A workflow's request to
-//! [`AgentId::HOST`] is answered here by the extension registered at the
+//! [`AgentId::HOST`](vos_agent_abi::ids::AgentId::HOST) is answered here by the extension registered at the
 //! instance it names ([`InstanceId::extension`]), if its chip was granted it
 //! on this node.
 //!
@@ -16,10 +16,10 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use vos_agent_abi::abi::{Failure, cap};
-use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
+use vos_agent_abi::abi::Failure;
+use vos_agent_abi::ids::InstanceId;
 use vos_agent_abi::message::{Answer, Await};
-use vos_agent_abi::{Decode, Encode};
+pub use vos_extension::{Ask, Extension, Responder};
 
 use crate::lock;
 use crate::node::Agent;
@@ -29,138 +29,6 @@ use crate::node::Agent;
 pub(crate) const PER_AGENT: usize = 16;
 /// The requests extensions hold across the node.
 const PER_NODE: usize = 64;
-
-/// Native code the node's chips may ask, once granted it. One value answers
-/// every request made of it, each on a thread of its own that may wait, many
-/// at once and in no order.
-///
-/// A request comes at least once: one under way when the node stopped comes
-/// again at its next start.
-pub trait Extension: Send + Sync + 'static {
-    /// Answer `ask` through `responder`, from here or later from any other
-    /// thread. A panic fails the request.
-    fn ask(&self, ask: Ask, responder: Responder);
-}
-
-impl<F: Fn(Ask, Responder) + Send + Sync + 'static> Extension for F {
-    fn ask(&self, ask: Ask, responder: Responder) {
-        self(ask, responder)
-    }
-}
-
-/// What a chip asks an extension.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Ask {
-    /// The agent whose chip asks.
-    pub agent: AgentId,
-    /// The chip, by its instance.
-    pub chip: InstanceId,
-    /// The request's number among the agent's: the same each time it is
-    /// asked, and no other request's.
-    pub request: u64,
-    pub method: MethodId,
-    /// The method's arguments, encoded.
-    pub arguments: Vec<u8>,
-}
-
-impl Ask {
-    /// Whether it asks the method called `name`.
-    pub fn is(&self, name: &str) -> bool {
-        self.method.0 == derive_id("vos/method/", name)
-    }
-
-    /// The arguments as `T`, the method's message type, or its one argument,
-    /// or a tuple of them: none if they are not that.
-    pub fn arguments<T: Decode>(&self) -> Option<T> {
-        T::decode_exact(&self.arguments)
-    }
-}
-
-/// Where the answer to an [`Ask`] goes, once, from any thread. Dropped
-/// without one, it fails the request ([`Failure::Trapped`]). An answer
-/// nobody waits for any more goes nowhere: the workflow's deadline passed, or
-/// the extension's time ([`Extensions::add_within`]), the agent was deleted,
-/// or the node stopped.
-#[must_use = "dropped, it fails the request"]
-pub struct Responder {
-    /// The agent's: gone with it, so nothing of a deleted agent stays.
-    asked: Weak<Agent>,
-    sequence: u64,
-    answered: bool,
-    /// Given back after the agent has the answer.
-    _place: Place,
-}
-
-impl Responder {
-    /// The method's reply. One that encodes past [`cap::REPLY`] fails the
-    /// request ([`Failure::Cap`]).
-    pub fn reply<T: Encode>(self, reply: &T) {
-        self.reply_bytes(reply.encode());
-    }
-
-    /// [`Responder::reply`], encoded.
-    pub fn reply_bytes(self, reply: Vec<u8>) {
-        self.answer(Answer::Done(reply));
-    }
-
-    /// The error of a method that has one, which its chip gets as
-    /// `RequestError::Failed`. Bounded as a reply is.
-    pub fn refuse<E: Encode>(self, error: &E) {
-        self.answer(Answer::Failed {
-            code: Failure::Handler,
-            detail: error.encode(),
-        });
-    }
-
-    /// The request failed as `code` says, which its chip gets as
-    /// `RequestError::Refused`: [`Failure::Unknown`] for a method the
-    /// extension does not have.
-    pub fn fail(self, code: Failure) {
-        self.answer(Answer::failed(code));
-    }
-
-    fn answer(mut self, answer: Answer) {
-        self.give(answer);
-    }
-
-    fn give(&mut self, answer: Answer) {
-        if std::mem::replace(&mut self.answered, true) {
-            return;
-        }
-        let long = match &answer {
-            Answer::Done(bytes) | Answer::Failed { detail: bytes, .. } => bytes.len() > cap::REPLY,
-            Answer::Started(_) => false,
-        };
-        let answer = match long {
-            true => Answer::failed(Failure::Cap),
-            false => answer,
-        };
-        if let Some(agent) = self.asked.upgrade() {
-            lock(&agent.requests).answer(self.sequence, answer);
-            agent.wake();
-        }
-    }
-
-    /// Whether the request is still under way, before it is asked.
-    fn is_awaited(&self) -> bool {
-        self.asked
-            .upgrade()
-            .is_some_and(|agent| lock(&agent.requests).asks(self.sequence))
-    }
-}
-
-impl Drop for Responder {
-    fn drop(&mut self) {
-        self.give(Answer::failed(Failure::Trapped));
-    }
-}
-
-impl fmt::Debug for Responder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Responder")
-    }
-}
 
 /// An extension as the node holds it. Its drop may do anything, wait among
 /// it, so it is dropped on a thread of its own, never on one of the node's.
@@ -324,6 +192,11 @@ pub(crate) struct Call {
     pub(crate) extension: Arc<dyn Extension>,
     pub(crate) ask: Ask,
     pub(crate) responder: Responder,
+    /// Whose request it is: gone with it, so nothing of a deleted agent
+    /// stays.
+    pub(crate) agent: Weak<Agent>,
+    /// Its place in the agent's outbox.
+    pub(crate) sequence: u64,
 }
 
 impl Call {
@@ -334,9 +207,13 @@ impl Call {
                 extension,
                 ask,
                 responder,
+                agent,
+                sequence,
             } = self;
-            // It may have waited for a thread past its agent's end.
-            if !responder.is_awaited() {
+            // It may have waited for a thread past its agent's end, or its
+            // time.
+            let awaited = agent.upgrade();
+            if !awaited.is_some_and(|agent| lock(&agent.requests).asks(sequence)) {
                 return;
             }
             let (agent, chip) = (ask.agent.0, ask.chip.0);
@@ -370,12 +247,16 @@ impl Host {
         }
         places.held += 1;
         drop(places);
-        Some(Responder {
-            asked: Arc::downgrade(agent),
-            sequence,
-            answered: false,
-            _place: Place(Arc::clone(&self.places)),
-        })
+        let place = Place(Arc::clone(&self.places));
+        let agent = Arc::downgrade(agent);
+        Some(Responder::new(move |answer| {
+            if let Some(agent) = agent.upgrade() {
+                lock(&agent.requests).answer(sequence, answer);
+                agent.wake();
+            }
+            // Given back after the agent has the answer.
+            drop(place);
+        }))
     }
 }
 
@@ -596,6 +477,7 @@ impl Requests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vos_agent_abi::abi::cap;
     use vos_agent_abi::ids::WorkflowId;
 
     fn at(counter: u64) -> Await {

@@ -8,6 +8,7 @@ members = [
     "node/host",
     "node/embed",
     "node/exec",
+    "node/extension",
     "node/light",
     "node/light/testkit",
     "node/api",
@@ -63,6 +64,7 @@ default-members = [
     "node/host",
     "node/embed",
     "node/exec",
+    "node/extension",
     "node/light",
     "node/api",
     "node/http",
@@ -253,6 +255,7 @@ vos-agent-abi = { path = "agent/abi" }
 vos-tree = { path = "pvm/tree" }
 merkle-crdt = { path = "support/merkle-crdt" }
 vos-exec = { path = "node/exec" }
+vos-extension = { path = "node/extension" }
 vnet = { path = "support/vnet" }
 vos-api = { path = "node/api" }
 vos-http = { path = "node/http" }

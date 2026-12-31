@@ -15,6 +15,8 @@ device-kernels = ["vos-node/proofs"]
 # The node, and its client over the node in process.
 vos-node = { path = "../host", default-features = false }
 vos-agent-abi = { workspace = true }
+# The extensions an app gives, and those that are programs.
+vos-extension = { workspace = true }
 vos-wire = { workspace = true }
 # The agent kernel linked from its ELF, and a package's roles read from its
 # schema.

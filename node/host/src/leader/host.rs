@@ -144,6 +144,8 @@ impl Leader {
                         extension,
                         ask,
                         responder,
+                        agent: Arc::downgrade(&self.agent),
+                        sequence,
                     });
                 }
             }
@@ -242,13 +244,7 @@ impl Leader {
             Some(registered) if grants.contains(&registered.name) => &registered.extension,
             _ => return Ok(Found::Refused(Failure::Unknown)),
         };
-        let ask = Ask {
-            agent: self.id,
-            chip,
-            request: sequence,
-            method,
-            arguments,
-        };
+        let ask = Ask::new((self.id, chip), sequence, method, arguments);
         Ok(Found::Asked(Arc::clone(extension), ask))
     }
 

@@ -8661,6 +8661,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "vos-agent-abi",
+ "vos-extension",
  "vos-node",
  "vos-pvm-compiler",
  "vos-testkit",
@@ -8681,6 +8682,13 @@ dependencies = [
  "vos-pvm-program",
  "vos-testkit",
  "vos-wire",
+]
+
+[[package]]
+name = "vos-extension"
+version = "0.1.0"
+dependencies = [
+ "vos-agent-abi",
 ]
 
 [[package]]
@@ -8969,6 +8977,7 @@ dependencies = [
  "vos-credential-book",
  "vos-credentials",
  "vos-exec",
+ "vos-extension",
  "vos-homes",
  "vos-http",
  "vos-jam",
