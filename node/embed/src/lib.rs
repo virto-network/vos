@@ -29,9 +29,9 @@ const PACE: Duration = Duration::from_millis(50);
 /// The person's node on this device: its directory, held open, and the
 /// agents in it.
 ///
-/// Dropping it stops the node and lets the directory go. It waits for the
-/// call under way at each agent, and for the disk to take what was being
-/// written. The [`Agent`]s and [`Chip`]s it gave then answer
+/// Dropping it stops the node and lets the directory go. It waits for what
+/// is under way, thirty seconds at most, and for the disk to take what was
+/// being written, as long as that takes. The [`Agent`]s and [`Chip`]s it gave then answer
 /// [`Error::Closed`].
 pub struct Device(Handle);
 
@@ -77,7 +77,8 @@ impl Device {
         Open::rekeyed(dir.as_ref(), kernel).map(|open| Self(Handle::new(open)))
     }
 
-    /// Make a new agent, with no chip yet. [`Error::Unknown`] says that the
+    /// Make a new agent, with no chip yet, waiting for the disk as long as it
+    /// takes. [`Error::Unknown`] says that the
     /// disk failed: open the directory again, and look in
     /// [`Device::agents`] before making another.
     pub fn create(&self) -> Result<Agent, Error> {
@@ -215,7 +216,7 @@ impl Chip {
     /// value; its `Err` is [`Error::Refused`].
     ///
     /// It runs at most once, and an agent runs the app's calls in turn.
-    /// [`Error::Unknown`] says that no answer came in ten seconds, and the
+    /// [`Error::Unknown`] says that no answer came in time, and the
     /// call may have run, or may yet: [`Agent::settle`], then read the state.
     pub fn call<A: Encode, R: Decode>(&self, method: &str, arguments: &A) -> Result<R, Error> {
         let reply = self.call_bytes(method, &arguments.encode())?;

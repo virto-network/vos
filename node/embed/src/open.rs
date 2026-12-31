@@ -167,12 +167,19 @@ impl Open {
         self.closing.store(true, Ordering::SeqCst);
     }
 
-    /// A turn at `mutex`, unless the device is being dropped by then.
-    fn turn<'a, T>(&self, mutex: &'a Mutex<T>) -> Result<MutexGuard<'a, T>, Error> {
-        let turn = lock(mutex);
+    /// Whether the device still goes on, asked before each wait: one being
+    /// dropped waits for the wait under way and no other.
+    fn goes_on(&self) -> Result<(), Error> {
         if self.closing.load(Ordering::SeqCst) {
             return Err(Error::Closed);
         }
+        Ok(())
+    }
+
+    /// A turn at `mutex`, unless the device is being dropped by then.
+    fn turn<'a, T>(&self, mutex: &'a Mutex<T>) -> Result<MutexGuard<'a, T>, Error> {
+        let turn = lock(mutex);
+        self.goes_on()?;
         Ok(turn)
     }
 
@@ -207,6 +214,7 @@ impl Open {
         agent: AgentId,
         read: impl Future<Output = Result<T, CallError>>,
     ) -> Result<T, Error> {
+        self.goes_on()?;
         let answer = wait(self.waits.call, read).unwrap_or(Err(CallError::TimedOut));
         answer.map_err(|error| match error {
             CallError::NoAgent => Error::NoAgent(agent),
@@ -285,6 +293,7 @@ impl Open {
         if !roles.is_empty() {
             self.grant(agent)?;
         }
+        self.goes_on()?;
         installs.highest = installs.highest.max(instance.0);
         let mut answer: Unanswered = Box::pin(self.node.install(agent, instance, package, roles));
         let Some(installed) = wait(self.waits.install, &mut answer) else {
@@ -388,14 +397,12 @@ impl Open {
         let kept = self.kept(agent);
         let mut calls = self.turn(&kept.calls)?;
         self.settle_calls(agent, &mut calls)?;
-        if self.closing.load(Ordering::SeqCst) {
-            return Err(Error::Closed);
-        }
         let Calls { client, unsettled } = &mut *calls;
         let client = match client {
             Some(client) => client,
             None => client.insert(self.client(agent)?),
         };
+        self.goes_on()?;
         // Until its answer says what became of it, a panic here included.
         *unsettled = true;
         let answer = client.call(agent, instance, method, arguments);
@@ -706,6 +713,24 @@ mod tests {
             assert_eq!(increment(&open, (agent, chip), 1), Ok(call));
             // As an opening starts, with nothing of the agent.
             lock(&open.agents).clear();
+        }
+    }
+
+    /// An opening long after the last goes on, its session expired and
+    /// collected meanwhile, or not yet.
+    #[test]
+    fn an_opening_the_next_day_calls_an_agent() {
+        const DAY: u64 = 24 * 60 * 60 * 1000;
+        let dir = tempfile::tempdir().unwrap();
+        let (open, agent, chip) = counting(dir.path(), &Arc::default());
+        assert_eq!(increment(&open, (agent, chip), 1), Ok(1));
+        drop(open);
+        for day in 1..=2 {
+            let mut config = Config::new(programs::agent());
+            config.clock = Arc::new(move || vos_node::wall_clock() + day * DAY);
+            let open = Open::with(dir.path(), config, WAITS).unwrap();
+            assert_eq!(value(&open, (agent, chip)), Ok(day));
+            assert_eq!(increment(&open, (agent, chip), 1), Ok(day + 1));
         }
     }
 

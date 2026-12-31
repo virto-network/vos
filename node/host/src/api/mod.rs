@@ -34,8 +34,8 @@ pub use operator::{OPERATOR_KEY, OPERATOR_PUB};
 
 /// How far ahead a query's `not_after` may be.
 const QUERY_HORIZON_MS: u64 = 300_000;
-/// Large bodies ([`vos_api::LARGE`], an install's) held at once, from the
-/// socket and QUIC together: past them, the socket reads a large frame's
+/// Large bodies ([`vos_api::LARGE`], an install's) held at once, from
+/// every transport together: past them, the socket reads a large frame's
 /// body only as one ends, and QUIC answers `Unavailable`.
 const LARGE_BODIES: usize = 4;
 
@@ -110,8 +110,8 @@ impl Places {
     }
 }
 
-/// Credentialed calls' bodies past a call's limit held at once, from the
-/// socket and QUIC together, apart from the installs' large bodies. A
+/// Credentialed calls' bodies past a call's limit held at once, from
+/// every transport together, apart from the installs' large bodies. A
 /// credentialed call gives its place back once its proof is verified, so
 /// they bound proofs held and verified, not calls waiting to apply: about
 /// 100 MiB of them at their largest, as many as a gateway's HTTP holds

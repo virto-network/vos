@@ -184,8 +184,8 @@ impl fmt::Display for Error {
             ),
             Error::Unknown => write!(
                 f,
-                "no answer came in time: it may have run, or may yet; settle the agent, then read \
-                 what it holds"
+                "no answer came in time: it may have run, or may yet; settle the agent, or open \
+                 the directory again, then read what it holds"
             ),
             Error::Node(why) => write!(f, "the node failed: {why}"),
         }

@@ -157,8 +157,11 @@ started before give it no result.
   milliseconds. Use a thread that may wait, not the one that draws the
   screen. The handles can be cloned and sent to other threads; an agent runs
   the app's calls in turn.
-- **A wait has an end.** A call waits ten seconds for its answer, and an
-  install thirty. Then it gives `Error::Unknown`.
+- **Waits have an end, but for `create`.** A call waits ten seconds for its
+  answer, and an install thirty. Then it gives `Error::Unknown`. Each reads
+  the agent first, and settles an earlier `Unknown`, so on a stuck disk a
+  call can take about a minute to return, and an install a minute and a
+  half. `create` waits for the disk as long as it takes.
 - **After `Error::Unknown`, settle, then read.** The call may have run, or
   may yet, so reading at once proves nothing. `agent.settle()` returns once
   it has run or never will, and what you read next is final:
@@ -186,8 +189,8 @@ started before give it no result.
   gives `Error::InUse`.
 - **Keep the device open** while the app runs: timers run only then. Dropping
   it stops the node and frees the directory; the handles it gave then answer
-  `Error::Closed`. The drop waits for the call under way at each agent, and
-  for the disk to finish writing, so do not drop it on the screen's thread.
+  `Error::Closed`. The drop waits for what is under way, thirty seconds at most,
+  and for the disk to finish writing, however long that takes, so do not drop it on the screen's thread.
 - **Keep the directory private.** The state is not encrypted, and whoever
   reads `app.key` can act as the app. A new or empty directory, or a
   device's own, is made readable by its owner alone. A directory of other
