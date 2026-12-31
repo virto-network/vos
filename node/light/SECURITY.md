@@ -41,7 +41,7 @@ ABI and every freed heap block are searched for the secret by its
 - **Each operation is one synced batch:** a process killed at any point
   leaves the store before the operation or after it, never between, a
   scope's nodes with the rows they wrote; the store is mended at open as
-  a node's is (`vos_exec::store::recover`), and one written in another
+  a node's is (`vos_exec::store::open`), and one written in another
   layout is refused.
 - **The personal space's state is the store's rows** (`vos_light::space`):
   the home and agent, the secret source's key, the admin key's public
