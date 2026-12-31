@@ -433,41 +433,39 @@ impl Inner {
     }
 
     /// Drop `instance`'s descriptions of the ELFs `gone` names, but the one
-    /// installed. One left is not read, and the instance's next install
-    /// drops it.
+    /// installed, within the node's deadline. One left is not read, and the
+    /// instance's next install drops it.
     async fn undescribe(
         &self,
         agent: AgentId,
         instance: InstanceId,
         gone: impl Fn([u8; 32]) -> bool,
     ) {
-        // Of an agent that is gone, the deletion took them, and an import
-        // under way may be writing its own.
-        let _placing = self.placing.lock().await;
-        if self.directory.get(agent).is_none() {
-            return;
-        }
-        let dropped = match self.store.described(agent, instance) {
-            Ok(mut elves) => {
-                let installed = self.installed(agent, instance);
-                let installed = installed.map(|installed| installed.derivation.elf);
-                elves.retain(|elf| gone(*elf) && Some(*elf) != installed);
-                if elves.is_empty() {
-                    return;
-                }
-                let dropped = self.storage.commit(vec![Change::Undescribe {
-                    agent,
-                    instance,
-                    elves,
-                }]);
-                // Queued, it is written whenever the disk takes it.
-                timeout(self.settings.answered, dropped)
-                    .await
-                    .unwrap_or(Ok(()))
+        let dropping = async {
+            // Of an agent that is gone, the deletion took them, and an import
+            // under way may be writing its own.
+            let _placing = self.placing.lock().await;
+            if self.directory.get(agent).is_none() {
+                return Ok(());
             }
-            Err(error) => Err(error.to_string()),
+            let elves = self.store.described(agent, instance);
+            let mut elves = elves.map_err(|error| error.to_string())?;
+            let installed = self.installed(agent, instance);
+            let installed = installed.map(|installed| installed.derivation.elf);
+            elves.retain(|elf| gone(*elf) && Some(*elf) != installed);
+            if elves.is_empty() {
+                return Ok(());
+            }
+            let undescribe = Change::Undescribe {
+                agent,
+                instance,
+                elves,
+            };
+            self.storage.commit(vec![undescribe]).await
         };
-        if let Err(error) = dropped {
+        // Queued by then, it is written whenever the disk takes it.
+        let dropped = timeout(self.settings.answered, dropping).await;
+        if let Err(error) = dropped.unwrap_or(Ok(())) {
             tracing::warn!("a chip's old description was not dropped: {error}");
         }
     }

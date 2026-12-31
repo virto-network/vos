@@ -139,6 +139,9 @@ checked from the header (`Kind::limit`, `node/api`).
 - **`Delete`** deletes an agent whose only replica is the node's
   (`core-model.md` §10.1), answered `Deleted`, or `Undeleted` with why when
   refused. It runs to its end though its sender hangs up.
+- **`Install`** answers `TimedOut` when it has no answer in time, though its
+  package is derived and its programs stored: also when the deletion or the
+  import of another agent holds it up. Sent again, it is safe.
 - **`Description`** answers what an instance's methods take
   (`core-model.md` §6.4), in the encoding of its package's section
   (`vos_abi::describe`), at most 64 KiB. The node keeps it from an install

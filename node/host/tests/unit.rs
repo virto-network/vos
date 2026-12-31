@@ -416,6 +416,32 @@ fn an_agent_comes_back_as_it_was() {
     assert_eq!(imported(&node, &file).unwrap(), agent);
 }
 
+/// A description whose chip's row fills what one write stages goes in the
+/// next, and the import stopped between them leaves nothing.
+#[test]
+fn a_description_staged_after_its_row_comes_whole_or_not_at_all() {
+    let programs = Programs::load();
+    let mut file = a_file(&programs);
+    let counter = keys::installed(COUNTER);
+    let of = |(key, value): (&Vec<u8>, &Vec<u8>)| key.len() + value.len();
+    // Every row before the chip's, one of them made for it, a byte short of
+    // the mebibyte a write stages.
+    let first = vec![0];
+    let before: usize = file.rows.range(..counter.clone()).map(of).sum();
+    let filling = (1 << 20) - 1 - before - first.len();
+    assert_eq!(file.rows.insert(first, vec![1; filling]), None);
+    let before: usize = file.rows.range(..counter).map(of).sum();
+    assert_eq!(before, (1 << 20) - 1);
+    let bytes = file.bytes();
+    // The import's row, the state, the description, and the agent.
+    stopped_at_each_write(
+        [4, 1],
+        |_| {},
+        |node| imported(node, &bytes).map(drop),
+        |node| whole_or_gone(node, &programs, 5, false),
+    );
+}
+
 /// A client given to an import is the one client with a role after it.
 #[test]
 fn an_import_gives_the_roles_to_one_client() {
