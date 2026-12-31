@@ -112,8 +112,9 @@ impl Settings {
 
     /// Set what the file gives on `config`. Refused: an election timeout
     /// whose ends are out of order or that a heartbeat does not fit in, and
-    /// a zero for a count of executors, store threads, queued requests, batch inputs or
-    /// bytes, batches in flight, campaigns, or connections.
+    /// a zero for a count of executors, store threads, queued requests,
+    /// batch inputs or bytes, batches in flight, campaigns, or connections,
+    /// and sealed journals under the store's least.
     pub fn apply(self, config: &mut Config) -> Result<Fronts, String> {
         let set = |value: Option<usize>, field: &mut usize| *field = value.unwrap_or(*field);
         set(self.api_connections, &mut config.api_connections);
@@ -166,6 +167,13 @@ impl Settings {
             if value == 0 {
                 return Err(format!("{name} of 0: a node takes no work"));
             }
+        }
+        if config.store_journals < Config::MIN_STORE_JOURNALS {
+            return Err(format!(
+                "store_journals of {}: {} at least",
+                config.store_journals,
+                Config::MIN_STORE_JOURNALS
+            ));
         }
         let mode = self.api_socket_mode.unwrap_or(API_SOCKET_MODE);
         if mode & !0o777 != 0 {
@@ -227,6 +235,8 @@ mod tests {
         );
         assert_eq!(config.log_cache, 1 << 20);
         assert!(applied("store_workers = 0\n").is_err());
+        let refused = applied("store_journals = 67108863\n").err().unwrap();
+        assert!(refused.contains("67108864"), "{refused}");
         assert_eq!(config.linger.as_millis(), 5);
         assert_eq!(config.election_timeout_ms, (1000, 2000));
         assert_eq!(config.heartbeat_ms, 200);

@@ -85,7 +85,8 @@ pub struct NodeSummary {
     /// Stage quantiles over the window, in microseconds: `commit`, `late`,
     /// `batch`, `queued`, and the waits for an executor (`refine_queue`,
     /// `dry_run_queue`, `root_build_queue`) with the root builds' runs,
-    /// and the idle leaders' looks that found nothing due (`look`).
+    /// and the idle leaders' looks that found nothing due (`look`). A quiet
+    /// node's `late` holds its turns over 10 ms alone, or is absent.
     pub stages: BTreeMap<String, (u64, u64, u64)>,
     pub halted: bool,
     pub poll_errors: u64,

@@ -8,12 +8,17 @@ use std::time::{Duration, Instant};
 
 use crate::node::Inner;
 
-/// Sleep until the next whole `every` since `start`: the node's tasks that
-/// wake at one pace from one `start` wake in one turn of its thread. Times
-/// that passed meanwhile are skipped.
+/// Sleep until the next whole `every` since `start`: tasks that wake at one
+/// pace from one `start` are due at one instant. Times that passed meanwhile
+/// are skipped.
 pub(crate) async fn next(start: Instant, every: Duration) {
-    let passed = (start.elapsed().as_nanos() / every.as_nanos()) as u32;
-    smol::Timer::at(start + every * (passed + 1)).await;
+    smol::Timer::at(following(start, every, Instant::now())).await;
+}
+
+/// The first whole `every` since `start` after `now`.
+fn following(start: Instant, every: Duration, now: Instant) -> Instant {
+    let passed = ((now - start).as_nanos() / every.as_nanos()) as u32;
+    start + every * (passed + 1)
 }
 
 /// How often the node reads its clock against the monotonic one.
@@ -77,6 +82,20 @@ pub(crate) async fn watch(inner: Arc<Inner>, start: Instant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A task that wakes late skips the times that passed, and is due at the
+    /// next whole period, not a period after its wake.
+    #[test]
+    fn a_late_wake_skips_to_the_next_whole_period() {
+        let start = Instant::now();
+        let every = Duration::from_secs(1);
+        let due = |millis| following(start, every, start + Duration::from_millis(millis)) - start;
+        assert_eq!(due(0), every);
+        assert_eq!(due(999), every);
+        // Woken at its time, it is due at the next.
+        assert_eq!(due(1_000), 2 * every);
+        assert_eq!(due(3_700), 4 * every);
+    }
 
     /// Listeners woken [`SLICE`] at a time, oldest first, until all those
     /// listening at the call have been, one woken listening again not

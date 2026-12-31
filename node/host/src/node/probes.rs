@@ -22,7 +22,8 @@ impl Node {
 }
 
 impl<'a> Probes<'a> {
-    /// How many times the node's thread woke to run its tasks.
+    /// The turns the node's thread took to run its tasks, at most 200 ready
+    /// ones each.
     pub fn turns(&self) -> u64 {
         self.0.inner.stats.turns.count()
     }

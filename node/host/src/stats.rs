@@ -105,20 +105,33 @@ pub(crate) struct Stats {
     /// How late a probe on the runtime wakes once due: a proxy for every
     /// task's wait to be polled there, the driver's and the applier's too
     /// (to the timers' millisecond or so). It probes while the node's
-    /// thread is busy: a quiet node adds no counts.
+    /// thread is busy. While the thread is quiet only a turn longer than
+    /// 10 ms counts, by its length: a quiet node's `late` holds its long
+    /// turns alone, and its quantiles are theirs.
     pub(crate) late: Histogram,
     /// The turns of the node's thread, which say when it is busy.
     pub(crate) turns: Turns,
 }
 
-/// The turns of the node's thread: each runs the tasks that are ready, and
-/// the thread sleeps between two.
+/// The turns of the node's thread: each runs the tasks that are ready, 200
+/// at most, and the thread sleeps once none is left.
 #[derive(Default)]
 pub(crate) struct Turns {
     count: AtomicU64,
-    /// Since when [`probe`] waits for the thread to be busy, if it does.
-    parked: Mutex<Option<Instant>>,
+    probing: Mutex<Probing>,
     busy: event_listener::Event,
+}
+
+/// Where [`probe`] stands.
+#[derive(Default)]
+enum Probing {
+    /// It sleeps until a time it set, or runs.
+    #[default]
+    Set,
+    /// It waits for the thread to be busy, since then.
+    Parked(Instant),
+    /// [`run`] woke it then, and it has not run yet.
+    Woken(Instant),
 }
 
 impl Turns {
@@ -129,31 +142,32 @@ impl Turns {
 }
 
 /// How often [`probe`] wakes while the node's thread is busy: while two of
-/// its turns are less than this apart.
+/// its turns, the probe's among them, are less than this apart.
 const PROBE: Duration = Duration::from_millis(10);
 
 /// Run `runtime`, the node's, on this thread, its turns counted. While
-/// [`probe`] is parked, a turn that begins within [`PROBE`] of the last
-/// one's end wakes it, and a turn longer than [`PROBE`] is recorded as late
-/// as a probe set at its beginning, or as the probe parked in it, would have
-/// been.
+/// [`probe`] is parked, a turn longer than [`PROBE`] is recorded by its
+/// length, or by what of it follows the parking, and one that begins within
+/// [`PROBE`] of the last one's end wakes the probe.
 pub(crate) async fn run<T>(stats: Arc<Stats>, runtime: impl Future<Output = T>) -> T {
     let mut runtime = pin!(runtime);
     let mut ended: Option<Instant> = None;
     poll_fn(|cx| {
         let turns = &stats.turns;
-        let waiting = lock(&turns.parked).is_some();
         let began = Instant::now();
         let polled = runtime.as_mut().poll(cx);
         let now = Instant::now();
         turns.count.fetch_add(1, Ordering::Relaxed);
-        if let Some(parked) = *lock(&turns.parked)
-            && let Some(late) = (now - began.max(parked)).checked_sub(PROBE)
-        {
-            stats.late.took(late);
-        }
-        if waiting && ended.is_some_and(|ended| began - ended < PROBE) {
-            turns.busy.notify(1);
+        let mut probing = lock(&turns.probing);
+        if let Probing::Parked(parked) = *probing {
+            let held = now - began.max(parked);
+            if held > PROBE {
+                stats.late.took(held);
+            }
+            if parked < began && ended.is_some_and(|ended| began - ended < PROBE) {
+                *probing = Probing::Woken(now);
+                turns.busy.notify(1);
+            }
         }
         ended = Some(now);
         polled
@@ -163,7 +177,8 @@ pub(crate) async fn run<T>(stats: Arc<Stats>, runtime: impl Future<Output = T>) 
 
 /// Sleep [`PROBE`] at a time on the node's runtime, and record how late
 /// each wake comes. When no turn but the probe's own ran since its last
-/// wake, it parks until the thread is busy again ([`run`]).
+/// wake, it parks until the thread is busy again ([`run`]), and records how
+/// long it then waited to run.
 pub(crate) async fn probe(stats: Arc<Stats>) {
     let turns = &stats.turns;
     loop {
@@ -176,9 +191,11 @@ pub(crate) async fn probe(stats: Arc<Stats>) {
         // The turn that set the timer counts one.
         if turns.count() <= seen + 1 {
             let busy = turns.busy.listen();
-            *lock(&turns.parked) = Some(Instant::now());
+            *lock(&turns.probing) = Probing::Parked(Instant::now());
             busy.await;
-            *lock(&turns.parked) = None;
+            if let Probing::Woken(at) = std::mem::take(&mut *lock(&turns.probing)) {
+                stats.late.took(at.elapsed());
+            }
         }
     }
 }
@@ -279,22 +296,22 @@ mod tests {
         let runtime = smol::LocalExecutor::new();
         runtime.spawn(probe(Arc::clone(&stats))).detach();
         let work = async {
-            while lock(&seen.turns.parked).is_none() {
+            while !matches!(*lock(&seen.turns.probing), Probing::Parked(_)) {
                 smol::Timer::after(PROBE * 10).await;
             }
             let held = seen.late.total.load(Ordering::Relaxed);
             std::thread::sleep(PROBE * 5);
             smol::Timer::after(PROBE * 10).await;
             let late = seen.late.total.load(Ordering::Relaxed) - held;
-            assert!(late >= 39_000, "the held turn: {late} µs late");
+            assert!(late >= 50_000, "the held turn: {late} µs late");
             let before = samples(&seen);
-            // Two turns or more in each probe's time, for 20 of them.
-            let until = Instant::now() + PROBE * 20;
-            while Instant::now() < until {
+            // Turns closer than a probe's time, until some are sampled: a
+            // loaded host takes fewer in a time.
+            let until = Instant::now() + Duration::from_secs(10);
+            while samples(&seen) < before + 5 {
+                assert!(Instant::now() < until, "a busy thread is probed");
                 smol::Timer::after(PROBE / 5).await;
             }
-            // A loaded host takes fewer turns in that time.
-            assert!(samples(&seen) >= before + 5, "a busy thread is probed");
         };
         smol::block_on(run(stats, runtime.run(work)));
     }

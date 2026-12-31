@@ -192,7 +192,7 @@ impl Node {
         inner.resume(records, placements);
         let liveness = arrivals.map(|arrivals| start_liveness(&inner, arrivals));
         inner.spawn(crate::stats::probe(Arc::clone(&inner.stats)));
-        // One start for both, so that they wake the node's thread together.
+        // One start for both: they are due at the same instants.
         let start = Instant::now();
         inner.spawn(super::directory::resend_records(Arc::clone(&inner), start));
         inner.spawn(crate::steps::watch(Arc::clone(&inner), start));

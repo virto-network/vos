@@ -575,9 +575,12 @@ batch switches to it.
   clock against the monotonic one, send unacknowledged placements again and
   see a failed store. Its every other wake is an input, a due row, a peer's
   traffic or a replicated group's deadline. The I/O reactor's own thread
-  (`async-io`) wakes one to several times around each. The `late` stage of its stats, how long a
-  ready task waits for the node's thread, is sampled each 10 ms while that
-  thread is busy, and not while it is quiet.
+  (`async-io`) wakes one to several times around each.
+- **The node's `late` stage,** how long a ready task waits for its thread, is
+  sampled each 10 ms while the thread is busy. While it is quiet the probe is
+  parked, and only a turn longer than 10 ms is recorded, by its length: on a
+  quiet node `late` holds its long turns alone, so read its counts, not its
+  quantiles.
 
 ## 11. `#[attestable]`
 

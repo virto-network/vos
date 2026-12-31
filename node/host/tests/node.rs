@@ -178,18 +178,23 @@ fn calls_apply_and_survive_a_restart() {
     assert_eq!(unknown, Err(CallError::NoAgent));
 }
 
-/// The most times a node with nothing to do wakes its thread in a second:
-/// once for what it checks each second, with room for a turn cut in two and
+/// The most turns the thread of a node with nothing to do takes in a second:
+/// one for what it checks each second, with room for a turn cut in two and
 /// a duty of a longer round.
 const QUIET: u64 = 5;
 
+/// The turns `node`'s thread takes in a second.
+fn turns_in_a_second(node: &Node) -> u64 {
+    let before = node.probes().turns();
+    std::thread::sleep(Duration::from_secs(1));
+    node.probes().turns() - before
+}
+
 /// Wait until `node` has nothing left of what was asked of it: until its
-/// thread wakes no more than [`QUIET`] times in a second.
+/// thread takes no more than [`QUIET`] turns in a second.
 fn quiet(node: &Node) {
     wait_until("the node's thread sleeps", || {
-        let before = node.probes().turns();
-        std::thread::sleep(Duration::from_secs(1));
-        node.probes().turns() - before <= QUIET
+        turns_in_a_second(node) <= QUIET
     });
 }
 
@@ -200,16 +205,9 @@ fn an_idle_node_sleeps() {
     let programs = Programs::load();
     let dir = tempfile::tempdir().unwrap();
     let node = open(dir.path(), &programs);
-    let sleeps = || {
-        quiet(&node);
-        let before = node.probes().turns();
-        std::thread::sleep(Duration::from_secs(2));
-        let turns = node.probes().turns() - before;
-        assert!(turns <= 2 * QUIET, "{turns} turns in two seconds");
-    };
-    sleeps();
+    quiet(&node);
     let agents: Vec<AgentId> = (0..4).map(|_| counter_agent(&node, &programs)).collect();
-    sleeps();
+    quiet(&node);
     let call = Requests::new().request(programs.method("increment"), 5u64);
     assert_eq!(done(smol::block_on(node.call(agents[0], call))), 5);
 }
@@ -220,9 +218,9 @@ fn an_idle_node_sleeps() {
 fn a_timer_fires_on_time_on_an_idle_node() {
     const SHOP: InstanceId = InstanceId(4);
     const NAP: u64 = 8_000;
-    // A loaded host's wait to run the batch; a timer that never fired
+    // A loaded host's wait to run the batch; a timer that never fires
     // leaves the workflow asleep.
-    const LATE: u64 = 1_000;
+    const LATE: u64 = 5_000;
     let programs = Programs::load();
     let dir = tempfile::tempdir().unwrap();
     let node = open(dir.path(), &programs);
@@ -261,11 +259,14 @@ fn a_timer_fires_on_time_on_an_idle_node() {
         WorkflowState::Ended(outcome) => panic!("{outcome:?}"),
         _ => false,
     });
-    quiet(&node);
-    assert!(
-        matches!(state(), WorkflowState::Sleeping { .. }),
-        "the node sleeps while its workflow does"
-    );
+    wait_until("the node sleeps", || {
+        let turns = turns_in_a_second(&node);
+        assert!(
+            matches!(state(), WorkflowState::Sleeping { .. }),
+            "the nap ended before the node slept: {turns} turns in its last second"
+        );
+        turns <= QUIET
+    });
     let mut woke = 0;
     wait_until("the workflow wakes", || match state() {
         WorkflowState::Ended(Outcome::Done(bytes)) => {

@@ -25,7 +25,8 @@ pub struct Measured {
     /// window every task on it waited on IO.
     pub outside: f64,
     pub io: f64,
-    /// The runtime probe's wakes over [`STALL`] late, every node's.
+    /// The runtime probe's wakes over [`STALL`] late, and the turns that
+    /// long on a quiet thread, every node's.
     pub stalls: u64,
     /// Batches longer than [`STALL`], every node's, and the longest, in
     /// µs (a bucket's top).
@@ -248,7 +249,8 @@ fn past_knee(samples: &mut Samples) -> Option<f64> {
 /// The nodes' stages over a window, every node's counts together.
 struct Stages {
     /// Each stage's `p50/p99/max mean (count)`, in µs (in units for
-    /// counts).
+    /// counts). `late` holds a quiet node's long turns alone: its quantiles
+    /// are of a busy thread only under load.
     lines: Vec<String>,
     stalls: u64,
     long_batches: u64,

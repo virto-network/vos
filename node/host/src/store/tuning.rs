@@ -33,7 +33,7 @@ pub struct Tuning {
 }
 
 /// The least [`Tuning::journal_bytes`] fjall takes.
-const MIN_JOURNALS: u64 = 64 << 20;
+pub(crate) const MIN_JOURNALS: u64 = 64 << 20;
 
 impl Default for Tuning {
     fn default() -> Self {

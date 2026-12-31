@@ -31,11 +31,13 @@ pub struct Config {
     pub store_cache: u64,
     /// The store's threads, which flush and compact it, one at least: at
     /// most one a core, and four, by default. They sleep while nothing is
-    /// written; fewer let a flush wait for a compaction.
+    /// written; fewer compact less at once, and one alone makes a flush
+    /// wait for a compaction.
     pub store_workers: usize,
     /// The bytes of sealed journals past which the store flushes what holds
-    /// the oldest, so that it goes: 64 MiB at least. The journal in use is
-    /// beside them.
+    /// the oldest, so that it goes. A value under
+    /// [`Config::MIN_STORE_JOURNALS`], 64 MiB, is taken as that. The journal
+    /// in use is beside them.
     pub store_journals: u64,
     /// The idle machines the node keeps for the chips' programs, across
     /// them, each with the memory its program's pages take: a run past
@@ -205,6 +207,9 @@ pub struct Config {
 }
 
 impl Config {
+    /// The least [`Config::store_journals`] the store takes.
+    pub const MIN_STORE_JOURNALS: u64 = crate::store::MIN_JOURNALS;
+
     /// The writer's stall bound: [`Config::writer_stall`] if set, else the
     /// election timeout's upper end.
     pub fn stall_bound(&self) -> Duration {
