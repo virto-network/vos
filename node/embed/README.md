@@ -136,11 +136,20 @@ hour; after that, `result` gives `Error::NoWorkflow`.
 - `store/` and `blobs/`: the agents, their chips and their state.
 - `node.key`: the node's public key.
 - `app.key`: the app's key, made at the first open. It is who the app is to
-  its chips, and it holds every role a chip asks for. If it is lost, the
-  directory does not open.
+  its chips, and it holds every role a chip asks for. If it is missing,
+  opening gives `Error::KeyLost`.
 
 There is no socket and no listener. Back the directory up whole, while no
 device has it open.
+
+### If `app.key` is lost
+
+Put the file back if there is a copy. If there is none, open the directory
+once with `Device::replace_lost_key(dir, &kernel)` in place of
+`Device::open`. It makes a new key and gives it the roles again in every
+agent; the agents, chips and state stay. The app is then someone else to its
+chips: a chip that keeps rows by caller does not know it, and workflows it
+started before give it no result.
 
 ## Rules
 

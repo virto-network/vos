@@ -117,19 +117,41 @@ fn wait<T>(within: Duration, future: impl Future<Output = T>) -> Option<T> {
 
 impl Open {
     pub(crate) fn new(dir: &Path, kernel: &[u8]) -> Result<Self, Error> {
-        let program = vos_pvm_compiler::link_elf_spi(kernel)
-            .map_err(|error| Error::Kernel(error.to_string()))?;
-        Self::with(dir, Config::new(program), WAITS)
+        Self::with(dir, Config::new(linked(kernel)?), WAITS)
     }
 
-    fn with(dir: &Path, mut config: Config, waits: Waits) -> Result<Self, Error> {
-        // The app commands its node by holding it: no operator's key.
-        config.local_operator = false;
-        config.answered = ANSWERED;
-        let node = Node::open(dir, config).map_err(unopened)?;
+    /// `dir`, its key gone, opened with a new one, which holds the app's
+    /// role in every agent. The key is kept last: until it is, the
+    /// directory has none, and this can be done again.
+    pub(crate) fn rekeyed(dir: &Path, kernel: &[u8]) -> Result<Self, Error> {
+        let node = node(dir, Config::new(linked(kernel)?))?;
+        if !key::lost(dir)? {
+            return Err(Error::Directory(
+                "it has its app.key, which is replaced only once lost".into(),
+            ));
+        }
+        let open = Self::of(node, key::make()?, WAITS);
+        let agents = open.agents();
+        // One that does not run takes no role: before any other does.
+        for agent in &agents {
+            open.version(*agent)?;
+        }
+        for agent in agents {
+            open.grant(agent)?;
+        }
+        key::keep(dir, &open.key)?;
+        Ok(open)
+    }
+
+    fn with(dir: &Path, config: Config, waits: Waits) -> Result<Self, Error> {
+        let node = node(dir, config)?;
         let key = key::load(dir, node.agents().is_empty())?;
+        Ok(Self::of(node, key, waits))
+    }
+
+    fn of(node: Node, key: SigningKey, waits: Waits) -> Self {
         let target = Target::local(&node);
-        Ok(Self {
+        Self {
             agents: Mutex::default(),
             queries: Client::new(&target, key.clone()).within(waits.call),
             node,
@@ -137,7 +159,7 @@ impl Open {
             key,
             waits,
             closing: AtomicBool::new(false),
-        })
+        }
     }
 
     /// The device is being dropped.
@@ -409,6 +431,19 @@ impl Installs {
         self.unanswered = Some(Box::pin(std::future::ready(Err(CallError::Stopped))));
         Error::Stopped
     }
+}
+
+/// The agent kernel's program, from its ELF.
+fn linked(kernel: &[u8]) -> Result<Vec<u8>, Error> {
+    vos_pvm_compiler::link_elf_spi(kernel).map_err(|error| Error::Kernel(error.to_string()))
+}
+
+/// The node of the directory `dir`, open as an app's.
+fn node(dir: &Path, mut config: Config) -> Result<Node, Error> {
+    // The app commands its node by holding it: no operator's key.
+    config.local_operator = false;
+    config.answered = ANSWERED;
+    Node::open(dir, config).map_err(unopened)
 }
 
 /// Why the node did not open.

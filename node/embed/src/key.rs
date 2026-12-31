@@ -25,20 +25,38 @@ pub(crate) fn load(dir: &Path, new: bool) -> Result<SigningKey, Error> {
             .map(|seed| SigningKey::from_bytes(&seed))
             .ok_or_else(|| failed("not 64 hex digits".into())),
         Err(error) if error.kind() == ErrorKind::NotFound && new => {
-            make(dir).map_err(|error| failed(error.to_string()))
+            let key = make()?;
+            keep(dir, &key)?;
+            Ok(key)
         }
-        Err(error) if error.kind() == ErrorKind::NotFound => Err(failed(
-            "the app's key is missing, and there are agents".into(),
-        )),
+        Err(error) if error.kind() == ErrorKind::NotFound => Err(Error::KeyLost),
         Err(error) => Err(failed(error.to_string())),
     }
 }
 
-/// A new key, on disk whole or not at all: written beside its file, then
-/// moved into place.
-fn make(dir: &Path) -> std::io::Result<SigningKey> {
+/// Whether `dir` keeps no key.
+pub(crate) fn lost(dir: &Path) -> Result<bool, Error> {
+    let there = dir.join(FILE).try_exists();
+    there
+        .map(|there| !there)
+        .map_err(|error| Error::Directory(error.to_string()))
+}
+
+/// A new key, on no disk yet.
+pub(crate) fn make() -> Result<SigningKey, Error> {
     let mut seed = [0; 32];
-    getrandom::getrandom(&mut seed).map_err(|error| std::io::Error::other(error.to_string()))?;
+    getrandom::getrandom(&mut seed).map_err(|error| Error::Node(error.to_string()))?;
+    Ok(SigningKey::from_bytes(&seed))
+}
+
+/// Keep `key` in `dir`, whole or not at all: written beside its file, then
+/// moved into place.
+pub(crate) fn keep(dir: &Path, key: &SigningKey) -> Result<(), Error> {
+    write(dir, &key.to_bytes())
+        .map_err(|error| Error::Directory(format!("{}: {error}", dir.join(FILE).display())))
+}
+
+fn write(dir: &Path, seed: &[u8; 32]) -> std::io::Result<()> {
     let written = dir.join(format!("{FILE}.new"));
     // One a crash left may be another's to read.
     match std::fs::remove_file(&written) {
@@ -53,6 +71,5 @@ fn make(dir: &Path) -> std::io::Result<SigningKey> {
     file.write_all(hex::encode(seed).as_bytes())?;
     file.sync_all()?;
     std::fs::rename(&written, dir.join(FILE))?;
-    File::open(dir)?.sync_all()?;
-    Ok(SigningKey::from_bytes(&seed))
+    File::open(dir)?.sync_all()
 }

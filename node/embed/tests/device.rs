@@ -257,10 +257,48 @@ fn a_lost_key_is_refused_and_not_replaced() {
     let kept = std::fs::read(&key).unwrap();
     std::fs::remove_file(&key).unwrap();
     let lost = Device::open(dir.path(), kernel()).unwrap_err();
-    assert!(lost.to_string().contains("key is missing"), "{lost}");
+    assert_eq!(lost, Error::KeyLost);
     assert!(!key.exists());
     std::fs::write(&key, kept).unwrap();
     assert_eq!(open(dir.path()).agents().unwrap().len(), 1);
+}
+
+/// Asked to, a device takes a new key for a lost one: every agent and its
+/// state stay, and the app has its roles again. Never while the key is
+/// there, nor when an agent cannot be told.
+#[test]
+fn a_lost_key_is_replaced_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = dir.path().join("app.key");
+    let mints = |device: &Device, balance: u64| {
+        for agent in device.agents().unwrap() {
+            let ledger = &agent.chips().unwrap()[0];
+            assert_eq!(ledger.call("mint", &(1u64, 10u64)), Ok(balance));
+        }
+    };
+    {
+        let device = open(dir.path());
+        for _ in 0..2 {
+            let agent = device.create().unwrap();
+            agent.install(&programs::package("ledger")).unwrap();
+        }
+        mints(&device, 10);
+    }
+    let kept = std::fs::read(&key).unwrap();
+    let there = Device::replace_lost_key(dir.path(), kernel()).unwrap_err();
+    assert!(matches!(there, Error::Directory(_)), "{there}");
+    assert_eq!(std::fs::read(&key).unwrap(), kept);
+
+    std::fs::remove_file(&key).unwrap();
+    let other = Device::replace_lost_key(dir.path(), &programs::package("counter"));
+    assert!(matches!(other, Err(Error::OtherKernel(_))), "{other:?}");
+    assert!(!key.exists(), "no key until every agent has it");
+
+    let device = Device::replace_lost_key(dir.path(), kernel()).unwrap();
+    mints(&device, 20);
+    drop(device);
+    assert_ne!(std::fs::read(&key).unwrap(), kept);
+    mints(&open(dir.path()), 30);
 }
 
 /// A workflow gives its result once it ends, and its failure as a call's.

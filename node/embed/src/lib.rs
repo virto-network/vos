@@ -66,7 +66,19 @@ impl Device {
         Open::new(dir.as_ref(), kernel).map(|open| Self(Handle::new(open)))
     }
 
-    /// Make a new agent, with no chip yet. After [`Error::Unknown`], look in
+    /// Open the directory `dir`, whose `app.key` is lost
+    /// ([`Error::KeyLost`]), with a new one, given every role in every agent
+    /// again. Every agent, chip and row stays, but the app is another caller
+    /// to its chips: one that keeps rows by caller does not know it, and a
+    /// workflow it started gives it no result. If there is a copy of the
+    /// key, put it back instead. A failure leaves the directory with no
+    /// key: do it again.
+    pub fn replace_lost_key(dir: impl AsRef<Path>, kernel: &[u8]) -> Result<Self, Error> {
+        Open::rekeyed(dir.as_ref(), kernel).map(|open| Self(Handle::new(open)))
+    }
+
+    /// Make a new agent, with no chip yet. [`Error::Unknown`] says that the
+    /// disk failed: open the directory again, and look in
     /// [`Device::agents`] before making another.
     pub fn create(&self) -> Result<Agent, Error> {
         self.0.with(Open::create).map(|id| self.0.agent(id))

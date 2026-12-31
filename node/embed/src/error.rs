@@ -16,6 +16,10 @@ pub enum Error {
     Directory(String),
     /// The directory is open already, in this process or another.
     InUse,
+    /// The directory has agents, and the app's key is gone from it:
+    /// [`Device::replace_lost_key`](crate::Device::replace_lost_key) makes
+    /// another.
+    KeyLost,
     /// The bytes given as the agent kernel are not one.
     Kernel(String),
     /// The device was dropped.
@@ -97,6 +101,11 @@ impl fmt::Display for Error {
             Error::InUse => write!(
                 f,
                 "the directory is open already, in this process or another"
+            ),
+            Error::KeyLost => write!(
+                f,
+                "the app's key, app.key, is missing from the directory: put it back, or replace it \
+                 if it is lost"
             ),
             Error::Kernel(why) => write!(f, "the agent kernel does not load: {why}"),
             Error::Closed => write!(f, "the device was closed"),
