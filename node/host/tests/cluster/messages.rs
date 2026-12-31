@@ -98,10 +98,12 @@ impl Cluster {
     /// `to`'s counter is `total` at every running replica in `replicas`,
     /// and `from`'s outbox is empty at every running replica of it.
     fn delivered(&self, from: (AgentId, &[NodeNumber]), to: (AgentId, &[NodeNumber]), total: u64) {
+        // A replica behind may not hold the counter yet.
+        let holds = Ok(Outcome::Done(total.encode()));
         wait_until("every message is applied once and acknowledged", || {
             self.running()
                 .filter(|(number, _)| to.1.contains(number))
-                .all(|(number, _)| self.value(number, to.0) == total)
+                .all(|(number, _)| self.query_value(number, to.0) == holds)
                 && self
                     .running()
                     .filter(|(number, _)| from.1.contains(number))
