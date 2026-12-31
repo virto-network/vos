@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::SigningKey;
 use vnet::{Arrivals, Network};
@@ -50,12 +50,12 @@ impl Node {
         let data = data.as_ref().to_path_buf();
         private_dir(&data).map_err(Error::Data)?;
         let store =
-            Fjall::open(data.join(STORE)).map_err(
-                |error| match crate::store::LayoutMismatch::of(&error) {
+            Fjall::open_tuned(data.join(STORE), config.store_tuning()).map_err(|error| {
+                match crate::store::LayoutMismatch::of(&error) {
                     Some(mismatch) => Error::Data(mismatch.to_string()),
                     None => Error::Store(error),
-                },
-            )?;
+                }
+            })?;
         let secret = node_secret(&store)?;
         let operators = crate::api::listed(&data, &config.operators, config.local_operator)
             .map_err(Error::Data)?;
@@ -82,7 +82,7 @@ impl Node {
             None => 0,
         };
         let blobs = Blobs::open(data.join(BLOBS), &store)?;
-        let pool = load_pool(&blobs)?;
+        let pool = load_pool(&blobs, &config)?;
         // The agent program runs only on executors, one run at a time on
         // each: keep as many machines idle as can run at once.
         let program =
@@ -103,11 +103,16 @@ impl Node {
         // One thread runs the node's tasks: its groups' drivers, leader and
         // apply loops, its ingress and its peers' messages. Calls keep their
         // lane's order by it (see `calls`).
+        let stats = Arc::<crate::stats::Stats>::default();
         let thread = {
             let runtime = Arc::clone(&runtime);
+            let stats = Arc::clone(&stats);
             std::thread::Builder::new()
                 .name("vos-node".into())
-                .spawn(move || smol::block_on(runtime.run(stopped.recv())).unwrap_or(()))
+                .spawn(move || {
+                    smol::block_on(crate::stats::run(stats, runtime.run(stopped.recv())))
+                        .unwrap_or(())
+                })
                 .expect("the node's thread starts")
         };
         let next = records
@@ -168,7 +173,7 @@ impl Node {
             anchor_handed: Mutex::default(),
             turn: AtomicU64::new(0),
             counters: Counters::default(),
-            stats: Arc::default(),
+            stats,
             closing: AtomicBool::new(false),
             retiring: Mutex::new(HashSet::new()),
             halted: AtomicBool::new(false),
@@ -186,9 +191,11 @@ impl Node {
         super::recording::start(&inner);
         inner.resume(records, placements);
         let liveness = arrivals.map(|arrivals| start_liveness(&inner, arrivals));
-        inner.spawn(super::directory::resend_records(Arc::clone(&inner)));
-        inner.spawn(crate::stats::probe(Arc::clone(&inner)));
-        inner.spawn(crate::steps::watch(Arc::clone(&inner)));
+        inner.spawn(crate::stats::probe(Arc::clone(&inner.stats)));
+        // One start for both: they are due at the same instants.
+        let start = Instant::now();
+        inner.spawn(super::directory::resend_records(Arc::clone(&inner), start));
+        inner.spawn(crate::steps::watch(Arc::clone(&inner), start));
         let collector = Some(start_collector(&inner));
         let prover = config
             .prover
@@ -342,8 +349,11 @@ fn node_secret(store: &Fjall) -> Result<[u8; 32], Error> {
 }
 
 /// A machine pool that holds every program an agent here pins.
-fn load_pool(blobs: &Blobs) -> Result<Arc<MachinePool>, Error> {
-    let pool = Arc::new(MachinePool::new());
+fn load_pool(blobs: &Blobs, config: &Config) -> Result<Arc<MachinePool>, Error> {
+    let pool = Arc::new(MachinePool::with_idle_limits(
+        config.idle_machines,
+        config.idle_machines_per_program,
+    ));
     for hash in blobs.pinned()? {
         let blob = blobs
             .get(&hash)?

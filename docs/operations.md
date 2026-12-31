@@ -265,6 +265,25 @@ line:
   what the chip read of its state. Treat a log that holds chips' lines as
   the agents' data.
 
+## The node's sizes
+
+`vos node run --config`, or an embedder's `Config`, sets what a node keeps
+running and in memory. None of these is part of what the store holds: a data
+directory opens under any of them, and under others later.
+
+| setting | default | lower it to |
+|---|---|---|
+| `executors` | the cores but one | run fewer threads; as many machines of the agent program stay ready |
+| `store_workers` | the cores, at most 4 | run fewer threads, which compact less at once; with one, a flush waits for a compaction |
+| `store_cache` | 1 GiB | bound the memory reads fill; more reads reach the disk |
+| `store_journals` | 512 MiB (64 MiB at least, or the file is refused) | take less disk: past it the store flushes the oldest sealed journal out |
+| `idle_machines` | 4,096 | bound the memory of machines kept for the chips' programs; more runs build theirs |
+| `idle_machines_per_program` | 512 | the same, for one program |
+| `log_cache` | 16 MiB an agent | bound the log entries kept in memory; older ones are read from the store |
+
+The journal in use is made 64 MiB long, a hole its rows fill: `du` tells what
+it takes of the disk, `ls` its length.
+
 ## The onion service
 
 A space's gateways serve the same SSH on an onion, and nothing else: no

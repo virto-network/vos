@@ -15,6 +15,18 @@ use crate::at;
 pub struct Settings {
     /// Executor threads for PVM work.
     executors: Option<usize>,
+    /// The store's block cache's most bytes.
+    store_cache: Option<u64>,
+    /// The store's flushing and compacting threads.
+    store_workers: Option<usize>,
+    /// The bytes of sealed journals the store keeps: 64 MiB at least.
+    store_journals: Option<u64>,
+    /// The idle machines kept for the chips' programs, across them.
+    idle_machines: Option<usize>,
+    /// The idle machines kept for one program.
+    idle_machines_per_program: Option<usize>,
+    /// The bytes of its log's latest entries each agent keeps in memory.
+    log_cache: Option<usize>,
     /// Client requests an agent queues before a call answers busy.
     queue: Option<usize>,
     /// The most inputs in one batch.
@@ -100,13 +112,23 @@ impl Settings {
 
     /// Set what the file gives on `config`. Refused: an election timeout
     /// whose ends are out of order or that a heartbeat does not fit in, and
-    /// a zero for a count of executors, queued requests, batch inputs or
-    /// bytes, batches in flight, campaigns, or connections.
+    /// a zero for a count of executors, store threads, queued requests,
+    /// batch inputs or bytes, batches in flight, campaigns, or connections,
+    /// and sealed journals under the store's least.
     pub fn apply(self, config: &mut Config) -> Result<Fronts, String> {
         let set = |value: Option<usize>, field: &mut usize| *field = value.unwrap_or(*field);
         set(self.api_connections, &mut config.api_connections);
         set(self.api_in_flight, &mut config.api_in_flight);
         set(self.executors, &mut config.executors);
+        set(self.store_workers, &mut config.store_workers);
+        set(self.idle_machines, &mut config.idle_machines);
+        set(
+            self.idle_machines_per_program,
+            &mut config.idle_machines_per_program,
+        );
+        set(self.log_cache, &mut config.log_cache);
+        config.store_cache = self.store_cache.unwrap_or(config.store_cache);
+        config.store_journals = self.store_journals.unwrap_or(config.store_journals);
         set(self.queue, &mut config.queue);
         set(self.max_inputs, &mut config.max_inputs);
         set(self.max_bytes, &mut config.max_bytes);
@@ -133,6 +155,7 @@ impl Settings {
         }
         for (name, value) in [
             ("executors", config.executors),
+            ("store_workers", config.store_workers),
             ("queue", config.queue),
             ("max_inputs", config.max_inputs),
             ("max_bytes", config.max_bytes),
@@ -144,6 +167,13 @@ impl Settings {
             if value == 0 {
                 return Err(format!("{name} of 0: a node takes no work"));
             }
+        }
+        if config.store_journals < Config::MIN_STORE_JOURNALS {
+            return Err(format!(
+                "store_journals of {}: {} at least",
+                config.store_journals,
+                Config::MIN_STORE_JOURNALS
+            ));
         }
         let mode = self.api_socket_mode.unwrap_or(API_SOCKET_MODE);
         if mode & !0o777 != 0 {
@@ -189,12 +219,24 @@ mod tests {
     fn a_file_sets_what_it_names_and_keeps_the_rest() {
         let config = applied(
             "executors = 3\nlinger_ms = 5\nelection_timeout_ms = [1000, 2000]\nheartbeat_ms = 200\n\
-             in_flight = 2\ncampaigns = 64\n",
+             in_flight = 2\ncampaigns = 64\nstore_cache = 16777216\nstore_workers = 1\n\
+             store_journals = 67108864\nidle_machines = 8\nidle_machines_per_program = 2\n\
+             log_cache = 1048576\n",
         )
         .unwrap();
         assert_eq!((config.in_flight, config.campaigns), (2, 64));
         let defaults = Config::new(Vec::new());
         assert_eq!(config.executors, 3);
+        assert_eq!((config.store_cache, config.store_workers), (16 << 20, 1));
+        assert_eq!(config.store_journals, 64 << 20);
+        assert_eq!(
+            (config.idle_machines, config.idle_machines_per_program),
+            (8, 2)
+        );
+        assert_eq!(config.log_cache, 1 << 20);
+        assert!(applied("store_workers = 0\n").is_err());
+        let refused = applied("store_journals = 67108863\n").err().unwrap();
+        assert!(refused.contains("67108864"), "{refused}");
         assert_eq!(config.linger.as_millis(), 5);
         assert_eq!(config.election_timeout_ms, (1000, 2000));
         assert_eq!(config.heartbeat_ms, 200);

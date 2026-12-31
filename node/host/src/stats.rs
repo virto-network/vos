@@ -3,11 +3,15 @@
 //! in microseconds, or in units for a count. Recording is a relaxed atomic
 //! add, so any thread records without a lock.
 
-use std::sync::Arc;
+use std::future::{Future, poll_fn};
+use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use vos_wire::ingress::{BUCKETS, Stage, Stats as Wire, bucket};
+
+use crate::lock;
 
 /// One stage's counts, and their values' sum.
 pub(crate) struct Histogram {
@@ -100,23 +104,99 @@ pub(crate) struct Stats {
     pub(crate) look: Histogram,
     /// How late a probe on the runtime wakes once due: a proxy for every
     /// task's wait to be polled there, the driver's and the applier's too
-    /// (to the timers' millisecond or so).
+    /// (to the timers' millisecond or so). It probes while the node's
+    /// thread is busy. While the thread is quiet only a turn longer than
+    /// 10 ms counts, by its length: a quiet node's `late` holds its long
+    /// turns alone, and its quantiles are theirs.
     pub(crate) late: Histogram,
+    /// The turns of the node's thread, which say when it is busy.
+    pub(crate) turns: Turns,
 }
 
-/// How often [`probe`] wakes.
+/// The turns of the node's thread: each runs the tasks that are ready, 200
+/// at most, and the thread sleeps once none is left.
+#[derive(Default)]
+pub(crate) struct Turns {
+    count: AtomicU64,
+    probing: Mutex<Probing>,
+    busy: event_listener::Event,
+}
+
+/// Where [`probe`] stands.
+#[derive(Default)]
+enum Probing {
+    /// It sleeps until a time it set, or runs.
+    #[default]
+    Set,
+    /// It waits for the thread to be busy, since then.
+    Parked(Instant),
+    /// [`run`] woke it then, and it has not run yet.
+    Woken(Instant),
+}
+
+impl Turns {
+    /// The turns ended so far.
+    pub(crate) fn count(&self) -> u64 {
+        self.count.load(Ordering::Relaxed)
+    }
+}
+
+/// How often [`probe`] wakes while the node's thread is busy: while two of
+/// its turns, the probe's among them, are less than this apart.
 const PROBE: Duration = Duration::from_millis(10);
 
+/// Run `runtime`, the node's, on this thread, its turns counted. While
+/// [`probe`] is parked, a turn longer than [`PROBE`] is recorded by its
+/// length, or by what of it follows the parking, and one that begins within
+/// [`PROBE`] of the last one's end wakes the probe.
+pub(crate) async fn run<T>(stats: Arc<Stats>, runtime: impl Future<Output = T>) -> T {
+    let mut runtime = pin!(runtime);
+    let mut ended: Option<Instant> = None;
+    poll_fn(|cx| {
+        let turns = &stats.turns;
+        let began = Instant::now();
+        let polled = runtime.as_mut().poll(cx);
+        let now = Instant::now();
+        turns.count.fetch_add(1, Ordering::Relaxed);
+        let mut probing = lock(&turns.probing);
+        if let Probing::Parked(parked) = *probing {
+            let held = now - began.max(parked);
+            if held > PROBE {
+                stats.late.took(held);
+            }
+            if parked < began && ended.is_some_and(|ended| began - ended < PROBE) {
+                *probing = Probing::Woken(now);
+                turns.busy.notify(1);
+            }
+        }
+        ended = Some(now);
+        polled
+    })
+    .await
+}
+
 /// Sleep [`PROBE`] at a time on the node's runtime, and record how late
-/// each wake comes.
-pub(crate) async fn probe(inner: Arc<crate::node::Inner>) {
+/// each wake comes. When no turn but the probe's own ran since its last
+/// wake, it parks until the thread is busy again ([`run`]), and records how
+/// long it then waited to run.
+pub(crate) async fn probe(stats: Arc<Stats>) {
+    let turns = &stats.turns;
     loop {
+        let seen = turns.count();
         let due = Instant::now() + PROBE;
         smol::Timer::at(due).await;
-        inner
-            .stats
+        stats
             .late
             .took(Instant::now().saturating_duration_since(due));
+        // The turn that set the timer counts one.
+        if turns.count() <= seen + 1 {
+            let busy = turns.busy.listen();
+            *lock(&turns.probing) = Probing::Parked(Instant::now());
+            busy.await;
+            if let Probing::Woken(at) = std::mem::take(&mut *lock(&turns.probing)) {
+                stats.late.took(at.elapsed());
+            }
+        }
     }
 }
 
@@ -172,5 +252,67 @@ impl Stats {
             groups: Default::default(),
             memory: Default::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Run `work` beside the probe on this thread, its turns counted.
+    fn beside(work: impl Future<Output = ()>) -> Arc<Stats> {
+        let stats = Arc::<Stats>::default();
+        let runtime = smol::LocalExecutor::new();
+        runtime.spawn(probe(Arc::clone(&stats))).detach();
+        smol::block_on(run(Arc::clone(&stats), runtime.run(work)));
+        stats
+    }
+
+    fn samples(stats: &Stats) -> u64 {
+        stats.late.counts().iter().sum()
+    }
+
+    /// The probe parks on a thread with nothing to run, and a turn of
+    /// another's on its own does not wake it.
+    #[test]
+    fn a_quiet_thread_is_not_probed() {
+        let stats = beside(async {
+            for _ in 0..4 {
+                smol::Timer::after(PROBE * 10).await;
+            }
+        });
+        // Of 40 probes' time: those before it parked, and a few where a
+        // loaded host ran two turns close together.
+        assert!(samples(&stats) <= 12, "{} samples", samples(&stats));
+        assert!(stats.turns.count() <= 24, "{} turns", stats.turns.count());
+    }
+
+    /// A busy thread is probed again after a quiet time, and a turn that
+    /// holds a quiet one is recorded.
+    #[test]
+    fn a_busy_thread_is_probed_again() {
+        let stats = Arc::<Stats>::default();
+        let seen = Arc::clone(&stats);
+        let runtime = smol::LocalExecutor::new();
+        runtime.spawn(probe(Arc::clone(&stats))).detach();
+        let work = async {
+            while !matches!(*lock(&seen.turns.probing), Probing::Parked(_)) {
+                smol::Timer::after(PROBE * 10).await;
+            }
+            let held = seen.late.total.load(Ordering::Relaxed);
+            std::thread::sleep(PROBE * 5);
+            smol::Timer::after(PROBE * 10).await;
+            let late = seen.late.total.load(Ordering::Relaxed) - held;
+            assert!(late >= 50_000, "the held turn: {late} µs late");
+            let before = samples(&seen);
+            // Turns closer than a probe's time, until some are sampled: a
+            // loaded host takes fewer in a time.
+            let until = Instant::now() + Duration::from_secs(10);
+            while samples(&seen) < before + 5 {
+                assert!(Instant::now() < until, "a busy thread is probed");
+                smol::Timer::after(PROBE / 5).await;
+            }
+        };
+        smol::block_on(run(stats, runtime.run(work)));
     }
 }

@@ -49,6 +49,7 @@ pub use fjall::{Error, PersistMode};
 pub use keys::{LAYOUT, NODE_AGENT, decode_configuration, encode_configuration, next_epoch};
 pub use open::{Layout, LayoutMismatch};
 pub use read::{Export, Snapshot, Unapplied};
+pub(crate) use tuning::MIN_JOURNALS;
 pub use tuning::Tuning;
 pub use vos_wire::peer::NodeNumber;
 

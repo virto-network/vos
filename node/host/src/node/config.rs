@@ -9,6 +9,7 @@ use super::wall_clock;
 use crate::Hooks;
 use crate::blobs::Horizons;
 use crate::space::Space;
+use crate::store::Tuning;
 
 /// How a node reaches the other nodes of its space.
 #[derive(Clone)]
@@ -25,6 +26,28 @@ pub struct Config {
     pub agent: Vec<u8>,
     /// Executor threads for PVM work.
     pub executors: usize,
+    /// The store's block cache's most bytes: memory it takes as reads fill
+    /// it, none of it at the start. A smaller one reads the disk more.
+    pub store_cache: u64,
+    /// The store's threads, which flush and compact it, one at least: at
+    /// most one a core, and four, by default. They sleep while nothing is
+    /// written; fewer compact less at once, and one alone makes a flush
+    /// wait for a compaction.
+    pub store_workers: usize,
+    /// The bytes of sealed journals past which the store flushes what holds
+    /// the oldest, so that it goes. A value under
+    /// [`Config::MIN_STORE_JOURNALS`], 64 MiB, is taken as that. The journal
+    /// in use is beside them.
+    pub store_journals: u64,
+    /// The idle machines the node keeps for the chips' programs, across
+    /// them, each with the memory its program's pages take: a run past
+    /// them builds its machine anew.
+    pub idle_machines: usize,
+    /// The idle machines the node keeps for one program.
+    pub idle_machines_per_program: usize,
+    /// The bytes of its log's latest entries each agent's replica keeps in
+    /// memory; a follower or an apply that needs older ones reads the store.
+    pub log_cache: usize,
     /// Client requests an agent queues before a call answers busy, and
     /// messages from other agents before they are dropped.
     pub queue: usize,
@@ -184,6 +207,9 @@ pub struct Config {
 }
 
 impl Config {
+    /// The least [`Config::store_journals`] the store takes.
+    pub const MIN_STORE_JOURNALS: u64 = crate::store::MIN_JOURNALS;
+
     /// The writer's stall bound: [`Config::writer_stall`] if set, else the
     /// election timeout's upper end.
     pub fn stall_bound(&self) -> Duration {
@@ -191,11 +217,28 @@ impl Config {
             .unwrap_or(Duration::from_millis(self.election_timeout_ms.1))
     }
 
+    /// The store's settings among these.
+    pub(super) fn store_tuning(&self) -> Tuning {
+        Tuning {
+            cache_bytes: self.store_cache,
+            workers: self.store_workers,
+            journal_bytes: self.store_journals,
+            ..Tuning::default()
+        }
+    }
+
     pub fn new(agent: Vec<u8>) -> Self {
+        let store = Tuning::default();
         Self {
             agent,
             executors: std::thread::available_parallelism()
                 .map_or(1, |cores| cores.get().saturating_sub(1).max(1)),
+            store_cache: store.cache_bytes,
+            store_workers: store.workers,
+            store_journals: store.journal_bytes,
+            idle_machines: vos_pvm::pool::DEFAULT_IDLE_LIMIT,
+            idle_machines_per_program: vos_pvm::pool::DEFAULT_IDLE_PER_PROGRAM,
+            log_cache: 16 << 20,
             queue: 1024,
             max_inputs: 256,
             max_bytes: 1 << 20,
@@ -268,6 +311,7 @@ pub(crate) struct Settings {
     pub(crate) lanes: u32,
     /// [`Config::campaigns`], one at least.
     pub(crate) campaigns: usize,
+    pub(crate) log_cache: usize,
     pub(crate) compact_every: u64,
     pub(crate) compact_bytes: u64,
     pub(crate) compact_tail: u64,
@@ -304,6 +348,7 @@ impl Settings {
             heartbeat_ms: config.heartbeat_ms,
             lanes: config.peer_lanes.max(1),
             campaigns: config.campaigns.max(1),
+            log_cache: config.log_cache,
             compact_every: config.compact_every,
             compact_bytes: config.compact_bytes,
             compact_tail: config.compact_tail,

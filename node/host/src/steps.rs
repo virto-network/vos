@@ -8,6 +8,19 @@ use std::time::{Duration, Instant};
 
 use crate::node::Inner;
 
+/// Sleep until the next whole `every` since `start`: tasks that wake at one
+/// pace from one `start` are due at one instant. Times that passed meanwhile
+/// are skipped.
+pub(crate) async fn next(start: Instant, every: Duration) {
+    smol::Timer::at(following(start, every, Instant::now())).await;
+}
+
+/// The first whole `every` since `start` after `now`.
+fn following(start: Instant, every: Duration, now: Instant) -> Instant {
+    let passed = ((now - start).as_nanos() / every.as_nanos()) as u32;
+    start + every * (passed + 1)
+}
+
 /// How often the node reads its clock against the monotonic one.
 const EVERY: Duration = Duration::from_secs(1);
 
@@ -42,22 +55,20 @@ pub(crate) async fn look_again(looks: &event_listener::Event) {
     }
 }
 
-/// Read the node's clock every [`EVERY`] on its runtime: each time it has
-/// gained more than [`STEP_MS`] on the monotonic clock over its least lead
-/// since the leaders last woke, every listener of `inner.looks` wakes
-/// ([`look_again`]), and a further gain during the wake wakes them again.
-/// A
-/// slow gain, or the host's sleep, which the monotonic clock does not
+/// Read the node's clock every [`EVERY`] from `start` on its runtime: each
+/// time it has gained more than [`STEP_MS`] on the monotonic clock over its
+/// least lead since the leaders last woke, every listener of `inner.looks`
+/// wakes ([`look_again`]), and a further gain during the wake wakes them
+/// again. A slow gain, or the host's sleep, which the monotonic clock does not
 /// count, wakes them as a step does. A step back wakes no one: a leader's
 /// timer then fires before its time by the clock, and the leader, finding
 /// nothing due, sleeps again. A clock that runs slower than the monotonic
 /// one (a test's, held still) hides a step up to what it lags by.
-pub(crate) async fn watch(inner: Arc<Inner>) {
-    let start = Instant::now();
+pub(crate) async fn watch(inner: Arc<Inner>, start: Instant) {
     let lead = || i128::from((inner.clock)()) - start.elapsed().as_millis() as i128;
     let mut floor = lead();
     loop {
-        smol::Timer::after(EVERY).await;
+        next(start, EVERY).await;
         let now = lead();
         if now - floor > STEP_MS {
             look_again(&inner.looks).await;
@@ -71,6 +82,20 @@ pub(crate) async fn watch(inner: Arc<Inner>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A task that wakes late skips the times that passed, and is due at the
+    /// next whole period, not a period after its wake.
+    #[test]
+    fn a_late_wake_skips_to_the_next_whole_period() {
+        let start = Instant::now();
+        let every = Duration::from_secs(1);
+        let due = |millis| following(start, every, start + Duration::from_millis(millis)) - start;
+        assert_eq!(due(0), every);
+        assert_eq!(due(999), every);
+        // Woken at its time, it is due at the next.
+        assert_eq!(due(1_000), 2 * every);
+        assert_eq!(due(3_700), 4 * every);
+    }
 
     /// Listeners woken [`SLICE`] at a time, oldest first, until all those
     /// listening at the call have been, one woken listening again not
