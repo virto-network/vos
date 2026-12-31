@@ -342,6 +342,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d92bec98840b8f03a5ff5413de5293bfcd8bf96467cf5452609f939ec6f5de16"
 
 [[package]]
+name = "asker"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+]
+
+[[package]]
 name = "asn1-rs"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8644,6 +8651,7 @@ dependencies = [
 name = "vos-embed"
 version = "0.1.0"
 dependencies = [
+ "asker",
  "counter",
  "ed25519-dalek",
  "fjall",

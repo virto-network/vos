@@ -31,6 +31,8 @@ smol = "2"
 vos-testkit = { path = "../../agent/testkit" }
 # A chip's own types, as an app names them.
 counter = { path = "../../agent/test-chips/counter" }
+# A chip that asks an extension, and the interface it asks it by.
+asker = { path = "../../agent/test-chips/asker" }
 tempfile = "3"
 # A runtime an app may await on, which the crate itself has nothing of.
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }

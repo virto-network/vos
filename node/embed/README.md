@@ -82,8 +82,8 @@ with a runtime's timeout, or with `wait_for(duration)`, which gives `None`
 while it goes on. That takes no call back, so do not make it again. A
 `Device::open` nobody waits for closes again once it is open.
 
-- An agent's calls, starts, installs, upgrades and deletion run one at a
-  time, in the order their methods were called. Agents do not wait for each
+- An agent's calls, starts, installs, upgrades, grants and deletion run one at
+  a time, in the order their methods were called. Agents do not wait for each
   other. A call ends once the disk has the change, however long that takes.
 - Queries and other reads run beside them, on state that holds every call
   whose handle had ended by then. A query is answered while a call waits for
@@ -211,6 +211,72 @@ that, `result` gives `Error::NoWorkflow`.
 Timers and that hour follow the device's clock: after a clock that ran ahead
 is set back, they wait until it catches up.
 
+## Extensions
+
+An extension is native code of the app's that a chip may ask: a local model, a
+browser. A chip's workflow asks it by name, as it asks another agent
+([how](../../agent/chip/README.md#asking-the-host)), and goes on once it
+answers. The app gives its extensions as it opens the device, and grants each
+to the chips that may ask it:
+
+```rust
+use vos_embed::{Ask, Chip, Device, Error, Extensions, Failure, Responder};
+
+fn shout(ask: Ask, responder: Responder) {
+    if !ask.is("shout") {
+        return responder.fail(Failure::Unknown);
+    }
+    match ask.arguments::<String>() {
+        Some(text) => responder.reply(&text.to_uppercase()),
+        None => responder.fail(Failure::Trapped),
+    }
+}
+
+async fn open(dir: &str, kernel: &[u8]) -> Result<Device, Box<dyn std::error::Error>> {
+    let mut extensions = Extensions::new();
+    extensions.add("shouter", shout)?;
+    Ok(Device::open_with(dir, kernel, extensions).await?)
+}
+
+async fn allow(chip: &Chip) -> Result<(), Error> {
+    chip.grant("shouter").await
+}
+```
+
+- **A function is an extension, and so is any type that implements
+  `Extension`**, which keeps what is expensive to set up. It lives as long as
+  the device is open.
+- **`ask` runs on a thread that may wait**, many requests at once and in no
+  order. It may also hand the `Responder` to a thread of its own, and answer
+  later. The agent's calls and queries go on meanwhile.
+- **Answer once:** `reply` with the method's reply, `refuse` with its error,
+  or `fail`. A responder dropped without an answer, or a panic, fails the
+  request with `Failure::Trapped`, and a reply past 64 KiB encoded with
+  `Failure::Cap`.
+- **A request comes at least once.** One under way when the device closed, or
+  the app was killed, is asked again at the next opening. So an extension that
+  spends or sends something must bear a repeat; the workflow goes on once
+  all the same.
+- **An answer may come too late:** after the workflow's deadline, the agent's
+  deletion or the device's closing it goes nowhere. A closing does not wait
+  for an extension.
+- **At most 16 requests of one agent are with extensions at once, and 64 of
+  the device.** Others wait their turn, up to their deadlines. One whose
+  workflow gave up counts until its responder is used or dropped, so bound how
+  long an extension takes.
+- **A chip asks only what it was granted.** `chip.grant` is for the person to
+  decide: the chip may tell the extension all it knows, and the extension may
+  reach the network. A request of a chip without it fails with
+  `Failure::Forbidden`, and of an extension the device was not opened with,
+  with `Failure::Unknown`. `chip.revoke` takes it back, and `chip.grants`
+  lists them.
+- **Grants stay on the device.** They outlive a closing and `chip.upgrade`,
+  whatever chip it puts in place, and go with the agent. An exported file holds
+  none: an imported agent's requests, one that was under way in the file among
+  them, fail until its chips are granted again.
+- What an extension answers is kept in the agent's state and log, never asked
+  again to rebuild them.
+
 ## An agent is a unit
 
 `agent.delete()` removes an agent for good, with its chips and their state.
@@ -250,6 +316,7 @@ fn hand_over(agent: Agent, to: &Device) -> Result<Agent, Box<dyn std::error::Err
 - A file for another agent kernel, or a damaged one, gives `Error::File`.
 - A closing waits for an export or import under way, so the file's `read` and
   `write` must not wait for it. The file may be dropped after the handle ended.
+- What its chips were [granted](#extensions) is not in the file.
 - Workflows that sleep are in the file. Their timers follow the importing
   device's clock: one past due runs right after the import.
 - The file is not encrypted. It holds the agent's whole state, and whoever
