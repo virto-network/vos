@@ -18,6 +18,8 @@ pub use alloc::vec::Vec;
 
 #[cfg(feature = "anchor")]
 mod anchor;
+#[doc(hidden)]
+pub mod describe;
 mod error;
 
 pub use error::DecodeError;

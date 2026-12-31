@@ -79,10 +79,13 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
+use vos_abi::describe::{self, DescribeError, Description};
+
 use crate::TranspileError;
 use crate::linker::{
     Link, LinkedElf, STT_FUNC, Z_Z, direct_targets, in_ranges, merge_ranges, name_at, name_is,
-    parse_linked_elf, range_at, spi_blob, transpile_with, without_temporary_names, zone_round,
+    parse_linked_elf, range_at, spi_blob, transpile_with, unlinked, without_temporary_names,
+    zone_round,
 };
 use crate::riscv::rv::{add, addi, auipc, b_type, jal, jalr, ld, lui, sub};
 use crate::riscv::{self, decode_b_imm, decode_j_imm, op};
@@ -238,6 +241,8 @@ pub enum DeriveError {
     KernelData(u64),
     #[error("the ELF has no `.vos_schema` section")]
     NoSchema,
+    #[error("the ELF's `.vos_describe` section: {0}")]
+    Description(#[from] DescribeError),
     #[error("the attestable methods' table: {0}")]
     Table(String),
     #[error(
@@ -295,6 +300,22 @@ pub fn schema(elf: &[u8]) -> Result<Vec<u8>, DeriveError> {
         return Err(DeriveError::TooLarge(elf.len()));
     }
     parse_linked_elf(elf)?.schema.ok_or(DeriveError::NoSchema)
+}
+
+/// What the methods of a chip's ELF take and answer, read with nothing
+/// derived: `None` for an ELF that does not say. It is in no program derived
+/// from the ELF, so nothing but the ELF's own hash holds it to them.
+pub fn description(elf: &[u8]) -> Result<Option<Description>, DeriveError> {
+    if elf.len() > MAX_ELF {
+        return Err(DeriveError::TooLarge(elf.len()));
+    }
+    let section = unlinked(elf, describe::SECTION, describe::MAX_LEN, || {
+        DeriveError::from(DescribeError::TooLong)
+    })?;
+    Ok(match section {
+        Some(section) => Description::read(&section)?,
+        None => None,
+    })
 }
 
 /// Derive a chip's program and its kernels from its ELF.

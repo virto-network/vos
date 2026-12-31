@@ -115,3 +115,10 @@ fn an_elf_hash_leaves_out_temporary_symbols_names() {
     assert!(names > 0, "the fixture names its functions");
     assert_ne!(derive(&renamed).expect("derives").elf, derived.elf);
 }
+
+/// The fixture's package holds no description of its methods.
+#[test]
+fn a_package_without_a_description_has_none() {
+    let package = include_bytes!("fixtures/roomy.elf");
+    assert_eq!(vos_pvm_compiler::description(package).unwrap(), None);
+}

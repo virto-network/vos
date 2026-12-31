@@ -404,6 +404,39 @@ pub(super) fn sections(data: &[u8]) -> Result<Sections, TranspileError> {
     })
 }
 
+/// The bytes of the sections named `name`, one after the other, which the
+/// linker need not load. `None` when no section is, or when they hold more
+/// than `most` bytes the error `past` gives.
+pub(crate) fn unlinked<E: From<TranspileError>>(
+    data: &[u8],
+    name: &str,
+    most: usize,
+    past: impl Fn() -> E,
+) -> Result<Option<Vec<u8>>, E> {
+    let parsed = sections(data)?;
+    let names = parsed
+        .headers
+        .get(parsed.section_names)
+        .and_then(|names| span(data, names.file_off, names.size))
+        .unwrap_or(&[]);
+    let mut found = None;
+    for section in &parsed.headers {
+        if matches!(section.sh_type, SHT_NULL | SHT_NOBITS)
+            || !name_is(names, section.name_off, name.as_bytes())
+        {
+            continue;
+        }
+        let bytes = span(data, section.file_off, section.size)
+            .ok_or_else(|| TranspileError::ElfParse(format!("{name} lies past the file's end")))?;
+        let found: &mut Vec<u8> = found.get_or_insert_default();
+        if found.len() + bytes.len() > most {
+            return Err(past());
+        }
+        found.extend_from_slice(bytes);
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
