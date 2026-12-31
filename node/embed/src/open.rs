@@ -24,12 +24,13 @@ use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
 use smol::channel::{Receiver, Sender};
-use vos_agent_abi::abi::{Failure, Kind, cap};
+use vos_agent_abi::abi::{Failure, Kind, Refusal, cap};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, WorkflowId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Schema;
-use vos_node::client::{Client, ClientError, Target};
+use vos_node::client::{Client, ClientError, Kept, Target};
 use vos_node::{CallError, Config, Node, Reply};
+use vos_wire::defaults::SESSION_SKEW_MS;
 use vos_wire::ingress::{Rejection, Response, WorkflowStatus};
 
 use crate::{Error, key};
@@ -57,7 +58,7 @@ pub(crate) enum Entry {
 pub(crate) struct Open {
     /// What this opening keeps of each agent. Before the node, whose store
     /// an install under way holds: dropped first, it lets the directory go.
-    agents: Mutex<HashMap<AgentId, Arc<Kept>>>,
+    agents: Mutex<HashMap<AgentId, Arc<Held>>>,
     node: Node,
     target: Target,
     key: SigningKey,
@@ -70,7 +71,7 @@ pub(crate) struct Open {
 
 /// What an opening keeps of an agent.
 #[derive(Default)]
-struct Kept {
+struct Held {
     /// Held by the call or the install under way.
     turn: smol::lock::Mutex<Turn>,
     schemas: Mutex<Schemas>,
@@ -208,7 +209,7 @@ impl Open {
     fn turn<'a>(
         &self,
         agent: AgentId,
-        kept: &'a Kept,
+        kept: &'a Held,
     ) -> Result<smol::lock::MutexGuard<'a, Turn>, Error> {
         let mut turn = self.wait(kept.turn.lock())?;
         if let Some(call) = turn.call.clone() {
@@ -228,7 +229,7 @@ impl Open {
         Ok(turn)
     }
 
-    fn kept(&self, agent: AgentId) -> Arc<Kept> {
+    fn kept(&self, agent: AgentId) -> Arc<Held> {
         Arc::clone(lock(&self.agents).entry(agent).or_default())
     }
 
@@ -358,7 +359,7 @@ impl Open {
     /// read once, and again after an install.
     fn method(
         &self,
-        (agent, kept): (AgentId, &Kept),
+        (agent, kept): (AgentId, &Held),
         instance: InstanceId,
         entry: Entry,
         name: &str,
@@ -476,18 +477,24 @@ impl Open {
                 Err(ClientError::Lost) | Ok(Response::Rejected(Rejection::TooOld)) => {
                     break Error::Stopped;
                 }
+                Ok(Response::Busy | Response::TimedOut) => {}
+                // Refused as begun at another time than the agent's: the
+                // client begins another.
+                Ok(
+                    Response::Refused(Refusal::Expired | Refusal::StaleSession)
+                    | Response::Rejected(Rejection::StaleSession { .. }),
+                ) => failures += 1,
                 // The client gives these only when no sending of it ran.
                 Ok(Response::NotConsumed | Response::Refused(_) | Response::Rejected(_)) => {
                     break Error::Node(format!("it did not run `{name}`: {answer:?}"));
                 }
-                Ok(Response::Busy | Response::TimedOut) => {}
                 _ => failures += 1,
             }
-            // Read once all that was sent is applied: the agent's session
-            // says whether the call ran, and so what a refusal of the next
-            // sending means.
+            // Read once what an earlier lead of this node proposed is
+            // applied: the agent's session says whether the call ran, and so
+            // what a refusal of the next sending means.
             let held = self.read(agent, || self.node.session(agent, self.app()))?;
-            let ran = held.is_none() || held.as_ref() != client.sessions().get(&agent);
+            let ran = may_have_run(held, client.sessions().get(&agent));
             if failures >= FAILURES {
                 break match ran {
                     true => Error::Stopped,
@@ -517,6 +524,21 @@ impl Open {
             HashMap::new(),
         ))
     }
+}
+
+/// Whether the call at the next sequence of the session `kept` may have run,
+/// the agent holding `held` once no copy of it is under way.
+fn may_have_run(held: Option<Kept>, kept: Option<&Kept>) -> bool {
+    let Some(kept) = kept else {
+        return true;
+    };
+    if held == Some(*kept) {
+        return false;
+    }
+    // A session the agent never answered in and does not hold was not made,
+    // unless there was time to collect it.
+    let held_it = held.is_some_and(|held| held.name == kept.name);
+    held_it || kept.next > 1 || vos_node::wall_clock().abs_diff(kept.t0) > SESSION_SKEW_MS
 }
 
 /// Why the node does not read `what`, unless it may when asked again.
@@ -673,6 +695,8 @@ mod tests {
     #[derive(Default)]
     struct Gate {
         commits: Mutex<bool>,
+        /// How many of them pass before the first is held.
+        passing: AtomicU64,
         thread: Mutex<bool>,
         moved: Condvar,
         /// Fails the next write to the disk, which stops the node's agents.
@@ -684,13 +708,13 @@ mod tests {
     impl Gate {
         /// The commits held until what this gives back is dropped, a failing
         /// test's included.
-        fn hold_commits(&self) -> Held<'_> {
-            Held::new(self, &self.commits)
+        fn hold_commits(&self) -> Holding<'_> {
+            Holding::new(self, &self.commits)
         }
 
         /// The node's thread held, once it next looks at its clock.
-        fn hold_thread(&self) -> Held<'_> {
-            Held::new(self, &self.thread)
+        fn hold_thread(&self) -> Holding<'_> {
+            Holding::new(self, &self.thread)
         }
 
         fn pass(&self, held: &Mutex<bool>) {
@@ -713,16 +737,16 @@ mod tests {
         }
     }
 
-    struct Held<'a>(&'a Gate, &'a Mutex<bool>);
+    struct Holding<'a>(&'a Gate, &'a Mutex<bool>);
 
-    impl<'a> Held<'a> {
+    impl<'a> Holding<'a> {
         fn new(gate: &'a Gate, held: &'a Mutex<bool>) -> Self {
             *lock(held) = true;
             Self(gate, held)
         }
     }
 
-    impl Drop for Held<'_> {
+    impl Drop for Holding<'_> {
         fn drop(&mut self) {
             *lock(self.1) = false;
             self.0.moved.notify_all();
@@ -731,7 +755,11 @@ mod tests {
 
     impl Hooks for Gate {
         fn before_commit(&self) {
-            self.pass(&self.commits);
+            let one_less = |passing: u64| passing.checked_sub(1);
+            let order = Ordering::SeqCst;
+            if self.passing.fetch_update(order, order, one_less).is_err() {
+                self.pass(&self.commits);
+            }
         }
 
         fn fail_sync(&self) -> bool {
@@ -775,7 +803,7 @@ mod tests {
             self.inside(|open| lock(&open.agents).clear());
         }
 
-        fn session(&self) -> Option<vos_node::client::Kept> {
+        fn session(&self) -> Option<Kept> {
             let session = |open: &Open| open.node.session(self.agent.id, open.app());
             smol::block_on(self.inside(session)).unwrap()
         }
@@ -804,9 +832,9 @@ mod tests {
         (device, agent, chips)
     }
 
-    /// What is asked of a node that is held waits as long as it takes, past
-    /// the node's own bounds, and gives what it came to, done once.
-    fn waits_for(world: &World, held: Held<'_>, long: Duration) {
+    /// What is asked of a node that is held waits as long as it takes, and
+    /// gives what it came to, done once.
+    fn waits_for(world: &World, held: Holding<'_>, long: Duration) {
         let (agent, chip) = (&world.agent, &world.chip);
         // With nothing kept, each reads the agent first.
         world.forget();
@@ -830,7 +858,27 @@ mod tests {
     fn a_call_waits_for_the_disk_and_runs_once() {
         let world = world("counter");
         assert_eq!(increment(&world.chip, 1), Ok(1));
-        waits_for(&world, world.gate.hold_commits(), Duration::from_secs(11));
+        waits_for(&world, world.gate.hold_commits(), Duration::from_secs(4));
+    }
+
+    /// A read waits for what was committed, however long it takes to apply.
+    #[test]
+    fn a_read_waits_for_what_is_being_applied() {
+        let world = world("counter");
+        let before = world.agent.version().unwrap();
+        world.gate.passing.store(1, Ordering::SeqCst);
+        let held = world.gate.hold_commits();
+        std::thread::scope(|scope| {
+            let called = scope.spawn(|| increment(&world.chip, 5));
+            std::thread::sleep(Duration::from_millis(300));
+            let read = scope.spawn(|| world.agent.version());
+            // Past how long the node itself waits for an apply.
+            std::thread::sleep(Duration::from_secs(11));
+            assert!(!called.is_finished() && !read.is_finished());
+            drop(held);
+            assert_eq!(called.join().unwrap(), Ok(5));
+            assert!(read.join().unwrap().unwrap() > before);
+        });
     }
 
     #[test]
@@ -1004,6 +1052,30 @@ mod tests {
         }
         assert_eq!(increment(&world.chip, 100), Ok(111));
         assert_eq!(increment(&world.chip, 1), Ok(112));
+    }
+
+    /// One the agent refuses for good, in a session it does not make, ends:
+    /// the next goes on in a session the agent holds.
+    #[test]
+    fn an_abandoned_call_the_agent_refuses_ends() {
+        let world = world("counter");
+        let call = world.inside(|open| incrementing(open, &world.chip, 1));
+        let calling = |open: &Open| Client::new(&open.target, open.key.clone());
+        let mut other = world.inside(calling);
+        let full = vos_wire::defaults::MAX_KEY_SESSIONS;
+        for _ in 0..full {
+            let ran = other.call(world.agent.id, call.instance, call.method, &call.arguments);
+            assert!(matches!(ran, Ok(Response::Ran { .. })), "{ran:?}");
+            other.renew(world.agent.id);
+        }
+        abandoned(&world, |open, turn| {
+            turn.client = Some(calling(open));
+            turn.call = Some(Arc::clone(&call));
+        });
+        let started = Instant::now();
+        assert_eq!(increment(&world.chip, 100), Ok(full + 100), "it never ran");
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(20), "{took:?}");
     }
 
     /// An install whose thread is gone is done before the next, which takes

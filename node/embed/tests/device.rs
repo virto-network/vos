@@ -156,6 +156,7 @@ fn a_wrong_request_is_an_error_that_says_what_was_wrong() {
     assert_eq!(reply, Error::Reply("value".into()));
     let reply = chip.call::<_, u8>("increment", &5u64).unwrap_err();
     assert_eq!(reply, Error::Reply("increment".into()));
+    says(reply, &["`increment` ran"]);
     let long = chip.call_bytes("increment", &vec![0; 1 << 20]).unwrap_err();
     assert_eq!(long, Error::TooLong(1 << 20));
     // The chip's own refusal carries its error.

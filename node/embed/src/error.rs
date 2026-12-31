@@ -153,7 +153,10 @@ impl fmt::Display for Error {
                 write!(f, "`{method}` failed, and nothing changed: {why:?}")
             }
             Error::Reply(method) => {
-                write!(f, "`{method}`'s reply is not of the type asked for")
+                write!(
+                    f,
+                    "`{method}` ran, if it was called, and its reply is not of the type asked for"
+                )
             }
             Error::Node(why) => write!(f, "the node failed: {why}"),
         }
