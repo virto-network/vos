@@ -5,7 +5,7 @@ use std::fmt;
 use vos_agent_abi::Decode;
 use vos_agent_abi::abi::Failure;
 use vos_agent_abi::abi::cap;
-use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::ids::{AgentId, InstanceId, WorkflowId};
 
 /// Why the device did not do what it was asked. Unless its sentence says
 /// otherwise, nothing changed.
@@ -39,9 +39,17 @@ pub enum Error {
         /// The names the chip has.
         known: Vec<String>,
     },
-    /// The method is a workflow, an attestable method or a merge handler,
-    /// which this library does not run.
+    /// The method is an attestable method or a merge handler, which an app
+    /// does not run.
     NotCallable(String),
+    /// The method is a workflow, which [`Chip::start`](crate::Chip::start)
+    /// starts.
+    AWorkflow(String),
+    /// The method is no workflow: it is called or queried, not started.
+    NotAWorkflow(String),
+    /// The agent holds no such workflow of the app's: none was started, or
+    /// it ended more than an hour ago.
+    NoWorkflow(WorkflowId),
     /// The method changes the state, so a query cannot run it.
     NotAQuery(String),
     /// The arguments are longer than a call holds.
@@ -108,8 +116,17 @@ impl fmt::Display for Error {
             ),
             Error::NotCallable(method) => write!(
                 f,
-                "`{method}` is a workflow, an attestable method or a merge handler, which an app \
-                 does not call"
+                "`{method}` is an attestable method or a merge handler, which an app does not call"
+            ),
+            Error::AWorkflow(method) => write!(f, "`{method}` is a workflow: start it"),
+            Error::NotAWorkflow(method) => {
+                write!(f, "`{method}` is no workflow: call it or query it")
+            }
+            Error::NoWorkflow(workflow) => write!(
+                f,
+                "the agent holds no workflow {} of the app's: none was started, or it ended more \
+                 than an hour ago",
+                workflow.0
             ),
             Error::NotAQuery(method) => {
                 write!(f, "`{method}` changes the state: call it, not query it")

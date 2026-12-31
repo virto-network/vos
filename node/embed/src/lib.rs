@@ -8,14 +8,23 @@ mod open;
 use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 pub use error::Error;
 pub use vos_agent_abi::abi::{Failure, Kind};
-pub use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
+pub use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
 pub use vos_agent_abi::scale::{self, Decode, Encode};
 pub use vos_agent_abi::schema::{Admission, CredentialGuard, MethodSchema, Schema};
 
-use open::{Entry, Open};
+use vos_agent_abi::result::Outcome;
+
+use open::{Entry, Open, ran, started};
+
+/// How long a wait for a workflow holds the device open before it looks
+/// whether the device is being dropped.
+const LOOK: Duration = Duration::from_secs(1);
+/// How often it looks at a workflow, at most.
+const PACE: Duration = Duration::from_millis(50);
 
 /// The person's node on this device: its directory, held open, and the
 /// agents in it.
@@ -137,6 +146,16 @@ impl Agent {
         self.handle.with(|open| open.version(self.id))
     }
 
+    /// The workflow `id` of a chip of this agent, which the app started, in
+    /// this opening or an earlier one.
+    pub fn workflow(&self, id: WorkflowId) -> Workflow {
+        Workflow {
+            handle: self.handle.clone(),
+            agent: self.id,
+            id,
+        }
+    }
+
     fn chip(&self, id: InstanceId) -> Chip {
         Chip {
             handle: self.handle.clone(),
@@ -199,21 +218,99 @@ impl Chip {
         R::decode_exact(&reply).ok_or_else(|| Error::QueriedReply(method.into()))
     }
 
+    /// Start the workflow `method`, which goes on after this returns, for
+    /// as long as it takes, timers and restarts included:
+    /// [`Workflow::result`] gives what it ends with. The arguments are as
+    /// [`Chip::call`]'s. [`Error::Unknown`] is as a call's too, and the
+    /// workflow's id is then lost: once settled, the chip's state alone
+    /// shows whether it started.
+    pub fn start<A: Encode>(&self, method: &str, arguments: &A) -> Result<Workflow, Error> {
+        self.start_bytes(method, &arguments.encode())
+    }
+
     /// [`Chip::call`] with the arguments and the reply in the bytes the
     /// chip takes and gives.
     pub fn call_bytes(&self, method: &str, arguments: &[u8]) -> Result<Vec<u8>, Error> {
-        self.run(Entry::Call, method, arguments)
+        ran(method, self.run(Entry::Call, method, arguments)?)
     }
 
     /// [`Chip::query`] with the arguments and the reply in the bytes the
     /// chip takes and gives.
     pub fn query_bytes(&self, method: &str, arguments: &[u8]) -> Result<Vec<u8>, Error> {
-        self.run(Entry::Query, method, arguments)
+        ran(method, self.run(Entry::Query, method, arguments)?)
     }
 
-    fn run(&self, entry: Entry, method: &str, arguments: &[u8]) -> Result<Vec<u8>, Error> {
+    /// [`Chip::start`] with the arguments in the bytes the chip takes.
+    pub fn start_bytes(&self, method: &str, arguments: &[u8]) -> Result<Workflow, Error> {
+        let id = started(method, self.run(Entry::Start, method, arguments)?)?;
+        Ok(Workflow {
+            handle: self.handle.clone(),
+            agent: self.agent,
+            id,
+        })
+    }
+
+    fn run(&self, entry: Entry, method: &str, arguments: &[u8]) -> Result<Outcome, Error> {
         self.handle
             .with(|open| open.run(entry, self.agent, self.id, method, arguments))
+    }
+}
+
+/// A workflow a [`Chip`] runs: a method that may sleep and wait, and goes
+/// on after a restart. A cheap handle; a clone is the same workflow.
+#[derive(Clone)]
+pub struct Workflow {
+    handle: Handle,
+    agent: AgentId,
+    id: WorkflowId,
+}
+
+impl Workflow {
+    /// Its id in its agent: [`Agent::workflow`] finds it again by it.
+    pub fn id(&self) -> WorkflowId {
+        self.id
+    }
+
+    /// What it ended with, waiting up to `wait` for its end: none if it
+    /// still runs. A workflow that failed gives the error a call would
+    /// have. An agent keeps the result for an hour, and then answers
+    /// [`Error::NoWorkflow`].
+    pub fn result<R: Decode>(&self, wait: Duration) -> Result<Option<R>, Error> {
+        let Some(reply) = self.result_bytes(wait)? else {
+            return Ok(None);
+        };
+        let reply = R::decode_exact(&reply);
+        reply.map(Some).ok_or(Error::QueriedReply(self.name()))
+    }
+
+    /// [`Workflow::result`] in the bytes the chip gives.
+    pub fn result_bytes(&self, wait: Duration) -> Result<Option<Vec<u8>>, Error> {
+        let started = Instant::now();
+        loop {
+            let look = wait.saturating_sub(started.elapsed()).min(LOOK);
+            let ended = self
+                .handle
+                .with(|open| open.workflow(self.agent, self.id, look))?;
+            if let Some(outcome) = ended {
+                return ran(&self.name(), outcome).map(Some);
+            }
+            let left = wait.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                return Ok(None);
+            }
+            // The node answers at once when many wait.
+            std::thread::sleep(PACE.min(left));
+        }
+    }
+
+    fn name(&self) -> String {
+        format!("workflow {}", self.id.0)
+    }
+}
+
+impl fmt::Debug for Workflow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Workflow({} of agent {})", self.id.0, self.agent.0)
     }
 }
 

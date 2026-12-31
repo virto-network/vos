@@ -4,10 +4,14 @@
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use counter::CounterError;
-use vos_embed::{Agent, AgentId, Chip, Device, Error, InstanceId};
+use vos_embed::{Agent, AgentId, Chip, Device, Error, InstanceId, WorkflowId};
 use vos_testkit::programs;
+
+/// Past what any workflow a test waits for takes.
+const LONG: Duration = Duration::from_secs(30);
 
 fn kernel() -> &'static [u8] {
     static KERNEL: OnceLock<Vec<u8>> = OnceLock::new();
@@ -158,7 +162,7 @@ fn a_wrong_request_is_an_error_that_says_what_was_wrong() {
 
     let ledger = agent.install(&programs::package("ledger")).unwrap();
     let workflow = ledger.call::<_, u64>("tally", &vec![1u64]).unwrap_err();
-    assert_eq!(workflow, Error::NotCallable("tally".into()));
+    assert_eq!(workflow, Error::AWorkflow("tally".into()));
     let package = agent.install(b"no ELF").unwrap_err();
     assert!(matches!(package, Error::Package(_)), "{package}");
     assert_eq!(agent.chips().unwrap().len(), 2);
@@ -257,6 +261,58 @@ fn a_lost_key_is_refused_and_not_replaced() {
     assert!(!key.exists());
     std::fs::write(&key, kept).unwrap();
     assert_eq!(open(dir.path()).agents().unwrap().len(), 1);
+}
+
+/// A workflow gives its result once it ends, and its failure as a call's.
+#[test]
+fn a_workflow_runs_to_its_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = open(dir.path());
+    let (agent, counter) = counting(&device);
+    let ledger = agent.install(&programs::package("ledger")).unwrap();
+    let tally = ledger.start("tally", &vec![1u64, 2, 3]).unwrap();
+    assert_eq!(tally.result::<u64>(LONG), Ok(Some(6)));
+    assert_eq!(tally.result::<u64>(Duration::ZERO), Ok(Some(6)), "kept");
+    let other = tally.result::<u8>(LONG).unwrap_err();
+    assert!(matches!(other, Error::QueriedReply(_)), "{other}");
+    let undecoded = ledger.start("tally", &7u8);
+    let failed = undecoded.and_then(|tally| tally.result::<u64>(LONG));
+    assert!(matches!(failed, Err(Error::Trapped(_))), "{failed:?}");
+
+    let called = counter.start("increment", &1u64).unwrap_err();
+    assert_eq!(called, Error::NotAWorkflow("increment".into()));
+    let none = agent.workflow(WorkflowId(99)).result::<u64>(LONG);
+    assert_eq!(none, Err(Error::NoWorkflow(WorkflowId(99))));
+}
+
+/// A workflow asleep is still running, wakes by its timer, and is found
+/// again by its id after a reopen.
+#[test]
+fn a_workflow_sleeps_through_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, nap, long) = {
+        let device = open(dir.path());
+        let agent = device.create().unwrap();
+        let shop = agent.install(&programs::package("shop")).unwrap();
+        let short = shop.start("nap", &200u64).unwrap();
+        assert_eq!(short.result::<u64>(Duration::ZERO), Ok(None));
+        assert!(short.result::<u64>(LONG).unwrap().is_some(), "it woke");
+        let nap = shop.start("nap", &2_000u64).unwrap();
+        let long = shop.start("nap", &3_600_000u64).unwrap();
+        (agent.id(), nap.id(), long.id())
+    };
+    let device = open(dir.path());
+    let agent = device.agent(agent).unwrap().unwrap();
+    assert!(agent.workflow(nap).result::<u64>(LONG).unwrap().is_some());
+    let long = agent.workflow(long);
+    let started = Instant::now();
+    assert_eq!(long.result::<u64>(Duration::from_millis(1_500)), Ok(None));
+    assert!(started.elapsed() >= Duration::from_millis(1_500));
+    // Who waits for it does not hold a drop back.
+    let waiting = std::thread::spawn(move || long.result::<u64>(LONG));
+    std::thread::sleep(Duration::from_millis(200));
+    drop(device);
+    assert_eq!(waiting.join().unwrap(), Err(Error::Closed));
 }
 
 /// Calls from several threads each get their own reply.

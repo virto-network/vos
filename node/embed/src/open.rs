@@ -17,12 +17,12 @@ use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use vos_agent_abi::abi::{Failure, Kind, Refusal, cap};
-use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
+use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, WorkflowId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Schema;
 use vos_node::client::{Client, ClientError, Target};
 use vos_node::{CallError, Config, Node, Reply};
-use vos_wire::ingress::{Rejection, Response};
+use vos_wire::ingress::{Rejection, Response, WorkflowStatus};
 
 use crate::{Error, key};
 
@@ -55,6 +55,7 @@ const WAITS: Waits = Waits {
 pub(crate) enum Entry {
     Call,
     Query,
+    Start,
 }
 
 pub(crate) struct Open {
@@ -309,6 +310,7 @@ impl Open {
             .ok_or(Error::NoChip(instance))
     }
 
+    /// Run method `name` as `entry` does: what it came to.
     pub(crate) fn run(
         &self,
         entry: Entry,
@@ -316,13 +318,13 @@ impl Open {
         instance: InstanceId,
         name: &str,
         arguments: &[u8],
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<Outcome, Error> {
         let method = method(&self.schema(agent, instance)?, entry, name)?;
         if arguments.len() > cap::REQUEST {
             return Err(Error::TooLong(arguments.len()));
         }
         match entry {
-            Entry::Call => self.call(agent, instance, (method, name), arguments),
+            Entry::Call | Entry::Start => self.call(agent, instance, (method, name), arguments),
             Entry::Query => {
                 let good_until = vos_node::wall_clock() + QUERY_MS;
                 let answer = self
@@ -333,13 +335,34 @@ impl Open {
         }
     }
 
+    /// What `workflow` of `agent` ended with, once it does, `within` that
+    /// long: none while it runs.
+    pub(crate) fn workflow(
+        &self,
+        agent: AgentId,
+        workflow: WorkflowId,
+        within: Duration,
+    ) -> Result<Option<Outcome>, Error> {
+        self.version(agent)?;
+        let status = match self.queries.workflow(agent, workflow, within) {
+            Ok(Response::Workflow { status, .. }) => status,
+            Ok(Response::Stopped) => return Err(Error::Stopped),
+            _ => return Err(Error::Busy),
+        };
+        match status {
+            WorkflowStatus::Ended(outcome) => Ok(Some(outcome)),
+            WorkflowStatus::Unknown => Err(Error::NoWorkflow(workflow)),
+            _ => Ok(None),
+        }
+    }
+
     fn call(
         &self,
         agent: AgentId,
         instance: InstanceId,
         (method, name): (MethodId, &str),
         arguments: &[u8],
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<Outcome, Error> {
         let kept = self.kept(agent);
         let mut calls = self.turn(&kept.calls)?;
         self.settle_calls(agent, &mut calls)?;
@@ -437,8 +460,12 @@ fn method(schema: &Schema, entry: Entry, name: &str) -> Result<MethodId, Error> 
         });
     };
     match (method.kind, entry) {
-        (Kind::Query, _) | (Kind::Command, Entry::Call) => Ok(method.id),
+        (Kind::Query, Entry::Call | Entry::Query)
+        | (Kind::Command, Entry::Call)
+        | (Kind::Workflow, Entry::Start) => Ok(method.id),
         (Kind::Command, Entry::Query) => Err(Error::NotAQuery(name.into())),
+        (Kind::Workflow, _) => Err(Error::AWorkflow(name.into())),
+        (Kind::Command | Kind::Query, Entry::Start) => Err(Error::NotAWorkflow(name.into())),
         _ => Err(Error::NotCallable(name.into())),
     }
 }
@@ -446,9 +473,9 @@ fn method(schema: &Schema, entry: Entry, name: &str) -> Result<MethodId, Error> 
 /// What a call of `name` came to: every answer that does not say it did not
 /// run is [`Error::Unknown`]. The client gives those that say so only when
 /// no attempt of the call may have run.
-fn called(name: &str, answer: Result<Response, ClientError>) -> Result<Vec<u8>, Error> {
+fn called(name: &str, answer: Result<Response, ClientError>) -> Result<Outcome, Error> {
     match answer {
-        Ok(Response::Ran { outcome, .. }) => ran(name, outcome),
+        Ok(Response::Ran { outcome, .. }) => Ok(outcome),
         Ok(Response::Busy) => Err(Error::Busy),
         Ok(Response::NotConsumed) => Err(Error::Node(format!(
             "the agent kernel failed on `{name}`, which did not run"
@@ -464,9 +491,9 @@ fn called(name: &str, answer: Result<Response, ClientError>) -> Result<Vec<u8>, 
 }
 
 /// What a query of `name` came to: one not answered changed nothing.
-fn queried(name: &str, answer: Result<Response, ClientError>) -> Result<Vec<u8>, Error> {
+fn queried(name: &str, answer: Result<Response, ClientError>) -> Result<Outcome, Error> {
     match answer {
-        Ok(Response::Ran { outcome, .. }) => ran(name, outcome),
+        Ok(Response::Ran { outcome, .. }) => Ok(outcome),
         Ok(Response::Rejected(why)) if why != Rejection::Behind => {
             Err(Error::Node(format!("it refused `{name}`: {why:?}")))
         }
@@ -474,12 +501,20 @@ fn queried(name: &str, answer: Result<Response, ClientError>) -> Result<Vec<u8>,
     }
 }
 
+/// The workflow a method that ran started, or why it failed.
+pub(crate) fn started(name: &str, outcome: Outcome) -> Result<WorkflowId, Error> {
+    match outcome {
+        Outcome::Started(workflow) => Ok(workflow),
+        // An upgrade just made another method of the workflow: it ran.
+        outcome => ran(name, outcome).and(Err(Error::Unknown)),
+    }
+}
+
 /// The reply of a method that ran, or why it failed.
-fn ran(name: &str, outcome: Outcome) -> Result<Vec<u8>, Error> {
+pub(crate) fn ran(name: &str, outcome: Outcome) -> Result<Vec<u8>, Error> {
     match outcome {
         Outcome::Done(reply) => Ok(reply),
-        // `method` lets no workflow through but one an upgrade just made of
-        // the method.
+        // An upgrade just made a workflow of the method.
         Outcome::Started(_) => Err(Error::Unknown),
         Outcome::Failed { code, detail } => Err(match code {
             Failure::Handler => Error::Refused(detail),
@@ -494,7 +529,6 @@ fn ran(name: &str, outcome: Outcome) -> Result<Vec<u8>, Error> {
 mod tests {
     use std::sync::Condvar;
     use std::time::Instant;
-
     use vos_agent_abi::{Decode, Encode};
     use vos_node::Hooks;
     use vos_testkit::programs;
@@ -554,12 +588,15 @@ mod tests {
 
     fn increment(open: &Open, (agent, chip): (AgentId, InstanceId), by: u64) -> Result<u64, Error> {
         open.run(Entry::Call, agent, chip, "increment", &by.encode())
-            .map(|reply| u64::decode_exact(&reply).unwrap())
+            .map(reply)
+    }
+
+    fn reply(outcome: Outcome) -> u64 {
+        u64::decode_exact(&ran("a method", outcome).unwrap()).unwrap()
     }
 
     fn value(open: &Open, (agent, chip): (AgentId, InstanceId)) -> Result<u64, Error> {
-        open.run(Entry::Query, agent, chip, "value", &[])
-            .map(|reply| u64::decode_exact(&reply).unwrap())
+        open.run(Entry::Query, agent, chip, "value", &[]).map(reply)
     }
 
     /// A call never answered is said to be unknown, runs once at most, and

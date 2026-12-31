@@ -105,11 +105,31 @@ that others call.
   `Error::TooLong`.
 - `call_bytes` and `query_bytes` take and give the encoded bytes, for an
   app that does not know the types.
-- A workflow, an attestable method and a merge handler cannot be called
+- An attestable method and a merge handler cannot be called
   (`Error::NotCallable`). A method that asks for a credential gives
   `Error::Forbidden`.
 - The app alone holds the roles. A chip that calls a method of another chip
   that asks for a role is refused.
+
+## Workflows
+
+A chip may have methods that sleep and wait, its workflows. `chip.start`
+starts one and returns at once; the workflow goes on, after a restart too:
+
+```rust
+use std::time::Duration;
+use vos_embed::{Chip, Error};
+
+fn nap(shop: &Chip) -> Result<Option<u64>, Error> {
+    let nap = shop.start("nap", &200u64)?;
+    nap.result(Duration::from_secs(5))
+}
+```
+
+`result` waits as long as it is told, and gives `None` if the workflow still
+runs. A failure arrives as a call's does. Keep `workflow.id()` to find the
+workflow again with `agent.workflow(id)`. The agent keeps a result for an
+hour; after that, `result` gives `Error::NoWorkflow`.
 
 ## What the directory holds
 
