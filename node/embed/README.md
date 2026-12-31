@@ -232,7 +232,9 @@ fn add(agent: &Agent, counter: &Chip) -> Result<u64, Error> {
   | `open`, `create` | the disk, as long as it takes |
   | `replace_lost_key` | the disk, then 10 seconds for each role it gives or takes and each agent it reads |
 
-- **`Error::Busy` did not do it.** Try again.
+- **`Error::Busy` changed nothing.** Try again. Only roles may have moved: an
+  install may have given the app its own, and `replace_lost_key` some of them.
+  Done again, each goes on from there.
 - **One device a directory.** A second open, from this process or another,
   gives `Error::InUse`.
 - **Keep the device open** while the app runs: timers run only then. Dropping

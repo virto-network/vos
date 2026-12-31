@@ -72,7 +72,10 @@ pub enum Error {
     CalledReply(String),
     /// A query's reply is not of the type asked for.
     QueriedReply(String),
-    /// The device cannot take it at the moment: try again.
+    /// The device cannot take it at the moment, and nothing changed: try
+    /// again. An install may have given the app its role already, and
+    /// [`Device::replace_lost_key`](crate::Device::replace_lost_key) moved
+    /// some: each goes on from there.
     Busy,
     /// The agent holds as many sessions as it may. Each ends an hour after
     /// its last call.
@@ -179,7 +182,7 @@ impl fmt::Display for Error {
             }
             Error::Busy => write!(
                 f,
-                "the device cannot take it at the moment, and did not do it: try again"
+                "the device cannot take it at the moment, and nothing changed: try again"
             ),
             Error::TooManySessions => write!(
                 f,

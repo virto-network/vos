@@ -392,6 +392,8 @@ impl Open {
                 }
                 _ => {}
             }
+            // Asked of the agent: a call answered so may only have lost its
+            // answer, which the next attempt gives.
             if self.version_by(agent.id, until) == Err(Error::Stopped) {
                 return Err(Error::Stopped);
             }
@@ -1408,7 +1410,8 @@ mod tests {
     }
 
     /// The new key alone holds the app's role once a lost one is replaced:
-    /// not the lost one, nor that of a replacement that failed.
+    /// not the lost one, nor those of replacements that failed, before they
+    /// took the lost one's role or after.
     #[test]
     fn a_replaced_key_holds_no_role() {
         let dir = tempfile::tempdir().unwrap();
@@ -1438,7 +1441,12 @@ mod tests {
         let failed = {
             let node = node(dir.path(), config()).unwrap();
             let first = node.agents()[0];
-            smol::block_on(node.members(first)).unwrap()
+            let failed = smol::block_on(node.members(first)).unwrap();
+            let stray = Principal::Client([7; 32]);
+            let granted = smol::block_on(node.set_role(first, stray, Some(APP)));
+            assert!(matches!(granted, Ok(Reply::Ran(Outcome::Done(_)))));
+            assert_eq!(smol::block_on(node.members(first)).unwrap().len(), 2);
+            failed
         };
         assert!(failed.len() == 1 && failed[0] != lost, "{failed:?}");
         std::fs::remove_dir(&blocking).unwrap();
