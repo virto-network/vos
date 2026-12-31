@@ -407,7 +407,8 @@ impl Node {
     }
 
     /// Let the chip at `instance` of `agent` ask the extension called `name`,
-    /// or, not `granted`, no more: from its next request on. It is of this
+    /// or, not `granted`, no more: from its next request on. Refused where this
+    /// node has applied no chip's install. It is of this
     /// node alone, whatever chip is installed there, and goes with the agent's
     /// replica; no file of the agent has it. Answered once it is on the disk,
     /// written though this is dropped.

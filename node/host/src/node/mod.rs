@@ -857,6 +857,25 @@ mod tests {
         assert!(node.deliver(agent, message).is_err());
     }
 
+    /// Nothing is granted where no chip is, so none waits there for a chip
+    /// installed later.
+    #[test]
+    fn a_grant_is_a_chips() {
+        use vos_agent_abi::ids::InstanceId;
+        let dir = tempfile::tempdir().unwrap();
+        let node = Node::open(dir.path(), Config::new(agent_program())).unwrap();
+        let agent = node.create_agent().unwrap();
+        let nobody = InstanceId(4);
+        let granted = smol::block_on(node.grant(agent, nobody, "oracle", true));
+        assert!(
+            matches!(granted, Err(super::CallError::Failed(_))),
+            "{granted:?}"
+        );
+        assert_eq!(node.grants(agent, nobody), Ok(vec![]));
+        let revoked = smol::block_on(node.grant(agent, nobody, "oracle", false));
+        assert_eq!(revoked, Ok(()));
+    }
+
     /// An agent with a record is kept, whatever row says it is gone: a build
     /// that does not know the row gave its number again.
     #[test]

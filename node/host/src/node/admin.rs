@@ -470,8 +470,9 @@ impl Inner {
         }
     }
 
-    /// Let `instance` ask the extension called `name`, on this node alone, or,
-    /// not `granted`, no more: answered once it is on the disk.
+    /// Let the chip at `instance` ask the extension called `name`, on this node
+    /// alone, or, not `granted`, no more: answered once it is on the disk.
+    /// Where no chip is, nothing is granted.
     pub(crate) async fn grant(
         &self,
         agent: AgentId,
@@ -482,9 +483,14 @@ impl Inner {
         if !crate::Extensions::is_name(&name) {
             return Err(CallError::Failed("not an extension's name".into()));
         }
-        // Held, so none is written of an agent deleted meanwhile.
+        // Held, so none is written of an agent deleted, or retired from
+        // here, meanwhile.
         let _placing = self.placing.lock().await;
         self.present(agent)?;
+        if granted && self.installed(agent, instance).is_none() {
+            let nothing = format!("agent {} has no chip {}", agent.0, instance.0);
+            return Err(CallError::Failed(nothing));
+        }
         let grant = Change::Grant {
             agent,
             instance,

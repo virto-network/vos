@@ -482,6 +482,10 @@ impl Open {
         if self.grants(agent, instance).await?.contains(&name) == granted {
             return Ok(());
         }
+        if granted {
+            // One of no chip is refused.
+            self.schema(agent, instance).await?;
+        }
         let set = self.node.grant(agent, instance, &name, granted).await;
         // A write that failed may be on disk all the same.
         set.map_err(|_| Error::Stopped)
