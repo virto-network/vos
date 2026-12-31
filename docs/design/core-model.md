@@ -597,8 +597,10 @@ the space's representative are refused.
   node's. Its state's rows, which nothing reads from then on, go after it,
   4,096 a write, and a start finishes what a crash cut short. A program goes
   with the last agent that pins it.
-  - A proof under way then still ends, and its job, never submitted, goes
-    once its anchor ages. A proof made is held until the next start.
+  - A proof under way then still ends and writes its job back. The job waits,
+    as only a led agent's is submitted, and goes once its anchor ages; if the
+    agent is imported again before that, its proof is recorded there and
+    submitted. A proof made before stays stored until the next start.
   - Other nodes are not told: they keep its record and its placement here,
     and the clients they send get `NoAgent`.
 - **A number names one agent, for good.** Creation gives the lowest number
@@ -637,9 +639,11 @@ the space's representative are refused.
   - the version (the applied index) and the batch time, which go on from
     there;
   - roles: as they are, or, imported by an app through `vos-embed`, its key
-    in place of every client's. Those of agents and instances stay, and so
-    does the admission a chip declares. `vos-embed` writes neither: it gives
-    roles to its app alone and installs no chip that declares admission.
+    in place of every client's. Those of every other principal stay
+    (agents, instances, and a proof's: anonymous, owner, kernel), and so does
+    the admission a chip declares, which may refuse the app. `vos-embed`
+    writes neither: it gives roles to its app alone and installs no chip that
+    declares admission.
 
 **The file, format 1** (`node/host/src/file.rs`), integers little-endian:
 

@@ -104,7 +104,8 @@ impl Device {
             .with(|open| open.create().map(|id| self.0.agent(open, id)))
     }
 
-    /// Every agent of the directory, in the order they were made.
+    /// Every agent of the directory, in the order of their ids: the order they
+    /// were made in, but for one imported.
     pub fn agents(&self) -> Result<Vec<Agent>, Error> {
         self.0.with(|open| {
             let ids = open.agents().into_iter();

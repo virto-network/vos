@@ -280,19 +280,28 @@ impl Inner {
         if record.program != self.program_hash {
             return Err(Unmoved::Program(record.program).into());
         }
-        let state = self.confirmed(agent).await?;
-        if exchanged(&state, agent)? {
-            return Err(Unmoved::Messaged.into());
+        // One it stopped pinning may be collected before it is held: the
+        // state is then read again, without it.
+        for _ in 0..2 {
+            let state = self.confirmed(agent).await?;
+            if exchanged(&state, agent)? {
+                return Err(Unmoved::Messaged.into());
+            }
+            let pinned = crate::group::pinned(&state, agent)?;
+            let held = pinned.iter().map(|hash| self.blobs.hold(*hash)).collect();
+            let stored = pinned.iter().map(|hash| self.blobs.contains(hash));
+            if stored.collect::<Result<Vec<_>, _>>()?.contains(&false) {
+                continue;
+            }
+            return Ok(Exported {
+                agent,
+                record,
+                _held: held,
+                state,
+                blobs: self.blobs.clone(),
+            });
         }
-        let pinned = crate::group::pinned(&state, agent)?;
-        let held = pinned.into_iter().map(|hash| self.blobs.hold(hash));
-        Ok(Exported {
-            agent,
-            record,
-            _held: held.collect(),
-            state,
-            blobs: self.blobs.clone(),
-        })
+        Err(io::Error::other("a program the agent runs is not stored").into())
     }
 
     /// Import the agent of `file`, a file of the node's own. `client`, a
