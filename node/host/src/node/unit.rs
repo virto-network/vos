@@ -593,12 +593,20 @@ impl Node {
     /// program it runs. Blocks until nothing of it is stored but its number,
     /// which names no other agent again.
     pub fn delete_agent(&self, agent: AgentId) -> Result<(), UnitError> {
+        smol::block_on(self.delete_agent_async(agent))
+    }
+
+    /// [`Node::delete_agent`], awaited. Await it to its end: a crash cuts a
+    /// deletion short safely, and so does the node's stop, but not a drop of
+    /// this alone.
+    pub fn delete_agent_async(
+        &self,
+        agent: AgentId,
+    ) -> impl Future<Output = Result<(), UnitError>> + use<> {
         let inner = Arc::clone(&self.inner);
-        smol::block_on(
-            self.inner
-                .runtime
-                .spawn(async move { inner.delete_agent(agent).await }),
-        )
+        self.inner
+            .runtime
+            .spawn(async move { inner.delete_agent(agent).await })
     }
 
     /// `agent` as it is, every call answered before in it, to write to a
