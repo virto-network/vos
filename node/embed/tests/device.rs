@@ -443,7 +443,7 @@ fn a_chip_with_a_device_kernel_needs_a_node_that_checks_proofs() {
         let refused = installed.unwrap_err();
         assert!(matches!(refused, Error::Package(_)), "{refused}");
         assert!(
-            refused.to_string().contains("checks no device proofs"),
+            refused.to_string().contains("`device-kernels`"),
             "{refused}"
         );
         assert!(agent.chips().unwrap().is_empty());
@@ -465,11 +465,28 @@ fn the_guide_shows_the_example() {
     assert!(include_str!("../README.md").contains(code));
 }
 
-/// The patch the guide tells an app to repeat is the workspace's.
+/// What `manifest` holds under the table `header`, its comments apart.
+fn table<'a>(manifest: &'a str, header: &str) -> Vec<&'a str> {
+    let mut lines = manifest.lines().skip_while(|line| *line != header);
+    assert_eq!(lines.next(), Some(header));
+    lines
+        .take_while(|line| !line.starts_with(['[', '`']))
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+}
+
+/// What the guide tells an app to repeat in its root manifest is the
+/// workspace's own.
 #[test]
-fn the_guide_gives_the_workspaces_patch() {
-    let workspace = include_str!("../../../Cargo.toml");
-    let patches = workspace.split("[patch.crates-io]\n").nth(1).unwrap();
-    let patches = patches.split("\n\n").next().unwrap();
-    assert!(include_str!("../README.md").contains(&format!("[patch.crates-io]\n{patches}\n```")));
+fn the_guide_gives_the_workspaces_patch_and_profiles() {
+    for header in [
+        "[patch.crates-io]",
+        "[profile.dev.package.fjall]",
+        "[profile.dev.package.vos-pvm]",
+        "[profile.dev.package.vos-pvm-compiler]",
+    ] {
+        let workspace = table(include_str!("../../../Cargo.toml"), header);
+        assert!(!workspace.is_empty(), "{header}");
+        assert_eq!(table(include_str!("../README.md"), header), workspace);
+    }
 }

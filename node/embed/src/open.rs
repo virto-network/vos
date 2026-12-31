@@ -27,7 +27,7 @@ use smol::channel::{Receiver, Sender};
 use vos_agent_abi::abi::{Failure, Kind, Refusal, cap};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, WorkflowId};
 use vos_agent_abi::result::Outcome;
-use vos_agent_abi::schema::Schema;
+use vos_agent_abi::schema::{MethodSchema, Schema};
 use vos_node::client::{Client, ClientError, Kept, Target};
 use vos_node::{CallError, Config, Node, Reply};
 use vos_wire::defaults::{SESSION_EXPIRY_MS, SESSION_SKEW_MS};
@@ -641,6 +641,13 @@ fn roles(package: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, Error> {
     if schema.admission.asks() {
         return Err(Error::Package(
             "it admits only callers it lists, or that come over Tor, for its whole agent".into(),
+        ));
+    }
+    let device_kernel = |method: &MethodSchema| method.kind == Kind::Device;
+    if vos_node::DEVICE_FORMATS.is_empty() && schema.methods.iter().any(device_kernel) {
+        return Err(Error::Package(
+            "it has a device kernel, which takes `vos-embed` with its feature `device-kernels`"
+                .into(),
         ));
     }
     let mut names: Vec<Vec<u8>> = schema

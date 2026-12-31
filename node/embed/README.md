@@ -87,18 +87,39 @@ that others call.
 
 ## In an app's build
 
-The default build compiles on stable Rust. It leaves out what checks device
-proofs, which needs a nightly compiler and doubles the size: installing a
-chip with a device kernel (`#[attestable(device)]`) gives `Error::Package`.
-The feature `device-kernels` puts it in.
+```toml
+[dependencies]
+vos-embed = { git = "https://github.com/virto-network/vos", rev = "<commit>" }
+```
 
-The store's `lsm-tree` is a fork, which Cargo takes only from the app's own
-workspace. Without these lines in its root `Cargo.toml` the app builds on
-the crates.io release, where a read beside a write may see part of it:
+The default build compiles on stable Rust, 1.90 or later. It leaves out what
+checks device proofs, which needs a nightly compiler: installing a chip with
+a device kernel (`#[attestable(device)]`) gives `Error::Package`. The feature
+`device-kernels` puts it in. The example, stripped, is 7.5 MB without it and
+15.4 MB with it (x86-64 Linux, release profile with fat LTO).
+
+A directory that already holds such a chip opens in the default build too:
+the chip runs, its upgrades are refused, and so are its calls by proof.
+
+Cargo reads patches and profiles from the app's own workspace alone, so its
+root `Cargo.toml` repeats these:
 
 ```toml
+# The store's fork: on the crates.io release, a read beside a write may see
+# part of it.
 [patch.crates-io]
 lsm-tree = { git = "https://github.com/olanod/lsm-tree", rev = "1142a26046cc8d60a9bc228e9098ae47bd95aa8d" }
+
+# In a debug build, a directory whose app was killed as it wrote may panic
+# when opened, where a release build recovers it.
+[profile.dev.package.fjall]
+debug-assertions = false
+
+# For the speed of a debug build alone.
+[profile.dev.package.vos-pvm]
+opt-level = 3
+[profile.dev.package.vos-pvm-compiler]
+opt-level = 3
 ```
 
 ## Arguments and replies
