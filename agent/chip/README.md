@@ -265,13 +265,14 @@ pub async fn draft(ctx: &mut Workflow<Self>, prompt: String) -> Result<String, D
   extension decodes `model::Complete` and encodes the reply with it, by the id
   `model::Complete::ID`.
 - **The person grants a chip each extension it asks.** Without it the request
-  is `RequestError::Refused(Failure::Forbidden)`; where there is no such
-  extension, `Failure::Unknown`. So a chip handles both.
+  is `RequestError::Refused(Failure::Forbidden)` (`vos_chip::Failure`); where
+  there is no such extension, `Failure::Unknown`. So a chip handles both.
 - **Set a deadline that fits:** `within`, or the agent's default passes first.
 - **It may be asked twice** for one request, after a restart. The workflow gets
   one answer.
-- **Only `request` reaches an extension.** `send` is dropped, `result` fails
-  with `Failure::Unknown`, and `start` starts nothing.
+- **Use `request` alone.** An extension runs no workflow: a `start` reaches it
+  as a request for a method it does not have, and no answer it gives starts
+  one. `result` fails with `Failure::Unknown`, and `send` is dropped.
 
 ## Its tests
 
