@@ -50,11 +50,7 @@ fn asking(device: &Device, granted: bool) -> (Agent, Chip) {
 }
 
 fn consult(chip: &Chip, question: &str) -> Workflow {
-    consult_within(chip, question, NEVER)
-}
-
-fn consult_within(chip: &Chip, question: &str, within: u64) -> Workflow {
-    let arguments = (question.to_string(), within);
+    let arguments = (question.to_string(), NEVER);
     chip.start("consult", &arguments).wait().unwrap()
 }
 
@@ -277,23 +273,6 @@ fn a_request_under_way_goes_again_after_a_reopen() {
     let agent = device.agent(id).wait().unwrap().unwrap();
     let unknown = Err(refused(Failure::Unknown));
     assert_eq!(ended::<String>(&agent.workflow(workflow)), unknown);
-}
-
-#[test]
-fn an_answer_past_the_deadline_is_dropped() {
-    let dir = tempfile::tempdir().unwrap();
-    let (device, asked) = open(dir.path());
-    let (_, chip) = asking(&device, true);
-    let workflow = consult_within(&chip, "why", 500);
-    let (_, late) = next(&asked);
-    assert_eq!(ended::<String>(&workflow), Err(Unanswered::TimedOut));
-    says(late, "because");
-    // The next is not given its answer.
-    let workflow = consult(&chip, "when");
-    says(next(&asked).1, "then");
-    assert_eq!(ended(&workflow), Ok("then".to_string()));
-    let kept = ("when".to_string(), "then".to_string());
-    assert_eq!(answers(&chip), [kept]);
 }
 
 /// The longest reply arrives whole, and one a byte longer fails its

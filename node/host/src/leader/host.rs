@@ -276,9 +276,8 @@ impl Leader {
         let Body::Reply { awaiting, .. } = &message.body else {
             return;
         };
-        let named = (AgentId::HOST, message.sequence);
-        let again = self.failing != Some(named);
-        self.failing = again.then_some(named);
+        let again = self.spoiled != Some(*awaiting);
+        self.spoiled = again.then_some(*awaiting);
         let mut requests = lock(&self.agent.requests);
         match again {
             true => requests.spoil(*awaiting),

@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 use smol::future::FutureExt;
 use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::keys;
+use vos_agent_abi::message::Await;
 use vos_agent_abi::result::{InputRef, Run, Step, WorkResult};
 use vos_wire::defaults;
 use vraft::Role;
@@ -146,6 +147,9 @@ struct Leader {
     /// The message that last failed alone, by its sender and sequence:
     /// failing alone again, it is asserted failed.
     failing: Option<(AgentId, u64)>,
+    /// The await of the host's reply that last failed alone, its request
+    /// failed instead: failing alone again, the reply is given up.
+    spoiled: Option<Await>,
     max_inputs: usize,
     backoff: Backoff,
     /// The inputs the last batch requeued because its result applied as no
@@ -231,6 +235,7 @@ impl Leader {
             attended: 0,
             unattended: false,
             failing: None,
+            spoiled: None,
             max_inputs: inner.settings.max_inputs,
             backoff: Backoff::default(),
             skipped: false,

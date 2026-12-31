@@ -994,6 +994,8 @@ mod tests {
         /// those alone with one that is no failure.
         no_replies: AtomicBool,
         no_answers: AtomicBool,
+        /// The batches so failed.
+        failed: AtomicU64,
         /// Applies the next work result as no writes.
         skipping: AtomicBool,
         /// How far the node's clock is ahead, in milliseconds.
@@ -1076,8 +1078,9 @@ mod tests {
                 self.no_replies.load(Ordering::SeqCst)
                     || (self.no_answers.load(Ordering::SeqCst) && matches!(answer, Answer::Done(_)))
             };
-            batch.inputs.iter().any(replied)
-                || (!batch.inputs.is_empty() && self.refusing.swap(false, Ordering::SeqCst))
+            let failed = batch.inputs.iter().any(replied);
+            self.failed.fetch_add(u64::from(failed), Ordering::SeqCst);
+            failed || (!batch.inputs.is_empty() && self.refusing.swap(false, Ordering::SeqCst))
         }
 
         fn fail_apply(&self, _: AgentId, _: u64, _: &[u8]) -> bool {
@@ -1287,6 +1290,33 @@ mod tests {
         ended.map_err(|error| error.refusal().expect("the chip's own"))
     }
 
+    /// `workflow`'s end once its hour passed on the node's clock.
+    fn overdue(world: &World, workflow: &crate::Workflow) -> Result<String, asker::Unanswered> {
+        world.gate.advance(HOUR);
+        let mut ended = workflow.result::<String>();
+        loop {
+            world.step();
+            if let Some(ended) = ended.wait_for(PACE).transpose() {
+                return ended.map_err(|error| error.refusal().expect("the chip's own"));
+            }
+        }
+    }
+
+    /// An answer past its workflow's deadline is dropped, and the next
+    /// request is not given it.
+    #[test]
+    fn an_answer_past_the_deadline_is_dropped() {
+        let (world, asked) = asking();
+        let (workflow, late) = consult(&world, &asked, HOUR);
+        assert_eq!(overdue(&world, &workflow), Err(asker::Unanswered::TimedOut));
+        late.reply(&"because".to_string());
+        let (workflow, responder) = consult(&world, &asked, HOUR);
+        responder.reply(&"then".to_string());
+        assert_eq!(consulted(&workflow), Ok("then".into()));
+        let answers: Vec<(String, String)> = world.chip.query("answers", &()).wait().unwrap();
+        assert_eq!(answers, [("why".to_string(), "then".to_string())]);
+    }
+
     /// A reply whose batch applied as no writes goes again, the request asked
     /// once.
     #[test]
@@ -1312,9 +1342,17 @@ mod tests {
         let trapped = asker::Unanswered::Refused(Failure::Trapped as u8);
         assert_eq!(consulted(&workflow), Err(trapped));
         world.gate.no_replies.store(true, Ordering::SeqCst);
-        let (workflow, responder) = consult(&world, &asked, 1_000);
+        let (workflow, responder) = consult(&world, &asked, HOUR);
+        world.gate.failed.store(0, Ordering::SeqCst);
         responder.reply(&"because".to_string());
-        assert_eq!(consulted(&workflow), Err(asker::Unanswered::TimedOut));
+        // Its answer, then the failure in its place.
+        while world.gate.failed.load(Ordering::SeqCst) < 2 {
+            std::thread::yield_now();
+        }
+        // Given up: calls go on meanwhile.
+        assert_eq!(world.chip.call::<_, u64>("note", &()).wait(), Ok(1));
+        assert_eq!(overdue(&world, &workflow), Err(asker::Unanswered::TimedOut));
+        assert_eq!(world.gate.failed.load(Ordering::SeqCst), 2);
         world.gate.no_answers.store(false, Ordering::SeqCst);
         world.gate.no_replies.store(false, Ordering::SeqCst);
         let (workflow, responder) = consult(&world, &asked, HOUR);
