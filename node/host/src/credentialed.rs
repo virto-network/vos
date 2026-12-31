@@ -668,6 +668,7 @@ mod tests {
 
     /// The device formats a node admits are one or two, distinct, each one
     /// this binary verifies; the release's are.
+    #[cfg(feature = "proofs")]
     #[test]
     fn the_admitted_formats_are_checked() {
         assert!(DevicePrograms::admitting(DEVICE_FORMATS).is_some());
