@@ -8,7 +8,9 @@
  *
  * What its methods take (.vos_describe) is in the file alone: a section
  * that is not loaded, at no address, so it is in no program and moves
- * nothing that is. */
+ * nothing that is. A reader takes 64 KiB of it at most (`MAX_LEN` of
+ * `pvm/abi/src/describe.rs`, the same number), so a chip of more does not
+ * link. */
 
 ENTRY(_start)
 
@@ -32,6 +34,8 @@ SECTIONS
     .text ALIGN(0x10000) : { *(.text .text.* .init .init.*) }
 
     .vos_describe 0 (INFO) : { KEEP(*(.vos_describe)) }
+    ASSERT(SIZEOF(.vos_describe) <= 0x10000,
+        "the chip's description (.vos_describe) is past 64 KiB: mark types no method takes #[codec(undescribed)]")
 
     /DISCARD/ : { *(.eh_frame .eh_frame_hdr .comment .riscv.attributes) }
 }
