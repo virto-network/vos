@@ -32,3 +32,5 @@ vos-testkit = { path = "../../agent/testkit" }
 # A chip's own types, as an app names them.
 counter = { path = "../../agent/test-chips/counter" }
 tempfile = "3"
+# A runtime an app may await on, which the crate itself has nothing of.
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }

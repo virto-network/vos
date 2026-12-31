@@ -8651,6 +8651,7 @@ dependencies = [
  "hex",
  "smol",
  "tempfile",
+ "tokio",
  "vos-agent-abi",
  "vos-node",
  "vos-pvm-compiler",
