@@ -88,25 +88,15 @@ space for that. Never run a node from a copy of another's store: replace
 the node, as above, before anything else (and before re-founding a space
 that ended for it, or the new space inherits the fault).
 
-## Deleting an agent, and moving one by a file
+## Deleting an agent
 
 For an agent whose only replica is the node's:
 
-    vos agent export --data DIR --agent A --out FILE
-    vos agent import --data DIR --file FILE
     vos agent delete --data DIR --agent A
 
-- `delete` is for good: the chips and their state go, and the number names
-  no other agent on that node.
-- `export` writes the agent as it is and lets it go on. The file holds its
-  whole state, unencrypted.
-- `import` makes it an agent again under its number, which it prints, its
-  roles as they were: on a node it was deleted from, or on one of the same
-  number and space that never had an agent of that number.
-
-An agent with more replicas, the representative, and, for a file, one that
-exchanged messages with another agent are refused, each saying why
-(`design/core-model.md` §10.1).
+It is for good: the chips and their state go, and the number names no other
+agent on that node. An agent with more replicas and the representative are
+refused (`design/core-model.md` §10.1).
 
 ## The representative's alerts
 

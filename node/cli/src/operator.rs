@@ -95,31 +95,6 @@ impl AgentCommand {
                     other => Err(unmoved(&other)),
                 }
             }
-            AgentCommand::Export {
-                operator,
-                agent,
-                out,
-            } => {
-                let operator = operator_of(&operator)?;
-                let mut file = std::fs::File::create_new(&out).map_err(at(&out))?;
-                let exported = match operator.export(AgentId(agent), &mut file) {
-                    Ok(None) => file.sync_all().map_err(at(&out)),
-                    Ok(Some(answer)) => Err(unmoved(&answer)),
-                    Err(error) => Err(failed(error)),
-                };
-                if exported.is_err() {
-                    // Half a file is none.
-                    let _ = std::fs::remove_file(&out);
-                }
-                exported
-            }
-            AgentCommand::Import { operator, file } => {
-                let mut from = std::fs::File::open(&file).map_err(at(&file))?;
-                match operator_of(&operator)?.import(&mut from) {
-                    Ok(answer @ Response::Unmoved(_)) => Err(unmoved(&answer)),
-                    answer => created(answer),
-                }
-            }
         }
     }
 }
@@ -145,7 +120,6 @@ fn unmoved(answer: &Response) -> String {
             hex::encode(program.0)
         ),
         Unmoved::Damaged => "the file is no agent's, or is cut short or changed".into(),
-        Unmoved::NoTransfer => "the node dropped the copy under way: try again".into(),
     }
 }
 

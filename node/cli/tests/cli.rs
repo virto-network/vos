@@ -325,10 +325,9 @@ fn a_client_calls_an_agent_the_operator_installed() {
     assert!(after.contains(&format!("at {agent} ")), "{after}");
 }
 
-/// An agent is written to a file, deleted, and imported again as it was,
-/// for the client that called it.
+/// An agent is deleted once, and takes no call after.
 #[test]
-fn an_agent_is_exported_deleted_and_imported() {
+fn an_operator_deletes_an_agent() {
     let dir = tempfile::tempdir().unwrap();
     let (_node, data, url) = single_node(dir.path());
     let key = new_key(dir.path(), "client.key");
@@ -339,34 +338,15 @@ fn an_agent_is_exported_deleted_and_imported() {
         key: &key,
         agent: &agent,
     };
-    let add = |by: &str| vos(client.invoke("call", "1", "increment", by));
-    assert_eq!(add("0500000000000000"), "done 0500000000000000");
-    let of_agent = |what: &str| -> Vec<String> {
-        let args = ["agent", what, "--node", &url, "--data", &data];
-        let args = args.into_iter().chain(["--agent", &agent]);
-        args.map(str::to_string).collect()
-    };
-    let path = dir.path().join("agent.vos");
-    let file = path.to_str().unwrap().to_string();
-    let export = [of_agent("export"), vec!["--out".into(), file.clone()]].concat();
-    vos(&export);
-    let written = std::fs::read(&path).unwrap();
-    let refused = vos_fails(&export);
-    assert!(refused.contains("exists"), "{refused}");
-    assert_eq!(std::fs::read(&path).unwrap(), written);
-    let import = [
-        "agent", "import", "--node", &url, "--data", &data, "--file", &file,
+    let added = vos(client.invoke("call", "1", "increment", "0500000000000000"));
+    assert_eq!(added, "done 0500000000000000");
+    let delete = [
+        "agent", "delete", "--node", &url, "--data", &data, "--agent", &agent,
     ];
-    let refused = vos_fails(import);
-    assert!(
-        refused.contains(&format!("has an agent {agent}")),
-        "{refused}"
-    );
-    assert_eq!(vos(of_agent("delete")), "");
-    let refused = vos_fails(of_agent("delete"));
+    assert_eq!(vos(delete), "");
+    let refused = vos_fails(delete);
     assert!(refused.contains("NoAgent"), "{refused}");
-    assert_eq!(vos(import), agent);
-    assert_eq!(add("0200000000000000"), "done 0700000000000000");
+    vos_fails(client.invoke("call", "1", "increment", "0200000000000000"));
 }
 
 /// An operator installs a package, the ELF its chip's crate built: the

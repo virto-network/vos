@@ -585,9 +585,10 @@ batch switches to it.
 ### 10.1 An agent as a unit
 
 An agent whose only replica is one node's can be deleted there, written to
-a file, and imported from one (`node/host/src/node/unit.rs`). One with
-more replicas, or whose replicas are changing, and the space's
-representative are refused.
+a file, and imported from one (`node/host/src/node/unit.rs`): deleted by
+whoever runs the node or by an operator, the rest by the process the node
+runs in alone. One with more replicas, or whose replicas are changing, and
+the space's representative are refused.
 
 - **A deletion** stops the group, then one synced batch removes the
   agent's record, placement, log and pins and writes its `Gone` row: the

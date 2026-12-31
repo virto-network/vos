@@ -235,26 +235,6 @@ pub enum Unplaced {
     CannotRun,
 }
 
-/// A part of an agent's file, asked for: from `offset`, as many bytes as
-/// the node gives. The file is made at offset 0, once for each `copy`, and
-/// is the same at every part of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
-pub struct Download {
-    /// This copy's name, random: who asks chooses it.
-    pub copy: [u8; 16],
-    pub offset: u64,
-}
-
-/// A part of an agent's file to import, sent in order: `bytes` at `offset`,
-/// which one sent again repeats.
-#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
-pub struct Upload {
-    /// This copy's name, random: the import names it.
-    pub copy: [u8; 16],
-    pub offset: u64,
-    pub bytes: Vec<u8>,
-}
-
 /// Why an agent was not deleted, exported or imported. Nothing changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Unmoved {
@@ -283,9 +263,6 @@ pub enum Unmoved {
     /// The file is no agent's, or is cut short or changed.
     #[codec(index = 7)]
     Damaged,
-    /// The node holds no such copy under way: begin again.
-    #[codec(index = 8)]
-    NoTransfer,
 }
 
 /// Why ingress refused, before the agent saw anything.
@@ -520,13 +497,6 @@ pub enum Response {
     /// The agent is deleted.
     #[codec(index = 19)]
     Deleted,
-    /// A part of an agent's file, from the offset asked for, and how long
-    /// the file is.
-    #[codec(index = 20)]
-    Part { total: u64, bytes: Vec<u8> },
-    /// A part of a file to import, taken.
-    #[codec(index = 21)]
-    Received,
 }
 
 /// How long a node's stages took since it started, each as a histogram

@@ -53,7 +53,6 @@ pub(crate) use open::write_private;
 pub use open::{NODE_KEY, STORE, wall_clock};
 pub(crate) use queue::{Agent, Answered, Pending};
 pub use unit::Exported;
-pub(crate) use unit::Spool;
 
 /// An agent this node replicates: its queue, its group's shared state, the
 /// group's inbox, and their tasks.
@@ -164,7 +163,7 @@ pub(crate) struct Inner {
     /// Held by the deletion or the import under way.
     units: Arc<smol::lock::Mutex<()>>,
     /// Where files that outlive no process are made, each unlinked at once.
-    pub(crate) data: PathBuf,
+    data: PathBuf,
     /// Turns through an agent's replicas, for what goes to one of them.
     pub(crate) turn: AtomicU64,
     pub(crate) counters: Counters,

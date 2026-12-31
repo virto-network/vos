@@ -28,7 +28,6 @@ pub(crate) mod local;
 mod operator;
 pub(crate) mod quic;
 pub(crate) mod socket;
-mod transfers;
 
 pub(crate) use operator::{Nonces, listed};
 pub use operator::{OPERATOR_KEY, OPERATOR_PUB};
@@ -48,8 +47,6 @@ pub(crate) struct Api {
     operators: HashSet<[u8; 32]>,
     /// The operators' commands' nonces, until their expiries.
     nonces: Nonces,
-    /// The agents' files under way.
-    transfers: transfers::Transfers,
     /// Requests the API's transports brought.
     pub(crate) frames: AtomicU64,
     /// The large bodies' places: installs', and credentialed calls'.
@@ -179,7 +176,6 @@ impl Api {
             waiting: AtomicUsize::new(0),
             operators,
             nonces,
-            transfers: Default::default(),
             frames: AtomicU64::new(0),
             large: Places::new(LARGE_BODIES),
             credentialed: Places::new(CREDENTIALED_BODIES),

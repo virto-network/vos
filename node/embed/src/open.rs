@@ -665,9 +665,7 @@ fn unmoved(agent: AgentId, error: UnitError) -> Error {
             "its agent runs under another agent kernel, {}: open the directory with that one",
             hex::encode(kernel.0)
         ),
-        Unmoved::Damaged | Unmoved::NoTransfer => {
-            "it is no agent's file, or it is cut short or changed".into()
-        }
+        Unmoved::Damaged => "it is no agent's file, or it is cut short or changed".into(),
     })
 }
 

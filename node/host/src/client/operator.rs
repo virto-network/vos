@@ -1,6 +1,5 @@
 //! The node's operator: commands signed by an operator key for one node.
 
-use std::io::{Read, Write};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -9,8 +8,7 @@ use vos_agent_abi::Encode;
 use vos_agent_abi::ids::{AgentId, Principal};
 use vos_api::Kind;
 use vos_wire::ingress::{
-    Create, Download, Grant, Install, NodeId, OperatorRefusal, Rejection, Replace, Response,
-    Retire, Unmoved, Upload,
+    Create, Grant, Install, NodeId, OperatorRefusal, Rejection, Replace, Response, Retire,
 };
 
 use super::{Body, ClientError, Target, Transport, decode_answer, naming, signed_operated};
@@ -20,13 +18,6 @@ use crate::lock;
 /// knows it: within the node's horizon by half of it, so a clock off by as
 /// much either way takes it.
 const GOOD_FOR_MS: u64 = 60_000;
-
-/// The bytes of a file one part of an import sends.
-const UPLOAD: usize = vos_agent_abi::abi::cap::REQUEST;
-
-fn of_file(error: std::io::Error) -> ClientError {
-    ClientError::Http(format!("the agent's file: {error}"))
-}
 
 /// The node's operator: an operator key the node lists, signing each
 /// request for the node `node`.
@@ -164,58 +155,6 @@ impl Operator {
     /// Delete `agent`, whose only replica is this node's.
     pub fn delete(&self, agent: AgentId) -> Result<Response, ClientError> {
         self.send(Kind::Delete, agent.0.encode())
-    }
-
-    /// Write `agent`, whose only replica is this node's, to `file`, a part a
-    /// request: `Ok(None)` once it is whole, else the answer that ended it.
-    pub fn export(
-        &self,
-        agent: AgentId,
-        file: &mut dyn Write,
-    ) -> Result<Option<Response>, ClientError> {
-        let (copy, mut offset) = (crate::random(), 0);
-        loop {
-            let part = Download { copy, offset };
-            match self.send(Kind::Export, naming(agent, &part.encode()))? {
-                Response::Part { total, bytes } => {
-                    file.write_all(&bytes).map_err(of_file)?;
-                    offset += bytes.len() as u64;
-                    if offset >= total {
-                        return Ok(None);
-                    }
-                    if bytes.is_empty() {
-                        return Ok(Some(Response::Unmoved(Unmoved::NoTransfer)));
-                    }
-                }
-                other => return Ok(Some(other)),
-            }
-        }
-    }
-
-    /// Import the agent of `file`, sent a part a request: the import's
-    /// answer, or that of the part that ended it.
-    pub fn import(&self, file: &mut dyn Read) -> Result<Response, ClientError> {
-        let (copy, mut offset) = (crate::random::<16>(), 0);
-        loop {
-            let mut bytes = Vec::with_capacity(UPLOAD);
-            let read = file.take(UPLOAD as u64).read_to_end(&mut bytes);
-            let read = read.map_err(of_file)? as u64;
-            if read == 0 && offset > 0 {
-                return self.send(Kind::Import, copy.encode());
-            }
-            let part = Upload {
-                copy,
-                offset,
-                bytes,
-            };
-            match self.send(Kind::Upload, part.encode())? {
-                Response::Received if read == 0 => {
-                    return self.send(Kind::Import, copy.encode());
-                }
-                Response::Received => offset += read,
-                other => return Ok(other),
-            }
-        }
     }
 
     /// How long the node's stages took since it started.
