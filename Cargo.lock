@@ -8641,6 +8641,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-embed"
+version = "0.1.0"
+dependencies = [
+ "counter",
+ "ed25519-dalek",
+ "fjall",
+ "getrandom 0.2.17",
+ "hex",
+ "smol",
+ "tempfile",
+ "vos-agent-abi",
+ "vos-node",
+ "vos-pvm-compiler",
+ "vos-testkit",
+ "vos-wire",
+]
+
+[[package]]
 name = "vos-exec"
 version = "0.1.0"
 dependencies = [
