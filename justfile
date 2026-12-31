@@ -449,7 +449,7 @@ _blob-hashes:
 # ELF's name and what it is there (`pvm/compiler/examples/programs.rs`).
 _program-hashes:
     let elfs = (open programs.toml | get program.name | each {|name| $"{{program_elf}}($name).elf" }) \
-        ++ (cargo metadata --manifest-path agent/test-chips/Cargo.toml --no-deps --format-version 1 \
+        ++ (cargo metadata --manifest-path agent/test-chips/Cargo.toml --no-deps --offline --format-version 1 \
         | from json | get packages.name | sort \
         | each {|name| $"agent/test-chips/target/riscv64em-vos/release/($name).elf" }); \
         cargo run --quiet -p vos-pvm-compiler --example programs -- ...$elfs
@@ -461,8 +461,9 @@ programs-lock: build-programs build-test-chips
         if $hashed.exit_code != 0 or ($hashed.stdout | is-empty) { print -e $hashed.stderr; error make { msg: "the programs could not be derived" } }; \
         ["# Every program derived from the agent's guest programs and the test chips:" \
         "# its BLAKE2b-256, its ELF's name, and its place in the ELF's derivation" \
-        "# (0 the chip's own, then its kernels and their references), or `linked`" \
-        "# for one no install takes. A line that moves is a program id that moves:" \
+        "# (0 the chip's own, then its kernels and their references). An ELF linked" \
+        "# whole is `linked`, with no schema, or `refused` and why, a chip no install" \
+        "# takes. A line that moves is a program id that moves:" \
         "# `just programs-lock` writes it, `just check-programs-lock` checks it." \
         ($hashed.stdout | str trim)] | str join "\n" | $in + "\n" | save -f programs.lock
 
