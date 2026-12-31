@@ -11,9 +11,10 @@ use vos_agent_abi::ids::AgentId;
 use vos_api::{Kind, Operated};
 use vos_wire::batch::Admin;
 use vos_wire::ingress::{
-    Create, Grant, Install, OperatorRefusal, Rejection, Replace, Response, Retire,
+    Create, Download, Grant, Install, OperatorRefusal, Rejection, Replace, Response, Retire, Upload,
 };
 
+use super::transfers::{self, Transfers};
 use super::{Api, decode};
 use crate::calls::answer_of;
 use crate::lock;
@@ -42,6 +43,10 @@ pub(super) enum Command {
     Grant(AgentId, Grant),
     Reports(AgentId, bool),
     Retire(Retire),
+    Delete(AgentId),
+    Export(AgentId, Download),
+    Upload(Upload),
+    Import([u8; 16]),
 }
 
 /// A `Create` from an operator's body: an empty one is the default.
@@ -92,12 +97,19 @@ pub(super) async fn parse(inner: &Inner, kind: Kind, body: Vec<u8>) -> Result<Co
             Command::Reports(agent, every)
         }
         Kind::Retire => Command::Retire(decode(&body)?),
+        Kind::Delete => Command::Delete(decode(&body)?),
+        Kind::Export => {
+            let (agent, part) = decode(&body)?;
+            Command::Export(agent, part)
+        }
+        Kind::Upload => Command::Upload(decode(&body)?),
+        Kind::Import => Command::Import(decode(&body)?),
         _ => return Err(Response::Rejected(Rejection::Malformed)),
     })
 }
 
 /// Run `command`.
-pub(super) async fn run(inner: &Arc<Inner>, command: Command) -> Response {
+async fn run(inner: &Arc<Inner>, transfers: &Transfers, command: Command) -> Response {
     let created = |created: Result<AgentId, crate::CallError>| match created {
         Ok(agent) => Response::Created(agent),
         Err(error) => error.into(),
@@ -152,6 +164,10 @@ pub(super) async fn run(inner: &Arc<Inner>, command: Command) -> Response {
                 .admin(agent, Admin::RetireFormat { format, at_ms })
                 .await,
         ),
+        Command::Delete(agent) => transfers::delete(inner, agent).await,
+        Command::Export(agent, part) => transfers.export(inner, agent, part).await,
+        Command::Upload(part) => transfers.upload(inner, part).await,
+        Command::Import(copy) => transfers.import(inner, copy).await,
     }
 }
 
@@ -296,7 +312,7 @@ impl Api {
     /// for a command, then run.
     pub(super) async fn operated(&self, kind: Kind, body: Vec<u8>) -> Response {
         match self.admit(kind, body).await {
-            Ok(command) => run(&self.inner, command).await,
+            Ok(command) => run(&self.inner, &self.transfers, command).await,
             Err(answer) => answer,
         }
     }

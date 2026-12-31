@@ -166,6 +166,94 @@ fn two_copies_at_once_run_once() {
     assert!(matches!(answers[1], Response::Created(_)), "{answers:?}");
 }
 
+/// An operator copies an agent to a file, deletes it, and imports it again,
+/// on a node with one executor; what is refused says why, and a copy under
+/// way holds off another.
+#[test]
+fn an_operator_moves_an_agent_by_its_file() {
+    use vos_node::client::{Operator, Target};
+    use vos_wire::ingress::{Download, Unmoved, Upload};
+
+    let programs = vos_testkit::programs::Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = Config::new(programs.agent.clone());
+    config.executors = 1;
+    config.operators = vec![operator().verifying_key().to_bytes()];
+    let node = Node::open(dir.path(), config).unwrap();
+    let socket = dir.path().join("api.sock");
+    node.serve_socket(&socket, 0o600).unwrap();
+    let target = Target::socket(socket.clone());
+    let operator = Operator::signing(&target, operator(), node.id());
+    let agent = node.create_agent().unwrap();
+    let elf = &programs.counter_elf;
+    let installed =
+        smol::block_on(node.install(agent, vos_agent_abi::ids::InstanceId(1), elf, vec![]));
+    vos_node_testkit::calls::installed(installed);
+
+    let mut file = Vec::new();
+    assert_eq!(operator.export(agent, &mut file).unwrap(), None);
+    assert!(
+        file.len() > vos_agent_abi::abi::cap::REQUEST,
+        "several parts"
+    );
+    let again = operator.import(&mut &file[..]).unwrap();
+    assert_eq!(again, Response::Unmoved(Unmoved::Taken(agent)));
+    assert_eq!(operator.delete(agent).unwrap(), Response::Deleted);
+    assert_eq!(operator.delete(agent).unwrap(), Response::NoAgent);
+    assert_eq!(
+        operator.export(agent, &mut Vec::new()).unwrap(),
+        Some(Response::NoAgent)
+    );
+    let cut = operator.import(&mut &file[..file.len() - 1]).unwrap();
+    assert_eq!(cut, Response::Unmoved(Unmoved::Damaged));
+    assert_eq!(
+        operator.import(&mut &file[..]).unwrap(),
+        Response::Created(agent)
+    );
+    assert_eq!(node.agents(), [agent]);
+
+    let mut stream = connect(&socket);
+    let mut ask = |kind: Kind, body: Vec<u8>| {
+        let key = SigningKey::from_bytes(&OPERATOR);
+        let expires = vos_node::wall_clock() + 60_000;
+        let signed = signed_operated(node.id(), &key, kind, fresh_nonce(), expires, body);
+        send(&mut stream, kind as u16, 1, &signed.encode());
+        Response::decode_exact(&receive(&mut stream).unwrap().2).unwrap()
+    };
+    let none = Response::Unmoved(Unmoved::NoTransfer);
+    let part = |copy: u8, offset: u64| {
+        let copy = [copy; 16];
+        Upload {
+            copy,
+            offset,
+            bytes: vec![1],
+        }
+        .encode()
+    };
+    assert_eq!(ask(Kind::Upload, part(1, 5)), none, "not from the start");
+    for (offset, answer) in [
+        (0, Response::Received),
+        (0, Response::Received),
+        (2, none.clone()),
+    ] {
+        assert_eq!(ask(Kind::Upload, part(1, offset)), answer);
+    }
+    assert_eq!(ask(Kind::Upload, part(2, 0)), Response::Busy);
+    assert_eq!(ask(Kind::Import, [2u8; 16].encode()), none);
+    let damaged = Response::Unmoved(Unmoved::Damaged);
+    assert_eq!(ask(Kind::Import, [1u8; 16].encode()), damaged);
+    assert_eq!(ask(Kind::Import, [1u8; 16].encode()), none, "it went");
+    let download = |copy: u8, offset: u64| {
+        let copy = [copy; 16];
+        (agent, Download { copy, offset }).encode()
+    };
+    assert_eq!(ask(Kind::Export, download(1, 1)), none);
+    assert!(matches!(
+        ask(Kind::Export, download(1, 0)),
+        Response::Part { .. }
+    ));
+}
+
 /// A command that ran is refused after the node restarts: its nonce was
 /// synced before it ran.
 #[test]

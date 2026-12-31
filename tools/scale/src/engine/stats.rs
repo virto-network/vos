@@ -54,6 +54,10 @@ pub fn refusal(answer: &Result<Response, String>) -> String {
         Response::Unplaced(_) => "Unplaced",
         Response::Status(_) => "Status",
         Response::Stats(_) => "Stats",
+        Response::Unmoved(why) => return format!("Unmoved({})", variant(why)),
+        Response::Deleted => "Deleted",
+        Response::Part { .. } => "Part",
+        Response::Received => "Received",
     };
     name.to_string()
 }

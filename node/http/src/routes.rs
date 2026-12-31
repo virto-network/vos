@@ -133,6 +133,10 @@ pub fn route(request: &Request) -> Routed {
         ("POST", ["agents", id, "roles"]) => operator(Kind::Grant, agent_and(id, body)),
         ("POST", ["agents", id, "reports"]) => operator(Kind::Reports, agent_and(id, body)),
         ("POST", ["retire"]) => operator(Kind::Retire, Ok(body.clone())),
+        ("POST", ["agents", id, "delete"]) => operator(Kind::Delete, agent_and(id, body)),
+        ("POST", ["agents", id, "export"]) => operator(Kind::Export, agent_and(id, body)),
+        ("POST", ["upload"]) => operator(Kind::Upload, Ok(body.clone())),
+        ("POST", ["import"]) => operator(Kind::Import, Ok(body.clone())),
         _ => Routed::Answer(Response::not_found()),
     }
 }
@@ -175,6 +179,10 @@ pub fn path(kind: Kind, body: &[u8]) -> Option<(&'static str, String, &[u8])> {
         Kind::Grant => post("roles"),
         Kind::Reports => post("reports"),
         Kind::Retire => Some(("POST", "/retire".into(), body)),
+        Kind::Delete => post("delete"),
+        Kind::Export => post("export"),
+        Kind::Upload => Some(("POST", "/upload".into(), body)),
+        Kind::Import => Some(("POST", "/import".into(), body)),
     }
 }
 
@@ -186,8 +194,11 @@ pub fn status(answer: &Answer) -> u16 {
         | Answer::Placed(_)
         | Answer::Status(_)
         | Answer::Stats(_)
-        | Answer::Workflow { .. } => 200,
-        Answer::Unplaced(_) => 409,
+        | Answer::Workflow { .. }
+        | Answer::Deleted
+        | Answer::Part { .. }
+        | Answer::Received => 200,
+        Answer::Unplaced(_) | Answer::Unmoved(_) => 409,
         Answer::Unconfirmed(_) => 202,
         // The session is done with: the client starts another.
         Answer::Refused(Refusal::Expired | Refusal::StaleSession) => 410,

@@ -234,6 +234,33 @@ pub enum AgentCommand {
         #[arg(long)]
         add: u8,
     },
+    /// Delete an agent whose only replica is this node's, with its chips
+    /// and their state, for good.
+    Delete {
+        #[command(flatten)]
+        operator: OperatorArgs,
+        #[arg(long)]
+        agent: u32,
+    },
+    /// Write an agent whose only replica is this node's to a file, whole:
+    /// it goes on meanwhile.
+    Export {
+        #[command(flatten)]
+        operator: OperatorArgs,
+        #[arg(long)]
+        agent: u32,
+        /// The file, which must not exist.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Import the agent of a file `vos agent export` wrote, under the number
+    /// it had, which is printed. The clients with a role in it keep it.
+    Import {
+        #[command(flatten)]
+        operator: OperatorArgs,
+        #[arg(long)]
+        file: PathBuf,
+    },
 }
 
 #[derive(clap::Args)]

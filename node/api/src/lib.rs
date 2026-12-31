@@ -84,10 +84,18 @@ pub enum Kind {
     Reports = 0x0208,
     /// Retire a device kernel's previous release, or a device format.
     Retire = 0x0209,
+    /// Delete an agent whose only replica is the node's.
+    Delete = 0x020a,
+    /// Read a part of an agent's file.
+    Export = 0x020b,
+    /// Send a part of an agent's file.
+    Upload = 0x020c,
+    /// Import the agent of the file sent.
+    Import = 0x020d,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 18] = [
+    pub const ALL: [Kind; 22] = [
         Kind::NodeKey,
         Kind::Time,
         Kind::AgentInfo,
@@ -106,6 +114,10 @@ impl Kind {
         Kind::Grant,
         Kind::Reports,
         Kind::Retire,
+        Kind::Delete,
+        Kind::Export,
+        Kind::Upload,
+        Kind::Import,
     ];
 
     /// The kind numbered `number`, if one is.
@@ -124,14 +136,17 @@ impl Kind {
             Kind::Schema | Kind::Devices => 2 * AGENT,
             Kind::Call | Kind::Query | Kind::Workflow => REQUEST + AGENT,
             Kind::Credentialed => (CREDENTIALED_HTTP + AGENT as usize) as u32,
-            Kind::Stats | Kind::Status => OPERATOR_READ + OPERATED,
+            Kind::Stats | Kind::Status | Kind::Delete | Kind::Export | Kind::Import => {
+                OPERATOR_READ + OPERATED
+            }
             Kind::Install => INSTALL + AGENT + OPERATED,
             Kind::CreateAgent
             | Kind::CreateRepresentative
             | Kind::Replace
             | Kind::Grant
             | Kind::Reports
-            | Kind::Retire => REQUEST + AGENT + OPERATED,
+            | Kind::Retire
+            | Kind::Upload => REQUEST + AGENT + OPERATED,
         }
     }
 
@@ -166,13 +181,22 @@ impl Kind {
                 | Kind::Grant
                 | Kind::Reports
                 | Kind::Retire
+                | Kind::Delete
+                | Kind::Export
+                | Kind::Upload
+                | Kind::Import
         )
     }
 
     /// Whether the node records its nonce: an operator's command, which may
-    /// not run twice. The operator's reads record none.
+    /// not run twice. The operator's reads record none, nor does a part of
+    /// a file, which sent again is the same part.
     pub fn records_nonce(self) -> bool {
-        self.operator() && !matches!(self, Kind::Stats | Kind::Status)
+        self.operator()
+            && !matches!(
+                self,
+                Kind::Stats | Kind::Status | Kind::Export | Kind::Upload
+            )
     }
 }
 
@@ -249,7 +273,13 @@ mod tests {
         for kind in [Kind::Call, Kind::Query, Kind::Workflow] {
             assert_eq!(limit(kind), 69_636);
         }
-        for kind in [Kind::Stats, Kind::Status] {
+        for kind in [
+            Kind::Stats,
+            Kind::Status,
+            Kind::Delete,
+            Kind::Export,
+            Kind::Import,
+        ] {
             assert_eq!(limit(kind), 4_252);
         }
         for kind in [
@@ -259,6 +289,7 @@ mod tests {
             Kind::Grant,
             Kind::Reports,
             Kind::Retire,
+            Kind::Upload,
         ] {
             assert_eq!(limit(kind), 69_792);
         }
@@ -277,7 +308,7 @@ mod tests {
             assert_eq!(Kind::from_u16(kind as u16), Some(kind));
         }
         assert_eq!(Kind::Credentialed as u16, 0x0104);
-        for number in [0, FRAME_ERROR, 0x0006, 0x0105, 0x020a] {
+        for number in [0, FRAME_ERROR, 0x0006, 0x0105, 0x020e] {
             assert_eq!(Kind::from_u16(number), None, "{number:#06x}");
         }
         let relayed: Vec<Kind> = Kind::ALL.into_iter().filter(|k| k.relayed()).collect();
@@ -295,9 +326,9 @@ mod tests {
             ]
         );
         let nonces = Kind::ALL.into_iter().filter(|k| k.records_nonce()).count();
-        assert_eq!(nonces, 7);
+        assert_eq!(nonces, 9);
         let operators = Kind::ALL.into_iter().filter(|k| k.operator()).count();
-        assert_eq!(operators, 9);
+        assert_eq!(operators, 13);
         assert!(Kind::Stats.operator() && !Kind::Stats.records_nonce());
         assert!(!Kind::Call.operator());
     }

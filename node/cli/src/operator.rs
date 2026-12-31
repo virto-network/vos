@@ -9,7 +9,7 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Schema;
 use vos_node::client::Operator;
 use vos_node::{NODE_KEY, OPERATOR_KEY};
-use vos_wire::ingress::{Install, Response, Retire};
+use vos_wire::ingress::{Install, Response, Retire, Unmoved};
 
 use crate::args::{AgentCommand, InstallArgs, OperatorArgs, RoleArgs};
 use crate::call::{print_admin_answer, said};
@@ -86,7 +86,66 @@ impl AgentCommand {
                 }
                 other => Err(format!("{other:?}")),
             },
+            AgentCommand::Delete { operator, agent } => {
+                match operator_of(&operator)?
+                    .delete(AgentId(agent))
+                    .map_err(failed)?
+                {
+                    Response::Deleted => Ok(()),
+                    other => Err(unmoved(&other)),
+                }
+            }
+            AgentCommand::Export {
+                operator,
+                agent,
+                out,
+            } => {
+                let operator = operator_of(&operator)?;
+                let mut file = std::fs::File::create_new(&out).map_err(at(&out))?;
+                let exported = match operator.export(AgentId(agent), &mut file) {
+                    Ok(None) => file.sync_all().map_err(at(&out)),
+                    Ok(Some(answer)) => Err(unmoved(&answer)),
+                    Err(error) => Err(failed(error)),
+                };
+                if exported.is_err() {
+                    // Half a file is none.
+                    let _ = std::fs::remove_file(&out);
+                }
+                exported
+            }
+            AgentCommand::Import { operator, file } => {
+                let mut from = std::fs::File::open(&file).map_err(at(&file))?;
+                match operator_of(&operator)?.import(&mut from) {
+                    Ok(answer @ Response::Unmoved(_)) => Err(unmoved(&answer)),
+                    answer => created(answer),
+                }
+            }
         }
+    }
+}
+
+/// Why an agent was not deleted, exported or imported.
+fn unmoved(answer: &Response) -> String {
+    let Response::Unmoved(why) = answer else {
+        return format!("{answer:?}");
+    };
+    match why {
+        Unmoved::Replicated => "the agent has replicas on other nodes, or they are changing".into(),
+        Unmoved::Representative => "the agent is the space's representative".into(),
+        Unmoved::Messaged => {
+            "the agent has exchanged messages with another: a copy would lose count of them".into()
+        }
+        Unmoved::Taken(agent) => {
+            format!("the node has an agent {}, or had another one", agent.0)
+        }
+        Unmoved::Elsewhere => "the agent was made on another node, or in another space".into(),
+        Unmoved::Format(format) => format!("the file's format is {format}, which is not read here"),
+        Unmoved::Program(program) => format!(
+            "the agent runs under another agent program than the node's: {}",
+            hex::encode(program.0)
+        ),
+        Unmoved::Damaged => "the file is no agent's, or is cut short or changed".into(),
+        Unmoved::NoTransfer => "the node dropped the copy under way: try again".into(),
     }
 }
 

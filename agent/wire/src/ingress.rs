@@ -235,6 +235,26 @@ pub enum Unplaced {
     CannotRun,
 }
 
+/// A part of an agent's file, asked for: from `offset`, as many bytes as
+/// the node gives. The file is made at offset 0, once for each `copy`, and
+/// is the same at every part of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct Download {
+    /// This copy's name, random: who asks chooses it.
+    pub copy: [u8; 16],
+    pub offset: u64,
+}
+
+/// A part of an agent's file to import, sent in order: `bytes` at `offset`,
+/// which one sent again repeats.
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct Upload {
+    /// This copy's name, random: the import names it.
+    pub copy: [u8; 16],
+    pub offset: u64,
+    pub bytes: Vec<u8>,
+}
+
 /// Why an agent was not deleted, exported or imported. Nothing changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Unmoved {
@@ -494,6 +514,19 @@ pub enum Response {
     /// at.
     #[codec(index = 17)]
     Workflow { status: WorkflowStatus, at: u64 },
+    /// An agent not deleted, exported or imported, and why.
+    #[codec(index = 18)]
+    Unmoved(Unmoved),
+    /// The agent is deleted.
+    #[codec(index = 19)]
+    Deleted,
+    /// A part of an agent's file, from the offset asked for, and how long
+    /// the file is.
+    #[codec(index = 20)]
+    Part { total: u64, bytes: Vec<u8> },
+    /// A part of a file to import, taken.
+    #[codec(index = 21)]
+    Received,
 }
 
 /// How long a node's stages took since it started, each as a histogram
