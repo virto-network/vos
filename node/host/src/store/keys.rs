@@ -16,8 +16,9 @@ pub(super) const NODE: u8 = 0xff;
 pub fn next_epoch(epoch: u8) -> u8 {
     if epoch >= NODE - 1 { 0 } else { epoch + 1 }
 }
-/// The id no agent gets: node-wide records live under its node rows.
-pub const NODE_AGENT: AgentId = AgentId(u32::MAX);
+/// The id no agent gets, the host's: node-wide records live under its node
+/// rows.
+pub const NODE_AGENT: AgentId = AgentId::HOST;
 
 /// The node's rows, under an agent's id (or [`NODE_AGENT`]'s).
 #[derive(Clone, Copy)]

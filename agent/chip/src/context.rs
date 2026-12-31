@@ -112,6 +112,12 @@ impl<A> Ref<A> {
             _chip: PhantomData,
         }
     }
+
+    /// The extension called `name` of the host, at [`AgentId::HOST`], `A`
+    /// the trait declaring its methods.
+    pub const fn extension(name: &str) -> Self {
+        Self::new(InstanceId::extension(name))
+    }
 }
 
 impl<A> Clone for Ref<A> {

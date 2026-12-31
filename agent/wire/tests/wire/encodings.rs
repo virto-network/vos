@@ -30,6 +30,18 @@ fn derived_ids_keep_their_values() {
     assert_eq!(derive_id("vos/table/", "counts"), 0xb6e2_e00c);
 }
 
+/// A built chip holds the ids of the extensions it asks, and a stored
+/// request the host's: 32-bit FNV-1a, whose published values these are but
+/// the last.
+#[test]
+fn an_extensions_instance_is_its_names() {
+    const NAMED: InstanceId = InstanceId::extension("a");
+    assert_eq!(NAMED, InstanceId(0xe40c_292c));
+    assert_eq!(InstanceId::extension("foobar"), InstanceId(0xbf9c_f968));
+    assert_eq!(InstanceId::extension("oracle"), InstanceId(0xf4e2_0ef7));
+    assert_eq!(AgentId::HOST, AgentId(u32::MAX));
+}
+
 #[test]
 fn natural_widths_follow_the_gray_paper() {
     let args = RefineArgs {
