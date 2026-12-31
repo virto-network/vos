@@ -7,8 +7,8 @@ description = "What an app links to hold VOS agents and their chips on its own d
 
 [features]
 # Chips with a device kernel, which checks proofs a person's device makes:
-# the node's proofs, whose prover needs a nightly compiler and about doubles
-# what the app's program weighs.
+# the node's proofs, whose prover needs a nightly compiler. Without it the
+# crate builds on stable Rust, 1.90 the oldest (`just check-embed-stable`).
 device-kernels = ["vos-node/proofs"]
 
 [dependencies]

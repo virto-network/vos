@@ -16,7 +16,8 @@ default:
 # `repin-proof`, `fixtures`, `conformance`, `blobs-lock`, `locks`,
 # `kit-lock`), the benches, what needs a PolkaJam testnet (`jam-testnet`,
 # `jam-statements-testnet`, `e2e-chain`), an aarch64 toolchain
-# (`repro-aarch64`) or a release (`release`, `vendor-verifier`).
+# (`repro-aarch64`), a stable one (`check-embed-stable`) or a release
+# (`release`, `vendor-verifier`).
 
 # A guest build for the PVM: the statement's target, its standard library
 # built from source. Every guest and blob build sets `CARGO_INCREMENTAL` to
@@ -1030,9 +1031,10 @@ check-device-verifier:
 # What an app links by default, `vos-embed` without its feature
 # `device-kernels`, and so the node without its feature `proofs`, which no
 # other build of the workspace has: it builds and lints clean, no crate of
-# the proofs is in its tree (those under `proof/`, Stwo's, the venue's and
-# the prover worker's: each kind is in the tree with the feature on, or this
-# fails), and its tests pass.
+# the proofs is in its tree (those under `proof/`, Stwo's by name or by
+# source, the venue's and the prover worker's: each kind is in the tree with
+# the feature on, or this fails), and its tests pass, told which build they
+# are to find.
 check-embed: build-test-chips build-programs
     cargo clippy -p vos-embed --all-targets --quiet -- -D warnings
     let proofs = {|features| let resolved = (cargo tree -p vos-embed ...$features -e normal,build,dev --target all \
@@ -1040,7 +1042,7 @@ check-embed: build-test-chips build-programs
         if $resolved.exit_code != 0 { print -e $resolved.stderr; error make { msg: "cargo tree failed" } }; \
         $resolved.stdout | lines | each {|line| let name = ($line | split row ' ' | first); \
         if ($line | str contains $"($env.PWD)/proof/") { { kind: proof, name: $name } } \
-        else if ($name | str starts-with stwo) { { kind: stwo, name: $name } } \
+        else if ($name | str starts-with stwo) or ($line | str contains olanod/stwo) { { kind: stwo, name: $name } } \
         else if $name in [vos-venue vos-node-prover] { { kind: $name, name: $name } } } | compact | uniq }; \
     let linked = (do $proofs []); \
     if ($linked | is-not-empty) { error make { msg: $"vos-embed links ($linked.name | str join ', ') by default" } }; \
@@ -1048,7 +1050,16 @@ check-embed: build-test-chips build-programs
     let unseen = ([proof stwo vos-venue vos-node-prover] | where $it not-in $kinds); \
     if ($unseen | is-not-empty) { error make { msg: $"vos-embed with its proofs links none of ($unseen | str join ', '), which this check looks for" } }; \
     print "vos-embed links no crate of the proofs by default"
-    cargo test -p vos-embed
+    with-env { VOS_EMBED_DEFAULT: "1" } { cargo test -p vos-embed }
+
+# `vos-embed` as an app links it by default, on a stable Rust: 1.90, the
+# oldest its dependencies take (fjall's `rust-version`), or another
+# `toolchain`, which rustup has installed. In no tier: no other recipe needs
+# a second toolchain. `RUSTC_BOOTSTRAP=-1`, which has the workspace's nightly
+# refuse unstable features, does not stand in for it: `proc-macro2`'s build
+# script then still finds a nightly, and turns them on.
+check-embed-stable toolchain="1.90.0":
+    with-env { CARGO_TARGET_DIR: "target/stable" } { cargo +{{toolchain}} check --locked -p vos-embed }
 
 # The layers: a package under `pvm/` has no path dependency outside
 # `pvm/`, so the PVM, its compiler and what a program's derivation

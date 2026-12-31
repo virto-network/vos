@@ -13,9 +13,10 @@ default = ["proofs"]
 # What the node proves, verifies and anchors: the device proofs (proven
 # calls, and an install of a chip with a device kernel), the venue the
 # space's representative anchors at, and the prover's worker. Without it
-# the node links none of the proof crates and builds on stable Rust; it
-# refuses a chip with a device kernel, a proven call and any configured
-# device format, and its `Config` has no venue and no prover.
+# the node links none of the proof crates and builds on stable Rust, 1.90
+# the oldest (`just check-embed-stable`); it refuses a chip with a device
+# kernel, a proven call and any configured device format, and its `Config`
+# has no venue and no prover.
 proofs = ["dep:vos-pvm-device", "dep:vos-venue", "dep:vos-node-prover"]
 # Faults a test injects into a running node (`vos_node::faults`): never
 # in a production build.

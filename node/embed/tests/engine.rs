@@ -8,7 +8,7 @@ use std::path::Path;
 use vos_agent_abi::WindowClock;
 use vos_agent_abi::ids::{InstanceId, MethodId};
 use vos_node::client::{Target, credentialed};
-use vos_node::{Config, DEVICE_FORMATS, Error, Node, Space, SpaceNode, wall_clock};
+use vos_node::{CallError, Config, DEVICE_FORMATS, Error, Node, Space, SpaceNode, wall_clock};
 use vos_testkit::programs;
 use vos_wire::defaults;
 use vos_wire::ingress::{CredentialRefusal, Credentialed, Rejection, Response};
@@ -16,6 +16,15 @@ use vos_wire::ingress::{CredentialRefusal, Credentialed, Rejection, Response};
 /// Whether this build's node checks proofs.
 fn proofs() -> bool {
     !DEVICE_FORMATS.is_empty()
+}
+
+/// `just check-embed` tests the default build, and says so with
+/// `VOS_EMBED_DEFAULT`.
+#[test]
+fn the_default_build_has_no_proofs() {
+    if std::env::var_os("VOS_EMBED_DEFAULT").is_some() {
+        assert!(!proofs());
+    }
 }
 
 fn config() -> Config {
@@ -51,6 +60,26 @@ fn a_device_format_the_node_does_not_check_is_refused_at_open() {
     match Node::open(dir.path(), config) {
         Ok(_) => assert!(proofs()),
         Err(error) => assert!(!proofs() && matches!(error, Error::Formats), "{error:?}"),
+    }
+}
+
+/// The node's own refusal, which [`vos_embed`] makes before it.
+#[test]
+fn a_chip_with_a_device_kernel_is_refused_by_the_node() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = Node::open(dir.path(), config()).unwrap();
+    let agent = node.create_agent().unwrap();
+    let device = programs::package("device");
+    let installed = smol::block_on(node.install(agent, InstanceId(1), &device, Vec::new()));
+    match installed {
+        Ok(_) => assert!(proofs()),
+        Err(CallError::Failed(why)) => {
+            assert!(
+                !proofs() && why.contains("checks no device proofs"),
+                "{why}"
+            );
+        }
+        Err(error) => panic!("{error:?}"),
     }
 }
 
