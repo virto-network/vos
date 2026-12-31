@@ -85,6 +85,17 @@ taken: another chip's would misread the state.
 the whole agent (`known_keys` or `onion_only`): such a chip is for an agent
 that others call.
 
+## In an app's build
+
+The store's `lsm-tree` is a fork, which Cargo takes only from the app's own
+workspace. Without these lines in its root `Cargo.toml` the app builds on
+the crates.io release, where a read beside a write may see part of it:
+
+```toml
+[patch.crates-io]
+lsm-tree = { git = "https://github.com/olanod/lsm-tree", rev = "1142a26046cc8d60a9bc228e9098ae47bd95aa8d" }
+```
+
 ## Arguments and replies
 
 - One argument is passed as it is (`&5u64`), several as a tuple

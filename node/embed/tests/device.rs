@@ -447,3 +447,12 @@ fn the_guide_shows_the_example() {
     let code = &example[example.find("use vos_embed").unwrap()..];
     assert!(include_str!("../README.md").contains(code));
 }
+
+/// The patch the guide tells an app to repeat is the workspace's.
+#[test]
+fn the_guide_gives_the_workspaces_patch() {
+    let workspace = include_str!("../../../Cargo.toml");
+    let patches = workspace.split("[patch.crates-io]\n").nth(1).unwrap();
+    let patches = patches.split("\n\n").next().unwrap();
+    assert!(include_str!("../README.md").contains(&format!("[patch.crates-io]\n{patches}\n```")));
+}

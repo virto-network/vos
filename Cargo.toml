@@ -124,12 +124,12 @@ exclude = [
 # rest (`newest-version-scan`). This is the fork's `vos` branch, which
 # merges the four.
 #
-# fjall: 3.1.13 taking its directory's lock with `flock` where the standard
-# library cannot lock files (Android), on the fork's `android-flock` branch;
-# `vos` is the same commit.
+# A patch, unlike `fjall`'s entry in `[workspace.dependencies]`, does not
+# reach a workspace that depends on these crates: the `fjall` fork asks
+# crates.io for lsm-tree, so such a workspace repeats this line
+# (`node/embed/README.md`).
 [patch.crates-io]
 lsm-tree = { git = "https://github.com/olanod/lsm-tree", rev = "1142a26046cc8d60a9bc228e9098ae47bd95aa8d" }
-fjall = { git = "https://github.com/olanod/fjall", rev = "cffa5f7620be864277f7d5706a9f60e58beed219" }
 
 [workspace.package]
 version = "0.1.0"
@@ -221,14 +221,13 @@ opt-level = 3
 [workspace.dependencies]
 # s4, by git revision: the gateway's SSH port.
 s4-server = { git = "https://codeberg.org/Virto/s4", rev = "4735ed5edb37fe2ab2b48a6e1b68788bb567d201" }
-# At least 3.1.13: before it, a database's drop could block for good on a
-# full queue of close messages its workers had all stopped taking. The
-# fork's 3.1.13 above stands in for it; a patch is chosen over any later
-# crates.io release a requirement admits, and fjall's `rust-version`
-# (1.90) is below the workspace nightly's 1.96. The `=` is not needed, a
-# plain `3.1.13` resolving the same; it names the release the fork
-# stands in for.
-fjall = "=3.1.13"
+# fjall 3.1.13 taking its directory's lock with `flock` where the standard
+# library cannot lock files (Android), on the fork's `android-flock` branch;
+# `vos` is the same commit. By git, so that it comes with these crates to
+# any workspace that depends on them. At least 3.1.13: before it, a
+# database's drop could block for good on a full queue of close messages its
+# workers had all stopped taking.
+fjall = { git = "https://github.com/olanod/fjall", rev = "cffa5f7620be864277f7d5706a9f60e58beed219" }
 vos-pvm-prover = { path = "proof/prover" }
 vos-pvm-prover-derive = { path = "proof/prover/derive" }
 vos-pvm-prover-testkit = { path = "proof/testkit", default-features = false }
