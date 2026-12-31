@@ -75,6 +75,31 @@ fn handles_are_awaited_on_smol() {
     assert_eq!(smol::block_on(used), Ok(()));
 }
 
+/// A thread that drives a runtime may wait for a handle and drop a device:
+/// that blocks it, and ends.
+#[test]
+fn a_runtimes_one_thread_may_wait() {
+    async fn waits(dir: std::path::PathBuf) -> Result<(), Error> {
+        let kernel = programs::program_package("vos-agent");
+        let device = Device::open(&dir, &kernel).wait()?;
+        let agent = device.create().await?;
+        let counter = agent.install(&programs::package("counter")).wait()?;
+        let mut call = counter.call::<_, u64>("increment", &1u64);
+        assert_eq!(call.wait_for(LONG)?, Some(1));
+        let left = counter.call::<_, u64>("increment", &1u64);
+        drop(device);
+        // Answered before the device closed, or not.
+        assert!(matches!(left.await, Ok(2) | Err(Error::Closed)));
+        Device::open(&dir, &kernel).wait()?.close().wait()
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut runtime = tokio::runtime::Builder::new_current_thread();
+    let runtime = runtime.enable_time().build().unwrap();
+    assert_eq!(runtime.block_on(waits(dir.path().to_path_buf())), Ok(()));
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(smol::block_on(waits(dir.path().to_path_buf())), Ok(()));
+}
+
 /// A runtime's timeout stops the wait and nothing else: the calls run.
 #[test]
 fn a_timeout_takes_no_call_back() {

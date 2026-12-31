@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use smol::LocalExecutor;
@@ -84,6 +85,8 @@ struct Shared {
     open: RwLock<Option<Arc<Open>>>,
     /// Closed as the device closes: every handle ends.
     closing: (Sender<Infallible>, Receiver<Infallible>),
+    /// The one its operations run on.
+    thread: ThreadId,
 }
 
 /// The device `open` gives, on a thread of its own, which is the device's
@@ -139,6 +142,7 @@ fn drive(open: Open, answer: Sender<Result<Opened, Error>>) {
         jobs,
         open: RwLock::new(Some(Arc::clone(&open))),
         closing: closing.clone(),
+        thread: std::thread::current().id(),
     });
     let opened = Opened(Some(Handle(Arc::clone(&shared))));
     drop(answer.try_send(Ok(opened)));
@@ -152,6 +156,13 @@ fn drive(open: Open, answer: Sender<Result<Opened, Error>>) {
         .unwrap_or_else(PoisonError::into_inner)
         .take();
     refuse(&asked);
+    // After a panic, the handles of what waited in a line end here: a file
+    // being read keeps the node until it is.
+    for held in open.every_held() {
+        let waiting = std::mem::take(&mut lock(&held.line).waiting);
+        // With no lock held.
+        drop(waiting);
+    }
     drop(node);
     drop(open);
 }
@@ -248,6 +259,12 @@ impl Handle {
     /// End every handle, take no more operations, and have the node stop.
     pub(crate) fn close(&self) {
         self.0.closing.0.close();
+    }
+
+    /// Whether this is called on the device's thread, by what is dropped
+    /// there.
+    pub(crate) fn on_its_thread(&self) -> bool {
+        self.0.thread == std::thread::current().id()
     }
 
     /// What `work` gives on the open node, in no agent's line.

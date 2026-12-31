@@ -4,12 +4,13 @@
 use std::io::Cursor;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Barrier, OnceLock};
 use std::time::{Duration, Instant};
 
 use counter::CounterError;
 use vos_embed::{
-    Agent, AgentId, Chip, Device, Error, Failure, InstanceId, Kind, WorkflowId, describe,
+    Agent, AgentId, Chip, Device, Error, Failure, InstanceId, Kind, Pending, WorkflowId, describe,
 };
 use vos_testkit::programs;
 
@@ -835,4 +836,157 @@ fn a_status_names_another_kernel() {
     let agent = device.agents().wait().unwrap().remove(0);
     let stopped = agent.status().stopped;
     assert_eq!(stopped, Some(Error::OtherKernel(agent.id())));
+}
+
+/// Calls of several threads, none waited for, run in one order, and each
+/// thread's in the order it made them.
+#[test]
+fn threads_that_do_not_wait_keep_their_order() {
+    const THREADS: u64 = 8;
+    const CALLS: u64 = 50;
+    let dir = tempfile::tempdir().unwrap();
+    let device = open(dir.path());
+    let (_, chip) = counting(&device);
+    let start = Barrier::new(THREADS as usize);
+    let calls = || -> Vec<Pending<u64>> {
+        start.wait();
+        (0..CALLS).map(|_| chip.call("increment", &1u64)).collect()
+    };
+    let asked: Vec<_> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..THREADS).map(|_| scope.spawn(calls)).collect();
+        let threads = threads.into_iter();
+        threads.map(|thread| thread.join().unwrap()).collect()
+    });
+    let mut all = Vec::new();
+    for calls in asked {
+        let calls = calls.into_iter();
+        let counts: Vec<u64> = calls.map(|call| call.wait().unwrap()).collect();
+        assert!(counts.is_sorted_by(|one, next| one < next), "{counts:?}");
+        all.extend(counts);
+    }
+    all.sort_unstable();
+    assert_eq!(all, (1..=THREADS * CALLS).collect::<Vec<_>>());
+}
+
+/// A file of the app's whose drop waits for a query, or drops the last owner
+/// of the device, and then says so.
+struct Holding {
+    chip: Option<Chip>,
+    device: Option<Arc<Device>>,
+    panics: bool,
+    dropped: Sender<()>,
+}
+
+impl Drop for Holding {
+    fn drop(&mut self) {
+        if let Some(chip) = &self.chip {
+            let _ = chip.query::<_, u64>("value", &()).wait();
+        }
+        drop(self.device.take());
+        let _ = self.dropped.send(());
+    }
+}
+
+impl std::io::Read for Holding {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        assert!(!self.panics, "the app's reader");
+        Ok(0)
+    }
+}
+
+impl std::io::Write for Holding {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        assert!(!self.panics, "the app's writer");
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Wherever a file of the app's is dropped, that may wait for the device, or
+/// close it: refused, unread, or as it panics.
+#[test]
+fn a_file_dropped_waits_for_the_device_it_holds() {
+    type Asks = fn(&Device, &Agent, &Agent, Holding);
+    let asks: [Asks; 3] = [
+        |_, _, gone, file| drop(gone.export(file)),
+        |_, agent, _, file| drop(agent.export(file)),
+        |device, _, _, file| drop(device.import(file)),
+    ];
+    for ask in asks {
+        for panics in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let device = Arc::new(open(dir.path()));
+            let (agent, chip) = counting(&device);
+            let gone = device.create().wait().unwrap();
+            gone.clone().delete().wait().unwrap();
+            let (dropped, told) = channel();
+            let holding = |chip, device| Holding {
+                chip,
+                device,
+                panics,
+                dropped: dropped.clone(),
+            };
+            ask(&device, &agent, &gone, holding(Some(chip.clone()), None));
+            told.recv_timeout(LONG).expect("its drop waits for a query");
+            let last = holding(None, Some(Arc::clone(&device)));
+            ask(&device, &agent, &gone, last);
+            drop(device);
+            told.recv_timeout(LONG).expect("its drop closes the device");
+            let after = chip.call::<_, u64>("increment", &1u64).wait();
+            assert_eq!(after, Err(Error::Closed));
+            drop(open(dir.path()));
+        }
+    }
+}
+
+/// A file that reads nothing until it is told to.
+struct Slow(Receiver<()>);
+
+impl std::io::Read for Slow {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        let _ = self.0.recv();
+        Ok(0)
+    }
+}
+
+/// A closing drops the file of an import that has not begun, whose drop may
+/// wait as well, and waits for the one under way.
+#[test]
+fn a_closing_drops_a_file_that_waits() {
+    const SOON: Duration = Duration::from_millis(300);
+    let dir = tempfile::tempdir().unwrap();
+    let device = open(dir.path());
+    let (_, chip) = counting(&device);
+    let (go, slow) = channel();
+    let mut reading = device.import(Slow(slow));
+    assert!(matches!(reading.wait_for(SOON), Ok(None)));
+    let (dropped, told) = channel();
+    let waiting = device.import(Holding {
+        chip: Some(chip),
+        device: None,
+        panics: false,
+        dropped,
+    });
+    let mut closing = device.close();
+    assert!(matches!(waiting.wait(), Err(Error::Closed)));
+    told.recv_timeout(LONG).expect("it is dropped");
+    assert_eq!(closing.wait_for(SOON), Ok(None));
+    drop(go);
+    assert_eq!(closing.wait(), Ok(()));
+    drop(open(dir.path()));
+}
+
+/// A handle gives its end once, and says so after that.
+#[test]
+fn a_handle_gives_its_end_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = open(dir.path());
+    let (_, chip) = counting(&device);
+    let mut call = chip.call::<_, u64>("increment", &5u64);
+    assert_eq!(call.wait_for(LONG), Ok(Some(5)));
+    assert_eq!(call.wait_for(Duration::ZERO), Err(Error::Given));
+    assert_eq!(call.wait(), Err(Error::Given));
 }

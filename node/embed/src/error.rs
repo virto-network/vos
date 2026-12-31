@@ -21,13 +21,16 @@ pub enum Error {
     KeyLost,
     /// The bytes given as the agent kernel are not one.
     Kernel(String),
-    /// The device was closed, or dropped. A call or an install under way may have run
-    /// all the same: open the directory again, and read what the agent holds.
+    /// The device was closed, or dropped. A call or an install under way may
+    /// have run all the same: open the directory again, and read what the
+    /// agent holds.
     Closed,
     /// The node stopped, as it does once a write to the disk fails, or it can
     /// no longer tell what became of a call or an install, which may have
     /// run: open the directory again, and read what the agent holds.
     Stopped,
+    /// The handle gave what its operation came to already, which it does once.
+    Given,
     /// The agent was made with another agent kernel than the one the
     /// directory was opened with, so it does not run.
     OtherKernel(AgentId),
@@ -106,6 +109,7 @@ impl fmt::Display for Error {
                 "the node stopped, or lost track of what was under way, which may have been done: \
                  open the directory again"
             ),
+            Error::Given => write!(f, "the handle gave what it came to already"),
             Error::OtherKernel(agent) => write!(
                 f,
                 "agent {} was made with another agent kernel: open the directory with that one",

@@ -34,6 +34,7 @@ use vos_wire::defaults::{SESSION_EXPIRY_MS, SESSION_SKEW_MS};
 use vos_wire::ingress::{Rejection, Response, WorkflowStatus};
 
 use crate::driver::{Line, Unanswered};
+use crate::theirs::Theirs;
 use crate::{Error, Status, key};
 
 /// The one role byte of every agent here, which the app holds. An agent
@@ -213,6 +214,23 @@ impl Open {
         Arc::downgrade(agents.entry(agent).or_default())
     }
 
+    /// What this opening keeps of `agent`, just imported, for a handle of it.
+    /// What it kept of one whose deletion is ending is that one's: its
+    /// handles are none of this one.
+    pub(crate) fn held_anew(&self, agent: AgentId) -> Weak<Held> {
+        let mut agents = lock(&self.agents);
+        let kept = agents.get(&agent);
+        if kept.is_some_and(|kept| kept.leaving.load(Ordering::SeqCst)) {
+            agents.remove(&agent);
+        }
+        drop(agents);
+        self.held(agent)
+    }
+
+    pub(crate) fn every_held(&self) -> Vec<Arc<Held>> {
+        lock(&self.agents).values().cloned().collect()
+    }
+
     /// What this opening keeps of the agent `held` is of, if it is still
     /// here.
     pub(crate) fn has(&self, agent: AgentId, held: &Weak<Held>) -> Result<Arc<Held>, Error> {
@@ -225,13 +243,13 @@ impl Open {
     pub(crate) fn status(&self, agent: AgentId, held: &Weak<Held>) -> Status {
         // Before what this opening knows of it: one whose deletion ended
         // meanwhile is then told as gone.
-        let stopped = self.node.stopped(agent);
-        let leaving = self.leaving(agent);
+        let stopped = self.node.stopped(agent) && !self.leaving(agent);
         let held = match self.has(agent, held) {
             Ok(held) => held,
             Err(error) => return Status::stopped(error),
         };
-        let stopped = match stopped && !leaving {
+        // Again: a deletion that failed between the two has it run once more.
+        let stopped = match stopped && self.node.stopped(agent) {
             true if self.node.runs(agent) == Some(false) => Some(Error::OtherKernel(agent)),
             true => Some(Error::Stopped),
             false => None,
@@ -249,9 +267,16 @@ impl Open {
     pub(crate) async fn delete(&self, agent: AgentId, held: &Held) -> Result<(), Error> {
         held.leaving.store(true, Ordering::SeqCst);
         let deleted = self.node.delete_agent_async(agent).await;
-        // Gone, though rows of it that nothing reads are not yet.
-        if !self.node.agents().contains(&agent) {
-            lock(&self.agents).remove(&agent);
+        // Gone, though rows of it that nothing reads are not yet. One of its
+        // number imported since may be here already, with a `Held` of its own.
+        if deleted.is_ok() || !self.node.agents().contains(&agent) {
+            let mut agents = lock(&self.agents);
+            if agents
+                .get(&agent)
+                .is_some_and(|kept| std::ptr::eq(&**kept, held))
+            {
+                agents.remove(&agent);
+            }
         }
         held.leaving.store(false, Ordering::SeqCst);
         deleted.map_err(|error| unmoved(agent, error))
@@ -261,8 +286,8 @@ impl Open {
     pub(crate) async fn export<W: Write + Send + 'static>(
         &self,
         agent: AgentId,
-        file: W,
-    ) -> Result<W, Error> {
+        file: Theirs<W>,
+    ) -> Result<Theirs<W>, Error> {
         let exporting = self.read(agent, || {
             let export = self.node.export_agent(agent);
             async {
@@ -280,7 +305,7 @@ impl Open {
         let exported = self.unless_closed(exporting).await???;
         let written = moving(move || {
             let mut file = file;
-            exported.write(&mut file).map(|()| file)
+            exported.write(&mut *file).map(|()| file).map_err(plain)
         });
         let written = written.await.unwrap_or_else(|| Err(panicked("writing")));
         written.map_err(|error| unmoved(agent, UnitError::File(error)))
@@ -290,17 +315,21 @@ impl Open {
     /// in it.
     pub(crate) async fn import(
         self: Arc<Self>,
-        file: impl Read + Send + 'static,
+        file: Theirs<impl Read + Send + 'static>,
     ) -> Result<AgentId, Error> {
         let _files = self.unless_closed(self.files.lock()).await?;
         let open = Arc::clone(&self);
         let imported = moving(move || {
             let mut file = file;
             let client = Some((open.app(), APP));
-            open.node.import_agent(&mut file, client)
+            let imported = open.node.import_agent(&mut *file, client);
+            imported.map_err(|error| match error {
+                UnitError::File(error) => UnitError::File(plain(error)),
+                error => error,
+            })
         });
-        let imported = imported.await;
-        match imported.unwrap_or_else(|| Err(UnitError::File(panicked("reading")))) {
+        let panicked = || Err(UnitError::File(panicked("reading")));
+        match imported.await.unwrap_or_else(panicked) {
             Ok(agent) => {
                 // It may be one deleted here, from before its last calls.
                 self.queries.forget(agent);
@@ -671,6 +700,11 @@ fn panicked(doing: &str) -> std::io::Error {
     std::io::Error::other(format!("{doing} it panicked"))
 }
 
+/// What `error` of a file says, alone: it may hold an error of the app's.
+fn plain(error: std::io::Error) -> std::io::Error {
+    std::io::Error::other(Theirs::new(error).to_string())
+}
+
 /// Any error met once a call or an install was sent, which may have run.
 fn undecided(_: Error) -> Error {
     Error::Stopped
@@ -740,7 +774,7 @@ fn refused<T>(what: &str, answer: Result<Response, ClientError>) -> Option<Resul
         Ok(answer @ (Response::Rejected(_) | Response::Refused(_) | Response::Unavailable)) => {
             format!("{answer:?}")
         }
-        // The node hung up, or did not answer yet, or has no such agent.
+        // The node stopped, or did not answer yet, or has no such agent.
         Ok(_) | Err(ClientError::Http(_) | ClientError::NoAgent) => return None,
         Err(error) => error.to_string(),
     };
@@ -1305,17 +1339,7 @@ mod tests {
             // Before it is open, and after.
             std::thread::sleep(wait);
             drop(nobody);
-            let until = Instant::now() + LONG;
-            loop {
-                let path = dir.path().to_path_buf();
-                let again = opening(move || Open::with(&path, Config::new(programs::agent())));
-                match again.wait() {
-                    Ok(device) => break drop(device),
-                    Err(error) => assert_eq!(error, Error::InUse),
-                }
-                assert!(Instant::now() < until, "it holds the directory");
-                std::thread::sleep(PACE);
-            }
+            free(&dir);
         }
     }
 
@@ -1339,6 +1363,154 @@ mod tests {
         let after = value(&chips[0]).unwrap();
         assert!(after <= 1, "once or never: {after}");
         assert_eq!(increment(&chips[0], 1).wait(), Ok(after + 1));
+    }
+
+    /// An operation that panics ends what waits behind another in a line, what
+    /// is asked after it, and what the device would have waited for: none
+    /// hangs, though the disk and a file are held, and none runs later.
+    #[test]
+    fn a_panic_ends_what_is_queued() {
+        let world = world("counter");
+        let other = world.device.create().wait().unwrap();
+        let gone = other.id();
+        let held = world.gate.hold_commits();
+        // A file under way, that reads nothing until it is told to.
+        struct Slow(std::sync::mpsc::Receiver<()>);
+        impl Read for Slow {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                let _ = self.0.recv();
+                Ok(0)
+            }
+        }
+        let (go, slow) = std::sync::mpsc::channel();
+        let mut asked: Vec<_> = (0..20)
+            .map(|_| increment(&world.chip, 1).then(|_| Ok(())))
+            .collect();
+        asked.push(world.device.create().then(|_| Ok(())));
+        asked.push(other.delete());
+        asked.push(world.device.import(Slow(slow)).then(|_| Ok(())));
+        for handle in &mut asked {
+            assert_eq!(handle.wait_for(SOON / 10), Ok(None));
+        }
+        let panics = async |_| -> Result<(), Error> { panic!("a bug") };
+        asked.push(world.device.handle.ask(How::Beside, panics));
+        asked.push(increment(&world.chip, 1).then(|_| Ok(())));
+        for mut handle in asked {
+            assert_eq!(handle.wait_for(LONG), Err(Error::Stopped));
+        }
+        assert_eq!(status(&world.agent), Status::stopped(Error::Stopped));
+        drop(held);
+        drop(go);
+        drop(world.device);
+        free(&world.dir);
+        let device = opened(&world.dir, Config::new(programs::agent()));
+        let agents = device.agents().wait().unwrap();
+        // The deletion and the creation were done whole or not at all.
+        let others = agents.iter().filter(|agent| agent.id() != world.agent.id());
+        let others: Vec<_> = others.collect();
+        assert!(others.len() <= 2, "{agents:?}");
+        for agent in others.iter().filter(|agent| agent.id() != gone) {
+            assert!(agent.version().wait().is_ok());
+        }
+        let chip = agents[0].chips().wait().unwrap().remove(0);
+        let after = value(&chip).unwrap();
+        assert!(after <= 1, "the first, once or never: {after}");
+        assert_eq!(increment(&chip, 1).wait(), Ok(after + 1));
+    }
+
+    /// A device dropped by its own thread closes, and does not wait for
+    /// itself.
+    #[test]
+    fn a_device_dropped_on_its_own_thread_closes() {
+        let World { device, dir, .. } = world("counter");
+        let handle = device.handle.clone();
+        let dropping = handle.ask(How::Beside, async move |_| {
+            drop(device);
+            Ok(())
+        });
+        let ended = dropping.wait();
+        assert!(matches!(ended, Ok(()) | Err(Error::Closed)), "{ended:?}");
+        free(&dir);
+    }
+
+    /// The directory opens once the device that has it closed.
+    fn free(dir: &tempfile::TempDir) {
+        let until = Instant::now() + LONG;
+        loop {
+            let path = dir.path().to_path_buf();
+            let again = opening(move || Open::with(&path, Config::new(programs::agent())));
+            match again.wait() {
+                Ok(device) => return drop(device),
+                Err(error) => assert_eq!(error, Error::InUse),
+            }
+            assert!(Instant::now() < until, "it holds the directory");
+            std::thread::sleep(PACE);
+        }
+    }
+
+    /// An agent deleted and imported again, asked together: a handle of the
+    /// one deleted is none of the one imported, though the import ended
+    /// before the device saw the deletion's end.
+    #[test]
+    fn an_agent_deleted_and_imported_together_is_another() {
+        let world = world("counter");
+        let id = world.agent.id();
+        world
+            .agent
+            .install(&programs::package("counter"))
+            .wait()
+            .unwrap();
+        let file = world.agent.export(Vec::new()).wait().unwrap();
+        world
+            .agent
+            .install(&programs::package("counter"))
+            .wait()
+            .unwrap();
+        let held = world.gate.hold_commits();
+        let mut deleted = world.agent.clone().delete();
+        assert_eq!(deleted.wait_for(SOON), Ok(None));
+        let mut imported = world.device.import(std::io::Cursor::new(file));
+        assert!(matches!(imported.wait_for(SOON), Ok(None)));
+        // The device's thread held until both are done.
+        let (go, gone) = std::sync::mpsc::channel::<()>();
+        let holding = world.device.handle.ask(How::Beside, async move |_| {
+            let _ = gone.recv();
+            Ok(())
+        });
+        drop(held);
+        let until = Instant::now() + LONG;
+        let chips = || world.inside(|open| smol::block_on(open.node.instances(id)));
+        while !chips().is_ok_and(|chips| chips.len() == 2) {
+            assert!(Instant::now() < until, "it is not imported");
+            std::thread::sleep(PACE);
+        }
+        drop(go);
+        holding.wait().unwrap();
+        assert_eq!(deleted.wait(), Ok(()));
+        let imported = imported.wait().unwrap();
+        assert_eq!(imported.id(), id);
+        assert_eq!(world.agent.version().wait(), Err(Error::NoAgent(id)));
+        assert_eq!(increment(&world.chip, 1).wait(), Err(Error::NoAgent(id)));
+        assert_eq!(status(&world.agent), Status::stopped(Error::NoAgent(id)));
+        let chip = imported.chips().wait().unwrap().remove(0);
+        assert_eq!(increment(&chip, 1).wait(), Ok(1));
+        assert_eq!(status(&imported).stopped, None);
+    }
+
+    /// A deletion the disk failed leaves the agent stopped with the device,
+    /// and the directory opened again has it whole, or not at all.
+    #[test]
+    fn a_status_after_a_deletion_that_failed() {
+        let world = world("counter");
+        world.gate.failing.store(true, Ordering::SeqCst);
+        assert_eq!(world.agent.clone().delete().wait(), Err(Error::Stopped));
+        assert_eq!(status(&world.agent).stopped, Some(Error::Stopped));
+        drop(world.device);
+        let device = opened(&world.dir, Config::new(programs::agent()));
+        for agent in device.agents().wait().unwrap() {
+            let chip = agent.chips().wait().unwrap().remove(0);
+            assert_eq!(increment(&chip, 1).wait(), Ok(1));
+        }
     }
 
     /// The status of `agent`, told at once.
@@ -1449,14 +1621,24 @@ mod tests {
     fn a_status_follows_a_deletion() {
         let world = world("counter");
         let (agent, id) = (world.agent.clone(), world.agent.id());
+        let file = agent.export(Vec::new()).wait().unwrap();
         let held = world.gate.hold_commits();
         let mut deleted = world.agent.clone().delete();
         assert_eq!(deleted.wait_for(SOON), Ok(None));
         let leaving = status(&agent);
         assert_eq!((leaving.stopped, leaving.unanswered), (None, 1));
+        assert!(leaving.writing.is_some(), "the deletion's write");
         drop(held);
         assert_eq!(deleted.wait(), Ok(()));
         assert_eq!(status(&agent), Status::stopped(Error::NoAgent(id)));
+        // An import's, told by any agent of the device.
+        let other = world.device.create().wait().unwrap();
+        let held = world.gate.hold_commits();
+        let mut imported = world.device.import(std::io::Cursor::new(file));
+        assert!(matches!(imported.wait_for(SOON), Ok(None)));
+        assert!(status(&other).writing.is_some(), "the import's write");
+        drop(held);
+        imported.wait().unwrap();
     }
 
     /// A node that stops says so to what was under way and to what comes

@@ -17,9 +17,11 @@ pub struct Status {
     pub unanswered: usize,
     /// How long ago the oldest of them was asked.
     pub oldest: Option<Duration>,
-    /// How long the oldest write of the device, any agent's, has waited for
-    /// the disk to have it: none when there is no write. If it is long,
-    /// the disk is what the operations wait for.
+    /// How long the oldest write to the store, any agent's, has waited for the
+    /// disk to have it, a deletion's and an import's among them: none when
+    /// there is no write. If it is long, the disk is what the operations wait
+    /// for. The programs an install or an import adds, and a file imported or
+    /// exported, are written apart: those are not told here.
     pub writing: Option<Duration>,
 }
 

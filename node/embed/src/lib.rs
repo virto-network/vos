@@ -7,6 +7,7 @@ mod key;
 mod open;
 mod pending;
 mod status;
+mod theirs;
 
 use std::convert::Infallible;
 use std::fmt;
@@ -30,6 +31,7 @@ use vos_agent_abi::result::Outcome;
 
 use driver::{Handle, How, Of};
 use open::{Entry, Open, ran, started};
+use theirs::Theirs;
 
 /// The person's node on this device: its directory, held open, and the
 /// agents in it.
@@ -54,8 +56,7 @@ impl Device {
     /// Open the directory `dir`, or make it at first use. `kernel` is the
     /// agent kernel, the ELF `vos-agent.elf`, which every agent runs. It reads
     /// back what the directory's last writes left, which may take a while. If
-    /// its handle is dropped, the device closes once it is open, and until
-    /// then another opening gives [`Error::InUse`].
+    /// its handle is dropped, the device closes once it is open.
     pub fn open(dir: impl AsRef<Path>, kernel: &[u8]) -> Pending<Self> {
         let (dir, kernel) = (dir.as_ref().to_path_buf(), kernel.to_vec());
         driver::opening(move || Open::new(&dir, &kernel))
@@ -139,10 +140,14 @@ impl Device {
     /// no other client any. The file is checked whole before anything is
     /// written, and the agent is here whole or not at all. The files of a
     /// device are read and written one at a time.
+    ///
+    /// The device closes once `file` is read, so a read must not wait for
+    /// that. `file` is then dropped on another thread, which may.
     pub fn import(&self, file: impl Read + Send + 'static) -> Pending<Agent> {
+        let file = Theirs::new(file);
         let imported = self.handle.ask(How::BesideToItsEnd, async move |open| {
             let id = Arc::clone(&open).import(file).await?;
-            Ok((id, open.held(id)))
+            Ok((id, open.held_anew(id)))
         });
         self.agent_of(imported)
     }
@@ -156,7 +161,9 @@ impl Device {
 impl Drop for Device {
     fn drop(&mut self) {
         self.handle.close();
-        if let Some(ended) = self.ended.take() {
+        // Its own thread would wait for itself.
+        let waits = !self.handle.on_its_thread();
+        if let Some(ended) = self.ended.take().filter(|_| waits) {
             let _ = smol::future::block_on(ended.recv());
         }
     }
@@ -208,11 +215,16 @@ impl Agent {
     /// exchanged messages with another does not leave alone
     /// ([`Error::File`]). A deletion does not wait for it: delete the agent
     /// once this ended.
+    ///
+    /// The device closes once `file` is written, so a write must not wait for
+    /// that. If `file` is not given back, it is dropped on another thread,
+    /// which may.
     pub fn export<W: Write + Send + 'static>(&self, file: W) -> Pending<W> {
-        let id = self.id();
-        self.0.ask(How::BesideToItsEnd, async move |open, _| {
+        let (id, file) = (self.id(), Theirs::new(file));
+        let written = self.0.ask(How::BesideToItsEnd, async move |open, _| {
             open.export(id, file).await
-        })
+        });
+        written.then(|file| Ok(file.take()))
     }
 
     /// Install a chip: `package` is the ELF its crate builds. The app holds
