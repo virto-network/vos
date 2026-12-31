@@ -2,31 +2,28 @@
 //! and what the node answers told as the app is told it.
 //!
 //! An operation waits until the node answers it, however long the disk
-//! takes; only a device dropped, or a node that stopped, ends it before.
+//! takes; only a device closed, or a node that stopped, ends it before. The
+//! device's thread runs them ([`crate::driver`]).
 //!
 //! The app calls each agent in one session, which goes on across openings:
 //! the agent keeps it, with the last sequence it consumed, and nothing is
 //! under way when an opening first reads it. A call goes at the next
 //! sequence until the agent answers it there, so it runs once however often
-//! it is sent.
-//!
-//! An agent takes the app's calls and installs one at a time. The agent's
-//! turn holds what was sent until it is answered: should the thread that
-//! sent it be gone, whoever has the turn next has it answered first, and so
-//! takes neither its sequence nor its reply.
+//! it is sent. The next call begins once it is settled, whoever still waits
+//! for it, and so takes neither its sequence nor its reply.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::io::{Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use smol::channel::{Receiver, Sender};
-use vos_agent_abi::abi::{Failure, Kind, Refusal, cap};
+use vos_agent_abi::abi::{Failure, Kind, Refusal};
 use vos_agent_abi::describe::Description;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, WorkflowId};
 use vos_agent_abi::result::Outcome;
@@ -36,7 +33,8 @@ use vos_node::{CallError, Config, Node, Reply, UnitError, Unmoved};
 use vos_wire::defaults::{SESSION_EXPIRY_MS, SESSION_SKEW_MS};
 use vos_wire::ingress::{Rejection, Response, WorkflowStatus};
 
-use crate::{Error, key};
+use crate::driver::{Line, Unanswered};
+use crate::{Error, Status, key};
 
 /// The one role byte of every agent here, which the app holds. An agent
 /// keeps one byte a caller, and an install says which byte each role's name
@@ -49,6 +47,9 @@ const PACE: Duration = Duration::from_millis(50);
 /// How often a call that did not run goes to a node that fails to take it,
 /// its agent running, before that counts as lasting.
 const FAILURES: usize = 8;
+/// How long the node is asked to wait for a workflow's end before it is asked
+/// again: longer than it does.
+const WORKFLOW: Duration = Duration::from_millis(vos_wire::ingress::MAX_WORKFLOW_WAIT_MS);
 
 /// How a method is run.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,51 +60,43 @@ pub(crate) enum Entry {
 }
 
 pub(crate) struct Open {
-    /// What this opening keeps of each agent. Before the node, whose store
-    /// an install under way holds: dropped first, it lets the directory go.
+    /// What this opening keeps of each agent.
     agents: Mutex<HashMap<AgentId, Arc<Held>>>,
     node: Node,
     target: Target,
     key: SigningKey,
-    /// The queries' client, apart from the calls': no query waits its turn
-    /// behind calls.
+    /// The queries' client, apart from the calls': no query waits behind
+    /// calls.
     queries: Client,
-    /// Closed as the device is dropped: every wait ends.
-    closed: (Sender<Infallible>, Receiver<Infallible>),
+    /// Held while an app's file is read or written, on a thread that may
+    /// wait for it: one a device.
+    files: smol::lock::Mutex<()>,
+    /// Closed as the device closes.
+    pub(crate) closing: (Sender<Infallible>, Receiver<Infallible>),
 }
 
 /// What an opening keeps of an agent, until it is deleted: what it is known
 /// by, for a handle of it to be none of an agent imported after it.
 #[derive(Default)]
 pub(crate) struct Held {
-    /// Held by the call, the install or the deletion under way.
-    turn: smol::lock::Mutex<Turn>,
+    /// The calls, the installs and the deletion to come.
+    pub(crate) line: Mutex<Line>,
+    /// The calls' client, held by the one under way. None until the first,
+    /// which goes on in the agent's session.
+    calls: smol::lock::Mutex<Option<Client>>,
+    pub(crate) unanswered: Arc<Unanswered>,
     /// It is being deleted, or is.
     leaving: AtomicBool,
     schemas: Mutex<Schemas>,
 }
 
-#[derive(Default)]
-struct Turn {
-    /// The calls'. None until the first, which goes on in the agent's
-    /// session.
-    client: Option<Client>,
-    /// The call sent and not answered.
-    call: Option<Arc<Call>>,
-    /// The answer to come of the install sent.
-    install: Option<Installing>,
-}
-
-struct Call {
+struct Call<'a> {
     instance: InstanceId,
     method: MethodId,
     /// The method's.
-    name: String,
-    arguments: Vec<u8>,
+    name: &'a str,
+    arguments: &'a [u8],
 }
-
-/// An install's answer to come. It holds the node's store.
-type Installing = Pin<Box<dyn Future<Output = Result<Reply, CallError>> + Send>>;
 
 /// The schemas of an agent's chips as they are, which only this opening's
 /// installs change.
@@ -125,7 +118,7 @@ impl Schemas {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -149,24 +142,30 @@ impl Open {
             ));
         }
         let open = Self::of(node, key::make()?);
-        let agents = open.agents();
+        smol::block_on(open.take_roles())?;
+        key::keep(dir, &open.key)?;
+        Ok(open)
+    }
+
+    /// Give the app its role in every agent, and take every other client's.
+    async fn take_roles(&self) -> Result<(), Error> {
+        let agents = self.node.agents();
         // One that does not run takes no role: before any other does.
         for agent in &agents {
-            open.version(*agent)?;
+            self.version(*agent).await?;
         }
-        let app = open.app();
+        let app = self.app();
         for agent in &agents {
-            open.set_role(*agent, app, Some(APP))?;
+            self.set_role(*agent, app, Some(APP)).await?;
         }
         // The lost key's, and those of a replacement cut short.
         for agent in agents {
-            let members = open.read(agent, || open.node.members(agent))?;
+            let members = self.read(agent, || self.node.members(agent)).await?;
             for other in members.into_iter().filter(|member| *member != app) {
-                open.set_role(agent, other, None)?;
+                self.set_role(agent, other, None).await?;
             }
         }
-        key::keep(dir, &open.key)?;
-        Ok(open)
+        Ok(())
     }
 
     fn with(dir: &Path, config: Config) -> Result<Self, Error> {
@@ -183,7 +182,8 @@ impl Open {
             node,
             target,
             key,
-            closed: smol::channel::bounded(1),
+            files: smol::lock::Mutex::new(()),
+            closing: smol::channel::bounded(1),
         }
     }
 
@@ -192,49 +192,14 @@ impl Open {
         self.key.verifying_key().to_bytes()
     }
 
-    /// End every wait, the device being dropped.
-    pub(crate) fn close(&self) {
-        self.closed.0.close();
-        self.node.hang_up();
-    }
-
-    /// What `future` gives, unless the device is dropped first.
-    fn wait<T>(&self, future: impl Future<Output = T>) -> Result<T, Error> {
-        smol::block_on(smol::future::or(async { Ok(future.await) }, async {
-            let _ = self.closed.1.recv().await;
+    /// What `future` gives, unless the device closes first: for what an
+    /// operation waits for that the closing waits for.
+    async fn unless_closed<T>(&self, future: impl Future<Output = T>) -> Result<T, Error> {
+        smol::future::or(async { Ok(future.await) }, async {
+            let _ = self.closing.1.recv().await;
             Err(Error::Closed)
-        }))
-    }
-
-    /// Wait before the node is asked again.
-    fn pause(&self, pause: Duration) -> Result<(), Error> {
-        self.wait(smol::Timer::after(pause)).map(drop)
-    }
-
-    /// The turn at `agent`, what was sent in the one before answered.
-    fn turn<'a>(
-        &self,
-        agent: AgentId,
-        kept: &'a Held,
-    ) -> Result<smol::lock::MutexGuard<'a, Turn>, Error> {
-        let mut turn = self.wait(kept.turn.lock())?;
-        // Whoever waited behind its deletion.
-        self.here(agent, kept)?;
-        if let Some(call) = turn.call.clone() {
-            if let Some(client) = &turn.client {
-                client.repeats_unknown(agent);
-            }
-            let answered = self.answer(agent, &mut turn, call);
-            if turn.call.is_some() {
-                answered?;
-            }
-        }
-        if let Some(install) = &mut turn.install {
-            let _ = self.wait(install)?;
-            turn.install = None;
-            lock(&kept.schemas).changing(false);
-        }
-        Ok(turn)
+        })
+        .await
     }
 
     /// What this opening keeps of `agent`, for a handle of it: nothing, if
@@ -248,46 +213,57 @@ impl Open {
         Arc::downgrade(agents.entry(agent).or_default())
     }
 
-    /// Whether the agent `held` is of is still here.
-    pub(crate) fn has(&self, agent: AgentId, held: &Weak<Held>) -> Result<(), Error> {
-        let held = held.upgrade().ok_or(Error::NoAgent(agent))?;
-        self.here(agent, &held)
+    /// What this opening keeps of the agent `held` is of, if it is still
+    /// here.
+    pub(crate) fn has(&self, agent: AgentId, held: &Weak<Held>) -> Result<Arc<Held>, Error> {
+        let kept = lock(&self.agents).get(&agent).cloned();
+        kept.filter(|kept| std::ptr::eq(Arc::as_ptr(kept), held.as_ptr()))
+            .ok_or(Error::NoAgent(agent))
     }
 
-    fn here(&self, agent: AgentId, held: &Held) -> Result<(), Error> {
-        let here = lock(&self.agents)
-            .get(&agent)
-            .is_some_and(|kept| std::ptr::eq(&**kept, held));
-        if here {
-            Ok(())
-        } else {
-            Err(Error::NoAgent(agent))
+    /// How `agent` is, told from memory alone.
+    pub(crate) fn status(&self, agent: AgentId, held: &Weak<Held>) -> Status {
+        // Before what this opening knows of it: one whose deletion ended
+        // meanwhile is then told as gone.
+        let stopped = self.node.stopped(agent);
+        let leaving = self.leaving(agent);
+        let held = match self.has(agent, held) {
+            Ok(held) => held,
+            Err(error) => return Status::stopped(error),
+        };
+        let stopped = match stopped && !leaving {
+            true if self.node.runs(agent) == Some(false) => Some(Error::OtherKernel(agent)),
+            true => Some(Error::Stopped),
+            false => None,
+        };
+        let (unanswered, oldest) = held.unanswered.now();
+        Status {
+            stopped,
+            unanswered,
+            oldest,
+            writing: self.node.writing_since().map(|since| since.elapsed()),
         }
     }
 
-    fn kept(&self, agent: AgentId) -> Result<Arc<Held>, Error> {
-        let kept = lock(&self.agents).get(&agent).cloned();
-        kept.ok_or(Error::NoAgent(agent))
-    }
-
-    /// Delete `agent`, whatever kernel it runs under, once what was sent to
-    /// it is answered.
-    pub(crate) fn delete(&self, agent: AgentId) -> Result<(), Error> {
-        let kept = self.kept(agent)?;
-        let _turn = self.turn(agent, &kept)?;
-        kept.leaving.store(true, Ordering::SeqCst);
-        let deleted = self.node.delete_agent(agent);
+    /// Delete `agent`, whatever kernel it runs under.
+    pub(crate) async fn delete(&self, agent: AgentId, held: &Held) -> Result<(), Error> {
+        held.leaving.store(true, Ordering::SeqCst);
+        let deleted = self.node.delete_agent_async(agent).await;
         // Gone, though rows of it that nothing reads are not yet.
         if !self.node.agents().contains(&agent) {
             lock(&self.agents).remove(&agent);
         }
-        kept.leaving.store(false, Ordering::SeqCst);
+        held.leaving.store(false, Ordering::SeqCst);
         deleted.map_err(|error| unmoved(agent, error))
     }
 
-    /// Write `agent`, as it is, to `file`.
-    pub(crate) fn export(&self, agent: AgentId, file: &mut dyn Write) -> Result<(), Error> {
-        let exported = self.read(agent, || {
+    /// Write `agent`, as it is, to `file`, given back.
+    pub(crate) async fn export<W: Write + Send + 'static>(
+        &self,
+        agent: AgentId,
+        file: W,
+    ) -> Result<W, Error> {
+        let exporting = self.read(agent, || {
             let export = self.node.export_agent(agent);
             async {
                 match export.await {
@@ -299,15 +275,32 @@ impl Open {
                     Err(error) => Ok(Err(unmoved(agent, error))),
                 }
             }
-        })?;
-        let written = exported?.write(file);
+        });
+        let _files = self.unless_closed(self.files.lock()).await?;
+        let exported = self.unless_closed(exporting).await???;
+        let written = moving(move || {
+            let mut file = file;
+            exported.write(&mut file).map(|()| file)
+        });
+        let written = written.await.unwrap_or_else(|| Err(panicked("writing")));
         written.map_err(|error| unmoved(agent, UnitError::File(error)))
     }
 
     /// Import the agent of `file`, the app then the one client with a role
     /// in it.
-    pub(crate) fn import(&self, file: &mut dyn Read) -> Result<AgentId, Error> {
-        match self.node.import_agent(file, Some((self.app(), APP))) {
+    pub(crate) async fn import(
+        self: Arc<Self>,
+        file: impl Read + Send + 'static,
+    ) -> Result<AgentId, Error> {
+        let _files = self.unless_closed(self.files.lock()).await?;
+        let open = Arc::clone(&self);
+        let imported = moving(move || {
+            let mut file = file;
+            let client = Some((open.app(), APP));
+            open.node.import_agent(&mut file, client)
+        });
+        let imported = imported.await;
+        match imported.unwrap_or_else(|| Err(UnitError::File(panicked("reading")))) {
             Ok(agent) => {
                 // It may be one deleted here, from before its last calls.
                 self.queries.forget(agent);
@@ -325,8 +318,8 @@ impl Open {
         }
     }
 
-    pub(crate) fn create(&self) -> Result<AgentId, Error> {
-        match self.node.create_agent() {
+    pub(crate) async fn create(&self) -> Result<AgentId, Error> {
+        match self.node.create_agent_async().await {
             // Made, whoever else holds its record.
             Ok(agent) | Err(CallError::Unconfirmed(agent)) => Ok(agent),
             // A write that failed may be on disk all the same.
@@ -338,34 +331,34 @@ impl Open {
         self.node.agents()
     }
 
-    pub(crate) fn instances(&self, agent: AgentId) -> Result<Vec<InstanceId>, Error> {
-        self.read(agent, || self.node.instances(agent))
+    pub(crate) async fn instances(&self, agent: AgentId) -> Result<Vec<InstanceId>, Error> {
+        self.read(agent, || self.node.instances(agent)).await
     }
 
-    pub(crate) fn version(&self, agent: AgentId) -> Result<u64, Error> {
-        self.read(agent, || self.node.version(agent))
+    pub(crate) async fn version(&self, agent: AgentId) -> Result<u64, Error> {
+        self.read(agent, || self.node.version(agent)).await
     }
 
     /// What `read` of `agent` gives, asked again until the agent answers.
-    fn read<T, F: Future<Output = Result<T, CallError>>>(
+    async fn read<T, F: Future<Output = Result<T, CallError>>>(
         &self,
         agent: AgentId,
         read: impl Fn() -> F,
     ) -> Result<T, Error> {
         loop {
-            match self.wait(read())? {
+            match read().await {
                 Ok(answer) => return Ok(answer),
                 Err(CallError::Failed(why)) => return Err(Error::Node(why)),
                 Err(CallError::Stopped) if self.node.runs(agent) == Some(false) => {
                     return Err(Error::OtherKernel(agent));
                 }
-                Err(CallError::Stopped) if self.leaving(agent) => self.pause(PACE)?,
+                Err(CallError::Stopped) if self.leaving(agent) => pause().await,
                 Err(CallError::Stopped) => return Err(Error::Stopped),
                 Err(CallError::NoAgent) => return Err(Error::NoAgent(agent)),
                 Err(CallError::Elsewhere(_)) => {
                     return Err(Error::Node(format!("it does not hold agent {}", agent.0)));
                 }
-                Err(_) => self.pause(PACE)?,
+                Err(_) => pause().await,
             }
         }
     }
@@ -379,38 +372,37 @@ impl Open {
 
     /// What the queries' client is given by `ask`, asked again while that is
     /// nothing and `agent` runs.
-    fn ask<T>(
+    async fn ask<T>(
         &self,
         agent: AgentId,
-        ask: impl Fn(&Client) -> Option<Result<T, Error>>,
+        ask: impl AsyncFn(&Client) -> Option<Result<T, Error>>,
     ) -> Result<T, Error> {
         loop {
-            if let Some(answer) = ask(&self.queries) {
+            if let Some(answer) = ask(&self.queries).await {
                 return answer;
             }
-            self.version(agent)?;
-            self.pause(PACE)?;
+            self.version(agent).await?;
+            pause().await;
         }
     }
 
     /// Install `package` in `agent` over `instance`, or at the next free
     /// one: where it is.
-    pub(crate) fn install(
+    pub(crate) async fn install(
         &self,
         agent: AgentId,
+        held: &Held,
         instance: Option<InstanceId>,
         package: &[u8],
     ) -> Result<InstanceId, Error> {
-        let roles = roles(package);
-        let kept = self.kept(agent)?;
-        // Before any refusal: what was sent before is then settled.
-        let mut turn = self.turn(agent, &kept)?;
         // A space's own, in the agent that represents it.
         if instance == Some(InstanceId(0)) {
             return Err(Error::Package("no chip goes at instance 0".into()));
         }
-        let roles = roles?;
-        let taken = self.instances(agent)?;
+        // A package may be anything.
+        let roles = catch_unwind(|| roles(package));
+        let roles = roles.unwrap_or_else(|_| Err(Error::Package("it does not read".into())))?;
+        let taken = self.instances(agent).await?;
         let instance = match instance {
             Some(instance) if taken.contains(&instance) => instance,
             Some(instance) => return Err(no_chip(agent, instance)),
@@ -418,17 +410,15 @@ impl Open {
         };
         // First, so no chip is there whose roles the app lacks.
         if !roles.is_empty() {
-            self.set_role(agent, self.app(), Some(APP))?;
+            self.set_role(agent, self.app(), Some(APP)).await?;
         }
-        lock(&kept.schemas).changing(true);
+        lock(&held.schemas).changing(true);
         let mut unanswered = false;
         loop {
             // Sent again, it puts the same chip in the same place.
             let install = self.node.install(agent, instance, package, roles.clone());
-            let answer = self.wait(turn.install.insert(Box::pin(install)))?;
-            turn.install = None;
-            if let Some(installed) = installed(answer) {
-                lock(&kept.schemas).changing(false);
+            if let Some(installed) = installed(install.await) {
+                lock(&held.schemas).changing(false);
                 // Refused now, it may be there from an earlier sending.
                 return match installed {
                     Ok(()) => Ok(instance),
@@ -437,68 +427,82 @@ impl Open {
                 };
             }
             unanswered = true;
-            self.version(agent).map_err(undecided)?;
-            self.pause(PACE)?;
+            self.version(agent).await.map_err(undecided)?;
+            pause().await;
         }
     }
 
     /// Give `client` the one role of `agent`, or take it.
-    fn set_role(&self, agent: AgentId, client: [u8; 32], role: Option<u8>) -> Result<(), Error> {
+    async fn set_role(
+        &self,
+        agent: AgentId,
+        client: [u8; 32],
+        role: Option<u8>,
+    ) -> Result<(), Error> {
         let client = Principal::Client(client);
-        match self.read(agent, || self.node.set_role(agent, client, role))? {
+        let set = self.read(agent, || self.node.set_role(agent, client, role));
+        match set.await? {
             Reply::Ran(Outcome::Done(_)) => Ok(()),
             reply => Err(Error::Node(format!("the app's role: {reply:?}"))),
         }
     }
 
-    pub(crate) fn schema(&self, agent: AgentId, instance: InstanceId) -> Result<Schema, Error> {
+    pub(crate) async fn schema(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+    ) -> Result<Schema, Error> {
         // On state holding everything answered before, a restart included.
-        self.version(agent)?;
-        self.ask(agent, |queries| match queries.schema(agent, instance) {
-            Ok(Some(schema)) => Some(Ok(schema)),
-            Ok(None) => Some(Err(no_chip(agent, instance))),
-            Err(error) => refused("a schema", Err(error)),
+        self.version(agent).await?;
+        self.ask(agent, async |queries| {
+            match queries.schema_async(agent, instance).await {
+                Ok(Some(schema)) => Some(Ok(schema)),
+                Ok(None) => Some(Err(no_chip(agent, instance))),
+                Err(error) => refused("a schema", Err(error)),
+            }
         })
+        .await
     }
 
     /// What the methods of `instance` take and answer, if its package says.
-    pub(crate) fn description(
+    pub(crate) async fn description(
         &self,
         agent: AgentId,
         instance: InstanceId,
     ) -> Result<Option<Description>, Error> {
-        self.version(agent)?;
-        let described = self.ask(agent, |queries| {
-            match queries.description(agent, instance) {
+        self.version(agent).await?;
+        let described = self.ask(agent, async |queries| {
+            match queries.description_async(agent, instance).await {
                 Ok(described) => Some(Ok(described)),
                 Err(error) => refused("a description", Err(error)),
             }
-        })?;
+        });
+        let described = described.await?;
         if described.is_none() {
             // Of no chip, or of one that does not say.
-            self.schema(agent, instance)?;
+            self.schema(agent, instance).await?;
         }
         Ok(described)
     }
 
     /// The method `name` of `instance`, if `entry` runs it. Its schema is
     /// read once, and again after an install.
-    fn method(
+    async fn method(
         &self,
-        (agent, kept): (AgentId, &Held),
+        (agent, held): (AgentId, &Held),
         instance: InstanceId,
         entry: Entry,
         name: &str,
     ) -> Result<MethodId, Error> {
         let (known, installs) = {
-            let schemas = lock(&kept.schemas);
+            let schemas = lock(&held.schemas);
             (schemas.known.get(&instance).cloned(), schemas.installs)
         };
         if let Some(schema) = known {
             return method(&schema, entry, name);
         }
-        let schema = Arc::new(self.schema(agent, instance)?);
-        let mut schemas = lock(&kept.schemas);
+        let schema = Arc::new(self.schema(agent, instance).await?);
+        let mut schemas = lock(&held.schemas);
         if schemas.installs == installs && !schemas.changing {
             schemas.known.insert(instance, Arc::clone(&schema));
         }
@@ -507,42 +511,35 @@ impl Open {
     }
 
     /// Run method `name` as `entry` does: what it came to.
-    pub(crate) fn run(
+    pub(crate) async fn run(
         &self,
         entry: Entry,
-        agent: AgentId,
+        (agent, held): (AgentId, &Held),
         instance: InstanceId,
         name: &str,
         arguments: &[u8],
     ) -> Result<Outcome, Error> {
-        let fits = match arguments.len() {
-            long if long > cap::REQUEST => Err(Error::TooLong(long)),
-            _ => Ok(()),
-        };
-        let kept = self.kept(agent)?;
+        let method = self.method((agent, held), instance, entry, name).await?;
         let outcome = match entry {
             Entry::Call | Entry::Start => {
-                // Before any refusal: what was sent before is then settled.
-                let mut turn = self.turn(agent, &kept)?;
-                fits?;
                 let call = Call {
                     instance,
-                    method: self.method((agent, &kept), instance, entry, name)?,
-                    name: name.into(),
-                    arguments: arguments.to_vec(),
+                    method,
+                    name,
+                    arguments,
                 };
-                self.answer(agent, &mut turn, Arc::new(call))?
+                self.answer(agent, held, call).await?
             }
             Entry::Query => {
-                fits?;
-                let method = self.method((agent, &kept), instance, entry, name)?;
-                self.ask(agent, |queries| {
+                let queried = self.ask(agent, async |queries| {
                     let good_until = vos_node::wall_clock() + QUERY_MS;
-                    match queries.query(agent, instance, method, arguments, good_until) {
+                    let query = queries.query_async(agent, instance, method, arguments, good_until);
+                    match query.await {
                         Ok(Response::Ran { outcome, .. }) => Some(Ok(outcome)),
                         answer => refused(name, answer),
                     }
-                })?
+                });
+                queried.await?
             }
         };
         if let Outcome::Failed {
@@ -551,53 +548,51 @@ impl Open {
         } = outcome
         {
             // The chip is not as it was read: read it again.
-            lock(&kept.schemas).known.remove(&instance);
+            lock(&held.schemas).known.remove(&instance);
         }
         Ok(outcome)
     }
 
-    /// What `workflow` of `agent` ended with, once it does, `within` that
-    /// long: none while it runs.
-    pub(crate) fn workflow(
+    /// What `workflow` of `agent` ended with, once it does; none once it is
+    /// `unread`, and it still runs.
+    pub(crate) async fn workflow(
         &self,
         agent: AgentId,
         workflow: WorkflowId,
-        within: Duration,
+        unread: impl Fn() -> bool,
     ) -> Result<Option<Outcome>, Error> {
-        let started = Instant::now();
-        let left = || within.saturating_sub(started.elapsed());
-        self.version(agent)?;
+        self.version(agent).await?;
         loop {
-            let status = self.ask(agent, |queries| {
-                match queries.workflow(agent, workflow, left()) {
+            let status = self.ask(agent, async |queries| {
+                match queries.workflow_async(agent, workflow, WORKFLOW).await {
                     Ok(Response::Workflow { status, .. }) => Some(Ok(status)),
                     answer => refused("a workflow", answer),
                 }
-            })?;
-            match status {
+            });
+            match status.await? {
                 WorkflowStatus::Ended(outcome) => return Ok(Some(outcome)),
                 WorkflowStatus::Unknown => return Err(Error::NoWorkflow(workflow)),
-                _ if left().is_zero() => return Ok(None),
-                // The node waits a while, or not at all when many wait.
-                _ => self.pause(PACE.min(left()))?,
+                _ if unread() => return Ok(None),
+                _ => pause().await,
             }
         }
     }
 
-    /// Send `call` in `turn` until `agent` answers it, or cannot.
-    fn answer(&self, agent: AgentId, turn: &mut Turn, call: Arc<Call>) -> Result<Outcome, Error> {
-        let client = match &mut turn.client {
+    /// Send `call` until `agent` answers it, or cannot.
+    async fn answer(&self, agent: AgentId, held: &Held, call: Call<'_>) -> Result<Outcome, Error> {
+        let mut calls = held.calls.lock().await;
+        let client = match &mut *calls {
             Some(client) => client,
-            None => turn.client.insert(self.client(agent)?),
+            None => calls.insert(self.client(agent).await?),
         };
-        turn.call = Some(Arc::clone(&call));
-        let name = &call.name;
+        let name = call.name;
         let mut failures = 0;
         let error = loop {
-            let answer = client.call(agent, call.instance, call.method, &call.arguments);
+            let answer = client
+                .call_async(agent, call.instance, call.method, call.arguments)
+                .await;
             match answer {
                 Ok(Response::Ran { outcome, at }) => {
-                    turn.call = None;
                     self.queries.raise_floor(agent, at);
                     return Ok(outcome);
                 }
@@ -622,11 +617,12 @@ impl Open {
             // Read once what an earlier lead of this node proposed is
             // applied: the agent's session says whether the call ran, and so
             // what a refusal of the next sending means.
-            let held = match self.read(agent, || self.node.session(agent, self.app())) {
-                Ok(held) => held,
+            let session = self.read(agent, || self.node.session(agent, self.app()));
+            let session = match session.await {
+                Ok(session) => session,
                 Err(error) => break undecided(error),
             };
-            let ran = may_have_run(held, client.sessions().get(&agent));
+            let ran = may_have_run(session, client.sessions().get(&agent));
             if !ran && failures >= FAILURES {
                 break Error::Node(format!("it did not run `{name}`: {answer:?}"));
             }
@@ -637,18 +633,19 @@ impl Open {
             if ran {
                 client.repeats_unknown(agent);
             }
-            self.pause(PACE)?;
+            pause().await;
         };
         // None of it is under way: the next call goes by what the agent
         // holds.
-        *turn = Turn::default();
+        *calls = None;
         Err(error)
     }
 
     /// The client of `agent`'s calls, going on in the session the agent
     /// holds: none of the app's calls is under way.
-    fn client(&self, agent: AgentId) -> Result<Client, Error> {
-        let (session, _) = self.read(agent, || self.node.session(agent, self.app()))?;
+    async fn client(&self, agent: AgentId) -> Result<Client, Error> {
+        let session = self.read(agent, || self.node.session(agent, self.app()));
+        let (session, _) = session.await?;
         let sessions = session.map(|session| (agent, session));
         Ok(Client::resume(
             &self.target,
@@ -659,12 +656,24 @@ impl Open {
     }
 }
 
-/// `error`, met once a call or an install was sent, which may have run.
-fn undecided(error: Error) -> Error {
-    match error {
-        Error::Closed => Error::Closed,
-        _ => Error::Stopped,
-    }
+/// Wait before the node is asked again.
+async fn pause() {
+    smol::Timer::after(PACE).await;
+}
+
+/// What `work`, which reads or writes an app's file, gives, on a thread that
+/// may wait: none if it panicked.
+async fn moving<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    smol::unblock(move || catch_unwind(AssertUnwindSafe(work)).ok()).await
+}
+
+fn panicked(doing: &str) -> std::io::Error {
+    std::io::Error::other(format!("{doing} it panicked"))
+}
+
+/// Any error met once a call or an install was sent, which may have run.
+fn undecided(_: Error) -> Error {
+    Error::Stopped
 }
 
 /// Why `agent` was not deleted or exported.
@@ -774,6 +783,8 @@ fn node(dir: &Path, mut config: Config) -> Result<Node, Error> {
     // The app's calls of an agent come one at a time: a batch that waited
     // for a second would only answer the first later.
     config.linger = Duration::ZERO;
+    // A result waited for costs the app no thread, so it may wait for many.
+    config.workflow_waits = usize::MAX;
     Node::open(dir, config).map_err(unopened)
 }
 
@@ -868,16 +879,21 @@ fn another_kind(name: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use std::sync::Condvar;
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::atomic::AtomicU64;
+    use std::time::Instant;
 
+    use vos_agent_abi::abi::cap;
     use vos_node::Hooks;
     use vos_testkit::programs;
     use vos_wire::batch::Batch;
 
     use super::*;
-    use crate::{Agent, Chip, Device, Handle};
+    use crate::driver::{How, opening};
+    use crate::{Agent, Chip, Device, Pending};
 
     const HOUR: u64 = 60 * 60 * 1000;
+    /// Past what anything a test waits for takes.
+    const LONG: Duration = Duration::from_secs(60);
 
     /// Holds the node while it is closed: its commits alone, or its one
     /// thread, which then answers nothing.
@@ -978,13 +994,17 @@ mod tests {
         dir: tempfile::TempDir,
     }
 
+    fn opened(dir: &tempfile::TempDir, config: Config) -> Device {
+        let dir = dir.path().to_path_buf();
+        opening(move || Open::with(&dir, config)).wait().unwrap()
+    }
+
     fn world(package: &str) -> World {
         let dir = tempfile::tempdir().unwrap();
         let gate = Arc::new(Gate::default());
-        let open = Open::with(dir.path(), gate.config()).unwrap();
-        let device = Device(Handle::new(open));
-        let agent = device.create().unwrap();
-        let chip = agent.install(&programs::package(package)).unwrap();
+        let device = opened(&dir, gate.config());
+        let agent = device.create().wait().unwrap();
+        let chip = agent.install(&programs::package(package)).wait().unwrap();
         World {
             gate,
             device,
@@ -997,17 +1017,42 @@ mod tests {
     impl World {
         /// What `work` gives on the open node.
         fn inside<T>(&self, work: impl FnOnce(&Open) -> T) -> T {
-            self.device.0.with(|open| Ok(work(open))).unwrap()
+            self.device.handle.with(work).unwrap()
+        }
+
+        fn held(&self) -> Arc<Held> {
+            self.agent.0.held.upgrade().unwrap()
         }
 
         /// As an opening starts, with nothing kept of the agent.
         fn forget(&self) {
-            self.inside(|open| {
-                for held in lock(&open.agents).values() {
-                    *held.turn.try_lock().expect("nothing is under way") = Turn::default();
-                    *lock(&held.schemas) = Schemas::default();
-                }
-            });
+            let held = self.held();
+            *held.calls.lock_blocking() = None;
+            *lock(&held.schemas) = Schemas::default();
+        }
+
+        /// The calls' client told that its next call repeats one it sent
+        /// before, of unknown fate.
+        fn calls_again(&self) {
+            let calls = &self.held().calls;
+            let client = calls.lock_blocking();
+            client.as_ref().unwrap().repeats_unknown(self.agent.id());
+        }
+
+        /// Another client of the app's calls, in the session they go on in:
+        /// what it sends is a copy of the app's next call.
+        fn copying(&self) -> Client {
+            self.inside(|open| smol::block_on(open.client(self.agent.id())))
+                .unwrap()
+        }
+
+        /// `client` calling `increment`: whether that ran.
+        fn increments(&self, client: &mut Client, by: u64) -> bool {
+            let schema = self.chip.schema().wait().unwrap();
+            let increment = schema.method_id("increment").unwrap();
+            let (agent, chip) = (self.agent.id(), self.chip.id());
+            let ran = client.call(agent, chip, increment, &by.to_le_bytes());
+            matches!(ran, Ok(Response::Ran { .. }))
         }
 
         fn session(&self) -> Option<Kept> {
@@ -1022,20 +1067,21 @@ mod tests {
         }
     }
 
-    fn increment(chip: &Chip, by: u64) -> Result<u64, Error> {
+    fn increment(chip: &Chip, by: u64) -> Pending<u64> {
         chip.call("increment", &by)
     }
 
     fn value(chip: &Chip) -> Result<u64, Error> {
-        chip.query("value", &())
+        chip.query("value", &()).wait()
     }
+
+    const SOON: Duration = Duration::from_millis(300);
 
     /// The device of `dir` opened again, its one agent and the chips in it.
     fn reopened(dir: &tempfile::TempDir) -> (Device, Agent, Vec<Chip>) {
-        let open = Open::with(dir.path(), Config::new(programs::agent())).unwrap();
-        let device = Device(Handle::new(open));
-        let agent = device.agents().unwrap().remove(0);
-        let chips = agent.chips().unwrap();
+        let device = opened(dir, Config::new(programs::agent()));
+        let agent = device.agents().wait().unwrap().remove(0);
+        let chips = agent.chips().wait().unwrap();
         (device, agent, chips)
     }
 
@@ -1045,26 +1091,23 @@ mod tests {
         let (agent, chip) = (&world.agent, &world.chip);
         // With nothing kept, each reads the agent first.
         world.forget();
-        let package = programs::package("counter");
-        std::thread::scope(|scope| {
-            let called = scope.spawn(|| increment(chip, 10));
-            let installed = scope.spawn(|| agent.install(&package).map(drop));
-            let read = scope.spawn(|| agent.version().map(drop));
-            std::thread::sleep(long);
-            assert!(!called.is_finished() && !installed.is_finished());
-            drop(held);
-            assert_eq!(called.join().unwrap(), Ok(11));
-            assert_eq!(installed.join().unwrap(), Ok(()));
-            assert_eq!(read.join().unwrap(), Ok(()));
-        });
+        let mut called = increment(chip, 10);
+        let mut installed = agent.install(&programs::package("counter"));
+        let read = agent.version();
+        assert_eq!(called.wait_for(long), Ok(None));
+        assert!(matches!(installed.wait_for(Duration::ZERO), Ok(None)));
+        drop(held);
+        assert_eq!(called.wait_for(LONG), Ok(Some(11)), "it goes on");
+        installed.wait().unwrap();
+        read.wait().unwrap();
         assert_eq!(value(chip), Ok(11));
-        assert_eq!(agent.chips().unwrap().len(), 2);
+        assert_eq!(agent.chips().wait().unwrap().len(), 2);
     }
 
     #[test]
     fn a_call_waits_for_the_disk_and_runs_once() {
         let world = world("counter");
-        assert_eq!(increment(&world.chip, 1), Ok(1));
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(1));
         waits_for(&world, world.gate.hold_commits(), Duration::from_secs(4));
     }
 
@@ -1072,26 +1115,24 @@ mod tests {
     #[test]
     fn a_read_waits_for_what_is_being_applied() {
         let world = world("counter");
-        let before = world.agent.version().unwrap();
+        let before = world.agent.version().wait().unwrap();
         world.gate.passing.store(1, Ordering::SeqCst);
         let held = world.gate.hold_commits();
-        std::thread::scope(|scope| {
-            let called = scope.spawn(|| increment(&world.chip, 5));
-            std::thread::sleep(Duration::from_millis(300));
-            let read = scope.spawn(|| world.agent.version());
-            // Past how long the node itself waits for an apply.
-            std::thread::sleep(Duration::from_secs(11));
-            assert!(!called.is_finished() && !read.is_finished());
-            drop(held);
-            assert_eq!(called.join().unwrap(), Ok(5));
-            assert!(read.join().unwrap().unwrap() > before);
-        });
+        let mut called = increment(&world.chip, 5);
+        assert_eq!(called.wait_for(SOON), Ok(None));
+        let mut read = world.agent.version();
+        // Past how long the node itself waits for an apply.
+        assert_eq!(read.wait_for(Duration::from_secs(11)), Ok(None));
+        assert_eq!(called.wait_for(Duration::ZERO), Ok(None));
+        drop(held);
+        assert_eq!(called.wait(), Ok(5));
+        assert!(read.wait().unwrap() > before);
     }
 
     #[test]
     fn a_call_waits_for_the_node_and_runs_once() {
         let world = world("counter");
-        assert_eq!(increment(&world.chip, 1), Ok(1));
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(1));
         let held = world.gate.hold_thread();
         // The agent's next step stops at the clock.
         let step = world.inside(|open| open.node.report_every_window(world.agent.id(), false));
@@ -1100,43 +1141,90 @@ mod tests {
         smol::block_on(step).unwrap();
     }
 
-    /// A device dropped ends every wait at once, whatever holds the node.
-    /// The call under way ran once or never, those behind it never did, and
-    /// the next opening's call is answered with its own reply.
+    /// Calls, installs and upgrades made without waiting run one after the
+    /// other, in the order they were made.
     #[test]
-    fn a_drop_ends_every_wait() {
-        let World {
-            gate,
-            device,
-            agent,
-            chip,
-            dir,
-        } = world("counter");
-        assert_eq!(increment(&chip, 1), Ok(1));
-        let held = gate.hold_commits();
-        let calls: Vec<_> = (0..8)
-            .map(|_| {
-                let chip = chip.clone();
-                std::thread::spawn(move || increment(&chip, 10))
-            })
-            .collect();
-        std::thread::sleep(Duration::from_millis(300));
-        let dropped = Instant::now();
-        let dropping = std::thread::spawn(move || drop(device));
-        for call in calls {
-            assert_eq!(call.join().unwrap(), Err(Error::Closed));
-        }
-        // So does whoever comes while the node stops.
-        assert_eq!(agent.version(), Err(Error::Closed));
-        let took = dropped.elapsed();
-        assert!(took < Duration::from_secs(1), "{took:?}");
-        assert!(!dropping.is_finished(), "the disk is held");
+    fn what_is_asked_together_runs_in_the_order_asked() {
+        let world = world("counter");
+        let held = world.gate.hold_commits();
+        let first: Vec<_> = (1..=20).map(|by| increment(&world.chip, by)).collect();
+        let gone = world.chip.upgrade(&programs::package("ledger"));
+        let refused = increment(&world.chip, 1);
+        let back = world.chip.upgrade(&programs::package("counter"));
+        let last = increment(&world.chip, 1);
         drop(held);
-        dropping.join().unwrap();
-        let (_device, _, chips) = reopened(&dir);
-        let after = value(&chips[0]).unwrap();
-        assert!(after == 1 || after == 11, "once or never: {after}");
-        assert_eq!(increment(&chips[0], 1), Ok(after + 1));
+        let mut total = 0;
+        for (by, call) in (1..=20).zip(first) {
+            total += by;
+            assert_eq!(call.wait(), Ok(total));
+        }
+        gone.wait().unwrap();
+        let refused = refused.wait();
+        assert!(
+            matches!(refused, Err(Error::NoMethod { .. })),
+            "{refused:?}"
+        );
+        back.wait().unwrap();
+        assert_eq!(last.wait(), Ok(total + 1));
+    }
+
+    /// Queries are answered while a call waits for the disk, on what was
+    /// answered before.
+    #[test]
+    fn a_query_is_answered_beside_a_call() {
+        let world = world("counter");
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(1));
+        let held = world.gate.hold_commits();
+        let mut called = increment(&world.chip, 10);
+        assert_eq!(called.wait_for(SOON), Ok(None));
+        for _ in 0..5 {
+            assert_eq!(value(&world.chip), Ok(1));
+        }
+        // The other reads wait for the write at the disk, too.
+        let mut read = world.agent.version();
+        assert_eq!(read.wait_for(SOON), Ok(None));
+        assert_eq!(called.wait_for(Duration::ZERO), Ok(None));
+        drop(held);
+        assert_eq!(called.wait(), Ok(11));
+        assert!(read.wait().is_ok());
+        assert_eq!(value(&world.chip), Ok(11));
+    }
+
+    /// A device dropped or closed ends every handle at once, whatever holds
+    /// the node. The call under way ran once or never, those behind it never
+    /// did, and the next opening's call is answered with its own reply.
+    #[test]
+    fn a_closing_ends_every_handle() {
+        for close in [drop, |device: Device| device.close().wait().unwrap()] {
+            let World {
+                gate,
+                device,
+                agent,
+                chip,
+                dir,
+            } = world("counter");
+            assert_eq!(increment(&chip, 1).wait(), Ok(1));
+            let held = gate.hold_commits();
+            let mut calls: Vec<_> = (0..8).map(|_| increment(&chip, 10)).collect();
+            assert_eq!(calls[0].wait_for(SOON), Ok(None));
+            let closed = Instant::now();
+            let closing = std::thread::spawn(move || close(device));
+            for call in calls {
+                assert_eq!(call.wait(), Err(Error::Closed));
+            }
+            // So does whatever comes while the node stops.
+            assert_eq!(agent.version().wait(), Err(Error::Closed));
+            assert_eq!(agent.status(), Status::stopped(Error::Closed));
+            let took = closed.elapsed();
+            assert!(took < Duration::from_secs(1), "{took:?}");
+            assert!(!closing.is_finished(), "the disk is held");
+            drop(held);
+            closing.join().unwrap();
+            let (_device, _, chips) = reopened(&dir);
+            let after = value(&chips[0]).unwrap();
+            assert!(after == 1 || after == 11, "once or never: {after}");
+            assert_eq!(increment(&chips[0], 1).wait(), Ok(after + 1));
+        }
     }
 
     /// An install under a drop is there or not, its number no other's, and
@@ -1151,17 +1239,163 @@ mod tests {
             ..
         } = world("counter");
         let held = gate.hold_commits();
-        let installing =
-            std::thread::spawn(move || agent.install(&programs::package("counter")).map(drop));
-        std::thread::sleep(Duration::from_millis(300));
+        let mut installing = agent.install(&programs::package("counter"));
+        assert!(matches!(installing.wait_for(SOON), Ok(None)));
         let dropping = std::thread::spawn(move || drop(device));
-        assert_eq!(installing.join().unwrap(), Err(Error::Closed));
+        assert_eq!(installing.wait().map(drop), Err(Error::Closed));
         drop(held);
         dropping.join().unwrap();
         let (_device, agent, chips) = reopened(&dir);
-        let next = agent.install(&programs::package("counter")).unwrap();
+        let next = agent.install(&programs::package("counter")).wait().unwrap();
         assert_eq!(next.id().0 as usize, chips.len() + 1);
-        assert_eq!(increment(&next, 5), Ok(5));
+        assert_eq!(increment(&next, 5).wait(), Ok(5));
+    }
+
+    /// A creation, a deletion and an import under a closing end whole,
+    /// though their handles ended before.
+    #[test]
+    fn a_closing_waits_for_an_agent_made_or_gone() {
+        let world = world("counter");
+        let elsewhere = tempfile::tempdir().unwrap();
+        let other = opened(&elsewhere, Config::new(programs::agent()));
+        let (first, second) = (other.create(), other.create());
+        first.wait().unwrap();
+        let file = second.wait().unwrap().export(Vec::new()).wait().unwrap();
+        let World {
+            gate,
+            device,
+            agent,
+            dir,
+            ..
+        } = world;
+        let gone = agent.id();
+        let held = gate.hold_commits();
+        let mut asked = [
+            device.create().then(|_| Ok(())),
+            agent.delete(),
+            device.import(std::io::Cursor::new(file)).then(|_| Ok(())),
+        ];
+        for handle in &mut asked {
+            assert_eq!(handle.wait_for(SOON), Ok(None));
+        }
+        let mut closing = device.close();
+        for handle in asked {
+            assert_eq!(handle.wait(), Err(Error::Closed));
+        }
+        assert_eq!(closing.wait_for(SOON), Ok(None), "the disk is held");
+        drop(held);
+        assert_eq!(closing.wait(), Ok(()));
+        let device = opened(&dir, Config::new(programs::agent()));
+        let agents = device.agents().wait().unwrap();
+        assert!(agents.iter().all(|agent| agent.id() != gone));
+        // The import took the number the creation was given, or not.
+        assert!((1..=2).contains(&agents.len()), "{agents:?}");
+    }
+
+    /// An open whose handle is gone goes on, and the device nobody has
+    /// closes: the directory is free again.
+    #[test]
+    fn a_device_nobody_waits_for_closes() {
+        let dir = tempfile::tempdir().unwrap();
+        // Made first: an opening beside the one that makes it may find it half made.
+        drop(opened(&dir, Config::new(programs::agent())));
+        for wait in [Duration::ZERO, SOON] {
+            let path = dir.path().to_path_buf();
+            let nobody = opening(move || Open::with(&path, Config::new(programs::agent())));
+            // Before it is open, and after.
+            std::thread::sleep(wait);
+            drop(nobody);
+            let until = Instant::now() + LONG;
+            loop {
+                let path = dir.path().to_path_buf();
+                let again = opening(move || Open::with(&path, Config::new(programs::agent())));
+                match again.wait() {
+                    Ok(device) => break drop(device),
+                    Err(error) => assert_eq!(error, Error::InUse),
+                }
+                assert!(Instant::now() < until, "it holds the directory");
+                std::thread::sleep(PACE);
+            }
+        }
+    }
+
+    /// An operation that panics stops the device: every handle says so, and
+    /// the directory opens again.
+    #[test]
+    fn an_operation_that_panics_stops_the_device() {
+        let world = world("counter");
+        let held = world.gate.hold_commits();
+        let mut called = increment(&world.chip, 1);
+        assert_eq!(called.wait_for(SOON), Ok(None));
+        let panics = async |_| -> Result<(), Error> { panic!("a bug") };
+        let panicked = world.device.handle.ask(How::Beside, panics);
+        assert_eq!(panicked.wait(), Err(Error::Stopped));
+        assert_eq!(called.wait(), Err(Error::Stopped));
+        assert_eq!(increment(&world.chip, 1).wait(), Err(Error::Stopped));
+        assert_eq!(world.agent.status(), Status::stopped(Error::Stopped));
+        drop(held);
+        drop(world.device);
+        let (_device, _, chips) = reopened(&world.dir);
+        let after = value(&chips[0]).unwrap();
+        assert!(after <= 1, "once or never: {after}");
+        assert_eq!(increment(&chips[0], 1).wait(), Ok(after + 1));
+    }
+
+    /// The status of `agent`, told at once.
+    fn status(agent: &Agent) -> Status {
+        let asked = Instant::now();
+        let status = agent.status();
+        let took = asked.elapsed();
+        assert!(took < Duration::from_millis(100), "{took:?}");
+        status
+    }
+
+    /// The status says what an agent waits for, whatever is held, and goes
+    /// back once it is answered.
+    #[test]
+    fn a_status_says_what_is_waited_for() {
+        let world = world("counter");
+        assert_eq!(status(&world.agent).unanswered, 0);
+        let held = world.gate.hold_commits();
+        let mut called = increment(&world.chip, 1);
+        let behind = increment(&world.chip, 1);
+        assert_eq!(called.wait_for(SOON), Ok(None));
+        let waiting = status(&world.agent);
+        assert_eq!((waiting.stopped, waiting.unanswered), (None, 2));
+        assert!(waiting.oldest >= Some(SOON), "{:?}", waiting.oldest);
+        let writing = waiting.writing.expect("a write at the disk");
+        assert!(writing > SOON / 2 && Some(writing) <= waiting.oldest);
+        // One nobody waits for is unanswered all the same.
+        drop(behind);
+        assert_eq!(status(&world.agent).unanswered, 2);
+        drop(held);
+        assert_eq!(called.wait(), Ok(1));
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(3));
+        let after = status(&world.agent);
+        assert_eq!((after.stopped, after.unanswered), (None, 0));
+        assert_eq!(after.oldest, None);
+        // The node's thread held, too.
+        let held = world.gate.hold_thread();
+        let mut called = increment(&world.chip, 1);
+        assert_eq!(called.wait_for(SOON), Ok(None));
+        assert_eq!(status(&world.agent).unanswered, 1);
+        drop(held);
+        assert_eq!(called.wait(), Ok(4));
+    }
+
+    /// An agent being deleted runs until it is gone.
+    #[test]
+    fn a_status_follows_a_deletion() {
+        let world = world("counter");
+        let (agent, id) = (world.agent.clone(), world.agent.id());
+        let held = world.gate.hold_commits();
+        let mut deleted = world.agent.clone().delete();
+        assert_eq!(deleted.wait_for(SOON), Ok(None));
+        let leaving = status(&agent);
+        assert_eq!((leaving.stopped, leaving.unanswered), (None, 1));
+        drop(held);
+        assert_eq!(deleted.wait(), Ok(()));
+        assert_eq!(status(&agent), Status::stopped(Error::NoAgent(id)));
     }
 
     /// A node that stops says so to what was under way and to what comes
@@ -1171,9 +1405,10 @@ mod tests {
         let world = world("counter");
         world.gate.failing.store(true, Ordering::SeqCst);
         for _ in 0..2 {
-            assert_eq!(increment(&world.chip, 1), Err(Error::Stopped));
+            assert_eq!(increment(&world.chip, 1).wait(), Err(Error::Stopped));
         }
-        let installed = world.agent.install(&programs::package("counter"));
+        assert_eq!(status(&world.agent).stopped, Some(Error::Stopped));
+        let installed = world.agent.install(&programs::package("counter")).wait();
         assert!(matches!(installed, Err(Error::Stopped)), "{installed:?}");
         assert_eq!(value(&world.chip), Err(Error::Stopped));
         drop(world.device);
@@ -1181,7 +1416,7 @@ mod tests {
         assert_eq!(chips.len(), 1);
         let after = value(&chips[0]).unwrap();
         assert!(after <= 1, "once or never: {after}");
-        assert_eq!(increment(&chips[0], 1), Ok(after + 1));
+        assert_eq!(increment(&chips[0], 1).wait(), Ok(after + 1));
     }
 
     /// An agent whose leader loop ended for good ends every wait too. The
@@ -1189,16 +1424,19 @@ mod tests {
     #[test]
     fn an_agent_that_leads_no_more_ends_every_wait() {
         let world = world("counter");
+        let other = world.device.create().wait().unwrap();
         world.gate.silent.store(true, Ordering::SeqCst);
         let started = Instant::now();
-        assert_eq!(increment(&world.chip, 5), Err(Error::Stopped));
-        assert_eq!(increment(&world.chip, 5), Err(Error::Stopped));
-        assert_eq!(world.agent.version(), Err(Error::Stopped));
-        let installed = world.agent.install(&programs::package("counter"));
+        assert_eq!(increment(&world.chip, 5).wait(), Err(Error::Stopped));
+        assert_eq!(increment(&world.chip, 5).wait(), Err(Error::Stopped));
+        assert_eq!(world.agent.version().wait(), Err(Error::Stopped));
+        let installed = world.agent.install(&programs::package("counter")).wait();
         assert!(matches!(installed, Err(Error::Stopped)), "{installed:?}");
+        assert_eq!(status(&world.agent).stopped, Some(Error::Stopped));
+        assert_eq!(status(&other).stopped, None, "it alone stopped");
         // With nothing kept, each reads the agent first.
         world.forget();
-        assert_eq!(increment(&world.chip, 5), Err(Error::Stopped));
+        assert_eq!(increment(&world.chip, 5).wait(), Err(Error::Stopped));
         assert_eq!(value(&world.chip), Err(Error::Stopped));
         let took = started.elapsed();
         assert!(took < Duration::from_secs(5), "{took:?}");
@@ -1206,7 +1444,7 @@ mod tests {
         let (_device, _, chips) = reopened(&world.dir);
         assert_eq!(chips.len(), 1);
         assert_eq!(value(&chips[0]), Ok(5), "the first ran, once");
-        assert_eq!(increment(&chips[0], 1), Ok(6));
+        assert_eq!(increment(&chips[0], 1).wait(), Ok(6));
     }
 
     /// A call the agent kernel fails on is said not to have run, and did
@@ -1214,13 +1452,13 @@ mod tests {
     #[test]
     fn a_call_the_kernel_fails_on_did_not_run() {
         let world = world("counter");
-        assert_eq!(increment(&world.chip, 1), Ok(1));
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(1));
         world.gate.refusing.store(true, Ordering::SeqCst);
-        let failed = increment(&world.chip, 10).unwrap_err();
+        let failed = increment(&world.chip, 10).wait().unwrap_err();
         assert!(matches!(&failed, Error::Node(why) if why.contains("did not run")));
         assert!(!world.gate.refusing.load(Ordering::SeqCst));
         assert_eq!(value(&world.chip), Ok(1));
-        assert_eq!(increment(&world.chip, 100), Ok(101));
+        assert_eq!(increment(&world.chip, 100).wait(), Ok(101));
     }
 
     /// A call that never gets through to a node that runs ends as not run,
@@ -1230,30 +1468,24 @@ mod tests {
         let world = world("counter");
         assert_eq!(value(&world.chip), Ok(0));
         let elsewhere = tempfile::tempdir().unwrap();
-        world.inside(|open| {
+        let gone = |sessions: Option<Kept>| {
             let gone = node(elsewhere.path(), Config::new(programs::agent())).unwrap();
-            let client = Client::new(&Target::local(&gone), open.key.clone());
-            drop(gone);
-            let kept = open.kept(world.agent.id()).unwrap();
-            smol::block_on(kept.turn.lock()).client = Some(client);
-        });
-        let failed = increment(&world.chip, 10).unwrap_err();
+            let sessions = sessions.map(|held| (world.agent.id(), held));
+            let sessions = sessions.into_iter().collect();
+            let key = world.inside(|open| open.key.clone());
+            let client = Client::resume(&Target::local(&gone), key, sessions, HashMap::new());
+            *world.held().calls.lock_blocking() = Some(client);
+        };
+        gone(None);
+        let failed = increment(&world.chip, 10).wait().unwrap_err();
         assert!(matches!(&failed, Error::Node(why) if why.contains("did not run")));
         assert_eq!(value(&world.chip), Ok(0));
-        assert_eq!(increment(&world.chip, 1), Ok(1));
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(1));
         // One the agent's session says ran gets no reply that way.
-        let before = world.session().map(|held| (world.agent.id(), held));
-        assert_eq!(increment(&world.chip, 1), Ok(2));
-        world.inside(|open| {
-            let gone = node(elsewhere.path(), Config::new(programs::agent())).unwrap();
-            let sessions = before.into_iter().collect();
-            let target = Target::local(&gone);
-            let client = Client::resume(&target, open.key.clone(), sessions, HashMap::new());
-            drop(gone);
-            let kept = open.kept(world.agent.id()).unwrap();
-            smol::block_on(kept.turn.lock()).client = Some(client);
-        });
-        assert_eq!(increment(&world.chip, 1), Err(Error::Stopped));
+        let before = world.session();
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(2));
+        gone(before);
+        assert_eq!(increment(&world.chip, 1).wait(), Err(Error::Stopped));
         assert_eq!(value(&world.chip), Ok(2));
     }
 
@@ -1291,87 +1523,57 @@ mod tests {
         assert!(may_have_run((None, T0), None));
     }
 
-    /// Leaves in the agent's turn what `send` sends there, on a thread that
-    /// panics before it is answered.
-    fn abandoned(world: &World, send: impl Fn(&Open, &mut Turn) + Sync) {
-        let ended = std::thread::scope(|scope| {
-            let sending = scope.spawn(|| {
-                world.inside(|open| {
-                    let kept = open.kept(world.agent.id()).unwrap();
-                    let mut turn = smol::block_on(kept.turn.lock());
-                    send(open, &mut turn);
-                    panic!("the thread that sent it is gone");
-                })
-            });
-            sending.join()
-        });
-        assert!(ended.is_err());
-    }
-
-    fn incrementing(open: &Open, chip: &Chip, by: u64) -> Arc<Call> {
-        let schema = open.schema(chip.agent.id, chip.id).unwrap();
-        Arc::new(Call {
-            instance: chip.id,
-            method: schema.method_id("increment").unwrap(),
-            name: "increment".into(),
-            arguments: by.to_le_bytes().into(),
-        })
-    }
-
-    /// A call whose thread is gone runs once, on its way or not when it was
-    /// abandoned, and the next is answered with its own reply.
+    /// A call whose handle is gone runs once, though a copy of it is on its
+    /// way too, and the next is answered with its own reply.
     #[test]
-    fn an_abandoned_call_leaves_the_agent_usable() {
+    fn a_call_nobody_waits_for_runs_once() {
         let world = world("counter");
-        assert_eq!(increment(&world.chip, 1), Ok(1));
-        // Never sent.
-        abandoned(&world, |open, turn| {
-            turn.call = Some(incrementing(open, &world.chip, 10));
-        });
-        assert_eq!(increment(&world.chip, 100), Ok(111));
-        // On its way, held at the disk.
-        let gate = Arc::clone(&world.gate);
-        let call = world.inside(|open| incrementing(open, &world.chip, 10));
-        let mut other = world.inside(|open| open.client(world.agent.id())).unwrap();
-        let held = gate.hold_commits();
-        let (agent, sent) = (world.agent.id(), Arc::clone(&call));
-        let on_its_way = std::thread::spawn(move || {
-            other.call(agent, sent.instance, sent.method, &sent.arguments)
-        });
-        abandoned(&world, |_, turn| turn.call = Some(Arc::clone(&call)));
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(1));
+        drop(increment(&world.chip, 10));
+        assert_eq!(increment(&world.chip, 100).wait(), Ok(111));
+        let mut copy = world.copying();
+        let held = world.gate.hold_commits();
         std::thread::scope(|scope| {
-            let next = scope.spawn(|| increment(&world.chip, 100));
-            std::thread::sleep(Duration::from_millis(300));
-            assert!(!next.is_finished());
+            let copied = scope.spawn(|| world.increments(&mut copy, 10));
+            // The app bounds its wait, and leaves.
+            assert_eq!(increment(&world.chip, 10).wait_for(SOON), Ok(None));
+            let mut next = increment(&world.chip, 100);
+            assert_eq!(next.wait_for(SOON), Ok(None));
             drop(held);
-            assert_eq!(next.join().unwrap(), Ok(221));
+            assert_eq!(next.wait(), Ok(221));
+            assert!(copied.join().unwrap());
         });
-        assert!(on_its_way.join().unwrap().is_ok());
         assert_eq!(value(&world.chip), Ok(221));
     }
 
-    /// A later call or install, refused before it is sent, returns once the
-    /// abandoned one is settled: a read then shows it.
+    /// A later call or install, refused before it is sent, ends once the one
+    /// before it is settled, whoever waits for that: a read then shows it.
     #[test]
-    fn a_refusal_comes_after_what_was_abandoned() {
+    fn a_refusal_comes_after_what_was_asked_before() {
         let world = world("counter");
         let long = vec![0; cap::REQUEST + 1];
-        let refusals: [&dyn Fn() -> Error; 5] = [
-            &|| world.chip.call_bytes("increment", &long).unwrap_err(),
-            &|| world.chip.start_bytes("increment", &long).unwrap_err(),
-            &|| world.agent.install(b"no chip").unwrap_err(),
-            &|| world.chip.upgrade(b"no chip").unwrap_err(),
+        let nothing = |refused: Pending<Vec<u8>>| refused.then(|_| Ok(()));
+        let refusals: [&dyn Fn() -> Pending<()>; 5] = [
+            &|| nothing(world.chip.call_bytes("increment", &long)),
+            &|| {
+                let started = world.chip.start_bytes("increment", &long);
+                started.then(|_| Ok(()))
+            },
+            &|| world.agent.install(b"no chip").then(|_| Ok(())),
+            &|| world.chip.upgrade(b"no chip"),
             &|| {
                 let zero = world.agent.chip(InstanceId(0));
-                zero.upgrade(&programs::package("counter")).unwrap_err()
+                zero.upgrade(&programs::package("counter"))
             },
         ];
         for (refusal, ran) in refusals.into_iter().zip(1..) {
-            abandoned(&world, |open, turn| {
-                turn.call = Some(incrementing(open, &world.chip, 1));
-            });
+            let held = world.gate.hold_commits();
+            drop(increment(&world.chip, 1));
+            let mut refused = refusal();
+            assert_eq!(refused.wait_for(SOON), Ok(None));
             assert_eq!(value(&world.chip), Ok(ran - 1));
-            let refused = refusal();
+            drop(held);
+            let refused = refused.wait().unwrap_err();
             assert!(
                 matches!(refused, Error::TooLong(_) | Error::Package(_)),
                 "{refused:?}"
@@ -1380,90 +1582,57 @@ mod tests {
         }
     }
 
-    /// One that ran, its session then collected, does not run again.
+    /// A call sent again, that ran and whose session was then collected,
+    /// does not run again.
     #[test]
-    fn an_abandoned_call_does_not_run_in_another_session() {
+    fn a_call_sent_again_does_not_run_in_another_session() {
         let world = world("counter");
-        assert_eq!(increment(&world.chip, 1), Ok(1));
-        let call = world.inside(|open| incrementing(open, &world.chip, 10));
-        let mut other = world.inside(|open| open.client(world.agent.id())).unwrap();
-        let ran = other.call(
-            world.agent.id(),
-            call.instance,
-            call.method,
-            &call.arguments,
-        );
-        assert!(matches!(ran, Ok(Response::Ran { .. })), "{ran:?}");
-        abandoned(&world, |_, turn| turn.call = Some(Arc::clone(&call)));
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(1));
+        assert!(world.increments(&mut world.copying(), 10));
         world.gate.advance(24 * HOUR);
         while world.session().is_some() {
             world.step();
         }
-        assert_eq!(increment(&world.chip, 100), Ok(111));
-        assert_eq!(increment(&world.chip, 1), Ok(112));
+        world.calls_again();
+        assert_eq!(increment(&world.chip, 10).wait(), Err(Error::Stopped));
+        assert_eq!(value(&world.chip), Ok(11));
+        assert_eq!(increment(&world.chip, 100).wait(), Ok(111));
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(112));
     }
 
-    /// One the agent refuses for good, in a session it does not make, ends:
-    /// the next goes on in a session the agent holds.
+    /// One sent again that the agent refuses for good, in a session it does
+    /// not make, ends: the next goes on in a session the agent holds.
     #[test]
-    fn an_abandoned_call_the_agent_refuses_ends() {
+    fn a_call_sent_again_that_the_agent_refuses_ends() {
         let world = world("counter");
-        let call = world.inside(|open| incrementing(open, &world.chip, 1));
         let calling = |open: &Open| Client::new(&open.target, open.key.clone());
         let mut other = world.inside(calling);
         let full = vos_wire::defaults::MAX_KEY_SESSIONS;
         for _ in 0..full {
-            let ran = other.call(
-                world.agent.id(),
-                call.instance,
-                call.method,
-                &call.arguments,
-            );
-            assert!(matches!(ran, Ok(Response::Ran { .. })), "{ran:?}");
+            assert!(world.increments(&mut other, 1));
             other.renew(world.agent.id());
         }
-        abandoned(&world, |open, turn| {
-            turn.client = Some(calling(open));
-            turn.call = Some(Arc::clone(&call));
-        });
+        *world.held().calls.lock_blocking() = Some(world.inside(calling));
+        world.calls_again();
         let started = Instant::now();
-        assert_eq!(increment(&world.chip, 100), Ok(full + 100), "it never ran");
+        let refused = increment(&world.chip, 1).wait().unwrap_err();
+        assert!(matches!(&refused, Error::Node(why) if why.contains("did not run")));
+        assert_eq!(increment(&world.chip, 100).wait(), Ok(full + 100));
         let took = started.elapsed();
         assert!(took < Duration::from_secs(20), "{took:?}");
     }
 
-    /// An install whose thread is gone is done before the next, which takes
+    /// An install whose handle is gone is done before the next, which takes
     /// a number of its own.
     #[test]
-    fn an_abandoned_install_leaves_the_agent_usable() {
+    fn an_install_nobody_waits_for_is_done_before_the_next() {
         let world = world("counter");
-        let instance = InstanceId(world.chip.id().0 + 1);
-        let ledger = programs::package("ledger");
-        let roles = roles(&ledger).unwrap();
-        abandoned(&world, |open, turn| {
-            let agent = world.agent.id();
-            lock(&open.kept(agent).unwrap().schemas).changing(true);
-            let install = open.node.install(agent, instance, &ledger, roles.clone());
-            turn.install = Some(Box::pin(install));
-        });
-        let next = world.agent.install(&programs::package("counter")).unwrap();
-        assert_eq!(next.id(), InstanceId(instance.0 + 1));
-        assert_eq!(increment(&next, 1), Ok(1));
-        assert_eq!(world.agent.chips().unwrap().len(), 3);
-    }
-
-    /// A call nobody waits for ends on its own, as an app bounds a wait.
-    #[test]
-    fn a_call_nobody_waits_for_ends_on_its_own() {
-        let world = world("counter");
-        let held = world.gate.hold_commits();
-        let (told, tells) = std::sync::mpsc::channel();
-        let chip = world.chip.clone();
-        std::thread::spawn(move || told.send(increment(&chip, 5)));
-        assert!(tells.recv_timeout(Duration::from_millis(300)).is_err());
-        drop(tells);
-        drop(held);
-        assert_eq!(increment(&world.chip, 1), Ok(6));
+        drop(world.agent.install(&programs::package("ledger")));
+        let next = world.agent.install(&programs::package("counter"));
+        let next = next.wait().unwrap();
+        assert_eq!(next.id(), InstanceId(world.chip.id().0 + 2));
+        assert_eq!(increment(&next, 1).wait(), Ok(1));
+        assert_eq!(world.agent.chips().wait().unwrap().len(), 3);
     }
 
     /// No chip goes where a space's own does.
@@ -1471,9 +1640,9 @@ mod tests {
     fn nothing_is_installed_at_instance_0() {
         let world = world("counter");
         let zero = world.agent.chip(InstanceId(0));
-        let refused = zero.upgrade(&programs::package("counter"));
+        let refused = zero.upgrade(&programs::package("counter")).wait();
         assert!(matches!(refused, Err(Error::Package(_))), "{refused:?}");
-        assert_eq!(world.agent.chips().unwrap().len(), 1);
+        assert_eq!(world.agent.chips().wait().unwrap().len(), 1);
     }
 
     /// Openings go on in the session the agent holds, so more of them than
@@ -1482,7 +1651,7 @@ mod tests {
     fn any_number_of_openings_call_an_agent() {
         let world = world("counter");
         for call in 1..=vos_wire::defaults::MAX_KEY_SESSIONS + 2 {
-            assert_eq!(increment(&world.chip, 1), Ok(call));
+            assert_eq!(increment(&world.chip, 1).wait(), Ok(call));
             world.forget();
         }
     }
@@ -1492,12 +1661,12 @@ mod tests {
     #[test]
     fn an_opening_the_next_day_calls_an_agent() {
         let world = world("counter");
-        assert_eq!(increment(&world.chip, 1), Ok(1));
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(1));
         for day in 1..=2 {
             world.gate.advance(24 * HOUR);
             world.forget();
             assert_eq!(value(&world.chip), Ok(day));
-            assert_eq!(increment(&world.chip, 1), Ok(day + 1));
+            assert_eq!(increment(&world.chip, 1).wait(), Ok(day + 1));
         }
     }
 
@@ -1507,39 +1676,33 @@ mod tests {
     fn a_schema_is_kept_until_an_install() {
         let world = world("counter");
         let kept = || {
-            let id = world.chip.id();
-            world.inside(|open| {
-                let kept = open.kept(world.agent.id()).unwrap();
-                lock(&kept.schemas).known.get(&id).cloned()
-            })
+            let held = world.held();
+            lock(&held.schemas).known.get(&world.chip.id()).cloned()
         };
-        assert_eq!(increment(&world.chip, 1), Ok(1));
+        assert_eq!(increment(&world.chip, 1).wait(), Ok(1));
         let first = kept().expect("read by the call");
         assert_eq!(value(&world.chip), Ok(1));
         assert!(Arc::ptr_eq(&first, &kept().unwrap()));
         // Whichever handle upgrades it.
         let other = world.agent.chip(world.chip.id());
-        other.upgrade(&programs::package("ledger")).unwrap();
+        other.upgrade(&programs::package("ledger")).wait().unwrap();
         assert!(kept().is_none());
-        let gone = increment(&world.chip, 1);
+        let gone = increment(&world.chip, 1).wait();
         assert!(matches!(gone, Err(Error::NoMethod { .. })), "{gone:?}");
         // One read across an install is not kept.
-        world.inside(|open| {
-            let kept = open.kept(world.agent.id()).unwrap();
-            lock(&kept.schemas).changing(true);
-        });
+        lock(&world.held().schemas).changing(true);
         assert!(matches!(value(&world.chip), Err(Error::NoMethod { .. })));
         assert!(kept().is_none());
         // One kept wrongly is dropped by the answer that shows it.
-        world.inside(|open| {
-            let kept = open.kept(world.agent.id()).unwrap();
-            let mut schemas = lock(&kept.schemas);
+        {
+            let held = world.held();
+            let mut schemas = lock(&held.schemas);
             schemas.changing(false);
             schemas.known.insert(world.chip.id(), first);
-        });
-        assert!(increment(&world.chip, 1).is_err());
+        }
+        assert!(increment(&world.chip, 1).wait().is_err());
         assert!(kept().is_none());
-        let gone = increment(&world.chip, 1);
+        let gone = increment(&world.chip, 1).wait();
         assert!(matches!(gone, Err(Error::NoMethod { .. })), "{gone:?}");
     }
 
@@ -1557,10 +1720,10 @@ mod tests {
         let lost = {
             let open = Open::with(dir.path(), config()).unwrap();
             for _ in 0..2 {
-                let agent = open.create().unwrap();
-                open.held(agent);
+                let agent = smol::block_on(open.create()).unwrap();
+                let held = open.held(agent).upgrade().unwrap();
                 let ledger = programs::package("ledger");
-                open.install(agent, None, &ledger).unwrap();
+                smol::block_on(open.install(agent, &held, None, &ledger)).unwrap();
             }
             let app = open.app();
             assert_eq!(members(&open), [[app], [app]]);

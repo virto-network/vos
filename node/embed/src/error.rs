@@ -21,7 +21,7 @@ pub enum Error {
     KeyLost,
     /// The bytes given as the agent kernel are not one.
     Kernel(String),
-    /// The device was dropped. A call or an install under way may have run
+    /// The device was closed, or dropped. A call or an install under way may have run
     /// all the same: open the directory again, and read what the agent holds.
     Closed,
     /// The node stopped, as it does once a write to the disk fails, or it can

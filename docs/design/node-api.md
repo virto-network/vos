@@ -374,4 +374,7 @@ refused. Every node's `contact` in the space file names its gateway, so a
 redirect through a gateway converges on it. The node-API client resolves a
 redirect's node key to an API address from its own table (its config, or
 `vos-scale`'s inventory). `Operator` signs `Operated`: as the body over the
-API, in the `Authorization` header over HTTP.
+API, in the `Authorization` header over HTTP. Each method blocks for its
+answer; `Client`'s calls and reads have an `_async` form, which to a node of
+the same process waits without a thread: `vos-embed` runs all of its
+operations on one.
