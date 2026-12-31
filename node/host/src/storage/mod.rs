@@ -154,19 +154,20 @@ pub enum Change {
         writes: Vec<Write>,
     },
     /// What a package about to be installed as `instance` says its methods
-    /// take and answer, by its ELF's hash.
+    /// take and answer, by its ELF's hash. The install's log entry, which a
+    /// later commit syncs, takes it to the disk with it.
     Describe {
         agent: AgentId,
         instance: InstanceId,
         elf: [u8; 32],
         description: Vec<u8>,
     },
-    /// `instance`'s descriptions of any ELF but `elf`, the one installed,
+    /// `instance`'s descriptions of `elves`, installed no more or never,
     /// removed.
     Undescribe {
         agent: AgentId,
         instance: InstanceId,
-        elf: [u8; 32],
+        elves: Vec<[u8; 32]>,
     },
 }
 
@@ -183,6 +184,7 @@ impl Change {
             | Self::Stage { .. }
             | Self::DropEpoch { .. }
             | Self::Sweep { .. }
+            | Self::Describe { .. }
             | Self::Undescribe { .. } => false,
             Self::Hard { sync, .. } => *sync,
             Self::Append { .. }
@@ -196,8 +198,7 @@ impl Change {
             | Self::Placement { .. }
             | Self::Retire { .. }
             | Self::Delete { .. }
-            | Self::Gone { .. }
-            | Self::Describe { .. } => true,
+            | Self::Gone { .. } => true,
         }
     }
 

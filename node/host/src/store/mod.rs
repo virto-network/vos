@@ -362,20 +362,14 @@ impl Fjall {
         Ok(row.map(|row| row.to_vec()))
     }
 
-    /// Whether `instance` has a description of an ELF other than `elf`.
-    pub fn other_descriptions(
-        &self,
-        agent: AgentId,
-        instance: InstanceId,
-        elf: &[u8; 32],
-    ) -> Result<bool> {
-        let installed = description(agent, instance, elf);
-        for row in self.system().prefix(descriptions(agent, instance)) {
-            if row.key()? != installed {
-                return Ok(true);
-            }
+    /// The hashes of the ELFs `instance` has descriptions of.
+    pub fn described(&self, agent: AgentId, instance: InstanceId) -> Result<Vec<[u8; 32]>> {
+        let prefix = descriptions(agent, instance);
+        let mut elves = Vec::new();
+        for row in self.system().prefix(&prefix) {
+            elves.extend(<[u8; 32]>::try_from(&row.key()?[prefix.len()..]));
         }
-        Ok(false)
+        Ok(elves)
     }
 
     /// Whether the node was stopping when it last ran, for its prover's

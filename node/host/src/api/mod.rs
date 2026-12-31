@@ -11,9 +11,8 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
-use vos_agent_abi::records::{Installed, unstored};
 use vos_agent_abi::schema::Schema;
-use vos_agent_abi::{Decode, Encode, keys};
+use vos_agent_abi::{Decode, Encode};
 use vos_api::{Kind, Mark};
 use vos_wire::ingress::{
     AdmissionRefusal, AgentInfo, QueryCall, Rejection, Response, WorkflowRead,
@@ -392,29 +391,20 @@ impl Api {
 
     /// An installed instance's schema, so clients call methods by name.
     fn schema(&self, agent: AgentId, instance: InstanceId) -> Option<Schema> {
-        self.installed(agent, instance)
+        self.inner
+            .installed(agent, instance)
             .map(|installed| installed.schema)
     }
 
     /// What this node kept of an installed instance's package, of the ELF
     /// installed and no other.
     fn description(&self, agent: AgentId, instance: InstanceId) -> Option<Vec<u8>> {
-        let elf = self.installed(agent, instance)?.derivation.elf;
+        let elf = self.inner.installed(agent, instance)?.derivation.elf;
         let kept = self.inner.store.description(agent, instance, &elf);
         kept.unwrap_or_else(|error| {
             tracing::warn!("a chip's description was not read: {error:?}");
             None
         })
-    }
-
-    fn installed(&self, agent: AgentId, instance: InstanceId) -> Option<Installed> {
-        let snapshot = self.inner.store.snapshot();
-        let installed = snapshot
-            .get(agent, &keys::installed(instance))
-            .ok()
-            .flatten()
-            .and_then(|bytes| Installed::decode(unstored(&bytes)?).ok());
-        installed.map(|(installed, _)| installed)
     }
 }
 

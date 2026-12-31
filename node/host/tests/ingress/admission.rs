@@ -535,9 +535,9 @@ fn the_declaring_chip_is_one_and_stays() {
     )));
 }
 
-/// An install the agent refused leaves what its package says its methods
-/// take on the node, answered for no instance: the chip still installed
-/// keeps its own, and the instance's next install drops the rest.
+/// An install the agent refused leaves nothing of what its package says its
+/// methods take, whatever the instance, however often: the chip still
+/// installed keeps its own.
 #[test]
 fn a_refused_installs_description_is_never_answered() {
     let gates = Gates::start();
@@ -553,31 +553,27 @@ fn a_refused_installs_description_is_never_answered() {
             _ => panic!("no answer: {answer:?}"),
         }
     };
-    let elf = |name| {
-        vos_pvm_compiler::derive(&package(name))
-            .unwrap()
-            .derivation()
-            .elf
-    };
-    let kept = |name| {
+    let kept = |instance| {
         let store = node.probes().store();
-        let kept = store.description(gates.gated, GATED, &elf(name));
-        kept.unwrap().is_some()
+        store.described(gates.gated, instance).unwrap().len()
     };
     let install = |instance, name| {
         smol::block_on(node.install(gates.gated, instance, &package(name), Vec::new()))
     };
     let of = |name| vos_pvm_compiler::description(&package(name)).unwrap();
-    for (instance, name) in [(GATED, "door"), (InstanceId(2), "gated")] {
-        assert!(matches!(
-            install(instance, name),
-            Ok(Reply::Ran(Outcome::Failed { .. }))
-        ));
+    assert_eq!(kept(GATED), 1);
+    let refused = |answer| matches!(answer, Ok(Reply::Ran(Outcome::Failed { .. })));
+    for _ in 0..2 {
+        assert!(refused(install(GATED, "door")));
+        assert_eq!(kept(GATED), 1);
     }
-    assert!(kept("door"), "on disk before it was refused");
+    for instance in (2..6).chain(2..4).map(InstanceId) {
+        assert!(refused(install(instance, "gated")));
+        assert_eq!(kept(instance), 0);
+        assert_eq!(described(instance), None);
+    }
     assert_eq!(described(GATED), of("gated"));
-    assert_eq!(described(InstanceId(2)), None);
     installed(install(GATED, "gated"));
-    assert!(!kept("door"));
+    assert_eq!(kept(GATED), 1);
     assert_eq!(described(GATED), of("gated"));
 }

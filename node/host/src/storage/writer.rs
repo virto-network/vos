@@ -490,8 +490,8 @@ impl Staged {
             Change::Undescribe {
                 agent,
                 instance,
-                elf,
-            } => batch.undescribe(*agent, *instance, elf),
+                elves,
+            } => batch.undescribe(*agent, *instance, elves),
         }
     }
 }

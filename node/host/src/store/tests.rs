@@ -290,21 +290,24 @@ fn a_chips_description_is_its_elfs() {
     let read = |agent, instance, elf| store.description(agent, instance, elf).unwrap();
     assert_eq!(read(agent, one, &new), Some(vec![2]));
     assert_eq!(read(agent, one, &[3; 32]), None);
-    assert!(store.other_descriptions(agent, one, &new).unwrap());
-    assert!(!store.other_descriptions(agent, two, &old).unwrap());
+    assert_eq!(store.described(agent, one).unwrap(), [old, new]);
+    assert_eq!(store.described(agent, two).unwrap(), [old]);
 
     let mut batch = store.batch();
-    batch.undescribe(agent, one, &new);
+    batch.undescribe(agent, one, &[old]);
     batch.commit(PersistMode::Buffer).unwrap();
     assert_eq!(read(agent, one, &old), None);
     assert_eq!(read(agent, one, &new), Some(vec![2]));
     assert_eq!(read(agent, two, &old), Some(vec![1]));
 
     let mut batch = store.batch();
+    // One written by the batch that retires the agent goes too.
+    batch.describe(agent, two, &new, &[2]);
     batch.retire(agent, 1, &HardState::default(), (0, 0));
     batch.commit(PersistMode::Buffer).unwrap();
     assert_eq!(read(agent, one, &new), None);
     assert_eq!(read(agent, two, &old), None);
+    assert_eq!(read(agent, two, &new), None);
     assert_eq!(read(other, one, &old), Some(vec![1]));
 }
 

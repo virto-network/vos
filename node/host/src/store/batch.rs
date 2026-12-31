@@ -9,7 +9,7 @@ use vos_agent_abi::result::Write;
 use vos_wire::peer::{CreationRecord, Placement};
 
 use super::keys::{
-    NODE, NodeRow, agent_key, description, descriptions, encode_entry, encode_gone, encode_hard,
+    NODE, NodeRow, agent_key, description, encode_entry, encode_gone, encode_hard,
     encode_last_result, encode_membership, encode_position, log_key, node_record, node_row,
     prover_job, registry_prefix,
 };
@@ -21,6 +21,7 @@ impl Fjall {
             batch: self.database().batch(),
             store: self.clone(),
             appended: HashMap::new(),
+            described: Vec::new(),
             error: None,
         }
     }
@@ -33,6 +34,9 @@ pub struct Batch {
     /// The highest index this batch appended, per agent: a truncation
     /// later in the batch removes those too.
     appended: HashMap<AgentId, u64>,
+    /// The descriptions' keys this batch wrote, each with its agent: a
+    /// retirement later in the batch removes those too.
+    described: Vec<(AgentId, Vec<u8>)>,
     /// A read the batch needed failed: it then commits nothing.
     error: Option<Error>,
 }
@@ -229,7 +233,21 @@ impl Batch {
         ] {
             self.batch.remove(self.store.system(), node_row(agent, row));
         }
-        self.remove_but(node_row(agent, NodeRow::Description), None);
+        for row in self
+            .store
+            .system()
+            .prefix(node_row(agent, NodeRow::Description))
+        {
+            let Some(key) = self.checked(row.key()) else {
+                return;
+            };
+            self.batch.remove(self.store.system(), key);
+        }
+        for (of, key) in &self.described {
+            if *of == agent {
+                self.batch.remove(self.store.system(), &key[..]);
+            }
+        }
         self.hard_state(agent, hard);
         self.epoch(agent, epoch);
     }
@@ -300,24 +318,15 @@ impl Batch {
         encoded: &[u8],
     ) {
         let key = description(agent, instance, elf);
-        self.batch.insert(self.store.system(), key, encoded);
+        self.batch.insert(self.store.system(), &key[..], encoded);
+        self.described.push((agent, key));
     }
 
-    /// Remove `instance`'s descriptions of any ELF but `elf`.
-    pub fn undescribe(&mut self, agent: AgentId, instance: InstanceId, elf: &[u8; 32]) {
-        let installed = description(agent, instance, elf);
-        self.remove_but(descriptions(agent, instance), Some(installed));
-    }
-
-    /// Remove the system rows under `prefix` but the one of key `kept`.
-    fn remove_but(&mut self, prefix: Vec<u8>, kept: Option<Vec<u8>>) {
-        for row in self.store.system().prefix(prefix) {
-            let Some(key) = self.checked(row.key()) else {
-                return;
-            };
-            if kept.as_deref() != Some(&key[..]) {
-                self.batch.remove(self.store.system(), key);
-            }
+    /// Remove `instance`'s descriptions of `elves`.
+    pub fn undescribe(&mut self, agent: AgentId, instance: InstanceId, elves: &[[u8; 32]]) {
+        for elf in elves {
+            let key = description(agent, instance, elf);
+            self.batch.remove(self.store.system(), key);
         }
     }
 
