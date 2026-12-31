@@ -8688,6 +8688,9 @@ dependencies = [
 name = "vos-extension"
 version = "0.1.0"
 dependencies = [
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
  "vos-agent-abi",
 ]
 

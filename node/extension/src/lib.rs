@@ -1,12 +1,19 @@
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
-use std::fmt;
+mod serve;
+mod wire;
+mod worker;
 
+use std::fmt;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+pub use serve::serve;
 pub use vos_agent_abi::abi::{Failure, cap};
 pub use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 pub use vos_agent_abi::message::Answer;
 pub use vos_agent_abi::scale::{self, Decode, Encode};
+pub use worker::Worker;
 
 /// Native code that chips may ask, once granted it. One value answers every
 /// request made of it, each on a thread of its own that may wait, many at
@@ -144,4 +151,9 @@ impl fmt::Debug for Responder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Responder")
     }
+}
+
+/// `mutex`'s value, whoever panicked holding it: none leaves it half changed.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
