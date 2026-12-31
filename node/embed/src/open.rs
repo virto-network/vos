@@ -263,6 +263,7 @@ impl Open {
             unanswered,
             oldest,
             writing: self.node.writing_since().map(|since| since.elapsed()),
+            held_by_extensions: self.node.held_by_extensions(agent),
         }
     }
 
@@ -1413,6 +1414,25 @@ mod tests {
         assert_eq!(answers.len(), 1);
         assert_eq!(chip.call::<_, u64>("note", &()).wait(), Ok(1));
         assert!(asked.try_recv().is_err(), "asked again");
+    }
+
+    /// A request whose deadline passed while the device was closed is not
+    /// asked again.
+    #[test]
+    fn a_request_past_its_deadline_is_not_asked() {
+        let (world, asked) = asking();
+        let (workflow, _held) = consult(&world, &asked, HOUR);
+        let (gate, agent, dir) = (world.gate, world.agent.id(), world.dir);
+        world.device.close().wait().unwrap();
+        gate.advance(HOUR);
+        let (config, asked) = with_oracle(&gate);
+        let device = opened(&dir, config);
+        let agent = device.agent(agent).wait().unwrap().unwrap();
+        let workflow = agent.workflow(workflow.id());
+        assert_eq!(consulted(&workflow), Err(asker::Unanswered::TimedOut));
+        let chip = &agent.chips().wait().unwrap()[0];
+        assert_eq!(chip.call::<_, u64>("note", &()).wait(), Ok(1));
+        assert!(asked.try_recv().is_err(), "asked past its deadline");
     }
 
     /// Calls, installs and upgrades made without waiting run one after the

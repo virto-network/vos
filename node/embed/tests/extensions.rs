@@ -3,10 +3,10 @@
 
 use std::io::Cursor;
 use std::path::Path;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use asker::{NAME, OracleError, Unanswered, oracle};
 use vos_embed::{
@@ -60,6 +60,15 @@ fn next(asked: &Asked) -> (String, Responder) {
     assert!(ask.is("ask"));
     let ask: oracle::Ask = ask.arguments().expect("its arguments");
     (ask.question, responder)
+}
+
+/// Wait until `done`, or fail.
+fn until(what: &str, done: impl Fn() -> bool) {
+    let asked = Instant::now();
+    while !done() {
+        assert!(asked.elapsed() < LONG, "timed out: {what}");
+        std::thread::yield_now();
+    }
 }
 
 /// Answer a question with `answer`.
@@ -214,11 +223,13 @@ fn requests_past_the_most_wait() {
     const HELD: usize = 16;
     let dir = tempfile::tempdir().unwrap();
     let (device, asked) = open(dir.path());
-    let (_, chip) = asking(&device, true);
+    let (agent, chip) = asking(&device, true);
     let questions: Vec<String> = (0..HELD + 5).map(|number| number.to_string()).collect();
     let workflows: Vec<Workflow> = questions.iter().map(|asks| consult(&chip, asks)).collect();
     let mut held: Vec<_> = (0..HELD).map(|_| next(&asked)).collect();
+    // A batch past every request's.
     assert_eq!(chip.call::<_, u64>("note", &()).wait(), Ok(1));
+    assert_eq!(agent.status().held_by_extensions, HELD);
     assert_eq!(asked.try_recv().unwrap_err(), TryRecvError::Empty);
     for _ in 0..5 {
         let (question, responder) = held.pop().unwrap();
@@ -232,6 +243,77 @@ fn requests_past_the_most_wait() {
     for (question, workflow) in questions.into_iter().zip(&workflows) {
         assert_eq!(ended(workflow), Ok(question));
     }
+}
+
+/// The device's places are its agents' together: an agent whose extensions
+/// hold none waits for one of another's, and is asked once it is free.
+#[test]
+fn agents_share_the_devices_places() {
+    const EACH: usize = 16;
+    const DEVICE: usize = 64;
+    let dir = tempfile::tempdir().unwrap();
+    let (device, asked) = open(dir.path());
+    let mut held = Vec::new();
+    let busy: Vec<_> = (0..DEVICE / EACH).map(|_| asking(&device, true)).collect();
+    for (agent, chip) in &busy {
+        for _ in 0..EACH {
+            consult(chip, "busy");
+        }
+        held.extend((0..EACH).map(|_| next(&asked)));
+        assert_eq!(agent.status().held_by_extensions, EACH);
+    }
+    let (agent, chip) = asking(&device, true);
+    let workflow = consult(&chip, "last");
+    // A batch past the request's.
+    assert_eq!(chip.call::<_, u64>("note", &()).wait(), Ok(1));
+    assert_eq!(agent.status().held_by_extensions, 0);
+    assert_eq!(asked.try_recv().unwrap_err(), TryRecvError::Empty);
+    drop(held.pop());
+    let (question, responder) = next(&asked);
+    assert_eq!(question, "last");
+    says(responder, "at last");
+    assert_eq!(ended(&workflow), Ok("at last".to_string()));
+}
+
+/// A request not answered in its extension's time fails, asked or waiting to
+/// be, and its workflow goes on. What the extension does not let go of keeps
+/// its place, as the status tells.
+#[test]
+fn a_request_past_its_time_fails() {
+    const HELD: usize = 16;
+    let dir = tempfile::tempdir().unwrap();
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let holds = Arc::clone(&held);
+    let answer = move |ask: Ask, responder: Responder| match ask.arguments::<String>() {
+        Some(question) if question == "never" => holds.lock().unwrap().push(responder),
+        _ => says(responder, "because"),
+    };
+    let mut extensions = Extensions::new();
+    let within = Duration::from_millis(200);
+    extensions.add_within(NAME, answer, within).unwrap();
+    let device = Device::open_with(dir.path(), kernel(), extensions);
+    let device = device.wait().unwrap();
+    let (agent, chip) = asking(&device, true);
+    let timed_out = Err(Unanswered::TimedOut);
+    // One that found no thread in its time was not asked.
+    while held.lock().unwrap().len() < HELD {
+        let never: Vec<_> = (0..HELD).map(|_| consult(&chip, "never")).collect();
+        for workflow in &never {
+            assert_eq!(ended::<String>(workflow), timed_out);
+        }
+    }
+    until("all held", || agent.status().held_by_extensions == HELD);
+    assert_eq!(ended::<String>(&consult(&chip, "why")), timed_out);
+    assert_eq!(agent.status().held_by_extensions, HELD);
+    held.lock()
+        .unwrap()
+        .drain(..)
+        .for_each(|late| says(late, "late"));
+    until("all let go", || agent.status().held_by_extensions == 0);
+    until("an answer in time", || {
+        ended(&consult(&chip, "why")) == Ok("because".to_string())
+    });
+    assert!(answers(&chip).iter().all(|(_, answer)| answer == "because"));
 }
 
 /// A device closed with a request under way asks it again at its next
@@ -425,10 +507,7 @@ fn a_panic_fails_its_request_alone() {
 /// An extension may close the device, and is dropped where it may wait.
 #[test]
 fn an_extension_is_dropped_where_it_may_wait() {
-    struct Waits(
-        std::sync::Arc<std::sync::Mutex<Option<Device>>>,
-        std::sync::mpsc::Sender<()>,
-    );
+    struct Waits(Arc<Mutex<Option<Device>>>, std::sync::mpsc::Sender<()>);
     impl vos_embed::Extension for Waits {
         fn ask(&self, _: Ask, _: Responder) {
             let device = self.0.lock().unwrap().take();
@@ -441,9 +520,9 @@ fn an_extension_is_dropped_where_it_may_wait() {
         }
     }
     let dir = tempfile::tempdir().unwrap();
-    let (held, (dropped, drops)) = (std::sync::Arc::default(), channel());
+    let (held, (dropped, drops)) = (Arc::default(), channel());
     let mut extensions = Extensions::new();
-    let waits = Waits(std::sync::Arc::clone(&held), dropped);
+    let waits = Waits(Arc::clone(&held), dropped);
     extensions.add(NAME, waits).unwrap();
     let device = Device::open_with(dir.path(), kernel(), extensions);
     let device = device.wait().unwrap();

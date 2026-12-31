@@ -425,6 +425,14 @@ impl Node {
         async move { written.await.unwrap_or(Err(CallError::Stopped)) }
     }
 
+    /// The requests of `agent`'s chips that extensions hold here, those
+    /// nobody waits for any more among them: 16 at most. Read from memory, at
+    /// once.
+    pub fn held_by_extensions(&self, agent: AgentId) -> usize {
+        let run = self.inner.run(agent);
+        run.map_or(0, |run| lock(&run.agent.requests).asked())
+    }
+
     /// The names of the extensions the chip at `instance` of `agent` may
     /// ask, in order, those the node does not have among them.
     pub fn grants(&self, agent: AgentId, instance: InstanceId) -> Result<Vec<String>, CallError> {

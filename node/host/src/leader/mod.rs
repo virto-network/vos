@@ -336,7 +336,7 @@ impl Leader {
     async fn take(&mut self) -> Option<Taken> {
         let mut waited = false;
         loop {
-            // An extension answered, or has room again.
+            // An extension answered, has room again, or took too long.
             if self.host_calls() {
                 self.attend_host();
             }
@@ -452,6 +452,7 @@ impl Leader {
             let unread = unread.then_some(DUTY_RECHECK);
             // A waiting anchor to offer again.
             let anchor = self.anchor_wait();
+            let host = self.host_wait();
             if anchor == Some(Duration::ZERO) {
                 smol::future::yield_now().await;
                 return Some(Taken::Anchor);
@@ -481,7 +482,11 @@ impl Leader {
                 Woke::Round
             };
             let recheck = async {
-                match [sweep, cut, anchor, unread].into_iter().flatten().min() {
+                match [sweep, cut, anchor, unread, host]
+                    .into_iter()
+                    .flatten()
+                    .min()
+                {
                     Some(wait) => smol::Timer::after(wait).await,
                     None => std::future::pending().await,
                 };

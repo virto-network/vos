@@ -95,7 +95,7 @@ fn record(node: &Node, agent: AgentId, workflow: WorkflowId) -> Option<Workflow>
 const COMPUTING: Duration = Duration::from_secs(60);
 
 /// Wait until every replica holds `workflow` ended: its outcome.
-fn ended(cluster: &Cluster, agent: AgentId, workflow: WorkflowId) -> Outcome {
+pub fn ended(cluster: &Cluster, agent: AgentId, workflow: WorkflowId) -> Outcome {
     let mut outcome = None;
     vos_node_testkit::waits::wait_until("the workflow ends on every replica", COMPUTING, || {
         let ends: Vec<Option<Outcome>> = cluster

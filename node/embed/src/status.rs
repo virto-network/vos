@@ -23,6 +23,11 @@ pub struct Status {
     /// for. The programs an install or an import adds, and a file imported or
     /// exported, are written apart: those are not told here.
     pub writing: Option<Duration>,
+    /// The requests of its chips that extensions hold: each until its
+    /// [`Responder`](crate::Responder) is used or dropped, though its
+    /// workflow no longer waits. At 16, the most, its other requests wait; if
+    /// it stays there, an extension does not let go of what it was asked.
+    pub held_by_extensions: usize,
 }
 
 impl Status {
@@ -32,6 +37,7 @@ impl Status {
             unanswered: 0,
             oldest: None,
             writing: None,
+            held_by_extensions: 0,
         }
     }
 }

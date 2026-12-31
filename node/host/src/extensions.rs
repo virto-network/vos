@@ -14,6 +14,7 @@ use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
 
 use vos_agent_abi::abi::{Failure, cap};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, derive_id};
@@ -78,8 +79,9 @@ impl Ask {
 
 /// Where the answer to an [`Ask`] goes, once, from any thread. Dropped
 /// without one, it fails the request ([`Failure::Trapped`]). An answer
-/// nobody waits for any more goes nowhere: the workflow's deadline passed,
-/// the agent was deleted, or the node stopped.
+/// nobody waits for any more goes nowhere: the workflow's deadline passed, or
+/// the extension's time ([`Extensions::add_within`]), the agent was deleted,
+/// or the node stopped.
 #[must_use = "dropped, it fails the request"]
 pub struct Responder {
     /// The agent's: gone with it, so nothing of a deleted agent stays.
@@ -135,7 +137,7 @@ impl Responder {
             false => answer,
         };
         if let Some(agent) = self.asked.upgrade() {
-            lock(&agent.requests).answered(self.sequence, answer);
+            lock(&agent.requests).answer(self.sequence, answer);
             agent.wake();
         }
     }
@@ -182,7 +184,15 @@ impl<T: Extension> Drop for Theirs<T> {
 /// The extensions a node has, by name. Each is dropped once the node is, on
 /// another thread, perhaps after that ended.
 #[derive(Clone, Default)]
-pub struct Extensions(BTreeMap<InstanceId, (String, Arc<dyn Extension>)>);
+pub struct Extensions(BTreeMap<InstanceId, Registered>);
+
+/// An extension with its name, and how long a request may take.
+#[derive(Clone)]
+pub(crate) struct Registered {
+    pub(crate) name: String,
+    pub(crate) within: Duration,
+    pub(crate) extension: Arc<dyn Extension>,
+}
 
 /// Why an extension was not added to [`Extensions`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -217,23 +227,45 @@ impl Extensions {
         Self::default()
     }
 
-    /// Add `extension`, which chips name `name` ([`InstanceId::extension`]).
+    /// How long a request of an extension added by [`Extensions::add`] may
+    /// take.
+    pub const WITHIN: Duration = Duration::from_secs(10 * 60);
+
+    /// Add `extension`, which chips name `name` ([`InstanceId::extension`]),
+    /// to answer within [`Extensions::WITHIN`].
     pub fn add(&mut self, name: &str, extension: impl Extension) -> Result<(), Unregistered> {
+        self.add_within(name, extension, Self::WITHIN)
+    }
+
+    /// [`Extensions::add`], a request not answered `within` that time of the
+    /// node's finding it failed as timed out, though it was still waiting to
+    /// be asked. An answer past it goes nowhere, and the request counts among
+    /// those extensions hold until its [`Responder`] is used or dropped.
+    pub fn add_within(
+        &mut self,
+        name: &str,
+        extension: impl Extension,
+        within: Duration,
+    ) -> Result<(), Unregistered> {
         if !Self::is_name(name) {
             return Err(Unregistered::Name);
         }
         let instance = InstanceId::extension(name);
-        if let Some((taken, _)) = self.0.get(&instance) {
-            return Err(Unregistered::Taken(taken.clone()));
+        if let Some(taken) = self.0.get(&instance) {
+            return Err(Unregistered::Taken(taken.name.clone()));
         }
-        let extension: Arc<dyn Extension> = Arc::new(Theirs(Some(extension)));
-        self.0.insert(instance, (name.to_string(), extension));
+        let registered = Registered {
+            name: name.to_string(),
+            within,
+            extension: Arc::new(Theirs(Some(extension))),
+        };
+        self.0.insert(instance, registered);
         Ok(())
     }
 
     /// Their names, in order.
     pub fn names(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.0.values().map(|(name, _)| name.clone()).collect();
+        let mut names: Vec<String> = self.0.values().map(|held| held.name.clone()).collect();
         names.sort();
         names
     }
@@ -242,11 +274,8 @@ impl Extensions {
         (1..=Self::NAME).contains(&name.len())
     }
 
-    /// The extension at `instance`, with its name.
-    pub(crate) fn at(&self, instance: InstanceId) -> Option<(&str, &Arc<dyn Extension>)> {
-        self.0
-            .get(&instance)
-            .map(|(name, extension)| (name.as_str(), extension))
+    pub(crate) fn at(&self, instance: InstanceId) -> Option<&Registered> {
+        self.0.get(&instance)
     }
 }
 
@@ -363,18 +392,27 @@ pub(crate) struct Requests {
 
 struct Request {
     awaiting: Await,
-    /// None while its extension holds it.
-    answer: Option<Answer>,
+    state: Asked,
+    /// When the host answers in its extension's stead: never, past what the
+    /// clock tells.
+    until: Option<Instant>,
     /// The times the agent program failed on its answer alone.
     failed: u32,
 }
 
+enum Asked {
+    /// Not yet: it has no place.
+    Waiting,
+    /// Its extension holds it.
+    Held,
+    Answered(Answer),
+}
+
 impl Request {
-    fn new(awaiting: Await, answer: Option<Answer>) -> Self {
-        Self {
-            awaiting,
-            answer,
-            failed: 0,
+    fn answer(&self) -> Option<&Answer> {
+        match &self.state {
+            Asked::Answered(answer) => Some(answer),
+            Asked::Waiting | Asked::Held => None,
         }
     }
 }
@@ -388,47 +426,114 @@ impl Requests {
         self.held.contains_key(&sequence)
     }
 
-    /// Whether [`PER_AGENT`] leaves no room for another.
-    pub(crate) fn full(&self) -> bool {
-        let answered = self.held.values().filter(|held| held.answer.is_some());
-        self.asked + answered.count() >= PER_AGENT
+    /// The requests extensions hold.
+    pub(crate) fn asked(&self) -> usize {
+        self.asked
     }
 
-    /// Request `sequence`, which `awaiting` awaits, goes to its extension.
-    pub(crate) fn ask(&mut self, sequence: u64, awaiting: Await) {
+    fn answered(&self) -> usize {
+        self.answers().count()
+    }
+
+    /// Whether [`PER_AGENT`] leaves no room for another.
+    pub(crate) fn full(&self) -> bool {
+        self.asked + self.answered() >= PER_AGENT
+    }
+
+    /// Request `sequence`, which `awaiting` awaits, is found: it waits for a
+    /// place, `within` from now for its answer.
+    pub(crate) fn find(&mut self, sequence: u64, awaiting: Await, within: Duration) {
+        let request = Request {
+            awaiting,
+            state: Asked::Waiting,
+            until: Instant::now().checked_add(within),
+            failed: 0,
+        };
+        self.held.insert(sequence, request);
+    }
+
+    /// The first request past `after` that waits for a place.
+    pub(crate) fn waiting(&self, after: u64) -> Option<u64> {
+        let mut past = self.held.range(after.checked_add(1)?..);
+        past.find_map(|(sequence, request)| {
+            matches!(request.state, Asked::Waiting).then_some(*sequence)
+        })
+    }
+
+    /// Request `sequence` goes to its extension.
+    pub(crate) fn ask(&mut self, sequence: u64) {
         self.asked += 1;
-        self.held.insert(sequence, Request::new(awaiting, None));
+        self.set(sequence, Asked::Held);
     }
 
     /// Request `sequence` is answered by the host itself.
-    pub(crate) fn refuse(&mut self, sequence: u64, awaiting: Await, code: Failure) {
-        let answer = Some(Answer::failed(code));
-        self.held.insert(sequence, Request::new(awaiting, answer));
+    pub(crate) fn refuse(&mut self, sequence: u64, code: Failure) {
+        self.set(sequence, Asked::Answered(Answer::failed(code)));
     }
 
-    fn asks(&self, sequence: u64) -> bool {
-        self.held
-            .get(&sequence)
-            .is_some_and(|request| request.answer.is_none())
-    }
-
-    /// The extension that held request `sequence` answered it.
-    fn answered(&mut self, sequence: u64, answer: Answer) {
-        self.asked -= 1;
-        self.look = true;
+    fn set(&mut self, sequence: u64, state: Asked) {
         if let Some(request) = self.held.get_mut(&sequence) {
-            request.answer = Some(answer);
+            request.state = state;
         }
     }
 
-    /// Forget the requests nobody `awaits` any more.
+    fn asks(&self, sequence: u64) -> bool {
+        let request = self.held.get(&sequence);
+        request.is_some_and(|request| matches!(request.state, Asked::Held))
+    }
+
+    /// The extension that held request `sequence` answered it: too late once
+    /// the host did.
+    fn answer(&mut self, sequence: u64, answer: Answer) {
+        let awaited = self.asks(sequence);
+        self.asked -= 1;
+        self.look = true;
+        if awaited {
+            self.set(sequence, Asked::Answered(answer));
+        }
+    }
+
+    /// When the host next answers a request in its extension's stead. Those
+    /// that wait for a place are, while [`PER_AGENT`] leaves room for their
+    /// answers.
+    pub(crate) fn next(&self) -> Option<Instant> {
+        let room = self.answered() < PER_AGENT;
+        let due = self.held.values().filter(|request| match request.state {
+            Asked::Held => true,
+            Asked::Waiting => room,
+            Asked::Answered(_) => false,
+        });
+        due.filter_map(|request| request.until).min()
+    }
+
+    /// Answer those whose time passed by `now` as timed out: how many.
+    pub(crate) fn expire(&mut self, now: Instant) -> usize {
+        let mut answered = self.answered();
+        let mut expired = 0;
+        for request in self.held.values_mut() {
+            let due = match request.state {
+                Asked::Held => true,
+                Asked::Waiting => answered < PER_AGENT,
+                Asked::Answered(_) => false,
+            };
+            if due && request.until.is_some_and(|until| until <= now) {
+                request.state = Asked::Answered(Answer::failed(Failure::TimedOut));
+                answered += 1;
+                expired += 1;
+            }
+        }
+        expired
+    }
+
+    /// Forget the requests nobody `awaits` any more, but those that wait for
+    /// a place, whatever their number: each is looked at once it has one.
     pub(crate) fn settle<E>(
         &mut self,
         mut awaits: impl FnMut(Await) -> Result<bool, E>,
     ) -> Result<(), E> {
         let mut settled = Vec::new();
         for (sequence, request) in &self.held {
-            if !awaits(request.awaiting)? {
+            if !matches!(request.state, Asked::Waiting) && !awaits(request.awaiting)? {
                 settled.push(*sequence);
             }
         }
@@ -438,10 +543,15 @@ impl Requests {
         Ok(())
     }
 
+    /// Forget request `sequence`: nobody awaits it.
+    pub(crate) fn pass(&mut self, sequence: u64) {
+        self.held.remove(&sequence);
+    }
+
     /// The answers given, in the order of their requests.
     pub(crate) fn answers(&self) -> impl Iterator<Item = (Await, &Answer)> {
         let held = self.held.values();
-        held.filter_map(|request| Some((request.awaiting, request.answer.as_ref()?)))
+        held.filter_map(|request| Some((request.awaiting, request.answer()?)))
     }
 
     /// Forget the request `awaiting` awaits: it is settled, for the leader
@@ -464,7 +574,7 @@ impl Requests {
         let failed = request.failed;
         match failed {
             1 => {}
-            2 => request.answer = Some(Answer::failed(Failure::Trapped)),
+            2 => request.state = Asked::Answered(Answer::failed(Failure::Trapped)),
             _ => self.forget(awaiting),
         }
         failed
@@ -497,7 +607,10 @@ mod tests {
     /// A request of `agent`'s asked of `host`: its responder.
     fn asked(host: &Host, agent: &Arc<Agent>, sequence: u64) -> Responder {
         let responder = host.responder(agent, sequence).expect("a place");
-        lock(&agent.requests).ask(sequence, at(sequence));
+        let mut requests = lock(&agent.requests);
+        requests.find(sequence, at(sequence), Extensions::WITHIN);
+        requests.ask(sequence);
+        drop(requests);
         responder
     }
 
@@ -523,8 +636,8 @@ mod tests {
             assert_eq!(extensions.add(name, echo), Err(Unregistered::Name));
         }
         assert_eq!(extensions.add(&"n".repeat(Extensions::NAME), echo), Ok(()));
-        let (name, _) = extensions.at(InstanceId::extension("yacxa")).unwrap();
-        assert_eq!(name, "glbvs");
+        let held = extensions.at(InstanceId::extension("yacxa")).unwrap();
+        assert_eq!(held.name, "glbvs");
     }
 
     /// The outbox gives up a request once it and every one before it are
@@ -585,6 +698,40 @@ mod tests {
         drop(responders);
         assert!(!lock(&agent.requests).full());
         assert!(answers(&agent).is_empty());
+    }
+
+    /// A request past its time is answered by the host, whether it was asked
+    /// or still waits; the late answer goes nowhere, and only then is its
+    /// place free. Those that wait are answered as there is room for it.
+    #[test]
+    fn a_request_past_its_time_is_answered() {
+        let (host, agent) = (Host::default(), agent());
+        let (now, timed_out) = (Instant::now(), Answer::failed(Failure::TimedOut));
+        let held = asked(&host, &agent, 1);
+        let last = 3 * PER_AGENT as u64;
+        let mut requests = lock(&agent.requests);
+        requests.find(2, at(2), Duration::MAX);
+        for sequence in 3..=last {
+            requests.find(sequence, at(sequence), Duration::ZERO);
+        }
+        assert_eq!(requests.waiting(0), Some(2));
+        assert!(requests.next().is_some_and(|at| at >= now));
+        let past = Instant::now() + Extensions::WITHIN;
+        assert_eq!(requests.expire(past), PER_AGENT);
+        assert_eq!(requests.answers().count(), PER_AGENT);
+        assert_eq!(requests.next(), None, "none till there is room");
+        assert_eq!((requests.expire(past), requests.asked()), (0, 1));
+        requests.settle(|_| Ok::<_, ()>(false)).unwrap();
+        assert_eq!(requests.settled(last), 1, "the second waits");
+        assert!(requests.next().is_some());
+        drop(requests);
+        held.reply(&1u8);
+        assert_eq!(answers(&agent), []);
+        let mut requests = lock(&agent.requests);
+        assert_eq!(requests.asked(), 0);
+        assert_eq!(requests.expire(past), PER_AGENT);
+        let answered = requests.answers().map(|(_, answer)| answer.clone());
+        assert!(answered.eq(std::iter::repeat_n(timed_out, PER_AGENT)));
     }
 
     /// The node's places are its agents' together: one that finds none is

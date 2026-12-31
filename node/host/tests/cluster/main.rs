@@ -18,6 +18,7 @@ const BOUNDS: common::Bounds = common::Bounds {
     idle: Some(std::time::Duration::from_secs(300)),
 };
 mod cuts;
+mod extensions;
 mod kreivo;
 mod large_results;
 mod liveness;
