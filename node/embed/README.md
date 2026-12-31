@@ -106,9 +106,9 @@ that others call.
   `Error::TooLong`.
 - `call_bytes` and `query_bytes` take and give the encoded bytes, for an
   app that does not know the types.
-- An attestable method and a merge handler cannot be called
-  (`Error::NotCallable`). A method that asks for a credential gives
-  `Error::Forbidden`.
+- An app cannot run an attestable method or a merge handler
+  (`Error::AnotherKind`), nor a method that asks for a credential
+  (`Error::Failed`).
 - The app alone holds the roles. A chip that calls a method of another chip
   that asks for a role is refused.
 
@@ -156,90 +156,34 @@ A new key takes over the roles in every agent; the agents, chips and state
 stay. The app is then someone else to its chips: a chip that keeps rows by
 caller does not know it, and workflows it started before give it no result.
 
-It may fail with `Error::Busy`: do it again until it succeeds. The lost key
-may have no roles left by then, so do not put an old copy back once you
-started. An agent made with another agent kernel stops it before anything
-changed, with `Error::OtherKernel`.
+If it fails, do it again until it succeeds. The lost key may have no roles
+left by then, so do not put an old copy back once you started. An agent made
+with another agent kernel stops it before anything changed, with
+`Error::OtherKernel`.
 
 Use it only on a directory this crate made. It takes the roles from every
 other client key, which in another program's directory are other people's.
 
-## When a call has no answer
-
-A call, a start or an install that is not answered in time gives
-`Error::Unknown`: it may have run, or may yet. Do not make it again.
-`agent.settle()` waits for it and says what became of it:
-
-```rust
-use vos_embed::{Agent, Chip, Decode, Error, Settled};
-
-fn add(agent: &Agent, counter: &Chip) -> Result<u64, Error> {
-    match counter.call("increment", &5u64) {
-        Err(Error::Unknown) => match agent.settle()? {
-            Settled::Ran(reply) => Ok(u64::decode_exact(&reply?).expect("a total")),
-            Settled::NeverRan => add(agent, counter),
-            // Nothing tells whether it ran: read what the counter holds.
-            Settled::Forgotten => counter.query("value", &()),
-            // Another thread settled it, and was told.
-            _ => Err(Error::Unknown),
-        },
-        answer => answer,
-    }
-}
-```
-
-| `settle` gives | meaning |
-|---|---|
-| `Settled::Ran(reply)` | it ran: the reply's bytes, or the error it gave |
-| `Settled::Started(workflow)` | it started this workflow |
-| `Settled::Installed(chip)` | it installed this chip, or upgraded it |
-| `Settled::NeverRan` | it changed nothing and never will: make it again if you still want it |
-| `Settled::Forgotten` | it ran, or never will, and the agent no longer holds which, as after an hour: read the state |
-| `Settled::Nothing` | nothing was unsettled |
-| `Error::Unknown` | it waited, and it is still undecided: settle again |
-| `Error::Stopped`, or any other error | this opening never learns it: drop the device, open it again and read the state |
-
-- Until it is settled, each call and install of the agent gives
-  `Error::Unsettled` and is not sent, however often it is made. So if `add`
-  itself gives `Error::Unknown`, call `agent.settle()` again, not `add`.
-- A query is answered meanwhile, but does not tell whether the call ran: it
-  may run after the query.
-- `settle` gives the outcome once, so the thread that got the
-  `Error::Unknown` settles. While it does, the others try again later.
-- If it stays undecided, the disk is stuck, and opening the directory again
-  settles it too. Once open again, whatever was undecided has run or never
-  will, and the state shows which: read it before you make the call again.
-  The id of a workflow it started is lost.
-- If `create` gave `Error::Unknown`, there is no agent to settle: open the
-  directory again and look in `device.agents()`.
-
 ## Rules
 
-- **Calls block.** A call returns once the disk has the change: it waits for
-  one flush of the disk, however long the device takes for one. Use a thread
+- **Calls block.** Like a write to a local database, a call returns once the
+  disk has the change, however long that takes, and gives what the call came
+  to. Installs, starts and reads wait for the node the same way. Use a thread
   that may wait, not the one that draws the screen. The handles can be cloned
   and sent to other threads; an agent takes the app's calls and installs one
   at a time.
-- **Waits have an end.** Each counts everything, the wait for a turn
-  included:
-
-  | what | waits at most |
-  |---|---|
-  | a call, a start, a query, any other read, `settle` | 10 seconds |
-  | `install`, `upgrade` | 30 seconds |
-  | `workflow.result(wait)` | `wait`, and 10 seconds more if the node does not answer |
-  | dropping the device | what is under way (30 seconds), then the disk |
-  | `open`, `create` | the disk, as long as it takes |
-  | `replace_lost_key` | the disk, then 10 seconds for each role it gives or takes and each agent it reads |
-
-- **`Error::Busy` changed nothing.** Try again. Only roles may have moved: an
-  install may have given the app its own, and `replace_lost_key` some of them.
-  Done again, each goes on from there.
+- **After `Error::Closed` or `Error::Stopped`, open the directory again and
+  read.** The device was dropped under the call, or the node stopped because
+  its disk failed: the call may have run or not, as when the app itself is
+  killed, and the state shows which.
+- **To bound a wait**, make the call on a thread of your own and stop waiting
+  for that thread. The call still ends on its own.
 - **One device a directory.** A second open, from this process or another,
   gives `Error::InUse`.
 - **Keep the device open** while the app runs: timers run only then. Dropping
-  it stops the node and frees the directory; the handles it gave then answer
-  `Error::Closed`. Do not drop it on the screen's thread.
+  it ends every wait with `Error::Closed`, stops the node and frees the
+  directory, once the disk took what was being written. Do not drop it on the
+  screen's thread.
 - **Keep the directory private.** Its privacy is the only boundary: the state
   is not encrypted, and whoever can write the directory holds every role, with
   or without `app.key`. A new or empty directory, or a device's own, is made

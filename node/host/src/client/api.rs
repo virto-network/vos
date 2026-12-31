@@ -16,7 +16,7 @@ use vos_agent_abi::Encode;
 use vos_api::{Framing, Kind, MAX_ANSWER, frame};
 
 use super::target::Api as Way;
-use super::transport::{Body, Wait};
+use super::transport::Body;
 use super::{ClientError, Target};
 use crate::api::local::Local;
 use crate::lock;
@@ -35,7 +35,8 @@ struct Dialed {
 pub(super) struct Api {
     pub(super) target: Target,
     way: ApiWay,
-    pub(super) wait: Wait,
+    /// How long a request's answer may take.
+    answer: Duration,
     next: AtomicU64,
 }
 
@@ -52,7 +53,7 @@ enum ApiWay {
 }
 
 impl Api {
-    pub(super) fn new(target: &Target, wait: Wait) -> Self {
+    pub(super) fn new(target: &Target, answer: Duration) -> Self {
         let way = match target.api.as_ref().expect("an API target") {
             Way::Local(local) => ApiWay::Local(local.clone()),
             Way::Socket(path) => ApiWay::Socket {
@@ -67,7 +68,7 @@ impl Api {
         Self {
             target: target.clone(),
             way,
-            wait,
+            answer,
             next: AtomicU64::new(1),
         }
     }
@@ -103,10 +104,11 @@ impl Api {
         repeatable: bool,
     ) -> Result<(u16, Vec<u8>), ClientError> {
         let failed = |error: std::io::Error| ClientError::Http(error.to_string());
-        let number = kind as u16;
+        let asked = kind;
+        let kind = kind as u16;
         match &self.way {
             ApiWay::Local(local) => local
-                .ask(kind, body, self.wait.left())
+                .ask(asked, body, self.answer)
                 .map_err(ClientError::Http),
             ApiWay::Socket { path, idle } => {
                 let kept = lock(idle).pop();
@@ -115,12 +117,12 @@ impl Api {
                     None => (self.connect(path).map_err(failed)?, false),
                 };
                 let id = self.next.fetch_add(1, Ordering::Relaxed);
-                let answered = match socket_exchange(&mut stream, number, id, body) {
+                let answered = match socket_exchange(&mut stream, kind, id, body) {
                     Ok(answered) => answered,
                     Err((_, false)) if was_kept && repeatable => {
                         lock(idle).clear();
                         stream = self.connect(path).map_err(failed)?;
-                        socket_exchange(&mut stream, number, id, body)
+                        socket_exchange(&mut stream, kind, id, body)
                             .map_err(|(error, _)| failed(error))?
                     }
                     Err((error, _)) => return Err(failed(error)),
@@ -132,11 +134,11 @@ impl Api {
                 Ok(answered)
             }
             ApiWay::Quic { client, dialed } => {
-                let first = self.quic_exchange(client, dialed, number, body);
+                let first = self.quic_exchange(client, dialed, kind, body);
                 match first {
                     Err(_) if repeatable => {
                         *lock(dialed) = None;
-                        self.quic_exchange(client, dialed, number, body)
+                        self.quic_exchange(client, dialed, kind, body)
                     }
                     answered => answered,
                 }
@@ -146,9 +148,8 @@ impl Api {
 
     fn connect(&self, path: &PathBuf) -> std::io::Result<UnixStream> {
         let stream = UnixStream::connect(path)?;
-        let answer = Some(self.wait.left());
-        stream.set_read_timeout(answer)?;
-        stream.set_write_timeout(answer)?;
+        stream.set_read_timeout(Some(self.answer))?;
+        stream.set_write_timeout(Some(self.answer))?;
         Ok(stream)
     }
 
@@ -172,7 +173,7 @@ impl Api {
             }
         };
         let asked = vos_api::quic::request(&connection, kind, vos_api::Mark::Unmarked, body);
-        match smol::block_on(crate::timeout(self.wait.left(), asked)) {
+        match smol::block_on(crate::timeout(self.answer, asked)) {
             Some(Ok(answered)) => Ok(answered),
             Some(Err(error)) => Err(ClientError::Http(error.to_string())),
             None => Err(ClientError::Http("no answer in time".into())),
@@ -213,12 +214,12 @@ impl Api {
         let connecting = endpoint
             .connect_with(config, address, "node.vos")
             .map_err(|error| failed(error.to_string()))?;
-        let connection =
-            match smol::block_on(crate::timeout(CONNECT.min(self.wait.left()), connecting)) {
-                Some(Ok(connection)) => connection,
-                Some(Err(error)) => return Err(failed(error.to_string())),
-                None => return Err(failed("no handshake in time".into())),
-            };
+        let connection = match smol::block_on(crate::timeout(CONNECT.min(self.answer), connecting))
+        {
+            Some(Ok(connection)) => connection,
+            Some(Err(error)) => return Err(failed(error.to_string())),
+            None => return Err(failed("no handshake in time".into())),
+        };
         Ok(Dialed {
             _endpoint: endpoint,
             connection,

@@ -3,9 +3,8 @@
 use std::fmt;
 
 use vos_agent_abi::Decode;
-use vos_agent_abi::abi::Failure;
-use vos_agent_abi::abi::cap;
-use vos_agent_abi::ids::{AgentId, InstanceId, WorkflowId};
+use vos_agent_abi::abi::{Failure, Kind, cap};
+use vos_agent_abi::ids::{AgentId, WorkflowId};
 
 /// Why the device did not do what it was asked. Unless its sentence says
 /// otherwise, nothing changed.
@@ -22,21 +21,18 @@ pub enum Error {
     KeyLost,
     /// The bytes given as the agent kernel are not one.
     Kernel(String),
-    /// The device was dropped.
+    /// The device was dropped. A call or an install under way may have run
+    /// all the same: open the directory again, and read what the agent holds.
     Closed,
-    /// The node stopped, as it does once a write to the disk fails: open
-    /// the directory again. From [`Agent::settle`](crate::Agent::settle), this
-    /// opening never learns what became of the call: read the state then.
+    /// The node stopped, as it does once a write to the disk fails. A call or
+    /// an install under way may have run all the same: open the directory
+    /// again, and read what the agent holds.
     Stopped,
-    /// The directory has no such agent.
-    NoAgent(AgentId),
     /// The agent was made with another agent kernel than the one the
     /// directory was opened with, so it does not run.
     OtherKernel(AgentId),
     /// The bytes given are no chip an agent of this device can hold.
     Package(String),
-    /// The agent has no such chip.
-    NoChip(InstanceId),
     /// The chip has no method of that name.
     NoMethod {
         /// The name asked for.
@@ -44,50 +40,26 @@ pub enum Error {
         /// The names the chip has.
         known: Vec<String>,
     },
-    /// The method is an attestable method or a merge handler, which an app
-    /// does not run.
-    NotCallable(String),
-    /// The method is a workflow, which [`Chip::start`](crate::Chip::start)
-    /// starts.
-    AWorkflow(String),
-    /// The method is no workflow: it is called or queried, not started.
-    NotAWorkflow(String),
+    /// The method is of this kind, which is not run so: a command is called,
+    /// a query called or queried, and a workflow started; an app runs no
+    /// attestable method and no merge handler.
+    AnotherKind(String, Kind),
     /// The agent holds no such workflow of the app's: none was started, or
     /// it ended more than an hour ago.
     NoWorkflow(WorkflowId),
-    /// The method changes the state, so a query cannot run it.
-    NotAQuery(String),
     /// The arguments are longer than a call holds.
     TooLong(usize),
     /// The chip refused, with these bytes, its own error encoded:
     /// [`Error::refusal`] decodes them.
     Refused(Vec<u8>),
-    /// The method is not the app's to call: it asks for a credential.
-    Forbidden(String),
-    /// The method stopped on its arguments, or on a bug of the chip's.
-    Trapped(String),
-    /// The method passed a limit of the agent's, or failed another way.
+    /// The method failed: it stopped on its arguments or on a bug of the
+    /// chip's, passed a limit, or asks for a credential, which an app does
+    /// not have.
     Failed(String, Failure),
-    /// A call's reply is not of the type asked for. The call ran.
-    CalledReply(String),
-    /// A query's reply is not of the type asked for.
-    QueriedReply(String),
-    /// The device cannot take it at the moment, and nothing changed: try
-    /// again. An install may have given the app its role already, and
-    /// [`Device::replace_lost_key`](crate::Device::replace_lost_key) moved
-    /// some: each goes on from there.
-    Busy,
-    /// The agent holds as many sessions as it may. Each ends an hour after
-    /// its last call.
-    TooManySessions,
-    /// No answer came in time: it may have run, or may yet.
-    /// [`Agent::settle`](crate::Agent::settle) says which.
-    Unknown,
-    /// It was not sent: an earlier call or install of the agent answered
-    /// [`Error::Unknown`], and [`Agent::settle`](crate::Agent::settle) has
-    /// not said yet what became of that one.
-    Unsettled,
-    /// The node failed.
+    /// The reply is not of the type asked for. A method called has run.
+    Reply(String),
+    /// The node cannot do it, on state that does not read or on a fault of
+    /// its own, and asking again would not help.
     Node(String),
 }
 
@@ -115,49 +87,56 @@ impl fmt::Display for Error {
                  if it is lost"
             ),
             Error::Kernel(why) => write!(f, "the agent kernel does not load: {why}"),
-            Error::Closed => write!(f, "the device was closed"),
-            Error::Stopped => write!(f, "the node stopped: open the directory again"),
-            Error::NoAgent(agent) => write!(f, "there is no agent {}", agent.0),
+            Error::Closed => write!(
+                f,
+                "the device was closed: what was under way may have been done"
+            ),
+            Error::Stopped => write!(
+                f,
+                "the node stopped, and what was under way may have been done: open the directory \
+                 again"
+            ),
             Error::OtherKernel(agent) => write!(
                 f,
                 "agent {} was made with another agent kernel: open the directory with that one",
                 agent.0
             ),
             Error::Package(why) => write!(f, "the chip cannot be installed: {why}"),
-            Error::NoChip(chip) => write!(f, "the agent has no chip {}", chip.0),
             Error::NoMethod { method, known } => write!(
                 f,
                 "the chip has no method `{method}`; it has {}",
                 known.join(", ")
             ),
-            Error::NotCallable(method) => write!(
-                f,
-                "`{method}` is an attestable method or a merge handler, which an app does not call"
-            ),
-            Error::AWorkflow(method) => write!(f, "`{method}` is a workflow: start it"),
-            Error::NotAWorkflow(method) => {
+            Error::AnotherKind(method, Kind::Workflow) => {
+                write!(f, "`{method}` is a workflow: start it")
+            }
+            Error::AnotherKind(method, Kind::Command) => {
+                write!(f, "`{method}` changes the state: call it")
+            }
+            Error::AnotherKind(method, Kind::Query) => {
                 write!(f, "`{method}` is no workflow: call it or query it")
             }
+            Error::AnotherKind(method, _) => write!(
+                f,
+                "`{method}` is an attestable method or a merge handler, which an app does not run"
+            ),
             Error::NoWorkflow(workflow) => write!(
                 f,
                 "the agent holds no workflow {} of the app's: none was started, or it ended more \
                  than an hour ago",
                 workflow.0
             ),
-            Error::NotAQuery(method) => {
-                write!(f, "`{method}` changes the state: call it, not query it")
-            }
             Error::TooLong(bytes) => write!(
                 f,
                 "the arguments are {bytes} bytes, and a call holds {} at most",
                 cap::REQUEST
             ),
             Error::Refused(_) => write!(f, "the chip refused, and nothing changed"),
-            Error::Forbidden(method) => write!(
+            Error::Failed(method, Failure::Forbidden) => write!(
                 f,
                 "`{method}` asks for a credential, which the app does not have"
             ),
-            Error::Trapped(method) => write!(
+            Error::Failed(method, Failure::Trapped) => write!(
                 f,
                 "`{method}` stopped, and nothing changed: the arguments do not decode as the ones \
                  it takes, or the chip panicked"
@@ -173,32 +152,9 @@ impl fmt::Display for Error {
             Error::Failed(method, why) => {
                 write!(f, "`{method}` failed, and nothing changed: {why:?}")
             }
-            Error::CalledReply(method) => write!(
-                f,
-                "`{method}` ran, and its reply is not of the type asked for"
-            ),
-            Error::QueriedReply(method) => {
+            Error::Reply(method) => {
                 write!(f, "`{method}`'s reply is not of the type asked for")
             }
-            Error::Busy => write!(
-                f,
-                "the device cannot take it at the moment, and nothing changed: try again"
-            ),
-            Error::TooManySessions => write!(
-                f,
-                "the agent holds as many sessions as it may, and nothing changed: call again in \
-                 an hour"
-            ),
-            Error::Unknown => write!(
-                f,
-                "no answer came in time: it may have run, or may yet; settle the agent, or open \
-                 the directory again, to learn which"
-            ),
-            Error::Unsettled => write!(
-                f,
-                "nothing was sent: an earlier call or install of the agent has no answer yet; \
-                 settle the agent to learn what became of it"
-            ),
             Error::Node(why) => write!(f, "the node failed: {why}"),
         }
     }

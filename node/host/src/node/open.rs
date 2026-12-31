@@ -206,6 +206,7 @@ impl Node {
             inner,
             secret,
             fronts: Mutex::new(Vec::new()),
+            hung_up: smol::channel::bounded(1),
             quic_api: Mutex::new(None),
             stop: Some(stop),
             runtime: Some(thread),

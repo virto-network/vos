@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use counter::CounterError;
-use vos_embed::{Agent, AgentId, Chip, Device, Error, InstanceId, WorkflowId};
+use vos_embed::{Agent, AgentId, Chip, Device, Error, Failure, InstanceId, Kind, WorkflowId};
 use vos_testkit::programs;
 
 /// Past what any workflow a test waits for takes.
@@ -142,27 +142,32 @@ fn a_wrong_request_is_an_error_that_says_what_was_wrong() {
     assert!(matches!(&unknown, Error::NoMethod { method, .. } if method == "incremet"));
     says(unknown, &["incremet", "increment", "value"]);
     let undecoded = chip.call::<_, u64>("increment", &5u8).unwrap_err();
-    assert_eq!(undecoded, Error::Trapped("increment".into()));
+    assert_eq!(
+        undecoded,
+        Error::Failed("increment".into(), Failure::Trapped)
+    );
     says(undecoded, &["increment", "arguments do not decode"]);
     let changes = chip.query::<_, u64>("increment", &5u64).unwrap_err();
-    assert_eq!(changes, Error::NotAQuery("increment".into()));
+    assert_eq!(
+        changes,
+        Error::AnotherKind("increment".into(), Kind::Command)
+    );
     let reply = chip.query::<_, u8>("value", &()).unwrap_err();
-    assert_eq!(reply, Error::QueriedReply("value".into()));
+    assert_eq!(reply, Error::Reply("value".into()));
     let reply = chip.call::<_, u8>("increment", &5u64).unwrap_err();
-    assert_eq!(reply, Error::CalledReply("increment".into()));
-    says(reply, &["`increment` ran"]);
+    assert_eq!(reply, Error::Reply("increment".into()));
     let long = chip.call_bytes("increment", &vec![0; 1 << 20]).unwrap_err();
     assert_eq!(long, Error::TooLong(1 << 20));
     // The chip's own refusal carries its error.
     let refused = chip.call::<_, u64>("increment", &u64::MAX).unwrap_err();
     assert!(matches!(refused, Error::Refused(_)));
     assert_eq!(refused.refusal(), Some(CounterError::Overflow));
-    // None of them changed the state, but the one that says it ran.
+    // None of them changed the state, but the call that ran.
     assert_eq!(chip.query::<_, u64>("value", &()), Ok(5));
 
     let ledger = agent.install(&programs::package("ledger")).unwrap();
     let workflow = ledger.call::<_, u64>("tally", &vec![1u64]).unwrap_err();
-    assert_eq!(workflow, Error::AWorkflow("tally".into()));
+    assert_eq!(workflow, Error::AnotherKind("tally".into(), Kind::Workflow));
     let package = agent.install(b"no ELF").unwrap_err();
     assert!(matches!(package, Error::Package(_)), "{package}");
     assert_eq!(agent.chips().unwrap().len(), 2);
@@ -312,13 +317,19 @@ fn a_workflow_runs_to_its_result() {
     assert_eq!(tally.result::<u64>(LONG), Ok(Some(6)));
     assert_eq!(tally.result::<u64>(Duration::ZERO), Ok(Some(6)), "kept");
     let other = tally.result::<u8>(LONG).unwrap_err();
-    assert!(matches!(other, Error::QueriedReply(_)), "{other}");
+    assert!(matches!(other, Error::Reply(_)), "{other}");
     let undecoded = ledger.start("tally", &7u8);
     let failed = undecoded.and_then(|tally| tally.result::<u64>(LONG));
-    assert!(matches!(failed, Err(Error::Trapped(_))), "{failed:?}");
+    assert!(
+        matches!(failed, Err(Error::Failed(_, Failure::Trapped))),
+        "{failed:?}"
+    );
 
     let called = counter.start("increment", &1u64).unwrap_err();
-    assert_eq!(called, Error::NotAWorkflow("increment".into()));
+    assert_eq!(
+        called,
+        Error::AnotherKind("increment".into(), Kind::Command)
+    );
     let none = agent.workflow(WorkflowId(99)).result::<u64>(LONG);
     assert_eq!(none, Err(Error::NoWorkflow(WorkflowId(99))));
 }
@@ -425,7 +436,7 @@ fn a_method_that_asks_for_a_credential_is_forbidden() {
     let agent = device.create().unwrap();
     let chip = agent.install(&programs::package("device")).unwrap();
     let forbidden = chip.call_bytes("login", &[]).unwrap_err();
-    assert_eq!(forbidden, Error::Forbidden("login".into()));
+    assert_eq!(forbidden, Error::Failed("login".into(), Failure::Forbidden));
 }
 
 /// The guide's code is the example's.

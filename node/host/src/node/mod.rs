@@ -19,6 +19,7 @@ mod queue;
 mod recording;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::convert::Infallible;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -584,6 +585,11 @@ pub struct Node {
     /// The API's socket servers on the node's thread, and what stops
     /// each.
     fronts: Mutex<Vec<(smol::Task<()>, smol::channel::Sender<()>)>>,
+    /// Closed to end the waits of this process's clients.
+    hung_up: (
+        smol::channel::Sender<Infallible>,
+        smol::channel::Receiver<Infallible>,
+    ),
     /// The API's QUIC endpoint, on its own thread.
     quic_api: Mutex<Option<crate::api::quic::Served>>,
     stop: Option<smol::channel::Sender<()>>,

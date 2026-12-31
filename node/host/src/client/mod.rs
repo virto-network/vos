@@ -13,8 +13,8 @@ mod target;
 mod transport;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal, Session};
@@ -31,7 +31,7 @@ pub use signed::{
 };
 pub use target::Target;
 use target::authority;
-use transport::{Body, Transport, Wait};
+use transport::{Body, Transport};
 
 #[derive(Debug)]
 pub enum ClientError {
@@ -193,7 +193,7 @@ pub struct Kept {
 pub struct Client {
     transport: Transport,
     key: SigningKey,
-    state: Arc<Mutex<State>>,
+    state: Mutex<State>,
     /// Over the node API, each node's target by its key: where a redirect
     /// or a failover goes.
     routes: HashMap<[u8; 32], Target>,
@@ -248,7 +248,7 @@ impl Client {
         Self {
             transport: Transport::new(target),
             key,
-            state: Arc::new(Mutex::new(state)),
+            state: Mutex::new(state),
             routes: HashMap::new(),
         }
     }
@@ -258,24 +258,6 @@ impl Client {
     pub fn with_routes(mut self, routes: HashMap<[u8; 32], Target>) -> Self {
         self.routes = routes;
         self
-    }
-
-    /// This client, its sessions and what it learned shared, for a call or
-    /// a read that ends by `until`, every request and retry of it included:
-    /// what is not answered by then fails, and a call's fate may be unknown.
-    /// The bound is exact at a node of this process; over a connection, each
-    /// read and write has what was left as it was made.
-    ///
-    /// Its connections are its own, and so are the redirects it follows. The
-    /// two take an agent's sequences from one count and do not wait for each
-    /// other: the caller makes one call to an agent at a time.
-    pub fn by(&self, until: Instant) -> Self {
-        Self {
-            transport: Transport::waiting(self.transport.target(), Wait::Until(until)),
-            key: self.key.clone(),
-            state: Arc::clone(&self.state),
-            routes: self.routes.clone(),
-        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {

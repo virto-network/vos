@@ -148,7 +148,7 @@ impl Client {
                 let Ok(target) = self.target_for(&replica) else {
                     continue;
                 };
-                answer = ask(&self.transport.to(&target));
+                answer = ask(&Transport::new(&target));
                 if !unanswered(&answer) {
                     break;
                 }

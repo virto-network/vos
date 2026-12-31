@@ -6,6 +6,7 @@
 //! past the node's stop holds neither its store nor its threads: its
 //! requests fail, those under way among them.
 
+use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,15 +31,17 @@ pub(crate) struct Request {
 #[derive(Clone)]
 pub(crate) struct Local {
     pub(crate) requests: Sender<Request>,
+    /// Closed once the node hung up.
+    pub(crate) hung_up: Receiver<Infallible>,
 }
 
 impl Local {
     /// Ask the node, blocking the calling thread for its answer, `within`
-    /// at most: with no time left, nothing is sent.
+    /// at most, or until the node hangs up. Once it did, nothing is sent.
     pub(crate) fn ask(&self, kind: Kind, body: &[u8], within: Duration) -> Result<Answer, String> {
-        let late = || "no answer in time".to_string();
-        if within.is_zero() {
-            return Err(late());
+        let stopped = || "the node stopped, or hung up".to_string();
+        if self.hung_up.is_closed() {
+            return Err(stopped());
         }
         let (answer, answered) = bounded(1);
         let request = Request {
@@ -46,12 +49,11 @@ impl Local {
             body: body.to_vec(),
             answer,
         };
-        let stopped = || "the node stopped".to_string();
         self.requests.try_send(request).map_err(|_| stopped())?;
-        match smol::block_on(timeout(within, answered.recv())) {
-            Some(Ok(answer)) => Ok(answer),
-            Some(Err(_)) => Err(stopped()),
-            None => Err(late()),
+        let hung_up = async { self.hung_up.recv().await.map(|never| match never {}) };
+        match smol::block_on(timeout(within, smol::future::or(answered.recv(), hung_up))) {
+            Some(answer) => answer.map_err(|_| stopped()),
+            None => Err("no answer in time".to_string()),
         }
     }
 }

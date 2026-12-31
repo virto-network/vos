@@ -5,7 +5,6 @@ use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::transport::Wait;
 use super::{ClientError, Target};
 use crate::lock;
 use vos_http::MAX_HEAD;
@@ -41,17 +40,18 @@ const IDLE_CONNECTIONS: usize = 4;
 pub(super) struct Http {
     pub(super) target: Target,
     idle: Mutex<Vec<Connection>>,
-    pub(super) wait: Wait,
+    /// How long a request's answer may take.
+    answer: Duration,
 }
 
 impl Http {
-    /// One whose requests are answered as `wait` says, connecting within
+    /// One whose requests are answered within `answer`, connecting within
     /// it too.
-    pub(super) fn new(target: &Target, wait: Wait) -> Self {
+    pub(super) fn within(target: &Target, answer: Duration) -> Self {
         Self {
             target: target.clone(),
             idle: Mutex::new(Vec::new()),
-            wait,
+            answer,
         }
     }
 
@@ -84,7 +84,7 @@ impl Http {
         };
         let mut last = None;
         let mut tcp = None;
-        let connect = CONNECT.min(self.wait.left());
+        let connect = CONNECT.min(self.answer);
         for address in addresses {
             match TcpStream::connect_timeout(&address, connect) {
                 Ok(stream) => {
@@ -100,7 +100,6 @@ impl Http {
         tcp.set_nodelay(true)?;
         tcp.set_read_timeout(Some(connect))?;
         tcp.set_write_timeout(Some(connect))?;
-        let answer = Some(self.wait.left());
         let stream: Box<dyn Stream> = match &self.target.tls {
             Some((config, name)) => {
                 let tls = rustls::ClientConnection::new(Arc::clone(config), name.clone())
@@ -111,13 +110,13 @@ impl Http {
                 while stream.conn.is_handshaking() {
                     stream.conn.complete_io(&mut stream.sock)?;
                 }
-                stream.sock.set_read_timeout(answer)?;
-                stream.sock.set_write_timeout(answer)?;
+                stream.sock.set_read_timeout(Some(self.answer))?;
+                stream.sock.set_write_timeout(Some(self.answer))?;
                 Box::new(stream)
             }
             None => {
-                tcp.set_read_timeout(answer)?;
-                tcp.set_write_timeout(answer)?;
+                tcp.set_read_timeout(Some(self.answer))?;
+                tcp.set_write_timeout(Some(self.answer))?;
                 Box::new(tcp)
             }
         };

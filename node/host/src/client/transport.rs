@@ -2,33 +2,14 @@
 //! socket or QUIC, or a gateway's HTTP, behind one interface of the node
 //! API's requests, a kind and its body, answered as HTTP gives an answer.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use vos_api::{Kind, Operated};
 
 use super::api::Api;
 use super::http::{ANSWER, Http};
+use super::target::Api as Way;
 use super::{ClientError, Target};
-
-/// How long a client waits for the node.
-#[derive(Clone, Copy)]
-pub(super) enum Wait {
-    /// So long for each request's answer.
-    Each(Duration),
-    /// For all its requests, until then.
-    Until(Instant),
-}
-
-impl Wait {
-    /// What a request sent now may take: nothing once it is too late for
-    /// one.
-    pub(super) fn left(self) -> Duration {
-        match self {
-            Self::Each(answer) => answer,
-            Self::Until(until) => until.saturating_duration_since(Instant::now()),
-        }
-    }
-}
 
 pub(super) enum Transport {
     Http(Http),
@@ -44,34 +25,24 @@ pub(super) enum Body<'a> {
 }
 
 impl Transport {
+    /// One that waits for an answer as long as one may come. A node of this
+    /// process has no connection to lose: it answers, or its client is told
+    /// that it will not.
     pub(super) fn new(target: &Target) -> Self {
-        Self::within(target, ANSWER)
+        let answer = match target.api {
+            Some(Way::Local(_)) => Duration::MAX,
+            _ => ANSWER,
+        };
+        Self::within(target, answer)
     }
 
     /// One whose requests are answered within `answer`, connecting within
     /// it too.
     pub(super) fn within(target: &Target, answer: Duration) -> Self {
-        Self::waiting(target, Wait::Each(answer))
-    }
-
-    /// One whose requests are answered as `wait` says.
-    pub(super) fn waiting(target: &Target, wait: Wait) -> Self {
         match target.api {
-            Some(_) => Transport::Api(Api::new(target, wait)),
-            None => Transport::Http(Http::new(target, wait)),
+            Some(_) => Transport::Api(Api::new(target, answer)),
+            None => Transport::Http(Http::within(target, answer)),
         }
-    }
-
-    pub(super) fn wait(&self) -> Wait {
-        match self {
-            Transport::Http(http) => http.wait,
-            Transport::Api(api) => api.wait,
-        }
-    }
-
-    /// One to `target`, waiting as this one does.
-    pub(super) fn to(&self, target: &Target) -> Self {
-        Self::waiting(target, self.wait())
     }
 
     pub(super) fn target(&self) -> &Target {

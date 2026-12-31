@@ -3,7 +3,6 @@
 //! holding the node makes, and what a client meets once its node stopped.
 
 use super::*;
-use vos_agent_abi::abi::Failure;
 
 /// A node that serves nothing, and an agent an in-process operator made on
 /// it, the counter installed.
@@ -88,40 +87,6 @@ fn a_request_in_process_is_checked_as_one_off_the_socket() {
     assert_eq!(status, 413);
 }
 
-/// What settles a call whose fate is unknown: a call of a method no chip
-/// has, at its sequence. It takes the sequence, so the call that comes
-/// after never runs; and one that ran first answers it.
-#[test]
-fn a_call_that_does_nothing_takes_a_sequence_for_good() {
-    let dir = tempfile::tempdir().unwrap();
-    let (_node, target, agent) = unserved(dir.path(), Arc::new(vos_node::NoHooks));
-    let client = Client::new(&target, SigningKey::from_bytes(&[1; 32]));
-    let increment = method(&target, agent, "increment");
-    let nothing = |sequence| {
-        client
-            .call_at(agent, sequence, InstanceId(0), MethodId(0), &[])
-            .unwrap()
-    };
-    let call = |sequence, by: u64| {
-        client
-            .call_at(agent, sequence, COUNTER, increment, &by.encode())
-            .unwrap()
-    };
-    let nowhere = |answer: Response| {
-        let failed = Outcome::failed(Failure::Unknown);
-        assert!(
-            matches!(&answer, Response::Ran { outcome, .. } if *outcome == failed),
-            "{answer:?}"
-        );
-    };
-    nowhere(nothing(1));
-    // Answered as what took its sequence was.
-    nowhere(call(1, 5));
-    assert_eq!(done(call(2, 7)), 7, "it never ran");
-    assert_eq!(done(nothing(2)), 7, "the call that ran answers");
-    assert_eq!(done(call(3, 1)), 8);
-}
-
 /// A key's session as its agent holds it: its last, and the sequence after
 /// the last consumed, for its client to go on in.
 #[test]
@@ -196,30 +161,32 @@ fn a_client_goes_on_in_its_live_session_beside_an_expired_one() {
     assert_eq!(session.unwrap(), Some(live));
 }
 
-/// A client given a bound of its own ends an unanswered call in one wait.
+/// A node that hangs up ends the wait of a call under way, and takes no
+/// other; the call runs all the same.
 #[test]
-fn a_call_ends_within_its_clients_bound() {
+fn a_node_that_hangs_up_ends_a_call_under_way() {
     let dir = tempfile::tempdir().unwrap();
     let gate = Arc::new(Gate::default());
-    let (_node, target, agent) = unserved(dir.path(), Arc::clone(&gate) as Arc<dyn Hooks>);
+    let (node, target, agent) = unserved(dir.path(), Arc::clone(&gate) as Arc<dyn Hooks>);
     let increment = method(&target, agent, "increment");
-    let bound = Duration::from_secs(1);
-    let client = Client::new(&target, SigningKey::from_bytes(&[1; 32]));
+    let mut client = Client::new(&target, SigningKey::from_bytes(&[1; 32]));
     client.identity(agent).unwrap();
+    let before = smol::block_on(node.version(agent)).unwrap();
     let held = gate.close();
-    let started = Instant::now();
-    let mut bounded = client.by(started + bound);
-    let answer = bounded.call(agent, COUNTER, increment, &5u64.encode());
+    let calling = std::thread::spawn(move || {
+        let answer = client.call(agent, COUNTER, increment, &5u64.encode());
+        (client, answer)
+    });
+    wait_until("the call's commit is held", || gate.reached() > 0);
+    node.hang_up();
+    let (mut client, answer) = calling.join().unwrap();
     assert!(matches!(answer, Err(ClientError::Http(_))), "{answer:?}");
-    let took = started.elapsed();
-    assert!(took >= bound && took < 2 * bound, "{took:?}");
-    // Too late to send anything.
-    let answer = bounded.call(agent, COUNTER, increment, &5u64.encode());
-    assert!(matches!(answer, Err(ClientError::Http(_))), "{answer:?}");
+    let after = client.call(agent, COUNTER, increment, &5u64.encode());
+    assert!(matches!(after, Err(ClientError::Http(_))), "{after:?}");
     drop(held);
-    let mut client = client;
-    let answer = client.call(agent, COUNTER, increment, &5u64.encode());
-    assert_eq!(done(answer.unwrap()), 5, "the same call, run once");
+    wait_until("the call ran", || {
+        smol::block_on(node.version(agent)).unwrap() > before
+    });
 }
 
 /// A client kept past its node's stop fails, a call under way too, and

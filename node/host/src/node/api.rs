@@ -17,6 +17,7 @@ use vos_wire::peer::{NodeNumber, Placement};
 use vraft::Role;
 
 use super::{CallError, Error, Inner, Node, Pending, ReplaceError, Reply};
+use crate::asking::PAUSE;
 use crate::lock;
 use crate::queries::Asked;
 use crate::store::Snapshot;
@@ -75,11 +76,19 @@ fn unreadable(what: &str) -> CallError {
 impl Inner {
     /// A snapshot of `agent`'s state holding every call answered before:
     /// its replica here leads it, as a read index confirms, once it applied
-    /// what it recovered.
+    /// what was committed, however long the disk takes.
     async fn confirmed(&self, agent: AgentId) -> Result<Snapshot, CallError> {
-        self.leading(agent).await?;
-        self.read_index(agent).await?;
-        Ok(self.store.snapshot())
+        loop {
+            let read = async {
+                self.leading(agent).await?;
+                self.read_index(agent).await
+            };
+            match read.await {
+                // Not yet: it has more to apply.
+                Err(CallError::Failed(_)) => smol::Timer::after(PAUSE).await,
+                read => return read.map(|_| self.store.snapshot()),
+            };
+        }
     }
 }
 
@@ -486,7 +495,18 @@ impl Node {
         // Those whose clients are gone have ended.
         fronts.retain(|(task, _)| !task.is_finished());
         fronts.push((task, stop));
-        crate::api::local::Local { requests }
+        crate::api::local::Local {
+            requests,
+            hung_up: self.hung_up.1.clone(),
+        }
+    }
+
+    /// End every wait of this process's clients of the node
+    /// ([`crate::client::Target::local`]), whatever the node is busy with:
+    /// each request under way fails at once, though a call may run yet, and
+    /// so does each made after. For a program about to stop the node.
+    pub fn hang_up(&self) {
+        self.hung_up.0.close();
     }
 
     /// Serve the node API on a unix socket at `path`, its file given
