@@ -120,6 +120,42 @@ fn a_placement_comes_from_its_creator_then_from_its_members() {
     }
 }
 
+/// No node creates an agent at the id none gets, though it is the last of
+/// its range: its record is refused, as created and as placed later.
+#[test]
+fn no_agent_is_at_the_id_none_gets() {
+    let check = |agent: AgentId, term| {
+        let creator = agent.creator();
+        let record = CreationRecord {
+            agent,
+            replicas: vec![1, creator],
+            creator,
+            time: 0,
+            program: ProgramHash([0; 32]),
+            accumulate_gas: 0,
+            space: OURS,
+        };
+        let placement = match term {
+            0 => Placement::created(&record),
+            term => placement(&[1, creator], &[], (term, 12), true),
+        };
+        peer::check(
+            &[1, creator],
+            &OURS,
+            creator,
+            (net::REQUESTS, u64::from(agent.0)),
+            peer::LANES,
+            &PeerMessage::Directory { record, placement },
+            |_| None,
+        )
+    };
+    let none = vos_node::store::NODE_AGENT;
+    for term in [0, 3] {
+        assert_eq!(check(none, term), Err(Refusal::NotTheCreator));
+        assert_eq!(check(AgentId(none.0 - 1), term), Ok(()));
+    }
+}
+
 /// A placement replaces a held one it outranks, except that none takes
 /// back a commit: a new leader announcing the committed configuration
 /// before it learns that it committed leaves the commit held.
