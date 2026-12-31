@@ -596,17 +596,16 @@ impl Node {
         smol::block_on(self.delete_agent_async(agent))
     }
 
-    /// [`Node::delete_agent`], awaited. Await it to its end: a crash cuts a
-    /// deletion short safely, and so does the node's stop, but not a drop of
-    /// this alone.
+    /// [`Node::delete_agent`], awaited. The deletion goes on to its end though
+    /// this is dropped; the node's stop cuts it short safely, as a crash does.
     pub fn delete_agent_async(
         &self,
         agent: AgentId,
     ) -> impl Future<Output = Result<(), UnitError>> + use<> {
         let inner = Arc::clone(&self.inner);
-        self.inner
-            .runtime
-            .spawn(async move { inner.delete_agent(agent).await })
+        let deleted = async move { inner.delete_agent(agent).await };
+        let deleted = self.inner.run_whole(deleted);
+        async move { deleted.await.unwrap_or(Err(CallError::Stopped.into())) }
     }
 
     /// `agent` as it is, every call answered before in it, to write to a

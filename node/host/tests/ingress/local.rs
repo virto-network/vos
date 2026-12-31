@@ -244,32 +244,76 @@ fn an_agent_alone_with_no_leader_any_more_answers_stopped() {
     assert!(took < Duration::from_secs(5), "{took:?}");
 }
 
-/// A node that hangs up ends the wait of a call under way, and takes no
-/// other; the call runs all the same.
+/// A call dropped part-way leaves its fate unknown: made again, it goes at
+/// the same sequence as a repeat. It is answered with what the first came to,
+/// and once its session is collected it is lost, not run again.
 #[test]
-fn a_node_that_hangs_up_ends_a_call_under_way() {
+fn a_call_dropped_part_way_is_repeated_as_itself() {
     let dir = tempfile::tempdir().unwrap();
     let gate = Arc::new(Gate::default());
-    let (node, target, agent) = unserved(dir.path(), Arc::clone(&gate) as Arc<dyn Hooks>);
+    let ahead = Arc::new(AtomicU64::new(0));
+    let clock = Arc::clone(&ahead);
+    let (node, target, agent) = unserved_by(dir.path(), |config| {
+        config.hooks = Arc::clone(&gate) as Arc<dyn Hooks>;
+        config.clock = Arc::new(move || vos_node::wall_clock() + clock.load(Ordering::SeqCst));
+    });
     let increment = method(&target, agent, "increment");
-    let mut client = Client::new(&target, SigningKey::from_bytes(&[1; 32]));
-    client.identity(agent).unwrap();
-    let before = smol::block_on(node.version(agent)).unwrap();
+    let key = SigningKey::from_bytes(&[1; 32]);
+    let mut client = Client::new(&target, key.clone());
+    let five = 5u64.encode();
+    let answer = client.call(agent, COUNTER, increment, &five);
+    assert_eq!(done(answer.unwrap()), 5);
+    let version = || smol::block_on(node.version(agent)).unwrap();
+    let session = || {
+        let session = node.session(agent, key.verifying_key().to_bytes());
+        smol::block_on(session).unwrap().0
+    };
+    let dropped = |client: &mut Client| {
+        let (before, next) = (version(), client.sessions()[&agent].next);
+        let held = gate.close();
+        let call = client.call_async(agent, COUNTER, increment, &five);
+        let soon = smol::Timer::after(Duration::from_millis(300));
+        let cut = smol::block_on(smol::future::or(async { Some(call.await) }, async {
+            soon.await;
+            None
+        }));
+        assert!(cut.is_none(), "{cut:?}");
+        drop(held);
+        wait_until("the call ran", || version() > before);
+        assert_eq!(client.sessions()[&agent].next, next, "its sequence stays");
+    };
+
+    dropped(&mut client);
+    let again = client.call(agent, COUNTER, increment, &five);
+    assert_eq!(done(again.unwrap()), 10, "the one run's reply");
+
+    dropped(&mut client);
+    ahead.store(24 * 60 * 60 * 1000, Ordering::SeqCst);
+    wait_until("the session is collected", || {
+        smol::block_on(node.report_every_window(agent, false)).unwrap();
+        session().is_none()
+    });
+    let again = client.call(agent, COUNTER, increment, &five);
+    assert!(matches!(again, Err(ClientError::Lost)), "{again:?}");
+    let next = client.call(agent, COUNTER, increment, &1u64.encode());
+    assert_eq!(done(next.unwrap()), 16, "each ran once");
+}
+
+/// A creation and a deletion go on to their end though nobody awaits them.
+#[test]
+fn a_creation_and_a_deletion_nobody_awaits_are_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let gate = Arc::new(Gate::default());
+    let (node, _, agent) = unserved(dir.path(), Arc::clone(&gate) as Arc<dyn Hooks>);
     let held = gate.close();
-    let calling = std::thread::spawn(move || {
-        let answer = client.call(agent, COUNTER, increment, &5u64.encode());
-        (client, answer)
-    });
-    wait_until("the call's commit is held", || gate.reached() > 0);
-    node.hang_up();
-    let (mut client, answer) = calling.join().unwrap();
-    assert!(matches!(answer, Err(ClientError::Http(_))), "{answer:?}");
-    let after = client.call(agent, COUNTER, increment, &5u64.encode());
-    assert!(matches!(after, Err(ClientError::Http(_))), "{after:?}");
+    drop(node.delete_agent_async(agent));
+    drop(node.create_agent_async());
+    assert!(node.agents().contains(&agent));
     drop(held);
-    wait_until("the call ran", || {
-        smol::block_on(node.version(agent)).unwrap() > before
-    });
+    wait_until(
+        "the one is gone, and another made",
+        || matches!(node.agents()[..], [other] if other != agent),
+    );
 }
 
 /// A client kept past its node's stop fails, a call under way too, and

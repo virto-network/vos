@@ -64,8 +64,10 @@ impl Client {
         smol::block_on(self.call_async(agent, instance, method, arguments))
     }
 
-    /// [`Client::call`], awaited. Dropped before it ends, it leaves the call
-    /// one whose fate is unknown ([`Client::repeats_unknown`]).
+    /// [`Client::call`], awaited. Dropped before it ends, it leaves a call
+    /// whose fate is unknown, as [`Client::repeats_unknown`] says of one: the
+    /// next call to `agent` goes at its sequence, and must be the same
+    /// request.
     pub async fn call_async(
         &mut self,
         agent: AgentId,
@@ -76,13 +78,31 @@ impl Client {
         // Learn the replicas first: the node may be gone when a failover
         // needs them.
         self.ensure_replicas(agent).await;
+        // Kept while it is under way: one dropped leaves its fate unknown.
+        let repeats = !self.state().unknown.insert(agent);
+        let answer = self
+            .calling(agent, instance, method, arguments, repeats)
+            .await;
+        self.state().unknown.remove(&agent);
+        answer
+    }
+
+    /// [`Client::call_async`], which repeats a call whose fate is unknown if
+    /// `inconclusive`.
+    async fn calling(
+        &mut self,
+        agent: AgentId,
+        instance: InstanceId,
+        method: MethodId,
+        arguments: &[u8],
+        // An attempt that may have run, or may yet: later refusals that
+        // say it never ran no longer prove it for the call.
+        mut inconclusive: bool,
+    ) -> Result<Response, ClientError> {
         let mut redirects = 0;
         let mut renewals = 0;
         let mut failovers = 0;
         let mut busy = BUSY;
-        // An attempt that may have run, or may yet: later refusals that
-        // say it never ran no longer prove it for the call.
-        let mut inconclusive = self.state().unknown.remove(&agent);
         loop {
             let sequence = self.kept(agent).next;
             let attempt = self.call_at_async(agent, sequence, instance, method, arguments);

@@ -251,8 +251,7 @@ pub struct Operated {
   bodies' limits, the large bodies' places, the signatures and the handler
   are the socket's. The number of requests in flight is not bounded, but
   each one's life is, by `Config::answered`. The client's end holds nothing
-  of the node, whose stop, or `Node::hang_up` before it, ends the requests
-  under way unanswered.
+  of the node, whose stop ends the requests under way unanswered.
 - **QUIC with mutual TLS:** its own UDP port (`api_listen`), allowlist and
   thread, apart from the peer endpoint, so API load never shares the
   consensus network's. TLS 1.3, raw ed25519 keys both ways (the node's own

@@ -6,7 +6,6 @@
 //! past the node's stop holds neither its store nor its threads: its
 //! requests fail, those under way among them.
 
-use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,23 +30,18 @@ pub(crate) struct Request {
 #[derive(Clone)]
 pub(crate) struct Local {
     pub(crate) requests: Sender<Request>,
-    /// Closed once the node hung up.
-    pub(crate) hung_up: Receiver<Infallible>,
 }
 
 impl Local {
     /// Ask the node, and wait for its answer `within` at most, or until the
-    /// node hangs up. Once it did, nothing is sent.
+    /// node stops.
     pub(crate) async fn ask(
         &self,
         kind: Kind,
         body: &[u8],
         within: Duration,
     ) -> Result<Answer, String> {
-        let stopped = || "the node stopped, or hung up".to_string();
-        if self.hung_up.is_closed() {
-            return Err(stopped());
-        }
+        let stopped = || "the node stopped".to_string();
         let (answer, answered) = bounded(1);
         let request = Request {
             kind,
@@ -55,8 +49,7 @@ impl Local {
             answer,
         };
         self.requests.try_send(request).map_err(|_| stopped())?;
-        let hung_up = async { self.hung_up.recv().await.map(|never| match never {}) };
-        match timeout(within, smol::future::or(answered.recv(), hung_up)).await {
+        match timeout(within, answered.recv()).await {
             Some(answer) => answer.map_err(|_| stopped()),
             None => Err("no answer in time".to_string()),
         }

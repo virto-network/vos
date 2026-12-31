@@ -116,8 +116,9 @@ impl Target {
     /// request is signed and checked as over one.
     ///
     /// The node's threads answer a request, so block on none from one of
-    /// them (in a `Config` hook or clock): it would wait for itself. The target does not keep the node
-    /// running: once it stops, requests fail, those under way among them.
+    /// them (in a `Config` hook or clock): it would wait for itself. The
+    /// target does not keep the node running: once it stops, requests fail,
+    /// those under way among them.
     pub fn local(node: &Node) -> Self {
         Self {
             authority: format!("local:{}", hex::encode(node.id().0)),

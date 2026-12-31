@@ -111,16 +111,20 @@ impl Node {
         smol::block_on(self.creating(replicas))
     }
 
-    /// [`Node::create_agent`], awaited.
+    /// [`Node::create_agent`], awaited. The creation goes on to its end though
+    /// this is dropped.
     pub fn create_agent_async(&self) -> impl Future<Output = Result<AgentId, CallError>> + use<> {
         self.creating(Vec::new())
     }
 
-    fn creating(&self, replicas: Vec<NodeNumber>) -> smol::Task<Result<AgentId, CallError>> {
+    fn creating(
+        &self,
+        replicas: Vec<NodeNumber>,
+    ) -> impl Future<Output = Result<AgentId, CallError>> + use<> {
         let inner = Arc::clone(&self.inner);
-        self.inner
-            .runtime
-            .spawn(async move { inner.create_agent(replicas).await })
+        let created = async move { inner.create_agent(replicas).await };
+        let created = self.inner.run_whole(created);
+        async move { created.await.unwrap_or(Err(CallError::Stopped)) }
     }
 
     /// Create the space's representative replicated on `replicas`: on the
@@ -532,18 +536,7 @@ impl Node {
         // Those whose clients are gone have ended.
         fronts.retain(|(task, _)| !task.is_finished());
         fronts.push((task, stop));
-        crate::api::local::Local {
-            requests,
-            hung_up: self.hung_up.1.clone(),
-        }
-    }
-
-    /// End every wait of this process's clients of the node
-    /// ([`crate::client::Target::local`]), whatever the node is busy with:
-    /// each request under way fails at once, though a call may run yet, and
-    /// so does each made after. For a program about to stop the node.
-    pub fn hang_up(&self) {
-        self.hung_up.0.close();
+        crate::api::local::Local { requests }
     }
 
     /// Serve the node API on a unix socket at `path`, its file given
