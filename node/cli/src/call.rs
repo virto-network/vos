@@ -101,16 +101,20 @@ pub fn call(call: &CallArgs) -> Result<(), String> {
         kept.pending.insert(agent, digest);
     }
     keep(&client, kept, &call.key)?;
-    match answer {
-        Ok(answer) => print_answer(&answer),
-        Err(ClientError::Lost) => Err(
-            "the call may have run, and its session is gone: its answer is lost for good".into(),
-        ),
-        Err(error) => Err(format!(
-            "{}; the call may have run: run it again to learn its answer",
-            failed(error)
-        )),
-    }
+    let why = match answer {
+        Ok(answer) if !unanswered => return print_answer(&answer),
+        Ok(answer) => format!("{answer:?}"),
+        Err(ClientError::Lost) => {
+            return Err(
+                "the call may have run, and its session is gone: its answer is lost for good"
+                    .into(),
+            );
+        }
+        Err(error) => failed(error),
+    };
+    Err(format!(
+        "{why}; the call may have run: run it again to learn its answer"
+    ))
 }
 
 /// A query, on state that holds every answer the key was given for the

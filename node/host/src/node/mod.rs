@@ -299,11 +299,18 @@ impl Inner {
             .map(|node| node.number)
     }
 
+    /// Whether `shared`'s group has no leader any more: its leader loop here
+    /// stopped for good, and no other replica is there to lead.
+    pub(crate) fn leaderless(&self, shared: &Shared) -> bool {
+        let alone = |known: Arc<Known>| known.placement.replicas == [self.number];
+        shared.state().retired && self.directory.get(shared.agent).is_some_and(alone)
+    }
+
     /// That this node does not lead `shared`'s group, with its leader's
-    /// address when known; or that the group stopped.
+    /// address when known; or that the group stopped, or has none any more.
     pub(crate) fn not_leader(&self, shared: &Shared) -> CallError {
         let state = shared.state();
-        if state.stopped {
+        if state.stopped || self.leaderless(shared) {
             return CallError::Stopped;
         }
         CallError::NotLeader(
@@ -355,6 +362,9 @@ impl Inner {
     /// electing, then goes where it should.
     pub(crate) async fn settled(&self, id: AgentId) -> Result<(), CallError> {
         let run = self.present(id)?;
+        if self.leaderless(&run.shared) {
+            return Ok(());
+        }
         let electing = run
             .shared
             .wait(|state| state.stopped || self.knows_leader(&run, state));

@@ -260,14 +260,15 @@ impl Node {
     /// it, its next sequence the one after the last consumed: for the
     /// key's one client to go on in ([`crate::client::Client::resume`])
     /// when none of its calls is under way, as after this node started, if
-    /// the key calls through it alone. None once the agent holds none. On
+    /// the key calls through it alone. None once the agent holds none. With
+    /// it, the agent's time there, in milliseconds: its last batch's. On
     /// state holding every call answered before: from this node's replica,
     /// which must lead it.
     pub fn session(
         &self,
         agent: AgentId,
         key: [u8; 32],
-    ) -> impl Future<Output = Result<Option<crate::client::Kept>, CallError>> + use<> {
+    ) -> impl Future<Output = Result<(Option<crate::client::Kept>, u64), CallError>> + use<> {
         let inner = Arc::clone(&self.inner);
         async move {
             let snapshot = inner.confirmed(agent).await?;
@@ -305,7 +306,9 @@ impl Node {
                     last = Some((mark.time, kept));
                 }
             }
-            Ok(last.map(|(_, kept)| kept))
+            let time = crate::fault::read::<u64>(&snapshot, agent, &keys::batch_time())
+                .map_err(|_| unreadable("the time"))?;
+            Ok((last.map(|(_, kept)| kept), time.unwrap_or(0)))
         }
     }
 

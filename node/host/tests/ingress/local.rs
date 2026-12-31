@@ -94,7 +94,10 @@ fn a_client_goes_on_in_the_session_its_agent_holds() {
     let dir = tempfile::tempdir().unwrap();
     let (node, target, agent) = unserved(dir.path(), Arc::new(vos_node::NoHooks));
     let key = SigningKey::from_bytes(&[1; 32]);
-    let session = || smol::block_on(node.session(agent, key.verifying_key().to_bytes())).unwrap();
+    let session = || {
+        let session = node.session(agent, key.verifying_key().to_bytes());
+        smol::block_on(session).unwrap().0
+    };
     assert_eq!(session(), None);
     let increment = method(&target, agent, "increment");
     let mut client = Client::new(&target, key.clone());
@@ -158,7 +161,9 @@ fn a_client_goes_on_in_its_live_session_beside_an_expired_one() {
     let kept = earlier.call_at(agent, 1, COUNTER, increment, &5u64.encode());
     assert_eq!(done(kept.unwrap()), 5);
     let session = smol::block_on(node.session(agent, key.verifying_key().to_bytes()));
-    assert_eq!(session.unwrap(), Some(live));
+    let (session, time) = session.unwrap();
+    assert_eq!(session, Some(live));
+    assert!(time >= live.t0, "the agent's time moved on");
 }
 
 /// A node that hangs up ends the wait of a call under way, and takes no

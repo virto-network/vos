@@ -24,9 +24,9 @@ pub enum Error {
     /// The device was dropped. A call or an install under way may have run
     /// all the same: open the directory again, and read what the agent holds.
     Closed,
-    /// The node stopped, as it does once a write to the disk fails. A call or
-    /// an install under way may have run all the same: open the directory
-    /// again, and read what the agent holds.
+    /// The node stopped, as it does once a write to the disk fails, or it can
+    /// no longer tell what became of a call or an install, which may have
+    /// run: open the directory again, and read what the agent holds.
     Stopped,
     /// The agent was made with another agent kernel than the one the
     /// directory was opened with, so it does not run.
@@ -58,8 +58,7 @@ pub enum Error {
     Failed(String, Failure),
     /// The reply is not of the type asked for. A method called has run.
     Reply(String),
-    /// The node cannot do it, on state that does not read or on a fault of
-    /// its own, and asking again would not help.
+    /// The node failed, as on state that does not read, and did not do it.
     Node(String),
 }
 
@@ -93,8 +92,8 @@ impl fmt::Display for Error {
             ),
             Error::Stopped => write!(
                 f,
-                "the node stopped, and what was under way may have been done: open the directory \
-                 again"
+                "the node stopped, or lost track of what was under way, which may have been done: \
+                 open the directory again"
             ),
             Error::OtherKernel(agent) => write!(
                 f,

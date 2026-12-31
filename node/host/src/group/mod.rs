@@ -314,6 +314,8 @@ pub(crate) struct State {
     /// When the applied index last moved, as the applier saw it.
     pub applied_at: Option<Instant>,
     pub stopped: bool,
+    /// The replica's leader loop stopped for good.
+    pub retired: bool,
     /// The replica has held a committed configuration naming it.
     pub established: bool,
     /// The window cuts this replica's root builder has finished since the
@@ -363,6 +365,7 @@ impl Shared {
                 commit_at: None,
                 applied_at: None,
                 stopped: false,
+                retired: false,
                 established: false,
                 cuts_built: 0,
             }),

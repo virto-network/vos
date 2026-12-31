@@ -30,7 +30,7 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Schema;
 use vos_node::client::{Client, ClientError, Kept, Target};
 use vos_node::{CallError, Config, Node, Reply};
-use vos_wire::defaults::SESSION_SKEW_MS;
+use vos_wire::defaults::{SESSION_EXPIRY_MS, SESSION_SKEW_MS};
 use vos_wire::ingress::{Rejection, Response, WorkflowStatus};
 
 use crate::{Error, key};
@@ -43,8 +43,8 @@ const APP: u8 = 1;
 const QUERY_MS: u64 = 60_000;
 /// The pause before the node is asked again what it did not answer.
 const PACE: Duration = Duration::from_millis(50);
-/// How often a call goes that the node, its agent running, fails to take,
-/// before that counts as lasting.
+/// How often a call that did not run goes to a node that fails to take it,
+/// its agent running, before that counts as lasting.
 const FAILURES: usize = 8;
 
 /// How a method is run.
@@ -268,8 +268,8 @@ impl Open {
                     return Err(Error::OtherKernel(agent));
                 }
                 Err(CallError::Stopped) => return Err(Error::Stopped),
-                Err(CallError::NoAgent) => {
-                    return Err(Error::Node(format!("it has no agent {}", agent.0)));
+                Err(CallError::NoAgent | CallError::Elsewhere(_)) => {
+                    return Err(Error::Node(format!("it does not hold agent {}", agent.0)));
                 }
                 Err(_) => self.pause(PACE)?,
             }
@@ -307,12 +307,11 @@ impl Open {
         let roles = roles(package)?;
         let kept = self.kept(agent);
         let mut turn = self.turn(agent, &kept)?;
+        let taken = self.instances(agent)?;
         let instance = match instance {
-            Some(instance) => instance,
-            None => {
-                let taken = self.instances(agent)?;
-                InstanceId(taken.last().map_or(0, |last| last.0) + 1)
-            }
+            Some(instance) if taken.contains(&instance) => instance,
+            Some(instance) => return Err(no_chip(agent, instance)),
+            None => InstanceId(taken.last().map_or(0, |last| last.0) + 1),
         };
         // First, so no chip is there whose roles the app lacks.
         if !roles.is_empty() {
@@ -328,7 +327,7 @@ impl Open {
                 lock(&kept.schemas).changing(false);
                 return installed.map(|()| instance);
             }
-            self.version(agent)?;
+            self.version(agent).map_err(undecided)?;
             self.pause(PACE)?;
         }
     }
@@ -347,10 +346,7 @@ impl Open {
         self.version(agent)?;
         self.ask(agent, |queries| match queries.schema(agent, instance) {
             Ok(Some(schema)) => Some(Ok(schema)),
-            Ok(None) => Some(Err(Error::Node(format!(
-                "agent {} has no chip {}",
-                agent.0, instance.0
-            )))),
+            Ok(None) => Some(Err(no_chip(agent, instance))),
             Err(error) => refused("a schema", Err(error)),
         })
     }
@@ -454,8 +450,7 @@ impl Open {
         }
     }
 
-    /// Send `call` in `turn` until `agent` answers it. An error that leaves
-    /// it in the turn says that the device was dropped or the node stopped.
+    /// Send `call` in `turn` until `agent` answers it, or cannot.
     fn answer(&self, agent: AgentId, turn: &mut Turn, call: Arc<Call>) -> Result<Outcome, Error> {
         let client = match &mut turn.client {
             Some(client) => client,
@@ -468,8 +463,8 @@ impl Open {
             let answer = client.call(agent, call.instance, call.method, &call.arguments);
             match answer {
                 Ok(Response::Ran { outcome, at }) => {
-                    self.queries.raise_floor(agent, at);
                     turn.call = None;
+                    self.queries.raise_floor(agent, at);
                     return Ok(outcome);
                 }
                 // It may have run: the agent collected its session, or its
@@ -493,13 +488,17 @@ impl Open {
             // Read once what an earlier lead of this node proposed is
             // applied: the agent's session says whether the call ran, and so
             // what a refusal of the next sending means.
-            let held = self.read(agent, || self.node.session(agent, self.app()))?;
+            let held = match self.read(agent, || self.node.session(agent, self.app())) {
+                Ok(held) => held,
+                Err(error) => break undecided(error),
+            };
             let ran = may_have_run(held, client.sessions().get(&agent));
-            if failures >= FAILURES {
-                break match ran {
-                    true => Error::Stopped,
-                    false => Error::Node(format!("it did not run `{name}`: {answer:?}")),
-                };
+            if !ran && failures >= FAILURES {
+                break Error::Node(format!("it did not run `{name}`: {answer:?}"));
+            }
+            // One that ran goes once more at least, for its reply.
+            if failures > FAILURES {
+                break Error::Stopped;
             }
             if ran {
                 client.repeats_unknown(agent);
@@ -515,7 +514,7 @@ impl Open {
     /// The client of `agent`'s calls, going on in the session the agent
     /// holds: none of the app's calls is under way.
     fn client(&self, agent: AgentId) -> Result<Client, Error> {
-        let session = self.read(agent, || self.node.session(agent, self.app()))?;
+        let (session, _) = self.read(agent, || self.node.session(agent, self.app()))?;
         let sessions = session.map(|session| (agent, session));
         Ok(Client::resume(
             &self.target,
@@ -526,9 +525,22 @@ impl Open {
     }
 }
 
+/// `error`, met once a call or an install was sent, which may have run.
+fn undecided(error: Error) -> Error {
+    match error {
+        Error::Closed => Error::Closed,
+        _ => Error::Stopped,
+    }
+}
+
+fn no_chip(agent: AgentId, instance: InstanceId) -> Error {
+    Error::Node(format!("agent {} has no chip {}", agent.0, instance.0))
+}
+
 /// Whether the call at the next sequence of the session `kept` may have run,
-/// the agent holding `held` once no copy of it is under way.
-fn may_have_run(held: Option<Kept>, kept: Option<&Kept>) -> bool {
+/// the agent holding `held` at its time `now`, once no copy of the call is
+/// under way.
+fn may_have_run((held, now): (Option<Kept>, u64), kept: Option<&Kept>) -> bool {
     let Some(kept) = kept else {
         return true;
     };
@@ -536,9 +548,10 @@ fn may_have_run(held: Option<Kept>, kept: Option<&Kept>) -> bool {
         return false;
     }
     // A session the agent never answered in and does not hold was not made,
-    // unless there was time to collect it.
+    // unless its time went far enough on to collect it.
     let held_it = held.is_some_and(|held| held.name == kept.name);
-    held_it || kept.next > 1 || vos_node::wall_clock().abs_diff(kept.t0) > SESSION_SKEW_MS
+    let collected = now > kept.t0.saturating_add(SESSION_EXPIRY_MS - SESSION_SKEW_MS);
+    held_it || kept.next > 1 || collected
 }
 
 /// Why the node does not read `what`, unless it may when asked again.
@@ -670,11 +683,9 @@ pub(crate) fn ran(name: &str, outcome: Outcome) -> Result<Vec<u8>, Error> {
     }
 }
 
-/// A method answered as one of a kind its chip does not say it is.
+/// A method answered as one of a kind its chip does not say it is: it ran.
 fn another_kind(name: &str) -> Error {
-    Error::Node(format!(
-        "`{name}` ran as another kind of method than its chip says"
-    ))
+    Error::Reply(name.into())
 }
 
 #[cfg(test)]
@@ -684,6 +695,7 @@ mod tests {
 
     use vos_node::Hooks;
     use vos_testkit::programs;
+    use vos_wire::batch::Batch;
 
     use super::*;
     use crate::{Agent, Chip, Device, Handle};
@@ -701,6 +713,11 @@ mod tests {
         moved: Condvar,
         /// Fails the next write to the disk, which stops the node's agents.
         failing: AtomicBool,
+        /// Ends the agent's leader loop once its next commit applied, before
+        /// anything is answered.
+        silent: AtomicBool,
+        /// Fails the kernel on the next batch of inputs.
+        refusing: AtomicBool,
         /// How far the node's clock is ahead, in milliseconds.
         ahead: AtomicU64,
     }
@@ -765,6 +782,14 @@ mod tests {
         fn fail_sync(&self) -> bool {
             self.failing.swap(false, Ordering::SeqCst)
         }
+
+        fn after_commit(&self, _: AgentId, _: u64) -> bool {
+            !self.silent.swap(false, Ordering::SeqCst)
+        }
+
+        fn fail_refine(&self, _: AgentId, batch: &Batch) -> bool {
+            !batch.inputs.is_empty() && self.refusing.swap(false, Ordering::SeqCst)
+        }
     }
 
     /// A device over a gate, with an agent and a chip in it.
@@ -805,7 +830,7 @@ mod tests {
 
         fn session(&self) -> Option<Kept> {
             let session = |open: &Open| open.node.session(self.agent.id, open.app());
-            smol::block_on(self.inside(session)).unwrap()
+            smol::block_on(self.inside(session)).unwrap().0
         }
 
         /// A batch of the agent, which moves its time on and lets it sweep.
@@ -975,6 +1000,99 @@ mod tests {
         let after = value(&chips[0]).unwrap();
         assert!(after <= 1, "once or never: {after}");
         assert_eq!(increment(&chips[0], 1), Ok(after + 1));
+    }
+
+    /// An agent whose leader loop ended for good ends every wait too. The
+    /// reply it kept back is lost, and the call ran.
+    #[test]
+    fn an_agent_that_leads_no_more_ends_every_wait() {
+        let world = world("counter");
+        world.gate.silent.store(true, Ordering::SeqCst);
+        let started = Instant::now();
+        assert_eq!(increment(&world.chip, 5), Err(Error::Stopped));
+        assert_eq!(increment(&world.chip, 5), Err(Error::Stopped));
+        assert_eq!(world.agent.version(), Err(Error::Stopped));
+        let installed = world.agent.install(&programs::package("counter"));
+        assert!(matches!(installed, Err(Error::Stopped)), "{installed:?}");
+        // With nothing kept, each reads the agent first.
+        world.forget();
+        assert_eq!(increment(&world.chip, 5), Err(Error::Stopped));
+        assert_eq!(value(&world.chip), Err(Error::Stopped));
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        drop(world.device);
+        let (_device, _, chips) = reopened(&world.dir);
+        assert_eq!(chips.len(), 1);
+        assert_eq!(value(&chips[0]), Ok(5), "the first ran, once");
+        assert_eq!(increment(&chips[0], 1), Ok(6));
+    }
+
+    /// A call the agent kernel fails on is said not to have run, and did
+    /// not: the next goes at its sequence.
+    #[test]
+    fn a_call_the_kernel_fails_on_did_not_run() {
+        let world = world("counter");
+        assert_eq!(increment(&world.chip, 1), Ok(1));
+        world.gate.refusing.store(true, Ordering::SeqCst);
+        let failed = increment(&world.chip, 10).unwrap_err();
+        assert!(matches!(&failed, Error::Node(why) if why.contains("did not run")));
+        assert!(!world.gate.refusing.load(Ordering::SeqCst));
+        assert_eq!(value(&world.chip), Ok(1));
+        assert_eq!(increment(&world.chip, 100), Ok(101));
+    }
+
+    /// A call that never gets through to a node that runs ends as not run,
+    /// and the next has a way of its own.
+    #[test]
+    fn a_call_that_never_gets_through_did_not_run() {
+        let world = world("counter");
+        assert_eq!(value(&world.chip), Ok(0));
+        let elsewhere = tempfile::tempdir().unwrap();
+        world.inside(|open| {
+            let gone = node(elsewhere.path(), Config::new(programs::agent())).unwrap();
+            let client = Client::new(&Target::local(&gone), open.key.clone());
+            drop(gone);
+            let kept = open.kept(world.agent.id);
+            smol::block_on(kept.turn.lock()).client = Some(client);
+        });
+        let failed = increment(&world.chip, 10).unwrap_err();
+        assert!(matches!(&failed, Error::Node(why) if why.contains("did not run")));
+        assert_eq!(value(&world.chip), Ok(0));
+        assert_eq!(increment(&world.chip, 1), Ok(1));
+    }
+
+    /// What the agent's session says of the call at the next sequence.
+    #[test]
+    fn a_session_says_whether_a_call_may_have_run() {
+        const T0: u64 = 1_000 * HOUR;
+        let session = |name: u8, next| Kept {
+            name: [name; 16],
+            t0: T0,
+            next,
+        };
+        let (new, used) = (session(1, 1), session(1, 3));
+        let collectable = T0 + SESSION_EXPIRY_MS - SESSION_SKEW_MS;
+        let table = [
+            // Held as it is kept: the next sequence is not consumed.
+            (Some(used), used, T0, false),
+            // Consumed.
+            (Some(session(1, 4)), used, T0, true),
+            (Some(session(1, 2)), new, T0, true),
+            // Never made, whatever the agent holds beside it, and the
+            // agent's time being behind it too.
+            (None, new, T0, false),
+            (None, new, 0, false),
+            (Some(session(2, 7)), new, collectable, false),
+            // Made and collected, or time enough for that.
+            (None, used, T0, true),
+            (Some(session(2, 7)), used, T0, true),
+            (None, new, collectable + 1, true),
+        ];
+        for (held, kept, now, may) in table {
+            let said = may_have_run((held, now), Some(&kept));
+            assert_eq!(said, may, "{held:?}, {kept:?}, {now}");
+        }
+        assert!(may_have_run((None, T0), None));
     }
 
     /// Leaves in the agent's turn what `send` sends there, on a thread that

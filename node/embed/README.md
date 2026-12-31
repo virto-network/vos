@@ -172,18 +172,20 @@ other client key, which in another program's directory are other people's.
   that may wait, not the one that draws the screen. The handles can be cloned
   and sent to other threads; an agent takes the app's calls and installs one
   at a time.
+- **A call cannot be taken back.** If the app stops waiting for it, its thread
+  left alone or panicked, the call still runs, and the agent's next call waits
+  behind it. Do not make it again: read the state. A stuck disk blocks every
+  caller, and those behind them.
 - **After `Error::Closed` or `Error::Stopped`, open the directory again and
-  read.** The device was dropped under the call, or the node stopped because
-  its disk failed: the call may have run or not, as when the app itself is
-  killed, and the state shows which.
-- **To bound a wait**, make the call on a thread of your own and stop waiting
-  for that thread. The call still ends on its own.
+  read.** The device was dropped under the call, or its node failed: the call
+  may have run or not, as when the app itself is killed, and the state shows
+  which. The id of a workflow it started is lost.
 - **One device a directory.** A second open, from this process or another,
   gives `Error::InUse`.
 - **Keep the device open** while the app runs: timers run only then. Dropping
-  it ends every wait with `Error::Closed`, stops the node and frees the
-  directory, once the disk took what was being written. Do not drop it on the
-  screen's thread.
+  it ends every wait but `create`'s with `Error::Closed`, stops the node and
+  frees the directory, once the disk took what was being written. Do not drop
+  it on the screen's thread.
 - **Keep the directory private.** Its privacy is the only boundary: the state
   is not encrypted, and whoever can write the directory holds every role, with
   or without `app.key`. A new or empty directory, or a device's own, is made
