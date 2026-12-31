@@ -24,10 +24,8 @@ It builds for Unix targets only.
 3. Install a chip: `agent.install(&elf)`, or find it with `agent.chips()`.
 4. Change its state with `chip.call`, and read it with `chip.query`.
 
-Each gives a [handle](#handles) at once: `.wait()` for what it comes to, or
-`.await` it.
-
-This is [`examples/counter.rs`](examples/counter.rs):
+Each gives a [handle](#handles), as in
+[`examples/counter.rs`](examples/counter.rs):
 
 ```rust,no_run
 use vos_embed::Device;
@@ -39,17 +37,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let device = Device::open(directory, &std::fs::read(kernel)?).wait()?;
-    println!("opened {directory}");
-
     let agent = device.create().wait()?;
-    println!("made agent {}", agent.id().0);
-
     let counter = agent.install(&std::fs::read(chip)?).wait()?;
-    println!("installed chip {}", counter.id().0);
 
     let total: u64 = counter.call("increment", &5u64).wait()?;
     println!("increment(5) = {total}");
-
     let value: u64 = counter.query("value", &()).wait()?;
     println!("value() = {value}");
     Ok(())
@@ -82,45 +74,30 @@ async fn count(dir: &str, kernel: &[u8], chip: &[u8]) -> Result<u64, Error> {
 
 ## Handles
 
-Every method that asks the node gives a `Pending<T>`: a future of
-`Result<T, Error>` that any runtime can await, or a thread `wait()` for.
-Every error arrives through it.
+Every method that asks the node gives a `Pending<T>`, a future of
+`Result<T, Error>` for any runtime. `wait()` blocks the thread it is called
+on, so on an async runtime's thread use `.await`.
 
 **The operation starts when its method is called, and goes on to its end
-whatever becomes of the handle.** To stop waiting, drop it, or bound the wait
-with `wait_for` or a runtime's timeout: that never takes a call back, so do
-not make it again. A `Device::open` nobody waits for closes again once it is
-open.
-
-```rust
-use std::time::Duration;
-use vos_embed::{Chip, Error};
-
-fn add(counter: &Chip) -> Result<Option<u64>, Error> {
-    let mut call = counter.call("increment", &5u64);
-    // None after a second: it goes on, and `call` can be waited for again.
-    call.wait_for(Duration::from_secs(1))
-}
-```
+whatever becomes of the handle.** To stop waiting, drop it, or bound the wait:
+with a runtime's timeout, or with `wait_for(duration)`, which gives `None`
+while it goes on. That takes no call back, so do not make it again. A
+`Device::open` nobody waits for closes again once it is open.
 
 - An agent's calls, starts, installs, upgrades and deletion run one at a
   time, in the order their methods were called. Agents do not wait for each
-  other.
+  other. A call ends once the disk has the change, however long that takes.
 - Queries and other reads run beside them, on state that holds every call
   whose handle had ended by then. A query is answered while a call waits for
   the disk; the other reads may wait for it too, and so may the first query of
   a chip after an opening or an install.
-- A call ends once the disk has the change, however long that takes. What
-  waits holds no thread.
+- What is asked and not answered is kept without a limit, each with its
+  arguments (up to 64 KiB, or a package): an app that may ask faster than the
+  disk answers watches `agent.status().unanswered`.
 
-`agent.status()` is no handle. It tells how the agent is at once, from memory,
-even when nothing else answers:
-
-- `stopped`: why the agent answers nothing more, if it stopped.
-- `unanswered` and `oldest`: how many of the app's operations wait, and how
-  long the first has.
-- `writing`: how long the device's oldest write has waited for the disk. If
-  that is long, the disk is what the rest waits for.
+`agent.status()` tells at once, from memory, whether the agent stopped and
+why, how many operations wait and how long the first has, and how long the
+disk has kept a write waiting.
 
 ## Where the programs come from
 
@@ -154,10 +131,9 @@ The default build compiles on stable Rust, 1.90 or later. It leaves out what
 checks device proofs, which needs a nightly compiler: installing a chip with
 a device kernel (`#[attestable(device)]`) gives `Error::Package`. The feature
 `device-kernels` puts it in. The example, stripped, is 7.5 MB without it and
-15.4 MB with it (x86-64 Linux, release profile with fat LTO).
-
-A directory that already holds such a chip opens in the default build too:
-the chip runs, its upgrades are refused, and so are its calls by proof.
+15.4 MB with it (x86-64 Linux, release profile with fat LTO). A directory that
+already holds such a chip opens in the default build too: the chip runs, its
+upgrades are refused, and so are its calls by proof.
 
 The store's forks come with the crate. Cargo reads profiles from the app's
 own workspace alone, so its root `Cargo.toml` repeats these:
@@ -180,29 +156,15 @@ opt-level = 3
 - One argument is passed as it is (`&5u64`), several as a tuple
   (`&(1u64, 2u64)`), none as `&()`. The types must be the method's own: a
   `u8` is not a `u64`. `chip.schema()` lists the methods.
-- `chip.describe()` says what each method takes and answers, by name and
-  type, for an app that shows a chip it does not know:
-
-  ```rust
-  use vos_embed::{Chip, Error};
-
-  fn show(chip: &Chip) -> Result<(), Error> {
-      if let Some(described) = chip.describe().wait()? {
-          for method in &described.methods {
-              println!("{method}"); // balance(id: u64) -> u64
-          }
-      }
-      Ok(())
-  }
-  ```
-
-  `vos_embed::describe` has the types. It is `None` for a chip whose package
-  does not say. It is a hint for showing a form, bound to nothing the node
-  enforces: method ids, kinds and roles come from `chip.schema()`, and a chip
-  may still refuse what fits. A named type is looked up with
-  `described.definition(id)`, and is opaque if that has none. One may hold
-  itself, or expand to a great many: expand it when the user opens it. Names
-  are ASCII, at most 256 bytes: escape them for where they are shown.
+- `chip.describe()` says what each method takes and answers, by name and type,
+  for an app that shows a chip it does not know: each of its `methods` prints
+  as `balance(id: u64) -> u64`. `vos_embed::describe` has the types. It is
+  `None` for a chip whose package does not say. It is a hint for showing a
+  form, bound to nothing the node enforces: method ids, kinds and roles come
+  from `chip.schema()`, and a chip may still refuse what fits. A named type is
+  looked up with `described.definition(id)`, and is opaque if that has none.
+  One may hold itself, or expand to a great many: expand it when the user opens
+  it. Names are ASCII, at most 256 bytes: escape them for where they are shown.
 - The reply is what the method returns. If it returns a `Result`, the reply
   is the `Ok` value, and an `Err` arrives as `Error::Refused`:
   `error.refusal::<TheChipsError>()` decodes it.
@@ -220,10 +182,9 @@ opt-level = 3
 
   A method's arguments are encoded one after the other, so a struct of the
   same fields in the same order stands for them.
-- The arguments of one call are at most 64 KiB, or it is
-  `Error::TooLong`.
-- `call_bytes` and `query_bytes` take and give the encoded bytes, for an
-  app that does not know the types.
+- The arguments of one call are at most 64 KiB, or it is `Error::TooLong`.
+- `call_bytes` and `query_bytes` take and give the encoded bytes, for an app
+  that does not know the types.
 - An app cannot run an attestable method or a merge handler
   (`Error::AnotherKind`), nor a method that asks for a credential
   (`Error::Failed`).
@@ -327,17 +288,15 @@ directory are other people's.
 ## Rules
 
 - **After `Error::Closed` or `Error::Stopped`, open the directory again and
-  read.** The device closed under the call, or its node failed: the call may
-  have run or not, as when the app itself is killed, and the state shows
+  read.** The device closed under the call, or can no longer tell what became
+  of it: it may have run or not, as when the app itself is killed, and the state shows
   which. The id of a workflow it started is lost.
 - **One device a directory.** A second open, from this process or another,
   gives `Error::InUse`.
 - **Keep the device open** while the app runs: timers run only then.
   `device.close()` ends every handle with `Error::Closed`, and its own once
-  the directory is free: the disk took what was being written, and any
-  `create`, `delete`, `export` or `import` under way is done. Dropping the
-  device does the same and blocks the thread that drops it, so do not drop it
-  on the thread that draws the screen or on a runtime's.
+  the directory is free. Dropping the device does the same and blocks the
+  thread that drops it: not one that draws the screen or runs async code.
 - **Keep the directory private.** Its privacy is the only boundary: the state
   is not encrypted, and whoever can write the directory holds every role, with
   or without `app.key`. A new or empty directory, or a device's own, is made
