@@ -1,4 +1,4 @@
-//! A chip asks an extension that is a program: `examples/oracle.rs`.
+//! A chip asks an extension that is a program: `tests/bin/oracle.rs`.
 #![cfg(unix)]
 
 use std::process::Command;
@@ -19,7 +19,12 @@ fn kernel() -> &'static [u8] {
 }
 
 fn consult(chip: &Chip, question: &str) -> Workflow {
-    let arguments = (question.to_string(), 3_600_000u64);
+    consult_within(chip, question, 3_600_000)
+}
+
+/// Ask `question`, given up after `within` milliseconds.
+fn consult_within(chip: &Chip, question: &str, within: u64) -> Workflow {
+    let arguments = (question.to_string(), within);
     chip.start("consult", &arguments).wait().unwrap()
 }
 
@@ -49,14 +54,14 @@ fn until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
+fn program() -> Worker {
+    Worker::new(Command::new(env!("CARGO_BIN_EXE_oracle-program")))
+}
+
 #[test]
 fn a_chip_asks_a_program() {
-    let test = std::env::current_exe().unwrap();
-    let program = test.ancestors().nth(2).unwrap().join("examples/oracle");
-    assert!(program.exists(), "`cargo build --example oracle` first");
     let mut extensions = Extensions::new();
-    let worker = Worker::new(Command::new(program));
-    extensions.add(NAME, worker).unwrap();
+    extensions.add(NAME, program()).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let device = Device::open_with(dir.path(), kernel(), extensions);
     let device = device.wait().unwrap();
@@ -76,13 +81,14 @@ fn a_chip_asks_a_program() {
     let second = process(&chip);
     assert_ne!(second, first);
 
-    // Closed, the device leaves no process, though one held a request.
+    // Closed, the device leaves no process, though one held a request, and
+    // whatever of the device's is kept.
     let held = consult(&chip, "forever").id();
     until("it is asked", || agent.status().held_by_extensions == 1);
     let ids = (agent.id(), chip.id());
-    drop((chip, agent));
     device.close().wait().unwrap();
     until("it is gone", || !there(second));
+    drop((chip, agent));
 
     // That request did not fail: it is asked again at the next opening, here
     // of the same extension in the app.
@@ -100,4 +106,58 @@ fn a_chip_asks_a_program() {
     responder.reply(&"at last".to_string());
     let agent = device.agent(ids.0).wait().unwrap().unwrap();
     assert_eq!(ended(&agent.workflow(held)), Ok("at last".to_string()));
+}
+
+/// A workflow that gives up soon does not end the program its request is
+/// with: that answers another agent's, under way beside it.
+#[test]
+fn a_chip_does_not_end_a_program_by_its_deadline() {
+    let mut extensions = Extensions::new();
+    extensions.add(NAME, program()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let device = Device::open_with(dir.path(), kernel(), extensions);
+    let device = device.wait().unwrap();
+    let [(agent, chip), (_other, others)] = [(); 2].map(|()| {
+        let agent = device.create().wait().unwrap();
+        let chip = agent.install(&programs::package("asker")).wait().unwrap();
+        chip.grant(NAME).wait().unwrap();
+        (agent, chip)
+    });
+    let first = process(&chip);
+    let hasty = consult_within(&chip, "slow", 500);
+    until("it is asked", || agent.status().held_by_extensions == 1);
+    let patient = consult(&others, "slow");
+    assert_eq!(ended(&hasty), Err(Unanswered::TimedOut));
+    assert_eq!(ended(&patient), Ok(format!("slow: {first}")));
+    until("its place is free", || {
+        agent.status().held_by_extensions == 0
+    });
+    assert_eq!(process(&chip), first);
+}
+
+/// A request the program does not answer in the worker's time ends it, and
+/// gives its place back.
+#[test]
+fn a_program_that_is_stuck_gives_its_places_back() {
+    let mut extensions = Extensions::new();
+    let time = Duration::from_secs(2);
+    let worker = program().within(Duration::from_secs(3));
+    extensions.add_within(NAME, worker, time).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let device = Device::open_with(dir.path(), kernel(), extensions);
+    let device = device.wait().unwrap();
+    let agent = device.create().wait().unwrap();
+    let chip = agent.install(&programs::package("asker")).wait().unwrap();
+    chip.grant(NAME).wait().unwrap();
+    let within = ended(&consult(&chip, "within")).unwrap();
+    let within: u128 = within.parse().unwrap();
+    assert!((1..=time.as_millis()).contains(&within), "{within}");
+
+    let first = process(&chip);
+    assert_eq!(ended(&consult(&chip, "forever")), Err(Unanswered::TimedOut));
+    until("its place is free", || {
+        agent.status().held_by_extensions == 0
+    });
+    until("it is gone", || !there(first));
+    assert_ne!(process(&chip), first);
 }

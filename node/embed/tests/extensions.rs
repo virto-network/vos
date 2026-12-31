@@ -106,6 +106,17 @@ fn an_extension_answers_a_workflow() {
     assert!(ask.is("ask") && !ask.is("fill"));
     assert_eq!(ask.arguments::<String>(), Some("why".into()));
     assert_eq!(ask.arguments::<u64>(), None);
+    // It is told its time: what is left of the ten minutes.
+    let left = Extensions::WITHIN - LONG..=Extensions::WITHIN;
+    assert!(left.contains(&ask.within), "{:?}", ask.within);
+    // Or of its workflow's, which gives up sooner.
+    let sooner = ("soon".to_string(), 60_000u64);
+    let sooner: Workflow = chip.start("consult", &sooner).wait().unwrap();
+    let (soon, answers_soon) = asked.recv_timeout(LONG).unwrap();
+    let minute = Duration::from_secs(60);
+    assert!((minute - LONG..=minute).contains(&soon.within), "{soon:?}");
+    says(answers_soon, "soon");
+    assert_eq!(ended(&sooner), Ok("soon".to_string()));
     says(responder, "because");
     assert_eq!(ended(&workflow), Ok("because".to_string()));
 
@@ -123,8 +134,9 @@ fn an_extension_answers_a_workflow() {
     drop(next(&asked));
     let trapped = refused(Failure::Trapped);
     assert_eq!(ended::<String>(&workflow), Err(trapped));
-    let kept = ("why".to_string(), "because".to_string());
-    assert_eq!(answers(&chip), [kept]);
+    let kept = [("soon", "soon"), ("why", "because")];
+    let kept = kept.map(|(asked, said)| (asked.to_string(), said.to_string()));
+    assert_eq!(answers(&chip), kept);
 }
 
 #[test]
@@ -341,9 +353,10 @@ fn a_request_under_way_goes_again_after_a_reopen() {
     let chips = agent.chips().wait().unwrap();
     let chip = chips.iter().find(|held| held.id() == chip).unwrap();
     // The grant held, and the one settled is not asked again. The repeat is
-    // told by its number.
-    let (repeat, responder) = asked.recv_timeout(LONG).unwrap();
+    // told by its number, and has its time again.
+    let (mut repeat, responder) = asked.recv_timeout(LONG).unwrap();
     assert_eq!(repeat.arguments::<String>(), Some("why".into()));
+    repeat.within = first.within;
     assert_eq!(repeat, first);
     says(responder, "because");
     let workflow = agent.workflow(workflow);

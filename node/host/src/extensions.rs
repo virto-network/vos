@@ -1,8 +1,8 @@
 //! Extensions: native code of whoever runs the node, which the chips of its
 //! agents ask as they ask another agent. A workflow's request to
-//! [`AgentId::HOST`](vos_agent_abi::ids::AgentId::HOST) is answered here by the extension registered at the
-//! instance it names ([`InstanceId::extension`]), if its chip was granted it
-//! on this node.
+//! [`AgentId::HOST`](vos_agent_abi::ids::AgentId::HOST) is answered here by
+//! the extension registered at the instance it names
+//! ([`InstanceId::extension`]), if its chip was granted it on this node.
 //!
 //! The agent's leader finds a request in the agent's outbox and settles it
 //! (`leader/host.rs`). Between the two, what became of it is in the agent's
@@ -50,12 +50,12 @@ impl<T: Extension> Drop for Theirs<T> {
 }
 
 /// The extensions a node has, by name. Each is dropped once the node is, on
-/// another thread, perhaps after that ended.
-#[derive(Clone, Default)]
+/// another thread, perhaps after that ended: so it has no copy, which would
+/// keep them.
+#[derive(Default)]
 pub struct Extensions(BTreeMap<InstanceId, Registered>);
 
 /// An extension with its name, and how long a request may take.
-#[derive(Clone)]
 pub(crate) struct Registered {
     pub(crate) name: String,
     pub(crate) within: Duration,
@@ -97,7 +97,7 @@ impl Extensions {
 
     /// How long a request of an extension added by [`Extensions::add`] may
     /// take.
-    pub const WITHIN: Duration = Duration::from_secs(10 * 60);
+    pub const WITHIN: Duration = vos_extension::Worker::WITHIN;
 
     /// Add `extension`, which chips name `name` ([`InstanceId::extension`]),
     /// to answer within [`Extensions::WITHIN`].
@@ -197,6 +197,8 @@ pub(crate) struct Call {
     pub(crate) agent: Weak<Agent>,
     /// Its place in the agent's outbox.
     pub(crate) sequence: u64,
+    /// When nobody waits for it any more: never, past what the clock tells.
+    pub(crate) until: Option<Instant>,
 }
 
 impl Call {
@@ -205,16 +207,20 @@ impl Call {
         smol::unblock(move || {
             let Call {
                 extension,
-                ask,
+                mut ask,
                 responder,
                 agent,
                 sequence,
+                until,
             } = self;
             // It may have waited for a thread past its agent's end, or its
             // time.
             let awaited = agent.upgrade();
             if !awaited.is_some_and(|agent| lock(&agent.requests).asks(sequence)) {
                 return;
+            }
+            if let Some(until) = until {
+                ask.within = until.saturating_duration_since(Instant::now());
             }
             let (agent, chip) = (ask.agent.0, ask.chip.0);
             let asked = AssertUnwindSafe(|| extension.ask(ask, responder));
@@ -336,6 +342,11 @@ impl Requests {
             failed: 0,
         };
         self.held.insert(sequence, request);
+    }
+
+    /// When the host answers request `sequence` in its extension's stead.
+    pub(crate) fn until(&self, sequence: u64) -> Option<Instant> {
+        self.held.get(&sequence)?.until
     }
 
     /// The first request past `after` that waits for a place.

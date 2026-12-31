@@ -1,7 +1,9 @@
-//! An extension that is a program, a real one: `examples/program.rs`.
+//! An extension that is a program, a real one: `tests/bin/program.rs`.
 
+use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::PathBuf;
+#[cfg(unix)]
+use std::path::Path;
 use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -15,13 +17,10 @@ use vos_extension::{
 /// Past what anything a test waits for takes.
 const LONG: Duration = Duration::from_secs(60);
 
-/// The example, which cargo builds beside the tests.
+/// The program, its worker the guard that ends it: dropped, as by a test that
+/// fails, it leaves no process.
 fn program(arguments: &[&str]) -> Worker {
-    let test = std::env::current_exe().unwrap();
-    let built = test.ancestors().nth(2).unwrap().join("examples");
-    let program: PathBuf = built.join(format!("program{}", std::env::consts::EXE_SUFFIX));
-    assert!(program.exists(), "`cargo build --example program` first");
-    let mut command = Command::new(program);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_extension-program"));
     command.args(arguments);
     Worker::new(command)
 }
@@ -29,12 +28,17 @@ fn program(arguments: &[&str]) -> Worker {
 type Answered = Receiver<Answer>;
 
 fn ask(worker: &Worker, name: &str, arguments: Vec<u8>) -> Answered {
+    ask_within(worker, name, arguments, Duration::MAX)
+}
+
+fn ask_within(worker: &Worker, name: &str, arguments: Vec<u8>, within: Duration) -> Answered {
     let (sender, answered) = channel();
     let responder = Responder::new(move |answer| {
         let _ = sender.send(answer);
     });
     let from = (AgentId(1), InstanceId(2));
-    worker.ask(Ask::new(from, 3, method(name), arguments), responder);
+    let ask = Ask::new(from, 3, method(name), arguments, within);
+    worker.ask(ask, responder);
     answered
 }
 
@@ -118,16 +122,17 @@ fn answers_come_in_any_order() {
             let _ = sender.send((number, answer));
         });
         let from = (AgentId(1), InstanceId(2));
-        let hold = Ask::new(from, 0, method("hold"), number.encode());
+        let hold = Ask::new(from, 0, method("hold"), number.encode(), LONG);
         worker.ask(hold, responder);
     }
     drop(sender);
     let mut came = Vec::new();
     // Each is asked on a thread of its own: some may come after a release.
-    while came.len() < 64 {
+    until("every answer", || {
         done::<()>(&ask(&worker, "release", Vec::new()));
         came.extend(order.try_iter());
-    }
+        came.len() == 64
+    });
     for (number, answer) in &came {
         assert_eq!(answer, &Answer::Done(number.encode()));
     }
@@ -159,20 +164,148 @@ fn a_program_that_leaves_another_is_started_again() {
     let dir = tempfile::tempdir().unwrap();
     let left = dir.path().join("left");
     let worker = program(&["leaves", left.to_str().unwrap()]);
-    let id = || {
-        let id = std::fs::read_to_string(&left).unwrap();
-        id.parse::<u32>().unwrap()
-    };
+    let _ended = Ended(&left);
     // More than a pipe nobody reads takes, too.
     let echo = || failed(&ask(&worker, "echo", vec![0; cap::MESSAGE]));
     assert_eq!(echo(), Failure::Trapped);
-    let first = id();
     assert_eq!(echo(), Failure::Trapped);
-    let second = id();
-    // What it left would else outlive the test.
-    kill(first);
-    kill(second);
-    assert_ne!(first, second);
+    assert_eq!(ids(&left).len(), 2, "each is a process");
+}
+
+/// The processes `file` tells of, a line each.
+#[cfg(unix)]
+fn ids(file: &Path) -> Vec<u32> {
+    let ids = std::fs::read_to_string(file).unwrap_or_default();
+    ids.lines().map(|id| id.parse().unwrap()).collect()
+}
+
+/// Ends the processes a file tells of once dropped, the test failed or not.
+#[cfg(unix)]
+struct Ended<'a>(&'a Path);
+
+#[cfg(unix)]
+impl Drop for Ended<'_> {
+    fn drop(&mut self) {
+        for id in ids(self.0) {
+            let _ = Command::new("kill").args(["-9", &id.to_string()]).status();
+        }
+    }
+}
+
+/// A program that answers and ends is not started as often as it is asked.
+#[test]
+fn a_program_that_dies_after_each_answer_is_left_alone() {
+    let worker = program(&[]);
+    let first = Instant::now();
+    let mut processes = BTreeSet::new();
+    let mut refused = 0;
+    until("a refusal", || {
+        match answer(&ask(&worker, "last", Vec::new())) {
+            Answer::Done(id) => drop(processes.insert(id)),
+            Answer::Failed { code, .. } => refused += u32::from(code == Failure::Unloadable),
+            Answer::Started(_) => unreachable!(),
+        }
+        refused == 100
+    });
+    let seconds = first.elapsed().as_secs() as usize;
+    assert!(processes.len() <= 2 + seconds, "{}", processes.len());
+    assert!(!processes.is_empty());
+}
+
+/// The time a request has reaches the program, and ends nothing: one it
+/// answers past that is answered, and so is what it holds beside it.
+#[test]
+fn a_program_is_not_ended_for_a_request_of_little_time() {
+    let worker = program(&[]);
+    let time = Duration::from_secs(9);
+    let within: u64 = done(&ask_within(&worker, "within", Vec::new(), time));
+    assert!((1..=9000).contains(&within), "{within}");
+    let endless: u64 = done(&ask(&worker, "within", Vec::new()));
+    assert!(endless > u64::from(u32::MAX));
+    let first = process(&worker);
+    let other = ask(&worker, "slow", Vec::new());
+    let little = [Duration::ZERO, Duration::from_millis(1)];
+    let little = little.map(|time| ask_within(&worker, "slow", Vec::new(), time));
+    for slow in little.iter().chain([&other]) {
+        assert_eq!(done::<u32>(slow), first);
+    }
+    assert_eq!(process(&worker), first);
+}
+
+/// A program that holds a request past the worker's time is ended: all it
+/// holds fails, and the next is answered by another process.
+#[test]
+fn a_program_that_is_stuck_is_ended() {
+    let log = log();
+    let time = Duration::from_millis(1500);
+    let worker = program(&[]).within(time);
+    let first = process(&worker);
+    let asked = Instant::now();
+    let stuck = ask(&worker, "hold", Vec::new());
+    let other = ask(&worker, "hold", Vec::new());
+    assert_eq!(failed(&stuck), Failure::Trapped);
+    assert!(asked.elapsed() >= time, "it had its time");
+    assert_eq!(failed(&other), Failure::Trapped);
+    assert_ne!(process(&worker), first);
+    assert!(log.has("in the worker's time"));
+}
+
+/// The worker's time counts from when the program is sent a request, not
+/// while it starts, though the time the request has does.
+#[test]
+fn a_program_is_not_ended_while_it_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let starts = dir.path().join("starts");
+    let worker = program(&["slow", starts.to_str().unwrap()]);
+    let worker = worker.within(Duration::from_secs(3));
+    let short = ask_within(&worker, "within", Vec::new(), Duration::from_millis(100));
+    let long = ask_within(&worker, "within", Vec::new(), LONG);
+    assert_eq!(done::<u64>(&short), 0);
+    let within = Duration::from_millis(done(&long));
+    assert!(within <= LONG - Duration::from_secs(3), "{within:?}");
+    assert_eq!(std::fs::read(&starts).unwrap(), b".");
+}
+
+/// A program fails a request as an extension does, not as the host.
+#[test]
+fn a_program_does_not_speak_for_the_host() {
+    let worker = program(&[]);
+    for (given, arrives) in [
+        (Failure::Forbidden, Failure::Trapped),
+        (Failure::TimedOut, Failure::Trapped),
+        (Failure::Unloadable, Failure::Trapped),
+        (Failure::Cap, Failure::Cap),
+        (Failure::Unknown, Failure::Unknown),
+    ] {
+        let fail = ask(&worker, "fail", given.code().encode());
+        assert_eq!(failed(&fail), arrives, "{given:?}");
+    }
+}
+
+/// Where the app has the system wait for its children, no exit is told: one
+/// that cannot be asked about counts as gone.
+#[cfg(unix)]
+#[test]
+fn a_program_nobody_can_wait_for_is_started_again() {
+    const INSIDE: &str = "VOS_EXTENSION_NO_CHILDREN";
+    if std::env::var_os(INSIDE).is_some() {
+        let worker = program(&[]);
+        let first = process(&worker);
+        assert_eq!(failed(&ask(&worker, "exit", Vec::new())), Failure::Trapped);
+        assert_ne!(process(&worker), first);
+        return;
+    }
+    let name = "a_program_nobody_can_wait_for_is_started_again";
+    let inside = Command::new("sh")
+        .args(["-c", "trap '' CHLD; exec \"$0\" --exact \"$1\""])
+        .arg(std::env::current_exe().unwrap())
+        .arg(name)
+        .env(INSIDE, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&inside.stdout);
+    assert!(inside.status.success(), "{said}");
+    assert!(said.contains("1 passed"), "{said}");
 }
 
 /// One that ends at once is started twice, and then left alone for a while.
@@ -223,6 +356,9 @@ fn a_program_that_breaks_is_ended() {
         ("garbage", "no answer"),
         ("too-long", "past"),
         ("unknown", "to no request"),
+        ("kind", "a frame that is no answer"),
+        ("other-version", "it speaks version 2, not 1"),
+        ("prints", "no hello"),
     ] {
         let worker = program(&[how]);
         let code = failed(&ask(&worker, "echo", Vec::new()));

@@ -140,12 +140,17 @@ impl Leader {
                         break;
                     };
                     requests.ask(sequence);
+                    // The earlier of its extension's time and its workflow's.
+                    let given_up = Instant::now().checked_add(ask.within);
+                    let until = requests.until(sequence);
+                    let until = until.into_iter().chain(given_up).min();
                     calls.push(Call {
                         extension,
                         ask,
                         responder,
                         agent: Arc::downgrade(&self.agent),
                         sequence,
+                        until,
                     });
                 }
             }
@@ -221,7 +226,8 @@ impl Leader {
         let Some((chip, deadline)) = asker else {
             return Ok(Found::Passed);
         };
-        if deadline <= (self.inner.clock)() {
+        let now = (self.inner.clock)();
+        if deadline <= now {
             return Ok(Found::Late);
         }
         // The host runs no workflow to wait for.
@@ -244,7 +250,8 @@ impl Leader {
             Some(registered) if grants.contains(&registered.name) => &registered.extension,
             _ => return Ok(Found::Refused(Failure::Unknown)),
         };
-        let ask = Ask::new((self.id, chip), sequence, method, arguments);
+        let within = Duration::from_millis(deadline - now);
+        let ask = Ask::new((self.id, chip), sequence, method, arguments, within);
         Ok(Found::Asked(Arc::clone(extension), ask))
     }
 

@@ -7,6 +7,7 @@ mod worker;
 
 use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 pub use serve::serve;
 pub use vos_agent_abi::abi::{Failure, cap};
@@ -47,6 +48,11 @@ pub struct Ask {
     pub method: MethodId,
     /// The method's arguments, encoded.
     pub arguments: Vec<u8>,
+    /// How long it is waited for from here on, as [`Extension::ask`] is
+    /// called: what is left of the extension's time, or of the
+    /// workflow's own if that ends sooner, or [`Duration::MAX`] for no end.
+    /// Work past it is for nobody, so it bounds the work.
+    pub within: Duration,
 }
 
 impl Ask {
@@ -56,6 +62,7 @@ impl Ask {
         request: u64,
         method: MethodId,
         arguments: Vec<u8>,
+        within: Duration,
     ) -> Self {
         Self {
             agent,
@@ -63,6 +70,7 @@ impl Ask {
             request,
             method,
             arguments,
+            within,
         }
     }
 
@@ -121,7 +129,8 @@ impl Responder {
 
     /// The request failed as `code` says, which its chip gets as
     /// `RequestError::Refused`: [`Failure::Unknown`] for a method the
-    /// extension does not have.
+    /// extension does not have. From a program ([`serve`]), one that is
+    /// neither that nor [`Failure::Cap`] arrives as [`Failure::Trapped`].
     pub fn fail(mut self, code: Failure) {
         self.give(Answer::failed(code));
     }
@@ -152,6 +161,10 @@ impl fmt::Debug for Responder {
         f.write_str("Responder")
     }
 }
+
+/// How long a program has to exit once its stdin ended, and what it was asked
+/// to be answered.
+const GRACE: Duration = Duration::from_secs(5);
 
 /// `mutex`'s value, whoever panicked holding it: none leaves it half changed.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
