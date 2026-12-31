@@ -321,6 +321,113 @@ a recording, stays with the extension and the app:
   process, while the chip's state and a request asked again outlive it. So let
   the extension find the bulk by its root too.
 
+### An extension as a program
+
+The same extension, unchanged, may run as a program of its own, which the app
+starts and asks over its stdin and stdout. The program is a crate that links
+[`vos-extension`](../extension/README.md), and nothing of the node, with this
+`main`:
+
+```rust,ignore
+fn main() -> std::io::Result<()> {
+    vos_extension::serve(Browser::new())
+}
+```
+
+and the app registers it as any other:
+
+```rust,no_run
+use std::process::Command;
+use vos_embed::{Extensions, Worker};
+
+let mut extensions = Extensions::new();
+extensions.add("browser", Worker::new(Command::new("my-browser")))?;
+# Ok::<(), vos_embed::Unregistered>(())
+```
+
+What `Command` starts may be a launcher that runs the program in a container
+or a virtual machine:
+
+```rust,ignore
+let mut podman = Command::new("podman");
+podman.args(["run", "--rm", "-i", "--network=none", "my-browser"]);
+extensions.add("browser", Worker::new(podman))?;
+```
+
+**VOS isolates nothing itself.** A program has the app's rights, and its
+environment variables unless the `Command` clears them (`env_clear`); what a
+container may see and do is the launcher's to bound. All of the rules above
+hold, and these:
+
+- **It starts with the first request** and then answers all of them, many at
+  once. So it may keep what is expensive to set up.
+- **It ends with the device:** its stdin ends, `serve` returns once what is
+  under way is answered, and `main` with it. Not gone in 5 seconds, it is
+  killed. The closing waits for none of this, so an app that exits right
+  after closing may leave behind a program that ignores its stdin's end.
+- **Killed, a launcher may leave its container running:** have what runs in
+  it exit when its stdin ends. Likewise start the program itself, not a
+  script that starts it.
+- **If it ends or breaks,** the requests it holds fail with
+  `Failure::Trapped`, and the next one starts it again. After two ends in a
+  row with nothing answered it is left alone for a second, then for two, up to
+  a minute. Requests meanwhile, and those it cannot be started for, fail with
+  `Failure::Unloadable`; the log says why.
+- **Its stdout is for answers only,** so it must print nothing there. A
+  program it starts needs a stdin and a stdout of its own.
+- **Its stderr goes to the app's log,** a line at a time (`tracing`, at
+  `debug`), a line past 1 KiB in pieces.
+- **A panic fails its request alone,** and the program goes on (not with
+  `panic = "abort"`).
+- **It needs a system that lets an app start programs.** An Android app has
+  none to start: there a request fails with `Failure::Unloadable`, so give the
+  extension itself.
+- An app whose `main` is not Rust must ignore `SIGPIPE`, or a program that
+  ends may end the app.
+
+### The bytes
+
+For a program in another language. Each side writes frames: the length of the
+body, four bytes, and the body. Every number is unsigned and little-endian.
+
+A request, on the program's stdin, has a body of 28 bytes and the arguments:
+
+| Bytes | What |
+|---|---|
+| 8 | the frame's number, which the answer repeats |
+| 4 | the agent (`ask.agent`) |
+| 4 | the chip (`ask.chip`) |
+| 8 | the request's number among the agent's (`ask.request`) |
+| 4 | the method |
+| the rest, up to 65,536 | the arguments |
+
+An answer, on its stdout, has a body of 9 bytes and what is answered:
+
+| Bytes | What |
+|---|---|
+| 8 | the number of the frame it answers |
+| 1 | `0` a reply, `1` the method's own error, `2` a failure |
+| the rest | for `0` and `1`, the value, up to 65,536 bytes; for `2`, four bytes: `2` failed, `4` past a bound, `6` no such method, or another [`Failure`](../../agent/abi/src/abi/codes.rs) code |
+
+- Answer each request once, in any order, and flush. A longer frame, one that
+  is none of these, or an answer to a number not under way ends the program.
+- When stdin ends, answer what is under way and exit.
+- The method is the first four bytes of the BLAKE2b-256 hash of `vos/method/`
+  and the method's name, as a big-endian number: `shout` is 3454177949, which
+  a request carries as `9d 92 e2 cd`.
+- Arguments, replies and errors are encoded as SCALE with every length and
+  count four bytes long, not compact: integers little-endian at their width,
+  a string or a list its count and then its items, an option `0`, or `1` and
+  the value, an enum its variant's index in one byte and its fields, a struct
+  its fields in order. The arguments are the method's, one after another.
+
+So `shout("hi")`, the program's first, with its reply `"HI"`:
+
+```text
+22 00 00 00  01 00 00 00 00 00 00 00  <agent, 4>  <chip, 4>  <request, 8>  9d 92 e2 cd  02 00 00 00 68 69
+0f 00 00 00  01 00 00 00 00 00 00 00  00  02 00 00 00 48 49
+```
+
 ## An agent is a unit
 
 `agent.delete()` removes an agent for good, with its chips and their state.
