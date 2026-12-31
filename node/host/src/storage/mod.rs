@@ -337,11 +337,16 @@ impl StorageThread {
             .send(commit)
         {
             lock(&self.shared.pending).remove(&error.0.id);
-            return Err("the storage thread stopped".to_string());
+            return Err(self.stopped());
         }
-        wait.recv()
-            .await
-            .map_err(|_| "the storage thread stopped".to_string())?
+        wait.recv().await.unwrap_or_else(|_| Err(self.stopped()))
+    }
+
+    /// The thread panicked, which a commit it left unanswered may see before
+    /// the unwinding marks it.
+    fn stopped(&self) -> String {
+        self.shared.failed.store(true, Ordering::SeqCst);
+        "the storage thread stopped".into()
     }
 
     /// `agent` recovered with `applied` as its applied index, before any of

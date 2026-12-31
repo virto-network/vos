@@ -135,11 +135,7 @@ fn a_panic_of_the_writer_fails_it_for_good() {
     let dir = tempfile::tempdir().unwrap();
     let writer = StorageThread::spawn(Fjall::open(dir.path()).unwrap(), Arc::new(Panics));
     assert!(smol::block_on(writer.commit(vec![hard(1, true)])).is_err());
-    let until = Instant::now() + Duration::from_secs(30);
-    while !writer.failed() {
-        assert!(Instant::now() < until, "the panic was not marked");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    assert!(writer.failed(), "marked before its commit is answered");
     assert!(smol::block_on(writer.commit(vec![hard(2, true)])).is_err());
 }
 
