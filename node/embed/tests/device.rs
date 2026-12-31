@@ -430,12 +430,29 @@ fn a_chip_that_admits_its_own_callers_is_refused() {
     assert!(agent.chips().unwrap().is_empty());
 }
 
+/// A chip with a device kernel installs where the node checks device proofs
+/// (the feature `device-kernels`), and is refused, by name, where it does
+/// not. The method that asks for a proof is no app's either way.
 #[test]
-fn a_method_that_asks_for_a_credential_is_forbidden() {
+fn a_chip_with_a_device_kernel_needs_a_node_that_checks_proofs() {
     let dir = tempfile::tempdir().unwrap();
     let device = open(dir.path());
     let agent = device.create().unwrap();
-    let chip = agent.install(&programs::package("device")).unwrap();
+    let installed = agent.install(&programs::package("device"));
+    if vos_node::DEVICE_FORMATS.is_empty() {
+        let refused = installed.unwrap_err();
+        assert!(matches!(refused, Error::Package(_)), "{refused}");
+        assert!(
+            refused.to_string().contains("checks no device proofs"),
+            "{refused}"
+        );
+        assert!(agent.chips().unwrap().is_empty());
+        // The agent goes on.
+        let chip = agent.install(&programs::package("counter")).unwrap();
+        assert_eq!(chip.call::<_, u64>("increment", &5u64), Ok(5));
+        return;
+    }
+    let chip = installed.unwrap();
     let forbidden = chip.call_bytes("login", &[]).unwrap_err();
     assert_eq!(forbidden, Error::Failed("login".into(), Failure::Forbidden));
 }

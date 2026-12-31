@@ -87,6 +87,11 @@ that others call.
 
 ## In an app's build
 
+The default build compiles on stable Rust. It leaves out what checks device
+proofs, which needs a nightly compiler and doubles the size: installing a
+chip with a device kernel (`#[attestable(device)]`) gives `Error::Package`.
+The feature `device-kernels` puts it in.
+
 The store's `lsm-tree` is a fork, which Cargo takes only from the app's own
 workspace. Without these lines in its root `Cargo.toml` the app builds on
 the crates.io release, where a read beside a write may see part of it:

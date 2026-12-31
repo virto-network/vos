@@ -6,6 +6,11 @@
 //! once, landing in order. Between batches, the outbox's windows go again:
 //! in rounds, or at once when a receiver finds this agent behind it.
 
+mod alert;
+#[cfg(feature = "proofs")]
+mod anchor;
+#[cfg(not(feature = "proofs"))]
+#[path = "no_anchor.rs"]
 mod anchor;
 mod batch;
 mod close;
@@ -34,7 +39,8 @@ use crate::group::{Local, Shared, State};
 use crate::node::{Agent, Inner, Pending};
 use crate::store::Snapshot;
 use crate::{Backoff, lock, timeout};
-pub use anchor::AnchorAlert;
+pub use alert::AnchorAlert;
+#[cfg(feature = "proofs")]
 use anchor::Anchoring;
 use sweep::Sweeps;
 use window::{BEHIND_EVERY, WINDOW, Window};
@@ -147,6 +153,7 @@ struct Leader {
     /// that they are behind.
     told: Option<Instant>,
     /// The representative's anchoring of the space's roots at the venue.
+    #[cfg(feature = "proofs")]
     anchoring: Anchoring,
 }
 
@@ -223,6 +230,7 @@ impl Leader {
             sweeps: Sweeps::default(),
             ended: None,
             told: None,
+            #[cfg(feature = "proofs")]
             anchoring: Anchoring::default(),
         }
     }

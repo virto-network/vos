@@ -83,12 +83,16 @@ pub struct Config {
     /// node 0.
     pub space: Option<Space>,
     /// The venue the space's representative anchors its roots at, when
-    /// this node leads it: the anchor signed by this node's key.
+    /// this node leads it: the anchor signed by this node's key. With the
+    /// feature `proofs` alone, as the prover and its settings.
+    #[cfg(feature = "proofs")]
     pub venue: Option<Arc<dyn vos_venue::VenueClient>>,
     /// What proves the statements of the agents this node leads, with a
     /// venue to submit them to (`vos_node_prover`): none proves nothing.
+    #[cfg(feature = "proofs")]
     pub prover: Option<Arc<dyn vos_node_prover::Prover>>,
     /// The prover worker's settings.
+    #[cfg(feature = "proofs")]
     pub prover_options: vos_node_prover::Options,
     /// How the node reaches the other nodes of its space.
     pub peers: Peers,
@@ -195,7 +199,8 @@ pub struct Config {
     /// retirement its release set, if any (`light-node.md` §4.4): by
     /// default the release's, [`crate::DEVICE_FORMATS`]. At most two, each
     /// one this binary verifies (`vos_pvm_device::FORMATS`), else
-    /// the node does not open. It narrows what this node's ingress admits;
+    /// the node does not open: a build without the feature `proofs`
+    /// verifies none and takes none. It narrows what this node's ingress admits;
     /// apply refuses a format the release does not admit, or retired,
     /// whatever any node admits.
     pub device_formats: Vec<(u32, Option<u64>)>,
@@ -251,8 +256,11 @@ impl Config {
             faults: None,
             clock: Arc::new(wall_clock),
             space: None,
+            #[cfg(feature = "proofs")]
             venue: None,
+            #[cfg(feature = "proofs")]
             prover: None,
+            #[cfg(feature = "proofs")]
             prover_options: vos_node_prover::Options::default(),
             peer_bind: None,
             quic_idle: vnet::quic::IDLE,

@@ -5,9 +5,15 @@ edition.workspace = true
 license.workspace = true
 description = "What an app links to hold VOS agents and their chips on its own device: a node in the app's process, with no network and no account."
 
+[features]
+# Chips with a device kernel, which checks proofs a person's device makes:
+# the node's proofs, whose prover needs a nightly compiler and about doubles
+# what the app's program weighs.
+device-kernels = ["vos-node/proofs"]
+
 [dependencies]
 # The node, and its client over the node in process.
-vos-node = { path = "../host" }
+vos-node = { path = "../host", default-features = false }
 vos-agent-abi = { workspace = true }
 vos-wire = { workspace = true }
 # The agent kernel linked from its ELF, and a package's roles read from its

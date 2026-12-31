@@ -13,6 +13,8 @@ mod asking;
 mod calls;
 pub mod client;
 mod credentialed;
+#[cfg(not(feature = "proofs"))]
+mod device;
 mod dispatch;
 mod executor;
 mod fault;
@@ -60,6 +62,11 @@ use vos_agent_abi::Encode;
 use vos_agent_abi::ids::AgentId;
 use vos_wire::batch::Batch;
 use vos_wire::peer::{CreationRecord, NodeNumber};
+
+/// The device proofs' programs and their verifier; without the feature
+/// `proofs`, a stand-in that has none.
+#[cfg(feature = "proofs")]
+use vos_pvm_device as device;
 
 /// The identity of the agent `record` creates: its record's hash. Clients
 /// sign for it, and its replica group is named by it.
