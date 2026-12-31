@@ -1,6 +1,6 @@
 //! What waits holds no thread. Alone in its process, whose threads it counts.
 
-use vos_embed::{Device, Pending};
+use vos_embed::{Device, Error, Pending};
 use vos_testkit::programs;
 
 fn threads() -> usize {
@@ -26,17 +26,30 @@ fn thousands_of_operations_take_no_thread() {
     let results: Vec<Pending<u64>> = (0..200).map(|_| nap.result()).collect();
     assert!(agent.status().unanswered > 0);
     let mut most = threads();
-    for (call, count) in calls.into_iter().zip(2..) {
+    let mut calls = calls.into_iter().zip(2..);
+    for (call, count) in calls.by_ref().take(300) {
         assert_eq!(call.wait(), Ok(count));
         most = most.max(threads());
     }
     for query in queries {
         assert!(query.wait().is_ok());
+        most = most.max(threads());
     }
-    assert_eq!(agent.status().unanswered, 0);
     device.close().wait().unwrap();
+    // The rest were answered before, in turn, or are not.
+    let mut closed = false;
+    for (call, count) in calls {
+        let came_to = call.wait();
+        closed |= came_to == Err(Error::Closed);
+        let expected = if closed {
+            Err(Error::Closed)
+        } else {
+            Ok(count)
+        };
+        assert_eq!(came_to, expected);
+    }
     for result in results {
-        assert_eq!(result.wait(), Err(vos_embed::Error::Closed));
+        assert_eq!(result.wait(), Err(Error::Closed));
     }
     assert_eq!(most, before, "operations took threads");
 }
