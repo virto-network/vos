@@ -28,8 +28,9 @@ pub struct Near {
     /// How the next starts end, the last first; the world's network after.
     starts: Mutex<Vec<Start>>,
     dormant: Arc<AtomicBool>,
-    /// The next reading of the clock by the thread of this name panics.
-    panics: Mutex<Option<&'static str>>,
+    /// The thread whose reading of the clock panics, and how many it makes
+    /// before that one.
+    panics: Mutex<Option<(&'static str, usize)>>,
     /// The readings of the clock by each thread name.
     readings: Mutex<HashMap<String, usize>>,
 }
@@ -91,9 +92,10 @@ impl Near {
         self.connects.load(Ordering::SeqCst)
     }
 
-    /// The next reading of the device's clock by the thread `name` panics.
-    pub fn panic_on(&self, name: &'static str) {
-        *self.panics.lock().unwrap() = Some(name);
+    /// A reading of the device's clock by the thread `name` panics, after
+    /// `readings` more that do not.
+    pub fn panic_on(&self, name: &'static str, readings: usize) {
+        *self.panics.lock().unwrap() = Some((name, readings));
     }
 
     /// How often threads named `name` read the device's clock.
@@ -178,7 +180,13 @@ impl Around for Near {
             .unwrap()
             .entry(name.into())
             .or_default() += 1;
-        let panics = self.panics.lock().unwrap().take_if(|on| *on == name);
+        let panics = self.panics.lock().unwrap().take_if(|(on, readings)| {
+            let last = *readings == 0;
+            if *on == name {
+                *readings = readings.saturating_sub(1);
+            }
+            *on == name && last
+        });
         assert!(panics.is_none(), "a clock that panics, as the test asks");
         wall() + self.clock.lock().unwrap().ahead.as_millis() as u64
     }

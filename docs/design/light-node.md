@@ -273,7 +273,7 @@ own chips, proves device kernels and calls the space through its gateway.
 | local chip call | ≤ 1 ms | 85 µs an invocation on the interpreter (`core-model.md` §14), the local commit's fsync dominating |
 | proving a sign-in | ≤ 1 GiB peak (target 768 MiB) | 513 MiB [measured, `proving.md` §8] |
 | background job | ≤ 30 s wall, ≤ 1 MB down with nothing new | [est]: a warm arti, one onion connection, one cursor query per scope and one for the log |
-| battery | no work while backgrounded beyond the periodic job; no persistent circuit | PG5 (§2.4) |
+| battery | no work while backgrounded beyond the periodic job; no circuit once the job's process has ended | PG5 (§2.4) |
 
 **Local calls on the phones** [measured, 2026-11-06, the notes chip, a
 release build]: the Fairphone 6 opens a new store in 263 ms and reopens it

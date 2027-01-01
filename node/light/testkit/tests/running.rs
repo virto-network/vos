@@ -394,18 +394,23 @@ fn a_pass_reads_the_time_as_it_begins() {
 }
 
 /// A pass that panics is one that failed: it is found as such, and the next
-/// runs by the schedule.
+/// runs by the schedule, the space free for it. One panics as it begins with
+/// the space held, the other before.
 #[test]
 fn a_pass_that_panics_is_made_again() {
     let device = Device::new();
     let space = device.claimed();
     device.near.waits(about(15));
-    for minutes in [1, 2] {
-        device.near.panic_on("vos-pass");
+    // The thread reads the clock for the status and for the schedule, and
+    // then for the pass.
+    for (readings, minutes) in [(2, 1), (0, 2)] {
+        let read = device.near.readings("vos-pass");
+        device.near.panic_on("vos-pass", readings);
         device.near.advance(MINUTE * 15);
         device.near.waits(about(minutes));
         let found = space.last_pass().unwrap();
         assert!(matches!(found.stopped, Some(Error::Failed(_))), "{found:?}");
+        assert_eq!(device.near.readings("vos-pass"), read + readings + 1);
     }
     assert!(device.asked(|| device.near.advance(MINUTE * 2)) > 0);
     assert_eq!(space.last_pass().unwrap().stopped, None);
@@ -564,6 +569,7 @@ fn an_app_s_runtime_calls_it() {
 /// Closed while `claiming` is where `at` says, the claim answers that it was
 /// stopped, and the device opened again claims.
 fn close_during_a_claim(device: &Device, at: impl Fn(&Running) -> bool) {
+    let sent = Step::proven(vos_homes::msg::Claim::ID);
     let space = device.open();
     std::thread::scope(|scope| {
         let claiming = scope.spawn(|| device.claim(&space, &device.phone));
@@ -576,7 +582,6 @@ fn close_during_a_claim(device: &Device, at: impl Fn(&Running) -> bool) {
         assert!(began.elapsed() < BOUND);
         assert_eq!(claiming.join().unwrap(), Err(Error::Stopped));
         // The claim itself never left.
-        let sent = Step::proven(vos_homes::msg::Claim::ID);
         assert!(!device.world.trace(TAG).contains(&sent));
         // What begins after is stopped too, and starts nothing.
         assert_eq!(device.claim(&space, &device.phone), Err(Error::Stopped));
@@ -585,7 +590,10 @@ fn close_during_a_claim(device: &Device, at: impl Fn(&Running) -> bool) {
     });
     drop(space);
     device.world.delay(Delays::default());
-    device.close(device.claimed());
+    let space = device.claimed();
+    // One that is not stopped does leave.
+    assert!(device.world.trace(TAG).contains(&sent));
+    device.close(space);
 }
 
 #[test]
