@@ -2562,6 +2562,28 @@ fn a_request_under_way_ends_with_its_flow() {
     assert_eq!(held.pass().stopped, None);
 }
 
+/// A pass says what stopped it as a flow does: a home it does not reach, or
+/// the agent's refusal.
+#[test]
+fn a_pass_says_what_stopped_it() {
+    const TAG: u8 = 0x17;
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, TAG);
+    first.claim(&world, home);
+    let read = Step::query(msg::Log::ID);
+    world.kill(TAG, read, 1, Death::Before);
+    let passed = first.pass();
+    let unreached = matches!(passed.stopped, Some(Error::Unreachable(_)));
+    assert!(unreached, "{passed:?}");
+    assert_eq!(passed.failures.first(), passed.stopped.as_ref());
+    world.revive(TAG);
+    world.refuse(TAG, read, PersonalError::NotAdmitted, 1);
+    let refused = Error::AgentRefused(PersonalError::NotAdmitted);
+    assert_eq!(first.pass().stopped, Some(refused));
+    assert_eq!(first.pass().stopped, None);
+}
+
 /// A pairing stops wherever it is, on either side, and nothing it signed is
 /// sent after: no pass and no later pairing commits the add a stopped one
 /// approved. A new code pairs the two. A joiner stopped once it joined is

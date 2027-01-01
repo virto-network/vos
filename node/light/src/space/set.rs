@@ -841,12 +841,12 @@ fn read_to_head<H: Host>(
 }
 
 /// The evidence of a call the group holds, posted before the log is read
-/// again. One that does not get through is no failure, since the group
-/// gives it to the next pass; a refusal is the flow's error, the agent not
+/// again. One that does not get through, or whose answer does not read, is
+/// no failure, since the group gives it to the next pass; a refusal is the flow's error, the agent not
 /// holding the call where it answered.
 fn post_held<H: Host>(link: &mut AgentLink<'_, H>, evidence: Evidence) -> Result<(), Error> {
     match post_evidence(link, evidence) {
-        Err(Error::Unreachable(_)) => Ok(()),
+        Err(Error::Unreachable(_) | Error::Unreadable(_)) => Ok(()),
         done => done,
     }
 }

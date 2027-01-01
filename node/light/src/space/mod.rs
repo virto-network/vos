@@ -91,7 +91,9 @@ use stop::{Stops, ended};
 pub use crate::group::{Adds, Newcomer, Other};
 pub use claim::MAX_WORK;
 pub use error::Error;
-pub(crate) use error::{answered, evidenced, failed, logged, store_failed, synced, unreached};
+pub(crate) use error::{
+    answered, evidenced, failed, logged, passed, store_failed, synced, unreached,
+};
 pub use host::{AdminKey, Approval, Card, Enrolled, Host, Prompts, Proof, Stage};
 pub use kit::KitView;
 pub use members::{Membership, Owed};
@@ -318,12 +320,16 @@ pub struct Personal<H: Host> {
 
 /// What one pass found: the device set's notices, the group's alarms
 /// among them, and why it stopped short, if it did: [`Error::Stopped`] when
-/// told to, else what failed, in words.
+/// told to, else what failed as a flow would answer it, so no network
+/// ([`Error::Unreachable`]) is told from a refusal or a fault of this
+/// device.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Passed {
     pub notices: Vec<crate::job::Notice>,
     pub alarms: Vec<Alarm>,
     pub stopped: Option<Error>,
+    /// Everything that failed, the job's own failure first.
+    pub failures: Vec<Error>,
 }
 
 impl<H: Host> Personal<H> {
@@ -543,9 +549,7 @@ impl<H: Host> Personal<H> {
         let stop = self.stops.begin();
         let mut held = self.hold(&stop)?;
         let mut failures = Vec::new();
-        if let Err(error) = self.acknowledge(&mut held) {
-            failures.push(format!("the pairing's acknowledgement: {error}"));
-        }
+        failures.extend(self.acknowledge(&mut held).err());
         let Locked {
             light,
             group,
@@ -556,6 +560,7 @@ impl<H: Host> Personal<H> {
         let Some(group) = group.as_mut() else {
             return Ok(Passed {
                 stopped: stopped(&stop, &failures),
+                failures,
                 ..Passed::default()
             });
         };
@@ -567,16 +572,13 @@ impl<H: Host> Personal<H> {
         // The log is followed and `alive` posted even when the scopes
         // cannot be read.
         let instances = light.instances().unwrap_or_else(|error| {
-            failures.push(format!("the local chips: {error}"));
+            failures.push(store_failed(error));
             Vec::new()
         });
         let pass = match crate::job::run(light, group, &mut link, &instances, now) {
             Ok(pass) => pass,
             Err(stopped) => {
-                failures.push(match stopped.error {
-                    SyncError::Link(error) => format!("the link: {error}"),
-                    error => error.to_string(),
-                });
+                failures.insert(0, passed(stopped.error));
                 *stopped.pass
             }
         };
@@ -587,15 +589,14 @@ impl<H: Host> Personal<H> {
             self.forget(&mut held)?;
             return Ok(Passed::default());
         }
-        if !stop.is_stopped()
-            && let Err(error) = self.refresh_onions(&mut held, now)
-        {
-            failures.push(format!("the home's onions: {error}"));
+        if !stop.is_stopped() {
+            failures.extend(self.refresh_onions(&mut held, now).err());
         }
         Ok(Passed {
             notices: pass.notices(),
             alarms: pass.alarms.clone(),
             stopped: stopped(&stop, &failures),
+            failures,
         })
     }
 
@@ -867,15 +868,10 @@ impl<H: Host> Drop for Personal<H> {
     }
 }
 
-/// Why a pass stopped short: told to, or by its `failures`.
-fn stopped(stop: &Stop, failures: &[String]) -> Option<Error> {
-    if failures.is_empty() {
-        return None;
-    }
-    Some(match stop.check() {
-        Err(stopped) => stopped,
-        Ok(()) => failed(failures.join("; ")),
-    })
+/// Why a pass stopped short: told to, or by the first of its `failures`.
+fn stopped(stop: &Stop, failures: &[Error]) -> Option<Error> {
+    let failed = failures.first()?.clone();
+    Some(stop.check().err().unwrap_or(failed))
 }
 
 /// Whether `pass` read this device's own leave through.

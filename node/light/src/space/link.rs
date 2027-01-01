@@ -150,7 +150,7 @@ pub(super) struct Unsent {
 
 /// The handler's answer in `outcome`: its reply, or `Personal`'s error.
 pub fn answer<T: Decode>(outcome: &Outcome) -> Result<Result<T, PersonalError>, Error> {
-    wire::answer(outcome).map_err(|_| unreached(format!("the agent answered {outcome:?}")))
+    wire::answer(outcome).map_err(|_| Error::Unreadable(format!("the agent answered {outcome:?}")))
 }
 
 /// The node's time as each kept-open purpose's connection to a routes'
@@ -430,7 +430,9 @@ impl<'a, H: Host> AgentLink<'a, H> {
                 }))
             }
             Some(answer) => Ok(Err(answer)),
-            None => Err(unreached("the node's answer does not decode")),
+            None => Err(Error::Unreadable(
+                "the node's answer does not decode".into(),
+            )),
         }
     }
 
@@ -957,6 +959,14 @@ mod tests {
         ];
         assert_eq!(taken, [1, 2, 3, 4, 5]);
         assert_eq!(host.queries.lock().unwrap().len(), 5, "none asked again");
+    }
+
+    /// An outcome that is no reply of the method's came all the same: it is
+    /// no lost call.
+    #[test]
+    fn an_answer_that_does_not_read_is_no_lost_call() {
+        let reply = Outcome::Done(vec![1]);
+        assert!(matches!(answer::<u64>(&reply), Err(Error::Unreadable(_))));
     }
 
     /// A call is sent at most `WAKES + 1` times, a wake between each two;

@@ -131,6 +131,9 @@ pub enum Error {
     // ----- the machinery -----
     /// No answer came.
     Unreachable(String),
+    /// An answer came that this build does not read: no network's failure,
+    /// and nothing the answer says is known.
+    Unreadable(String),
     /// The proof was not made.
     Prove(String),
     /// The light node's store failed.
@@ -232,7 +235,10 @@ impl std::fmt::Display for Error {
             Error::NothingOwed => f.write_str("nothing is owed there"),
             Error::Spent => f.write_str("replacements spent; next year, or ask the registrar"),
             Error::RegistrarRefused(error) => write!(f, "the registrar refused: {error:?}"),
-            Error::Unreachable(why) | Error::Prove(why) | Error::Failed(why) => f.write_str(why),
+            Error::Unreachable(why)
+            | Error::Unreadable(why)
+            | Error::Prove(why)
+            | Error::Failed(why) => f.write_str(why),
             Error::Store(why) => write!(f, "the personal space's store: {why}"),
         }
     }
@@ -279,6 +285,18 @@ pub(crate) fn synced(error: crate::sealed_sync::SyncError<Error>) -> Error {
         crate::sealed_sync::SyncError::Refused(error) => Error::AgentRefused(error),
         crate::sealed_sync::SyncError::Link(error) => error,
         error => unreached(error),
+    }
+}
+
+/// What stopped a pass: the link's failure or the agent's refusal as it is,
+/// the store's, or what failed on this device.
+pub(crate) fn passed(error: crate::sealed_sync::SyncError<Error>) -> Error {
+    use crate::sealed_sync::SyncError;
+    match error {
+        SyncError::Link(error) => error,
+        SyncError::Refused(error) => Error::AgentRefused(error),
+        SyncError::Light(crate::Error::Store(error)) => store_failed(error),
+        error => failed(error),
     }
 }
 
