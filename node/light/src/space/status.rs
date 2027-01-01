@@ -153,7 +153,7 @@ pub struct Status {
 
 /// What a space's holder says of it, in which nothing depends on the time it
 /// is read at.
-struct Facts {
+pub(super) struct Facts {
     phase: Phase,
     home: Option<KnownHome>,
     agent: Option<(u32, [u8; 32])>,
@@ -161,7 +161,7 @@ struct Facts {
     sight: Option<Sight>,
     /// It holds a space's keys with no group, claim or restore: what a
     /// restore that ended unfinished leaves.
-    keys: bool,
+    pub(super) keys: bool,
     operations: Vec<Notice>,
 }
 
@@ -377,7 +377,7 @@ impl<H: Host> Personal<H> {
 }
 
 /// What `held` holds, as a status reads it at any time.
-fn facts(held: &Locked) -> Result<Facts, Error> {
+pub(super) fn facts(held: &Locked) -> Result<Facts, Error> {
     let store = held.light.store();
     let owed = memberships::enrollments(store).map_err(store_failed)?.len()
         + memberships::confirmations(store)

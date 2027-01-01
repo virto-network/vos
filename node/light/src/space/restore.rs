@@ -7,9 +7,10 @@ use vos_personal::msg;
 use vos_personal::wire::{DeviceView, KitKind, NewDevice, PersonalError, RECOVERY};
 
 use super::kit::Asked;
-use super::link::Signer;
+use super::link::{AgentLink, Signer};
 use super::prompts::{entered_kit, new_kit, secret};
 use super::state::Restoring;
+use super::status::facts;
 use super::stop::Stop;
 use super::{
     ClaimRequest, Claimed, Error, Host, KnownHome, Locked, PERSONAL, Personal, Posted, Prompts,
@@ -72,6 +73,20 @@ impl<H: Host> Personal<H> {
         // then a new one is opened.
         if let Some(posted) = self.open_restore(stop, &kit, &kept)? {
             return Ok(posted);
+        }
+        // Before anything of the new one is made or shown: a restore of
+        // another device's that is due replaces this kit.
+        match self.with_kit(stop, &kept, &kit, None, |link, _| replaced(link)) {
+            Ok(false) => {}
+            Ok(true) | Err(Error::NoAgentForKit) => {
+                // The keys of one cancelled before restore nothing any more.
+                let mut held = self.hold(stop)?;
+                if facts(&held)?.keys {
+                    self.let_go(&mut held)?;
+                }
+                return Err(Error::NoAgentForKit);
+            }
+            Err(error) => return Err(error),
         }
         self.split_restore(stop, prompts, request, old, &kit)?;
         self.open_restore(stop, &kit, &kept)?
@@ -143,7 +158,9 @@ impl<H: Host> Personal<H> {
 
     /// The restore kept for `home`, called by `kit` unless the log holds
     /// it: `None` with none kept, or one cancelled since (an `alive`, a
-    /// veto, no evidence), which is kept no more.
+    /// veto, no evidence), which is kept no more. One that another device's
+    /// restore came before is let go with all that was kept for it
+    /// ([`Error::NoAgentForKit`]).
     fn open_restore(
         &self,
         stop: &Stop,
@@ -154,28 +171,36 @@ impl<H: Host> Personal<H> {
             Some((restoring, agent)) => (restoring.call(), agent),
             None => return Ok(None),
         };
+        let mut lost = false;
         // Nothing due is settled before the log is read: a restore matured
         // replaces this kit, whose key the agent admits no more.
         let logged = self.with_kit(stop, home, kit, Some(agent), |link, identity| {
-            let (entries, made) = self.made_by_kit(link, kit, identity, &restore)?;
-            match made {
+            let read = self.made_by_kit(link, kit, identity, &restore);
+            let called = read.and_then(|(entries, made)| match made {
                 Asked::Logged(logged) => Ok(Some(logged)),
                 Asked::Cancelled => Ok(None),
-                Asked::New => {
-                    let signed = self.sign_by_kit(link, kit, identity, &entries, &restore);
-                    // Another device's restore may be due, which replaces
-                    // this kit, and no device of the set be left to settle
-                    // it: this kit's wake does, and the home then names no
-                    // agent for it. One it still names was refused otherwise.
-                    if matches!(signed, Err(Error::AgentRefused(PersonalError::NotAdmitted)))
-                        && answered(link.settle()).is_ok()
-                    {
-                        self.agent_of(stop, &home.home, kit)?;
-                    }
-                    signed.map(Some)
-                }
+                Asked::New => self
+                    .sign_by_kit(link, kit, identity, &entries, &restore)
+                    .map(Some),
+            });
+            if matches!(called, Err(Error::AgentRefused(PersonalError::NotAdmitted))) {
+                lost = replaced(link)?;
             }
-        })?;
+            called
+        });
+        if lost && !self.restored_there(stop, home, agent)? {
+            let mut held = self.hold(stop)?;
+            if held
+                .state
+                .restoring
+                .as_ref()
+                .is_some_and(|kept| kept.is(&restore))
+            {
+                self.let_go(&mut held)?;
+            }
+            return Err(Error::NoAgentForKit);
+        }
+        let logged = logged?;
         let mut held = self.held()?;
         let restoring = held.state.restoring.as_mut();
         // Unless the device keeps another by now, or none.
@@ -191,6 +216,20 @@ impl<H: Host> Personal<H> {
             self.keep(&held.light, &held.state)?;
         }
         Ok(logged.map(|logged| logged.posted))
+    }
+
+    /// Whether the agent holds this device, by its sync key: the restore it
+    /// opened is the one that replaced the kit.
+    fn restored_there(
+        &self,
+        stop: &Stop,
+        home: &KnownHome,
+        agent: (u32, [u8; 32]),
+    ) -> Result<bool, Error> {
+        let mut held = self.hold(stop)?;
+        let key = held.light.sync_key().clone();
+        let mut link = self.link(stop, home, Purpose::Personal, agent, &key, &mut held.sync);
+        admitted(&mut link)
     }
 
     /// The restore matured: the kit it began with entered again opens `R1`,
@@ -338,6 +377,27 @@ impl<H: Host> Personal<H> {
             agent: agent.0,
             device: id,
         })
+    }
+}
+
+/// Whether the agent admits the key `link` calls by.
+fn admitted<H: Host>(link: &mut AgentLink<'_, H>) -> Result<bool, Error> {
+    match answered(link.query(&msg::Overview {})) {
+        Ok(_) => Ok(true),
+        Err(Error::AgentRefused(PersonalError::NotAdmitted)) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// What fell due settled by the kit whose key `link` calls by: whether that
+/// replaced the kit, or it was replaced before. The agent says so itself, the
+/// key it took the wake of no more admitted: the home's index of kits follows
+/// by a message of the agent's, and may name the agent for the old kit until
+/// then.
+fn replaced<H: Host>(link: &mut AgentLink<'_, H>) -> Result<bool, Error> {
+    match answered(link.settle()) {
+        Ok(()) | Err(Error::AgentRefused(PersonalError::NotAdmitted)) => Ok(!admitted(link)?),
+        Err(error) => Err(error),
     }
 }
 
