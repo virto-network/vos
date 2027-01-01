@@ -1114,6 +1114,9 @@ last 10 minutes and are single-use (C7).
    code (`VOSPAIR1:`): the home's handle and onions with their SSH host
    keys, the agent, its identity and `Personal`'s instance, the slot and
    its key's seed, the expiry, A's first Noise message and a 128-bit code.
+   The code's first byte is the pairing's version (3), which the Noise
+   prologue names too (`vos/personal/pairing/v3`): a build refuses a code of
+   another version before anything is sent (`Error::NotAPairingCode`).
 2. **The new device** (B) scans it, makes its admin key in its keystore,
    draws its sync key and a KeyPackage, and runs
    `Noise_XXpsk3_25519_ChaChaPoly_BLAKE2b` with A through the slot's inbox

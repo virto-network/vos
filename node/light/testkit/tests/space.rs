@@ -3512,6 +3512,23 @@ fn a_home_is_sent_each_label_sealed() {
     assert_eq!(first.labels(), named(&[Some("phone 225")]));
 }
 
+/// A pairing code of another version is refused as no pairing code, before
+/// the device that scanned it asks its user or sends anything.
+#[test]
+fn a_code_of_another_version_is_no_pairing_code() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xed);
+    first.claim(&world, home);
+    let mut code = first.space.pair_offer(&first.phone).unwrap().code;
+    code[0] -= 1;
+    let joiner = device(&world, 0xee);
+    let joined = joiner.space.pair_join(&joiner.phone, &code, "joiner");
+    assert_eq!(joined.unwrap_err(), Error::NotAPairingCode);
+    assert_eq!(world.trace(0xee), []);
+    first.space.pair_cancel();
+}
+
 /// Every device of a space shows every label, those of the devices before
 /// it and after it: an empty one too, and one past 64 bytes cut at a
 /// character. A joining device's messages are of one size whatever its
