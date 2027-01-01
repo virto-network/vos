@@ -52,10 +52,32 @@ ABI and every freed heap block are searched for the secret by its
   after it. A row that does not decode is the personal space in need of
   repair, never a default. A store is the device's once its first batch
   marks it so: a space let go (a leave, a move home, `forget`)
-  makes the next store and marks it, and an open takes the newest marked
-  store and deletes the others, so the keys let go are deleted then at the
-  latest. Deleted files are not overwritten: what the disk keeps of them is
-  only as safe as the device's own encryption makes it.
+  makes the next store and marks it, then deletes the old one, its sync key,
+  group state and key archive in it. A delete that fails is not told, and the
+  old store stays on the disk until an open, which takes the newest marked
+  store and deletes the others, succeeds at it. Deleted files are not
+  overwritten: what the disk keeps of them is only as safe as the device's own
+  encryption makes it.
+- **The app's keystore holds what the store only names:** the admin keys and
+  the secret source. The library destroys none: it tells the app which it
+  uses no more (`Prompts::keys_let_go`), and names those it uses
+  (`Personal::keys`), so an app that was not told destroys the others as it
+  opens. A source let go is destroyed once no enrollment in another space
+  names it: until then it derives this device's secret there, and the
+  nullifier of the agent it left.
+- **An admin key kept after its device forgot the space** is admitted by the
+  agent until another device, or the kit's restore, removes the device. With
+  no sync key and no group state:
+  - it reads the device set, the log and the scopes' ciphertext, and opens
+    none of it;
+  - its veto counts at the agent at once: it cancels an operation of the
+    kit, a restore among them, and contests a device's;
+  - what it opens or proposes itself does not mature and is confirmed by no
+    device, as the evidence is posted by the device's sync key; until it
+    falls, an operation holds its place among those open, and a commit the
+    next epoch's.
+
+  Nothing of this is left once the key is destroyed.
 - **A local call is a merge handler's operation:** the merge entry runs
   `#[msg(merge)]` handlers alone, writing their merge fields alone and
   reading no row, and records nothing for a handler that fails. A peer's
