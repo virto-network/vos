@@ -94,6 +94,9 @@ impl Batched {
     /// room in any batch: it fails, consumed. A step the result or its page
     /// section cannot hold waits too; one alone always fits
     /// (`cap::STEP_RESULT`, a workflow's `cap::WORKFLOW_STEP_RESULT`).
+    ///
+    /// The writes of the step taken before are settled by now
+    /// ([`Base::settle`]): `stepped` ran over them.
     pub(crate) fn take(
         &mut self,
         base: &mut Base,
@@ -122,6 +125,10 @@ impl Batched {
         {
             *ring = None;
         }
+        debug_assert!(
+            base.last.0.is_empty() && base.last.1.is_empty(),
+            "the step before was not settled"
+        );
         base.last = (run.writes, run.committed);
         let mut stored = stepped.pages.into_iter();
         for page in &run.pages {
