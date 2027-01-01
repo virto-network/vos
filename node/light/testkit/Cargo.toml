@@ -37,4 +37,5 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 [dev-dependencies]
 # The circuit isolation each dial is given.
 arti-client = { version = "=0.48.0", default-features = false }
+libc = "0.2"
 tempfile = "3"

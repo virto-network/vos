@@ -524,6 +524,7 @@ impl DeviceGroup {
                     if let (Some(id), Some(keys)) = (passing.added, passing.effect.add)
                         && self.state.known(id).is_none()
                     {
+                        self.joined_by(&keys.sync);
                         let active_from = passing.at.saturating_add(self.state.policy.probation_ms);
                         self.state.devices.push((id, Known::new(keys, active_from)));
                     }
@@ -554,6 +555,7 @@ impl DeviceGroup {
                     if confirmed && self.state.decided == Some((epoch, true)) {
                         self.state.rekeyed = None;
                         self.name_recovery(index, hash, false);
+                        self.rekeyed_at(epoch);
                     } else {
                         self.state.reseal = true;
                     }
@@ -925,6 +927,7 @@ impl DeviceGroup {
     /// out, the epoch confirmed.
     fn apply(&mut self, pending: &Pending) {
         if let (Some(id), Some(keys)) = (pending.added, &pending.effect.add) {
+            self.joined_by(&keys.sync);
             let active_from = pending.at.saturating_add(self.state.policy.probation_ms);
             self.state
                 .devices

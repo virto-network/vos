@@ -29,10 +29,12 @@ pub(super) enum Pairing {
         offer: Offer,
         expires: u64,
     },
-    /// Declined or stopped: its slot left open, for the joiner to read the
-    /// decline or with no time to close it, closed when the next offer opens
-    /// one.
-    Left { slot: vos_personal::wire::Scope },
+    /// Declined: its slot left open for the joiner to read the decline,
+    /// closed when the next offer opens one.
+    Declined { slot: vos_personal::wire::Scope },
+    /// Stopped, with no time to close its slot: closed by the next pass or
+    /// the next offer.
+    Stopped { slot: vos_personal::wire::Scope },
 }
 
 /// The code a pairing offer shows: the QR code's bytes, which hold the
@@ -115,7 +117,7 @@ impl<H: Host> Personal<H> {
         let ttl = group.policy().slot_ttl_ms;
         let open = held.pairing.take().map(|pairing| match pairing {
             Pairing::Opener { opener, .. } => opener.slot(),
-            Pairing::Left { slot } => slot,
+            Pairing::Declined { slot } | Pairing::Stopped { slot } => slot,
         });
         if let Some(slot) = open {
             // Gone already if it expired: the agent answers `NoSlot`.
@@ -183,7 +185,7 @@ impl<H: Host> Personal<H> {
             && let Some(Pairing::Opener { opener, .. }) = &locked.pairing
         {
             let slot = opener.slot();
-            locked.pairing = Some(Pairing::Left { slot });
+            locked.pairing = Some(Pairing::Stopped { slot });
         }
         done
     }
@@ -216,7 +218,7 @@ impl<H: Host> Personal<H> {
             let _ = group.abandon();
         }
         if held.stop.is_stopped() && held.pairing.is_none() {
-            held.pairing = Some(Pairing::Left {
+            held.pairing = Some(Pairing::Stopped {
                 slot: opener.slot(),
             });
         }
@@ -278,7 +280,7 @@ impl<H: Host> Personal<H> {
                     // stays open for it.
                     if !prompts.confirm_pairing(&check) {
                         let put = opener.decline().map_err(failed)?;
-                        held.pairing = Some(Pairing::Left {
+                        held.pairing = Some(Pairing::Declined {
                             slot: opener.slot(),
                         });
                         self.put(held, &put)?;
@@ -322,7 +324,13 @@ impl<H: Host> Personal<H> {
                         }
                     }
                     prompts.stage(super::Stage::HandingOver);
-                    for put in opener.hand_over(&pairing).map_err(failed)? {
+                    let puts = opener.hand_over(&pairing).map_err(failed)?;
+                    held.stop.check()?;
+                    // Written down before any of it leaves: it stands until
+                    // the log confirms the add.
+                    let group = held.group.as_mut().ok_or(Error::NoSpace)?;
+                    group.handing(&heard.device, now).map_err(failed)?;
+                    for put in puts {
                         self.put(held, &put)?;
                     }
                     hello = Some(heard);
@@ -346,6 +354,20 @@ impl<H: Host> Personal<H> {
                 }
             }
         }
+    }
+
+    /// The slot a pairing told to stop left open, closed; one not reached is
+    /// left for the next pass.
+    pub(super) fn close_stopped(&self, held: &mut Locked) -> Result<(), Error> {
+        let Some(Pairing::Stopped { slot }) = held.pairing else {
+            return Ok(());
+        };
+        // Refused, it is gone already.
+        let _ = self.with_link(held, Purpose::Background, |link, _| {
+            link.call(&msg::CloseSlot { slot })
+        })?;
+        held.pairing = None;
+        Ok(())
     }
 
     /// The slot `opener` opened, closed: the next offer starts anew.

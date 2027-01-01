@@ -5,7 +5,7 @@
 use vos_personal::wire::{DeviceId, KitKind, Standing};
 
 use super::state::Course;
-use super::{Adds, DeviceGroup, Newcomer, Other};
+use super::{Adds, DeviceGroup, Handover, Newcomer, Other};
 
 /// A device of the set, as the log this device verified shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +58,7 @@ pub(crate) struct Sight {
     /// The device that commit adds: its number, label and class.
     adding: Option<(DeviceId, String, bool)>,
     devices: Vec<Seen>,
+    handovers: Vec<Handover>,
 }
 
 fn text(label: &[u8]) -> String {
@@ -93,11 +94,17 @@ impl DeviceGroup {
                     removed: known.matured.is_some() || known.out,
                 })
                 .collect(),
+            handovers: self.handovers(),
         }
     }
 }
 
 impl Sight {
+    /// [`DeviceGroup::handovers`].
+    pub(crate) fn handovers(&self) -> &[Handover] {
+        &self.handovers
+    }
+
     pub(crate) fn me(&self) -> Option<DeviceId> {
         self.me
     }

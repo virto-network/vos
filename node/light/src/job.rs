@@ -160,6 +160,9 @@ pub enum Commit {
     /// the `R` before, a removed device's, stands, and nothing is pushed to
     /// the recovery scope.
     Reseal,
+    /// A new `R` for the kit: a handover no add followed stands
+    /// ([`DeviceGroup::handovers`]).
+    Handover,
 }
 
 /// A device-set operation's kind, as a notification names it.
@@ -363,6 +366,8 @@ pub fn owed_commit(group: &DeviceGroup) -> Option<Commit> {
         Some(Commit::Removals)
     } else if group.reseal_owed() {
         Some(Commit::Reseal)
+    } else if group.handover_owed() {
+        Some(Commit::Handover)
     } else {
         None
     }

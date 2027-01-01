@@ -27,6 +27,7 @@
 
 mod alarm;
 mod follow;
+mod handover;
 #[cfg(test)]
 mod pins;
 mod set;
@@ -55,6 +56,7 @@ use crate::sync::Quarantined;
 
 pub use alarm::{Alarm, Remedy, Why, clock};
 pub(crate) use follow::admin_call;
+pub use handover::Handover;
 pub(crate) use sight::{Listed, Sight};
 pub use state::Course;
 pub(crate) use state::{
@@ -514,6 +516,9 @@ pub struct DeviceGroup {
     raised: Vec<Alarm>,
     /// The last epoch this device's own commit was read confirmed for.
     made: Option<u64>,
+    /// The handovers no add followed, and whether their row is behind.
+    handed: Vec<handover::Handed>,
+    answered: bool,
 }
 
 /// The namespace `store`'s MLS state is in.
@@ -562,6 +567,8 @@ impl DeviceGroup {
             chains: Vec::new(),
             raised: Vec::new(),
             made: None,
+            handed: handover::stored(store)?,
+            answered: false,
         })
     }
 
@@ -1334,12 +1341,12 @@ impl DeviceGroup {
     /// names an `R` this device does not hold (a kit rotation the kit
     /// signed, or one whose drawer never passed its `R` on), or while a
     /// confirmed re-sealing commit's `R` waits on a verdict that did not
-    /// make it the kit's: a split of the kit's keys, its `R` held aside
+    /// make it the kit's, or while a handover no add followed stands: a split of the kit's keys, its `R` held aside
     /// until the commit's verdict, and its `R2`.
     fn rekey(&mut self, remove: &[DeviceId]) -> Result<Option<(Split, [u8; 32])>, GroupError> {
         let unheld = (self.state.recovery.is_some() && !self.holds_recovery())
             || self.state.rekeyed.is_some();
-        if remove.is_empty() && !unheld {
+        if remove.is_empty() && !unheld && !self.rekeys_for_handover() {
             return Ok(None);
         }
         let split =
@@ -1568,6 +1575,7 @@ impl DeviceGroup {
         if let Some((key, value)) = raised_row(&self.store, &raised)? {
             writes.insert(key, value);
         }
+        writes.extend(self.handed_row());
         Ok(writes)
     }
 

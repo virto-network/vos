@@ -27,7 +27,7 @@ use super::{
     AdminKey, Approval, Card, Device, Error, Host, KnownHome, Locked, Personal, Prompts, Stage,
     failed, store_failed,
 };
-use crate::group::{Adds, Course, Newcomer, Sight};
+use crate::group::{Adds, Course, Handover, Newcomer, Sight};
 use crate::job::Notice;
 use crate::memberships;
 
@@ -79,6 +79,16 @@ pub struct Status {
     /// The other devices still on their probation, each new to the set: none
     /// of them changes a device before it ends, nor vetoes its own removal.
     pub newcomers: Vec<Newcomer>,
+    /// The devices given this space's keys by this one that did not join:
+    /// each is written down before its handover leaves, and stands until its
+    /// add is confirmed or a commit of the set gives the kit a new secret. This
+    /// device's next commit does, and a pass says it is owed
+    /// ([`Commit::Handover`](crate::job::Commit::Handover)). What was sealed
+    /// before that commit's epoch stays readable to whoever holds what was
+    /// handed over together with the home; nothing sealed from it on is. A
+    /// set with no kit has no secret to renew: they are listed, and no
+    /// commit is owed.
+    pub handovers: Vec<Handover>,
     /// The devices of the set ([`Personal::devices`]).
     pub devices: Vec<Device>,
     /// The device set's operations open ([`Personal::operations`]).
@@ -144,6 +154,7 @@ impl Said {
             kit: sight.and_then(Sight::kit),
             adds: sight.and_then(|sight| sight.adds(now)),
             newcomers: sight.map_or_else(Vec::new, |sight| sight.newcomers(now)),
+            handovers: sight.map_or_else(Vec::new, |sight| sight.handovers().to_vec()),
             devices: devices
                 .into_iter()
                 .map(|listed| {

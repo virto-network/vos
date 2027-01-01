@@ -1888,6 +1888,7 @@ fn asks_again_before_the_handover(opener: u8, joiner: u8, software: bool) {
     });
     assert_eq!(asked(&world, opener, Step::call(msg::Put::ID)), 2);
     assert_eq!(*first.phone.signed.lock().unwrap(), None, "no prompt");
+    assert_eq!(first.space.status().unwrap().handovers, []);
     assert_eq!(first.space.status().unwrap().adds, Some(Adds::Lapsed));
     assert_eq!(first.space.pair_offer(&first.phone).unwrap_err(), lapsed);
     ahead.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -1918,6 +1919,7 @@ fn a_strong_admin_on_its_probation_opens_no_pairing() {
         Error::AgentRefused(PersonalError::Probation)
     );
     assert_eq!(asked(&world, 0xeb, Step::call(msg::OpenSlot::ID)), 0);
+    assert_eq!(second.space.status().unwrap().handovers, []);
     after(15_000);
     assert_eq!(second.space.status().unwrap().adds, Some(Adds::Now));
     // The first device votes on the add as its passes read it.
@@ -2600,7 +2602,7 @@ fn a_stop_around_an_admin_call_sends_nothing_later_and_signs_nothing_twice() {
 }
 
 /// An opener stopped once its handover is read, and before it is
-/// acknowledged, sends no add, then or later.
+/// acknowledged, sends no add, then or later. Its next pass closes the slot.
 #[test]
 fn an_opener_stopped_after_its_handover_adds_nobody() {
     const OPENER: u8 = 0x21;
@@ -2623,7 +2625,11 @@ fn an_opener_stopped_after_its_handover_adds_nobody() {
         });
     });
     assert_eq!(joiner.space.status().unwrap().phase, Phase::Joining);
+    assert_eq!(first.space.status().unwrap().handovers.len(), 1);
     assert_eq!(first.pass().stopped, None);
+    let close = Step::call(msg::CloseSlot::ID);
+    assert_eq!(asked(&world, OPENER, close), 1);
+    let first = first.restarted(&world);
     let commits = asked(&world, OPENER, Step::call(msg::Commit::ID));
     assert_eq!(commits, 0);
     assert_eq!(first.space.read_devices().unwrap().len(), 1);
@@ -3213,4 +3219,115 @@ fn confirm_otherwise(world: &World, agent: u32, identity: &[u8; 32], sync: &Sign
         (epoch, h, signature),
     );
     vos_testkit::answer::<Voted, PersonalError>(&run.outcome).unwrap();
+}
+
+/// How a pairing ends between its handover and its add.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ends {
+    /// The joiner acknowledges nothing, and the slot expires.
+    Unacknowledged,
+    /// The opener is told to stop.
+    Stopped,
+    /// The opener's process dies, and the next one opens.
+    Killed,
+}
+
+/// A handover no add followed is remembered, whatever ended the pairing and
+/// in every process after: the status shows it, a pass says a commit is
+/// owed, and that commit gives the kit a new secret and answers it. An add
+/// declined, or stopped before the handover, leaves none, nor does one that
+/// is confirmed.
+#[test]
+fn a_handover_no_add_followed_is_shown_and_answered() {
+    let world = world_of(Policy {
+        slot_ttl_ms: 15_000,
+        ..suite()
+    });
+    let owed = Notice::Commit(vos_light::job::Commit::Handover);
+    let ends = [Ends::Unacknowledged, Ends::Stopped, Ends::Killed];
+    for (n, ends) in (0..).zip(ends) {
+        let home = world.home([0x70 + n; 32], 2, 1);
+        let (opener, other) = (0x23 + 2 * n, 0x24 + 2 * n);
+        let first = device(&world, opener);
+        first.claim(&world, home);
+        let joiner = device(&world, other);
+        let handovers = |first: &Device| first.space.status().unwrap().handovers;
+        for point in [Prompt::Sign, Prompt::Stage(Stage::HandingOver)] {
+            let code = first.space.pair_offer(&first.phone).unwrap().code;
+            std::thread::scope(|scope| {
+                let joined = scope.spawn(|| joiner.space.pair_join(&joiner.phone, &code, "joiner"));
+                let opened = stopped_at(&first, point, |prompts| first.space.pair_await(prompts));
+                assert_eq!(opened, Err(Error::Stopped));
+                while !joined.is_finished() {
+                    joiner.space.stop();
+                    std::thread::yield_now();
+                }
+                joined.join().unwrap().unwrap_err();
+            });
+            assert_eq!(handovers(&first), [], "{point:?}");
+        }
+
+        let code = first.space.pair_offer(&first.phone).unwrap().code;
+        let pairing = || {
+            std::thread::scope(|scope| {
+                let opened = scope.spawn(|| first.space.pair_await(&first.phone));
+                joiner.space.set_wait(1_000);
+                let joined = joiner.space.pair_join(&joiner.phone, &code, "joiner");
+                joined.unwrap_err();
+                opened.join().unwrap().unwrap_err()
+            })
+        };
+        let acknowledging = (other, Step::call(msg::Put::ID), 3, Death::Before);
+        match ends {
+            Ends::Unacknowledged => {
+                let (tag, step, nth, death) = acknowledging;
+                world.kill(tag, step, nth, death);
+                assert_eq!(pairing(), Error::SlotExpired);
+                world.revive(other);
+            }
+            Ends::Stopped => {
+                let stopped = stopped_at_request(&world, &first, acknowledging, pairing);
+                assert_eq!(stopped, Error::Stopped);
+                // It closes the slot, which the next process does not know.
+                assert!(first.pass().notices.contains(&owed));
+            }
+            Ends::Killed => {
+                world.kill(opener, Step::call(msg::Commit::ID), 1, Death::Before);
+                let lost = pairing();
+                assert!(matches!(lost, Error::Unreachable(_)), "{lost:?}");
+                world.revive(opener);
+            }
+        }
+        joiner.space.set_wait(30_000);
+        assert_eq!(joiner.space.status().unwrap().phase, Phase::Joining);
+        let shown = handovers(&first);
+        assert_eq!(
+            (shown.len(), &shown[0].label[..]),
+            (1, "joiner"),
+            "{ends:?}"
+        );
+        let first = first.restarted(&world);
+        assert_eq!(handovers(&first), shown);
+        let passed = first.pass();
+        assert!(passed.notices.contains(&owed), "{ends:?}: {passed:?}");
+        assert_eq!(handovers(&first), shown);
+
+        world.trace_from_now(opener);
+        if ends == Ends::Stopped {
+            // The next commit may be the same device's add, paired again.
+            first.pair(&joiner);
+        } else {
+            assert_eq!(first.space.update(&first.phone).unwrap(), [0; 0]);
+        }
+        assert_eq!(asked(&world, opener, Step::call(msg::Commit::ID)), 1);
+        assert_eq!(handovers(&first), []);
+        let passed = first.pass();
+        assert!(!passed.notices.contains(&owed), "{ends:?}: {passed:?}");
+        if ends != Ends::Stopped {
+            // The slot of the process killed expires.
+            after(15_000);
+            first.pair(&joiner);
+            assert_eq!(handovers(&first), []);
+        }
+    }
 }
