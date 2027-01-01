@@ -28,7 +28,8 @@ impl<H: Host> Personal<H> {
     /// device of the set answers `alive`; then [`Personal::restored`]. What
     /// the restore makes is kept before its call: called again with the
     /// kit, a restore cut short is resumed, its call sent if the agent
-    /// never took it and its evidence posted, no new kit shown.
+    /// never took it and its evidence posted, no new kit shown. A kit that
+    /// another device's restore has replaced is [`Error::NoAgentForKit`].
     pub fn restore(
         &self,
         prompts: &dyn Prompts,
@@ -160,9 +161,19 @@ impl<H: Host> Personal<H> {
             match made {
                 Asked::Logged(logged) => Ok(Some(logged)),
                 Asked::Cancelled => Ok(None),
-                Asked::New => self
-                    .sign_by_kit(link, kit, identity, &entries, &restore)
-                    .map(Some),
+                Asked::New => {
+                    let signed = self.sign_by_kit(link, kit, identity, &entries, &restore);
+                    // Another device's restore may be due, which replaces
+                    // this kit, and no device of the set be left to settle
+                    // it: this kit's wake does, and the home then names no
+                    // agent for it. One it still names was refused otherwise.
+                    if matches!(signed, Err(Error::AgentRefused(PersonalError::NotAdmitted)))
+                        && answered(link.settle()).is_ok()
+                    {
+                        self.agent_of(stop, &home.home, kit)?;
+                    }
+                    signed.map(Some)
+                }
             }
         })?;
         let mut held = self.held()?;
