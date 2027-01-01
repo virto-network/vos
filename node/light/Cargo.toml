@@ -123,3 +123,7 @@ required-features = ["tor"]
 [[example]]
 name = "onion"
 required-features = ["tor"]
+
+[[example]]
+name = "open"
+required-features = ["tor"]

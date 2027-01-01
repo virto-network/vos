@@ -1962,6 +1962,19 @@ builds nothing of VOS.
   the window and tree `Feed` (a `TreeKeeper` beside the enrollment), open
   claims `Member`, the agent `Personal` or `Background`. `:vos` opens no
   other stream.
+- **The library's own host** (`vos_light::space::Running`, the `tor`
+  feature) is for an app that has none of this: it opens the space with its
+  own runtime, arti under the space's directory (`tor`), the claim's prover
+  and the periodic pass. No Tor, and no thread but the store's, before a
+  flow or a pass needs the home; one start of Tor for whoever waits, tried
+  again by the next request after a failure, its state in
+  `Status::network`; the client dormant after five minutes with no request and after each pass that ran by itself; the
+  prover made for a proof and dropped with its threads. A pass runs as a
+  held space opens, 15 minutes after the last, as `Status::turns` comes, and
+  from one minute up to 15 after failures; an app the system wakes turns that
+  off and calls `sync`. A close tells everything to stop, waits for a proof
+  begun and for no prompt, and joins every thread but the store's. It reaches homes alone, over
+  their onions, and proves claims alone: no enrollment in another space.
 - **One engine:** every flow is `vos_light::space::Personal`'s over a
   `Host` (requests, routes, proofs, enrollments) and `Prompts` (the kit,
   the source, the admin key); the facility is their adapter. A flow holds

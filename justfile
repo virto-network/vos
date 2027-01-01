@@ -565,7 +565,7 @@ test-gateway-onion: build-test-chips build-programs
 test-light-tor: build-programs
     cargo clippy -p vos-light --features tor --all-targets --quiet -- -D warnings
     cargo test -p vos-light --features tor --test tor_state
-    cargo test -p vos-light --features tor --lib -- tor:: route::
+    cargo test -p vos-light --features tor --lib -- tor:: route:: space::own:: space::schedule:: space::stop::
     cargo clippy -p vos-light-testkit --all-targets --quiet -- -D warnings
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vos-light-testkit --no-deps --quiet }
     cargo test -p vos-light-testkit
