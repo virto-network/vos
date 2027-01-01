@@ -38,6 +38,9 @@ pub enum Error {
     /// The flow was told to stop ([`Personal::stop`](super::Personal::stop)):
     /// what it held is held still, and called again it goes on from there.
     Stopped,
+    /// Called from inside a flow, on the thread of a prompt or a request of
+    /// its own: it would wait for itself.
+    InsideFlow,
     /// The new kit was not written down (its phrase not checked back, its
     /// card not confirmed): nothing changed, and what was shown is void.
     KitNotWritten,
@@ -164,6 +167,9 @@ impl std::fmt::Display for Error {
             Error::Declined => f.write_str("the user declined"),
             Error::Cancelled => f.write_str("the pairing was cancelled"),
             Error::Stopped => f.write_str("stopped as asked: called again, it goes on"),
+            Error::InsideFlow => {
+                f.write_str("called from inside a flow of the personal space, which holds it")
+            }
             Error::KitNotWritten => f.write_str(
                 "the new kit was not written down: nothing changed, and what was shown is void",
             ),

@@ -2072,16 +2072,28 @@ fn request(world: &World, home: u32, kit: KitKind) -> ClaimRequest {
 /// user is answered at once, on the flow's own thread too: the stage it
 /// reached, the claim held once its words are written down, each another
 /// version, which a wait on the version before sees. Ended, nothing is under
-/// way.
+/// way. What needs the space itself is refused there, not waited for.
 #[test]
 fn the_status_answers_while_a_flow_asks() {
     let world = world();
     let home = world.home(HOME, 2, 1);
     let first = device(&world, 0x01);
     let seen = std::cell::RefCell::new(Vec::new());
+    let key = first.space.sync_key();
     let at = |prompt| {
         let status = first.space.status().unwrap();
         assert_eq!(first.space.devices().unwrap(), status.devices);
+        assert_eq!(first.space.sync_key(), key);
+        let operations = first.space.operations();
+        if first.space.grouped() {
+            assert_eq!(operations, Ok(Vec::new()));
+        } else {
+            assert_eq!(operations, Err(Error::NoSpace));
+        }
+        // What waits for the flow is refused rather than waited for.
+        let (key, pass) = (first.space.scope_key(b"notes"), first.space.pass(0));
+        assert_eq!(key, Err(Error::InsideFlow));
+        assert_eq!(pass, Err(Error::InsideFlow));
         seen.borrow_mut().push((prompt, status));
         Ok(())
     };
@@ -2266,8 +2278,13 @@ fn a_wait_for_a_change_ends_with_the_space() {
     let version = first.space.status().unwrap().version;
     assert!(!first.space.wait_changed(version, Duration::from_millis(1)));
     let changed = first.space.changed(version);
-    drop(first);
+    let first = first.restarted(&world);
     assert_eq!(wait(changed), None);
+    // A number of an earlier opening is none of this one's.
+    let status = first.space.status().unwrap();
+    assert_ne!(status.version, version);
+    assert_eq!(wait(first.space.changed(version)), Some(status.version));
+    assert_eq!(wait(first.space.changed(0)), Some(status.version));
 }
 
 /// A flow run with the prompts given, whatever it answers.
@@ -2644,6 +2661,8 @@ fn a_pairing_stops_anywhere_on_either_side() {
     first.space.stop();
     let awaited = first.space.pair_await(&first.phone);
     assert_eq!(awaited.unwrap_err(), Error::Stopped);
+    let again = first.space.pair_await(&first.phone);
+    assert_eq!(again.unwrap_err(), Error::NoPairing);
 
     for point in [
         Prompt::Stage(Stage::Scanned),

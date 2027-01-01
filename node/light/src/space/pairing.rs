@@ -175,6 +175,15 @@ impl<H: Host> Personal<H> {
             self.opened(&mut *self.hold(&stop)?, prompts)
         });
         self.waiting.end();
+        // Told before it took the space, its offer is over too: the slot is
+        // the next offer's to close.
+        if done == Err(Error::Stopped)
+            && let Ok(mut locked) = self.held.try_lock()
+            && let Some(Pairing::Opener { opener, .. }) = &locked.pairing
+        {
+            let slot = opener.slot();
+            locked.pairing = Some(Pairing::Left { slot });
+        }
         done
     }
 

@@ -140,7 +140,7 @@ impl<H: Host> Personal<H> {
     /// The memberships owed on this device: enrollments of a device it
     /// paired, and its own confirmations.
     pub fn memberships(&self) -> Result<Vec<Membership>, Error> {
-        let held = self.held();
+        let held = self.held()?;
         let store = held.light.store();
         let of = |membership: &Offered, owed| Membership {
             space: membership.space,
@@ -268,7 +268,7 @@ impl<H: Host> Personal<H> {
 
     /// What `membership` waits for on this device, given up.
     pub fn drop_enrollment(&self, membership: Membership) -> Result<(), Error> {
-        let held = self.held();
+        let held = self.held()?;
         let store = held.light.store();
         match membership.owed {
             Owed::Enroll { .. } => {

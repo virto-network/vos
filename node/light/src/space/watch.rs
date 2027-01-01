@@ -1,5 +1,6 @@
 //! A value with a number that grows at each change of it, waited on by
-//! threads and by futures of any runtime. Nothing is called back under its
+//! threads and by futures of any runtime. The number starts anywhere, so one
+//! kept from another watch is not taken for this one's. Nothing is called back under its
 //! lock: a task is woken once it is let go.
 
 use std::future::Future;
@@ -22,12 +23,20 @@ struct Inner<T> {
     names: u64,
 }
 
+/// Where a watch's number starts: drawn, never 0, and with room to grow
+/// within what a double holds exactly.
+fn drawn() -> u64 {
+    let mut bytes = [0; 8];
+    let _ = getrandom::getrandom(&mut bytes);
+    1 + (u64::from_le_bytes(bytes) >> 12)
+}
+
 impl<T> Watch<T> {
     pub(super) fn new(value: T) -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(Inner {
                 value,
-                number: 1,
+                number: drawn(),
                 closed: false,
                 waiting: Vec::new(),
                 names: 0,

@@ -28,6 +28,7 @@ use super::{
     failed, store_failed,
 };
 use crate::group::{Adds, Course, Newcomer, Sight};
+use crate::job::Notice;
 use crate::memberships;
 
 /// Where the device's personal space is.
@@ -54,7 +55,9 @@ pub enum Phase {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     /// The number of this status: another one each time anything below reads
-    /// otherwise ([`Personal::changed`] waits for that).
+    /// otherwise ([`Personal::changed`] waits for that). It is of this opening
+    /// of the space alone, never 0, and starts anywhere: one kept from an
+    /// earlier opening says nothing, and is taken for no number of this one.
     pub version: u64,
     /// Where the flow under way is, if one said so.
     pub under_way: Option<Stage>,
@@ -78,6 +81,8 @@ pub struct Status {
     pub newcomers: Vec<Newcomer>,
     /// The devices of the set ([`Personal::devices`]).
     pub devices: Vec<Device>,
+    /// The device set's operations open ([`Personal::operations`]).
+    pub operations: Vec<Notice>,
     /// When this reads otherwise by the clock alone, a probation or the
     /// agent's lease over: nothing says so then, so whoever shows it reads
     /// it again at that time.
@@ -92,11 +97,15 @@ struct Facts {
     agent: Option<(u32, [u8; 32])>,
     owed: u32,
     sight: Option<Sight>,
+    operations: Vec<Notice>,
 }
 
 /// What was said last, and what it read as.
 pub(super) struct Said {
     facts: Result<Facts, Error>,
+    /// The light node's sync key's public half.
+    sync: [u8; 32],
+    grouped: bool,
     /// When the agent last took a call of each device, as
     /// [`Personal::read_devices`] was last answered.
     seen: BTreeMap<u32, u64>,
@@ -111,6 +120,8 @@ impl Said {
     pub(super) fn nothing() -> Self {
         Self {
             facts: Err(Error::NoSpace),
+            sync: [0; 32],
+            grouped: false,
             seen: BTreeMap::new(),
             stage: None,
             read: Err(Error::NoSpace),
@@ -140,6 +151,7 @@ impl Said {
                     Device::of(listed, seen)
                 })
                 .collect(),
+            operations: facts.operations.clone(),
             turns: sight.and_then(|sight| sight.turns(now)),
         })
     }
@@ -161,17 +173,40 @@ impl<H: Host> Personal<H> {
         self.status().map(|status| status.devices)
     }
 
+    /// The device set's operations open, as a pass raises them, from memory
+    /// as [`Personal::status`] is.
+    pub fn operations(&self) -> Result<Vec<Notice>, Error> {
+        let operations = self.status()?.operations;
+        if !self.grouped() {
+            return Err(Error::NoSpace);
+        }
+        Ok(operations)
+    }
+
+    /// Whether the device holds a personal space's group, from memory.
+    pub fn grouped(&self) -> bool {
+        self.said.turn(|said| (false, said.grouped)).1
+    }
+
+    /// The light node's sync key's public half, the device's author, from
+    /// memory: a device out of its space for good has another.
+    pub fn sync_key(&self) -> [u8; 32] {
+        self.said.turn(|said| (false, said.sync)).1
+    }
+
     /// The status once it is no longer number `seen`
     /// ([`Status::version`]): at once if it is another already. It says
     /// "read it again", so no change is missed however late it is awaited,
-    /// and a wait dropped loses nothing. The future is `'static` and of any
+    /// and a wait dropped loses nothing. A status that is an error has no
+    /// number to wait past: it is read again by its caller. The future is `'static` and of any
     /// runtime: it holds nothing of the space.
     pub fn changed(&self, seen: u64) -> Changed {
         Changed(self.said.past(seen))
     }
 
     /// [`Personal::changed`], the calling thread blocked for `long` at most:
-    /// whether it changed.
+    /// whether it changed. The thread holds the space meanwhile, so it ends
+    /// at its time and never with the space.
     pub fn wait_changed(&self, seen: u64, long: Duration) -> bool {
         wait(self.changed(seen), long).is_some()
     }
@@ -195,11 +230,14 @@ impl<H: Host> Personal<H> {
     /// What `held` holds now, said for every read from now on.
     pub(super) fn say(&self, held: &Locked) {
         let facts = facts(held);
+        let sync = held.light.sync_key().verifying_key().to_bytes();
         let _ = self.saying(|said| {
             if !matches!(&facts, Ok(Facts { sight: Some(_), .. })) {
                 said.seen.clear();
             }
             said.facts = facts;
+            said.sync = sync;
+            said.grouped = held.group.is_some();
         });
     }
 
@@ -240,6 +278,13 @@ fn facts(held: &Locked) -> Result<Facts, Error> {
         agent: held.state.agent,
         owed: owed as u32,
         sight: held.group.as_ref().map(|group| group.sight()),
+        operations: held.group.as_ref().map_or_else(Vec::new, |group| {
+            let pass = crate::job::Pass {
+                operations: group.operations(),
+                ..Default::default()
+            };
+            pass.notices()
+        }),
     })
 }
 

@@ -633,8 +633,9 @@ impl<L: Control> Running<'_, L> {
 
 /// Whether a pass that posted nothing, or a read of the set, wakes the
 /// agent: its batch time is older than [`STALE_MS`] by the device's clock
-/// (the clock alarm reads that time); or an uncontested operation open has matured by either
-/// clock, which only a call settles (a removal's commit owed).
+/// (the clock alarm reads that time); or an uncontested operation open has
+/// matured by either clock, which only a call settles (a removal's commit
+/// owed).
 pub(crate) fn due(group: &DeviceGroup, overview: &Overview, now: u64) -> bool {
     overview.at.saturating_add(STALE_MS) < now
         || group

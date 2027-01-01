@@ -148,7 +148,7 @@ impl<H: Host> Personal<H> {
         kit: &KitSecret,
         home: &KnownHome,
     ) -> Result<Option<Posted>, Error> {
-        let (restore, agent) = match self.held().state.restoring_at(&home.home.handle) {
+        let (restore, agent) = match self.held()?.state.restoring_at(&home.home.handle) {
             Some((restoring, agent)) => (restoring.call(), agent),
             None => return Ok(None),
         };
@@ -164,7 +164,7 @@ impl<H: Host> Personal<H> {
                     .map(Some),
             }
         })?;
-        let mut held = self.held();
+        let mut held = self.held()?;
         let restoring = held.state.restoring.as_mut();
         // Unless the device keeps another by now, or none.
         if let Some(restoring) = restoring.filter(|kept| kept.is(&restore)) {

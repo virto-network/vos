@@ -219,7 +219,7 @@ impl<H: Host> Personal<H> {
             index,
             message: called.message.clone(),
             signature: called.signature,
-            attached: self.held().state.attached(call),
+            attached: self.held()?.state.attached(call),
         };
         let entries = post_logged(link, evidence)?;
         self.keep_kit_call(identity, Some(called.message), None)?;
@@ -245,7 +245,7 @@ impl<H: Host> Personal<H> {
         origin: [u8; 32],
         asked: Option<u64>,
     ) -> Result<(), Error> {
-        let kept = self.held().state.kit_calls.clone();
+        let kept = self.held()?.state.kit_calls.clone();
         for call in kept {
             // The calls this kit's key made there: another entry's key
             // posts none of them.
@@ -270,7 +270,7 @@ impl<H: Host> Personal<H> {
                         index,
                         message: call.message.clone(),
                         signature: call.signature,
-                        attached: self.held().state.attached(&unplaced),
+                        attached: self.held()?.state.attached(&unplaced),
                     };
                     match post_logged(link, evidence) {
                         Ok(read) => {
@@ -298,7 +298,7 @@ impl<H: Host> Personal<H> {
         drop: Option<Vec<u8>>,
         add: Option<(&[u8], &[u8; 64])>,
     ) -> Result<(), Error> {
-        let mut held = self.held();
+        let mut held = self.held()?;
         let calls = &mut held.state.kit_calls;
         if let Some(message) = drop {
             calls.retain(|call| call.message != message);

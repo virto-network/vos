@@ -71,6 +71,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::ThreadId;
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
@@ -230,6 +231,7 @@ impl<H: Host> Drop for Held<'_, H> {
         if !std::thread::panicking() {
             self.space.say(&self.locked);
         }
+        *self.space.holder() = None;
     }
 }
 
@@ -288,6 +290,8 @@ const EXPIRY_MS: u64 = 60_000;
 pub struct Personal<H: Host> {
     host: H,
     held: Mutex<Locked>,
+    /// The thread that holds it.
+    holder: Mutex<Option<ThreadId>>,
     /// Held through a flow of the kit's calls ([`kit`]), taken before
     /// `held`.
     kit: Mutex<()>,
@@ -364,6 +368,7 @@ impl<H: Host> Personal<H> {
         let space = Self {
             host,
             kit: Mutex::new(()),
+            holder: Mutex::new(None),
             held: Mutex::new(Locked {
                 light,
                 group,
@@ -387,7 +392,7 @@ impl<H: Host> Personal<H> {
             directory: directory.to_path_buf(),
             artifacts: artifacts.clone(),
         };
-        let held = space.held();
+        let held = space.held()?;
         if expired {
             space.keep(&held.light, &held.state)?;
         }
@@ -399,25 +404,36 @@ impl<H: Host> Personal<H> {
     }
 
     /// The space held for what reads its store alone, which nothing stops.
-    fn held(&self) -> Held<'_, H> {
+    fn held(&self) -> Result<Held<'_, H>, Error> {
         self.locked(Stop::never())
     }
 
     /// The space held for a flow or a pass, once what holds it lets it go;
     /// told to stop meanwhile, it does nothing.
     fn hold(&self, stop: &Stop) -> Result<Held<'_, H>, Error> {
-        let held = self.locked(stop.clone());
+        let held = self.locked(stop.clone())?;
         stop.check()?;
         Ok(held)
     }
 
-    fn locked(&self, stop: Stop) -> Held<'_, H> {
+    /// The space's lock, waited for unless this thread holds it already: a
+    /// prompt or a request of the flow under way called back in.
+    fn locked(&self, stop: Stop) -> Result<Held<'_, H>, Error> {
+        let here = std::thread::current().id();
+        if *self.holder() == Some(here) {
+            return Err(Error::InsideFlow);
+        }
         let mut locked = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        *self.holder() = Some(here);
         locked.stop = stop;
-        Held {
+        Ok(Held {
             space: self,
             locked,
-        }
+        })
+    }
+
+    fn holder(&self) -> MutexGuard<'_, Option<ThreadId>> {
+        self.holder.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Every flow, pass and follow begun before now told to stop, one that
@@ -469,11 +485,6 @@ impl<H: Host> Personal<H> {
         *self.home.lock().unwrap_or_else(|e| e.into_inner()) = state.homed();
     }
 
-    /// Whether the device holds a personal space's group.
-    pub fn grouped(&self) -> bool {
-        self.held().group.is_some()
-    }
-
     /// Forget the personal space this device holds, for good, with no call
     /// to its agent: a store made anew under the next generation's
     /// directory, its local chips installed there, then made the device's
@@ -518,9 +529,11 @@ impl<H: Host> Personal<H> {
         self.wait.load(Ordering::Relaxed)
     }
 
-    /// The data key of the scope `name` names at the confirmed epoch.
+    /// The data key of the scope `name` names at the confirmed epoch, read
+    /// from the group: it waits for a flow under way, and is refused from
+    /// inside one ([`Error::InsideFlow`]).
     pub fn scope_key(&self, name: &[u8]) -> Result<[u8; 32], Error> {
-        let mut held = self.held();
+        let mut held = self.held()?;
         let group = held.group.as_mut().ok_or(Error::NoSpace)?;
         let scope = group.archive().scope(name);
         group.key(scope).map_err(failed)
@@ -530,13 +543,9 @@ impl<H: Host> Personal<H> {
     /// as this device's light node reads the book: what reached it.
     #[doc(hidden)]
     pub fn recorded(&self, device: u32) -> usize {
-        memberships::handles_of(&self.held().light, CREDENTIAL_BOOK, device)
+        let Ok(held) = self.held() else { return 0 };
+        memberships::handles_of(&held.light, CREDENTIAL_BOOK, device)
             .map_or(0, |handles| handles.len())
-    }
-
-    /// The light node's sync key's public half: the device's author.
-    pub fn sync_key(&self) -> [u8; 32] {
-        self.held().light.sync_key().verifying_key().to_bytes()
     }
 
     /// The background job's pass at the device's time `now`, on its own
@@ -603,7 +612,7 @@ impl<H: Host> Personal<H> {
     /// The device group's `alarms`, raised by a pass, are kept by the app:
     /// the group raises them no more.
     pub fn acknowledge_alarms(&self, alarms: &[Alarm]) -> Result<(), Error> {
-        let mut held = self.held();
+        let mut held = self.held()?;
         let group = held.group.as_mut().ok_or(Error::NoSpace)?;
         group.acknowledge(alarms).map_err(failed)
     }
@@ -644,9 +653,10 @@ impl<H: Host> Personal<H> {
         self.home.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// An enrollment made: the credential book records it.
+    /// An enrollment made: the credential book records it, the next pass
+    /// when this is called from inside a flow.
     pub fn enrolled(&self) {
-        let held = self.held();
+        let Ok(held) = self.held() else { return };
         if let Some(device) = held.group.as_ref().and_then(DeviceGroup::id) {
             self.book(&held.light, device);
         }

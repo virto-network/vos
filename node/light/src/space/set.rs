@@ -249,17 +249,6 @@ impl<H: Host> Personal<H> {
         self.adopt_admin(held, &views)
     }
 
-    /// The device set's operations open, as a pass raises them.
-    pub fn operations(&self) -> Result<Vec<crate::job::Notice>, Error> {
-        let held = self.held();
-        let group = held.group.as_ref().ok_or(Error::NoSpace)?;
-        let pass = crate::job::Pass {
-            operations: group.operations(),
-            ..Default::default()
-        };
-        Ok(pass.notices())
-    }
-
     /// A flow over the space held from its start to its end.
     fn operation<T>(
         &self,
