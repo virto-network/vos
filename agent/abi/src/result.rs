@@ -40,8 +40,12 @@ pub struct ResultWriter {
 }
 
 impl ResultWriter {
+    /// Room for a small batch's result, one call's say, which then never
+    /// grows: a longer one grows from it.
+    const SMALL: usize = 512;
+
     pub fn new(version: u64, time: u64, seed: [u8; 32]) -> Self {
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(Self::SMALL);
         version.encode_to(&mut bytes);
         time.encode_to(&mut bytes);
         seed.encode_to(&mut bytes);
