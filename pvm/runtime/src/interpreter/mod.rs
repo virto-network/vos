@@ -15,6 +15,44 @@ use crate::instruction::Opcode;
 use crate::{ExitReason, Gas, PVM_REGISTER_COUNT};
 pub use memory::{Memory, NonZeroPage, SparseMemoryImage};
 
+/// A register an instruction names, φ0 to φ12: a type of thirteen values, so
+/// that no use of one is checked against the thirteen registers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Register {
+    R0,
+    R1,
+    R2,
+    R3,
+    R4,
+    R5,
+    R6,
+    R7,
+    R8,
+    R9,
+    R10,
+    R11,
+    R12,
+}
+
+impl Register {
+    const ALL: [Self; PVM_REGISTER_COUNT] = [
+        Self::R0,
+        Self::R1,
+        Self::R2,
+        Self::R3,
+        Self::R4,
+        Self::R5,
+        Self::R6,
+        Self::R7,
+        Self::R8,
+        Self::R9,
+        Self::R10,
+        Self::R11,
+        Self::R12,
+    ];
+}
+
 /// Pre-decoded instruction for the fast interpreter path.
 ///
 /// Flattened representation: all operands stored directly (no enum discrimination
@@ -23,11 +61,11 @@ pub use memory::{Memory, NonZeroPage, SparseMemoryImage};
 pub struct DecodedInst {
     pub opcode: Opcode,
     /// Register A (first register operand, context-dependent).
-    pub ra: u8,
+    pub ra: Register,
     /// Register B (second register operand, context-dependent).
-    pub rb: u8,
+    pub rb: Register,
     /// Register D (destination register, context-dependent).
-    pub rd: u8,
+    pub rd: Register,
     /// First immediate / offset value.
     pub imm1: u64,
     /// Second immediate / offset value.
@@ -2654,27 +2692,29 @@ fn compute_block_gas_costs(code: &[u8], bitmask: &[u8], basic_block_starts: &[bo
 }
 
 /// Extract flat operands (ra, rb, rd, imm1, imm2) from a decoded Args enum.
-fn flatten_args(args: &Args) -> (u8, u8, u8, u64, u64) {
-    match *args {
+fn flatten_args(args: &Args) -> (Register, Register, Register, u64, u64) {
+    let (ra, rb, rd, imm1, imm2) = match *args {
         Args::None => (0, 0, 0, 0, 0),
         Args::Imm { imm } => (0, 0, 0, imm, 0),
-        Args::RegExtImm { ra, imm } => (ra as u8, 0, 0, imm, 0),
+        Args::RegExtImm { ra, imm } => (ra, 0, 0, imm, 0),
         Args::TwoImm { imm_x, imm_y } => (0, 0, 0, imm_x, imm_y),
         Args::Offset { offset } => (0, 0, 0, offset, 0),
-        Args::RegImm { ra, imm } => (ra as u8, 0, 0, imm, 0),
-        Args::RegTwoImm { ra, imm_x, imm_y } => (ra as u8, 0, 0, imm_x, imm_y),
-        Args::RegImmOffset { ra, imm, offset } => (ra as u8, 0, 0, imm, offset),
-        Args::TwoReg { rd, ra } => (ra as u8, 0, rd as u8, 0, 0),
-        Args::TwoRegImm { ra, rb, imm } => (ra as u8, rb as u8, 0, imm, 0),
-        Args::TwoRegOffset { ra, rb, offset } => (ra as u8, rb as u8, 0, offset, 0),
+        Args::RegImm { ra, imm } => (ra, 0, 0, imm, 0),
+        Args::RegTwoImm { ra, imm_x, imm_y } => (ra, 0, 0, imm_x, imm_y),
+        Args::RegImmOffset { ra, imm, offset } => (ra, 0, 0, imm, offset),
+        Args::TwoReg { rd, ra } => (ra, 0, rd, 0, 0),
+        Args::TwoRegImm { ra, rb, imm } => (ra, rb, 0, imm, 0),
+        Args::TwoRegOffset { ra, rb, offset } => (ra, rb, 0, offset, 0),
         Args::TwoRegTwoImm {
             ra,
             rb,
             imm_x,
             imm_y,
-        } => (ra as u8, rb as u8, 0, imm_x, imm_y),
-        Args::ThreeReg { ra, rb, rd } => (ra as u8, rb as u8, rd as u8, 0, 0),
-    }
+        } => (ra, rb, 0, imm_x, imm_y),
+        Args::ThreeReg { ra, rb, rd } => (ra, rb, rd, 0, 0),
+    };
+    let [ra, rb, rd] = [ra, rb, rd].map(|index| Register::ALL[index]);
+    (ra, rb, rd, imm1, imm2)
 }
 
 /// Pre-decode all instructions into a flat array for fast execution.
@@ -2716,9 +2756,9 @@ fn predecode_instructions(
                 pc_to_idx[pc] = idx;
                 insts.push(DecodedInst {
                     opcode: Opcode::Invalid,
-                    ra: 0,
-                    rb: 0,
-                    rd: 0,
+                    ra: Register::R0,
+                    rb: Register::R0,
+                    rd: Register::R0,
                     imm1: 0,
                     imm2: 0,
                     pc: pc as u32,
@@ -2765,9 +2805,9 @@ fn predecode_instructions(
                     pc_to_idx[np] = idx;
                     insts.push(DecodedInst {
                         opcode: Opcode::Invalid,
-                        ra: 0,
-                        rb: 0,
-                        rd: 0,
+                        ra: Register::R0,
+                        rb: Register::R0,
+                        rd: Register::R0,
                         imm1: 0,
                         imm2: 0,
                         pc: next_pc,
@@ -2793,9 +2833,9 @@ fn predecode_instructions(
     // the last instruction doesn't index out of bounds.
     insts.push(DecodedInst {
         opcode: Opcode::Trap,
-        ra: 0,
-        rb: 0,
-        rd: 0,
+        ra: Register::R0,
+        rb: Register::R0,
+        rd: Register::R0,
         imm1: 0,
         imm2: 0,
         pc: len as u32,
