@@ -13,9 +13,9 @@
 /// The agent's own work on an input that may run a handler, a request
 /// or a message's call, beyond its handler's gas and the installed
 /// records it reads ([`RECORD_BYTE`]): admitting it, acquiring its top
-/// machine, through the loader on JAM, and framing its step. About
-/// 50,000 for the test chips; the rest is for larger programs, up to
-/// about 512 KiB, whose loading grows with the blob. Measured by the
+/// machine, through the loader on JAM, and framing its step. Most of it is
+/// for programs larger than the test chips, up to about 512 KiB, whose
+/// loading grows with the blob. Measured by the
 /// testkit's `the_reserves_cover_the_agents_own_work`.
 ///
 /// The agent dispatches by its own accounting of the batch's budget
@@ -52,13 +52,13 @@ pub const SWEEP_RESERVE: u64 = 1_000_000;
 
 /// The same for an operator's command, an install the largest: reading,
 /// validating and encoding a schema of `schema::MAX_LEN` bytes from its
-/// program's machine, about 7.7M. Measured by the testkit's
+/// program's machine. Measured by the testkit's
 /// `the_install_reserve_and_record_price_cover_the_largest_install`.
 pub const INSTALL_RESERVE: u64 = 10_000_000;
 
 /// Gas the agent takes per byte of an installed record it reads for the
 /// first time in a refine, before it reads it: reading and decoding the
-/// record, about 3.7M for a schema of `schema::MAX_LEN` bytes. The
+/// record, its schema of `schema::MAX_LEN` bytes at the most. The
 /// refine keeps it after, and so pays a record once whatever reads it. The
 /// credential chip's ring is priced alike, and a workflow's record at each
 /// of its steps. Measured as [`INSTALL_RESERVE`] is.
@@ -73,8 +73,9 @@ pub const FINISH_RESERVE: u64 = 100_000;
 /// Measured by the testkit's `the_start_reserves_cover_decoding_a_batch`.
 pub const START_RESERVE: u64 = 100_000;
 
-/// Gas a refine keeps per input of its batch, for decoding it: about
-/// 7,500 for a request.
+/// Gas a refine keeps per input of its batch, for decoding it, past its
+/// bytes' [`DECODE_BYTE`]. Measured by the testkit's
+/// `the_start_reserves_cover_decoding_a_batch`.
 pub const DECODE_INPUT: u64 = 7_000;
 
 /// Gas a refine keeps per byte of its arguments, for decoding them.
@@ -171,13 +172,12 @@ pub const ARM_PAGE: u64 = 200;
 
 /// The same per page a step writes, taken before it opens: the exit
 /// and repair of its first store, then its capture, compared with its
-/// base, hashed, in software on JAM, and compressed. About 340,000 on
-/// a VOS node and 830,000 on JAM for a page of random bytes, which
-/// compress the slowest. How many a step writes:
-/// [`vos_agent_abi::abi::cap::STEP_PAGES`].
+/// base, hashed, in software on JAM, and compressed. The dearest is a page
+/// of random bytes, which compress the slowest, on JAM: the testkit's
+/// `the_workflow_reserves_cover_the_agents_own_work` measures it. How many a
+/// step writes: [`vos_agent_abi::abi::cap::STEP_PAGES`].
 pub const WRITTEN_PAGE: u64 = 1_100_000;
 
 /// The same per page a step restores: read, decompressed, hashed, in
-/// software on JAM, and written back. About 230,000 on a VOS node and
-/// 710,000 on JAM for a page of random bytes.
+/// software on JAM, and written back. Measured as [`WRITTEN_PAGE`] is.
 pub const RESTORED_PAGE: u64 = 950_000;
