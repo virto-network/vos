@@ -297,14 +297,7 @@ impl Dial for Tor {
                     let stream = client
                         .connect_with_prefs((address.as_str(), port), &prefs)
                         .await
-                        .map_err(|error| match error.kind() {
-                            ErrorKind::OnionServiceNotFound
-                            | ErrorKind::OnionServiceNotRunning
-                            | ErrorKind::OnionServiceConnectionFailed => {
-                                Unpublished::error(error.to_string())
-                            }
-                            _ => io::Error::other(error),
-                        })?;
+                        .map_err(|error| undialed(error.kind()))?;
                     Ok(Box::new(stream) as Stream)
                 })
             }
@@ -324,9 +317,36 @@ impl Dial for Tor {
     }
 }
 
+/// Why an onion was not reached, as its kind alone: the text of arti's
+/// error ends with the last letters of the onion's address.
+fn undialed(kind: ErrorKind) -> io::Error {
+    match kind {
+        ErrorKind::OnionServiceNotFound
+        | ErrorKind::OnionServiceNotRunning
+        | ErrorKind::OnionServiceConnectionFailed => Unpublished::error(kind.to_string()),
+        _ => io::Error::other(kind.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A dial's failure is arti's kind of it, a service to wait for told
+    /// apart by it.
+    #[test]
+    fn a_dial_s_failure_is_its_kind() {
+        for (kind, unpublished) in [
+            (ErrorKind::OnionServiceNotFound, true),
+            (ErrorKind::OnionServiceNotRunning, true),
+            (ErrorKind::OnionServiceConnectionFailed, true),
+            (ErrorKind::TorAccessFailed, false),
+        ] {
+            let error = undialed(kind);
+            assert_eq!(error.to_string(), kind.to_string());
+            assert_eq!(Unpublished::is(&error), unpublished);
+        }
+    }
 
     /// The Tor Project's onion: its key, from the address, gives the
     /// address back.
