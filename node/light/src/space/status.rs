@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -22,7 +23,7 @@ use vos_personal::wire::KitKind;
 use zeroize::Zeroizing;
 
 use super::stop::{Stop, ended};
-use super::watch::{Past, wait};
+use super::watch::{Past, Watch, wait};
 use super::{
     AdminKey, Approval, Card, Device, Error, Host, KnownHome, Locked, Personal, Prompts, Stage,
     failed, store_failed,
@@ -51,6 +52,51 @@ pub enum Phase {
     Stuck,
 }
 
+/// What the host's network is doing, where the host says it
+/// ([`Host::network`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Network {
+    /// Not started: nothing needed it yet, or the host says nothing of it.
+    #[default]
+    Off,
+    /// Starting, for the first request that needs it.
+    Connecting,
+    /// Started. A home that does not answer is a flow's or a pass's
+    /// [`Error::Unreachable`], and leaves this as it is.
+    Connected,
+    /// It did not start; what needs it next starts it again.
+    Failed(NetworkError),
+}
+
+/// Why the network did not start, as a screen tells it.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkError {
+    /// The device's clock is wrong.
+    Clock = 1,
+    /// The network blocks Tor, or the device is offline.
+    Blocked = 2,
+    /// Anything else.
+    Other = 3,
+}
+
+/// Where a host says what its network is doing ([`Host::network`]).
+pub struct NetworkSaid(pub(super) Arc<Watch<Said>>);
+
+impl NetworkSaid {
+    /// The status says `network` from now on.
+    pub fn say(&self, network: Network) {
+        self.0.turn(|said| {
+            let changed = said.network != network;
+            said.network = network;
+            if let Ok(read) = &mut said.read {
+                read.network = network;
+            }
+            (changed, ())
+        });
+    }
+}
+
 /// The personal space's state, as the device holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
@@ -61,6 +107,8 @@ pub struct Status {
     pub version: u64,
     /// Where the flow under way is, if one said so.
     pub under_way: Option<Stage>,
+    /// What the host's network is doing.
+    pub network: Network,
     pub phase: Phase,
     /// The home the device's agent is at.
     pub home: Option<KnownHome>,
@@ -121,6 +169,7 @@ pub(super) struct Said {
     seen: BTreeMap<u32, u64>,
     /// The stage a flow reached, and the flow's number.
     stage: Option<(u64, Stage)>,
+    network: Network,
     /// The status as read last, its version left at 0.
     read: Result<Status, Error>,
 }
@@ -134,6 +183,7 @@ impl Said {
             grouped: false,
             seen: BTreeMap::new(),
             stage: None,
+            network: Network::Off,
             read: Err(Error::NoSpace),
         }
     }
@@ -146,6 +196,7 @@ impl Said {
         Ok(Status {
             version: 0,
             under_way: self.stage.map(|(_, stage)| stage),
+            network: self.network,
             phase: facts.phase,
             home: facts.home.clone(),
             agent: facts.agent,

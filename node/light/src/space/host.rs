@@ -7,7 +7,7 @@
 use vos_credentials::wire::Onion;
 use zeroize::Zeroizing;
 
-use super::{Error, Stop};
+use super::{Error, NetworkSaid, Stop};
 use crate::route::{Purpose, Route};
 use crate::{AuthWitness, Call, DeviceSecret};
 
@@ -84,6 +84,11 @@ pub trait Host: Send + Sync + 'static {
     /// The device's enrollments in spaces other than its homes, as the
     /// credential book records them and an owner proof there takes them.
     fn enrollments(&self) -> Result<Vec<Enrolled>, String>;
+
+    /// Given as the space opens: where the host says what its network is
+    /// doing, for [`Status::network`](super::Status::network). Nothing where
+    /// it has nothing to say.
+    fn network(&self, _said: NetworkSaid) {}
 
     /// The device's clock, in milliseconds since the Unix epoch.
     fn now(&self) -> u64 {

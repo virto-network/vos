@@ -103,7 +103,7 @@ pub use members::{Membership, Owed};
 pub use onions::ONIONS_EVERY_MS;
 pub use pairing::PairCode;
 pub use set::{AdminOffer, Device};
-pub use status::{Changed, Phase, Status};
+pub use status::{Changed, Network, NetworkError, NetworkSaid, Phase, Status};
 pub use stop::{Stop, Stopped};
 pub use stores::LIGHT;
 pub use vos_personal::wire::PERSONAL;
@@ -445,6 +445,8 @@ impl<H: Host> Personal<H> {
             artifacts: artifacts.clone(),
             max_work,
         };
+        let said = NetworkSaid(Arc::clone(&space.said));
+        space.host.network(said);
         let held = space.held()?;
         if expired {
             space.keep(&held.light, &held.state)?;

@@ -23,8 +23,8 @@ use vos_chip::context::Message;
 use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::space::{
-    Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Other, Owed, Paired, Personal, Phase,
-    Posted, Prompts, Settings, Stage, Status,
+    Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Network, NetworkError, Other, Owed,
+    Paired, Personal, Phase, Posted, Prompts, Settings, Stage, Status,
 };
 use vos_light::{Config, Light};
 use vos_light_testkit::spaces::CREDENTIALS;
@@ -2552,6 +2552,30 @@ fn stopped_at_request<T>(
         world.revive(tag);
         done
     })
+}
+
+/// What a host says of its network is another status, said once; a flow
+/// under way is not waited for.
+#[test]
+fn the_network_is_said_in_the_status() {
+    let world = world();
+    let first = device(&world, 0x2c);
+    let off = first.space.status().unwrap();
+    assert_eq!(off.network, Network::Off);
+    let said = first.space.host().network.get().unwrap();
+    said.say(Network::Off);
+    assert!(!first.space.wait_changed(off.version, Duration::ZERO));
+    for network in [
+        Network::Connecting,
+        Network::Failed(NetworkError::Clock),
+        Network::Connected,
+    ] {
+        let before = first.space.status().unwrap();
+        said.say(network);
+        assert!(first.space.wait_changed(before.version, Duration::ZERO));
+        let status = first.space.status().unwrap();
+        assert_eq!((status.network, status.phase), (network, Phase::None));
+    }
 }
 
 /// A pass that waits for a flow, whose user is asked something, is told to

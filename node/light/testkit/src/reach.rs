@@ -10,7 +10,7 @@ use vos_credentials::wire::Onion;
 
 use crate::{World, program};
 use vos_light::route::{Purpose, Route, Routes};
-use vos_light::space::{Enrolled, Error, Host, Proof, Stop};
+use vos_light::space::{Enrolled, Error, Host, NetworkSaid, Proof, Stop};
 use vos_light::tor::{Client, Config};
 use vos_light::{DeviceProgram, Prover, Threads, wire};
 
@@ -27,6 +27,8 @@ pub struct Reach {
     /// How far the phone's clock runs ahead of the device's, in
     /// milliseconds.
     pub ahead: AtomicU64,
+    /// Where the phone's network is said, as the space gave it.
+    pub network: OnceLock<NetworkSaid>,
 }
 
 impl Reach {
@@ -49,6 +51,7 @@ impl Reach {
             programs: OnceLock::new(),
             enrollments: Mutex::new(Vec::new()),
             ahead: AtomicU64::new(0),
+            network: OnceLock::new(),
         }
     }
 
@@ -175,6 +178,10 @@ impl Host for Reach {
 
     fn enrollments(&self) -> Result<Vec<Enrolled>, String> {
         Ok(self.enrollments.lock().unwrap().clone())
+    }
+
+    fn network(&self, said: NetworkSaid) {
+        let _ = self.network.set(said);
     }
 
     fn now(&self) -> u64 {
