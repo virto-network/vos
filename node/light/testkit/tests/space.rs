@@ -25,8 +25,8 @@ use vos_keeper::{Founding, KeeperError};
 use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::space::{
-    Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Other, Owed, Paired, Personal, Phase,
-    Posted, Prompts, Settings, Stage, Status,
+    Adds, ClaimRequest, Enrolled, Error, Host, KnownHome, MAX_WORK, Other, Owed, Paired, Personal,
+    Phase, Posted, Prompts, Settings, Stage, Status,
 };
 use vos_light::{Config, Light};
 use vos_light_testkit::spaces::CREDENTIALS;
@@ -245,13 +245,13 @@ fn a_device_claims_by_the_code_of_a_home_founded_twice() {
     };
     let founding = world.founding(HOME, 2, 2);
     let (home, steps) = found(&founding, false);
-    let code = home.unwrap().to_string();
+    let code = home.unwrap().code().unwrap();
     let done = |step: &vos_keeper::Step| matches!(step, vos_keeper::Step::Done(_));
     assert!(steps.iter().all(done), "{steps:?}");
 
     let before = held();
     let (again, steps) = found(&founding, false);
-    assert_eq!(again.unwrap().to_string(), code);
+    assert_eq!(again.unwrap().code().unwrap(), code);
     let there = |step: &vos_keeper::Step| matches!(step, vos_keeper::Step::Found(_));
     assert!(steps.iter().all(there), "{steps:?}");
     assert!(held() == before, "a second founding wrote something");
@@ -261,7 +261,7 @@ fn a_device_claims_by_the_code_of_a_home_founded_twice() {
     other.opening.cap = 20;
     other.policy.inbox_items += 1;
     let (left, steps) = found(&other, false);
-    assert_eq!(left.unwrap().to_string(), code);
+    assert_eq!(left.unwrap().code().unwrap(), code);
     let differs = |step: &&vos_keeper::Step| matches!(step, vos_keeper::Step::Differs(_));
     assert_eq!(steps.iter().filter(differs).count(), 3, "{steps:?}");
     assert!(held() == before, "a difference was changed unasked");
@@ -270,7 +270,7 @@ fn a_device_claims_by_the_code_of_a_home_founded_twice() {
     assert_eq!(steps.iter().filter(|step| done(step)).count(), 3);
     assert!(found(&other, false).1.iter().all(there));
     let (restored, _) = found(&founding, true);
-    assert_eq!(restored.unwrap().to_string(), code);
+    assert_eq!(restored.unwrap().code().unwrap(), code);
 
     let renamed = Founding {
         handle: Some([0x62; 32]),
@@ -287,7 +287,7 @@ fn a_device_claims_by_the_code_of_a_home_founded_twice() {
         .claim(
             &device.phone,
             ClaimRequest {
-                home: code.parse().unwrap(),
+                home: KnownHome::from_code(&code).unwrap(),
                 kit: KitKind::SecurityKey,
                 label: "by its code".into(),
             },

@@ -92,7 +92,7 @@ use stop::{Stops, ended};
 
 pub use crate::group::{Adds, Handover, Newcomer, Other};
 pub use claim::MAX_WORK;
-pub use code::{HOME_CODE, NotAHomeCode};
+pub use code::{HOME_CODE, HomeCodeError};
 pub use error::Error;
 pub(crate) use error::{
     answered, evidenced, failed, logged, passed, store_failed, synced, unreached,
@@ -139,8 +139,8 @@ impl Default for Settings {
     }
 }
 
-/// A home as kept: where it is, and its onions. Its `Display` is the
-/// code an app ships ([`HOME_CODE`]), which `FromStr` reads.
+/// A home as kept: where it is, and its onions. [`KnownHome::code`] is the
+/// code an app ships, which [`KnownHome::from_code`] reads.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct KnownHome {
     pub home: Home,

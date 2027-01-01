@@ -207,6 +207,40 @@ changes at once. Settle the policy before you publish the code.
   `space.genesis` and `home.toml`. On one host, `node/` too, copied with the
   node stopped: a home restored from a copy has lost what came after it.
 
+## The home's code
+
+`VOSHOME1:`, then these bytes in upper-case hexadecimal. Numbers are
+big-endian.
+
+| at | bytes | what |
+|---|---|---|
+| 0 | 32 | the space's id |
+| 32 | 32 | its handle |
+| 64 | 4 | the home's agent |
+| 68 | 32 | that agent's identity |
+| 100 | 4 | the instance of `Homes` |
+| 104 | 4 | the instance of the credential chip |
+| 108 | 1 | how many onions, *n*: 1 to 16 |
+| 109 | 64 × *n* | each onion's key, then its SSH host key |
+| 109 + 64 × *n* | 4 | the checksum |
+
+The checksum is the first 4 bytes of the BLAKE2b hash, of 32 bytes, of the
+nine ASCII characters `VOSHOME1:` and every byte before the checksum. A code
+mistyped or cut short fails to read by it; it is no signature. Case, spaces
+and line breaks do not matter. Another layout takes another number, and a
+reader says so of one it does not know.
+
+An example, for a home at agent 16777218 with one onion, each key one byte
+repeated:
+
+```text
+VOSHOME1:1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A
+2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B010000023
+C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C3C0000000300
+000009014D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D5
+E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E7ACE3621
+```
+
 ## What the operator sees
 
 - **Can see:** that an agent exists and when it was claimed; how many devices

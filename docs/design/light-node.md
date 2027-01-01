@@ -1980,8 +1980,13 @@ builds nothing of VOS.
   handles name (`commitRemovals`). The admin key lives in the UI's Keystore
   (`IVosPrompts.signKey`).
 - **Codes:** a home is entered as its operator's published code
-  (`VOSHOME1:`, `vos_light::space::KnownHome`'s text); a restore takes it too, its handle checked against the
-  card. A security-key kit is a discoverable credential with a random user
+  (`VOSHOME1:`, `vos_light::space::KnownHome::from_code`; its layout in
+  `docs/founding-a-home.md`): the space, its handle, the home's agent and
+  identity, its two instances and its onions with their SSH host keys, then
+  4 bytes of a hash of it all, so a mistyped or truncated code fails to
+  read. A later layout's number is told apart from garbage. A restore takes
+  it too, its handle checked against the card. A security-key kit is a
+  discoverable credential with a random user
   handle, so a restore finds it with no id.
 - **The screens:** one activity of plain views, each operation off the main
   thread; a release build keeps them from capture [E38]. "Backup paused" is

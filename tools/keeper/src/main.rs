@@ -133,7 +133,7 @@ fn found(file: &HomeFile, change: bool) -> Result<(), String> {
             "the home was left as it is where it differs: `found --change` sets what may change"
         );
     }
-    println!("{home}");
+    println!("{}", home.code().map_err(|error| error.to_string())?);
     Ok(())
 }
 
