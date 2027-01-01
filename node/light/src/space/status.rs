@@ -135,15 +135,9 @@ impl Said {
             newcomers: sight.map_or_else(Vec::new, |sight| sight.newcomers(now)),
             devices: devices
                 .into_iter()
-                .map(|listed| Device {
-                    id: listed.id,
-                    label: listed.label,
-                    strong: listed.strong,
-                    standing: listed.standing,
-                    seen: self.seen.get(&listed.id).copied().unwrap_or(0),
-                    removed: listed.standing == vos_personal::wire::Standing::Removed,
-                    me: listed.me,
-                    adding: listed.adding,
+                .map(|listed| {
+                    let seen = self.seen.get(&listed.id).copied().unwrap_or(0);
+                    Device::of(listed, seen)
                 })
                 .collect(),
             turns: sight.and_then(|sight| sight.turns(now)),

@@ -16,7 +16,7 @@ use super::{
     AdminKey, Approval, Error, Host, Locked, Personal, Posted, Prompts, answered, failed, logged,
     store_failed, synced,
 };
-use crate::group::{DeviceGroup, Evidence, GroupError, Prepared, Unplaced};
+use crate::group::{DeviceGroup, Evidence, GroupError, Listed, Prepared, Unplaced};
 use crate::job::{Post, post_settled};
 use crate::route::Purpose;
 
@@ -113,7 +113,11 @@ impl AdminOffer {
 /// A device of the set, as a screen lists it: its id and label (its own text,
 /// which nothing vouches for), whether its admin is strong, its standing, its
 /// last call the agent took (0 before any, or before the agent was asked),
-/// whether a removal of it matured, and whether it is this device.
+/// whether it is removed, and whether it is this device.
+///
+/// Removed is once its removal matured, by the log this device verified: a
+/// removal still waiting its delay leaves it a device of the set, and is
+/// among [`Personal::operations`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
     pub id: u32,
@@ -128,49 +132,74 @@ pub struct Device {
     pub adding: bool,
 }
 
+impl Device {
+    /// A device as the verified log lists it, last seen at `seen`.
+    pub(super) fn of(listed: Listed, seen: u64) -> Self {
+        Self {
+            id: listed.id,
+            label: listed.label,
+            strong: listed.strong,
+            standing: listed.standing,
+            seen,
+            removed: listed.standing == Standing::Removed,
+            me: listed.me,
+            adding: listed.adding,
+        }
+    }
+
+    /// One the log read does not show yet, as the agent answers it.
+    fn told(view: DeviceView) -> Self {
+        Self {
+            id: view.id,
+            label: String::from_utf8_lossy(&view.device.keys.label).into_owned(),
+            strong: view.device.keys.class == AdminClass::Strong,
+            standing: view.standing,
+            seen: view.seen,
+            removed: view.standing == Standing::Removed,
+            me: false,
+            adding: false,
+        }
+    }
+}
+
 impl<H: Host> Personal<H> {
-    /// The device set as the agent holds it, at its batch time now, asked
-    /// over the network: a home whose batch time is older than
-    /// [`crate::job::STALE_MS`] is woken first, as a pass wakes it, since
-    /// its reads are at its last batch's time. What it answers of when
-    /// each device was last seen is what [`Personal::devices`] says from
-    /// then on.
+    /// The device set asked over the network, at the agent's batch time now:
+    /// a home whose batch time is older than [`crate::job::STALE_MS`], or
+    /// with an operation due, is woken first, as a pass wakes it, and the
+    /// log is read to its head. Each device the log shows is as
+    /// [`Personal::devices`] says it from then on, when it was last seen
+    /// among it; one it does not show yet is as the agent answers it.
     pub fn read_devices(&self) -> Result<Vec<Device>, Error> {
         let mut held = self.hold(&self.stops.begin())?;
-        let me = held.group.as_ref().and_then(DeviceGroup::id);
-        // This device's removal is its own log's word, not the answer's.
-        let out = held
-            .group
-            .as_ref()
-            .is_some_and(|group| group.course() == crate::group::Course::Out);
         let now = self.host.now();
         let overview = self.with_link(&mut held, Purpose::Personal, |link, _| {
             answered(link.query(&msg::Overview {}))
         })?;
-        if overview.at.saturating_add(crate::job::STALE_MS) < now {
+        // Without a group, as a restore reads it, the home's quiet alone.
+        let stale = overview.at.saturating_add(crate::job::STALE_MS) < now;
+        let due = |group| crate::job::due(group, &overview, now);
+        if held.group.as_ref().map_or(stale, due) {
             self.wake(&mut held)?;
         }
         let views = self.views(&mut held)?;
         self.adopt_admin(&mut held, &views)?;
+        self.with_link(&mut held, Purpose::Personal, |link, held| {
+            // A log it cannot follow to the head shows what it read of it.
+            if let Some(group) = held.group.as_mut() {
+                let _ = read_to_head(link, group);
+            }
+            Ok(())
+        })?;
+        held.stop.check()?;
+        self.say(&held);
         self.say_seen(views.iter().map(|view| (view.id, view.seen)).collect());
-        let added = held.group.as_ref().and_then(DeviceGroup::added).cloned();
-        Ok(views
-            .into_iter()
-            .map(|view| Device {
-                id: view.id,
-                label: String::from_utf8_lossy(&view.device.keys.label).into_owned(),
-                strong: view.device.keys.class == AdminClass::Strong,
-                standing: view.standing,
-                seen: view.seen,
-                removed: if Some(view.id) == me {
-                    out
-                } else {
-                    view.removal.is_some() || view.standing == Standing::Removed
-                },
-                me: Some(view.id) == me,
-                adding: added.as_ref() == Some(&view.device.keys),
-            })
-            .collect())
+        let mut devices = self.devices()?;
+        for view in views {
+            if devices.iter().all(|device| device.id != view.id) {
+                devices.push(Device::told(view));
+            }
+        }
+        Ok(devices)
     }
 
     /// The device set as the agent shows it.

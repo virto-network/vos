@@ -2192,6 +2192,45 @@ fn the_devices_are_listed_with_no_request() {
     assert_eq!(first.space.devices().unwrap(), read);
 }
 
+/// A device is removed once its removal matured, and not while the removal
+/// waits its delay: the devices kept and the devices asked for say the same
+/// of every device at each point, whoever settled the removal.
+#[test]
+fn a_removal_pending_leaves_its_device_in_both_lists() {
+    let world = world_of(Policy {
+        operation_delay_ms: 8_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x1c);
+    first.claim(&world, home);
+    let id = first.pair(&device(&world, 0x1d));
+    let listed = |devices: Vec<vos_light::space::Device>| {
+        let listed = devices.into_iter();
+        let listed = listed.map(|one| (one.id, one.standing, one.removed));
+        listed.collect::<Vec<_>>()
+    };
+    // What is kept, then what is asked for, which is kept from then on.
+    let lists = || {
+        let kept = listed(first.space.devices().unwrap());
+        let read = listed(first.space.read_devices().unwrap());
+        assert_eq!(listed(first.space.devices().unwrap()), read);
+        (kept, read)
+    };
+    first.space.remove(&first.phone, id).unwrap();
+    let (kept, read) = lists();
+    assert_eq!(kept, read);
+    assert_eq!(read[1], (id, Standing::Probation, false));
+    // Due, and no pass settled it: asked for, it is settled and read.
+    after(8_000);
+    let (_, read) = lists();
+    assert_eq!(read[1], (id, Standing::Removed, true));
+    assert_eq!(first.space.update(&first.phone).unwrap(), [id]);
+    let (kept, read) = lists();
+    assert_eq!(kept, read);
+    assert_eq!(read[1], (id, Standing::Removed, true));
+}
+
 /// A flow that fails leaves nothing under way, and a probation's end, which
 /// nothing says, is when the status says it reads otherwise: read then, it
 /// is another version.
