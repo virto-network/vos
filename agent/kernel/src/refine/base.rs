@@ -10,7 +10,7 @@ use core::ops::Range;
 use vos_agent_abi::abi::{Failure, cap};
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};
 use vos_agent_abi::records::{unstored, unversioned};
-use vos_agent_abi::result::{PAGE, PageSection};
+use vos_agent_abi::result::{CommittedWrite, PAGE, PageSection, Write};
 use vos_agent_abi::{Decode, keys};
 use vos_wire::credentials::Ring;
 use vos_wire::reserves;
@@ -157,8 +157,12 @@ pub(crate) struct Base {
     /// The batch's whole budget, which the meter takes from.
     pub(crate) budget: u64,
     pub(crate) meter: Meter,
-    /// Writes of the steps already committed in this refine, in order.
+    /// Writes of the steps already committed in this refine, in order, but
+    /// for the last one's until [`Self::settle`].
     pub(crate) earlier: Overlay,
+    /// The writes of the last step committed, which most often no other
+    /// follows to read.
+    pub(crate) last: (Vec<Write>, Vec<CommittedWrite>),
     /// Installed records read in this refine. Only admin steps change
     /// them, and they clear it.
     pub(crate) installed: RefCell<BTreeMap<InstanceId, Option<Rc<Installed>>>>,
@@ -189,10 +193,24 @@ impl Base {
             budget,
             meter: Meter::new(budget),
             earlier: BTreeMap::new(),
+            last: (Vec::new(), Vec::new()),
             installed: RefCell::new(BTreeMap::new()),
             ring: RefCell::new(None),
             section: RefCell::new(PageSection::new()),
             pages: BTreeMap::new(),
+        }
+    }
+
+    /// Take the last step's writes among the earlier ones': before another
+    /// step reads.
+    pub(crate) fn settle(&mut self) {
+        let (writes, committed) = core::mem::take(&mut self.last);
+        for write in writes {
+            self.earlier.insert(write.key, write.value);
+        }
+        for write in committed {
+            let key = keys::committed(&write.map, &write.key);
+            self.earlier.insert(key, write.value);
         }
     }
 

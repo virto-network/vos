@@ -7,7 +7,6 @@ use core::ops::Range;
 
 use vos_agent_abi::abi::Failure;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Session, WorkflowId};
-use vos_agent_abi::keys;
 use vos_agent_abi::message::Body;
 use vos_agent_abi::records::{SessionMark, Workflow};
 use vos_agent_abi::result::{InputRef, Outcome, ResultWriter, Run, Step};
@@ -110,19 +109,12 @@ impl Batched {
         }
         section.take();
         let reserve = reserve - stepped.unspent;
-        let Step::Ran(run) = &stepped.step else {
+        let Step::Ran(run) = stepped.step else {
             base.meter.spend(reserve);
             return Some(stepped.due);
         };
         self.handled |= handler;
         base.meter.spend(reserve + run.gas_used);
-        for write in &run.writes {
-            base.earlier.insert(write.key.clone(), write.value.clone());
-        }
-        for write in &run.committed {
-            let key = keys::committed(&write.map, &write.key);
-            base.earlier.insert(key, write.value.clone());
-        }
         let ring = base.ring.get_mut();
         if ring
             .as_ref()
@@ -130,6 +122,7 @@ impl Batched {
         {
             *ring = None;
         }
+        base.last = (run.writes, run.committed);
         let mut stored = stepped.pages.into_iter();
         for page in &run.pages {
             let range = page
@@ -265,6 +258,7 @@ pub(crate) fn run_batch(base: &mut Base, batch: Batch) -> ResultWriter {
     };
     let mut called_proven = 0;
     for input in batch.inputs {
+        base.settle();
         // At most a batch's credentialed calls: the first past them cuts
         // the batch short.
         if let Input::Credentialed(_) = input {
@@ -376,6 +370,7 @@ pub(crate) fn run_batch(base: &mut Base, batch: Batch) -> ResultWriter {
         }
         let mut floor = Floor::new(swept && with_inputs);
         for (at, workflow) in due {
+            base.settle();
             if !workflows::due(base, &mut batched, at, workflow, &mut floor) {
                 break;
             }
