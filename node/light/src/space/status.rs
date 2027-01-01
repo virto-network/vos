@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -22,7 +23,7 @@ use vos_personal::wire::KitKind;
 use zeroize::Zeroizing;
 
 use super::stop::{Stop, ended};
-use super::watch::{Past, wait};
+use super::watch::{Past, Watch, wait};
 use super::{
     AdminKey, Approval, Card, Device, Error, Host, KnownHome, Locked, Personal, Prompts, Stage,
     failed, store_failed,
@@ -51,6 +52,53 @@ pub enum Phase {
     Stuck,
 }
 
+/// What the host's network is doing, where the host says it
+/// ([`Host::network`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Network {
+    /// Not started: nothing needed it yet, or the host says nothing of it.
+    #[default]
+    Off,
+    /// Starting, for the first request that needs it.
+    Starting,
+    /// It started, and is ready for a request: not that the device is online
+    /// now. A network lost since, or a home that does not answer, is a
+    /// flow's or a pass's [`Error::Unreachable`] and leaves this as it is.
+    Started,
+    /// It did not start, and nothing of it runs. This stands until a flow or a
+    /// pass needs the network, which starts it again.
+    Failed(NetworkError),
+}
+
+/// Why the network did not start, as a screen tells it.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkError {
+    /// The device's clock is wrong.
+    Clock = 1,
+    /// The network blocks Tor, or the device is offline.
+    Blocked = 2,
+    /// Anything else.
+    Other = 3,
+}
+
+/// Where a host says what its network is doing ([`Host::network`]).
+pub struct NetworkSaid(pub(super) Arc<Watch<Said>>);
+
+impl NetworkSaid {
+    /// The status says `network` from now on.
+    pub fn say(&self, network: Network) {
+        self.0.turn(|said| {
+            let changed = said.network != network;
+            said.network = network;
+            if let Ok(read) = &mut said.read {
+                read.network = network;
+            }
+            (changed, ())
+        });
+    }
+}
+
 /// The personal space's state, as the device holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
@@ -58,9 +106,13 @@ pub struct Status {
     /// otherwise ([`Personal::changed`] waits for that). It is of this opening
     /// of the space alone, never 0, and starts anywhere: one kept from an
     /// earlier opening says nothing, and is taken for no number of this one.
+    /// Another one too when a pass of a space over the library's own host
+    /// found something else than the one before.
     pub version: u64,
     /// Where the flow under way is, if one said so.
     pub under_way: Option<Stage>,
+    /// What the host's network is doing.
+    pub network: Network,
     pub phase: Phase,
     /// The home the device's agent is at.
     pub home: Option<KnownHome>,
@@ -121,6 +173,7 @@ pub(super) struct Said {
     seen: BTreeMap<u32, u64>,
     /// The stage a flow reached, and the flow's number.
     stage: Option<(u64, Stage)>,
+    network: Network,
     /// The status as read last, its version left at 0.
     read: Result<Status, Error>,
 }
@@ -134,6 +187,7 @@ impl Said {
             grouped: false,
             seen: BTreeMap::new(),
             stage: None,
+            network: Network::Off,
             read: Err(Error::NoSpace),
         }
     }
@@ -146,6 +200,7 @@ impl Said {
         Ok(Status {
             version: 0,
             under_way: self.stage.map(|(_, stage)| stage),
+            network: self.network,
             phase: facts.phase,
             home: facts.home.clone(),
             agent: facts.agent,
@@ -215,11 +270,14 @@ impl<H: Host> Personal<H> {
         Changed(self.said.past(seen))
     }
 
-    /// [`Personal::changed`], the calling thread blocked for `long` at most:
-    /// whether it changed. The thread holds the space meanwhile, so it ends
-    /// at its time and never with the space.
-    pub fn wait_changed(&self, seen: u64, long: Duration) -> bool {
-        wait(self.changed(seen), long).is_some()
+    /// [`Personal::changed`], the calling thread blocked for `long` at most.
+    /// [`Waited::Closed`] ends whoever waits in a loop.
+    pub fn wait_changed(&self, seen: u64, long: Duration) -> Waited {
+        match wait(self.changed(seen), long) {
+            Some(Some(_)) => Waited::Changed,
+            Some(None) => Waited::Closed,
+            None => Waited::Unchanged,
+        }
     }
 
     /// What is said of the space put right by `put`, and the status it reads
@@ -324,6 +382,18 @@ fn phase(held: &Locked) -> Result<Phase, Error> {
         return Ok(Phase::Claiming);
     }
     Ok(Phase::None)
+}
+
+/// What a wait on the status ended with ([`Personal::wait_changed`]).
+#[must_use = "a loop that waits ends once the space closed"]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waited {
+    /// The status is another version.
+    Changed,
+    /// The time passed, and the status is that version still.
+    Unchanged,
+    /// The space closed: the status changes no more.
+    Closed,
 }
 
 /// The wait of [`Personal::changed`]: the version now, or `None` once the

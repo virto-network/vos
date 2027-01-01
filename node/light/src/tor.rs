@@ -32,6 +32,7 @@ mod dial;
 mod tally;
 
 pub use arti::{BootstrapError, BridgeError, Tor, TorConfig, bridge, onion_address, onion_key};
+pub(crate) use client::about;
 pub use client::{Client, Error, FEED_PAGES, Gateway, RouteKey, Screens};
 pub use dial::{Circuit, Dial, Dialing, Io, Stream, Target, Unpublished};
 pub use tally::{HOURS, Hour, Opened};

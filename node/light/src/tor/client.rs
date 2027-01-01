@@ -896,7 +896,7 @@ impl Client {
     /// built anew if it is a spare.
     fn hold(&self, state: &mut State, ahead: Ahead) {
         let spare_idle = self.inner.config.spare_idle;
-        let life = spare_idle / 2 + below(spare_idle);
+        let life = about(spare_idle);
         let (client, held) = (Arc::downgrade(&self.inner), ahead.connection.closed());
         let connection = Arc::downgrade(&ahead.connection);
         state.ahead.push(ahead);
@@ -1122,6 +1122,12 @@ async fn all<F: std::future::Future>(futures: Vec<F>) -> Vec<F::Output> {
         .into_iter()
         .map(|output| output.expect("every future done"))
         .collect()
+}
+
+/// A uniform draw about `mean`, between half and one and a half of it: what
+/// a timer others can watch runs for.
+pub(crate) fn about(mean: Duration) -> Duration {
+    mean / 2 + below(mean)
 }
 
 /// A uniform draw below `period`.

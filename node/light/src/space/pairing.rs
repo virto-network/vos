@@ -180,6 +180,7 @@ impl<H: Host> Personal<H> {
         self.waiting.end();
         // Told before it took the space, its offer is over too: the slot is
         // the next offer's to close.
+        let freed = super::Freed(&self.freed);
         if done == Err(Error::Stopped)
             && let Ok(mut locked) = self.held.try_lock()
             && let Some(Pairing::Opener { opener, .. }) = &locked.pairing
@@ -187,6 +188,7 @@ impl<H: Host> Personal<H> {
             let slot = opener.slot();
             locked.pairing = Some(Pairing::Stopped { slot });
         }
+        drop(freed);
         done
     }
 

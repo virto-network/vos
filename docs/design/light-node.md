@@ -273,7 +273,7 @@ own chips, proves device kernels and calls the space through its gateway.
 | local chip call | ≤ 1 ms | 85 µs an invocation on the interpreter (`core-model.md` §14), the local commit's fsync dominating |
 | proving a sign-in | ≤ 1 GiB peak (target 768 MiB) | 513 MiB [measured, `proving.md` §8] |
 | background job | ≤ 30 s wall, ≤ 1 MB down with nothing new | [est]: a warm arti, one onion connection, one cursor query per scope and one for the log |
-| battery | no work while backgrounded beyond the periodic job; no persistent circuit | PG5 (§2.4) |
+| battery | no work while backgrounded beyond the periodic job; no circuit once the job's process has ended | PG5 (§2.4) |
 
 **Local calls on the phones** [measured, 2026-11-06, the notes chip, a
 release build]: the Fairphone 6 opens a new store in 263 ms and reopens it
@@ -1962,6 +1962,26 @@ builds nothing of VOS.
   the window and tree `Feed` (a `TreeKeeper` beside the enrollment), open
   claims `Member`, the agent `Personal` or `Background`. `:vos` opens no
   other stream.
+- **The library's own host** (`vos_light::space::Running`, the `tor`
+  feature) is for an app that has none of this: it opens the space with its
+  own runtime, arti under the space's directory (`tor`), the claim's prover
+  and the periodic pass. No Tor, and no thread but the store's, before a
+  flow or a pass needs the home; one start of Tor for whoever waits, tried
+  again by the next request after a failure, its state in
+  `Status::network`, and nothing of Tor running after the failure; the
+  prover made for a proof and dropped with its threads. A pass runs as a
+  held space opens, 15 minutes after the last, as `Status::turns` comes, and
+  from one minute up to 15 after failures, each wait but the clock's drawn
+  between half and one and a half of that; an app the system wakes turns
+  that off and calls `pass`. After a pass that ran by itself, and after five
+  minutes with no request, the client is dormant: its connections to homes
+  closed, arti's periodic tasks stopped. arti keeps its connection to its
+  guard and its idle circuits then, until the relay or the network ends
+  them. A close tells everything to stop, waits for a proof begun and for no
+  prompt, shuts Tor down and ends the library's threads but the store's. An
+  app reaches the flows, the status and the pass, and not the host itself.
+  It reaches homes alone, over their onions, and proves claims alone: no
+  enrollment in another space.
 - **One engine:** every flow is `vos_light::space::Personal`'s over a
   `Host` (requests, routes, proofs, enrollments) and `Prompts` (the kit,
   the source, the admin key); the facility is their adapter. A flow holds

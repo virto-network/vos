@@ -23,8 +23,8 @@ use vos_chip::context::Message;
 use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::space::{
-    Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Other, Owed, Paired, Personal, Phase,
-    Posted, Prompts, Settings, Stage, Status,
+    Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Network, NetworkError, Other, Owed,
+    Paired, Personal, Phase, Posted, Prompts, Settings, Stage, Status, Waited,
 };
 use vos_light::{Config, Light};
 use vos_light_testkit::spaces::CREDENTIALS;
@@ -2339,7 +2339,8 @@ fn a_wait_for_a_change_ends_with_the_space() {
     let world = world();
     let first = device(&world, 0x06);
     let version = first.space.status().unwrap().version;
-    assert!(!first.space.wait_changed(version, Duration::from_millis(1)));
+    let waited = first.space.wait_changed(version, Duration::from_millis(1));
+    assert_eq!(waited, Waited::Unchanged);
     let changed = first.space.changed(version);
     let first = first.restarted(&world);
     assert_eq!(wait(changed), None);
@@ -2358,7 +2359,8 @@ fn an_app_bears_less_work_and_never_more() {
     let home = world.home(HOME, 2, 1);
     let opened = |max_work| {
         let directory = tempfile::tempdir().unwrap();
-        let settings = Settings { max_work };
+        let mut settings = Settings::default();
+        settings.max_work = max_work;
         let host = Reach::new(&world, 0x1e);
         let space = Personal::open_with(directory.path(), artifacts(), host, settings);
         space.map(|space| (space, directory))
@@ -2552,6 +2554,70 @@ fn stopped_at_request<T>(
         world.revive(tag);
         done
     })
+}
+
+/// What a host says of its network is another status, said once; a flow
+/// under way is not waited for.
+#[test]
+fn the_network_is_said_in_the_status() {
+    let world = world();
+    let first = device(&world, 0x2c);
+    let off = first.space.status().unwrap();
+    assert_eq!(off.network, Network::Off);
+    let said = first.space.host().network.get().unwrap();
+    said.say(Network::Off);
+    let waited = first.space.wait_changed(off.version, Duration::ZERO);
+    assert_eq!(waited, Waited::Unchanged);
+    for network in [
+        Network::Starting,
+        Network::Failed(NetworkError::Clock),
+        Network::Started,
+    ] {
+        let before = first.space.status().unwrap();
+        said.say(network);
+        let waited = first.space.wait_changed(before.version, Duration::ZERO);
+        assert_eq!(waited, Waited::Changed);
+        let status = first.space.status().unwrap();
+        assert_eq!((status.network, status.phase), (network, Phase::None));
+    }
+}
+
+/// A pass that waits for a flow, whose user is asked something, is told to
+/// stop while it waits.
+#[test]
+fn a_stop_ends_a_wait_for_the_space() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x2b);
+    let (asked, asking) = std::sync::mpsc::channel();
+    let (answer, answered) = std::sync::mpsc::channel::<()>();
+    let answered = std::sync::Mutex::new(answered);
+    std::thread::scope(|scope| {
+        let claiming = scope.spawn(|| {
+            let prompts = Asked {
+                phone: &first.phone,
+                at: |prompt| {
+                    if prompt == Prompt::Phrase {
+                        asked.send(()).unwrap();
+                        answered.lock().unwrap().recv().unwrap();
+                    }
+                    Ok(())
+                },
+            };
+            let claim = request(&world, home, KitKind::Phrase);
+            first.space.claim(&prompts, claim)
+        });
+        asking.recv().unwrap();
+        let passing = scope.spawn(|| first.space.pass(vos_light_testkit::wall()));
+        while !passing.is_finished() {
+            first.space.stop();
+            std::thread::yield_now();
+        }
+        assert_eq!(passing.join().unwrap(), Err(Error::Stopped));
+        assert!(!claiming.is_finished());
+        answer.send(()).unwrap();
+        assert_eq!(claiming.join().unwrap(), Err(Error::Stopped));
+    });
 }
 
 /// A flow stopped between its signature held and its call leaving leaves a
@@ -2800,7 +2866,7 @@ fn a_request_under_way_ends_with_its_flow() {
             if reaching(&status) {
                 break;
             }
-            first.space.wait_changed(status.version, day);
+            let _ = first.space.wait_changed(status.version, day);
         }
         first.space.stop();
         assert_eq!(claiming.join().unwrap(), Err(Error::Stopped));

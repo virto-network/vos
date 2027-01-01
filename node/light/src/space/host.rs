@@ -7,7 +7,7 @@
 use vos_credentials::wire::Onion;
 use zeroize::Zeroizing;
 
-use super::{Error, Stop};
+use super::{Error, NetworkSaid, Stop};
 use crate::route::{Purpose, Route};
 use crate::{AuthWitness, Call, DeviceSecret};
 
@@ -85,12 +85,22 @@ pub trait Host: Send + Sync + 'static {
     /// credential book records them and an owner proof there takes them.
     fn enrollments(&self) -> Result<Vec<Enrolled>, String>;
 
+    /// Given as the space opens: where the host says what its network is
+    /// doing, for [`Status::network`](super::Status::network). Nothing where
+    /// it has nothing to say.
+    fn network(&self, _said: NetworkSaid) {}
+
     /// The device's clock, in milliseconds since the Unix epoch.
     fn now(&self) -> u64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_millis() as u64)
+        system_now()
     }
+}
+
+/// The system's clock, in milliseconds since the Unix epoch.
+pub(super) fn system_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
 }
 
 /// What a flow asks proved: `Homes`' claim in the scope "home" under the

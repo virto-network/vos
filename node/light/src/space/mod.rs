@@ -46,6 +46,9 @@
 //!   `stop`): its requests, its waits and its proof of work end at once,
 //!   it answers [`Error::Stopped`], and called again it goes on from what
 //!   the store holds.
+//! - **The own host** (`Running`, the `tor` feature): the space opened
+//!   over a [`Host`] of the library's, for an app with no network, prover or
+//!   job of its own (`own`, `schedule`).
 //! - **The pass** ([`Personal::pass`]): the background job's, on the
 //!   `Background` isolation group, a flow's on `Personal`; the personal
 //!   agent's traffic never shares a circuit with a proof.
@@ -58,9 +61,15 @@ mod kit;
 pub mod link;
 mod members;
 mod onions;
+#[cfg(feature = "tor")]
+mod own;
 mod pairing;
 mod prompts;
 mod restore;
+#[cfg(feature = "tor")]
+mod running;
+#[cfg(feature = "tor")]
+mod schedule;
 mod set;
 mod state;
 mod status;
@@ -71,7 +80,7 @@ mod watch;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread::ThreadId;
 use std::time::Duration;
 
@@ -101,9 +110,16 @@ pub use host::{AdminKey, Approval, Card, Enrolled, Host, Prompts, Proof, Stage};
 pub use kit::KitView;
 pub use members::{Membership, Owed};
 pub use onions::ONIONS_EVERY_MS;
+#[cfg(feature = "tor")]
+#[doc(hidden)]
+pub use own::{Around, Starting};
 pub use pairing::PairCode;
+#[cfg(feature = "tor")]
+pub use running::{Closed, Parts, Running, TOR_DIRECTORY};
+#[cfg(feature = "tor")]
+pub use schedule::PASS_EVERY_MS;
 pub use set::{AdminOffer, Device};
-pub use status::{Changed, Phase, Status};
+pub use status::{Changed, Network, NetworkError, NetworkSaid, Phase, Status, Waited};
 pub use stop::{Stop, Stopped};
 pub use stores::LIGHT;
 pub use vos_personal::wire::PERSONAL;
@@ -124,18 +140,38 @@ pub struct Artifacts {
 }
 
 /// What an app sets of its personal space as it opens it
-/// ([`Personal::open_with`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// ([`Personal::open_with`], `Running::open`): [`Settings::default`], then
+/// each field it sets otherwise.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Settings {
     /// The most work an open claim does on this device, in bits:
     /// [`MAX_WORK`] at most, and that unless set. Refused at the open when
     /// it is more.
     pub max_work: u8,
+    /// Whether passes run by themselves while a [`Running`] is open
+    /// ([`PASS_EVERY_MS`]), as they do unless set: off where the system's own
+    /// job calls [`Running::pass`]. What a flow leaves to follow after it
+    /// ([`Running::behind`]) is then the app's to ask for too, by a pass.
+    /// Nothing to a [`Personal`] over a host of the app's.
+    #[cfg(feature = "tor")]
+    pub scheduled: bool,
+    /// The directory of arti's state and cache for a [`Running`]:
+    /// [`TOR_DIRECTORY`] under the space's unless set. The app keeps it
+    /// private and out of the system's backup, as the space's.
+    #[cfg(feature = "tor")]
+    pub tor: Option<PathBuf>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { max_work: MAX_WORK }
+        Self {
+            max_work: MAX_WORK,
+            #[cfg(feature = "tor")]
+            scheduled: true,
+            #[cfg(feature = "tor")]
+            tor: None,
+        }
     }
 }
 
@@ -227,6 +263,17 @@ struct Locked {
 struct Held<'a, H: Host> {
     space: &'a Personal<H>,
     locked: MutexGuard<'a, Locked>,
+    /// Dropped last, the lock let go.
+    _freed: Freed<'a>,
+}
+
+/// Whoever waits for the space told that it is free, as this is dropped.
+struct Freed<'a>(&'a Stops);
+
+impl Drop for Freed<'_> {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
 }
 
 impl<H: Host> Deref for Held<'_, H> {
@@ -311,6 +358,8 @@ pub struct Personal<H: Host> {
     held: Mutex<Locked>,
     /// The thread that holds it.
     holder: Mutex<Option<ThreadId>>,
+    /// Told each time it is let go.
+    freed: Stops,
     /// Held through a flow of the kit's calls ([`kit`]), taken before
     /// `held`.
     kit: Mutex<()>,
@@ -376,7 +425,7 @@ impl<H: Host> Personal<H> {
         host: H,
         settings: Settings,
     ) -> Result<Self, Error> {
-        let Settings { max_work } = settings;
+        let max_work = settings.max_work;
         if max_work > MAX_WORK {
             return Err(failed(format!(
                 "{max_work} bits of work are more than the {MAX_WORK} a claim does at most"
@@ -407,6 +456,7 @@ impl<H: Host> Personal<H> {
             host,
             kit: Mutex::new(()),
             holder: Mutex::new(None),
+            freed: Stops::new(),
             held: Mutex::new(Locked {
                 light,
                 group,
@@ -431,6 +481,8 @@ impl<H: Host> Personal<H> {
             artifacts: artifacts.clone(),
             max_work,
         };
+        let said = NetworkSaid(Arc::clone(&space.said));
+        space.host.network(said);
         let held = space.held()?;
         if expired {
             space.keep(&held.light, &held.state)?;
@@ -455,19 +507,31 @@ impl<H: Host> Personal<H> {
         Ok(held)
     }
 
-    /// The space's lock, waited for unless this thread holds it already: a
-    /// prompt or a request of the flow under way called back in.
+    /// The space's lock, waited for until `stop` is told, unless this thread
+    /// holds it already: a prompt or a request of the flow under way called
+    /// back in.
     fn locked(&self, stop: Stop) -> Result<Held<'_, H>, Error> {
         let here = std::thread::current().id();
         if *self.holder() == Some(here) {
             return Err(Error::InsideFlow);
         }
-        let mut locked = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        let mut locked = loop {
+            let freed = self.freed.begin();
+            match self.held.try_lock() {
+                Ok(locked) => break locked,
+                Err(TryLockError::Poisoned(locked)) => break locked.into_inner(),
+                Err(TryLockError::WouldBlock) => {
+                    stop.or(&freed).wait(Duration::MAX);
+                    stop.check()?;
+                }
+            }
+        };
         *self.holder() = Some(here);
         locked.stop = stop;
         Ok(Held {
             space: self,
             locked,
+            _freed: Freed(&self.freed),
         })
     }
 
@@ -596,8 +660,17 @@ impl<H: Host> Personal<H> {
     /// that holds no space finds nothing, and the pass that reads its own
     /// leave through answers nothing: what it found was the space's it left.
     pub fn pass(&self, now: u64) -> Result<Passed, Error> {
+        self.pass_at(|| (now, ()))
+    }
+
+    /// [`Personal::pass`] begun by `begin` once the space is held, as a flow
+    /// it waits for may take long: the time it is made at, and what is
+    /// dropped as it ends, the space held still. A pass refused before, told
+    /// to stop or called from inside a flow, never begins.
+    fn pass_at<G>(&self, begin: impl FnOnce() -> (u64, G)) -> Result<Passed, Error> {
         let stop = self.stops.begin();
         let mut held = self.hold(&stop)?;
+        let (now, _begun) = begin();
         let mut failures = Vec::new();
         failures.extend(self.acknowledge(&mut held).err());
         failures.extend(self.close_stopped(&mut held).err());
