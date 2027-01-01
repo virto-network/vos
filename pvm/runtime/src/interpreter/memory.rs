@@ -28,7 +28,7 @@
 use alloc::{vec, vec::Vec};
 
 use super::{PERM_NONE, PERM_RW};
-use crate::PVM_PAGE_SIZE;
+use crate::{ExitReason, PVM_PAGE_SIZE};
 
 const PAGE: usize = PVM_PAGE_SIZE as usize;
 
@@ -1158,6 +1158,64 @@ pub enum Memory {
     Sparse(SparseMem),
 }
 
+/// The pages a run's accesses were last allowed on, and where their bytes
+/// lie in their memory, so that an access to one of them asks neither the
+/// permission map nor the page table.
+///
+/// It belongs to one run ([`super::Interpreter::run`]), over one memory: in
+/// it no page's permission changes, no page moves in its memory, and no
+/// capture clears the mark of a page written, so what held at a page's first
+/// access holds at the next.
+pub(super) struct Allowed {
+    read: [Place; PLACES],
+    written: [Place; PLACES],
+    /// Stores made on the pages of `written`, which [`Memory::stored`] adds
+    /// to the memory's value revision when the run ends.
+    stores: u64,
+}
+
+/// Pages held for loads, and as many for stores, by a page's low bits.
+const PLACES: usize = 4;
+
+/// A page of guest memory: its first address, and the offset of its bytes in
+/// its memory's.
+#[derive(Clone, Copy)]
+struct Place {
+    /// Past the address space where no page is held.
+    start: u64,
+    base: usize,
+}
+
+impl Place {
+    const NONE: Self = Self {
+        start: u64::MAX / 2,
+        base: 0,
+    };
+
+    /// The offset of the `len` bytes at `addr`, if all are this page's.
+    #[inline(always)]
+    fn holds(self, addr: u32, len: usize) -> Option<usize> {
+        let offset = u64::from(addr).wrapping_sub(self.start);
+        (offset <= (PAGE - len) as u64).then(|| self.base + offset as usize)
+    }
+}
+
+/// The place of `addr`'s page among those held.
+#[inline(always)]
+fn place(addr: u32) -> usize {
+    addr as usize / PAGE % PLACES
+}
+
+impl Allowed {
+    pub(super) fn none() -> Self {
+        Self {
+            read: [Place::NONE; PLACES],
+            written: [Place::NONE; PLACES],
+            stores: 0,
+        }
+    }
+}
+
 /// Dispatch a `&self` accessor to the active representation.
 macro_rules! dispatch {
     ($self:expr, $m:ident => $body:expr) => {
@@ -1548,6 +1606,183 @@ impl Memory {
     #[cfg_attr(feature = "std", inline(always))]
     pub fn is_writable(&self, addr: u32, len: usize) -> bool {
         dispatch!(self, m => m.perms.range_has_at_least(addr, len, PERM_RW))
+    }
+
+    /// Classify a standard scalar memory access before it can mutate state.
+    ///
+    /// Gray Paper v0.8 orders the *raw* required indices, reducing each one
+    /// modulo 2^32 only when it is inspected. Consequently an access that
+    /// starts at the top of the address space checks its high tail first and
+    /// only then reaches the wrapped initialization zone. For example, an
+    /// eight-byte access at `0xffff_fffc` faults at `0xffff_f000` when that
+    /// page is inaccessible, but panics when the high tail is accessible and
+    /// the next required byte wraps to address zero.
+    ///
+    /// The scan is at most eight bytes. Performing it before the existing
+    /// typed read/write also makes a failing store atomic across page and
+    /// address-space boundaries.
+    #[inline(always)]
+    pub(super) fn standard_exception(
+        &self,
+        addr: u32,
+        width: usize,
+        write: bool,
+    ) -> Option<ExitReason> {
+        debug_assert!(matches!(width, 1 | 2 | 4 | 8));
+        if addr < crate::PVM_ZONE_SIZE {
+            return Some(ExitReason::Panic);
+        }
+        let last = addr.wrapping_add(width as u32 - 1);
+        if addr / crate::PVM_PAGE_SIZE == last / crate::PVM_PAGE_SIZE {
+            // Permissions are page-granular. Ordinary scalar accesses stay
+            // on one page, so one range check proves all their bytes. Keep
+            // the ordered byte walk below for page crossings and u32 wrap:
+            // the first fault (including the low-zone panic) must not change.
+            let accessible = if write {
+                self.is_writable(addr, width)
+            } else {
+                self.is_readable(addr, width)
+            };
+            return (!accessible)
+                .then_some(ExitReason::PageFault(addr & !(crate::PVM_PAGE_SIZE - 1)));
+        }
+        for offset in 0..width {
+            let byte_addr = addr.wrapping_add(offset as u32);
+            if byte_addr < crate::PVM_ZONE_SIZE {
+                return Some(ExitReason::Panic);
+            }
+            let accessible = if write {
+                self.is_writable(byte_addr, 1)
+            } else {
+                self.is_readable(byte_addr, 1)
+            };
+            if !accessible {
+                return Some(ExitReason::PageFault(
+                    byte_addr & !(crate::PVM_PAGE_SIZE - 1),
+                ));
+            }
+        }
+        None
+    }
+
+    /// A guest's load of the `N` bytes at `addr`, if it is on a page
+    /// `allowed` holds.
+    ///
+    /// # Safety
+    ///
+    /// Every page `allowed` holds was put there by [`Self::load_first`] or
+    /// [`Self::store_first`] on this memory, and since [`Allowed::none`] made
+    /// it, only those two and [`Self::store`] have changed this memory.
+    #[inline(always)]
+    pub(super) unsafe fn load<const N: usize>(
+        &self,
+        allowed: &Allowed,
+        addr: u32,
+    ) -> Option<[u8; N]> {
+        let at = allowed.read[place(addr)].holds(addr, N)?;
+        let bytes = match self {
+            Memory::Flat(m) => m.bytes.as_ptr(),
+            Memory::Sparse(m) => m.frames.as_ptr(),
+        };
+        // SAFETY: `N` bytes of a whole page of this memory's bytes, where
+        // `held` found it, and by the caller's contract it still lies.
+        Some(unsafe { bytes.add(at).cast::<[u8; N]>().read_unaligned() })
+    }
+
+    /// A guest's store of `value` at `addr`, if it is on a page `allowed`
+    /// holds: whether it was.
+    ///
+    /// # Safety
+    ///
+    /// As [`Self::load`]'s: after a capture, the page would also go unmarked.
+    #[inline(always)]
+    pub(super) unsafe fn store<const N: usize>(
+        &mut self,
+        allowed: &mut Allowed,
+        addr: u32,
+        value: [u8; N],
+    ) -> bool {
+        let Some(at) = allowed.written[place(addr)].holds(addr, N) else {
+            return false;
+        };
+        let bytes = match self {
+            Memory::Flat(m) => m.bytes.as_mut_ptr(),
+            Memory::Sparse(m) => m.frames.as_mut_ptr(),
+        };
+        // SAFETY: as `load`'s; the page is marked written.
+        unsafe { bytes.add(at).cast::<[u8; N]>().write_unaligned(value) };
+        allowed.stores += 1;
+        true
+    }
+
+    /// A guest's load of the `N` bytes at `addr`, on no page held: checked
+    /// whole, and its page then held. Or the exit it takes.
+    #[inline(never)]
+    pub(super) fn load_first<const N: usize>(
+        &self,
+        allowed: &mut Allowed,
+        addr: u32,
+    ) -> Result<[u8; N], ExitReason> {
+        if let Some(reason) = self.standard_exception(addr, N, false) {
+            return Err(reason);
+        }
+        let value = dispatch!(self, m => m.read(addr)).map_err(ExitReason::PageFault)?;
+        if let Some(held) = self.held(addr, N) {
+            allowed.read[place(addr)] = held;
+        }
+        Ok(value)
+    }
+
+    /// A guest's store of `value` at `addr`, on no page held, as
+    /// [`Self::load_first`]: its page is then marked written too.
+    #[inline(never)]
+    pub(super) fn store_first<const N: usize>(
+        &mut self,
+        allowed: &mut Allowed,
+        addr: u32,
+        value: [u8; N],
+    ) -> Result<(), ExitReason> {
+        if let Some(reason) = self.standard_exception(addr, N, true) {
+            return Err(reason);
+        }
+        dispatch!(self, m => m.write(addr, value)).map_err(ExitReason::PageFault)?;
+        if let Some(held) = self.held(addr, N) {
+            allowed.read[place(addr)] = held;
+            allowed.written[place(addr)] = held;
+        }
+        Ok(())
+    }
+
+    /// The page an allowed access of the `len` bytes at `addr` is on, if it
+    /// is on one page, and that page has bytes: one of sparse memory never
+    /// written has none.
+    fn held(&self, addr: u32, len: usize) -> Option<Place> {
+        let start = addr & !(PVM_PAGE_SIZE - 1);
+        if (addr - start) as usize + len > PAGE {
+            return None;
+        }
+        let base = match self {
+            Memory::Flat(_) => start as usize,
+            Memory::Sparse(m) => match m.table.get(start as usize / PAGE) {
+                NO_FRAME => return None,
+                frame => frame as usize * PAGE,
+            },
+        };
+        Some(Place {
+            start: start.into(),
+            base,
+        })
+    }
+
+    /// Count the stores a run made on the pages it held, as each would have
+    /// been.
+    pub(super) fn stored(&mut self, allowed: &Allowed) {
+        dispatch!(self, m => {
+            m.value_revision = m
+                .value_revision
+                .checked_add(allowed.stores)
+                .expect("memory revision cannot wrap in one invocation");
+        });
     }
 
     /// Copy a readable range into host memory.

@@ -3,6 +3,8 @@
 //! Implements the single-step state transition Ψ₁ and the full PVM Ψ.
 //! Used as a backend alongside the JIT recompiler.
 
+#[cfg(test)]
+mod agreement;
 mod alu;
 pub mod memory;
 
@@ -13,6 +15,44 @@ use crate::instruction::Opcode;
 use crate::{ExitReason, Gas, PVM_REGISTER_COUNT};
 pub use memory::{Memory, NonZeroPage, SparseMemoryImage};
 
+/// A register an instruction names, φ0 to φ12: a type of thirteen values, so
+/// that no use of one is checked against the thirteen registers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Register {
+    R0,
+    R1,
+    R2,
+    R3,
+    R4,
+    R5,
+    R6,
+    R7,
+    R8,
+    R9,
+    R10,
+    R11,
+    R12,
+}
+
+impl Register {
+    const ALL: [Self; PVM_REGISTER_COUNT] = [
+        Self::R0,
+        Self::R1,
+        Self::R2,
+        Self::R3,
+        Self::R4,
+        Self::R5,
+        Self::R6,
+        Self::R7,
+        Self::R8,
+        Self::R9,
+        Self::R10,
+        Self::R11,
+        Self::R12,
+    ];
+}
+
 /// Pre-decoded instruction for the fast interpreter path.
 ///
 /// Flattened representation: all operands stored directly (no enum discrimination
@@ -21,26 +61,33 @@ pub use memory::{Memory, NonZeroPage, SparseMemoryImage};
 pub struct DecodedInst {
     pub opcode: Opcode,
     /// Register A (first register operand, context-dependent).
-    pub ra: u8,
+    pub ra: Register,
     /// Register B (second register operand, context-dependent).
-    pub rb: u8,
+    pub rb: Register,
     /// Register D (destination register, context-dependent).
-    pub rd: u8,
+    pub rd: Register,
     /// First immediate / offset value.
     pub imm1: u64,
     /// Second immediate / offset value.
     pub imm2: u64,
     /// Byte offset of this instruction in the code.
     pub pc: u32,
-    /// Byte offset of the next sequential instruction.
-    pub next_pc: u32,
-    /// Pre-resolved instruction index for the next sequential instruction.
-    pub next_idx: u32,
-    /// Pre-resolved instruction index for the branch/jump target (u32::MAX = invalid).
+    /// What entering the basic block that holds this instruction charges,
+    /// wherever in it the entry is; `u32::MAX` where none holds it.
+    pub block_cost: u32,
+    /// Pre-resolved instruction index for the branch/jump target (u32::MAX =
+    /// invalid), and for a fallthrough's successor. A conditional branch's is
+    /// invalid too where its sequential successor starts no block: it panics
+    /// whichever leg it takes. Of a host call, which jumps nowhere, the
+    /// program counter it resumes at.
     pub target_idx: u32,
 }
 
-const _: () = assert!(core::mem::size_of::<DecodedInst>() == 40);
+const _: () = assert!(core::mem::size_of::<DecodedInst>() == 32);
+
+/// The cost of no basic block: entering where none is panics, uncharged. A
+/// block of the longest code costs less.
+const NO_BLOCK: u32 = u32::MAX;
 
 /// PVM instance state (eq A.6).
 /// Page access levels for the per-page permission map
@@ -243,9 +290,12 @@ impl Interpreter {
         // {0} ∪ post-terminator.
         let basic_block_starts = compute_basic_block_starts(code, bitmask);
         let block_gas_costs = compute_block_gas_costs(code, bitmask, &basic_block_starts);
-        let (decoded_insts, pc_to_idx) = predecode_instructions(code, bitmask, &basic_block_starts);
         let gas_block_start_by_pc =
             compute_gas_block_start_by_pc(code, bitmask, &basic_block_starts);
+        let block_cost =
+            |pc| containing_block_cost(&gas_block_start_by_pc, &block_gas_costs, code.len(), pc);
+        let (decoded_insts, pc_to_idx) =
+            predecode_instructions(code, bitmask, &basic_block_starts, block_cost);
         crate::backend::InterpreterProgram {
             decoded_insts: decoded_insts.into(),
             pc_to_idx: pc_to_idx.into(),
@@ -396,19 +446,6 @@ impl Interpreter {
         self.mem.write_u64_le(addr, val)
     }
 
-    /// Classify a standard scalar memory access before it can mutate state.
-    ///
-    /// Gray Paper v0.8 orders the *raw* required indices, reducing each one
-    /// modulo 2^32 only when it is inspected. Consequently an access that
-    /// starts at the top of the address space checks its high tail first and
-    /// only then reaches the wrapped initialization zone. For example, an
-    /// eight-byte access at `0xffff_fffc` faults at `0xffff_f000` when that
-    /// page is inaccessible, but panics when the high tail is accessible and
-    /// the next required byte wraps to address zero.
-    ///
-    /// The scan is at most eight bytes. Performing it before the existing
-    /// typed read/write also makes a failing store atomic across page and
-    /// address-space boundaries.
     #[inline(always)]
     fn standard_memory_exception(
         &self,
@@ -416,41 +453,7 @@ impl Interpreter {
         width: usize,
         write: bool,
     ) -> Option<ExitReason> {
-        debug_assert!(matches!(width, 1 | 2 | 4 | 8));
-        if addr < crate::PVM_ZONE_SIZE {
-            return Some(ExitReason::Panic);
-        }
-        let last = addr.wrapping_add(width as u32 - 1);
-        if addr / crate::PVM_PAGE_SIZE == last / crate::PVM_PAGE_SIZE {
-            // Permissions are page-granular. Ordinary scalar accesses stay
-            // on one page, so one range check proves all their bytes. Keep
-            // the ordered byte walk below for page crossings and u32 wrap:
-            // the first fault (including the low-zone panic) must not change.
-            let accessible = if write {
-                self.mem.is_writable(addr, width)
-            } else {
-                self.mem.is_readable(addr, width)
-            };
-            return (!accessible)
-                .then_some(ExitReason::PageFault(addr & !(crate::PVM_PAGE_SIZE - 1)));
-        }
-        for offset in 0..width {
-            let byte_addr = addr.wrapping_add(offset as u32);
-            if byte_addr < crate::PVM_ZONE_SIZE {
-                return Some(ExitReason::Panic);
-            }
-            let accessible = if write {
-                self.mem.is_writable(byte_addr, 1)
-            } else {
-                self.mem.is_readable(byte_addr, 1)
-            };
-            if !accessible {
-                return Some(ExitReason::PageFault(
-                    byte_addr & !(crate::PVM_PAGE_SIZE - 1),
-                ));
-            }
-        }
-        None
+        self.mem.standard_exception(addr, width, write)
     }
 
     /// skip(i): the argument bytes of the instruction at `i` (eq. skip).
@@ -474,17 +477,13 @@ impl Interpreter {
     }
 
     fn containing_block_cost(&self, pc: u32) -> Option<u64> {
-        let start = *self.gas_block_start_by_pc.get(pc as usize)?;
-        if start == u32::MAX {
-            return None;
-        }
-        if start as usize == self.code.len() {
-            return Some(2);
-        }
-        self.block_gas_costs
-            .get(start as usize)
-            .copied()
-            .map(u64::from)
+        containing_block_cost(
+            &self.gas_block_start_by_pc,
+            &self.block_gas_costs,
+            self.code.len(),
+            pc,
+        )
+        .map(u64::from)
     }
 
     /// Handle an unconditional static jump (eq A.17's `sjump`).
@@ -526,6 +525,18 @@ impl Interpreter {
             return (Some(ExitReason::Panic), self.pc);
         }
         (None, target)
+    }
+
+    /// The index of the instruction a dynamic jump to `a` goes on at.
+    fn indirect(&self, a: u64) -> Result<u32, ExitReason> {
+        let target = match self.djump(a) {
+            (Some(reason), _) => return Err(reason),
+            (None, target) => target,
+        };
+        match self.pc_to_idx.get(target as usize) {
+            Some(&idx) if idx != u32::MAX => Ok(idx),
+            _ => Err(ExitReason::Panic),
+        }
     }
 
     /// Execute a single instruction step Ψ₁ (eq A.6-A.9).
@@ -1667,7 +1678,9 @@ impl Interpreter {
     /// an unfunded block.
     /// Returns (exit_reason, gas_used).
     pub fn run(&mut self) -> (ExitReason, Gas) {
-        let result = self.run_inner();
+        let mut allowed = memory::Allowed::none();
+        let result = self.run_inner(&mut allowed);
+        self.mem.stored(&allowed);
         if matches!(result.0, ExitReason::Halt | ExitReason::Panic) {
             self.pc = 0;
             self.pending_host_call = None;
@@ -1675,42 +1688,7 @@ impl Interpreter {
         result
     }
 
-    fn run_inner(&mut self) -> (ExitReason, Gas) {
-        // Macros for repetitive load/store dispatch arms. Each macro
-        // expands to the same code as the hand-written variants, so there is
-        // zero runtime overhead.
-        macro_rules! do_store {
-            ($self:expr, $exit:ident, $addr:expr, $write_fn:ident, $val:expr) => {{
-                let addr = $addr;
-                if let Some(reason) =
-                    $self.standard_memory_exception(addr, memory_access_width!($write_fn), true)
-                {
-                    $exit = Some(reason);
-                } else if let Err(page) = $self.$write_fn(addr, $val) {
-                    $exit = Some(ExitReason::PageFault(page));
-                }
-            }};
-        }
-        macro_rules! do_load {
-            ($self:expr, $exit:ident, $dst:expr, $addr:expr, $read_fn:ident, |$v:ident| $conv:expr) => {{
-                let addr = $addr;
-                if let Some(reason) =
-                    $self.standard_memory_exception(addr, memory_access_width!($read_fn), false)
-                {
-                    $exit = Some(reason);
-                } else {
-                    match $self.$read_fn(addr) {
-                        Ok($v) => {
-                            $self.registers[$dst] = $conv;
-                        }
-                        Err(page) => {
-                            $exit = Some(ExitReason::PageFault(page));
-                        }
-                    }
-                }
-            }};
-        }
-
+    fn run_inner(&mut self, allowed: &mut memory::Allowed) -> (ExitReason, Gas) {
         let initial_gas = self.gas;
 
         if let Some(call) = self.pending_host_call {
@@ -1734,20 +1712,20 @@ impl Interpreter {
             return (ExitReason::Panic, 0);
         }
 
-        loop {
-            // Copy the decoded instruction (avoids borrow conflict with &mut self)
-            // SAFETY: idx is maintained within 0..decoded_insts.len() by the decoder
-            // and incremented only via validated next_pc / jump targets.
-            let inst = *unsafe { self.decoded_insts.get_unchecked(idx as usize) };
-
-            // Charge the containing block's cost on entry to an unfunded block.
+        let insts = &*self.decoded_insts;
+        // Each turn is a stretch of one basic block: its charge, unless it is
+        // funded, then its instructions up to what ends it.
+        'block: loop {
             if !self.gas_charged {
-                let Some(charge) = self.containing_block_cost(inst.pc) else {
-                    self.pc = inst.pc;
+                // SAFETY: `idx` names an instruction, as below.
+                let entered = unsafe { insts.get_unchecked(idx as usize) };
+                if entered.block_cost == NO_BLOCK {
+                    self.pc = entered.pc;
                     return (ExitReason::Panic, initial_gas - self.gas);
-                };
+                }
+                let charge = u64::from(entered.block_cost);
                 if self.gas < charge {
-                    self.pc = inst.pc;
+                    self.pc = entered.pc;
                     return (ExitReason::OutOfGas, initial_gas - self.gas);
                 }
                 self.gas -= charge;
@@ -1755,701 +1733,629 @@ impl Interpreter {
                 self.need_gas_charge = false;
             }
 
-            // Fast-path execution using flat operands (no Args enum matching).
-            let ra = inst.ra as usize;
-            let rb = inst.rb as usize;
-            let rd = inst.rd as usize;
-            let imm1 = inst.imm1;
-            let next_pc = inst.next_pc;
+            loop {
+                // SAFETY: `idx` names an instruction: the decoder resolves
+                // each jump's, and ends the instructions with a trap, which
+                // no advance passes.
+                let inst = unsafe { insts.get_unchecked(idx as usize) };
+                let ra = inst.ra as usize;
+                let rb = inst.rb as usize;
+                let rd = inst.rd as usize;
+                let imm1 = inst.imm1;
 
-            // Most instructions advance sequentially. Branches/jumps set
-            // branch_idx to the pre-resolved instruction index.
-            let mut branch_idx: u32 = u32::MAX; // sentinel: means sequential
-            let mut exit: Option<ExitReason> = None;
-
-            match inst.opcode {
-                // === No arguments ===
-                Opcode::Trap => {
-                    exit = Some(ExitReason::Panic);
+                /// Stop at this instruction.
+                macro_rules! stop {
+                    ($reason:expr) => {{
+                        self.pc = inst.pc;
+                        return ($reason, initial_gas - self.gas);
+                    }};
                 }
-                Opcode::Fallthrough => {
-                    if !self.is_basic_block_start(u64::from(next_pc)) {
-                        exit = Some(ExitReason::Panic);
-                    }
+                /// End the block, going on at the instruction of this index.
+                macro_rules! jump {
+                    ($target:expr) => {{
+                        idx = $target;
+                        self.gas_charged = false;
+                        self.need_gas_charge = true;
+                        continue 'block;
+                    }};
                 }
-                Opcode::Unlikely => {}
-                Opcode::Invalid => {
-                    exit = Some(ExitReason::Panic);
-                }
-
-                // === One immediate ===
-                Opcode::Ecalli => {
-                    let host_id = imm1;
-                    self.pc = inst.pc;
-                    self.pending_host_call = Some(crate::PendingHostCall {
-                        id: host_id,
-                        cause_pc: inst.pc,
-                        resume_pc: next_pc,
-                    });
-                    return (ExitReason::HostCall(host_id), initial_gas - self.gas);
-                }
-
-                // === One register + extended immediate ===
-                Opcode::LoadImm64 => {
-                    self.registers[ra] = imm1;
-                }
-
-                // === One offset (jump) ===
-                Opcode::Jump => {
-                    if inst.target_idx != u32::MAX {
-                        branch_idx = inst.target_idx;
-                    } else {
-                        exit = Some(ExitReason::Panic);
-                    }
-                }
-
-                // === One register + one immediate ===
-                Opcode::JumpInd => {
-                    let addr = self.registers[ra].wrapping_add(imm1) % (1u64 << 32);
-                    let (e, target_pc) = self.djump(addr);
-                    if let Some(reason) = e {
-                        exit = Some(reason);
-                    } else {
-                        let t = target_pc as usize;
-                        if t < self.pc_to_idx.len() {
-                            let tidx = self.pc_to_idx[t];
-                            if tidx != u32::MAX {
-                                branch_idx = tidx;
-                            } else {
-                                exit = Some(ExitReason::Panic);
-                            }
-                        } else {
-                            exit = Some(ExitReason::Panic);
-                        }
-                    }
-                }
-                Opcode::LoadImm => {
-                    self.registers[ra] = imm1;
-                }
-
-                // === Two registers ===
-                Opcode::MoveReg => {
-                    self.registers[rd] = self.registers[ra];
-                }
-                Opcode::CountSetBits64 => {
-                    self.registers[rd] = self.registers[ra].count_ones() as u64;
-                }
-                Opcode::CountSetBits32 => {
-                    self.registers[rd] = (self.registers[ra] as u32).count_ones() as u64;
-                }
-                Opcode::LeadingZeroBits64 => {
-                    self.registers[rd] = self.registers[ra].leading_zeros() as u64;
-                }
-                Opcode::LeadingZeroBits32 => {
-                    self.registers[rd] = (self.registers[ra] as u32).leading_zeros() as u64;
-                }
-                Opcode::TrailingZeroBits64 => {
-                    self.registers[rd] = self.registers[ra].trailing_zeros() as u64;
-                }
-                Opcode::TrailingZeroBits32 => {
-                    self.registers[rd] = (self.registers[ra] as u32).trailing_zeros() as u64;
-                }
-                Opcode::SignExtend8 => {
-                    self.registers[rd] = self.registers[ra] as u8 as i8 as i64 as u64;
-                }
-                Opcode::SignExtend16 => {
-                    self.registers[rd] = self.registers[ra] as u16 as i16 as i64 as u64;
-                }
-                Opcode::ZeroExtend16 => {
-                    self.registers[rd] = self.registers[ra] as u16 as u64;
-                }
-                Opcode::ReverseBytes => {
-                    self.registers[rd] = self.registers[ra].swap_bytes();
-                }
-
-                // === Two registers + one immediate ===
-                Opcode::AddImm32 => {
-                    self.registers[ra] =
-                        args::sign_extend_32(self.registers[rb].wrapping_add(imm1));
-                }
-                Opcode::AddImm64 => {
-                    self.registers[ra] = self.registers[rb].wrapping_add(imm1);
-                }
-                Opcode::MulImm32 => {
-                    self.registers[ra] = args::sign_extend_32(
-                        (self.registers[rb] as u32).wrapping_mul(imm1 as u32) as u64,
-                    );
-                }
-                Opcode::MulImm64 => {
-                    self.registers[ra] = self.registers[rb].wrapping_mul(imm1);
-                }
-                Opcode::AndImm => {
-                    self.registers[ra] = self.registers[rb] & imm1;
-                }
-                Opcode::XorImm => {
-                    self.registers[ra] = self.registers[rb] ^ imm1;
-                }
-                Opcode::OrImm => {
-                    self.registers[ra] = self.registers[rb] | imm1;
-                }
-                Opcode::SetLtUImm => {
-                    self.registers[ra] = if self.registers[rb] < imm1 { 1 } else { 0 };
-                }
-                Opcode::SetLtSImm => {
-                    self.registers[ra] = if (self.registers[rb] as i64) < (imm1 as i64) {
-                        1
-                    } else {
-                        0
-                    };
-                }
-                Opcode::SetGtUImm => {
-                    self.registers[ra] = if self.registers[rb] > imm1 { 1 } else { 0 };
-                }
-                Opcode::SetGtSImm => {
-                    self.registers[ra] = if (self.registers[rb] as i64) > (imm1 as i64) {
-                        1
-                    } else {
-                        0
-                    };
-                }
-                Opcode::ShloLImm32 => {
-                    self.registers[ra] = args::sign_extend_32(
-                        (self.registers[rb] as u32).wrapping_shl((imm1 % 32) as u32) as u64,
-                    );
-                }
-                Opcode::ShloRImm32 => {
-                    self.registers[ra] = args::sign_extend_32(
-                        (self.registers[rb] as u32).wrapping_shr((imm1 % 32) as u32) as u64,
-                    );
-                }
-                Opcode::SharRImm32 => {
-                    self.registers[ra] = (self.registers[rb] as u32 as i32)
-                        .wrapping_shr((imm1 % 32) as u32)
-                        as i64 as u64;
-                }
-                Opcode::ShloLImm64 => {
-                    self.registers[ra] = self.registers[rb].wrapping_shl((imm1 % 64) as u32);
-                }
-                Opcode::ShloRImm64 => {
-                    self.registers[ra] = self.registers[rb].wrapping_shr((imm1 % 64) as u32);
-                }
-                Opcode::SharRImm64 => {
-                    self.registers[ra] =
-                        (self.registers[rb] as i64).wrapping_shr((imm1 % 64) as u32) as u64;
-                }
-                Opcode::NegAddImm32 => {
-                    self.registers[ra] =
-                        args::sign_extend_32(imm1.wrapping_sub(self.registers[rb]) as u32 as u64);
-                }
-                Opcode::NegAddImm64 => {
-                    self.registers[ra] = imm1.wrapping_sub(self.registers[rb]);
-                }
-                Opcode::CmovIzImm => {
-                    if self.registers[rb] == 0 {
-                        self.registers[ra] = imm1;
-                    }
-                }
-                Opcode::CmovNzImm => {
-                    if self.registers[rb] != 0 {
-                        self.registers[ra] = imm1;
-                    }
-                }
-                Opcode::RotR64Imm => {
-                    self.registers[ra] = self.registers[rb].rotate_right((imm1 % 64) as u32);
-                }
-                Opcode::RotR32Imm => {
-                    self.registers[ra] = args::sign_extend_32(
-                        (self.registers[rb] as u32).rotate_right((imm1 % 32) as u32) as u64,
-                    );
-                }
-
-                // ImmAlt variants: op ra, imm, rb (imm is the "left" operand)
-                Opcode::ShloLImmAlt32 => {
-                    self.registers[ra] = args::sign_extend_32(
-                        (imm1 as u32).wrapping_shl((self.registers[rb] % 32) as u32) as u64,
-                    );
-                }
-                Opcode::ShloRImmAlt32 => {
-                    self.registers[ra] = args::sign_extend_32(
-                        (imm1 as u32).wrapping_shr((self.registers[rb] % 32) as u32) as u64,
-                    );
-                }
-                Opcode::SharRImmAlt32 => {
-                    self.registers[ra] = ((imm1 as u32) as i32)
-                        .wrapping_shr((self.registers[rb] % 32) as u32)
-                        as i64 as u64;
-                }
-                Opcode::ShloLImmAlt64 => {
-                    self.registers[ra] = imm1.wrapping_shl((self.registers[rb] % 64) as u32);
-                }
-                Opcode::ShloRImmAlt64 => {
-                    self.registers[ra] = imm1.wrapping_shr((self.registers[rb] % 64) as u32);
-                }
-                Opcode::SharRImmAlt64 => {
-                    self.registers[ra] =
-                        (imm1 as i64).wrapping_shr((self.registers[rb] % 64) as u32) as u64;
-                }
-                Opcode::RotR64ImmAlt => {
-                    self.registers[ra] = imm1.rotate_right((self.registers[rb] % 64) as u32);
-                }
-                Opcode::RotR32ImmAlt => {
-                    self.registers[ra] = args::sign_extend_32(
-                        (imm1 as u32).rotate_right((self.registers[rb] % 32) as u32) as u64,
-                    );
-                }
-
-                // === Two registers + one offset (branches) ===
-                Opcode::BranchEq
-                | Opcode::BranchNe
-                | Opcode::BranchLtU
-                | Opcode::BranchGeU
-                | Opcode::BranchLtS
-                | Opcode::BranchGeS => {
-                    let (a, b) = (self.registers[ra], self.registers[rb]);
-                    let cond = match inst.opcode {
-                        Opcode::BranchEq => a == b,
-                        Opcode::BranchNe => a != b,
-                        Opcode::BranchLtU => a < b,
-                        Opcode::BranchGeU => a >= b,
-                        Opcode::BranchLtS => (a as i64) < (b as i64),
-                        Opcode::BranchGeS => (a as i64) >= (b as i64),
-                        _ => unreachable!(),
-                    };
-                    if inst.target_idx == u32::MAX || !self.is_basic_block_start(u64::from(next_pc))
-                    {
+                macro_rules! branch {
+                    (|$a:ident, $b:ident| $taken:expr, $right:expr) => {{
                         // v0.8 validates both the explicit target and the
-                        // sequential successor before selecting either leg.
-                        exit = Some(ExitReason::Panic);
-                    } else if cond {
-                        if inst.target_idx != u32::MAX {
-                            branch_idx = inst.target_idx;
-                        } else {
-                            exit = Some(ExitReason::Panic);
+                        // sequential successor before selecting either leg:
+                        // the decoder gives a target only where both start a
+                        // block.
+                        if inst.target_idx == u32::MAX {
+                            stop!(ExitReason::Panic);
                         }
-                    }
+                        let ($a, $b) = (self.registers[ra], $right);
+                        jump!(if $taken { inst.target_idx } else { idx + 1 })
+                    }};
+                }
+                macro_rules! do_store {
+                    ($addr:expr, $value:expr) => {{
+                        let (addr, value) = ($addr, $value.to_le_bytes());
+                        // SAFETY: as `do_load`'s.
+                        if !unsafe { self.mem.store(allowed, addr, value) }
+                            && let Err(reason) = self.mem.store_first(allowed, addr, value)
+                        {
+                            stop!(reason);
+                        }
+                    }};
+                }
+                macro_rules! do_load {
+                    ($dst:expr, $addr:expr, $type:ty, |$v:ident| $conv:expr) => {{
+                        let addr = $addr;
+                        // SAFETY: `run` makes `allowed` for this call alone,
+                        // which hands it to no memory but `self.mem` and
+                        // changes that by its loads and stores alone.
+                        let bytes = match unsafe { self.mem.load(allowed, addr) } {
+                            Some(bytes) => bytes,
+                            None => match self.mem.load_first(allowed, addr) {
+                                Ok(bytes) => bytes,
+                                Err(reason) => stop!(reason),
+                            },
+                        };
+                        let $v = <$type>::from_le_bytes(bytes);
+                        self.registers[$dst] = $conv;
+                    }};
                 }
 
-                // === Three register ALU ===
-                Opcode::Add32 => {
-                    self.registers[rd] =
-                        args::sign_extend_32(self.registers[ra].wrapping_add(self.registers[rb]));
-                }
-                Opcode::Sub32 => {
-                    self.registers[rd] =
-                        args::sign_extend_32(self.registers[ra].wrapping_sub(self.registers[rb]));
-                }
-                Opcode::Add64 => {
-                    self.registers[rd] = self.registers[ra].wrapping_add(self.registers[rb]);
-                }
-                Opcode::Sub64 => {
-                    self.registers[rd] = self.registers[ra].wrapping_sub(self.registers[rb]);
-                }
-                Opcode::Mul32 => {
-                    self.registers[rd] = args::sign_extend_32(
-                        (self.registers[ra] as u32).wrapping_mul(self.registers[rb] as u32) as u64,
-                    );
-                }
-                Opcode::Mul64 => {
-                    self.registers[rd] = self.registers[ra].wrapping_mul(self.registers[rb]);
-                }
-                Opcode::And => {
-                    self.registers[rd] = self.registers[ra] & self.registers[rb];
-                }
-                Opcode::Or => {
-                    self.registers[rd] = self.registers[ra] | self.registers[rb];
-                }
-                Opcode::Xor => {
-                    self.registers[rd] = self.registers[ra] ^ self.registers[rb];
-                }
-                Opcode::SetLtU => {
-                    self.registers[rd] = if self.registers[ra] < self.registers[rb] {
-                        1
-                    } else {
-                        0
-                    };
-                }
-                Opcode::SetLtS => {
-                    self.registers[rd] =
-                        if (self.registers[ra] as i64) < (self.registers[rb] as i64) {
+                match inst.opcode {
+                    // === No arguments ===
+                    Opcode::Trap => {
+                        stop!(ExitReason::Panic)
+                    }
+                    Opcode::Unlikely => {}
+                    Opcode::Invalid => {
+                        stop!(ExitReason::Panic)
+                    }
+
+                    // === One immediate ===
+                    Opcode::Ecalli => {
+                        let host_id = imm1;
+                        self.pc = inst.pc;
+                        self.pending_host_call = Some(crate::PendingHostCall {
+                            id: host_id,
+                            cause_pc: inst.pc,
+                            resume_pc: inst.target_idx,
+                        });
+                        return (ExitReason::HostCall(host_id), initial_gas - self.gas);
+                    }
+
+                    // === One register + extended immediate ===
+                    Opcode::LoadImm64 => {
+                        self.registers[ra] = imm1;
+                    }
+
+                    // === One offset (jump), or the next instruction's ===
+                    Opcode::Jump | Opcode::Fallthrough => {
+                        if inst.target_idx != u32::MAX {
+                            jump!(inst.target_idx)
+                        } else {
+                            stop!(ExitReason::Panic)
+                        }
+                    }
+
+                    // === One register + one immediate ===
+                    Opcode::JumpInd => {
+                        let addr = self.registers[ra].wrapping_add(imm1) % (1u64 << 32);
+                        match self.indirect(addr) {
+                            Ok(target) => jump!(target),
+                            Err(reason) => stop!(reason),
+                        }
+                    }
+                    Opcode::LoadImm => {
+                        self.registers[ra] = imm1;
+                    }
+
+                    // === Two registers ===
+                    Opcode::MoveReg => {
+                        self.registers[rd] = self.registers[ra];
+                    }
+                    Opcode::CountSetBits64 => {
+                        self.registers[rd] = self.registers[ra].count_ones() as u64;
+                    }
+                    Opcode::CountSetBits32 => {
+                        self.registers[rd] = (self.registers[ra] as u32).count_ones() as u64;
+                    }
+                    Opcode::LeadingZeroBits64 => {
+                        self.registers[rd] = self.registers[ra].leading_zeros() as u64;
+                    }
+                    Opcode::LeadingZeroBits32 => {
+                        self.registers[rd] = (self.registers[ra] as u32).leading_zeros() as u64;
+                    }
+                    Opcode::TrailingZeroBits64 => {
+                        self.registers[rd] = self.registers[ra].trailing_zeros() as u64;
+                    }
+                    Opcode::TrailingZeroBits32 => {
+                        self.registers[rd] = (self.registers[ra] as u32).trailing_zeros() as u64;
+                    }
+                    Opcode::SignExtend8 => {
+                        self.registers[rd] = self.registers[ra] as u8 as i8 as i64 as u64;
+                    }
+                    Opcode::SignExtend16 => {
+                        self.registers[rd] = self.registers[ra] as u16 as i16 as i64 as u64;
+                    }
+                    Opcode::ZeroExtend16 => {
+                        self.registers[rd] = self.registers[ra] as u16 as u64;
+                    }
+                    Opcode::ReverseBytes => {
+                        self.registers[rd] = self.registers[ra].swap_bytes();
+                    }
+
+                    // === Two registers + one immediate ===
+                    Opcode::AddImm32 => {
+                        self.registers[ra] =
+                            args::sign_extend_32(self.registers[rb].wrapping_add(imm1));
+                    }
+                    Opcode::AddImm64 => {
+                        self.registers[ra] = self.registers[rb].wrapping_add(imm1);
+                    }
+                    Opcode::MulImm32 => {
+                        self.registers[ra] = args::sign_extend_32(
+                            (self.registers[rb] as u32).wrapping_mul(imm1 as u32) as u64,
+                        );
+                    }
+                    Opcode::MulImm64 => {
+                        self.registers[ra] = self.registers[rb].wrapping_mul(imm1);
+                    }
+                    Opcode::AndImm => {
+                        self.registers[ra] = self.registers[rb] & imm1;
+                    }
+                    Opcode::XorImm => {
+                        self.registers[ra] = self.registers[rb] ^ imm1;
+                    }
+                    Opcode::OrImm => {
+                        self.registers[ra] = self.registers[rb] | imm1;
+                    }
+                    Opcode::SetLtUImm => {
+                        self.registers[ra] = if self.registers[rb] < imm1 { 1 } else { 0 };
+                    }
+                    Opcode::SetLtSImm => {
+                        self.registers[ra] = if (self.registers[rb] as i64) < (imm1 as i64) {
                             1
                         } else {
                             0
                         };
-                }
-                Opcode::CmovIz => {
-                    if self.registers[rb] == 0 {
-                        self.registers[rd] = self.registers[ra];
                     }
-                }
-                Opcode::CmovNz => {
-                    if self.registers[rb] != 0 {
-                        self.registers[rd] = self.registers[ra];
+                    Opcode::SetGtUImm => {
+                        self.registers[ra] = if self.registers[rb] > imm1 { 1 } else { 0 };
                     }
-                }
-                Opcode::ShloL32 => {
-                    self.registers[rd] = args::sign_extend_32(
-                        (self.registers[ra] as u32).wrapping_shl((self.registers[rb] % 32) as u32)
-                            as u64,
-                    );
-                }
-                Opcode::ShloR32 => {
-                    self.registers[rd] = args::sign_extend_32(
-                        (self.registers[ra] as u32).wrapping_shr((self.registers[rb] % 32) as u32)
-                            as u64,
-                    );
-                }
-                Opcode::SharR32 => {
-                    self.registers[rd] = (self.registers[ra] as u32 as i32)
-                        .wrapping_shr((self.registers[rb] % 32) as u32)
-                        as i64 as u64;
-                }
-                Opcode::ShloL64 => {
-                    self.registers[rd] =
-                        self.registers[ra].wrapping_shl((self.registers[rb] % 64) as u32);
-                }
-                Opcode::ShloR64 => {
-                    self.registers[rd] =
-                        self.registers[ra].wrapping_shr((self.registers[rb] % 64) as u32);
-                }
-                Opcode::SharR64 => {
-                    self.registers[rd] = (self.registers[ra] as i64)
-                        .wrapping_shr((self.registers[rb] % 64) as u32)
-                        as u64;
-                }
-                Opcode::RotL64 => {
-                    self.registers[rd] =
-                        self.registers[ra].rotate_left((self.registers[rb] % 64) as u32);
-                }
-                Opcode::RotR64 => {
-                    self.registers[rd] =
-                        self.registers[ra].rotate_right((self.registers[rb] % 64) as u32);
-                }
-                Opcode::RotL32 => {
-                    self.registers[rd] = args::sign_extend_32(
-                        (self.registers[ra] as u32).rotate_left((self.registers[rb] % 32) as u32)
-                            as u64,
-                    );
-                }
-                Opcode::RotR32 => {
-                    self.registers[rd] = args::sign_extend_32(
-                        (self.registers[ra] as u32).rotate_right((self.registers[rb] % 32) as u32)
-                            as u64,
-                    );
-                }
-                Opcode::AndInv => {
-                    self.registers[rd] = self.registers[ra] & !self.registers[rb];
-                }
-                Opcode::OrInv => {
-                    self.registers[rd] = self.registers[ra] | !self.registers[rb];
-                }
-                Opcode::Xnor => {
-                    self.registers[rd] = !(self.registers[ra] ^ self.registers[rb]);
-                }
-                Opcode::Max => {
-                    self.registers[rd] =
-                        core::cmp::max(self.registers[ra] as i64, self.registers[rb] as i64) as u64;
-                }
-                Opcode::MaxU => {
-                    self.registers[rd] = core::cmp::max(self.registers[ra], self.registers[rb]);
-                }
-                Opcode::Min => {
-                    self.registers[rd] =
-                        core::cmp::min(self.registers[ra] as i64, self.registers[rb] as i64) as u64;
-                }
-                Opcode::MinU => {
-                    self.registers[rd] = core::cmp::min(self.registers[ra], self.registers[rb]);
-                }
-
-                // === Indirect loads (two reg + imm) ===
-                Opcode::LoadIndU8 => do_load!(
-                    self,
-                    exit,
-                    ra,
-                    self.registers[rb].wrapping_add(imm1) as u32,
-                    read_u8,
-                    |v| v as u64
-                ),
-                Opcode::LoadIndI8 => do_load!(
-                    self,
-                    exit,
-                    ra,
-                    self.registers[rb].wrapping_add(imm1) as u32,
-                    read_u8,
-                    |v| v as i8 as i64 as u64
-                ),
-                Opcode::LoadIndU16 => do_load!(
-                    self,
-                    exit,
-                    ra,
-                    self.registers[rb].wrapping_add(imm1) as u32,
-                    read_u16_le,
-                    |v| v as u64
-                ),
-                Opcode::LoadIndI16 => do_load!(
-                    self,
-                    exit,
-                    ra,
-                    self.registers[rb].wrapping_add(imm1) as u32,
-                    read_u16_le,
-                    |v| v as i16 as i64 as u64
-                ),
-                Opcode::LoadIndU32 => do_load!(
-                    self,
-                    exit,
-                    ra,
-                    self.registers[rb].wrapping_add(imm1) as u32,
-                    read_u32_le,
-                    |v| v as u64
-                ),
-                Opcode::LoadIndI32 => do_load!(
-                    self,
-                    exit,
-                    ra,
-                    self.registers[rb].wrapping_add(imm1) as u32,
-                    read_u32_le,
-                    |v| v as i32 as i64 as u64
-                ),
-                Opcode::LoadIndU64 => do_load!(
-                    self,
-                    exit,
-                    ra,
-                    self.registers[rb].wrapping_add(imm1) as u32,
-                    read_u64_le,
-                    |v| v
-                ),
-
-                // === Indirect stores (two reg + imm) ===
-                Opcode::StoreIndU8 => do_store!(
-                    self,
-                    exit,
-                    self.registers[rb].wrapping_add(imm1) as u32,
-                    write_u8,
-                    self.registers[ra] as u8
-                ),
-                Opcode::StoreIndU16 => do_store!(
-                    self,
-                    exit,
-                    self.registers[rb].wrapping_add(imm1) as u32,
-                    write_u16_le,
-                    self.registers[ra] as u16
-                ),
-                Opcode::StoreIndU32 => do_store!(
-                    self,
-                    exit,
-                    self.registers[rb].wrapping_add(imm1) as u32,
-                    write_u32_le,
-                    self.registers[ra] as u32
-                ),
-                Opcode::StoreIndU64 => do_store!(
-                    self,
-                    exit,
-                    self.registers[rb].wrapping_add(imm1) as u32,
-                    write_u64_le,
-                    self.registers[ra]
-                ),
-
-                // === Div/Rem (three reg, common in crypto) ===
-                Opcode::DivU32 => {
-                    self.registers[rd] = alu::div_u_32(self.registers[ra], self.registers[rb]);
-                }
-                Opcode::DivU64 => {
-                    self.registers[rd] = alu::div_u_64(self.registers[ra], self.registers[rb]);
-                }
-                Opcode::DivS32 => {
-                    self.registers[rd] = alu::div_s_32(self.registers[ra], self.registers[rb]);
-                }
-                Opcode::DivS64 => {
-                    self.registers[rd] = alu::div_s_64(self.registers[ra], self.registers[rb]);
-                }
-                Opcode::RemU32 => {
-                    self.registers[rd] = alu::rem_u_32(self.registers[ra], self.registers[rb]);
-                }
-                Opcode::RemU64 => {
-                    self.registers[rd] = alu::rem_u_64(self.registers[ra], self.registers[rb]);
-                }
-                Opcode::RemS32 => {
-                    self.registers[rd] = alu::rem_s_32(self.registers[ra], self.registers[rb]);
-                }
-                Opcode::RemS64 => {
-                    self.registers[rd] = alu::rem_s_64(self.registers[ra], self.registers[rb]);
-                }
-                Opcode::MulUpperSS => {
-                    self.registers[rd] = alu::mul_upper_s_s(self.registers[ra], self.registers[rb]);
-                }
-                Opcode::MulUpperUU => {
-                    self.registers[rd] = alu::mul_upper_u_u(self.registers[ra], self.registers[rb]);
-                }
-                Opcode::MulUpperSU => {
-                    self.registers[rd] = alu::mul_upper_s_u(self.registers[ra], self.registers[rb]);
-                }
-
-                // === Two immediates (store_imm: addr = imm1, value = imm2) ===
-                Opcode::StoreImmU8 => do_store!(self, exit, imm1 as u32, write_u8, inst.imm2 as u8),
-                Opcode::StoreImmU16 => {
-                    do_store!(self, exit, imm1 as u32, write_u16_le, inst.imm2 as u16)
-                }
-                Opcode::StoreImmU32 => {
-                    do_store!(self, exit, imm1 as u32, write_u32_le, inst.imm2 as u32)
-                }
-                Opcode::StoreImmU64 => do_store!(self, exit, imm1 as u32, write_u64_le, inst.imm2),
-
-                // === Absolute address loads (addr = imm1) ===
-                Opcode::LoadU8 => do_load!(self, exit, ra, imm1 as u32, read_u8, |v| v as u64),
-                Opcode::LoadI8 => {
-                    do_load!(self, exit, ra, imm1 as u32, read_u8, |v| v as i8 as i64
-                        as u64)
-                }
-                Opcode::LoadU16 => do_load!(self, exit, ra, imm1 as u32, read_u16_le, |v| v as u64),
-                Opcode::LoadI16 => do_load!(self, exit, ra, imm1 as u32, read_u16_le, |v| v as i16
-                    as i64
-                    as u64),
-                Opcode::LoadU32 => do_load!(self, exit, ra, imm1 as u32, read_u32_le, |v| v as u64),
-                Opcode::LoadI32 => do_load!(self, exit, ra, imm1 as u32, read_u32_le, |v| v as i32
-                    as i64
-                    as u64),
-                Opcode::LoadU64 => do_load!(self, exit, ra, imm1 as u32, read_u64_le, |v| v),
-
-                // === Absolute address stores (addr = imm1, value = reg[ra]) ===
-                Opcode::StoreU8 => {
-                    do_store!(self, exit, imm1 as u32, write_u8, self.registers[ra] as u8)
-                }
-                Opcode::StoreU16 => do_store!(
-                    self,
-                    exit,
-                    imm1 as u32,
-                    write_u16_le,
-                    self.registers[ra] as u16
-                ),
-                Opcode::StoreU32 => do_store!(
-                    self,
-                    exit,
-                    imm1 as u32,
-                    write_u32_le,
-                    self.registers[ra] as u32
-                ),
-                Opcode::StoreU64 => {
-                    do_store!(self, exit, imm1 as u32, write_u64_le, self.registers[ra])
-                }
-
-                // === Store imm indirect (addr = reg[ra] + imm1, value = imm2) ===
-                Opcode::StoreImmIndU8 => do_store!(
-                    self,
-                    exit,
-                    self.registers[ra].wrapping_add(imm1) as u32,
-                    write_u8,
-                    inst.imm2 as u8
-                ),
-                Opcode::StoreImmIndU16 => do_store!(
-                    self,
-                    exit,
-                    self.registers[ra].wrapping_add(imm1) as u32,
-                    write_u16_le,
-                    inst.imm2 as u16
-                ),
-                Opcode::StoreImmIndU32 => do_store!(
-                    self,
-                    exit,
-                    self.registers[ra].wrapping_add(imm1) as u32,
-                    write_u32_le,
-                    inst.imm2 as u32
-                ),
-                Opcode::StoreImmIndU64 => do_store!(
-                    self,
-                    exit,
-                    self.registers[ra].wrapping_add(imm1) as u32,
-                    write_u64_le,
-                    inst.imm2
-                ),
-
-                // === LoadImmJump (reg[ra] = imm1, branch to target) ===
-                Opcode::LoadImmJump => {
-                    self.registers[ra] = imm1;
-                    if inst.target_idx != u32::MAX {
-                        branch_idx = inst.target_idx;
-                    } else {
-                        exit = Some(ExitReason::Panic);
-                    }
-                }
-
-                // === BranchImm variants (cond on reg[ra] vs imm1, target = target_idx) ===
-                Opcode::BranchEqImm
-                | Opcode::BranchNeImm
-                | Opcode::BranchLtUImm
-                | Opcode::BranchLeUImm
-                | Opcode::BranchGeUImm
-                | Opcode::BranchGtUImm
-                | Opcode::BranchLtSImm
-                | Opcode::BranchLeSImm
-                | Opcode::BranchGeSImm
-                | Opcode::BranchGtSImm => {
-                    let (a, b) = (self.registers[ra], imm1);
-                    let cond = match inst.opcode {
-                        Opcode::BranchEqImm => a == b,
-                        Opcode::BranchNeImm => a != b,
-                        Opcode::BranchLtUImm => a < b,
-                        Opcode::BranchLeUImm => a <= b,
-                        Opcode::BranchGeUImm => a >= b,
-                        Opcode::BranchGtUImm => a > b,
-                        Opcode::BranchLtSImm => (a as i64) < (b as i64),
-                        Opcode::BranchLeSImm => (a as i64) <= (b as i64),
-                        Opcode::BranchGeSImm => (a as i64) >= (b as i64),
-                        Opcode::BranchGtSImm => (a as i64) > (b as i64),
-                        _ => unreachable!(),
-                    };
-                    if inst.target_idx == u32::MAX || !self.is_basic_block_start(u64::from(next_pc))
-                    {
-                        // v0.8 validates both the explicit target and the
-                        // sequential successor before selecting either leg.
-                        exit = Some(ExitReason::Panic);
-                    } else if cond {
-                        if inst.target_idx != u32::MAX {
-                            branch_idx = inst.target_idx;
+                    Opcode::SetGtSImm => {
+                        self.registers[ra] = if (self.registers[rb] as i64) > (imm1 as i64) {
+                            1
                         } else {
-                            exit = Some(ExitReason::Panic);
+                            0
+                        };
+                    }
+                    Opcode::ShloLImm32 => {
+                        self.registers[ra] = args::sign_extend_32(
+                            (self.registers[rb] as u32).wrapping_shl((imm1 % 32) as u32) as u64,
+                        );
+                    }
+                    Opcode::ShloRImm32 => {
+                        self.registers[ra] = args::sign_extend_32(
+                            (self.registers[rb] as u32).wrapping_shr((imm1 % 32) as u32) as u64,
+                        );
+                    }
+                    Opcode::SharRImm32 => {
+                        self.registers[ra] = (self.registers[rb] as u32 as i32)
+                            .wrapping_shr((imm1 % 32) as u32)
+                            as i64 as u64;
+                    }
+                    Opcode::ShloLImm64 => {
+                        self.registers[ra] = self.registers[rb].wrapping_shl((imm1 % 64) as u32);
+                    }
+                    Opcode::ShloRImm64 => {
+                        self.registers[ra] = self.registers[rb].wrapping_shr((imm1 % 64) as u32);
+                    }
+                    Opcode::SharRImm64 => {
+                        self.registers[ra] =
+                            (self.registers[rb] as i64).wrapping_shr((imm1 % 64) as u32) as u64;
+                    }
+                    Opcode::NegAddImm32 => {
+                        self.registers[ra] = args::sign_extend_32(
+                            imm1.wrapping_sub(self.registers[rb]) as u32 as u64,
+                        );
+                    }
+                    Opcode::NegAddImm64 => {
+                        self.registers[ra] = imm1.wrapping_sub(self.registers[rb]);
+                    }
+                    Opcode::CmovIzImm => {
+                        if self.registers[rb] == 0 {
+                            self.registers[ra] = imm1;
                         }
                     }
-                }
+                    Opcode::CmovNzImm => {
+                        if self.registers[rb] != 0 {
+                            self.registers[ra] = imm1;
+                        }
+                    }
+                    Opcode::RotR64Imm => {
+                        self.registers[ra] = self.registers[rb].rotate_right((imm1 % 64) as u32);
+                    }
+                    Opcode::RotR32Imm => {
+                        self.registers[ra] = args::sign_extend_32(
+                            (self.registers[rb] as u32).rotate_right((imm1 % 32) as u32) as u64,
+                        );
+                    }
 
-                // === Two registers + two immediates ===
-                Opcode::LoadImmJumpInd => {
-                    // GP A.5.12: address from PRE-state ω_B (matters when
-                    // ra == rb); write ω'_A = ν_X after.
-                    let addr = self.registers[rb].wrapping_add(inst.imm2) % (1u64 << 32);
-                    self.registers[ra] = imm1;
-                    let (e, target_pc) = self.djump(addr);
-                    if let Some(reason) = e {
-                        exit = Some(reason);
-                    } else {
-                        let t = target_pc as usize;
-                        if t < self.pc_to_idx.len() {
-                            let tidx = self.pc_to_idx[t];
-                            if tidx != u32::MAX {
-                                branch_idx = tidx;
+                    // ImmAlt variants: op ra, imm, rb (imm is the "left" operand)
+                    Opcode::ShloLImmAlt32 => {
+                        self.registers[ra] = args::sign_extend_32(
+                            (imm1 as u32).wrapping_shl((self.registers[rb] % 32) as u32) as u64,
+                        );
+                    }
+                    Opcode::ShloRImmAlt32 => {
+                        self.registers[ra] = args::sign_extend_32(
+                            (imm1 as u32).wrapping_shr((self.registers[rb] % 32) as u32) as u64,
+                        );
+                    }
+                    Opcode::SharRImmAlt32 => {
+                        self.registers[ra] = ((imm1 as u32) as i32)
+                            .wrapping_shr((self.registers[rb] % 32) as u32)
+                            as i64 as u64;
+                    }
+                    Opcode::ShloLImmAlt64 => {
+                        self.registers[ra] = imm1.wrapping_shl((self.registers[rb] % 64) as u32);
+                    }
+                    Opcode::ShloRImmAlt64 => {
+                        self.registers[ra] = imm1.wrapping_shr((self.registers[rb] % 64) as u32);
+                    }
+                    Opcode::SharRImmAlt64 => {
+                        self.registers[ra] =
+                            (imm1 as i64).wrapping_shr((self.registers[rb] % 64) as u32) as u64;
+                    }
+                    Opcode::RotR64ImmAlt => {
+                        self.registers[ra] = imm1.rotate_right((self.registers[rb] % 64) as u32);
+                    }
+                    Opcode::RotR32ImmAlt => {
+                        self.registers[ra] = args::sign_extend_32(
+                            (imm1 as u32).rotate_right((self.registers[rb] % 32) as u32) as u64,
+                        );
+                    }
+
+                    // === Two registers + one offset (branches) ===
+                    Opcode::BranchEq => branch!(|a, b| a == b, self.registers[rb]),
+                    Opcode::BranchNe => branch!(|a, b| a != b, self.registers[rb]),
+                    Opcode::BranchLtU => branch!(|a, b| a < b, self.registers[rb]),
+                    Opcode::BranchGeU => branch!(|a, b| a >= b, self.registers[rb]),
+                    Opcode::BranchLtS => {
+                        branch!(|a, b| (a as i64) < (b as i64), self.registers[rb])
+                    }
+                    Opcode::BranchGeS => {
+                        branch!(|a, b| (a as i64) >= (b as i64), self.registers[rb])
+                    }
+
+                    // === Three register ALU ===
+                    Opcode::Add32 => {
+                        self.registers[rd] = args::sign_extend_32(
+                            self.registers[ra].wrapping_add(self.registers[rb]),
+                        );
+                    }
+                    Opcode::Sub32 => {
+                        self.registers[rd] = args::sign_extend_32(
+                            self.registers[ra].wrapping_sub(self.registers[rb]),
+                        );
+                    }
+                    Opcode::Add64 => {
+                        self.registers[rd] = self.registers[ra].wrapping_add(self.registers[rb]);
+                    }
+                    Opcode::Sub64 => {
+                        self.registers[rd] = self.registers[ra].wrapping_sub(self.registers[rb]);
+                    }
+                    Opcode::Mul32 => {
+                        self.registers[rd] = args::sign_extend_32(
+                            (self.registers[ra] as u32).wrapping_mul(self.registers[rb] as u32)
+                                as u64,
+                        );
+                    }
+                    Opcode::Mul64 => {
+                        self.registers[rd] = self.registers[ra].wrapping_mul(self.registers[rb]);
+                    }
+                    Opcode::And => {
+                        self.registers[rd] = self.registers[ra] & self.registers[rb];
+                    }
+                    Opcode::Or => {
+                        self.registers[rd] = self.registers[ra] | self.registers[rb];
+                    }
+                    Opcode::Xor => {
+                        self.registers[rd] = self.registers[ra] ^ self.registers[rb];
+                    }
+                    Opcode::SetLtU => {
+                        self.registers[rd] = if self.registers[ra] < self.registers[rb] {
+                            1
+                        } else {
+                            0
+                        };
+                    }
+                    Opcode::SetLtS => {
+                        self.registers[rd] =
+                            if (self.registers[ra] as i64) < (self.registers[rb] as i64) {
+                                1
                             } else {
-                                exit = Some(ExitReason::Panic);
-                            }
+                                0
+                            };
+                    }
+                    Opcode::CmovIz => {
+                        if self.registers[rb] == 0 {
+                            self.registers[rd] = self.registers[ra];
+                        }
+                    }
+                    Opcode::CmovNz => {
+                        if self.registers[rb] != 0 {
+                            self.registers[rd] = self.registers[ra];
+                        }
+                    }
+                    Opcode::ShloL32 => {
+                        self.registers[rd] = args::sign_extend_32(
+                            (self.registers[ra] as u32)
+                                .wrapping_shl((self.registers[rb] % 32) as u32)
+                                as u64,
+                        );
+                    }
+                    Opcode::ShloR32 => {
+                        self.registers[rd] = args::sign_extend_32(
+                            (self.registers[ra] as u32)
+                                .wrapping_shr((self.registers[rb] % 32) as u32)
+                                as u64,
+                        );
+                    }
+                    Opcode::SharR32 => {
+                        self.registers[rd] = (self.registers[ra] as u32 as i32)
+                            .wrapping_shr((self.registers[rb] % 32) as u32)
+                            as i64 as u64;
+                    }
+                    Opcode::ShloL64 => {
+                        self.registers[rd] =
+                            self.registers[ra].wrapping_shl((self.registers[rb] % 64) as u32);
+                    }
+                    Opcode::ShloR64 => {
+                        self.registers[rd] =
+                            self.registers[ra].wrapping_shr((self.registers[rb] % 64) as u32);
+                    }
+                    Opcode::SharR64 => {
+                        self.registers[rd] = (self.registers[ra] as i64)
+                            .wrapping_shr((self.registers[rb] % 64) as u32)
+                            as u64;
+                    }
+                    Opcode::RotL64 => {
+                        self.registers[rd] =
+                            self.registers[ra].rotate_left((self.registers[rb] % 64) as u32);
+                    }
+                    Opcode::RotR64 => {
+                        self.registers[rd] =
+                            self.registers[ra].rotate_right((self.registers[rb] % 64) as u32);
+                    }
+                    Opcode::RotL32 => {
+                        self.registers[rd] = args::sign_extend_32(
+                            (self.registers[ra] as u32)
+                                .rotate_left((self.registers[rb] % 32) as u32)
+                                as u64,
+                        );
+                    }
+                    Opcode::RotR32 => {
+                        self.registers[rd] = args::sign_extend_32(
+                            (self.registers[ra] as u32)
+                                .rotate_right((self.registers[rb] % 32) as u32)
+                                as u64,
+                        );
+                    }
+                    Opcode::AndInv => {
+                        self.registers[rd] = self.registers[ra] & !self.registers[rb];
+                    }
+                    Opcode::OrInv => {
+                        self.registers[rd] = self.registers[ra] | !self.registers[rb];
+                    }
+                    Opcode::Xnor => {
+                        self.registers[rd] = !(self.registers[ra] ^ self.registers[rb]);
+                    }
+                    Opcode::Max => {
+                        self.registers[rd] =
+                            core::cmp::max(self.registers[ra] as i64, self.registers[rb] as i64)
+                                as u64;
+                    }
+                    Opcode::MaxU => {
+                        self.registers[rd] = core::cmp::max(self.registers[ra], self.registers[rb]);
+                    }
+                    Opcode::Min => {
+                        self.registers[rd] =
+                            core::cmp::min(self.registers[ra] as i64, self.registers[rb] as i64)
+                                as u64;
+                    }
+                    Opcode::MinU => {
+                        self.registers[rd] = core::cmp::min(self.registers[ra], self.registers[rb]);
+                    }
+
+                    // === Indirect loads (two reg + imm) ===
+                    Opcode::LoadIndU8 => {
+                        do_load!(ra, self.registers[rb].wrapping_add(imm1) as u32, u8, |v| v
+                            as u64)
+                    }
+                    Opcode::LoadIndI8 => do_load!(
+                        ra,
+                        self.registers[rb].wrapping_add(imm1) as u32,
+                        u8,
+                        |v| v as i8 as i64 as u64
+                    ),
+                    Opcode::LoadIndU16 => {
+                        do_load!(ra, self.registers[rb].wrapping_add(imm1) as u32, u16, |v| v
+                            as u64)
+                    }
+                    Opcode::LoadIndI16 => do_load!(
+                        ra,
+                        self.registers[rb].wrapping_add(imm1) as u32,
+                        u16,
+                        |v| v as i16 as i64 as u64
+                    ),
+                    Opcode::LoadIndU32 => {
+                        do_load!(ra, self.registers[rb].wrapping_add(imm1) as u32, u32, |v| v
+                            as u64)
+                    }
+                    Opcode::LoadIndI32 => do_load!(
+                        ra,
+                        self.registers[rb].wrapping_add(imm1) as u32,
+                        u32,
+                        |v| v as i32 as i64 as u64
+                    ),
+                    Opcode::LoadIndU64 => {
+                        do_load!(ra, self.registers[rb].wrapping_add(imm1) as u32, u64, |v| v)
+                    }
+
+                    // === Indirect stores (two reg + imm) ===
+                    Opcode::StoreIndU8 => do_store!(
+                        self.registers[rb].wrapping_add(imm1) as u32,
+                        self.registers[ra] as u8
+                    ),
+                    Opcode::StoreIndU16 => do_store!(
+                        self.registers[rb].wrapping_add(imm1) as u32,
+                        self.registers[ra] as u16
+                    ),
+                    Opcode::StoreIndU32 => do_store!(
+                        self.registers[rb].wrapping_add(imm1) as u32,
+                        self.registers[ra] as u32
+                    ),
+                    Opcode::StoreIndU64 => do_store!(
+                        self.registers[rb].wrapping_add(imm1) as u32,
+                        self.registers[ra]
+                    ),
+
+                    // === Div/Rem (three reg, common in crypto) ===
+                    Opcode::DivU32 => {
+                        self.registers[rd] = alu::div_u_32(self.registers[ra], self.registers[rb]);
+                    }
+                    Opcode::DivU64 => {
+                        self.registers[rd] = alu::div_u_64(self.registers[ra], self.registers[rb]);
+                    }
+                    Opcode::DivS32 => {
+                        self.registers[rd] = alu::div_s_32(self.registers[ra], self.registers[rb]);
+                    }
+                    Opcode::DivS64 => {
+                        self.registers[rd] = alu::div_s_64(self.registers[ra], self.registers[rb]);
+                    }
+                    Opcode::RemU32 => {
+                        self.registers[rd] = alu::rem_u_32(self.registers[ra], self.registers[rb]);
+                    }
+                    Opcode::RemU64 => {
+                        self.registers[rd] = alu::rem_u_64(self.registers[ra], self.registers[rb]);
+                    }
+                    Opcode::RemS32 => {
+                        self.registers[rd] = alu::rem_s_32(self.registers[ra], self.registers[rb]);
+                    }
+                    Opcode::RemS64 => {
+                        self.registers[rd] = alu::rem_s_64(self.registers[ra], self.registers[rb]);
+                    }
+                    Opcode::MulUpperSS => {
+                        self.registers[rd] =
+                            alu::mul_upper_s_s(self.registers[ra], self.registers[rb]);
+                    }
+                    Opcode::MulUpperUU => {
+                        self.registers[rd] =
+                            alu::mul_upper_u_u(self.registers[ra], self.registers[rb]);
+                    }
+                    Opcode::MulUpperSU => {
+                        self.registers[rd] =
+                            alu::mul_upper_s_u(self.registers[ra], self.registers[rb]);
+                    }
+
+                    // === Two immediates (store_imm: addr = imm1, value = imm2) ===
+                    Opcode::StoreImmU8 => do_store!(imm1 as u32, inst.imm2 as u8),
+                    Opcode::StoreImmU16 => {
+                        do_store!(imm1 as u32, inst.imm2 as u16)
+                    }
+                    Opcode::StoreImmU32 => {
+                        do_store!(imm1 as u32, inst.imm2 as u32)
+                    }
+                    Opcode::StoreImmU64 => do_store!(imm1 as u32, inst.imm2),
+
+                    // === Absolute address loads (addr = imm1) ===
+                    Opcode::LoadU8 => do_load!(ra, imm1 as u32, u8, |v| v as u64),
+                    Opcode::LoadI8 => {
+                        do_load!(ra, imm1 as u32, u8, |v| v as i8 as i64 as u64)
+                    }
+                    Opcode::LoadU16 => do_load!(ra, imm1 as u32, u16, |v| v as u64),
+                    Opcode::LoadI16 => {
+                        do_load!(ra, imm1 as u32, u16, |v| v as i16 as i64 as u64)
+                    }
+                    Opcode::LoadU32 => do_load!(ra, imm1 as u32, u32, |v| v as u64),
+                    Opcode::LoadI32 => {
+                        do_load!(ra, imm1 as u32, u32, |v| v as i32 as i64 as u64)
+                    }
+                    Opcode::LoadU64 => do_load!(ra, imm1 as u32, u64, |v| v),
+
+                    // === Absolute address stores (addr = imm1, value = reg[ra]) ===
+                    Opcode::StoreU8 => {
+                        do_store!(imm1 as u32, self.registers[ra] as u8)
+                    }
+                    Opcode::StoreU16 => {
+                        do_store!(imm1 as u32, self.registers[ra] as u16)
+                    }
+                    Opcode::StoreU32 => {
+                        do_store!(imm1 as u32, self.registers[ra] as u32)
+                    }
+                    Opcode::StoreU64 => {
+                        do_store!(imm1 as u32, self.registers[ra])
+                    }
+
+                    // === Store imm indirect (addr = reg[ra] + imm1, value = imm2) ===
+                    Opcode::StoreImmIndU8 => do_store!(
+                        self.registers[ra].wrapping_add(imm1) as u32,
+                        inst.imm2 as u8
+                    ),
+                    Opcode::StoreImmIndU16 => do_store!(
+                        self.registers[ra].wrapping_add(imm1) as u32,
+                        inst.imm2 as u16
+                    ),
+                    Opcode::StoreImmIndU32 => do_store!(
+                        self.registers[ra].wrapping_add(imm1) as u32,
+                        inst.imm2 as u32
+                    ),
+                    Opcode::StoreImmIndU64 => {
+                        do_store!(self.registers[ra].wrapping_add(imm1) as u32, inst.imm2)
+                    }
+
+                    // === LoadImmJump (reg[ra] = imm1, branch to target) ===
+                    Opcode::LoadImmJump => {
+                        self.registers[ra] = imm1;
+                        if inst.target_idx != u32::MAX {
+                            jump!(inst.target_idx)
                         } else {
-                            exit = Some(ExitReason::Panic);
+                            stop!(ExitReason::Panic)
+                        }
+                    }
+
+                    // === BranchImm variants (cond on reg[ra] vs imm1, target = target_idx) ===
+                    Opcode::BranchEqImm => branch!(|a, b| a == b, imm1),
+                    Opcode::BranchNeImm => branch!(|a, b| a != b, imm1),
+                    Opcode::BranchLtUImm => branch!(|a, b| a < b, imm1),
+                    Opcode::BranchLeUImm => branch!(|a, b| a <= b, imm1),
+                    Opcode::BranchGeUImm => branch!(|a, b| a >= b, imm1),
+                    Opcode::BranchGtUImm => branch!(|a, b| a > b, imm1),
+                    Opcode::BranchLtSImm => branch!(|a, b| (a as i64) < (b as i64), imm1),
+                    Opcode::BranchLeSImm => branch!(|a, b| (a as i64) <= (b as i64), imm1),
+                    Opcode::BranchGeSImm => branch!(|a, b| (a as i64) >= (b as i64), imm1),
+                    Opcode::BranchGtSImm => branch!(|a, b| (a as i64) > (b as i64), imm1),
+
+                    // === Two registers + two immediates ===
+                    Opcode::LoadImmJumpInd => {
+                        // GP A.5.12: address from PRE-state ω_B (matters when
+                        // ra == rb); write ω'_A = ν_X after.
+                        let addr = self.registers[rb].wrapping_add(inst.imm2) % (1u64 << 32);
+                        self.registers[ra] = imm1;
+                        match self.indirect(addr) {
+                            Ok(target) => jump!(target),
+                            Err(reason) => stop!(reason),
                         }
                     }
                 }
-            }
 
-            if let Some(reason) = exit {
-                self.pc = inst.pc;
-                return (reason, initial_gas - self.gas);
-            }
-
-            if inst.opcode.is_terminator() {
-                self.gas_charged = false;
-                self.need_gas_charge = true;
-            }
-
-            if branch_idx == u32::MAX {
-                // Sequential advance
+                // What ends no block goes on to the next instruction. A
+                // terminator never gets here: the match has an arm for every
+                // opcode, and each terminator's leaves the loop by `jump!` or
+                // `stop!`. The agreement test runs them all under this check.
+                debug_assert!(!inst.opcode.is_terminator());
                 idx += 1;
-            } else {
-                idx = branch_idx;
             }
         }
     }
@@ -2510,6 +2416,21 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// The cost of the basic block that holds the instruction at `pc`, by
+/// [`compute_gas_block_start_by_pc`]'s and [`compute_block_gas_costs`]'s
+/// tables of a code of `len` bytes; `None` where no block does.
+fn containing_block_cost(starts: &[u32], costs: &[u32], len: usize, pc: u32) -> Option<u32> {
+    let start = *starts.get(pc as usize)?;
+    if start == u32::MAX {
+        return None;
+    }
+    if start as usize == len {
+        // The trap past the end of the code, a block of its own.
+        return Some(2);
+    }
+    costs.get(start as usize).copied()
 }
 
 /// Map each externally enterable instruction counter to the gas block that
@@ -2778,27 +2699,29 @@ fn compute_block_gas_costs(code: &[u8], bitmask: &[u8], basic_block_starts: &[bo
 }
 
 /// Extract flat operands (ra, rb, rd, imm1, imm2) from a decoded Args enum.
-fn flatten_args(args: &Args) -> (u8, u8, u8, u64, u64) {
-    match *args {
+fn flatten_args(args: &Args) -> (Register, Register, Register, u64, u64) {
+    let (ra, rb, rd, imm1, imm2) = match *args {
         Args::None => (0, 0, 0, 0, 0),
         Args::Imm { imm } => (0, 0, 0, imm, 0),
-        Args::RegExtImm { ra, imm } => (ra as u8, 0, 0, imm, 0),
+        Args::RegExtImm { ra, imm } => (ra, 0, 0, imm, 0),
         Args::TwoImm { imm_x, imm_y } => (0, 0, 0, imm_x, imm_y),
         Args::Offset { offset } => (0, 0, 0, offset, 0),
-        Args::RegImm { ra, imm } => (ra as u8, 0, 0, imm, 0),
-        Args::RegTwoImm { ra, imm_x, imm_y } => (ra as u8, 0, 0, imm_x, imm_y),
-        Args::RegImmOffset { ra, imm, offset } => (ra as u8, 0, 0, imm, offset),
-        Args::TwoReg { rd, ra } => (ra as u8, 0, rd as u8, 0, 0),
-        Args::TwoRegImm { ra, rb, imm } => (ra as u8, rb as u8, 0, imm, 0),
-        Args::TwoRegOffset { ra, rb, offset } => (ra as u8, rb as u8, 0, offset, 0),
+        Args::RegImm { ra, imm } => (ra, 0, 0, imm, 0),
+        Args::RegTwoImm { ra, imm_x, imm_y } => (ra, 0, 0, imm_x, imm_y),
+        Args::RegImmOffset { ra, imm, offset } => (ra, 0, 0, imm, offset),
+        Args::TwoReg { rd, ra } => (ra, 0, rd, 0, 0),
+        Args::TwoRegImm { ra, rb, imm } => (ra, rb, 0, imm, 0),
+        Args::TwoRegOffset { ra, rb, offset } => (ra, rb, 0, offset, 0),
         Args::TwoRegTwoImm {
             ra,
             rb,
             imm_x,
             imm_y,
-        } => (ra as u8, rb as u8, 0, imm_x, imm_y),
-        Args::ThreeReg { ra, rb, rd } => (ra as u8, rb as u8, rd as u8, 0, 0),
-    }
+        } => (ra, rb, 0, imm_x, imm_y),
+        Args::ThreeReg { ra, rb, rd } => (ra, rb, rd, 0, 0),
+    };
+    let [ra, rb, rd] = [ra, rb, rd].map(|index| Register::ALL[index]);
+    (ra, rb, rd, imm1, imm2)
 }
 
 /// Pre-decode all instructions into a flat array for fast execution.
@@ -2810,6 +2733,7 @@ fn predecode_instructions(
     code: &[u8],
     bitmask: &[u8],
     basic_block_starts: &[bool],
+    block_cost: impl Fn(u32) -> Option<u32>,
 ) -> (Vec<DecodedInst>, Vec<u32>) {
     let len = code.len();
     let mut insts = Vec::new();
@@ -2839,14 +2763,13 @@ fn predecode_instructions(
                 pc_to_idx[pc] = idx;
                 insts.push(DecodedInst {
                     opcode: Opcode::Invalid,
-                    ra: 0,
-                    rb: 0,
-                    rd: 0,
+                    ra: Register::R0,
+                    rb: Register::R0,
+                    rd: Register::R0,
                     imm1: 0,
                     imm2: 0,
                     pc: pc as u32,
-                    next_pc: pc as u32 + 1,
-                    next_idx: u32::MAX,
+                    block_cost: NO_BLOCK,
                     target_idx: u32::MAX,
                 });
                 pc += 1;
@@ -2871,9 +2794,8 @@ fn predecode_instructions(
                     imm1,
                     imm2,
                     pc: pc as u32,
-                    next_pc,
-                    next_idx: u32::MAX,   // resolved in second pass
-                    target_idx: u32::MAX, // resolved in second pass
+                    block_cost: NO_BLOCK, // resolved in second pass
+                    target_idx: next_pc,  // resolved in second pass
                 });
 
                 // When the skip caps at 24 without reaching an instruction
@@ -2888,14 +2810,13 @@ fn predecode_instructions(
                     pc_to_idx[np] = idx;
                     insts.push(DecodedInst {
                         opcode: Opcode::Invalid,
-                        ra: 0,
-                        rb: 0,
-                        rd: 0,
+                        ra: Register::R0,
+                        rb: Register::R0,
+                        rd: Register::R0,
                         imm1: 0,
                         imm2: 0,
                         pc: next_pc,
-                        next_pc: next_pc + 1,
-                        next_idx: u32::MAX,
+                        block_cost: NO_BLOCK,
                         target_idx: u32::MAX,
                     });
                 }
@@ -2916,34 +2837,26 @@ fn predecode_instructions(
     // the last instruction doesn't index out of bounds.
     insts.push(DecodedInst {
         opcode: Opcode::Trap,
-        ra: 0,
-        rb: 0,
-        rd: 0,
+        ra: Register::R0,
+        rb: Register::R0,
+        rd: Register::R0,
         imm1: 0,
         imm2: 0,
         pc: len as u32,
-        next_pc: len as u32 + 1,
-        next_idx: sentinel_idx, // self-loop (will trap anyway)
+        block_cost: NO_BLOCK,
         target_idx: u32::MAX,
     });
 
-    // Second pass: resolve next_idx and target_idx for all instructions.
+    // Second pass: resolve block_cost and target_idx for all instructions.
     #[allow(clippy::needless_range_loop)]
     for i in 0..insts.len() {
         let inst = &insts[i];
-        // Resolve next sequential instruction index
-        let np = inst.next_pc as usize;
-        let next_idx = if np < pc_to_idx.len() {
-            let ni = pc_to_idx[np];
-            if ni != u32::MAX { ni } else { sentinel_idx }
-        } else {
-            sentinel_idx
-        };
-
         // Resolve branch/jump target index.
         // For Jump/BranchEq/Ne/LtU/LtS/GeU/GeS: target PC is in imm1.
         // For BranchEqImm/NeImm/.../GtSImm and LoadImmJump: target PC is in imm2.
-        let target_idx = {
+        let target_idx = if inst.opcode == Opcode::Ecalli {
+            inst.target_idx
+        } else {
             let op = inst.opcode;
             let target_from_imm1 = matches!(
                 op,
@@ -2969,7 +2882,15 @@ fn predecode_instructions(
                     | Opcode::BranchGeSImm
                     | Opcode::BranchGtSImm
             );
-            let target_pc_opt = if target_from_imm1 {
+            let starts_block = |pc: usize| basic_block_starts.get(pc).copied().unwrap_or(false);
+            let next_pc = inst.target_idx as usize;
+            let conditional = (target_from_imm1 || target_from_imm2)
+                && !matches!(op, Opcode::Jump | Opcode::LoadImmJump);
+            let target_pc_opt = if conditional && !starts_block(next_pc) {
+                None
+            } else if op == Opcode::Fallthrough {
+                Some(next_pc)
+            } else if target_from_imm1 {
                 Some(inst.imm1 as usize)
             } else if target_from_imm2 {
                 Some(inst.imm2 as usize)
@@ -2977,10 +2898,7 @@ fn predecode_instructions(
                 None
             };
             if let Some(target_pc) = target_pc_opt {
-                if target_pc < basic_block_starts.len()
-                    && basic_block_starts[target_pc]
-                    && target_pc < pc_to_idx.len()
-                {
+                if starts_block(target_pc) && target_pc < pc_to_idx.len() {
                     pc_to_idx[target_pc]
                 } else {
                     u32::MAX
@@ -2991,7 +2909,7 @@ fn predecode_instructions(
         };
 
         // Can't borrow mutably with the immutable reference, so use indexing
-        insts[i].next_idx = next_idx;
+        insts[i].block_cost = block_cost(insts[i].pc).unwrap_or(NO_BLOCK);
         insts[i].target_idx = target_idx;
     }
 
