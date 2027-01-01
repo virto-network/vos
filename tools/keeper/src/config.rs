@@ -106,10 +106,23 @@ fn parsed<'de, T: FromStr<Err = String>, D: Deserializer<'de>>(
         .map_err(de::Error::custom)
 }
 
-/// The operator key in `path`, its seed in hex as a node's `operator.key`.
-pub fn operator_key(path: &Path) -> Result<SigningKey, String> {
+/// The key in `path`, its seed in hex as a node's `operator.key`. A file its
+/// group or others may read or write is refused, as the gateway refuses its
+/// own.
+pub fn key_file(path: &Path) -> Result<SigningKey, String> {
+    use std::os::unix::fs::PermissionsExt;
     let at = |error: String| format!("{}: {error}", path.display());
     let text = std::fs::read_to_string(path).map_err(|error| at(error.to_string()))?;
+    let mode = std::fs::metadata(path)
+        .map_err(|error| at(error.to_string()))?
+        .permissions()
+        .mode();
+    if mode & 0o077 != 0 {
+        return Err(at(format!(
+            "a key file its group or others may read (mode {:o}): chmod 600 it",
+            mode & 0o777
+        )));
+    }
     let Key(seed) = text.parse().map_err(at)?;
     Ok(SigningKey::from_bytes(&seed))
 }
@@ -222,6 +235,9 @@ impl Default for InstancesFile {
 pub struct HomeFile {
     /// The operator key's file.
     key: PathBuf,
+    /// The file of the key the nodes are reached over QUIC under; the
+    /// operator key's, if none is named.
+    api_key: Option<PathBuf>,
     /// The home's agent.
     agent: u32,
     /// The directory of the chips' packages.
@@ -278,17 +294,21 @@ impl HomeFile {
 
     /// The home's keeper, its nodes reached.
     pub fn keeper(&self) -> Result<Keeper, String> {
-        let key = operator_key(&self.directory.join(&self.key))?;
+        let key = key_file(&self.directory.join(&self.key))?;
+        let api_key = match &self.api_key {
+            Some(path) => key_file(&self.directory.join(path))?,
+            None => key.clone(),
+        };
         let targets = self
             .node
             .iter()
-            .map(|node| self.target(node, &key))
+            .map(|node| self.target(node, &api_key))
             .collect::<Result<Vec<_>, _>>()?;
         let live = Live::connect(&targets, key).map_err(|error| error.to_string())?;
         Ok(Keeper::over(live, self.home(), self.replicas()))
     }
 
-    /// `node`'s target; over QUIC, the operator key is the client's too.
+    /// `node`'s target; over QUIC, `key` is the client's.
     fn target(&self, node: &NodeFile, key: &SigningKey) -> Result<Target, String> {
         let address = node.address.as_str();
         let target = match (address.strip_prefix("unix:"), &node.key) {
@@ -442,6 +462,21 @@ mod tests {
             Ok("/home/api.sock"),
             "a path from the file's directory"
         );
+    }
+
+    #[test]
+    fn a_key_file_others_may_read_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("vos-keeper-key-{}", std::process::id()));
+        std::fs::write(&path, "07".repeat(32)).unwrap();
+        let read = |mode| {
+            std::fs::set_permissions(&path, PermissionsExt::from_mode(mode)).unwrap();
+            key_file(&path)
+        };
+        let (shared, owned) = (read(0o640), read(0o600));
+        std::fs::remove_file(&path).unwrap();
+        assert!(shared.unwrap_err().ends_with("(mode 640): chmod 600 it"));
+        assert_eq!(owned.unwrap().to_bytes(), [7; 32]);
     }
 
     #[test]

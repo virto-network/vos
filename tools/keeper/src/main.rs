@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use vos_agent_abi::ids::{AgentId, InstanceId};
-use vos_keeper::config::{HomeFile, operator_key};
+use vos_keeper::config::{HomeFile, key_file};
 use vos_keeper::{Change, Home, Keeper, KeeperError, Live, Step};
 use vos_node::client::Target;
 use vos_node::tls::Trust;
@@ -101,7 +101,7 @@ fn keeper(args: &Args) -> Result<Keeper, String> {
         .iter()
         .map(|url| Target::new(url, Trust::Loopback).map_err(|error| error.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
-    let live = Live::connect(&targets, operator_key(key)?).map_err(|error| error.to_string())?;
+    let live = Live::connect(&targets, key_file(key)?).map_err(|error| error.to_string())?;
     let home = Home {
         agent: AgentId(home),
         homes: InstanceId(args.homes),
