@@ -71,7 +71,7 @@ mod watch;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread::ThreadId;
 use std::time::Duration;
 
@@ -227,6 +227,17 @@ struct Locked {
 struct Held<'a, H: Host> {
     space: &'a Personal<H>,
     locked: MutexGuard<'a, Locked>,
+    /// Dropped last, the lock let go.
+    _freed: Freed<'a>,
+}
+
+/// Whoever waits for the space told that it is free, as this is dropped.
+struct Freed<'a>(&'a Stops);
+
+impl Drop for Freed<'_> {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
 }
 
 impl<H: Host> Deref for Held<'_, H> {
@@ -311,6 +322,8 @@ pub struct Personal<H: Host> {
     held: Mutex<Locked>,
     /// The thread that holds it.
     holder: Mutex<Option<ThreadId>>,
+    /// Told each time it is let go.
+    freed: Stops,
     /// Held through a flow of the kit's calls ([`kit`]), taken before
     /// `held`.
     kit: Mutex<()>,
@@ -407,6 +420,7 @@ impl<H: Host> Personal<H> {
             host,
             kit: Mutex::new(()),
             holder: Mutex::new(None),
+            freed: Stops::new(),
             held: Mutex::new(Locked {
                 light,
                 group,
@@ -455,19 +469,31 @@ impl<H: Host> Personal<H> {
         Ok(held)
     }
 
-    /// The space's lock, waited for unless this thread holds it already: a
-    /// prompt or a request of the flow under way called back in.
+    /// The space's lock, waited for until `stop` is told, unless this thread
+    /// holds it already: a prompt or a request of the flow under way called
+    /// back in.
     fn locked(&self, stop: Stop) -> Result<Held<'_, H>, Error> {
         let here = std::thread::current().id();
         if *self.holder() == Some(here) {
             return Err(Error::InsideFlow);
         }
-        let mut locked = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        let mut locked = loop {
+            let freed = self.freed.begin();
+            match self.held.try_lock() {
+                Ok(locked) => break locked,
+                Err(TryLockError::Poisoned(locked)) => break locked.into_inner(),
+                Err(TryLockError::WouldBlock) => {
+                    stop.or(&freed).wait(Duration::MAX);
+                    stop.check()?;
+                }
+            }
+        };
         *self.holder() = Some(here);
         locked.stop = stop;
         Ok(Held {
             space: self,
             locked,
+            _freed: Freed(&self.freed),
         })
     }
 

@@ -2554,6 +2554,44 @@ fn stopped_at_request<T>(
     })
 }
 
+/// A pass that waits for a flow, whose user is asked something, is told to
+/// stop while it waits.
+#[test]
+fn a_stop_ends_a_wait_for_the_space() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x2b);
+    let (asked, asking) = std::sync::mpsc::channel();
+    let (answer, answered) = std::sync::mpsc::channel::<()>();
+    let answered = std::sync::Mutex::new(answered);
+    std::thread::scope(|scope| {
+        let claiming = scope.spawn(|| {
+            let prompts = Asked {
+                phone: &first.phone,
+                at: |prompt| {
+                    if prompt == Prompt::Phrase {
+                        asked.send(()).unwrap();
+                        answered.lock().unwrap().recv().unwrap();
+                    }
+                    Ok(())
+                },
+            };
+            let claim = request(&world, home, KitKind::Phrase);
+            first.space.claim(&prompts, claim)
+        });
+        asking.recv().unwrap();
+        let passing = scope.spawn(|| first.space.pass(vos_light_testkit::wall()));
+        while !passing.is_finished() {
+            first.space.stop();
+            std::thread::yield_now();
+        }
+        assert_eq!(passing.join().unwrap(), Err(Error::Stopped));
+        assert!(!claiming.is_finished());
+        answer.send(()).unwrap();
+        assert_eq!(claiming.join().unwrap(), Err(Error::Stopped));
+    });
+}
+
 /// A flow stopped between its signature held and its call leaving leaves a
 /// call that no pass and no later process sends: called again, it asks the
 /// admin key again. Stopped once the agent took the call, its answer lost,
