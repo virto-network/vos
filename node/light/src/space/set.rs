@@ -281,7 +281,7 @@ impl<H: Host> Personal<H> {
     /// its admin key (on its probation too), which the agent matures once
     /// its evidence is posted; the log then read through to `Out`, as a
     /// removed device reads its removal, and the space forgotten at once
-    /// by the follow that read it (`Personal::forget`): the group's MLS
+    /// by the follow that read it, as [`Personal::forget`] does: the group's MLS
     /// state, the key archive and `R`'s share, the kit's state, the home,
     /// the agent, the admin key's public half, every flow's state and the
     /// local chips' rows go with the store; the secret source's key and
@@ -304,7 +304,7 @@ impl<H: Host> Personal<H> {
                 .is_some_and(|group| group.course() == crate::group::Course::Out)
         };
         if out(held) {
-            return self.forget(held);
+            return self.let_go(held);
         }
         let me = held
             .group
@@ -317,7 +317,7 @@ impl<H: Host> Personal<H> {
             Ok(group.adding())
         });
         if out(held) {
-            return self.forget(held);
+            return self.let_go(held);
         }
         if adding? {
             return Err(Error::AwaitsVotes);
@@ -326,7 +326,7 @@ impl<H: Host> Personal<H> {
         if let Err(error) = self.operate(held, prompts, &leave, None) {
             // Read out by its own leave, maybe in an earlier sitting.
             if out(held) {
-                return self.forget(held);
+                return self.let_go(held);
             }
             return Err(error);
         }

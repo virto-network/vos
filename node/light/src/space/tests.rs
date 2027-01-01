@@ -378,6 +378,9 @@ impl Prompts for Key {
     fn confirm_pairing(&self, _: &str) -> bool {
         false
     }
+    fn confirm_forget(&self, _: ForgetCase) -> bool {
+        unreachable!()
+    }
     fn show_pairing(&self, _: &str) -> bool {
         false
     }
@@ -550,9 +553,25 @@ fn the_store_is_the_newest_named() {
     drop(light);
     stores::drop_others(directory.path(), 0);
     assert!(!cut.exists(), "the leave cut short deleted");
-    drop(stores::fresh(directory.path(), &artifacts, 1, &State::default()).unwrap());
+    drop(
+        stores::fresh(
+            directory.path(),
+            &artifacts,
+            1,
+            &State::default(),
+            Vec::new(),
+        )
+        .unwrap(),
+    );
     assert!(
-        stores::fresh(directory.path(), &artifacts, 1, &State::default()).is_err(),
+        stores::fresh(
+            directory.path(),
+            &artifacts,
+            1,
+            &State::default(),
+            Vec::new()
+        )
+        .is_err(),
         "a named store is never written over"
     );
     let (generation, light) = stores::open(directory.path(), &artifacts).unwrap();

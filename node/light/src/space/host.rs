@@ -7,7 +7,7 @@
 use vos_credentials::wire::Onion;
 use zeroize::Zeroizing;
 
-use super::{Error, NetworkSaid, Stop};
+use super::{Error, ForgetCase, NetworkSaid, Stop};
 use crate::route::{Purpose, Route};
 use crate::{AuthWitness, Call, DeviceSecret};
 
@@ -242,6 +242,10 @@ pub trait Prompts {
     /// On the new device: the pairing's `check`, shown while the user
     /// confirms it on the other device; whether they go on.
     fn show_pairing(&self, check: &str) -> bool;
+    /// Whether the user gives up the personal space this device holds, for
+    /// good: `case` says what is lost and what stays, in the app's words
+    /// ([`Personal::forget`](super::Personal::forget)).
+    fn confirm_forget(&self, case: ForgetCase) -> bool;
 
     /// A new secret source's key: its reference, which
     /// [`Prompts::evaluate_source`] takes.

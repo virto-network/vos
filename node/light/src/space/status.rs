@@ -25,8 +25,8 @@ use zeroize::Zeroizing;
 use super::stop::{Stop, ended};
 use super::watch::{Past, Watch, wait};
 use super::{
-    AdminKey, Approval, Card, Device, Error, Host, KnownHome, Locked, Personal, Prompts, Stage,
-    failed, store_failed,
+    AdminKey, Approval, Card, Device, Error, ForgetCase, Host, KnownHome, Locked, Personal,
+    Prompts, Stage, failed, store_failed,
 };
 use crate::group::{Adds, Course, Handover, Newcomer, Sight};
 use crate::job::Notice;
@@ -159,6 +159,9 @@ struct Facts {
     agent: Option<(u32, [u8; 32])>,
     owed: u32,
     sight: Option<Sight>,
+    /// It holds a space's keys with no group, claim or restore: what a
+    /// restore that ended unfinished leaves.
+    keys: bool,
     operations: Vec<Notice>,
 }
 
@@ -190,6 +193,45 @@ impl Said {
             network: Network::Off,
             read: Err(Error::NoSpace),
         }
+    }
+
+    /// What is given up by forgetting what is held, at the device's time
+    /// `now`, `silent` whether the home at the routes of that handle left the
+    /// last request unanswered: none where nothing is held.
+    pub(super) fn forget_case(
+        &self,
+        now: u64,
+        silent: impl FnOnce(&[u8; 32]) -> bool,
+    ) -> Result<Option<ForgetCase>, Error> {
+        let facts = self.facts.as_ref().map_err(Error::clone)?;
+        let silent = || {
+            let home = facts.home.as_ref();
+            home.is_some_and(|kept| silent(&kept.home.handle))
+        };
+        if matches!(facts.phase, Phase::Restoring { .. }) {
+            return Ok(Some(ForgetCase::RestoreOpen));
+        }
+        if facts.phase == Phase::Claiming {
+            return Ok(Some(ForgetCase::ClaimUnconfirmed));
+        }
+        let Some(sight) = &facts.sight else {
+            return Ok(facts.keys.then_some(ForgetCase::RestoreEnded));
+        };
+        Ok(Some(if sight.out() {
+            ForgetCase::Leave
+        } else if sight.me().is_none() {
+            ForgetCase::NeverAdded { silent: silent() }
+        } else if sight.alone() {
+            let kit = sight.kit();
+            match sight.lapsed(now) {
+                Some(since) => ForgetCase::LeaseLapsed { since, kit },
+                None => ForgetCase::OnlyDevice { kit },
+            }
+        } else if silent() {
+            ForgetCase::HomeSilent
+        } else {
+            ForgetCase::Leave
+        }))
     }
 
     /// The status at the device's time `now`, its version left at 0.
@@ -341,8 +383,11 @@ fn facts(held: &Locked) -> Result<Facts, Error> {
         + memberships::confirmations(store)
             .map_err(store_failed)?
             .len();
+    let phase = phase(held)?;
+    let keys = phase == Phase::None && crate::home::holds_archive(store).map_err(failed)?;
     Ok(Facts {
-        phase: phase(held)?,
+        phase,
+        keys,
         home: held.state.home.clone(),
         agent: held.state.agent,
         owed: owed as u32,
@@ -461,6 +506,10 @@ impl<H: Host> Prompts for Told<'_, H> {
 
     fn show_pairing(&self, check: &str) -> bool {
         !self.stop.is_stopped() && self.prompts.show_pairing(check)
+    }
+
+    fn confirm_forget(&self, case: ForgetCase) -> bool {
+        !self.stop.is_stopped() && self.prompts.confirm_forget(case)
     }
 
     fn create_source(&self) -> Result<Vec<u8>, Error> {

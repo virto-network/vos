@@ -450,11 +450,11 @@ impl<H: Host> Personal<H> {
     /// its group joined; the acknowledgement left. A device that is in a
     /// personal space is refused before anything is asked or sent, and keeps
     /// it: [`Error::InSetAlready`] for the code's own, [`Error::AlreadyHeld`]
-    /// for another, which it leaves first. So is one paired and not yet read
+    /// for another, which it leaves or forgets first. So is one paired and not yet read
     /// as added, unless the agent it paired at holds no device of its key:
     /// [`Error::NotJoinedYet`] while its add is undecided. What one out of its space still
     /// keeps, or a claim or a restore under way, which its kit restores, is
-    /// forgotten (`Personal::forget`) once the user has answered this
+    /// forgotten ([`Personal::forget`]) once the user has answered this
     /// device's last prompt. The label is the caller's to check.
     pub fn pair_join(
         &self,
@@ -561,7 +561,7 @@ impl<H: Host> Personal<H> {
                         // Its add may be taken while the user answers.
                         self.in_no_set(held, &code.identity)?;
                         stop.check()?;
-                        self.forget(held)?;
+                        self.let_go(held)?;
                         self.keep_admin(held, admin)?;
                     }
                     // In the clear over the channel, at one size: the opener
@@ -633,7 +633,7 @@ impl<H: Host> Personal<H> {
 
     /// Refused unless the device is in no set, to join the one of the agent
     /// `identity`. One in a set joins no other, its own again included: what
-    /// it holds would be lost, and the person leaves it first. It is in none
+    /// it holds would be lost, and the person leaves or forgets it first. It is in none
     /// once out of it on the log it verifies (its removal read through: the
     /// agent serves a removed device's key that far), or named by a removal
     /// whose maturity its log asserted and its evidence never supported (a

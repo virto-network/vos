@@ -25,8 +25,8 @@ use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::label::SEALED_BYTES;
 use vos_light::space::{
-    Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Network, NetworkError, Other, Owed,
-    Paired, Personal, Phase, Posted, Prompts, Settings, Stage, Status, Waited,
+    Adds, ClaimRequest, Enrolled, Error, ForgetCase, Host, MAX_WORK, Network, NetworkError, Other,
+    Owed, Paired, Personal, Phase, Posted, Prompts, Settings, Stage, Status, Waited,
 };
 use vos_light::{Config, Light};
 use vos_light_testkit::spaces::CREDENTIALS;
@@ -1028,6 +1028,11 @@ fn a_restore_called_again_is_the_one_opened() {
     let fresh = device(&world, 0x5d);
     fresh.phone.will_enter(words);
     let restore = |fresh: &Device| restore(&world, home, fresh);
+    // A refusal nobody signs says nothing of the kit, which the home names.
+    let call = Step::call(msg::Restore::ID);
+    world.refuse(0x5d, call, PersonalError::NotAdmitted, 1);
+    let refused = Error::AgentRefused(PersonalError::NotAdmitted);
+    assert_eq!(restore(&fresh), Err(refused));
     world.refuse(
         0x5d,
         Step::call(msg::Restore::ID),
@@ -3283,6 +3288,15 @@ fn a_device_not_yet_added_looks_before_it_joins_another_space() {
 /// than the committer's, leaves by its own flow, and its space is forgotten.
 #[test]
 fn a_device_that_cannot_follow_leaves_its_space() {
+    let (_, _, second) = stuck();
+    second.space.leave(&second.phone).unwrap();
+    assert_eq!(second.space.status().unwrap().phase, Phase::None);
+    assert!(!second.space.grouped());
+}
+
+/// A device that cannot follow its group's commit, its confirmation another
+/// than the committer's, and the home its set is at.
+fn stuck() -> (Arc<World>, u32, Device) {
     const COMMITTER: u8 = 0xed;
     let window = 5_000;
     let world = world_of(Policy {
@@ -3312,9 +3326,7 @@ fn a_device_that_cannot_follow_leaves_its_space() {
 
     second.pass();
     assert_eq!(second.space.status().unwrap().phase, Phase::Stuck);
-    second.space.leave(&second.phone).unwrap();
-    assert_eq!(second.space.status().unwrap().phase, Phase::None);
-    assert!(!second.space.grouped());
+    (world, home, second)
 }
 
 /// The candidate `agent`'s log holds last, confirmed by the device of `sync`
@@ -3941,5 +3953,456 @@ impl Device {
             }
             opener.join().unwrap().unwrap();
         });
+    }
+}
+
+/// The directories of the stores `device` keeps.
+fn stores(device: &Device) -> Vec<String> {
+    let entries = std::fs::read_dir(device.directory.path()).unwrap();
+    entries
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect()
+}
+
+/// `device` forgets its space, asked once and told `case`: no request made,
+/// no other prompt, and nothing of it left.
+fn forgets(world: &World, device: &Device, case: ForgetCase) {
+    let tag = device.phone.source[0];
+    let kept = (device.space.sync_key(), stores(device));
+    assert_eq!(device.space.forget_case(), Ok(case));
+    world.trace_from_now(tag);
+    let asked = Asked {
+        phone: &device.phone,
+        at: |prompt| {
+            assert_eq!(prompt, Prompt::Forget);
+            Ok(())
+        },
+    };
+    device.space.forget(&asked).unwrap();
+    assert_eq!(device.phone.forgotten.lock().unwrap().last(), Some(&case));
+    assert_eq!(world.trace(tag), []);
+    let status = device.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home, status.agent, status.kit),
+        (Phase::None, None, None, None)
+    );
+    assert_eq!(status.devices, []);
+    assert!(!device.space.grouped() && !device.space.behind());
+    let left = stores(device);
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(device.space.sync_key() != kept.0 && left != kept.1);
+    assert_eq!(device.space.forget_case(), Err(Error::NoSpace));
+    assert_eq!(device.space.forget(&asked), Err(Error::NoSpace));
+}
+
+/// `device`'s claim at `home`, with a phrase.
+fn claims(world: &World, home: u32, device: &Device) -> Result<(), Error> {
+    let request = request(world, home, KitKind::Phrase);
+    device.space.claim(&device.phone, request).map(drop)
+}
+
+/// `home` holds an agent of `device` still: it gives it no other, and no kit
+/// is shown for one.
+fn holds_an_agent_of(world: &World, home: u32, device: &Device) {
+    let shown = device.phone.phrases.lock().unwrap().len();
+    assert_eq!(claims(world, home, device), Err(Error::HoldsAgentThere));
+    assert_eq!(device.phone.phrases.lock().unwrap().len(), shown);
+}
+
+/// The space of a set's only device, forgotten, stays at its home: the kit
+/// brings it back to the same device, which may forget it again and join
+/// another. Declined, or told to stop, it is held still.
+#[test]
+fn the_only_device_forgets_its_space_and_the_kit_restores_it() {
+    let world = world();
+    let home = world.home(HOME, 2, 2);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, 0x31);
+    let words = first.claim_phrase(&world, home);
+    let other = device(&world, 0x32);
+    other.claim(&world, elsewhere);
+    let only = ForgetCase::OnlyDevice {
+        kit: Some(KitKind::Phrase),
+    };
+    first.phone.decline(1);
+    assert_eq!(first.space.forget(&first.phone), Err(Error::Declined));
+    let stopped = stopped_at(&first, Prompt::Forget, |prompts| {
+        first.space.forget(prompts)
+    });
+    assert_eq!(stopped, Err(Error::Stopped));
+    assert_eq!(first.space.status().unwrap().phase, Phase::Held);
+    assert_eq!(first.pass().stopped, None);
+
+    forgets(&world, &first, only);
+    holds_an_agent_of(&world, home, &first);
+    first.phone.will_enter(words);
+    restore(&world, home, &first).unwrap();
+    after(suite().kit_delay_ms);
+    first.space.restored(&first.phone).unwrap();
+    let status = first.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home),
+        (Phase::Held, Some(world.home_of(home)))
+    );
+    forgets(&world, &first, only);
+    other.pair(&first);
+}
+
+/// The only device of a space whose lease ended forgets it, and the kit
+/// opens a restore at the home still.
+#[test]
+fn a_space_past_its_lease_is_forgotten() {
+    const PAST: u64 = 400_000;
+    let world = world_of(Policy {
+        lease_ms: 300_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, 0x33);
+    let words = first.claim_phrase(&world, home);
+    first.pass();
+    let past = |device: &Device| {
+        let ahead = &device.space.host().ahead;
+        ahead.store(PAST, std::sync::atomic::Ordering::Relaxed);
+    };
+    let ends = first.space.status().unwrap().turns.unwrap() - 1;
+    world.pass(PAST);
+    let first = first.restarted(&world);
+    past(&first);
+    assert_eq!(
+        first.space.leave(&first.phone),
+        Err(Error::AgentRefused(PersonalError::Alone))
+    );
+    let lapsed = ForgetCase::LeaseLapsed {
+        since: ends,
+        kit: Some(KitKind::Phrase),
+    };
+    forgets(&world, &first, lapsed);
+    claims(&world, elsewhere, &first).unwrap();
+    let fresh = device(&world, 0x34);
+    past(&fresh);
+    fresh.phone.will_enter(words);
+    restore(&world, home, &fresh).unwrap();
+}
+
+/// A device whose home answers no more forgets its space while nothing
+/// answers it. The set's others list it until one removes it.
+#[test]
+fn a_device_whose_home_is_silent_forgets_its_space() {
+    const SILENT: u8 = 0x36;
+    let world = world_of(Policy {
+        operation_delay_ms: 3_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, 0x35);
+    first.claim(&world, home);
+    let second = device(&world, SILENT);
+    let id = first.pair(&second);
+    second.pass();
+    assert_eq!(second.space.forget_case(), Ok(ForgetCase::Leave));
+    world.kill(SILENT, Step::query(msg::Log::ID), 1, Death::Before);
+    assert!(matches!(second.pass().stopped, Some(Error::Unreachable(_))));
+    assert!(matches!(
+        second.space.leave(&second.phone),
+        Err(Error::Unreachable(_))
+    ));
+    forgets(&world, &second, ForgetCase::HomeSilent);
+    world.revive(SILENT);
+    holds_an_agent_of(&world, home, &second);
+    claims(&world, elsewhere, &second).unwrap();
+
+    assert_eq!(first.standing(id), Some(Standing::Probation));
+    first.space.remove(&first.phone, id).unwrap();
+    after(3_000);
+    assert_eq!(first.space.update(&first.phone).unwrap(), vec![id]);
+}
+
+/// How a pairing leaves its joiner not added.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Unadded {
+    /// Its acknowledgement never left, and the home answers.
+    Answered,
+    /// The same, and the home answers it no more.
+    Silent,
+    /// Its add is taken and undecided, and the home answers it no more.
+    Taken,
+}
+
+/// A device paired and never read as added forgets the keys it was handed,
+/// its home answering or not, and owes nothing elsewhere. The set is as it
+/// was, or lists a device nobody holds where the add was taken, which the
+/// opener removes.
+#[test]
+fn a_device_never_added_forgets_its_pairing() {
+    let world = world_of(Policy {
+        slot_ttl_ms: 15_000,
+        operation_delay_ms: 3_000,
+        ..suite()
+    });
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let other = device(&world, 0x37);
+    other.claim(&world, elsewhere);
+    let ends = [Unadded::Answered, Unadded::Silent, Unadded::Taken];
+    for (n, ends) in (0..).zip(ends) {
+        let home = world.home([0x70 + n; 32], 2, 1);
+        let (opener, joiner) = (0x38 + 2 * n, 0x39 + 2 * n);
+        let first = device(&world, opener);
+        first.claim(&world, home);
+        *first.space.host().enrollments.lock().unwrap() = vec![enrolled(&first.phone, 0xc0)];
+        let second = device(&world, joiner);
+        second.space.set_wait(1_000);
+        if ends == Unadded::Taken {
+            world.kill(opener, Step::call(msg::Confirm::ID), 1, Death::Before);
+        } else {
+            world.kill(joiner, Step::call(msg::Put::ID), 3, Death::Before);
+        }
+        let code = first.space.pair_offer(&first.phone).unwrap();
+        std::thread::scope(|scope| {
+            let opened = scope.spawn(|| first.space.pair_await(&first.phone));
+            let joined = second.space.pair_join(&second.phone, &code.code, "joiner");
+            joined.unwrap_err();
+            opened.join().unwrap().unwrap_err();
+        });
+        world.revive(opener);
+        if ends == Unadded::Taken {
+            // The one it adds is no other device before its add is decided.
+            let only = ForgetCase::OnlyDevice {
+                kit: Some(KitKind::SecurityKey),
+            };
+            assert_eq!(first.space.forget_case(), Ok(only));
+            world.kill(joiner, Step::query(msg::Log::ID), 1, Death::Before);
+        } else if ends == Unadded::Answered {
+            world.revive(joiner);
+        }
+        second.pass();
+        assert_eq!(second.space.memberships().unwrap().len(), 1);
+        let silent = ends != Unadded::Answered;
+        forgets(&world, &second, ForgetCase::NeverAdded { silent });
+        assert_eq!(second.space.memberships().unwrap(), []);
+        world.revive(joiner);
+        second.space.set_wait(30_000);
+        first.pass();
+        let listed = first.space.read_devices().unwrap().len();
+        if ends == Unadded::Taken {
+            assert_eq!(listed, 2);
+            first.space.remove(&first.phone, 1).unwrap();
+            after(3_000);
+            assert_eq!(first.space.update(&first.phone).unwrap(), vec![1]);
+        } else {
+            assert_eq!(listed, 1, "{ends:?}");
+        }
+        other.pair(&second);
+    }
+}
+
+/// A claim its home never confirmed is forgotten, and the device claims
+/// elsewhere. Never taken, its kit opens nothing; taken, its answer lost, the
+/// home holds the space and the kit restores it.
+#[test]
+fn a_claim_never_confirmed_is_forgotten() {
+    let world = world();
+    let proof = Step::proven(vos_homes::msg::Claim::ID);
+    for (n, death) in (0..).zip([Death::Before, Death::After]) {
+        let home = world.home([0x70 + n; 32], 2, 2);
+        let elsewhere = world.home([0x74 + n; 32], 3, 1);
+        let phone = 0x3e + n;
+        let first = device(&world, phone);
+        world.kill(phone, proof, 1, death);
+        claims(&world, home, &first).unwrap_err();
+        let words = first.phone.phrase();
+        forgets(&world, &first, ForgetCase::ClaimUnconfirmed);
+        world.revive(phone);
+        let fresh = device(&world, 0x42 + n);
+        fresh.phone.will_enter(words);
+        let restored = restore(&world, home, &fresh);
+        if death == Death::After {
+            restored.unwrap();
+            holds_an_agent_of(&world, home, &first);
+        } else {
+            assert_eq!(restored, Err(Error::NoAgentForKit));
+        }
+        claims(&world, elsewhere, &first).unwrap();
+    }
+}
+
+/// A device whose removal is pending its delay forgets its space, which the
+/// removal matures without; so does one removed already.
+#[test]
+fn a_device_being_removed_forgets_its_space() {
+    let world = world_of(Policy {
+        probation_ms: 3_000,
+        operation_delay_ms: 3_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, 0x46);
+    first.claim(&world, home);
+    let other = device(&world, 0x47);
+    other.claim(&world, elsewhere);
+    for (phone, removed) in [(0x48, false), (0x49, true)] {
+        let second = device(&world, phone);
+        let id = first.pair(&second);
+        first.space.remove(&first.phone, id).unwrap();
+        second.pass();
+        let commits = || {
+            after(3_000);
+            assert_eq!(first.space.update(&first.phone).unwrap(), vec![id]);
+        };
+        if removed {
+            commits();
+            second.pass();
+            assert_eq!(second.space.status().unwrap().phase, Phase::Removed);
+        }
+        forgets(&world, &second, ForgetCase::Leave);
+        if !removed {
+            commits();
+        }
+        assert_eq!(first.standing(id), Some(Standing::Removed));
+        other.pair(&second);
+    }
+}
+
+/// A device that cannot follow its group forgets its space with no call to
+/// the agent, which holds it still.
+#[test]
+fn a_device_that_cannot_follow_forgets_its_space() {
+    let (world, home, second) = stuck();
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    forgets(&world, &second, ForgetCase::Leave);
+    holds_an_agent_of(&world, home, &second);
+    claims(&world, elsewhere, &second).unwrap();
+}
+
+/// A restore under way is forgotten and matures at the home all the same, no
+/// device of the set answering it: they are out of it, a device nobody holds
+/// is in it, and the new kit alone opens it.
+#[test]
+fn a_restore_under_way_is_forgotten() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, 0x4a);
+    let old = first.claim_phrase(&world, home);
+    let fresh = device(&world, 0x4b);
+    fresh.phone.will_enter(old.clone());
+    restore(&world, home, &fresh).unwrap();
+    let new = fresh.phone.phrase();
+    forgets(&world, &fresh, ForgetCase::RestoreOpen);
+    claims(&world, elsewhere, &fresh).unwrap();
+
+    after(suite().kit_delay_ms);
+    let last = device(&world, 0x4c);
+    last.phone.will_enter(old);
+    assert_eq!(restore(&world, home, &last), Err(Error::NoAgentForKit));
+    last.phone.will_enter(new);
+    restore(&world, home, &last).unwrap();
+    assert_eq!(
+        first.space.read_devices().unwrap_err(),
+        Error::AgentRefused(PersonalError::NotAdmitted)
+    );
+}
+
+/// A restore that was cancelled leaves keys no claim is made over: they are
+/// forgotten, and the device claims.
+#[test]
+fn the_keys_of_a_restore_cancelled_are_forgotten() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let words = device(&world, 0x4d).claim_phrase(&world, home);
+    let fresh = device(&world, 0x4e);
+    fresh.phone.will_enter(words);
+    let evidence = Step::call(msg::Evidence::ID);
+    world.refuse(0x4e, evidence, PersonalError::Mismatch, 1);
+    restore(&world, home, &fresh).unwrap_err();
+    after(suite().kit_delay_ms);
+    *fresh.phone.decline_phrase.lock().unwrap() = true;
+    assert_eq!(restore(&world, home, &fresh), Err(Error::KitNotWritten));
+    assert_eq!(fresh.space.status().unwrap().phase, Phase::None);
+    assert_eq!(claims(&world, elsewhere, &fresh), Err(Error::HoldsKeys));
+    forgets(&world, &fresh, ForgetCase::RestoreEnded);
+    claims(&world, elsewhere, &fresh).unwrap();
+}
+
+/// `from` and all in it copied to `to`.
+fn copied(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copied(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), to).unwrap();
+        }
+    }
+}
+
+/// A process killed while it forgets leaves the space whole or gone: whole
+/// until the new store is named, however much of it was made; gone after,
+/// the old store deleted by the next open, however much of it was left.
+#[test]
+fn a_forgetting_killed_leaves_the_space_whole_or_gone() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x4f);
+    first.claim(&world, home);
+    let (kept, sync) = (first.space.status().unwrap(), first.space.sync_key());
+    let Device {
+        space,
+        phone,
+        directory,
+    } = first;
+    drop(space);
+    let old = tempfile::tempdir().unwrap();
+    copied(directory.path(), old.path());
+    let first = opened(&world, phone, directory);
+    first.space.forget(&first.phone).unwrap();
+    let Device {
+        space, directory, ..
+    } = first;
+    drop(space);
+    let (light, next) = ("light", "light.1");
+    assert!(directory.path().join(next).is_dir());
+
+    let killed = |made: &str, half: Option<&str>| {
+        let at = tempfile::tempdir().unwrap();
+        copied(&old.path().join(light), &at.path().join(light));
+        copied(&directory.path().join(next), &at.path().join(made));
+        if let Some(half) = half {
+            let files: Vec<_> = std::fs::read_dir(at.path().join(half)).unwrap().collect();
+            assert!(files.len() > 1);
+            for entry in files.into_iter().skip(1) {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    std::fs::remove_dir_all(path).unwrap();
+                } else {
+                    std::fs::remove_file(path).unwrap();
+                }
+            }
+        }
+        opened(&world, Phone::restarted(0x4f), at)
+    };
+    let partial = "light.1.partial";
+    for half in [None, Some(partial)] {
+        let whole = killed(partial, half);
+        assert_eq!(stores(&whole), [light]);
+        let status = whole.space.status().unwrap();
+        assert_eq!(
+            (status.phase, status.agent, status.devices.len()),
+            (Phase::Held, kept.agent, 1)
+        );
+        assert_eq!(whole.space.sync_key(), sync);
+    }
+    for half in [None, Some(light)] {
+        let gone = killed(next, half);
+        assert_eq!(stores(&gone), [next]);
+        assert_eq!(gone.space.status().unwrap().phase, Phase::None);
+        assert_eq!(gone.space.forget_case(), Err(Error::NoSpace));
+        holds_an_agent_of(&world, home, &gone);
     }
 }

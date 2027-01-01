@@ -122,6 +122,26 @@ impl Sight {
         self.devices.iter().filter(|device| !device.removed)
     }
 
+    /// Whether no other device is in the set: one whose add is undecided is
+    /// not yet, and void never will be.
+    pub(crate) fn alone(&self) -> bool {
+        let adding = self.adding.as_ref().map(|(id, ..)| *id);
+        self.me.is_some()
+            && self.course != Course::Out
+            && self
+                .voiced()
+                .all(|device| [self.me, adding].contains(&Some(device.id)))
+    }
+
+    /// When the agent's lease ended, if it has at `at`.
+    pub(crate) fn lapsed(&self, at: u64) -> Option<u64> {
+        self.lease.filter(|until| *until < self.at(at))
+    }
+
+    pub(crate) fn out(&self) -> bool {
+        self.course == Course::Out
+    }
+
     /// [`DeviceGroup::adds`].
     pub(crate) fn adds(&self, at: u64) -> Option<Adds> {
         let following = self.course == Course::Following;
@@ -132,7 +152,7 @@ impl Sight {
             let ends = me.probation_ends();
             return Some(Adds::Probation { ends });
         }
-        if self.lease.is_some_and(|until| until < at) {
+        if self.lapsed(at).is_some() {
             return Some(Adds::Lapsed);
         }
         let ready = if self.pending {

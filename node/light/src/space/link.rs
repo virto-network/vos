@@ -157,9 +157,13 @@ pub fn answer<T: Decode>(outcome: &Outcome) -> Result<Result<T, PersonalError>, 
 /// key last read it, and when: every link of that purpose there counts on
 /// it while it is young (half of [`wire::QUERY_MS`]), so a flow reads the
 /// node's time once, however many links it makes. A one-shot purpose's
-/// reading is its own connection's alone, and is never kept here.
+/// reading is its own connection's alone, and is never kept here. Beside
+/// them, the routes whose last request no answer came to.
 #[derive(Default)]
-pub struct Clocks(std::sync::Mutex<std::collections::HashMap<([u8; 32], Purpose), Reading>>);
+pub struct Clocks {
+    readings: std::sync::Mutex<std::collections::HashMap<([u8; 32], Purpose), Reading>>,
+    silent: std::sync::Mutex<std::collections::HashSet<[u8; 32]>>,
+}
 
 /// The node's time as read, and when.
 type Reading = (u64, Instant);
@@ -168,7 +172,7 @@ impl Clocks {
     /// The node's time now under `purpose` at `space`, by a reading young
     /// enough.
     pub fn now(&self, space: &[u8; 32], purpose: Purpose) -> Option<u64> {
-        let clocks = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let clocks = self.readings.lock().unwrap_or_else(|e| e.into_inner());
         let (node, at) = clocks.get(&(*space, purpose))?;
         young(at).then(|| node + at.elapsed().as_millis() as u64)
     }
@@ -176,9 +180,26 @@ impl Clocks {
     /// The node's time `node` read now under `purpose` at `space`.
     pub fn read(&self, space: &[u8; 32], purpose: Purpose, node: u64, at: Instant) {
         if !purpose.one_shot() {
-            let mut clocks = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let mut clocks = self.readings.lock().unwrap_or_else(|e| e.into_inner());
             clocks.insert((*space, purpose), (node, at));
         }
+    }
+
+    /// A request at `space` was answered or not: one given up because the
+    /// flow was told to stop says nothing.
+    pub(super) fn heard(&self, space: &[u8; 32], answered: bool, stop: &Stop) {
+        let mut silent = self.silent.lock().unwrap_or_else(|e| e.into_inner());
+        if answered {
+            silent.remove(space);
+        } else if !stop.is_stopped() {
+            silent.insert(*space);
+        }
+    }
+
+    /// Whether the last request at `space` had no answer.
+    pub(super) fn silent(&self, space: &[u8; 32]) -> bool {
+        let silent = self.silent.lock().unwrap_or_else(|e| e.into_inner());
+        silent.contains(space)
     }
 }
 
@@ -266,9 +287,19 @@ impl<'a, H: Host> AgentLink<'a, H> {
     /// flow was told to stop.
     pub fn send(&self, request: &[u8]) -> Result<Vec<u8>, Error> {
         self.stop.check()?;
-        self.host
-            .request(&self.space, self.purpose, request, &self.stop)
-            .map_err(|why| self.stop.unanswered(why))
+        let answer = self
+            .host
+            .request(&self.space, self.purpose, request, &self.stop);
+        self.heard(answer.is_ok());
+        answer.map_err(|why| self.stop.unanswered(why))
+    }
+
+    /// Whether the home answered its last request, for every link that
+    /// shares its [`Clocks`].
+    fn heard(&self, answered: bool) {
+        if let Some(clocks) = self.clocks {
+            clocks.heard(&self.space, answered, &self.stop);
+        }
     }
 
     /// The node's time now: read once a link (or once a flow, its links
@@ -607,6 +638,9 @@ impl<H: Host> Control for AgentLink<'_, H> {
         let answers = self
             .host
             .requests(&self.space, self.purpose, &requests, &self.stop);
+        if !answers.is_empty() {
+            self.heard(answers.iter().any(Result::is_ok));
+        }
         for (mut ahead, answer) in asked.into_iter().zip(answers) {
             ahead.answer = answer
                 .map_err(|why| self.stop.unanswered(why))

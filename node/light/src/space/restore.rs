@@ -65,7 +65,7 @@ impl<H: Host> Personal<H> {
         let kit = entered_kit(prompts, old)?;
         stop.check()?;
         if out == Some(true) {
-            self.forget(&mut held)?;
+            self.let_go(&mut held)?;
         }
         drop(held);
         // A restore kept from before is resumed unless it was cancelled;

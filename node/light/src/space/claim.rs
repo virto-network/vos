@@ -699,7 +699,7 @@ impl<H: Host> Personal<H> {
     /// The personal space moved to another home with a new kit of `kit`,
     /// carrying nothing but the device's label: once that home answers with
     /// an agent to give, this device leaves the space it holds, with no call
-    /// to its old home (`Personal::forget`), and claims an agent there with
+    /// to its old home ([`Personal::forget`]), and claims an agent there with
     /// a new kit, as a first claim does; each other device leaves, through the
     /// old home, and pairs again from this one. Called again after a claim cut short, it
     /// finishes that claim.
@@ -761,7 +761,7 @@ impl<H: Host> Personal<H> {
             self.holds_no_other(stop, home, &nullifier, None)?;
             self.unspent(stop, home, &nullifier)?;
             stop.check()?;
-            self.forget(held)?;
+            self.let_go(held)?;
             ready = Some(secret);
         }
         self.claiming(held, prompts, request, ready)
