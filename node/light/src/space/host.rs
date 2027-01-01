@@ -92,10 +92,15 @@ pub trait Host: Send + Sync + 'static {
 
     /// The device's clock, in milliseconds since the Unix epoch.
     fn now(&self) -> u64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_millis() as u64)
+        system_now()
     }
+}
+
+/// The system's clock, in milliseconds since the Unix epoch.
+pub(super) fn system_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
 }
 
 /// What a flow asks proved: `Homes`' claim in the scope "home" under the

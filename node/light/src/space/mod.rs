@@ -46,6 +46,9 @@
 //!   `stop`): its requests, its waits and its proof of work end at once,
 //!   it answers [`Error::Stopped`], and called again it goes on from what
 //!   the store holds.
+//! - **The own host** (`Running`, the `tor` feature): the space opened
+//!   over a [`Host`] of the library's, for an app with no network or
+//!   prover of its own (`own`).
 //! - **The pass** ([`Personal::pass`]): the background job's, on the
 //!   `Background` isolation group, a flow's on `Personal`; the personal
 //!   agent's traffic never shares a circuit with a proof.
@@ -58,9 +61,13 @@ mod kit;
 pub mod link;
 mod members;
 mod onions;
+#[cfg(feature = "tor")]
+mod own;
 mod pairing;
 mod prompts;
 mod restore;
+#[cfg(feature = "tor")]
+mod running;
 mod set;
 mod state;
 mod status;
@@ -101,7 +108,14 @@ pub use host::{AdminKey, Approval, Card, Enrolled, Host, Prompts, Proof, Stage};
 pub use kit::KitView;
 pub use members::{Membership, Owed};
 pub use onions::ONIONS_EVERY_MS;
+#[cfg(feature = "tor")]
+pub use own::Own;
+#[cfg(feature = "tor")]
+#[doc(hidden)]
+pub use own::{Around, Connecting};
 pub use pairing::PairCode;
+#[cfg(feature = "tor")]
+pub use running::{OwnSettings, Parts, Running, TOR};
 pub use set::{AdminOffer, Device};
 pub use status::{Changed, Network, NetworkError, NetworkSaid, Phase, Status};
 pub use stop::{Stop, Stopped};

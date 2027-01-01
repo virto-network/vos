@@ -8,6 +8,7 @@
 
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -15,23 +16,47 @@ use super::Error;
 use super::watch::{Past, Watch, wait};
 
 /// Where flows are told to stop.
-pub(super) struct Stops(Arc<Watch<()>>);
+pub(super) struct Stops {
+    told: Arc<Watch<()>>,
+    /// Nothing begins any more: what does is told already.
+    ended: AtomicBool,
+}
 
 impl Stops {
     pub(super) fn new() -> Self {
-        Self(Watch::new(()))
+        Self {
+            told: Watch::new(()),
+            ended: AtomicBool::new(false),
+        }
     }
 
     /// Everything begun before now told to stop.
     pub(super) fn stop(&self) {
-        self.0.turn(|()| (true, ()));
+        self.told.turn(|()| (true, ()));
+    }
+
+    /// Everything told to stop, what begins from now on too.
+    #[cfg(feature = "tor")]
+    pub(super) fn end(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        self.stop();
     }
 
     /// The signal of what begins now.
     pub(super) fn begin(&self) -> Stop {
-        Stop(vec![(Arc::clone(&self.0), self.0.number())])
+        // Its number first: an end after it is told to it.
+        let number = self.told.number();
+        let begun = if self.ended.load(Ordering::SeqCst) {
+            NEVER
+        } else {
+            number
+        };
+        Stop(vec![(Arc::clone(&self.told), begun)])
     }
 }
+
+/// A number no watch has ([`Watch`]'s is never 0).
+const NEVER: u64 = 0;
 
 /// `done` as a flow told to stop answers it: what a stop brings about (a
 /// prompt not asked or dismissed, a request or a proof given up) is the
@@ -151,6 +176,17 @@ mod tests {
         assert_eq!(before.check(), Err(Error::Stopped));
         assert_eq!(flows.begin().check(), Ok(()));
         assert!(!Stop::never().is_stopped());
+    }
+
+    /// Once ended, what begins is told already.
+    #[cfg(feature = "tor")]
+    #[test]
+    fn nothing_begins_once_ended() {
+        let flows = Stops::new();
+        let before = flows.begin();
+        flows.end();
+        assert!(before.is_stopped() && flows.begin().is_stopped());
+        assert!(flows.begin().wait(Duration::MAX));
     }
 
     /// A wait ends as it is told, and only then.
