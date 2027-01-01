@@ -1667,22 +1667,36 @@ impl Memory {
 
     /// A guest's load of the `N` bytes at `addr`, if it is on a page
     /// `allowed` holds.
+    ///
+    /// # Safety
+    ///
+    /// Every page `allowed` holds was put there by [`Self::load_first`] or
+    /// [`Self::store_first`] on this memory, and since [`Allowed::none`] made
+    /// it, only those two and [`Self::store`] have changed this memory.
     #[inline(always)]
-    pub(super) fn load<const N: usize>(&self, allowed: &Allowed, addr: u32) -> Option<[u8; N]> {
+    pub(super) unsafe fn load<const N: usize>(
+        &self,
+        allowed: &Allowed,
+        addr: u32,
+    ) -> Option<[u8; N]> {
         let at = allowed.read[place(addr)].holds(addr, N)?;
         let bytes = match self {
             Memory::Flat(m) => m.bytes.as_ptr(),
             Memory::Sparse(m) => m.frames.as_ptr(),
         };
         // SAFETY: `N` bytes of a whole page of this memory's bytes, where
-        // `held` found it.
+        // `held` found it, and by the caller's contract it still lies.
         Some(unsafe { bytes.add(at).cast::<[u8; N]>().read_unaligned() })
     }
 
     /// A guest's store of `value` at `addr`, if it is on a page `allowed`
     /// holds: whether it was.
+    ///
+    /// # Safety
+    ///
+    /// As [`Self::load`]'s: after a capture, the page would also go unmarked.
     #[inline(always)]
-    pub(super) fn store<const N: usize>(
+    pub(super) unsafe fn store<const N: usize>(
         &mut self,
         allowed: &mut Allowed,
         addr: u32,

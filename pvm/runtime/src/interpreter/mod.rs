@@ -1774,7 +1774,8 @@ impl Interpreter {
                 macro_rules! do_store {
                     ($addr:expr, $value:expr) => {{
                         let (addr, value) = ($addr, $value.to_le_bytes());
-                        if !self.mem.store(allowed, addr, value)
+                        // SAFETY: as `do_load`'s.
+                        if !unsafe { self.mem.store(allowed, addr, value) }
                             && let Err(reason) = self.mem.store_first(allowed, addr, value)
                         {
                             stop!(reason);
@@ -1784,7 +1785,10 @@ impl Interpreter {
                 macro_rules! do_load {
                     ($dst:expr, $addr:expr, $type:ty, |$v:ident| $conv:expr) => {{
                         let addr = $addr;
-                        let bytes = match self.mem.load(allowed, addr) {
+                        // SAFETY: `run` makes `allowed` for this call alone,
+                        // which hands it to no memory but `self.mem` and
+                        // changes that by its loads and stores alone.
+                        let bytes = match unsafe { self.mem.load(allowed, addr) } {
                             Some(bytes) => bytes,
                             None => match self.mem.load_first(allowed, addr) {
                                 Ok(bytes) => bytes,
