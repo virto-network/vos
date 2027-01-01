@@ -36,13 +36,21 @@ pub struct DecodedInst {
     pub pc: u32,
     /// Byte offset of the next sequential instruction.
     pub next_pc: u32,
-    /// Pre-resolved instruction index for the next sequential instruction.
-    pub next_idx: u32,
-    /// Pre-resolved instruction index for the branch/jump target (u32::MAX = invalid).
+    /// What entering the basic block that holds this instruction charges,
+    /// wherever in it the entry is; `u32::MAX` where none holds it.
+    pub block_cost: u32,
+    /// Pre-resolved instruction index for the branch/jump target (u32::MAX =
+    /// invalid), and for a fallthrough's successor. A conditional branch's is
+    /// invalid too where its sequential successor starts no block: it panics
+    /// whichever leg it takes.
     pub target_idx: u32,
 }
 
 const _: () = assert!(core::mem::size_of::<DecodedInst>() == 40);
+
+/// The cost of no basic block: entering where none is panics, uncharged. A
+/// block of the longest code costs less.
+const NO_BLOCK: u32 = u32::MAX;
 
 /// PVM instance state (eq A.6).
 /// Page access levels for the per-page permission map
@@ -245,9 +253,12 @@ impl Interpreter {
         // {0} ∪ post-terminator.
         let basic_block_starts = compute_basic_block_starts(code, bitmask);
         let block_gas_costs = compute_block_gas_costs(code, bitmask, &basic_block_starts);
-        let (decoded_insts, pc_to_idx) = predecode_instructions(code, bitmask, &basic_block_starts);
         let gas_block_start_by_pc =
             compute_gas_block_start_by_pc(code, bitmask, &basic_block_starts);
+        let block_cost =
+            |pc| containing_block_cost(&gas_block_start_by_pc, &block_gas_costs, code.len(), pc);
+        let (decoded_insts, pc_to_idx) =
+            predecode_instructions(code, bitmask, &basic_block_starts, block_cost);
         crate::backend::InterpreterProgram {
             decoded_insts: decoded_insts.into(),
             pc_to_idx: pc_to_idx.into(),
@@ -429,17 +440,13 @@ impl Interpreter {
     }
 
     fn containing_block_cost(&self, pc: u32) -> Option<u64> {
-        let start = *self.gas_block_start_by_pc.get(pc as usize)?;
-        if start == u32::MAX {
-            return None;
-        }
-        if start as usize == self.code.len() {
-            return Some(2);
-        }
-        self.block_gas_costs
-            .get(start as usize)
-            .copied()
-            .map(u64::from)
+        containing_block_cost(
+            &self.gas_block_start_by_pc,
+            &self.block_gas_costs,
+            self.code.len(),
+            pc,
+        )
+        .map(u64::from)
     }
 
     /// Handle an unconditional static jump (eq A.17's `sjump`).
@@ -1672,13 +1679,14 @@ impl Interpreter {
         'block: loop {
             if !self.gas_charged {
                 // SAFETY: `idx` names an instruction, as below.
-                let pc = unsafe { insts.get_unchecked(idx as usize) }.pc;
-                let Some(charge) = self.containing_block_cost(pc) else {
-                    self.pc = pc;
+                let entered = unsafe { insts.get_unchecked(idx as usize) };
+                if entered.block_cost == NO_BLOCK {
+                    self.pc = entered.pc;
                     return (ExitReason::Panic, initial_gas - self.gas);
-                };
+                }
+                let charge = u64::from(entered.block_cost);
                 if self.gas < charge {
-                    self.pc = pc;
+                    self.pc = entered.pc;
                     return (ExitReason::OutOfGas, initial_gas - self.gas);
                 }
                 self.gas -= charge;
@@ -1695,7 +1703,6 @@ impl Interpreter {
                 let rb = inst.rb as usize;
                 let rd = inst.rd as usize;
                 let imm1 = inst.imm1;
-                let next_pc = inst.next_pc;
 
                 /// Stop at this instruction.
                 macro_rules! stop {
@@ -1716,10 +1723,9 @@ impl Interpreter {
                 macro_rules! branch {
                     (|$a:ident, $b:ident| $taken:expr, $right:expr) => {{
                         // v0.8 validates both the explicit target and the
-                        // sequential successor before selecting either leg.
-                        if inst.target_idx == u32::MAX
-                            || !self.is_basic_block_start(u64::from(next_pc))
-                        {
+                        // sequential successor before selecting either leg,
+                        // as the decoder did.
+                        if inst.target_idx == u32::MAX {
                             stop!(ExitReason::Panic);
                         }
                         let ($a, $b) = (self.registers[ra], $right);
@@ -1761,12 +1767,6 @@ impl Interpreter {
                     Opcode::Trap => {
                         stop!(ExitReason::Panic)
                     }
-                    Opcode::Fallthrough => {
-                        if !self.is_basic_block_start(u64::from(next_pc)) {
-                            stop!(ExitReason::Panic)
-                        }
-                        jump!(idx + 1)
-                    }
                     Opcode::Unlikely => {}
                     Opcode::Invalid => {
                         stop!(ExitReason::Panic)
@@ -1779,7 +1779,7 @@ impl Interpreter {
                         self.pending_host_call = Some(crate::PendingHostCall {
                             id: host_id,
                             cause_pc: inst.pc,
-                            resume_pc: next_pc,
+                            resume_pc: inst.next_pc,
                         });
                         return (ExitReason::HostCall(host_id), initial_gas - self.gas);
                     }
@@ -1789,8 +1789,8 @@ impl Interpreter {
                         self.registers[ra] = imm1;
                     }
 
-                    // === One offset (jump) ===
-                    Opcode::Jump => {
+                    // === One offset (jump), or the next instruction's ===
+                    Opcode::Jump | Opcode::Fallthrough => {
                         if inst.target_idx != u32::MAX {
                             jump!(inst.target_idx)
                         } else {
@@ -2394,6 +2394,21 @@ impl Interpreter {
     }
 }
 
+/// The cost of the basic block that holds the instruction at `pc`, by
+/// [`compute_gas_block_start_by_pc`]'s and [`compute_block_gas_costs`]'s
+/// tables of a code of `len` bytes; `None` where no block does.
+fn containing_block_cost(starts: &[u32], costs: &[u32], len: usize, pc: u32) -> Option<u32> {
+    let start = *starts.get(pc as usize)?;
+    if start == u32::MAX {
+        return None;
+    }
+    if start as usize == len {
+        // The trap past the end of the code, a block of its own.
+        return Some(2);
+    }
+    costs.get(start as usize).copied()
+}
+
 /// Map each externally enterable instruction counter to the gas block that
 /// contains it. Argument-byte positions remain `u32::MAX`. The synthetic
 /// end-of-code opcode-zero position is included at `code.len()`.
@@ -2692,6 +2707,7 @@ fn predecode_instructions(
     code: &[u8],
     bitmask: &[u8],
     basic_block_starts: &[bool],
+    block_cost: impl Fn(u32) -> Option<u32>,
 ) -> (Vec<DecodedInst>, Vec<u32>) {
     let len = code.len();
     let mut insts = Vec::new();
@@ -2728,7 +2744,7 @@ fn predecode_instructions(
                     imm2: 0,
                     pc: pc as u32,
                     next_pc: pc as u32 + 1,
-                    next_idx: u32::MAX,
+                    block_cost: NO_BLOCK,
                     target_idx: u32::MAX,
                 });
                 pc += 1;
@@ -2754,7 +2770,7 @@ fn predecode_instructions(
                     imm2,
                     pc: pc as u32,
                     next_pc,
-                    next_idx: u32::MAX,   // resolved in second pass
+                    block_cost: NO_BLOCK, // resolved in second pass
                     target_idx: u32::MAX, // resolved in second pass
                 });
 
@@ -2777,7 +2793,7 @@ fn predecode_instructions(
                         imm2: 0,
                         pc: next_pc,
                         next_pc: next_pc + 1,
-                        next_idx: u32::MAX,
+                        block_cost: NO_BLOCK,
                         target_idx: u32::MAX,
                     });
                 }
@@ -2805,23 +2821,14 @@ fn predecode_instructions(
         imm2: 0,
         pc: len as u32,
         next_pc: len as u32 + 1,
-        next_idx: sentinel_idx, // self-loop (will trap anyway)
+        block_cost: NO_BLOCK,
         target_idx: u32::MAX,
     });
 
-    // Second pass: resolve next_idx and target_idx for all instructions.
+    // Second pass: resolve block_cost and target_idx for all instructions.
     #[allow(clippy::needless_range_loop)]
     for i in 0..insts.len() {
         let inst = &insts[i];
-        // Resolve next sequential instruction index
-        let np = inst.next_pc as usize;
-        let next_idx = if np < pc_to_idx.len() {
-            let ni = pc_to_idx[np];
-            if ni != u32::MAX { ni } else { sentinel_idx }
-        } else {
-            sentinel_idx
-        };
-
         // Resolve branch/jump target index.
         // For Jump/BranchEq/Ne/LtU/LtS/GeU/GeS: target PC is in imm1.
         // For BranchEqImm/NeImm/.../GtSImm and LoadImmJump: target PC is in imm2.
@@ -2851,7 +2858,15 @@ fn predecode_instructions(
                     | Opcode::BranchGeSImm
                     | Opcode::BranchGtSImm
             );
-            let target_pc_opt = if target_from_imm1 {
+            let starts_block = |pc: usize| basic_block_starts.get(pc).copied().unwrap_or(false);
+            let next_pc = inst.next_pc as usize;
+            let conditional = (target_from_imm1 || target_from_imm2)
+                && !matches!(op, Opcode::Jump | Opcode::LoadImmJump);
+            let target_pc_opt = if conditional && !starts_block(next_pc) {
+                None
+            } else if op == Opcode::Fallthrough {
+                Some(next_pc)
+            } else if target_from_imm1 {
                 Some(inst.imm1 as usize)
             } else if target_from_imm2 {
                 Some(inst.imm2 as usize)
@@ -2859,10 +2874,7 @@ fn predecode_instructions(
                 None
             };
             if let Some(target_pc) = target_pc_opt {
-                if target_pc < basic_block_starts.len()
-                    && basic_block_starts[target_pc]
-                    && target_pc < pc_to_idx.len()
-                {
+                if starts_block(target_pc) && target_pc < pc_to_idx.len() {
                     pc_to_idx[target_pc]
                 } else {
                     u32::MAX
@@ -2873,7 +2885,7 @@ fn predecode_instructions(
         };
 
         // Can't borrow mutably with the immutable reference, so use indexing
-        insts[i].next_idx = next_idx;
+        insts[i].block_cost = block_cost(insts[i].pc).unwrap_or(NO_BLOCK);
         insts[i].target_idx = target_idx;
     }
 
