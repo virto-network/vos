@@ -25,7 +25,7 @@ use zeroize::Zeroizing;
 use super::stop::{Stop, ended};
 use super::watch::{Past, Watch, wait};
 use super::{
-    AdminKey, Approval, Card, Device, Error, ForgetCase, Host, KnownHome, Locked, Personal,
+    AdminKey, Approval, Card, Device, Error, ForgetCase, Host, Keys, KnownHome, Locked, Personal,
     Prompts, Stage, failed, store_failed,
 };
 use crate::group::{Adds, Course, Handover, Newcomer, Sight};
@@ -208,8 +208,10 @@ impl Said {
             let home = facts.home.as_ref();
             home.is_some_and(|kept| silent(&kept.home.handle))
         };
-        if matches!(facts.phase, Phase::Restoring { .. }) {
-            return Ok(Some(ForgetCase::RestoreOpen));
+        if let Phase::Restoring { matures, .. } = facts.phase {
+            return Ok(Some(ForgetCase::RestoreOpen {
+                logged: matures != 0,
+            }));
         }
         if facts.phase == Phase::Claiming {
             return Ok(Some(ForgetCase::ClaimUnconfirmed));
@@ -217,20 +219,22 @@ impl Said {
         let Some(sight) = &facts.sight else {
             return Ok(facts.keys.then_some(ForgetCase::RestoreEnded));
         };
+        let read = sight.time();
         Ok(Some(if sight.out() {
-            ForgetCase::Leave
+            ForgetCase::Removed { read }
         } else if sight.me().is_none() {
-            ForgetCase::NeverAdded { silent: silent() }
+            let silent = silent();
+            ForgetCase::NeverAdded { silent, read }
         } else if sight.alone() {
             let kit = sight.kit();
             match sight.lapsed(now) {
-                Some(since) => ForgetCase::LeaseLapsed { since, kit },
-                None => ForgetCase::OnlyDevice { kit },
+                Some(since) => ForgetCase::LeaseLapsed { since, kit, read },
+                None => ForgetCase::OnlyDevice { kit, read },
             }
         } else if silent() {
-            ForgetCase::HomeSilent
+            ForgetCase::HomeSilent { read }
         } else {
-            ForgetCase::Leave
+            ForgetCase::Leave { read }
         }))
     }
 
@@ -372,7 +376,12 @@ impl<H: Host> Personal<H> {
             stop,
             flow: self.flows.fetch_add(1, Ordering::Relaxed),
         };
-        ended(stop, f(&told))
+        let done = ended(stop, f(&told));
+        let gone = std::mem::take(&mut *self.gone());
+        if !gone.is_empty() {
+            prompts.keys_let_go(&gone);
+        }
+        done
     }
 }
 
@@ -514,6 +523,10 @@ impl<H: Host> Prompts for Told<'_, H> {
 
     fn confirm_start_over(&self, case: Option<ForgetCase>) -> bool {
         !self.stop.is_stopped() && self.prompts.confirm_start_over(case)
+    }
+
+    fn keys_let_go(&self, keys: &Keys) {
+        self.prompts.keys_let_go(keys);
     }
 
     fn create_source(&self) -> Result<Vec<u8>, Error> {

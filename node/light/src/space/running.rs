@@ -11,8 +11,8 @@ use vos_personal::wire::KitKind;
 use super::own::{Around, Own, System};
 use super::{
     Artifacts, CREDENTIAL_BOOK, Changed, ClaimRequest, Claimed, DEVICE_BOOK, Device, Error,
-    ForgetCase, KitView, KnownHome, PairCode, Paired, Passed, Personal, Posted, Prompts, Settings,
-    Status, Waited, schedule,
+    ForgetCase, Keys, KitView, KnownHome, PairCode, Paired, Passed, Personal, Posted, Prompts,
+    Settings, Status, Waited, schedule,
 };
 use crate::group::Alarm;
 use crate::job::Notice;
@@ -177,6 +177,8 @@ personal! {
     forget_case() -> Result<ForgetCase, Error>;
     forget(prompts: &dyn Prompts) -> Result<(), Error>;
     start_over(prompts: &dyn Prompts) -> Result<(), Error>;
+    check_kit(prompts: &dyn Prompts, kind: KitKind) -> Result<(), Error>;
+    keys() -> Result<Keys, Error>;
 
     // Pairing.
     pair_offer(prompts: &dyn Prompts) -> Result<PairCode, Error>;

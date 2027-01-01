@@ -53,6 +53,8 @@ pub struct Spaces {
     spaces: HashMap<u32, Space>,
     /// The home of each pool's agent.
     homes: HashMap<u32, u32>,
+    /// How many messages between agents a test has their handlers refuse.
+    pub refusals: usize,
 }
 
 impl Default for Spaces {
@@ -62,6 +64,7 @@ impl Default for Spaces {
             ingress: HashMap::new(),
             spaces: HashMap::new(),
             homes: HashMap::new(),
+            refusals: 0,
         }
     }
 }
@@ -235,14 +238,18 @@ impl Spaces {
     }
 
     /// `reply`'s outcome, once what the call sent is delivered with all it
-    /// sets off. No suite sends a message its handler refuses, so one that
-    /// is refused is a defect, and panics.
+    /// sets off. One that is refused, but those a test expects
+    /// ([`Spaces::refusals`]), is a defect, and panics.
     fn delivered(
         &mut self,
         agent: u32,
         reply: Result<Reply, Response>,
     ) -> Result<Outcome, Response> {
         for (to, run) in self.agents.deliver_from(AgentId(agent)) {
+            if self.refusals > 0 && matches!(run.outcome, Outcome::Failed { .. }) {
+                self.refusals -= 1;
+                continue;
+            }
             assert!(
                 matches!(run.outcome, Outcome::Done(_)),
                 "a message to {to:?}: {:?}",

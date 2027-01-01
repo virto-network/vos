@@ -1,9 +1,10 @@
 //! The personal space given up by this device alone, with no call to its
 //! home: the way off for one that cannot leave, whatever it holds.
 
+use super::prompts::entered_kit;
 use super::state::State;
-use super::{Error, Host, Locked, Membership, Personal, Prompts, To, link::Signer, store_failed};
-use super::{KitKind, stores};
+use super::{Error, Host, Keys, KitKind, Locked, Membership, Personal, Prompts, To};
+use super::{link::Signer, store_failed, stores};
 use crate::group::{Course, DeviceGroup};
 use crate::memberships;
 use crate::pairing::Membership as Offered;
@@ -11,42 +12,59 @@ use crate::pairing::Membership as Offered;
 /// What a device gives up by [`Personal::forget`], which the app words: read
 /// from what it holds and from whether its home answered last. Each names
 /// what stays at the home, which is told nothing.
+///
+/// It is as this device last read its set's log: `read` is the log's latest
+/// time then, by the home's clock (ms), 0 where it read none. What the set did
+/// since is not in it: another device may have left or been removed, and the
+/// space be this device's alone. [`Personal::read_devices`] reads the log
+/// again, and [`Personal::leave`] checks with the agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForgetCase {
-    /// The set's only device, one whose add is undecided aside. The space stays whole at the home, and only the
-    /// kit, of kind `kit`, brings it back, to this device or another; with no
-    /// kit it is lost.
-    OnlyDevice { kit: Option<KitKind> },
-    /// The set's only device, and the agent's lease ended at `since`: as
-    /// [`ForgetCase::OnlyDevice`], and the kit restores it only while the
-    /// home still keeps the agent.
-    LeaseLapsed { since: u64, kit: Option<KitKind> },
+    /// The set's only device; or each other one is out of it once a removal
+    /// open against it matures, or has an add undecided. The space stays whole
+    /// at the home, and only the kit, of kind `kit`, brings it back, to this
+    /// device or another; with no kit it is lost. That the user still has the
+    /// kit is not checked: [`Personal::check_kit`] does.
+    OnlyDevice { kit: Option<KitKind>, read: u64 },
+    /// As [`ForgetCase::OnlyDevice`], the agent's lease ended at `since`: the
+    /// kit restores the space only while the home still keeps the agent.
+    LeaseLapsed {
+        since: u64,
+        kit: Option<KitKind>,
+        read: u64,
+    },
     /// The home left the last request unanswered: it is gone, or this device
-    /// is offline. The set's other devices keep the space and list this one
-    /// until one of them removes it. Known since the space opened alone.
-    HomeSilent,
+    /// is offline. Known only since the space opened. Other devices were in
+    /// the set as this one last read it: if they still are, they keep the
+    /// space, and list this one until one of them removes it.
+    HomeSilent { read: u64 },
     /// Paired, and not read as added: the keys handed over are lost. Nothing
     /// is at the home unless the add was taken: then the other devices list
     /// this one, and one removes it. This device does not know which while
     /// the add waits for its confirmation, nor since it last reached the home,
     /// which did not answer last where `silent`.
-    NeverAdded { silent: bool },
+    NeverAdded { silent: bool, read: u64 },
     /// A claim its home never confirmed: the kit written down is void, unless
     /// the home took the claim and its answer was lost. Then the home holds
     /// the space, and the kit restores it.
     ClaimUnconfirmed,
-    /// A restore opened. It matures at the home all the same, unless a device
-    /// of the set answers first: the set is then this device alone, its keys
-    /// lost, and the new kit written down is the one that restores the space.
-    /// Until then it is the old one.
-    RestoreOpen,
+    /// A restore opened. `logged`, this device read it in the agent's log: it
+    /// matures at the home all the same, unless a device of the set answers
+    /// first. The set is then this device alone, its keys lost, and the new kit
+    /// written down is the one that restores the space; until then it is the
+    /// old one. Not `logged`, the home may never have taken it, and the old
+    /// kit is then the kit.
+    RestoreOpen { logged: bool },
     /// The keys a restore drew that ended unfinished: nothing is lost.
     RestoreEnded,
-    /// The space goes on without this device and [`Personal::leave`] would
-    /// do: it takes this device out of the set, and then forgets. Forgotten
-    /// without, it stays listed until another device removes it. One removed
-    /// already loses nothing.
-    Leave,
+    /// Other devices were in the set as this one last read it, and
+    /// [`Personal::leave`] would do: it takes this device out of the set, and
+    /// then forgets. Forgotten without, this device stays listed until another
+    /// removes it; and if no other is left by now, only the kit brings the
+    /// space back.
+    Leave { read: u64 },
+    /// This device is out of the set already: nothing is lost.
+    Removed { read: u64 },
 }
 
 impl<H: Host> Personal<H> {
@@ -75,6 +93,12 @@ impl<H: Host> Personal<H> {
     /// other devices go. Its home still holds its agent under that source: a
     /// claim there is [`Error::HoldsAgentThere`].
     ///
+    /// Until another device removes this one, its admin key is an admin of
+    /// that space still if the app keeps it: the app is told to destroy it
+    /// ([`Prompts::keys_let_go`]). Whether the user still has the kit, where
+    /// only the kit brings the space back, is not checked:
+    /// [`Personal::check_kit`] does, before.
+    ///
     /// It waits for the flow under way, which [`Personal::stop`] ends.
     pub fn forget(&self, prompts: &dyn Prompts) -> Result<(), Error> {
         let stop = self.stops.begin();
@@ -88,6 +112,44 @@ impl<H: Host> Personal<H> {
         })
     }
 
+    /// Whether the kit of `kind` entered is one of the kits of the set this
+    /// device is in, as it last read the log: the kit that restores the space.
+    /// No request is made: the words are compared on this device, or the
+    /// security key's answer. Another kit is [`Error::NotTheKit`]; with no set
+    /// held, or one with no kit, there is none to compare with
+    /// ([`Error::NoSpace`], [`Error::NoKit`]).
+    pub fn check_kit(&self, prompts: &dyn Prompts, kind: KitKind) -> Result<(), Error> {
+        let stop = self.stops.begin();
+        self.flow(prompts, &stop, |prompts| {
+            let held = self.hold(&stop)?;
+            let group = held.group.as_ref().filter(|group| group.id().is_some());
+            let kits = group.ok_or(Error::NoSpace)?.kit();
+            if kits.is_empty() {
+                return Err(Error::NoKit);
+            }
+            let kit = entered_kit(prompts, kind)?;
+            if kits.contains(&kit.key()) {
+                Ok(())
+            } else {
+                Err(Error::NotTheKit)
+            }
+        })
+    }
+
+    /// The keys of the app's keystore this device uses: any other the app made
+    /// for a personal space is its to destroy, a source once no enrollment
+    /// names it ([`Prompts::keys_let_go`]). It waits for a flow under way,
+    /// which may have made one, and is refused inside one
+    /// ([`Error::InsideFlow`]).
+    pub fn keys(&self) -> Result<Keys, Error> {
+        Ok(self.held()?.state.keys())
+    }
+
+    /// The keys let go that the app is yet to be told of.
+    pub(super) fn gone(&self) -> std::sync::MutexGuard<'_, Keys> {
+        self.gone.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Start over at any home: [`Personal::forget`] what is held, if anything
     /// is, and the secret source with it, so a claim at a home that holds an
     /// agent of this device ([`Error::HoldsAgentThere`]) succeeds, as another
@@ -98,9 +160,9 @@ impl<H: Host> Personal<H> {
     /// The home keeps the agent it held, which only its kit or its other
     /// devices reach, and counts this device's enrollment there still beside
     /// the one the next claim makes. The source serves every home: this
-    /// device is a new one at each. An enrollment in another space keeps the
-    /// source it was made with, which the app holds
-    /// ([`Enrolled::source`](super::Enrolled)).
+    /// device is a new one at each. The app is told of the old one
+    /// ([`Prompts::keys_let_go`]), which an enrollment in another space still
+    /// needs ([`Enrolled::source`](super::Enrolled)).
     ///
     /// Refused with nothing asked or changed while this device owes a
     /// confirmation in another space, which the source it was paired with
@@ -134,6 +196,7 @@ impl<H: Host> Personal<H> {
                 ..held.state.clone()
             };
             self.keep(&held.light, &next)?;
+            self.gone().source = held.state.source.clone();
             self.adopt(&mut held, next);
             Ok(())
         })
@@ -154,6 +217,8 @@ impl<H: Host> Personal<H> {
     /// the next open.
     fn renew(&self, held: &mut Locked, source: Option<Vec<u8>>) -> Result<(), Error> {
         let generation = held.generation + 1;
+        let mut gone = held.state.keys();
+        gone.source = gone.source.filter(|old| Some(old) != source.as_ref());
         let state = State {
             source,
             label: held.state.label.clone(),
@@ -170,6 +235,11 @@ impl<H: Host> Personal<H> {
         held.generation = generation;
         self.drop_behind();
         self.adopt(held, state);
+        {
+            let mut told = self.gone();
+            told.admins.extend(gone.admins);
+            told.source = gone.source.or(told.source.take());
+        }
         stores::drop_others(&self.directory, generation);
         Ok(())
     }

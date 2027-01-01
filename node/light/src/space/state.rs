@@ -12,7 +12,7 @@ use vos_personal::msg as personal;
 use vos_personal::wire::{Attached, KitKind, NewDevice, NewKit, Op};
 use vos_wire::ingress::CallMessage;
 
-use super::{AdminKey, Error, KnownHome};
+use super::{AdminKey, Error, Keys, KnownHome};
 use crate::group::Unplaced;
 use crate::kit::KitKey;
 use crate::route::OnionSet;
@@ -184,6 +184,15 @@ impl State {
         Some((kept, set))
     }
 
+    /// The keys of the app's keystore it names.
+    pub(super) fn keys(&self) -> Keys {
+        let offered = self.next_admin.iter();
+        Keys {
+            admins: self.admin.iter().chain(offered).map(|a| a.key).collect(),
+            source: self.source.clone(),
+        }
+    }
+
     /// The offered admin key `key`, if it is one.
     pub(super) fn next_admin(&self, key: &[u8; 32]) -> Option<AdminKey> {
         self.next_admin
@@ -193,13 +202,11 @@ impl State {
     }
 
     /// `next` offered too: any key offered may be the one signed in, so
-    /// the last few are kept.
-    pub(super) fn set_next_admin(&mut self, next: AdminKey) {
+    /// the last few are kept: the one that gives way.
+    pub(super) fn set_next_admin(&mut self, next: AdminKey) -> Option<AdminKey> {
         const KEPT: usize = 4;
         self.next_admin.push(next);
-        if self.next_admin.len() > KEPT {
-            self.next_admin.remove(0);
-        }
+        (self.next_admin.len() > KEPT).then(|| self.next_admin.remove(0))
     }
 }
 

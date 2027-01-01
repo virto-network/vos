@@ -110,7 +110,7 @@ pub(crate) use error::{
     answered, evidenced, failed, logged, passed, store_failed, synced, unreached,
 };
 pub use forget::ForgetCase;
-pub use host::{AdminKey, Approval, Card, Enrolled, Host, Prompts, Proof, Stage};
+pub use host::{AdminKey, Approval, Card, Enrolled, Host, Keys, Prompts, Proof, Stage};
 pub use kit::KitView;
 pub use members::{Membership, Owed};
 pub use onions::ONIONS_EVERY_MS;
@@ -415,6 +415,9 @@ pub struct Personal<H: Host> {
     home: Mutex<Option<(KnownHome, OnionSet)>>,
     /// When the home's onion set was last asked for, read or not.
     onions_tried: AtomicU64,
+    /// The keys let go that no flow told the app of yet
+    /// ([`Prompts::keys_let_go`]).
+    gone: Mutex<Keys>,
     /// The personal space's directory, and the artifacts a store made anew
     /// installs ([`Personal::forget`]).
     directory: PathBuf,
@@ -508,6 +511,7 @@ impl<H: Host> Personal<H> {
             owed,
             home,
             onions_tried: AtomicU64::new(0),
+            gone: Mutex::default(),
             directory: directory.to_path_buf(),
             artifacts: artifacts.clone(),
             max_work,

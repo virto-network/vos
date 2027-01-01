@@ -226,10 +226,13 @@ impl<H: Host> Personal<H> {
                 .is_some_and(|admin| admin.key != view.device.keys.admin)
             && let Some(next) = held.state.next_admin(&view.device.keys.admin)
         {
+            let before = held.state.keys().admins;
             held.state.admin = Some(next);
             held.state.next_admin.clear();
             held.admin = Signer::new(next.key);
             self.keep(&held.light, &held.state)?;
+            let gone = before.into_iter().filter(|key| *key != next.key);
+            self.gone().admins.extend(gone);
         }
         Ok(())
     }
@@ -425,8 +428,9 @@ impl<H: Host> Personal<H> {
         let kit = entered_kit(prompts, kind)?;
         let next = prompts.create_admin()?;
         let admin = new_admin(next);
-        held.state.set_next_admin(next);
+        let oldest = held.state.set_next_admin(next);
         self.keep(&held.light, &held.state)?;
+        self.gone().admins.extend(oldest.map(|admin| admin.key));
         let kept = held.state.home.clone().ok_or(Error::NoSpace)?;
         let agent = held.state.agent.ok_or(Error::NoSpace)?;
         drop(held);
@@ -461,8 +465,9 @@ impl<H: Host> Personal<H> {
         let next = prompts.create_admin()?;
         let (_, identity) = held.state.agent.ok_or(Error::NoSpace)?;
         let admin = held.state.admin.ok_or(Error::NoSpace)?.key;
-        held.state.set_next_admin(next);
+        let oldest = held.state.set_next_admin(next);
         self.keep(&held.light, &held.state)?;
+        self.gone().admins.extend(oldest.map(|admin| admin.key));
         let mut offer = AdminOffer {
             device: me,
             key: next.key,

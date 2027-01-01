@@ -381,6 +381,9 @@ impl Prompts for Key {
     fn confirm_forget(&self, _: ForgetCase) -> bool {
         unreachable!()
     }
+    fn keys_let_go(&self, _: &Keys) {
+        unreachable!()
+    }
     fn confirm_start_over(&self, _: Option<ForgetCase>) -> bool {
         unreachable!()
     }

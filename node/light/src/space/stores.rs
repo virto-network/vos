@@ -65,9 +65,10 @@ pub(super) fn partial(directory: &Path, generation: u32) -> PathBuf {
 
 /// A store made anew as generation `generation`, its local chips
 /// installed, made the device's by its first batch, which writes `state` and
-/// the rows `owed` beside it: all of it under a partial directory, renamed to the generation's once
-/// written, so a store cut short is never one the next open takes. A
-/// generation already there is refused: nothing named is written over.
+/// the rows `owed` beside it: all of it under a partial directory, renamed to
+/// the generation's once written, so a store cut short is never one the next
+/// open takes. A generation already there is refused: nothing named is written
+/// over.
 pub(super) fn fresh(
     directory: &Path,
     artifacts: &Artifacts,

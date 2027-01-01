@@ -9,7 +9,7 @@ use ed25519_dalek::{Signer as _, SigningKey};
 use hmac::{Hmac, Mac as _};
 use zeroize::Zeroizing;
 
-use vos_light::space::{AdminKey, Approval, Card, Error, ForgetCase, Prompts, Stage};
+use vos_light::space::{AdminKey, Approval, Card, Error, ForgetCase, Keys, Prompts, Stage};
 
 /// HMAC-SHA-256 of `input` under `key`: a keystore key's and a security
 /// key's output.
@@ -53,6 +53,8 @@ pub struct Phone {
     pub approvals: Mutex<Vec<Approval>>,
     /// What each space forgotten was asked to be given up as.
     pub forgotten: Mutex<Vec<ForgetCase>>,
+    /// The keys each flow let go.
+    pub let_go: Mutex<Vec<Keys>>,
     /// What each start over was asked to give up.
     pub started_over: Mutex<Vec<Option<ForgetCase>>>,
     /// The prompts still to decline, counted down at each.
@@ -107,6 +109,7 @@ impl Phone {
             signed: Mutex::new(None),
             approvals: Mutex::new(Vec::new()),
             forgotten: Mutex::new(Vec::new()),
+            let_go: Mutex::new(Vec::new()),
             started_over: Mutex::new(Vec::new()),
             declines: Mutex::new(0),
             uses: Mutex::new(0),
@@ -321,6 +324,10 @@ impl Prompts for Phone {
         !self.declines()
     }
 
+    fn keys_let_go(&self, keys: &Keys) {
+        self.let_go.lock().unwrap().push(keys.clone());
+    }
+
     fn confirm_start_over(&self, case: Option<ForgetCase>) -> bool {
         if self.dead() {
             return false;
@@ -468,6 +475,10 @@ impl<F: Fn(Prompt) -> Result<(), Error>> Prompts for Asked<'_, F> {
 
     fn confirm_forget(&self, case: ForgetCase) -> bool {
         self.goes_on(Prompt::Forget) && self.phone.confirm_forget(case)
+    }
+
+    fn keys_let_go(&self, keys: &Keys) {
+        self.phone.keys_let_go(keys);
     }
 
     fn confirm_start_over(&self, case: Option<ForgetCase>) -> bool {

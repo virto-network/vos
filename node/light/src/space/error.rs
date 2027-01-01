@@ -51,6 +51,10 @@ pub enum Error {
     NotAKit,
     /// The kit opens no archive the agent holds.
     WrongKit,
+    /// That kit is none of the set's.
+    NotTheKit,
+    /// The set has no kit.
+    NoKit,
     /// Not a pairing code.
     NotAPairingCode,
     /// Not a device's admin-key code.
@@ -184,6 +188,8 @@ impl std::fmt::Display for Error {
             ),
             Error::NotAKit => f.write_str("those are not the kit's 24 words"),
             Error::WrongKit => f.write_str("the kit opens no archive the agent holds"),
+            Error::NotTheKit => f.write_str("that is not the kit of this space"),
+            Error::NoKit => f.write_str("this space has no kit"),
             Error::NotAPairingCode => f.write_str("not a pairing code"),
             Error::NotAnOffer => f.write_str("that is no device's admin-key code"),
             Error::StaleOffer => {
