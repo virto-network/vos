@@ -74,6 +74,7 @@ impl<H: Host> Personal<H> {
         if let Some(posted) = self.open_restore(stop, &kit, &kept)? {
             return Ok(posted);
         }
+        no_claim(&*self.hold(stop)?)?;
         // Before anything of the new one is made or shown: a restore of
         // another device's that is due replaces this kit.
         match self.with_kit(stop, &kept, &kit, None, |link, _| replaced(link)) {
@@ -112,18 +113,7 @@ impl<H: Host> Personal<H> {
         if held.state.restoring_at(&request.home.home.handle).is_some() {
             return Ok(());
         }
-        // A claim under way holds the home and agent it claims.
-        if crate::home::Claim::pending(held.light.store())
-            .map_err(failed)?
-            .is_some()
-        {
-            let home = held
-                .state
-                .home
-                .as_ref()
-                .map_or([0; 32], |at| at.home.handle);
-            return Err(Error::ClaimElsewhere { home });
-        }
+        no_claim(&held)?;
         let kept = request.home;
         let agent = self.agent_of(stop, &kept.home, kit)?;
         // Every prompt that can refuse before the new kit is shown.
@@ -378,6 +368,19 @@ impl<H: Host> Personal<H> {
             device: id,
         })
     }
+}
+
+/// Refused while a claim is under way, which holds the home and agent it
+/// claims.
+fn no_claim(held: &Locked) -> Result<(), Error> {
+    let claim = crate::home::Claim::pending(held.light.store()).map_err(failed)?;
+    if claim.is_none() {
+        return Ok(());
+    }
+    let at = held.state.home.as_ref();
+    Err(Error::ClaimElsewhere {
+        home: at.map_or([0; 32], |at| at.home.handle),
+    })
 }
 
 /// Whether the agent admits the key `link` calls by.
