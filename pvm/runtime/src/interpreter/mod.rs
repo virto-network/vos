@@ -1762,8 +1762,9 @@ impl Interpreter {
                 macro_rules! branch {
                     (|$a:ident, $b:ident| $taken:expr, $right:expr) => {{
                         // v0.8 validates both the explicit target and the
-                        // sequential successor before selecting either leg,
-                        // as the decoder did.
+                        // sequential successor before selecting either leg:
+                        // the decoder gives a target only where both start a
+                        // block.
                         if inst.target_idx == u32::MAX {
                             stop!(ExitReason::Panic);
                         }
@@ -2349,7 +2350,10 @@ impl Interpreter {
                     }
                 }
 
-                // Whatever ends no block goes on to the next instruction.
+                // What ends no block goes on to the next instruction. A
+                // terminator never gets here: the match has an arm for every
+                // opcode, and each terminator's leaves the loop by `jump!` or
+                // `stop!`. The agreement test runs them all under this check.
                 debug_assert!(!inst.opcode.is_terminator());
                 idx += 1;
             }
