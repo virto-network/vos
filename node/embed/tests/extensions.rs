@@ -449,12 +449,10 @@ fn an_agent_that_asked_is_exported_without_its_grants() {
 }
 
 #[test]
-fn a_grant_outlives_a_reopen_and_an_upgrade() {
+fn a_grant_outlives_a_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let (device, _asked) = open(dir.path());
     let (agent, chip) = asking(&device, true);
-    chip.upgrade(&programs::package("counter")).wait().unwrap();
-    chip.upgrade(&programs::package("asker")).wait().unwrap();
     assert_eq!(chip.grants().wait(), Ok(vec![NAME.to_string()]));
     let id = agent.id();
     device.close().wait().unwrap();
@@ -479,6 +477,81 @@ fn a_grant_outlives_a_reopen_and_an_upgrade() {
     let (device, _asked) = open(dir.path());
     let agent = device.agent(id).wait().unwrap().unwrap();
     assert_eq!(agent.chips().wait().unwrap()[0].grants().wait(), Ok(vec![]));
+}
+
+/// An upgrade drops the chip's grants, to another chip's build or the same,
+/// and no other chip's; they stay dropped, until the chip is granted again.
+#[test]
+fn an_upgrade_drops_the_chips_grants() {
+    let dir = tempfile::tempdir().unwrap();
+    let (device, asked) = open(dir.path());
+    let (agent, chip) = asking(&device, true);
+    let other = agent.install(&programs::package("asker")).wait().unwrap();
+    other.grant(NAME).wait().unwrap();
+    let forbidden = Err(refused(Failure::Forbidden));
+    let granted = Ok(vec![NAME.to_string()]);
+
+    // The very same build.
+    chip.upgrade(&programs::package("asker")).wait().unwrap();
+    assert_eq!(chip.grants().wait(), Ok(vec![]));
+    assert_eq!(ended::<String>(&consult(&chip, "why")), forbidden);
+    assert_eq!(other.grants().wait(), granted);
+    chip.grant(NAME).wait().unwrap();
+    let workflow = consult(&chip, "why");
+    says(next(&asked).1, "because");
+    assert_eq!(ended(&workflow), Ok("because".to_string()));
+
+    // Another, and back.
+    chip.upgrade(&programs::package("counter")).wait().unwrap();
+    assert_eq!(chip.grants().wait(), Ok(vec![]));
+    chip.upgrade(&programs::package("asker")).wait().unwrap();
+    assert_eq!(chip.grants().wait(), Ok(vec![]));
+
+    // A build that is refused is not in place: nothing is dropped.
+    chip.grant(NAME).wait().unwrap();
+    chip.upgrade(b"no chip").wait().unwrap_err();
+    assert_eq!(chip.grants().wait(), granted);
+    chip.upgrade(&programs::package("asker")).wait().unwrap();
+
+    let (id, upgraded) = (agent.id(), chip.id());
+    device.close().wait().unwrap();
+    let (device, asked) = open(dir.path());
+    let agent = device.agent(id).wait().unwrap().unwrap();
+    for chip in agent.chips().wait().unwrap() {
+        if chip.id() == upgraded {
+            assert_eq!(chip.grants().wait(), Ok(vec![]));
+            assert_eq!(ended::<String>(&consult(&chip, "why")), forbidden);
+        } else {
+            assert_eq!(chip.grants().wait(), granted);
+            let workflow = consult(&chip, "why");
+            says(next(&asked).1, "because");
+            assert_eq!(ended(&workflow), Ok("because".to_string()));
+        }
+    }
+    assert_eq!(asked.try_recv().unwrap_err(), TryRecvError::Empty);
+}
+
+/// A workflow of the build before an upgrade is refused what it had not asked
+/// by then, here for want of a place; what it had is answered.
+#[test]
+fn an_upgrade_refuses_what_an_earlier_build_still_asks() {
+    const HELD: usize = 16;
+    let dir = tempfile::tempdir().unwrap();
+    let (device, asked) = open(dir.path());
+    let (_agent, chip) = asking(&device, true);
+    let asking: Vec<_> = (0..HELD).map(|_| consult(&chip, "before")).collect();
+    let held: Vec<_> = (0..HELD).map(|_| next(&asked)).collect();
+    let waits = consult(&chip, "waits");
+    chip.upgrade(&programs::package("asker")).wait().unwrap();
+    for (_, responder) in held {
+        says(responder, "answered");
+    }
+    for workflow in &asking {
+        assert_eq!(ended(workflow), Ok("answered".to_string()));
+    }
+    let forbidden = Err(refused(Failure::Forbidden));
+    assert_eq!(ended::<String>(&waits), forbidden);
+    assert_eq!(asked.try_recv().unwrap_err(), TryRecvError::Empty);
 }
 
 /// A function that takes its time is an extension, and one that panics

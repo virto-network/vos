@@ -112,7 +112,7 @@ Both are ELF files an app ships beside its code, or downloads:
 `chip.upgrade(&elf)` puts a new build of a chip in its place. The state
 stays, so the new build must read what the old one wrote. Every `Chip` of it
 runs the new build from then on. Any chip's file is taken: another chip's
-would misread the state.
+would misread the state. What the chip was [granted](#extensions) is dropped.
 
 `agent.install` refuses a chip that declares its own rules for who may reach
 the whole agent (`known_keys` or `onion_only`): such a chip is for an agent
@@ -282,10 +282,15 @@ async fn allow(chip: &Chip) -> Result<(), Error> {
   was granted that the device was not opened with fails with
   `Failure::Unknown`. `chip.revoke` takes it back, and `chip.grants`
   lists them.
-- **Grants stay on the device.** They outlive a closing and `chip.upgrade`,
-  whatever chip it puts in place, and go with the agent. An exported file holds
-  none: an imported agent's requests, one that was under way in the file among
-  them, fail until its chips are granted again.
+- **An upgrade drops the chip's grants,** in the write that puts the new build
+  in place, the same build too: the person decided for the one that was there.
+  Until they are granted again its requests fail with `Failure::Forbidden`,
+  those an earlier build's workflow makes among them; one already asked is
+  still answered. So read `chip.grants` before an upgrade, and show the person
+  those grants again after it.
+- **Grants stay on the device.** They outlive a closing, and go with the agent.
+  An exported file holds none: an imported agent's requests, one that was
+  under way in the file among them, fail until its chips are granted again.
 - **Take a request's arguments as untrusted input:** the chip chose them. The
   answer goes to the chip, which may send it on.
 - **Whoever may call a granted chip's methods drives the extension through

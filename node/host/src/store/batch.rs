@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use fjall::PersistMode;
 use vos_agent_abi::Encode;
 use vos_agent_abi::ids::{AgentId, InstanceId};
+use vos_agent_abi::keys::installed_prefix;
 use vos_agent_abi::result::Write;
 use vos_wire::peer::{CreationRecord, Placement};
 
@@ -22,6 +23,7 @@ impl Fjall {
             store: self.clone(),
             appended: HashMap::new(),
             described: Vec::new(),
+            granted: Vec::new(),
             error: None,
         }
     }
@@ -37,6 +39,9 @@ pub struct Batch {
     /// The descriptions' keys this batch wrote, each with its agent: a
     /// retirement or a deletion later in the batch removes those too.
     described: Vec<(AgentId, Vec<u8>)>,
+    /// The grants' keys this batch wrote: what takes grants back later in the
+    /// batch removes those too.
+    granted: Vec<Vec<u8>>,
     /// A read the batch needed failed: it then commits nothing.
     error: Option<Error>,
 }
@@ -102,7 +107,9 @@ impl Batch {
     }
 
     /// Apply a work result's writes, in order, to the agent's rows under
-    /// `epoch`, and record `index` as its applied index.
+    /// `epoch`, and record `index` as its applied index. An install among
+    /// them takes back every grant of the instance it is at: so no program
+    /// put in the place of another has a grant that one had.
     pub fn apply<'a>(
         &mut self,
         agent: AgentId,
@@ -110,7 +117,17 @@ impl Batch {
         index: u64,
         writes: impl IntoIterator<Item = &'a Write>,
     ) {
+        let mut installed = Vec::new();
+        let prefix = installed_prefix();
+        let writes = writes.into_iter().inspect(|write| {
+            if let Some(instance) = write.key.strip_prefix(&prefix[..]) {
+                installed.push(instance);
+            }
+        });
         self.rows(agent, epoch, writes);
+        for instance in installed {
+            self.ungrant([&node_row(agent, NodeRow::Grant)[..], instance].concat());
+        }
         self.set(agent, NodeRow::Applied, index.to_be_bytes());
     }
 
@@ -166,7 +183,8 @@ impl Batch {
     /// and `term`: its epoch pointer, applied index, log start (with the
     /// replica set in effect there), hard state and membership, and its
     /// log, compacted through `index` and cut after it if `truncate_after`
-    /// says so.
+    /// says so. Every grant of its chips is taken back: a snapshot does not
+    /// tell which of them were installed again meanwhile.
     pub fn switch(&mut self, agent: AgentId, switch: &Switch) {
         if let Some(after) = switch.truncate_after {
             self.truncate(agent, after);
@@ -181,6 +199,7 @@ impl Batch {
         self.membership(agent, &switch.membership);
         self.set(agent, NodeRow::Applied, switch.index.to_be_bytes());
         self.epoch(agent, switch.epoch);
+        self.ungrant(node_row(agent, NodeRow::Grant));
     }
 
     /// Point the agent's reads at its rows under `epoch`.
@@ -238,8 +257,7 @@ impl Batch {
         let described = store.system().prefix(node_row(agent, NodeRow::Description));
         self.remove_all(store.system(), described);
         self.undescribe_written(agent);
-        let grants = store.system().prefix(node_row(agent, NodeRow::Grant));
-        self.remove_all(store.system(), grants);
+        self.ungrant(node_row(agent, NodeRow::Grant));
         self.hard_state(agent, hard);
         self.epoch(agent, epoch);
     }
@@ -339,9 +357,22 @@ impl Batch {
     pub fn grant(&mut self, agent: AgentId, instance: InstanceId, name: &str, granted: bool) {
         let key = grant(agent, instance, name);
         match granted {
-            true => self.batch.insert(self.store.system(), key, []),
+            true => {
+                self.batch.insert(self.store.system(), &key[..], []);
+                self.granted.push(key);
+            }
             false => self.batch.remove(self.store.system(), key),
         }
+    }
+
+    /// Take back the grants under `prefix`, those this batch wrote, which no
+    /// read of the store finds, among them.
+    fn ungrant(&mut self, prefix: Vec<u8>) {
+        for key in self.granted.iter().filter(|key| key.starts_with(&prefix)) {
+            self.batch.remove(self.store.system(), &key[..]);
+        }
+        let store = self.store.clone();
+        self.remove_all(store.system(), store.system().prefix(prefix));
     }
 
     /// The time and seed of the last work result applied to `agent`.

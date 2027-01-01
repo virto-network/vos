@@ -392,6 +392,13 @@ a version it has seen (read-your-writes through followers); at most
     answers as timed out: so the outbox drains, whatever an extension does.
   - A replicated agent takes the answer on its leader's word: its node asserts
     it, and the grants and extensions are that node's.
+  - A grant is of the program at its instance: each node, as it applies an
+    install, takes back the instance's grants in the same batch of its store,
+    the same program's too, so none holds of a program put there later. A
+    device kernel's retirement (`Retire`) writes the same record and takes
+    them back too. A replica that catches up by a snapshot, which does not
+    tell what was installed meanwhile, drops the grants of every chip of the
+    agent's there.
   - A message to the host that awaits nothing is acknowledged and dropped.
 
 ### 8.5 Time, randomness and gas

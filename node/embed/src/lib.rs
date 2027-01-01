@@ -322,16 +322,17 @@ impl Chip {
     /// state stays, for the new program to read. Every handle of the chip,
     /// whichever made the upgrade, runs the new build once this ends. Any
     /// chip's ELF is taken, and another chip's would misread the state. The
-    /// chip keeps its grants.
+    /// chip loses its grants, whatever build it is, in the write that puts it
+    /// there: [`Chip::grant`] them again to have it ask.
     pub fn upgrade(&self, package: &[u8]) -> Pending<()> {
         self.agent.put(Some(self.id), package).then(|_| Ok(()))
     }
 
     /// Let the chip ask the extension called `extension`, one the device was
-    /// opened with ([`Error::NoExtension`]), until it is revoked: on this
-    /// device alone, across openings. What the chip knows, the extension may
-    /// then be told, and take wherever it reaches. A workflow whose request it
-    /// refused before does not ask again by itself.
+    /// opened with ([`Error::NoExtension`]), until it is revoked or the chip
+    /// upgraded: on this device alone, across openings. What the chip knows,
+    /// the extension may then be told, and take wherever it reaches. A workflow
+    /// whose request it refused before does not ask again by itself.
     pub fn grant(&self, extension: &str) -> Pending<()> {
         self.set_grant(extension, true)
     }

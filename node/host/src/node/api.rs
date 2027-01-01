@@ -408,10 +408,12 @@ impl Node {
 
     /// Let the chip at `instance` of `agent` ask the extension called `name`,
     /// or, not `granted`, no more: from its next request on. Refused where this
-    /// node has applied no chip's install. It is of this
-    /// node alone, whatever chip is installed there, and goes with the agent's
-    /// replica; no file of the agent has it. Answered once it is on the disk,
-    /// written though this is dropped.
+    /// node has applied no chip's install. It is of this node alone, and of the
+    /// program there: an install over it, of the same one too, takes it back as
+    /// this node applies it, and so does [`Node::retire`]. It goes with the
+    /// agent's replica, and when that catches up by a snapshot; no file of the
+    /// agent has it. Answered once it is on the disk, written though this is
+    /// dropped.
     pub fn grant(
         &self,
         agent: AgentId,

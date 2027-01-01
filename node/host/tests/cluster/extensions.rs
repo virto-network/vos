@@ -12,7 +12,7 @@ use vos_node::{Ask, Reply, Responder};
 use vos_testkit::programs::{derived, method, package};
 use vos_wire::batch::Request;
 
-use crate::common::{Cluster, wait_until};
+use crate::common::{Cluster, compacting, log_start, wait_until};
 use crate::workflows::ended;
 
 const ASKER: InstanceId = InstanceId(4);
@@ -64,4 +64,35 @@ fn a_new_leader_asks_a_request_under_way_again() {
     let because = Outcome::Done("because".to_string().encode());
     assert_eq!(ended(&cluster, agent, workflow), because);
     cluster.converged(agent);
+}
+
+/// Each replica drops a chip's grants as it applies the chip's upgrade, and
+/// one that catches up past it by a snapshot drops them too.
+#[test]
+fn every_replica_drops_an_upgraded_chips_grants() {
+    let mut cluster = Cluster::tuned(3, compacting);
+    let agent = cluster.counter_agent(&[1, 2, 3]);
+    cluster.install_package(agent, ASKER, &package("asker"));
+    let grants = |node: &vos_node::Node| node.grants(agent, ASKER).unwrap();
+    for (_, node) in cluster.running() {
+        wait_until("the grant", || {
+            smol::block_on(node.grant(agent, ASKER, "oracle", true)).is_ok()
+        });
+        assert_eq!(grants(node), ["oracle"]);
+    }
+    let (leader, follower) = cluster.leader_and_follower(agent);
+    cluster.stop(follower);
+    let before = cluster.node(leader).applied(agent).unwrap();
+    cluster.install_package(agent, ASKER, &package("asker"));
+    for (_, node) in cluster.running() {
+        wait_until("the upgrade applies", || grants(node).is_empty());
+    }
+    let leader = cluster.leader(agent);
+    cluster.increments(leader, agent, 1..=30);
+    cluster.compacted_past(agent, before + 1);
+    cluster.start(follower);
+    cluster.converged(agent);
+    let caught_up = cluster.node(follower);
+    assert!(log_start(caught_up, agent) > before, "by a snapshot");
+    assert!(grants(caught_up).is_empty());
 }

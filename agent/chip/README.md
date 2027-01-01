@@ -267,7 +267,8 @@ pub async fn draft(ctx: &mut Workflow<Self>, prompt: String) -> Result<String, D
 - **The person grants a chip each extension it asks.** Without it the request
   is `RequestError::Refused(Failure::Forbidden)` (`vos_chip::Failure`); with
   it, where the app no longer gives that extension, `Failure::Unknown`. So a
-  chip handles both.
+  chip handles both. An upgrade of the chip takes its grants back, and a
+  workflow still running then is refused from its next request on.
 - **Set a deadline that fits:** `within`, or the agent's default passes first.
   The app sets a limit of its own for each extension, 10 minutes by default,
   past which the request is `RequestError::TimedOut` too.
