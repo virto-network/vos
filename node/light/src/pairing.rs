@@ -171,6 +171,8 @@ enum Verdict {
 /// agent.
 #[derive(Clone, PartialEq, Eq, Encode, Decode)]
 pub struct Hello {
+    /// Its label in the clear, zero-padded to
+    /// [`LABEL_BYTES`](crate::label::LABEL_BYTES): the opener seals it.
     pub device: NewDevice,
     pub key_package: Vec<u8>,
     pub handles: Vec<(Space, DeviceHandle)>,

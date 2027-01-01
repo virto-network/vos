@@ -1487,7 +1487,8 @@ impl DeviceGroup {
     /// Pair `device` at `now`: the commit adding it, and what the new
     /// device needs over the pairing channel. `owed` is written in the batch
     /// that confirms the add, whichever process follows the log to it, and
-    /// never for a commit abandoned or void.
+    /// never for a commit abandoned or void. `device` goes to the agent as it
+    /// is given, its label sealed by the caller ([`crate::label::seal`]).
     pub fn pair(
         &mut self,
         device: NewDevice,
