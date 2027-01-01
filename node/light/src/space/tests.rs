@@ -334,7 +334,13 @@ fn artifacts() -> Artifacts {
 struct Nowhere;
 
 impl Host for Nowhere {
-    fn request(&self, _: &[u8; 32], _: Purpose, _: &[u8]) -> Result<Vec<u8>, String> {
+    fn request(
+        &self,
+        _: &[u8; 32],
+        _: Purpose,
+        _: &[u8],
+        _: &super::Stop,
+    ) -> Result<Vec<u8>, String> {
         Err("nowhere".into())
     }
 
@@ -344,7 +350,7 @@ impl Host for Nowhere {
         crate::route::Route::Onion
     }
 
-    fn prove(&self, _: Proof) -> Result<Vec<u8>, Error> {
+    fn prove(&self, _: Proof, _: &super::Stop) -> Result<Vec<u8>, Error> {
         Err(Error::Failed("nowhere".into()))
     }
 

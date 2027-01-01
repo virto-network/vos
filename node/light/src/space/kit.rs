@@ -19,6 +19,7 @@ use super::link::{AgentLink, Key, Signer, answer};
 use super::prompts::entered_kit;
 use super::set::{Device, call_placed, post_logged};
 use super::state::KitCall;
+use super::stop::Stop;
 use super::{Error, Host, KnownHome, Personal, Posted, Prompts, answered, evidenced, logged};
 use crate::group::{Evidence, Unplaced, admin_call, signs};
 use crate::home::Home;
@@ -47,8 +48,15 @@ impl<H: Host> Personal<H> {
         home: KnownHome,
         kind: KitKind,
     ) -> Result<KitView, Error> {
-        let kit = entered_kit(prompts, kind)?;
-        self.with_kit(&home, &kit, None, |link, _| {
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| {
+            let kit = entered_kit(prompts, kind)?;
+            self.viewed(stop, home, &kit)
+        })
+    }
+
+    fn viewed(&self, stop: &Stop, home: KnownHome, kit: &KitSecret) -> Result<KitView, Error> {
+        self.with_kit(stop, &home, kit, None, |link, _| {
             answered(link.settle())?;
             let views = answered(link.query(&msg::Devices {}))?;
             let open = answered(link.query(&msg::Operations { after: None }))?;
@@ -116,8 +124,11 @@ impl<H: Host> Personal<H> {
         kind: KitKind,
         call: &Unplaced,
     ) -> Result<Posted, Error> {
-        let kit = entered_kit(prompts, kind)?;
-        self.kit_call(&kit, home, None, call)
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| {
+            let kit = entered_kit(prompts, kind)?;
+            self.kit_call(stop, &kit, home, None, call)
+        })
     }
 
     /// [`Personal::by_kit`] with the kit entered already, at `agent` when
@@ -125,12 +136,13 @@ impl<H: Host> Personal<H> {
     /// unless it was cancelled, or one signed now.
     pub(super) fn kit_call(
         &self,
+        stop: &Stop,
         kit: &KitSecret,
         home: KnownHome,
         agent: Option<(u32, [u8; 32])>,
         call: &Unplaced,
     ) -> Result<Posted, Error> {
-        self.with_kit(&home, kit, agent, |link, identity| {
+        self.with_kit(stop, &home, kit, agent, |link, identity| {
             answered(link.settle())?;
             let (entries, made) = self.made_by_kit(link, kit, identity, call)?;
             let logged = match made {
@@ -308,11 +320,16 @@ impl<H: Host> Personal<H> {
     }
 
     /// The agent `home`'s `Homes` names for `kit`, and its identity.
-    pub(super) fn agent_of(&self, home: &Home, kit: &KitSecret) -> Result<(u32, [u8; 32]), Error> {
+    pub(super) fn agent_of(
+        &self,
+        stop: &Stop,
+        home: &Home,
+        kit: &KitSecret,
+    ) -> Result<(u32, [u8; 32]), Error> {
         let index = kit.index();
-        let found = self.homes_query(home, &vos_homes::msg::Find { index })?;
+        let found = self.homes_query(stop, home, &vos_homes::msg::Find { index })?;
         let agent = found.ok_or(Error::NoAgentForKit)?;
-        Ok((agent, self.identity(home, agent)?))
+        Ok((agent, self.identity(stop, home, agent)?))
     }
 
     /// `f` over a link to `agent`, or to the agent `home`'s `Homes` names
@@ -320,6 +337,7 @@ impl<H: Host> Personal<H> {
     /// agent's identity.
     pub(super) fn with_kit<T>(
         &self,
+        stop: &Stop,
         home: &KnownHome,
         kit: &KitSecret,
         agent: Option<(u32, [u8; 32])>,
@@ -328,14 +346,16 @@ impl<H: Host> Personal<H> {
         // One flow of the kit's at a time: another's calls, on their way,
         // are not in the log this one reads.
         let _one = self.kit.lock().unwrap_or_else(|e| e.into_inner());
+        stop.check()?;
         self.pin(home);
         let (agent, identity) = match agent {
             Some(agent) => agent,
-            None => self.agent_of(&home.home, kit)?,
+            None => self.agent_of(stop, &home.home, kit)?,
         };
         let signing = kit.signing();
         let mut session = Signer::new(signing.verifying_key().to_bytes());
         let mut link = self.link(
+            stop,
             home,
             Purpose::Personal,
             (agent, identity),

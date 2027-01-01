@@ -21,6 +21,7 @@ use std::time::Duration;
 use vos_personal::wire::KitKind;
 use zeroize::Zeroizing;
 
+use super::stop::{Stop, ended};
 use super::watch::{Past, wait};
 use super::{
     AdminKey, Approval, Card, Device, Error, Host, KnownHome, Locked, Personal, Prompts, Stage,
@@ -213,14 +214,22 @@ impl<H: Host> Personal<H> {
         let _ = self.saying(|said| said.seen = seen);
     }
 
-    /// `prompts` with each stage a flow says through it said of the space
-    /// too, until it is dropped.
-    pub(super) fn told<'a>(&'a self, prompts: &'a dyn Prompts) -> Told<'a, H> {
-        Told {
+    /// A flow the user starts, `f`, over `prompts`: each stage it says said
+    /// of the space too until it ends, and no prompt asked once `stop` is
+    /// told; then it answers [`Error::Stopped`].
+    pub(super) fn flow<T>(
+        &self,
+        prompts: &dyn Prompts,
+        stop: &Stop,
+        f: impl FnOnce(&dyn Prompts) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let told = Told {
             space: self,
             prompts,
+            stop,
             flow: self.flows.fetch_add(1, Ordering::Relaxed),
-        }
+        };
+        ended(stop, f(&told))
     }
 }
 
@@ -280,11 +289,13 @@ impl Future for Changed {
     }
 }
 
-/// A flow's prompts: the user's, each stage said of the space too. Dropped
+/// A flow's prompts: the user's, none asked once the flow was told to stop,
+/// each stage said of the space too. Dropped
 /// with the flow, however it ends, the stage it said last goes with it.
 pub(super) struct Told<'a, H: Host> {
     space: &'a Personal<H>,
     prompts: &'a dyn Prompts,
+    stop: &'a Stop,
     /// The flow's number: a stage another flow said since is not its own.
     flow: u64,
 }
@@ -308,30 +319,32 @@ impl<H: Host> Prompts for Told<'_, H> {
     }
 
     fn show_phrase(&self, words: &str, card: &Card, void: Option<&str>) -> bool {
-        self.prompts.show_phrase(words, card, void)
+        !self.stop.is_stopped() && self.prompts.show_phrase(words, card, void)
     }
 
     fn show_card(&self, card: &Card, void: Option<&str>) -> bool {
-        self.prompts.show_card(card, void)
+        !self.stop.is_stopped() && self.prompts.show_card(card, void)
     }
 
     fn enter_phrase(&self) -> Option<Zeroizing<String>> {
+        self.stop.check().ok()?;
         self.prompts.enter_phrase()
     }
 
     fn approve_admin(&self, approval: &Approval) -> bool {
-        self.prompts.approve_admin(approval)
+        !self.stop.is_stopped() && self.prompts.approve_admin(approval)
     }
 
     fn confirm_pairing(&self, check: &str) -> bool {
-        self.prompts.confirm_pairing(check)
+        !self.stop.is_stopped() && self.prompts.confirm_pairing(check)
     }
 
     fn show_pairing(&self, check: &str) -> bool {
-        self.prompts.show_pairing(check)
+        !self.stop.is_stopped() && self.prompts.show_pairing(check)
     }
 
     fn create_source(&self) -> Result<Vec<u8>, Error> {
+        self.stop.check()?;
         self.prompts.create_source()
     }
 
@@ -340,22 +353,27 @@ impl<H: Host> Prompts for Told<'_, H> {
         source: &[u8],
         input: &[u8; 32],
     ) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.stop.check()?;
         self.prompts.evaluate_source(source, input)
     }
 
     fn create_kit_key(&self) -> Result<Vec<u8>, Error> {
+        self.stop.check()?;
         self.prompts.create_kit_key()
     }
 
     fn kit_secret(&self, id: &[u8], salt: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.stop.check()?;
         self.prompts.kit_secret(id, salt)
     }
 
     fn create_admin(&self) -> Result<AdminKey, Error> {
+        self.stop.check()?;
         self.prompts.create_admin()
     }
 
     fn sign_admin(&self, key: &[u8; 32], message: &[u8]) -> Result<[u8; 64], Error> {
+        self.stop.check()?;
         self.prompts.sign_admin(key, message)
     }
 }

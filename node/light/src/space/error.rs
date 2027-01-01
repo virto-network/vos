@@ -35,6 +35,9 @@ pub enum Error {
     Declined,
     /// The user cancelled the pairing.
     Cancelled,
+    /// The flow was told to stop ([`Personal::stop`](super::Personal::stop)):
+    /// what it held is held still, and called again it goes on from there.
+    Stopped,
     /// The new kit was not written down (its phrase not checked back, its
     /// card not confirmed): nothing changed, and what was shown is void.
     KitNotWritten,
@@ -60,6 +63,9 @@ pub enum Error {
     // ----- the home -----
     /// The home admits no open claim.
     NoOpenClaim,
+    /// The home asks more work of an open claim than this device does
+    /// ([`MAX_WORK`](super::MAX_WORK)): none was done.
+    TooMuchWork { difficulty: u8 },
     /// The home's registrar refused the open claim.
     OpenClaimRefused(String),
     /// The home has no agent to give.
@@ -154,6 +160,7 @@ impl std::fmt::Display for Error {
             ),
             Error::Declined => f.write_str("the user declined"),
             Error::Cancelled => f.write_str("the pairing was cancelled"),
+            Error::Stopped => f.write_str("stopped as asked: called again, it goes on"),
             Error::KitNotWritten => f.write_str(
                 "the new kit was not written down: nothing changed, and what was shown is void",
             ),
@@ -173,6 +180,10 @@ impl std::fmt::Display for Error {
             ),
             Error::Source(why) => f.write_str(why),
             Error::NoOpenClaim => f.write_str("the home admits no open claim"),
+            Error::TooMuchWork { difficulty } => write!(
+                f,
+                "the home asks for {difficulty} bits of work, more than this device does for one"
+            ),
             Error::OpenClaimRefused(why) => write!(f, "the open claim: {why}"),
             Error::NoAgentToGive => f.write_str("the home has no agent to give"),
             Error::NoAgentForKit => f.write_str("the home holds no agent for this kit"),

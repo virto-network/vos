@@ -11,6 +11,7 @@ use vos_personal::wire::{
 
 use super::link::{AgentLink, Called, Hold, Key, Signer, Unsent, answer};
 use super::prompts::{entered_kit, new_kit};
+use super::stop::Stop;
 use super::{
     AdminKey, Approval, Error, Host, Locked, Personal, Posted, Prompts, answered, failed, logged,
     store_failed, synced,
@@ -135,7 +136,7 @@ impl<H: Host> Personal<H> {
     /// each device was last seen is what [`Personal::devices`] says from
     /// then on.
     pub fn read_devices(&self) -> Result<Vec<Device>, Error> {
-        let mut held = self.held();
+        let mut held = self.hold(&self.stops.begin())?;
         let me = held.group.as_ref().and_then(crate::group::DeviceGroup::id);
         // This device's removal is its own log's word, not the answer's.
         let out = held
@@ -234,12 +235,26 @@ impl<H: Host> Personal<H> {
         Ok(pass.notices())
     }
 
+    /// A flow over the space held from its start to its end.
+    fn operation<T>(
+        &self,
+        prompts: &dyn Prompts,
+        f: impl FnOnce(&mut Locked, &dyn Prompts) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let stop = self.stops.begin();
+        self.flow(prompts, &stop, |prompts| {
+            f(&mut *self.hold(&stop)?, prompts)
+        })
+    }
+
     /// A device of the set removed, by the admin key (a phone retired, or
     /// lost): it matures after the policy's delay unless vetoed, and the
     /// next commit carries it.
     pub fn remove(&self, prompts: &dyn Prompts, device: u32) -> Result<Posted, Error> {
         let remove = Op::Remove(device).into();
-        self.operate(&mut self.held(), prompts, &remove, None)
+        self.operation(prompts, |held, prompts| {
+            self.operate(held, prompts, &remove, None)
+        })
     }
 
     /// This device leaves the personal space: its own removal, signed by
@@ -259,37 +274,39 @@ impl<H: Host> Personal<H> {
     /// undecided ([`Error::AwaitsVotes`]): that device is no other live
     /// one until its add is confirmed, and void it leaves the set.
     pub fn leave(&self, prompts: &dyn Prompts) -> Result<(), Error> {
-        let prompts = &self.told(prompts);
-        let mut held = self.held();
+        self.operation(prompts, |held, prompts| self.leaving(held, prompts))
+    }
+
+    fn leaving(&self, held: &mut Locked, prompts: &dyn Prompts) -> Result<(), Error> {
         let out = |held: &Locked| {
             held.group
                 .as_ref()
                 .is_some_and(|group| group.course() == crate::group::Course::Out)
         };
-        if out(&held) {
-            return self.forget(&mut held);
+        if out(held) {
+            return self.forget(held);
         }
         let me = held
             .group
             .as_ref()
             .and_then(crate::group::DeviceGroup::id)
             .ok_or(Error::NoSpace)?;
-        let adding = self.with_link(&mut held, Purpose::Personal, |link, held| {
+        let adding = self.with_link(held, Purpose::Personal, |link, held| {
             let group = held.group.as_mut().ok_or(Error::NoSpace)?;
             read_to_head(link, group)?;
             Ok(group.adding())
         });
-        if out(&held) {
-            return self.forget(&mut held);
+        if out(held) {
+            return self.forget(held);
         }
         if adding? {
             return Err(Error::AwaitsVotes);
         }
         let leave = Op::Remove(me).into();
-        if let Err(error) = self.operate(&mut held, prompts, &leave, None) {
+        if let Err(error) = self.operate(held, prompts, &leave, None) {
             // Read out by its own leave, maybe in an earlier sitting.
-            if out(&held) {
-                return self.forget(&mut held);
+            if out(held) {
+                return self.forget(held);
             }
             return Err(error);
         }
@@ -298,7 +315,7 @@ impl<H: Host> Personal<H> {
             if held.group.is_none() {
                 return Ok(());
             }
-            self.follow(&mut held)?;
+            self.follow(held)?;
         }
         if held.group.is_some() {
             return Err(Error::Unreachable(
@@ -313,13 +330,17 @@ impl<H: Host> Personal<H> {
     /// An operation open vetoed, by the admin key.
     pub fn veto(&self, prompts: &dyn Prompts, index: u64) -> Result<Posted, Error> {
         let veto = Unplaced::of(|place| msg::Veto { place, op: index });
-        self.operate(&mut self.held(), prompts, &veto, None)
+        self.operation(prompts, |held, prompts| {
+            self.operate(held, prompts, &veto, None)
+        })
     }
 
     /// An operation open cosigned, which makes it immediate.
     pub fn cosign(&self, prompts: &dyn Prompts, index: u64) -> Result<Posted, Error> {
         let cosign = Unplaced::of(|place| msg::Cosign { place, op: index });
-        self.operate(&mut self.held(), prompts, &cosign, None)
+        self.operation(prompts, |held, prompts| {
+            self.operate(held, prompts, &cosign, None)
+        })
     }
 
     /// A contested operation upheld or dropped.
@@ -334,7 +355,9 @@ impl<H: Host> Personal<H> {
             op: index,
             upheld,
         });
-        self.operate(&mut self.held(), prompts, &resolve, None)
+        self.operation(prompts, |held, prompts| {
+            self.operate(held, prompts, &resolve, None)
+        })
     }
 
     /// A new kit of `kind`, `R` split anew for it, the old kit admitted no
@@ -344,13 +367,14 @@ impl<H: Host> Personal<H> {
         prompts: &dyn Prompts,
         kind: vos_personal::wire::KitKind,
     ) -> Result<Posted, Error> {
-        let mut held = self.held();
-        let kept = held.state.home.clone().ok_or(Error::NoSpace)?;
-        let kit = new_kit(prompts, kind, &kept, None)?;
-        let group = held.group.as_mut().ok_or(Error::NoSpace)?;
-        let split = group.rotate(&[kit.key()]).map_err(failed)?;
-        let rotate = Op::Rotate(split.kit.clone()).into();
-        self.operate(&mut held, prompts, &rotate, Some(*split.r2()))
+        self.operation(prompts, |held, prompts| {
+            let kept = held.state.home.clone().ok_or(Error::NoSpace)?;
+            let kit = new_kit(prompts, kind, &kept, None)?;
+            let group = held.group.as_mut().ok_or(Error::NoSpace)?;
+            let split = group.rotate(&[kit.key()]).map_err(failed)?;
+            let rotate = Op::Rotate(split.kit.clone()).into();
+            self.operate(held, prompts, &rotate, Some(*split.r2()))
+        })
     }
 
     /// A new admin key for this device, made in the UI's keystore, its
@@ -362,7 +386,17 @@ impl<H: Host> Personal<H> {
         prompts: &dyn Prompts,
         kind: vos_personal::wire::KitKind,
     ) -> Result<Posted, Error> {
-        let mut held = self.held();
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| self.replacing(stop, prompts, kind))
+    }
+
+    fn replacing(
+        &self,
+        stop: &Stop,
+        prompts: &dyn Prompts,
+        kind: vos_personal::wire::KitKind,
+    ) -> Result<Posted, Error> {
+        let mut held = self.hold(stop)?;
         let me = held
             .group
             .as_ref()
@@ -378,9 +412,9 @@ impl<H: Host> Personal<H> {
         drop(held);
         // The kit's call, kept as signed until the log holds its evidence.
         let replace = Op::Replace { device: me, admin }.into();
-        let posted = self.kit_call(&kit, kept, Some(agent), &replace)?;
+        let posted = self.kit_call(stop, &kit, kept, Some(agent), &replace)?;
         self.posted(
-            &mut self.held(),
+            &mut *self.hold(stop)?,
             Recorded {
                 at: posted.at,
                 index: posted.index,
@@ -393,9 +427,12 @@ impl<H: Host> Personal<H> {
     /// code that device takes ([`Personal::replace_admin_of`]). The set
     /// showing it, the key is this device's ([`Personal::read_devices`]).
     pub fn admin_offer(&self, prompts: &dyn Prompts) -> Result<Vec<u8>, Error> {
-        let mut held = self.held();
+        self.operation(prompts, |held, prompts| self.offering_admin(held, prompts))
+    }
+
+    fn offering_admin(&self, held: &mut Locked, prompts: &dyn Prompts) -> Result<Vec<u8>, Error> {
         // Signed over the admin key the set shows for this device.
-        self.settle(&mut held)?;
+        self.settle(held)?;
         let me = held
             .group
             .as_ref()
@@ -428,8 +465,20 @@ impl<H: Host> Personal<H> {
     /// probation.
     pub fn replace_admin_of(&self, prompts: &dyn Prompts, code: &[u8]) -> Result<Posted, Error> {
         let offer = AdminOffer::from_bytes(code).ok_or(Error::NotAnOffer)?;
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| {
+            self.replacing_of(stop, prompts, offer)
+        })
+    }
+
+    fn replacing_of(
+        &self,
+        stop: &Stop,
+        prompts: &dyn Prompts,
+        offer: AdminOffer,
+    ) -> Result<Posted, Error> {
         let label = {
-            let mut held = self.held();
+            let mut held = self.hold(stop)?;
             let group = held.group.as_ref().ok_or(Error::NoSpace)?;
             if group.id() == Some(offer.device) {
                 return Err(Error::OwnKey);
@@ -474,26 +523,29 @@ impl<H: Host> Personal<H> {
         });
         let device = offer.device;
         let replace = Op::Replace { device, admin }.into();
-        self.operate(&mut self.held(), prompts, &replace, None)
+        self.operate(&mut *self.hold(stop)?, prompts, &replace, None)
     }
 
     /// Every other live device of the set removed and a new group started
     /// by this device alone; the others pair again from it.
     pub fn regroup(&self, prompts: &dyn Prompts) -> Result<Posted, Error> {
-        let mut held = self.held();
+        self.operation(prompts, |held, prompts| self.regrouping(held, prompts))
+    }
+
+    fn regrouping(&self, held: &mut Locked, prompts: &dyn Prompts) -> Result<Posted, Error> {
         let me = held
             .group
             .as_ref()
             .and_then(crate::group::DeviceGroup::id)
             .ok_or(Error::NoSpace)?;
         let remove: Vec<u32> = self
-            .views(&mut held)?
+            .views(held)?
             .into_iter()
             .filter(|view| view.id != me && view.device.status == Status::Live)
             .map(|view| view.id)
             .collect();
         let regroup = Op::Regroup(remove).into();
-        self.operate(&mut held, prompts, &regroup, None)
+        self.operate(held, prompts, &regroup, None)
     }
 
     /// A commit now, carrying every matured removal and this device's leaf
@@ -502,17 +554,25 @@ impl<H: Host> Personal<H> {
     /// regrouper's new group, of it alone, and names none: the devices it
     /// left out pair again.
     pub fn update(&self, prompts: &dyn Prompts) -> Result<Vec<u32>, Error> {
-        let mut held = self.held();
+        self.operation(prompts, |held, prompts| self.updating(held, prompts))
+    }
+
+    /// [`Personal::update`] within a flow.
+    pub(super) fn updating(
+        &self,
+        held: &mut Locked,
+        prompts: &dyn Prompts,
+    ) -> Result<Vec<u32>, Error> {
         let mut removed = Vec::new();
         // A removal that matured between the reading and the call is
         // refused as the commit's to carry: read again, commit once more.
         for again in [true, false] {
             // What fell due settled first, so the log shows every matured
             // removal the commit must carry.
-            self.wake(&mut held)?;
-            self.settle(&mut held)?;
-            self.follow(&mut held)?;
-            self.drop_unsent(&mut held)?;
+            self.wake(held)?;
+            self.settle(held)?;
+            self.follow(held)?;
+            self.drop_unsent(held)?;
             let now = self.host.now();
             let group = held.group.as_mut().ok_or(Error::NoSpace)?;
             removed = match group.regrouper() {
@@ -525,7 +585,7 @@ impl<H: Host> Personal<H> {
                 None => group.commit(None, now),
             }
             .map_err(failed)?;
-            match self.commit(&mut held, prompts, &prepared, None) {
+            match self.commit(held, prompts, &prepared, None) {
                 Err(Error::AgentRefused(
                     PersonalError::MissingRemoval(_) | PersonalError::NotMatured(_),
                 )) if again => {}
@@ -538,7 +598,7 @@ impl<H: Host> Personal<H> {
         // Done once a follow leaves the device complete (its vote on the
         // commit posted, the epoch decided, the archive and recovery
         // kept); the rest of the three after the flow returns.
-        let made = self.follow_until_complete(&mut held, 3)?;
+        let made = self.follow_until_complete(held, 3)?;
         self.leave_behind(3 - made);
         Ok(removed)
     }

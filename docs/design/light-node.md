@@ -392,7 +392,8 @@ operation; randomness and time come from the issuing device inside it.
 other spaces. The registrar's invitations (`identity-and-authority.md` §6)
 gain an **open claim**, `claim_open(member, work)` from any caller,
 admitted when `work` is a proof of work over `(space, member, the current
-salt)` at the space's difficulty (about a minute of a phone's cores),
+salt)` at the space's difficulty (about a minute of a phone's cores; a
+device does no more than `MAX_WORK` bits, and refuses a home that asks it),
 within a cap of open enrollments a period (`Cap`). Over the onion the
 registrar learns only that someone joined.
 - **The cap bounds abuse, not the work** (a phone-minute is seconds on a
@@ -1951,9 +1952,11 @@ builds nothing of VOS.
   the source, the admin key); the facility is their adapter. A flow holds
   the space from its start to its end, its prompts' waits included; what
   the space is (`status`, `devices`) is read without it, from what its
-  holder said last, under a version a reader waits past (`changed`). The
-  device's
-  personal-space state is rows of the light store (`p/…`), each written in
+  holder said last, under a version a reader waits past (`changed`).
+  `stop` ends everything under way at its next step, a request, a wait and
+  the open claim's work cut short: nothing the admin key signed is sent
+  after, and a flow called again goes on from what the store holds. The
+  device's personal-space state is rows of the light store (`p/…`), each written in
   the batch of the group change it describes, nothing to reconcile at
   open; the facility's enrollments, routes, bridges and runs are rows of
   its own database (`facility/`). `IVosPersonal.status` names the phase,

@@ -10,6 +10,7 @@ use super::kit::Asked;
 use super::link::Signer;
 use super::prompts::{entered_kit, new_kit, secret};
 use super::state::Restoring;
+use super::stop::Stop;
 use super::{
     ClaimRequest, Claimed, Error, Host, KnownHome, Locked, PERSONAL, Personal, Posted, Prompts,
     answered, failed, logged,
@@ -34,7 +35,20 @@ impl<H: Host> Personal<H> {
         request: ClaimRequest,
         old: KitKind,
     ) -> Result<Posted, Error> {
-        let mut held = self.held();
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| {
+            self.opening_restore(stop, prompts, request, old)
+        })
+    }
+
+    fn opening_restore(
+        &self,
+        stop: &Stop,
+        prompts: &dyn Prompts,
+        request: ClaimRequest,
+        old: KitKind,
+    ) -> Result<Posted, Error> {
+        let mut held = self.hold(stop)?;
         // A device out of its group (its removal read through) restores as
         // a fresh install, as it pairs again: what it kept is left once the
         // kit is entered.
@@ -48,17 +62,18 @@ impl<H: Host> Personal<H> {
         let kept = request.home.clone();
         self.pin(&kept);
         let kit = entered_kit(prompts, old)?;
+        stop.check()?;
         if out == Some(true) {
             self.forget(&mut held)?;
         }
         drop(held);
         // A restore kept from before is resumed unless it was cancelled;
         // then a new one is opened.
-        if let Some(posted) = self.open_restore(&kit, &kept)? {
+        if let Some(posted) = self.open_restore(stop, &kit, &kept)? {
             return Ok(posted);
         }
-        self.split_restore(prompts, request, old, &kit)?;
-        self.open_restore(&kit, &kept)?
+        self.split_restore(stop, prompts, request, old, &kit)?;
+        self.open_restore(stop, &kit, &kept)?
             .ok_or_else(|| Error::Unreachable("the restore just made was cancelled".into()))
     }
 
@@ -67,12 +82,13 @@ impl<H: Host> Personal<H> {
     /// kept in the split's batch.
     fn split_restore(
         &self,
+        stop: &Stop,
         prompts: &dyn Prompts,
         request: ClaimRequest,
         old: KitKind,
         kit: &KitSecret,
     ) -> Result<(), Error> {
-        let mut held = self.held();
+        let mut held = self.hold(stop)?;
         if held.group.is_some() {
             return Err(Error::AlreadyHeld);
         }
@@ -93,7 +109,7 @@ impl<H: Host> Personal<H> {
             return Err(Error::ClaimElsewhere { home });
         }
         let kept = request.home;
-        let agent = self.agent_of(&kept.home, kit)?;
+        let agent = self.agent_of(stop, &kept.home, kit)?;
         // Every prompt that can refuse before the new kit is shown.
         let source = self.source(prompts, &mut held)?;
         let secret = secret(prompts, &source, &kept.home.handle)?;
@@ -126,14 +142,19 @@ impl<H: Host> Personal<H> {
     /// The restore kept for `home`, called by `kit` unless the log holds
     /// it: `None` with none kept, or one cancelled since (an `alive`, a
     /// veto, no evidence), which is kept no more.
-    fn open_restore(&self, kit: &KitSecret, home: &KnownHome) -> Result<Option<Posted>, Error> {
+    fn open_restore(
+        &self,
+        stop: &Stop,
+        kit: &KitSecret,
+        home: &KnownHome,
+    ) -> Result<Option<Posted>, Error> {
         let (restore, agent) = match self.held().state.restoring_at(&home.home.handle) {
             Some((restoring, agent)) => (restoring.call(), agent),
             None => return Ok(None),
         };
         // Nothing due is settled before the log is read: a restore matured
         // replaces this kit, whose key the agent admits no more.
-        let logged = self.with_kit(home, kit, Some(agent), |link, identity| {
+        let logged = self.with_kit(stop, home, kit, Some(agent), |link, identity| {
             let (entries, made) = self.made_by_kit(link, kit, identity, &restore)?;
             match made {
                 Asked::Logged(logged) => Ok(Some(logged)),
@@ -166,7 +187,14 @@ impl<H: Host> Personal<H> {
     /// Called again, whatever cut it short, it finishes, from the group
     /// already made if it was.
     pub fn restored(&self, prompts: &dyn Prompts) -> Result<Claimed, Error> {
-        let mut held = self.held();
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| {
+            self.finishing(&mut *self.hold(stop)?, prompts)
+        })
+    }
+
+    fn finishing(&self, held: &mut Locked, prompts: &dyn Prompts) -> Result<Claimed, Error> {
+        let stop = &held.stop.clone();
         let (kept, agent) = (
             held.state.home.clone().ok_or(Error::NoSpace)?,
             held.state.agent.ok_or(Error::NoSpace)?,
@@ -181,7 +209,14 @@ impl<H: Host> Personal<H> {
         let signing = kit.signing();
         let mut kit_signer = Signer::new(signing.verifying_key().to_bytes());
         {
-            let mut link = self.link(&kept, Purpose::Personal, agent, &signing, &mut kit_signer);
+            let mut link = self.link(
+                stop,
+                &kept,
+                Purpose::Personal,
+                agent,
+                &signing,
+                &mut kit_signer,
+            );
             match answered(link.settle()) {
                 // Matured, by this call or one before it, the restore has
                 // replaced this kit, whose key the agent admits no more;
@@ -194,7 +229,7 @@ impl<H: Host> Personal<H> {
         let (view, envelopes, overview, devices, policy) = {
             // The sync key's own session: a read that fails keeps what the
             // wakes before it used.
-            let mut link = self.link(&kept, Purpose::Personal, agent, &key, &mut held.sync);
+            let mut link = self.link(stop, &kept, Purpose::Personal, agent, &key, &mut held.sync);
             answered(link.settle())?;
             // Every read below asked at once, one round trip over Tor in
             // place of one each.
@@ -238,7 +273,7 @@ impl<H: Host> Personal<H> {
             (view, envelopes, overview, devices, policy)
         };
         let archive = recover(&kit, &view, &agent.1, &envelopes).ok_or(Error::WrongKit)?;
-        let device = device_of(&held, &devices)?;
+        let device = device_of(held, &devices)?;
         // The agent's batch time, not this device's clock: no entry after
         // goes back on it.
         let read = Restored {
@@ -275,10 +310,9 @@ impl<H: Host> Personal<H> {
         held.group = Some(group);
         held.state.restoring = None;
         self.keep(&held.light, &held.state)?;
-        drop(held);
         // Its first commit re-seals the kit under a new `R`; the commit
         // follows the log first, so no follow is made here before it.
-        self.update(prompts)?;
+        self.updating(held, prompts)?;
         Ok(Claimed {
             agent: agent.0,
             device: id,

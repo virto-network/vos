@@ -32,7 +32,7 @@
 use std::time::Instant;
 use vos_chip::context::{Message, Method, QueryMethod};
 
-use super::{Error, Host, failed, unreached};
+use super::{Error, Host, Stop, failed, unreached};
 use crate::job::{Control, Post, Read};
 use crate::route::{Purpose, Route};
 use crate::sealed_sync::{AgentAnswer, Frontier, Link, WAKES};
@@ -204,6 +204,7 @@ pub struct AgentLink<'a, H: Host> {
     /// The reads asked ahead and not yet taken: each query's method and
     /// arguments, the scope a `since` reads, and its answer.
     ahead: Vec<Ahead>,
+    stop: Stop,
 }
 
 /// A read asked ahead of its turn, and what it was answered.
@@ -234,6 +235,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
         agent: Agent,
         sync: &'a SigningKey,
         signer: &'a mut Signer,
+        stop: Stop,
     ) -> Self {
         Self {
             host,
@@ -246,6 +248,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
             clock: None,
             clocks: None,
             ahead: Vec::new(),
+            stop,
         }
     }
 
@@ -259,11 +262,13 @@ impl<'a, H: Host> AgentLink<'a, H> {
         self.agent
     }
 
-    /// `request`'s answer body, sent under the link's purpose.
+    /// `request`'s answer body, sent under the link's purpose, unless its
+    /// flow was told to stop.
     pub fn send(&self, request: &[u8]) -> Result<Vec<u8>, Error> {
+        self.stop.check()?;
         self.host
-            .request(&self.space, self.purpose, request)
-            .map_err(Error::Unreachable)
+            .request(&self.space, self.purpose, request, &self.stop)
+            .map_err(|why| self.stop.unanswered(why))
     }
 
     /// The node's time now: read once a link (or once a flow, its links
@@ -393,7 +398,8 @@ impl<'a, H: Host> AgentLink<'a, H> {
         })
     }
 
-    /// `unsent` sent once, given to `hold` before it leaves.
+    /// `unsent` sent once, given to `hold` before it leaves. Told to stop
+    /// before then, neither: a signature given meanwhile is dropped.
     fn sent_once(
         &mut self,
         key: &mut Key<'_>,
@@ -405,6 +411,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
             message,
             digest,
         } = unsent;
+        self.stop.check()?;
         hold(&message, &call.signature)?;
         self.spent(call.method, &call.arguments);
         let agent = self.agent;
@@ -595,10 +602,12 @@ impl<H: Host> Control for AgentLink<'_, H> {
         else {
             return;
         };
-        let answers = self.host.requests(&self.space, self.purpose, &requests);
+        let answers = self
+            .host
+            .requests(&self.space, self.purpose, &requests, &self.stop);
         for (mut ahead, answer) in asked.into_iter().zip(answers) {
             ahead.answer = answer
-                .map_err(Error::Unreachable)
+                .map_err(|why| self.stop.unanswered(why))
                 .and_then(|body| wire::outcome(&body).map_err(unreached));
             self.ahead.push(ahead);
         }
@@ -715,7 +724,13 @@ mod tests {
     }
 
     impl Host for Recording {
-        fn request(&self, _: &[u8; 32], _: Purpose, request: &[u8]) -> Result<Vec<u8>, String> {
+        fn request(
+            &self,
+            _: &[u8; 32],
+            _: Purpose,
+            request: &[u8],
+            _: &Stop,
+        ) -> Result<Vec<u8>, String> {
             let (kind, body) = request.split_at(2);
             if u16::from_le_bytes([kind[0], kind[1]]) == Kind::Time as u16 {
                 return Ok(0u64.encode());
@@ -751,7 +766,7 @@ mod tests {
             Route::Onion
         }
 
-        fn prove(&self, _: Proof) -> Result<Vec<u8>, Error> {
+        fn prove(&self, _: Proof, _: &Stop) -> Result<Vec<u8>, Error> {
             Err(Error::Failed("no prover".into()))
         }
 
@@ -777,7 +792,8 @@ mod tests {
             identity: [1; 32],
             instance: InstanceId(1),
         };
-        AgentLink::new(host, [0; 32], Purpose::Personal, agent, sync, signer)
+        let stop = Stop::never();
+        AgentLink::new(host, [0; 32], Purpose::Personal, agent, sync, signer, stop)
     }
 
     /// What the host answers the link's query `message`: how many queries

@@ -10,7 +10,7 @@ use vos_credentials::wire::Onion;
 
 use crate::{World, program};
 use vos_light::route::{Purpose, Route, Routes};
-use vos_light::space::{Enrolled, Error, Host, Proof};
+use vos_light::space::{Enrolled, Error, Host, Proof, Stop};
 use vos_light::tor::{Client, Config};
 use vos_light::{DeviceProgram, Prover, Threads, wire};
 
@@ -57,6 +57,16 @@ impl Reach {
         &self.client
     }
 
+    /// `asked`'s answer, unless `stop` is told first.
+    fn unless<T>(&self, stop: &Stop, asked: impl Future<Output = T>) -> Result<T, String> {
+        self.runtime.block_on(async {
+            tokio::select! {
+                answer = asked => Ok(answer),
+                () = stop.stopped() => Err("told to stop".into()),
+            }
+        })
+    }
+
     fn prover(&self) -> &Prover {
         self.prover
             .get_or_init(|| Prover::new(Threads::Auto).expect("a prover"))
@@ -79,9 +89,9 @@ impl Host for Reach {
         space: &[u8; 32],
         purpose: Purpose,
         request: &[u8],
+        stop: &Stop,
     ) -> Result<Vec<u8>, String> {
-        self.runtime
-            .block_on(self.client.request(*space, purpose, request))
+        self.unless(stop, self.client.request(*space, purpose, request))?
             .map(|(_, body)| body)
             .map_err(|error| error.to_string())
     }
@@ -91,9 +101,14 @@ impl Host for Reach {
         space: &[u8; 32],
         purpose: Purpose,
         requests: &[Vec<u8>],
+        stop: &Stop,
     ) -> Vec<Result<Vec<u8>, String>> {
-        self.runtime
-            .block_on(self.client.requests(*space, purpose, requests))
+        let answers = self.unless(stop, self.client.requests(*space, purpose, requests));
+        let answers = match answers {
+            Ok(answers) => answers,
+            Err(stopped) => return vec![Err(stopped); requests.len()],
+        };
+        answers
             .into_iter()
             .map(|answer| {
                 answer
@@ -107,11 +122,12 @@ impl Host for Reach {
         &self,
         space: &[u8; 32],
         query: &mut dyn FnMut(u64) -> Result<Vec<u8>, String>,
+        stop: &Stop,
     ) -> Result<Vec<u8>, String> {
-        self.runtime
-            .block_on(self.client.fetch_timed(*space, |now| {
-                query(now).map_err(vos_light::tor::Error::Query)
-            }))
+        let fetched = self.client.fetch_timed(*space, |now| {
+            query(now).map_err(vos_light::tor::Error::Query)
+        });
+        self.unless(stop, fetched)?
             .map(|(_, body)| body)
             .map_err(|error| error.to_string())
     }
@@ -137,7 +153,7 @@ impl Host for Reach {
             .unwrap_or(Route::Clearnet)
     }
 
-    fn prove(&self, proof: Proof) -> Result<Vec<u8>, Error> {
+    fn prove(&self, proof: Proof, _: &Stop) -> Result<Vec<u8>, Error> {
         let (auth, owner) = self.programs();
         let (call, proven) = match proof {
             Proof::Home {

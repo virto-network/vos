@@ -39,7 +39,6 @@ impl<T> Watch<T> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    #[cfg(test)]
     pub(super) fn number(&self) -> u64 {
         self.inner().number
     }

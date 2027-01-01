@@ -19,11 +19,13 @@ use vos_chip::context::Message;
 use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::space::{
-    Adds, ClaimRequest, Enrolled, Error, Host, Other, Owed, Paired, Personal, Phase, Posted,
-    Prompts, Stage, Status,
+    Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Other, Owed, Paired, Personal, Phase,
+    Posted, Prompts, Stage, Status,
 };
 use vos_light_testkit::spaces::CREDENTIALS;
-use vos_light_testkit::{Asked, Death, Phone, Prompt, Reach, Step, World, artifacts, policy};
+use vos_light_testkit::{
+    Asked, Death, Delays, Phone, Prompt, Reach, Step, World, artifacts, policy,
+};
 use vos_personal::msg;
 use vos_personal::wire::{KitKind, PersonalError, Policy, Standing};
 
@@ -2235,7 +2237,7 @@ type Flow<'a> = Box<dyn Fn(&dyn Prompts) -> Result<(), Error> + 'a>;
 /// Each operation of the device set answers what stopped it: the person who
 /// declined the admin key's prompt, the keystore that failed it, or the
 /// network that took the signed call nowhere. The first two send no call at
-/// all, and none of the three leaves one a later flow sends unasked. The
+/// all, nor does one told to stop, and none of them leaves one a later flow sends unasked. The
 /// prompts before the admin key's answer alike.
 #[test]
 fn a_decline_a_failed_key_and_a_lost_call_are_three_errors() {
@@ -2298,6 +2300,10 @@ fn a_decline_a_failed_key_and_a_lost_call_are_three_errors() {
             assert_eq!(flow(&prompts), Err(refusal.clone()), "flow {n}");
             assert_eq!(asked(&world, TAG, call), 0, "flow {n}: no call");
         }
+        // Told to stop as the key signs: the signature goes nowhere.
+        world.trace_from_now(TAG);
+        assert_eq!(stopped_at(&first, Prompt::Sign, flow), Err(Error::Stopped));
+        assert_eq!(asked(&world, TAG, call), 0, "flow {n}: no call");
         let prompts = Asked {
             phone: &first.phone,
             at: |prompt| {
@@ -2349,4 +2355,326 @@ fn a_decline_a_failed_key_and_a_lost_call_are_three_errors() {
     }
     assert_eq!(first.space.operations().unwrap(), []);
     first.space.remove(&first.phone, id).unwrap();
+}
+
+/// `flow` over `device`'s prompts, its space told to stop the first time it
+/// comes to `point`, whose prompt is then answered as ever.
+fn stopped_at<T>(
+    device: &Device,
+    point: Prompt,
+    flow: impl FnOnce(&dyn Prompts) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let told = std::cell::Cell::new(false);
+    let done = flow(&Asked {
+        phone: &device.phone,
+        at: |prompt| {
+            assert!(!told.get() || matches!(prompt, Prompt::Stage(_)), "asked");
+            if prompt == point {
+                device.space.stop();
+                told.set(true);
+            }
+            Ok(())
+        },
+    });
+    assert!(told.get(), "it comes to {point:?}");
+    assert_eq!(device.space.status().unwrap().under_way, None);
+    done
+}
+
+/// A claim told to stop wherever it is stops there and asks nothing more,
+/// and claimed again goes on: no new words for the claim whose words were
+/// written down, and a claim whose kit was dismissed leaves none.
+#[test]
+fn a_claim_stops_anywhere_and_goes_on() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x09);
+    let claim = |prompts: &dyn Prompts| {
+        first
+            .space
+            .claim(prompts, request(&world, home, KitKind::Phrase))
+    };
+    let phase = || first.space.status().unwrap().phase;
+    for point in [
+        Prompt::MakeSource,
+        Prompt::Source,
+        Prompt::Stage(Stage::Reaching),
+        Prompt::MakeAdmin,
+    ] {
+        assert_eq!(stopped_at(&first, point, claim), Err(Error::Stopped));
+        assert_eq!(phase(), Phase::None, "{point:?}");
+    }
+    // The app dismisses its own prompt as it stops the flow.
+    let dismissed = Asked {
+        phone: &first.phone,
+        at: |prompt| {
+            if prompt == Prompt::Phrase {
+                first.space.stop();
+                return Err(Error::Declined);
+            }
+            Ok(())
+        },
+    };
+    assert_eq!(claim(&dismissed), Err(Error::Stopped));
+    assert_eq!(phase(), Phase::None);
+    for point in [
+        Prompt::Phrase,
+        Prompt::Stage(Stage::Proving),
+        Prompt::Stage(Stage::WritingKit),
+    ] {
+        assert_eq!(stopped_at(&first, point, claim), Err(Error::Stopped));
+        assert_eq!(phase(), Phase::Claiming, "{point:?}");
+    }
+    let joining = Prompt::Stage(Stage::Joining);
+    assert_eq!(stopped_at(&first, joining, claim), Err(Error::Stopped));
+    assert_eq!(phase(), Phase::Held);
+    assert_eq!(first.phone.phrases.lock().unwrap().len(), 1);
+    assert_eq!(first.pass().stopped, None);
+    assert_eq!(first.space.read_devices().unwrap().len(), 1);
+}
+
+/// A move home told to stop before it leaves keeps the space held; after,
+/// the device holds none, and the move called again claims at the new home.
+#[test]
+fn a_move_home_stops_anywhere_and_goes_on() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, 0x16);
+    first.claim(&world, home);
+    let there = world.home_of(elsewhere);
+    let moves = |prompts: &dyn Prompts| {
+        first
+            .space
+            .move_home(prompts, there.clone(), KitKind::Phrase)
+    };
+    let source = stopped_at(&first, Prompt::Source, moves);
+    assert_eq!(source, Err(Error::Stopped));
+    let status = first.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home),
+        (Phase::Held, Some(world.home_of(home)))
+    );
+    for (point, phase) in [
+        (Prompt::MakeAdmin, Phase::None),
+        (Prompt::Phrase, Phase::Claiming),
+    ] {
+        assert_eq!(stopped_at(&first, point, moves), Err(Error::Stopped));
+        assert_eq!(first.space.status().unwrap().phase, phase, "{point:?}");
+    }
+    moves(&first.phone).unwrap();
+    let status = first.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home),
+        (Phase::Held, Some(there.clone()))
+    );
+    assert_eq!(status.devices[0].label, "phone 22", "its label kept");
+}
+
+/// The open claims of the home at `home`, each for `difficulty` bits.
+fn asks(world: &World, home: u32, difficulty: u8) {
+    world.registrar::<()>(home, "open", (difficulty, 1_000_u32, 86_400_000_u64));
+}
+
+/// The work of an open claim is no wait: a kit declined ends it at once,
+/// and so does a stop, the claim held if its words were written down. A
+/// home that asks more than the device does is refused before a word is
+/// shown, by a claim begun as by one resumed.
+#[test]
+fn an_open_claims_work_is_bounded_and_given_up() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x0a);
+    let claim = |prompts: &dyn Prompts| {
+        first
+            .space
+            .claim(prompts, request(&world, home, KitKind::Phrase))
+    };
+    let more = MAX_WORK + 1;
+    asks(&world, home, more);
+    let refused = Err(Error::TooMuchWork { difficulty: more });
+    assert_eq!(claim(&first.phone), refused);
+    assert!(first.phone.phrases.lock().unwrap().is_empty());
+    // Longer than any test waits.
+    asks(&world, home, MAX_WORK);
+    let declined = Asked {
+        phone: &first.phone,
+        at: |prompt| match prompt {
+            Prompt::Phrase => Err(Error::Declined),
+            _ => Ok(()),
+        },
+    };
+    assert_eq!(claim(&declined), Err(Error::KitNotWritten));
+    let stopped = stopped_at(&first, Prompt::Phrase, claim);
+    assert_eq!(stopped, Err(Error::Stopped));
+    asks(&world, home, more);
+    assert_eq!(claim(&first.phone), refused);
+    assert_eq!(first.space.status().unwrap().phase, Phase::Claiming);
+    asks(&world, home, 4);
+    claim(&first.phone).unwrap();
+    assert_eq!(first.phone.phrases.lock().unwrap().len(), 1);
+}
+
+/// A request no one answers ends with the flow that made it, a claim's or a
+/// pass's.
+#[test]
+fn a_request_under_way_ends_with_its_flow() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x0b);
+    let held = device(&world, 0x0c);
+    held.claim(&world, home);
+    let held = held.restarted(&world);
+    let day = Duration::from_secs(86_400);
+    world.delay(Delays {
+        connect: day,
+        ..Delays::default()
+    });
+    let until_over = |space: &Personal<Reach>, over: &dyn Fn() -> bool| {
+        while !over() {
+            space.stop();
+            std::thread::yield_now();
+        }
+    };
+    std::thread::scope(|scope| {
+        let claim = request(&world, home, KitKind::Phrase);
+        let claiming = scope.spawn(|| first.space.claim(&first.phone, claim));
+        let reaching = |status: &Status| status.under_way == Some(Stage::Reaching);
+        loop {
+            let status = first.space.status().unwrap();
+            if reaching(&status) {
+                break;
+            }
+            first.space.wait_changed(status.version, day);
+        }
+        first.space.stop();
+        assert_eq!(claiming.join().unwrap(), Err(Error::Stopped));
+
+        let passing = scope.spawn(|| held.space.pass(vos_light_testkit::wall()));
+        until_over(&held.space, &|| passing.is_finished());
+        let stopped = match passing.join().unwrap() {
+            Ok(passed) => passed.stopped,
+            Err(error) => Some(error),
+        };
+        assert_eq!(stopped, Some(Error::Stopped));
+    });
+    world.delay(Delays::default());
+    assert_eq!(held.pass().stopped, None);
+}
+
+/// A pairing stops wherever it is, on either side, and nothing it signed is
+/// sent after: no pass and no later pairing commits the add a stopped one
+/// approved. A new code pairs the two. A joiner stopped once it joined is
+/// added by its opener and found so by its next pass.
+#[test]
+fn a_pairing_stops_anywhere_on_either_side() {
+    const TAG: u8 = 0x0d;
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, TAG);
+    first.claim(&world, home);
+    let second = device(&world, 0x0e);
+    world.trace_from_now(TAG);
+    let offer = || first.space.pair_offer(&first.phone).unwrap().code;
+    let join = |prompts: &dyn Prompts, code: &[u8]| second.space.pair_join(prompts, code, "joiner");
+
+    // Stopped between its offer and its wait, a pairing waits for none.
+    let _ = offer();
+    first.space.stop();
+    let awaited = first.space.pair_await(&first.phone);
+    assert_eq!(awaited.unwrap_err(), Error::Stopped);
+
+    for point in [
+        Prompt::Stage(Stage::Scanned),
+        Prompt::Confirm,
+        Prompt::Stage(Stage::Checked),
+        Prompt::Stage(Stage::Approving),
+        Prompt::Sign,
+        Prompt::Stage(Stage::HandingOver),
+    ] {
+        let code = offer();
+        std::thread::scope(|scope| {
+            let joined = scope.spawn(|| join(&second.phone, &code));
+            let opened = stopped_at(&first, point, |prompts| first.space.pair_await(prompts));
+            assert_eq!(opened, Err(Error::Stopped), "{point:?}");
+            while !joined.is_finished() {
+                second.space.stop();
+                std::thread::yield_now();
+            }
+            assert_eq!(joined.join().unwrap(), Err(Error::Stopped), "{point:?}");
+        });
+        assert_eq!(first.pass().stopped, None);
+    }
+    for point in [
+        Prompt::Stage(Stage::Scanned),
+        Prompt::Check,
+        Prompt::Source,
+        Prompt::Stage(Stage::HandingOver),
+    ] {
+        let code = offer();
+        std::thread::scope(|scope| {
+            let opened = scope.spawn(|| first.space.pair_await(&first.phone));
+            let joined = stopped_at(&second, point, |prompts| join(prompts, &code));
+            assert_eq!(joined, Err(Error::Stopped), "{point:?}");
+            while !opened.is_finished() {
+                first.space.stop();
+                std::thread::yield_now();
+            }
+            assert_eq!(opened.join().unwrap(), Err(Error::Stopped), "{point:?}");
+        });
+        assert_eq!(first.pass().stopped, None);
+    }
+    assert_eq!(asked(&world, TAG, Step::call(msg::Commit::ID)), 0);
+    assert_eq!(first.space.read_devices().unwrap().len(), 1);
+
+    let code = offer();
+    std::thread::scope(|scope| {
+        let opened = scope.spawn(|| first.space.pair_await(&first.phone));
+        let approving = Prompt::Stage(Stage::Approving);
+        let joined = stopped_at(&second, approving, |prompts| join(prompts, &code));
+        assert_eq!(joined, Err(Error::Stopped));
+        assert_eq!(opened.join().unwrap().unwrap().device, 1);
+    });
+    assert_eq!(asked(&world, TAG, Step::call(msg::Commit::ID)), 1);
+    assert_eq!(second.pass().stopped, None);
+    assert_eq!(second.space.status().unwrap().phase, Phase::Held);
+}
+
+/// A restore stops wherever it is and, called again, is the one restore:
+/// stopped before its new kit was kept, it shows another; after, none. So
+/// does finishing it, the group made before its commit kept.
+#[test]
+fn a_restore_stops_anywhere_and_goes_on() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let words = device(&world, 0x0f).claim_phrase(&world, home);
+    let fresh = device(&world, 0x10);
+    fresh.phone.will_enter(words);
+    let claim = || request(&world, home, KitKind::Phrase);
+    let open = |prompts: &dyn Prompts| fresh.space.restore(prompts, claim(), KitKind::Phrase);
+    for point in [Prompt::Words, Prompt::MakeSource, Prompt::Source] {
+        assert_eq!(stopped_at(&fresh, point, open), Err(Error::Stopped));
+        assert_eq!(fresh.space.status().unwrap().phase, Phase::None);
+    }
+    // Its words kept as the stop came, its call not sent.
+    assert_eq!(
+        stopped_at(&fresh, Prompt::Phrase, open),
+        Err(Error::Stopped)
+    );
+    let phase = fresh.space.status().unwrap().phase;
+    assert!(
+        matches!(phase, Phase::Restoring { matures: 0, .. }),
+        "{phase:?}"
+    );
+    assert_eq!(asked(&world, 0x10, Step::call(msg::Restore::ID)), 0);
+    open(&fresh.phone).unwrap();
+    assert_eq!(fresh.phone.phrases.lock().unwrap().len(), 1);
+    after(suite().kit_delay_ms);
+    for point in [Prompt::Words, Prompt::Sign] {
+        let finish = |prompts: &dyn Prompts| fresh.space.restored(prompts);
+        assert_eq!(stopped_at(&fresh, point, finish), Err(Error::Stopped));
+    }
+    assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
+    fresh.space.update(&fresh.phone).unwrap();
+    assert_eq!(fresh.pass().stopped, None);
 }

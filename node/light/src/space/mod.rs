@@ -42,6 +42,10 @@
 //!   [`Personal::devices`]), whatever is under way: from what the space's
 //!   holder said of it last, without the lock a flow keeps to its end
 //!   (`status`). [`Personal::changed`] waits for it to be another.
+//! - **Everything under way stops as it is told** ([`Personal::stop`],
+//!   `stop`): its requests, its waits and its proof of work end at once,
+//!   it answers [`Error::Stopped`], and called again it goes on from what
+//!   the store holds.
 //! - **The pass** ([`Personal::pass`]): the background job's, on the
 //!   `Background` isolation group, a flow's on `Personal`; the personal
 //!   agent's traffic never shares a circuit with a proof.
@@ -59,6 +63,7 @@ mod restore;
 mod set;
 mod state;
 mod status;
+mod stop;
 mod stores;
 mod watch;
 
@@ -81,8 +86,10 @@ use crate::sealed_sync::SyncError;
 use crate::{Light, memberships, wire};
 use link::{Agent, AgentLink, Signer};
 use state::State;
+use stop::{Stops, ended};
 
 pub use crate::group::{Adds, Newcomer, Other};
+pub use claim::MAX_WORK;
 pub use error::Error;
 pub(crate) use error::{answered, evidenced, failed, logged, store_failed, synced, unreached};
 pub use host::{AdminKey, Approval, Card, Enrolled, Host, Prompts, Proof, Stage};
@@ -92,6 +99,7 @@ pub use onions::ONIONS_EVERY_MS;
 pub use pairing::PairCode;
 pub use set::{AdminOffer, Device};
 pub use status::{Changed, Phase, Status};
+pub use stop::{Stop, Stopped};
 pub use stores::LIGHT;
 pub use vos_personal::wire::PERSONAL;
 /// The local chips: the credential book and the device book.
@@ -187,6 +195,9 @@ struct Locked {
     pairing: Option<pairing::Pairing>,
     /// The store's generation, which names its directory (`stores`).
     generation: u32,
+    /// Whether the flow that holds the space was told to stop: every
+    /// request and wait of its own looks here.
+    stop: Stop,
 }
 
 /// The space held by a flow, a pass or a read of its store: what it holds is
@@ -227,6 +238,8 @@ impl<H: Host> Drop for Held<'_, H> {
 struct Waiting {
     waiting: AtomicBool,
     cancelled: AtomicBool,
+    /// The stop of the offer made last, whose pairing is not awaited yet.
+    offered: Mutex<Option<Stop>>,
 }
 
 impl Waiting {
@@ -244,6 +257,17 @@ impl Waiting {
         if self.waiting.load(Ordering::SeqCst) {
             self.cancelled.store(true, Ordering::SeqCst);
         }
+    }
+
+    fn offered(&self, stop: Stop) {
+        *self.offered.lock().unwrap_or_else(|e| e.into_inner()) = Some(stop);
+    }
+
+    fn taken(&self) -> Option<Stop> {
+        self.offered
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
     }
 
     fn cancelled(&self) -> bool {
@@ -277,6 +301,8 @@ pub struct Personal<H: Host> {
     /// flows that said a stage so far.
     said: Arc<watch::Watch<status::Said>>,
     flows: AtomicU64,
+    /// Where every flow under way is told to stop ([`Personal::stop`]).
+    stops: Stops,
     /// The light node's store and the source kept, as an enrollment asks
     /// them while a flow holds the rest.
     owed: (Mutex<crate::Store>, Mutex<Option<Vec<u8>>>),
@@ -291,12 +317,13 @@ pub struct Personal<H: Host> {
 }
 
 /// What one pass found: the device set's notices, the group's alarms
-/// among them, and why it stopped short, if it did.
+/// among them, and why it stopped short, if it did: [`Error::Stopped`] when
+/// told to, else what failed, in words.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Passed {
     pub notices: Vec<crate::job::Notice>,
     pub alarms: Vec<Alarm>,
-    pub stopped: Option<String>,
+    pub stopped: Option<Error>,
 }
 
 impl<H: Host> Personal<H> {
@@ -339,6 +366,7 @@ impl<H: Host> Personal<H> {
                 admin,
                 pairing: None,
                 generation,
+                stop: Stop::never(),
             }),
             waiting: Waiting::default(),
             wait: AtomicU64::new(WAIT_MS),
@@ -346,6 +374,7 @@ impl<H: Host> Personal<H> {
             clocks: link::Clocks::default(),
             said: watch::Watch::new(status::Said::nothing()),
             flows: AtomicU64::new(0),
+            stops: Stops::new(),
             owed,
             home,
             onions_tried: AtomicU64::new(0),
@@ -363,11 +392,46 @@ impl<H: Host> Personal<H> {
         Ok(space)
     }
 
+    /// The space held for what reads its store alone, which nothing stops.
     fn held(&self) -> Held<'_, H> {
+        self.locked(Stop::never())
+    }
+
+    /// The space held for a flow or a pass, once what holds it lets it go;
+    /// told to stop meanwhile, it does nothing.
+    fn hold(&self, stop: &Stop) -> Result<Held<'_, H>, Error> {
+        let held = self.locked(stop.clone());
+        stop.check()?;
+        Ok(held)
+    }
+
+    fn locked(&self, stop: Stop) -> Held<'_, H> {
+        let mut locked = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        locked.stop = stop;
         Held {
             space: self,
-            locked: self.held.lock().unwrap_or_else(|e| e.into_inner()),
+            locked,
         }
+    }
+
+    /// Every flow, pass and follow begun before now told to stop, one that
+    /// waits for the space among them: each ends at its next step with
+    /// [`Error::Stopped`], its wait, its request and its work cut short, and
+    /// asks nothing more. What begins after is not told. A proof begun and a
+    /// prompt open run to their end, the prompt the app's to dismiss.
+    ///
+    /// Nothing signed by the admin key is sent later, and a flow called
+    /// again goes on from what the store holds. What was held stays held,
+    /// but by a move home that had left the old space already: the device
+    /// holds none, and the move called again claims at the new home. A
+    /// claim whose kit was written down sends the same claim, and shows a
+    /// new kit otherwise; a restore resumes as one cut short does; a join
+    /// needs a new code, unless its group was made, which the next pass
+    /// finishes; an operation the agent took is found in its log, and else
+    /// asks the admin key again; what a pass or a leave left is the next
+    /// pass's.
+    pub fn stop(&self) {
+        self.stops.stop();
     }
 
     /// The host the flows run over.
@@ -476,7 +540,8 @@ impl<H: Host> Personal<H> {
     /// that holds no space finds nothing, and the pass that reads its own
     /// leave through answers nothing: what it found was the space's it left.
     pub fn pass(&self, now: u64) -> Result<Passed, Error> {
-        let mut held = self.held();
+        let stop = self.stops.begin();
+        let mut held = self.hold(&stop)?;
         let mut failures = Vec::new();
         if let Err(error) = self.acknowledge(&mut held) {
             failures.push(format!("the pairing's acknowledgement: {error}"));
@@ -490,7 +555,7 @@ impl<H: Host> Personal<H> {
         } = &mut *held;
         let Some(group) = group.as_mut() else {
             return Ok(Passed {
-                stopped: stopped(&failures),
+                stopped: stopped(&stop, &failures),
                 ..Passed::default()
             });
         };
@@ -498,7 +563,7 @@ impl<H: Host> Personal<H> {
             return Err(Error::NoSpace);
         };
         let key = light.sync_key().clone();
-        let mut link = self.link(home, Purpose::Background, agent, &key, sync);
+        let mut link = self.link(&stop, home, Purpose::Background, agent, &key, sync);
         // The log is followed and `alive` posted even when the scopes
         // cannot be read.
         let instances = light.instances().unwrap_or_else(|error| {
@@ -522,13 +587,15 @@ impl<H: Host> Personal<H> {
             self.forget(&mut held)?;
             return Ok(Passed::default());
         }
-        if let Err(error) = self.refresh_onions(&mut held, now) {
+        if !stop.is_stopped()
+            && let Err(error) = self.refresh_onions(&mut held, now)
+        {
             failures.push(format!("the home's onions: {error}"));
         }
         Ok(Passed {
             notices: pass.notices(),
             alarms: pass.alarms.clone(),
-            stopped: stopped(&failures),
+            stopped: stopped(&stop, &failures),
         })
     }
 
@@ -598,22 +665,24 @@ impl<H: Host> Personal<H> {
         Ok(source)
     }
 
-    /// `request` sent `to` a home or a space, under `purpose`.
-    fn ask(&self, to: To, purpose: Purpose, request: &[u8]) -> Result<Vec<u8>, Error> {
+    /// `request` sent `to` a home or a space, under `purpose`, unless the
+    /// flow was told to stop.
+    fn ask(&self, stop: &Stop, to: To, purpose: Purpose, request: &[u8]) -> Result<Vec<u8>, Error> {
+        stop.check()?;
         self.host
-            .request(&to.routes(), purpose, request)
-            .map_err(Error::Unreachable)
+            .request(&to.routes(), purpose, request, stop)
+            .map_err(|why| stop.unanswered(why))
     }
 
     /// The node's time at `to`, under `purpose`: a kept-open purpose's
     /// reading counted on while young ([`link::Clocks`]), a one-shot
     /// purpose's read on a connection of its own.
-    fn time(&self, to: To, purpose: Purpose) -> Result<u64, Error> {
+    fn time(&self, stop: &Stop, to: To, purpose: Purpose) -> Result<u64, Error> {
         if let Some(now) = self.clocks.now(&to.routes(), purpose) {
             return Ok(now);
         }
-        let node =
-            wire::time_answer(&self.ask(to, purpose, &wire::time_request())?).map_err(failed)?;
+        let node = wire::time_answer(&self.ask(stop, to, purpose, &wire::time_request())?)
+            .map_err(failed)?;
         self.clocks
             .read(&to.routes(), purpose, node, std::time::Instant::now());
         Ok(node)
@@ -634,7 +703,8 @@ impl<H: Host> Personal<H> {
         // of its own rather than a sequence this one uses.
         let mut sync =
             std::mem::replace(&mut held.sync, Signer::new(key.verifying_key().to_bytes()));
-        let mut link = self.link(&kept, purpose, agent, &key, &mut sync);
+        let stop = held.stop.clone();
+        let mut link = self.link(&stop, &kept, purpose, agent, &key, &mut sync);
         let done = f(&mut link, held);
         held.sync = sync;
         done
@@ -645,6 +715,7 @@ impl<H: Host> Personal<H> {
     /// ([`link::Clocks`]).
     fn link<'a>(
         &'a self,
+        stop: &Stop,
         home: &KnownHome,
         purpose: Purpose,
         agent: (u32, [u8; 32]),
@@ -662,6 +733,7 @@ impl<H: Host> Personal<H> {
             },
             sync,
             signer,
+            stop.clone(),
         )
         .with_clocks(&self.clocks)
     }
@@ -723,9 +795,10 @@ impl<H: Host> Personal<H> {
     /// waits for one follow at most. One that fails leaves the
     /// rest to the next pass.
     pub fn follow_behind(&self) -> Result<(), Error> {
+        let stop = self.stops.begin();
         while self.behind() {
-            let followed = self.follow(&mut self.held());
-            match followed {
+            let followed = self.hold(&stop).and_then(|mut held| self.follow(&mut held));
+            match ended(&stop, followed) {
                 Ok(_) => {
                     let _ = self
                         .behind
@@ -789,9 +862,15 @@ impl<H: Host> Drop for Personal<H> {
     }
 }
 
-/// Why a pass stopped short, by its `failures`.
-fn stopped(failures: &[String]) -> Option<String> {
-    (!failures.is_empty()).then(|| failures.join("; "))
+/// Why a pass stopped short: told to, or by its `failures`.
+fn stopped(stop: &Stop, failures: &[String]) -> Option<Error> {
+    if failures.is_empty() {
+        return None;
+    }
+    Some(match stop.check() {
+        Err(stopped) => stopped,
+        Ok(()) => failed(failures.join("; ")),
+    })
 }
 
 /// Whether `pass` read this device's own leave through.

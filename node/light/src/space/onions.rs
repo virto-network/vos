@@ -38,7 +38,8 @@ impl<H: Host> Personal<H> {
     /// The home's onion set read again from its registrar, once a day
     /// ([`ONIONS_EVERY_MS`]), through the set pinned: a usable set becomes
     /// the kept home's, the onions it no longer names pinned beside it
-    /// their time ([`crate::route::OnionSet::read`]). The answer is the gateway's word.
+    /// their time ([`crate::route::OnionSet::read`]). The answer is the
+    /// gateway's word.
     pub(super) fn refresh_onions(&self, held: &mut Locked, now: u64) -> Result<(), Error> {
         let Some((kept, set)) = held.state.homed() else {
             return Ok(());
@@ -58,12 +59,15 @@ impl<H: Host> Personal<H> {
         self.onions_tried.store(now, Ordering::Relaxed);
         // The node's time and the query on one fetch of their own.
         let registrar = kept.home.registrar();
+        let stop = held.stop.clone();
         let answer = self
             .host
-            .fetch_timed(&To::Home(handle).routes(), &mut |now| {
-                registrar.onions(now).map_err(|error| error.to_string())
-            })
-            .map_err(Error::Unreachable)?;
+            .fetch_timed(
+                &To::Home(handle).routes(),
+                &mut |now| registrar.onions(now).map_err(|error| error.to_string()),
+                &stop,
+            )
+            .map_err(|why| stop.unanswered(why))?;
         let onions: Vec<Onion> = wire::query_answer(&answer).map_err(failed)?;
         let set = set
             .read(onions, now)
