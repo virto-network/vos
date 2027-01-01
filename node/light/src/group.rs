@@ -30,6 +30,7 @@ mod follow;
 #[cfg(test)]
 mod pins;
 mod set;
+mod sight;
 mod state;
 mod unplaced;
 
@@ -54,6 +55,7 @@ use crate::sync::Quarantined;
 
 pub use alarm::{Alarm, Remedy, Why, clock};
 pub(crate) use follow::admin_call;
+pub(crate) use sight::{Listed, Sight};
 pub use state::Course;
 pub(crate) use state::{
     Act, Call, Check, Known, Made, Maturity, Named, Own, Passing, Pending, Sent, Set, State,
@@ -510,6 +512,8 @@ pub struct DeviceGroup {
     chains: Vec<(u64, [u8; 32])>,
     /// The alarms raised and not yet written.
     raised: Vec<Alarm>,
+    /// The last epoch this device's own commit was read confirmed for.
+    made: Option<u64>,
 }
 
 /// The namespace `store`'s MLS state is in.
@@ -557,6 +561,7 @@ impl DeviceGroup {
             processed: None,
             chains: Vec::new(),
             raised: Vec::new(),
+            made: None,
         })
     }
 
@@ -752,65 +757,13 @@ impl DeviceGroup {
     /// later), as the agent rules on the set this device read; `None` while
     /// it is not in the set or does not follow it.
     pub fn adds(&self, at: u64) -> Option<Adds> {
-        let state = &self.state;
-        let following = state.course == Course::Following;
-        let me = state.id.filter(|me| following && state.voiced(*me))?;
-        let (known, at) = (state.known(me)?, at.max(state.time));
-        if known.on_probation(at) {
-            let ends = known.probation_ends();
-            return Some(Adds::Probation { ends });
-        }
-        if self.lease().is_some_and(|until| until < at) {
-            return Some(Adds::Lapsed);
-        }
-        let undecided = state.pending.is_some();
-        if known.strong {
-            return Some(if undecided {
-                Adds::Undecided
-            } else {
-                Adds::Now
-            });
-        }
-        if let Some((device, known)) = state.other(me).and_then(|id| Some((id, state.known(id)?))) {
-            let other = if known.on_probation(at) {
-                let ends = known.probation_ends();
-                Other::Probation { ends }
-            } else {
-                Other::NotRemoved
-            };
-            return Some(Adds::NotAlone { device, other });
-        }
-        if let Some(device) = state.pending.as_ref().and_then(|pending| pending.added) {
-            let other = Other::Undecided;
-            return Some(Adds::NotAlone { device, other });
-        }
-        Some(if !state.adds_at_once(me) {
-            Adds::NoKit
-        } else if undecided {
-            Adds::Undecided
-        } else {
-            Adds::Now
-        })
+        self.sight().adds(at)
     }
 
     /// The set's other devices on their probation at `at` (the log's latest
     /// time, if later).
     pub fn newcomers(&self, at: u64) -> Vec<Newcomer> {
-        let state = &self.state;
-        let Some(me) = state.id.filter(|_| state.course != Course::Out) else {
-            return Vec::new();
-        };
-        let at = at.max(state.time);
-        let new = state
-            .devices
-            .iter()
-            .filter(|(id, known)| *id != me && state.voiced(*id) && known.on_probation(at));
-        new.map(|(id, known)| Newcomer {
-            device: *id,
-            label: String::from_utf8_lossy(&known.keys.label).into_owned(),
-            ends: known.probation_ends(),
-        })
-        .collect()
+        self.sight().newcomers(at)
     }
 
     /// The agent's lease runs until `until`, as it answered: kept for
@@ -847,6 +800,39 @@ impl DeviceGroup {
     /// Whether a candidate is pending, or this device's own commit.
     pub fn pending(&self) -> bool {
         self.state.pending.is_some() || self.state.own.is_some()
+    }
+
+    /// Whether the log holds a candidate undecided, or this device's own
+    /// commit: one it holds and the log does not is no candidate, and waits
+    /// for nobody.
+    pub fn deciding(&self) -> bool {
+        let own = self.state.own.as_ref();
+        self.state.pending.is_some() || own.is_some_and(|own| own.index.is_some())
+    }
+
+    /// Whether the group is a restore's with no commit made since: its first
+    /// one, which carries out every device before this one, is still owed.
+    pub fn restoring(&self) -> bool {
+        self.state.confirmed == self.state.offset && !self.state.owed().is_empty()
+    }
+
+    /// This device's commit as it was signed for its admin call, whatever
+    /// became of the call: its epoch, and the removals it carries. None for
+    /// one that adds a device.
+    pub(crate) fn sent_commit(&self) -> Option<(u64, Vec<DeviceId>)> {
+        let own = self.state.own.as_ref()?;
+        let (message, _) = own.signed.as_ref()?;
+        let signed = CallMessage::parse(message)?;
+        let commit = msg::Commit::decode_exact(&signed.arguments)?;
+        let effect = commit.effect;
+        effect.add.is_none().then_some((own.epoch, effect.remove))
+    }
+
+    /// Whether the log holds this device's commit for `epoch`, undecided or
+    /// confirmed since this process opened the group.
+    pub(crate) fn took_commit(&self, epoch: u64) -> bool {
+        let own = self.state.own.as_ref();
+        self.made == Some(epoch) || own.is_some_and(|own| own.epoch == epoch && own.index.is_some())
     }
 
     /// Whether this device owes no vote: no commit of its own waits to be

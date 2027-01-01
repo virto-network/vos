@@ -339,6 +339,24 @@ pub fn work(
     difficulty: u8,
     threads: usize,
 ) -> u64 {
+    let go_on = || true;
+    work_while(handle, member, salt, difficulty, threads, &go_on).unwrap_or(u64::MAX)
+}
+
+/// The nonces a thread of [`work_while`] tries between two questions whether
+/// it goes on: a millisecond or a few of work.
+const WORK_STRIDE: u64 = 1 << 13;
+
+/// [`work`], given up once `go_on`, asked every few thousand nonces on each
+/// thread, says no: `None` then.
+pub(crate) fn work_while(
+    handle: &[u8; 32],
+    member: &Bytes,
+    salt: &[u8; 32],
+    difficulty: u8,
+    threads: usize,
+    go_on: &(dyn Fn() -> bool + Sync),
+) -> Option<u64> {
     let threads = threads.max(1) as u64;
     let nonce = AtomicU64::new(u64::MAX);
     std::thread::scope(|scope| {
@@ -349,6 +367,9 @@ pub fn work(
                 // the search finds the least on any number of threads.
                 let mut at = start;
                 while at < nonce.load(Ordering::Relaxed) {
+                    if (at / threads).is_multiple_of(WORK_STRIDE) && !go_on() {
+                        return;
+                    }
                     if meets(&open_work(handle, member, salt, at), difficulty) {
                         nonce.fetch_min(at, Ordering::Relaxed);
                         return;
@@ -361,12 +382,23 @@ pub fn work(
             });
         }
     });
-    nonce.load(Ordering::Relaxed)
+    // Given up, a nonce one thread found is not the least known.
+    go_on().then(|| nonce.load(Ordering::Relaxed))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Work no search ends is given up as it is told to be, on every thread.
+    #[test]
+    fn work_is_given_up_as_it_is_told() {
+        let asked = AtomicU64::new(0);
+        let go_on = || asked.fetch_add(1, Ordering::Relaxed) < 8;
+        let hard = vos_credentials::wire::MAX_DIFFICULTY;
+        let found = work_while(&[7; 32], &[8; 32], &[9; 32], hard, 2, &go_on);
+        assert_eq!(found, None);
+    }
 
     /// The work found meets the difficulty, on one thread or several.
     #[test]

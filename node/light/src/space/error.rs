@@ -30,10 +30,18 @@ pub enum Error {
     NeedsRepair(String),
 
     // ----- the user -----
-    /// The user declined a prompt.
+    /// The user declined a prompt: what every flow answers then, whatever it
+    /// was under way at, the admin key's prompt among them.
     Declined,
     /// The user cancelled the pairing.
     Cancelled,
+    /// The flow was told to stop ([`Personal::stop`](super::Personal::stop)):
+    /// what it held is held still, and called again it goes on from there.
+    Stopped,
+    /// Called from inside a flow, on the thread of a prompt or a request of
+    /// its own: it would wait for itself. Told by the thread alone: a call
+    /// from another waits for the flow to end.
+    InsideFlow,
     /// The new kit was not written down (its phrase not checked back, its
     /// card not confirmed): nothing changed, and what was shown is void.
     KitNotWritten,
@@ -52,12 +60,16 @@ pub enum Error {
     OwnKey,
     /// The device named is not in the set as this device read it.
     NotInSet,
-    /// The secret source, a security key or the keystore failed.
+    /// The secret source, a security key or the keystore failed: no decline,
+    /// and nothing of the network's.
     Source(String),
 
     // ----- the home -----
     /// The home admits no open claim.
     NoOpenClaim,
+    /// The home asks more work of an open claim than this device does
+    /// ([`Settings::max_work`](super::Settings::max_work)): none was done.
+    TooMuchWork { difficulty: u8 },
     /// The home's registrar refused the open claim.
     OpenClaimRefused(String),
     /// The home has no agent to give.
@@ -123,6 +135,9 @@ pub enum Error {
     // ----- the machinery -----
     /// No answer came.
     Unreachable(String),
+    /// An answer came that this build does not read: no network's failure,
+    /// and nothing the answer says is known.
+    Unreadable(String),
     /// The proof was not made.
     Prove(String),
     /// The light node's store failed.
@@ -152,6 +167,10 @@ impl std::fmt::Display for Error {
             ),
             Error::Declined => f.write_str("the user declined"),
             Error::Cancelled => f.write_str("the pairing was cancelled"),
+            Error::Stopped => f.write_str("stopped as asked: called again, it goes on"),
+            Error::InsideFlow => {
+                f.write_str("called from inside a flow of the personal space, which holds it")
+            }
             Error::KitNotWritten => f.write_str(
                 "the new kit was not written down: nothing changed, and what was shown is void",
             ),
@@ -171,6 +190,10 @@ impl std::fmt::Display for Error {
             ),
             Error::Source(why) => f.write_str(why),
             Error::NoOpenClaim => f.write_str("the home admits no open claim"),
+            Error::TooMuchWork { difficulty } => write!(
+                f,
+                "the home asks for {difficulty} bits of work, more than this device does for one"
+            ),
             Error::OpenClaimRefused(why) => write!(f, "the open claim: {why}"),
             Error::NoAgentToGive => f.write_str("the home has no agent to give"),
             Error::NoAgentForKit => f.write_str("the home holds no agent for this kit"),
@@ -219,7 +242,10 @@ impl std::fmt::Display for Error {
             Error::NothingOwed => f.write_str("nothing is owed there"),
             Error::Spent => f.write_str("replacements spent; next year, or ask the registrar"),
             Error::RegistrarRefused(error) => write!(f, "the registrar refused: {error:?}"),
-            Error::Unreachable(why) | Error::Prove(why) | Error::Failed(why) => f.write_str(why),
+            Error::Unreachable(why)
+            | Error::Unreadable(why)
+            | Error::Prove(why)
+            | Error::Failed(why) => f.write_str(why),
             Error::Store(why) => write!(f, "the personal space's store: {why}"),
         }
     }
@@ -238,15 +264,15 @@ pub(crate) fn unreached(error: impl std::fmt::Display) -> Error {
 
 /// A link's answer as a flow names it: the link's failure, then the
 /// agent's refusal.
-pub(crate) fn answered<T>(answer: crate::sealed_sync::AgentAnswer<T, String>) -> Result<T, Error> {
-    answer.map_err(unreached)?.map_err(Error::AgentRefused)
+pub(crate) fn answered<T>(answer: crate::sealed_sync::AgentAnswer<T, Error>) -> Result<T, Error> {
+    answer?.map_err(Error::AgentRefused)
 }
 
 /// The control log from `from` to its head over `link`, read as a pass
 /// reads it ([`crate::job::log`]: each page through the onion, past the
 /// one before): the agent's refusal, or the link's failure.
 pub(crate) fn logged(
-    link: &mut impl crate::job::Control<Error = String>,
+    link: &mut impl crate::job::Control<Error = Error>,
     from: u64,
 ) -> Result<Vec<(u64, vos_personal::wire::Entry)>, Error> {
     crate::job::log(link, from).map_err(synced)
@@ -261,11 +287,23 @@ pub(crate) fn evidenced(entries: &[(u64, vos_personal::wire::Entry)], index: u64
 
 /// What stopped a pass's read or post as a flow names it: the agent's
 /// refusal, or the link's failure.
-pub(crate) fn synced(error: crate::sealed_sync::SyncError<String>) -> Error {
+pub(crate) fn synced(error: crate::sealed_sync::SyncError<Error>) -> Error {
     match error {
         crate::sealed_sync::SyncError::Refused(error) => Error::AgentRefused(error),
-        crate::sealed_sync::SyncError::Link(error) => Error::Unreachable(error),
+        crate::sealed_sync::SyncError::Link(error) => error,
         error => unreached(error),
+    }
+}
+
+/// What stopped a pass: the link's failure or the agent's refusal as it is,
+/// the store's, or what failed on this device.
+pub(crate) fn passed(error: crate::sealed_sync::SyncError<Error>) -> Error {
+    use crate::sealed_sync::SyncError;
+    match error {
+        SyncError::Link(error) => error,
+        SyncError::Refused(error) => Error::AgentRefused(error),
+        SyncError::Light(crate::Error::Store(error)) => store_failed(error),
+        error => failed(error),
     }
 }
 

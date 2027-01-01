@@ -32,7 +32,7 @@
 use std::time::Instant;
 use vos_chip::context::{Message, Method, QueryMethod};
 
-use super::Host;
+use super::{Error, Host, Stop, failed, unreached};
 use crate::job::{Control, Post, Read};
 use crate::route::{Purpose, Route};
 use crate::sealed_sync::{AgentAnswer, Frontier, Link, WAKES};
@@ -57,12 +57,14 @@ pub trait PersonalMessage: Method<Chip = vos_personal::Personal, Error = Persona
 impl<M: Method<Chip = vos_personal::Personal, Error = PersonalError>> PersonalMessage for M {}
 
 /// A signature over a call's message by a key the link does not hold: the
-/// admin key's, made in the UI process.
-pub type Sign<'a> = &'a dyn Fn(&[u8]) -> Result<[u8; 64], String>;
+/// admin key's, made in the UI process. Why there is none is the signer's own
+/// error, which the call answers: a decline is no failed link.
+pub type Sign<'a> = &'a dyn Fn(&[u8]) -> Result<[u8; 64], Error>;
 
 /// What a call's caller keeps of its signed message before the call
-/// leaves: a commit's, so its evidence is posted again after a crash.
-pub type Hold<'a> = &'a mut dyn FnMut(&[u8], &[u8; 64]) -> Result<(), String>;
+/// leaves: a commit's, so its evidence is posted again after a crash. Not
+/// kept, the call is not sent, and its caller's error is the call's.
+pub type Hold<'a> = &'a mut dyn FnMut(&[u8], &[u8; 64]) -> Result<(), Error>;
 
 /// The key a call is signed by: the sync key, in the link's own session,
 /// which every wake shares; or a key the link does not hold, in its
@@ -147,8 +149,8 @@ pub(super) struct Unsent {
 }
 
 /// The handler's answer in `outcome`: its reply, or `Personal`'s error.
-pub fn answer<T: Decode>(outcome: &Outcome) -> Result<Result<T, PersonalError>, String> {
-    wire::answer(outcome).map_err(|_| format!("the agent answered {outcome:?}"))
+pub fn answer<T: Decode>(outcome: &Outcome) -> Result<Result<T, PersonalError>, Error> {
+    wire::answer(outcome).map_err(|_| Error::Unreadable(format!("the agent answered {outcome:?}")))
 }
 
 /// The node's time as each kept-open purpose's connection to a routes'
@@ -202,6 +204,7 @@ pub struct AgentLink<'a, H: Host> {
     /// The reads asked ahead and not yet taken: each query's method and
     /// arguments, the scope a `since` reads, and its answer.
     ahead: Vec<Ahead>,
+    stop: Stop,
 }
 
 /// A read asked ahead of its turn, and what it was answered.
@@ -209,7 +212,7 @@ struct Ahead {
     method: MethodId,
     arguments: Vec<u8>,
     scope: Option<Scope>,
-    answer: Result<Outcome, String>,
+    answer: Result<Outcome, Error>,
 }
 
 impl Ahead {
@@ -219,7 +222,7 @@ impl Ahead {
             method: M::ID,
             arguments: message.encode(),
             scope,
-            answer: Err(String::new()),
+            answer: Err(Error::Unreachable(String::new())),
         }
     }
 }
@@ -232,6 +235,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
         agent: Agent,
         sync: &'a SigningKey,
         signer: &'a mut Signer,
+        stop: Stop,
     ) -> Self {
         Self {
             host,
@@ -244,6 +248,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
             clock: None,
             clocks: None,
             ahead: Vec::new(),
+            stop,
         }
     }
 
@@ -257,14 +262,18 @@ impl<'a, H: Host> AgentLink<'a, H> {
         self.agent
     }
 
-    /// `request`'s answer body, sent under the link's purpose.
-    pub fn send(&self, request: &[u8]) -> Result<Vec<u8>, String> {
-        self.host.request(&self.space, self.purpose, request)
+    /// `request`'s answer body, sent under the link's purpose, unless its
+    /// flow was told to stop.
+    pub fn send(&self, request: &[u8]) -> Result<Vec<u8>, Error> {
+        self.stop.check()?;
+        self.host
+            .request(&self.space, self.purpose, request, &self.stop)
+            .map_err(|why| self.stop.unanswered(why))
     }
 
     /// The node's time now: read once a link (or once a flow, its links
     /// sharing [`Clocks`]), then counted on.
-    pub fn now(&mut self) -> Result<u64, String> {
+    pub fn now(&mut self) -> Result<u64, Error> {
         if let Some((node, at)) = self.clock
             && young(&at)
         {
@@ -276,8 +285,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
         {
             return Ok(now);
         }
-        let node = wire::time_answer(&self.send(&wire::time_request())?)
-            .map_err(|error| error.to_string())?;
+        let node = wire::time_answer(&self.send(&wire::time_request())?).map_err(unreached)?;
         let at = Instant::now();
         self.clock = Some((node, at));
         if let Some(clocks) = self.clocks {
@@ -298,7 +306,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
         method: MethodId,
         arguments: Vec<u8>,
         hold: Hold<'_>,
-    ) -> Result<Called, String> {
+    ) -> Result<Called, Error> {
         let mut called = self.signed_once(key, method, arguments.clone(), &mut *hold)?;
         if called.as_ref().is_err_and(over) {
             key.signer(self.signer).session = None;
@@ -306,7 +314,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
                 called = self.signed_once(key, method, arguments, hold)?;
             }
         }
-        called.map_err(|answer| format!("the node answered {answer:?}"))
+        called.map_err(|answer| unreached(format!("the node answered {answer:?}")))
     }
 
     /// A call [`AgentLink::sign`] made under a key the link does not hold,
@@ -317,12 +325,12 @@ impl<'a, H: Host> AgentLink<'a, H> {
         key: &mut Key<'_>,
         unsent: Unsent,
         hold: Hold<'_>,
-    ) -> Result<Called, String> {
+    ) -> Result<Called, Error> {
         let called = self.sent_once(key, unsent, hold)?;
         if called.as_ref().is_err_and(over) {
             key.signer(self.signer).session = None;
         }
-        called.map_err(|answer| format!("the node answered {answer:?}"))
+        called.map_err(|answer| unreached(format!("the node answered {answer:?}")))
     }
 
     /// The call of [`AgentLink::signed`], sent once: what was signed and
@@ -333,7 +341,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
         method: MethodId,
         arguments: Vec<u8>,
         hold: Hold<'_>,
-    ) -> Result<Result<Called, Response>, String> {
+    ) -> Result<Result<Called, Response>, Error> {
         let unsent = self.sign(key, method, arguments)?;
         self.sent_once(key, unsent, hold)
     }
@@ -345,7 +353,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
         key: &mut Key<'_>,
         method: MethodId,
         arguments: Vec<u8>,
-    ) -> Result<Unsent, String> {
+    ) -> Result<Unsent, Error> {
         let now = self.now()?;
         let agent = self.agent;
         let signer = key.signer(self.signer);
@@ -360,7 +368,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
                 .is_none_or(|session| session.t0 + SESSION_EXPIRY_MS / 2 < now);
         if stale {
             let mut session_name = [0; 16];
-            getrandom::getrandom(&mut session_name).map_err(|error| error.to_string())?;
+            getrandom::getrandom(&mut session_name).map_err(failed)?;
             signer.session = Some(Session {
                 key: signer.key,
                 name: session_name,
@@ -390,18 +398,20 @@ impl<'a, H: Host> AgentLink<'a, H> {
         })
     }
 
-    /// `unsent` sent once, given to `hold` before it leaves.
+    /// `unsent` sent once, given to `hold` before it leaves. Told to stop
+    /// before then, neither: a signature given meanwhile is dropped.
     fn sent_once(
         &mut self,
         key: &mut Key<'_>,
         unsent: Unsent,
         hold: Hold<'_>,
-    ) -> Result<Result<Called, Response>, String> {
+    ) -> Result<Result<Called, Response>, Error> {
         let Unsent {
             call,
             message,
             digest,
         } = unsent;
+        self.stop.check()?;
         hold(&message, &call.signature)?;
         self.spent(call.method, &call.arguments);
         let agent = self.agent;
@@ -420,13 +430,15 @@ impl<'a, H: Host> AgentLink<'a, H> {
                 }))
             }
             Some(answer) => Ok(Err(answer)),
-            None => Err("the node's answer does not decode".into()),
+            None => Err(Error::Unreadable(
+                "the node's answer does not decode".into(),
+            )),
         }
     }
 
     /// `message` sent by the sync key, again after a `wake` while the agent
     /// answers `Settling`, at most `WAKES` times.
-    pub fn call<M: PersonalMessage>(&mut self, message: &M) -> AgentAnswer<M::Reply, String> {
+    pub fn call<M: PersonalMessage>(&mut self, message: &M) -> AgentAnswer<M::Reply, Error> {
         self.call_encoded(M::ID, message.encode())
     }
 
@@ -436,7 +448,7 @@ impl<'a, H: Host> AgentLink<'a, H> {
         &mut self,
         method: MethodId,
         arguments: Vec<u8>,
-    ) -> AgentAnswer<T, String> {
+    ) -> AgentAnswer<T, Error> {
         for woken in 0..=WAKES {
             let (key, arguments) = (&mut Key::Sync, arguments.clone());
             let called = self.signed(key, method, arguments, &mut |_, _| Ok(()))?;
@@ -446,18 +458,18 @@ impl<'a, H: Host> AgentLink<'a, H> {
                 answer => return Ok(answer),
             };
         }
-        Err("the agent is still settling".into())
+        Err(unreached("the agent is still settling"))
     }
 
     /// `message` sent once by the sync key.
-    fn once<M: PersonalMessage>(&mut self, message: &M) -> AgentAnswer<M::Reply, String> {
+    fn once<M: PersonalMessage>(&mut self, message: &M) -> AgentAnswer<M::Reply, Error> {
         let arguments = message.encode();
         let called = self.signed(&mut Key::Sync, M::ID, arguments, &mut |_, _| Ok(()))?;
         answer(&called.outcome)
     }
 
     /// What fell due settled at the agent, through a bounded number of wakes.
-    pub fn settle(&mut self) -> AgentAnswer<(), String> {
+    pub fn settle(&mut self) -> AgentAnswer<(), Error> {
         for _ in 0..WAKES {
             match self.wake()? {
                 Ok(woken) if !woken.settled => {}
@@ -472,13 +484,13 @@ impl<'a, H: Host> AgentLink<'a, H> {
     pub fn query<M: PersonalMessage + QueryMethod>(
         &mut self,
         message: &M,
-    ) -> AgentAnswer<M::Reply, String> {
+    ) -> AgentAnswer<M::Reply, Error> {
         answer(&self.read(M::ID, message.encode())?)
     }
 
     /// The outcome of the sync key's query of `method` with `arguments`,
     /// asked ahead or now.
-    fn read(&mut self, method: MethodId, arguments: Vec<u8>) -> Result<Outcome, String> {
+    fn read(&mut self, method: MethodId, arguments: Vec<u8>) -> Result<Outcome, Error> {
         let kept = self
             .ahead
             .iter()
@@ -487,14 +499,14 @@ impl<'a, H: Host> AgentLink<'a, H> {
             Some(at) => self.ahead.remove(at).answer,
             None => {
                 let request = self.query_request(method, arguments)?;
-                wire::outcome(&self.send(&request)?).map_err(|error| error.to_string())
+                wire::outcome(&self.send(&request)?).map_err(unreached)
             }
         }
     }
 
     /// The request of the sync key's query of `method` with `arguments`,
     /// good for [`wire::QUERY_MS`] by the node's clock.
-    fn query_request(&mut self, method: MethodId, arguments: Vec<u8>) -> Result<Vec<u8>, String> {
+    fn query_request(&mut self, method: MethodId, arguments: Vec<u8>) -> Result<Vec<u8>, Error> {
         let not_after = self.now()? + wire::QUERY_MS;
         let agent = self.agent;
         Ok(wire::signed_query(
@@ -526,16 +538,13 @@ impl<'a, H: Host> AgentLink<'a, H> {
 }
 
 impl<H: Host> Link for AgentLink<'_, H> {
-    type Error = String;
+    type Error = Error;
 
     fn route(&self) -> Route {
         self.host.route(&self.space, self.purpose)
     }
 
-    fn push(
-        &mut self,
-        envelopes: &[Vec<u8>],
-    ) -> Result<Vec<Result<Pushed, PersonalError>>, String> {
+    fn push(&mut self, envelopes: &[Vec<u8>]) -> Result<Vec<Result<Pushed, PersonalError>>, Error> {
         // Each sent once, up to the first `Settling`: sealed sync wakes the
         // agent and pushes the rest again.
         let mut answers = Vec::with_capacity(envelopes.len());
@@ -551,15 +560,15 @@ impl<H: Host> Link for AgentLink<'_, H> {
         Ok(answers)
     }
 
-    fn since(&mut self, scope: Scope, position: u64) -> AgentAnswer<Vec<Envelope>, String> {
+    fn since(&mut self, scope: Scope, position: u64) -> AgentAnswer<Vec<Envelope>, Error> {
         self.query(&msg::Since { scope, position })
     }
 
-    fn wake(&mut self) -> AgentAnswer<Woken, String> {
+    fn wake(&mut self) -> AgentAnswer<Woken, Error> {
         self.once(&msg::Wake {})
     }
 
-    fn frontier(&mut self, device: u32) -> AgentAnswer<Frontier, String> {
+    fn frontier(&mut self, device: u32) -> AgentAnswer<Frontier, Error> {
         self.query(&msg::Frontier { device })
     }
 }
@@ -595,25 +604,28 @@ impl<H: Host> Control for AgentLink<'_, H> {
         else {
             return;
         };
-        let answers = self.host.requests(&self.space, self.purpose, &requests);
+        let answers = self
+            .host
+            .requests(&self.space, self.purpose, &requests, &self.stop);
         for (mut ahead, answer) in asked.into_iter().zip(answers) {
-            ahead.answer =
-                answer.and_then(|body| wire::outcome(&body).map_err(|error| error.to_string()));
+            ahead.answer = answer
+                .map_err(|why| self.stop.unanswered(why))
+                .and_then(|body| wire::outcome(&body).map_err(unreached));
             self.ahead.push(ahead);
         }
     }
 
-    fn log(&mut self, from: u64) -> AgentAnswer<Vec<(u64, Entry)>, String> {
+    fn log(&mut self, from: u64) -> AgentAnswer<Vec<(u64, Entry)>, Error> {
         self.query(&msg::Log { from })
     }
 
-    fn overview(&mut self) -> AgentAnswer<Overview, String> {
+    fn overview(&mut self) -> AgentAnswer<Overview, Error> {
         self.query(&msg::Overview {})
     }
 
     /// Sent once: [`crate::job`] wakes the agent and posts again while it
     /// answers `Settling`.
-    fn post(&mut self, post: &Post) -> AgentAnswer<u64, String> {
+    fn post(&mut self, post: &Post) -> AgentAnswer<u64, Error> {
         Ok(match post {
             Post::Confirm(confirm) => self.once(confirm)?.map(|voted| voted.at),
             Post::Nack(nack) => self.once(nack)?.map(|voted| voted.at),
@@ -633,7 +645,7 @@ mod tests {
     use vos_personal::wire::envelope_id;
 
     use super::*;
-    use crate::space::{Enrolled, Error, Proof};
+    use crate::space::{Enrolled, Proof};
 
     /// What the route does with a call, once.
     #[derive(Clone, Copy)]
@@ -714,7 +726,13 @@ mod tests {
     }
 
     impl Host for Recording {
-        fn request(&self, _: &[u8; 32], _: Purpose, request: &[u8]) -> Result<Vec<u8>, String> {
+        fn request(
+            &self,
+            _: &[u8; 32],
+            _: Purpose,
+            request: &[u8],
+            _: &Stop,
+        ) -> Result<Vec<u8>, String> {
             let (kind, body) = request.split_at(2);
             if u16::from_le_bytes([kind[0], kind[1]]) == Kind::Time as u16 {
                 return Ok(0u64.encode());
@@ -750,7 +768,7 @@ mod tests {
             Route::Onion
         }
 
-        fn prove(&self, _: Proof) -> Result<Vec<u8>, Error> {
+        fn prove(&self, _: Proof, _: &Stop) -> Result<Vec<u8>, Error> {
             Err(Error::Failed("no prover".into()))
         }
 
@@ -776,7 +794,8 @@ mod tests {
             identity: [1; 32],
             instance: InstanceId(1),
         };
-        AgentLink::new(host, [0; 32], Purpose::Personal, agent, sync, signer)
+        let stop = Stop::never();
+        AgentLink::new(host, [0; 32], Purpose::Personal, agent, sync, signer, stop)
     }
 
     /// What the host answers the link's query `message`: how many queries
@@ -821,7 +840,7 @@ mod tests {
         let envelopes = [1u8, 2, 3].map(|byte| vec![byte; 8]);
         let mut push = |envelope: &Vec<u8>| {
             let pushed = link.push(std::slice::from_ref(envelope))?;
-            Ok::<_, String>(pushed[0].expect("pushed").id)
+            Ok::<_, Error>(pushed[0].expect("pushed").id)
         };
         host.fault(Fault::Lost);
         push(&envelopes[0]).unwrap_err();
@@ -882,7 +901,7 @@ mod tests {
         let mut put = |arguments: &[u8]| {
             let key = &mut Key::Lent(&mut lent, &sign);
             let called = link.signed(key, msg::Put::ID, arguments.to_vec(), &mut |_, _| Ok(()))?;
-            Ok::<_, String>(called.outcome)
+            Ok::<_, Error>(called.outcome)
         };
         host.fault(Fault::MadeUp);
         put(&[1]).unwrap();
@@ -942,6 +961,14 @@ mod tests {
         assert_eq!(host.queries.lock().unwrap().len(), 5, "none asked again");
     }
 
+    /// An outcome that is no reply of the method's came all the same: it is
+    /// no lost call.
+    #[test]
+    fn an_answer_that_does_not_read_is_no_lost_call() {
+        let reply = Outcome::Done(vec![1]);
+        assert!(matches!(answer::<u64>(&reply), Err(Error::Unreadable(_))));
+    }
+
     /// A call is sent at most `WAKES + 1` times, a wake between each two;
     /// a post once by the link, its retries the pass's, as many.
     #[test]
@@ -951,7 +978,10 @@ mod tests {
         let mut signer = Signer::new(sync.verifying_key().to_bytes());
         let mut link = link(&host, &sync, &mut signer);
         let put = link.call_encoded::<u64>(msg::Put::ID, Vec::new());
-        assert_eq!(put, Err("the agent is still settling".into()));
+        assert_eq!(
+            put,
+            Err(Error::Unreachable("the agent is still settling".into()))
+        );
         assert_eq!(
             Control::post(&mut link, &Post::Alive),
             Ok(Err(PersonalError::Settling))

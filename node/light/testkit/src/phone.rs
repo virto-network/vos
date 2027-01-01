@@ -9,7 +9,7 @@ use ed25519_dalek::{Signer as _, SigningKey};
 use hmac::{Hmac, Mac as _};
 use zeroize::Zeroizing;
 
-use vos_light::space::{AdminKey, Approval, Card, Error, Prompts};
+use vos_light::space::{AdminKey, Approval, Card, Error, Prompts, Stage};
 
 /// HMAC-SHA-256 of `input` under `key`: a keystore key's and a security
 /// key's output.
@@ -368,5 +368,109 @@ impl Prompts for Phone {
             .ok_or_else(|| Error::Source("no such key".into()))?;
         *self.signed.lock().unwrap() = Some(admin.verifying_key().to_bytes());
         Ok(admin.sign(message).to_bytes())
+    }
+}
+
+/// A prompt a flow asks, or the stage it says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prompt {
+    Stage(Stage),
+    /// A new kit's words, or its card alone.
+    Phrase,
+    Card,
+    /// The kit entered.
+    Words,
+    /// Another device's admin key, to approve.
+    Approve,
+    /// A pairing's check, on the device that shows the code and on the one
+    /// that scans it.
+    Confirm,
+    Check,
+    MakeSource,
+    Source,
+    MakeKitKey,
+    KitSecret,
+    MakeAdmin,
+    Sign,
+}
+
+/// A phone whose every prompt goes to a test first: what a user does while
+/// they are asked, or a prompt answered for them, with why (one that answers
+/// yes or no alone: no).
+pub struct Asked<'a, F: Fn(Prompt) -> Result<(), Error>> {
+    pub phone: &'a Phone,
+    pub at: F,
+}
+
+impl<F: Fn(Prompt) -> Result<(), Error>> Asked<'_, F> {
+    fn goes_on(&self, prompt: Prompt) -> bool {
+        (self.at)(prompt).is_ok()
+    }
+}
+
+impl<F: Fn(Prompt) -> Result<(), Error>> Prompts for Asked<'_, F> {
+    fn stage(&self, stage: Stage) {
+        let _ = (self.at)(Prompt::Stage(stage));
+        self.phone.stage(stage);
+    }
+
+    fn show_phrase(&self, words: &str, card: &Card, void: Option<&str>) -> bool {
+        self.goes_on(Prompt::Phrase) && self.phone.show_phrase(words, card, void)
+    }
+
+    fn show_card(&self, card: &Card, void: Option<&str>) -> bool {
+        self.goes_on(Prompt::Card) && self.phone.show_card(card, void)
+    }
+
+    fn enter_phrase(&self) -> Option<Zeroizing<String>> {
+        self.goes_on(Prompt::Words)
+            .then(|| self.phone.enter_phrase())
+            .flatten()
+    }
+
+    fn approve_admin(&self, approval: &Approval) -> bool {
+        self.goes_on(Prompt::Approve) && self.phone.approve_admin(approval)
+    }
+
+    fn confirm_pairing(&self, check: &str) -> bool {
+        self.goes_on(Prompt::Confirm) && self.phone.confirm_pairing(check)
+    }
+
+    fn show_pairing(&self, check: &str) -> bool {
+        self.goes_on(Prompt::Check) && self.phone.show_pairing(check)
+    }
+
+    fn create_source(&self) -> Result<Vec<u8>, Error> {
+        (self.at)(Prompt::MakeSource)?;
+        self.phone.create_source()
+    }
+
+    fn evaluate_source(
+        &self,
+        source: &[u8],
+        input: &[u8; 32],
+    ) -> Result<Zeroizing<[u8; 32]>, Error> {
+        (self.at)(Prompt::Source)?;
+        self.phone.evaluate_source(source, input)
+    }
+
+    fn create_kit_key(&self) -> Result<Vec<u8>, Error> {
+        (self.at)(Prompt::MakeKitKey)?;
+        self.phone.create_kit_key()
+    }
+
+    fn kit_secret(&self, id: &[u8], salt: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>, Error> {
+        (self.at)(Prompt::KitSecret)?;
+        self.phone.kit_secret(id, salt)
+    }
+
+    fn create_admin(&self) -> Result<AdminKey, Error> {
+        (self.at)(Prompt::MakeAdmin)?;
+        self.phone.create_admin()
+    }
+
+    fn sign_admin(&self, key: &[u8; 32], message: &[u8]) -> Result<[u8; 64], Error> {
+        (self.at)(Prompt::Sign)?;
+        self.phone.sign_admin(key, message)
     }
 }

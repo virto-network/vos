@@ -14,17 +14,27 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+
+use ed25519_dalek::{Signer, SigningKey};
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::{AgentId, Principal};
 use vos_chip::context::Message;
 
 use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::space::{
-    Adds, ClaimRequest, Enrolled, Error, Host, Other, Owed, Paired, Personal, Phase, Posted, Stage,
+    Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Other, Owed, Paired, Personal, Phase,
+    Posted, Prompts, Settings, Stage, Status,
 };
+use vos_light::{Config, Light};
 use vos_light_testkit::spaces::CREDENTIALS;
-use vos_light_testkit::{Death, Phone, Reach, Step, World, artifacts, policy};
+use vos_light_testkit::{
+    Asked, Death, Delays, Phone, Prompt, Reach, Step, World, artifacts, policy,
+};
 use vos_personal::msg;
-use vos_personal::wire::{KitKind, PersonalError, Policy, Standing};
+use vos_personal::wire::{
+    Body, Entry, KitKind, PERSONAL, PersonalError, Policy, Standing, Vote, Voted, vote_message,
+};
 
 const HOME: [u8; 32] = [0x61; 32];
 
@@ -98,7 +108,7 @@ impl Device {
 
     /// The device set's standing of `id`.
     fn standing(&self, id: u32) -> Option<Standing> {
-        let devices = self.space.devices().unwrap();
+        let devices = self.space.read_devices().unwrap();
         devices
             .iter()
             .find(|device| device.id == id)
@@ -197,7 +207,7 @@ fn a_space_is_claimed_and_paired_through_the_light_node() {
     let second = device(&world, 0x22);
     let id = first.pair(&second);
     assert_eq!(id, 1);
-    assert_eq!(second.space.devices().unwrap().len(), 2);
+    assert_eq!(second.space.read_devices().unwrap().len(), 2);
     assert_eq!(first.standing(1), Some(Standing::Probation));
     // The joiner's code scanned again: it is in that space already.
     let code = first.space.pair_offer(&first.phone).unwrap();
@@ -285,7 +295,7 @@ fn a_move_to_a_home_that_holds_the_nullifier_spent_is_refused_first() {
         .space
         .move_home(&phone.phone, world.home_of(home), KitKind::Phrase)
         .unwrap();
-    let devices = phone.space.devices().unwrap();
+    let devices = phone.space.read_devices().unwrap();
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].label, "kitchen tablet", "its label kept");
 }
@@ -338,7 +348,7 @@ fn a_regroup_removes_what_the_agent_removes() {
     assert_ne!(added, on_probation);
     after(suite().operation_delay_ms);
     assert_eq!(first.space.update(&first.phone).unwrap(), [0; 0]);
-    let devices = first.space.devices().unwrap();
+    let devices = first.space.read_devices().unwrap();
     for device in &devices {
         if device.me {
             assert!(!device.removed, "the regrouper stays: {devices:?}");
@@ -1490,7 +1500,7 @@ fn a_pairing_hands_nothing_over_until_the_admin_key_signs() {
             assert_eq!(call(msg::Commit::ID), 0);
             assert_ne!(joiner.space.status().unwrap().phase, Phase::Joining);
         }
-        assert_eq!(first.space.devices().unwrap().len(), 1);
+        assert_eq!(first.space.read_devices().unwrap().len(), 1);
 
         first.phone.stages.lock().unwrap().clear();
         world.trace_from_now(tag);
@@ -1541,7 +1551,7 @@ fn an_add_approved_and_cut_short_is_never_sent() {
         first.pass();
         first.pass();
         assert_eq!(asked(&world, tag, Step::call(msg::Commit::ID)), 0);
-        assert_eq!(first.space.devices().unwrap().len(), 1);
+        assert_eq!(first.space.read_devices().unwrap().len(), 1);
         let _ = joiner.space.pass(vos_light_testkit::wall());
         assert_eq!(first.pair(&joiner), 1);
     }
@@ -1683,7 +1693,7 @@ fn a_software_admin_key_is_a_delayed_admin() {
     *first.phone.software.lock().unwrap() = true;
     first.claim(&world, home);
     let strong = |device: &Device, id: u32| {
-        let devices = device.space.devices().unwrap();
+        let devices = device.space.read_devices().unwrap();
         devices
             .iter()
             .find(|device| device.id == id)
@@ -1833,39 +1843,93 @@ fn a_restored_delayed_admin_pairs_a_device_at_once() {
 /// over, and opens no other pairing while the lease is over.
 #[test]
 fn a_delayed_admin_asks_again_before_the_handover() {
+    asks_again_before_the_handover(0xe6, 0xe7, true);
+}
+
+/// So does a strong one.
+#[test]
+fn a_strong_admin_asks_again_before_the_handover() {
+    asks_again_before_the_handover(0xe8, 0xe9, false);
+}
+
+/// A lease lapsed between the offer and the hello: the opener, its admin
+/// key a `software` one or not, hands nothing over and prompts for nothing.
+fn asks_again_before_the_handover(opener: u8, joiner: u8, software: bool) {
     let world = world_of(Policy {
         lease_ms: 300_000,
         slot_ttl_ms: 600_000,
         ..suite()
     });
     let home = world.home(HOME, 2, 1);
-    let first = device(&world, 0xe6);
-    *first.phone.software.lock().unwrap() = true;
+    let first = device(&world, opener);
+    *first.phone.software.lock().unwrap() = software;
     first.claim(&world, home);
-    let joiner = device(&world, 0xe7);
+    let joining = device(&world, joiner);
     let code = first.space.pair_offer(&first.phone).unwrap();
     *first.phone.signed.lock().unwrap() = None;
-    world.trace_from_now(0xe6);
+    world.trace_from_now(opener);
     let ahead = &first.space.host().ahead;
     ahead.store(400_000, std::sync::atomic::Ordering::Relaxed);
     let lapsed = Error::AgentRefused(PersonalError::Lapsed);
     std::thread::scope(|scope| {
         let opener = scope.spawn(|| first.space.pair_await(&first.phone));
-        let joined = scope.spawn(|| joiner.space.pair_join(&joiner.phone, &code.code, "joiner"));
+        let joined = scope.spawn(|| {
+            joining
+                .space
+                .pair_join(&joining.phone, &code.code, "joiner")
+        });
         assert_eq!(opener.join().unwrap().unwrap_err(), lapsed);
-        joiner
+        joining
             .space
             .host()
             .ahead
             .store(700_000, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(joined.join().unwrap().unwrap_err(), Error::SlotExpired);
     });
-    assert_eq!(asked(&world, 0xe6, Step::call(msg::Put::ID)), 2);
+    assert_eq!(asked(&world, opener, Step::call(msg::Put::ID)), 2);
     assert_eq!(*first.phone.signed.lock().unwrap(), None, "no prompt");
     assert_eq!(first.space.status().unwrap().adds, Some(Adds::Lapsed));
     assert_eq!(first.space.pair_offer(&first.phone).unwrap_err(), lapsed);
     ahead.store(0, std::sync::atomic::Ordering::Relaxed);
     assert_eq!(first.space.status().unwrap().adds, Some(Adds::Now));
+}
+
+/// A strong admin on its own probation opens no pairing, its slot not asked
+/// for; past it, it pairs as the first device did.
+#[test]
+fn a_strong_admin_on_its_probation_opens_no_pairing() {
+    let world = world_of(Policy {
+        probation_ms: 15_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xea);
+    first.claim(&world, home);
+    let second = device(&world, 0xeb);
+    first.pair(&second);
+    world.trace_from_now(0xeb);
+    let adds = second.space.status().unwrap().adds;
+    assert!(
+        matches!(adds, Some(Adds::Probation { ends: Some(_) })),
+        "{adds:?}"
+    );
+    assert_eq!(
+        second.space.pair_offer(&second.phone).unwrap_err(),
+        Error::AgentRefused(PersonalError::Probation)
+    );
+    assert_eq!(asked(&world, 0xeb, Step::call(msg::OpenSlot::ID)), 0);
+    after(15_000);
+    assert_eq!(second.space.status().unwrap().adds, Some(Adds::Now));
+    // The first device votes on the add as its passes read it.
+    let third = device(&world, 0xec);
+    std::thread::scope(|scope| {
+        let pairing = scope.spawn(|| second.pair(&third));
+        while !pairing.is_finished() {
+            first.pass();
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert_eq!(pairing.join().unwrap(), 2);
+    });
 }
 
 /// The home's onion set is read again from its registrar by a pass: a
@@ -2054,4 +2118,1099 @@ fn a_removed_phone_opens_a_restore_with_the_kit() {
         removed.space.status().unwrap().phase,
         Phase::Restoring { .. }
     ));
+}
+
+/// A claim's request at `home`.
+fn request(world: &World, home: u32, kit: KitKind) -> ClaimRequest {
+    ClaimRequest {
+        home: world.home_of(home),
+        kit,
+        label: "claimer".into(),
+    }
+}
+
+/// Whoever reads the status while the flow that holds the space asks its
+/// user is answered at once, on the flow's own thread too: the stage it
+/// reached, the claim held once its words are written down, each another
+/// version, which a wait on the version before sees. Ended, nothing is under
+/// way. What needs the space itself is refused there, not waited for.
+#[test]
+fn the_status_answers_while_a_flow_asks() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x01);
+    let seen = std::cell::RefCell::new(Vec::new());
+    let key = first.space.sync_key();
+    let at = |prompt| {
+        let status = first.space.status().unwrap();
+        assert_eq!(first.space.devices().unwrap(), status.devices);
+        assert_eq!(first.space.sync_key(), key);
+        let operations = first.space.operations();
+        if first.space.grouped() {
+            assert_eq!(operations, Ok(Vec::new()));
+        } else {
+            assert_eq!(operations, Err(Error::NoSpace));
+        }
+        // What waits for the flow is refused rather than waited for.
+        let (key, pass) = (first.space.scope_key(b"notes"), first.space.pass(0));
+        assert_eq!(key, Err(Error::InsideFlow));
+        assert_eq!(pass, Err(Error::InsideFlow));
+        seen.borrow_mut().push((prompt, status));
+        Ok(())
+    };
+    let asked = Asked {
+        phone: &first.phone,
+        at,
+    };
+    let before = first.space.status().unwrap();
+    assert_eq!((before.phase, before.under_way), (Phase::None, None));
+    let changed = first.space.changed(before.version);
+    first
+        .space
+        .claim(&asked, request(&world, home, KitKind::Phrase))
+        .unwrap();
+    let seen = seen.into_inner();
+    let said = |wanted| {
+        let (_, status) = seen.iter().find(|(prompt, _)| *prompt == wanted).unwrap();
+        status
+    };
+    let writing = said(Prompt::Phrase);
+    assert_eq!(writing.under_way, Some(Stage::Reaching));
+    assert_eq!(
+        (writing.phase, &writing.devices[..]),
+        (Phase::None, &[][..])
+    );
+    let proving = said(Prompt::Stage(Stage::Proving));
+    assert_eq!(proving.under_way, Some(Stage::Proving));
+    assert_eq!(proving.phase, Phase::Claiming);
+    assert_eq!(proving.home, Some(world.home_of(home)));
+    let joining = said(Prompt::Stage(Stage::Joining));
+    assert_eq!((joining.phase, joining.devices.len()), (Phase::Held, 1));
+    for pair in seen.windows(2) {
+        let same = |status: &Status| Status {
+            version: 0,
+            ..status.clone()
+        };
+        let (earlier, later) = (&pair[0].1, &pair[1].1);
+        assert_eq!(
+            earlier.version == later.version,
+            same(earlier) == same(later),
+            "one version, one status"
+        );
+    }
+    let after = first.space.status().unwrap();
+    assert_eq!((after.phase, after.under_way), (Phase::Held, None));
+    assert_eq!(wait(changed), Some(after.version));
+    assert_eq!(first.space.status().unwrap(), after, "read, not changed");
+}
+
+/// `future`'s output, waited for on this thread.
+fn wait<F: Future + Send + 'static>(future: F) -> F::Output {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    runtime.block_on(future)
+}
+
+/// The devices are read from the log the device keeps: on the opener while
+/// its user compares the check, on both once paired, and after a restart
+/// with no request, when one was last seen alone waiting for the agent's
+/// word.
+#[test]
+fn the_devices_are_listed_with_no_request() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x02);
+    first.claim(&world, home);
+    let second = device(&world, 0x03);
+    let code = first.space.pair_offer(&first.phone).unwrap();
+    let asked = Asked {
+        phone: &first.phone,
+        at: |prompt| {
+            if prompt == Prompt::Confirm {
+                let status = first.space.status().unwrap();
+                assert_eq!(status.under_way, Some(Stage::Scanned));
+                assert_eq!(status.devices.len(), 1);
+            }
+            Ok(())
+        },
+    };
+    std::thread::scope(|scope| {
+        let joined = scope.spawn(|| {
+            let joiner = &second.space;
+            joiner.pair_join(&second.phone, &code.code, "joiner")
+        });
+        first.space.pair_await(&asked).unwrap();
+        joined.join().unwrap().unwrap();
+    });
+    for (device, me) in [(&first, 0), (&second, 1)] {
+        let devices = device.space.devices().unwrap();
+        let [one, other] = &devices[..] else {
+            panic!("two devices: {devices:?}");
+        };
+        assert_eq!((one.id, one.me, one.removed), (0, me == 0, false));
+        assert_eq!((other.id, other.me, other.removed), (1, me == 1, false));
+        assert_eq!(one.standing, Standing::Active);
+        assert_eq!(other.standing, Standing::Probation);
+        assert_eq!((&other.label[..], other.adding), ("joiner", false));
+    }
+
+    let first = first.restarted(&world);
+    world.trace_from_now(0x02);
+    let kept = first.space.devices().unwrap();
+    assert_eq!((kept.len(), kept[0].seen), (2, 0));
+    assert!(world.trace(0x02).is_empty(), "no request");
+    let read = first.space.read_devices().unwrap();
+    assert!(read[0].seen > 0);
+    assert_eq!(first.space.devices().unwrap(), read);
+}
+
+/// A device is removed once its removal matured, and not while the removal
+/// waits its delay: the devices kept and the devices asked for say the same
+/// of every device at each point, whoever settled the removal.
+#[test]
+fn a_removal_pending_leaves_its_device_in_both_lists() {
+    let world = world_of(Policy {
+        operation_delay_ms: 8_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x1c);
+    first.claim(&world, home);
+    let id = first.pair(&device(&world, 0x1d));
+    let listed = |devices: Vec<vos_light::space::Device>| {
+        let listed = devices.into_iter();
+        let listed = listed.map(|one| (one.id, one.standing, one.removed));
+        listed.collect::<Vec<_>>()
+    };
+    // What is kept, then what is asked for, which is kept from then on.
+    let lists = || {
+        let kept = listed(first.space.devices().unwrap());
+        let read = listed(first.space.read_devices().unwrap());
+        assert_eq!(listed(first.space.devices().unwrap()), read);
+        (kept, read)
+    };
+    first.space.remove(&first.phone, id).unwrap();
+    let (kept, read) = lists();
+    assert_eq!(kept, read);
+    assert_eq!(read[1], (id, Standing::Probation, false));
+    // Due, and no pass settled it: asked for, it is settled and read.
+    after(8_000);
+    let (_, read) = lists();
+    assert_eq!(read[1], (id, Standing::Removed, true));
+    assert_eq!(first.space.update(&first.phone).unwrap(), [id]);
+    let (kept, read) = lists();
+    assert_eq!(kept, read);
+    assert_eq!(read[1], (id, Standing::Removed, true));
+}
+
+/// A flow that fails leaves nothing under way, and a probation's end, which
+/// nothing says, is when the status says it reads otherwise: read then, it
+/// is another version.
+#[test]
+fn a_status_reads_otherwise_when_it_said_it_would() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x04);
+    first.phone.decline(1);
+    let refused = first
+        .space
+        .claim(&first.phone, request(&world, home, KitKind::Phrase));
+    assert_eq!(refused.unwrap_err(), Error::Declined);
+    assert_eq!(first.space.status().unwrap().under_way, None);
+    first.claim(&world, home);
+    first.pair(&device(&world, 0x05));
+    let status = first.space.status().unwrap();
+    assert_eq!(status.turns, status.newcomers[0].ends);
+    let ahead = status.turns.unwrap() - vos_light_testkit::wall();
+    let clock = &first.space.host().ahead;
+    clock.store(ahead, std::sync::atomic::Ordering::Relaxed);
+    let later = first.space.status().unwrap();
+    assert_ne!(later.version, status.version);
+    assert_eq!(later.newcomers, []);
+    assert_eq!(later.devices[1].standing, Standing::Active);
+}
+
+/// A wait for a change ends with the space.
+#[test]
+fn a_wait_for_a_change_ends_with_the_space() {
+    let world = world();
+    let first = device(&world, 0x06);
+    let version = first.space.status().unwrap().version;
+    assert!(!first.space.wait_changed(version, Duration::from_millis(1)));
+    let changed = first.space.changed(version);
+    let first = first.restarted(&world);
+    assert_eq!(wait(changed), None);
+    // A number of an earlier opening is none of this one's.
+    let status = first.space.status().unwrap();
+    assert_ne!(status.version, version);
+    assert_eq!(wait(first.space.changed(version)), Some(status.version));
+    assert_eq!(wait(first.space.changed(0)), Some(status.version));
+}
+
+/// An app that bears less work than a claim does at most refuses a home that
+/// asks more than that; one that would bear more is refused at the open.
+#[test]
+fn an_app_bears_less_work_and_never_more() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let opened = |max_work| {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = Settings { max_work };
+        let host = Reach::new(&world, 0x1e);
+        let space = Personal::open_with(directory.path(), artifacts(), host, settings);
+        space.map(|space| (space, directory))
+    };
+    assert!(matches!(opened(MAX_WORK + 1), Err(Error::Failed(_))));
+    let (space, _directory) = opened(5).unwrap();
+    let phone = Phone::new(0x1e);
+    asks(&world, home, 6);
+    let refused = Error::TooMuchWork { difficulty: 6 };
+    let claim = || space.claim(&phone, request(&world, home, KitKind::Phrase));
+    assert_eq!(claim(), Err(refused));
+    asks(&world, home, 5);
+    claim().unwrap();
+}
+
+/// A flow run with the prompts given, whatever it answers.
+type Flow<'a> = Box<dyn Fn(&dyn Prompts) -> Result<(), Error> + 'a>;
+
+/// Each operation of the device set answers what stopped it: the person who
+/// declined the admin key's prompt, the keystore that failed it, or the
+/// network that took the signed call nowhere. The first two send no call at
+/// all, nor does one told to stop, and none of them leaves one a later flow sends unasked. The
+/// prompts before the admin key's answer alike.
+#[test]
+fn a_decline_a_failed_key_and_a_lost_call_are_three_errors() {
+    const TAG: u8 = 0x07;
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, TAG);
+    first.claim(&world, home);
+    let second = device(&world, 0x08);
+    let id = first.pair(&second);
+    let (space, kind) = (&first.space, KitKind::SecurityKey);
+    let offer = second.space.admin_offer(&second.phone).unwrap();
+    let signed: Vec<(_, Flow<'_>)> = vec![
+        (
+            msg::Remove::ID,
+            Box::new(|prompts| space.remove(prompts, id).map(drop)),
+        ),
+        (
+            msg::Veto::ID,
+            Box::new(|prompts| space.veto(prompts, 99).map(drop)),
+        ),
+        (
+            msg::Cosign::ID,
+            Box::new(|prompts| space.cosign(prompts, 99).map(drop)),
+        ),
+        (
+            msg::Resolve::ID,
+            Box::new(|prompts| space.resolve(prompts, 99, true).map(drop)),
+        ),
+        (
+            msg::Rotate::ID,
+            Box::new(|prompts| space.rotate_kit(prompts, kind).map(drop)),
+        ),
+        (
+            msg::Regroup::ID,
+            Box::new(|prompts| space.regroup(prompts).map(drop)),
+        ),
+        (
+            msg::Replace::ID,
+            Box::new(|prompts| space.replace_admin_of(prompts, &offer).map(drop)),
+        ),
+        (
+            msg::Commit::ID,
+            Box::new(|prompts| space.update(prompts).map(drop)),
+        ),
+        (msg::Remove::ID, Box::new(|prompts| space.leave(prompts))),
+    ];
+    let broken = Error::Source("the key store failed".into());
+    for (n, (method, flow)) in signed.iter().enumerate() {
+        let call = Step::call(*method);
+        for refusal in [Error::Declined, broken.clone()] {
+            let prompts = Asked {
+                phone: &first.phone,
+                at: |prompt| match prompt {
+                    Prompt::Sign => Err(refusal.clone()),
+                    _ => Ok(()),
+                },
+            };
+            world.trace_from_now(TAG);
+            assert_eq!(flow(&prompts), Err(refusal.clone()), "flow {n}");
+            assert_eq!(asked(&world, TAG, call), 0, "flow {n}: no call");
+        }
+        // Told to stop as the key signs: the signature goes nowhere.
+        world.trace_from_now(TAG);
+        assert_eq!(stopped_at(&first, Prompt::Sign, flow), Err(Error::Stopped));
+        assert_eq!(asked(&world, TAG, call), 0, "flow {n}: no call");
+        let prompts = Asked {
+            phone: &first.phone,
+            at: |prompt| {
+                if prompt == Prompt::Sign {
+                    world.kill(TAG, call, 1, Death::Before);
+                }
+                Ok(())
+            },
+        };
+        let lost = flow(&prompts);
+        assert!(matches!(lost, Err(Error::Unreachable(_))), "{n}: {lost:?}");
+        world.revive(TAG);
+    }
+
+    let before: [(_, Flow<'_>); 3] = [
+        (
+            Prompt::MakeKitKey,
+            Box::new(|prompts| space.rotate_kit(prompts, kind).map(drop)),
+        ),
+        (
+            Prompt::KitSecret,
+            Box::new(|prompts| space.replace_admin(prompts, kind).map(drop)),
+        ),
+        (
+            Prompt::MakeAdmin,
+            Box::new(|prompts| space.admin_offer(prompts).map(drop)),
+        ),
+    ];
+    for (asked, flow) in &before {
+        for refusal in [Error::Declined, broken.clone()] {
+            let prompts = Asked {
+                phone: &first.phone,
+                at: |prompt| {
+                    if prompt == *asked {
+                        return Err(refusal.clone());
+                    }
+                    Ok(())
+                },
+            };
+            assert_eq!(flow(&prompts), Err(refusal.clone()), "{asked:?}");
+        }
+    }
+
+    // Nothing of them stands, and none goes out with a pass.
+    world.trace_from_now(TAG);
+    assert_eq!(first.pass().stopped, None);
+    for (method, _) in &signed {
+        assert_eq!(asked(&world, TAG, Step::call(*method)), 0);
+    }
+    assert_eq!(first.space.operations().unwrap(), []);
+    first.space.remove(&first.phone, id).unwrap();
+}
+
+/// `flow` over `device`'s prompts, its space told to stop the first time it
+/// comes to `point`, whose prompt is then answered as ever.
+fn stopped_at<T>(
+    device: &Device,
+    point: Prompt,
+    flow: impl FnOnce(&dyn Prompts) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let told = std::cell::Cell::new(false);
+    let done = flow(&Asked {
+        phone: &device.phone,
+        at: |prompt| {
+            assert!(!told.get() || matches!(prompt, Prompt::Stage(_)), "asked");
+            if prompt == point {
+                device.space.stop();
+                told.set(true);
+            }
+            Ok(())
+        },
+    });
+    assert!(told.get(), "it comes to {point:?}");
+    assert_eq!(device.space.status().unwrap().under_way, None);
+    done
+}
+
+/// `flow`, `stopped` told to stop as the phone tagged `tag` is cut off at its
+/// `nth` request of `step`: before the world takes it, or once it did.
+fn stopped_at_request<T>(
+    world: &World,
+    stopped: &Device,
+    (tag, step, nth, death): (u8, Step, usize, Death),
+    flow: impl FnOnce() -> T,
+) -> T {
+    let (come, coming) = std::sync::mpsc::channel();
+    let (told, telling) = std::sync::mpsc::channel();
+    world.kill(tag, step, nth, death);
+    world.on_cut(
+        tag,
+        Box::new(move || {
+            come.send(()).unwrap();
+            telling.recv().unwrap();
+        }),
+    );
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            coming.recv().expect("it comes to the request");
+            stopped.space.stop();
+            told.send(()).unwrap();
+        });
+        let done = flow();
+        world.revive(tag);
+        done
+    })
+}
+
+/// A flow stopped between its signature held and its call leaving leaves a
+/// call that no pass and no later process sends: called again, it asks the
+/// admin key again. Stopped once the agent took the call, its answer lost,
+/// it is found in the log and never signed again.
+#[test]
+fn a_stop_around_an_admin_call_sends_nothing_later_and_signs_nothing_twice() {
+    const TAG: u8 = 0x1f;
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let mut first = device(&world, TAG);
+    first.claim(&world, home);
+    type Calls = fn(&Device, &dyn Prompts, u32) -> Result<(), Error>;
+    let update: Calls = |device, prompts, _| device.space.update(prompts).map(drop);
+    let remove: Calls = |device, prompts, id| device.space.remove(prompts, id).map(drop);
+    let mut id = 0;
+    for (method, flow) in [(msg::Commit::ID, update), (msg::Remove::ID, remove)] {
+        if method == msg::Remove::ID {
+            id = first.pair(&device(&world, 0x20));
+        }
+        let call = Step::call(method);
+        let run = |first: &Device| flow(first, &first.phone, id);
+        world.trace_from_now(TAG);
+        let held = (TAG, call, 1, Death::Before);
+        let stopped = stopped_at_request(&world, &first, held, || run(&first));
+        assert_eq!(stopped, Err(Error::Stopped));
+        assert_eq!(first.pass().stopped, None);
+        first = first.restarted(&world);
+        assert_eq!(first.pass().stopped, None);
+        assert_eq!(asked(&world, TAG, call), 0, "never sent");
+        assert_eq!(first.space.operations().unwrap(), []);
+
+        let taken = (TAG, call, 1, Death::After);
+        *first.phone.signed.lock().unwrap() = None;
+        let stopped = stopped_at_request(&world, &first, taken, || run(&first));
+        assert_eq!(stopped, Err(Error::Stopped));
+        assert!(first.phone.signed.lock().unwrap().is_some(), "asked again");
+        first = first.restarted(&world);
+        let unasked = Asked {
+            phone: &first.phone,
+            at: |prompt| panic!("asked {prompt:?}"),
+        };
+        flow(&first, &unasked, id).unwrap();
+        assert_eq!(asked(&world, TAG, call), 0, "the one taken stands");
+    }
+    assert_eq!(first.space.operations().unwrap().len(), 1);
+}
+
+/// An opener stopped once its handover is read, and before it is
+/// acknowledged, sends no add, then or later.
+#[test]
+fn an_opener_stopped_after_its_handover_adds_nobody() {
+    const OPENER: u8 = 0x21;
+    const JOINER: u8 = 0x22;
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, OPENER);
+    first.claim(&world, home);
+    let joiner = device(&world, JOINER);
+    world.trace_from_now(OPENER);
+    let code = first.space.pair_offer(&first.phone).unwrap().code;
+    // The joiner's third put is its acknowledgement.
+    let acknowledging = (JOINER, Step::call(msg::Put::ID), 3, Death::Before);
+    stopped_at_request(&world, &first, acknowledging, || {
+        std::thread::scope(|scope| {
+            let opened = scope.spawn(|| first.space.pair_await(&first.phone));
+            let joined = joiner.space.pair_join(&joiner.phone, &code, "joiner");
+            assert!(matches!(joined, Err(Error::Unreachable(_))), "{joined:?}");
+            assert_eq!(opened.join().unwrap(), Err(Error::Stopped));
+        });
+    });
+    assert_eq!(joiner.space.status().unwrap().phase, Phase::Joining);
+    assert_eq!(first.pass().stopped, None);
+    let commits = asked(&world, OPENER, Step::call(msg::Commit::ID));
+    assert_eq!(commits, 0);
+    assert_eq!(first.space.read_devices().unwrap().len(), 1);
+    assert_eq!(first.pair(&joiner), 1);
+}
+
+/// A claim told to stop wherever it is stops there and asks nothing more,
+/// and claimed again goes on: no new words for the claim whose words were
+/// written down, and a claim whose kit was dismissed leaves none.
+#[test]
+fn a_claim_stops_anywhere_and_goes_on() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x09);
+    let claim = |prompts: &dyn Prompts| {
+        first
+            .space
+            .claim(prompts, request(&world, home, KitKind::Phrase))
+    };
+    let phase = || first.space.status().unwrap().phase;
+    for point in [
+        Prompt::MakeSource,
+        Prompt::Source,
+        Prompt::Stage(Stage::Reaching),
+        Prompt::MakeAdmin,
+    ] {
+        assert_eq!(stopped_at(&first, point, claim), Err(Error::Stopped));
+        assert_eq!(phase(), Phase::None, "{point:?}");
+    }
+    // The app dismisses its own prompt as it stops the flow.
+    let dismissed = Asked {
+        phone: &first.phone,
+        at: |prompt| {
+            if prompt == Prompt::Phrase {
+                first.space.stop();
+                return Err(Error::Declined);
+            }
+            Ok(())
+        },
+    };
+    assert_eq!(claim(&dismissed), Err(Error::Stopped));
+    assert_eq!(phase(), Phase::None);
+    for point in [
+        Prompt::Phrase,
+        Prompt::Stage(Stage::Proving),
+        Prompt::Stage(Stage::WritingKit),
+    ] {
+        assert_eq!(stopped_at(&first, point, claim), Err(Error::Stopped));
+        assert_eq!(phase(), Phase::Claiming, "{point:?}");
+    }
+    let joining = Prompt::Stage(Stage::Joining);
+    assert_eq!(stopped_at(&first, joining, claim), Err(Error::Stopped));
+    assert_eq!(phase(), Phase::Held);
+    assert_eq!(first.phone.phrases.lock().unwrap().len(), 1);
+    assert_eq!(first.pass().stopped, None);
+    assert_eq!(first.space.read_devices().unwrap().len(), 1);
+}
+
+/// A move home told to stop before it leaves keeps the space held; after,
+/// the device holds none, and the move called again claims at the new home.
+#[test]
+fn a_move_home_stops_anywhere_and_goes_on() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, 0x16);
+    first.claim(&world, home);
+    let there = world.home_of(elsewhere);
+    let moves = |prompts: &dyn Prompts| {
+        first
+            .space
+            .move_home(prompts, there.clone(), KitKind::Phrase)
+    };
+    let source = stopped_at(&first, Prompt::Source, moves);
+    assert_eq!(source, Err(Error::Stopped));
+    let status = first.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home),
+        (Phase::Held, Some(world.home_of(home)))
+    );
+    for (point, phase) in [
+        (Prompt::MakeAdmin, Phase::None),
+        (Prompt::Phrase, Phase::Claiming),
+    ] {
+        assert_eq!(stopped_at(&first, point, moves), Err(Error::Stopped));
+        assert_eq!(first.space.status().unwrap().phase, phase, "{point:?}");
+    }
+    moves(&first.phone).unwrap();
+    let status = first.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home),
+        (Phase::Held, Some(there.clone()))
+    );
+    assert_eq!(status.devices[0].label, "phone 22", "its label kept");
+}
+
+/// The open claims of the home at `home`, each for `difficulty` bits.
+fn asks(world: &World, home: u32, difficulty: u8) {
+    world.registrar::<()>(home, "open", (difficulty, 1_000_u32, 86_400_000_u64));
+}
+
+/// The work of an open claim is no wait: a kit declined ends it at once,
+/// and so does a stop, the claim held if its words were written down. A
+/// home that asks more than the device does is refused before a word is
+/// shown, by a claim begun as by one resumed.
+#[test]
+fn an_open_claims_work_is_bounded_and_given_up() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x0a);
+    let claim = |prompts: &dyn Prompts| {
+        first
+            .space
+            .claim(prompts, request(&world, home, KitKind::Phrase))
+    };
+    let more = MAX_WORK + 1;
+    asks(&world, home, more);
+    let refused = Err(Error::TooMuchWork { difficulty: more });
+    assert_eq!(claim(&first.phone), refused);
+    assert!(first.phone.phrases.lock().unwrap().is_empty());
+    // Longer than any test waits.
+    asks(&world, home, MAX_WORK);
+    let declined = Asked {
+        phone: &first.phone,
+        at: |prompt| match prompt {
+            Prompt::Phrase => Err(Error::Declined),
+            _ => Ok(()),
+        },
+    };
+    assert_eq!(claim(&declined), Err(Error::KitNotWritten));
+    let stopped = stopped_at(&first, Prompt::Phrase, claim);
+    assert_eq!(stopped, Err(Error::Stopped));
+    asks(&world, home, more);
+    assert_eq!(claim(&first.phone), refused);
+    assert_eq!(first.space.status().unwrap().phase, Phase::Claiming);
+    asks(&world, home, 4);
+    claim(&first.phone).unwrap();
+    assert_eq!(first.phone.phrases.lock().unwrap().len(), 1);
+}
+
+/// A request no one answers ends with the flow that made it, a claim's or a
+/// pass's.
+#[test]
+fn a_request_under_way_ends_with_its_flow() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x0b);
+    let held = device(&world, 0x0c);
+    held.claim(&world, home);
+    let held = held.restarted(&world);
+    let day = Duration::from_secs(86_400);
+    world.delay(Delays {
+        connect: day,
+        ..Delays::default()
+    });
+    let until_over = |space: &Personal<Reach>, over: &dyn Fn() -> bool| {
+        while !over() {
+            space.stop();
+            std::thread::yield_now();
+        }
+    };
+    std::thread::scope(|scope| {
+        let claim = request(&world, home, KitKind::Phrase);
+        let claiming = scope.spawn(|| first.space.claim(&first.phone, claim));
+        let reaching = |status: &Status| status.under_way == Some(Stage::Reaching);
+        loop {
+            let status = first.space.status().unwrap();
+            if reaching(&status) {
+                break;
+            }
+            first.space.wait_changed(status.version, day);
+        }
+        first.space.stop();
+        assert_eq!(claiming.join().unwrap(), Err(Error::Stopped));
+
+        let passing = scope.spawn(|| held.space.pass(vos_light_testkit::wall()));
+        until_over(&held.space, &|| passing.is_finished());
+        let stopped = match passing.join().unwrap() {
+            Ok(passed) => passed.stopped,
+            Err(error) => Some(error),
+        };
+        assert_eq!(stopped, Some(Error::Stopped));
+    });
+    world.delay(Delays::default());
+    assert_eq!(held.pass().stopped, None);
+}
+
+/// A pass says what stopped it as a flow does: a home it does not reach, or
+/// the agent's refusal.
+#[test]
+fn a_pass_says_what_stopped_it() {
+    const TAG: u8 = 0x17;
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, TAG);
+    first.claim(&world, home);
+    let read = Step::query(msg::Log::ID);
+    world.kill(TAG, read, 1, Death::Before);
+    let passed = first.pass();
+    let unreached = matches!(passed.stopped, Some(Error::Unreachable(_)));
+    assert!(unreached, "{passed:?}");
+    assert_eq!(passed.failures.first(), passed.stopped.as_ref());
+    world.revive(TAG);
+    world.refuse(TAG, read, PersonalError::NotAdmitted, 1);
+    let refused = Error::AgentRefused(PersonalError::NotAdmitted);
+    assert_eq!(first.pass().stopped, Some(refused));
+    assert_eq!(first.pass().stopped, None);
+}
+
+/// A pairing stops wherever it is, on either side, and nothing it signed is
+/// sent after: no pass and no later pairing commits the add a stopped one
+/// approved. A new code pairs the two. A joiner stopped once it joined is
+/// added by its opener and found so by its next pass.
+#[test]
+fn a_pairing_stops_anywhere_on_either_side() {
+    const TAG: u8 = 0x0d;
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, TAG);
+    first.claim(&world, home);
+    let second = device(&world, 0x0e);
+    world.trace_from_now(TAG);
+    let offer = || first.space.pair_offer(&first.phone).unwrap().code;
+    let join = |prompts: &dyn Prompts, code: &[u8]| second.space.pair_join(prompts, code, "joiner");
+
+    // Stopped between its offer and its wait, a pairing waits for none.
+    let _ = offer();
+    first.space.stop();
+    let awaited = first.space.pair_await(&first.phone);
+    assert_eq!(awaited.unwrap_err(), Error::Stopped);
+    let again = first.space.pair_await(&first.phone);
+    assert_eq!(again.unwrap_err(), Error::NoPairing);
+
+    for point in [
+        Prompt::Stage(Stage::Scanned),
+        Prompt::Confirm,
+        Prompt::Stage(Stage::Checked),
+        Prompt::Stage(Stage::Approving),
+        Prompt::Sign,
+        Prompt::Stage(Stage::HandingOver),
+    ] {
+        let code = offer();
+        std::thread::scope(|scope| {
+            let joined = scope.spawn(|| join(&second.phone, &code));
+            let opened = stopped_at(&first, point, |prompts| first.space.pair_await(prompts));
+            assert_eq!(opened, Err(Error::Stopped), "{point:?}");
+            while !joined.is_finished() {
+                second.space.stop();
+                std::thread::yield_now();
+            }
+            assert_eq!(joined.join().unwrap(), Err(Error::Stopped), "{point:?}");
+        });
+        assert_eq!(first.pass().stopped, None);
+    }
+    for point in [
+        Prompt::Stage(Stage::Scanned),
+        Prompt::Check,
+        Prompt::Source,
+        Prompt::Stage(Stage::HandingOver),
+    ] {
+        let code = offer();
+        std::thread::scope(|scope| {
+            let opened = scope.spawn(|| first.space.pair_await(&first.phone));
+            let joined = stopped_at(&second, point, |prompts| join(prompts, &code));
+            assert_eq!(joined, Err(Error::Stopped), "{point:?}");
+            while !opened.is_finished() {
+                first.space.stop();
+                std::thread::yield_now();
+            }
+            assert_eq!(opened.join().unwrap(), Err(Error::Stopped), "{point:?}");
+        });
+        assert_eq!(first.pass().stopped, None);
+    }
+    assert_eq!(asked(&world, TAG, Step::call(msg::Commit::ID)), 0);
+    assert_eq!(first.space.read_devices().unwrap().len(), 1);
+
+    let code = offer();
+    std::thread::scope(|scope| {
+        let opened = scope.spawn(|| first.space.pair_await(&first.phone));
+        let approving = Prompt::Stage(Stage::Approving);
+        let joined = stopped_at(&second, approving, |prompts| join(prompts, &code));
+        assert_eq!(joined, Err(Error::Stopped));
+        assert_eq!(opened.join().unwrap().unwrap().device, 1);
+    });
+    assert_eq!(asked(&world, TAG, Step::call(msg::Commit::ID)), 1);
+    assert_eq!(second.pass().stopped, None);
+    assert_eq!(second.space.status().unwrap().phase, Phase::Held);
+}
+
+/// A restore stops wherever it is and, called again, is the one restore:
+/// stopped before its new kit was kept, it shows another; after, none. So
+/// does finishing it: its group made, a commit stopped, declined, failed or
+/// lost is asked for anew with no kit entered, and one the agent took is
+/// not signed again.
+#[test]
+fn a_restore_stops_anywhere_and_goes_on() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let words = device(&world, 0x0f).claim_phrase(&world, home);
+    let fresh = device(&world, 0x10);
+    fresh.phone.will_enter(words);
+    let claim = || request(&world, home, KitKind::Phrase);
+    let open = |prompts: &dyn Prompts| fresh.space.restore(prompts, claim(), KitKind::Phrase);
+    for point in [Prompt::Words, Prompt::MakeSource, Prompt::Source] {
+        assert_eq!(stopped_at(&fresh, point, open), Err(Error::Stopped));
+        assert_eq!(fresh.space.status().unwrap().phase, Phase::None);
+    }
+    // Its words kept as the stop came, its call not sent.
+    assert_eq!(
+        stopped_at(&fresh, Prompt::Phrase, open),
+        Err(Error::Stopped)
+    );
+    let phase = fresh.space.status().unwrap().phase;
+    assert!(
+        matches!(phase, Phase::Restoring { matures: 0, .. }),
+        "{phase:?}"
+    );
+    assert_eq!(asked(&world, 0x10, Step::call(msg::Restore::ID)), 0);
+    open(&fresh.phone).unwrap();
+    assert_eq!(fresh.phone.phrases.lock().unwrap().len(), 1);
+    after(suite().kit_delay_ms);
+    let finish = |prompts: &dyn Prompts| fresh.space.restored(prompts);
+    for point in [Prompt::Words, Prompt::Sign, Prompt::Sign] {
+        assert_eq!(stopped_at(&fresh, point, finish), Err(Error::Stopped));
+    }
+    assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
+    let owed = Notice::Commit(vos_light::job::Commit::Removals);
+    for refusal in [Error::Declined, Error::Source("no key".into())] {
+        let refused = finish(&Asked {
+            phone: &fresh.phone,
+            at: |prompt| match prompt {
+                Prompt::Sign => Err(refusal.clone()),
+                Prompt::Stage(_) => Ok(()),
+                other => panic!("asked {other:?}"),
+            },
+        });
+        assert_eq!(refused, Err(refusal));
+        let passed = fresh.pass();
+        assert!(passed.notices.contains(&owed), "{passed:?}");
+    }
+    let commit = Step::call(msg::Commit::ID);
+    assert_eq!(asked(&world, 0x10, commit), 0);
+    for death in [Death::Before, Death::After] {
+        world.kill(0x10, commit, 1, death);
+        let lost = finish(&fresh.phone);
+        assert!(matches!(lost, Err(Error::Unreachable(_))), "{lost:?}");
+        world.revive(0x10);
+    }
+    let finished = finish(&Asked {
+        phone: &fresh.phone,
+        at: |prompt| match prompt {
+            Prompt::Stage(_) => Ok(()),
+            other => panic!("asked {other:?}"),
+        },
+    });
+    assert_eq!(
+        finished.unwrap().device,
+        fresh.space.status().unwrap().device.unwrap()
+    );
+    assert_eq!(asked(&world, 0x10, commit), 0, "none but the one taken");
+    assert_eq!(finish(&fresh.phone), Err(Error::NoRestore));
+    let passed = fresh.pass();
+    assert_eq!(
+        (passed.stopped, passed.notices.contains(&owed)),
+        (None, false)
+    );
+}
+
+/// A device in a personal space joins no other: refused before it asks its
+/// user anything or puts anything in the slot, its space held as it was.
+/// One out of its space joins, and a prompt declined on the way, the last
+/// one among them, leaves what it kept where it was.
+#[test]
+fn joining_loses_no_space_held() {
+    let world = world_of(Policy {
+        probation_ms: 3_000,
+        operation_delay_ms: 3_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, 0x12);
+    first.claim(&world, home);
+    let other = device(&world, 0x14);
+    other.claim(&world, elsewhere);
+    let nothing = Asked {
+        phone: &other.phone,
+        at: |prompt| panic!("asked {prompt:?}"),
+    };
+    let code = first.space.pair_offer(&first.phone).unwrap();
+    world.trace_from_now(0x14);
+    let refused = other.space.pair_join(&nothing, &code.code, "joiner");
+    assert_eq!(refused, Err(Error::AlreadyHeld));
+    assert_eq!(asked(&world, 0x14, Step::call(msg::Put::ID)), 0);
+    let status = other.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home),
+        (Phase::Held, Some(world.home_of(elsewhere)))
+    );
+    assert_eq!(other.pass().stopped, None);
+
+    // Removed from the one, it joins the other.
+    let removed = device(&world, 0x15);
+    let id = first.pair(&removed);
+    after(3_000);
+    first.space.remove(&first.phone, id).unwrap();
+    after(3_000);
+    assert_eq!(first.space.update(&first.phone).unwrap(), vec![id]);
+    removed.pass();
+    let kept = removed.space.status().unwrap();
+    assert_eq!(kept.phase, Phase::Removed);
+    for declined in [Prompt::Check, Prompt::Source, Prompt::MakeAdmin] {
+        let code = other.space.pair_offer(&other.phone).unwrap();
+        let declines = Asked {
+            phone: &removed.phone,
+            at: |prompt| {
+                if prompt == declined {
+                    return Err(Error::Declined);
+                }
+                Ok(())
+            },
+        };
+        std::thread::scope(|scope| {
+            let opened = scope.spawn(|| other.space.pair_await(&other.phone));
+            let joined = removed.space.pair_join(&declines, &code.code, "joiner");
+            assert_eq!(joined, Err(Error::Declined), "{declined:?}");
+            while !opened.is_finished() {
+                other.space.stop();
+                std::thread::yield_now();
+            }
+            assert_eq!(opened.join().unwrap(), Err(Error::Stopped));
+        });
+        let status = removed.space.status().unwrap();
+        assert_eq!((status.phase, status.agent), (kept.phase, kept.agent));
+    }
+    other.pair(&removed);
+    let status = removed.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home),
+        (Phase::Held, Some(world.home_of(elsewhere)))
+    );
+}
+
+/// A device paired and not yet read as added joins another space only once
+/// its agent holds no device of it: while its add is undecided, or the agent
+/// is not reached, it is refused and stays as it was; its add confirmed
+/// meanwhile, it reads so and is in a set. Never added, it joins.
+#[test]
+fn a_device_not_yet_added_looks_before_it_joins_another_space() {
+    const OPENER: u8 = 0x18;
+    const ADDED: u8 = 0x19;
+    const NEVER: u8 = 0x1a;
+    let world = world_of(Policy {
+        slot_ttl_ms: 15_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, OPENER);
+    first.claim(&world, home);
+    let other = device(&world, 0x1b);
+    other.claim(&world, elsewhere);
+    let cut_short = |joiner: &Device| {
+        let code = first.space.pair_offer(&first.phone).unwrap();
+        std::thread::scope(|scope| {
+            let opened = scope.spawn(|| first.space.pair_await(&first.phone));
+            let joined = joiner.space.pair_join(&joiner.phone, &code.code, "joiner");
+            joined.unwrap_err();
+            opened.join().unwrap().unwrap_err();
+        });
+        assert_eq!(joiner.space.status().unwrap().phase, Phase::Joining);
+    };
+    let puts = |tag| asked(&world, tag, Step::call(msg::Put::ID));
+
+    // The opener cut off before its vote: the add is taken and undecided.
+    let added = device(&world, ADDED);
+    added.space.set_wait(1_000);
+    world.kill(OPENER, Step::call(msg::Confirm::ID), 1, Death::Before);
+    cut_short(&added);
+    let code = other.space.pair_offer(&other.phone).unwrap().code;
+    let nothing = Asked {
+        phone: &added.phone,
+        at: |prompt| panic!("asked {prompt:?}"),
+    };
+    let join = || added.space.pair_join(&nothing, &code, "joiner");
+    world.trace_from_now(ADDED);
+    assert_eq!(join(), Err(Error::NotJoinedYet));
+    world.kill(ADDED, Step::query(msg::Log::ID), 1, Death::Before);
+    let unreached = join();
+    assert!(
+        matches!(unreached, Err(Error::Unreachable(_))),
+        "{unreached:?}"
+    );
+    world.revive(ADDED);
+    assert_eq!(added.space.status().unwrap().phase, Phase::Joining);
+    world.revive(OPENER);
+    assert_eq!(first.pass().stopped, None);
+    assert_eq!(join(), Err(Error::AlreadyHeld));
+    assert_eq!(puts(ADDED), 0, "nothing put in the slot");
+    let status = added.space.status().unwrap();
+    assert_eq!((status.phase, status.device), (Phase::Held, Some(1)));
+
+    // Its acknowledgement never left, so its add was never made.
+    let never = device(&world, NEVER);
+    world.kill(NEVER, Step::call(msg::Put::ID), 3, Death::Before);
+    cut_short(&never);
+    world.revive(NEVER);
+    other.pair(&never);
+    let status = never.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home),
+        (Phase::Held, Some(world.home_of(elsewhere)))
+    );
+    assert_eq!(first.space.read_devices().unwrap().len(), 2);
+}
+
+/// A device that cannot follow its group's commit, its confirmation another
+/// than the committer's, leaves by its own flow, and its space is forgotten.
+#[test]
+fn a_device_that_cannot_follow_leaves_its_space() {
+    const COMMITTER: u8 = 0xed;
+    let window = 5_000;
+    let world = world_of(Policy {
+        probation_ms: 1_000,
+        confirm_window_ms: window,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, COMMITTER);
+    first.claim(&world, home);
+    let second = device(&world, 0xee);
+    first.pair(&second);
+    second.pass();
+    // Quiet for the window, the other confirms its commit alone.
+    after(window);
+    world.kill(COMMITTER, Step::call(msg::Confirm::ID), 1, Death::Before);
+    first.space.update(&first.phone).unwrap_err();
+    assert!(world.died(COMMITTER));
+    let (agent, identity) = first.space.status().unwrap().agent.unwrap();
+    let Device {
+        space, directory, ..
+    } = first;
+    drop(space);
+    let store = directory.path().join("light");
+    let light = Light::open(&store, &artifacts().agent, Config::default()).unwrap();
+    confirm_otherwise(&world, agent, &identity, light.sync_key());
+
+    second.pass();
+    assert_eq!(second.space.status().unwrap().phase, Phase::Stuck);
+    second.space.leave(&second.phone).unwrap();
+    assert_eq!(second.space.status().unwrap().phase, Phase::None);
+    assert!(!second.space.grouped());
+}
+
+/// The candidate `agent`'s log holds last, confirmed by the device of `sync`
+/// with a hash that is no epoch's.
+fn confirm_otherwise(world: &World, agent: u32, identity: &[u8; 32], sync: &SigningKey) {
+    let mut state = world.state.lock().unwrap();
+    let caller = sync.verifying_key().to_bytes();
+    let mut entries: Vec<(u64, Entry)> = Vec::new();
+    loop {
+        let from = entries.last().map_or(0, |(last, _)| last + 1);
+        let log = state
+            .spaces
+            .read(agent, caller, msg::Log::ID, from.encode());
+        let page = vos_testkit::answer::<Vec<(u64, Entry)>, PersonalError>(&log).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        entries.extend(page);
+    }
+    let (index, chain, epoch) = entries
+        .iter()
+        .rev()
+        .find_map(|(index, entry)| match entry.body {
+            Body::Candidate { epoch, .. } => Some((*index, entry.chain, epoch)),
+            _ => None,
+        })
+        .unwrap();
+    let h = [0xff; 32];
+    let message = vote_message(identity, epoch, index, &chain, &Vote::Confirm(h));
+    let signature = sync.sign(&message).to_bytes();
+    let run = state.spaces.agents.agent(AgentId(agent)).call(
+        Principal::Client(caller),
+        PERSONAL,
+        "confirm",
+        (epoch, h, signature),
+    );
+    vos_testkit::answer::<Voted, PersonalError>(&run.outcome).unwrap();
 }

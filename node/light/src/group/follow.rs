@@ -875,6 +875,9 @@ impl DeviceGroup {
                     .filter(|own| {
                         self.state.id == Some(pending.by) && own.made(&pending.arguments)
                     });
+                if own.is_some() {
+                    self.made = Some(pending.epoch);
+                }
                 self.apply(&pending);
                 for scope in self.archive.scopes.clone() {
                     let key = candidate.export(crate::archive::SCOPE_LABEL, &scope, 32)?;

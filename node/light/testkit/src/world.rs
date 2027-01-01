@@ -205,6 +205,9 @@ pub struct State {
     kills: HashMap<u8, Kill>,
     /// What each phone's death does as it comes ([`World::on_death`]).
     hooks: HashMap<u8, Hook>,
+    /// What each phone's cut connection does as it comes
+    /// ([`World::on_cut`]).
+    cuts: HashMap<u8, Hook>,
     /// Each phone's process: the dials made for it count its processes.
     processes: HashMap<u8, u32>,
     /// The phones' processes that died, which reach nothing again.
@@ -607,6 +610,20 @@ impl World {
         self.state.lock().unwrap().hooks.insert(tag, hook);
     }
 
+    /// As the phone tagged `tag` is cut off ([`World::kill`]), its process
+    /// living on, `hook` runs: before the world takes the request it is cut
+    /// at, or once the world took it, and before the phone knows either way.
+    pub fn on_cut(&self, tag: u8, hook: Hook) {
+        self.state.lock().unwrap().cuts.insert(tag, hook);
+    }
+
+    fn cut(&self, tag: u8) {
+        let hook = self.state.lock().unwrap().cuts.remove(&tag);
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
     /// The next call of `step` the phone tagged `tag` makes is answered as
     /// taken at the agent's head and never applied: the operators answer a
     /// call and never log it.
@@ -704,6 +721,7 @@ impl World {
         let mut state = self.state.lock().unwrap();
         state.kills.remove(&tag);
         state.hooks.remove(&tag);
+        state.cuts.remove(&tag);
         *state.processes.entry(tag).or_default() += 1;
     }
 
@@ -1197,6 +1215,7 @@ impl ssh::Connection for Connection {
         let step = Step::of(kind, body);
         let fate = self.world.fate(self.tag, self.process, step);
         if matches!(fate, Fate::Drop) {
+            self.world.cut(self.tag);
             return Served::Cut;
         }
         self.world.state.lock().unwrap().log.push(Logged {
@@ -1218,7 +1237,10 @@ impl ssh::Connection for Connection {
             },
         };
         match fate {
-            Fate::TakeAndDrop => Served::Cut,
+            Fate::TakeAndDrop => {
+                self.world.cut(self.tag);
+                Served::Cut
+            }
             Fate::Misplace => Served::Body(misplaced(&answer)),
             Fate::Deny(refusal) => Served::Body(refused(refusal)),
             _ => Served::Body(answer),

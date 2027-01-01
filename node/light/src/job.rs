@@ -352,10 +352,11 @@ pub fn complete(group: &DeviceGroup, pass: &Pass) -> bool {
         && pass.waiting.is_empty()
 }
 
-/// The commit `group` owes, if it follows, is in the set and no
-/// candidate is pending (which may be the one carrying it).
+/// The commit `group` owes, if it follows, is in the set and the log holds
+/// no candidate undecided (which may be the one carrying it). A commit
+/// prepared that never reached the log is still owed.
 pub fn owed_commit(group: &DeviceGroup) -> Option<Commit> {
-    if group.course() != group::Course::Following || group.id().is_none() || group.pending() {
+    if group.course() != group::Course::Following || group.id().is_none() || group.deciding() {
         return None;
     }
     if !group.owed().is_empty() {
@@ -630,11 +631,12 @@ impl<L: Control> Running<'_, L> {
     }
 }
 
-/// Whether a pass that posted nothing wakes the agent: its batch time is
-/// older than [`STALE_MS`] by the device's clock (the clock alarm reads
-/// that time); or an uncontested operation open has matured by either
-/// clock, which only a call settles (a removal's commit owed).
-fn due(group: &DeviceGroup, overview: &Overview, now: u64) -> bool {
+/// Whether a pass that posted nothing, or a read of the set, wakes the
+/// agent: its batch time is older than [`STALE_MS`] by the device's clock
+/// (the clock alarm reads that time); or an uncontested operation open has
+/// matured by either clock, which only a call settles (a removal's commit
+/// owed).
+pub(crate) fn due(group: &DeviceGroup, overview: &Overview, now: u64) -> bool {
     overview.at.saturating_add(STALE_MS) < now
         || group
             .operations()

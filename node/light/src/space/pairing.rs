@@ -14,7 +14,7 @@ use super::prompts::secret;
 use super::state::Acked;
 use super::{
     CREDENTIAL_BOOK, Error, Host, KnownHome, Locked, POLL, Paired, Personal, Prompts, answered,
-    failed, unreached,
+    failed,
 };
 use crate::group::{Adds, Course, DeviceGroup, Prepared};
 use crate::memberships;
@@ -29,9 +29,10 @@ pub(super) enum Pairing {
         offer: Offer,
         expires: u64,
     },
-    /// Declined: its slot left open for the joiner to read the decline,
-    /// closed when the next offer opens one.
-    Declined { slot: vos_personal::wire::Scope },
+    /// Declined or stopped: its slot left open, for the joiner to read the
+    /// decline or with no time to close it, closed when the next offer opens
+    /// one.
+    Left { slot: vos_personal::wire::Scope },
 }
 
 /// The code a pairing offer shows: the QR code's bytes, which hold the
@@ -52,15 +53,14 @@ fn device_handle(secret: &crate::DeviceSecret, handle: [u8; 32]) -> DeviceHandle
 }
 
 /// Why `group`'s device opens no pairing at `now`, if it does not: it is not
-/// in a set it follows, or it is a delayed admin whose add the agent would
-/// not take at once. A strong admin's add waits for nothing but the commit's
-/// own checks, and a commit undecided is waited for at the hello.
+/// in a set it follows, it is on its own probation or its agent's lease
+/// lapsed, or it is a delayed admin whose add the agent would not take at
+/// once. A commit undecided is waited for at the hello.
 fn refused(group: &DeviceGroup, now: u64) -> Option<Error> {
     let Some(adds) = group.adds(now) else {
         return Some(Error::NoSpace);
     };
     match adds {
-        _ if group.strong() => None,
         Adds::Now | Adds::Undecided => None,
         Adds::Probation { .. } => Some(Error::AgentRefused(PersonalError::Probation)),
         Adds::Lapsed => Some(Error::AgentRefused(PersonalError::Lapsed)),
@@ -71,22 +71,35 @@ fn refused(group: &DeviceGroup, now: u64) -> Option<Error> {
 impl<H: Host> Personal<H> {
     /// A pairing slot at the agent, and the QR code to show: the home, the
     /// agent, the slot and its one-time code. The offer names this
-    /// device's memberships, which the new device is enrolled in.
+    /// device's memberships, which the new device is enrolled in. An offer
+    /// before it that no pairing went on with, or whose pairing was declined
+    /// or stopped, is over: its slot is closed.
     ///
-    /// A delayed admin opens one only as its set's one device, a kit held
+    /// A device on its own probation opens none, nor one whose agent's lease
+    /// lapsed: the agent would refuse its add. A delayed admin opens one
+    /// only as its set's one device, a kit held
     /// ([`Error::DelayedAdmin`]): its user is shown the kit's card first
     /// ([`Prompts::show_card`]), since once the new device's probation is
     /// over the kit alone settles a contest between the two.
     pub fn pair_offer(&self, prompts: &dyn Prompts) -> Result<PairCode, Error> {
-        let mut held = self.held();
+        let stop = self.stops.begin();
+        let offered = self.flow(prompts, &stop, |prompts| {
+            self.offering(&mut *self.hold(&stop)?, prompts)
+        });
+        self.waiting.offered(stop);
+        offered
+    }
+
+    fn offering(&self, held: &mut Locked, prompts: &dyn Prompts) -> Result<PairCode, Error> {
         let now = self.host.now();
         let refuses = |held: &Locked| held.group.as_ref().and_then(|group| refused(group, now));
-        if refuses(&held).is_some() {
+        if refuses(held).is_some() {
             // On what the log says now: the other device's removal may have
             // matured. Unreached, on what this device read.
-            let _ = self.follow(&mut held);
+            let _ = self.follow(held);
+            held.stop.check()?;
         }
-        if let Some(error) = refuses(&held) {
+        if let Some(error) = refuses(held) {
             return Err(error);
         }
         let group = held.group.as_ref().ok_or(Error::NoSpace)?;
@@ -100,9 +113,13 @@ impl<H: Host> Personal<H> {
         }
         let item_bytes = group.policy().inbox_item_bytes;
         let ttl = group.policy().slot_ttl_ms;
-        if let Some(Pairing::Declined { slot }) = held.pairing.take() {
+        let open = held.pairing.take().map(|pairing| match pairing {
+            Pairing::Opener { opener, .. } => opener.slot(),
+            Pairing::Left { slot } => slot,
+        });
+        if let Some(slot) = open {
             // Gone already if it expired: the agent answers `NoSlot`.
-            self.with_link(&mut held, Purpose::Personal, |link, _| {
+            self.with_link(held, Purpose::Personal, |link, _| {
                 Ok(link.call(&msg::CloseSlot { slot }))
             })?
             .ok();
@@ -117,7 +134,7 @@ impl<H: Host> Personal<H> {
         };
         let (mut opener, drawn) =
             Opener::open(agent.1, offer.clone(), item_bytes).map_err(failed)?;
-        let at = self.with_link(&mut held, Purpose::Personal, |link, _| {
+        let at = self.with_link(held, Purpose::Personal, |link, _| {
             answered(link.call(&drawn.open))
         })?;
         let expires = at + ttl;
@@ -149,19 +166,36 @@ impl<H: Host> Personal<H> {
     /// for an add the admin key did not sign: declined ([`Error::Declined`])
     /// or failed, the slot is closed.
     pub fn pair_await(&self, prompts: &dyn Prompts) -> Result<Paired, Error> {
-        let done = self.opened(prompts);
+        // A stop since the offer was made is this pairing's too.
+        let begun = self.stops.begin();
+        let stop = self
+            .waiting
+            .taken()
+            .map_or(begun.clone(), |offer| begun.or(&offer));
+        let done = self.flow(prompts, &stop, |prompts| {
+            self.opened(&mut *self.hold(&stop)?, prompts)
+        });
         self.waiting.end();
+        // Told before it took the space, its offer is over too: the slot is
+        // the next offer's to close.
+        if done == Err(Error::Stopped)
+            && let Ok(mut locked) = self.held.try_lock()
+            && let Some(Pairing::Opener { opener, .. }) = &locked.pairing
+        {
+            let slot = opener.slot();
+            locked.pairing = Some(Pairing::Left { slot });
+        }
         done
     }
 
     /// The pairing under way stops at its next read of the slot, as the
-    /// user asked; nothing when none is.
+    /// user asked; nothing when none is. Once the keys are handed over it
+    /// runs to its end: [`Personal::stop`] ends it there too.
     pub fn pair_cancel(&self) {
         self.waiting.cancel();
     }
 
-    fn opened(&self, prompts: &dyn Prompts) -> Result<Paired, Error> {
-        let mut held = self.held();
+    fn opened(&self, held: &mut Locked, prompts: &dyn Prompts) -> Result<Paired, Error> {
         let (mut opener, offer, expires) = match held.pairing.take() {
             Some(Pairing::Opener {
                 opener,
@@ -174,25 +208,23 @@ impl<H: Host> Personal<H> {
             }
         };
         let mut prepared = None;
-        let shaken = self.handshake(
-            &mut held,
-            prompts,
-            &mut opener,
-            &offer,
-            expires,
-            &mut prepared,
-        );
+        let shaken = self.handshake(held, prompts, &mut opener, &offer, expires, &mut prepared);
         if prepared.is_some()
             && let Some(group) = held.group.as_mut()
         {
             // The commit made for the joiner is never sent.
             let _ = group.abandon();
         }
+        if held.stop.is_stopped() && held.pairing.is_none() {
+            held.pairing = Some(Pairing::Left {
+                slot: opener.slot(),
+            });
+        }
         let heard = shaken?;
         let until = self.host.now().saturating_add(self.wait_ms());
         // The commit answered as taken is not dropped here: a node behind
         // the one that took it may not show it yet.
-        if !self.decided(&mut held, until, |_, _| Ok(()))? {
+        if !self.decided(held, until, |_, _| Ok(()))? {
             return Err(Error::AwaitsVotes);
         }
         let group = held.group.as_ref().ok_or(Error::NoSpace)?;
@@ -200,7 +232,7 @@ impl<H: Host> Personal<H> {
             .author(&heard.device.sync)
             .map(|(id, _)| id)
             .ok_or(Error::CommitVoid)?;
-        let owed = super::members::enrollments_owed(&held)?;
+        let owed = super::members::enrollments_owed(held)?;
         Ok(Paired {
             device,
             memberships: owed.iter().filter(|(of, _)| *of == device).count() as u32,
@@ -236,7 +268,7 @@ impl<H: Host> Personal<H> {
                 answered(link.query(&msg::Inbox { after: None }))
             })?;
             match opener.read(&items).map_err(failed)? {
-                Opened::Waiting => self.host.sleep(POLL),
+                Opened::Waiting => held.stop.sleep(POLL)?,
                 Opened::Check { check, put } => {
                     prompts.stage(super::Stage::Scanned);
                     self.put(held, &put)?;
@@ -246,7 +278,7 @@ impl<H: Host> Personal<H> {
                     // stays open for it.
                     if !prompts.confirm_pairing(&check) {
                         let put = opener.decline().map_err(failed)?;
-                        held.pairing = Some(Pairing::Declined {
+                        held.pairing = Some(Pairing::Left {
                             slot: opener.slot(),
                         });
                         self.put(held, &put)?;
@@ -349,7 +381,7 @@ impl<H: Host> Personal<H> {
             if self.host.now() > until {
                 return Ok(false);
             }
-            self.host.sleep(POLL);
+            held.stop.sleep(POLL)?;
         }
     }
 
@@ -384,11 +416,15 @@ impl<H: Host> Personal<H> {
     /// The code scanned, the device joined through the slot: its hello (its
     /// keys, its "home" nullifier, its key package, its handle in each
     /// offered space, each from its source at its prompt), the handover,
-    /// its group joined; the acknowledgement left. A device that holds
-    /// another personal space, or this one's once out of it (its removal
-    /// matured), leaves it once the opener's offer is read
-    /// (`Personal::forget`); one the set still holds live is refused. The
-    /// label is the caller's to check.
+    /// its group joined; the acknowledgement left. A device that is in a
+    /// personal space is refused before anything is asked or sent, and keeps
+    /// it: [`Error::InSetAlready`] for the code's own, [`Error::AlreadyHeld`]
+    /// for another, which it leaves first. So is one paired and not yet read
+    /// as added, unless the agent it paired at holds no device of its key:
+    /// [`Error::NotJoinedYet`] while its add is undecided. What one out of its space still
+    /// keeps, or a claim or a restore under way, which its kit restores, is
+    /// forgotten (`Personal::forget`) once the user has answered this
+    /// device's last prompt. The label is the caller's to check.
     pub fn pair_join(
         &self,
         prompts: &dyn Prompts,
@@ -396,37 +432,24 @@ impl<H: Host> Personal<H> {
         label: &str,
     ) -> Result<Paired, Error> {
         self.waiting.start();
-        let done = self.joining(prompts, code, label);
+        let stop = self.stops.begin();
+        let done = self.flow(prompts, &stop, |prompts| {
+            self.joining(&mut *self.hold(&stop)?, prompts, code, label)
+        });
         self.waiting.end();
         done
     }
 
-    fn joining(&self, prompts: &dyn Prompts, code: &[u8], label: &str) -> Result<Paired, Error> {
+    fn joining(
+        &self,
+        held: &mut Locked,
+        prompts: &dyn Prompts,
+        code: &[u8],
+        label: &str,
+    ) -> Result<Paired, Error> {
         let code = Code::from_bytes(code).ok_or(Error::NotAPairingCode)?;
-        let mut held = self.held();
-        // A device of that personal space pairs again only once out of it
-        // on the log it verifies (its removal read through: the agent
-        // serves a removed device's key that far), or if never added (its
-        // add's candidate void), or named by a removal whose maturity its
-        // log asserted and its evidence never supported (a cosign's
-        // evidence never posted): while in the set it is refused, whatever
-        // a refusal says, a removal pending its delay too. Out, it leaves
-        // at the offer.
-        let in_set = |held: &Locked| {
-            held.group.as_ref().is_some_and(|group| {
-                group.agent().identity == code.identity
-                    && group.id().is_some_and(|me| {
-                        group.course() != Course::Out && !group.removal_unsupported(me)
-                    })
-            })
-        };
-        if in_set(&held) {
-            // Unreached, it stays as it was: in the set.
-            let _ = self.follow(&mut held);
-            if in_set(&held) {
-                return Err(Error::InSetAlready);
-            }
-        }
+        let stop = &held.stop.clone();
+        self.in_no_set(held, &code.identity)?;
         // The rest of the home comes in the offer.
         let kept = KnownHome::reached(code.handle, code.onions.clone());
         self.pin(&kept);
@@ -435,7 +458,7 @@ impl<H: Host> Personal<H> {
         let agent = (code.agent, code.identity);
         let (mut joiner, put) = Joiner::scan(&code).map_err(failed)?;
         let slot_put = |signer: &mut Signer, put: &msg::Put| -> Result<(), Error> {
-            let mut link = self.link(&kept, Purpose::Personal, agent, &slot, signer);
+            let mut link = self.link(stop, &kept, Purpose::Personal, agent, &slot, signer);
             answered(link.call(put)).map(drop)
         };
         slot_put(&mut slot_signer, &put)?;
@@ -452,22 +475,29 @@ impl<H: Host> Personal<H> {
                 return Err(Error::Cancelled);
             }
             let items = {
-                let mut link = self.link(&kept, Purpose::Personal, agent, &slot, &mut slot_signer);
-                match link.query(&msg::Inbox { after: None }).map_err(unreached)? {
+                let mut link = self.link(
+                    stop,
+                    &kept,
+                    Purpose::Personal,
+                    agent,
+                    &slot,
+                    &mut slot_signer,
+                );
+                match link.query(&msg::Inbox { after: None })? {
                     Ok(items) => items,
                     // The slot's key admitted no more: closed, or a word
                     // nobody signed. Only the opener's decline over the
                     // channel ends the pairing; until the slot expires, it
                     // is read again.
                     Err(PersonalError::NotAdmitted) => {
-                        self.host.sleep(POLL);
+                        stop.sleep(POLL)?;
                         continue;
                     }
                     Err(error) => return Err(Error::AgentRefused(error)),
                 }
             };
             match joiner.read(&items).map_err(failed)? {
-                Joined::Waiting => self.host.sleep(POLL),
+                Joined::Waiting => stop.sleep(POLL)?,
                 // Shown while the opener's user confirms it; until then the
                 // opener sends nothing more.
                 Joined::Check(check) => {
@@ -478,25 +508,32 @@ impl<H: Host> Personal<H> {
                 }
                 Joined::Declined => return Err(Error::PairingDeclined),
                 Joined::Offer(offer) => {
-                    // The code is the opener's: the space this device holds
-                    // is left, and it pairs as a fresh install.
-                    if held.group.is_some()
+                    // What is left here of a space it is out of, or of a
+                    // claim or a restore under way, goes, and it pairs as a
+                    // fresh install: once this device's user has answered
+                    // every prompt, so a decline loses nothing.
+                    let leaves = held.group.is_some()
                         || crate::home::holds_archive(held.light.store()).map_err(failed)?
                         || held.state.restoring.is_some()
                         || crate::home::Claim::pending(held.light.store())
                             .map_err(failed)?
-                            .is_some()
-                    {
-                        self.forget(&mut held)?;
-                    }
-                    let source = self.source(prompts, &mut held)?;
+                            .is_some();
+                    let source = self.source(prompts, held)?;
                     let secret = secret(prompts, &source, &offer.home.handle)?;
-                    let device = self.device(&mut held, prompts, &offer.home, &secret, label)?;
                     let mut handles = Vec::new();
                     for membership in &offer.memberships {
                         let there = super::prompts::secret(prompts, &source, &membership.handle)?;
                         handles.push((membership.space, device_handle(&there, membership.handle)));
                     }
+                    if leaves {
+                        let admin = prompts.create_admin()?;
+                        // Its add may be taken while the user answers.
+                        self.in_no_set(held, &code.identity)?;
+                        stop.check()?;
+                        self.forget(held)?;
+                        self.keep_admin(held, admin)?;
+                    }
+                    let device = self.device(held, prompts, &offer.home, &secret, label)?;
                     let key_package =
                         DeviceGroup::key_package(held.light.store(), &device, self.host.now())
                             .map_err(failed)?;
@@ -545,19 +582,69 @@ impl<H: Host> Personal<H> {
         let group =
             DeviceGroup::join(held.light.store(), device, *pairing, rows).map_err(failed)?;
         held.group = Some(group);
-        self.adopt(&mut held, next);
+        self.adopt(held, next);
         held.sync = Signer::new(held.light.sync_key().verifying_key().to_bytes());
         slot_put(&mut slot_signer, &ack)?;
         prompts.stage(super::Stage::Approving);
         held.state.acked = None;
         self.keep(&held.light, &held.state)?;
-        self.joined(&mut held)?;
+        self.joined(held)?;
         let device = held.group.as_ref().and_then(DeviceGroup::id).unwrap_or(0);
         self.book(&held.light, device);
         Ok(Paired {
             device,
             memberships: offer.memberships.len() as u32,
         })
+    }
+
+    /// Refused unless the device is in no set, to join the one of the agent
+    /// `identity`. One in a set joins no other, its own again included: what
+    /// it holds would be lost, and the person leaves it first. It is in none
+    /// once out of it on the log it verifies (its removal read through: the
+    /// agent serves a removed device's key that far), or named by a removal
+    /// whose maturity its log asserted and its evidence never supported (a
+    /// cosign's evidence never posted). A removal pending its delay leaves it
+    /// in, whatever a refusal says. One paired whose add it has not read is
+    /// in none only as the agent says so now, its key no device's there:
+    /// added, or its add undecided, it is refused, and unreached it stays as
+    /// it was.
+    fn in_no_set(&self, held: &mut Locked, identity: &[u8; 32]) -> Result<(), Error> {
+        let holds = |held: &Locked| {
+            let group = held.group.as_ref()?;
+            let me = group.id()?;
+            if group.course() == Course::Out || group.removal_unsupported(me) {
+                return None;
+            }
+            Some(if group.agent().identity == *identity {
+                Error::InSetAlready
+            } else {
+                Error::AlreadyHeld
+            })
+        };
+        let joining = |held: &Locked| {
+            let group = held.group.as_ref();
+            group.is_some_and(|group| group.id().is_none() && group.course() != Course::Out)
+        };
+        if holds(held).is_none() && !joining(held) {
+            return Ok(());
+        }
+        // Unreached, it stays as it was: in the set.
+        let _ = self.follow(held);
+        held.stop.check()?;
+        if let Some(error) = holds(held) {
+            return Err(error);
+        }
+        if !joining(held) {
+            return Ok(());
+        }
+        let admitted = self.with_link(held, Purpose::Personal, |link, _| {
+            answered(link.query(&msg::Overview {}))
+        });
+        match admitted {
+            Err(Error::AgentRefused(PersonalError::NotAdmitted)) => Ok(()),
+            Ok(_) => Err(Error::NotJoinedYet),
+            Err(error) => Err(error),
+        }
     }
 
     /// The log followed until the opener's commit adding this device is
@@ -582,9 +669,9 @@ impl<H: Host> Personal<H> {
             if std::time::Instant::now() > until {
                 return Err(Error::NotJoinedYet);
             }
-            self.host.sleep(POLL);
+            held.stop.sleep(POLL)?;
         }
-        self.leave_behind(held, 2);
+        self.leave_behind(2);
         Ok(())
     }
 
@@ -600,17 +687,23 @@ impl<H: Host> Personal<H> {
             .group
             .as_ref()
             .is_some_and(|group| group.agent().identity == acked.agent.1);
+        // Told to stop, it stays kept for the next pass.
+        held.stop.check()?;
         let put = if !joined || self.host.now() > acked.expires {
             Ok(())
         } else {
             let kept = KnownHome::reached(acked.handle, acked.onions.clone());
             let slot = ed25519_dalek::SigningKey::from_bytes(&acked.slot);
             let mut signer = Signer::new(slot.verifying_key().to_bytes());
-            let mut link = self.link(&kept, Purpose::Personal, acked.agent, &slot, &mut signer);
-            match link
-                .call_encoded::<u64>(msg::Put::ID, acked.ack.clone())
-                .map_err(unreached)?
-            {
+            let mut link = self.link(
+                &held.stop,
+                &kept,
+                Purpose::Personal,
+                acked.agent,
+                &slot,
+                &mut signer,
+            );
+            match link.call_encoded::<u64>(msg::Put::ID, acked.ack.clone())? {
                 Ok(_) => Ok(()),
                 Err(error) => Err(Error::AgentRefused(error)),
             }

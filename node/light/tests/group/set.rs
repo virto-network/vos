@@ -556,13 +556,9 @@ fn a_maturity_before_its_delay_is_unsigned() {
     }
 }
 
-/// A device that cannot follow, with no other device to pair from,
-/// regroups: it reads on for the device set's operations while stuck,
-/// follows the epoch it could not by the agent's word, and once its
-/// regroup of the committer matures starts a new group alone, the first
-/// commit after the confirmed epoch, carrying the removal.
-#[test]
-fn a_device_that_cannot_follow_regroups() {
+/// Two seasoned devices, the second unable to follow the epoch the first
+/// committed.
+fn one_stuck() -> (Home, Vec<Phone>) {
     let (mut home, mut phones) = seasoned(2);
     home.pass(policy().confirm_window_ms + 1);
     phones[0].alive(&mut home);
@@ -594,7 +590,36 @@ fn a_device_that_cannot_follow_regroups() {
         })),
         "{events:?}"
     );
+    (home, phones)
+}
 
+/// A device that cannot follow leaves: it signs its own removal and reads it
+/// through.
+#[test]
+fn a_device_that_cannot_follow_leaves() {
+    let (mut home, mut phones) = one_stuck();
+    assert!(matches!(phones[1].group().course(), Course::Stuck { .. }));
+    operate(
+        &mut home,
+        &phones[1].admin,
+        &phones[1].sync,
+        "remove",
+        1u32.encode(),
+        None,
+    );
+    phones[1].read(&mut home);
+    assert_eq!(phones[1].group().course(), Course::Out);
+    assert!(phones[1].group().left());
+}
+
+/// A device that cannot follow, with no other device to pair from,
+/// regroups: it reads on for the device set's operations while stuck,
+/// follows the epoch it could not by the agent's word, and once its
+/// regroup of the committer matures starts a new group alone, the first
+/// commit after the confirmed epoch, carrying the removal.
+#[test]
+fn a_device_that_cannot_follow_regroups() {
+    let (mut home, mut phones) = one_stuck();
     operate(
         &mut home,
         &phones[1].admin,

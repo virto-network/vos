@@ -1,14 +1,13 @@
 //! What the personal space's flows take from the app that embeds them: its
 //! [`Host`] (the network, the prover, the enrollments it keeps, its clock)
 //! and the user's [`Prompts`]. Both block: every flow runs on the thread
-//! of the operation that called it.
-
-use std::time::Duration;
+//! of the operation that called it. What blocks in the host is given the
+//! flow's [`Stop`], and gives up as it is told.
 
 use vos_credentials::wire::Onion;
 use zeroize::Zeroizing;
 
-use super::Error;
+use super::{Error, Stop};
 use crate::route::{Purpose, Route};
 use crate::{AuthWitness, Call, DeviceSecret};
 
@@ -17,12 +16,15 @@ pub trait Host: Send + Sync + 'static {
     /// `request` (a `vos-api` request) sent over the routes kept under
     /// `space` (an enrolled space's key, [`crate::route::space`], or a
     /// home's, [`crate::route::home`]), under `purpose`, its own connection's: the
-    /// answer's body, or why there is none.
+    /// answer's body, or why there is none. Given up once `stop` is told
+    /// ([`Stop::stopped`] raced with it): whether it was taken is then not
+    /// known, as with a lost answer.
     fn request(
         &self,
         space: &[u8; 32],
         purpose: Purpose,
         request: &[u8],
+        stop: &Stop,
     ) -> Result<Vec<u8>, String>;
 
     /// `requests` sent as [`Host::request`] sends each, under `purpose`:
@@ -34,10 +36,11 @@ pub trait Host: Send + Sync + 'static {
         space: &[u8; 32],
         purpose: Purpose,
         requests: &[Vec<u8>],
+        stop: &Stop,
     ) -> Vec<Result<Vec<u8>, String>> {
         requests
             .iter()
-            .map(|request| self.request(space, purpose, request))
+            .map(|request| self.request(space, purpose, request, stop))
             .collect()
     }
 
@@ -50,10 +53,11 @@ pub trait Host: Send + Sync + 'static {
         &self,
         space: &[u8; 32],
         query: &mut dyn FnMut(u64) -> Result<Vec<u8>, String>,
+        stop: &Stop,
     ) -> Result<Vec<u8>, String> {
-        let time = self.request(space, Purpose::Fetch, &crate::wire::time_request())?;
+        let time = self.request(space, Purpose::Fetch, &crate::wire::time_request(), stop)?;
         let now = crate::wire::time_answer(&time).map_err(|error| error.to_string())?;
-        self.request(space, Purpose::Fetch, &query(now)?)
+        self.request(space, Purpose::Fetch, &query(now)?, stop)
     }
 
     /// A connection of the one-shot `purpose` over the routes kept under
@@ -72,8 +76,10 @@ pub trait Host: Send + Sync + 'static {
     fn route(&self, space: &[u8; 32], purpose: Purpose) -> Route;
 
     /// `proof` made, one at a time beside the app's other proofs: the
-    /// proven call's request, as [`crate::wire::credentialed`] makes it.
-    fn prove(&self, proof: Proof) -> Result<Vec<u8>, Error>;
+    /// proven call's request, as [`crate::wire::credentialed`] makes it. A
+    /// proof not begun is given up once `stop` is told; one begun may run to
+    /// its end, and is then not sent.
+    fn prove(&self, proof: Proof, stop: &Stop) -> Result<Vec<u8>, Error>;
 
     /// The device's enrollments in spaces other than its homes, as the
     /// credential book records them and an owner proof there takes them.
@@ -84,11 +90,6 @@ pub trait Host: Send + Sync + 'static {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as u64)
-    }
-
-    /// A flow's wait between two reads of a slot or a log.
-    fn sleep(&self, wait: Duration) {
-        std::thread::sleep(wait);
     }
 }
 
@@ -191,7 +192,18 @@ pub enum Stage {
 }
 
 /// The user's prompts, each blocking until they answer. A prompt is asked
-/// only inside a flow the user started; none outside one.
+/// only inside a flow the user started; none outside one, and none once the
+/// flow was told to stop. One asked already is the app's to dismiss when it
+/// stops the flow: whatever it answers then, the flow is stopped.
+///
+/// A call of the space from inside a prompt is told by the thread the prompt
+/// was called on, and answered from memory or refused
+/// ([`Error::InsideFlow`]). An app that answers its prompts on another
+/// thread, its interface's say, must not call there what waits for the space
+/// while one is asked (any flow, `pass`, `read_devices`, `scope_key`,
+/// `memberships`, `acknowledge_alarms`): that thread would wait for the
+/// flow, and the flow for its answer. `status`, `devices`, `operations`,
+/// `grouped`, `sync_key` and `stop` wait for none.
 pub trait Prompts {
     /// The flow reached `stage`: what the screen says it is doing. Nothing
     /// is answered.

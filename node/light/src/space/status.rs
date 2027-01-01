@@ -1,11 +1,34 @@
-//! What the personal space is, read without a request: the UI's one read
-//! ([`Personal::status`]), so a screen branches on the state rather than
-//! on a flow failing.
+//! What the personal space is, read without a request and without a wait:
+//! the UI's one read ([`Personal::status`]), so a screen branches on the
+//! state rather than on a flow failing.
+//!
+//! **Said, not read.** Whatever holds the space says what it is now at each
+//! step that changes it ([`Personal::say`]: a claim held, a group joined, a
+//! log followed, a space forgotten) and as it lets go of it, and a flow says
+//! the [`Stage`] it reached ([`Told`]). A read answers from what was said
+//! last, so it never waits for a flow, for the person a flow asks, or for
+//! the home.
+//!
+//! What is said is plain: names, numbers, times and the home's public
+//! onions. No key's secret, no kit's word, no pairing code is in it.
+
+use std::collections::BTreeMap;
+use std::pin::Pin;
+use std::sync::atomic::Ordering;
+use std::task::{Context, Poll};
+use std::time::Duration;
 
 use vos_personal::wire::KitKind;
+use zeroize::Zeroizing;
 
-use super::{Host, KnownHome, Locked, Personal, failed, store_failed};
-use crate::group::{Adds, Course, Newcomer};
+use super::stop::{Stop, ended};
+use super::watch::{Past, wait};
+use super::{
+    AdminKey, Approval, Card, Device, Error, Host, KnownHome, Locked, Personal, Prompts, Stage,
+    failed, store_failed,
+};
+use crate::group::{Adds, Course, Newcomer, Sight};
+use crate::job::Notice;
 use crate::memberships;
 
 /// Where the device's personal space is.
@@ -31,6 +54,13 @@ pub enum Phase {
 /// The personal space's state, as the device holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
+    /// The number of this status: another one each time anything below reads
+    /// otherwise ([`Personal::changed`] waits for that). It is of this opening
+    /// of the space alone, never 0, and starts anywhere: one kept from an
+    /// earlier opening says nothing, and is taken for no number of this one.
+    pub version: u64,
+    /// Where the flow under way is, if one said so.
+    pub under_way: Option<Stage>,
     pub phase: Phase,
     /// The home the device's agent is at.
     pub home: Option<KnownHome>,
@@ -49,59 +79,216 @@ pub struct Status {
     /// The other devices still on their probation, each new to the set: none
     /// of them changes a device before it ends, nor vetoes its own removal.
     pub newcomers: Vec<Newcomer>,
+    /// The devices of the set ([`Personal::devices`]).
+    pub devices: Vec<Device>,
+    /// The device set's operations open ([`Personal::operations`]).
+    pub operations: Vec<Notice>,
+    /// When this reads otherwise by the clock alone, a probation or the
+    /// agent's lease over: nothing says so then, so whoever shows it reads
+    /// it again at that time.
+    pub turns: Option<u64>,
 }
 
-impl<H: Host> Personal<H> {
-    /// The personal space's state, from what the device holds alone; while
-    /// the follows a flow left for after it run and the space is held, the
-    /// state that flow left (a follow that finds the device removed shows
-    /// at the next read after it).
-    pub fn status(&self) -> Result<Status, super::Error> {
-        let held = match self.held.try_lock() {
-            Ok(held) => held,
-            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => {
-                let last = self.last.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                match last {
-                    Some(last) if self.behind() => return Ok(last),
-                    _ => self.held(),
-                }
-            }
-        };
-        let status = read(&held, self.host.now())?;
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(status.clone());
-        Ok(status)
+/// What a space's holder says of it, in which nothing depends on the time it
+/// is read at.
+struct Facts {
+    phase: Phase,
+    home: Option<KnownHome>,
+    agent: Option<(u32, [u8; 32])>,
+    owed: u32,
+    sight: Option<Sight>,
+    operations: Vec<Notice>,
+}
+
+/// What was said last, and what it read as.
+pub(super) struct Said {
+    facts: Result<Facts, Error>,
+    /// The light node's sync key's public half.
+    sync: [u8; 32],
+    grouped: bool,
+    /// When the agent last took a call of each device, as
+    /// [`Personal::read_devices`] was last answered.
+    seen: BTreeMap<u32, u64>,
+    /// The stage a flow reached, and the flow's number.
+    stage: Option<(u64, Stage)>,
+    /// The status as read last, its version left at 0.
+    read: Result<Status, Error>,
+}
+
+impl Said {
+    /// Nothing said yet: what [`Personal::say`] replaces before any read.
+    pub(super) fn nothing() -> Self {
+        Self {
+            facts: Err(Error::NoSpace),
+            sync: [0; 32],
+            grouped: false,
+            seen: BTreeMap::new(),
+            stage: None,
+            read: Err(Error::NoSpace),
+        }
+    }
+
+    /// The status at the device's time `now`, its version left at 0.
+    fn at(&self, now: u64) -> Result<Status, Error> {
+        let facts = self.facts.as_ref().map_err(Error::clone)?;
+        let sight = facts.sight.as_ref();
+        let devices = sight.map_or_else(Vec::new, |sight| sight.devices(now));
+        Ok(Status {
+            version: 0,
+            under_way: self.stage.map(|(_, stage)| stage),
+            phase: facts.phase,
+            home: facts.home.clone(),
+            agent: facts.agent,
+            device: sight.and_then(Sight::me),
+            owed: facts.owed,
+            kit: sight.and_then(Sight::kit),
+            adds: sight.and_then(|sight| sight.adds(now)),
+            newcomers: sight.map_or_else(Vec::new, |sight| sight.newcomers(now)),
+            devices: devices
+                .into_iter()
+                .map(|listed| {
+                    let seen = self.seen.get(&listed.id).copied().unwrap_or(0);
+                    Device::of(listed, seen)
+                })
+                .collect(),
+            operations: facts.operations.clone(),
+            turns: sight.and_then(|sight| sight.turns(now)),
+        })
     }
 }
 
-/// The state `held` shows at the device's time `now`.
-pub(super) fn read(held: &Locked, now: u64) -> Result<Status, super::Error> {
-    let phase = phase(held)?;
+impl<H: Host> Personal<H> {
+    /// The personal space's state, from memory and at once, whatever is
+    /// under way: as the flow or the pass that holds the space said it last.
+    /// An error only where the store could not be read.
+    pub fn status(&self) -> Result<Status, Error> {
+        self.saying(|_| ())
+    }
+
+    /// The devices of the set as the log this device verified shows them, at
+    /// once and with no request: none before it holds a group. When each was
+    /// last seen is the agent's word, 0 until [`Personal::read_devices`]
+    /// asked it.
+    pub fn devices(&self) -> Result<Vec<Device>, Error> {
+        self.status().map(|status| status.devices)
+    }
+
+    /// The device set's operations open, as a pass raises them, from memory
+    /// as [`Personal::status`] is.
+    pub fn operations(&self) -> Result<Vec<Notice>, Error> {
+        let operations = self.status()?.operations;
+        if !self.grouped() {
+            return Err(Error::NoSpace);
+        }
+        Ok(operations)
+    }
+
+    /// Whether the device holds a personal space's group, from memory.
+    pub fn grouped(&self) -> bool {
+        self.said.turn(|said| (false, said.grouped)).1
+    }
+
+    /// The light node's sync key's public half, the device's author, from
+    /// memory: a device out of its space for good has another.
+    pub fn sync_key(&self) -> [u8; 32] {
+        self.said.turn(|said| (false, said.sync)).1
+    }
+
+    /// The status once it is no longer number `seen`
+    /// ([`Status::version`]): at once if it is another already. It says
+    /// "read it again", so no change is missed however late it is awaited,
+    /// and a wait dropped loses nothing. A status that is an error has no
+    /// number to wait past: it is read again by its caller. The future is `'static` and of any
+    /// runtime: it holds nothing of the space.
+    pub fn changed(&self, seen: u64) -> Changed {
+        Changed(self.said.past(seen))
+    }
+
+    /// [`Personal::changed`], the calling thread blocked for `long` at most:
+    /// whether it changed. The thread holds the space meanwhile, so it ends
+    /// at its time and never with the space.
+    pub fn wait_changed(&self, seen: u64, long: Duration) -> bool {
+        wait(self.changed(seen), long).is_some()
+    }
+
+    /// What is said of the space put right by `put`, and the status it reads
+    /// as now: another version if it reads otherwise than last.
+    fn saying(&self, put: impl FnOnce(&mut Said)) -> Result<Status, Error> {
+        let now = self.host.now();
+        let (version, status) = self.said.turn(|said| {
+            put(said);
+            let read = said.at(now);
+            let changed = read != said.read;
+            if changed {
+                said.read = read.clone();
+            }
+            (changed, read)
+        });
+        status.map(|status| Status { version, ..status })
+    }
+
+    /// What `held` holds now, said for every read from now on.
+    pub(super) fn say(&self, held: &Locked) {
+        let facts = facts(held);
+        let sync = held.light.sync_key().verifying_key().to_bytes();
+        let _ = self.saying(|said| {
+            if !matches!(&facts, Ok(Facts { sight: Some(_), .. })) {
+                said.seen.clear();
+            }
+            said.facts = facts;
+            said.sync = sync;
+            said.grouped = held.group.is_some();
+        });
+    }
+
+    /// When the agent last took a call of each device, as it answered.
+    pub(super) fn say_seen(&self, seen: BTreeMap<u32, u64>) {
+        let _ = self.saying(|said| said.seen = seen);
+    }
+
+    /// A flow the user starts, `f`, over `prompts`: each stage it says said
+    /// of the space too until it ends, and no prompt asked once `stop` is
+    /// told; then it answers [`Error::Stopped`].
+    pub(super) fn flow<T>(
+        &self,
+        prompts: &dyn Prompts,
+        stop: &Stop,
+        f: impl FnOnce(&dyn Prompts) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let told = Told {
+            space: self,
+            prompts,
+            stop,
+            flow: self.flows.fetch_add(1, Ordering::Relaxed),
+        };
+        ended(stop, f(&told))
+    }
+}
+
+/// What `held` holds, as a status reads it at any time.
+fn facts(held: &Locked) -> Result<Facts, Error> {
     let store = held.light.store();
     let owed = memberships::enrollments(store).map_err(store_failed)?.len()
         + memberships::confirmations(store)
             .map_err(store_failed)?
             .len();
-    Ok(Status {
-        phase,
+    Ok(Facts {
+        phase: phase(held)?,
         home: held.state.home.clone(),
         agent: held.state.agent,
-        device: held.group.as_ref().and_then(|group| group.id()),
         owed: owed as u32,
-        kit: held
-            .group
-            .as_ref()
-            .and_then(|group| group.kit().first())
-            .map(|key| key.kind),
-        adds: held.group.as_ref().and_then(|group| group.adds(now)),
-        newcomers: held
-            .group
-            .as_ref()
-            .map_or_else(Vec::new, |group| group.newcomers(now)),
+        sight: held.group.as_ref().map(|group| group.sight()),
+        operations: held.group.as_ref().map_or_else(Vec::new, |group| {
+            let pass = crate::job::Pass {
+                operations: group.operations(),
+                ..Default::default()
+            };
+            pass.notices()
+        }),
     })
 }
 
-fn phase(held: &Locked) -> Result<Phase, super::Error> {
+fn phase(held: &Locked) -> Result<Phase, Error> {
     // A restore stands until `restored` clears it, its group made or not.
     if let Some(restoring) = &held.state.restoring {
         return Ok(Phase::Restoring {
@@ -126,4 +313,106 @@ fn phase(held: &Locked) -> Result<Phase, super::Error> {
         return Ok(Phase::Claiming);
     }
     Ok(Phase::None)
+}
+
+/// The wait of [`Personal::changed`]: the version now, or `None` once the
+/// space closed.
+#[must_use = "it waits only while it is awaited"]
+pub struct Changed(Past<Said>);
+
+impl Future for Changed {
+    type Output = Option<u64>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        Pin::new(&mut self.0).poll(context)
+    }
+}
+
+/// A flow's prompts: the user's, none asked once the flow was told to stop,
+/// each stage said of the space too. Dropped
+/// with the flow, however it ends, the stage it said last goes with it.
+pub(super) struct Told<'a, H: Host> {
+    space: &'a Personal<H>,
+    prompts: &'a dyn Prompts,
+    stop: &'a Stop,
+    /// The flow's number: a stage another flow said since is not its own.
+    flow: u64,
+}
+
+impl<H: Host> Drop for Told<'_, H> {
+    fn drop(&mut self) {
+        let _ = self.space.saying(|said| {
+            if said.stage.is_some_and(|(flow, _)| flow == self.flow) {
+                said.stage = None;
+            }
+        });
+    }
+}
+
+impl<H: Host> Prompts for Told<'_, H> {
+    fn stage(&self, stage: Stage) {
+        let _ = self
+            .space
+            .saying(|said| said.stage = Some((self.flow, stage)));
+        self.prompts.stage(stage);
+    }
+
+    fn show_phrase(&self, words: &str, card: &Card, void: Option<&str>) -> bool {
+        !self.stop.is_stopped() && self.prompts.show_phrase(words, card, void)
+    }
+
+    fn show_card(&self, card: &Card, void: Option<&str>) -> bool {
+        !self.stop.is_stopped() && self.prompts.show_card(card, void)
+    }
+
+    fn enter_phrase(&self) -> Option<Zeroizing<String>> {
+        self.stop.check().ok()?;
+        self.prompts.enter_phrase()
+    }
+
+    fn approve_admin(&self, approval: &Approval) -> bool {
+        !self.stop.is_stopped() && self.prompts.approve_admin(approval)
+    }
+
+    fn confirm_pairing(&self, check: &str) -> bool {
+        !self.stop.is_stopped() && self.prompts.confirm_pairing(check)
+    }
+
+    fn show_pairing(&self, check: &str) -> bool {
+        !self.stop.is_stopped() && self.prompts.show_pairing(check)
+    }
+
+    fn create_source(&self) -> Result<Vec<u8>, Error> {
+        self.stop.check()?;
+        self.prompts.create_source()
+    }
+
+    fn evaluate_source(
+        &self,
+        source: &[u8],
+        input: &[u8; 32],
+    ) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.stop.check()?;
+        self.prompts.evaluate_source(source, input)
+    }
+
+    fn create_kit_key(&self) -> Result<Vec<u8>, Error> {
+        self.stop.check()?;
+        self.prompts.create_kit_key()
+    }
+
+    fn kit_secret(&self, id: &[u8], salt: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.stop.check()?;
+        self.prompts.kit_secret(id, salt)
+    }
+
+    fn create_admin(&self) -> Result<AdminKey, Error> {
+        self.stop.check()?;
+        self.prompts.create_admin()
+    }
+
+    fn sign_admin(&self, key: &[u8; 32], message: &[u8]) -> Result<[u8; 64], Error> {
+        self.stop.check()?;
+        self.prompts.sign_admin(key, message)
+    }
 }

@@ -293,13 +293,13 @@ fn the_operations_held_run_again_when_the_space_opens() {
     drop(light);
     let open = || Personal::open(directory.path(), &artifacts, Nowhere).unwrap();
     let alarms = |space: &Personal<Nowhere>| {
-        let held = space.held();
+        let held = space.held().unwrap();
         held.group.as_ref().unwrap().alarms().unwrap()
     };
     let named = [Alarm::Garbage { device: 0 }];
     let space = open();
     {
-        let held = space.held();
+        let held = space.held().unwrap();
         assert!(held.light.held(DEVICE_BOOK).unwrap().is_empty());
         let invalid = held.light.quarantined(DEVICE_BOOK).unwrap();
         assert_eq!(invalid.len(), 1);
@@ -334,7 +334,13 @@ fn artifacts() -> Artifacts {
 struct Nowhere;
 
 impl Host for Nowhere {
-    fn request(&self, _: &[u8; 32], _: Purpose, _: &[u8]) -> Result<Vec<u8>, String> {
+    fn request(
+        &self,
+        _: &[u8; 32],
+        _: Purpose,
+        _: &[u8],
+        _: &super::Stop,
+    ) -> Result<Vec<u8>, String> {
         Err("nowhere".into())
     }
 
@@ -344,7 +350,7 @@ impl Host for Nowhere {
         crate::route::Route::Onion
     }
 
-    fn prove(&self, _: Proof) -> Result<Vec<u8>, Error> {
+    fn prove(&self, _: Proof, _: &super::Stop) -> Result<Vec<u8>, Error> {
         Err(Error::Failed("nowhere".into()))
     }
 
@@ -494,7 +500,7 @@ fn a_restore_is_refused_while_a_claim_waits() {
     let restoring = state.restoring.clone().unwrap();
     let home = state.home.clone().unwrap();
     {
-        let held = space.held();
+        let held = space.held().unwrap();
         let (device, _) = <(NewDevice, NewKit)>::decode_exact(&restoring.arguments).unwrap();
         crate::home::Claim::prepare(
             held.light.store(),

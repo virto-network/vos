@@ -2,8 +2,6 @@
 //! secret source's output, a kit shown or entered, the admin key's
 //! signature.
 
-use std::cell::RefCell;
-
 use vos_personal::wire::KitKind;
 use zeroize::Zeroizing;
 
@@ -79,50 +77,5 @@ pub(super) fn entered_kit(prompts: &dyn Prompts, kind: KitKind) -> Result<KitSec
             prompts,
             id: Vec::new(),
         }),
-    }
-}
-
-/// The admin key `key` at its prompt, for a flow that says why the prompt
-/// gave no signature: a decline is [`Error::Declined`].
-pub(super) struct AdminPrompt<'a> {
-    prompts: &'a dyn Prompts,
-    key: [u8; 32],
-    refused: RefCell<Option<Error>>,
-}
-
-impl<'a> AdminPrompt<'a> {
-    pub(super) fn new(prompts: &'a dyn Prompts, key: [u8; 32]) -> Self {
-        Self {
-            prompts,
-            key,
-            refused: RefCell::new(None),
-        }
-    }
-
-    pub(super) fn sign(&self, message: &[u8]) -> Result<[u8; 64], String> {
-        self.prompts
-            .sign_admin(&self.key, message)
-            .map_err(|error| {
-                let why = error.to_string();
-                *self.refused.borrow_mut() = Some(error);
-                why
-            })
-    }
-
-    /// `error`, or the prompt's own if it gave no signature.
-    pub(super) fn why(&self, error: Error) -> Error {
-        self.refused.take().unwrap_or(error)
-    }
-}
-
-/// A signer of messages by the admin key `key`, at its prompt.
-pub(super) fn admin_sign<'a>(
-    prompts: &'a dyn Prompts,
-    key: [u8; 32],
-) -> impl Fn(&[u8]) -> Result<[u8; 64], String> + 'a {
-    move |message: &[u8]| {
-        prompts
-            .sign_admin(&key, message)
-            .map_err(|error| error.to_string())
     }
 }

@@ -10,6 +10,7 @@ use vos_credential_book::wire::{DeviceHandle, Enrolled as BookEntry};
 use vos_credentials::wire::CredentialError;
 
 use super::prompts::secret;
+use super::stop::Stop;
 use super::{CREDENTIAL_BOOK, EXPIRY_MS, Enrolled, Error, Host, Locked, Personal, Prompts, Proof};
 use super::{To, failed, store_failed};
 use crate::memberships::Enrollment;
@@ -139,7 +140,7 @@ impl<H: Host> Personal<H> {
     /// The memberships owed on this device: enrollments of a device it
     /// paired, and its own confirmations.
     pub fn memberships(&self) -> Result<Vec<Membership>, Error> {
-        let held = self.held();
+        let held = self.held()?;
         let store = held.light.store();
         let of = |membership: &Offered, owed| Membership {
             space: membership.space,
@@ -179,15 +180,16 @@ impl<H: Host> Personal<H> {
     /// registrar's outcome.
     fn prove_owner(
         &self,
+        stop: &Stop,
         prompts: &dyn Prompts,
         enrollment: &Enrolled,
         call: impl FnOnce(u64) -> Result<Call, crate::DeviceError>,
     ) -> Result<Outcome, Error> {
-        let now = self.time(To::Space(enrollment.handle), Purpose::Fetch)?;
+        let now = self.time(stop, To::Space(enrollment.handle), Purpose::Fetch)?;
         let call = call(now + EXPIRY_MS).map_err(failed)?;
         let secret = secret(prompts, &enrollment.source, &enrollment.handle)?;
-        let request = self.host.prove(Proof::Owner { secret, call })?;
-        self.proven(To::Space(enrollment.handle), &request)
+        let request = self.host.prove(Proof::Owner { secret, call }, stop)?;
+        self.proven(stop, To::Space(enrollment.handle), &request)
     }
 
     /// The device a pairing added enrolled in `membership`'s space, by
@@ -199,7 +201,19 @@ impl<H: Host> Personal<H> {
         prompts: &dyn Prompts,
         membership: Membership,
     ) -> Result<(), Error> {
-        let held = self.held();
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| {
+            self.enrolling(stop, prompts, membership)
+        })
+    }
+
+    fn enrolling(
+        &self,
+        stop: &Stop,
+        prompts: &dyn Prompts,
+        membership: Membership,
+    ) -> Result<(), Error> {
+        let held = self.hold(stop)?;
         let (device, enrollment) = enrollments_owed(&held)?
             .into_iter()
             .find(|(device, owed)| membership.enrolls(*device, owed))
@@ -214,7 +228,7 @@ impl<H: Host> Personal<H> {
             memberships::record(&held.light, CREDENTIAL_BOOK, space, device, handle)
                 .map_err(store_failed)?;
         }
-        let outcome = self.prove_owner(prompts, &mine, |expires| enrollment.call(expires))?;
+        let outcome = self.prove_owner(stop, prompts, &mine, |expires| enrollment.call(expires))?;
         registrar_done(&outcome)?;
         memberships::done(held.light.store(), &enrollment).map_err(store_failed)
     }
@@ -226,14 +240,26 @@ impl<H: Host> Personal<H> {
         prompts: &dyn Prompts,
         membership: Membership,
     ) -> Result<(), Error> {
-        let held = self.held();
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| {
+            self.confirming(stop, prompts, membership)
+        })
+    }
+
+    fn confirming(
+        &self,
+        stop: &Stop,
+        prompts: &dyn Prompts,
+        membership: Membership,
+    ) -> Result<(), Error> {
+        let held = self.hold(stop)?;
         let owed = memberships::confirmations(held.light.store()).map_err(store_failed)?;
         let confirmation = owed
             .into_iter()
             .find(|owed| membership.is_at(owed))
             .ok_or(Error::NothingOwed)?;
         let mine = self.enrolled_at(&membership.handle)?;
-        let outcome = self.prove_owner(prompts, &mine, |expires| {
+        let outcome = self.prove_owner(stop, prompts, &mine, |expires| {
             memberships::confirm_call(&confirmation, &mine.member, expires)
         })?;
         registrar_done(&outcome)?;
@@ -242,7 +268,7 @@ impl<H: Host> Personal<H> {
 
     /// What `membership` waits for on this device, given up.
     pub fn drop_enrollment(&self, membership: Membership) -> Result<(), Error> {
-        let held = self.held();
+        let held = self.held()?;
         let store = held.light.store();
         match membership.owed {
             Owed::Enroll { .. } => {
@@ -268,14 +294,21 @@ impl<H: Host> Personal<H> {
     /// that holds no such leaf (its enrollment refused, or the leaf revoked
     /// by a call whose answer was lost) is passed over.
     pub fn revoke(&self, prompts: &dyn Prompts, device: u32) -> Result<u32, Error> {
-        let held = self.held();
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| {
+            self.revoking(stop, prompts, device)
+        })
+    }
+
+    fn revoking(&self, stop: &Stop, prompts: &dyn Prompts, device: u32) -> Result<u32, Error> {
+        let held = self.hold(stop)?;
         let handles = memberships::handles_of(&held.light, CREDENTIAL_BOOK, device)
             .map_err(|error| failed(format!("{error:?}")))?;
         drop(held);
         let mut revoked = 0;
         for (membership, handle) in handles {
             let mine = self.enrolled_at(&membership.handle)?;
-            let outcome = self.prove_owner(prompts, &mine, |expires| {
+            let outcome = self.prove_owner(stop, prompts, &mine, |expires| {
                 memberships::revoke_call(&membership, &handle.member, expires)
             })?;
             match registrar_done(&outcome) {

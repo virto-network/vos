@@ -1,7 +1,6 @@
 //! The claim of a personal agent at a home-only space, and a move home: a
 //! leave and a claim at the new home.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vos_chip::context::{Never, QueryMethod};
 
@@ -14,6 +13,7 @@ use vos_personal::wire::{Body, Entry, KitKind};
 
 use super::link::Signer;
 use super::prompts::{new_kit, secret};
+use super::stop::{Stop, Stops};
 use super::{
     ClaimRequest, Claimed, EXPIRY_MS, Error, Host, KnownHome, Locked, PERSONAL, POLL, Personal,
     Prompts, Proof, To, failed, store_failed,
@@ -25,6 +25,15 @@ use vos_wire::defaults::ROOT_GRACE_MS;
 
 /// The open claim's work, on this many threads.
 const WORK_THREADS: usize = 2;
+/// The most work a claim does for a home's open claim, in bits: `2^28`
+/// hashes on average, and three times that for one claim in twenty. The
+/// difficulty is the home's word and the battery this device's, so the
+/// bound is against a home that asks without measure, not what a home
+/// should ask. One that asks more is refused ([`Error::TooMuchWork`]) with
+/// nothing done. An app may bear less ([`Settings::max_work`]), never more.
+///
+/// [`Settings::max_work`]: super::Settings::max_work
+pub const MAX_WORK: u8 = 28;
 /// The kits a claim shows before it gives up on a home that keeps
 /// refusing it after each was shown.
 const KITS: usize = 3;
@@ -95,23 +104,29 @@ const FEED_PAGES: usize = 64;
 
 impl<H: Host> Personal<H> {
     /// `Homes`' answer at `home` to the query `message`.
-    pub(super) fn homes_query<M>(&self, home: &Home, message: &M) -> Result<M::Reply, Error>
+    pub(super) fn homes_query<M>(
+        &self,
+        stop: &Stop,
+        home: &Home,
+        message: &M,
+    ) -> Result<M::Reply, Error>
     where
         M: QueryMethod<Chip = vos_homes::Homes, Error = Never>,
     {
-        self.home_query(home, Purpose::Personal, home.homes.0, message)
+        self.home_query(stop, home, Purpose::Personal, home.homes.0, message)
     }
 
     /// The answer to the query `message`, by a key drawn for it alone, of
     /// its chip's `instance` at the home's agent.
     fn home_query<M: QueryMethod<Error = Never>>(
         &self,
+        stop: &Stop,
         home: &Home,
         purpose: Purpose,
         instance: u32,
         message: &M,
     ) -> Result<M::Reply, Error> {
-        let now = self.time(To::Home(home.handle), purpose)?;
+        let now = self.time(stop, To::Home(home.handle), purpose)?;
         let request = wire::query_request(
             home.agent,
             &home.identity,
@@ -121,12 +136,14 @@ impl<H: Host> Personal<H> {
             now + wire::QUERY_MS,
         )
         .map_err(failed)?;
-        wire::query_answer(&self.ask(To::Home(home.handle), purpose, &request)?).map_err(failed)
+        wire::query_answer(&self.ask(stop, To::Home(home.handle), purpose, &request)?)
+            .map_err(failed)
     }
 
     /// The identity of `agent`, from its record, as the home's node says.
-    pub(super) fn identity(&self, home: &Home, agent: u32) -> Result<[u8; 32], Error> {
+    pub(super) fn identity(&self, stop: &Stop, home: &Home, agent: u32) -> Result<[u8; 32], Error> {
         let answer = self.ask(
+            stop,
             To::Home(home.handle),
             Purpose::Personal,
             &wire::agent_request(agent),
@@ -138,32 +155,49 @@ impl<H: Host> Personal<H> {
 
     /// The open claim of `member` at `home`: its terms, then its work and
     /// its call ([`Personal::claim_open`]).
-    fn open_claim(&self, home: &Home, member: &[u8; 32]) -> Result<(), Error> {
-        let terms = self.opening(home)?;
-        self.claim_open(home, member, &terms)
+    fn open_claim(&self, stop: &Stop, home: &Home, member: &[u8; 32]) -> Result<(), Error> {
+        let terms = self.opening(stop, home)?;
+        self.claim_open(stop, home, member, &terms)
     }
 
-    /// The terms of the open claim the registrar at `home` serves.
-    fn opening(&self, home: &Home) -> Result<Open, Error> {
+    /// The terms of the open claim the registrar at `home` serves, its work
+    /// no more than this opening bears ([`Settings::max_work`]): asked before a kit is shown or a space
+    /// left, so a home that asks more costs neither.
+    ///
+    /// [`Settings::max_work`]: super::Settings::max_work
+    fn opening(&self, stop: &Stop, home: &Home) -> Result<Open, Error> {
         let opening = vos_credentials::msg::Opening {};
-        self.home_query(home, Purpose::Member, home.credentials.0, &opening)?
+        self.home_query(stop, home, Purpose::Member, home.credentials.0, &opening)?
             .ok_or(Error::NoOpenClaim)
+            .and_then(|terms| match terms.difficulty {
+                difficulty if difficulty > self.max_work => Err(Error::TooMuchWork { difficulty }),
+                _ => Ok(terms),
+            })
     }
 
     /// The open claim of `member` at `home` for `terms`: its work, a call
     /// in a session of its own. A member already there is done.
-    fn claim_open(&self, home: &Home, member: &[u8; 32], terms: &Open) -> Result<(), Error> {
-        let nonce = home::work(
+    fn claim_open(
+        &self,
+        stop: &Stop,
+        home: &Home,
+        member: &[u8; 32],
+        terms: &Open,
+    ) -> Result<(), Error> {
+        let nonce = home::work_while(
             &home.handle,
             member,
             &terms.salt,
             terms.difficulty,
             WORK_THREADS,
-        );
-        let now = self.time(To::Home(home.handle), Purpose::Member)?;
+            &|| !stop.is_stopped(),
+        )
+        .ok_or(Error::Stopped)?;
+        let now = self.time(stop, To::Home(home.handle), Purpose::Member)?;
         let request = home::open_claim(home, member, nonce, now).map_err(failed)?;
-        let outcome = wire::outcome(&self.ask(To::Home(home.handle), Purpose::Member, &request)?)
-            .map_err(failed)?;
+        let outcome =
+            wire::outcome(&self.ask(stop, To::Home(home.handle), Purpose::Member, &request)?)
+                .map_err(failed)?;
         match &outcome {
             Outcome::Done(_) => Ok(()),
             Outcome::Failed { detail, .. }
@@ -181,64 +215,56 @@ impl<H: Host> Personal<H> {
     /// `terms`; the home's tree read from its feed; the node's time read
     /// on a fetch of its own, the proof's expiry's; and the connection
     /// the proof goes on opened ahead. Nothing after a refused open claim,
-    /// nor once the user declined the kit (`cancelled`).
+    /// nor once `stop` is told: the flow's, or the kit declined.
     fn behind_the_kit(
         &self,
+        stop: &Stop,
         home: &Home,
         member: &[u8; 32],
         terms: &Open,
-        written: &AtomicBool,
-        cancelled: &AtomicBool,
+        written: &Stop,
     ) -> Ahead {
         let mut ahead = Ahead {
-            open: self.claim_open(home, member, terms),
+            open: self.claim_open(stop, home, member, terms),
             tree: None,
             clock: None,
         };
-        // Nothing more for a kit the user declined, nor after a refusal.
-        let stop = || cancelled.load(Ordering::SeqCst);
-        if ahead.open.is_err() || stop() {
-            return ahead;
-        }
-        self.pause(written);
-        if stop() {
+        // Cut short once the kit is written down: from then on the claim
+        // waits for each step.
+        let (either, mut draw) = (stop.or(written), [0; 8]);
+        let mut pause = || {
+            let _ = getrandom::getrandom(&mut draw);
+            let gap = AHEAD_GAP.as_millis() as u64;
+            let drawn = u64::from_le_bytes(draw) % gap.max(1);
+            if !written.is_stopped() {
+                either.wait(Duration::from_millis(drawn));
+            }
+            stop.is_stopped()
+        };
+        if ahead.open.is_err() || pause() {
             return ahead;
         }
         if let Some(digest) = Digest::from_bytes(member) {
             let mut keeper = TreeKeeper::new(digest);
             let mut feed = None;
-            if self.read_tree(home, &mut keeper, &mut feed).is_ok() {
+            if self.read_tree(stop, home, &mut keeper, &mut feed).is_ok() {
                 ahead.tree = feed.map(|feed| (keeper, feed));
             }
         }
-        self.pause(written);
-        if stop() {
+        if pause() {
             return ahead;
         }
-        ahead.clock = self.reading(home, Purpose::Fetch).ok();
-        self.pause(written);
-        if !stop() {
+        ahead.clock = self.reading(stop, home, Purpose::Fetch).ok();
+        if !pause() {
             self.host
                 .prepare(&To::Home(home.handle).routes(), Purpose::Proven);
         }
         ahead
     }
 
-    /// A pause drawn below [`AHEAD_GAP`], cut short once the kit is
-    /// `written` down: from then on the claim waits for each step.
-    fn pause(&self, written: &AtomicBool) {
-        let mut draw = [0; 8];
-        let _ = getrandom::getrandom(&mut draw);
-        let gap = AHEAD_GAP.as_millis() as u64;
-        let until = Instant::now() + Duration::from_millis(u64::from_le_bytes(draw) % gap.max(1));
-        while Instant::now() < until && !written.load(Ordering::SeqCst) {
-            self.host.sleep(Duration::from_millis(100));
-        }
-    }
-
     /// The node's time at `home` read now under `purpose`.
-    fn reading(&self, home: &Home, purpose: Purpose) -> Result<Reading, Error> {
-        let node = self.time(To::Home(home.handle), purpose)?;
+    fn reading(&self, stop: &Stop, home: &Home, purpose: Purpose) -> Result<Reading, Error> {
+        let node = self.time(stop, To::Home(home.handle), purpose)?;
         Ok(Reading {
             node,
             wall: self.host.now(),
@@ -254,6 +280,7 @@ impl<H: Host> Personal<H> {
     /// leaf.
     fn witness_after(
         &self,
+        stop: &Stop,
         home: &Home,
         member: &[u8; 32],
         tree: Option<(TreeKeeper, Reading)>,
@@ -274,14 +301,14 @@ impl<H: Host> Personal<H> {
         }
         let until = Instant::now() + self.wait();
         loop {
-            self.read_tree(home, &mut keeper, &mut feed)?;
+            self.read_tree(stop, home, &mut keeper, &mut feed)?;
             if let Some(witness) = keeper.witness() {
                 return Ok(witness);
             }
             if Instant::now() > until {
                 return Err(Error::NoLeaf);
             }
-            self.host.sleep(POLL);
+            stop.sleep(POLL)?;
         }
     }
 
@@ -290,6 +317,7 @@ impl<H: Host> Personal<H> {
     /// reading of the node's time, while it lasts, else from one read now.
     fn read_tree(
         &self,
+        stop: &Stop,
         home: &Home,
         keeper: &mut TreeKeeper,
         feed: &mut Option<Reading>,
@@ -298,13 +326,13 @@ impl<H: Host> Personal<H> {
             let now = match feed.and_then(|feed| feed.now(self.host.now(), READING_LIFE)) {
                 Some(now) => now,
                 None => {
-                    let reading = self.reading(home, Purpose::Feed)?;
+                    let reading = self.reading(stop, home, Purpose::Feed)?;
                     *feed = Some(reading);
                     reading.node
                 }
             };
             let query = keeper.request(&home.registrar(), now).map_err(failed)?;
-            let answer = self.ask(To::Home(home.handle), Purpose::Feed, &query)?;
+            let answer = self.ask(stop, To::Home(home.handle), Purpose::Feed, &query)?;
             let read = keeper.ingest(&answer, self.host.now()).map_err(failed)?;
             if !read.more {
                 break;
@@ -317,24 +345,26 @@ impl<H: Host> Personal<H> {
     /// proven call: the agent `Homes` answers.
     fn prove_home(
         &self,
+        stop: &Stop,
         home: &Home,
         secret: Box<crate::DeviceSecret>,
         witness: AuthWitness,
         call: Call,
     ) -> Result<Result<u32, HomesError>, Error> {
-        let request = self.host.prove(Proof::Home {
+        let proof = Proof::Home {
             secret,
             witness: Box::new(witness),
             call,
-        })?;
-        let outcome = self.proven(To::Home(home.handle), &request)?;
+        };
+        let request = self.host.prove(proof, stop)?;
+        let outcome = self.proven(stop, To::Home(home.handle), &request)?;
         wire::answer(&outcome).map_err(|_| failed(format!("`Homes` answered {outcome:?}")))
     }
 
     /// The proven call `request` sent `to` a home or a space: the outcome
     /// it ran to.
-    pub(super) fn proven(&self, to: To, request: &[u8]) -> Result<Outcome, Error> {
-        let answer = self.ask(to, Purpose::Proven, request)?;
+    pub(super) fn proven(&self, stop: &Stop, to: To, request: &[u8]) -> Result<Outcome, Error> {
+        let answer = self.ask(stop, to, Purpose::Proven, request)?;
         if wire::format_refused(&answer) {
             return Err(Error::Update);
         }
@@ -353,9 +383,10 @@ impl<H: Host> Personal<H> {
     ) -> Result<Vec<(u64, Entry)>, Error> {
         let key = held.light.sync_key().clone();
         let mut sync = Signer::new(key.verifying_key().to_bytes());
+        let stop = &held.stop.clone();
         let until = std::time::Instant::now() + self.wait();
         loop {
-            let mut link = self.link(kept, Purpose::Personal, agent, &key, &mut sync);
+            let mut link = self.link(stop, kept, Purpose::Personal, agent, &key, &mut sync);
             if let Ok(entries) = super::logged(&mut link, 0)
                 && entries
                     .iter()
@@ -367,24 +398,24 @@ impl<H: Host> Personal<H> {
             if std::time::Instant::now() > until {
                 return Err(Error::NotTakenYet);
             }
-            self.host.sleep(POLL);
+            stop.sleep(POLL)?;
         }
     }
 
     /// The pooled agent `Homes` at `home` names, and its identity.
-    fn pooled(&self, home: &Home) -> Result<(u32, [u8; 32]), Error> {
-        let pooled = self.homes_query(home, &homes::Pooled {})?;
+    fn pooled(&self, stop: &Stop, home: &Home) -> Result<(u32, [u8; 32]), Error> {
+        let pooled = self.homes_query(stop, home, &homes::Pooled {})?;
         let agent = pooled.ok_or(Error::NoAgentToGive)?;
-        Ok((agent, self.identity(home, agent)?))
+        Ok((agent, self.identity(stop, home, agent)?))
     }
 
     /// Refused `Spent` while `nullifier`'s device left or was removed at
     /// `home` within its removal delay: asked before a kit is shown or a
     /// space left for a claim the home would refuse.
-    fn unspent(&self, home: &Home, nullifier: &[u8; 32]) -> Result<(), Error> {
+    fn unspent(&self, stop: &Stop, home: &Home, nullifier: &[u8; 32]) -> Result<(), Error> {
         let nullifier = *nullifier;
-        match self.homes_query(home, &homes::Spent { nullifier })? {
-            Some(lapse) if lapse > self.time(To::Home(home.handle), Purpose::Personal)? => {
+        match self.homes_query(stop, home, &homes::Spent { nullifier })? {
+            Some(lapse) if lapse > self.time(stop, To::Home(home.handle), Purpose::Personal)? => {
                 Err(Error::HomeRefused(HomesError::Spent))
             }
             _ => Ok(()),
@@ -397,7 +428,10 @@ impl<H: Host> Personal<H> {
     /// proved in the scope "home"; held until the agent's log shows it, so
     /// a retry sends the same claim.
     pub fn claim(&self, prompts: &dyn Prompts, request: ClaimRequest) -> Result<Claimed, Error> {
-        self.claiming(&mut self.held(), prompts, request, None)
+        let stop = self.stops.begin();
+        self.flow(prompts, &stop, |prompts| {
+            self.claiming(&mut *self.hold(&stop)?, prompts, request, None)
+        })
     }
 
     /// The claim of `request`, with the device's secret at its home if
@@ -412,6 +446,7 @@ impl<H: Host> Personal<H> {
         if held.group.is_some() {
             return Err(Error::AlreadyHeld);
         }
+        let stop = &held.stop.clone();
         let kept = request.home.clone();
         let pending = Claim::pending(held.light.store()).map_err(failed)?;
         if pending.is_none() && home::holds_archive(held.light.store()).map_err(failed)? {
@@ -451,7 +486,7 @@ impl<H: Host> Personal<H> {
             };
             let (claim, ahead) = match Claim::pending(held.light.store()).map_err(failed)? {
                 Some(claim) => {
-                    self.open_claim(&home, &member)?;
+                    self.open_claim(stop, &home, &member)?;
                     (claim, None)
                 }
                 None => {
@@ -479,14 +514,14 @@ impl<H: Host> Personal<H> {
             let agent = claim.agent();
             let (tree, clock) = ahead.map_or((None, None), |ahead| (ahead.tree, ahead.clock));
             prompts.stage(super::Stage::Proving);
-            let witness = self.witness_after(&home, &member, tree)?;
+            let witness = self.witness_after(stop, &home, &member, tree)?;
             // The proof's expiry from the fetch's reading while it lasts.
             let now = match clock.and_then(|clock| clock.now(self.host.now(), READING_LIFE)) {
                 Some(now) => now,
-                None => self.time(To::Home(home.handle), Purpose::Fetch)?,
+                None => self.time(stop, To::Home(home.handle), Purpose::Fetch)?,
             };
             let call = claim.call(&home, now + EXPIRY_MS).map_err(failed)?;
-            match self.prove_home(&home, secret, witness, call)? {
+            match self.prove_home(stop, &home, secret, witness, call)? {
                 Ok(_) | Err(HomesError::Claimed) => break (agent, claim),
                 Err(error) => {
                     let mut next = held.state.clone();
@@ -519,6 +554,7 @@ impl<H: Host> Personal<H> {
         let device = group.id().unwrap_or(0);
         held.group = Some(group);
         self.book(&held.light, device);
+        self.say(held);
         prompts.stage(super::Stage::Joining);
         self.follow(held)?;
         Ok(Claimed {
@@ -544,24 +580,28 @@ impl<H: Host> Personal<H> {
         member: &[u8; 32],
         void: Option<&str>,
     ) -> Result<(Claim, Ahead), Error> {
+        let stop = &held.stop.clone();
         let kept = &request.home;
         let home = &kept.home;
-        let terms = self.opening(home)?;
-        let agent = self.pooled(home)?;
-        self.unspent(home, &home.nullifier(secret))?;
+        let terms = self.opening(stop, home)?;
+        let agent = self.pooled(stop, home)?;
+        self.unspent(stop, home, &home.nullifier(secret))?;
         let device = self.device(held, prompts, home, secret, &request.label)?;
         // Kept before the words are shown, so a claim after a kill while
         // they were says they are void.
         held.state.kit_shown = true;
         self.keep(&held.light, &held.state)?;
-        let (written, cancelled) = (AtomicBool::new(false), AtomicBool::new(false));
+        let (written, declined) = (Stops::new(), Stops::new());
+        let shown = written.begin();
+        let behind = stop.or(&declined.begin());
         let (kit, claim, ahead) = std::thread::scope(|scope| {
-            let behind =
-                scope.spawn(|| self.behind_the_kit(home, member, &terms, &written, &cancelled));
+            let behind = scope.spawn(|| self.behind_the_kit(&behind, home, member, &terms, &shown));
             let kit = new_kit(prompts, request.kit, kept, void);
             // The claim held the moment the words are written down, before
             // the work and the reads behind them end: a kill after leaves
             // the claim with the kit the user holds.
+            // Adopted there and then: the store holds it, and the status
+            // says so while the work goes on.
             let claim = kit.as_ref().ok().map(|kit| {
                 let mut next = held.state.clone();
                 next.home = Some(kept.clone());
@@ -575,22 +615,25 @@ impl<H: Host> Personal<H> {
                     agent.0,
                     agent.1,
                     next.rows(),
-                );
-                (claim, next)
+                )
+                .map_err(failed)?;
+                self.adopt(held, next);
+                Ok(claim)
             });
-            cancelled.store(kit.is_err(), Ordering::SeqCst);
-            written.store(true, Ordering::SeqCst);
+            // Declined, the work and the reads behind it end at once.
+            if kit.is_err() {
+                declined.stop();
+            }
+            written.stop();
             (kit, claim, behind.join())
         });
         let error = match (kit, claim) {
-            (Ok(_), Some((Ok(claim), next))) => {
-                // Adopted before anything else can fail: the store holds it.
-                self.adopt(held, next);
+            (Ok(_), Some(Ok(claim))) => {
                 let ahead = ahead.map_err(|_| failed("the claim's reads stopped"))?;
                 return self.claim_held(held, kept, claim, ahead);
             }
             (Err(error), _) => error,
-            (Ok(_), Some((Err(error), _))) => failed(error),
+            (Ok(_), Some(Err(error))) => error,
             (Ok(_), None) => unreachable!("a kit written down is held"),
         };
         // No claim holds the kit: the mark cleared, the flow's own error
@@ -631,8 +674,8 @@ impl<H: Host> Personal<H> {
     /// carrying nothing but the device's label: once that home answers with
     /// an agent to give, this device leaves the space it holds, with no call
     /// to its old home (`Personal::forget`), and claims an agent there with
-    /// a new kit, as a first claim does; the other devices leave and pair
-    /// again from this one. Called again after a claim cut short, it
+    /// a new kit, as a first claim does; each other device leaves, through the
+    /// old home, and pairs again from this one. Called again after a claim cut short, it
     /// finishes that claim.
     pub fn move_home(
         &self,
@@ -640,7 +683,20 @@ impl<H: Host> Personal<H> {
         home: KnownHome,
         kit: KitKind,
     ) -> Result<Claimed, Error> {
-        let mut held = self.held();
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| {
+            self.moving(&mut *self.hold(stop)?, prompts, home, kit)
+        })
+    }
+
+    fn moving(
+        &self,
+        held: &mut Locked,
+        prompts: &dyn Prompts,
+        home: KnownHome,
+        kit: KitKind,
+    ) -> Result<Claimed, Error> {
+        let stop = &held.stop.clone();
         // The label outlives a leave: with neither, it never held a space.
         if held.group.is_none() && held.state.label.is_empty() {
             return Err(Error::NoSpace);
@@ -671,19 +727,20 @@ impl<H: Host> Personal<H> {
             // give, and no agent under this device's nullifier there.
             self.pin(&kept);
             let home = &kept.home;
-            let source = self.source(prompts, &mut held)?;
+            let source = self.source(prompts, held)?;
             let secret = secret(prompts, &source, &home.handle)?;
-            self.open_claim(home, &crate::member(&secret).to_bytes())?;
-            self.pooled(home)?;
+            self.open_claim(stop, home, &crate::member(&secret).to_bytes())?;
+            self.pooled(stop, home)?;
             let nullifier = home.nullifier(&secret);
-            let holding = self.homes_query(home, &homes::Agent { nullifier })?;
+            let holding = self.homes_query(stop, home, &homes::Agent { nullifier })?;
             if holding.is_some() {
                 return Err(Error::HoldsAgentThere);
             }
-            self.unspent(home, &nullifier)?;
-            self.forget(&mut held)?;
+            self.unspent(stop, home, &nullifier)?;
+            stop.check()?;
+            self.forget(held)?;
             ready = Some(secret);
         }
-        self.claiming(&mut held, prompts, request, ready)
+        self.claiming(held, prompts, request, ready)
     }
 }

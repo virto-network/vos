@@ -392,8 +392,9 @@ operation; randomness and time come from the issuing device inside it.
 other spaces. The registrar's invitations (`identity-and-authority.md` §6)
 gain an **open claim**, `claim_open(member, work)` from any caller,
 admitted when `work` is a proof of work over `(space, member, the current
-salt)` at the space's difficulty (about a minute of a phone's cores),
-within a cap of open enrollments a period (`Cap`). Over the onion the
+salt)` at the space's difficulty (about a minute of a phone's cores; a
+device does no more than `MAX_WORK` bits, or the fewer its app sets, and
+refuses a home that asks more), within a cap of open enrollments a period (`Cap`). Over the onion the
 registrar learns only that someone joined.
 - **The cap bounds abuse, not the work** (a phone-minute is seconds on a
   desktop): it is sized to the home's disk (a claim can grow to 192 MiB on
@@ -1092,9 +1093,10 @@ last 10 minutes and are single-use (C7).
 `node/host/tests/served/personal.rs`):
 1. **The existing device** (A, active) opens a slot under its sync key (a
    slot grants nothing; only the add does): a slot id and a slot key the
-   agent admits for that slot alone, 10 minutes. A delayed admin opens one
-   only where its add is at once (§3.5, rule 1), its user shown the kit's
-   card first; it checks the rule again before the handover. A shows a QR
+   agent admits for that slot alone, 10 minutes. A device on its
+   own probation opens none, nor one whose agent's lease lapsed, and a
+   delayed admin only where its add is at once (§3.5, rule 1), its user
+   shown the kit's card first; A checks these again before the handover. A shows a QR
    code (`VOSPAIR1:`): the home's handle and onions with their SSH host
    keys, the agent, its identity and `Personal`'s instance, the slot and
    its key's seed, the expiry, A's first Noise message and a 128-bit code.
@@ -1202,7 +1204,10 @@ but the agent. As built (the facility's `move_home`; tested in its
   a new store, new sync and admin keys), and claims at the new home as a
   first claim does: its open claim, a new kit split at the new agent, its
   own group. Each other device leaves and pairs again by QR, keeping its
-  handles in other spaces, and writes its book rows again.
+  handles in other spaces, and writes its book rows again. It leaves
+  through the old home: one whose old home no longer answers, and the last
+  one in the set there, stay in the old space, since a device in a set
+  joins no other (§7.3).
 - **Valid only while** the personal space holds the two books, which
   every device writes again; the scopes' history stays at the old home.
 - An interrupted move is called again: killed before its leave, it leaves
@@ -1948,8 +1953,14 @@ builds nothing of VOS.
   other stream.
 - **One engine:** every flow is `vos_light::space::Personal`'s over a
   `Host` (requests, routes, proofs, enrollments) and `Prompts` (the kit,
-  the source, the admin key); the facility is their adapter. The device's
-  personal-space state is rows of the light store (`p/…`), each written in
+  the source, the admin key); the facility is their adapter. A flow holds
+  the space from its start to its end, its prompts' waits included; what
+  the space is (`status`, `devices`) is read without it, from what its
+  holder said last, under a version a reader waits past (`changed`).
+  `stop` ends everything under way at its next step, a request, a wait and
+  the open claim's work cut short: nothing the admin key signed is sent
+  after, and a flow called again goes on from what the store holds. The
+  device's personal-space state is rows of the light store (`p/…`), each written in
   the batch of the group change it describes, nothing to reconcile at
   open; the facility's enrollments, routes, bridges and runs are rows of
   its own database (`facility/`). `IVosPersonal.status` names the phase,
@@ -1973,8 +1984,11 @@ builds nothing of VOS.
   open. The leave flow [E34]: one confirm, one biometric, the removal
   posted, the log read through to `Out`, the store made anew
   (`Event::Left`); a leave cut short is finished by the next pass
-  (`State.leaving`). A pairing leaves first when the device holds another
-  personal space and is refused while it is in the set. A store of an
+  (`State.leaving`). A device in a personal space joins no other: the
+  pairing is refused before anything is asked, and the device leaves first.
+  One paired and not yet read as added asks its agent first, and joins
+  another only if the agent holds no device of its key. Out of its set it pairs as a fresh install, what it kept forgotten once
+  its user answered the last prompt. A store of an
   earlier layout is cleared, and the phone claims or pairs again.
 - **One test double:** `vos_light_testkit` (`Phone`, `World`, `Reach`)
   and `vos_testkit::personal::Agent`.

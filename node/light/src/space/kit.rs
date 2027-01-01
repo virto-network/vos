@@ -19,6 +19,7 @@ use super::link::{AgentLink, Key, Signer, answer};
 use super::prompts::entered_kit;
 use super::set::{Device, call_placed, post_logged};
 use super::state::KitCall;
+use super::stop::Stop;
 use super::{Error, Host, KnownHome, Personal, Posted, Prompts, answered, evidenced, logged};
 use crate::group::{Evidence, Unplaced, admin_call, signs};
 use crate::home::Home;
@@ -47,8 +48,15 @@ impl<H: Host> Personal<H> {
         home: KnownHome,
         kind: KitKind,
     ) -> Result<KitView, Error> {
-        let kit = entered_kit(prompts, kind)?;
-        self.with_kit(&home, &kit, None, |link, _| {
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| {
+            let kit = entered_kit(prompts, kind)?;
+            self.viewed(stop, home, &kit)
+        })
+    }
+
+    fn viewed(&self, stop: &Stop, home: KnownHome, kit: &KitSecret) -> Result<KitView, Error> {
+        self.with_kit(stop, &home, kit, None, |link, _| {
             answered(link.settle())?;
             let views = answered(link.query(&msg::Devices {}))?;
             let open = answered(link.query(&msg::Operations { after: None }))?;
@@ -116,8 +124,11 @@ impl<H: Host> Personal<H> {
         kind: KitKind,
         call: &Unplaced,
     ) -> Result<Posted, Error> {
-        let kit = entered_kit(prompts, kind)?;
-        self.kit_call(&kit, home, None, call)
+        let stop = &self.stops.begin();
+        self.flow(prompts, stop, |prompts| {
+            let kit = entered_kit(prompts, kind)?;
+            self.kit_call(stop, &kit, home, None, call)
+        })
     }
 
     /// [`Personal::by_kit`] with the kit entered already, at `agent` when
@@ -125,12 +136,13 @@ impl<H: Host> Personal<H> {
     /// unless it was cancelled, or one signed now.
     pub(super) fn kit_call(
         &self,
+        stop: &Stop,
         kit: &KitSecret,
         home: KnownHome,
         agent: Option<(u32, [u8; 32])>,
         call: &Unplaced,
     ) -> Result<Posted, Error> {
-        self.with_kit(&home, kit, agent, |link, identity| {
+        self.with_kit(stop, &home, kit, agent, |link, identity| {
             answered(link.settle())?;
             let (entries, made) = self.made_by_kit(link, kit, identity, call)?;
             let logged = match made {
@@ -187,7 +199,6 @@ impl<H: Host> Personal<H> {
         // and drops the others.
         let mut hold = |message: &[u8], signature: &[u8; 64]| {
             self.keep_kit_call(identity, None, Some((message, signature)))
-                .map_err(|error| error.to_string())
         };
         // Placed at the log's head as the agent answers it: the log just
         // read, then its overview for a call signed again.
@@ -203,14 +214,12 @@ impl<H: Host> Personal<H> {
             },
             &mut hold,
         )?;
-        let Recorded { index, .. } = answer(&called.outcome)
-            .map_err(super::failed)?
-            .map_err(Error::AgentRefused)?;
+        let Recorded { index, .. } = answer(&called.outcome)?.map_err(Error::AgentRefused)?;
         let evidence = Evidence {
             index,
             message: called.message.clone(),
             signature: called.signature,
-            attached: self.held().state.attached(call),
+            attached: self.held()?.state.attached(call),
         };
         let entries = post_logged(link, evidence)?;
         self.keep_kit_call(identity, Some(called.message), None)?;
@@ -236,7 +245,7 @@ impl<H: Host> Personal<H> {
         origin: [u8; 32],
         asked: Option<u64>,
     ) -> Result<(), Error> {
-        let kept = self.held().state.kit_calls.clone();
+        let kept = self.held()?.state.kit_calls.clone();
         for call in kept {
             // The calls this kit's key made there: another entry's key
             // posts none of them.
@@ -261,7 +270,7 @@ impl<H: Host> Personal<H> {
                         index,
                         message: call.message.clone(),
                         signature: call.signature,
-                        attached: self.held().state.attached(&unplaced),
+                        attached: self.held()?.state.attached(&unplaced),
                     };
                     match post_logged(link, evidence) {
                         Ok(read) => {
@@ -289,7 +298,7 @@ impl<H: Host> Personal<H> {
         drop: Option<Vec<u8>>,
         add: Option<(&[u8], &[u8; 64])>,
     ) -> Result<(), Error> {
-        let mut held = self.held();
+        let mut held = self.held()?;
         let calls = &mut held.state.kit_calls;
         if let Some(message) = drop {
             calls.retain(|call| call.message != message);
@@ -311,11 +320,16 @@ impl<H: Host> Personal<H> {
     }
 
     /// The agent `home`'s `Homes` names for `kit`, and its identity.
-    pub(super) fn agent_of(&self, home: &Home, kit: &KitSecret) -> Result<(u32, [u8; 32]), Error> {
+    pub(super) fn agent_of(
+        &self,
+        stop: &Stop,
+        home: &Home,
+        kit: &KitSecret,
+    ) -> Result<(u32, [u8; 32]), Error> {
         let index = kit.index();
-        let found = self.homes_query(home, &vos_homes::msg::Find { index })?;
+        let found = self.homes_query(stop, home, &vos_homes::msg::Find { index })?;
         let agent = found.ok_or(Error::NoAgentForKit)?;
-        Ok((agent, self.identity(home, agent)?))
+        Ok((agent, self.identity(stop, home, agent)?))
     }
 
     /// `f` over a link to `agent`, or to the agent `home`'s `Homes` names
@@ -323,6 +337,7 @@ impl<H: Host> Personal<H> {
     /// agent's identity.
     pub(super) fn with_kit<T>(
         &self,
+        stop: &Stop,
         home: &KnownHome,
         kit: &KitSecret,
         agent: Option<(u32, [u8; 32])>,
@@ -331,14 +346,16 @@ impl<H: Host> Personal<H> {
         // One flow of the kit's at a time: another's calls, on their way,
         // are not in the log this one reads.
         let _one = self.kit.lock().unwrap_or_else(|e| e.into_inner());
+        stop.check()?;
         self.pin(home);
         let (agent, identity) = match agent {
             Some(agent) => agent,
-            None => self.agent_of(&home.home, kit)?,
+            None => self.agent_of(stop, &home.home, kit)?,
         };
         let signing = kit.signing();
         let mut session = Signer::new(signing.verifying_key().to_bytes());
         let mut link = self.link(
+            stop,
             home,
             Purpose::Personal,
             (agent, identity),

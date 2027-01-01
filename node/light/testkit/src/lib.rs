@@ -3,6 +3,7 @@
 //!
 //! - [`Phone`]: the user and their phone's keys, the [`Prompts`] every
 //!   flow asks, each key reference honoured (an alias never made, no key);
+//! - [`Asked`]: that phone, a test told of each prompt before its user;
 //! - [`World`]: the spaces a phone reaches, in process, behind a gateway
 //!   serving `vos-api` over SSH on each stream the Tor client dials, every
 //!   proof checked as ingress checks it, a phone's process killed at any
@@ -24,7 +25,7 @@ pub mod ssh;
 pub mod world;
 
 pub use held::Held;
-pub use phone::{Phone, hmac};
+pub use phone::{Asked, Phone, Prompt, hmac};
 pub use reach::Reach;
 pub use world::{
     Death, Delays, Hook, Kernels, Loopback, Seen, Step, World, address, artifacts, onion_of,
