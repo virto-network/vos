@@ -8,7 +8,10 @@ what each one runs). Whoever runs the nodes is the home's **operator**.
 
 This page goes from nothing to a home that devices can claim at. To try an
 app against a home that can be thrown away, `just test-home` does all of it
-on one machine and prints the home's code.
+on one machine and prints the home's code. **It publishes an onion service on
+the public Tor network** for as long as it runs; `just test-home --arti FILE`
+uses the private Tor network that arti configuration names, which the
+device's client has to be set to as well.
 
 ## What you need
 
@@ -105,14 +108,29 @@ vos-keeper --config home.toml found
 ```
 
 It says each step it takes, and ends with one line that starts with
-`VOSHOME1:`. That is the **home's code**: where the home is and how to
-recognise it. It is public; ship it in the app or show it as a QR code.
+`VOSHOME1:`. That is the [**home's code**](#the-homes-code): where the home is
+and how to recognise it. It is public; ship it in the app or show it as a QR
+code.
 
-Run the command again whenever you like. It does what is missing (after a
-run that was cut short, say), says what it `found` done, and prints the code
-again. Where the home `differs` from the file it says so and changes nothing,
-unless you add `--change`. The file is what counts: a home nobody has joined
-yet is opened when the file's `cap` says so, even if it had been closed.
+One of the steps is `granted:`. The keeper's key needs a role at the home's
+agent, and `found` grants it, as byte 1, when the agent first refuses it a
+step. An agent keeps one role for a key, so this replaces any other the key
+had there. Only `found` grants: where another command finds the role missing,
+it prints the `vos role` command that grants it.
+
+**Running it again** is safe:
+
+| command | what it does |
+|---|---|
+| `found --check` | only reads: says what it `found` in place, what `differs` from the file and what is `missing` |
+| `found` | finishes a founding that was cut short; writes nothing to a home that is whole |
+| `found --change` | also sets what `differs` and may change, and opens claims that are closed |
+
+Each prints the code again, and fails (a non-zero exit) if the home is not as
+the file says when it ends; how full the pool is counts for nothing there,
+since every claim lowers it. A founding cut short just before its last step,
+opening the claims, looks like a home you closed: `found` says the claims are
+`closed at the home`, and `found --change` finishes it.
 
 ## A home on three nodes
 
@@ -128,15 +146,20 @@ Three nodes keep the home up, and its data, when one of them is lost.
   ```toml
   api_listen = "10.0.0.1:7803"       # open to the keeper and the gateways only
   operators = ["<keeper key>"]
-  gateways = ["<keeper key>", "<gateway key>"]
+  gateways = ["<keeper's api key>", "<gateway key>"]
   ```
+
+  `gateways` lists who may reach the port at all. Make the keeper a second
+  key for that, `vos key new --out keeper-api.key`, so that the one with an
+  operator's authority is not listed there. A key's file is readable by its
+  owner only, or it is refused.
 
 - **The gateway** lists all three nodes. Run more than one if you can, each
   with an onion of its own, and list every onion in `home.toml`.
 - **The home's agent** goes on all three: `vos agent create --data node
   --replicas 1,2,3`.
-- **`home.toml`** has `key = "keeper.key"` and the nodes in the order of
-  their numbers:
+- **`home.toml`** has `key = "keeper.key"`, `api_key = "keeper-api.key"` and
+  the nodes in the order of their numbers:
 
   ```toml
   [[node]]
@@ -152,15 +175,16 @@ taken from the file's directory. A key the file does not know is refused.
 | value | what it is | later |
 |---|---|---|
 | `key` | the operator key's file | a key the nodes list |
+| `api_key` | the file of the key `quic://` nodes are reached under; `key` if left out | a key the nodes list in `gateways` |
 | `agent` | the home's agent | never |
 | `programs` | the packages' directory | used for what is not installed yet; upgrade the pool with `vos-keeper upgrade` |
 | `handle` | the space's public name, 32 bytes of hex; drawn at random if left out. Give it only to found again a home that was lost | never |
 | `[[node]]` | each node's `address`, and its `key` with `quic://` | as the nodes change |
-| `[[onion]]` | each gateway's two keys, 1 to 16 gateways | `--change`; keep an old onion up until devices have read the new set |
+| `[[onion]]` | each gateway's two keys, 1 to 16 gateways | `--change`, [with an overlap](#changing-the-onions) |
 | `[open]` | who may join: the work a device does first (`difficulty`, in bits: 20 is about a million hashes, and each bit more doubles it), and how many may join (`cap`) each `period` | `--change`; a new `period` starts the count again; `cap = 0` closes the home to newcomers |
-| `[pool]` | `size`: the agents kept ready. `replicas`: the nodes each is on, all by default | `size` any time; `replicas` for agents made afterwards |
+| `[pool]` | `size`: the agents kept ready. `replicas`: the nodes each is on, all by default | `size` for a founding; `top-up --to` fills it afterwards. `replicas` for agents made afterwards |
 | `[policy]` | the rules every agent gets, below | `--change`, **for later claims only** |
-| `[instances]` | where the chips sit in the home's agent: `credentials` (9), `homes` (3) | never |
+| `[instances]` | where the chips sit in the home's agent: `credentials` (9), `homes` (3) | never; another is refused |
 
 Each `[policy]` value may be left out; this is the default of each:
 
@@ -184,14 +208,25 @@ delay reaches the agents claimed after the change, and no others; only how
 long a removed device waits before it may claim again (`operation_delay`)
 changes at once. Settle the policy before you publish the code.
 
+## Changing the onions
+
+The home's code names its onions, and an app keeps the code it was shipped
+with. So change them with an overlap: add the new onion beside the old, run
+`found --change`, ship the new code, and keep an old onion served for as long
+as anyone may install an app with the old code. Devices that joined read the
+new set by themselves, through an onion they know. `found --change` refuses a
+set that keeps none of the home's onions; `--replace-every-onion` beside it
+sets it all the same, for when the old ones are lost.
+
 ## Keeping it
 
 - **The pool.** A claim takes an agent from the pool, and a device that finds
-  it empty has to wait. Top it up from a timer, more often than a period's
-  `cap` could empty it, by running `found` again or only
+  it empty has to wait. `found` fills it only as it founds the home, and
+  says how full it is afterwards. Top it up from a timer, more often than a
+  period's `cap` could empty it:
   `vos-keeper --config home.toml top-up --to 20 --elf programs/vos-personal.elf`.
-  If either names agents left *unfinished*, run the `finish` command with
-  those numbers.
+  If it names agents left *unfinished*, run the `finish` command with those
+  numbers.
 - **How full it is.** `vos-keeper --config home.toml tally` prints the agents
   `pooled`, `claimed` (a claim under way) and `assigned`. A number of
   `claimed` that stays up means agents that never answered.
@@ -199,11 +234,11 @@ changes at once. Settle the policy before you publish the code.
   until the next. Every claim may grow to `bytes_new` on each replica, so
   `cap` × `bytes_new` × replicas is the disk a period can take. Raise `cap`
   only as the disk allows.
-- **Leases.** No app renews a lease yet. An agent whose lease ended takes no
-  new data, but can still be read, recovered and have devices removed.
-  Nothing lists lapsed leases or deletes their agents: note when the first
-  claims were made.
-- **Backups.** `onion.key`, `ssh_host_key`, the keeper's key, `space`,
+- **Leases.** A lease runs from the claim, and the home does not renew it by
+  itself. An agent whose lease ended takes no new data, but can still be
+  read, recovered and have devices removed. Nothing lists lapsed leases or
+  deletes their agents: note when the first claims were made.
+- **Backups.** `onion.key`, `ssh_host_key`, the keeper's keys, `space`,
   `space.genesis` and `home.toml`. On one host, `node/` too, copied with the
   node stopped: a home restored from a copy has lost what came after it.
 
@@ -244,10 +279,13 @@ E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E7ACE3621
 ## What the operator sees
 
 - **Can see:** that an agent exists and when it was claimed; how many devices
-  it has, their public keys, and when one comes or goes; when they sync, and
-  how much. None of it names a person, and Tor hides where devices are.
-- **Cannot see:** what people store, the names of their devices, or who they
-  are. The data is encrypted on the devices, and the home holds no key to it.
+  it has, their public keys and the recovery kit's, and when one comes or
+  goes; when they sync, and how much. Tor hides where devices are.
+- **Cannot see:** what people store. The data is encrypted on the devices, and
+  the home holds no key to it.
+- **Chooses the program** each agent runs: the `Personal` package given to
+  `found` and `top-up`, and to `upgrade`, which installs another over the
+  agents in use.
 - **Is trusted to keep the home running.** An operator can delay, withhold or
   delete what an agent holds. Devices notice, and keep their own copies, but
   cannot sync until the home is back.
