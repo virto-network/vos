@@ -195,6 +195,15 @@ pub enum Stage {
 /// only inside a flow the user started; none outside one, and none once the
 /// flow was told to stop. One asked already is the app's to dismiss when it
 /// stops the flow: whatever it answers then, the flow is stopped.
+///
+/// A call of the space from inside a prompt is told by the thread the prompt
+/// was called on, and answered from memory or refused
+/// ([`Error::InsideFlow`]). An app that answers its prompts on another
+/// thread, its interface's say, must not call there what waits for the space
+/// while one is asked (any flow, `pass`, `read_devices`, `scope_key`,
+/// `memberships`, `acknowledge_alarms`): that thread would wait for the
+/// flow, and the flow for its answer. `status`, `devices`, `operations`,
+/// `grouped`, `sync_key` and `stop` wait for none.
 pub trait Prompts {
     /// The flow reached `stage`: what the screen says it is doing. Nothing
     /// is answered.

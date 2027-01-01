@@ -39,7 +39,8 @@ pub enum Error {
     /// what it held is held still, and called again it goes on from there.
     Stopped,
     /// Called from inside a flow, on the thread of a prompt or a request of
-    /// its own: it would wait for itself.
+    /// its own: it would wait for itself. Told by the thread alone: a call
+    /// from another waits for the flow to end.
     InsideFlow,
     /// The new kit was not written down (its phrase not checked back, its
     /// card not confirmed): nothing changed, and what was shown is void.
