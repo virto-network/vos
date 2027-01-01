@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use vos_chip::context::Message;
 use vos_light::space::{
     ClaimRequest, Error, Network, NetworkError, OwnSettings, Parts, Phase, Prompts, Running, Stage,
-    TOR,
+    TOR, Waited,
 };
 use vos_light::tor::BootstrapError;
 use vos_light_testkit::{
@@ -119,10 +119,11 @@ impl Device {
         space.close();
         assert!(began.elapsed() < BOUND, "{:?}", began.elapsed());
         assert_eq!(all_threads(), 0);
-        let status = space.status().unwrap();
+        let version = space.status().unwrap().version;
         let mut context = Context::from_waker(Waker::noop());
-        let changed = pin!(space.changed(status.version)).poll(&mut context);
+        let changed = pin!(space.changed(version)).poll(&mut context);
         assert_eq!(changed, Poll::Ready(None));
+        assert_eq!(space.wait_changed(version, Duration::MAX), Waited::Closed);
     }
 
     /// What `f` asks of the home, once the schedule waits for about a
@@ -390,6 +391,33 @@ fn a_network_that_fails_is_started_again() {
     device.claim(&space, &device.phone).unwrap();
     assert_eq!(device.near.connects(), 4);
     device.close(space);
+}
+
+/// Whoever watches the status in a loop is told that the space closed, by
+/// another thread, and waits no more.
+#[test]
+fn a_watch_of_the_status_ends_with_the_space() {
+    let device = Device::new();
+    let space = device.open();
+    let (read, reading) = mpsc::channel();
+    std::thread::scope(|scope| {
+        let space = &space;
+        let watching = scope.spawn(move || {
+            loop {
+                let version = space.status().unwrap().version;
+                read.send(()).unwrap();
+                match space.wait_changed(version, Duration::MAX) {
+                    Waited::Closed => break,
+                    waited => assert_eq!(waited, Waited::Changed),
+                }
+            }
+        });
+        reading.recv().unwrap();
+        space.close();
+        watching.join().unwrap();
+        // The close itself is one change at most.
+        assert!(reading.iter().count() <= 1);
+    });
 }
 
 /// A claim is made, and the space closed, on a thread of the app's own

@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use vos_light::space::{
-    Artifacts, CREDENTIAL_BOOK, DEVICE_BOOK, Error, OwnSettings, Parts, Running,
+    Artifacts, CREDENTIAL_BOOK, DEVICE_BOOK, Error, OwnSettings, Parts, Running, Waited,
 };
 
 fn main() -> Result<(), Error> {
@@ -33,9 +33,11 @@ fn main() -> Result<(), Error> {
         auth: read(auth),
     };
     let space = Running::open(Path::new(directory), &parts, &OwnSettings::default())?;
-    loop {
+    let mut waited = Waited::Changed;
+    while waited != Waited::Closed {
         let status = space.status()?;
         println!("{:?}, network {:?}", status.phase, status.network);
-        space.wait_changed(status.version, Duration::MAX);
+        waited = space.wait_changed(status.version, Duration::MAX);
     }
+    Ok(())
 }

@@ -121,7 +121,7 @@ pub use running::{OwnSettings, Parts, Running, TOR};
 #[cfg(feature = "tor")]
 pub use schedule::EVERY_MS;
 pub use set::{AdminOffer, Device};
-pub use status::{Changed, Network, NetworkError, NetworkSaid, Phase, Status};
+pub use status::{Changed, Network, NetworkError, NetworkSaid, Phase, Status, Waited};
 pub use stop::{Stop, Stopped};
 pub use stores::LIGHT;
 pub use vos_personal::wire::PERSONAL;

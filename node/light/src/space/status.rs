@@ -268,11 +268,14 @@ impl<H: Host> Personal<H> {
         Changed(self.said.past(seen))
     }
 
-    /// [`Personal::changed`], the calling thread blocked for `long` at most:
-    /// whether it changed. The thread holds the space meanwhile, so it ends
-    /// at its time and never with the space.
-    pub fn wait_changed(&self, seen: u64, long: Duration) -> bool {
-        wait(self.changed(seen), long).is_some()
+    /// [`Personal::changed`], the calling thread blocked for `long` at most.
+    /// [`Waited::Closed`] ends whoever waits in a loop.
+    pub fn wait_changed(&self, seen: u64, long: Duration) -> Waited {
+        match wait(self.changed(seen), long) {
+            Some(Some(_)) => Waited::Changed,
+            Some(None) => Waited::Closed,
+            None => Waited::Unchanged,
+        }
     }
 
     /// What is said of the space put right by `put`, and the status it reads
@@ -377,6 +380,18 @@ fn phase(held: &Locked) -> Result<Phase, Error> {
         return Ok(Phase::Claiming);
     }
     Ok(Phase::None)
+}
+
+/// What a wait on the status ended with ([`Personal::wait_changed`]).
+#[must_use = "a loop that waits ends once the space closed"]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waited {
+    /// The status is another version.
+    Changed,
+    /// The time passed, and the status is that version still.
+    Unchanged,
+    /// The space closed: the status changes no more.
+    Closed,
 }
 
 /// The wait of [`Personal::changed`]: the version now, or `None` once the

@@ -24,7 +24,7 @@ use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::space::{
     Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Network, NetworkError, Other, Owed,
-    Paired, Personal, Phase, Posted, Prompts, Settings, Stage, Status,
+    Paired, Personal, Phase, Posted, Prompts, Settings, Stage, Status, Waited,
 };
 use vos_light::{Config, Light};
 use vos_light_testkit::spaces::CREDENTIALS;
@@ -2339,7 +2339,8 @@ fn a_wait_for_a_change_ends_with_the_space() {
     let world = world();
     let first = device(&world, 0x06);
     let version = first.space.status().unwrap().version;
-    assert!(!first.space.wait_changed(version, Duration::from_millis(1)));
+    let waited = first.space.wait_changed(version, Duration::from_millis(1));
+    assert_eq!(waited, Waited::Unchanged);
     let changed = first.space.changed(version);
     let first = first.restarted(&world);
     assert_eq!(wait(changed), None);
@@ -2564,7 +2565,8 @@ fn the_network_is_said_in_the_status() {
     assert_eq!(off.network, Network::Off);
     let said = first.space.host().network.get().unwrap();
     said.say(Network::Off);
-    assert!(!first.space.wait_changed(off.version, Duration::ZERO));
+    let waited = first.space.wait_changed(off.version, Duration::ZERO);
+    assert_eq!(waited, Waited::Unchanged);
     for network in [
         Network::Connecting,
         Network::Failed(NetworkError::Clock),
@@ -2572,7 +2574,8 @@ fn the_network_is_said_in_the_status() {
     ] {
         let before = first.space.status().unwrap();
         said.say(network);
-        assert!(first.space.wait_changed(before.version, Duration::ZERO));
+        let waited = first.space.wait_changed(before.version, Duration::ZERO);
+        assert_eq!(waited, Waited::Changed);
         let status = first.space.status().unwrap();
         assert_eq!((status.network, status.phase), (network, Phase::None));
     }
@@ -2862,7 +2865,7 @@ fn a_request_under_way_ends_with_its_flow() {
             if reaching(&status) {
                 break;
             }
-            first.space.wait_changed(status.version, day);
+            let _ = first.space.wait_changed(status.version, day);
         }
         first.space.stop();
         assert_eq!(claiming.join().unwrap(), Err(Error::Stopped));
