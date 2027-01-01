@@ -51,6 +51,7 @@
 //!   agent's traffic never shares a circuit with a proof.
 
 mod claim;
+mod code;
 mod error;
 mod host;
 mod kit;
@@ -91,6 +92,7 @@ use stop::{Stops, ended};
 
 pub use crate::group::{Adds, Handover, Newcomer, Other};
 pub use claim::MAX_WORK;
+pub use code::{HOME_CODE, NotAHomeCode};
 pub use error::Error;
 pub(crate) use error::{
     answered, evidenced, failed, logged, passed, store_failed, synced, unreached,
@@ -137,7 +139,8 @@ impl Default for Settings {
     }
 }
 
-/// A home as kept: where it is, and its onions.
+/// A home as kept: where it is, and its onions. Its `Display` is the
+/// code an app ships ([`HOME_CODE`]), which `FromStr` reads.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct KnownHome {
     pub home: Home,
