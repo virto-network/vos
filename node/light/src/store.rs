@@ -26,6 +26,7 @@ use fjall::{Database, Keyspace, KeyspaceCreateOptions, PersistMode, Readable, Us
 use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::records::unstored;
 use vos_agent_abi::{Decode, Encode};
+use vos_exec::store::prefix_end;
 use vos_exec::{ProgramStore, StateReader, value_window};
 
 use crate::archive::Archive;
@@ -83,6 +84,21 @@ fn write<'k, K: Into<UserKey>, V: Into<UserValue>>(
         }
     }
     batch.durability(Some(PersistMode::SyncAll)).commit()
+}
+
+/// A range of keys: where it starts and where it ends.
+type KeyRange = (Bound<Vec<u8>>, Bound<Vec<u8>>);
+
+/// The range of the keys starting with `prefix`, after `after` when given:
+/// the whole prefix where `after` is before it, none where `after` is past
+/// it. Its end is the prefix's, the scan's only stop.
+fn under(prefix: &[u8], after: Option<&[u8]>) -> Option<KeyRange> {
+    let start = match after {
+        Some(after) if after.starts_with(prefix) => Bound::Excluded(after.to_vec()),
+        Some(after) if after > prefix => return None,
+        _ => Bound::Included(prefix.to_vec()),
+    };
+    Some((start, prefix_end(prefix)))
 }
 
 /// Why the store did not open, or a read or write of it failed.
@@ -301,19 +317,14 @@ impl Store {
         prefix: &[u8],
         after: Option<&[u8]>,
     ) -> Result<Vec<Row>, StoreError> {
-        let start = match after {
-            Some(after) => Bound::Excluded(after.to_vec()),
-            None => Bound::Included(prefix.to_vec()),
-        };
-        let mut rows = Vec::new();
-        for row in self.0.group.range::<Vec<u8>, _>((start, Bound::Unbounded)) {
-            let (key, value) = row.into_inner()?;
-            if !key.starts_with(prefix) {
-                break;
-            }
-            rows.push((key.to_vec(), value.to_vec()));
-        }
-        Ok(rows)
+        under(prefix, after)
+            .into_iter()
+            .flat_map(|range| self.0.group.range(range))
+            .map(|row| {
+                let (key, value) = row.into_inner()?;
+                Ok((key.to_vec(), value.to_vec()))
+            })
+            .collect()
     }
 
     /// Write `rows` of the group keyspace, synced: `None` deletes.
@@ -489,14 +500,10 @@ impl Snapshot {
         prefix: &'a [u8],
         after: Option<&'a [u8]>,
     ) -> impl Iterator<Item = (Vec<u8>, fjall::Slice)> + 'a {
-        let start = match after {
-            Some(after) if after >= prefix => Bound::Excluded(after.to_vec()),
-            _ => Bound::Included(prefix.to_vec()),
-        };
-        self.snapshot
-            .range(&self.store.0.rows, (start, Bound::<Vec<u8>>::Unbounded))
+        under(prefix, after)
+            .into_iter()
+            .flat_map(|range| self.snapshot.range(&self.store.0.rows, range))
             .map(|row| row.into_inner().expect("a store read"))
-            .take_while(move |(key, _)| key.starts_with(prefix))
             .map(|(key, value)| (key.to_vec(), value))
     }
 
@@ -549,5 +556,102 @@ mod tests {
             .unwrap();
         drop(store);
         assert!(matches!(open().archive(), Err(StoreError::Corrupt)));
+    }
+
+    /// The keys under `prefix` after `after`, as each scan reads them: the
+    /// local agent's rows, and the group's.
+    fn scanned(store: &Store, prefix: &[u8], after: Option<&[u8]>) -> [Vec<Vec<u8>>; 2] {
+        let rows = store.snapshot();
+        let rows = rows.scan(prefix, after).map(|(key, _)| key).collect();
+        let group = store.group_rows(prefix, after).unwrap();
+        [rows, group.into_iter().map(|(key, _)| key).collect()]
+    }
+
+    /// A scan reads its prefix's rows, whatever lies around them: rows
+    /// written over, and deleted ones. It filters nothing it is given, so
+    /// it reads the rows past the prefix if its range does not end there.
+    #[test]
+    fn a_scan_ends_at_its_prefix() {
+        // A prefix, a key before every one under it, and the first key past
+        // them, where there is one.
+        type Case = (&'static [u8], &'static [u8], Option<&'static [u8]>);
+        let cases: [Case; 4] = [
+            (b"k", b"j", Some(b"l")),
+            (&[1, 0xff], &[1, 0xfe], Some(&[2])),
+            (&[1, 0xff, 0xff], &[1, 0xff, 0xfe], Some(&[2])),
+            (&[0xff, 0xff], &[0xff, 0xfe], None),
+        ];
+        for (prefix, before, past) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Store::open(dir.path(), CACHE_BYTES).unwrap();
+            let write = |key: &[u8], value: Option<&[u8]>| {
+                let change = || [(key.to_vec(), value.map(<[u8]>::to_vec))];
+                store.write_changes(change()).unwrap();
+                store.write_group_rows(change()).unwrap();
+            };
+            let key = |start: &[u8], rest: &[u8]| [start, rest].concat();
+            let under = [&[][..], &[0], &[3], &[0xff], &[0xff, 0xff]].map(|rest| key(prefix, rest));
+            for key in &under {
+                write(key, Some(b"row"));
+            }
+            let check = || {
+                let all = |after: Option<&[u8]>| scanned(&store, prefix, after);
+                let both = |rows: &[Vec<u8>]| [rows.to_vec(), rows.to_vec()];
+                assert_eq!(all(None), both(&under));
+                assert_eq!(all(Some(before)), both(&under));
+                for (at, after) in under.iter().enumerate() {
+                    assert_eq!(all(Some(after)), both(&under[at + 1..]));
+                }
+                assert_eq!(all(Some(&key(prefix, &[1]))), both(&under[2..]));
+                for past in past
+                    .iter()
+                    .flat_map(|past| [past.to_vec(), key(past, &[5])])
+                {
+                    assert_eq!(all(Some(&past)), both(&[]));
+                }
+            };
+            check();
+
+            // Deleted rows on both sides, and within.
+            let sides = [Some(before), Some(prefix), past];
+            for side in sides.into_iter().flatten() {
+                for rest in [[4, 0], [4, 1]] {
+                    write(&key(side, &rest), Some(b"row"));
+                    write(&key(side, &rest), None);
+                }
+            }
+            check();
+
+            // Rows on both sides, the first past the prefix written over.
+            for side in [Some(before), past].into_iter().flatten() {
+                for value in [b"one", b"two", b"six"] {
+                    write(side, Some(value));
+                }
+                write(&key(side, &[5]), Some(b"row"));
+            }
+            check();
+
+            // The same rows read from the engine's files.
+            for keyspace in [&store.0.rows, &store.0.group] {
+                keyspace.rotate_memtable_and_wait().unwrap();
+            }
+            check();
+        }
+    }
+
+    /// The empty prefix is every key's.
+    #[test]
+    fn a_scan_of_the_empty_prefix_reads_every_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), CACHE_BYTES).unwrap();
+        let keys = [vec![0], b"k".to_vec(), vec![0xff, 0xff]];
+        let rows = || keys.iter().map(|key| (key.clone(), Some(Vec::new())));
+        store.write_changes(rows()).unwrap();
+        store.write_group_rows(rows()).unwrap();
+        let [first, k, last] = keys.clone();
+        let group = [first, ARCHIVE_ROW.to_vec(), k, last];
+        assert_eq!(scanned(&store, b"", None), [keys.to_vec(), group.to_vec()]);
+        let after = [keys[2..].to_vec(), keys[2..].to_vec()];
+        assert_eq!(scanned(&store, b"", Some(b"k")), after);
     }
 }
