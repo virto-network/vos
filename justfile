@@ -580,8 +580,9 @@ test-gateway-ssh: build-test-chips build-programs
 # A test home on this machine for an app in development, until Ctrl-C: a
 # node, its gateway's onion service and a home founded there, its code
 # printed for the app (`tools/keeper/test-home.nu`, which takes the options:
-# a directory to keep it in, `--pool`, `--port`, `--arti`). It needs Tor. In
-# no tier.
+# a directory to keep it in, `--pool`, `--port`, `--arti`). It publishes an
+# onion service on the public Tor network, or with `--arti` on a private one.
+# In no tier.
 test-home *options: build-programs
     cargo build --release --quiet -p vos-cli -p vos-keeper
     cargo build --release --quiet -p vos-gateway --features tor
