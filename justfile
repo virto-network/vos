@@ -408,10 +408,13 @@ build-model-judge: (_venue-guest "vos-statement" "model-judge" "pvm-guest")
 
 # The chip crates' own tests, by plain `cargo test` inside their guest
 # workspace, as their authors run them (`vos_chip::testing`): `counter`'s,
-# and `vos-personal`'s, which hold its tables to their stored names.
+# and `vos-personal`'s, which hold its tables to their stored names, and
+# the agent kernel's, which hold its reading of a record to the record's
+# decoding.
 test-chips:
     cd agent/test-chips; cargo test --locked -p counter
     cd agent/system-chips; cargo test --locked -p vos-personal
+    cd agent/system-chips; cargo test --locked -p vos-agent
 
 # Every guest blob `blobs.lock` pins, its hash then its path from the
 # repository's root: the venue's programs, the agent's guest programs

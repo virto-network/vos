@@ -230,7 +230,7 @@ fn guard(
 ) -> Result<Option<CredentialGuard>, Failure> {
     let installed = base.installed(instance)?;
     Ok(installed.and_then(|installed| {
-        let method = installed.schema.method(method)?;
+        let method = installed.method(method)?;
         method.credential.as_deref().cloned()
     }))
 }
@@ -268,7 +268,7 @@ fn released(
     };
     let named = core::str::from_utf8(name)
         .ok()
-        .and_then(|name| installed.schema.method_id(name));
+        .and_then(|name| installed.method_id(name));
     if named != Some(call.kernel) {
         return Ok(Release::OtherKernels);
     }

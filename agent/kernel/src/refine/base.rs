@@ -9,13 +9,14 @@ use core::ops::Range;
 
 use vos_agent_abi::abi::{Failure, cap};
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};
-use vos_agent_abi::records::{Installed, unstored, unversioned};
+use vos_agent_abi::records::{unstored, unversioned};
 use vos_agent_abi::result::{PAGE, PageSection};
 use vos_agent_abi::{Decode, keys};
 use vos_wire::credentials::Ring;
 use vos_wire::reserves;
 
 use super::Overlay;
+use super::installed::Installed;
 use super::jam::Witnessed;
 use super::snapshots::Format;
 use crate::host::{SCAN_PAGE, StateRows, state_read, state_read_into, state_scan};
@@ -295,10 +296,17 @@ impl Base {
         if !self.meter.take(reserves::RECORD_BYTE * len as u64) {
             return Err(Failure::OutOfGas);
         }
-        let installed = match self.read(&key)? {
-            Some(bytes) => Some(Rc::new(Installed::decode_exact(&bytes).ok_or(Corrupt)?)),
-            None => None,
+        let record = match self.earlier.get(&key) {
+            Some(None) => None,
+            Some(Some(record)) => Some(Installed::decode(record.clone(), 0)),
+            // Past its format byte.
+            None => self
+                .stored(&key)
+                .map(|bytes| unstored(&bytes).is_some().then(|| Installed::decode(bytes, 1))?),
         };
+        let installed = record
+            .map(|record| record.map(Rc::new).ok_or(Corrupt))
+            .transpose()?;
         self.installed
             .borrow_mut()
             .insert(instance, installed.clone());

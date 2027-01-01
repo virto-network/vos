@@ -10,6 +10,7 @@ mod batch;
 mod closes;
 mod credentialed;
 mod inputs;
+mod installed;
 mod invocation;
 mod jam;
 mod merge;

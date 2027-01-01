@@ -396,7 +396,7 @@ fn limit(base: &Base, instance: InstanceId, method: MethodId) -> Option<u64> {
     Some(
         installed
             .and_then(|installed| {
-                let schema = installed.schema.method(method)?;
+                let schema = installed.method(method)?;
                 schema.kind.is_handler().then(|| schema.gas_limit())
             })
             .unwrap_or(0),

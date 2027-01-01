@@ -172,9 +172,7 @@ impl Floor {
 pub(crate) fn is_start(base: &Base, instance: InstanceId, method: MethodId) -> bool {
     matches!(
         base.installed(instance),
-        Ok(Some(installed)) if installed
-            .schema
-            .method(method)
+        Ok(Some(installed)) if installed.method(method)
             .is_some_and(|schema| schema.kind == Kind::Workflow)
     )
 }
@@ -238,7 +236,7 @@ fn started(base: &Base, call: Call) -> Result<(WorkflowId, Overlay), Failure> {
         return Err(Failure::Cap);
     }
     let installed = base.installed(instance)?.ok_or(Failure::Unknown)?;
-    let schema = installed.schema.method(method).ok_or(Failure::Unknown)?;
+    let schema = installed.method(method).ok_or(Failure::Unknown)?;
     if let Some(role) = &schema.role {
         let required = installed.role(role).expect("checked at install");
         if base.role(caller)? != Some(required) {
@@ -250,9 +248,9 @@ fn started(base: &Base, call: Call) -> Result<(WorkflowId, Overlay), Failure> {
     }
     let program = installed.program();
     let header = machines::pinned_header(&program.0).ok_or(Failure::Unloadable)?;
-    let writable = machines::writable_pages(&header).ok_or(Failure::Unloadable)?
-        + u64::from(installed.derivation.heap);
-    if writable > installed.target.limits().workflow_pages as u64 {
+    let writable =
+        machines::writable_pages(&header).ok_or(Failure::Unloadable)? + u64::from(installed.heap());
+    if writable > installed.target().limits().workflow_pages as u64 {
         return Err(Failure::Cap);
     }
     let live = count(base, &keys::live_workflows());
@@ -274,7 +272,7 @@ fn started(base: &Base, call: Call) -> Result<(WorkflowId, Overlay), Failure> {
         waiter: None,
         state: WorkflowState::Ready(arguments.to_vec()),
         snapshot: None,
-        target: installed.target,
+        target: installed.target(),
         stored: base.time,
     };
     let mut rows = Overlay::new();

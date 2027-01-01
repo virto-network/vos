@@ -23,13 +23,14 @@ use vos_agent_abi::abi::{
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, RequestId, WorkflowId};
 use vos_agent_abi::merge::{Cutoff, Origin};
 use vos_agent_abi::message::{Await, Body};
-use vos_agent_abi::records::{Installed, PendingRead};
+use vos_agent_abi::records::PendingRead;
 use vos_agent_abi::result::{Attest, Attested, InstanceGas, KernelReturn, Outcome, Outgoing};
 use vos_agent_abi::served::{ClosedRow, Served};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock, keys};
 use vos_wire::reserves;
 
 use super::base::{Base, Corrupt, Meter, role_byte};
+use super::installed::Installed;
 use super::{Call, Overlay};
 use crate::machines::{self, Exit, Machine};
 use kernel::{kernel, parts, random, serve_precompile};
@@ -137,8 +138,8 @@ impl<'a> Invocation<'a> {
             Ok(installed) => installed,
             Err(code) => return Outcome::failed(code),
         };
-        self.limits = installed.target.limits();
-        let Some(schema) = installed.schema.method(method) else {
+        self.limits = installed.target().limits();
+        let Some(schema) = installed.method(method) else {
             return Outcome::failed(Failure::Unknown);
         };
         // The merge entry runs merge handlers alone, and no other entry
@@ -182,10 +183,7 @@ impl<'a> Invocation<'a> {
             arguments,
         } = call;
         let installed = self.installed(instance).map_err(|code| (code, 0))?;
-        let schema = installed
-            .schema
-            .method(method)
-            .ok_or((Failure::Unknown, 0))?;
+        let schema = installed.method(method).ok_or((Failure::Unknown, 0))?;
         if let Some(role) = &schema.role {
             let required = installed.role(role).expect("checked at install");
             if self.role(caller).map_err(|_| (Failure::Trapped, 0))? != Some(required) {
@@ -337,7 +335,6 @@ impl<'a> Invocation<'a> {
         let call_arguments = read(machine, r[9], r[10], cap::REQUEST)?;
         let callee_kind = self
             .installed(callee)?
-            .schema
             .method(method)
             .map(|schema| schema.kind)
             .ok_or(Failure::Unknown)?;
@@ -550,7 +547,7 @@ impl<'a> Invocation<'a> {
         }
         let installed = installed.ok_or(Failure::Unknown)?;
         let program = installed.kernel(method).ok_or(Failure::Unknown)?;
-        let schema = installed.schema.method(method).ok_or(Failure::Unknown)?;
+        let schema = installed.method(method).ok_or(Failure::Unknown)?;
         // A method that reads at a window's cut runs there alone.
         let stating = match schema.kind {
             Kind::Attestable => false,
@@ -561,7 +558,7 @@ impl<'a> Invocation<'a> {
             _ => return Err(Failure::Unknown),
         };
         let declared = schema.gas;
-        let gas = [self.limits, installed.target.limits()]
+        let gas = [self.limits, installed.target().limits()]
             .iter()
             .filter_map(|limits| limits.kernel_limit(declared))
             .fold(machine.gas(), u64::min);
@@ -648,7 +645,6 @@ impl<'a> Invocation<'a> {
         };
         let installed = self.installed(instance)?;
         let reading = installed
-            .schema
             .method(method)
             .is_some_and(|schema| schema.kind == Kind::Reading);
         if !reading || installed.kernel(method).is_none() {
@@ -762,11 +758,8 @@ impl<'a> Invocation<'a> {
         if Attest::weighed(&self.attests) + cap::AT_CUT > self.limits.attests {
             return (Attested::Failed(AttestError::Failed), 0);
         }
-        let declared = installed
-            .schema
-            .method(method)
-            .and_then(|schema| schema.gas);
-        let gas = [self.limits, installed.target.limits()]
+        let declared = installed.method(method).and_then(|schema| schema.gas);
+        let gas = [self.limits, installed.target().limits()]
             .iter()
             .filter_map(|limits| limits.kernel_limit(declared))
             .fold(limit.saturating_sub(price::ATTEST), u64::min);
