@@ -13,7 +13,7 @@ use zeroize::Zeroize;
 
 use crate::kernel::{DeviceProgram, DeviceProof, claim_io};
 use crate::secret::{self, DeviceSecret};
-use crate::threads::{Threads, thread_pool};
+use crate::threads::{Joined, Threads};
 use crate::{AuthWitness, Call, DeviceError, scope};
 
 use vos_pvm_device::MaskRng;
@@ -28,9 +28,9 @@ pub struct Proven {
     pub proof: Vec<u8>,
 }
 
-/// The prover: its thread pool and its masks' source.
+/// The prover: its thread pool, ended with it, and its masks' source.
 pub struct Prover {
-    pool: rayon::ThreadPool,
+    pool: Joined,
     masks: MaskRng,
 }
 
@@ -38,7 +38,7 @@ impl Prover {
     /// A prover on `threads`, its masks the operating system's.
     pub fn new(threads: Threads) -> Result<Self, DeviceError> {
         Ok(Self {
-            pool: thread_pool(&threads)?,
+            pool: Joined::new(&threads)?,
             masks: MaskRng::Os,
         })
     }

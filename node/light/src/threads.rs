@@ -1,6 +1,9 @@
 //! The prover's thread pool: a thread count, or the system's core classes
 //! read and the fastest kept, each thread pinned to its core.
 
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+
 use crate::DeviceError;
 
 /// A pool thread's stack, in bytes: the prover's nested joins overflowed
@@ -46,6 +49,58 @@ fn pinnable(core: usize) -> bool {
 /// A pool as `threads` says, each thread's stack [`STACK_BYTES`]: what a
 /// [`Prover`](crate::Prover) proves in, and what a device kernel's proof runs in.
 pub fn thread_pool(threads: &Threads) -> Result<rayon::ThreadPool, DeviceError> {
+    builder(threads)?.build().map_err(|_| DeviceError::Config)
+}
+
+/// A [`thread_pool`] whose threads have ended once it is dropped.
+pub(crate) struct Joined {
+    /// Taken as this is dropped.
+    pool: Option<rayon::ThreadPool>,
+    threads: Arc<Mutex<Vec<JoinHandle<()>>>>,
+}
+
+impl Joined {
+    pub(crate) fn new(threads: &Threads) -> Result<Self, DeviceError> {
+        let handles = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&handles);
+        let pool = builder(threads)?
+            .spawn_handler(move |thread| {
+                let named = std::thread::Builder::new().name("vos-prove".into());
+                let handle = named.stack_size(STACK_BYTES).spawn(move || thread.run())?;
+                kept.lock().unwrap_or_else(|e| e.into_inner()).push(handle);
+                Ok(())
+            })
+            .build()
+            .map_err(|_| DeviceError::Config)?;
+        Ok(Self {
+            pool: Some(pool),
+            threads: handles,
+        })
+    }
+}
+
+impl std::ops::Deref for Joined {
+    type Target = rayon::ThreadPool;
+
+    fn deref(&self) -> &rayon::ThreadPool {
+        self.pool.as_ref().expect("held until it is dropped")
+    }
+}
+
+impl Drop for Joined {
+    fn drop(&mut self) {
+        // The pool tells its threads to end as it is dropped, and waits for
+        // none.
+        drop(self.pool.take());
+        let mut threads = self.threads.lock().unwrap_or_else(|e| e.into_inner());
+        for thread in threads.drain(..) {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// A pool's builder as `threads` says.
+fn builder(threads: &Threads) -> Result<rayon::ThreadPoolBuilder, DeviceError> {
     let builder = rayon::ThreadPoolBuilder::new().stack_size(STACK_BYTES);
     let auto = match threads {
         Threads::Auto => classes::auto_cores(),
@@ -72,7 +127,7 @@ pub fn thread_pool(threads: &Threads) -> Result<rayon::ThreadPool, DeviceError> 
                 .start_handler(move |index| pin(cores[index]))
         }
     };
-    builder.build().map_err(|_| DeviceError::Config)
+    Ok(builder)
 }
 
 /// Pins the calling thread to `core`, as far as the system allows.
@@ -274,5 +329,34 @@ pub(crate) mod classes {
             assert_eq!(kept(&phone, &[1.0, 0.6]), None);
             assert_eq!(kept(&phone, &[0.0, 0.0]), None);
         }
+    }
+}
+
+#[cfg(test)]
+mod joined {
+    use super::*;
+    use std::cell::RefCell;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Counted as the thread that holds it ends.
+    struct Ended(Arc<AtomicUsize>);
+
+    impl Drop for Ended {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    thread_local!(static HELD: RefCell<Option<Ended>> = const { RefCell::new(None) });
+
+    /// A prover's pool leaves no thread behind once it is dropped.
+    #[test]
+    fn a_pool_s_threads_have_ended_once_it_is_dropped() {
+        let ended = Arc::new(AtomicUsize::new(0));
+        let pool = Joined::new(&Threads::Count(3)).unwrap();
+        pool.broadcast(|_| HELD.set(Some(Ended(Arc::clone(&ended)))));
+        assert_eq!(ended.load(Ordering::SeqCst), 0);
+        drop(pool);
+        assert_eq!(ended.load(Ordering::SeqCst), 3);
     }
 }
