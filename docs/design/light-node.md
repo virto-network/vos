@@ -624,10 +624,16 @@ devices show they hold the same keys.
   **Why this key:** a claim's and a restore's device is named before its
   group exists, and every device, one added later too, holds `naming`. It
   changes with a restore alone, which keeps the earlier ones to read the
-  labels under them. *Known limits:* a removal does not change it, so a
-  removed device opens any label sealed before the next restore whose bytes
-  it is given; a kit alone opens none, so its list of devices on a fresh
-  install shows no label. A label that does not open is shown as absent.
+  labels under them. A label that does not open is shown as absent; one
+  that does is the device's own word, shown without control characters and
+  marks of direction. *Known limits:* a removal does not change `naming`, so
+  a removed device, and one handed the keys whose add never followed, opens
+  any label sealed before the next restore whose bytes it is given. Before a
+  restore releases `R2` the kit alone opens none, so its list of devices on
+  a fresh install shows no label; after, it opens the archive, and with it
+  every label. While a restore waits its delay, the restoring device shows
+  the set no label. A label an earlier build wrote in the clear stays
+  readable at the home, and absent on the devices.
 - **No forward secrecy for history, by design;** post-compromise security
   for new data (F3: the exporter is not forward-secure, moot for history).
 

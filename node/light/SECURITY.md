@@ -149,12 +149,21 @@ What they keep, and whose word they take:
   (`label`), to the device's sync key and at one size whatever its text. Of
   a device the home sees its public keys, admin class, attestation, "home"
   nullifier, standing and times, and 104 bytes for its label. The naming
-  secret changes with a restore alone: a removed device keeps it, and opens
-  the labels it read and any other, of a device added later too, whose bytes
-  it is given before a restore. The agent answers a removed device the log
-  through its removal and the confirm window after it, and no list of
-  devices. Bytes that do not open (another key's, damaged,
-  text in the clear) are shown as no label. The kit alone opens no label.
+  secret changes with a restore alone: a removed device keeps it, as does a
+  device handed the keys whose add never followed, and opens any label
+  sealed before the next restore whose bytes it is given, of a device added
+  later too. The agent answers a removed device the log through its removal
+  and the confirm window after it, and no list of devices; one never added,
+  nothing.
+- **What shows no label:** bytes that do not open (another key's, damaged,
+  text in the clear). A label an earlier build wrote in the clear stays
+  readable at the home. While a restore waits its delay, the restoring
+  device shows the set none, its label sealed under a naming secret the set
+  does not hold. The kit alone opens no label before a restore releases
+  `R2`; after, it opens the recovery scope's archive, the naming secret in
+  it.
+- **A label is its device's own word,** which nothing vouches for. Opened,
+  it holds no control character and no mark of text direction.
 - **A replaced admin key** signs from its replacement's verified maturity;
   a call it signs before that evidence comes waits for it, and falls if it
   never verifies.
