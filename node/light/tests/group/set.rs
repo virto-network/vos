@@ -556,6 +556,95 @@ fn a_maturity_before_its_delay_is_unsigned() {
     }
 }
 
+/// A handover stands until the log confirms the add of the device it was
+/// made to, whoever commits it, or a commit after it gives the kit a new
+/// `R`, which this device's next one does.
+#[test]
+fn a_handover_no_add_followed_is_answered_by_a_new_r() {
+    use vos_light::job::{Commit, owed_commit};
+    let (mut home, mut phones) = household(2);
+    let (mut joining, never) = (Phone::new(0x41), Phone::new(0x42));
+    let now = home.now();
+    let first = phones[0].group();
+    assert_eq!((first.handovers(), owed_commit(first)), (Vec::new(), None));
+    first.handing(&never.keys, now).unwrap();
+    first.handing(&joining.keys, now).unwrap();
+    first.handing(&joining.keys, now).unwrap();
+    assert_eq!(first.handovers().len(), 2);
+    assert_eq!(owed_commit(first), Some(Commit::Handover));
+
+    // The other device adds one of the two, under the `R` as it was.
+    let adding = phones[1].adding(&home, &mut joining, Vec::new());
+    assert_eq!(adding.effect.rekey, None);
+    phones[1].send(&mut home, &adding).unwrap();
+    {
+        let (first, second) = phones.split_at_mut(1);
+        settle(
+            &mut home,
+            &mut [&mut first[0], &mut second[0], &mut joining],
+        );
+    }
+    let first = phones[0].group();
+    let standing = first.handovers();
+    assert_eq!(standing.len(), 1);
+    assert_eq!(standing[0].label.as_bytes(), &never.keys.label[..]);
+    assert_eq!(
+        (standing[0].at, owed_commit(first)),
+        (now, Some(Commit::Handover))
+    );
+
+    // Its own next commit, an add here, draws a new one and answers it: the
+    // device it adds is given the keys before that commit too.
+    let mut last = Phone::new(0x43);
+    let adding = phones[0].adding(&home, &mut last, Vec::new());
+    assert!(adding.effect.rekey.is_some());
+    phones[0].group().handing(&last.keys, now).unwrap();
+    phones[0].send(&mut home, &adding).unwrap();
+    {
+        let (first, second) = phones.split_at_mut(1);
+        settle(
+            &mut home,
+            &mut [&mut first[0], &mut second[0], &mut joining, &mut last],
+        );
+    }
+    let first = phones[0].group();
+    assert_eq!((first.handovers(), owed_commit(first)), (Vec::new(), None));
+    let prepared = first.commit(None, home.now()).unwrap();
+    assert_eq!(prepared.effect.rekey, None, "once");
+    assert!(never.group.is_none());
+}
+
+/// The newest sixteen handovers are kept, each label cut at a character;
+/// the next commit answers them all.
+#[test]
+fn the_newest_handovers_are_kept() {
+    use vos_light::job::{Commit, owed_commit};
+    let (mut home, mut phones) = household(2);
+    let now = home.now();
+    let mut keys = Phone::new(0x44).keys;
+    let first = phones[0].group();
+    for n in 0..17u8 {
+        keys.sync = [n; 32];
+        keys.label = format!("{n:02}{}", "é".repeat(40)).into_bytes();
+        first.handing(&keys, now + u64::from(n)).unwrap();
+    }
+    let kept = first.handovers();
+    assert_eq!(kept.len(), 16);
+    assert_eq!(kept[0].at, now + 1);
+    assert_eq!(kept[0].label, format!("01{}", "é".repeat(31)));
+    keys.label = format!("x{}", "é".repeat(40)).into_bytes();
+    first.handing(&keys, now).unwrap();
+    assert_eq!(first.handovers()[15].label, format!("x{}", "é".repeat(31)));
+    assert_eq!(owed_commit(first), Some(Commit::Handover));
+
+    let prepared = first.commit(None, now).unwrap();
+    assert!(prepared.effect.rekey.is_some());
+    phones[0].send(&mut home, &prepared).unwrap();
+    settle(&mut home, &mut all(&mut phones));
+    let first = phones[0].group();
+    assert_eq!((first.handovers(), owed_commit(first)), (Vec::new(), None));
+}
+
 /// Two seasoned devices, the second unable to follow the epoch the first
 /// committed.
 fn one_stuck() -> (Home, Vec<Phone>) {

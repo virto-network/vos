@@ -89,7 +89,7 @@ use link::{Agent, AgentLink, Signer};
 use state::State;
 use stop::{Stops, ended};
 
-pub use crate::group::{Adds, Newcomer, Other};
+pub use crate::group::{Adds, Handover, Newcomer, Other};
 pub use claim::MAX_WORK;
 pub use error::Error;
 pub(crate) use error::{
@@ -485,7 +485,8 @@ impl<H: Host> Personal<H> {
     /// claim whose kit was written down sends the same claim, and shows a
     /// new kit otherwise; a restore resumes as one cut short does; a join
     /// needs a new code, unless its group was made, which the next pass
-    /// finishes; an operation the agent took is found in its log, and else
+    /// finishes; a pairing stopped once the keys were handed over is among
+    /// [`Status::handovers`] until the next commit answers it; an operation the agent took is found in its log, and else
     /// asks the admin key again; what a pass or a leave left is the next
     /// pass's.
     pub fn stop(&self) {
@@ -586,7 +587,8 @@ impl<H: Host> Personal<H> {
 
     /// The background job's pass at the device's time `now`, on its own
     /// isolation group: a joiner's acknowledgement left by a process that
-    /// died first put in its slot, the light node's job, and the
+    /// died first put in its slot, the slot a pairing told to stop left open
+    /// closed, the light node's job, and the
     /// credential book's records of this device's enrollments. A device
     /// that holds no space finds nothing, and the pass that reads its own
     /// leave through answers nothing: what it found was the space's it left.
@@ -595,6 +597,7 @@ impl<H: Host> Personal<H> {
         let mut held = self.hold(&stop)?;
         let mut failures = Vec::new();
         failures.extend(self.acknowledge(&mut held).err());
+        failures.extend(self.close_stopped(&mut held).err());
         let Locked {
             light,
             group,

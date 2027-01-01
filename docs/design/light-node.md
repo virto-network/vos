@@ -1129,7 +1129,15 @@ last 10 minutes and are single-use (C7).
    the evidence; A is prompted again only if another admin call was logged
    between its signature and its sending. The signed call is in memory until
    it is sent. B is on probation and reads and writes at once. A pairing
-   cut short starts again from a new slot (`DeviceGroup::abandon`).
+   cut short starts again from a new slot (`DeviceGroup::abandon`). A
+   handover no add followed is remembered, shown, and answered by a new
+   recovery secret at the next commit: A writes it down before it leaves
+   (`g/handed`), its status and each pass say so until then
+   (`Status::handovers`, `Commit::Handover`). It is forgotten once B's
+   add is confirmed, or once the log names the new secret of a commit made
+   after it. *Known limit:* what was sealed before the answering commit's
+   epoch stays readable to whoever holds what was handed over together with
+   the home; nothing sealed from that epoch on is.
 6. **B joins,** reading each scope from its start.
 
 The opener settles what fell due first, so a device pairs after a kit

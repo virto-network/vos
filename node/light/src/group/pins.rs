@@ -236,5 +236,28 @@ fn the_group_state_and_the_pairing_handover_are_pinned() {
     );
 }
 
+/// The handovers' row, one of its own, so a store without it reads as none.
+#[test]
+fn the_handovers_row_is_pinned() {
+    let handed = super::handover::Handed {
+        sync: [1; 32],
+        label: vec![2; 2],
+        at: 3,
+        epoch: 4,
+    };
+    let (key, value) = super::handover::row(&[handed]);
+    assert_eq!(key, b"g/handed");
+    let fields = [
+        "01000000",
+        &"01".repeat(32),
+        "02000000",
+        "0202",
+        "0300000000000000",
+        "0400000000000000",
+    ];
+    assert_eq!(hex::encode(value.unwrap()), fields.concat());
+    assert_eq!(super::handover::row(&[]).1, None);
+}
+
 const STATE: &str = "c6834caef3f927a65a15d666cc8992b4811df066e257ba558a16f5ae193a18b0";
 const PAIRING: &str = "4a1b65ce6569747f2db1d319ca93bb70a438f1ef705fc2b09a771760544e40fb";
