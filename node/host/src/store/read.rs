@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use fjall::Readable;
 use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::result::Write;
+use vos_exec::store::prefix_end;
 
 use super::keys::{
     AGENT_KEY_PREFIX, NodeRow, agent_key, applied, decode_entry, decode_last_result,
@@ -320,22 +321,6 @@ impl Snapshot {
     fn row(&self, agent: AgentId, row: NodeRow) -> Result<Option<fjall::Slice>> {
         self.snapshot.get(self.store.system(), node_row(agent, row))
     }
-}
-
-/// Where the keys starting with `prefix` end: the first key past them all,
-/// none when every byte of it is the highest. A range bounded there stops
-/// at the prefix's last row; one bounded only by a filter on the prefix
-/// goes on to the next row the store holds past it, through every row
-/// deleted on the way, which a compaction has yet to drop.
-pub(super) fn prefix_end(prefix: &[u8]) -> Bound<Vec<u8>> {
-    let mut end = prefix.to_vec();
-    while let Some(last) = end.pop() {
-        if last < u8::MAX {
-            end.push(last + 1);
-            return Bound::Excluded(end);
-        }
-    }
-    Bound::Unbounded
 }
 
 /// Applied rows, with unapplied writes over them, in key order.

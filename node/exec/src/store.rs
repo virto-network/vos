@@ -3,6 +3,7 @@
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::ErrorKind;
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 
 /// Open the store at `dir` with `open`, mended first: a creation cut short
@@ -31,6 +32,23 @@ pub fn open<T>(dir: &Path, mut open: impl FnMut(&Path) -> fjall::Result<T>) -> f
         }
         opened => opened,
     }
+}
+
+/// Where the keys starting with `prefix` end: the first key past them all,
+/// none when every byte of it is the highest. A range bounded there stops
+/// at the prefix's last row; one bounded only by a filter on the prefix
+/// goes on to the next row the store holds past it, through every version
+/// of that row and every row deleted on the way, which a compaction has
+/// yet to drop.
+pub fn prefix_end(prefix: &[u8]) -> Bound<Vec<u8>> {
+    let mut end = prefix.to_vec();
+    while let Some(last) = end.pop() {
+        if last < u8::MAX {
+            end.push(last + 1);
+            return Bound::Excluded(end);
+        }
+    }
+    Bound::Unbounded
 }
 
 /// Whether `error` is one fjall gives an opening that met a store's
@@ -254,6 +272,14 @@ mod flock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_prefix_ends_past_its_last_byte_below_the_highest() {
+        assert_eq!(prefix_end(&[1, 2]), Bound::Excluded(vec![1, 3]));
+        assert_eq!(prefix_end(&[1, 0xff]), Bound::Excluded(vec![2]));
+        assert_eq!(prefix_end(&[0xff, 0xff]), Bound::Unbounded);
+        assert_eq!(prefix_end(&[]), Bound::Unbounded);
+    }
 
     #[test]
     fn a_journal_gone_before_it_is_synced_is_passed_over() {

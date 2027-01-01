@@ -796,11 +796,3 @@ fn a_scan_ends_at_its_prefix() {
     let past = keys::outbox(AgentId(u32::MAX), 0);
     assert!(rows(&view, A, &keys::outbox_to(empty), Some(&past)).is_empty());
 }
-
-#[test]
-fn a_prefix_ends_past_its_last_byte_below_the_highest() {
-    use std::ops::Bound;
-    assert_eq!(read::prefix_end(&[1, 2]), Bound::Excluded(vec![1, 3]));
-    assert_eq!(read::prefix_end(&[1, 0xff]), Bound::Excluded(vec![2]));
-    assert_eq!(read::prefix_end(&[0xff, 0xff]), Bound::Unbounded);
-}
