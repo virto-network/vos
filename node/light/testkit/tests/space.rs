@@ -14,6 +14,10 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+
+use ed25519_dalek::{Signer, SigningKey};
+use vos_agent_abi::Encode;
+use vos_agent_abi::ids::{AgentId, Principal};
 use vos_chip::context::Message;
 
 use vos_light::group::Alarm;
@@ -22,12 +26,15 @@ use vos_light::space::{
     Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Other, Owed, Paired, Personal, Phase,
     Posted, Prompts, Settings, Stage, Status,
 };
+use vos_light::{Config, Light};
 use vos_light_testkit::spaces::CREDENTIALS;
 use vos_light_testkit::{
     Asked, Death, Delays, Phone, Prompt, Reach, Step, World, artifacts, policy,
 };
 use vos_personal::msg;
-use vos_personal::wire::{KitKind, PersonalError, Policy, Standing};
+use vos_personal::wire::{
+    Body, Entry, KitKind, PERSONAL, PersonalError, Policy, Standing, Vote, Voted, vote_message,
+};
 
 const HOME: [u8; 32] = [0x61; 32];
 
@@ -3131,4 +3138,79 @@ fn a_device_not_yet_added_looks_before_it_joins_another_space() {
         (Phase::Held, Some(world.home_of(elsewhere)))
     );
     assert_eq!(first.space.read_devices().unwrap().len(), 2);
+}
+
+/// A device that cannot follow its group's commit, its confirmation another
+/// than the committer's, leaves by its own flow, and its space is forgotten.
+#[test]
+fn a_device_that_cannot_follow_leaves_its_space() {
+    const COMMITTER: u8 = 0xed;
+    let window = 5_000;
+    let world = world_of(Policy {
+        probation_ms: 1_000,
+        confirm_window_ms: window,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, COMMITTER);
+    first.claim(&world, home);
+    let second = device(&world, 0xee);
+    first.pair(&second);
+    second.pass();
+    // Quiet for the window, the other confirms its commit alone.
+    after(window);
+    world.kill(COMMITTER, Step::call(msg::Confirm::ID), 1, Death::Before);
+    first.space.update(&first.phone).unwrap_err();
+    assert!(world.died(COMMITTER));
+    let (agent, identity) = first.space.status().unwrap().agent.unwrap();
+    let Device {
+        space, directory, ..
+    } = first;
+    drop(space);
+    let store = directory.path().join("light");
+    let light = Light::open(&store, &artifacts().agent, Config::default()).unwrap();
+    confirm_otherwise(&world, agent, &identity, light.sync_key());
+
+    second.pass();
+    assert_eq!(second.space.status().unwrap().phase, Phase::Stuck);
+    second.space.leave(&second.phone).unwrap();
+    assert_eq!(second.space.status().unwrap().phase, Phase::None);
+    assert!(!second.space.grouped());
+}
+
+/// The candidate `agent`'s log holds last, confirmed by the device of `sync`
+/// with a hash that is no epoch's.
+fn confirm_otherwise(world: &World, agent: u32, identity: &[u8; 32], sync: &SigningKey) {
+    let mut state = world.state.lock().unwrap();
+    let caller = sync.verifying_key().to_bytes();
+    let mut entries: Vec<(u64, Entry)> = Vec::new();
+    loop {
+        let from = entries.last().map_or(0, |(last, _)| last + 1);
+        let log = state
+            .spaces
+            .read(agent, caller, msg::Log::ID, from.encode());
+        let page = vos_testkit::answer::<Vec<(u64, Entry)>, PersonalError>(&log).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        entries.extend(page);
+    }
+    let (index, chain, epoch) = entries
+        .iter()
+        .rev()
+        .find_map(|(index, entry)| match entry.body {
+            Body::Candidate { epoch, .. } => Some((*index, entry.chain, epoch)),
+            _ => None,
+        })
+        .unwrap();
+    let h = [0xff; 32];
+    let message = vote_message(identity, epoch, index, &chain, &Vote::Confirm(h));
+    let signature = sync.sign(&message).to_bytes();
+    let run = state.spaces.agents.agent(AgentId(agent)).call(
+        Principal::Client(caller),
+        PERSONAL,
+        "confirm",
+        (epoch, h, signature),
+    );
+    vos_testkit::answer::<Voted, PersonalError>(&run.outcome).unwrap();
 }
