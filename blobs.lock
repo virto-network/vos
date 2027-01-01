@@ -3,7 +3,7 @@
 # check-blobs` checks it (the justfile's `_blob-hashes` says which blobs).
 307dd2d184a9b9012904dc3097c04e350ff60e4ec506c5fc11bf413e6f38c508  target/riscv64em-vos/release/model-judge.elf
 157327aea034668ff7ae7cbe5f0798a2d8112065f221a31850cc8f7ff2124a4b  target/riscv64em-vos/release/statement-service.elf
-cf343f996c349291c6c2ade9bc6ec7ba52b8dcc3ef41b35c9902d5bb89bd89fb  agent/system-chips/target/riscv64em-vos/release/vos-agent.elf
+00d07d3dee13b6b3cadfe3790a3df823b79ddddb5516a74988c2b4bd9e3c7ace  agent/system-chips/target/riscv64em-vos/release/vos-agent.elf
 f1559c07f69836da67285d169b0ab5a0c4dc048b8ee45b66eed46d6e6dfe875a  agent/system-chips/target/riscv64em-vos/release/vos-representative.elf
 54a6c0de268f180b26681daf6e2e358f7ed6b27f6adc5d072befb4e49f50c24f  agent/system-chips/target/riscv64em-vos/release/vos-credentials.elf
 14a591893c380515a679831cd049a6889b2401bb9a37a1e6f1f728c0429c27a4  agent/system-chips/target/riscv64em-vos/release/vos-personal.elf
@@ -43,6 +43,6 @@ b4234705bb70d125d5e797996052b9c7f94e01aa9f12246a3ca6622f27e44018  agent/test-chi
 c862ec7fd8f696e30477adcacd360e48109ce5dec40701bd1469827de5fde906  agent/test-chips/target/riscv64em-vos/release/shard.elf
 7cd71b8b7325f8283033a9bccc2a606a55ebd51d62febfe3fdc109f84121701d  agent/test-chips/target/riscv64em-vos/release/shop.elf
 25b6cf78ee1ddaf5a9a6aab143bc0945c6b4834363b0bc653d90e37c1bf13a88  agent/test-chips/target/riscv64em-vos/release/tainted.elf
-5715381bdb2ca711052ba10fe9685041bac3fb84163ab773824002d701aabffb  agent/test-chips/target/riscv64em-vos/release/tracker.elf
+45e12f4b71f9a43f0ebec3f00338785c07732dedf5000d5e34e0a8a5c0f91369  agent/test-chips/target/riscv64em-vos/release/tracker.elf
 ad7c86439b8dd12620cd4fcbec0ea475b9047525db9b09e8eca89052cf1cabee  agent/test-chips/target/riscv64em-vos/release/wide.elf
 00e3e519955790821dae4afbfa30c3d08f47dacdd4338c7db079c882ce42b110  agent/test-chips/target/riscv64em-vos/release/window.elf
