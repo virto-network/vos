@@ -68,14 +68,20 @@ ABI and every freed heap block are searched for the secret by its
 - **An admin key kept after its device forgot the space** is admitted by the
   agent until another device, or the kit's restore, removes the device. With
   no sync key and no group state:
-  - it reads the device set, the log and the scopes' ciphertext, and opens
-    none of it;
+  - it reads what the agent answers a device: the set, the log, the scopes'
+    ciphertext, the pairing slots' sealed items, the kit's entries, and for
+    a device whose restore matured and that has committed nothing yet the
+    `R2` released to it. It opens none of it; that `R2` opens the recovery
+    scope together with the kit the restore began with, and not without;
   - its veto counts at the agent at once: it cancels an operation of the
-    kit, a restore among them, and contests a device's;
-  - what it opens or proposes itself does not mature and is confirmed by no
-    device, as the evidence is posted by the device's sync key; until it
-    falls, an operation holds its place among those open, and a commit the
-    next epoch's.
+    kit, a restore among them, and contests a device's. So does a rotation
+    it opens cancel the kit's;
+  - anything else it signs (an operation, a commit, a second signature, a
+    resolution) decides nothing, as its evidence is posted by the device's
+    sync key. Until it falls, an operation holds its place among those open,
+    the probation of a device it would remove stands still, and a commit
+    holds the next epoch's place;
+  - it posts nothing else: no evidence, vote, `alive`, envelope or slot.
 
   Nothing of this is left once the key is destroyed.
 - **A local call is a merge handler's operation:** the merge entry runs
