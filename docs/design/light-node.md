@@ -1271,7 +1271,7 @@ is an admin of that space until another device removes this one.
 
 | the device | what stays at the home |
 |---|---|
-| the set's only one (or each other one being removed or not yet added), its lease running or lapsed | the whole space, which only the kit brings back, to this device or another; with no kit it is lost |
+| the set's only one (or each other one being removed or not yet added), its lease running or lapsed | the whole space, which only the kit brings back, to this device or another, and for certain once the app has destroyed this one's admin key, whose veto cancels a restore; with no kit it is lost |
 | its home does not answer | the space, which the other devices keep, if any is left since this one last read the log; they list this one until one removes it |
 | paired, never read as added | nothing; or, its add taken, a device nobody holds, which another removes |
 | a claim never confirmed | nothing but the open claim's enrollment, the kit written down void; or, the claim taken and its answer lost, a space that kit restores |
@@ -2080,16 +2080,15 @@ builds nothing of VOS.
   secret source, its label and the confirmations it owes elsewhere; the old
   one is deleted after or at the next open. `forget` does that alone, in any
   state, and `start_over` replaces the secret source too (§3.9). The leave
-  flow [E34]: one confirm, one biometric, the removal posted, the log read through to `Out`, the store made anew
-  (`Event::Left`); a leave cut short is finished by the next pass
-  (`State.leaving`). A device in a personal space joins no other: the
+  flow [E34]: one confirm, one biometric, the removal posted, the log read
+  through to `Out`, the store made anew (`Event::Left`); a leave cut short is
+  finished by the next pass (`State.leaving`). A device in a personal space joins no other: the
   pairing is refused before anything is asked, and the device leaves or
   forgets first.
   One paired and not yet read as added asks its agent first, and joins
   another only if the agent holds no device of its key. Out of its set it
   pairs as a fresh install, what it kept forgotten once its user answered the
-  last prompt. A store of an
-  earlier layout is cleared, and the phone claims or pairs again.
+  last prompt. A store of an earlier layout is cleared, and the phone claims or pairs again.
 - **One test double:** `vos_light_testkit` (`Phone`, `World`, `Reach`)
   and `vos_testkit::personal::Agent`.
 

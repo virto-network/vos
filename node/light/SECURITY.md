@@ -74,16 +74,21 @@ ABI and every freed heap block are searched for the secret by its
     `R2` released to it. It opens none of it; that `R2` opens the recovery
     scope together with the kit the restore began with, and not without;
   - its veto counts at the agent at once: it cancels an operation of the
-    kit, a restore among them, and contests a device's. So does a rotation
-    it opens cancel the kit's;
+    kit, a restore among them, and contests a device's, the removal of its
+    own device included: in a set of two, the kit then resolves that contest.
+    A rotation it opens cancels the kit's;
   - anything else it signs (an operation, a commit, a second signature, a
     resolution) decides nothing, as its evidence is posted by the device's
     sync key. Until it falls, an operation holds its place among those open,
     the probation of a device it would remove stands still, and a commit
     holds the next epoch's place;
+  - it wakes the agent, which settles what is due and decides nothing else;
   - it posts nothing else: no evidence, vote, `alive`, envelope or slot.
 
-  Nothing of this is left once the key is destroyed.
+  It can do each again: cancel the kit's next operation, and hold a place anew
+  once the last one fell. So the kit brings back the space of a set's only
+  device for certain only once the app has destroyed that device's key;
+  nothing of the above is left then.
 - **A local call is a merge handler's operation:** the merge entry runs
   `#[msg(merge)]` handlers alone, writing their merge fields alone and
   reading no row, and records nothing for a handler that fails. A peer's
@@ -251,6 +256,16 @@ key the recovery scope holds (D3).
   before the confirmed one, the `R` the log named, and nothing else. An
   archive names no author, so a device removed later leaves no author and
   no key behind that writes past its removal (A7).
+- **A kept restore is let go on the home's word.** Called again with the kit it
+  began with, a restore is let go whole (its row, its share of `R`, this
+  device's admin key) where the home's node answers that the agent admits
+  neither that kit nor this device. Nothing signs that answer, and it
+  outweighs the log this device read, which may have shown the restore: a
+  node that is wrong, or behind, ends it here while it goes on at the agent.
+  The space is not lost by it: the restore matures into a device nobody
+  holds, and its new kit restores the space after another delay. The person
+  is told the home has no agent for the kit entered, and keeps both kits, that
+  one and the new one, until one of them has restored the space.
 
 ## The secret and its containment
 

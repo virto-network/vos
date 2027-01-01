@@ -114,6 +114,8 @@ impl<H: Host> Personal<H> {
 
     /// Whether the kit of `kind` entered is one of the kits of the set this
     /// device is in, as it last read the log: the kit that restores the space.
+    /// A rotation or a restore open in that log is about to replace it, and it
+    /// passes all the same: [`Personal::operations`] lists what is open.
     /// No request is made: the words are compared on this device, or the
     /// security key's answer. Another kit is [`Error::NotTheKit`]; with no set
     /// held, or one with no kit, there is none to compare with

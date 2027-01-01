@@ -80,7 +80,16 @@ pub enum Error {
     OpenClaimRefused(String),
     /// The home has no agent to give.
     NoAgentToGive,
-    /// The home holds no agent for this kit.
+    /// The home holds no agent for this kit, or its agent does not admit it:
+    /// another device's restore replaced it. That is the word of the home's
+    /// node, which nothing signs, and a restore this device kept is let go on
+    /// it, one it read in the agent's log too
+    /// ([`Personal::restore`](super::Personal::restore)). The space is not lost
+    /// by it: if that restore matures all the same, its new kit restores the
+    /// space, after another delay. So the user keeps the words or the key of
+    /// both kits, the one entered and the new one, until one of them has
+    /// restored the space. That a restore was kept is read before the call:
+    /// [`Phase::Restoring`](super::Phase::Restoring).
     NoAgentForKit,
     /// That home holds an agent under this device's secret source already, of
     /// a space or a claim this device holds no more: it gives no second one
