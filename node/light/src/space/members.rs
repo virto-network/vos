@@ -40,6 +40,22 @@ pub struct Membership {
 }
 
 impl Membership {
+    /// `membership`, with what is `owed` there.
+    fn of(membership: &Offered, owed: Owed) -> Self {
+        Self {
+            space: membership.space,
+            handle: membership.handle,
+            agent: membership.agent,
+            instance: membership.credentials.0,
+            owed,
+        }
+    }
+
+    /// This device's confirmation in `membership`'s space.
+    pub(super) fn owed(membership: &Offered) -> Self {
+        Self::of(membership, Owed::Confirm)
+    }
+
     /// Whether it is in `offered`'s space, by its handle.
     fn is_at(&self, offered: &Offered) -> bool {
         self.space == offered.space && self.handle == offered.handle
@@ -142,24 +158,17 @@ impl<H: Host> Personal<H> {
     pub fn memberships(&self) -> Result<Vec<Membership>, Error> {
         let held = self.held()?;
         let store = held.light.store();
-        let of = |membership: &Offered, owed| Membership {
-            space: membership.space,
-            handle: membership.handle,
-            agent: membership.agent,
-            instance: membership.credentials.0,
-            owed,
-        };
         let mut all: Vec<Membership> = enrollments_owed(&held)?
             .iter()
             .map(|(device, enrollment)| {
-                of(&enrollment.membership, Owed::Enroll { device: *device })
+                Membership::of(&enrollment.membership, Owed::Enroll { device: *device })
             })
             .collect();
         all.extend(
             memberships::confirmations(store)
                 .map_err(store_failed)?
                 .iter()
-                .map(|membership| of(membership, Owed::Confirm)),
+                .map(Membership::owed),
         );
         Ok(all)
     }

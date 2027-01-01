@@ -53,6 +53,8 @@ pub struct Phone {
     pub approvals: Mutex<Vec<Approval>>,
     /// What each space forgotten was asked to be given up as.
     pub forgotten: Mutex<Vec<ForgetCase>>,
+    /// What each start over was asked to give up.
+    pub started_over: Mutex<Vec<Option<ForgetCase>>>,
     /// The prompts still to decline, counted down at each.
     pub declines: Mutex<usize>,
     /// The keystore keys' evaluations so far.
@@ -105,6 +107,7 @@ impl Phone {
             signed: Mutex::new(None),
             approvals: Mutex::new(Vec::new()),
             forgotten: Mutex::new(Vec::new()),
+            started_over: Mutex::new(Vec::new()),
             declines: Mutex::new(0),
             uses: Mutex::new(0),
             failures: Mutex::new(0),
@@ -318,6 +321,14 @@ impl Prompts for Phone {
         !self.declines()
     }
 
+    fn confirm_start_over(&self, case: Option<ForgetCase>) -> bool {
+        if self.dead() {
+            return false;
+        }
+        self.started_over.lock().unwrap().push(case);
+        !self.declines()
+    }
+
     fn create_source(&self) -> Result<Vec<u8>, Error> {
         if self.dead() {
             return Err(Error::Declined);
@@ -399,6 +410,8 @@ pub enum Prompt {
     Check,
     /// The space this device holds, to give up.
     Forget,
+    /// Every home, to be a new device at.
+    StartOver,
     MakeSource,
     Source,
     MakeKitKey,
@@ -455,6 +468,10 @@ impl<F: Fn(Prompt) -> Result<(), Error>> Prompts for Asked<'_, F> {
 
     fn confirm_forget(&self, case: ForgetCase) -> bool {
         self.goes_on(Prompt::Forget) && self.phone.confirm_forget(case)
+    }
+
+    fn confirm_start_over(&self, case: Option<ForgetCase>) -> bool {
+        self.goes_on(Prompt::StartOver) && self.phone.confirm_start_over(case)
     }
 
     fn create_source(&self) -> Result<Vec<u8>, Error> {

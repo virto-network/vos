@@ -4406,3 +4406,87 @@ fn a_forgetting_killed_leaves_the_space_whole_or_gone() {
         holds_an_agent_of(&world, home, &gone);
     }
 }
+
+/// A device that starts over claims again at the home that holds its agent,
+/// which the home keeps: from no space held, a claim refused, and from one
+/// held. A device that never had a space has nothing to start over.
+#[test]
+fn a_device_that_starts_over_claims_at_the_same_home() {
+    const PHONE: u8 = 0x51;
+    let world = world();
+    let home = world.home(HOME, 2, 3);
+    let first = device(&world, PHONE);
+    assert_eq!(first.space.start_over(&first.phone), Err(Error::NoSpace));
+    let words = first.claim_phrase(&world, home);
+    let agent = |device: &Device| device.space.status().unwrap().agent.unwrap();
+    let old = agent(&first);
+    let only = ForgetCase::OnlyDevice {
+        kit: Some(KitKind::Phrase),
+    };
+    forgets(&world, &first, only);
+    holds_an_agent_of(&world, home, &first);
+
+    first.phone.decline(1);
+    assert_eq!(first.space.start_over(&first.phone), Err(Error::Declined));
+    holds_an_agent_of(&world, home, &first);
+    world.trace_from_now(PHONE);
+    first.space.start_over(&first.phone).unwrap();
+    assert_eq!(world.trace(PHONE), []);
+    let first = first.restarted(&world);
+    claims(&world, home, &first).unwrap();
+    let new = agent(&first);
+    assert_ne!(new, old);
+
+    first.space.start_over(&first.phone).unwrap();
+    assert_eq!(
+        *first.phone.started_over.lock().unwrap(),
+        [None, None, Some(only)]
+    );
+    assert_eq!(first.space.status().unwrap().phase, Phase::None);
+    claims(&world, home, &first).unwrap();
+    assert!(![old, new].contains(&agent(&first)));
+    assert_eq!(world.members(home), 3, "an enrollment each");
+
+    let fresh = device(&world, PHONE + 1);
+    fresh.phone.will_enter(words);
+    restore(&world, home, &fresh).unwrap();
+    assert_eq!(agent(&fresh), old);
+}
+
+/// A confirmation owed in another space outlives the space forgotten, with
+/// the source that makes it: the device starts over only once it is made or
+/// given up, and is asked nothing before.
+#[test]
+fn a_device_that_owes_a_confirmation_does_not_start_over() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x53);
+    first.claim(&world, home);
+    let elsewhere = enrolled(&first.phone, 0xc0);
+    *first.space.host().enrollments.lock().unwrap() = vec![elsewhere.clone()];
+    let second = device(&world, 0x54);
+    first.pair(&second);
+    let owed = second.space.memberships().unwrap();
+    assert_eq!((owed.len(), owed[0].owed), (1, Owed::Confirm));
+    let source = second.space.owed_source(&elsewhere.handle).unwrap();
+    assert!(source.is_some());
+    let refused = |second: &Device| {
+        let nothing = Asked {
+            phone: &second.phone,
+            at: |prompt| panic!("asked {prompt:?}"),
+        };
+        let refused = second.space.start_over(&nothing);
+        assert_eq!(refused, Err(Error::Owes(owed.clone())));
+    };
+    refused(&second);
+    assert_eq!(second.space.status().unwrap().phase, Phase::Held);
+
+    forgets(&world, &second, ForgetCase::Leave);
+    let second = second.restarted(&world);
+    assert_eq!(second.space.status().unwrap().owed, 1);
+    assert_eq!(second.space.memberships().unwrap(), owed);
+    assert_eq!(second.space.owed_source(&elsewhere.handle), Ok(source));
+    refused(&second);
+    second.space.drop_enrollment(owed[0]).unwrap();
+    second.space.start_over(&second.phone).unwrap();
+}

@@ -381,6 +381,9 @@ impl Prompts for Key {
     fn confirm_forget(&self, _: ForgetCase) -> bool {
         unreachable!()
     }
+    fn confirm_start_over(&self, _: Option<ForgetCase>) -> bool {
+        unreachable!()
+    }
     fn show_pairing(&self, _: &str) -> bool {
         false
     }

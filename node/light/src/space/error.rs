@@ -6,6 +6,8 @@ use vos_credentials::wire::CredentialError;
 use vos_homes::wire::HomesError;
 use vos_personal::wire::PersonalError;
 
+use super::Membership;
+
 /// Why a flow stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -77,7 +79,8 @@ pub enum Error {
     /// The home holds no agent for this kit.
     NoAgentForKit,
     /// That home holds an agent under this device's secret source already, of
-    /// a space or a claim this device holds no more: it gives no second one.
+    /// a space or a claim this device holds no more: it gives no second one
+    /// ([`Personal::start_over`](super::Personal::start_over)).
     HoldsAgentThere,
     /// The home's node knows no such agent.
     UnknownAgent,
@@ -128,6 +131,10 @@ pub enum Error {
     NotEnrolled,
     /// Nothing is owed there.
     NothingOwed,
+    /// This device owes these confirmations, which its secret source makes:
+    /// it starts over ([`Personal::start_over`](super::Personal::start_over))
+    /// once each is made or given up.
+    Owes(Vec<Membership>),
     /// The registrar's replacements are spent for the year.
     Spent,
     /// The registrar refused, with its error if it named one.
@@ -240,6 +247,11 @@ impl std::fmt::Display for Error {
                  pair from a device whose key is, or remove the other device first",
             ),
             Error::NotEnrolled => f.write_str("this device is not enrolled in that space here yet"),
+            Error::Owes(owed) => write!(
+                f,
+                "this device owes {} confirmation(s) in other spaces: make or give up each first",
+                owed.len()
+            ),
             Error::NothingOwed => f.write_str("nothing is owed there"),
             Error::Spent => f.write_str("replacements spent; next year, or ask the registrar"),
             Error::RegistrarRefused(error) => write!(f, "the registrar refused: {error:?}"),

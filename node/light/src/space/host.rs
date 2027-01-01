@@ -246,6 +246,10 @@ pub trait Prompts {
     /// good: `case` says what is lost and what stays, in the app's words
     /// ([`Personal::forget`](super::Personal::forget)).
     fn confirm_forget(&self, case: ForgetCase) -> bool;
+    /// Whether the user starts over, this device a new one at every home:
+    /// what is lost of the space it holds, if it holds one, and that the home
+    /// keeps what it has ([`Personal::start_over`](super::Personal::start_over)).
+    fn confirm_start_over(&self, case: Option<ForgetCase>) -> bool;
 
     /// A new secret source's key: its reference, which
     /// [`Prompts::evaluate_source`] takes.

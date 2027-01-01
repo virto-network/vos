@@ -512,6 +512,10 @@ impl<H: Host> Prompts for Told<'_, H> {
         !self.stop.is_stopped() && self.prompts.confirm_forget(case)
     }
 
+    fn confirm_start_over(&self, case: Option<ForgetCase>) -> bool {
+        !self.stop.is_stopped() && self.prompts.confirm_start_over(case)
+    }
+
     fn create_source(&self) -> Result<Vec<u8>, Error> {
         self.stop.check()?;
         self.prompts.create_source()

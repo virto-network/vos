@@ -2,11 +2,11 @@
 //! home: the way off for one that cannot leave, whatever it holds.
 
 use super::state::State;
-use super::{Error, Host, Locked, Personal, Prompts, To, link::Signer, store_failed};
+use super::{Error, Host, Locked, Membership, Personal, Prompts, To, link::Signer, store_failed};
 use super::{KitKind, stores};
 use crate::group::{Course, DeviceGroup};
 use crate::memberships;
-use crate::store::Change;
+use crate::pairing::Membership as Offered;
 
 /// What a device gives up by [`Personal::forget`], which the app words: read
 /// from what it holds and from whether its home answered last. Each names
@@ -88,6 +88,57 @@ impl<H: Host> Personal<H> {
         })
     }
 
+    /// Start over at any home: [`Personal::forget`] what is held, if anything
+    /// is, and the secret source with it, so a claim at a home that holds an
+    /// agent of this device ([`Error::HoldsAgentThere`]) succeeds, as another
+    /// device's would. The user is asked once
+    /// ([`Prompts::confirm_start_over`]); the source is made at the next
+    /// claim, pairing or restore, and no request is made.
+    ///
+    /// The home keeps the agent it held, which only its kit or its other
+    /// devices reach, and counts this device's enrollment there still beside
+    /// the one the next claim makes. The source serves every home: this
+    /// device is a new one at each. An enrollment in another space keeps the
+    /// source it was made with, which the app holds
+    /// ([`Enrolled::source`](super::Enrolled)).
+    ///
+    /// Refused with nothing asked or changed while this device owes a
+    /// confirmation in another space, which the source it was paired with
+    /// makes: [`Error::Owes`] names each, to make
+    /// ([`Personal::confirm_device`]) or give up
+    /// ([`Personal::drop_enrollment`]). A device with no space and no source
+    /// has nothing to start over: [`Error::NoSpace`].
+    pub fn start_over(&self, prompts: &dyn Prompts) -> Result<(), Error> {
+        let stop = self.stops.begin();
+        self.flow(prompts, &stop, |prompts| {
+            let mut held = self.hold(&stop)?;
+            let case = match self.forget_case() {
+                Ok(case) => Some(case),
+                Err(Error::NoSpace) if held.state.source.is_some() => None,
+                Err(error) => return Err(error),
+            };
+            let owed = confirmations(&held)?;
+            if !owed.is_empty() {
+                return Err(Error::Owes(owed.iter().map(Membership::owed).collect()));
+            }
+            if !prompts.confirm_start_over(case) {
+                return Err(Error::Declined);
+            }
+            stop.check()?;
+            if case.is_some() {
+                return self.renew(&mut held, None);
+            }
+            // The kit's calls an empty device still owes stay.
+            let next = State {
+                source: None,
+                ..held.state.clone()
+            };
+            self.keep(&held.light, &next)?;
+            self.adopt(&mut held, next);
+            Ok(())
+        })
+    }
+
     /// The space this device holds let go, its secret source kept.
     pub(super) fn let_go(&self, held: &mut Locked) -> Result<(), Error> {
         let source = held.state.source.clone();
@@ -108,7 +159,7 @@ impl<H: Host> Personal<H> {
             label: held.state.label.clone(),
             ..State::default()
         };
-        let owed = confirmations(held)?;
+        let owed = memberships::expected(&confirmations(held)?);
         let light = stores::fresh(&self.directory, &self.artifacts, generation, &state, owed)?;
         *self.owed.0.lock().unwrap_or_else(|e| e.into_inner()) = light.store().clone();
         held.sync = Signer::new(light.sync_key().verifying_key().to_bytes());
@@ -127,11 +178,10 @@ impl<H: Host> Personal<H> {
 /// The confirmations `held` owes in other spaces, as a store made anew keeps
 /// them: none of a device never added, which no device enrolls there, nor of
 /// one out of its set, which another revokes there.
-fn confirmations(held: &Locked) -> Result<Vec<Change>, Error> {
+fn confirmations(held: &Locked) -> Result<Vec<Offered>, Error> {
     let member = |group: &DeviceGroup| group.id().is_some() && group.course() != Course::Out;
     if !held.group.as_ref().is_none_or(member) {
         return Ok(Vec::new());
     }
-    let owed = memberships::confirmations(held.light.store()).map_err(store_failed)?;
-    Ok(memberships::expected(&owed))
+    memberships::confirmations(held.light.store()).map_err(store_failed)
 }
