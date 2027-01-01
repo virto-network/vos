@@ -1968,13 +1968,20 @@ builds nothing of VOS.
   and the periodic pass. No Tor, and no thread but the store's, before a
   flow or a pass needs the home; one start of Tor for whoever waits, tried
   again by the next request after a failure, its state in
-  `Status::network`; the client dormant after five minutes with no request and after each pass that ran by itself; the
+  `Status::network`, and nothing of Tor running after the failure; the
   prover made for a proof and dropped with its threads. A pass runs as a
   held space opens, 15 minutes after the last, as `Status::turns` comes, and
-  from one minute up to 15 after failures; an app the system wakes turns that
-  off and calls `sync`. A close tells everything to stop, waits for a proof
-  begun and for no prompt, and joins every thread but the store's. It reaches homes alone, over
-  their onions, and proves claims alone: no enrollment in another space.
+  from one minute up to 15 after failures, each wait but the clock's drawn
+  between half and one and a half of that; an app the system wakes turns
+  that off and calls `pass`. After a pass that ran by itself, and after five
+  minutes with no request, the client is dormant: its connections to homes
+  closed, arti's periodic tasks stopped. arti keeps its connection to its
+  guard and its idle circuits then, until the relay or the network ends
+  them. A close tells everything to stop, waits for a proof begun and for no
+  prompt, shuts Tor down and ends the library's threads but the store's. An
+  app reaches the flows, the status and the pass, and not the host itself.
+  It reaches homes alone, over their onions, and proves claims alone: no
+  enrollment in another space.
 - **One engine:** every flow is `vos_light::space::Personal`'s over a
   `Host` (requests, routes, proofs, enrollments) and `Prompts` (the kit,
   the source, the admin key); the facility is their adapter. A flow holds

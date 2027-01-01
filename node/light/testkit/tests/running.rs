@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use vos_chip::context::Message;
 use vos_light::space::{
-    ClaimRequest, Error, Network, NetworkError, OwnSettings, Parts, Phase, Prompts, Running, Stage,
-    TOR, Waited,
+    CREDENTIAL_BOOK, ClaimRequest, Closed, DEVICE_BOOK, Error, Network, NetworkError, Parts, Phase,
+    Prompts, Running, Settings, Stage, TOR_DIRECTORY, Waited,
 };
 use vos_light::tor::BootstrapError;
 use vos_light_testkit::{
@@ -86,7 +86,7 @@ struct Device {
     home: u32,
     phone: Phone,
     directory: tempfile::TempDir,
-    settings: OwnSettings,
+    settings: Settings,
     _alone: MutexGuard<'static, ()>,
 }
 
@@ -108,15 +108,21 @@ impl Device {
             home,
             phone: Phone::new(TAG),
             directory: tempfile::tempdir().unwrap(),
-            settings: OwnSettings::default(),
+            settings: Settings::default(),
             world,
             _alone: alone,
         }
     }
 
     fn parts(&self) -> Parts {
+        let of = |book| {
+            let mut books = artifacts().books.iter();
+            books.find(|(id, _)| *id == book).unwrap().1.clone()
+        };
         Parts {
-            artifacts: artifacts().clone(),
+            agent: artifacts().agent.clone(),
+            credential_book: of(CREDENTIAL_BOOK),
+            device_book: of(DEVICE_BOOK),
             auth: self.world.stock.auth.clone(),
         }
     }
@@ -147,8 +153,9 @@ impl Device {
     /// `space` closed and let go: nothing of it runs after.
     fn close(&self, space: Running) {
         let began = Instant::now();
-        space.close();
+        assert_eq!(space.close(), Closed::Now);
         assert!(began.elapsed() < BOUND, "{:?}", began.elapsed());
+        assert_eq!(space.close(), Closed::Before);
         assert_eq!(all_threads(), 0);
         let version = space.status().unwrap().version;
         let mut context = Context::from_waker(Waker::noop());
@@ -181,13 +188,13 @@ fn a_device_with_no_space_starts_nothing() {
     let open = Running::open(
         device.directory.path(),
         &device.parts(),
-        &OwnSettings::default(),
+        &Settings::default(),
     );
     let space = open.unwrap();
     assert_eq!(space.status().unwrap().network, Network::Off);
-    space.sync().unwrap();
+    space.pass().unwrap();
     assert_eq!(all_threads(), 0);
-    assert!(!device.directory.path().join(TOR).exists());
+    assert!(!device.directory.path().join(TOR_DIRECTORY).exists());
     assert!(threads("fjall:worker") > 0);
     device.close(space);
     // The threads of the store it lets go end too, if not at once.
@@ -195,7 +202,7 @@ fn a_device_with_no_space_starts_nothing() {
 
     let space = device.open();
     device.near.advance(MINUTE * 60 * 24);
-    space.sync().unwrap();
+    space.pass().unwrap();
     assert_eq!((all_threads(), device.near.connects()), (0, 0));
     device.close(space);
 }
@@ -237,7 +244,7 @@ fn a_claim_starts_what_it_needs() {
 
     let space = device.open();
     device.near.waits(about(15));
-    assert_eq!(space.found().unwrap().stopped, None);
+    assert_eq!(space.last_pass().unwrap().stopped, None);
     assert_eq!(device.near.connects(), 2);
     device.close(space);
 }
@@ -261,15 +268,15 @@ fn a_pass_runs_when_it_is_due() {
     device.near.advance(MINUTE * 14);
     device.near.waits(about(1));
     assert_eq!(device.world.trace(TAG), []);
-    assert_eq!(space.found(), None);
+    assert_eq!(space.last_pass(), None);
     assert!(!device.near.dormant());
     assert!(device.asked(|| device.near.advance(MINUTE)) > 0);
     assert!(device.near.dormant());
-    assert_eq!(space.found().unwrap().stopped, None);
+    assert_eq!(space.last_pass().unwrap().stopped, None);
 
     device.near.advance(MINUTE * 10);
     device.near.waits(about(5));
-    assert!(device.asked(|| assert_eq!(space.sync().unwrap().stopped, None)) > 0);
+    assert!(device.asked(|| assert_eq!(space.pass().unwrap().stopped, None)) > 0);
     assert!(!device.near.dormant());
     device.close(space);
 }
@@ -305,7 +312,7 @@ fn a_pass_that_fails_backs_off() {
     device.near.advance(MINUTE * 15);
     for minutes in [1, 2, 4, 8, 15] {
         device.near.waits(about(minutes));
-        let found = space.found().unwrap();
+        let found = space.last_pass().unwrap();
         assert!(
             matches!(found.stopped, Some(Error::Unreachable(_))),
             "{found:?}"
@@ -315,7 +322,7 @@ fn a_pass_that_fails_backs_off() {
         }
     }
     device.world.revive(TAG);
-    assert_eq!(space.sync().unwrap().stopped, None);
+    assert_eq!(space.pass().unwrap().stopped, None);
     device.near.waits(about(15));
     device.close(space);
 }
@@ -336,7 +343,7 @@ fn a_pass_starts_the_network_once() {
         device.near.advance(MINUTE * minutes);
     }
     device.near.waits(about(4));
-    assert!(matches!(space.sync(), Ok(passed) if passed.stopped.is_some()));
+    assert!(matches!(space.pass(), Ok(passed) if passed.stopped.is_some()));
     assert_eq!(device.near.connects() - began, 4);
     device.close(space);
 }
@@ -382,7 +389,7 @@ fn a_pass_reads_the_time_as_it_begins() {
         let _ = moving.join().unwrap();
     });
     device.near.waits(about(15));
-    assert_eq!(space.found().unwrap().alarms, []);
+    assert_eq!(space.last_pass().unwrap().alarms, []);
     device.close(space);
 }
 
@@ -397,11 +404,11 @@ fn a_pass_that_panics_is_made_again() {
         device.near.panic_on("vos-pass");
         device.near.advance(MINUTE * 15);
         device.near.waits(about(minutes));
-        let found = space.found().unwrap();
+        let found = space.last_pass().unwrap();
         assert!(matches!(found.stopped, Some(Error::Failed(_))), "{found:?}");
     }
     assert!(device.asked(|| device.near.advance(MINUTE * 2)) > 0);
-    assert_eq!(space.found().unwrap().stopped, None);
+    assert_eq!(space.last_pass().unwrap().stopped, None);
     device.close(space);
 }
 
@@ -418,9 +425,9 @@ fn a_pass_refused_leaves_the_schedule() {
         phone: &device.phone,
         at: |prompt| {
             if prompt == Prompt::Phrase {
-                assert_eq!(space.sync(), Err(Error::InsideFlow));
+                assert_eq!(space.pass(), Err(Error::InsideFlow));
                 std::thread::scope(|scope| {
-                    let waiting = scope.spawn(|| space.sync());
+                    let waiting = scope.spawn(|| space.pass());
                     while !waiting.is_finished() {
                         space.stop();
                         std::thread::yield_now();
@@ -434,7 +441,7 @@ fn a_pass_refused_leaves_the_schedule() {
     let rotated = space.rotate_kit(&prompts, KitKind::Phrase);
     assert_eq!(rotated, Err(Error::Stopped));
     device.near.waits(about(10));
-    assert_eq!(space.found(), None);
+    assert_eq!(space.last_pass(), None);
     device.close(space);
 }
 
@@ -485,7 +492,7 @@ fn a_schedule_turned_off_runs_nothing() {
     device.world.trace_from_now(TAG);
     device.near.advance(MINUTE * 60);
     assert_eq!(device.world.trace(TAG), []);
-    assert_eq!(space.sync().unwrap().stopped, None);
+    assert_eq!(space.pass().unwrap().stopped, None);
     assert!(!device.world.trace(TAG).is_empty());
     device.close(space);
 }
@@ -568,9 +575,12 @@ fn close_during_a_claim(device: &Device, at: impl Fn(&Running) -> bool) {
         space.close();
         assert!(began.elapsed() < BOUND);
         assert_eq!(claiming.join().unwrap(), Err(Error::Stopped));
+        // The claim itself never left.
+        let sent = Step::proven(vos_homes::msg::Claim::ID);
+        assert!(!device.world.trace(TAG).contains(&sent));
         // What begins after is stopped too, and starts nothing.
         assert_eq!(device.claim(&space, &device.phone), Err(Error::Stopped));
-        assert_eq!(space.sync(), Err(Error::Stopped));
+        assert_eq!(space.pass(), Err(Error::Stopped));
         assert_eq!(all_threads(), 0);
     });
     drop(space);
@@ -657,12 +667,12 @@ fn a_close_ends_a_pass() {
         std::thread::sleep(Duration::from_millis(1));
     }
     std::thread::sleep(Duration::from_millis(50));
-    assert_eq!(space.found(), None);
+    assert_eq!(space.last_pass(), None);
     device.close(space);
 
     device.world.delay(Delays::default());
     let space = device.open();
     device.near.waits(about(15));
-    assert_eq!(space.found().unwrap().stopped, None);
+    assert_eq!(space.last_pass().unwrap().stopped, None);
     device.close(space);
 }

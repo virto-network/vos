@@ -1,4 +1,4 @@
-//! When a pass runs by itself: about [`EVERY_MS`] after the last, at the time
+//! When a pass runs by itself: about [`PASS_EVERY_MS`] after the last, at the time
 //! the status turns by the clock ([`Status::turns`](super::Status::turns)),
 //! and sooner after one that failed; at once for a space held as it opens.
 //! The time between two is drawn ([`Around::draw`]). One thread runs them,
@@ -18,10 +18,10 @@ use super::{Changed, Error, Host, Passed, Personal, failed};
 
 /// How long after a pass the next one runs, in the mean: between half and
 /// one and a half of it.
-pub const EVERY_MS: u64 = 15 * 60_000;
-const EVERY: Duration = Duration::from_millis(EVERY_MS);
+pub const PASS_EVERY_MS: u64 = 15 * 60_000;
+const EVERY: Duration = Duration::from_millis(PASS_EVERY_MS);
 /// How long after a pass that failed the next one runs, in the mean: twice as
-/// long after each that fails again, [`EVERY_MS`] at most. And the least time
+/// long after each that fails again, [`PASS_EVERY_MS`] at most. And the least time
 /// between two passes the clock asks for.
 const AGAIN: Duration = Duration::from_secs(60);
 

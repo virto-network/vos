@@ -2359,7 +2359,8 @@ fn an_app_bears_less_work_and_never_more() {
     let home = world.home(HOME, 2, 1);
     let opened = |max_work| {
         let directory = tempfile::tempdir().unwrap();
-        let settings = Settings { max_work };
+        let mut settings = Settings::default();
+        settings.max_work = max_work;
         let host = Reach::new(&world, 0x1e);
         let space = Personal::open_with(directory.path(), artifacts(), host, settings);
         space.map(|space| (space, directory))

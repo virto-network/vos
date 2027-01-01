@@ -12,29 +12,58 @@ With the `tor` feature the library brings its own host, so an app supplies a
 directory, the release artifacts it ships and its user's prompts:
 
 ```rust
-let space = Running::open(directory, &parts, &OwnSettings::default())?;
+let space = Running::open(directory, &parts, &Settings::default())?;
 let claimed = space.claim(&prompts, request)?;
 ```
 
 [`examples/open.rs`](examples/open.rs) is a whole program.
 
+- **The directory** holds the device's keys and Tor's state: private to the app,
+  and out of the system's backup.
+- **The parts** are made from the chips' ELFs when the app is built, by the
+  `release` feature (`vos_light::release`).
+- **The prompts** (`space::Prompts`) are the app's: the kit's words, the
+  confirmations, the keys the user holds.
+- **A flow blocks** its thread, for minutes where it waits for the home or the
+  user: call it off the interface's thread. `Running` is shared by reference, so
+  another thread reads `status`, waits for it to change (`wait_changed`), stops a
+  flow or closes the space meanwhile.
+
+## What runs, and when
+
 - **Nothing runs before a home is needed.** A device that holds no space has no
   Tor, no socket and no thread but its store's. They start with the first flow
-  that reaches a home, and `Status::network` says how that goes: off,
-  connecting, connected, or failed for the clock, a blocked network or another
-  reason.
-- **Passes run by themselves** while a space is held: as it opens, a quarter of
-  an hour after the last, as the status turns by the clock, and after a failure
-  in one minute, then two, four, eight. Between them the thread sleeps and the
-  Tor client is dormant. `Running::sync` makes one now; `Running::found` is what
-  the last one found. Where the system has its own job, as Android does, turn
-  `OwnSettings::scheduled` off and call `sync` from it, and after a flow that
-  leaves something to follow (`behind`).
+  that reaches a home, and `Status::network` says how that goes: off, starting,
+  started, or failed for the clock, a blocked network or another reason.
+  *Started* is Tor's start, not that the device is online now. After *failed*
+  nothing of Tor runs, and it is tried again by the next flow or pass.
+- **Passes run by themselves** while a space is held: as it opens, about a
+  quarter of an hour after the last (drawn between half and one and a half of
+  it), as the status turns by the clock, and after a failure in about one minute,
+  then two, four, eight. The time counted is the time the device is awake.
+  `Running::pass` makes one now; `Running::last_pass` is what the last one found.
+  Where the system has its own job, as Android does, turn `Settings::scheduled`
+  off and call `pass` from it, and after a flow that leaves something to follow
+  (`behind`).
+- **Between passes** the thread sleeps and Tor is dormant: the connections to the
+  home are closed, and arti's periodic tasks stopped. arti closes neither its
+  connection to its guard nor the circuits it has idle: they last until the relay
+  or the network ends them.
 - **The prover** is made for a claim's proof and dropped after it.
 - **Closing** (`Running::close`, or a drop) stops what runs, shuts Tor down and
-  joins the library's threads. It waits for a proof begun and never for a prompt,
-  which the app dismisses. The store, with its own threads, is let go as the
-  `Running` is dropped.
+  ends the library's threads, but one of Tor's still busy after five seconds and
+  those of a claim under way, which end before the claim returns. It waits for a
+  proof begun and never for a prompt, which the app dismisses. The store, with its
+  own threads, is let go as the `Running` is dropped.
+
+## What it does to the process
+
+- **arti may end the process.** When the Tor network requires a protocol that the
+  arti built in does not speak, arti prints why on the standard error, waits five
+  seconds and exits the process with status 1. An update of the app with a newer
+  arti is the remedy.
+- **A TLS provider is installed** for the whole process, rustls's `ring`, as Tor
+  first starts, unless the app installed one before.
 
 An app with a network, prover or job of its own implements `space::Host` and
 opens a `space::Personal` over it.

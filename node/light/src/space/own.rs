@@ -168,7 +168,7 @@ impl Net {
 /// The library's own [`Host`], which [`Running`](super::Running) opens a
 /// space over. It reaches a home over its onions alone, has no enrollment
 /// in another space, and proves a claim alone.
-pub struct Own {
+pub(super) struct Own {
     around: Arc<dyn Around>,
     auth: Release,
     net: Arc<Watch<Net>>,

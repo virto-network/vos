@@ -111,15 +111,13 @@ pub use kit::KitView;
 pub use members::{Membership, Owed};
 pub use onions::ONIONS_EVERY_MS;
 #[cfg(feature = "tor")]
-pub use own::Own;
-#[cfg(feature = "tor")]
 #[doc(hidden)]
 pub use own::{Around, Starting};
 pub use pairing::PairCode;
 #[cfg(feature = "tor")]
-pub use running::{OwnSettings, Parts, Running, TOR};
+pub use running::{Closed, Parts, Running, TOR_DIRECTORY};
 #[cfg(feature = "tor")]
-pub use schedule::EVERY_MS;
+pub use schedule::PASS_EVERY_MS;
 pub use set::{AdminOffer, Device};
 pub use status::{Changed, Network, NetworkError, NetworkSaid, Phase, Status, Waited};
 pub use stop::{Stop, Stopped};
@@ -142,18 +140,38 @@ pub struct Artifacts {
 }
 
 /// What an app sets of its personal space as it opens it
-/// ([`Personal::open_with`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// ([`Personal::open_with`], `Running::open`): [`Settings::default`], then
+/// each field it sets otherwise.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Settings {
     /// The most work an open claim does on this device, in bits:
     /// [`MAX_WORK`] at most, and that unless set. Refused at the open when
     /// it is more.
     pub max_work: u8,
+    /// Whether passes run by themselves while a [`Running`] is open
+    /// ([`PASS_EVERY_MS`]), as they do unless set: off where the system's own
+    /// job calls [`Running::pass`]. What a flow leaves to follow after it
+    /// ([`Running::behind`]) is then the app's to ask for too, by a pass.
+    /// Nothing to a [`Personal`] over a host of the app's.
+    #[cfg(feature = "tor")]
+    pub scheduled: bool,
+    /// The directory of arti's state and cache for a [`Running`]:
+    /// [`TOR_DIRECTORY`] under the space's unless set. The app keeps it
+    /// private and out of the system's backup, as the space's.
+    #[cfg(feature = "tor")]
+    pub tor: Option<PathBuf>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { max_work: MAX_WORK }
+        Self {
+            max_work: MAX_WORK,
+            #[cfg(feature = "tor")]
+            scheduled: true,
+            #[cfg(feature = "tor")]
+            tor: None,
+        }
     }
 }
 
@@ -407,7 +425,7 @@ impl<H: Host> Personal<H> {
         host: H,
         settings: Settings,
     ) -> Result<Self, Error> {
-        let Settings { max_work } = settings;
+        let max_work = settings.max_work;
         if max_work > MAX_WORK {
             return Err(failed(format!(
                 "{max_work} bits of work are more than the {MAX_WORK} a claim does at most"
