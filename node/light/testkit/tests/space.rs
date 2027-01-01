@@ -2791,7 +2791,7 @@ fn a_claim_stops_anywhere_and_goes_on() {
 fn a_claim_at_a_home_that_holds_an_agent_of_this_device_is_refused() {
     const PHONE: u8 = 0x1c;
     let world = world();
-    let home = world.home(HOME, 2, 3);
+    let home = world.home(HOME, 2, 4);
     let first = device(&world, PHONE);
     let claim = |of: &Device| {
         of.space
@@ -3304,7 +3304,7 @@ fn stuck() -> (Arc<World>, u32, Device) {
         confirm_window_ms: window,
         ..suite()
     });
-    let home = world.home(HOME, 2, 1);
+    let home = world.home(HOME, 2, 2);
     let first = device(&world, COMMITTER);
     first.claim(&world, home);
     let second = device(&world, 0xee);
@@ -4095,7 +4095,7 @@ fn a_device_whose_home_is_silent_forgets_its_space() {
         operation_delay_ms: 3_000,
         ..suite()
     });
-    let home = world.home(HOME, 2, 1);
+    let home = world.home(HOME, 2, 2);
     let elsewhere = world.home([0x62; 32], 3, 1);
     let first = device(&world, 0x35);
     first.claim(&world, home);
@@ -4348,7 +4348,7 @@ fn copied(from: &std::path::Path, to: &std::path::Path) {
 #[test]
 fn a_forgetting_killed_leaves_the_space_whole_or_gone() {
     let world = world();
-    let home = world.home(HOME, 2, 1);
+    let home = world.home(HOME, 2, 2);
     let first = device(&world, 0x4f);
     first.claim(&world, home);
     let (kept, sync) = (first.space.status().unwrap(), first.space.sync_key());

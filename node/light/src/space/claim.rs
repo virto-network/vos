@@ -606,10 +606,10 @@ impl<H: Host> Personal<H> {
         let stop = &held.stop.clone();
         let kept = &request.home;
         let home = &kept.home;
-        let nullifier = home.nullifier(secret);
-        self.holds_no_other(stop, home, &nullifier, None)?;
         let terms = self.opening(stop, home)?;
         let agent = self.pooled(stop, home)?;
+        let nullifier = home.nullifier(secret);
+        self.holds_no_other(stop, home, &nullifier, None)?;
         self.unspent(stop, home, &nullifier)?;
         let label = held.sealed_label(&request.label)?;
         let device = self.device(held, prompts, home, secret, label)?;
