@@ -2461,6 +2461,114 @@ fn stopped_at<T>(
     done
 }
 
+/// `flow`, `stopped` told to stop as the phone tagged `tag` is cut off at its
+/// `nth` request of `step`: before the world takes it, or once it did.
+fn stopped_at_request<T>(
+    world: &World,
+    stopped: &Device,
+    (tag, step, nth, death): (u8, Step, usize, Death),
+    flow: impl FnOnce() -> T,
+) -> T {
+    let (come, coming) = std::sync::mpsc::channel();
+    let (told, telling) = std::sync::mpsc::channel();
+    world.kill(tag, step, nth, death);
+    world.on_cut(
+        tag,
+        Box::new(move || {
+            come.send(()).unwrap();
+            telling.recv().unwrap();
+        }),
+    );
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            coming.recv().expect("it comes to the request");
+            stopped.space.stop();
+            told.send(()).unwrap();
+        });
+        let done = flow();
+        world.revive(tag);
+        done
+    })
+}
+
+/// A flow stopped between its signature held and its call leaving leaves a
+/// call that no pass and no later process sends: called again, it asks the
+/// admin key again. Stopped once the agent took the call, its answer lost,
+/// it is found in the log and never signed again.
+#[test]
+fn a_stop_around_an_admin_call_sends_nothing_later_and_signs_nothing_twice() {
+    const TAG: u8 = 0x1f;
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let mut first = device(&world, TAG);
+    first.claim(&world, home);
+    type Calls = fn(&Device, &dyn Prompts, u32) -> Result<(), Error>;
+    let update: Calls = |device, prompts, _| device.space.update(prompts).map(drop);
+    let remove: Calls = |device, prompts, id| device.space.remove(prompts, id).map(drop);
+    let mut id = 0;
+    for (method, flow) in [(msg::Commit::ID, update), (msg::Remove::ID, remove)] {
+        if method == msg::Remove::ID {
+            id = first.pair(&device(&world, 0x20));
+        }
+        let call = Step::call(method);
+        let run = |first: &Device| flow(first, &first.phone, id);
+        world.trace_from_now(TAG);
+        let held = (TAG, call, 1, Death::Before);
+        let stopped = stopped_at_request(&world, &first, held, || run(&first));
+        assert_eq!(stopped, Err(Error::Stopped));
+        assert_eq!(first.pass().stopped, None);
+        first = first.restarted(&world);
+        assert_eq!(first.pass().stopped, None);
+        assert_eq!(asked(&world, TAG, call), 0, "never sent");
+        assert_eq!(first.space.operations().unwrap(), []);
+
+        let taken = (TAG, call, 1, Death::After);
+        *first.phone.signed.lock().unwrap() = None;
+        let stopped = stopped_at_request(&world, &first, taken, || run(&first));
+        assert_eq!(stopped, Err(Error::Stopped));
+        assert!(first.phone.signed.lock().unwrap().is_some(), "asked again");
+        first = first.restarted(&world);
+        let unasked = Asked {
+            phone: &first.phone,
+            at: |prompt| panic!("asked {prompt:?}"),
+        };
+        flow(&first, &unasked, id).unwrap();
+        assert_eq!(asked(&world, TAG, call), 0, "the one taken stands");
+    }
+    assert_eq!(first.space.operations().unwrap().len(), 1);
+}
+
+/// An opener stopped once its handover is read, and before it is
+/// acknowledged, sends no add, then or later.
+#[test]
+fn an_opener_stopped_after_its_handover_adds_nobody() {
+    const OPENER: u8 = 0x21;
+    const JOINER: u8 = 0x22;
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, OPENER);
+    first.claim(&world, home);
+    let joiner = device(&world, JOINER);
+    world.trace_from_now(OPENER);
+    let code = first.space.pair_offer(&first.phone).unwrap().code;
+    // The joiner's third put is its acknowledgement.
+    let acknowledging = (JOINER, Step::call(msg::Put::ID), 3, Death::Before);
+    stopped_at_request(&world, &first, acknowledging, || {
+        std::thread::scope(|scope| {
+            let opened = scope.spawn(|| first.space.pair_await(&first.phone));
+            let joined = joiner.space.pair_join(&joiner.phone, &code, "joiner");
+            assert!(matches!(joined, Err(Error::Unreachable(_))), "{joined:?}");
+            assert_eq!(opened.join().unwrap(), Err(Error::Stopped));
+        });
+    });
+    assert_eq!(joiner.space.status().unwrap().phase, Phase::Joining);
+    assert_eq!(first.pass().stopped, None);
+    let commits = asked(&world, OPENER, Step::call(msg::Commit::ID));
+    assert_eq!(commits, 0);
+    assert_eq!(first.space.read_devices().unwrap().len(), 1);
+    assert_eq!(first.pair(&joiner), 1);
+}
+
 /// A claim told to stop wherever it is stops there and asks nothing more,
 /// and claimed again goes on: no new words for the claim whose words were
 /// written down, and a claim whose kit was dismissed leaves none.
