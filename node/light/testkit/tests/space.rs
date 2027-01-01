@@ -3289,7 +3289,14 @@ fn a_device_not_yet_added_looks_before_it_joins_another_space() {
 #[test]
 fn a_device_that_cannot_follow_leaves_its_space() {
     let (_, _, second) = stuck();
+    let admins = second.space.keys().unwrap().admins;
+    assert_eq!(admins.len(), 1);
     second.space.leave(&second.phone).unwrap();
+    let told = Keys {
+        admins,
+        source: None,
+    };
+    assert_eq!(let_go(&second), [told]);
     assert_eq!(second.space.status().unwrap().phase, Phase::None);
     assert!(!second.space.grouped());
 }
@@ -4489,9 +4496,10 @@ fn a_device_that_starts_over_claims_at_the_same_home() {
     holds_an_agent_of(&world, home, &first);
     assert_eq!(let_go(&first), told);
     world.trace_from_now(PHONE);
-    let keys = first.space.keys().unwrap();
+    let (keys, sync) = (first.space.keys().unwrap(), first.space.sync_key());
     assert!(keys.admins.is_empty() && keys.source.is_some());
     first.space.start_over(&first.phone).unwrap();
+    assert_ne!(first.space.sync_key(), sync);
     assert_eq!(world.trace(PHONE), []);
     assert_eq!(let_go(&first).last(), Some(&keys));
     assert_eq!(first.space.keys(), Ok(Keys::default()));
@@ -4517,6 +4525,23 @@ fn a_device_that_starts_over_claims_at_the_same_home() {
     fresh.phone.will_enter(words);
     restore(&world, home, &fresh).unwrap();
     assert_eq!(agent(&fresh), old);
+}
+
+/// The admin key a claim made before its kit was declined goes as the device
+/// starts over, and the app is told of it.
+#[test]
+fn a_claim_declined_leaves_no_key_to_a_device_that_starts_over() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x6a);
+    *first.phone.decline_phrase.lock().unwrap() = true;
+    assert_eq!(claims(&world, home, &first), Err(Error::KitNotWritten));
+    let keys = first.space.keys().unwrap();
+    assert!(keys.admins.len() == 1 && keys.source.is_some());
+    first.space.start_over(&first.phone).unwrap();
+    assert_eq!(let_go(&first), [keys]);
+    assert_eq!(first.space.keys(), Ok(Keys::default()));
+    claims(&world, home, &first).unwrap();
 }
 
 /// A confirmation owed in another space outlives the space forgotten, with
@@ -4574,7 +4599,7 @@ fn a_case_is_as_the_log_was_last_read() {
     let before = read(&first);
     second.space.leave(&second.phone).unwrap();
     assert_eq!(first.space.forget_case(), Ok(stale));
-    first.pass();
+    first.space.read_devices().unwrap();
     let only = only(&first, KitKind::SecurityKey);
     assert_eq!(first.space.forget_case(), Ok(only));
     assert!(read(&first) > before);

@@ -294,9 +294,9 @@ pub trait Prompts {
     fn sign_admin(&self, key: &[u8; 32], message: &[u8]) -> Result<[u8; 64], Error>;
     /// The library uses `keys` no more: the app destroys them in its
     /// keystore. Told as the flow that let them go ends, however it ends, once
-    /// what the device holds without them is written, and never for a flow
-    /// that let none go; those that a pass or a read let go are told by the
-    /// next flow. A process that ends first tells of none: what
+    /// what the device holds without them is written. Those that a pass or a
+    /// read let go are told as the next flow ends, one declined or refused
+    /// too. A process that ends first tells of none: what
     /// [`Personal::keys`](super::Personal::keys) does not name is the app's to
     /// destroy as it opens the space.
     ///

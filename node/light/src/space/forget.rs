@@ -187,42 +187,41 @@ impl<H: Host> Personal<H> {
                 return Err(Error::Declined);
             }
             stop.check()?;
-            if case.is_some() {
-                return self.renew(&mut held, None);
+            let mut next = State::default();
+            if case.is_none() {
+                // What an install with no space may still owe: evidence of
+                // the kit's calls, and word that a kit shown is void.
+                next.kit_calls = held.state.kit_calls.clone();
+                next.kit_shown = held.state.kit_shown;
             }
-            // The kit's calls an empty device still owes stay.
-            let next = State {
-                source: None,
-                ..held.state.clone()
-            };
-            self.keep(&held.light, &next)?;
-            self.gone().source = held.state.source.clone();
-            self.adopt(&mut held, next);
-            Ok(())
+            self.renew(&mut held, next)
         })
     }
 
     /// The space this device holds let go, its secret source kept.
     pub(super) fn let_go(&self, held: &mut Locked) -> Result<(), Error> {
         let source = held.state.source.clone();
-        self.renew(held, source)
+        let next = State {
+            source,
+            ..State::default()
+        };
+        self.renew(held, next)
     }
 
     /// A store made anew under the next generation's directory, its local
     /// chips installed there, then made the device's by its first batch,
-    /// which keeps the label, `source` and the confirmations owed elsewhere
+    /// which keeps `next`, the label and the confirmations owed elsewhere
     /// and drops the home, the agent, the admin key and every flow's state;
     /// the old store's directory deleted after. Cut short before the new
     /// store is named, the old space stands; after, the old directory goes at
     /// the next open.
-    fn renew(&self, held: &mut Locked, source: Option<Vec<u8>>) -> Result<(), Error> {
+    fn renew(&self, held: &mut Locked, next: State) -> Result<(), Error> {
         let generation = held.generation + 1;
         let mut gone = held.state.keys();
-        gone.source = gone.source.filter(|old| Some(old) != source.as_ref());
+        gone.source = gone.source.filter(|old| Some(old) != next.source.as_ref());
         let state = State {
-            source,
             label: held.state.label.clone(),
-            ..State::default()
+            ..next
         };
         let owed = memberships::expected(&confirmations(held)?);
         let light = stores::fresh(&self.directory, &self.artifacts, generation, &state, owed)?;
