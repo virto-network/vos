@@ -409,6 +409,24 @@ impl<H: Host> Personal<H> {
         Ok((agent, self.identity(stop, home, agent)?))
     }
 
+    /// Refused while `home` holds an agent under `nullifier`, unless it is
+    /// `mine`, the one of this device's claim held here: another is a claim
+    /// or a space this device no longer holds, and the home gives no second
+    /// one under it. Asked before a kit is shown or a space left.
+    fn holds_no_other(
+        &self,
+        stop: &Stop,
+        home: &Home,
+        nullifier: &[u8; 32],
+        mine: Option<u32>,
+    ) -> Result<(), Error> {
+        let nullifier = *nullifier;
+        match self.homes_query(stop, home, &homes::Agent { nullifier })? {
+            Some(agent) if Some(agent) != mine => Err(Error::HoldsAgentThere),
+            _ => Ok(()),
+        }
+    }
+
     /// Refused `Spent` while `nullifier`'s device left or was removed at
     /// `home` within its removal delay: asked before a kit is shown or a
     /// space left for a claim the home would refuse.
@@ -426,7 +444,9 @@ impl<H: Host> Personal<H> {
     /// The device's open claim first (its own work, a session of its own),
     /// then the claim of the agent `Homes` names, sealed to its identity,
     /// proved in the scope "home"; held until the agent's log shows it, so
-    /// a retry sends the same claim.
+    /// a retry sends the same claim. Before a kit is shown, a home that holds
+    /// an agent of this device already, of a space it holds no more, is
+    /// [`Error::HoldsAgentThere`].
     pub fn claim(&self, prompts: &dyn Prompts, request: ClaimRequest) -> Result<Claimed, Error> {
         let stop = self.stops.begin();
         self.flow(prompts, &stop, |prompts| {
@@ -486,6 +506,8 @@ impl<H: Host> Personal<H> {
             };
             let (claim, ahead) = match Claim::pending(held.light.store()).map_err(failed)? {
                 Some(claim) => {
+                    let (nullifier, mine) = (home.nullifier(&secret), claim.agent().0);
+                    self.holds_no_other(stop, &home, &nullifier, Some(mine))?;
                     self.open_claim(stop, &home, &member)?;
                     (claim, None)
                 }
@@ -563,8 +585,9 @@ impl<H: Host> Personal<H> {
         })
     }
 
-    /// The claim's first part at `home` with a new kit: the open claim's
-    /// terms and an agent to give asked first, then the kit shown while
+    /// The claim's first part at `home` with a new kit: whether the home
+    /// holds an agent of this device already, the open claim's terms and an
+    /// agent to give asked first, then the kit shown while
     /// the open claim's work and call run behind it, with the reads the
     /// proof takes ([`Personal::behind_the_kit`]); the claim held in the
     /// store once the kit is shown, so a retry after a lost answer sends
@@ -583,9 +606,11 @@ impl<H: Host> Personal<H> {
         let stop = &held.stop.clone();
         let kept = &request.home;
         let home = &kept.home;
+        let nullifier = home.nullifier(secret);
+        self.holds_no_other(stop, home, &nullifier, None)?;
         let terms = self.opening(stop, home)?;
         let agent = self.pooled(stop, home)?;
-        self.unspent(stop, home, &home.nullifier(secret))?;
+        self.unspent(stop, home, &nullifier)?;
         let label = held.sealed_label(&request.label)?;
         let device = self.device(held, prompts, home, secret, label)?;
         // Kept before the words are shown, so a claim after a kill while
@@ -733,10 +758,7 @@ impl<H: Host> Personal<H> {
             self.open_claim(stop, home, &crate::member(&secret).to_bytes())?;
             self.pooled(stop, home)?;
             let nullifier = home.nullifier(&secret);
-            let holding = self.homes_query(stop, home, &homes::Agent { nullifier })?;
-            if holding.is_some() {
-                return Err(Error::HoldsAgentThere);
-            }
+            self.holds_no_other(stop, home, &nullifier, None)?;
             self.unspent(stop, home, &nullifier)?;
             stop.check()?;
             self.forget(held)?;

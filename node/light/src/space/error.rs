@@ -76,7 +76,8 @@ pub enum Error {
     NoAgentToGive,
     /// The home holds no agent for this kit.
     NoAgentForKit,
-    /// This device holds an agent at that home already.
+    /// That home holds an agent under this device's secret source already, of
+    /// a space or a claim this device holds no more: it gives no second one.
     HoldsAgentThere,
     /// The home's node knows no such agent.
     UnknownAgent,
@@ -198,7 +199,7 @@ impl std::fmt::Display for Error {
             Error::NoAgentToGive => f.write_str("the home has no agent to give"),
             Error::NoAgentForKit => f.write_str("the home holds no agent for this kit"),
             Error::HoldsAgentThere => {
-                f.write_str("this device holds an agent at that home already")
+                f.write_str("that home holds an agent of this device already")
             }
             Error::UnknownAgent => f.write_str("the home's node knows no such agent"),
             Error::NoLeaf => f.write_str("the home's tree holds no leaf of this device"),

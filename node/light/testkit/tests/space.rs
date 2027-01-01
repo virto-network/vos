@@ -2778,6 +2778,49 @@ fn a_claim_stops_anywhere_and_goes_on() {
     assert_eq!(first.space.read_devices().unwrap().len(), 1);
 }
 
+/// A claim held, its agent's answer lost, is this device's own and goes on.
+/// One held at a home that holds an agent of this device by another claim,
+/// this device's store of that time lost, is refused, and so is a claim anew:
+/// before a kit is shown.
+#[test]
+fn a_claim_at_a_home_that_holds_an_agent_of_this_device_is_refused() {
+    const PHONE: u8 = 0x1c;
+    let world = world();
+    let home = world.home(HOME, 2, 3);
+    let first = device(&world, PHONE);
+    let claim = |of: &Device| {
+        of.space
+            .claim(&of.phone, request(&world, home, KitKind::Phrase))
+    };
+    let sent = Step::proven(vos_homes::msg::Claim::ID);
+    world.kill(PHONE, sent, 1, Death::After);
+    claim(&first).unwrap_err();
+    world.revive(PHONE);
+    assert_eq!(first.space.status().unwrap().phase, Phase::Claiming);
+    claim(&first).unwrap();
+    assert_eq!(first.phone.phrases.lock().unwrap().len(), 1);
+
+    // The same keystore, two stores of it made anew: one holds a claim the
+    // other's takes the place of.
+    let again = || opened(&world, Phone::new(PHONE + 1), tempfile::tempdir().unwrap());
+    let (held, taken) = (again(), again());
+    stopped_at(&held, Prompt::Phrase, |prompts| {
+        held.space
+            .claim(prompts, request(&world, home, KitKind::Phrase))
+    })
+    .unwrap_err();
+    assert_eq!(held.space.status().unwrap().phase, Phase::Claiming);
+    // The agent the first was for is taken by then.
+    claim(&device(&world, PHONE + 2)).unwrap();
+    claim(&taken).unwrap();
+    for (device, shown) in [(&held, 1), (&again(), 0)] {
+        let refused = claim(device);
+        assert_eq!(refused, Err(Error::HoldsAgentThere));
+        assert_eq!(device.phone.phrases.lock().unwrap().len(), shown);
+        assert_eq!(asked(&world, PHONE + 1, sent), 1, "no other proof");
+    }
+}
+
 /// A move home told to stop before it leaves keeps the space held; after,
 /// the device holds none, and the move called again claims at the new home.
 #[test]
