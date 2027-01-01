@@ -28,7 +28,7 @@
 use alloc::{vec, vec::Vec};
 
 use super::{PERM_NONE, PERM_RW};
-use crate::PVM_PAGE_SIZE;
+use crate::{ExitReason, PVM_PAGE_SIZE};
 
 const PAGE: usize = PVM_PAGE_SIZE as usize;
 
@@ -1548,6 +1548,63 @@ impl Memory {
     #[cfg_attr(feature = "std", inline(always))]
     pub fn is_writable(&self, addr: u32, len: usize) -> bool {
         dispatch!(self, m => m.perms.range_has_at_least(addr, len, PERM_RW))
+    }
+
+    /// Classify a standard scalar memory access before it can mutate state.
+    ///
+    /// Gray Paper v0.8 orders the *raw* required indices, reducing each one
+    /// modulo 2^32 only when it is inspected. Consequently an access that
+    /// starts at the top of the address space checks its high tail first and
+    /// only then reaches the wrapped initialization zone. For example, an
+    /// eight-byte access at `0xffff_fffc` faults at `0xffff_f000` when that
+    /// page is inaccessible, but panics when the high tail is accessible and
+    /// the next required byte wraps to address zero.
+    ///
+    /// The scan is at most eight bytes. Performing it before the existing
+    /// typed read/write also makes a failing store atomic across page and
+    /// address-space boundaries.
+    #[inline(always)]
+    pub(super) fn standard_exception(
+        &self,
+        addr: u32,
+        width: usize,
+        write: bool,
+    ) -> Option<ExitReason> {
+        debug_assert!(matches!(width, 1 | 2 | 4 | 8));
+        if addr < crate::PVM_ZONE_SIZE {
+            return Some(ExitReason::Panic);
+        }
+        let last = addr.wrapping_add(width as u32 - 1);
+        if addr / crate::PVM_PAGE_SIZE == last / crate::PVM_PAGE_SIZE {
+            // Permissions are page-granular. Ordinary scalar accesses stay
+            // on one page, so one range check proves all their bytes. Keep
+            // the ordered byte walk below for page crossings and u32 wrap:
+            // the first fault (including the low-zone panic) must not change.
+            let accessible = if write {
+                self.is_writable(addr, width)
+            } else {
+                self.is_readable(addr, width)
+            };
+            return (!accessible)
+                .then_some(ExitReason::PageFault(addr & !(crate::PVM_PAGE_SIZE - 1)));
+        }
+        for offset in 0..width {
+            let byte_addr = addr.wrapping_add(offset as u32);
+            if byte_addr < crate::PVM_ZONE_SIZE {
+                return Some(ExitReason::Panic);
+            }
+            let accessible = if write {
+                self.is_writable(byte_addr, 1)
+            } else {
+                self.is_readable(byte_addr, 1)
+            };
+            if !accessible {
+                return Some(ExitReason::PageFault(
+                    byte_addr & !(crate::PVM_PAGE_SIZE - 1),
+                ));
+            }
+        }
+        None
     }
 
     /// Copy a readable range into host memory.
