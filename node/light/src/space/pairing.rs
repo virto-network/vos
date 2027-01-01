@@ -53,15 +53,14 @@ fn device_handle(secret: &crate::DeviceSecret, handle: [u8; 32]) -> DeviceHandle
 }
 
 /// Why `group`'s device opens no pairing at `now`, if it does not: it is not
-/// in a set it follows, or it is a delayed admin whose add the agent would
-/// not take at once. A strong admin's add waits for nothing but the commit's
-/// own checks, and a commit undecided is waited for at the hello.
+/// in a set it follows, it is on its own probation or its agent's lease
+/// lapsed, or it is a delayed admin whose add the agent would not take at
+/// once. A commit undecided is waited for at the hello.
 fn refused(group: &DeviceGroup, now: u64) -> Option<Error> {
     let Some(adds) = group.adds(now) else {
         return Some(Error::NoSpace);
     };
     match adds {
-        _ if group.strong() => None,
         Adds::Now | Adds::Undecided => None,
         Adds::Probation { .. } => Some(Error::AgentRefused(PersonalError::Probation)),
         Adds::Lapsed => Some(Error::AgentRefused(PersonalError::Lapsed)),
@@ -76,7 +75,9 @@ impl<H: Host> Personal<H> {
     /// before it that no pairing went on with, or whose pairing was declined
     /// or stopped, is over: its slot is closed.
     ///
-    /// A delayed admin opens one only as its set's one device, a kit held
+    /// A device on its own probation opens none, nor one whose agent's lease
+    /// lapsed: the agent would refuse its add. A delayed admin opens one
+    /// only as its set's one device, a kit held
     /// ([`Error::DelayedAdmin`]): its user is shown the kit's card first
     /// ([`Prompts::show_card`]), since once the new device's probation is
     /// over the kit alone settles a contest between the two.

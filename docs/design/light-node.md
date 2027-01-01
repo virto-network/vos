@@ -1093,9 +1093,10 @@ last 10 minutes and are single-use (C7).
 `node/host/tests/served/personal.rs`):
 1. **The existing device** (A, active) opens a slot under its sync key (a
    slot grants nothing; only the add does): a slot id and a slot key the
-   agent admits for that slot alone, 10 minutes. A delayed admin opens one
-   only where its add is at once (§3.5, rule 1), its user shown the kit's
-   card first; it checks the rule again before the handover. A shows a QR
+   agent admits for that slot alone, 10 minutes. A device on its
+   own probation opens none, nor one whose agent's lease lapsed, and a
+   delayed admin only where its add is at once (§3.5, rule 1), its user
+   shown the kit's card first; A checks these again before the handover. A shows a QR
    code (`VOSPAIR1:`): the home's handle and onions with their SSH host
    keys, the agent, its identity and `Personal`'s instance, the slot and
    its key's seed, the expiry, A's first Noise message and a 128-bit code.

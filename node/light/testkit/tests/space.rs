@@ -1836,39 +1836,93 @@ fn a_restored_delayed_admin_pairs_a_device_at_once() {
 /// over, and opens no other pairing while the lease is over.
 #[test]
 fn a_delayed_admin_asks_again_before_the_handover() {
+    asks_again_before_the_handover(0xe6, 0xe7, true);
+}
+
+/// So does a strong one.
+#[test]
+fn a_strong_admin_asks_again_before_the_handover() {
+    asks_again_before_the_handover(0xe8, 0xe9, false);
+}
+
+/// A lease lapsed between the offer and the hello: the opener, its admin
+/// key a `software` one or not, hands nothing over and prompts for nothing.
+fn asks_again_before_the_handover(opener: u8, joiner: u8, software: bool) {
     let world = world_of(Policy {
         lease_ms: 300_000,
         slot_ttl_ms: 600_000,
         ..suite()
     });
     let home = world.home(HOME, 2, 1);
-    let first = device(&world, 0xe6);
-    *first.phone.software.lock().unwrap() = true;
+    let first = device(&world, opener);
+    *first.phone.software.lock().unwrap() = software;
     first.claim(&world, home);
-    let joiner = device(&world, 0xe7);
+    let joining = device(&world, joiner);
     let code = first.space.pair_offer(&first.phone).unwrap();
     *first.phone.signed.lock().unwrap() = None;
-    world.trace_from_now(0xe6);
+    world.trace_from_now(opener);
     let ahead = &first.space.host().ahead;
     ahead.store(400_000, std::sync::atomic::Ordering::Relaxed);
     let lapsed = Error::AgentRefused(PersonalError::Lapsed);
     std::thread::scope(|scope| {
         let opener = scope.spawn(|| first.space.pair_await(&first.phone));
-        let joined = scope.spawn(|| joiner.space.pair_join(&joiner.phone, &code.code, "joiner"));
+        let joined = scope.spawn(|| {
+            joining
+                .space
+                .pair_join(&joining.phone, &code.code, "joiner")
+        });
         assert_eq!(opener.join().unwrap().unwrap_err(), lapsed);
-        joiner
+        joining
             .space
             .host()
             .ahead
             .store(700_000, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(joined.join().unwrap().unwrap_err(), Error::SlotExpired);
     });
-    assert_eq!(asked(&world, 0xe6, Step::call(msg::Put::ID)), 2);
+    assert_eq!(asked(&world, opener, Step::call(msg::Put::ID)), 2);
     assert_eq!(*first.phone.signed.lock().unwrap(), None, "no prompt");
     assert_eq!(first.space.status().unwrap().adds, Some(Adds::Lapsed));
     assert_eq!(first.space.pair_offer(&first.phone).unwrap_err(), lapsed);
     ahead.store(0, std::sync::atomic::Ordering::Relaxed);
     assert_eq!(first.space.status().unwrap().adds, Some(Adds::Now));
+}
+
+/// A strong admin on its own probation opens no pairing, its slot not asked
+/// for; past it, it pairs as the first device did.
+#[test]
+fn a_strong_admin_on_its_probation_opens_no_pairing() {
+    let world = world_of(Policy {
+        probation_ms: 15_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xea);
+    first.claim(&world, home);
+    let second = device(&world, 0xeb);
+    first.pair(&second);
+    world.trace_from_now(0xeb);
+    let adds = second.space.status().unwrap().adds;
+    assert!(
+        matches!(adds, Some(Adds::Probation { ends: Some(_) })),
+        "{adds:?}"
+    );
+    assert_eq!(
+        second.space.pair_offer(&second.phone).unwrap_err(),
+        Error::AgentRefused(PersonalError::Probation)
+    );
+    assert_eq!(asked(&world, 0xeb, Step::call(msg::OpenSlot::ID)), 0);
+    after(15_000);
+    assert_eq!(second.space.status().unwrap().adds, Some(Adds::Now));
+    // The first device votes on the add as its passes read it.
+    let third = device(&world, 0xec);
+    std::thread::scope(|scope| {
+        let pairing = scope.spawn(|| second.pair(&third));
+        while !pairing.is_finished() {
+            first.pass();
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert_eq!(pairing.join().unwrap(), 2);
+    });
 }
 
 /// The home's onion set is read again from its registrar by a pass: a
